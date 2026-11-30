@@ -54,7 +54,7 @@ function Line({ label, line, kind, member, empty }: { label: string; line: Accou
         : shared ? <SharedValue use={shared} mono={kind === 'number'} /> : <span className="text-muted-foreground">{working ? 'Not set up yet' : empty}</span>}
       {value && <span className="shrink-0"><CopyButton text={line.extension ? `${value} ext ${line.extension}` : value} label="Copy" size="sm" variant="ghost" /></span>}
     </div>
-    {source && <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">{working && <Badge label={working.label} tone={working.tone} />}{sourceText(source, kind)}</span>}
+    {source && <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">{working && <Badge label={working.label} tone={working.tone} />}<span>{sourceText(source, kind)}</span></span>}
   </div>;
 }
 

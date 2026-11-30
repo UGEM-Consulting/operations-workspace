@@ -31,10 +31,10 @@ export function SeatDates({ seat }: { seat: Pick<Seat, 'startedAt' | 'endedAt' |
   return seat.status === 'ENDED' && seat.endedAt ? <><LocalTime iso={seat.startedAt} format="date" /> – <LocalTime iso={seat.endedAt} format="date" /></> : <LocalTime iso={seat.startedAt} format="date" />;
 }
 /** What happened to an ended seat, or who else uses the sign-in of an open one. */
-export function seatNote(seat: Pick<Seat, 'status' | 'endedHow' | 'placeholder'> & { sharedWith: ({ name: string } | string)[] }) {
+export function seatNote(seat: Pick<Seat, 'status' | 'endedHow' | 'placeholder'> & { sharedWith: ({ name: string } | string)[] }, left = false) {
   if (seat.status === 'ENDED') return seat.endedHow === 'MOVED' ? 'Moved to another account' : seat.endedHow === 'LEFT' ? 'Ended when they left' : 'Ended';
   const names = seat.sharedWith.map(item => typeof item === 'string' ? item : item.name);
-  return [names.length ? `Also used by ${names.join(', ')}` : '', seat.placeholder ? 'Move it to its real account' : ''].filter(Boolean).join('. ');
+  return [names.length ? `Also used by ${names.join(', ')}` : '', seat.placeholder ? (left ? 'End it: they have left' : 'Move it to its real account') : ''].filter(Boolean).join('. ');
 }
 /** The actions a seat offers: change the sign-in, suspend or resume, move, end. Ended seats offer none. */
 // Someone who left (section 47) has nothing left to change on a seat still open but ending it.
@@ -59,7 +59,7 @@ export function LoadBoardsCard({ memberId, name, seats, accounts, companyEmails,
       { key: 'account', label: 'Account and sign-in', primary: true, cell: seat => <span className="block min-w-0"><span className="block">{seat.account}{seat.placeholder ? null : <span className="text-muted-foreground"> · {PROVIDER[seat.provider]}</span>}</span><span className="block break-all text-[13px] text-muted-foreground">{seat.signInEmail}</span></span> },
       { key: 'status', label: 'Status', cell: seat => <SeatBadge status={seat.status} /> },
       { key: 'since', label: 'Since', nowrap: true, muted: true, hideBelow: 'md', cell: seat => <SeatDates seat={seat} /> },
-      { key: 'note', label: 'Note', muted: true, hideBelow: 'lg', cell: seat => seatNote(seat) },
+      { key: 'note', label: 'Note', muted: true, hideBelow: 'lg', cell: seat => seatNote(seat, left) },
       ...(canChange ? [{ key: 'actions', label: 'Actions', srOnly: true, action: true, align: 'right' as const, cell: (seat: Seat) => seat.status === 'ENDED' ? null
         : <DropdownMenu label={`Seat actions for ${seat.account}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={seatMenu(seat, action => setChanging({ seat, action }), left)} /> }] : [])]}
       empty={<p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">No load board seats recorded.</p>} />
