@@ -67,7 +67,9 @@ export interface MemberDetails { legalFirstName: string | null; legalLastName: s
 export interface MemberContact { id: string; kind: 'EMAIL' | 'PHONE'; value: string; label: string | null; createdAt: string; addedBy: string | null }
 export interface PaperworkRow { id: string; firstName: string; lastName: string; position: 'DISPATCHER' | 'SUPPORT'; supportType?: SupportType; mc: string | null; team: string | null; wholeTeam?: string | null; dispatcher: string | null; personalEmail: string | null;
   state: 'FINISHED' | 'NO_EMAIL' | 'TO_CREATE' | 'SENT' | 'OPENED' | 'IN_PROGRESS' | 'CHANGES_REQUESTED' | 'WAITING' | 'TIME_ENDED'; timeEndedAt?: string | null; returnEmail?: string | null; linkExpired: boolean; linkExpiresAt: string | null;
-  nda: { state: 'PAPER' | 'SIGNED' | 'TO_SIGN'; signedOn: string | null }; sop: { state: 'PAPER' | 'SIGNED' | 'TO_SIGN'; signedOn: string | null }; applicationId: string | null; canReview: boolean }
+  nda: { state: 'PAPER' | 'SIGNED' | 'TO_SIGN'; signedOn: string | null }; sop: { state: 'PAPER' | 'SIGNED' | 'TO_SIGN'; signedOn: string | null }; applicationId: string | null; canReview: boolean;
+  /** Section 46; an older API sends none. */
+  sentAt?: string | null; sentBy?: string | null; startedAt?: string | null; accessUntil?: string | null; submittedAt?: string | null; canReplace?: boolean }
 export interface PaperworkList { items: PaperworkRow[]; counts: { toCreate: number; sent: number; waiting: number; finished: number } }
 /** Someone recorded by hand: what a manager recorded, and how far their paperwork has come. */
 export interface ExistingRecord { sourceName: string | null; companyEmail: string | null; ringCentralNumber: string | null; ringCentralExtension?: string | null; datEmail?: string | null; truckstopEmail?: string | null; telegram?: string | null; personalEmail: string | null; personalPhone: string | null; createdAt: string; acceptedAt: string | null; addedBy: string;
@@ -75,7 +77,9 @@ export interface ExistingRecord { sourceName: string | null; companyEmail: strin
   // People who left and other names (section 33): added as Left from a file, whether their last day is known, and their legal name.
   addedAsLeft?: boolean; leftDateKnown?: boolean; legalFirstName?: string | null; legalLastName?: string | null; startDateChanges?: { id: string; startedOn: string; previousOn: string | null; reason: string | null; createdAt: string; changedBy: string }[];
   paper: PaperCopy[]; published: string[]; paperScans?: boolean;
-  catchUp: { expiresAt: string; opened: boolean; started: boolean; status: string; signed: { kind: string; signedAt: string }[]; applicationId: string | null; reference: string | null; canReview: boolean; timeEndedAt?: string | null; returnEmail?: string | null } | null }
+  catchUp: { expiresAt: string; opened: boolean; started: boolean; status: string; signed: { kind: string; signedAt: string }[]; applicationId: string | null; reference: string | null; canReview: boolean; timeEndedAt?: string | null; returnEmail?: string | null;
+    /** Section 46; an older API sends none. */
+    sentAt?: string | null; sentBy?: string | null; startedAt?: string | null; accessUntil?: string | null; submittedAt?: string | null; canReplace?: boolean; withEmail?: string | null } | null }
 /** Shared company email and RingCentral number (section 35): what they use of someone else's, and who uses theirs. Absent from an older API. */
 export type SharedKind = 'EMAIL' | 'RINGCENTRAL';
 export interface SharedUse { id: string; kind: SharedKind; value: string; owner: { id: string; name: string } | null; since: string; handedOver: boolean; /** IT is removing the owner's access now; an older API sends none. */ ownerRemoval?: { done: boolean; toThem: boolean; handOverTo?: string | null } | null }
