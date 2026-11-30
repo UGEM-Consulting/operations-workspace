@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { photoSummary } from '../documents/member-photos';
 import { askForMoveAccounts } from '../company-accounts/account-requests';
+import { accountsCard as accountsCardOf } from './account-lines';
+import { phoneKey } from '../onboarding/already-here';
 import { memberCompanyAccounts } from '../company-accounts/accounts';
 import { memberSeats, seatEmailsSql } from '../load-boards/seats';
 import { memberHistory } from './history';
@@ -289,6 +291,11 @@ export class DispatchService {
    done: supportOpen?.done ?? supportRows[0].done, total: supportOpen?.total ?? supportRows[0].total });
   const itSetup = member.position === 'SUPPORT' ? { open: supportOpen ? { id: supportOpen.id, items: supportOpen.items, done: supportOpen.done, total: supportOpen.total, createdAt: supportOpen.createdAt, requestedBy: supportOpen.requestedBy } : null,
    finished: supportRows.filter(row => row.completedAt).length } : null;
+  // Section 47: one Accounts card for everyone, each account saying where it came from (IT, a manager, a move, a restore).
+  // The extension follows its number, compared by digits with or without the US 1 (phoneKey), never another line's.
+  const shownNumber = it[0]?.workPhone ?? existing?.ringCentralNumber ?? null;
+  const accountsCard = await accountsCardOf(this.db.manager, id, application?.id ?? null, { email: it[0]?.companyEmail ?? existing?.companyEmail ?? null, number: shownNumber,
+   extension: it[0]?.ringCentralExtension ?? (!it[0]?.workPhone || phoneKey(it[0].workPhone) === phoneKey(existing?.ringCentralNumber) ? existing?.ringCentralExtension ?? null : null) });
   const signIns = { dat: it[0]?.datEmail ?? existing?.datEmail ?? null, truckstop: it[0]?.truckstopEmail ?? existing?.truckstopEmail ?? null };
   // Corrections with their values (staff only), and the record they left before coming back, or the one they came back as (section 37).
   const corrections: { changes: { field: string }[]; createdAt: Date; correctedBy: string; kind: string | null }[] = await this.details.history(this.db, id);
@@ -305,7 +312,7 @@ export class DispatchService {
   const timeline = await memberHistory(this.db, id);
   // Coming back (section 41): each undone leaving or rehire, and for someone who left whether either is offered now.
   const returns = await memberReturns(this.db, id), bringBack = member.status === 'LEFT' && member.leftAt ? await this.bringBack.summary(member) : null;
-  return { timeline, returns, bringBack, recordChanges, accountRequests, companyAccounts: await memberCompanyAccounts(this.db.manager, id), loadBoardSeats: await memberSeats(this.db.manager, id, true),
+  return { timeline, returns, bringBack, recordChanges, accountRequests, accountsCard, companyAccounts: await memberCompanyAccounts(this.db.manager, id), loadBoardSeats: await memberSeats(this.db.manager, id, true),
    seatEmails: (await this.db.query(`SELECT ${seatEmailsSql('d', 'e')} AS emails FROM dispatch_members d LEFT JOIN existing_member_records e ON e."memberId" = d.id WHERE d.id = $1`, [id]))[0]?.emails ?? [], sharedSignIns: await sharedSignIns(this.db, id, signIns), sharing: await memberSharing(this.db, id), id: member.id, firstName: member.firstName, lastName: member.lastName, position: member.position, supportType: member.supportType, supportTypeChanges, status: member.status, version: member.version,
    joinedAt: member.joinedAt, leftAt: member.leftAt, applicationId: member.applicationId, jobTitle: jobTitle ? { id: jobTitle.id, name: jobTitle.name } : null,
    current, history, leadOf: leadOf ? { id: leadOf.id, name: leadOf.name } : null, accounts: it[0] ?? null, itSetup,

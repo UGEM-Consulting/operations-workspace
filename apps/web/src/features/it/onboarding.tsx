@@ -25,6 +25,15 @@ import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { readApi } from '@/features/onboarding/types';
 import { ItDetail, ItTask, taskDone, taskOutcomes, TaskOutcome } from './types';
 const RINGCENTRAL=['RINGCENTRAL','SMS','CALL_RECORDING'];
+const GROUPS=[{heading:'Google Workspace',keys:['GOOGLE_WORKSPACE','DISPATCH_GROUP']},{heading:'RingCentral',keys:RINGCENTRAL}];
+// SMS and call recording are ticks inside the RingCentral step (section 47, as the removal checklist's Turned off), while each
+// stays its own task with its own status, notes and history in the API.
+const RC_PARTS=[{key:'SMS',label:'SMS'},{key:'CALL_RECORDING',label:'Call recording'}];
+const isPart=(key:string)=>RC_PARTS.some(part=>part.key===key);
+/** One status for the step: completed when all are, blocked when one is, not started when none is. */
+const combined=(list:{status:TaskOutcome}[]):TaskOutcome=>list.every(taskDone)?'COMPLETED':list.some(item=>item.status==='BLOCKED')?'BLOCKED':list.every(item=>item.status==='PENDING')?'PENDING':'IN_PROGRESS';
+/** An unticked part follows the step, but is never completed. */
+const partStatus=(step:TaskOutcome):TaskOutcome=>step==='BLOCKED'?'BLOCKED':step==='PENDING'?'PENDING':'IN_PROGRESS';
 // Task names in the activity list, written as on the checklist (not the key in sentence case: SMS, not Sms).
 const TASK_NAMES:Record<string,string>={GOOGLE_WORKSPACE:'Google Workspace',DISPATCH_GROUP:'Dispatch group',RINGCENTRAL:'RingCentral',SMS:'SMS',CALL_RECORDING:'Call recording',BUSINESS_SOFTWARE:'Business software',EQUIPMENT:'Equipment'};
 // The account a task creates: recorded first in that task's dialog, before its status can change.
@@ -46,23 +55,34 @@ export function ItOnboarding({initial}:{initial:ItDetail}){
  const [editing,setEditing]=useState<ItTask|null>(null),[taskStatus,setTaskStatus]=useState<TaskOutcome>('PENDING'),[taskError,setTaskError]=useState('');
  // Section 44: an email or number that was someone's who left is saved once IT ticks that it's theirs now; asked when the API says so.
  const [formerAsked,setFormerAsked]=useState(false),[formerOk,setFormerOk]=useState(false);
- const [account,setAccount]=useState(''),[verified,setVerified]=useState(false),[extension,setExtension]=useState(''),[dat,setDat]=useState(''),[truckstop,setTruckstop]=useState('');
+ const [turnedOn,setTurnedOn]=useState<string[]>([]),[account,setAccount]=useState(''),[verified,setVerified]=useState(false),[extension,setExtension]=useState(''),[dat,setDat]=useState(''),[truckstop,setTruckstop]=useState('');
  // A setup cancelled because the dispatcher left is read-only too; their removal checklist takes over.
  const {request,tasks}=data,profile=request.profile,cancelled=!!request.cancelledAt,closed=!!request.completedAt||cancelled,busy=!!pending;
- const completed=tasks.filter(taskDone).length;
- const completing=!!editing&&taskDone({status:taskStatus})&&tasks.filter(task=>task.id!==editing.id).every(taskDone);
+ // The RingCentral step carries SMS and call recording when the request has them.
+ const parts=editing?.key==='RINGCENTRAL'?tasks.filter(task=>isPart(task.key)):[];
+ // A ticked part is completed. An unticked one changes only when it was completed (unticked now) or the step's own status
+ // changed; one blocked on its own stays blocked, keeping its reason. Otherwise it keeps its status and notes.
+ const planned=(task:ItTask):TaskOutcome=>{
+  if(task.id===editing?.id)return taskStatus;
+  if(!parts.some(part=>part.id===task.id))return task.status;
+  if(turnedOn.includes(task.key))return 'COMPLETED';
+  if(task.status==='COMPLETED')return partStatus(taskStatus);
+  if(taskStatus===editing?.status||(task.status==='BLOCKED'&&editing?.status!=='BLOCKED'))return task.status;
+  return partStatus(taskStatus);};
+ const completing=!!editing&&tasks.every(task=>taskDone({status:planned(task)}));
  const field=editing?ACCOUNTS[editing.key]:undefined;
  // An account task without its account offers only the statuses that don't need it (and keeps the one it has).
  const locked=!!field&&!account.trim(),allowed=(status:TaskOutcome)=>WITHOUT_ACCOUNT.includes(status)||status===editing?.status;
  const recorded=(key:string)=>key==='GOOGLE_WORKSPACE'?request.companyEmail??'':key==='RINGCENTRAL'?request.assignedRingCentralPhoneNumber??'':'';
  const legacyPhone=!!profile.workPhoneNumber?.trim();
  async function refresh(){setPending('refresh');try{setData(await readApi<ItDetail>(`it/onboarding/${request.id}`));toast({title:'Request refreshed'});}catch(error){toast({tone:'danger',title:'Request not refreshed',description:errorMessage(error,'Unable to refresh.')});}finally{setPending(null);}}
- function open(task:ItTask){setFormerAsked(false);setFormerOk(false);setEditing(task);setTaskStatus(task.status);setTaskError('');setAccount(recorded(task.key));setVerified(!!request.workPhoneVerifiedAt);setExtension(request.ringCentralExtension??'');setDat(request.datEmail??'');setTruckstop(request.truckstopEmail??'');}
+ function open(task:ItTask){setTurnedOn(task.key==='RINGCENTRAL'?tasks.filter(item=>isPart(item.key)&&item.status==='COMPLETED').map(item=>item.key):[]);setFormerAsked(false);setFormerOk(false);setEditing(task);setTaskStatus(task.status);setTaskError('');setAccount(recorded(task.key));setVerified(!!request.workPhoneVerifiedAt);setExtension(request.ringCentralExtension??'');setDat(request.datEmail??'');setTruckstop(request.truckstopEmail??'');}
  async function update(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();if(!editing||busy)return;
   const values=new FormData(event.currentTarget),notes=String(values.get('notes')??'');
   if(field&&locked&&(!allowed(taskStatus)||recorded(editing.key))){setTaskError(`Enter the ${field.prompt} first.`);return;}
   if(taskStatus==='BLOCKED'&&!notes.trim()){setTaskError('Describe what is blocking this task.');return;}
+  if(taskStatus==='COMPLETED'&&parts.some(part=>!turnedOn.includes(part.key))){setTaskError(`Tick ${parts.map(part=>RC_PARTS.find(item=>item.key===part.key)!.label.toLowerCase().replace('sms','SMS')).join(' and ')} once ${parts.length>1?'they’re':'it’s'} on.`);return;}
   setPending('task');setTaskError('');
   try{
    // The account is saved first (its own versioned change), then the task with the version it returns.
@@ -77,8 +97,14 @@ export function ItOnboarding({initial}:{initial:ItDetail}){
      ...(!accountChanged?{}:editing.key==='GOOGLE_WORKSPACE'?{companyEmail:account.trim()}:{assignedRingCentralPhoneNumber:account.trim()}),...extras,...(formerAsked&&formerOk?{previousOwnerConfirmed:true}:{})});
     setData(saved);version=saved.request.version;
    }
-   const updated=taskStatus===editing.status&&notes===editing.notes&&(accountChanged||extrasChanged)?null:await mutate<ItDetail>(`it/onboarding/${request.id}/tasks/${editing.key}`,'PATCH',{version,status:taskStatus,notes});
-   if(updated)setData(updated);setEditing(null);
+   // The step first whenever its own status or notes changed, so nothing typed is lost if a part then finishes the request;
+   // then SMS and call recording that change, each with the version the last change returned (a newly blocked one gets the reason).
+   const changing=parts.filter(part=>planned(part)!==part.status),stepChanged=taskStatus!==editing.status||notes!==editing.notes;
+   let updated:ItDetail|null=null;
+   if(stepChanged||(!accountChanged&&!extrasChanged&&!changing.length)){updated=await mutate<ItDetail>(`it/onboarding/${request.id}/tasks/${editing.key}`,'PATCH',{version,status:taskStatus,notes});setData(updated);version=updated.request.version;}
+   for(const part of changing){const status=planned(part);
+    updated=await mutate<ItDetail>(`it/onboarding/${request.id}/tasks/${part.key}`,'PATCH',{version,status,...(status==='BLOCKED'&&part.status!=='BLOCKED'?{notes}:{})});setData(updated);version=updated.request.version;}
+   setEditing(null);
    // Finishing changes the IT tasks count in the sidebar, which comes from the server layout.
    if(updated?.request.completedAt)router.refresh();
    toast(updated?.request.completedAt?{title:'Onboarding completed',description:'The responsible manager has been notified.'}:{title:accountChanged&&!updated?`${field!.label} saved`:'Checklist task updated'});
@@ -87,12 +113,21 @@ export function ItOnboarding({initial}:{initial:ItDetail}){
  const name=profile.proposedDisplayName??'Approved dispatcher';
  const blocked=tasks.filter(task=>task.status==='BLOCKED');
  const created=data.activity.find(event=>event.event==='IT_REQUEST_CREATED')?.createdAt??data.activity[0]?.createdAt;
- const toChecklist=(task:ItTask):ChecklistItem=>({id:task.key,title:task.label,optional:task.optional,description:task.description,status:task.status,note:task.notes||undefined,
-  meta:task.status!=='PENDING'&&<>Updated <LocalTime iso={task.updatedAt}/></>,
-  action:!closed&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>Update<span className="sr-only">: {task.label}</span></Button>});
- // RingCentral, SMS and call recording are one group, shown where the first of them falls in the checklist.
- const grouped=tasks.filter(task=>RINGCENTRAL.includes(task.key)),firstGrouped=tasks.findIndex(task=>RINGCENTRAL.includes(task.key));
- const sections=tasks.flatMap((task,index):{heading?:string;items:ItTask[]}[]=>index===firstGrouped?[{heading:'RingCentral',items:grouped}]:RINGCENTRAL.includes(task.key)?[]:[{heading:undefined,items:[task]}]);
+ const rcParts=tasks.some(task=>task.key==='RINGCENTRAL')?tasks.filter(task=>isPart(task.key)):[];
+ const toChecklist=(task:ItTask):ChecklistItem=>{const own=task.key==='RINGCENTRAL'?rcParts:[],status=own.length?combined([task,...own]):task.status;
+  const updatedAt=[task,...own].map(item=>item.updatedAt).sort().pop()!;
+  return {id:task.key,title:task.label,optional:task.optional,status,note:task.notes||undefined,
+  description:own.length?`${task.description} ${own.map(part=>`${RC_PARTS.find(item=>item.key===part.key)!.label} ${part.status==='COMPLETED'?'on':part.status==='BLOCKED'?'blocked':'not on yet'}`).join(' · ')}.`:task.description,
+  meta:status!=='PENDING'&&<>Updated <LocalTime iso={updatedAt}/></>,
+  action:!closed&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>Update<span className="sr-only">: {task.label}</span></Button>};};
+ // RingCentral, SMS and call recording are one group, and the company email with the Dispatch group (a Google group) another
+ // (section 47); each shows where the first of its tasks falls in the checklist.
+ const groupOf=(key:string)=>GROUPS.find(group=>group.keys.includes(key));
+ const shown=tasks.filter(task=>!rcParts.includes(task));
+ // Progress counts the rows on screen: the RingCentral step is done when it and its ticks are.
+ const rowsDone=shown.filter(task=>taskDone({status:task.key==='RINGCENTRAL'&&rcParts.length?combined([task,...rcParts]):task.status})).length;
+ const sections=shown.flatMap((task,index):{heading?:string;items:ItTask[]}[]=>{const group=groupOf(task.key);if(!group)return [{heading:undefined,items:[task]}];
+  return shown.findIndex(item=>group.keys.includes(item.key))===index?[{heading:group.heading,items:shown.filter(item=>group.keys.includes(item.key))}]:[];});
  const supportSetup=request.purpose==='SUPPORT',hasTask=(key:string)=>tasks.some(task=>task.key===key);
  // Someone coming back (section 41: ItRestoreAfterUndoScreen, ItRehireSetupScreen): what IT restores rather than creates, and why.
  const returning=profile.returning??null,restoring=(request.restoreKeys?.length??0)>0;
@@ -114,7 +149,7 @@ export function ItOnboarding({initial}:{initial:ItDetail}){
     :blocked.length>0&&<Alert tone="warning" title={blocked.length===1?'1 task is blocked':`${blocked.length} tasks are blocked`}><ul className="space-y-1">{blocked.map(task=><li key={task.key}><span className="font-medium">{task.label}:</span> {task.notes}</li>)}</ul></Alert>}
    <Card>
     <CardHeader title="Setup checklist" description={closed?'Every task is finished.':'Finishing the last task completes setup and lets the manager know.'}
-     actions={<Progress className="w-44" label="Progress" value={completed} max={tasks.length}/>}/>
+     actions={<Progress className="w-44" label="Progress" value={rowsDone} max={shown.length}/>}/>
     <div className="mt-3 border-t border-border">{sections.map((section,index)=><Checklist key={section.items[0].key} className={index>0?'border-t border-border':undefined} heading={section.heading} titleAs={section.heading?'h4':'h3'} items={section.items.map(toChecklist)}/>)}</div>
    </Card>
    <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event=>({id:event.id,tone:activityTone(event),title:`${statusLabel(event.event)}${event.metadata.key?` · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`:''}`,meta:<LocalTime iso={event.createdAt}/>}))}/></CardBody></Card>
@@ -149,6 +184,9 @@ export function ItOnboarding({initial}:{initial:ItDetail}){
  {editing.key==='RINGCENTRAL'&&legacyPhone&&<Checkbox name="verified" checked={verified} onChange={event=>setVerified(event.target.checked)} label={`I verified the older application work phone (${profile.workPhoneNumber}).`}/>}
  <Select label="Status" name="status" value={taskStatus} hint={field&&locked?`Enter the ${field.prompt} to mark it completed.`:undefined} onChange={event=>setTaskStatus(event.target.value as TaskOutcome)} width="sm"
   options={taskOutcomes.filter(status=>(status!=='NOT_NEEDED'||editing.optional)&&(!locked||allowed(status))).map(status=>({value:status,label:statusLabel(status)}))}/>
+ {parts.length>0&&<fieldset className="grid gap-2"><legend className="mb-1 text-sm font-medium">Turned on</legend>
+  {parts.map(part=><Checkbox key={part.key} name="turnedOn" value={part.key} label={RC_PARTS.find(item=>item.key===part.key)!.label} checked={turnedOn.includes(part.key)} disabled={locked} onChange={event=>setTurnedOn(list=>event.target.checked?[...list,part.key]:list.filter(key=>key!==part.key))}/>)}
+  <p className="text-[13px] leading-5 text-muted-foreground">{locked?`Enter the RingCentral number first.`:`Completed needs ${parts.length>1?'both':'it'} ticked.`}</p></fieldset>}
  {editing.key==='BUSINESS_SOFTWARE'&&<><div className="grid gap-4 sm:grid-cols-2"><Input label="DAT sign-in email" optional name="dat" type="email" maxLength={254} value={dat} onChange={event=>setDat(event.target.value)} autoComplete="off" width="full"/><Input label="Truckstop sign-in email" optional name="truckstop" type="email" maxLength={254} value={truckstop} onChange={event=>setTruckstop(event.target.value)} autoComplete="off" width="full"/></div>
   <p className="text-[13px] leading-5 text-muted-foreground">The email only. Never a password, here or in notes.</p></>}
  <Textarea label={taskStatus==='BLOCKED'?'Blocked reason':'Notes'} optional={taskStatus!=='BLOCKED'} name="notes" defaultValue={editing.notes} required={taskStatus==='BLOCKED'} maxLength={1000} hint="Visible to IT only. Don’t put passwords in notes."/>

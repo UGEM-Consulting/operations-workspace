@@ -115,6 +115,11 @@ integration('Existing dispatchers (disposable PostgreSQL)', () => {
     expect(page).toMatchObject({ status: 'ACTIVE', firstName: 'Riley', applicationId: null, jobTitle: { name: 'Dispatcher' }, current: { mc: 'Northwind Freight', team: 'Red team' },
       existing: { sourceName: 'dispatchers-november.csv', companyEmail: 'riley@example.test', ringCentralNumber: '+1 469 555 0142', personalEmail: 'riley.home@example.test', catchUp: null, paper: [{ kind: 'NDA', signedOn: '2024-03-04' }] } });
     expect(new Date(page.joinedAt).toISOString()).toBe('2024-03-04T12:00:00.000Z');
+    // One Accounts card (section 47): each account says a manager recorded it, from the file.
+    expect(page.accountsCard).toMatchObject({ email: { value: 'riley@example.test', source: { from: 'MANAGER', file: true, by: expect.any(String) } }, number: { value: '+1 469 555 0142', source: { from: 'MANAGER', file: true } }, setup: null, recorded: true, fromIt: false });
+    // IT confirming a previous owner on an account at another company names that account, never the main record's.
+    await db.query(`INSERT INTO dispatch_events ("memberId", event, "actorId", metadata) VALUES ($1, 'EXISTING_UPDATED', NULL, $2)`, [id, { fields: ['companyEmail'], from: 'form', previousOwnerConfirmed: ['companyEmail'], accountId: id }]);
+    expect((await agents.other.get(`/api/dispatch/members/${id}`).set(headers).expect(200)).body.accountsCard.email.source).toMatchObject({ from: 'MANAGER', file: true });
     expect((await db.query(`SELECT count(*)::integer AS n FROM notification_deliveries`))[0].n).toBe(0);
     expect((await db.query(`SELECT count(*)::integer AS n FROM it_onboarding_requests`))[0].n).toBe(0);
     // Events hold no values.

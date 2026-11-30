@@ -37,8 +37,10 @@ export function seatNote(seat: Pick<Seat, 'status' | 'endedHow' | 'placeholder'>
   return [names.length ? `Also used by ${names.join(', ')}` : '', seat.placeholder ? 'Move it to its real account' : ''].filter(Boolean).join('. ');
 }
 /** The actions a seat offers: change the sign-in, suspend or resume, move, end. Ended seats offer none. */
-export function seatMenu(seat: Pick<Seat, 'status'>, open: (action: SeatAction) => void): MenuEntry[] {
+// Someone who left (section 47) has nothing left to change on a seat still open but ending it.
+export function seatMenu(seat: Pick<Seat, 'status'>, open: (action: SeatAction) => void, left = false): MenuEntry[] {
   if (seat.status === 'ENDED') return [];
+  if (left) return [{ label: 'End seat', icon: Ban, onSelect: () => open('END') }];
   return [{ label: 'Change sign-in email', icon: Pencil, onSelect: () => open('EMAIL') },
     seat.status === 'ACTIVE' ? { label: 'Suspend', icon: Pause, onSelect: () => open('SUSPEND') } : { label: 'Resume', icon: Play, onSelect: () => open('RESUME') },
     { label: 'Move to another account', icon: Route, onSelect: () => open('MOVE') }, { separator: true }, { label: 'End seat', icon: Ban, onSelect: () => open('END') }];
@@ -48,21 +50,21 @@ export function seatMenu(seat: Pick<Seat, 'status'>, open: (action: SeatAction) 
  * Load boards on a dispatcher's page (CompanyAccountsProfileScreen): which DAT and Truckstop accounts they use, with the sign-in
  * and who else shares it. Administrators add and change seats here (CompanyAccountsAdminScreen); everyone else reads.
  */
-export function LoadBoardsCard({ memberId, name, seats, accounts, companyEmails, seatEmails, canChange }: { memberId: string; name: string; seats: Seat[]; accounts: LoadBoardAccount[]; seatEmails?: SeatEmail[]; companyEmails: string[]; canChange: boolean }) {
+export function LoadBoardsCard({ memberId, name, seats, accounts, companyEmails, seatEmails, canChange, left = false }: { memberId: string; name: string; seats: Seat[]; accounts: LoadBoardAccount[]; seatEmails?: SeatEmail[]; companyEmails: string[]; canChange: boolean; left?: boolean }) {
   const [adding, setAdding] = useState(false), [changing, setChanging] = useState<{ seat: Seat; action: SeatAction } | null>(null);
-  if (!seats.length && !canChange) return null;
+  if (!seats.length && (!canChange || left)) return null;
   return <Card>
-    <CardHeader title="Load boards" description="Which DAT and Truckstop accounts they use." actions={canChange && <Button size="sm" variant="outline" onClick={() => setAdding(true)}><Plus aria-hidden="true" className="size-4" />Add seat</Button>} />
+    <CardHeader title="Load boards" description="Which DAT and Truckstop accounts they use." actions={canChange && !left && <Button size="sm" variant="outline" onClick={() => setAdding(true)}><Plus aria-hidden="true" className="size-4" />Add seat</Button>} />
     <Table caption="Load board seats" className="mt-3 border-t border-border" rows={seats} rowKey={seat => seat.id} columns={[
       { key: 'account', label: 'Account and sign-in', primary: true, cell: seat => <span className="block min-w-0"><span className="block">{seat.account}{seat.placeholder ? null : <span className="text-muted-foreground"> · {PROVIDER[seat.provider]}</span>}</span><span className="block break-all text-[13px] text-muted-foreground">{seat.signInEmail}</span></span> },
       { key: 'status', label: 'Status', cell: seat => <SeatBadge status={seat.status} /> },
       { key: 'since', label: 'Since', nowrap: true, muted: true, hideBelow: 'md', cell: seat => <SeatDates seat={seat} /> },
       { key: 'note', label: 'Note', muted: true, hideBelow: 'lg', cell: seat => seatNote(seat) },
       ...(canChange ? [{ key: 'actions', label: 'Actions', srOnly: true, action: true, align: 'right' as const, cell: (seat: Seat) => seat.status === 'ENDED' ? null
-        : <DropdownMenu label={`Seat actions for ${seat.account}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={seatMenu(seat, action => setChanging({ seat, action }))} /> }] : [])]}
+        : <DropdownMenu label={`Seat actions for ${seat.account}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={seatMenu(seat, action => setChanging({ seat, action }), left)} /> }] : [])]}
       empty={<p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">No load board seats recorded.</p>} />
     {adding && <AddSeatDialog people={[{ id: memberId, name, companyEmail: companyEmails[0] ?? null, seatEmails }]} memberId={memberId} accounts={accounts} companyEmails={companyEmails} onClose={() => setAdding(false)} />}
-    {changing && <ChangeSeatDialog seat={changing.seat} action={changing.action} who={name} accounts={accounts} companyEmails={companyEmails} onClose={() => setChanging(null)} />}
+    {changing && <ChangeSeatDialog seat={changing.seat} action={changing.action} left={left} who={name} accounts={accounts} companyEmails={companyEmails} onClose={() => setChanging(null)} />}
   </Card>;
 }
 
@@ -106,7 +108,7 @@ export function AddSeatDialog({ people, memberId: fixed, accountId: fixedAccount
 
 const TITLES: Record<SeatAction, string> = { EMAIL: 'Change the sign-in email', SUSPEND: 'Suspend the seat', RESUME: 'Resume the seat', MOVE: 'Move to another account', END: 'End the seat' };
 /** Change a seat (LoadBoardSeatChangeScreen): each change keeps the seat's history. */
-export function ChangeSeatDialog({ seat, action, who, accounts, companyEmails, onClose }: { seat: Pick<Seat, 'id' | 'account' | 'accountId' | 'provider' | 'signInEmail' | 'version' | 'startedAt'>; action: SeatAction; who: string; accounts: LoadBoardAccount[]; companyEmails?: string[]; onClose: () => void }) {
+export function ChangeSeatDialog({ seat, action, who, accounts, companyEmails, onClose, left = false }: { left?: boolean; seat: Pick<Seat, 'id' | 'account' | 'accountId' | 'provider' | 'signInEmail' | 'version' | 'startedAt'>; action: SeatAction; who: string; accounts: LoadBoardAccount[]; companyEmails?: string[]; onClose: () => void }) {
   const router = useRouter(), toast = useToast();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const targets = accounts.filter(account => !account.placeholder && !account.archived && account.id !== seat.accountId);
@@ -129,7 +131,7 @@ export function ChangeSeatDialog({ seat, action, who, accounts, companyEmails, o
       {action === 'MOVE' && <Select label="Sign-in email on the new account" name="signInEmail" width="full" defaultValue={seat.signInEmail} options={emails.map(email => ({ value: email, label: email }))} />}
       {action === 'EMAIL' && <Input label="Sign-in email" name="signInEmail" type="email" required maxLength={254} defaultValue={seat.signInEmail} width="full" autoComplete="off" hint="The email only. Never a password." />}
       {dated && <Input label="From" name="on" type="date" required defaultValue={today()} max={today()} min={seat.startedAt.slice(0, 10)} width="sm" />}
-      <p className="text-[13px] leading-5 text-muted-foreground">{action === 'SUSPEND' ? 'They can’t use it for now. The seat stays theirs.' : action === 'MOVE' ? 'Ends this seat and opens one on the account you pick.' : action === 'END' ? 'They no longer use this account. The seat stays in its history.' : action === 'RESUME' ? 'They can use it again.' : 'Everyone who shares it keeps their own seat.'}</p>
+      <p className="text-[13px] leading-5 text-muted-foreground">{action === 'SUSPEND' ? 'They can’t use it for now. The seat stays theirs.' : action === 'MOVE' ? 'Ends this seat and opens one on the account you pick.' : action === 'END' ? (left ? 'They have left, so the seat ends as having left. It stays in its history.' : 'They no longer use this account. The seat stays in its history.') : action === 'RESUME' ? 'They can use it again.' : 'Everyone who shares it keeps their own seat.'}</p>
       <Notice message={error} error />
     </fieldset></form>
   </Dialog>;

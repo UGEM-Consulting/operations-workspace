@@ -26,6 +26,7 @@ import { PaperScanActions } from './paper-scan';
 import { SignIn } from './sign-in';
 import { OwnValue, PreviousOwnerWarning, SharedValue, ShareQuestion, useAccountOwners, usedOf, usersOf } from './shared-accounts';
 import { signInItems } from './sign-in-status';
+import { AccountLines, type AccountsCardData } from './accounts-card';
 import { assists, supportName, underMc, type MemberProfile, type PaperworkList, type PaperworkRow } from './types';
 
 type LinkResult = { memberId: string; name: string; email?: string; url?: string; problem?: string };
@@ -255,7 +256,7 @@ export function ExistingPaperworkCard({ member }: { member: MemberProfile }) {
 }
 
 /** Accounts recorded by a manager, shown in the rail, with the way to correct everything they recorded. Once their application has a Telegram answer, that's the one shown, so it isn't offered here. */
-export function ExistingAccountsCard({ member, open, editing: shown, onEditing }: { member: MemberProfile; open: boolean; admin?: boolean;
+export function ExistingAccountsCard({ member, open, editing: shown, onEditing, lines }: { member: MemberProfile; open: boolean; admin?: boolean; /** Section 47: the one Accounts card's lines, when the API sends them. */ lines?: AccountsCardData;
   /** Opened from More actions on the page of someone who left (LeftRecordMenuScreen). */ editing?: boolean; onEditing?: (open: boolean) => void }) {
   const router = useRouter(), toast = useToast(), existing = member.existing!;
   const [own, setOwn] = useState(false), editing = shown ?? own, setEditing = onEditing ?? setOwn, [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -297,8 +298,8 @@ export function ExistingAccountsCard({ member, open, editing: shown, onEditing }
   const paperOn = (kind: string) => existing.paper.find(item => item.kind === kind)?.signedOn ?? '';
   // Someone added as Left (LeftRecordScreen): the accounts they had, as recorded.
   const addedLeft = member.status === 'LEFT' && !!existing.addedAsLeft;
-  return <Card><CardHeader title={addedLeft ? 'Accounts they had' : 'Accounts'} description={addedLeft ? (existing.sourceName ? 'Recorded from the file.' : 'Recorded by a manager.') : undefined} actions={open && <Button size="sm" variant="ghost" onClick={() => { setEditing(true); setError(''); }}><Pencil aria-hidden="true" className="size-3.5" />Edit</Button>} />
-    <CardBody className="space-y-3">
+  return <Card><CardHeader title={addedLeft ? 'Accounts they had' : 'Accounts'} description={addedLeft && !lines ? (existing.sourceName ? 'Recorded from the file.' : 'Recorded by a manager.') : undefined} actions={open && <Button size="sm" variant="ghost" onClick={() => { setEditing(true); setError(''); }}><Pencil aria-hidden="true" className="size-3.5" />Edit</Button>} />
+    {lines ? <AccountLines member={member} data={lines} /> : <CardBody className="space-y-3">
       <DescriptionList layout="rows" stacked items={[
         { label: 'Company email', value: existing.companyEmail ? <OwnValue value={existing.companyEmail} users={usersOf(member, 'EMAIL', existing.companyEmail)} /> : sharedEmail && <SharedValue use={sharedEmail} />, emptyLabel: member.position === 'SUPPORT' ? 'None of their own' : 'Not recorded' },
         { label: 'RingCentral number', value: existing.ringCentralNumber ? <OwnValue value={existing.ringCentralNumber} users={usersOf(member, 'RINGCENTRAL', existing.ringCentralNumber)} mono /> : sharedNumber && <SharedValue use={sharedNumber} mono />, emptyLabel: 'Not recorded' },
@@ -306,7 +307,7 @@ export function ExistingAccountsCard({ member, open, editing: shown, onEditing }
         // Load board sign-ins show in the Load boards card once the API has seats (section 33).
         ...(member.loadBoardSeats ? [] : [{ label: 'DAT sign-in', value: existing.datEmail && <SignIn email={existing.datEmail} others={member.sharedSignIns?.dat} />, emptyLabel: 'Not recorded' }, { label: 'Truckstop sign-in', value: existing.truckstopEmail && <SignIn email={existing.truckstopEmail} others={member.sharedSignIns?.truckstop} />, emptyLabel: 'Not recorded' }]), ...signInItems(member)]} />
       {!addedLeft && <p className="text-[13px] leading-5 text-muted-foreground">Recorded by a manager, not from IT setup. IT sees these when {member.firstName} leaves.</p>}
-    </CardBody>
+    </CardBody>}
     {editing && <Dialog open onClose={() => setEditing(false)} busy={busy} size="lg" title={`Edit ${member.firstName} ${member.lastName}’s recorded details`} description={gone ? `${member.firstName} has left. What you record is kept for the future; nobody is messaged.` : 'What you know now. Nobody is messaged.'} actions={<Button form="edit-existing" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save details'}</Button>}>
       <form id="edit-existing" onSubmit={submit} className="space-y-4"><fieldset disabled={busy} className="min-w-0 space-y-4">
         <Card><CardHeader title={gone ? 'Accounts they had' : 'Accounts'} description={gone ? undefined : 'IT uses these when they leave, so add them if you can.'} /><CardBody className="grid gap-4 sm:grid-cols-2">
