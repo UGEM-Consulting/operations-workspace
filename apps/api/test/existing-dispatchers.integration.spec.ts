@@ -1134,13 +1134,18 @@ integration('Existing dispatchers (disposable PostgreSQL)', () => {
     });
 
     it('keeps every setup’s accounts in a removal, lists only what a support had, and counts their company email as someone already here', async () => {
-      const added = (await add([base(2, 'Lead'), helper(3, 'Sky'), helper(4, 'Ann')])).body;
-      const [, sky, ann] = added.members.map((row: { id: string }) => row.id);
+      const added = (await add([base(2, 'Lead'), helper(3, 'Sky'), helper(4, 'Ann'), helper(5, 'Bo')])).body;
+      const [, sky, ann, bo] = added.members.map((row: { id: string }) => row.id);
       // Sky: a company email first, equipment later. Ann: equipment only.
       const email = (await ask(sky, { items: ['COMPANY_EMAIL'] }).expect(201)).body;
       const { version } = (await setup(email.id)).request;
       await agents.it.patch(`/api/it/onboarding/${email.id}/contact`).set(headers).send({ version, workPhoneVerified: false, companyEmail: 'sky.work@example.test' }).expect(200);
       await task(email.id, 'GOOGLE_WORKSPACE', 'COMPLETED');
+      // IT can't record Sky's company email on Bo's setup: it belongs to someone here now.
+      const boEmail = (await ask(bo, { items: ['COMPANY_EMAIL'] }).expect(201)).body;
+      const boVersion = (await setup(boEmail.id)).request.version;
+      expect((await agents.it.patch(`/api/it/onboarding/${boEmail.id}/contact`).set(headers).send({ version: boVersion, workPhoneVerified: false, companyEmail: 'Sky.Work@example.test' }).expect(409)).body.message).toMatch(/already has this company email/);
+      await agents.it.patch(`/api/it/onboarding/${boEmail.id}/contact`).set(headers).send({ version: boVersion, workPhoneVerified: false, companyEmail: 'bo.work@example.test' }).expect(200);
       const gear = (await ask(sky, { items: ['EQUIPMENT'] }).expect(201)).body;
       await task(gear.id, 'EQUIPMENT', 'COMPLETED');
       // A file row naming someone else with Sky's company email asks whether they share it (section 35). IT recorded it, so it can't be moved.

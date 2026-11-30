@@ -16,6 +16,7 @@ import { Role, User, UserStatus } from '../users/user.entity';
 import { ItContactDto, ItQueueDto, ItTasksDto, RemovalTaskDto, TaskUpdateDto } from './it.dto';
 import { FORWARDING_NOT_DELETED } from './removal';
 import { accountOwners, formerOwners, previousOwnerConflict, sharedKey } from '../dispatch/shared-accounts';
+import { checkEmailFree } from '../company-accounts/accounts';
 import { usDay } from '../safety/screening-rules';
 import { NotificationsService } from '../updates/notifications.service';
 import { ItLeaveActivity, ItLeaveRequest, ItLeaveTask, LEAVE_CHECKLIST, leaveTaskDone } from './it.entity';
@@ -164,6 +165,9 @@ export class ItService {
    const confirmedPrevious:string[]=[];
    for(const [field,kind,value,before,label] of [['companyEmail','EMAIL',companyEmail,request.companyEmail,'company email'],['ringCentralNumber','RINGCENTRAL',assigned,request.assignedRingCentralPhoneNumber,'RingCentral number']] as const){
     if(!value||sharedKey(kind,value)===sharedKey(kind,before??''))continue;
+    // A company email belongs to one person: refused when someone here now holds it (their record, a setup or an account at
+    // another company), as Edit recorded details and accounts at other companies refuse it.
+    if(kind==='EMAIL'&&owner)await checkEmailFree(em,value,owner.id);
     // Only while nobody here holds it now: someone here (them included, through a hand-over) owning it isn’t this question.
     if((await accountOwners(em,kind,value)).length)continue;
     const [former]=await formerOwners(em,kind,value,owner?.id??null);
