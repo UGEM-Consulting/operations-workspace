@@ -39,37 +39,47 @@ const OUTCOMES = ['PENDING', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED'] as const;
 export function ItAccountRequestView({ initial }: { initial: AccountRequestDetail }) {
   const toast = useToast(), router = useRouter();
   const [data, setData] = useState(initial), [pending, setPending] = useState<'refresh' | 'task' | 'contact' | null>(null);
-  const [editing, setEditing] = useState<AccountRequestDetail['tasks'][number] | null>(null), [status, setStatus] = useState('PENDING'), [emailDone, setEmailDone] = useState<EmailDone | ''>(''), [error, setError] = useState(''), [contactError, setContactError] = useState('');
+  const [editing, setEditing] = useState<AccountRequestDetail['tasks'][number] | null>(null), [status, setStatus] = useState('PENDING'), [emailDone, setEmailDone] = useState<EmailDone | ''>(''), [error, setError] = useState('');
+  // A move's New tasks take their account in the task itself, as the setup checklist does: completing one needs it.
+  const [account, setAccount] = useState(''), [extension, setExtension] = useState('');
   const { request, tasks } = data, profile = request.profile, closed = !!request.completedAt || !!request.cancelledAt, busy = !!pending, move = request.kind === 'MOVE';
   const completed = tasks.filter(task => task.status === 'COMPLETED').length;
   // Closing an email records what IT did with it (section 40), starting at what was asked; an older API doesn't ask.
   const needsEmailDone = editing?.key === 'CLOSE_EMAIL' && request.emailAction !== undefined;
   const closedEmail = profile.close.find(item => item.label === 'Company email')?.value;
+  const field = editing?.key === 'NEW_EMAIL' ? { label: 'New company email', prompt: 'new company email', type: 'email', max: 254, recorded: request.newCompanyEmail ?? '' }
+    : editing?.key === 'NEW_NUMBER' ? { label: 'New RingCentral number', prompt: 'new RingCentral number', type: 'tel', max: 40, recorded: request.newRingCentralNumber ?? '' } : null;
+  // Without its account, a New task can't be marked completed (the API refuses it); the status it has stays offered.
+  const statusOptions = OUTCOMES.filter(value => value !== 'COMPLETED' || !field || !!account.trim() || editing?.status === 'COMPLETED');
+  function open(task: AccountRequestDetail['tasks'][number]) {
+    setEditing(task); setStatus(task.status); setEmailDone(startDone(request.emailDone, request.emailAction, request.emailAfter === 'FORWARD')); setError('');
+    setAccount(task.key === 'NEW_EMAIL' ? request.newCompanyEmail ?? '' : task.key === 'NEW_NUMBER' ? request.newRingCentralNumber ?? '' : ''); setExtension(request.newRingCentralExtension ?? '');
+  }
   async function refresh() { setPending('refresh'); try { setData(await readApi<AccountRequestDetail>(`it/accounts/${request.id}`)); } catch (failure) { toast({ tone: 'danger', title: 'Not refreshed', description: errorMessage(failure, 'Unable to refresh.') }); } finally { setPending(null); } }
   async function update(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!editing || busy) return;
     const notes = String(new FormData(event.currentTarget).get('notes') ?? '');
     if (status === 'BLOCKED' && !notes.trim()) { setError('Describe what is blocking this task.'); return; }
     if (needsEmailDone && status === 'COMPLETED' && !emailDone) { setError('Choose what you did with the email.'); return; }
+    if (field && status === 'COMPLETED' && !account.trim()) { setError(`Enter the ${field.prompt} first.`); return; }
+    const accountChanged = !!field && (account.trim() !== field.recorded || (editing.key === 'NEW_NUMBER' && extension.trim() !== (request.newRingCentralExtension ?? '')));
+    const taskChanged = status !== editing.status || notes !== editing.notes;
     setPending('task'); setError('');
     try {
-      const updated = await mutate<AccountRequestDetail>(`it/accounts/${request.id}/tasks/${editing.key}`, 'PATCH', { version: request.version, status, notes, ...(needsEmailDone && emailDone ? { emailDone } : {}) });
-      setData(updated); setEditing(null); if (updated.request.completedAt) router.refresh();
-      toast(updated.request.completedAt ? { title: 'Finished', description: `${request.managerName ?? 'The manager'} has been notified.` } : { title: 'Checklist task updated' });
+      // The account first, then the task with the version it returns, so completing sees what was just recorded.
+      let current = data;
+      if (accountChanged) current = await mutate<AccountRequestDetail>(`it/accounts/${request.id}/contact`, 'PATCH', { version: current.request.version,
+        ...(editing.key === 'NEW_EMAIL' ? { companyEmail: account.trim() } : { ringCentralNumber: account.trim(), ringCentralExtension: extension.trim() }) });
+      if (taskChanged || !accountChanged) current = await mutate<AccountRequestDetail>(`it/accounts/${request.id}/tasks/${editing.key}`, 'PATCH', { version: current.request.version, status, notes, ...(needsEmailDone && emailDone ? { emailDone } : {}) });
+      setData(current); setEditing(null); if (current.request.completedAt) router.refresh();
+      toast(current.request.completedAt ? { title: 'Finished', description: `${request.managerName ?? 'The manager'} has been notified.` } : { title: accountChanged && !taskChanged ? `${field!.label} saved` : 'Checklist task updated' });
     } catch (failure) { setError(errorMessage(failure, 'Unable to update. Your entries have been kept.')); } finally { setPending(null); }
-  }
-  async function record(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (busy) return;
-    const form = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
-    setPending('contact'); setContactError('');
-    try { setData(await mutate<AccountRequestDetail>(`it/accounts/${request.id}/contact`, 'PATCH', { version: request.version, ...form })); toast({ title: 'New accounts saved' }); }
-    catch (failure) { setContactError(errorMessage(failure, 'Unable to save. Your entries have been kept.')); } finally { setPending(null); }
   }
   const items = tasks.map((task): ChecklistItem => ({ id: task.key, title: task.label, status: task.status as ChecklistItem['status'], note: task.notes || undefined,
     description: task.key === 'CLOSE_EMAIL' && request.emailAction && closedEmail ? emailStepText(closedEmail, request.emailAction, request.emailAfter === 'FORWARD', request.forwardToName)
       : task.key === 'CLOSE_EMAIL' && request.emailAfter === 'FORWARD' ? `${task.description} Forward new email to ${request.forwardToName ?? 'the manager'} for 30 days.` : task.description,
     meta: task.status !== 'PENDING' && <>Updated <LocalTime iso={task.updatedAt} /></>,
-    action: !closed && <Button variant="outline" size="sm" disabled={busy} onClick={() => { setEditing(task); setStatus(task.status); setEmailDone(startDone(request.emailDone, request.emailAction, request.emailAfter === 'FORWARD')); setError(''); }}>Update<span className="sr-only">: {task.label}</span></Button> }));
+    action: !closed && <Button variant="outline" size="sm" disabled={busy} onClick={() => open(task)}>Update<span className="sr-only">: {task.label}</span></Button> }));
   const title = move ? `New accounts for ${profile.displayName}` : `Close ${profile.displayName}’s ${profile.fromMc ?? ''} account`.replace('  ', ' ');
   return <div className="space-y-6">
     <PageCrumb label={profile.displayName} />
@@ -90,20 +100,21 @@ export function ItAccountRequestView({ initial }: { initial: AccountRequestDetai
       <div className="min-w-0 space-y-6 xl:sticky xl:top-20">
         {profile.close.length > 0 && <Card><CardHeader title="Close" /><CardBody><DescriptionList layout="rows" items={profile.close.map(item => ({ label: item.label, value: <span className="break-all">{item.value}</span> }))} /></CardBody></Card>}
         {profile.keep.length > 0 && <Card><CardHeader title="Keep" description="Still signs in to a load board, so it stays open." /><CardBody><DescriptionList layout="rows" items={profile.keep.map(item => ({ label: item.reason, value: <span className="break-all">{item.value}</span> }))} /></CardBody></Card>}
-        {move && <Card><CardHeader title={`New at ${profile.toMc}`} description="Record them here before completing their tasks." />
-          <CardBody><form onSubmit={record} className="space-y-4"><fieldset disabled={busy || closed} className="min-w-0 space-y-4">
-            <Input label="Company email" name="companyEmail" type="email" optional maxLength={254} defaultValue={request.newCompanyEmail ?? ''} width="full" />
-            <Input label="RingCentral number" name="ringCentralNumber" type="tel" optional maxLength={40} defaultValue={request.newRingCentralNumber ?? ''} width="full" />
-            <Input label="Extension" name="ringCentralExtension" optional inputMode="numeric" maxLength={6} defaultValue={request.newRingCentralExtension ?? ''} width="sm" />
-            <Notice message={contactError} error />
-            {!closed && <Button type="submit" variant="outline">{pending === 'contact' ? 'Saving…' : 'Save new accounts'}</Button>}
-          </fieldset></form></CardBody></Card>}
+        {move && <Card><CardHeader title={`New at ${profile.toMc}`} description="Recorded in their New tasks." />
+          <CardBody><DescriptionList layout="rows" items={[
+            { label: 'Company email', value: request.newCompanyEmail ? <span className="break-all">{request.newCompanyEmail}</span> : null, emptyLabel: 'Set in the New company email task' },
+            { label: 'RingCentral number', value: request.newRingCentralNumber ? `${request.newRingCentralNumber}${request.newRingCentralExtension ? ` · ext. ${request.newRingCentralExtension}` : ''}` : null, emptyLabel: 'Set in the New RingCentral number task' }]} /></CardBody></Card>}
         <p className="text-xs leading-5 text-muted-foreground">Checklist updates are manual records; they don’t change accounts for you. Don’t put passwords in notes.</p>
       </div>
     </div>
     {editing && <Dialog open onClose={() => setEditing(null)} title={`Update ${editing.label}`} description="Record the outcome of your manual work." busy={pending === 'task'} actions={<Button form="it-account-editor" type="submit">{pending === 'task' ? 'Saving…' : 'Save task'}</Button>}>
       <form id="it-account-editor" onSubmit={update} className="space-y-4">
-        <Select label="Status" name="status" value={status} onChange={event => setStatus(event.target.value)} width="sm" options={OUTCOMES.map(value => ({ value, label: statusLabel(value) }))} />
+        {field && <Input label={field.label} name="account" type={field.type} optional={status !== 'COMPLETED'} maxLength={field.max} value={account} autoComplete="off" width="md"
+          onChange={event => { setAccount(event.target.value); if (!event.target.value.trim() && status === 'COMPLETED' && editing.status !== 'COMPLETED') setStatus('IN_PROGRESS'); }}
+          hint={`At ${profile.toMc ?? 'the new MC'}. It becomes their main ${editing.key === 'NEW_EMAIL' ? 'email' : 'number'} once this checklist is finished.`} />}
+        {editing.key === 'NEW_NUMBER' && <Input label="Extension" name="extension" optional inputMode="numeric" pattern="[0-9]{1,6}" maxLength={6} value={extension} onChange={event => setExtension(event.target.value)} autoComplete="off" width="sm" hint="Digits only." />}
+        <Select label="Status" name="status" value={status} onChange={event => setStatus(event.target.value)} width="sm" options={statusOptions.map(value => ({ value, label: statusLabel(value) }))}
+          hint={field && !account.trim() ? `Enter the ${field.prompt} to mark it completed.` : undefined} />
         {needsEmailDone && request.emailAction && <RadioGroup name="emailDone" label="What you did with the email" value={emailDone} onChange={value => setEmailDone(value as EmailDone)} options={emailDoneOptions(request.emailAfter === 'FORWARD')}
           hint={`${request.managerName ?? 'The manager'} chose ${actionWord(request.emailAction)}. Needed to mark the task completed.`} />}
         <Textarea label="Notes" name="notes" optional defaultValue={editing.notes} rows={3} hint="Never passwords." />
