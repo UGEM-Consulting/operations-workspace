@@ -41,6 +41,14 @@ const near = (a: Date | string | null, b: Date | string | null, ms = 2000) => !!
 const kindWords = (kind: string) => kind === 'EMAIL' ? 'company email' : 'RingCentral number';
 const list = (words: string[]) => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 const sentence = (words: string[]) => { const text = words.join(', '); return text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}.` : null; };
+/**
+ * Section 44: an email or number IT confirmed is theirs now. Worded neutrally, because the one who had it may still work here
+ * (a value retired at a rehire, or a closed account at another company).
+ */
+const previousOwnerNote = (m: Record<string, unknown>) => {
+ const confirmed = (Array.isArray(m.previousOwnerConfirmed) ? m.previousOwnerConfirmed as string[] : []).map(field => FIELD_WORDS[field] ?? field);
+ return confirmed.length ? `IT confirmed the ${confirmed.join(' and ')} that was someone else’s is theirs now.` : null;
+};
 
 // Field names on recorded-details changes and corrections.
 const FIELD_WORDS: Record<string, string> = { companyEmail: 'company email', ringCentralNumber: 'RingCentral number', ringCentralExtension: 'extension', personalEmail: 'personal email', personalPhone: 'personal phone',
@@ -48,6 +56,7 @@ const FIELD_WORDS: Record<string, string> = { companyEmail: 'company email', rin
  leftReason: 'reason for leaving', otherNames: 'other names', companyAccount: 'an account at another company', seats: 'load board seats', sharedEmail: 'shared company email', sharedNumber: 'shared RingCentral number',
  legalFirstName: 'legal first name', legalLastName: 'legal last name', preferredAmericanFirstName: 'American first name', preferredAmericanLastName: 'American last name', firstName: 'first name', lastName: 'last name',
  nameUsed: 'name used there', note: 'note', position: 'position there' };
+const NAME_WITH: Record<string, string> = { MOVE: ', with the move to another MC', REHIRE: ', with the rehire', REASSIGN: ', with the change of who they assist' };
 const words = (fields: string[]) => fields.map(field => FIELD_WORDS[field] ?? field);
 // Onboarding steps worth reading; sends, failures and drafts stay out, and IT's own entries come from its requests.
 const ACTIVITY: Record<string, string | null> = { INVITATION_CREATED: 'Invitation created', INVITATION_CLAIMED: 'Invitation opened', APPLICANT_VERIFIED: 'Email verified', APPLICATION_SUBMITTED: 'Application sent',
@@ -110,7 +119,8 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
    FROM member_leaves l LEFT JOIN users r ON r.id = l."recordedBy" LEFT JOIN users e ON e.id = l."endedBy" WHERE l."memberId" = $1`),
   q(`SELECT q.id, q.kind, q."createdAt", q."completedAt", q."cancelledAt" FROM it_leave_requests q WHERE q."memberId" = $1`),
   q(`SELECT c.id, c.kind, c."createdAt", c."removedAt", ${actor('a')} AS by, ${actor('r')} AS "removedBy" FROM member_contacts c LEFT JOIN users a ON a.id = c."addedBy" LEFT JOIN users r ON r.id = c."removedBy" WHERE c."memberId" = $1`),
-  q(`SELECT c.id, c.changes, c.reason, c."createdAt", ${actor('u')} AS by FROM member_detail_corrections c LEFT JOIN users u ON u.id = c."actorId" WHERE c."memberId" = $1`),
+  q(`SELECT c.id, c.changes, c.reason, c.kind, c.context, c."createdAt",
+   (SELECT (e.metadata->>'kept')::boolean FROM dispatch_events e WHERE e."memberId" = c."memberId" AND e.event = 'DETAILS_CORRECTED' AND e."createdAt" = c."createdAt" AND e.metadata ? 'kept' LIMIT 1) AS kept, ${actor('u')} AS by FROM member_detail_corrections c LEFT JOIN users u ON u.id = c."actorId" WHERE c."memberId" = $1`),
   q(`SELECT s.id, s."startedOn"::text AS "startedOn", s."previousOn"::text AS "previousOn", s.reason, s."createdAt", ${actor('u')} AS by,
     (SELECT (e.metadata->>'periodMoved')::boolean FROM dispatch_events e WHERE e."memberId" = s."memberId" AND e.event = 'START_DATE_RECORDED' AND abs(extract(epoch FROM e."createdAt" - s."createdAt")) < 5 LIMIT 1) AS "periodMoved"
    FROM member_start_date_changes s LEFT JOIN users u ON u.id = s."actorId" WHERE s."memberId" = $1`),
@@ -209,7 +219,13 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
   add(`contact-${row.id}`, row.createdAt, 'DETAILS', row.kind === 'EMAIL' ? 'mail' : 'phone', `${what} added`, row.by);
   if (row.removedAt) add(`contact-removed-${row.id}`, row.removedAt, 'DETAILS', row.kind === 'EMAIL' ? 'mail' : 'phone', `${what} removed`, row.removedBy);
  }
- for (const row of corrections) add(`correction-${row.id}`, row.createdAt, 'DETAILS', 'pen-line', `Details corrected: ${list(words((row.changes ?? []).map((change: Row) => change.field)))}`, row.by, row.reason ?? null);
+ for (const row of corrections) {
+  // A name change (section 45) names what it came with and, for a new name, that the earlier one is kept; never the names.
+  if (row.kind === 'NEW_NAME') add(`correction-${row.id}`, row.createdAt, 'DETAILS', 'pen-line', `Name changed${NAME_WITH[row.context] ?? ''}`, row.by,
+   `${row.reason && row.context !== 'REHIRE' ? `${row.reason}${/[.!?]$/.test(row.reason) ? '' : '.'} ` : ''}${row.kept === false ? 'The earlier name was already listed as an other name.' : 'The earlier name is kept as an other name.'}`);
+  else if (row.kind === 'NAME_FIX') add(`correction-${row.id}`, row.createdAt, 'DETAILS', 'pen-line', 'Name corrected (a mistake)', row.by, row.reason ?? null);
+  else add(`correction-${row.id}`, row.createdAt, 'DETAILS', 'pen-line', `Details corrected: ${list(words((row.changes ?? []).map((change: Row) => change.field)))}`, row.by, row.reason ?? null);
+ }
  for (const row of startDates) add(`start-${row.id}`, row.createdAt, 'DETAILS', 'calendar', `Start date ${row.previousOn ? 'corrected' : 'added'}: ${day(row.startedOn)}${row.periodMoved ? '. The first MC and team period moved with it' : ''}`, row.by, row.reason ?? null);
  const seenScan = new Set<string>(), seenPhoto = new Set<string>();
  for (const row of scans) { add(`scan-${row.id}`, row.createdAt, 'DETAILS', 'file-text', `${row.kind} paper scan ${seenScan.has(row.kind) ? 'replaced' : 'added'} (${row.pageCount} ${row.pageCount === 1 ? 'page' : 'pages'})`, row.by); seenScan.add(row.kind); }
@@ -217,11 +233,17 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
  for (const row of activity) { const title = activityTitle(row.event); if (title) add(`activity-${row.id}`, row.createdAt, 'DETAILS', 'user-check', title, row.by); }
 
  // Accounts: other companies, load board seats, shared email or number.
+ // IT's confirmation of a value someone else had (section 44) shows on the account's own entry, not as a second one.
+ const confirmedOn = new Map<string, string>();
+ for (const row of events as { event: string; metadata: Record<string, unknown> }[]) {
+  const note = row.event === 'EXISTING_UPDATED' && typeof row.metadata?.accountId === 'string' ? previousOwnerNote(row.metadata) : null;
+  if (note) confirmedOn.set(row.metadata.accountId as string, note);
+ }
  for (const row of accounts) {
   const what = [row.email ? 'company email' : null, row.number ? 'RingCentral number' : null].filter(Boolean) as string[];
   const createdClosed = row.status === 'CLOSED' && near(row.closedAt, row.createdAt, 5000);
   add(`account-${row.id}`, row.createdAt, 'ACCOUNTS', 'building-2', `Account at ${row.company} added: ${list(what)}${createdClosed ? ' (closed)' : row.status === 'KEPT_FOR_LOAD_BOARDS' ? ' (kept for load boards)' : ''}`,
-   row.sourceName ? `From ${row.sourceName}` : row.by);
+   row.sourceName ? `From ${row.sourceName}` : row.by, confirmedOn.get(row.id) ?? null);
   if (row.closedAt && !createdClosed) addDay(`account-closed-${row.id}`, row.closedAt, 'ACCOUNTS', 'building-2', `Account at ${row.company} closed`, row.closedBy);
  }
  seats.forEach(row => {
@@ -324,8 +346,10 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
    case 'EXISTING_UPDATED': {
     const count = m.otherNames, fields = (m.fields ?? []) as string[];
     const said = fields.map(field => field === 'otherNames' && count ? `${count} other ${count === 1 ? 'name' : 'names'}` : FIELD_WORDS[field] ?? field);
+    // One made with an account at another company is shown on that account's entry.
+    if (m.accountId) break;
     const title = m.reason === 'team-lead-sign-in' ? 'Company email recorded for their team lead sign-in' : m.from === 'file' ? (m.source ? `Details added from ${m.source}` : 'Details added from a file') : 'Recorded details changed';
-    add(id, at, 'DETAILS', 'pen-line', title, row.by, sentence(said)); break;
+    add(id, at, 'DETAILS', 'pen-line', title, row.by, [sentence(said), previousOwnerNote(m)].filter(Boolean).join(' ') || null); break;
    }
    case 'NAMES_CHANGED': add(id, at, 'DETAILS', 'pen-line', 'Names changed', row.by); break;
    case 'LEFT_DAY_RECORDED': add(id, at, 'AWAY', 'calendar', 'Last day added', row.by, m.reasonChanged ? 'With the reason they left.' : null); break;
@@ -346,7 +370,7 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
     const reopened = m.status && m.status !== 'CLOSED';
     if (!said.length && !reopened) break;
     const on = `Account at ${row.company ?? 'another company'}`;
-    add(id, at, 'ACCOUNTS', 'building-2', reopened && !said.length ? `${on} opened again` : `${on} changed: ${list(said)}${reopened ? ', opened again' : ''}`, row.by); break;
+    add(id, at, 'ACCOUNTS', 'building-2', reopened && !said.length ? `${on} opened again` : `${on} changed: ${list(said)}${reopened ? ', opened again' : ''}`, row.by, previousOwnerNote(m)); break;
    }
    case 'ACCOUNT_MOVED': add(id, at, 'ACCOUNTS', 'users', `Their ${list(((m.fields ?? []) as string[]).map(field => FIELD_WORDS[field] ?? field))} moved to ${row.toPerson ?? 'the right record'}`, row.by, m.stillUses ? 'They still use it.' : null); break;
    case 'ACCOUNTS_HANDED_OVER': add(id, at, 'ACCOUNTS', 'users', `Their ${list(((m.kinds ?? []) as string[]).map(kindWords))} handed over to ${row.toPerson ?? 'someone using it'}`, row.by); break;

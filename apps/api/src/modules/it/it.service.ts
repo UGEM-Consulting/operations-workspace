@@ -15,10 +15,13 @@ import { photoFor } from '../documents/requirements';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { ItContactDto, ItQueueDto, ItTasksDto, RemovalTaskDto, TaskUpdateDto } from './it.dto';
 import { FORWARDING_NOT_DELETED } from './removal';
+import { accountOwners, formerOwners, previousOwnerConflict, sharedKey } from '../dispatch/shared-accounts';
+import { checkEmailFree } from '../company-accounts/accounts';
 import { usDay } from '../safety/screening-rules';
 import { NotificationsService } from '../updates/notifications.service';
 import { ItLeaveActivity, ItLeaveRequest, ItLeaveTask, LEAVE_CHECKLIST, leaveTaskDone } from './it.entity';
 import { memberSetup, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
+import { nameBefore } from '../dispatch/corrections';
 import { handedOver, IT_CHECKLIST, isOptionalTask, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, itStatus, itStatusSql, PortalNotification, REMOVAL_CHECKLIST, RINGCENTRAL_OFF, removalScheduled, removalTaskDone, taskDone } from './it.entity';
 
 const statusSql=itStatusSql('r');
@@ -100,7 +103,9 @@ export class ItService {
   // IT sees only whether a profile photo (the plain selfie) exists; never the ID selfie.
   const application=await approvedApplication(em,request);
   const profilePhoto=!!application&&!!await photoFor(em,application.id,'SELFIE',application.submittedAt);
-  return {request:{...request,status:itStatus(request,tasks),profilePhoto,requestedByName:(loaded.raw[0]?.asker as string|null|undefined)??null},tasks:IT_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);// Someone coming back (section 41): a task that restores an old account says so.
+  // A new name given with this rehire (section 45): the name before, from the name change made in the same transaction as the setup.
+  const [former]:{changes:{field:string;from:string|null}[]}[]=request.memberId?await em.query(`SELECT c.changes FROM member_detail_corrections c JOIN it_onboarding_requests r ON r.id = $1 AND r."memberId" = c."memberId" AND r."createdAt" = c."createdAt" WHERE c.kind = 'NEW_NAME' LIMIT 1`,[request.id]):[];
+  return {request:{...request,status:itStatus(request,tasks),profilePhoto,formerName:former?nameBefore(former.changes):null,requestedByName:(loaded.raw[0]?.asker as string|null|undefined)??null},tasks:IT_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);// Someone coming back (section 41): a task that restores an old account says so.
    return task?[{...task,label:template.label,description:request.restoreKeys?.includes(template.key)?(unclosed(template.key)?RESTORE_UNCLOSED[template.key]:RESTORE_TASKS[template.key]):template.description,optional:!!template.optional}]:[];}),activity};
  }
   // Every required task must exist on a new dispatcher's setup. An optional task added later is missing only on requests created
@@ -153,6 +158,22 @@ export class ItService {
    if(ringCentral?.status==='COMPLETED'&&!assigned)throw new BadRequestException('A completed RingCentral task requires an assigned number.');
    const workspace=await em.getRepository(ItOnboardingTask).findOneBy({requestId:id,key:'GOOGLE_WORKSPACE'});
    if(workspace?.status==='COMPLETED'&&!companyEmail)throw new BadRequestException('A completed Google Workspace task requires the company email.');
+   // Section 44: a new email or number that was someone's who left (or retired, or closed) needs IT's confirmation it's theirs now.
+   const [owner]=await em.query(`SELECT id FROM dispatch_members WHERE id = $1 OR "applicationId" = $2 LIMIT 1`,[request.memberId,request.applicationId]) as {id:string}[];
+   const shownName=(request.profile as {proposedDisplayName?:string|null;displayName?:string|null}).proposedDisplayName??(request.profile as {displayName?:string|null}).displayName;
+   const firstName=shownName?.trim().split(' ')[0]||null;
+   const confirmedPrevious:string[]=[];
+   for(const [field,kind,value,before,label] of [['companyEmail','EMAIL',companyEmail,request.companyEmail,'company email'],['ringCentralNumber','RINGCENTRAL',assigned,request.assignedRingCentralPhoneNumber,'RingCentral number']] as const){
+    if(!value||sharedKey(kind,value)===sharedKey(kind,before??''))continue;
+    // A company email belongs to one person: refused when someone here now holds it (their record, a setup or an account at
+    // another company), as Edit recorded details and accounts at other companies refuse it.
+    if(kind==='EMAIL'&&owner)await checkEmailFree(em,value,owner.id);
+    // Only while nobody here holds it now: someone here (them included, through a hand-over) owning it isn’t this question.
+    if((await accountOwners(em,kind,value)).length)continue;
+    const [former]=await formerOwners(em,kind,value,owner?.id??null);
+    if(former&&!input.previousOwnerConfirmed)throw previousOwnerConflict(label,former,firstName);
+    if(former)confirmedPrevious.push(field);
+   }
    const wasVerified=!!request.workPhoneVerifiedAt;
    if(input.workPhoneVerified&&!wasVerified){request.workPhoneVerifiedAt=new Date();request.workPhoneVerifiedBy=user.id;}
    if(!input.workPhoneVerified){request.workPhoneVerifiedAt=null;request.workPhoneVerifiedBy=null;}
@@ -163,7 +184,7 @@ export class ItService {
    request.version+=1;await em.save(request);
    // A load board sign-in IT records becomes a seat until IT moves it to its real account (section 33).
    if(input.datEmail!==undefined||input.truckstopEmail!==undefined){const [member]=await em.query(`SELECT id FROM dispatch_members WHERE id = $1 OR "applicationId" = $2 LIMIT 1`,[request.memberId,request.applicationId]);if(member)await syncRecordedSeats(em,member.id,user.id);}
-   await em.getRepository(ItOnboardingActivity).save({requestId:id,actorId:user.id,event:'CONTACT_VERIFICATION_UPDATED',metadata:{workPhoneVerified:input.workPhoneVerified,assignedNumberRecorded:!!assigned,companyEmailRecorded:!!companyEmail,extensionRecorded:!!request.ringCentralExtension,datRecorded:!!request.datEmail,truckstopRecorded:!!request.truckstopEmail}});
+   await em.getRepository(ItOnboardingActivity).save({requestId:id,actorId:user.id,event:'CONTACT_VERIFICATION_UPDATED',metadata:{workPhoneVerified:input.workPhoneVerified,assignedNumberRecorded:!!assigned,companyEmailRecorded:!!companyEmail,extensionRecorded:!!request.ringCentralExtension,datRecorded:!!request.datEmail,truckstopRecorded:!!request.truckstopEmail,...(confirmedPrevious.length?{previousOwnerConfirmed:confirmedPrevious}:{})}});
    return this.detail(em,request);
   });
  }
@@ -355,5 +376,12 @@ export class ItService {
   await onboardingLimit(this.db,'notification-read:'+user.id,60,60);
   const notification=await this.db.getRepository(PortalNotification).findOneBy({id,recipientId:user.id});if(!notification)throw new NotFoundException();
   if(!notification.readAt)await this.db.getRepository(PortalNotification).update(id,{readAt:new Date()});return {read:true};
+ }
+ /** Mark all as read (section 44): only the person's own unread notices; nothing else changes. Says how many. */
+ async readAllNotifications(user:User){
+  if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER].includes(user.role))throw new ForbiddenException();
+  await onboardingLimit(this.db,'notification-read-all:'+user.id,20,60);
+  const result=await this.db.getRepository(PortalNotification).update({recipientId:user.id,readAt:IsNull()},{readAt:new Date()});
+  return {marked:result.affected??0};
  }
 }

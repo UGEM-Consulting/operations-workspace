@@ -11,7 +11,7 @@ import { CopyButton } from '@/components/ui/copy-button';
 import { DescriptionList } from '@/components/ui/description-list';
 import { Dialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/feedback';
-import { Input, Textarea } from '@/components/ui/field';
+import { Input } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
@@ -24,7 +24,7 @@ import { useLeaveGuard } from '@/components/shell-context';
 import { middayIso } from '@/lib/navigation';
 import { PaperScanActions } from './paper-scan';
 import { SignIn } from './sign-in';
-import { OwnValue, SharedValue, ShareQuestion, useAccountOwners, usedOf, usersOf } from './shared-accounts';
+import { OwnValue, PreviousOwnerWarning, SharedValue, ShareQuestion, useAccountOwners, usedOf, usersOf } from './shared-accounts';
 import { signInItems } from './sign-in-status';
 import { assists, supportName, underMc, type MemberProfile, type PaperworkList, type PaperworkRow } from './types';
 
@@ -164,17 +164,13 @@ export function ExistingPaperworkCard({ member }: { member: MemberProfile }) {
 }
 
 /** Accounts recorded by a manager, shown in the rail, with the way to correct everything they recorded. Once their application has a Telegram answer, that's the one shown, so it isn't offered here. */
-export function ExistingAccountsCard({ member, open, admin = false, editing: shown, onEditing }: { member: MemberProfile; open: boolean; admin?: boolean;
+export function ExistingAccountsCard({ member, open, editing: shown, onEditing }: { member: MemberProfile; open: boolean; admin?: boolean;
   /** Opened from More actions on the page of someone who left (LeftRecordMenuScreen). */ editing?: boolean; onEditing?: (open: boolean) => void }) {
   const router = useRouter(), toast = useToast(), existing = member.existing!;
   const [own, setOwn] = useState(false), editing = shown ?? own, setEditing = onEditing ?? setOwn, [busy, setBusy] = useState(false), [error, setError] = useState('');
   // Someone who left (LeftEditRecordedScreen): accounts and contact only. IT isn't asked by this, and their paperwork is closed.
   const gone = member.status === 'LEFT';
-  // An administrator may correct the name of someone with no application (CorrectNameByHandScreen); a reason is needed when it changes.
-  const nameEditable = admin && !member.details, [names, setNames] = useState({ firstName: member.firstName, lastName: member.lastName });
-  const renamed = nameEditable && (names.firstName.trim() !== member.firstName || names.lastName.trim() !== member.lastName);
-  // The record's version once the name is saved, so a retry after the other details failed doesn't send the name again.
-  const [renamedVersion, setRenamedVersion] = useState<number | null>(null);
+  // Their name changes with Change name in More actions (section 45), for everyone; this form keeps to what a manager recorded.
   // Someone else's email or number (section 35): the one they share now shows in the field; typing another person's asks first.
   const sharedEmail = usedOf(member, 'EMAIL'), sharedNumber = usedOf(member, 'RINGCENTRAL');
   const [typed, setTyped] = useState({ companyEmail: existing.companyEmail ?? sharedEmail?.value ?? '', ringCentralNumber: existing.ringCentralNumber ?? sharedNumber?.value ?? '' });
@@ -185,17 +181,25 @@ export function ExistingAccountsCard({ member, open, admin = false, editing: sho
   const removing = member.removal ? !member.removal.completedAt : !!member.notice;
   const firstEmail = removing && !existing.companyEmail && !member.accounts?.companyEmail && !!typed.companyEmail.trim() && !emailOwner;
   const [emailChoice, setEmailChoice] = useState<EmailChoice>({ action: 'ARCHIVE', forward: false });
+  // Section 44: a new email or number that was someone's who left needs IT's confirmation (their own value sent back isn't asked about).
+  // Nor one they use or were handed already (the API keeps it as it is). Numbers compare by their digits.
+  const keyOf = (number: boolean, value: string | null | undefined) => number ? (value ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '') : (value ?? '').trim().toLowerCase();
+  const changedFrom = (number: boolean, value: string, ...kept: (string | null | undefined)[]) => !!value.trim() && !kept.some(item => !!item && keyOf(number, item) === keyOf(number, value));
+  const emailFormer = changedFrom(false, typed.companyEmail, existing.companyEmail, sharedEmail?.value) ? owners.former.companyEmail[0] ?? null : null;
+  const numberFormer = changedFrom(true, typed.ringCentralNumber, existing.ringCentralNumber, sharedNumber?.value) ? owners.former.ringCentralNumber[0] ?? null : null;
+  // The tick belongs to the values it was given for: changing either one asks again.
+  const formerKey = `${emailFormer ? typed.companyEmail.trim().toLowerCase() : ''}|${numberFormer ? typed.ringCentralNumber.trim() : ''}`;
+  const [confirmedFor, setConfirmedFor] = useState<string | null>(null), formerConfirmed = confirmedFor === formerKey;
+  const setFormerConfirmed = (value: boolean) => setConfirmedFor(value ? formerKey : null);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy) return;
-    const { firstName, lastName, nameReason, ...data } = Object.fromEntries([...new FormData(event.currentTarget).entries()].filter(([field]) => !['shareAnswer', 'emailAction', 'forward'].includes(field))) as Record<string, string>;
+    const data = Object.fromEntries([...new FormData(event.currentTarget).entries()].filter(([field]) => !['shareAnswer', 'emailAction', 'forward'].includes(field))) as Record<string, string>;
     if ((emailOwner || numberOwner) && shareAnswer !== 'yes') { setError(shareAnswer === 'no' ? 'Change the email or number that’s someone else’s.' : `Say whether ${member.firstName} uses it too.`); return; }
+    if ((emailFormer || numberFormer) && !formerConfirmed) { setError(`Check with IT, then tick that it’s ${member.firstName}’s now, or change it.`); return; }
     setBusy(true); setError('');
     try {
-      let version = renamedVersion ?? member.version, nameSaved = renamedVersion !== null;
-      if (renamed && !nameSaved) { version = (await mutate<{ version: number }>(`dispatch/members/${member.id}/correct`, 'POST', { version, reason: nameReason, ...(firstName.trim() !== member.firstName ? { firstName } : {}), ...(lastName.trim() !== member.lastName ? { lastName } : {}) }))!.version; setRenamedVersion(version); nameSaved = true; }
-      try { await mutate(`dispatch/members/${member.id}/existing`, 'PATCH', { version, ...data, ...(emailOwner ? { shareCompanyEmail: true } : {}), ...(numberOwner ? { shareRingCentral: true } : {}), ...(firstEmail ? { emailAction: emailChoice.action, emailAfter: emailChoice.forward ? 'FORWARD' : 'SUSPEND' } : {}) }); }
-      catch (failure) { if (nameSaved) { setError(errorMessage(failure, 'Their name was saved, but the other details weren’t. Your entries have been kept: try again.')); router.refresh(); return; } throw failure; }
-      setRenamedVersion(null); setEditing(false); toast({ title: 'Details saved' }); router.refresh(); }
+      await mutate(`dispatch/members/${member.id}/existing`, 'PATCH', { version: member.version, ...data, ...(emailOwner ? { shareCompanyEmail: true } : {}), ...(numberOwner ? { shareRingCentral: true } : {}), ...((emailFormer || numberFormer) && formerConfirmed ? { previousOwnerConfirmed: true } : {}), ...(firstEmail ? { emailAction: emailChoice.action, emailAfter: emailChoice.forward ? 'FORWARD' : 'SUSPEND' } : {}) });
+      setEditing(false); toast({ title: 'Details saved' }); router.refresh(); }
     catch (failure) { setError(errorMessage(failure, 'Unable to save. Your entries have been kept.')); }
     finally { setBusy(false); }
   }
@@ -214,17 +218,11 @@ export function ExistingAccountsCard({ member, open, admin = false, editing: sho
     </CardBody>
     {editing && <Dialog open onClose={() => setEditing(false)} busy={busy} size="lg" title={`Edit ${member.firstName} ${member.lastName}’s recorded details`} description={gone ? `${member.firstName} has left. What you record is kept for the future; nobody is messaged.` : 'What you know now. Nobody is messaged.'} actions={<Button form="edit-existing" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save details'}</Button>}>
       <form id="edit-existing" onSubmit={submit} className="space-y-4"><fieldset disabled={busy} className="min-w-0 space-y-4">
-        {nameEditable && !gone && <Card><CardHeader title="Name" description={`Administrators only.${existing.sourceName ? ` Recorded from ${existing.sourceName}.` : ''}`} /><CardBody className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Input name="firstName" label="First name" required maxLength={100} width="full" value={names.firstName} onChange={event => setNames(current => ({ ...current, firstName: event.target.value }))} />
-            <Input name="lastName" label="Last name" required maxLength={100} width="full" value={names.lastName} onChange={event => setNames(current => ({ ...current, lastName: event.target.value }))} hint={names.lastName.trim() !== member.lastName ? `Was: ${member.lastName}` : undefined} />
-          </div>
-          {renamed && <Textarea name="nameReason" label="Why the name changed" required maxLength={500} rows={2} hint="Kept in their history." />}
-        </CardBody></Card>}
         <Card><CardHeader title={gone ? 'Accounts they had' : 'Accounts'} description={gone ? undefined : 'IT uses these when they leave, so add them if you can.'} /><CardBody className="grid gap-4 sm:grid-cols-2">
           <Input name="companyEmail" label="Company email" optional type="email" maxLength={254} width="full" value={typed.companyEmail} onChange={event => { setTyped(current => ({ ...current, companyEmail: event.target.value })); setShareAnswer(''); }} />
           <Input name="ringCentralNumber" label="RingCentral number" optional type="tel" maxLength={40} width="full" value={typed.ringCentralNumber} onChange={event => { setTyped(current => ({ ...current, ringCentralNumber: event.target.value })); setShareAnswer(''); }} />
           {!gone && <ShareQuestion firstName={member.firstName} email={emailOwner} number={numberOwner} value={shareAnswer} onChange={setShareAnswer} />}
+          <PreviousOwnerWarning firstName={member.firstName} items={[...(emailFormer ? [{ kind: 'EMAIL' as const, former: emailFormer }] : []), ...(numberFormer ? [{ kind: 'RINGCENTRAL' as const, former: numberFormer }] : [])]} confirmed={formerConfirmed} onChange={setFormerConfirmed} />
           {firstEmail && <div className="sm:col-span-2"><EmailAfterFields email={typed.companyEmail.trim()} label={gone ? 'IT is closing their accounts: this email afterwards' : 'IT removes their access when they leave: this email afterwards'} value={emailChoice} onChange={setEmailChoice} /></div>}
           {!gone && <><Input name="ringCentralExtension" label="Extension" optional inputMode="numeric" pattern="[0-9]{1,6}" maxLength={6} width="full" defaultValue={existing.ringCentralExtension ?? ''} hint="Digits only." /><span className="max-sm:hidden" /></>}
           <Input name="datEmail" label="DAT sign-in email" optional type="email" maxLength={254} width="full" defaultValue={existing.datEmail ?? ''} hint="The email only. Never a password." />
