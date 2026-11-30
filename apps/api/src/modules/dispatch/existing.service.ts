@@ -776,11 +776,12 @@ export class ExistingDispatchersService {
  /** Everyone added by hand who hasn't left, with what is outstanding. */
  async paperwork(user: User) {
   const rows: { id: string; firstName: string; lastName: string; position: string; supportType: string; mc: string | null; team: string | null; wholeTeam: string | null; dispatcher: string | null; personalEmail: string | null; acceptedAt: Date | null;
-   paper: { kind: string; signedOn: string }[]; signed: string[]; invitationId: string | null; expiresAt: Date | null; openedAt: Date | null; consumedAt: Date | null; applicationId: string | null; applicationStatus: string | null; managerId: string | null; accessUntil: Date | null; returnEmail: string | null }[] = await this.db.query(`
+   paper: { kind: string; signedOn: string }[]; signed: string[]; invitationId: string | null; expiresAt: Date | null; openedAt: Date | null; consumedAt: Date | null; applicationId: string | null; applicationStatus: string | null; managerId: string | null; accessUntil: Date | null; returnEmail: string | null; sentAt: Date | null; sentBy: string | null; linkManagerId: string | null; submittedAt: Date | null }[] = await this.db.query(`
    SELECT d.id, d."firstName", d."lastName", d.position, d."supportType", CASE WHEN st.id IS NOT NULL THEN sm.name WHEN x."mcId" IS NULL THEN '${NO_MC}' ELSE m.name END AS mc, coalesce(st.name, t.name) AS team, st.name AS "wholeTeam", CASE WHEN sd.id IS NULL THEN NULL ELSE sd."firstName" || ' ' || sd."lastName" END AS dispatcher, r."personalEmail", r."acceptedAt",
     coalesce((SELECT json_agg(json_build_object('kind', p.kind, 'signedOn', p."signedOn"::text)) FROM member_paper_documents p WHERE p."memberId" = d.id), '[]') AS paper,
     coalesce((SELECT json_agg(DISTINCT c.kind) FROM document_signatures s JOIN company_documents c ON c.id = s."documentId" WHERE s."applicationId" = a.id AND s."signerRole" = 'APPLICANT'), '[]') AS signed,
-    i.id AS "invitationId", i."expiresAt", i."openedAt", i."consumedAt", a.id AS "applicationId", a.status AS "applicationStatus", a."assignedManagerId" AS "managerId", a."applicantAccessUntil" AS "accessUntil", i.email AS "returnEmail"
+    i.id AS "invitationId", i."expiresAt", i."openedAt", i."consumedAt", a.id AS "applicationId", a.status AS "applicationStatus", a."assignedManagerId" AS "managerId", a."applicantAccessUntil" AS "accessUntil", i.email AS "returnEmail",
+    i."createdAt" AS "sentAt", i."managerId" AS "linkManagerId", (SELECT u."firstName" || ' ' || u."lastName" FROM users u WHERE u.id = i."managerId") AS "sentBy", a."submittedAt"
    FROM existing_member_records r JOIN dispatch_members d ON d.id = r."memberId"
    LEFT JOIN LATERAL (SELECT * FROM member_support_links l WHERE l."supportId" = d.id AND l."endedAt" IS NULL LIMIT 1) sl ON true LEFT JOIN dispatch_members sd ON sd.id = sl."dispatcherId" LEFT JOIN teams st ON st.id = sl."teamId" LEFT JOIN mcs sm ON sm.id = st."mcId"
    LEFT JOIN LATERAL (SELECT * FROM member_assignments x WHERE x."memberId" = coalesce(sl."dispatcherId", d.id) AND x."endedAt" IS NULL LIMIT 1) x ON true LEFT JOIN mcs m ON m.id = x."mcId" LEFT JOIN teams t ON t.id = x."teamId"
@@ -794,7 +795,10 @@ export class ExistingDispatchersService {
     : ['SUBMITTED', 'RESUBMITTED'].includes(row.applicationStatus ?? '') ? 'WAITING' : row.applicationStatus === 'CHANGES_REQUESTED' ? 'CHANGES_REQUESTED' : 'IN_PROGRESS';
    return { id: row.id, firstName: row.firstName, lastName: row.lastName, position: row.position, supportType: row.supportType, mc: row.mc, team: row.team, wholeTeam: row.wholeTeam, dispatcher: row.dispatcher, personalEmail: row.personalEmail, state, linkExpired: expired,
     linkExpiresAt: row.expiresAt, nda: this.docState('NDA', row), sop: this.docState('SOP', row), applicationId: row.consumedAt && canReview ? row.applicationId : null, canReview,
-    timeEndedAt: timeEnded ? row.accessUntil : null, returnEmail: row.consumedAt && canReview ? row.returnEmail : null };
+    timeEndedAt: timeEnded ? row.accessUntil : null, returnEmail: row.consumedAt && canReview ? row.returnEmail : null,
+    // Section 46: who sent the link and when, when they started and until when they can finish, and whether this manager may replace it.
+    sentAt: row.sentAt, sentBy: row.sentBy, startedAt: row.consumedAt, accessUntil: row.consumedAt ? row.accessUntil : null, submittedAt: row.submittedAt,
+    canReplace: !row.consumedAt && (user.role === Role.SYSTEM_ADMIN || !row.linkManagerId || row.linkManagerId === user.id || expired) };
   });
   const count = (...states: string[]) => items.filter(item => states.includes(item.state)).length;
   return { items, counts: { toCreate: count('TO_CREATE', 'NO_EMAIL'), sent: count('SENT', 'OPENED', 'IN_PROGRESS', 'CHANGES_REQUESTED', 'TIME_ENDED'), waiting: count('WAITING'), finished: count('FINISHED') } };

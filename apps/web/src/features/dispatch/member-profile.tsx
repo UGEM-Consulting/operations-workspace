@@ -32,7 +32,7 @@ import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { middayIso } from '@/lib/navigation';
 import { paperScanItems } from './paper-scan';
-import { ExistingAccountsCard, ExistingPaperworkCard, useCatchUpLink } from './paperwork';
+import { ExistingAccountsCard, ExistingPaperworkCard, liveLink, useCatchUpLink } from './paperwork';
 import { askedFor, SupportItChoices, type SupportItItem } from './support-it';
 import { signInItems } from './sign-in-status';
 import { SignIn } from './sign-in';
@@ -181,7 +181,8 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   const noticeDay = lastDay > today();
   const leave = open ? member.leave ?? null : null, away = !!leave?.started;
   // One main button, the next thing this record needs; everything else waits in More actions, with what ends things last.
-  const catchUp = useCatchUpLink(member), needsLink = !!existing && !existing.acceptedAt && !!existing.personalEmail && !existing.catchUp?.started;
+  // A link that was sent and still works is replaced from the Paperwork card, which says who sent it (section 46).
+  const catchUp = useCatchUpLink(member), needsLink = !!existing && !existing.acceptedAt && !!existing.personalEmail && !existing.catchUp?.started && !liveLink(existing.catchUp);
   const actions: Record<'lastDay' | 'reassign' | 'place' | 'link' | 'move' | 'return', { label: string; icon: LucideIcon; onClick: () => void; outline?: boolean }> = {
     return: { label: 'Record return', icon: UserCheck, onClick: () => setLeaveAction('return') },
     lastDay: { label: 'Change last day', icon: Calendar, outline: true, onClick: () => start('lastDay') }, reassign: { label: 'Change who they assist', icon: Route, onClick: () => start('reassign') },

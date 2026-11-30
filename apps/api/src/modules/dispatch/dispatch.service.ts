@@ -794,9 +794,10 @@ export class DispatchService {
      json_agg(json_build_object('id', s.id, 'pageCount', s."pageCount", 'createdAt', s."createdAt", 'replacedAt', s."replacedAt", 'uploadedBy', su."firstName" || ' ' || su."lastName") ORDER BY s."createdAt" DESC) FILTER (WHERE s."replacedAt" IS NOT NULL) AS earlier
     FROM member_paper_scans s JOIN users su ON su.id = s."uploadedBy" WHERE s."memberId" = p."memberId" AND s.kind = p.kind) scans ON true
    WHERE p."memberId" = $1 ORDER BY p.kind`, [id]);
-  const [link] = await this.db.query(`SELECT i.id, i.email, i."expiresAt", i."openedAt", i."consumedAt", a.id AS "applicationId", a.status, a."assignedManagerId", a."applicantAccessUntil",
+  const [link] = await this.db.query(`SELECT i.id, i.email, i."expiresAt", i."openedAt", i."consumedAt", i."createdAt" AS "sentAt", i."expectedEmail", i."managerId", su."firstName" || ' ' || su."lastName" AS "sentBy",
+    a.id AS "applicationId", a.status, a."assignedManagerId", a."applicantAccessUntil", a."submittedAt",
     coalesce((SELECT json_agg(json_build_object('kind', c.kind, 'signedAt', s."signedAt")) FROM document_signatures s JOIN company_documents c ON c.id = s."documentId" WHERE s."applicationId" = a.id AND s."signerRole" = 'APPLICANT'), '[]') AS signed
-   FROM invitations i JOIN dispatcher_applications a ON a."invitationId" = i.id WHERE i."catchUpMemberId" = $1 AND i."revokedAt" IS NULL ORDER BY i."createdAt" DESC LIMIT 1`, [id]);
+   FROM invitations i JOIN dispatcher_applications a ON a."invitationId" = i.id JOIN users su ON su.id = i."managerId" WHERE i."catchUpMemberId" = $1 AND i."revokedAt" IS NULL ORDER BY i."createdAt" DESC LIMIT 1`, [id]);
   const started = !!link?.consumedAt, mine = !!link && (user.role === Role.SYSTEM_ADMIN || link.assignedManagerId === user.id);
   const published: { kind: string }[] = await this.db.query(`SELECT DISTINCT kind FROM company_documents`);
   // The one period with no date of its own, of either kind, so it never shows the day they were added.
@@ -807,7 +808,11 @@ export class DispatchService {
   return { ...record, paper, paperScans: this.scans.available, startDateChanges, undatedPeriodId: undated[0]?.id ?? null, published: published.map(row => row.kind), catchUp: link ? { expiresAt: link.expiresAt, opened: !!link.openedAt, started, status: link.status, signed: link.signed,
    // The reference lets someone return with a fresh code, and only their manager needs it.
    applicationId: started && mine ? link.applicationId : null, reference: started && mine ? link.applicationId : null, canReview: mine,
-   timeEndedAt: paperworkTimeEnded(link) ? link.applicantAccessUntil : null, returnEmail: started && mine ? link.email : null } : null };
+   timeEndedAt: paperworkTimeEnded(link) ? link.applicantAccessUntil : null, returnEmail: started && mine ? link.email : null,
+   // Section 46: the link is shown only once, so the page says who sent it, when, with which email and until when they can finish.
+   // An unused link that still works is replaced only by whoever sent it or an administrator (links() refuses anyone else).
+   sentAt: link.sentAt, sentBy: link.sentBy, withEmail: started ? null : link.expectedEmail, startedAt: link.consumedAt, accessUntil: started ? link.applicantAccessUntil : null, submittedAt: link.submittedAt,
+   canReplace: !started && (user.role === Role.SYSTEM_ADMIN || link.managerId === user.id || new Date(link.expiresAt).getTime() < Date.now()) } : null };
  }
  private async lockMember(em: EntityManager, id: string, version: number) {
   const member = await em.getRepository(DispatchMember).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });

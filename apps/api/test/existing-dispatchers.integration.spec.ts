@@ -216,6 +216,9 @@ integration('Existing dispatchers (disposable PostgreSQL)', () => {
     const { applicationId } = await open(second.url, 'sage.home@example.test');
     expect((await agents.manager.post('/api/dispatch/paperwork/links').set(headers).send({ memberIds: [noEmail] }).expect(201)).body.items[0].problem).toContain('already started');
     expect((await agents.manager.get(`/api/dispatch/members/${noEmail}`).set(headers).expect(200)).body.existing.catchUp.reference).toBe(applicationId);
+    // Once started: when, and until when they can finish; nobody replaces the link, and its email isn't repeated.
+    expect((await agents.manager.get(`/api/dispatch/members/${noEmail}`).set(headers).expect(200)).body.existing.catchUp).toMatchObject({ startedAt: expect.any(String), accessUntil: expect.any(String), canReplace: false, withEmail: null });
+    expect((await agents.manager.get('/api/dispatch/paperwork').set(headers).expect(200)).body.items.find((item: Row) => item.id === noEmail)).toMatchObject({ startedAt: expect.any(String), accessUntil: expect.any(String), canReplace: false });
     expect((await agents.other.get(`/api/dispatch/members/${noEmail}`).set(headers).expect(200)).body.existing.catchUp.reference).toBeNull();
   });
   it('keeps a link in use with the manager who sent it, until it ends', async () => {
@@ -226,12 +229,23 @@ integration('Existing dispatchers (disposable PostgreSQL)', () => {
     expect(refused.problem).toContain('Another manager');
     expect(refused.url).toBeUndefined();
     expect(await owner()).toEqual([{ managerId: users.manager.id }]);
+    // Section 46: the page says who sent it, when and with which email; only they or an administrator may replace it.
+    const status = async (agent: Agent) => (await agent.get(`/api/dispatch/members/${id}`).set(headers).expect(200)).body.existing.catchUp;
+    const row = async (agent: Agent) => (await agent.get('/api/dispatch/paperwork').set(headers).expect(200)).body.items.find((item: Row) => item.id === id);
+    expect(await status(agents.manager)).toMatchObject({ sentBy: 'Fictional manager', withEmail: 'rowan.home@example.test', startedAt: null, accessUntil: null, canReplace: true });
+    expect((await status(agents.other)).canReplace).toBe(false);
+    expect(await row(agents.manager)).toMatchObject({ state: 'SENT', sentBy: 'Fictional manager', canReplace: true, startedAt: null });
+    expect((await row(agents.other)).canReplace).toBe(false);
+    expect(Date.parse((await status(agents.manager)).sentAt)).toBeGreaterThan(Date.now() - 60_000);
     // The link they were sent still works.
     await request(app.getHttpServer()).post('/api/applicant/begin').set(headers).send({ token: first.url.split('#').pop(), email: 'rowan.home@example.test' }).expect(201);
     // Once it has run out nobody can use it, so any manager may carry on.
     await db.query(`UPDATE invitations SET "expiresAt" = now() - interval '1 minute' WHERE "catchUpMemberId" = $1`, [id]);
+    expect((await status(agents.other)).canReplace).toBe(true);
+    expect((await row(agents.other)).canReplace).toBe(true);
     expect((await sent(agents.other)).url).toBeTruthy();
     expect(await owner()).toEqual([{ managerId: users.other.id }]);
+    expect((await status(agents.manager)).sentBy).toBe('Fictional other');
   });
   it('gives IT the normal checklist when they leave, from what the manager recorded', async () => {
     const id = await addOne('Riley', { companyEmail: 'riley@example.test' });

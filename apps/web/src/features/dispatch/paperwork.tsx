@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { Calendar, KeyRound, Link2, Pencil, TriangleAlert } from 'lucide-react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Calendar, Link2, Pencil, RefreshCw, TriangleAlert } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Person } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -75,21 +75,29 @@ export function PaperworkTable({ list, search }: { list: PaperworkList; search: 
   const rows = list.items.filter(row => row.state !== 'FINISHED' && `${name(row)} ${row.mc ?? ''} ${row.team ?? ''}`.toLowerCase().includes(term));
   const creatable = rows.filter(row => row.state === 'TO_CREATE');
   const state = (row: PaperworkRow) => {
-    if (row.state === 'WAITING') return row.canReview ? <Button asChild size="sm"><Link href={`/dispatch/dispatchers/${row.id}/paperwork`}>Review</Link></Button> : <Badge label="With their manager" tone="info" />;
-    if (row.state === 'NO_EMAIL') return <Button asChild size="sm" variant="outline"><Link href={`/dispatch/dispatchers/${row.id}`}>Add email</Link></Button>;
-    if (row.state === 'TIME_ENDED') return row.canReview ? <MoreTimeButton memberId={row.id} firstName={row.firstName} timeEndedAt={row.timeEndedAt} returnEmail={row.returnEmail} /> : <Badge label="Time ended" tone="warning" />;
+    if (row.state === 'WAITING') return <Badge label={row.canReview ? 'To review' : 'With their manager'} tone={row.canReview ? 'warning' : 'info'} />;
+    if (row.state === 'NO_EMAIL') return <Badge label="No personal email" tone="warning" />;
+    if (row.state === 'TIME_ENDED') return <Badge label="Time ended" tone="warning" />;
     if (row.state === 'TO_CREATE') return <Badge label="Link to create" tone="neutral" />;
     if (row.state === 'CHANGES_REQUESTED') return <Badge label="Changes asked" tone="warning" />;
-    return <Badge label={row.state === 'SENT' ? 'Link sent' : 'In progress'} tone="info" />;
+    return row.state === 'IN_PROGRESS' ? <Badge label="In progress" tone="info" /> : <Badge label="Link sent" tone="neutral" />;
   };
-  const linkText = (row: PaperworkRow) => row.state === 'TIME_ENDED' && row.timeEndedAt ? <>Started, time ended <LocalTime iso={row.timeEndedAt} format="date" /></> : row.state === 'NO_EMAIL' ? 'No personal email' : row.state === 'TO_CREATE' ? (row.linkExpired ? 'Expired' : 'Not created') : row.state === 'SENT' ? 'Sent' : row.state === 'OPENED' ? 'Opened' : 'Started';
+  const action = (row: PaperworkRow) => {
+    if (row.state === 'WAITING') return row.canReview ? <Button asChild size="sm"><Link href={`/dispatch/dispatchers/${row.id}/paperwork`}>Review</Link></Button> : null;
+    if (row.state === 'NO_EMAIL') return <Button asChild size="sm" variant="outline"><Link href={`/dispatch/dispatchers/${row.id}`}>Add email</Link></Button>;
+    if (row.state === 'TIME_ENDED') return row.canReview ? <MoreTimeButton memberId={row.id} firstName={row.firstName} timeEndedAt={row.timeEndedAt} returnEmail={row.returnEmail} /> : null;
+    // Another manager's link that still works is theirs to replace (CatchUpNotYoursScreen), so it offers nothing here.
+    if (row.state === 'TO_CREATE' || ((row.state === 'SENT' || row.state === 'OPENED') && row.canReplace !== false)) return <RowLinkAction row={row} />;
+    return null;
+  };
   return <>
     <div className="grid grid-cols-2 gap-4 p-4 sm:p-5 lg:grid-cols-4">{[['Link to create', list.counts.toCreate], ['Link sent', list.counts.sent], ['Waiting for you', list.counts.waiting], ['Paperwork finished', list.counts.finished]].map(([label, value]) => <div key={label} className="rounded-lg border bg-card p-4 shadow-xs"><p className="text-xs font-medium text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></div>)}</div>
     <Table caption="Dispatchers with outstanding paperwork" className="border-t border-border" rows={rows} rowKey={row => row.id} columns={[
       { key: 'pick', label: 'Select', srOnly: true, cell: row => row.state === 'TO_CREATE' ? <input type="checkbox" className="size-4 accent-primary" aria-label={`Select ${name(row)}`} checked={picked.includes(row.id)} onChange={event => setPicked(current => event.target.checked ? [...current, row.id] : current.filter(id => id !== row.id))} /> : null },
       { key: 'name', label: 'Dispatcher', primary: true, cell: row => <Link href={`/dispatch/dispatchers/${row.id}`} className="block rounded-sm hover:underline focus-visible:outline-2"><Person name={name(row)} secondary={row.position === 'SUPPORT' ? `${supportName(row)} for ${assists(row)}` : (underMc(row.mc) ? `${row.mc} · ${row.team ?? 'Independent'}` : 'No MC yet')} /></Link> },
       { key: 'nda', label: 'NDA', cell: row => <DocBadge doc={row.nda} /> }, { key: 'sop', label: 'SOP', cell: row => <DocBadge doc={row.sop} /> },
-      { key: 'link', label: 'Link', hideBelow: 'lg', muted: true, cell: linkText }, { key: 'status', label: 'Status', cell: state }]}
+      { key: 'link', label: 'Link', hideBelow: 'lg', cell: row => <LinkCell row={row} /> }, { key: 'status', label: 'Status', cell: state },
+      { key: 'action', label: 'Actions', srOnly: true, align: 'right', action: true, cell: action }]}
       empty={<EmptyState compact title={term ? 'Nothing matches this search' : 'Nothing outstanding'} description={term ? 'Try another search.' : 'Everyone added by hand has finished their paperwork, or nobody has been added yet.'} />}
       footer={creatable.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-[13px] text-muted-foreground">{picked.length} selected</p>
         <span className="flex flex-wrap gap-2"><Button size="sm" variant="ghost" onClick={() => setPicked(picked.length === creatable.length ? [] : creatable.map(row => row.id))}>{picked.length === creatable.length ? 'Clear' : `Select all ${creatable.length}`}</Button>
@@ -99,14 +107,100 @@ export function PaperworkTable({ list, search }: { list: PaperworkList; search: 
     {links.results && <LinksDialog results={links.results} onClose={() => { links.setResults(null); setPicked([]); router.refresh(); }} />}
   </>;
 }
-
-/** The dispatcher's page, for someone added by hand: create their link. */
+/** The Link column says in a line where the link stands, and the reference to copy once they've started (CatchUpPaperworkTabScreen). */
+function LinkCell({ row }: { row: PaperworkRow }) {
+  const date = (iso?: string | null) => <LocalTime iso={iso} format="date" />;
+  const by = row.sentBy ? <> by {row.sentBy}</> : null;
+  const [main, sub]: [React.ReactNode, React.ReactNode] = row.state === 'NO_EMAIL' ? ['Not created', 'Add their personal email first']
+    : row.state === 'TO_CREATE' ? (row.linkExpired ? [<>Expired {date(row.linkExpiresAt)}</>, row.sentBy ? <>Sent by {row.sentBy}</> : 'Create a new one to send'] : ['Not created', row.personalEmail ? `Works with ${row.personalEmail}` : null])
+    : row.state === 'SENT' || row.state === 'OPENED' ? [row.sentAt ? <>Sent {date(row.sentAt)}{by}</> : 'Sent', <>{row.state === 'OPENED' ? 'Opened, not started' : 'Not opened yet'} · works until {date(row.linkExpiresAt)}</>]
+    : row.state === 'WAITING' ? [row.submittedAt ? <>Sent back {date(row.submittedAt)}</> : 'Sent back', row.canReview ? 'Waiting for your review' : 'Waiting for their manager']
+    : row.state === 'TIME_ENDED' ? [row.startedAt ? <>Started {date(row.startedAt)}</> : 'Started', <>Time ended {date(row.timeEndedAt)}</>]
+    : [row.startedAt ? <>Started {date(row.startedAt)}</> : 'Started', row.accessUntil ? <>{row.state === 'CHANGES_REQUESTED' ? 'Changes asked · ' : ''}Time to finish until {date(row.accessUntil)}</> : null];
+  const reference = row.startedAt && row.applicationId && row.state !== 'WAITING' ? row.applicationId : null;
+  return <div className="grid gap-0.5 text-[13px] leading-5"><span>{main}</span>{sub && <span className="text-muted-foreground">{sub}</span>}
+    {reference && <span className="inline-flex flex-wrap items-center gap-1.5"><span className="font-mono text-xs" title={reference}>{reference.slice(0, 8)}…{reference.slice(-4)}</span><CopyButton text={reference} label="Copy reference" size="sm" variant="ghost" /></span>}</div>;
+}
+function RowLinkAction({ row }: { row: PaperworkRow }) {
+  const live = row.state === 'SENT' || row.state === 'OPENED' ? { sentAt: row.sentAt, sentBy: row.sentBy, expiresAt: row.linkExpiresAt!, withEmail: row.personalEmail, canReplace: row.canReplace } : null;
+  const link = useLinkAction(row.id, row, live);
+  return <span className="inline-flex flex-col items-end gap-1"><Button size="sm" variant={live ? 'outline' : 'default'} disabled={link.busy} onClick={link.start}>{live ? <RefreshCw aria-hidden="true" className="size-4" /> : <Link2 aria-hidden="true" className="size-4" />}{link.busy ? 'Creating…' : live ? 'Create a new link' : 'Create link'}</Button>{link.dialog}</span>;
+}
+/** A link that was sent and still works, unused: who sent it, when, with which email and until when. */
+type LiveLink = { sentAt?: string | null; sentBy?: string | null; expiresAt: string; withEmail?: string | null; canReplace?: boolean };
+/**
+ * Creates someone's link, asking first when a link they haven't used still works (CatchUpNewLinkScreen): it stops working.
+ * Another manager's link that still works is theirs to replace, so the dialog says whose it is instead (CatchUpNotYoursScreen).
+ */
+function useLinkAction(memberId: string, person: { firstName: string; lastName: string }, live: LiveLink | null) {
+  const router = useRouter(), links = useLinks(), [asking, setAsking] = useState(false);
+  const start = () => { if (live) setAsking(true); else void links.create([memberId]); };
+  const dialog = <>{links.error && <span role="alert" className="text-[13px] text-danger">{links.error}</span>}
+    {asking && live && <ReplaceLinkDialog person={person} link={live} onClose={() => setAsking(false)} onConfirm={() => { setAsking(false); void links.create([memberId]); }} />}
+    {links.results && <LinksDialog results={links.results} onClose={() => { links.setResults(null); router.refresh(); }} />}</>;
+  return { busy: links.busy, start, dialog };
+}
+function ReplaceLinkDialog({ person, link, onClose, onConfirm }: { person: { firstName: string; lastName: string }; link: LiveLink; onClose: () => void; onConfirm: () => void }) {
+  const [until] = useState(() => new Date(Date.now() + 14 * 86400_000).toISOString());
+  const full = name(person), sender = link.sentBy ?? 'Another manager', short = (iso?: string | null) => iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
+  if (link.canReplace === false) return <Dialog open onClose={onClose} closeLabel="Close" protectChanges={false} title={`Create a new link for ${full}`}>
+    <Alert tone="warning" title={`${sender} sent ${person.firstName}’s link`}><p>It works until {short(link.expiresAt)}. Until then only {link.sentBy ? link.sentBy.split(' ')[0] : 'that manager'} or an administrator can replace it, because whoever sends the link looks after {person.firstName}’s paperwork and sees their ID photo.</p></Alert>
+  </Dialog>;
+  return <Dialog open onClose={onClose} protectChanges={false} title={`Create a new link for ${full}?`}
+    description={`The link ${link.sentBy ? `${link.sentBy} sent` : 'sent'}${link.sentAt ? ` on ${short(link.sentAt)}` : ' earlier'} stops working as soon as the new one is made.`}
+    actions={<Button onClick={onConfirm}><Link2 aria-hidden="true" className="size-4" />Create a new link</Button>}>
+    <div className="space-y-4">
+      <DescriptionList layout="rows" items={[...(link.withEmail ? [{ label: 'Works with', value: link.withEmail }] : []), { label: 'Lasts', value: <>14 days, until <LocalTime iso={until} format="date" /></> }]} />
+      <Alert tone="info" title="Shown once"><p>Copy it and send it to {person.firstName} yourself. The workspace doesn’t message them.</p></Alert>
+    </div>
+  </Dialog>;
+}
+type CatchUp = NonNullable<NonNullable<MemberProfile['existing']>['catchUp']>;
+const expired = (catchUp: CatchUp) => new Date(catchUp.expiresAt).getTime() < Date.now();
+/** A link they haven't used that still works; one that ran out is simply replaced. */
+export const liveLink = (catchUp: CatchUp | null | undefined): LiveLink | null => catchUp && !catchUp.started && !expired(catchUp)
+  ? { sentAt: catchUp.sentAt, sentBy: catchUp.sentBy, expiresAt: catchUp.expiresAt, withEmail: catchUp.withEmail, canReplace: catchUp.canReplace } : null;
 /** Creates someone's catch-up link from a button or a menu item: what to call it, how to start it, and the result to show. */
 export function useCatchUpLink(member: MemberProfile) {
-  const router = useRouter(), links = useLinks();
-  return { label: links.busy ? 'Creating…' : member.existing?.catchUp && !member.existing.catchUp.started ? 'Create a new link' : 'Create catch-up link', busy: links.busy, create: () => void links.create([member.id]),
-    result: <>{links.error && <span role="alert" className="text-[13px] text-danger">{links.error}</span>}
-      {links.results && <LinksDialog results={links.results} onClose={() => { links.setResults(null); router.refresh(); }} />}</> };
+  const catchUp = member.existing?.catchUp, link = useLinkAction(member.id, member, liveLink(catchUp));
+  return { label: link.busy ? 'Creating…' : catchUp && !catchUp.started ? 'Create a new link' : 'Create catch-up link', busy: link.busy, create: link.start, result: link.dialog };
+}
+const subscribe = () => () => {};
+/** Where someone returns with their reference: this workspace's own address, known only in the browser. */
+function useResumeLink() { return useSyncExternalStore(subscribe, () => `${window.location.host}/apply/resume`, () => '/apply/resume'); }
+/**
+ * The link's state at the top of the Paperwork card (CatchUpSentProfileScreen, CatchUpStartedProfileScreen). The link itself
+ * is shown only when it's made; once they've started, their manager or an administrator copies their reference to send.
+ */
+function CatchUpBox({ member, catchUp }: { member: MemberProfile; catchUp: CatchUp }) {
+  const resume = useResumeLink(), live = liveLink(catchUp), link = useLinkAction(member.id, member, live);
+  const date = (iso?: string | null) => <b className="font-medium text-foreground"><LocalTime iso={iso} format="date" /></b>;
+  const sentBy = catchUp.sentBy ? <span>Sent by <b className="font-medium text-foreground">{catchUp.sentBy}</b>{catchUp.sentAt && <> on <LocalTime iso={catchUp.sentAt} format="date" /></>}</span> : null;
+  const sentBack = ['SUBMITTED', 'RESUBMITTED'].includes(catchUp.status);
+  const badge = !catchUp.started ? (live ? <Badge label={catchUp.opened ? 'Opened, not started' : 'Not opened yet'} tone={catchUp.opened ? 'info' : 'neutral'} /> : <Badge label="Expired" tone="warning" />)
+    : catchUp.timeEndedAt ? <Badge label="Time ended" tone="warning" /> : sentBack ? <Badge label="Sent back" tone="warning" /> : catchUp.status === 'CHANGES_REQUESTED' ? <Badge label="Changes asked" tone="warning" /> : <Badge label="In progress" tone="info" />;
+  return <div className="mt-3 grid gap-3 border-t border-border bg-muted/60 p-4">
+    <div className="flex flex-wrap items-center justify-between gap-2 max-sm:flex-col max-sm:items-start">
+      <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold"><Link2 aria-hidden="true" className="size-4" />{catchUp.started ? 'Catch-up paperwork' : live ? 'Catch-up link sent' : 'Catch-up link expired'}{badge}</h3>
+      {live && <span className="inline-flex flex-col items-end gap-1"><Button size="sm" variant="outline" disabled={link.busy} onClick={link.start}><RefreshCw aria-hidden="true" className="size-4" />{link.busy ? 'Creating…' : 'Create a new link'}</Button>{link.dialog}</span>}
+    </div>
+    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] leading-5 text-muted-foreground">
+      {sentBy}
+      {!catchUp.started && (live ? <span>Works until {date(catchUp.expiresAt)}</span> : <span>Expired {date(catchUp.expiresAt)}</span>)}
+      {!catchUp.started && live && catchUp.withEmail && <span>Only with {catchUp.withEmail}</span>}
+      {catchUp.startedAt && <span>Started {date(catchUp.startedAt)}</span>}
+      {sentBack && catchUp.submittedAt && <span>Sent back {date(catchUp.submittedAt)}</span>}
+      {catchUp.started && !sentBack && !catchUp.timeEndedAt && catchUp.accessUntil && <span>Time to finish until {date(catchUp.accessUntil)}</span>}
+    </div>
+    {!catchUp.started && <p className="text-[13px] leading-5 text-muted-foreground">{live ? `The link is shown only when it’s made. If ${member.firstName} lost it, create a new one: this one stops working.` : `Create a new link to send ${member.firstName}.`}</p>}
+    {catchUp.timeEndedAt && <div className="flex flex-wrap items-center justify-between gap-2"><p className="flex items-center gap-1.5 text-[13px] text-warning"><TriangleAlert aria-hidden="true" className="size-3.5" />Their time to finish ended <LocalTime iso={catchUp.timeEndedAt} format="date" />.</p>
+      {catchUp.canReview && <MoreTimeButton memberId={member.id} firstName={member.firstName} timeEndedAt={catchUp.timeEndedAt} returnEmail={catchUp.returnEmail} />}</div>}
+    {catchUp.reference && !sentBack && <div className="grid gap-1.5">
+      <p className="text-[13px] font-medium">Their reference</p>
+      <div className="flex items-center gap-2"><p className="min-w-0 flex-1 break-all rounded-md border border-border bg-card px-3 py-2 font-mono text-[13px]">{catchUp.reference}</p><CopyButton text={catchUp.reference} label="Copy" size="sm" /></div>
+      <p className="text-[13px] leading-5 text-muted-foreground">If they lost their place, send them this. They return at {resume} with it and a code sent to {catchUp.returnEmail ?? 'their personal email'}.</p></div>}
+    {catchUp.started && !catchUp.reference && !sentBack && <p className="text-[13px] leading-5 text-muted-foreground">Only their manager or an administrator sees their reference.</p>}
+  </div>;
 }
 
 /** Someone who started and ran out of time. The workspace doesn't message them, so the manager tells them. */
@@ -151,14 +245,11 @@ export function ExistingPaperworkCard({ member }: { member: MemberProfile }) {
     { label: 'Personal details', action: null, detail: 'Legal name, American name and Telegram.', status: finished ? <Badge label="Confirmed" tone="success" /> : <Badge label="To confirm" tone="warning" /> }];
   return <Card><CardHeader title="Paperwork" description={finished ? <>Finished <LocalTime iso={existing.acceptedAt!} format="date" />.</> : `${member.firstName} started before the workspace, so there’s no application.`}
     actions={catchUp?.status && ['SUBMITTED', 'RESUBMITTED'].includes(catchUp.status) && catchUp.canReview ? <Button asChild size="sm"><Link href={`/dispatch/dispatchers/${member.id}/paperwork`}>Review</Link></Button> : undefined} />
-    <Table className="mt-3 border-t border-border" caption={`${member.firstName} ${member.lastName}’s paperwork`} rows={rows} rowKey={row => row.label} columns={[{ key: 'item', label: 'Item', primary: true, cell: row => row.label }, { key: 'detail', label: 'Detail', cell: row => row.detail }, { key: 'status', label: 'Status', cell: row => row.status },
+    {catchUp && !finished && <CatchUpBox member={member} catchUp={catchUp} />}
+    <Table className={catchUp && !finished ? 'border-t border-border' : 'mt-3 border-t border-border'} caption={`${member.firstName} ${member.lastName}’s paperwork`} rows={rows} rowKey={row => row.label} columns={[{ key: 'item', label: 'Item', primary: true, cell: row => row.label }, { key: 'detail', label: 'Detail', cell: row => row.detail }, { key: 'status', label: 'Status', cell: row => row.status },
       ...(existing.paperScans ? [{ key: 'action', label: 'Actions', srOnly: true, align: 'right' as const, action: true, cell: (row: typeof rows[number]) => row.action }] : [])]}
       footer={<div className="space-y-2 text-[13px] text-muted-foreground">
         {!finished && !existing.personalEmail && <p className="flex items-center gap-1.5 text-warning"><TriangleAlert aria-hidden="true" className="size-3.5" />Add their personal email to create a catch-up link.</p>}
-        {catchUp && !catchUp.started && !finished && <p>Link sent. It works until <LocalTime iso={catchUp.expiresAt} format="date" />.</p>}
-        {catchUp?.timeEndedAt && !finished && <div className="flex flex-wrap items-center justify-between gap-2"><p className="flex items-center gap-1.5 text-warning"><TriangleAlert aria-hidden="true" className="size-3.5" />Their time to finish ended <LocalTime iso={catchUp.timeEndedAt} format="date" />.</p>
-          {catchUp.canReview && <MoreTimeButton memberId={member.id} firstName={member.firstName} timeEndedAt={catchUp.timeEndedAt} returnEmail={catchUp.returnEmail} />}</div>}
-        {catchUp?.reference && !finished && <p className="flex flex-wrap items-center gap-2"><KeyRound aria-hidden="true" className="size-3.5" />They’ve started. If they lost their place, they can return with this reference and a new code: <span className="break-all font-mono">{catchUp.reference}</span> <CopyButton text={catchUp.reference} label="Copy reference" size="sm" variant="ghost" /></p>}
         <p>Added by {existing.addedBy} <LocalTime iso={existing.createdAt} format="date" />{existing.sourceName ? ` from ${existing.sourceName}` : ''}.</p></div>} />
   </Card>;
 }
