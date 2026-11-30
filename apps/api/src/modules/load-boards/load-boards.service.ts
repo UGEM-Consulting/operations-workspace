@@ -116,6 +116,8 @@ export class LoadBoardsService {
    if (!member || !seat) throw new NotFoundException('This seat no longer exists.');
    if (seat.version !== dto.version) throw new ConflictException('Someone else changed this seat. Reload and try again.');
    if (seat.status === 'ENDED') throw new ConflictException('This seat has ended. It’s kept as history.');
+   // Someone who left (section 47): a seat still open, with no removal of IT's to end it, can only be ended, as having left.
+   if (member.status === 'LEFT' && dto.action !== 'END') throw new ConflictException('They have left. Their seat can only be ended.');
    const account = await em.getRepository(LoadBoardAccount).findOneByOrFail({ id: seat.accountId });
    const on = dto.on ? midday(dto.on) : new Date();
    if (dto.on && on < seat.startedAt && dto.action !== 'EMAIL') throw new BadRequestException('That day is before the seat began.');
@@ -132,8 +134,7 @@ export class LoadBoardsService {
     seat.signInEmail = dto.signInEmail!;
     metadata.shared = await this.shared(em, member.id, seat.signInEmail);
    } else {
-    if (member.status === 'LEFT') throw new ConflictException('They have left. IT ends their seats with their removal.');
-    Object.assign(seat, { status: 'ENDED', suspendedAt: null, endedAt: on, endedHow: dto.action === 'MOVE' ? 'MOVED' : 'ENDED', endedBy: user.id });
+    Object.assign(seat, { status: 'ENDED', suspendedAt: null, endedAt: on, endedHow: dto.action === 'MOVE' ? 'MOVED' : member.status === 'LEFT' ? 'LEFT' : 'ENDED', endedBy: user.id });
    }
    seat.version += 1; await em.save(seat);
    if (dto.action === 'MOVE') {
