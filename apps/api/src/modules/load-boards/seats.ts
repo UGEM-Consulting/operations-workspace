@@ -6,6 +6,8 @@ import { LoadBoardSeat, Provider } from './load-boards.entity';
 type Query = Pick<EntityManager, 'query'>;
 /** A seat as people read it: the account, the sign-in, and who else uses the same sign-in. */
 export interface SeatView {
+ /** The MC (or other company) the account belongs to, and whether that MC is kept for accounts only (section 48). */
+ mc: string | null; accountsOnly: boolean;
  id: string; accountId: string; account: string; provider: Provider; placeholder: boolean; signInEmail: string; status: 'ACTIVE' | 'SUSPENDED' | 'ENDED';
  startedAt: string; suspendedAt: string | null; endedAt: string | null; endedHow: string | null; version: number; sharedWith: { id: string; name: string }[];
 }
@@ -39,8 +41,9 @@ export function signInUsers(em: Query, emails: string[]): Promise<SignInUser[]> 
 }
 /** Someone's seats, newest first (open ones only unless all), each with the others using the same sign-in. */
 export async function memberSeats(em: Query, memberId: string, all = false): Promise<SeatView[]> {
- const rows: Omit<SeatView, 'sharedWith'>[] = await em.query(`SELECT s.id, s."accountId", a.name AS account, a.provider, a.placeholder, s."signInEmail", s.status, s."startedAt", s."suspendedAt", s."endedAt", s."endedHow", s.version
-  FROM member_load_board_seats s JOIN load_board_accounts a ON a.id = s."accountId" WHERE s."memberId" = $1 ${all ? '' : `AND s.status <> 'ENDED'`}
+ const rows: Omit<SeatView, 'sharedWith'>[] = await em.query(`SELECT s.id, s."accountId", a.name AS account, a.provider, a.placeholder, s."signInEmail", s.status, s."startedAt", s."suspendedAt", s."endedAt", s."endedHow", s.version,
+   coalesce(m.name, a."companyName") AS mc, coalesce(m."accountsOnly", false) AS "accountsOnly"
+  FROM member_load_board_seats s JOIN load_board_accounts a ON a.id = s."accountId" LEFT JOIN mcs m ON m.id = a."mcId" WHERE s."memberId" = $1 ${all ? '' : `AND s.status <> 'ENDED'`}
   ORDER BY (s.status = 'ENDED'), s."startedAt" DESC, s."createdAt" DESC`, [memberId]);
  const users = await signInUsers(em, [...new Set(rows.filter(row => row.status !== 'ENDED').map(row => row.signInEmail))]);
  return rows.map(row => ({ ...row, sharedWith: row.status === 'ENDED' ? [] : users.filter(user => user.email === row.signInEmail && user.memberId !== memberId).map(({ memberId: id, name }) => ({ id, name })) }));
@@ -116,4 +119,16 @@ export const removalSeat = (seat: SeatView) => ({ id: seat.id, account: seat.acc
 export async function endSeatsOnLeaving(em: EntityManager, memberId: string, actorId: string) {
  await em.query(`UPDATE member_load_board_seats SET status = 'ENDED', "endedAt" = now(), "endedHow" = 'LEFT', "endedBy" = $2, "suspendedAt" = NULL, version = version + 1, "updatedAt" = now()
   WHERE "memberId" = $1 AND status <> 'ENDED'`, [memberId, actorId]);
+}
+
+/**
+ * Seats a leave suspended come back (section 48): with its restore checklist, when IT undoes the suspend, or when someone on
+ * leave who was marked as leaving comes back (undo or rehire). A seat suspended or resumed by hand isn't the leave's. Each is
+ * in their history as a resume.
+ */
+export async function resumeLeaveSeats(em: EntityManager, memberId: string, actorId: string, leaveId: string | null = null) {
+ const [rows]: [{ id: string }[], number] = await em.query(`UPDATE member_load_board_seats SET status = 'ACTIVE', "suspendedAt" = NULL, "suspendedByLeaveId" = NULL, version = version + 1, "updatedAt" = now()
+  WHERE "memberId" = $1 AND status = 'SUSPENDED' AND "suspendedByLeaveId" IS NOT NULL AND ($2::uuid IS NULL OR "suspendedByLeaveId" = $2) RETURNING id`, [memberId, leaveId]);
+ for (const seat of rows) await em.query(`INSERT INTO dispatch_events ("memberId", event, "actorId", metadata) VALUES ($1, 'SEAT_CHANGED', $2, $3)`, [memberId, actorId, { action: 'RESUME', seatId: seat.id, leave: true }]);
+ return rows.length;
 }

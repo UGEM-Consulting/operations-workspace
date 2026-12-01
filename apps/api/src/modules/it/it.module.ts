@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, P
 import { Roles } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
 import { Role } from '../users/user.entity';
-import { ItContactDto, ItQueueDto, ItTasksDto, RemovalTaskDto, TaskUpdateDto } from './it.dto';
+import { ItContactDto, ItQueueDto, ItTasksDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
 import { ItService } from './it.service';
 import { SignInDto, SignInsService } from './sign-ins';
 import { UpdatesModule } from '../updates/updates.module';
@@ -13,6 +13,8 @@ class ItController {
  @Get() queue(@Req() req:AuthRequest,@Query() input:ItQueueDto){return this.service.queue(req.currentUser,input);}
  @Get(':id') get(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.service.get(req.currentUser,id);}
  @Patch(':id/contact') contact(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Body() input:ItContactDto){return this.service.contact(req.currentUser,id,input);}
+ // Section 48: the load board seats IT set them up on, from Approved business software.
+ @Post(':id/seats') seats(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Body() input:SetupSeatsDto){return this.service.setupSeats(req.currentUser,id,input);}
  @Patch(':id/tasks/:key') task(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Param('key') key:string,@Body() input:TaskUpdateDto){return this.service.task(req.currentUser,id,key,input);}
 }
 @Controller('it/tasks')

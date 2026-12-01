@@ -17,7 +17,9 @@ export const DISPATCH_EVENTS = ['MEMBER_MOVED', 'MEMBER_LEFT', 'MEMBER_UPDATED',
  // Section 39: someone with view-only access to photos and documents opened a signed copy (kind and role only).
  'SIGNED_COPY_VIEWED',
  // Section 41: someone who left is back, their leaving undone or rehired on the same record (flags only).
- 'LEAVING_UNDONE', 'REHIRED'] as const;
+ 'LEAVING_UNDONE', 'REHIRED',
+ // Section 48: load board seat requests (action and source flags only, never a sign-in).
+ 'SEAT_REQUESTED', 'SEAT_REQUEST_SENT', 'SEAT_REQUEST_DECLINED', 'SEAT_REQUEST_CANCELLED', 'SEAT_REQUEST_CANT'] as const;
 /** ONBOARDING from approval until IT completes setup; ACTIVE after that; LEFT is kept for history. */
 export type MemberStatus = 'ONBOARDING' | 'ACTIVE' | 'LEFT';
 export type DispatchEventType = typeof DISPATCH_EVENTS[number];

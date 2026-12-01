@@ -23,7 +23,9 @@ import { Badge, StatusBadge, statusLabel } from '@/components/ui/status-badge';
 import { PageHeader } from '@/components/workspace-ui';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { readApi } from '@/features/onboarding/types';
-import { ItDetail, ItTask, taskDone, taskOutcomes, TaskOutcome } from './types';
+import { ItDetail, ItTask, taskDone, taskOutcomes, TaskOutcome, type SetupSeat } from './types';
+import { accountLabel } from '@/features/load-boards/requests';
+import { PROVIDER, type LoadBoardAccount } from '@/features/load-boards/seats';
 const RINGCENTRAL=['RINGCENTRAL','SMS','CALL_RECORDING'];
 const GROUPS=[{heading:'Google Workspace',keys:['GOOGLE_WORKSPACE','DISPATCH_GROUP']},{heading:'RingCentral',keys:RINGCENTRAL}];
 // SMS and call recording are ticks inside the RingCentral step (section 47, as the removal checklist's Turned off), while each
@@ -48,7 +50,9 @@ const ReturnDay=({day}:{day:string})=><LocalTime iso={`${day}T12:00:00Z`} format
  * An IT request: the setup checklist with progress and the profile in a side rail. The Google Workspace and RingCentral
  * dialogs ask for the company email or number first; the status can change once it is filled in.
  */
-export function ItOnboarding({initial}:{initial:ItDetail}){
+export function ItOnboarding({initial,loadBoardAccounts=[]}:{initial:ItDetail;loadBoardAccounts?:LoadBoardAccount[]}){
+ // Load board seats IT set them up on (section 48): picked from the list in Approved business software, added when saved.
+ const [newSeats,setNewSeats]=useState<{accountId:string;signInEmail:string}[]>([]);
  const toast=useToast();
  const router=useRouter();
  const [data,setData]=useState(initial),[pending,setPending]=useState<'refresh'|'task'|null>(null);
@@ -76,15 +80,19 @@ export function ItOnboarding({initial}:{initial:ItDetail}){
  const recorded=(key:string)=>key==='GOOGLE_WORKSPACE'?request.companyEmail??'':key==='RINGCENTRAL'?request.assignedRingCentralPhoneNumber??'':'';
  const legacyPhone=!!profile.workPhoneNumber?.trim();
  async function refresh(){setPending('refresh');try{setData(await readApi<ItDetail>(`it/onboarding/${request.id}`));toast({title:'Request refreshed'});}catch(error){toast({tone:'danger',title:'Request not refreshed',description:errorMessage(error,'Unable to refresh.')});}finally{setPending(null);}}
- function open(task:ItTask){setTurnedOn(task.key==='RINGCENTRAL'?tasks.filter(item=>isPart(item.key)&&item.status==='COMPLETED').map(item=>item.key):[]);setFormerAsked(false);setFormerOk(false);setEditing(task);setTaskStatus(task.status);setTaskError('');setAccount(recorded(task.key));setVerified(!!request.workPhoneVerifiedAt);setExtension(request.ringCentralExtension??'');setDat(request.datEmail??'');setTruckstop(request.truckstopEmail??'');}
+ function open(task:ItTask){setNewSeats([]);setTurnedOn(task.key==='RINGCENTRAL'?tasks.filter(item=>isPart(item.key)&&item.status==='COMPLETED').map(item=>item.key):[]);setFormerAsked(false);setFormerOk(false);setEditing(task);setTaskStatus(task.status);setTaskError('');setAccount(recorded(task.key));setVerified(!!request.workPhoneVerifiedAt);setExtension(request.ringCentralExtension??'');setDat(request.datEmail??'');setTruckstop(request.truckstopEmail??'');}
  async function update(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();if(!editing||busy)return;
   const values=new FormData(event.currentTarget),notes=String(values.get('notes')??'');
   if(field&&locked&&(!allowed(taskStatus)||recorded(editing.key))){setTaskError(`Enter the ${field.prompt} first.`);return;}
   if(taskStatus==='BLOCKED'&&!notes.trim()){setTaskError('Describe what is blocking this task.');return;}
   if(taskStatus==='COMPLETED'&&parts.some(part=>!turnedOn.includes(part.key))){setTaskError(`Tick ${parts.map(part=>RC_PARTS.find(item=>item.key===part.key)!.label.toLowerCase().replace('sms','SMS')).join(' and ')} once ${parts.length>1?'they’re':'it’s'} on.`);return;}
+  const seatRows=newSeats.filter(row=>row.accountId||row.signInEmail.trim());
+  if(seatRows.some(row=>!row.accountId||!row.signInEmail.trim())){setTaskError('Choose the account and enter the sign-in email for each seat, or remove it.');return;}
   setPending('task');setTaskError('');
   try{
+   // Seats first: they don't change the setup, so its version stays as it is.
+   if(seatRows.length){const saved=await mutate<ItDetail>(`it/onboarding/${request.id}/seats`,'POST',{seats:seatRows.map(row=>({accountId:row.accountId,signInEmail:row.signInEmail.trim()}))});setData(saved);setNewSeats([]);}
    // The account is saved first (its own versioned change), then the task with the version it returns.
    let version=request.version;
    const accountChanged=!!field&&(account.trim()!==recorded(editing.key)||(editing.key==='RINGCENTRAL'&&legacyPhone&&verified!==!!request.workPhoneVerifiedAt));
@@ -187,7 +195,8 @@ export function ItOnboarding({initial}:{initial:ItDetail}){
  {parts.length>0&&<fieldset className="grid gap-2"><legend className="mb-1 text-sm font-medium">Turned on</legend>
   {parts.map(part=><Checkbox key={part.key} name="turnedOn" value={part.key} label={RC_PARTS.find(item=>item.key===part.key)!.label} checked={turnedOn.includes(part.key)} disabled={locked} onChange={event=>setTurnedOn(list=>event.target.checked?[...list,part.key]:list.filter(key=>key!==part.key))}/>)}
   <p className="text-[13px] leading-5 text-muted-foreground">{locked?`Enter the RingCentral number first.`:`Completed needs ${parts.length>1?'both':'it'} ticked.`}</p></fieldset>}
- {editing.key==='BUSINESS_SOFTWARE'&&<><div className="grid gap-4 sm:grid-cols-2"><Input label="DAT sign-in email" optional name="dat" type="email" maxLength={254} value={dat} onChange={event=>setDat(event.target.value)} autoComplete="off" width="full"/><Input label="Truckstop sign-in email" optional name="truckstop" type="email" maxLength={254} value={truckstop} onChange={event=>setTruckstop(event.target.value)} autoComplete="off" width="full"/></div>
+ {editing.key==='BUSINESS_SOFTWARE'&&data.seats&&<SetupSeatsPicker seats={data.seats} accounts={loadBoardAccounts} rows={newSeats} onChange={setNewSeats} defaultEmail={request.companyEmail??''}/>}
+ {editing.key==='BUSINESS_SOFTWARE'&&!data.seats&&<><div className="grid gap-4 sm:grid-cols-2"><Input label="DAT sign-in email" optional name="dat" type="email" maxLength={254} value={dat} onChange={event=>setDat(event.target.value)} autoComplete="off" width="full"/><Input label="Truckstop sign-in email" optional name="truckstop" type="email" maxLength={254} value={truckstop} onChange={event=>setTruckstop(event.target.value)} autoComplete="off" width="full"/></div>
   <p className="text-[13px] leading-5 text-muted-foreground">The email only. Never a password, here or in notes.</p></>}
  <Textarea label={taskStatus==='BLOCKED'?'Blocked reason':'Notes'} optional={taskStatus!=='BLOCKED'} name="notes" defaultValue={editing.notes} required={taskStatus==='BLOCKED'} maxLength={1000} hint="Visible to IT only. Don’t put passwords in notes."/>
  {completing&&<div className="space-y-3 rounded-md bg-warning-background p-4 text-sm text-warning"><p className="font-semibold">This completes onboarding.</p><p>Every task will be completed or marked not needed. The checklist becomes read-only and the manager is notified. It needs the company email and RingCentral number recorded in their tasks.</p><Checkbox name="confirmCompletion" required label="I confirm setup is complete." className="text-foreground"/></div>}
@@ -196,4 +205,26 @@ export function ItOnboarding({initial}:{initial:ItDetail}){
  </Dialog>}
 
  </div>;
+}
+
+/**
+ * Approved business software's load board seats (section 48: LbItSetupSoftwareScreen): what they hold now, and rows to add,
+ * each an account from the list (with its MC) and the sign-in email. Saving adds them to their page; nothing is typed onto
+ * "account not recorded" any more.
+ */
+function SetupSeatsPicker({seats,accounts,rows,onChange,defaultEmail}:{seats:SetupSeat[];accounts:LoadBoardAccount[];rows:{accountId:string;signInEmail:string}[];onChange:(rows:{accountId:string;signInEmail:string}[])=>void;defaultEmail:string}){
+ const held=new Set(seats.map(seat=>seat.accountId));
+ const set=(index:number,patch:Partial<{accountId:string;signInEmail:string}>)=>onChange(rows.map((row,at)=>at===index?{...row,...patch}:row));
+ return <fieldset className="grid gap-3 rounded-md border border-border p-4"><legend className="px-1 text-sm font-medium">Load board seats</legend>
+  {seats.length?<ul className="grid gap-1 text-sm">{seats.map(seat=><li key={seat.id}><span className="font-medium">{seat.account}</span><span className="text-muted-foreground"> · {[PROVIDER[seat.provider],seat.mc].filter(Boolean).join(' · ')}</span><span className="block break-all text-[13px] text-muted-foreground">{seat.signInEmail}{seat.status==='SUSPENDED'?' · suspended':''}</span></li>)}</ul>
+   :<p className="text-[13px] text-muted-foreground">No load board seats yet.</p>}
+  {rows.map((row,index)=><div key={index} className="grid gap-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] sm:items-end">
+   <Select label="Account" name={`seat-account-${index}`} width="full" placeholder="Choose an account" value={row.accountId} onChange={event=>set(index,{accountId:event.target.value})}
+    options={accounts.map(account=>({value:account.id,label:`${accountLabel(account)}${held.has(account.id)?' (they have one)':''}`}))}/>
+   <Input label="Sign-in email" name={`seat-email-${index}`} type="email" maxLength={254} width="full" autoComplete="off" value={row.signInEmail} onChange={event=>set(index,{signInEmail:event.target.value})}/>
+   <Button type="button" variant="ghost" size="sm" onClick={()=>onChange(rows.filter((_,at)=>at!==index))}>Remove<span className="sr-only"> seat {index+1}</span></Button>
+  </div>)}
+  <div><Button type="button" variant="outline" size="sm" disabled={!accounts.length} onClick={()=>onChange([...rows,{accountId:'',signInEmail:defaultEmail}])}>Add a seat</Button></div>
+  <p className="text-[13px] leading-5 text-muted-foreground">{accounts.length?'Pick each account from the list. Saving adds the seats to their page. The email only, never a password.':'No load board accounts are listed yet. Add them in Lists › Load board accounts.'}</p>
+ </fieldset>;
 }

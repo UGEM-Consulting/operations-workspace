@@ -82,7 +82,7 @@ export function Promotions({ items, filters, mcs, teams, jobTitles }: { items: P
         <div className="rounded-md bg-muted px-4 py-3 text-sm"><p className="font-medium">Why they’re ready</p><p className="mt-1 whitespace-pre-wrap text-muted-foreground">{deciding.row.reason}</p></div>
         {deciding.decision === 'APPROVE' && <>
           {/* Starts from where they work now; with no MC to start from, the MC is picked. */}
-          <Select label="MC" name="mcId" value={mcId} required placeholder="Choose an MC" onChange={event => setMcId(event.target.value)} width="full" options={mcs.filter(mc => !mc.archived).map(mc => ({ value: mc.id, label: mc.name }))} />
+          <Select label="MC" name="mcId" value={mcId} required placeholder="Choose an MC" onChange={event => setMcId(event.target.value)} width="full" options={mcs.filter(mc => !mc.archived && !mc.accountsOnly).map(mc => ({ value: mc.id, label: mc.name }))} />
           <Select key={mcId} label="Team" name="teamId" required disabled={!mcId} placeholder={mcId ? 'Choose a team' : 'Choose an MC first'} width="full"
             defaultValue={teamChoices.some(team => team.id === deciding.row.teamId) ? deciding.row.teamId ?? '' : !needsMc && !deciding.row.teamId && mcId ? INDEPENDENT : ''}
             options={mcId ? [{ value: INDEPENDENT, label: 'Independent (no team)' }, ...teamChoices.map(team => ({ value: team.id, label: team.name }))] : []} hint="Starts from the team they work with now. Independent: works for this MC, not in a team." />

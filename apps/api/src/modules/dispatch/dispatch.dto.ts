@@ -164,6 +164,12 @@ export class UpdateTeamDto {
  @IsOptional() @IsBoolean() archived?: boolean;
 }
 /** A move closes the current MC and team on startedAt and opens the new one. No teamId means Independent (no team) under that MC. */
+/** What happens to one load board seat with a move or rehire (section 48): KEEP it, MOVE it to another account, END it, or ADD it again. */
+export class SeatChoiceDto {
+ @IsUUID() seatId!: string;
+ @IsIn(['KEEP', 'MOVE', 'END', 'ADD']) action!: 'KEEP' | 'MOVE' | 'END' | 'ADD';
+ @ValidateIf((dto: SeatChoiceDto) => dto.action === 'MOVE') @IsUUID() accountId?: string;
+}
 export class MoveMemberDto {
  @IsInt() @Min(1) version!: number;
  // Every period names an MC: Independent is a team choice under it (section 31).
@@ -179,6 +185,8 @@ export class MoveMemberDto {
  @IsOptional() @IsIn(EMAIL_ACTIONS) emailAction?: EmailAction;
  /** A new name they use from now on (section 45); the old one is kept as an other name where it was used. */
  @IsOptional() @ValidateNested() @Type(() => NewNameDto) newName?: NewNameDto;
+ /** Seats on the old MC's accounts (section 48): each kept, moved or ended; IT gets a task for each change. An older page sends none. */
+ @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => SeatChoiceDto) seats?: SeatChoiceDto[];
 }
 /** Their first MC and team, for someone added with none. startedAt is optional: left out, the period follows their start date. */
 export class PlaceMemberDto {
@@ -388,6 +396,8 @@ export class CloseAccountsDto {
 export class UndoLeavingDto {
  @IsInt() @Min(1) version!: number;
  @text() @IsString() @MinLength(1, { message: 'Say why their leaving is undone.' }) @MaxLength(500) reason!: string;
+ /** Seats that ended when they left, for IT to add again (section 48). Only ADD; an older page sends none. */
+ @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => SeatChoiceDto) seats?: SeatChoiceDto[];
 }
 /**
  * Rehire (section 41): someone who left comes back on the same record from their first day back, as a dispatcher (MC,
@@ -410,4 +420,6 @@ export class RehireDto {
  @IsBoolean() equipment!: boolean;
  /** A new name they use from now on (section 45); the old one is kept as an other name where it was used. */
  @IsOptional() @ValidateNested() @Type(() => NewNameDto) newName?: NewNameDto;
+ /** Seats that ended when they left, for IT to add again (section 48). Only ADD; an older page sends none. */
+ @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => SeatChoiceDto) seats?: SeatChoiceDto[];
 }

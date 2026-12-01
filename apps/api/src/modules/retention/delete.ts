@@ -64,6 +64,8 @@ export async function deleteMember(em: Q, memberId: string): Promise<string[]> {
   await deleteSetups(em, ids(await em.query(`SELECT id FROM it_onboarding_requests WHERE "memberId" = $1`, [memberId])));
   const leaves = ids(await em.query(`SELECT id FROM member_leaves WHERE "memberId" = $1`, [memberId]));
   if (leaves.length) await em.query(`DELETE FROM driver_leave_covers WHERE "leaveId" = ANY($1)`, [leaves]);
+  // Seats a leave suspended name it (section 48); the seats go with the member, so the pointer is cleared first.
+  if (leaves.length) await em.query(`UPDATE member_load_board_seats SET "suspendedByLeaveId" = NULL WHERE "suspendedByLeaveId" = ANY($1)`, [leaves]);
   for (const table of ['member_leaves', 'member_notices', 'team_lead_sign_ins', 'member_assignments', 'member_contacts', 'member_detail_corrections', 'member_photos', 'member_paper_scans'])
     await em.query(`DELETE FROM ${table} WHERE "memberId" = $1`, [memberId]);
   await em.query(`DELETE FROM promotion_requests WHERE "supportId" = $1`, [memberId]);
@@ -115,7 +117,7 @@ export const KNOWN_REFERENCES = new Set([
   // dispatch_members and what hangs off them
   'dispatch_events.memberId', 'dispatch_members.previousMemberId', 'driver_assignments.memberId', 'driver_leave_covers.coverMemberId', 'existing_member_records.memberId', 'invitations.catchUpMemberId',
   'invitations.supportsMemberId', 'it_account_requests.memberId', 'it_leave_requests.memberId', 'it_onboarding_requests.memberId', 'it_removal_requests.memberId', 'member_assignments.memberId',
-  'member_company_accounts.memberId', 'member_contacts.memberId', 'member_shared_accounts.memberId', 'member_shared_accounts.ownerMemberId', 'member_detail_corrections.memberId', 'member_leaves.memberId', 'member_load_board_seats.memberId', 'member_notices.memberId',
+  'member_company_accounts.memberId', 'member_contacts.memberId', 'member_shared_accounts.memberId', 'member_shared_accounts.ownerMemberId', 'member_detail_corrections.memberId', 'member_leaves.memberId', 'member_load_board_seats.memberId', 'member_load_board_seats.suspendedByLeaveId', 'load_board_seat_requests.memberId', 'member_notices.memberId',
   'member_other_names.memberId', 'member_paper_documents.memberId', 'member_paper_scans.memberId', 'member_photos.memberId', 'member_start_date_changes.memberId', 'member_support_links.supportId',
   'member_support_links.dispatcherId', 'member_returns.memberId', 'member_returns.removalId', 'member_returns.setupRequestId', 'promotion_requests.supportId', 'team_lead_sign_ins.memberId', 'teams.leadMemberId', 'telegram_group_changes.addMemberId', 'telegram_group_changes.removeMemberId',
   'it_account_activity.requestId', 'it_account_tasks.requestId', 'portal_notifications.accountRequestId', 'it_leave_activity.requestId', 'it_leave_tasks.requestId', 'portal_notifications.leaveRequestId',

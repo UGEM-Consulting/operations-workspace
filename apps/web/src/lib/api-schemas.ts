@@ -41,7 +41,7 @@ export const mfaStatusSchema = z.looseObject({ enabled: z.boolean(), required: z
 /** GET /staff/telegram: own Telegram alert connection. */
 export const staffTelegramSchema = z.looseObject({ available: z.boolean(), connected: z.boolean(), username: nullableText, alerts: z.array(z.string()).transform(list => list.filter((kind): kind is StaffAlert => (STAFF_ALERTS as readonly string[]).includes(kind))) });
 /** Staff alert kinds this page can describe; an unknown kind from a newer API is left out. */
-export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
+export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'LB_SEAT_WAITING', 'LB_SEAT_ASKED', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
 export type StaffAlert = typeof STAFF_ALERTS[number];
 
 /** GET /onboarding/applications/:id/returning (section 42) */
@@ -86,6 +86,12 @@ export const managedListSchema = z.looseObject({
 });
 /** GET /lists/load-board-accounts: the company's DAT and Truckstop accounts (section 33). */
 const provider = z.enum(['DAT', 'TRUCKSTOP']);
+// Section 48: a seat request as staff pages read it, a team lead's asks (never a sign-in), and the accounts a lead may ask for.
+const seatRequest = z.looseObject({ id: text, memberId: text, kind: z.enum(['ADD', 'MOVE', 'END']), source: text, status: text, version: z.number(), createdAt: text,
+  signInEmail: nullableText, note: nullableText, decisionNote: nullableText, account: nullableText, provider: nullableText, mc: nullableText, accountsOnly: z.boolean().catch(false), askedBy: text });
+export const seatRequestDetailSchema = z.looseObject({ request: seatRequest, person: z.looseObject({ id: text, name: text, status: text }).nullable(), sharedWith: z.array(z.string()) });
+export const leadSeatAsksSchema = z.array(seatRequest);
+export const leadSeatAccountsSchema = z.array(z.looseObject({ id: text, name: text, provider, mc: nullableText, accountsOnly: z.boolean().catch(false) }));
 export const loadBoardAccountsSchema = z.looseObject({
   items: z.array(z.looseObject({ id: text, name: text, provider, placeholder: z.boolean(), archived: z.boolean(), version: z.number(), people: z.number(), mcId: nullableText, mc: nullableText, companyName: nullableText })),
   counts: z.looseObject({ active: z.number(), archived: z.number() }), mcs: z.array(z.looseObject({ id: text, name: text, archived: z.boolean() })),
@@ -256,9 +262,10 @@ export const expiringSchema = z.looseObject({ today: text, warningDays: z.number
     yearEnd: z.looseObject({ on: text, due: z.number(), units: z.number() }) }).optional().catch(undefined) });
 
 /** GET /it/tasks: setups and removals together, with the counts for each view. */
-export const itTasksSchema = z.looseObject({ items: z.array(z.looseObject({ kind: z.enum(['SETUP', 'REMOVAL', 'SIGN_IN', 'SUSPEND', 'RESTORE', 'CLOSE_ACCOUNT', 'MOVE_ACCOUNTS']), id: text,
+export const itTasksSchema = z.looseObject({ items: z.array(z.looseObject({ kind: z.enum(['SETUP', 'REMOVAL', 'SIGN_IN', 'SUSPEND', 'RESTORE', 'CLOSE_ACCOUNT', 'MOVE_ACCOUNTS', 'SEAT']), id: text,
   // A team lead's sign-in: what IT is asked to do, whose record and their team.
-  signIn: z.enum(['CREATE', 'TURN_ON', 'TURN_OFF']).nullable().optional(), memberId: nullableText.optional(), team: nullableText.optional(), assists: nullableText.optional().catch(undefined),
+  // A load board seat request (section 48) uses it for its change: ADD, MOVE or END.
+  signIn: z.enum(['CREATE', 'TURN_ON', 'TURN_OFF', 'ADD', 'MOVE', 'END']).nullable().optional(), memberId: nullableText.optional(), team: nullableText.optional(), assists: nullableText.optional().catch(undefined),
   // A setup for someone coming back (section 41): RESTORE after an undone leaving, REHIRE for a rehire.
   purpose: z.enum(['DISPATCHER', 'SUPPORT', 'REHIRE', 'RESTORE']).nullable().optional().catch(undefined), name: nullableText, email: nullableText, mc: nullableText, status: text, done: z.number(), total: z.number(),
   dueOn: nullableText, scheduled: z.boolean(), updatedAt: text, completedAt: nullableText })), total: z.number(), page: z.number(), pageCount: z.number(), pageSize: z.number(),

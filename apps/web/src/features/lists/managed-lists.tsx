@@ -19,7 +19,8 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { LIST_DEFAULTS } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 
-export interface ListItem { id: string; name: string; mcNumber?: string | null; dotNumber?: string | null; archived: boolean; version: number; usage: number }
+// Section 48: an MC kept only for load board accounts and accounts at other companies, and how many of those use it; an older API sends none.
+export interface ListItem { id: string; name: string; mcNumber?: string | null; dotNumber?: string | null; archived: boolean; version: number; usage: number; accountsOnly?: boolean; loadBoards?: number; companyAccounts?: number }
 export interface ListData { items: ListItem[]; counts: { active: number; archived: number } }
 export const LISTS = { mcs: { title: 'MCs', one: 'MC', numbers: true }, 'job-titles': { title: 'Job titles', one: 'job title', numbers: false }, 'load-board-accounts': { title: 'Load board accounts', one: 'account', numbers: false } } as const;
 export type ListKey = keyof typeof LISTS;
@@ -65,6 +66,19 @@ export function ManagedLists({ list, data, counts, filters, lists, content, canA
     } catch (error) { toast({ tone: 'danger', title: 'Not changed', description: errorMessage(error, 'Reload the list and try again.') }); }
     finally { setPending(null); }
   }
+  // Accounts only (section 48): never offered for dispatchers, offered for load board accounts and accounts at other companies.
+  async function accountsOnly(item: ListItem) {
+    if (pending) return;
+    setPending(item.id);
+    try {
+      await mutate(`lists/${list}/${item.id}`, 'PATCH', { version: item.version, accountsOnly: !item.accountsOnly });
+      toast({ title: item.accountsOnly ? `${item.name} is active again` : `${item.name} is for accounts only`, description: item.accountsOnly ? 'Dispatchers can be placed there again.' : 'It stays for load board accounts and emails. Dispatchers can’t be placed there.' });
+      router.refresh();
+    } catch (error) { toast({ tone: 'danger', title: 'Not changed', description: errorMessage(error, 'Reload the list and try again.') }); }
+    finally { setPending(null); }
+  }
+  const usedBy = (item: ListItem) => [item.usage ? `${item.usage} dispatcher${item.usage === 1 ? '' : 's'}` : '', item.loadBoards ? `${item.loadBoards} load board account${item.loadBoards === 1 ? '' : 's'}` : '',
+    item.companyAccounts ? `${item.companyAccounts} account${item.companyAccounts === 1 ? '' : 's'} at other companies` : ''].filter(Boolean).join(' · ') || 'Not used yet';
   const editItem = editing === 'new' ? null : editing;
   return <div className="space-y-6">
     <PageCrumb label={title} />
@@ -88,14 +102,15 @@ export function ManagedLists({ list, data, counts, filters, lists, content, canA
           ...(numbers ? [
             { key: 'mc', label: 'MC number', mono: true, nowrap: true, cell: (item: ListItem) => item.mcNumber ?? <span className="font-sans italic text-muted-foreground">Not set</span> },
             { key: 'dot', label: 'DOT number', mono: true, nowrap: true, hideBelow: 'lg' as const, cell: (item: ListItem) => item.dotNumber ?? <span className="font-sans italic text-muted-foreground">Not set</span> }] : []),
-          { key: 'usage', label: 'Used by', muted: true, hideBelow: 'md', cell: item => item.usage ? `${item.usage} dispatcher${item.usage === 1 ? '' : 's'}` : 'Not used yet' },
-          { key: 'status', label: 'Status', cell: item => <Badge label={item.archived ? 'Archived' : 'Active'} tone={item.archived ? 'neutral' : 'success'} /> },
+          { key: 'usage', label: 'Used by', muted: true, hideBelow: 'md', cell: usedBy },
+          { key: 'status', label: 'Status', cell: item => <Badge label={item.archived ? 'Archived' : item.accountsOnly ? 'Accounts only' : 'Active'} tone={item.archived ? 'neutral' : item.accountsOnly ? 'info' : 'success'} /> },
           { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: item => <span className="flex justify-end gap-1">
             <Button variant="outline" size="sm" disabled={!!pending} onClick={() => open(item)}>Edit<span className="sr-only"> {item.name}</span></Button>
+            {numbers && item.accountsOnly !== undefined && !item.archived && <Button variant="ghost" size="sm" disabled={!!pending} onClick={() => void accountsOnly(item)}>{item.accountsOnly ? 'Make active' : 'Accounts only'}<span className="sr-only"> {item.name}</span></Button>}
             <Button variant="ghost" size="sm" disabled={!!pending} onClick={() => void archive(item)}>{pending === item.id ? 'Saving…' : item.archived ? 'Restore' : 'Archive'}<span className="sr-only"> {item.name}</span></Button></span> },
         ]} empty={filtered ? <EmptyState compact title="Nothing matches these filters" description="Try another status or search." />
           : <EmptyState compact title={`No ${title.toLowerCase()} yet`} description={`Add the first ${one}; it appears in every picker straight away.`} action={<Button onClick={() => open('new')}><Plus aria-hidden="true" className="size-4" />Add {one}</Button>} />}
-          footer={<p className="text-[13px] text-muted-foreground">Archived {title === 'MCs' ? 'MCs' : 'job titles'} stay on existing records but can’t be picked.</p>} />}
+          footer={<p className="text-[13px] text-muted-foreground">Archived {title === 'MCs' ? 'MCs' : 'job titles'} stay on existing records but can’t be picked.{numbers ? ' An MC for accounts only is kept for load board accounts and emails; dispatchers are never placed there.' : ''}</p>} />}
       </Card>
     </div>
     {editing && <Dialog open onClose={() => setEditing(null)} busy={pending === 'save'} title={editItem ? `Edit ${editItem.name}` : `Add ${one}`}

@@ -23,6 +23,8 @@ export class UpdateJobTitleDto {
  @IsOptional() @IsBoolean() archived?: boolean;
 }
 export class UpdateMcDto extends UpdateJobTitleDto {
+ /** Section 48: kept only for load board accounts and accounts at other companies. */
+ @IsOptional() @IsBoolean() accountsOnly?: boolean;
  @digits() @IsOptional() @IsString() @Matches(NUMBER, { message: 'MC numbers are up to 8 digits.' }) mcNumber?: string;
  @digits() @IsOptional() @IsString() @Matches(NUMBER, { message: 'DOT numbers are up to 8 digits.' }) dotNumber?: string;
 }

@@ -40,7 +40,7 @@ export function TeamEditor({ team, mcs, candidates, onClose }: { team: EditableT
     } catch (error) { setError(errorMessage(error, 'Unable to save. Your entries have been kept.')); }
     finally { setPending(false); }
   }
-  const activeMcs = mcs.filter(mc => !mc.archived || mc.id === team?.mcId);
+  const activeMcs = mcs.filter(mc => (!mc.archived && !mc.accountsOnly) || mc.id === team?.mcId);
   return <Dialog open onClose={onClose} busy={pending} title={team ? `Edit ${team.name}` : 'Add team'}
     actions={<Button type="submit" form="team-editor">{pending ? 'Saving…' : team ? 'Save changes' : 'Add team'}</Button>}>
     <form id="team-editor" onSubmit={save} className="space-y-4">

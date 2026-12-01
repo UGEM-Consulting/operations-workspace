@@ -47,6 +47,7 @@ import { itNotAsked, lastWorked, recordChangeItems } from './left-record';
 import { awayPeriods, lastRehire, RehireDialog, RehiredAlert, rehiredMeta, UndoLeavingDialog, UndoWindowAlert } from './bring-back';
 import { LoadBoardsCard, type LoadBoardAccount } from '@/features/load-boards/seats';
 import { CompanyAccountsCard, MoveAccounts } from '@/features/company-accounts/card';
+import { MoveSeats, seatChanges, type SeatChoice } from '@/features/load-boards/move-seats';
 import { aSupport, assists, Choice, fullName, memberBadge, MemberProfile, supportName, TeamRow, toReassign, underMc } from './types';
 
 const selfieUrl = (id: string) => `/api/backend/dispatch/members/${id}/photos/selfie`, idSelfieUrl = (id: string) => `/api/backend/dispatch/members/${id}/photos/id-selfie`;
@@ -87,6 +88,8 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   const [mcId, setMcId] = useState(member.current?.mcId ?? '');
   // A move's company accounts (section 33): kept by default.
   const [moveAccounts, setMoveAccounts] = useState<'KEEP' | 'NEW'>('KEEP');
+  // A move's load board seats (section 48): what happens to each seat on the current MC's accounts.
+  const [seatChoice, setSeatChoice] = useState<Record<string, SeatChoice>>({});
   const [kind, setKind] = useState<'EMAIL' | 'PHONE'>('PHONE');
   // What happens to their company email (section 40): Archive and forwarding to the manager to start.
   const [emailChoice, setEmailChoice] = useState<EmailChoice>({ action: 'ARCHIVE', forward: true });
@@ -131,7 +134,8 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
       else if (action === 'startDate') await mutate(`dispatch/members/${member.id}/start-date`, 'POST', { version: member.version, startedOn: form.startedOn, ...(form.reason?.trim() ? { reason: form.reason } : {}) });
       // Their company accounts (section 33): sent only when IT is asked for new ones, so an older API never sees the field otherwise.
       else if (action === 'move') await mutate(`dispatch/members/${member.id}/move`, 'POST', { version: member.version, mcId: form.mcId, teamId: form.teamId === INDEPENDENT ? null : form.teamId || null, startedAt: form.startedAt, reason: form.reason, ...named,
-        ...(moveAccounts === 'NEW' && mcId !== current?.mcId ? { accounts: 'NEW', closeKept: form.closeKept === 'on', ...(form.emailAction ? { emailAction: form.emailAction } : {}) } : {}) });
+        ...(moveAccounts === 'NEW' && mcId !== current?.mcId ? { accounts: 'NEW', closeKept: form.closeKept === 'on', ...(form.emailAction ? { emailAction: form.emailAction } : {}) } : {}),
+        ...(mcId !== current?.mcId && seatChanges(seatChoice).length ? { seats: seatChanges(seatChoice) } : {}) });
       // The email choice goes only when IT has accounts to remove, so an older API never sees it otherwise.
       else if (action === 'leave') await mutate(`dispatch/members/${member.id}/leave`, 'POST', { version: member.version, leftAt: form.leftAt, reason: form.reason, ...(removesAccess && (accounts?.companyEmail || member.existing?.companyEmail) && !(handOverTo && member.sharing?.usedBy.some(item => item.kind === 'EMAIL')) ? { emailAfter: emailChoice.forward ? 'FORWARD' : 'SUSPEND', emailAction: emailChoice.action } : {}), ...(handOverTo && member.sharing?.usedBy.length ? { handOverTo } : {}) });
       else if (action === 'lastDay') await mutate(`dispatch/members/${member.id}/last-day`, 'POST', { version: member.version, lastDay: form.lastDay, reason: form.reason });
@@ -288,7 +292,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
                 {existing?.addedAsLeft ? <p className="text-[13px] text-muted-foreground">From {existing.sourceName ? 'the file' : 'their record'}, added by {existing.addedBy} on <LocalTime iso={existing.createdAt} format="date" />.</p>
                   : (member.leftBy || member.leftAt) && <p className="text-[13px] text-muted-foreground">Marked as left{member.leftBy ? ` by ${member.leftBy}` : ''}{member.leftAt ? <> on <LocalTime iso={member.leftAt} format="date" /></> : null}.</p>}</CardBody></Card>}
             {/* Load boards (section 33): an administrator adds and changes seats here; IT does it from each account's page. */}
-            {member.loadBoardSeats && <LoadBoardsCard memberId={member.id} name={name} seats={member.loadBoardSeats} seatEmails={member.seatEmails} accounts={loadBoardAccounts} canChange={admin} left={gone}
+            {member.loadBoardSeats && <LoadBoardsCard memberId={member.id} name={name} seats={member.loadBoardSeats} seatEmails={member.seatEmails} accounts={loadBoardAccounts} canChange={admin} left={gone} requests={member.seatRequests} canRequest={!admin} canDecide
               companyEmails={[...new Set([accounts?.companyEmail, existing?.companyEmail].filter((email): email is string => !!email))]} />}
             <NamesCard member={member} onEdit={() => setLeftDialog('names')} onChangeName={open ? () => setNaming(true) : undefined} />
             {gone && mcHistory}
@@ -453,7 +457,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
       <form id="member-action" onSubmit={submit} className="space-y-4">
         {action === 'place' && <>
           {/* Nothing chosen to begin with: the MC and the team (or Independent) are both picked. */}
-          <div className="grid gap-4 sm:grid-cols-2"><Select label="MC" name="mcId" required placeholder="Choose an MC" value={mcId} onChange={event => setMcId(event.target.value)} width="full" options={mcs.filter(mc => !mc.archived).map(mc => ({ value: mc.id, label: mc.name }))} />
+          <div className="grid gap-4 sm:grid-cols-2"><Select label="MC" name="mcId" required placeholder="Choose an MC" value={mcId} onChange={event => setMcId(event.target.value)} width="full" options={mcs.filter(mc => !mc.archived && !mc.accountsOnly).map(mc => ({ value: mc.id, label: mc.name }))} />
             <Select key={mcId} label="Team" name="teamId" required disabled={!mcId} placeholder={mcId ? 'Choose a team' : 'Choose an MC first'} width="full"
             options={mcId ? [{ value: INDEPENDENT, label: 'Independent (no team)' }, ...teamChoices.map(team => ({ value: team.id, label: team.lead ? `${team.name} · ${team.lead.name}` : team.name }))] : []}
             hint={mcId ? 'Independent: works for this MC, not in a team.' : undefined} /></div>
@@ -476,8 +480,8 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
           {assistMc && <NewNameQuestion optional value={newName} onChange={setNewName} oldName={name} mc={assistMc} fromMc={nowMc} />}
         </>}
         {action === 'move' && <>
-          <Select label="MC" name="mcId" required placeholder="Choose an MC" value={mcId} onChange={event => setMcId(event.target.value)} width="full"
-            options={mcs.filter(mc => !mc.archived).map(mc => ({ value: mc.id, label: mc.name }))} />
+          <Select label="MC" name="mcId" required placeholder="Choose an MC" value={mcId} onChange={event => { setMcId(event.target.value); setSeatChoice({}); }} width="full"
+            options={mcs.filter(mc => !mc.archived && !mc.accountsOnly).map(mc => ({ value: mc.id, label: mc.name }))} />
           <Select key={mcId} label="Team" name="teamId" required disabled={!mcId} defaultValue={current?.mcId === mcId ? (current?.teamId && teamChoices.some(team => team.id === current.teamId) ? current.teamId : current?.teamId ? '' : INDEPENDENT) : ''} placeholder={mcId ? 'Choose a team' : 'Choose an MC first'} width="full"
             options={mcId ? [{ value: INDEPENDENT, label: 'Independent (no team)' }, ...teamChoices.map(team => ({ value: team.id, label: team.lead ? `${team.name} · ${team.lead.name}` : team.name }))] : []}
             hint={mcId ? 'Independent: works for this MC, not in a team.' : undefined} />
@@ -485,6 +489,8 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
           <Input label="Starts on" name="startedAt" type="date" required defaultValue={today()} max={today()} width="sm" />
           <Textarea label="Reason" name="reason" required maxLength={500} rows={3} hint="For the history, such as Lakeside needed more dispatchers." />
           {moveMc && <NewNameQuestion value={newName} onChange={setNewName} oldName={name} mc={moveMc} fromMc={current?.mc ?? null} />}
+          {mcId && mcId !== current?.mcId && current?.mc && <MoveSeats seats={(member.loadBoardSeats ?? []).filter(seat => seat.status !== 'ENDED' && seat.mc === current.mc && !seat.accountsOnly)} accounts={loadBoardAccounts}
+            toMc={mcs.find(mc => mc.id === mcId)?.name ?? ''} value={seatChoice} onChange={setSeatChoice} />}
           {mcId && mcId !== current?.mcId && <MoveAccounts value={moveAccounts} onChange={setMoveAccounts} toMc={mcs.find(mc => mc.id === mcId)?.name ?? 'the new MC'} fromMc={current?.mc ?? null}
             email={accounts?.companyEmail ?? existing?.companyEmail ?? null} number={accounts?.workPhone ?? existing?.ringCentralNumber ?? null}
             keptFor={[...new Set((member.loadBoardSeats ?? []).filter(seat => seat.status !== 'ENDED' && seat.signInEmail === (accounts?.companyEmail ?? existing?.companyEmail)).map(seat => seat.account))]} />}

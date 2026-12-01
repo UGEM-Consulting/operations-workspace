@@ -4,6 +4,7 @@ import { statusLabel } from '@/components/ui/status-badge';
 import type { Seat, SeatEmail } from '@/features/load-boards/seats';
 import type { MemberTimeline } from './history';
 import type { AccountsCardData } from './accounts-card';
+import type { SeatRequest } from '@/features/load-boards/requests';
 import type { CompanyAccount } from '@/features/company-accounts/card';
 export type MemberStatus = 'ONBOARDING' | 'ACTIVE' | 'LEFT';
 export interface TeamRow { id: string; name: string; version: number; archived: boolean; mc: { id: string; name: string }; lead: { id: string; name: string } | null; members: number; onboarding?: number; wholeTeam?: number;
@@ -93,7 +94,7 @@ export interface PaperScan { id: string; pageCount: number; createdAt: string; u
 export interface PaperCopy { kind: 'NDA' | 'SOP'; signedOn: string; createdAt: string; recordedBy: string; scan?: PaperScan | null; earlierScans?: (PaperScan & { replacedAt: string })[] }
 /** Where it was used: an MC, another company typed in (section 43), or neither; and why it's kept. An older API sends neither of the last two. */
 export interface OtherName { id: string; name: string; mcId: string | null; mc: string | null; companyName?: string | null; note?: string | null }
-export interface MemberProfile { /** One Accounts card (section 47); an older API sends none. */ accountsCard?: AccountsCardData; /** The complete History (section 38); an older API sends none. */ timeline?: MemberTimeline; sharing?: { uses: SharedUse[]; usedBy: SharedUsedBy[] }; recordChanges?: RecordChange[]; handPhotos?: { profile: { createdAt: string; uploadedBy: string | null } | null; id: { createdAt: string; uploadedBy: string | null } | null; idViews: { createdAt: string; viewedBy: string | null; role: string }[] } | null; accountRequests?: { id: string; kind: 'CLOSE' | 'MOVE'; accountId: string | null; toMc: string | null; createdAt: string }[]; companyAccounts?: CompanyAccount[]; loadBoardSeats?: Seat[]; /** The emails Add seat offers as their sign-in; an older API sends none. */ seatEmails?: SeatEmail[]; otherNames?: OtherName[]; itSetup?: SupportItSetup | null; sharedSignIns?: SharedSignIns; existing?: ExistingRecord | null; id: string; firstName: string; lastName: string; position: 'DISPATCHER' | 'SUPPORT'; supportType?: SupportType; supportTypeChanges?: { id: string; to: string; createdAt: string; changedBy: string | null }[]; status: MemberStatus; version: number; joinedAt: string; leftAt: string | null;
+export interface MemberProfile { /** Load board seat requests (section 48); an older API sends none. */ seatRequests?: SeatRequest[]; /** One Accounts card (section 47); an older API sends none. */ accountsCard?: AccountsCardData; /** The complete History (section 38); an older API sends none. */ timeline?: MemberTimeline; sharing?: { uses: SharedUse[]; usedBy: SharedUsedBy[] }; recordChanges?: RecordChange[]; handPhotos?: { profile: { createdAt: string; uploadedBy: string | null } | null; id: { createdAt: string; uploadedBy: string | null } | null; idViews: { createdAt: string; viewedBy: string | null; role: string }[] } | null; accountRequests?: { id: string; kind: 'CLOSE' | 'MOVE'; accountId: string | null; toMc: string | null; createdAt: string }[]; companyAccounts?: CompanyAccount[]; loadBoardSeats?: Seat[]; /** The emails Add seat offers as their sign-in; an older API sends none. */ seatEmails?: SeatEmail[]; otherNames?: OtherName[]; itSetup?: SupportItSetup | null; sharedSignIns?: SharedSignIns; existing?: ExistingRecord | null; id: string; firstName: string; lastName: string; position: 'DISPATCHER' | 'SUPPORT'; supportType?: SupportType; supportTypeChanges?: { id: string; to: string; createdAt: string; changedBy: string | null }[]; status: MemberStatus; version: number; joinedAt: string; leftAt: string | null;
   applicationId: string | null; jobTitle: { id: string; name: string } | null; current: Assignment | null; history: Assignment[]; leadOf: { id: string; name: string } | null;
   accounts: { companyEmail: string | null; workPhone: string | null; ringCentralExtension?: string | null; datEmail?: string | null; truckstopEmail?: string | null; completedAt: string | null; cancelledAt?: string | null; done?: number; total?: number } | null;
   // After they left (from an API with offboarding): why, who marked them, and IT's removal progress (never IT notes).
@@ -132,14 +133,17 @@ export const statusBadge: Record<MemberStatus, { label: string; tone: 'info' | '
   ONBOARDING: { label: 'Onboarding', tone: 'info' }, ACTIVE: { label: 'Active', tone: 'success' }, LEFT: { label: 'Left', tone: 'neutral' } };
 /** The badge for a member status; a status from a newer API shows as a neutral badge instead of failing. */
 export const memberBadge = (status: string) => statusBadge[status as MemberStatus] ?? { label: statusLabel(status), tone: 'neutral' as const };
-export interface Choice { id: string; name: string; archived: boolean }
+// accountsOnly (section 48): an MC kept for load board accounts and emails, never offered for dispatchers.
+export interface Choice { id: string; name: string; archived: boolean; accountsOnly?: boolean }
 export const fullName = (member: { firstName: string; lastName: string }) => `${member.firstName} ${member.lastName}`.trim();
 
 /** A time someone came back (section 41): their leaving undone, or rehired from a first day back. */
 export interface MemberReturn { id: string; kind: 'UNDO' | 'REHIRE'; leftAt: string; leftKnown: boolean; leftReason?: string | null; previousJoinedAt: string; previousStartKnown: boolean; firstDay: string | null; reason: string | null; createdAt: string; by: string | null;
   /** The IT checklist it asked for, null when IT wasn't asked; an older API sends none. */ setup?: { done: number; total: number; completedAt: string | null; cancelledAt: string | null } | null }
 /** What the Undo leaving and Rehire dialogs show (GET dispatch/members/:id/bring-back). */
-export interface BringBackOptions {
+/** A seat that ended when they left (section 48), and whether IT can add it again; an older API sends none. */
+export interface EndedSeat { id: string; account: string; provider: 'DAT' | 'TRUCKSTOP'; mc: string | null; signInEmail: string; addable: boolean }
+export interface BringBackOptions { endedSeats?: EndedSeat[];
   undo: { allowed: boolean; why: string | null; until: string | null;
     comesBack: { place: { mc: string | null; team: string | null; carriesOn: boolean } | null; jobTitle: string | null; helps: { name: string | null; carriesOn: boolean } | null };
     notBack: { drivers: { name: string; now: string | null }[]; supports: { name: string; supportType: 'SUPPORT' | 'UPDATER'; status: string; now: string | null }[]; ledTeams: string[];

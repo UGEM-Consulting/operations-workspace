@@ -30,12 +30,12 @@ export class LoadBoardsService {
 
  /** The accounts with how many people (not left) hold an open seat on each. */
  async accounts(status: 'ACTIVE' | 'ARCHIVED' | 'ALL' = 'ALL') {
-  const items = await this.db.query(`SELECT a.id, a.provider, a.name, a."mcId", m.name AS mc, m."archivedAt" IS NOT NULL AS "mcArchived", a."companyName", a.placeholder, a."archivedAt" IS NOT NULL AS archived, a.version,
+  const items = await this.db.query(`SELECT a.id, a.provider, a.name, a."mcId", m.name AS mc, m."archivedAt" IS NOT NULL AS "mcArchived", coalesce(m."accountsOnly", false) AS "accountsOnly", a."companyName", a.placeholder, a."archivedAt" IS NOT NULL AS archived, a.version,
     (SELECT count(*)::integer FROM member_load_board_seats s JOIN dispatch_members d ON d.id = s."memberId" WHERE s."accountId" = a.id AND s.status <> 'ENDED' AND d.status <> 'LEFT') AS people
    FROM load_board_accounts a LEFT JOIN mcs m ON m.id = a."mcId" WHERE ($1 = 'ALL' OR ($1 = 'ACTIVE') = (a."archivedAt" IS NULL)) ORDER BY a.placeholder, a."nameKey"`, [status]);
   const [counts] = await this.db.query(`SELECT count(*) FILTER (WHERE "archivedAt" IS NULL)::integer AS active, count(*) FILTER (WHERE "archivedAt" IS NOT NULL)::integer AS archived FROM load_board_accounts`);
   // The MCs an account can be under (archived ones too): IT reads no other list.
-  const mcs = await this.db.query(`SELECT id, name, "archivedAt" IS NOT NULL AS archived FROM mcs ORDER BY "archivedAt" IS NOT NULL, "nameKey"`);
+  const mcs = await this.db.query(`SELECT id, name, "archivedAt" IS NOT NULL AS archived, "accountsOnly" FROM mcs ORDER BY "archivedAt" IS NOT NULL, "nameKey"`);
   return { items, counts, mcs };
  }
 
@@ -125,10 +125,10 @@ export class LoadBoardsService {
    let next: string | null = null;
    if (dto.action === 'SUSPEND') {
     if (seat.status !== 'ACTIVE') throw new ConflictException('This seat is already suspended.');
-    Object.assign(seat, { status: 'SUSPENDED', suspendedAt: on });
+    Object.assign(seat, { status: 'SUSPENDED', suspendedAt: on, suspendedByLeaveId: null });
    } else if (dto.action === 'RESUME') {
     if (seat.status !== 'SUSPENDED') throw new ConflictException('This seat isn’t suspended.');
-    Object.assign(seat, { status: 'ACTIVE', suspendedAt: null });
+    Object.assign(seat, { status: 'ACTIVE', suspendedAt: null, suspendedByLeaveId: null });
    } else if (dto.action === 'EMAIL') {
     if (dto.signInEmail === seat.signInEmail) return { id, version: seat.version };
     seat.signInEmail = dto.signInEmail!;

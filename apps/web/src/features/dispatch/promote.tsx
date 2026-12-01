@@ -19,7 +19,7 @@ import { fullName, type Choice, type MemberProfile, type TeamRow } from './types
 export function PromoteDialog({ member, mcs, teams, jobTitles, onClose }: { member: MemberProfile; mcs: Choice[]; teams: TeamRow[]; jobTitles: Choice[]; onClose: () => void }) {
   const router = useRouter(), toast = useToast(), name = fullName(member), first = member.firstName;
   const helped = member.supportOf ?? null, helping = helped?.wholeTeam ?? helped?.dispatcher ?? null;
-  const activeMcs = mcs.filter(mc => !mc.archived), startMc = activeMcs.find(mc => mc.name === helped?.mc)?.id ?? '';
+  const activeMcs = mcs.filter(mc => !mc.archived && !mc.accountsOnly), startMc = activeMcs.find(mc => mc.name === helped?.mc)?.id ?? '';
   const [mcId, setMcId] = useState(startMc), [teamId, setTeamId] = useState(() => teams.find(team => !team.archived && team.mc.id === startMc && team.name === helped?.team)?.id ?? '');
   const [titleId, setTitleId] = useState(''), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const teamChoices = teams.filter(team => !team.archived && team.mc.id === mcId);
