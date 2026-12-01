@@ -23,6 +23,8 @@ export class Mc {
  @Column('varchar', { length: 8, nullable: true }) mcNumber!: string | null;
  @Column('varchar', { length: 8, nullable: true }) dotNumber!: string | null;
  @Column('timestamptz', { nullable: true }) archivedAt!: Date | null;
+ /** Kept only for load board accounts and accounts at other companies (section 48): never offered for dispatchers. */
+ @Column('boolean', { default: false }) accountsOnly!: boolean;
  @Column('integer', { default: 1 }) version!: number;
  @CreateDateColumn({ type: 'timestamptz' }) createdAt!: Date;
  @UpdateDateColumn({ type: 'timestamptz' }) updatedAt!: Date;

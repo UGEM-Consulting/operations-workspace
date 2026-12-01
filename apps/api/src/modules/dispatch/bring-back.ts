@@ -1,3 +1,5 @@
+import { askSeatChanges, seatChangesFor } from '../load-boards/requests';
+import { resumeLeaveSeats } from '../load-boards/seats';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager, IsNull, QueryFailedError } from 'typeorm';
 import type { User } from '../users/user.entity';
@@ -82,7 +84,13 @@ export class BringBackService {
    rehire: { allowed: !state.rehireRefusal, why: state.rehireRefusal, earliest: [usDay('latest'), member.leftAt ? firstDayAfter(member.leftAt) : ''].sort().at(-1)!, latest: addDays(usDay('latest'), REHIRE_MAX_DAYS),
     previous: { position: member.position === 'DISPATCHER' ? 'DISPATCHER' : member.supportType, mcId: previous?.mcId ?? null, teamId: previous?.teamId ?? null, jobTitleId: member.jobTitleId,
      supportsMemberId: link?.dispatcherId ?? null, supportsTeamId: link?.teamId ?? null } },
-   removal: state.removal ? { open: !state.removal.completedAt, completedAt: state.removal.completedAt } : null, ...accounts };
+   removal: state.removal ? { open: !state.removal.completedAt, completedAt: state.removal.completedAt } : null, ...accounts,
+   // Section 48: seats that ended when they left, newest per account, and whether each can be added again.
+   endedSeats: await em.query(`SELECT DISTINCT ON (s."accountId") s.id, a.name AS account, a.provider, coalesce(m.name, a."companyName") AS mc, s."signInEmail", NOT a.placeholder AND a."archivedAt" IS NULL AS addable
+    FROM member_load_board_seats s JOIN load_board_accounts a ON a.id = s."accountId" LEFT JOIN mcs m ON m.id = a."mcId"
+    WHERE s."memberId" = $1 AND s."endedHow" = 'LEFT' AND s."endedAt" > coalesce((SELECT max(r."createdAt") FROM member_returns r WHERE r."memberId" = $1), '-infinity')
+     AND NOT EXISTS (SELECT 1 FROM member_load_board_seats o WHERE o."memberId" = $1 AND o."accountId" = s."accountId" AND o.status <> 'ENDED')
+    ORDER BY s."accountId", s."endedAt" DESC`, [id]) };
  }
 
  /** Undo leaving (UndoLeavingScreen). The member's setups and catch-up links are locked before the member, as leaving takes them. */
@@ -126,6 +134,11 @@ export class BringBackService {
    }
    await em.query(`INSERT INTO member_returns ("memberId", kind, "leftAt", "leftReason", "previousJoinedAt", reason, "removalId", "setupRequestId", "actorId") VALUES ($1, 'UNDO', $2, $3, $4, $5, $6, $7, $8)`,
     [id, leftAt, state.leftReason, member.joinedAt, dto.reason, removal?.id ?? null, setup?.id ?? null, user.id]);
+   // Seats that ended when they left and were ticked (section 48): IT gets a task to add each again.
+   const seatAdds = (dto.seats ?? []).filter(item => item.action === 'ADD');
+   if (seatAdds.length) alerts = [...alerts, ...await askSeatChanges(em, this.alerts, user, id, await seatChangesFor(em, id, seatAdds), 'REHIRE')];
+   // Seats a leave suspended before they were marked as leaving come back with them (section 48).
+   await resumeLeaveSeats(em, id, user.id);
    await this.event(em, user, 'LEAVING_UNDONE', id, { periodBack, linkBack, itRestore: !!setup, removalCancelled: !!removal && !removal.reversedAt, setupBack });
    // A team lead's sign-in is asked for again only when they lead a team again, which a manager chooses.
    await syncSignIns(em, [id], user.id);
@@ -175,7 +188,7 @@ export class BringBackService {
    if (dispatcher) {
     // FOR SHARE, as periodCanCarryOn reads it, so the MC can't be archived before this commits.
     const mc = await em.getRepository(Mc).findOne({ where: { id: dto.mcId! }, lock: { mode: 'pessimistic_read' } });
-    if (!mc || mc.archivedAt) throw new BadRequestException('Choose an active MC.');
+    if (!mc || mc.archivedAt || mc.accountsOnly) throw new BadRequestException(mc?.accountsOnly ? 'That MC is kept for load board accounts and emails only. Choose an MC they dispatch for.' : 'Choose an active MC.');
     const title = await em.getRepository(JobTitle).findOneBy({ id: dto.jobTitleId! });
     if (!title || title.archivedAt) throw new BadRequestException('Choose an active job title.');
     if (dto.teamId) { const team = await lockTeam(em, dto.teamId); if (!team || team.archivedAt || team.mcId !== mc.id) throw new BadRequestException('Choose an active team of that MC, or Independent.'); }
@@ -218,6 +231,9 @@ export class BringBackService {
    if (setup) alerts = await this.alerts.queueItSetupWaiting(em, setup);
    await em.query(`INSERT INTO member_returns ("memberId", kind, "leftAt", "leftKnown", "leftReason", "previousJoinedAt", "previousStartKnown", "firstDay", "removalId", "setupRequestId", "actorId") VALUES ($1, 'REHIRE', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
     [id, leftAt, state.leftKnown, state.leftReason, previousJoinedAt, record?.startDateKnown !== false, firstDay, removal?.id ?? null, setup?.id ?? null, user.id]);
+   const seatAdds = (dto.seats ?? []).filter(item => item.action === 'ADD');
+   if (seatAdds.length) alerts = [...alerts, ...await askSeatChanges(em, this.alerts, user, id, await seatChangesFor(em, id, seatAdds), 'REHIRE')];
+   await resumeLeaveSeats(em, id, user.id);
    await this.event(em, user, 'REHIRED', id, { position: dto.position, itSetup: !!setup, ...(dto.newName ? { newName: true } : {}), restored: restoreKeys.length > 0, ...(closeAsked ? { closeAsked: true } : {}), assists: dispatcher ? null : dto.supportsTeamId ? 'TEAM' : 'DISPATCHER' });
    await syncSignIns(em, [id], user.id);
    return { id, version: member.version, closeAsked };
@@ -450,11 +466,12 @@ export class BringBackService {
   const [last] = await em.getRepository(MemberSupportLink).find({ where: { supportId: member.id }, order: { startedAt: 'DESC', createdAt: 'DESC' }, take: 1 });
   return last?.endedAt && Math.abs(last.endedAt.getTime() - member.leftAt!.getTime()) <= WITH_LEAVING_MS ? last : null;
  }
- /** Their MC (and team, when they had one) still active: the undo reads them FOR SHARE, as placing someone does, so neither is archived meanwhile. */
+ /** Their MC (and team, when they had one) still active and not accounts-only: the undo reads them FOR SHARE, as placing someone does, so neither is archived meanwhile. */
  private async periodCanCarryOn(em: EntityManager, period: MemberAssignment, lock = true) {
   if (!period.mcId) return false;
-  const [mc] = await em.query(`SELECT "archivedAt" FROM mcs WHERE id = $1${lock ? ' FOR SHARE' : ''}`, [period.mcId]);
-  if (!mc || mc.archivedAt) return false;
+  const [mc] = await em.query(`SELECT "archivedAt", "accountsOnly" FROM mcs WHERE id = $1${lock ? ' FOR SHARE' : ''}`, [period.mcId]);
+  // An MC kept for accounts only since (section 48) is no place to dispatch from: the undo asks for an MC, as for an archived one.
+  if (!mc || mc.archivedAt || mc.accountsOnly) return false;
   if (!period.teamId) return true;
   const team = lock ? await lockTeam(em, period.teamId) : await em.getRepository(Team).findOneBy({ id: period.teamId });
   return !!team && !team.archivedAt && team.mcId === period.mcId;
@@ -478,7 +495,8 @@ export class BringBackService {
  private async write<T>(work: (em: EntityManager) => Promise<T>): Promise<T> {
   try { return await this.db.transaction(work); }
   catch (error) {
-   if (error instanceof QueryFailedError && (error.driverError as { code?: string }).code === '23505') throw new ConflictException('This record changed at the same time. Reload and try again.');
+   const driver = error instanceof QueryFailedError ? error.driverError as { code?: string; constraint?: string } : null;
+   if (driver?.code === '23505') throw new ConflictException(driver?.constraint === 'UQ_seat_requests_open_seat' ? 'A change to one of those seats is already waiting for IT.' : driver?.constraint === 'UQ_seat_requests_open_add' ? 'A request for one of those accounts is already waiting for IT.' : 'This record changed at the same time. Reload and try again.');
    throw error;
   }
  }

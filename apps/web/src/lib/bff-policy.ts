@@ -63,6 +63,10 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && ['lists/mcs', 'lists/job-titles', 'lists/load-board-accounts'].includes(path)) || (method === 'PATCH' && match(`lists/(mcs|job-titles|load-board-accounts)/${ID}`, path)) ||
     // Load board seats (section 33): IT and administrators add one, or suspend, resume, move, end it or change its sign-in.
     (method === 'POST' && (path === 'load-board-seats' || match(`load-board-seats/${ID}`, path))) ||
+    // Seat requests (section 48): a manager asks IT, sends or declines a team lead's ask, or cancels; IT records it done or not
+    // possible; a team lead asks for someone in their teams. IT setup's business software adds seats it set up.
+    (method === 'POST' && (path === 'load-board-requests' || match(`load-board-requests/${ID}/(send|decline|cancel|done|cant)`, path) || path === 'team/load-board-requests' || match(`it/onboarding/${ID}/seats`, path))) ||
+    (method === 'GET' && ['team/load-board-requests', 'team/load-board-accounts'].includes(path)) ||
     // Accounts at other companies (section 33): IT and administrators add and change them.
     (method === 'POST' && path === 'company-accounts') || (method === 'PATCH' && match(`company-accounts/${ID}`, path)) ||
     // Asking IT to close one, and IT's checklist for it or for a move's new accounts.

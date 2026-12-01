@@ -36,7 +36,7 @@ export async function createMemberForApproval(em: EntityManager, application: Di
  const first = fields.preferredAmericanFirstName?.trim() || fields.firstName?.trim() || 'Dispatcher';
  const last = fields.preferredAmericanLastName?.trim() || fields.lastName?.trim() || '';
  const [mc, jobTitle] = await Promise.all([
-  em.getRepository(Mc).findOneBy({ nameKey: listNameKey(employment.mcName), archivedAt: IsNull() }),
+  em.getRepository(Mc).findOne({ where: { nameKey: listNameKey(employment.mcName), archivedAt: IsNull(), accountsOnly: false }, lock: { mode: 'pessimistic_read' } }),
   em.getRepository(JobTitle).findOneBy({ nameKey: listNameKey(employment.jobTitle), archivedAt: IsNull() })]);
  // An active team of that MC whose lead is the confirmed team lead, by name; failing that, the team named after them or,
  // when a team without a lead was picked, the team's own name (the backfill adds the MC as "Lee Lead team (Northwind)"

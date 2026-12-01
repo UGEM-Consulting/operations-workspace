@@ -10,7 +10,7 @@ export const NOT_LISTED = 'Not listed';
 
 /** Applicants see MC names only, never MC or DOT numbers. A team's value is the text approval matches: its lead's name, or its own name while it has no lead. */
 export async function applicantEmploymentOptions(em: EntityManager) {
- const mcs: { name: string }[] = await em.query(`SELECT name FROM mcs WHERE "archivedAt" IS NULL ORDER BY "nameKey"`);
+ const mcs: { name: string }[] = await em.query(`SELECT name FROM mcs WHERE "archivedAt" IS NULL AND NOT "accountsOnly" ORDER BY "nameKey"`);
  const teams: { name: string; mc: string; value: string; led: boolean }[] = await em.query(`SELECT t.name, m.name AS mc, CASE WHEN l.id IS NULL THEN t.name ELSE l."firstName" || ' ' || l."lastName" END AS value, l.id IS NOT NULL AS led
   FROM teams t JOIN mcs m ON m.id = t."mcId" LEFT JOIN dispatch_members l ON l.id = t."leadMemberId"
   WHERE t."archivedAt" IS NULL AND m."archivedAt" IS NULL ORDER BY t."nameKey"`);

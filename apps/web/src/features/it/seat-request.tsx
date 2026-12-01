@@ -1,0 +1,71 @@
+'use client';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { Alert, Notice } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card, CardBody, CardHeader } from '@/components/ui/card';
+import { DescriptionList } from '@/components/ui/description-list';
+import { Dialog } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/field';
+import { LocalTime } from '@/components/ui/local-time';
+import { PageCrumb } from '@/components/shell-context';
+import { useToast } from '@/components/ui/toast';
+import { PageHeader } from '@/components/workspace-ui';
+import { errorMessage, mutate } from '@/lib/client-api';
+import { RequestBadge, requestTitle, type SeatRequest } from '@/features/load-boards/requests';
+import { PROVIDER } from '@/features/load-boards/seats';
+
+export interface SeatRequestDetail { request: SeatRequest; person: { id: string; name: string; position: string; supportType: string; status: string; mc: string | null } | null; sharedWith: string[] }
+const position = (person: SeatRequestDetail['person']) => !person ? '' : person.position === 'DISPATCHER' ? 'Dispatcher' : person.supportType === 'UPDATER' ? 'Updater' : 'Support';
+
+/**
+ * IT's task for one load board seat (section 48: LbItQueueScreen, LbItTaskScreen): the account, its MC and the sign-in.
+ * Seat added (or moved, or ended) records it on their page and tells whoever asked; Can't do it needs a note they read.
+ */
+export function SeatRequestView({ data }: { data: SeatRequestDetail }) {
+  const router = useRouter(), toast = useToast();
+  const { request, person } = data, open = request.status === 'WAITING';
+  const [busy, setBusy] = useState(false), [cant, setCant] = useState(false), [error, setError] = useState('');
+  const verb = request.kind === 'ADD' ? 'Seat added' : request.kind === 'MOVE' ? 'Seat moved' : 'Seat ended';
+  async function done() {
+    if (busy) return; setBusy(true); setError('');
+    try { await mutate(`load-board-requests/${request.id}/done`, 'POST', { version: request.version }); toast({ title: verb }); router.refresh(); }
+    catch (failure) { setError(errorMessage(failure, 'Unable to save. Reload the page and try again.')); }
+    finally { setBusy(false); }
+  }
+  async function refuse(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (busy) return; setBusy(true); setError('');
+    try { await mutate(`load-board-requests/${request.id}/cant`, 'POST', { version: request.version, note: String(new FormData(event.currentTarget).get('note') ?? '') }); setCant(false); toast({ title: 'Recorded' }); router.refresh(); }
+    catch (failure) { setError(errorMessage(failure, 'Unable to save. Your note has been kept.')); }
+    finally { setBusy(false); }
+  }
+  const signIn = request.signInEmail ?? request.seatSignIn;
+  return <div className="space-y-6">
+    <PageCrumb label={person?.name ?? 'Load board seat'} />
+    <PageHeader title={person?.name ?? 'Load board seat'} badge={<RequestBadge status={request.status} />}
+      meta={[<>Asked <LocalTime iso={request.sentAt ?? request.createdAt} format="date" /> by {request.sentBy ?? request.askedBy}</>, [position(person), person?.mc].filter(Boolean).join(' · ')].filter(Boolean)} />
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
+      <div className="min-w-0 space-y-6">
+        {person?.status === 'LEFT' && open && <Alert tone="warning" title="They have left"><p>{request.kind === 'END' ? 'End the seat as having left.' : 'They can’t get a seat now. Record that you can’t do it.'}</p></Alert>}
+        <Card><CardHeader title={request.kind === 'ADD' ? 'Add this seat' : request.kind === 'MOVE' ? 'Move this seat' : 'End this seat'} />
+          <CardBody className="space-y-4">
+            <DescriptionList layout="rows" items={[
+              ...(request.kind !== 'ADD' ? [{ label: 'Seat now', value: request.seatAccount && request.seatProvider ? `${request.seatAccount} · ${PROVIDER[request.seatProvider]}` : null, emptyLabel: 'Not found' }] : []),
+              ...(request.kind !== 'END' ? [{ label: request.kind === 'MOVE' ? 'Move to' : 'Account', value: request.account }, { label: 'Provider', value: request.provider ? PROVIDER[request.provider] : null }, { label: 'MC', value: request.mc ? `${request.mc}${request.accountsOnly ? ' (accounts only)' : ''}` : null, emptyLabel: 'Not recorded' }] : []),
+              { label: 'Sign-in email', value: signIn, emptyLabel: 'Not chosen yet' },
+              ...(request.note ? [{ label: 'Note', value: request.note }] : []),
+              ...(request.decisionNote ? [{ label: request.status === 'CANT' ? 'Why not' : 'Note', value: request.decisionNote }] : [])]} />
+            {open ? <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => void done()}>{busy ? 'Saving…' : verb}</Button><Button variant="outline" disabled={busy} onClick={() => { setCant(true); setError(''); }}>Can’t do it</Button></div>
+              : <p className="text-[13px] text-muted-foreground">{request.status === 'DONE' ? <>{requestTitle(request)}: done{request.doneBy ? ` by ${request.doneBy}` : ''}{request.doneAt ? <> on <LocalTime iso={request.doneAt} format="date" /></> : null}.</> : 'Nothing more to do here.'}</p>}
+            <p className="text-[13px] leading-5 text-muted-foreground">{verb} records it on their Load boards card and tells whoever asked. Never store a password.</p>
+            <Notice message={cant ? '' : error} error />
+          </CardBody>
+        </Card>
+      </div>
+      <Card><CardHeader title="Who else uses this sign-in" /><CardBody><p className="text-sm">{data.sharedWith.length ? data.sharedWith.join(', ') : 'Nobody else.'}</p></CardBody></Card>
+    </div>
+    {cant && <Dialog open onClose={() => setCant(false)} busy={busy} title="Can’t do this seat request" description={requestTitle(request)} actions={<Button type="submit" form="cant-seat">{busy ? 'Saving…' : 'Save'}</Button>}>
+      <form id="cant-seat" onSubmit={refuse} className="space-y-4"><Textarea label="Why" name="note" required maxLength={500} rows={3} hint="Whoever asked reads this. Never a password." /><Notice message={error} error /></form>
+    </Dialog>}
+  </div>;
+}

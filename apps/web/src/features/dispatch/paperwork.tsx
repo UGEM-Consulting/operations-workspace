@@ -317,8 +317,8 @@ export function ExistingAccountsCard({ member, open, editing: shown, onEditing, 
           <PreviousOwnerWarning firstName={member.firstName} items={[...(emailFormer ? [{ kind: 'EMAIL' as const, former: emailFormer }] : []), ...(numberFormer ? [{ kind: 'RINGCENTRAL' as const, former: numberFormer }] : [])]} confirmed={formerConfirmed} onChange={setFormerConfirmed} />
           {firstEmail && <div className="sm:col-span-2"><EmailAfterFields email={typed.companyEmail.trim()} label={gone ? 'IT is closing their accounts: this email afterwards' : 'IT removes their access when they leave: this email afterwards'} value={emailChoice} onChange={setEmailChoice} /></div>}
           {!gone && <><Input name="ringCentralExtension" label="Extension" optional inputMode="numeric" pattern="[0-9]{1,6}" maxLength={6} width="full" defaultValue={existing.ringCentralExtension ?? ''} hint="Digits only." /><span className="max-sm:hidden" /></>}
-          <Input name="datEmail" label="DAT sign-in email" optional type="email" maxLength={254} width="full" defaultValue={existing.datEmail ?? ''} hint="The email only. Never a password." />
-          <Input name="truckstopEmail" label="Truckstop sign-in email" optional type="email" maxLength={254} width="full" defaultValue={existing.truckstopEmail ?? ''} hint="The email only. Never a password." />
+          {!member.loadBoardSeats && <><Input name="datEmail" label="DAT sign-in email" optional type="email" maxLength={254} width="full" defaultValue={existing.datEmail ?? ''} hint="The email only. Never a password." />
+          <Input name="truckstopEmail" label="Truckstop sign-in email" optional type="email" maxLength={254} width="full" defaultValue={existing.truckstopEmail ?? ''} hint="The email only. Never a password." /></>}
         </CardBody></Card>
         <Card><CardHeader title="Contact" description={gone ? undefined : 'The catch-up link is checked against the personal email.'} /><CardBody className="grid gap-4 sm:grid-cols-2">
           <Input name="personalEmail" label="Personal email" optional type="email" maxLength={254} width="full" defaultValue={existing.personalEmail ?? ''} />

@@ -8,13 +8,17 @@ import { onboardingLimit } from '../onboarding/rate-limit';
  * linked by an administrator with a one-time code typed in the group. For each alert an administrator chooses people, the
  * group or both. A group gets what is waiting and a link to the workspace, never who it is about.
  */
-export type GroupPurpose = 'IT' | 'SAFETY' | 'DISPATCH_MANAGERS' | 'TEAM';
-export const GROUP_PURPOSES = ['IT', 'SAFETY', 'DISPATCH_MANAGERS', 'TEAM'] as const;
+// ONBOARDING (section 48): the onboarding and offboarding group with the GM, which gets updates with names (the user's decision).
+export type GroupPurpose = 'IT' | 'SAFETY' | 'DISPATCH_MANAGERS' | 'ONBOARDING' | 'TEAM';
+export const GROUP_PURPOSES = ['IT', 'SAFETY', 'DISPATCH_MANAGERS', 'ONBOARDING', 'TEAM'] as const;
 export type SendTo = 'PEOPLE' | 'GROUP' | 'BOTH';
 export const SEND_TO = ['PEOPLE', 'GROUP', 'BOTH'] as const;
 /** What a group can be told about. People alerts keep their own kinds in notification_deliveries. */
 export type GroupAlertKind = 'IT_SETUP_WAITING' | 'IT_REMOVAL_WAITING' | 'IT_REMOVAL_SCHEDULED' | 'IT_REMOVAL_DUE' | 'IT_REMOVAL_NOW' | 'IT_LEAVE_SUSPEND' | 'IT_LEAVE_RESTORE'
-  | 'IT_SIGN_IN_WAITING' | 'REVIEW_WAITING' | 'TRUCK_GROUP_CHANGE' | 'SAFETY_WEEKLY';
+  | 'IT_SIGN_IN_WAITING' | 'REVIEW_WAITING' | 'TRUCK_GROUP_CHANGE' | 'SAFETY_WEEKLY' | 'LB_SEAT_WAITING' | 'LB_SEAT_ASKED' | OnboardingKind;
+/** The onboarding and offboarding group's updates (section 48), each naming the person at send time. */
+export const ONBOARDING_KINDS = ['ONB_REVIEW', 'ONB_APPROVED', 'ONB_SETUP_DONE', 'ONB_LEAVING', 'ONB_LAST_DAY', 'ONB_REMOVED'] as const;
+export type OnboardingKind = typeof ONBOARDING_KINDS[number];
 
 interface Route { alert: string; label: string; kinds: GroupAlertKind[]; group: Exclude<GroupPurpose, 'TEAM'>; people: string | null; default: SendTo; choices: readonly SendTo[] }
 /**
@@ -30,6 +34,10 @@ export const ALERT_ROUTES: readonly Route[] = [
   { alert: 'SAFETY_DAILY', label: 'Safety reminders (daily)', kinds: [], group: 'SAFETY', people: 'The driver’s Safety Manager', default: 'PEOPLE', choices: ['PEOPLE'] },
   { alert: 'SAFETY_WEEKLY', label: 'Safety weekly summary', kinds: ['SAFETY_WEEKLY'], group: 'SAFETY', people: 'The Safety Director', default: 'BOTH', choices: SEND_TO },
   { alert: 'TRUCK_GROUP', label: 'A truck’s Telegram group needs a change', kinds: ['TRUCK_GROUP_CHANGE'], group: 'SAFETY', people: 'The driver’s Safety Manager', default: 'PEOPLE', choices: SEND_TO },
+  // Section 48: load board seats, and the onboarding and offboarding group.
+  { alert: 'IT_SEAT', label: 'Load board seat to add, move or end', kinds: ['LB_SEAT_WAITING'], group: 'IT', people: 'Every IT specialist', default: 'BOTH', choices: SEND_TO },
+  { alert: 'SEAT_ASK', label: 'A team lead asks for a load board seat', kinds: ['LB_SEAT_ASKED'], group: 'DISPATCH_MANAGERS', people: 'Their dispatch manager', default: 'PEOPLE', choices: SEND_TO },
+  { alert: 'ONBOARDING', label: 'Onboarding and offboarding updates', kinds: [...ONBOARDING_KINDS], group: 'ONBOARDING', people: null, default: 'GROUP', choices: ['GROUP'] },
 ];
 export const routeOf = (kind: GroupAlertKind) => ALERT_ROUTES.find(route => route.kinds.includes(kind))!;
 
@@ -77,17 +85,28 @@ export function groupLine(kind: GroupAlertKind, count: number): string {
     case 'REVIEW_WAITING': return `${plural(count, 'application')} waiting for review.`;
     case 'TRUCK_GROUP_CHANGE': return `${plural(count, 'truck Telegram group')} ${count === 1 ? 'needs' : 'need'} a change.`;
     case 'SAFETY_WEEKLY': return 'Safety weekly summary.';
+    case 'LB_SEAT_WAITING': return `${plural(count, 'load board seat')} to add, move or end.`;
+    case 'LB_SEAT_ASKED': return `${plural(count, 'load board seat request')} from team leads.`;
+    // Named at send time by the group sender; these are its fallback when the person can no longer be read.
+    case 'ONB_REVIEW': return `${plural(count, 'application')} sent for review.`;
+    case 'ONB_APPROVED': return `${plural(count, 'new hire')} approved.`;
+    case 'ONB_SETUP_DONE': return `IT setup done for ${plural(count, 'person', 'people')}.`;
+    case 'ONB_LEAVING': return `${plural(count, 'person', 'people')} leaving.`;
+    case 'ONB_LAST_DAY': return `Last day today for ${plural(count, 'person', 'people')}.`;
+    case 'ONB_REMOVED': return `Access removed for ${plural(count, 'person', 'people')}.`;
   }
 }
 /** Where a group's button opens, by the first kind in the message. */
 export function groupButton(kind: GroupAlertKind): { text: string; path: string } {
+  if (kind === 'LB_SEAT_WAITING') return { text: 'Open IT tasks', path: '/it/tasks?view=seats' };
+  if (kind === 'LB_SEAT_ASKED' || kind.startsWith('ONB_')) return { text: 'Open dispatchers', path: '/dispatch/dispatchers' };
   if (kind.startsWith('IT_')) return { text: 'Open IT tasks', path: '/it/tasks' };
   if (kind === 'REVIEW_WAITING') return { text: 'Open applications', path: '/onboarding/applications' };
   if (kind === 'SAFETY_WEEKLY') return { text: 'Open Expiring documents', path: '/safety/expiring' };
   return { text: 'Open Safety', path: '/safety/drivers' };
 }
 
-export const PURPOSE_NAMES: Record<GroupPurpose, string> = { IT: 'IT', SAFETY: 'Safety', DISPATCH_MANAGERS: 'Dispatch managers', TEAM: 'A team' };
+export const PURPOSE_NAMES: Record<GroupPurpose, string> = { IT: 'IT', SAFETY: 'Safety', DISPATCH_MANAGERS: 'Dispatch managers', ONBOARDING: 'Onboarding and offboarding', TEAM: 'A team' };
 export const codeHash = (digits: string) => createHash('sha256').update(`telegram-group:${digits}`).digest('hex');
 
 /**
@@ -107,6 +126,7 @@ export async function linkGroup(em: EntityManager, db: DataSource, chat: { id: n
   await em.query(`UPDATE telegram_groups SET "unlinkedAt" = now(), "unlinkedBy" = $4 WHERE "unlinkedAt" IS NULL AND ("chatId" = $1 OR (purpose = $2 AND purpose <> 'TEAM') OR ("teamId" = $3))`, [chatId, code.purpose, code.teamId, code.createdBy]);
   const [group]: { id: string }[] = await em.query(`INSERT INTO telegram_groups ("chatId", title, purpose, "teamId", "linkedBy") VALUES ($1, $2, $3, $4, $5) RETURNING id`, [chatId, title, code.purpose, code.teamId, code.createdBy]);
   await em.query(`UPDATE telegram_group_link_codes SET "consumedAt" = now(), "groupId" = $2 WHERE id = $1`, [code.id, group.id]);
+  if (code.purpose === 'ONBOARDING') return 'Linked. This group gets UGEM Workspace onboarding and offboarding updates.';
   return code.purpose === 'TEAM' ? 'Linked. This team’s group is now part of UGEM Workspace.' : `Linked. This group gets UGEM Workspace alerts for ${PURPOSE_NAMES[code.purpose]}: what’s waiting, never who it’s about.`;
 }
 

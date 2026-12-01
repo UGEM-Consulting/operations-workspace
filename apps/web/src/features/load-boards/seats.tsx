@@ -13,13 +13,16 @@ import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { errorMessage, mutate } from '@/lib/client-api';
+import { accountLabel, RequestSeatDialog, SeatRequestList, type SeatRequest } from './requests';
 
 // Load board seats (Design System section 33, Company accounts and load boards, approved 2026-11-13).
 export type Provider = 'DAT' | 'TRUCKSTOP';
 export const PROVIDER: Record<Provider, string> = { DAT: 'DAT', TRUCKSTOP: 'Truckstop' };
 export interface Seat { id: string; accountId: string; account: string; provider: Provider; placeholder: boolean; signInEmail: string; status: 'ACTIVE' | 'SUSPENDED' | 'ENDED';
-  startedAt: string; suspendedAt: string | null; endedAt: string | null; endedHow: string | null; version: number; sharedWith: { id: string; name: string }[] }
-export interface LoadBoardAccount { id: string; name: string; provider: Provider; placeholder: boolean; archived: boolean }
+  startedAt: string; suspendedAt: string | null; endedAt: string | null; endedHow: string | null; version: number; sharedWith: { id: string; name: string }[];
+  /** The account's MC (or other company), and whether that MC is kept for accounts only (section 48); an older API sends none. */
+  mc?: string | null; accountsOnly?: boolean }
+export interface LoadBoardAccount { id: string; name: string; provider: Provider; placeholder: boolean; archived: boolean; mc?: string | null; companyName?: string | null; accountsOnly?: boolean }
 export type SeatAction = 'SUSPEND' | 'RESUME' | 'MOVE' | 'END' | 'EMAIL';
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 
@@ -50,19 +53,27 @@ export function seatMenu(seat: Pick<Seat, 'status'>, open: (action: SeatAction) 
  * Load boards on a dispatcher's page (CompanyAccountsProfileScreen): which DAT and Truckstop accounts they use, with the sign-in
  * and who else shares it. Administrators add and change seats here (CompanyAccountsAdminScreen); everyone else reads.
  */
-export function LoadBoardsCard({ memberId, name, seats, accounts, companyEmails, seatEmails, canChange, left = false }: { memberId: string; name: string; seats: Seat[]; accounts: LoadBoardAccount[]; seatEmails?: SeatEmail[]; companyEmails: string[]; canChange: boolean; left?: boolean }) {
-  const [adding, setAdding] = useState(false), [changing, setChanging] = useState<{ seat: Seat; action: SeatAction } | null>(null);
-  if (!seats.length && (!canChange || left)) return null;
+export function LoadBoardsCard({ memberId, name, seats, accounts, companyEmails, seatEmails, canChange, left = false, requests, canRequest = false, canDecide = false }: { memberId: string; name: string; seats: Seat[]; accounts: LoadBoardAccount[]; seatEmails?: SeatEmail[]; companyEmails: string[]; canChange: boolean; left?: boolean;
+  /** Section 48: their seat requests (an older API sends none), and whether this person may ask IT for one (a dispatch manager). */ requests?: SeatRequest[]; canRequest?: boolean;
+  /** Whether this person sends a team lead's ask to IT, declines it or cancels a request (dispatch managers and administrators). */ canDecide?: boolean }) {
+  const [adding, setAdding] = useState(false), [requesting, setRequesting] = useState(false), [changing, setChanging] = useState<{ seat: Seat; action: SeatAction } | null>(null);
+  const emails = seatEmails ?? companyEmails.map(email => ({ email, label: 'Company email' }));
+  const ask = canRequest && !left && !!requests;
+  if (!seats.length && !requests?.some(request => request.status === 'ASKED' || request.status === 'WAITING') && (!(canChange || ask) || left)) return null;
   return <Card>
-    <CardHeader title="Load boards" description="Which DAT and Truckstop accounts they use." actions={canChange && !left && <Button size="sm" variant="outline" onClick={() => setAdding(true)}><Plus aria-hidden="true" className="size-4" />Add seat</Button>} />
+    <CardHeader title="Load boards" description="Which DAT and Truckstop accounts they use." actions={canChange && !left ? <Button size="sm" variant="outline" onClick={() => setAdding(true)}><Plus aria-hidden="true" className="size-4" />Add seat</Button>
+      : ask && <Button size="sm" variant="outline" onClick={() => setRequesting(true)}><Plus aria-hidden="true" className="size-4" />Request seat</Button>} />
     <Table caption="Load board seats" className="mt-3 border-t border-border" rows={seats} rowKey={seat => seat.id} columns={[
-      { key: 'account', label: 'Account and sign-in', primary: true, cell: seat => <span className="block min-w-0"><span className="block">{seat.account}{seat.placeholder ? null : <span className="text-muted-foreground"> · {PROVIDER[seat.provider]}</span>}</span><span className="block break-all text-[13px] text-muted-foreground">{seat.signInEmail}</span></span> },
+      // Each seat names the MC its account belongs to (section 48), "accounts only" for an MC kept for accounts.
+      { key: 'account', label: 'Account and sign-in', primary: true, cell: seat => <span className="block min-w-0"><span className="block">{seat.account}{seat.placeholder ? null : <span className="text-muted-foreground"> · {[PROVIDER[seat.provider], seat.mc, seat.accountsOnly ? 'accounts only' : null].filter(Boolean).join(' · ')}</span>}</span><span className="block break-all text-[13px] text-muted-foreground">{seat.signInEmail}</span></span> },
       { key: 'status', label: 'Status', cell: seat => <SeatBadge status={seat.status} /> },
       { key: 'since', label: 'Since', nowrap: true, muted: true, hideBelow: 'md', cell: seat => <SeatDates seat={seat} /> },
       { key: 'note', label: 'Note', muted: true, hideBelow: 'lg', cell: seat => seatNote(seat, left) },
       ...(canChange ? [{ key: 'actions', label: 'Actions', srOnly: true, action: true, align: 'right' as const, cell: (seat: Seat) => seat.status === 'ENDED' ? null
         : <DropdownMenu label={`Seat actions for ${seat.account}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={seatMenu(seat, action => setChanging({ seat, action }), left)} /> }] : [])]}
       empty={<p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">No load board seats recorded.</p>} />
+    {requests && <SeatRequestList requests={requests} canDecide={canDecide && !left} emails={emails} who={name} />}
+    {requesting && <RequestSeatDialog memberId={memberId} who={name} accounts={accounts} emails={emails} heldAccountIds={seats.filter(seat => seat.status !== 'ENDED').map(seat => seat.accountId)} onClose={() => setRequesting(false)} />}
     {adding && <AddSeatDialog people={[{ id: memberId, name, companyEmail: companyEmails[0] ?? null, seatEmails }]} memberId={memberId} accounts={accounts} companyEmails={companyEmails} onClose={() => setAdding(false)} />}
     {changing && <ChangeSeatDialog seat={changing.seat} action={changing.action} left={left} who={name} accounts={accounts} companyEmails={companyEmails} onClose={() => setChanging(null)} />}
   </Card>;
@@ -96,7 +107,7 @@ export function AddSeatDialog({ people, memberId: fixed, accountId: fixedAccount
     <form id="add-seat" onSubmit={submit} className="space-y-4"><fieldset disabled={busy} className="min-w-0 space-y-4">
       {!fixed && <Select label="Person" name="memberId" required width="full" placeholder="Choose a person" value={memberId} onChange={event => { const next = people.find(item => item.id === event.target.value); setMemberId(event.target.value); setPick(next?.seatEmails?.[0]?.email ?? next?.companyEmail ?? 'other'); }}
         options={people.map(item => ({ value: item.id, label: item.name }))} />}
-      {!fixedAccount && <Select label="Load board account" name="accountId" required width="full" placeholder="Choose an account" options={usable.map(account => ({ value: account.id, label: `${account.name} · ${PROVIDER[account.provider]}` }))} />}
+      {!fixedAccount && <Select label="Load board account" name="accountId" required width="full" placeholder="Choose an account" options={usable.map(account => ({ value: account.id, label: accountLabel(account) }))} />}
       <RadioGroup name="pick" label="Sign-in email" value={pick} onChange={setPick} options={choices} />
       {pick === 'other' && <Input label="Sign-in email" name="otherEmail" type="email" required maxLength={254} width="full" autoComplete="off" />}
       <Input label="Started on" name="startedOn" type="date" required defaultValue={today()} max={today()} min="1980-01-01" width="sm" />
@@ -127,7 +138,7 @@ export function ChangeSeatDialog({ seat, action, who, accounts, companyEmails, o
   return <Dialog open onClose={onClose} busy={busy} tone={action === 'END' ? 'danger' : undefined} title={`${TITLES[action]}: ${who}’s ${seat.account}`} description={`Sign-in ${seat.signInEmail}.`}
     actions={<Button type="submit" form="change-seat" variant={action === 'END' ? 'destructive' : 'default'} disabled={busy}>{busy ? 'Saving…' : action === 'MOVE' ? 'Move seat' : action === 'END' ? 'End seat' : action === 'SUSPEND' ? 'Suspend' : action === 'RESUME' ? 'Resume' : 'Save sign-in'}</Button>}>
     <form id="change-seat" onSubmit={submit} className="space-y-4"><fieldset disabled={busy} className="min-w-0 space-y-4">
-      {action === 'MOVE' && <Select label="New account" name="accountId" required width="full" placeholder="Choose an account" options={targets.map(account => ({ value: account.id, label: `${account.name} · ${PROVIDER[account.provider]}` }))} />}
+      {action === 'MOVE' && <Select label="New account" name="accountId" required width="full" placeholder="Choose an account" options={targets.map(account => ({ value: account.id, label: accountLabel(account) }))} />}
       {action === 'MOVE' && <Select label="Sign-in email on the new account" name="signInEmail" width="full" defaultValue={seat.signInEmail} options={emails.map(email => ({ value: email, label: email }))} />}
       {action === 'EMAIL' && <Input label="Sign-in email" name="signInEmail" type="email" required maxLength={254} defaultValue={seat.signInEmail} width="full" autoComplete="off" hint="The email only. Never a password." />}
       {dated && <Input label="From" name="on" type="date" required defaultValue={today()} max={today()} min={seat.startedAt.slice(0, 10)} width="sm" />}

@@ -75,7 +75,8 @@ export async function ReviewWork({ firstName }: { firstName: string }) {
 }
 
 /** The dashboard's Dispatch row (section 44). */
-interface DispatchSummaryData { leaving: number; onLeave: number; missingDetails: number; onboarding?: number; nextLastDay: string | null; nextBack: string | null; setups: number; removals: number; promotions: number; oldestPromotion: string | null; paperworkToReview: number }
+interface DispatchSummaryData { leaving: number; onLeave: number; missingDetails: number; onboarding?: number; nextLastDay: string | null; nextBack: string | null; setups: number; removals: number; promotions: number; oldestPromotion: string | null; paperworkToReview: number;
+  /** Team leads’ load board seat asks waiting for a manager (section 48); an older API sends none. */ seatAsks?: number; seatAskPeople?: { id: string; name: string }[] }
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 /**
  * Dispatch at a glance for dispatch managers and administrators (DashboardDispatchScreen): leaving, on leave, waiting on IT,
@@ -93,6 +94,7 @@ export async function DispatchSummary() {
       {/* The count is who the Onboarding tab lists; removals IT has due are named alongside, since that tab doesn’t show them. */}
       <StatCard label="Being set up by IT" value={data.onboarding ?? data.setups} tone="info" detail={data.removals ? <>IT also has {plural(data.removals, 'removal')} due</> : 'No removals due'} href="/dispatch/dispatchers?status=ONBOARDING" />
       <StatCard label="Promotions to decide" value={data.promotions} detail={data.oldestPromotion ? <>Oldest asked {waited(data.oldestPromotion).toLowerCase()} ago</> : 'None waiting'} href="/dispatch/promotions" />
+      {!!data.seatAsks && <StatCard label="Seat requests from team leads" value={data.seatAsks} tone="warning" detail={data.seatAskPeople?.length ? `For ${data.seatAskPeople.map(person => person.name).join(', ')}` : 'Shown on each person’s page'} href={data.seatAskPeople?.[0] ? `/dispatch/dispatchers/${data.seatAskPeople[0].id}` : '/dispatch/dispatchers'} />}
       <StatCard label="Paperwork to review" value={data.paperworkToReview} detail="Sent back by them" href="/dispatch/dispatchers?status=PAPERWORK" />
       <StatCard label="Missing details" value={data.missingDetails} detail="No MC or start date" href="/dispatch/dispatchers?status=MISSING" />
     </div>

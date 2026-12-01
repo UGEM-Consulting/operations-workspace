@@ -36,6 +36,7 @@ async function linkReturning(em: EntityManager, member: DispatchMember, previous
 import { requireTransition } from './transitions';
 import { UpdatesService } from '../updates/updates.service';
 import { NotificationsService } from '../updates/notifications.service';
+import { queueOnboarding } from '../updates/onboarding-group';
 
 // Joins each application's latest submitted revision once (at most one row: versions are unique per application),
 // so search, sorting and projection read s.fields instead of repeating a correlated subquery per expression.
@@ -178,7 +179,7 @@ export class ReviewService {
  }
  async employmentOptions() {
   const [mcs, teams, jobTitles] = await Promise.all([
-   this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL ORDER BY "nameKey"`),
+   this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL AND NOT "accountsOnly" ORDER BY "nameKey"`),
    this.db.query(`SELECT t.id, t.name, t."mcId", CASE WHEN l.id IS NULL THEN NULL ELSE l."firstName" || ' ' || l."lastName" END AS lead
     FROM teams t LEFT JOIN dispatch_members l ON l.id = t."leadMemberId" WHERE t."archivedAt" IS NULL ORDER BY t."nameKey"`),
    this.db.query(`SELECT id, name FROM job_titles WHERE "archivedAt" IS NULL ORDER BY "nameKey"`)]);
@@ -268,7 +269,9 @@ export class ReviewService {
    if(nextStatus==='APPROVED'&&catchUpMemberId)await acceptPaperwork(em,catchUpMemberId,application.id,submitted?.fields??{},user.id,review.createdAt);
    if(nextStatus==='APPROVED'&&!support&&!catchUpMemberId)alerts=await this.notifications.queueItSetupWaiting(em,await createItRequest(em,application,review,submitted?.fields??{},invitation,user.id));
    // The approved dispatcher becomes a dispatch member record (no login), placed by the confirmed assignments.
-   if(nextStatus==='APPROVED'&&!support&&!catchUpMemberId&&input.employment)await linkReturning(em,await createMemberForApproval(em,application,submitted?.fields??{},input.employment,review.createdAt),returningMemberId);
+   if(nextStatus==='APPROVED'&&!support&&!catchUpMemberId&&input.employment){const approved=await createMemberForApproval(em,application,submitted?.fields??{},input.employment,review.createdAt);await linkReturning(em,approved,returningMemberId);
+    // The onboarding and offboarding group hears of it (section 48).
+    await queueOnboarding(em,'ONB_APPROVED',approved.id);}
    // An approved support becomes an active support record linked to the dispatcher or team confirmed here (no IT setup).
    if(nextStatus==='APPROVED'&&support){
     // A choice made here replaces what the invitation said, either way round.

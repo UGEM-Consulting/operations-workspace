@@ -1,5 +1,5 @@
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { INTERNATIONAL_PHONE_PATTERN } from '../onboarding/application-requirements';
 import { EMAIL_DONE, EmailDone, NUMBER_OUTCOMES, NumberOutcome, RINGCENTRAL_OFF, RingCentralOff, REQUEST_STATUSES, RequestStatus, TASK_STATUSES, TaskStatus } from './it.entity';
 const trim=()=>Transform(({value}:{value:unknown})=>typeof value==='string'?value.trim():value);
@@ -8,6 +8,14 @@ export class TaskUpdateDto {
  @IsIn(TASK_STATUSES) status!:TaskStatus;
  // Omitted keeps the recorded notes; an empty string clears them.
  @IsOptional() @trim() @IsString() @MaxLength(1000) notes?:string;
+}
+/** One load board seat IT set them up on (section 48): an account from the list and the sign-in email, never a password. */
+export class SetupSeatDto {
+ @Matches(/^[0-9a-f-]{36}$/i) accountId!: string;
+ @Transform(({value})=>typeof value==='string'?value.trim().toLowerCase():value) @IsEmail({},{message:'A load board sign-in takes the sign-in email only, never a password.'}) @MaxLength(254) signInEmail!: string;
+}
+export class SetupSeatsDto {
+ @IsArray() @ArrayMaxSize(10) @ValidateNested({each:true}) @Type(()=>SetupSeatDto) seats!: SetupSeatDto[];
 }
 export class ItContactDto {
  @IsInt() @Min(0) version!:number;
@@ -44,7 +52,7 @@ export class RemovalTaskDto extends TaskUpdateDto {
  @IsOptional() @IsIn(NUMBER_OUTCOMES) numberOutcome?:NumberOutcome;
 }
 /** IT tasks: setups and removals in one list. Open is every unfinished task; Setup and Removal the open ones of each, due removals only; Scheduled the removals not due yet. */
-export const TASK_VIEWS=['open','setup','signin','leave','accounts','removal','scheduled','finished','all'] as const;
+export const TASK_VIEWS=['open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'] as const;
 export class ItTasksDto {
  @Type(()=>Number) @IsInt() @Min(1) @Max(100000) page=1;
  @Type(()=>Number) @IsInt() @Min(1) @Max(50) pageSize=20;
@@ -56,4 +64,6 @@ export class ItTasksDto {
  @IsOptional() @IsIn(['1']) leave?:'1';
  // Requests about company accounts (section 33): close one, or a move's new accounts.
  @IsOptional() @IsIn(['1']) accounts?:'1';
+ // Load board seat requests (section 48); an older page sends none and never sees them.
+ @IsOptional() @IsIn(['1']) seats?:'1';
 }

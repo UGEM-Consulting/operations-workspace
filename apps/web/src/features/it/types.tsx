@@ -11,10 +11,12 @@ export interface ItProfile {returning?:ReturningProfile;assists?:string|null;leg
 export interface ItRequest {id:string;/** The name they had before a new one given with a rehire (section 45); an older API sends none. */formerName?:string|null;applicationId:string|null;purpose?:'DISPATCHER'|'SUPPORT'|'REHIRE'|'RESTORE';restoreKeys?:string[];retiredCompanyEmail?:string|null;retiredRingCentralNumber?:string|null;note?:string|null;requestedByName?:string|null;profile:ItProfile;version:number;status:TaskStatus;assignedRingCentralPhoneNumber:string|null;companyEmail:string|null;ringCentralExtension?:string|null;datEmail?:string|null;truckstopEmail?:string|null;profilePhoto?:boolean;workPhoneVerifiedAt:string|null;completedAt:string|null;cancelledAt?:string|null;updatedAt:string;}
 export interface ItTask {id:string;key:string;label:string;description:string;optional:boolean;status:TaskOutcome;notes:string;updatedAt:string;}
 export function taskDone(task:Pick<ItTask,'status'>){return task.status==='COMPLETED'||task.status==='NOT_NEEDED';}
-export interface ItDetail {request:ItRequest;tasks:ItTask[];activity:{id:string;event:string;createdAt:string;metadata:Record<string,string|boolean|null>}[];}
+// Section 48: the person's open load board seats, so Approved business software shows what they have; an older API sends none.
+export interface SetupSeat {id:string;accountId:string;account:string;provider:'DAT'|'TRUCKSTOP';placeholder:boolean;mc:string|null;signInEmail:string;status:string}
+export interface ItDetail {seats?:SetupSeat[];request:ItRequest;tasks:ItTask[];activity:{id:string;event:string;createdAt:string;metadata:Record<string,string|boolean|null>}[];}
 export interface ItQueue {items:ItRequest[];total:number;page:number;pageCount:number;pageSize:number;}
 // A notice is IT_ONBOARDING_COMPLETED (an application) or IT_REMOVAL_COMPLETED (a dispatcher who left); an older API sends only the first, without kind.
-export interface Notifications {items:{id:string;kind?:string;requestId:string|null;applicationId:string|null;memberId?:string|null;displayName:string|null;createdAt:string;readAt:string|null}[];unread:number;}
+export interface Notifications {items:{seat?:{status:string;kind:string}|null;id:string;kind?:string;requestId:string|null;applicationId:string|null;memberId?:string|null;displayName:string|null;createdAt:string;readAt:string|null}[];unread:number;}
 /**
  * What a notice says and where it goes, shared by the bell and the dashboard. A support's or updater's setup (section 32)
  * names no application, so it opens their page and doesn't say they're ready to work: nothing changed about their work.
@@ -26,6 +28,8 @@ export function notificationView(item:Notifications['items'][number]){
  if(item.kind==='IT_RESTORE_COMPLETED')return {title:'Access restored',text:name?`IT restored ${name}’s accounts.`:'IT restored their accounts.',href:item.memberId?`/dispatch/dispatchers/${item.memberId}`:null,link:'View their page'};
  // Company accounts (section 33): IT closed an account, or set up their accounts after a move.
  if(item.kind==='IT_ACCOUNT_COMPLETED')return {title:'Company accounts updated',text:name?`IT finished what you asked about ${name}’s company accounts.`:'IT finished what you asked about their company accounts.',href:item.memberId?`/dispatch/dispatchers/${item.memberId}`:null,link:'View their page'};
+ // A load board seat request (section 48): IT did it, or couldn't (the request's status says which).
+ if(item.kind==='IT_SEAT_DONE')return {title:item.seat?.status==='CANT'?'IT couldn’t do a seat request':'Load board seat done',text:item.seat?.status==='CANT'?`IT couldn’t do the load board seat request for ${name??'them'}. Their page says why.`:`IT did the load board seat request for ${name??'them'}.`,href:item.memberId?`/dispatch/dispatchers/${item.memberId}`:null,link:'View their page'};
  if(item.kind==='IT_REMOVAL_COMPLETED')return {title:'IT access removed',text:`IT removed ${name??'the dispatcher'}’s accounts.`,href:item.memberId?`/dispatch/dispatchers/${item.memberId}`:null,link:'View their page'};
  if(!item.applicationId)return {title:'IT setup completed',text:`IT finished what you asked for ${name??'them'}.`,href:item.memberId?`/dispatch/dispatchers/${item.memberId}`:null,link:'View their page'};
  return {title:'IT setup completed',text:`${name??'Dispatcher'} is ready to work.`,href:`/onboarding/applications/${item.applicationId}`,link:'View application'};
@@ -46,7 +50,7 @@ export interface RemovalRequest {id:string;memberId:string;version:number;status
 /** Leave (section 35): suspending accounts while someone is away (SUSPEND), and restoring them (RESTORE). */
 export interface LeaveProfile {displayName:string;position:string;companyEmail:string|null;ringCentralNumber:string|null;mcName:string|null;teamName:string|null;firstDay:string;backOn:string;emailWhileAway:'FORWARD'|'AUTO_REPLY'|null;callsWhileAway:'FORWARD'|'VOICEMAIL'|null;forwardToName:string|null;datEmail:string|null;truckstopEmail:string|null;teamLead?:boolean;sharedWith?:{email:string[];number:string[]};}
 export interface LeaveRequest {id:string;memberId:string;kind:'SUSPEND'|'RESTORE';version:number;status:TaskStatus;scheduled:boolean;dueOn:string;completedAt:string|null;cancelledAt:string|null;managerName:string|null;profile:LeaveProfile;suspended?:{by:string|null;at:string}|null;signInWaiting?:boolean;leaveEnded?:'RETURNED'|'CANCELLED'|'LEAVING'|null;}
-export interface LeaveDetail {photos?:{profile:boolean;id:boolean};request:LeaveRequest;tasks:ItTask[];activity:ItDetail['activity'];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};}
+export interface LeaveDetail {seats?:{id:string;account:string;provider:'DAT'|'TRUCKSTOP';mc?:string|null;signInEmail:string;status:string;sharedWith:{name:string}[]}[];photos?:{profile:boolean;id:boolean};request:LeaveRequest;tasks:ItTask[];activity:ItDetail['activity'];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};}
 export interface RemovalDetail {photos?:{profile:boolean;id:boolean};request:RemovalRequest;tasks:ItTask[];activity:ItDetail['activity'];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};
  /** Their load board seats (section 33): live while open, as they were once finished. An older API sends none. */
  seats?:RemovalSeat[];}
