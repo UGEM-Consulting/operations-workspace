@@ -31,37 +31,37 @@ const statusSql=itStatusSql('r');
 const SETUP_AND_REMOVAL_ROWS=`SELECT 'SETUP' AS kind, r.id, r.profile->>'proposedDisplayName' AS name, r.profile->>'personalEmail' AS email, r.profile->>'mcName' AS mc,
   ${itStatusSql('r')} AS status, (SELECT count(*) FROM it_onboarding_tasks t WHERE t."requestId" = r.id AND t.status IN ('COMPLETED','NOT_NEEDED'))::integer AS done,
   (SELECT count(*) FROM it_onboarding_tasks t WHERE t."requestId" = r.id)::integer AS total, NULL::text AS "dueOn", NULL::timestamptz AS "removeNowAt", r."createdAt", r."updatedAt", r."completedAt",
-  NULL::text AS "signIn", r."memberId", NULL::text AS team, r.profile->>'assists' AS assists, r.purpose
+  NULL::text AS "signIn", r."memberId", NULL::text AS team, r.profile->>'assists' AS assists, r.purpose, NULL::text AS outcome
  FROM it_onboarding_requests r LEFT JOIN dispatcher_applications a ON a.id = r."applicationId" AND a.status = 'APPROVED'
  LEFT JOIN application_reviews v ON v.id = r."approvalId" AND v."applicationId" = r."applicationId" AND v."decisionType" = 'APPROVE'
  WHERE r."cancelledAt" IS NULL AND (r.purpose <> 'DISPATCHER' OR (a.id IS NOT NULL AND v.id IS NOT NULL))
  UNION ALL
  SELECT 'REMOVAL', m.id, m.profile->>'displayName', m.profile->>'companyEmail', m.profile->>'mcName', ${itStatusSql('m','it_removal_tasks')},
   (SELECT count(*) FROM it_removal_tasks t WHERE t."requestId" = m.id AND t.status IN ('COMPLETED','NOT_NEEDED'))::integer,
-  (SELECT count(*) FROM it_removal_tasks t WHERE t."requestId" = m.id)::integer, m."dueOn"::text, m."removeNowAt", m."createdAt", m."updatedAt", m."completedAt", NULL, NULL, NULL, NULL, NULL
+  (SELECT count(*) FROM it_removal_tasks t WHERE t."requestId" = m.id)::integer, m."dueOn"::text, m."removeNowAt", m."createdAt", m."updatedAt", m."completedAt", NULL, NULL, NULL, NULL, NULL, NULL
  FROM it_removal_requests m WHERE m."cancelledAt" IS NULL OR m."reversedAt" IS NOT NULL`;
 // A team lead's sign-in: one step, so done is 0 or 1 of 1. The email is the one they sign in with: their account's, else the company email on record.
 const SIGN_IN_ROWS=`SELECT 'SIGN_IN', s.id, d."firstName" || ' ' || d."lastName", coalesce(u.email, ${companyEmailSql()}),
-  mc.name, CASE WHEN s."doneAt" IS NULL THEN 'PENDING' ELSE 'COMPLETED' END, CASE WHEN s."doneAt" IS NULL THEN 0 ELSE 1 END, 1, NULL, NULL, s."createdAt", coalesce(s."doneAt", s."createdAt"), s."doneAt", s.kind, d.id, t.name, NULL, NULL
+  mc.name, CASE WHEN s."doneAt" IS NULL THEN 'PENDING' ELSE 'COMPLETED' END, CASE WHEN s."doneAt" IS NULL THEN 0 ELSE 1 END, 1, NULL, NULL, s."createdAt", coalesce(s."doneAt", s."createdAt"), s."doneAt", s.kind, d.id, t.name, NULL, NULL, NULL
  FROM team_lead_sign_ins s JOIN dispatch_members d ON d.id = s."memberId" LEFT JOIN users u ON u.id = d."accountUserId" LEFT JOIN existing_member_records e ON e."memberId" = d.id
  LEFT JOIN member_assignments a ON a."memberId" = d.id AND a."endedAt" IS NULL LEFT JOIN teams t ON t.id = a."teamId" LEFT JOIN mcs mc ON mc.id = a."mcId" WHERE s."cancelledAt" IS NULL`;
 // Leave (section 35): suspending someone's accounts while they're away, and restoring them. Their own kinds, SUSPEND and RESTORE.
 const LEAVE_ROWS=`SELECT q.kind, q.id, q.profile->>'displayName', q.profile->>'companyEmail', q.profile->>'mcName', ${itStatusSql('q','it_leave_tasks')},
   (SELECT count(*) FROM it_leave_tasks t WHERE t."requestId" = q.id AND t.status IN ('COMPLETED','NOT_NEEDED'))::integer,
-  (SELECT count(*) FROM it_leave_tasks t WHERE t."requestId" = q.id)::integer, q."dueOn"::text, NULL::timestamptz, q."createdAt", q."updatedAt", q."completedAt", NULL, q."memberId", q.profile->>'teamName', NULL, NULL
+  (SELECT count(*) FROM it_leave_tasks t WHERE t."requestId" = q.id)::integer, q."dueOn"::text, NULL::timestamptz, q."createdAt", q."updatedAt", q."completedAt", NULL, q."memberId", q.profile->>'teamName', NULL, NULL, NULL
  FROM it_leave_requests q WHERE q."cancelledAt" IS NULL`;
 // Company accounts (section 33): CLOSE_ACCOUNT for one account, MOVE_ACCOUNTS for a move's new accounts.
 const ACCOUNT_ROWS=`SELECT CASE WHEN q.kind = 'CLOSE' THEN 'CLOSE_ACCOUNT' ELSE 'MOVE_ACCOUNTS' END, q.id, q.profile->>'displayName', NULL, coalesce(q.profile->>'toMc', q.profile->>'fromMc'),
   CASE WHEN q."completedAt" IS NOT NULL THEN 'COMPLETED' WHEN EXISTS (SELECT 1 FROM it_account_tasks t WHERE t."requestId" = q.id AND t.status = 'BLOCKED') THEN 'BLOCKED' WHEN EXISTS (SELECT 1 FROM it_account_tasks t WHERE t."requestId" = q.id AND t.status IN ('IN_PROGRESS','COMPLETED')) THEN 'IN_PROGRESS' ELSE 'PENDING' END,
   (SELECT count(*) FROM it_account_tasks t WHERE t."requestId" = q.id AND t.status = 'COMPLETED')::integer,
-  (SELECT count(*) FROM it_account_tasks t WHERE t."requestId" = q.id)::integer, NULL, NULL::timestamptz, q."createdAt", q."updatedAt", q."completedAt", NULL, q."memberId", NULL, NULL, NULL
+  (SELECT count(*) FROM it_account_tasks t WHERE t."requestId" = q.id)::integer, NULL, NULL::timestamptz, q."createdAt", q."updatedAt", q."completedAt", NULL, q."memberId", NULL, NULL, NULL, NULL
  FROM it_account_requests q WHERE q."cancelledAt" IS NULL`;
 // Load board seats (section 48): one step each, waiting for IT until done or recorded as not possible. The account goes in
-// team (shown as what the task is about) and the change (ADD, MOVE, END) in signIn; never the sign-in email.
+// team (shown as what the task is about), the change (ADD, MOVE, END) in signIn who asked IT in assists and the request's status in outcome (CANT when IT couldn't); never the sign-in email.
 const SEAT_ROWS=`SELECT 'SEAT', q.id, d."firstName" || ' ' || d."lastName", NULL, coalesce(m.name, a."companyName", sm.name, sa."companyName"),
   CASE WHEN q.status = 'WAITING' THEN 'PENDING' ELSE 'COMPLETED' END, CASE WHEN q.status = 'WAITING' THEN 0 ELSE 1 END, 1, NULL, NULL::timestamptz, coalesce(q."sentAt", q."createdAt"), q."updatedAt", q."doneAt",
-  q.kind, d.id, coalesce(a.name || ' · ' || CASE a.provider WHEN 'DAT' THEN 'DAT' ELSE 'Truckstop' END, sa.name || ' · ' || CASE sa.provider WHEN 'DAT' THEN 'DAT' ELSE 'Truckstop' END), NULL, q.source
- FROM load_board_seat_requests q JOIN dispatch_members d ON d.id = q."memberId" LEFT JOIN load_board_accounts a ON a.id = q."accountId" LEFT JOIN mcs m ON m.id = a."mcId"
+  q.kind, d.id, coalesce(a.name || ' · ' || CASE a.provider WHEN 'DAT' THEN 'DAT' ELSE 'Truckstop' END, sa.name || ' · ' || CASE sa.provider WHEN 'DAT' THEN 'DAT' ELSE 'Truckstop' END), u."firstName" || ' ' || u."lastName", q.source, q.status
+ FROM load_board_seat_requests q JOIN dispatch_members d ON d.id = q."memberId" JOIN users u ON u.id = coalesce(q."sentBy", q."askedBy") LEFT JOIN load_board_accounts a ON a.id = q."accountId" LEFT JOIN mcs m ON m.id = a."mcId"
  LEFT JOIN member_load_board_seats s ON s.id = q."seatId" LEFT JOIN load_board_accounts sa ON sa.id = s."accountId" LEFT JOIN mcs sm ON sm.id = sa."mcId"
  WHERE q.status IN ('WAITING','DONE','CANT')`;
 const taskRows=(signIns:boolean,leave:boolean,accounts=false,seats=false)=>[SETUP_AND_REMOVAL_ROWS,...(signIns?[SIGN_IN_ROWS]:[]),...(leave?[LEAVE_ROWS]:[]),...(accounts?[ACCOUNT_ROWS]:[]),...(seats?[SEAT_ROWS]:[])].join(' UNION ALL ');

@@ -46,6 +46,7 @@ import { AddedAsLeftAlert, canAskItToClose, CloseAccountsDialog, LeftDayDialog, 
 import { itNotAsked, lastWorked, recordChangeItems } from './left-record';
 import { awayPeriods, lastRehire, RehireDialog, RehiredAlert, rehiredMeta, UndoLeavingDialog, UndoWindowAlert } from './bring-back';
 import { LoadBoardsCard, type LoadBoardAccount } from '@/features/load-boards/seats';
+import { RequestSeatDialog, SeatAskAlerts } from '@/features/load-boards/requests';
 import { CompanyAccountsCard, MoveAccounts } from '@/features/company-accounts/card';
 import { MoveSeats, seatChanges, type SeatChoice } from '@/features/load-boards/move-seats';
 import { aSupport, assists, Choice, fullName, memberBadge, MemberProfile, supportName, TeamRow, toReassign, underMc } from './types';
@@ -105,7 +106,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   // Bringing back someone who left (section 41).
   const [bringing, setBringing] = useState<'undo' | 'rehire' | null>(null), [promoting, setPromoting] = useState(false);
   // Change name (section 45), and the new name a move or a change of who they assist may bring.
-  const [naming, setNaming] = useState(false), [newName, setNewName] = useState<NewName>(noNewName), [target, setTarget] = useState('');
+  const [seatAsking, setSeatAsking] = useState(false), [naming, setNaming] = useState(false), [newName, setNewName] = useState<NewName>(noNewName), [target, setTarget] = useState('');
   const name = fullName(member), open = member.status !== 'LEFT', current = member.current, details = member.details, accounts = member.accounts, photos = memberPhotos(member.id, !!member.photo, !!member.idPhoto, name);
   const badge = memberBadge(member.status);
   // A support works where their dispatcher works and has no IT setup; their dispatcher changes instead of moving.
@@ -167,6 +168,9 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   const progress = accounts?.total ? <Progress label="IT setup" value={accounts.done ?? 0} max={accounts.total} /> : null;
   // Someone with IT setup (finished or not) gets an IT removal checklist when marked as left; supports never had accounts.
   const existing = member.existing ?? null, card = member.accountsCard ?? null;
+  // The sign-ins offered for a load board seat, the same wherever it is asked or sent (an older API sends no seatEmails).
+  const cardCompanyEmails = [...new Set([accounts?.companyEmail, existing?.companyEmail].filter((email): email is string => !!email))];
+  const seatEmailList = member.seatEmails ?? cardCompanyEmails.map(email => ({ email, label: 'Company email' }));
   // Added with details missing: no MC yet, and the day they were added never shown as their start date.
   const noMc = !!existing && !support && !current && !member.history.length, startKnown = existing?.startDateKnown !== false, undated = existing?.undatedPeriodId ?? null;
   const when = (row: { id: string; startedAt: string }) => row.id === undated ? 'Started on a date not recorded' : <LocalTime iso={row.startedAt} format="date" />;
@@ -218,7 +222,9 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   // On leave (OnLeaveProfileScreen, OnLeaveUpdaterScreen): the return date first, then the rest, with what ends things last.
   // Section 44: a manager promotes a support or updater from here (PromoteFromProfileScreen); not while away or leaving.
   const promoteItem: MenuEntry[] = support && member.status === 'ACTIVE' && !onNotice ? [{ label: 'Promote to dispatcher', icon: TrendingUp, onSelect: () => setPromoting(true) }] : [];
-  const more: MenuEntry[] = leave ? [leaveItems[0], ...otherItems, ...leaveItems.slice(1), ...correctItem, ...(existing ? [startAction] : []), { separator: true as const }, ...ending] : [...promoteItem, ...correctItem, ...otherItems, ...(support && itSetup && open && !onNotice && !leave ? [{ label: itOpen ? 'Ask IT to set up (IT is still working on the last request)' : 'Ask IT to set up', icon: Monitor, disabled: !!itOpen, onSelect: () => { setItItems([]); start('askIt'); } }] : []),
+  // Request a load board seat: whenever the Load boards card offers Request seat (a dispatch manager, someone who hasn't left).
+  const seatItem: MenuEntry[] = member.seatRequests && member.loadBoardSeats && !admin && member.status !== 'LEFT' ? [{ label: 'Request a load board seat', icon: Plus, onSelect: () => setSeatAsking(true) }] : [];
+  const more: MenuEntry[] = leave ? [leaveItems[0], ...seatItem, ...otherItems, ...leaveItems.slice(1), ...correctItem, ...(existing ? [startAction] : []), { separator: true as const }, ...ending] : [...seatItem, ...promoteItem, ...correctItem, ...otherItems, ...(support && itSetup && open && !onNotice && !leave ? [{ label: itOpen ? 'Ask IT to set up (IT is still working on the last request)' : 'Ask IT to set up', icon: Monitor, disabled: !!itOpen, onSelect: () => { setItItems([]); start('askIt'); } }] : []),
     ...(support ? [{ label: `Change to ${otherName}`, icon: Users, onSelect: () => start('supportType') }] : []), ...(existing ? [startAction] : []), ...leaveItems, ...(others.length || existing || support || leaveItems.length || correctItem.length ? [{ separator: true as const }] : []), ...ending];
   const mcHistory = !support && <Card>
     <CardHeader title="MC and team history" description={gone ? undefined : 'Every MC and team this dispatcher has worked for. Moves are recorded, never overwritten.'} />
@@ -258,6 +264,8 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
       : anyoneLeft ? <Alert tone="warning" title={<>{reassign} to reassign by <LastDay day={notice.lastDay} /></>}><p>{name} can’t be marked as left while anyone is still with them. IT removes their access at the end of that day either way.</p></Alert>
       : <Alert tone="info" title={<>Leaving <LastDay day={notice.lastDay} /></>}><p>Everyone is reassigned. The workspace marks them as left once that day has passed.</p></Alert>)}
     {leave && <LeaveAlert member={member} leave={leave} />}
+    {/* A team lead's ask waits for a manager here (LbManagerDecideScreen). */}
+    {member.seatRequests && member.status !== 'LEFT' && <SeatAskAlerts requests={member.seatRequests} emails={seatEmailList} who={name} />}
     {member.previousRecord && <Alert tone="info" title="Worked here before"><p>{member.firstName} came back after leaving. Their earlier record: <Link href={`/dispatch/dispatchers/${member.previousRecord.id}`} className="text-primary underline-offset-4 hover:underline">{member.previousRecord.name}</Link>{member.previousRecord.leftAt ? <>, left <LocalTime iso={member.previousRecord.leftAt} format="date" /></> : null}.</p></Alert>}
     {member.laterRecord && <Alert tone="info" title="Came back later"><p>{member.firstName} returned and has a newer record: <Link href={`/dispatch/dispatchers/${member.laterRecord.id}`} className="text-primary underline-offset-4 hover:underline">{member.laterRecord.name}</Link>, from <LocalTime iso={member.laterRecord.joinedAt} format="date" />.</p></Alert>}
     {open && member.signIn?.status === 'WAITING' && member.signIn.request !== 'TURN_OFF' && <Alert tone="info" title={`IT will ${member.signIn.request === 'TURN_ON' ? 'turn' : 'create'} ${member.firstName}’s sign-in${member.signIn.request === 'TURN_ON' ? ' back on' : ''}`}>
@@ -293,7 +301,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
                   : (member.leftBy || member.leftAt) && <p className="text-[13px] text-muted-foreground">Marked as left{member.leftBy ? ` by ${member.leftBy}` : ''}{member.leftAt ? <> on <LocalTime iso={member.leftAt} format="date" /></> : null}.</p>}</CardBody></Card>}
             {/* Load boards (section 33): an administrator adds and changes seats here; IT does it from each account's page. */}
             {member.loadBoardSeats && <LoadBoardsCard memberId={member.id} name={name} seats={member.loadBoardSeats} seatEmails={member.seatEmails} accounts={loadBoardAccounts} canChange={admin} left={gone} requests={member.seatRequests} canRequest={!admin} canDecide
-              companyEmails={[...new Set([accounts?.companyEmail, existing?.companyEmail].filter((email): email is string => !!email))]} />}
+              companyEmails={cardCompanyEmails} />}
             <NamesCard member={member} onEdit={() => setLeftDialog('names')} onChangeName={open ? () => setNaming(true) : undefined} />
             {gone && mcHistory}
             {/* Someone added as Left never had paperwork to do here. */}
@@ -549,6 +557,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
       : leaveAction && leaveAction !== 'covers' && <LeaveDialog action={leaveAction} member={member} onClose={() => setLeaveAction(null)} />}
     {correcting && <CorrectDetailsDialog member={member} onClose={() => setCorrecting(false)} />}
     {naming && <ChangeNameDialog member={member} mcs={mcs} onClose={() => setNaming(false)} />}
+    {seatAsking && <RequestSeatDialog memberId={member.id} who={name} accounts={loadBoardAccounts} emails={seatEmailList} heldAccountIds={(member.loadBoardSeats ?? []).filter(seat => seat.status !== 'ENDED').map(seat => seat.accountId)} onClose={() => setSeatAsking(false)} />}
     {removing && <Dialog open size="sm" tone="danger" onClose={() => setRemoving(null)} busy={pending === removing.id} protectChanges={false} title="Remove this contact?"
       description="It no longer shows on this record. Who added and removed it, and when, are kept."
       actions={<Button variant="destructive" onClick={() => void removeContact(removing.id)}>{pending === removing.id ? 'Removing…' : 'Remove contact'}</Button>}>

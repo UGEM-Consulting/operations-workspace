@@ -1,7 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Notice } from '@/components/ui/alert';
+import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input, RadioGroup, Select, Textarea } from '@/components/ui/field';
@@ -36,27 +36,41 @@ const STATUS: Record<SeatRequest['status'], { label: string; tone: 'info' | 'war
   DECLINED: { label: 'Declined', tone: 'neutral' }, CANT: { label: 'IT couldn’t', tone: 'danger' }, CANCELLED: { label: 'Cancelled', tone: 'neutral' } };
 export function RequestBadge({ status }: { status: SeatRequest['status'] }) { const item = STATUS[status] ?? { label: status, tone: 'neutral' as const }; return <Badge label={item.label} tone={item.tone} />; }
 
-/** The requests shown under someone's seats: open ones, and declines or "IT couldn't" from the last two weeks. */
-export function SeatRequestList({ requests, canDecide, emails, who }: { requests: SeatRequest[]; canDecide: boolean; emails: SeatEmail[]; who: string }) {
-  const [deciding, setDeciding] = useState<{ request: SeatRequest; action: 'send' | 'decline' | 'cancel' } | null>(null);
-  const shown = requests.filter(request => request.status !== 'DONE' && request.status !== 'CANCELLED');
+/** An open request: a team lead's ask waiting for a manager, or one waiting for IT. */
+export const openRequest = (request: SeatRequest) => request.status === 'ASKED' || request.status === 'WAITING';
+/** Who asked, in a line: "Avery Quinn asked IT", or a team lead's ask with its reason. */
+export function requestNote(request: SeatRequest) {
+  return request.status === 'ASKED' ? `${request.askedBy} asks${request.note ? `: “${request.note}”` : ''}` : `${request.sentBy ?? request.askedBy} asked IT${request.note ? ` · ${request.note}` : ''}`;
+}
+export type Decision = { request: SeatRequest; action: 'send' | 'decline' | 'cancel' };
+
+/**
+ * A team lead's ask, at the top of the person's page (LbManagerDecideScreen): who asks, for which account and why, with Send to IT
+ * (which picks the sign-in) and Decline (a note the lead reads).
+ */
+export function SeatAskAlerts({ requests, emails, who }: { requests: SeatRequest[]; emails: SeatEmail[]; who: string }) {
+  const [deciding, setDeciding] = useState<Decision | null>(null);
+  const asks = requests.filter(request => request.status === 'ASKED');
+  if (!asks.length) return null;
+  return <>{asks.map(request => <Alert key={request.id} tone="warning" title={`${request.askedBy} asks for a load board seat`}
+    action={<div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => setDeciding({ request, action: 'send' })}>Send to IT</Button><Button size="sm" variant="outline" onClick={() => setDeciding({ request, action: 'decline' })}>Decline</Button></div>}>
+    <p>{request.account}{request.provider ? ` (${[PROVIDER[request.provider], request.mc].filter(Boolean).join(', ')})` : ''}, asked <LocalTime iso={request.createdAt} format="date" />{request.note ? `: “${request.note}”` : '.'} Send to IT picks the sign-in email; Decline needs a note {request.askedBy.split(' ')[0]} sees.</p>
+  </Alert>)}
+    {deciding && <DecideDialog request={deciding.request} action={deciding.action} emails={emails} who={who} onClose={() => setDeciding(null)} />}</>;
+}
+
+/** Declines and "IT couldn't" from the last two weeks, under someone's seats, so the answer is seen. Open requests are rows in the table. */
+export function SeatRequestList({ requests }: { requests: SeatRequest[] }) {
+  const shown = requests.filter(request => request.status === 'DECLINED' || request.status === 'CANT');
   if (!shown.length) return null;
   return <div className="border-t border-border px-4 py-3 sm:px-5">
-    <h3 className="mb-2 text-[13px] font-medium text-muted-foreground">Requests</h3>
+    <h3 className="mb-2 text-[13px] font-medium text-muted-foreground">Recent requests</h3>
     <ul className="space-y-3">{shown.map(request => <li key={request.id} className="grid gap-1">
       <div className="flex flex-wrap items-center gap-2 text-sm"><span className="font-medium">{requestTitle(request)}</span><RequestBadge status={request.status} /></div>
       <p className="text-[13px] leading-5 text-muted-foreground">
-        {request.status === 'ASKED' ? <>{request.askedBy} asks{request.note ? `: “${request.note}”` : ''} · <LocalTime iso={request.createdAt} format="date" /></>
-          : request.status === 'WAITING' ? <>{request.sentBy ?? request.askedBy} asked IT · <LocalTime iso={request.sentAt ?? request.createdAt} format="date" />{request.note ? ` · ${request.note}` : ''}</>
-          : <>{request.status === 'DECLINED' ? 'Declined' : 'IT couldn’t'}{request.doneBy ? ` by ${request.doneBy}` : ''}{request.decisionNote ? `: “${request.decisionNote}”` : ''}</>}
+        {request.status === 'DECLINED' ? 'Declined' : 'IT couldn’t'}{request.doneBy ? ` by ${request.doneBy}` : ''}{request.decisionNote ? `: “${request.decisionNote}”` : ''}
       </p>
-      {canDecide && (request.status === 'ASKED' || request.status === 'WAITING') && <div className="flex flex-wrap gap-2">
-        {request.status === 'ASKED' && <Button size="sm" onClick={() => setDeciding({ request, action: 'send' })}>Send to IT</Button>}
-        {request.status === 'ASKED' && <Button size="sm" variant="outline" onClick={() => setDeciding({ request, action: 'decline' })}>Decline</Button>}
-        {request.status === 'WAITING' && <Button size="sm" variant="ghost" onClick={() => setDeciding({ request, action: 'cancel' })}>Cancel request</Button>}
-      </div>}
     </li>)}</ul>
-    {deciding && <DecideDialog request={deciding.request} action={deciding.action} emails={emails} who={who} onClose={() => setDeciding(null)} />}
   </div>;
 }
 
@@ -89,7 +103,7 @@ export function RequestSeatDialog({ memberId, who, accounts, emails, heldAccount
 }
 
 /** Send to IT (choosing the sign-in), Decline (with a note the team lead reads), or Cancel a request still waiting. */
-function DecideDialog({ request, action, emails, who, onClose }: { request: SeatRequest; action: 'send' | 'decline' | 'cancel'; emails: SeatEmail[]; who: string; onClose: () => void }) {
+export function DecideDialog({ request, action, emails, who, onClose }: { request: SeatRequest; action: 'send' | 'decline' | 'cancel'; emails: SeatEmail[]; who: string; onClose: () => void }) {
   const router = useRouter(), toast = useToast();
   const [pick, setPick] = useState(emails[0]?.email ?? 'other'), [busy, setBusy] = useState(false), [error, setError] = useState('');
   async function submit(event: React.FormEvent<HTMLFormElement>) {
