@@ -96,6 +96,8 @@ function LinkGroupDialog({ data, onClose }: { data: TelegramData; onClose: () =>
     actions={code && !expired ? <Button variant="outline" onClick={onClose}>Close</Button> : <Button disabled={busy || (purpose === 'TEAM' && !teamId)} onClick={() => void start()}>{busy ? 'Getting a code…' : expired ? 'Get a new code' : 'Get a code'}</Button>}>
     <div className="space-y-4">
       <Select label="This group is for" value={purpose} disabled={!!code && !expired} width="full" onChange={event => { setPurpose(event.target.value as Purpose); setCode(null); }} options={PURPOSES} />
+      {/* What the onboarding group gets (TgOnboardingLinkScreen). */}
+      {purpose === 'ONBOARDING' && <p className="text-[13px] leading-5 text-muted-foreground">An update when an application is sent for review, someone is approved, IT finishes their setup, someone is marked as leaving, their last day comes, and IT removes their access, with names. Never contact details, reasons or application answers.</p>}
       {purpose === 'TEAM' && <Select label="Team" value={teamId} placeholder="Choose a team" disabled={!!code && !expired} width="full" onChange={event => { setTeamId(event.target.value); setCode(null); }} options={data.teams.map(team => ({ value: team.id, label: team.name }))} />}
       {replaces && !code && <Alert tone="info"><p>{replaces.title ?? 'A group'} is linked for this now. The new group takes its place.</p></Alert>}
       {code && !expired && <><ol className="list-decimal space-y-2 pl-5 text-sm">

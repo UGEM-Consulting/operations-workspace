@@ -1,7 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Ellipsis, Pause, Pencil, Play, Plus, Route, Ban } from 'lucide-react';
+import { Ellipsis, Pause, Pencil, Play, Plus, Route, Ban, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { errorMessage, mutate } from '@/lib/client-api';
-import { accountLabel, RequestSeatDialog, SeatRequestList, type SeatRequest } from './requests';
+import { accountLabel, DecideDialog, openRequest, RequestBadge, requestNote, RequestSeatDialog, requestTitle, SeatRequestList, type Decision, type SeatRequest } from './requests';
 
 // Load board seats (Design System section 33, Company accounts and load boards, approved 2026-11-13).
 export type Provider = 'DAT' | 'TRUCKSTOP';
@@ -56,28 +56,40 @@ export function seatMenu(seat: Pick<Seat, 'status'>, open: (action: SeatAction) 
 export function LoadBoardsCard({ memberId, name, seats, accounts, companyEmails, seatEmails, canChange, left = false, requests, canRequest = false, canDecide = false }: { memberId: string; name: string; seats: Seat[]; accounts: LoadBoardAccount[]; seatEmails?: SeatEmail[]; companyEmails: string[]; canChange: boolean; left?: boolean;
   /** Section 48: their seat requests (an older API sends none), and whether this person may ask IT for one (a dispatch manager). */ requests?: SeatRequest[]; canRequest?: boolean;
   /** Whether this person sends a team lead's ask to IT, declines it or cancels a request (dispatch managers and administrators). */ canDecide?: boolean }) {
-  const [adding, setAdding] = useState(false), [requesting, setRequesting] = useState(false), [changing, setChanging] = useState<{ seat: Seat; action: SeatAction } | null>(null);
+  const [adding, setAdding] = useState(false), [requesting, setRequesting] = useState(false), [changing, setChanging] = useState<{ seat: Seat; action: SeatAction } | null>(null), [deciding, setDeciding] = useState<Decision | null>(null);
   const emails = seatEmails ?? companyEmails.map(email => ({ email, label: 'Company email' }));
   const ask = canRequest && !left && !!requests;
-  if (!seats.length && !requests?.some(request => request.status === 'ASKED' || request.status === 'WAITING') && (!(canChange || ask) || left)) return null;
+  if (!seats.length && !requests?.some(openRequest) && (!(canChange || ask) || left)) return null;
+  // Open requests sit in the table with the seats (LbSeatsCardScreen): Requested and who asked IT, or a team lead's ask.
+  const rows: Row[] = [...seats.map(seat => ({ id: seat.id, seat })), ...(requests ?? []).filter(openRequest).map(request => ({ id: request.id, request }))];
+  const decide = canDecide && !left;
+  const requestMenu = (request: SeatRequest): MenuEntry[] => request.status === 'ASKED'
+    ? [{ label: 'Send to IT', icon: Send, onSelect: () => setDeciding({ request, action: 'send' }) }, { label: 'Decline', icon: X, onSelect: () => setDeciding({ request, action: 'decline' }) }]
+    : [{ label: 'Cancel request', icon: X, onSelect: () => setDeciding({ request, action: 'cancel' }) }];
   return <Card>
     <CardHeader title="Load boards" description="Which DAT and Truckstop accounts they use." actions={canChange && !left ? <Button size="sm" variant="outline" onClick={() => setAdding(true)}><Plus aria-hidden="true" className="size-4" />Add seat</Button>
       : ask && <Button size="sm" variant="outline" onClick={() => setRequesting(true)}><Plus aria-hidden="true" className="size-4" />Request seat</Button>} />
-    <Table caption="Load board seats" className="mt-3 border-t border-border" rows={seats} rowKey={seat => seat.id} columns={[
+    <Table caption="Load board seats" className="mt-3 border-t border-border" rows={rows} rowKey={row => row.id} columns={[
       // Each seat names the MC its account belongs to (section 48), "accounts only" for an MC kept for accounts.
-      { key: 'account', label: 'Account and sign-in', primary: true, cell: seat => <span className="block min-w-0"><span className="block">{seat.account}{seat.placeholder ? null : <span className="text-muted-foreground"> · {[PROVIDER[seat.provider], seat.mc, seat.accountsOnly ? 'accounts only' : null].filter(Boolean).join(' · ')}</span>}</span><span className="block break-all text-[13px] text-muted-foreground">{seat.signInEmail}</span></span> },
-      { key: 'status', label: 'Status', cell: seat => <SeatBadge status={seat.status} /> },
-      { key: 'since', label: 'Since', nowrap: true, muted: true, hideBelow: 'md', cell: seat => <SeatDates seat={seat} /> },
-      { key: 'note', label: 'Note', muted: true, hideBelow: 'lg', cell: seat => seatNote(seat, left) },
-      ...(canChange ? [{ key: 'actions', label: 'Actions', srOnly: true, action: true, align: 'right' as const, cell: (seat: Seat) => seat.status === 'ENDED' ? null
-        : <DropdownMenu label={`Seat actions for ${seat.account}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={seatMenu(seat, action => setChanging({ seat, action }), left)} /> }] : [])]}
+      { key: 'account', label: 'Account and sign-in', primary: true, cell: row => row.seat ? <span className="block min-w-0"><span className="block">{row.seat.account}{row.seat.placeholder ? null : <span className="text-muted-foreground"> · {[PROVIDER[row.seat.provider], row.seat.mc, row.seat.accountsOnly ? 'accounts only' : null].filter(Boolean).join(' · ')}</span>}</span><span className="block break-all text-[13px] text-muted-foreground">{row.seat.signInEmail}</span></span>
+        : <span className="block min-w-0"><span className="block">{requestTitle(row.request)}</span><span className="block break-all text-[13px] text-muted-foreground">{row.request.signInEmail ?? row.request.seatSignIn ?? 'Sign-in chosen when it’s sent to IT'}</span></span> },
+      { key: 'status', label: 'Status', cell: row => row.seat ? <SeatBadge status={row.seat.status} /> : <RequestBadge status={row.request.status} /> },
+      { key: 'since', label: 'Since', nowrap: true, muted: true, hideBelow: 'md', cell: row => row.seat ? <SeatDates seat={row.seat} /> : <LocalTime iso={row.request.sentAt ?? row.request.createdAt} format="date" /> },
+      { key: 'note', label: 'Note', muted: true, hideBelow: 'lg', cell: row => row.seat ? seatNote(row.seat, left) : requestNote(row.request) },
+      ...(canChange || decide ? [{ key: 'actions', label: 'Actions', srOnly: true, action: true, align: 'right' as const, cell: (row: Row) => row.seat ? (!canChange || row.seat.status === 'ENDED' ? null
+        : <DropdownMenu label={`Seat actions for ${row.seat.account}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={seatMenu(row.seat, action => setChanging({ seat: row.seat!, action }), left)} />)
+        : decide ? <DropdownMenu label={`Request actions for ${requestTitle(row.request)}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={requestMenu(row.request)} /> : null }] : [])]}
       empty={<p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">No load board seats recorded.</p>} />
-    {requests && <SeatRequestList requests={requests} canDecide={canDecide && !left} emails={emails} who={name} />}
+    {requests && <SeatRequestList requests={requests} />}
+    {deciding && <DecideDialog request={deciding.request} action={deciding.action} emails={emails} who={name} onClose={() => setDeciding(null)} />}
     {requesting && <RequestSeatDialog memberId={memberId} who={name} accounts={accounts} emails={emails} heldAccountIds={seats.filter(seat => seat.status !== 'ENDED').map(seat => seat.accountId)} onClose={() => setRequesting(false)} />}
     {adding && <AddSeatDialog people={[{ id: memberId, name, companyEmail: companyEmails[0] ?? null, seatEmails }]} memberId={memberId} accounts={accounts} companyEmails={companyEmails} onClose={() => setAdding(false)} />}
     {changing && <ChangeSeatDialog seat={changing.seat} action={changing.action} left={left} who={name} accounts={accounts} companyEmails={companyEmails} onClose={() => setChanging(null)} />}
   </Card>;
 }
+
+/** A row of the seats table: a seat, or an open request for one. */
+type Row = { id: string; seat: Seat; request?: undefined } | { id: string; seat?: undefined; request: SeatRequest };
 
 /** An email Add seat offers as the sign-in, with what it is (Company email, Company email at Lakeside Carriers, Personal email). */
 export interface SeatEmail { email: string; label: string }

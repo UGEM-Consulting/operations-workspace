@@ -57,11 +57,11 @@ const ACCOUNT_ROWS=`SELECT CASE WHEN q.kind = 'CLOSE' THEN 'CLOSE_ACCOUNT' ELSE 
   (SELECT count(*) FROM it_account_tasks t WHERE t."requestId" = q.id)::integer, NULL, NULL::timestamptz, q."createdAt", q."updatedAt", q."completedAt", NULL, q."memberId", NULL, NULL, NULL
  FROM it_account_requests q WHERE q."cancelledAt" IS NULL`;
 // Load board seats (section 48): one step each, waiting for IT until done or recorded as not possible. The account goes in
-// team (shown as what the task is about) and the change (ADD, MOVE, END) in signIn; never the sign-in email.
+// team (shown as what the task is about), the change (ADD, MOVE, END) in signIn and who asked IT in assists; never the sign-in email.
 const SEAT_ROWS=`SELECT 'SEAT', q.id, d."firstName" || ' ' || d."lastName", NULL, coalesce(m.name, a."companyName", sm.name, sa."companyName"),
   CASE WHEN q.status = 'WAITING' THEN 'PENDING' ELSE 'COMPLETED' END, CASE WHEN q.status = 'WAITING' THEN 0 ELSE 1 END, 1, NULL, NULL::timestamptz, coalesce(q."sentAt", q."createdAt"), q."updatedAt", q."doneAt",
-  q.kind, d.id, coalesce(a.name || ' · ' || CASE a.provider WHEN 'DAT' THEN 'DAT' ELSE 'Truckstop' END, sa.name || ' · ' || CASE sa.provider WHEN 'DAT' THEN 'DAT' ELSE 'Truckstop' END), NULL, q.source
- FROM load_board_seat_requests q JOIN dispatch_members d ON d.id = q."memberId" LEFT JOIN load_board_accounts a ON a.id = q."accountId" LEFT JOIN mcs m ON m.id = a."mcId"
+  q.kind, d.id, coalesce(a.name || ' · ' || CASE a.provider WHEN 'DAT' THEN 'DAT' ELSE 'Truckstop' END, sa.name || ' · ' || CASE sa.provider WHEN 'DAT' THEN 'DAT' ELSE 'Truckstop' END), u."firstName" || ' ' || u."lastName", q.source
+ FROM load_board_seat_requests q JOIN dispatch_members d ON d.id = q."memberId" JOIN users u ON u.id = coalesce(q."sentBy", q."askedBy") LEFT JOIN load_board_accounts a ON a.id = q."accountId" LEFT JOIN mcs m ON m.id = a."mcId"
  LEFT JOIN member_load_board_seats s ON s.id = q."seatId" LEFT JOIN load_board_accounts sa ON sa.id = s."accountId" LEFT JOIN mcs sm ON sm.id = sa."mcId"
  WHERE q.status IN ('WAITING','DONE','CANT')`;
 const taskRows=(signIns:boolean,leave:boolean,accounts=false,seats=false)=>[SETUP_AND_REMOVAL_ROWS,...(signIns?[SIGN_IN_ROWS]:[]),...(leave?[LEAVE_ROWS]:[]),...(accounts?[ACCOUNT_ROWS]:[]),...(seats?[SEAT_ROWS]:[])].join(' UNION ALL ');
