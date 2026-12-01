@@ -72,6 +72,15 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     const specialists = await em.getRepository(User).findBy({ role: Role.IT_SPECIALIST, status: UserStatus.ACTIVE });
     return this.routed(em, kind, specialists.map(user => user.id), request.id);
   }
+  /** Section 48: a load board seat for IT to add, move or end; every active IT specialist. */
+  async queueSeatWaiting(em: EntityManager, request: { id: string }) {
+    const specialists = await em.getRepository(User).findBy({ role: Role.IT_SPECIALIST, status: UserStatus.ACTIVE });
+    return this.routed(em, 'LB_SEAT_WAITING', specialists.map(user => user.id), request.id);
+  }
+  /** A team lead's ask: the person's responsible manager when they came through onboarding, else every active dispatch manager. */
+  async queueSeatAsked(em: EntityManager, request: { id: string }, managerIds: string[]) {
+    return this.routed(em, 'LB_SEAT_ASKED', managerIds, request.id);
+  }
   /** After the causing transaction commits. Never throws into the request. */
   dispatch(ids: string[]) { if (ids.length) this.email.runInBackground(() => this.deliver(ids)); }
   sweep() {
@@ -163,13 +172,15 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     if (!user || user.status !== UserStatus.ACTIVE) return 'INACTIVE';
     const link = await this.db.getRepository(StaffTelegramLink).findOneBy({ userId: user.id });
     if (!link) return 'NOT_CONNECTED';
-    const path = delivery.kind === 'TRUCK_GROUP_CHANGE' ? `/safety/drivers/${delivery.referenceId}` : delivery.kind === 'REVIEW_WAITING' ? `/onboarding/applications/${delivery.referenceId}` : delivery.kind.startsWith('IT_REMOVAL') ? `/it/tasks/removals/${delivery.referenceId}` : delivery.kind.startsWith('IT_LEAVE') ? `/it/tasks/leave/${delivery.referenceId}` : `/it/tasks/${delivery.referenceId}`;
+    const [asked]: { memberId: string }[] = delivery.kind === 'LB_SEAT_ASKED' ? await this.db.query(`SELECT "memberId" FROM load_board_seat_requests WHERE id = $1`, [delivery.referenceId]) : [];
+    const path = delivery.kind === 'TRUCK_GROUP_CHANGE' ? `/safety/drivers/${delivery.referenceId}` : delivery.kind === 'REVIEW_WAITING' ? `/onboarding/applications/${delivery.referenceId}` : delivery.kind.startsWith('IT_REMOVAL') ? `/it/tasks/removals/${delivery.referenceId}` : delivery.kind.startsWith('IT_LEAVE') ? `/it/tasks/leave/${delivery.referenceId}` : delivery.kind === 'LB_SEAT_WAITING' ? `/it/tasks/seats/${delivery.referenceId}`
+      : delivery.kind === 'LB_SEAT_ASKED' ? (asked ? `/dispatch/dispatchers/${asked.memberId}` : '/dispatch/dispatchers') : `/it/tasks/${delivery.referenceId}`;
     return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}${path}`));
   }
 }
 /** Which alerts a role receives, for the Account security description. */
 function alertsFor(role: Role): string[] {
-  return [...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN ? ['REVIEW_WAITING'] : []), ...(role === Role.IT_SPECIALIST ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING'] : []),
+  return [...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN ? ['REVIEW_WAITING'] : []), ...(role === Role.IT_SPECIALIST ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'LB_SEAT_WAITING'] : []), ...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN ? ['LB_SEAT_ASKED'] : []),
     // Safety reminders (safety/reminders.ts): the Safety contact's morning message, and the Safety manager's (also for drivers with no contact) plus the Monday summary.
     ...(role === Role.SAFETY_STAFF ? ['SAFETY_REMINDER'] : []), ...(role === Role.SAFETY_MANAGER ? ['SAFETY_REMINDER', 'SAFETY_WEEKLY'] : [])];
 }

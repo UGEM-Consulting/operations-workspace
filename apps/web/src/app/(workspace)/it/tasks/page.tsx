@@ -16,16 +16,17 @@ import { PageHeader, StatCard } from '@/components/workspace-ui';
 import type { ItTasks } from '@/features/it/types';
 import { SignInTaskButton } from '@/features/it/sign-in-task';
 export const metadata={title:'IT tasks'};
-const VIEWS=['open','setup','signin','leave','accounts','removal','scheduled','finished','all'];
+const VIEWS=['open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'];
 // Company accounts (section 33): closing one at another company, or a move's new accounts.
 const ACCOUNT_KINDS:readonly string[]=['CLOSE_ACCOUNT','MOVE_ACCOUNTS'];
 // Leave (section 35): suspending accounts while someone is away, and restoring them.
 const LEAVE_KINDS:readonly string[]=['SUSPEND','RESTORE'];
 // A setup for someone coming back (section 41) says which: restoring access after an undone leaving, or a rehire.
-const taskName=(kind:string,purpose?:string|null)=>purpose==='RESTORE'?'Restore access':purpose==='REHIRE'?'Rehire setup':({REMOVAL:'Removal',SIGN_IN:'Sign-in',SUSPEND:'Suspend',RESTORE:'Restore',CLOSE_ACCOUNT:'Close account',MOVE_ACCOUNTS:'New accounts'} as Record<string,string>)[kind]??'Setup';
-const taskHref=(task:{kind:string;id:string})=>task.kind==='REMOVAL'?`/it/tasks/removals/${task.id}`:LEAVE_KINDS.includes(task.kind)?`/it/tasks/leave/${task.id}`:ACCOUNT_KINDS.includes(task.kind)?`/it/tasks/accounts/${task.id}`:`/it/tasks/${task.id}`;
+const taskName=(kind:string,purpose?:string|null)=>kind==='SEAT'?'Load board seat':purpose==='RESTORE'?'Restore access':purpose==='REHIRE'?'Rehire setup':({REMOVAL:'Removal',SIGN_IN:'Sign-in',SUSPEND:'Suspend',RESTORE:'Restore',CLOSE_ACCOUNT:'Close account',MOVE_ACCOUNTS:'New accounts'} as Record<string,string>)[kind]??'Setup';
+// A load board seat request (section 48) opens its own page.
+const taskHref=(task:{kind:string;id:string})=>task.kind==='SEAT'?`/it/tasks/seats/${task.id}`:task.kind==='REMOVAL'?`/it/tasks/removals/${task.id}`:LEAVE_KINDS.includes(task.kind)?`/it/tasks/leave/${task.id}`:ACCOUNT_KINDS.includes(task.kind)?`/it/tasks/accounts/${task.id}`:`/it/tasks/${task.id}`;
 // What a team lead sign-in's dialog needs from its row.
-const signInTask=(task:ItTasks['items'][number])=>({id:task.id,signIn:task.signIn??'CREATE',name:task.name??'Dispatcher',email:task.email,team:task.team??null,mc:task.mc});
+const signInTask=(task:ItTasks['items'][number])=>({id:task.id,signIn:(task.signIn==='TURN_ON'||task.signIn==='TURN_OFF'?task.signIn:'CREATE') as 'CREATE'|'TURN_ON'|'TURN_OFF',name:task.name??'Dispatcher',email:task.email,team:task.team??null,mc:task.mc});
 /**
  * IT tasks: accounts to set up for new dispatchers and to remove when someone leaves, in one list. Removals that are due
  * come first, removals not due yet last. Each row opens its checklist.
@@ -34,9 +35,9 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  await requirePage('it');const params=await searchParams;
  const filters=Object.fromEntries(Object.entries({...IT_TASK_DEFAULTS,page:'1'}).map(([key,value])=>[key,typeof params[key]==='string'?params[key].slice(0,100):value]));
  if(!VIEWS.includes(filters.view))filters.view=IT_TASK_DEFAULTS.view;
- const query=new URLSearchParams({...filters,pageSize:'20',signIns:'1',leave:'1',accounts:'1'});let response=await apiRequest(`it/tasks?${query}`);
+ const query=new URLSearchParams({...filters,pageSize:'20',signIns:'1',leave:'1',accounts:'1',seats:'1'});let response=await apiRequest(`it/tasks?${query}`);
  // An older API refuses signIns or leave, so the page asks again without them (no Sign-ins or Leave rows) until the API is updated.
- if(response.status===400){query.delete('signIns');query.delete('leave');query.delete('accounts');if(['signin','leave','accounts'].includes(filters.view))query.set('view',IT_TASK_DEFAULTS.view);const older=await apiRequest(`it/tasks?${query}`);if(older.ok){response=older;filters.view=query.get('view')??IT_TASK_DEFAULTS.view;}}
+ if(response.status===400){query.delete('signIns');query.delete('leave');query.delete('accounts');query.delete('seats');if(['signin','leave','accounts','seats'].includes(filters.view))query.set('view',IT_TASK_DEFAULTS.view);const older=await apiRequest(`it/tasks?${query}`);if(older.ok){response=older;filters.view=query.get('view')??IT_TASK_DEFAULTS.view;}}
  const header=<PageHeader title="IT tasks" description="Accounts to set up, suspend, restore and remove. This checklist tracks your work; it doesn’t change accounts for you." />;
  if(response.status===400)return <div className="space-y-6">{header}<Alert tone="warning" title="These filters cannot be used" action={<Button asChild variant="outline" size="sm"><Link href="/it/tasks">Reset filters</Link></Button>}><p>Check the search length and page number.</p></Alert></div>;
  if(!response.ok)throw new Error('Unable to load IT tasks');const data=await readResponse<ItTasks>(response,'IT tasks',itTasksSchema);
@@ -51,18 +52,18 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  </div>
  <Card>
   <FilterBar path="/it/tasks" filters={filters} defaults={IT_TASK_DEFAULTS} statusKey="view" searchLabel="Search name, email or MC" statuses={[
-   {key:'open',label:'Open',count:stats.open},{key:'setup',label:'Setup',count:stats.setup},{key:'signin',label:'Sign-ins',count:stats.signIns??0},...(stats.leave!==undefined?[{key:'leave',label:'Leave',count:stats.leave}]:[]),...(stats.accounts!==undefined?[{key:'accounts',label:'Accounts',count:stats.accounts as number}]:[]),{key:'removal',label:'Removal',count:stats.removal},{key:'scheduled',label:'Scheduled',count:stats.scheduled},
+   {key:'open',label:'Open',count:stats.open},{key:'setup',label:'Setup',count:stats.setup},{key:'signin',label:'Sign-ins',count:stats.signIns??0},...(stats.leave!==undefined?[{key:'leave',label:'Leave',count:stats.leave}]:[]),...(stats.accounts!==undefined?[{key:'accounts',label:'Accounts',count:stats.accounts as number}]:[]),...(stats.seats!==undefined?[{key:'seats',label:'Load board seats',count:stats.seats as number}]:[]),{key:'removal',label:'Removal',count:stats.removal},{key:'scheduled',label:'Scheduled',count:stats.scheduled},
    {key:'finished',label:'Finished',count:stats.finished},{key:'all',label:'All',count:stats.all}]}/>
   <Table caption="IT tasks" className="border-t border-border" rows={data.items} rowKey={task=>`${task.kind}-${task.id}`} columns={[
    {key:'person',label:'Person',primary:true,cell:task=>task.kind==='SIGN_IN'?<div className="space-y-2"><Person name={task.name??'Dispatcher'} secondary={task.signIn==='TURN_OFF'?'No longer a team lead':task.signIn==='TURN_ON'?`Team lead again${task.team?`, ${task.team}`:''}`:`New team lead${task.team?`, ${task.team}`:''}`}/>
     {/* Phones hide the Progress column, so the step's button sits under the name there. */}
-    {!task.completedAt&&<div className="md:hidden"><SignInTaskButton task={signInTask(task)}/></div>}</div>:<Link href={taskHref(task)} className="block rounded-sm hover:underline focus-visible:outline-2"><Person name={task.name??'Dispatcher'} secondary={task.assists??task.email??undefined}/></Link>},
-   {key:'kind',label:'Task',cell:task=><Badge label={taskName(task.kind,task.purpose)} tone={task.kind==='REMOVAL'||task.signIn==='TURN_OFF'?'danger':task.kind==='SUSPEND'||task.kind==='CLOSE_ACCOUNT'?'warning':task.kind==='RESTORE'||task.purpose==='RESTORE'?'success':'info'}/>},
+    {!task.completedAt&&<div className="md:hidden"><SignInTaskButton task={signInTask(task)}/></div>}</div>:<Link href={taskHref(task)} className="block rounded-sm hover:underline focus-visible:outline-2"><Person name={task.name??'Dispatcher'} secondary={task.kind==='SEAT'?`${task.signIn==='MOVE'?'Move to ':task.signIn==='END'?'End ':''}${task.team??''}`:task.assists??task.email??undefined}/></Link>},
+   {key:'kind',label:'Task',cell:task=><Badge label={taskName(task.kind,task.purpose)} tone={task.kind==='REMOVAL'||task.signIn==='TURN_OFF'||task.signIn==='END'?'danger':task.kind==='SUSPEND'||task.kind==='CLOSE_ACCOUNT'?'warning':task.kind==='RESTORE'||task.purpose==='RESTORE'?'success':'info'}/>},
    // Snapshots keep what they said: a removal recorded before 2026-11-09 left the MC empty for Independent; later ones say No MC yet.
    {key:'mc',label:'MC',hideBelow:'lg',cell:task=>task.mc??<span className="text-muted-foreground">Independent</span>},
-   {key:'progress',label:'Progress',hideBelow:'md',cell:task=>task.kind==='SIGN_IN'?(task.completedAt?<span className="text-muted-foreground">Done</span>:<SignInTaskButton task={signInTask(task)}/>):<Progress compact className="w-40" label={`${taskName(task.kind)} for ${task.name??'dispatcher'}`} value={task.done} max={task.total}/>},
+   {key:'progress',label:'Progress',hideBelow:'md',cell:task=>task.kind==='SIGN_IN'?(task.completedAt?<span className="text-muted-foreground">Done</span>:<SignInTaskButton task={signInTask(task)}/>):task.kind==='SEAT'?null:<Progress compact className="w-40" label={`${taskName(task.kind)} for ${task.name??'dispatcher'}`} value={task.done} max={task.total}/>},
    {key:'status',label:'Status',cell:task=>task.scheduled?<Badge label="Scheduled" tone="info"/>:<StatusBadge status={task.status}/>},
-   {key:'when',label:'Due or updated',nowrap:true,muted:true,cell:task=>task.kind==='REMOVAL'&&!task.completedAt&&task.dueOn?<>{task.scheduled?'Remove':'Due'} <LocalTime iso={middayIso(task.dueOn)} format="date"/></>:LEAVE_KINDS.includes(task.kind)&&!task.completedAt&&task.dueOn?<>{task.kind==='SUSPEND'?'From':'Due'} <LocalTime iso={middayIso(task.dueOn)} format="date"/></>:task.completedAt?<>Finished <LocalTime iso={task.completedAt} format="date"/></>:task.kind==='SIGN_IN'?<>Asked <LocalTime iso={task.updatedAt} format="date"/></>:<>Updated <LocalTime iso={task.updatedAt} format="date"/></>},
+   {key:'when',label:'Due or updated',nowrap:true,muted:true,cell:task=>task.kind==='REMOVAL'&&!task.completedAt&&task.dueOn?<>{task.scheduled?'Remove':'Due'} <LocalTime iso={middayIso(task.dueOn)} format="date"/></>:LEAVE_KINDS.includes(task.kind)&&!task.completedAt&&task.dueOn?<>{task.kind==='SUSPEND'?'From':'Due'} <LocalTime iso={middayIso(task.dueOn)} format="date"/></>:task.completedAt?<>{task.kind==='SEAT'&&task.outcome==='CANT'?'Couldn’t do':'Finished'} <LocalTime iso={task.completedAt} format="date"/></>:task.kind==='SEAT'?<>Asked <LocalTime iso={task.createdAt??task.updatedAt} format="date"/>{task.assists?` by ${task.assists}`:''}</>:task.kind==='SIGN_IN'?<>Asked <LocalTime iso={task.updatedAt} format="date"/></>:<>Updated <LocalTime iso={task.updatedAt} format="date"/></>},
   ]} empty={<EmptyState compact title={filtered?'Nothing matches these filters':'Nothing waiting for IT'} description={filtered?'Try another view or search.':'Approvals add setups, new team leads add sign-ins, leave adds suspends and restores, and dispatchers who leave add removals here.'}/>}
   footer={data.total>0&&<Pagination label="IT task pages" page={data.page} pageCount={data.pageCount} pageSize={data.pageSize} total={data.total} href={page=>queueHref('/it/tasks',filters,{page:String(page)})}/>}/>
  </Card>

@@ -131,7 +131,7 @@ export function ItRemoval({initial}:{initial:RemovalDetail}){
     <CardHeader title="Removal checklist" description={closed?'Every task is finished.':'Finishing the last task closes the request and lets the manager know.'}
      actions={<Progress className="w-44" label="Progress" value={completed} max={tasks.length}/>}/>
     <div className="mt-3 border-t border-border">
-     <Checklist titleAs="h3" items={before.map(toChecklist)}/>
+     {before.length>0&&<Checklist heading="Google Workspace" titleAs="h4" items={before.map(toChecklist)}/>}
      {ringCentral.length>0&&<Checklist className="border-t border-border" heading="RingCentral" titleAs="h4" items={ringCentral.map(toChecklist)}/>}
      <Checklist className="border-t border-border" titleAs="h3" items={after.map(toChecklist)}/>
     </div>

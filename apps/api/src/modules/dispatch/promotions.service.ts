@@ -175,8 +175,8 @@ export class PromotionsService {
    const now = new Date();
    if (!support.applicationId) throw new ConflictException('Promotion needs their approved application for their IT setup.');
    // Where they will work: an active MC, a team of that MC or none (Independent), and a job title.
-   const mc = await em.getRepository(Mc).findOneBy({ id: dto.mcId! });
-   if (!mc || mc.archivedAt) throw new BadRequestException('Choose an active MC.');
+   const mc = await em.getRepository(Mc).findOne({ where: { id: dto.mcId! }, lock: { mode: 'pessimistic_read' } });
+   if (!mc || mc.archivedAt || mc.accountsOnly) throw new BadRequestException(mc?.accountsOnly ? 'That MC is kept for load board accounts and emails only. Choose an MC they dispatch for.' : 'Choose an active MC.');
    const team = dto.teamId ? await lockTeam(em, dto.teamId) : null;
    if (dto.teamId && (!team || team.archivedAt || team.mcId !== dto.mcId)) throw new BadRequestException('Choose an active team of the selected MC.');
    const title = dto.jobTitleId ? await em.getRepository(JobTitle).findOneBy({ id: dto.jobTitleId }) : null;

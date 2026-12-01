@@ -177,6 +177,18 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
     expect(after.profile.seats).toEqual([expect.objectContaining({ account: 'YouPro DAT' })]);
   });
 
+  it('lets a seat still open after someone left be ended, as having left, and nothing else', async () => {
+    const riley = await addOne('Riley'), youpro = await account('YouPro DAT');
+    const open = (await seat(riley, youpro, 'riley@example.test').expect(201)).body;
+    // Left with no removal of IT's to end the seat (as someone added from a file as Left).
+    await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [riley]);
+    const change = (body: Row) => agents.it.post(`/api/load-board-seats/${open.id}`).set(headers).send({ version: 1, ...body });
+    expect((await change({ action: 'SUSPEND', on: usDay('latest') }).expect(409)).body.message).toBe('They have left. Their seat can only be ended.');
+    await change({ action: 'MOVE', accountId: await account('Northwind DAT'), on: usDay('latest') }).expect(409);
+    await change({ action: 'END', on: usDay('latest') }).expect(201);
+    expect((await seatsOf(riley)).map((row: Row) => [row.status, row.endedHow])).toEqual([['ENDED', 'LEFT']]);
+  });
+
   it('filters Dispatchers by load board account', async () => {
     const riley = await addOne('Riley'), kai = await addOne('Kai', { personalEmail: 'kai.home@example.test' });
     const youpro = await account('YouPro DAT');
@@ -190,6 +202,7 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
   it('turns the sign-ins recorded before it into seats when the migration runs', async () => {
     const riley = await addOne('Riley', { datEmail: 'riley.dat@example.test' }), gone = await addOne('Gone', { personalEmail: 'gone.home@example.test', truckstopEmail: 'gone.ts@example.test' });
     await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [gone]);
+    await db.undoLastMigration(); // LoadBoardsConnected, with none here
     await db.undoLastMigration(); // NameChanges, with none here
 
     await db.undoLastMigration(); // OtherNamePlaces, with none here

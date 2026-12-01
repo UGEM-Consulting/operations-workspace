@@ -96,8 +96,8 @@ export function LoadBoardAccountView({ data, accounts, people, canChange, linkPe
     ...(open ? [{ key: 'place', label: 'MC and team', hideBelow: 'md' as const, cell: (seat: AccountSeat) => seat.mcName ? `${seat.mcName}${seat.teamName ? ` · ${seat.teamName}` : ''}` : '—' }] : []),
     ...(data.using.concat(data.history).some(seat => seat.signInEmail) ? [{ key: 'email', label: 'Sign-in email', cell: (seat: AccountSeat) => <span className="break-all">{seat.signInEmail}</span> }] : []),
     { key: 'since', label: open ? 'Since' : 'Dates', nowrap: true, muted: true, hideBelow: 'lg' as const, cell: (seat: AccountSeat) => <SeatDates seat={seat} /> },
-    { key: 'status', label: 'Status', cell: (seat: AccountSeat) => <span className="grid gap-0.5"><SeatBadge status={seat.status} /><span className="text-[13px] text-muted-foreground">{seatNote({ ...seat, placeholder: account.placeholder })}</span></span> },
-    ...(canChange && open ? [{ key: 'actions', label: 'Actions', srOnly: true, action: true, align: 'right' as const, cell: (seat: AccountSeat) => <DropdownMenu label={`Seat actions for ${seat.name}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={seatMenu(seat, action => setChanging({ seat, action }))} /> }] : [])];
+    { key: 'status', label: 'Status', cell: (seat: AccountSeat) => <span className="grid gap-0.5"><SeatBadge status={seat.status} /><span className="text-[13px] text-muted-foreground">{seatNote({ ...seat, placeholder: account.placeholder }, seat.memberStatus === 'LEFT')}</span></span> },
+    ...(canChange && open ? [{ key: 'actions', label: 'Actions', srOnly: true, action: true, align: 'right' as const, cell: (seat: AccountSeat) => <DropdownMenu label={`Seat actions for ${seat.name}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={seatMenu(seat, action => setChanging({ seat, action }), seat.memberStatus === 'LEFT')} /> }] : [])];
   return <div className="space-y-6">
     <PageCrumb label={account.name} />
     <PageHeader title={account.name} description={[PROVIDER[account.provider], account.mc ? `Under ${account.mc}` : account.companyName ? `Under ${account.companyName}` : null, `${data.using.length} ${data.using.length === 1 ? 'person' : 'people'}`].filter(Boolean).join(' · ')}
@@ -113,7 +113,7 @@ export function LoadBoardAccountView({ data, accounts, people, canChange, linkPe
       }} />
     </Card>
     {adding && <AddSeatDialog people={people} accountId={account.id} accounts={accounts} onClose={() => setAdding(false)} />}
-    {changing && changing.seat.signInEmail && <ChangeSeatDialog seat={{ ...changing.seat, signInEmail: changing.seat.signInEmail, account: account.name, accountId: account.id, provider: account.provider }} action={changing.action} who={changing.seat.name}
+    {changing && changing.seat.signInEmail && <ChangeSeatDialog seat={{ ...changing.seat, signInEmail: changing.seat.signInEmail, account: account.name, accountId: account.id, provider: account.provider }} action={changing.action} left={changing.seat.memberStatus === 'LEFT'} who={changing.seat.name}
       accounts={accounts} companyEmails={people.filter(item => item.id === changing.seat.memberId).flatMap(item => item.companyEmail ?? [])} onClose={() => setChanging(null)} />}
   </div>;
 }

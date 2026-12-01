@@ -20,7 +20,7 @@ import { PreviousOwnerWarning, type PreviousOwnerItem, useAccountOwners } from '
 import { supportName } from './types';
 import { dayLabel } from '@/lib/navigation';
 
-export interface ExistingOptions { archivedMcs?: { id: string; name: string }[]; archivedTeams?: { id: string; name: string; mcId: string }[]; loadBoardAccounts?: { id: string; name: string; provider: 'DAT' | 'TRUCKSTOP'; placeholder: boolean }[]; mcs: { id: string; name: string }[]; teams: { id: string; name: string; mcId: string; lead: string | null }[]; jobTitles: { id: string; name: string }[]; dispatchers: { id: string; name: string; mc?: string | null }[] }
+export interface ExistingOptions { archivedMcs?: { id: string; name: string }[]; accountsOnlyMcs?: { id: string; name: string }[]; archivedTeams?: { id: string; name: string; mcId: string }[]; loadBoardAccounts?: { id: string; name: string; provider: 'DAT' | 'TRUCKSTOP'; placeholder: boolean }[]; mcs: { id: string; name: string }[]; teams: { id: string; name: string; mcId: string; lead: string | null }[]; jobTitles: { id: string; name: string }[]; dispatchers: { id: string; name: string; mc?: string | null }[] }
 type Status = 'READY' | 'CHOICE' | 'PROBLEM' | 'ALREADY';
 /** Someone already recorded that a row matches (section 33): what the file would add, and what can be done with the row. */
 interface Match { id: string; name: string; status: string; why: string; options: ('FILL' | 'CAME_BACK' | 'DIFFERENT' | 'ACCOUNT')[]; fills: string[]; account?: { mcId: string; mc: string; adds: string[] } }
@@ -246,11 +246,12 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
   const formerItems = lookedUp.length ? lookedUp : checkedPrevious?.key === typedKey ? checkedPrevious.items : [], former = formerItems.length > 0;
   const formerConfirmed = confirmedFor === typedKey, setFormerConfirmed = (value: boolean) => setConfirmedFor(value ? typedKey : null);
   const them = holderFields.length > 1 ? 'them' : 'it', person = typed.firstName.trim() || 'this person', holderFirst = holder?.name.split(' ')[0] ?? '';
-  // Someone who left may have last worked at an MC or team archived since.
-  const allMcs = [...options.mcs.map(item => ({ ...item, archived: false })), ...(options.archivedMcs ?? []).map(item => ({ ...item, archived: true }))];
-  const mcList = left ? allMcs : allMcs.filter(item => !item.archived), chosenMc = mcList.find(item => item.name === mc);
+  // Someone who left may have last worked at an MC or team archived since, or at an MC now kept for accounts only.
+  const allMcs = [...options.mcs.map(item => ({ ...item, archived: false, accountsOnly: false })), ...(options.accountsOnlyMcs ?? []).map(item => ({ ...item, archived: false, accountsOnly: true })),
+    ...(options.archivedMcs ?? []).map(item => ({ ...item, archived: true, accountsOnly: false }))];
+  const mcList = left ? allMcs : allMcs.filter(item => !item.archived && !item.accountsOnly), chosenMc = mcList.find(item => item.name === mc);
   const teams = [...options.teams.map(item => ({ ...item, archived: false })), ...(left ? (options.archivedTeams ?? []).map(item => ({ ...item, lead: null, archived: true })) : [])].filter(item => item.mcId === chosenMc?.id);
-  const mcLabel = (item: { name: string; archived: boolean }) => item.archived ? `${item.name} (archived)` : item.name;
+  const mcLabel = (item: { name: string; archived: boolean; accountsOnly?: boolean }) => item.archived ? `${item.name} (archived)` : item.accountsOnly ? `${item.name} (accounts only)` : item.name;
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy) return;
     const data = Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<string, string>;
@@ -261,7 +262,7 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
     try {
       const where = support ? (left ? {} : assisting === 'TEAM' ? { supportsTeamId: data.supportsTeam } : { supportsMemberId: data.supports }) : { mc: mc === NO_MC ? '' : mc, team: data.team ?? '', jobTitle: data.jobTitle ?? '' };
       const row: ExistingRow = { row: 1, firstName: data.firstName, lastName: data.lastName, position, startedOn: data.startedOn, companyEmail: data.companyEmail, ringCentralNumber: data.ringCentralNumber, personalEmail: data.personalEmail, personalPhone: data.personalPhone,
-        ringCentralExtension: data.ringCentralExtension, datEmail: data.datEmail, truckstopEmail: data.truckstopEmail, telegram: data.telegram, legalFirstName: data.legalFirstName, legalLastName: data.legalLastName,
+        ringCentralExtension: data.ringCentralExtension, datEmail: data.datEmail, truckstopEmail: data.truckstopEmail, ...(data.datAccount && data.datEmail ? { datAccount: data.datAccount } : {}), ...(data.truckstopAccount && data.truckstopEmail ? { truckstopAccount: data.truckstopAccount } : {}), telegram: data.telegram, legalFirstName: data.legalFirstName, legalLastName: data.legalLastName,
         otherNameList: names.filter(item => item.name.trim()).map(item => ({ name: item.name.trim(), ...(item.mcId ? { mcId: item.mcId } : {}) })), ...where,
         ...(left ? { status: 'Left', leftOn: data.leftOn, leftReason: data.leftReason } : { ...(nda === 'PAPER' ? { ndaSignedOn: data.ndaSignedOn } : {}), ...(sop === 'PAPER' ? { sopSignedOn: data.sopSignedOn } : {}) }), ...(differentPerson ? { differentPerson } : {}), ...(holder && sharedAction ? { sharedAction } : {}), ...(former && formerConfirmed ? { previousOwnerAction: 'CONFIRMED' as const } : {}) };
       const result = await mutate<Added>('dispatch/existing/add', 'POST', { rows: [row] });
@@ -326,7 +327,10 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
         </div>}
         <PreviousOwnerWarning firstName={person} items={formerItems} confirmed={formerConfirmed} onChange={setFormerConfirmed} />
         {!left && <><Input name="ringCentralExtension" label="Extension" optional inputMode="numeric" pattern="[0-9]{1,6}" maxLength={6} width="full" hint="Digits only." /><span className="max-sm:hidden" />
-          <Input name="datEmail" label="DAT sign-in email" optional type="email" maxLength={254} width="full" hint="The email only. Never a password." /><Input name="truckstopEmail" label="Truckstop sign-in email" optional type="email" maxLength={254} width="full" hint="The email only. Never a password." /></>}</CardBody></Card>
+          {/* Each sign-in with the account it signs in to (section 48), so the seat is on its real account, not "account not recorded". */}
+          {(['DAT', 'TRUCKSTOP'] as const).map(provider => { const listed = (options.loadBoardAccounts ?? []).filter(item => item.provider === provider && !item.placeholder), label = provider === 'DAT' ? 'DAT' : 'Truckstop';
+            return <div key={provider} className="grid gap-4 sm:col-span-2 sm:grid-cols-2">{listed.length > 0 && <Select name={provider === 'DAT' ? 'datAccount' : 'truckstopAccount'} label={`${label} account`} optional width="full" placeholder="Not recorded" options={listed.map(item => ({ value: item.name, label: item.name }))} />}
+              <Input name={provider === 'DAT' ? 'datEmail' : 'truckstopEmail'} label={`${label} sign-in email`} optional type="email" maxLength={254} width="full" hint="The email only. Never a password." /></div>; })}</>}</CardBody></Card>
       <Card><CardHeader title="Contact" description={left ? undefined : 'The catch-up link is checked against the personal email.'} /><CardBody className="grid gap-4 sm:grid-cols-2"><Input name="personalEmail" label="Personal email" optional type="email" maxLength={254} width="full" /><Input name="personalPhone" label="Personal phone" optional type="tel" maxLength={40} width="full" />{!left && <Input name="telegram" label="Telegram" optional maxLength={100} width="full" autoComplete="off" />}</CardBody></Card>
       {!left && <Card><CardHeader title="Signed documents" description="A date confirms that a signed paper copy is on file with the company." /><CardBody className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-3"><Select label="NDA" value={nda} onChange={event => setNda(event.target.value)} options={paper} width="full" />{nda === 'PAPER' && <Input name="ndaSignedOn" label="NDA signed on" type="date" required width="full" />}</div>

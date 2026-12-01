@@ -1,7 +1,8 @@
 import { sharedSignIns } from '../dispatch/account-details';
 import { ItAccountRequest } from '../company-accounts/account-requests.entity';
 import { photoPresence } from '../documents/member-photos';
-import { endSeatsOnLeaving, removalSeats, syncRecordedSeats } from '../load-boards/seats';
+import { endSeatsOnLeaving, memberSeats, removalSeats, resumeLeaveSeats, syncRecordedSeats } from '../load-boards/seats';
+import { addSetupSeats } from '../load-boards/requests';
 import { companyEmailSql } from '../dispatch/lead-sign-in';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -13,7 +14,7 @@ import { INTERNATIONAL_PHONE_PATTERN } from '../onboarding/application-requireme
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { photoFor } from '../documents/requirements';
 import { Role, User, UserStatus } from '../users/user.entity';
-import { ItContactDto, ItQueueDto, ItTasksDto, RemovalTaskDto, TaskUpdateDto } from './it.dto';
+import { ItContactDto, ItQueueDto, ItTasksDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
 import { FORWARDING_NOT_DELETED } from './removal';
 import { accountOwners, formerOwners, previousOwnerConflict, sharedKey } from '../dispatch/shared-accounts';
 import { checkEmailFree } from '../company-accounts/accounts';
@@ -23,42 +24,51 @@ import { ItLeaveActivity, ItLeaveRequest, ItLeaveTask, LEAVE_CHECKLIST, leaveTas
 import { memberSetup, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { nameBefore } from '../dispatch/corrections';
 import { handedOver, IT_CHECKLIST, isOptionalTask, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, itStatus, itStatusSql, PortalNotification, REMOVAL_CHECKLIST, RINGCENTRAL_OFF, removalScheduled, removalTaskDone, taskDone } from './it.entity';
+import { queueOnboarding } from '../updates/onboarding-group';
 
 const statusSql=itStatusSql('r');
 // Setups (approved, not cancelled) and removals as one list for IT tasks; each row's progress uses the shared rule.
 const SETUP_AND_REMOVAL_ROWS=`SELECT 'SETUP' AS kind, r.id, r.profile->>'proposedDisplayName' AS name, r.profile->>'personalEmail' AS email, r.profile->>'mcName' AS mc,
   ${itStatusSql('r')} AS status, (SELECT count(*) FROM it_onboarding_tasks t WHERE t."requestId" = r.id AND t.status IN ('COMPLETED','NOT_NEEDED'))::integer AS done,
   (SELECT count(*) FROM it_onboarding_tasks t WHERE t."requestId" = r.id)::integer AS total, NULL::text AS "dueOn", NULL::timestamptz AS "removeNowAt", r."createdAt", r."updatedAt", r."completedAt",
-  NULL::text AS "signIn", r."memberId", NULL::text AS team, r.profile->>'assists' AS assists, r.purpose
+  NULL::text AS "signIn", r."memberId", NULL::text AS team, r.profile->>'assists' AS assists, r.purpose, NULL::text AS outcome
  FROM it_onboarding_requests r LEFT JOIN dispatcher_applications a ON a.id = r."applicationId" AND a.status = 'APPROVED'
  LEFT JOIN application_reviews v ON v.id = r."approvalId" AND v."applicationId" = r."applicationId" AND v."decisionType" = 'APPROVE'
  WHERE r."cancelledAt" IS NULL AND (r.purpose <> 'DISPATCHER' OR (a.id IS NOT NULL AND v.id IS NOT NULL))
  UNION ALL
  SELECT 'REMOVAL', m.id, m.profile->>'displayName', m.profile->>'companyEmail', m.profile->>'mcName', ${itStatusSql('m','it_removal_tasks')},
   (SELECT count(*) FROM it_removal_tasks t WHERE t."requestId" = m.id AND t.status IN ('COMPLETED','NOT_NEEDED'))::integer,
-  (SELECT count(*) FROM it_removal_tasks t WHERE t."requestId" = m.id)::integer, m."dueOn"::text, m."removeNowAt", m."createdAt", m."updatedAt", m."completedAt", NULL, NULL, NULL, NULL, NULL
+  (SELECT count(*) FROM it_removal_tasks t WHERE t."requestId" = m.id)::integer, m."dueOn"::text, m."removeNowAt", m."createdAt", m."updatedAt", m."completedAt", NULL, NULL, NULL, NULL, NULL, NULL
  FROM it_removal_requests m WHERE m."cancelledAt" IS NULL OR m."reversedAt" IS NOT NULL`;
 // A team lead's sign-in: one step, so done is 0 or 1 of 1. The email is the one they sign in with: their account's, else the company email on record.
 const SIGN_IN_ROWS=`SELECT 'SIGN_IN', s.id, d."firstName" || ' ' || d."lastName", coalesce(u.email, ${companyEmailSql()}),
-  mc.name, CASE WHEN s."doneAt" IS NULL THEN 'PENDING' ELSE 'COMPLETED' END, CASE WHEN s."doneAt" IS NULL THEN 0 ELSE 1 END, 1, NULL, NULL, s."createdAt", coalesce(s."doneAt", s."createdAt"), s."doneAt", s.kind, d.id, t.name, NULL, NULL
+  mc.name, CASE WHEN s."doneAt" IS NULL THEN 'PENDING' ELSE 'COMPLETED' END, CASE WHEN s."doneAt" IS NULL THEN 0 ELSE 1 END, 1, NULL, NULL, s."createdAt", coalesce(s."doneAt", s."createdAt"), s."doneAt", s.kind, d.id, t.name, NULL, NULL, NULL
  FROM team_lead_sign_ins s JOIN dispatch_members d ON d.id = s."memberId" LEFT JOIN users u ON u.id = d."accountUserId" LEFT JOIN existing_member_records e ON e."memberId" = d.id
  LEFT JOIN member_assignments a ON a."memberId" = d.id AND a."endedAt" IS NULL LEFT JOIN teams t ON t.id = a."teamId" LEFT JOIN mcs mc ON mc.id = a."mcId" WHERE s."cancelledAt" IS NULL`;
 // Leave (section 35): suspending someone's accounts while they're away, and restoring them. Their own kinds, SUSPEND and RESTORE.
 const LEAVE_ROWS=`SELECT q.kind, q.id, q.profile->>'displayName', q.profile->>'companyEmail', q.profile->>'mcName', ${itStatusSql('q','it_leave_tasks')},
   (SELECT count(*) FROM it_leave_tasks t WHERE t."requestId" = q.id AND t.status IN ('COMPLETED','NOT_NEEDED'))::integer,
-  (SELECT count(*) FROM it_leave_tasks t WHERE t."requestId" = q.id)::integer, q."dueOn"::text, NULL::timestamptz, q."createdAt", q."updatedAt", q."completedAt", NULL, q."memberId", q.profile->>'teamName', NULL, NULL
+  (SELECT count(*) FROM it_leave_tasks t WHERE t."requestId" = q.id)::integer, q."dueOn"::text, NULL::timestamptz, q."createdAt", q."updatedAt", q."completedAt", NULL, q."memberId", q.profile->>'teamName', NULL, NULL, NULL
  FROM it_leave_requests q WHERE q."cancelledAt" IS NULL`;
 // Company accounts (section 33): CLOSE_ACCOUNT for one account, MOVE_ACCOUNTS for a move's new accounts.
 const ACCOUNT_ROWS=`SELECT CASE WHEN q.kind = 'CLOSE' THEN 'CLOSE_ACCOUNT' ELSE 'MOVE_ACCOUNTS' END, q.id, q.profile->>'displayName', NULL, coalesce(q.profile->>'toMc', q.profile->>'fromMc'),
   CASE WHEN q."completedAt" IS NOT NULL THEN 'COMPLETED' WHEN EXISTS (SELECT 1 FROM it_account_tasks t WHERE t."requestId" = q.id AND t.status = 'BLOCKED') THEN 'BLOCKED' WHEN EXISTS (SELECT 1 FROM it_account_tasks t WHERE t."requestId" = q.id AND t.status IN ('IN_PROGRESS','COMPLETED')) THEN 'IN_PROGRESS' ELSE 'PENDING' END,
   (SELECT count(*) FROM it_account_tasks t WHERE t."requestId" = q.id AND t.status = 'COMPLETED')::integer,
-  (SELECT count(*) FROM it_account_tasks t WHERE t."requestId" = q.id)::integer, NULL, NULL::timestamptz, q."createdAt", q."updatedAt", q."completedAt", NULL, q."memberId", NULL, NULL, NULL
+  (SELECT count(*) FROM it_account_tasks t WHERE t."requestId" = q.id)::integer, NULL, NULL::timestamptz, q."createdAt", q."updatedAt", q."completedAt", NULL, q."memberId", NULL, NULL, NULL, NULL
  FROM it_account_requests q WHERE q."cancelledAt" IS NULL`;
-const taskRows=(signIns:boolean,leave:boolean,accounts=false)=>[SETUP_AND_REMOVAL_ROWS,...(signIns?[SIGN_IN_ROWS]:[]),...(leave?[LEAVE_ROWS]:[]),...(accounts?[ACCOUNT_ROWS]:[])].join(' UNION ALL ');
+// Load board seats (section 48): one step each, waiting for IT until done or recorded as not possible. The account goes in
+// team (shown as what the task is about), the change (ADD, MOVE, END) in signIn who asked IT in assists and the request's status in outcome (CANT when IT couldn't); never the sign-in email.
+const SEAT_ROWS=`SELECT 'SEAT', q.id, d."firstName" || ' ' || d."lastName", NULL, coalesce(m.name, a."companyName", sm.name, sa."companyName"),
+  CASE WHEN q.status = 'WAITING' THEN 'PENDING' ELSE 'COMPLETED' END, CASE WHEN q.status = 'WAITING' THEN 0 ELSE 1 END, 1, NULL, NULL::timestamptz, coalesce(q."sentAt", q."createdAt"), q."updatedAt", q."doneAt",
+  q.kind, d.id, coalesce(a.name || ' · ' || CASE a.provider WHEN 'DAT' THEN 'DAT' ELSE 'Truckstop' END, sa.name || ' · ' || CASE sa.provider WHEN 'DAT' THEN 'DAT' ELSE 'Truckstop' END), u."firstName" || ' ' || u."lastName", q.source, q.status
+ FROM load_board_seat_requests q JOIN dispatch_members d ON d.id = q."memberId" JOIN users u ON u.id = coalesce(q."sentBy", q."askedBy") LEFT JOIN load_board_accounts a ON a.id = q."accountId" LEFT JOIN mcs m ON m.id = a."mcId"
+ LEFT JOIN member_load_board_seats s ON s.id = q."seatId" LEFT JOIN load_board_accounts sa ON sa.id = s."accountId" LEFT JOIN mcs sm ON sm.id = sa."mcId"
+ WHERE q.status IN ('WAITING','DONE','CANT')`;
+const taskRows=(signIns:boolean,leave:boolean,accounts=false,seats=false)=>[SETUP_AND_REMOVAL_ROWS,...(signIns?[SIGN_IN_ROWS]:[]),...(leave?[LEAVE_ROWS]:[]),...(accounts?[ACCOUNT_ROWS]:[]),...(seats?[SEAT_ROWS]:[])].join(' UNION ALL ');
 // Not due yet: the Eastern date (the given parameter) hasn't reached the last day and nobody asked to remove access now.
 const scheduledSql=(today:string)=>`(kind = 'REMOVAL' AND "completedAt" IS NULL AND "removeNowAt" IS NULL AND "dueOn"::date > ${today}::date)`;
 const SCHEDULED=scheduledSql('$2');
-const VIEW_SQL:Record<ItTasksDto['view'],string>={open:`status <> 'COMPLETED'`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED'`,all:'true'};
+const VIEW_SQL:Record<ItTasksDto['view'],string>={open:`status <> 'COMPLETED'`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,seats:`kind = 'SEAT' AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED'`,all:'true'};
 /**
  * IT access requires the approved application and the APPROVE review a new dispatcher's request was created from. A
  * setup that names the person (a support's, or someone coming back) needs their dispatcher record, and returns their approved application when they came through onboarding
@@ -72,6 +82,11 @@ export async function approvedApplication(em:EntityManager,request:ItOnboardingR
  const app=await em.getRepository(DispatcherApplication).findOneBy({id:request.applicationId!,status:'APPROVED'});
  const approval=await em.getRepository(ApplicationReview).findOneBy({id:request.approvalId!,applicationId:request.applicationId!,decisionType:'APPROVE'});
  if(!app||!approval)throw new NotFoundException();return app;
+}
+/** Whose seats a setup adds: the member it names, or the dispatcher made from its application. */
+async function setupMemberId(em:EntityManager,request:ItOnboardingRequest):Promise<string|null>{
+ if(request.memberId)return request.memberId;
+ const [row]:{id:string}[]=await em.query(`SELECT id FROM dispatch_members WHERE "applicationId" = $1`,[request.applicationId]);return row?.id??null;
 }
 @Injectable()
 export class ItService {
@@ -105,7 +120,9 @@ export class ItService {
   const profilePhoto=!!application&&!!await photoFor(em,application.id,'SELFIE',application.submittedAt);
   // A new name given with this rehire (section 45): the name before, from the name change made in the same transaction as the setup.
   const [former]:{changes:{field:string;from:string|null}[]}[]=request.memberId?await em.query(`SELECT c.changes FROM member_detail_corrections c JOIN it_onboarding_requests r ON r.id = $1 AND r."memberId" = c."memberId" AND r."createdAt" = c."createdAt" WHERE c.kind = 'NEW_NAME' LIMIT 1`,[request.id]):[];
-  return {request:{...request,status:itStatus(request,tasks),profilePhoto,formerName:former?nameBefore(former.changes):null,requestedByName:(loaded.raw[0]?.asker as string|null|undefined)??null},tasks:IT_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);// Someone coming back (section 41): a task that restores an old account says so.
+  const memberId=await setupMemberId(em,request);
+  const seats=memberId?(await memberSeats(em,memberId,true)).filter(seat=>seat.status!=='ENDED').map(seat=>({id:seat.id,accountId:seat.accountId,account:seat.account,provider:seat.provider,placeholder:seat.placeholder,mc:seat.mc,signInEmail:seat.signInEmail,status:seat.status})):[];
+  return {seats,request:{...request,status:itStatus(request,tasks),profilePhoto,formerName:former?nameBefore(former.changes):null,requestedByName:(loaded.raw[0]?.asker as string|null|undefined)??null},tasks:IT_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);// Someone coming back (section 41): a task that restores an old account says so.
    return task?[{...task,label:template.label,description:request.restoreKeys?.includes(template.key)?(unclosed(template.key)?RESTORE_UNCLOSED[template.key]:RESTORE_TASKS[template.key]):template.description,optional:!!template.optional}]:[];}),activity};
  }
   // Every required task must exist on a new dispatcher's setup. An optional task added later is missing only on requests created
@@ -121,7 +138,7 @@ export class ItService {
   this.allowIt(user);
   const search=input.search?'%'+input.search.replace(/[\\%_]/g,'\\$&')+'%':'';
   const today=usDay('latest');
-  const taskSql=taskRows(input.signIns==='1',input.leave==='1',input.accounts==='1');
+  const taskSql=taskRows(input.signIns==='1',input.leave==='1',input.accounts==='1',input.seats==='1');
   const where=`(${VIEW_SQL[input.view]}) AND ($1 = '' OR concat(name,' ',email,' ',mc) ILIKE $1)`;
   const [rows,[count],[stats]]=await Promise.all([
    this.db.query(`WITH rows AS (${taskSql}) SELECT *, ${SCHEDULED} AS scheduled FROM rows WHERE ${where}
@@ -132,10 +149,24 @@ export class ItService {
      count(*) FILTER (WHERE kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${scheduledSql('$1')})::integer AS removal, count(*) FILTER (WHERE ${scheduledSql('$1')})::integer AS scheduled, min("dueOn") FILTER (WHERE ${scheduledSql('$1')}) AS "nextScheduled",
      count(*) FILTER (WHERE status = 'COMPLETED')::integer AS finished, count(*)::integer AS "all",
      count(*) FILTER (WHERE kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${scheduledSql('$1')})::integer AS "removalsDue",
-     count(*) FILTER (WHERE kind = 'SETUP' AND status = 'PENDING')::integer AS "setupsWaiting", count(*) FILTER (WHERE status = 'BLOCKED')::integer AS blocked, count(*) FILTER (WHERE kind = 'SIGN_IN' AND status <> 'COMPLETED')::integer AS "signIns", count(*) FILTER (WHERE kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED')::integer AS leave, count(*) FILTER (WHERE kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED')::integer AS accounts,
+     count(*) FILTER (WHERE kind = 'SETUP' AND status = 'PENDING')::integer AS "setupsWaiting", count(*) FILTER (WHERE status = 'BLOCKED')::integer AS blocked, count(*) FILTER (WHERE kind = 'SIGN_IN' AND status <> 'COMPLETED')::integer AS "signIns", count(*) FILTER (WHERE kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED')::integer AS leave, count(*) FILTER (WHERE kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED')::integer AS accounts, count(*) FILTER (WHERE kind = 'SEAT' AND status <> 'COMPLETED')::integer AS seats,
      count(*) FILTER (WHERE status = 'COMPLETED' AND "completedAt" >= date_trunc('month', now()))::integer AS "finishedThisMonth" FROM rows`,[today]),
   ]);
   return {items:rows,total:count.total,page:input.page,pageSize:input.pageSize,pageCount:Math.ceil(count.total/input.pageSize),stats};
+ }
+ /** Section 48: seats IT set them up on, added to their page; the setup itself doesn't change, so no version is needed. */
+ async setupSeats(user:User,id:string,input:SetupSeatsDto){
+  this.allowIt(user);await onboardingLimit(this.db,'it-task:'+user.id,120,60);
+  if(!(this.config.get('NODE_ENV')==='production'||this.config.get('DEPLOYMENT_PURPOSE')==='production')&&input.seats.some(item=>!item.signInEmail.endsWith('@example.test')))throw new BadRequestException('Outside production, sign-ins must be example.test addresses.');
+  return this.db.transaction(async em=>{
+   const request=await em.getRepository(ItOnboardingRequest).findOne({where:{id},lock:{mode:'pessimistic_write'}});if(!request)throw new NotFoundException();
+   if(request.cancelledAt)throw new ConflictException('This setup was cancelled.');
+   if(request.completedAt)throw new ConflictException('This setup is finished. Add seats from their Load boards card.');
+   await approvedApplication(em,request);
+   const memberId=await setupMemberId(em,request);if(!memberId)throw new ConflictException('Their dispatcher record isn’t there yet. Reload and try again.');
+   await addSetupSeats(em,user,memberId,input.seats);
+   return this.detail(em,request);
+  });
  }
  async get(user:User,id:string){this.allowIt(user);const request=await this.db.getRepository(ItOnboardingRequest).findOneBy({id});if(!request)throw new NotFoundException();await approvedApplication(this.db.manager,request);return this.detail(this.db.manager,request);}
  private async locked(em:EntityManager,id:string,version:number){
@@ -214,6 +245,8 @@ export class ItService {
     request.completedAt=new Date();
     await em.getRepository(PortalNotification).save({recipientId:request.managerId,requestId:id,kind:'IT_ONBOARDING_COMPLETED'});
     await em.getRepository(ItOnboardingActivity).save({requestId:id,actorId:user.id,event:'IT_ONBOARDING_COMPLETED',metadata:{}});
+    // The onboarding and offboarding group (section 48): a support's, rehire's or restore's setup is done.
+    await queueOnboarding(em,'ONB_SETUP_DONE',request.memberId!);
     // Someone rehired (section 41) is Onboarding until IT finishes and their first day back (US Eastern) has come; before that day
     // the last-day job makes them Active. The request was locked before the member, as always.
     if(request.purpose==='REHIRE')await em.query(`UPDATE dispatch_members SET status = 'ACTIVE', version = version + 1, "updatedAt" = now() WHERE id = $1 AND status = 'ONBOARDING'
@@ -228,6 +261,8 @@ export class ItService {
     notices=await this.alerts.queueSetupComplete(em,{id:request.id,applicationId:request.applicationId!});
     // The dispatcher record leaves Onboarding with the completed setup.
     await activateMember(em,request.applicationId!);
+    const [done]:{id:string}[]=await em.query(`SELECT id FROM dispatch_members WHERE "applicationId" = $1`,[request.applicationId]);
+    if(done)await queueOnboarding(em,'ONB_SETUP_DONE',done.id);
    }
    request.version+=1;await em.save(request);return this.detail(em,request);
   });
@@ -244,7 +279,8 @@ export class ItService {
   const [{signIns}]=await this.db.query(`SELECT count(*)::integer AS "signIns" FROM team_lead_sign_ins WHERE "doneAt" IS NULL AND "cancelledAt" IS NULL`);
   const leave=await this.db.getRepository(ItLeaveRequest).countBy({completedAt:IsNull(),cancelledAt:IsNull()});
   const accounts=await this.db.getRepository(ItAccountRequest).countBy({completedAt:IsNull(),cancelledAt:IsNull()});
-  return setups+signIns+leave+accounts+await this.db.getRepository(ItRemovalRequest).countBy({completedAt:IsNull(),cancelledAt:IsNull()});
+  const [{seats}]=await this.db.query(`SELECT count(*)::integer AS seats FROM load_board_seat_requests WHERE status = 'WAITING'`);
+  return setups+signIns+leave+accounts+seats+await this.db.getRepository(ItRemovalRequest).countBy({completedAt:IsNull(),cancelledAt:IsNull()});
  }
 
  // ── Removal: the reverse of setup, opened when a dispatcher who had IT setup is marked as left ──
@@ -306,6 +342,7 @@ export class ItService {
     // The manager who marked them as left learns their access is gone.
     await em.getRepository(PortalNotification).save({recipientId:removal.managerId,requestId:null,removalId:id,kind:'IT_REMOVAL_COMPLETED'});
     await em.getRepository(ItRemovalActivity).save({requestId:id,actorId:user.id,event:'IT_REMOVAL_COMPLETED',metadata:{}});
+    await queueOnboarding(em,'ONB_REMOVED',removal.memberId);
    }
    removal.version+=1;await em.save(removal);return this.removalDetail(em,removal);
   });
@@ -322,7 +359,7 @@ export class ItService {
     LEFT JOIN users u ON u.id = t."updatedBy" WHERE t.status = 'COMPLETED' ORDER BY t."updatedAt" DESC LIMIT 1`,[request.leaveId]):[];
   const [signIn]=request.kind==='RESTORE'&&request.profile.teamLead?await em.query(`SELECT kind FROM team_lead_sign_ins WHERE "memberId" = $1 AND "doneAt" IS NULL AND "cancelledAt" IS NULL LIMIT 1`,[request.memberId]):[];
   const photos=await photoPresence(em,request.memberId);
-  return {photos,sharedSignIns:shared,request:{...request,status:itStatus(request,tasks),scheduled:this.leaveScheduled(request),managerName:names.manager as string|null,suspended:suspended?{by:suspended.by as string|null,at:new Date(suspended.at).toISOString()}:null,signInWaiting:!!signIn,leaveEnded:names.leaveEnded as string|null},
+  return {photos,sharedSignIns:shared,seats:await memberSeats(em,request.memberId,true).then(rows=>rows.filter(row=>row.status!=='ENDED')),request:{...request,status:itStatus(request,tasks),scheduled:this.leaveScheduled(request),managerName:names.manager as string|null,suspended:suspended?{by:suspended.by as string|null,at:new Date(suspended.at).toISOString()}:null,signInWaiting:!!signIn,leaveEnded:names.leaveEnded as string|null},
    tasks:LEAVE_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:request.kind==='SUSPEND'?template.suspend:template.restore,optional:!!template.optional}]:[];}),activity};
  }
  /** Suspending waits for the first day away: IT plans before then, but nothing is suspended while they're still working. */
@@ -346,6 +383,16 @@ export class ItService {
    if(input.status==='BLOCKED'&&!notes.trim())throw new BadRequestException('Provide a reason for a blocked task.');
    const previous=task.status;task.status=input.status;task.notes=notes;task.updatedBy=user.id;await em.save(task);
    await em.getRepository(ItLeaveActivity).save({requestId:id,actorId:user.id,event:'TASK_UPDATED',metadata:{key,previousStatus:previous,newStatus:input.status}});
+   // Load board seats follow Business software (section 48): suspended for this leave when IT completes it, and on the restore
+   // checklist only the seats this leave suspended come back. Each change is in their history as IT's.
+   // IT setting the suspend back from Completed gives the seats back too.
+   if(key==='BUSINESS_SOFTWARE'&&request.kind==='SUSPEND'&&previous==='COMPLETED'&&input.status!=='COMPLETED')await resumeLeaveSeats(em,request.memberId,user.id,request.leaveId);
+   if(key==='BUSINESS_SOFTWARE'&&input.status==='COMPLETED'&&previous!=='COMPLETED'){
+    const changed:{id:string}[]=request.kind==='SUSPEND'
+     ?(await em.query(`UPDATE member_load_board_seats SET status = 'SUSPENDED', "suspendedAt" = now(), "suspendedByLeaveId" = $2, version = version + 1, "updatedAt" = now() WHERE "memberId" = $1 AND status = 'ACTIVE' RETURNING id`,[request.memberId,request.leaveId]))[0]
+     :(await em.query(`UPDATE member_load_board_seats SET status = 'ACTIVE', "suspendedAt" = NULL, "suspendedByLeaveId" = NULL, version = version + 1, "updatedAt" = now() WHERE "memberId" = $1 AND status = 'SUSPENDED' AND "suspendedByLeaveId" = $2 RETURNING id`,[request.memberId,request.leaveId]))[0];
+    for(const seat of changed)await em.query(`INSERT INTO dispatch_events ("memberId", event, "actorId", metadata) VALUES ($1, 'SEAT_CHANGED', $2, $3)`,[request.memberId,user.id,{action:request.kind==='SUSPEND'?'SUSPEND':'RESUME',seatId:seat.id,leave:true}]);
+   }
    const tasks=await em.getRepository(ItLeaveTask).findBy({requestId:id});
    if(tasks.length>0&&tasks.every(leaveTaskDone)){
     request.completedAt=new Date();
@@ -365,11 +412,14 @@ export class ItService {
   // A setup notice belongs to the request's current manager; a removal notice to whoever marked the dispatcher as left.
   const result=await this.db.getRepository(PortalNotification).createQueryBuilder('n')
    .leftJoin(ItOnboardingRequest,'r','r.id=n.requestId').leftJoin(ItRemovalRequest,'m','m.id=n.removalId').leftJoin(ItLeaveRequest,'l','l.id=n.leaveRequestId').leftJoin(ItAccountRequest,'q','q.id=n.accountRequestId')
-   .where('n.recipientId = :owner AND (r.managerId = :owner OR m.id IS NOT NULL OR l.id IS NOT NULL OR q.id IS NOT NULL)',{owner:user.id})
-   .addSelect('r.applicationId','applicationId').addSelect('coalesce(m.memberId, r.memberId, l.memberId, q.memberId)','memberId').addSelect("coalesce(r.profile->>'proposedDisplayName', m.profile->>'displayName', l.profile->>'displayName', q.profile->>'displayName')",'displayName')
+   // A load board seat request IT finished or couldn't do (section 48): status says which.
+   .leftJoin('load_board_seat_requests','s','s.id = n."seatRequestId"').leftJoin('dispatch_members','sd','sd.id = s."memberId"')
+   .where('n.recipientId = :owner AND (r.managerId = :owner OR m.id IS NOT NULL OR l.id IS NOT NULL OR q.id IS NOT NULL OR s.id IS NOT NULL)',{owner:user.id})
+   .addSelect('r.applicationId','applicationId').addSelect('coalesce(m.memberId, r.memberId, l.memberId, q.memberId, s."memberId")','memberId').addSelect("coalesce(r.profile->>'proposedDisplayName', m.profile->>'displayName', l.profile->>'displayName', q.profile->>'displayName', sd.\"firstName\" || ' ' || sd.\"lastName\")",'displayName')
+   .addSelect('s.status','seatStatus').addSelect('s.kind','seatKind')
    .orderBy('n.createdAt','DESC').addOrderBy('n.id','ASC').limit(50).getRawAndEntities();
   const unread=await this.db.getRepository(PortalNotification).countBy({recipientId:user.id,readAt:IsNull()});
-  return {items:result.entities.map((notification,index)=>({...notification,applicationId:result.raw[index].applicationId as string|null,memberId:result.raw[index].memberId as string|null,displayName:result.raw[index].displayName as string|null})),unread};
+  return {items:result.entities.map((notification,index)=>({...notification,applicationId:result.raw[index].applicationId as string|null,memberId:result.raw[index].memberId as string|null,displayName:result.raw[index].displayName as string|null,seat:result.raw[index].seatStatus?{status:result.raw[index].seatStatus as string,kind:result.raw[index].seatKind as string}:null})),unread};
  }
  async readNotification(user:User,id:string){
   if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER].includes(user.role))throw new ForbiddenException();

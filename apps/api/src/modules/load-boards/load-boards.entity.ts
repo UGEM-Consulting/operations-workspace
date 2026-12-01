@@ -43,6 +43,38 @@ export class LoadBoardSeat {
  @Column('varchar', { nullable: true }) endedHow!: SeatEnd | null;
  @Column('uuid', { nullable: true }) createdBy!: string | null;
  @Column('uuid', { nullable: true }) endedBy!: string | null;
+ /** Suspended by IT for this leave (section 48), so the restore resumes only these. */
+ @Column('uuid', { nullable: true }) suspendedByLeaveId!: string | null;
+ @Column('integer', { default: 1 }) version!: number;
+ @CreateDateColumn({ type: 'timestamptz' }) createdAt!: Date;
+ @UpdateDateColumn({ type: 'timestamptz' }) updatedAt!: Date;
+}
+
+export type SeatRequestKind = 'ADD' | 'MOVE' | 'END';
+export type SeatRequestSource = 'MANAGER' | 'LEAD' | 'MOVE' | 'REHIRE';
+export type SeatRequestStatus = 'ASKED' | 'WAITING' | 'DONE' | 'DECLINED' | 'CANT' | 'CANCELLED';
+/**
+ * Section 48: a seat to add, move or end. A team lead's ask waits for a dispatch manager (ASKED); everything else waits for
+ * IT (WAITING). IT records it done (the seat is added, moved or ended then) or that it can't be done, with a note.
+ */
+@Entity('load_board_seat_requests')
+export class LoadBoardSeatRequest {
+ @PrimaryGeneratedColumn('uuid') id!: string;
+ @Column('uuid') memberId!: string;
+ @Column('varchar') kind!: SeatRequestKind;
+ @Column('uuid', { nullable: true }) accountId!: string | null;
+ @Column('uuid', { nullable: true }) seatId!: string | null;
+ @Column('varchar', { length: 254, nullable: true }) signInEmail!: string | null;
+ @Column('varchar', { length: 500, nullable: true }) note!: string | null;
+ @Column('varchar') source!: SeatRequestSource;
+ @Column('varchar') status!: SeatRequestStatus;
+ @Column('uuid') askedBy!: string;
+ @Column('uuid', { nullable: true }) sentBy!: string | null;
+ @Column('timestamptz', { nullable: true }) sentAt!: Date | null;
+ @Column('varchar', { length: 500, nullable: true }) decisionNote!: string | null;
+ @Column('uuid', { nullable: true }) doneBy!: string | null;
+ @Column('timestamptz', { nullable: true }) doneAt!: Date | null;
+ @Column('uuid', { nullable: true }) resultSeatId!: string | null;
  @Column('integer', { default: 1 }) version!: number;
  @CreateDateColumn({ type: 'timestamptz' }) createdAt!: Date;
  @UpdateDateColumn({ type: 'timestamptz' }) updatedAt!: Date;

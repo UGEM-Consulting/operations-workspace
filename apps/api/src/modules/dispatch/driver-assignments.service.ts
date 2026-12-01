@@ -105,9 +105,9 @@ export class DriverAssignmentsService {
    if (scope && current && !await em.getRepository(MemberAssignment).createQueryBuilder('a')
     .where('a.memberId = :member AND a.endedAt IS NULL AND a.teamId IN (:...teams)', { member: current.memberId, teams: scope.teamIds }).getExists())
     throw new NotFoundException('This driver works with another team.');
-   const mc = await em.getRepository(Mc).findOneBy({ id: dto.mcId });
+   const mc = await em.getRepository(Mc).findOne({ where: { id: dto.mcId }, lock: { mode: 'pessimistic_read' } });
    // A driver may stay on an MC archived since they were placed; nobody moves onto an archived one.
-   if (!mc || (mc.archivedAt && current?.mcId !== mc.id)) throw new BadRequestException('Choose an active MC.');
+   if (!mc || ((mc.archivedAt || mc.accountsOnly) && current?.mcId !== mc.id)) throw new BadRequestException(mc?.accountsOnly ? 'That MC is kept for load board accounts and emails only. Choose an MC they dispatch for.' : 'Choose an active MC.');
    const member = await em.getRepository(DispatchMember).findOne({ where: { id: dto.memberId }, lock: { mode: 'pessimistic_read' } });
    const placed = member && await em.getRepository(MemberAssignment).findOneBy({ memberId: member.id, endedAt: IsNull() });
    // In a team of this MC, or independent (no team) under it; a team lead only within their teams.

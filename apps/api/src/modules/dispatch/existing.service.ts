@@ -116,7 +116,7 @@ interface KnownRecord { memberId: string; companyEmail: string | null; ringCentr
 interface Known {
  mcs: Map<string, { id: string; name: string }>; teams: { id: string; name: string; mcId: string; lead: string | null }[]; titles: Map<string, string>;
  // Archived ones too, for people who left: where they last worked may no longer be on the lists.
- allMcs: Map<string, { id: string; name: string }>; allTeams: { id: string; name: string; mcId: string; lead: string | null }[]; allTitles: Map<string, string>;
+ allMcs: Map<string, { id: string; name: string }>; placeMcs: Map<string, { id: string; name: string }>; allTeams: { id: string; name: string; mcId: string; lead: string | null }[]; allTitles: Map<string, string>;
  members: KnownMember[]; byId: Map<string, KnownMember>; records: Map<string, KnownRecord>;
  // Each contact detail with the people it belongs to, current or left.
  companyEmails: Map<string, string[]>; personalEmails: Map<string, string[]>; phones: Map<string, string[]>;
@@ -158,19 +158,21 @@ export class ExistingDispatchersService {
  private get fictionalOnly() { return !(this.config.get('NODE_ENV') === 'production' || this.config.get('DEPLOYMENT_PURPOSE') === 'production'); }
 
  async options() {
-  const [mcs, archivedMcs, archivedTeams, teams, jobTitles] = await Promise.all([
-   this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL ORDER BY "nameKey"`),
+  const [mcs, archivedMcs, archivedTeams, teams, jobTitles, accountsOnlyMcs] = await Promise.all([
+   this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL AND NOT "accountsOnly" ORDER BY "nameKey"`),
    this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NOT NULL ORDER BY "nameKey"`),
    this.db.query(`SELECT t.id, t.name, t."mcId" FROM teams t WHERE t."archivedAt" IS NOT NULL ORDER BY t."nameKey"`),
    this.db.query(`SELECT t.id, t.name, t."mcId", CASE WHEN l.id IS NULL THEN NULL ELSE l."firstName" || ' ' || l."lastName" END AS lead
     FROM teams t LEFT JOIN dispatch_members l ON l.id = t."leadMemberId" WHERE t."archivedAt" IS NULL ORDER BY t."nameKey"`),
-   this.db.query(`SELECT id, name FROM job_titles WHERE "archivedAt" IS NULL ORDER BY "nameKey"`)]);
+   this.db.query(`SELECT id, name FROM job_titles WHERE "archivedAt" IS NULL ORDER BY "nameKey"`),
+   // Someone who left may have worked at an MC kept for accounts only now.
+   this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL AND "accountsOnly" ORDER BY "nameKey"`)]);
   const loadBoardAccounts = await this.db.query(`SELECT id, name, provider, placeholder FROM load_board_accounts WHERE "archivedAt" IS NULL ORDER BY placeholder, "nameKey"`);
   const dispatchers = await this.db.query(`SELECT d.id, d."firstName" || ' ' || d."lastName" AS name, CASE WHEN a."mcId" IS NULL THEN '${NO_MC}' ELSE m.name END AS mc FROM dispatch_members d
    LEFT JOIN member_assignments a ON a."memberId" = d.id AND a."endedAt" IS NULL LEFT JOIN mcs m ON m.id = a."mcId"
    WHERE d.position = 'DISPATCHER' AND d.status <> 'LEFT' AND NOT EXISTS (SELECT 1 FROM member_notices n WHERE n."memberId" = d.id AND n."cancelledAt" IS NULL AND n."finishedAt" IS NULL)
    ORDER BY lower(d."firstName"), lower(d."lastName")`);
-  return { mcs, teams, jobTitles, dispatchers, loadBoardAccounts, archivedMcs, archivedTeams };
+  return { mcs, teams, jobTitles, dispatchers, loadBoardAccounts, archivedMcs, archivedTeams, accountsOnlyMcs };
  }
  /** The company emails and numbers in a file that were someone's who left and that nobody holds now (section 44). */
  private async withFormers(em: EntityManager, known: Known, rows: ExistingRowDto[]): Promise<Known> {
@@ -191,7 +193,7 @@ export class ExistingDispatchersService {
   return { ...known, formers, earlier };
  }
  private async known(em: EntityManager): Promise<Known> {
-  const mcs: { id: string; name: string; archived: boolean }[] = await em.query(`SELECT id, name, "archivedAt" IS NOT NULL AS archived FROM mcs`);
+  const mcs: { id: string; name: string; archived: boolean; accountsOnly: boolean }[] = await em.query(`SELECT id, name, "archivedAt" IS NOT NULL AS archived, "accountsOnly" FROM mcs`);
   const teams: { id: string; name: string; mcId: string; lead: string | null; archived: boolean }[] = await em.query(`SELECT t.id, t.name, t."mcId", t."archivedAt" IS NOT NULL AS archived,
     CASE WHEN l.id IS NULL THEN NULL ELSE l."firstName" || ' ' || l."lastName" END AS lead FROM teams t LEFT JOIN dispatch_members l ON l.id = t."leadMemberId"`);
   const titles: { id: string; name: string; archived: boolean }[] = await em.query(`SELECT id, name, "archivedAt" IS NOT NULL AS archived FROM job_titles`);
@@ -251,7 +253,9 @@ export class ExistingDispatchersService {
   const accountMcs = new Map<string, Set<string>>();
   for (const row of await em.query(`SELECT "memberId", "mcId" FROM member_company_accounts WHERE status <> 'CLOSED' AND "mcId" IS NOT NULL`) as { memberId: string; mcId: string }[]) accountMcs.set(row.memberId, (accountMcs.get(row.memberId) ?? new Set()).add(row.mcId));
   const active = <T extends { archived: boolean }>(items: T[]) => items.filter(item => !item.archived);
-  return { loadBoards, accountMcs, companyOwners, numberOwners, onRecord, openRemoval, mcs:new Map(active(mcs).map(item => [listNameKey(item.name), item])), teams: active(teams), titles: new Map(active(titles).map(item => [listNameKey(item.name), item.id])),
+  return { loadBoards, accountMcs, companyOwners, numberOwners, onRecord, openRemoval, mcs:new Map(active(mcs).filter(item => !item.accountsOnly).map(item => [listNameKey(item.name), item])),
+   // Where someone who left last worked: archived and accounts-only MCs too, since it's their history (the user's decision 2026-12-01).
+   placeMcs: new Map([...mcs].sort((a, b) => Number(b.archived) - Number(a.archived)).map(item => [listNameKey(item.name), item])), teams: active(teams), titles: new Map(active(titles).map(item => [listNameKey(item.name), item.id])),
    allMcs: new Map([...mcs].sort((a, b) => Number(b.archived) - Number(a.archived)).map(item => [listNameKey(item.name), item])), allTeams: teams, allTitles: new Map([...titles].sort((a, b) => Number(b.archived) - Number(a.archived)).map(item => [listNameKey(item.name), item.id])),
    members, byId: new Map(members.map(item => [item.id, item])), records: new Map(records.map(item => [item.memberId, item])),
    companyEmails: owners(row => row.company, value => value.toLowerCase()), personalEmails: owners(row => row.personal, value => value.toLowerCase()), phones: owners(row => row.phone, digits) };
@@ -397,7 +401,7 @@ export class ExistingDispatchersService {
     const mcRaw = text(row.mc), mcText = listNameKey(mcRaw) === listNameKey(INDEPENDENT) ? '' : mcRaw, teamText = text(row.team), titleText = text(row.jobTitle);
     const named = listNameKey(mcText) !== listNameKey(NO_MC) && !!mcText, wantsTeam = !!teamText && ![NOT_LISTED_TEAM, INDEPENDENT].map(listNameKey).includes(listNameKey(teamText));
     // Someone who left may have worked for an MC or team that's archived now. A team nobody has now is left blank instead of asking.
-    const mcList = left ? known.allMcs : known.mcs, teamList = left ? known.allTeams : known.teams, titleList = left ? known.allTitles : known.titles;
+    const mcList = left ? known.placeMcs : known.mcs, teamList = left ? known.allTeams : known.teams, titleList = left ? known.allTitles : known.titles;
     const mc = named ? mcList.get(listNameKey(mcText)) : undefined;
     let teamMc: string | null = null;
     if (named && !mc) choice({ field: 'mc', text: mcText }, row.row);
@@ -607,6 +611,11 @@ export class ExistingDispatchersService {
     const row = byRow.get(result.row)!, startedAt = midday(result.startedOn ?? result.leftOn ?? today), hasPeriod = result.position === 'SUPPORT' ? !result.left : !result.noMc && !!result.mcId;
     const leftAt = result.left ? midday(result.leftOn ?? today) : null;
     const placedIn = result.left ? null : result.teamId ?? result.supportsTeamId;
+    // Someone here now is placed only on an MC still dispatched for, read FOR SHARE so Lists can't change it meanwhile.
+    if (!result.left && result.position === 'DISPATCHER' && result.mcId) {
+     const [mc] = await em.query(`SELECT "archivedAt", "accountsOnly" FROM mcs WHERE id = $1 FOR SHARE`, [result.mcId]);
+     if (!mc || mc.archivedAt || mc.accountsOnly) throw new ConflictException('An MC changed while this was being added. Check the rows again.');
+    }
     if (placedIn && !locked.has(placedIn)) {
      const team = await lockTeam(em, placedIn);
      if (!team || team.archivedAt || (result.teamId && team.mcId !== result.mcId)) throw new ConflictException('A team changed while this was being added. Check the rows again.');

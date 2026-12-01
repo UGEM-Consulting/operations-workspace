@@ -363,6 +363,13 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
     else if (m.action === 'RESUME') add(id, at, 'ACCOUNTS', 'layers', `Seat on ${on} resumed`, row.by);
     break;
    }
+   // Load board seat requests (section 48): what was asked and how it went; the seat itself shows from its own row.
+   case 'SEAT_REQUESTED': add(id, at, 'ACCOUNTS', 'layers', m.kind === 'ADD' ? (m.source === 'LEAD' ? 'Team lead asked for a load board seat' : m.source === 'REHIRE' ? 'Load board seat asked for again' : 'Load board seat asked of IT')
+    : m.kind === 'MOVE' ? 'Load board seat to move, with the move' : 'Load board seat to end, with the move', row.by); break;
+   case 'SEAT_REQUEST_SENT': add(id, at, 'ACCOUNTS', 'layers', 'Seat request sent to IT', row.by); break;
+   case 'SEAT_REQUEST_DECLINED': add(id, at, 'ACCOUNTS', 'layers', 'Seat request declined', row.by); break;
+   case 'SEAT_REQUEST_CANCELLED': add(id, at, 'ACCOUNTS', 'layers', 'Seat request cancelled', row.by); break;
+   case 'SEAT_REQUEST_CANT': add(id, at, 'IT', 'layers', 'IT couldn’t do a seat request', row.by); break;
    case 'COMPANY_ACCOUNT_CHANGED': {
     // Closing is told by the account (and IT's request); this says what else changed.
     if (m.closeAsked || m.byIt) break;

@@ -212,6 +212,8 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     const back = await profile(taylor.memberId);
     expect(back).toMatchObject({ status: 'ONBOARDING', position: 'DISPATCHER', leftAt: null, jobTitle: { name: 'Senior dispatcher' }, current: { mc: 'Northwind Freight', endedAt: null }, returns: [expect.objectContaining({ kind: 'REHIRE', firstDay: ahead(7) })] });
     expect(back.history).toHaveLength(2);
+    // One Accounts card (section 47): what IT is doing with each account, and the checklist's progress inside it.
+    expect(back.accountsCard).toMatchObject({ email: { value: null, source: { from: 'WORKING', action: 'NEW', purpose: 'REHIRE' } }, number: { value: '+1 202 555 0190', source: { from: 'WORKING', action: 'RESTORE' } }, setup: { purpose: 'REHIRE', done: 0, total: 6 }, recorded: false });
     expect(back.joinedAt.slice(0, 10)).toBe(ahead(7));
     const setup = await returnSetup(taylor.memberId);
     expect(setup).toMatchObject({ purpose: 'REHIRE', companyEmail: null, assignedRingCentralPhoneNumber: '+1 202 555 0190', profile: { jobTitle: 'Senior dispatcher', returning: { kind: 'REHIRE', firstDay: ahead(7), emailWas: 'DELETED' } } });
@@ -223,6 +225,7 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     await agents.it.patch(`/api/it/onboarding/${setup.id}/contact`).set(headers).send({ version: detail.request.version, companyEmail: 'taylor.new@example.test', workPhoneVerified: false }).expect(200);
     await finishSetup(setup.id);
     expect(await profile(taylor.memberId)).toMatchObject({ status: 'ONBOARDING', accounts: { companyEmail: 'taylor.new@example.test', workPhone: '+1 202 555 0190' } });
+    expect((await profile(taylor.memberId)).accountsCard).toMatchObject({ email: { value: 'taylor.new@example.test', source: { from: 'IT' } }, number: { source: { from: 'RESTORED' } }, setup: null, fromIt: true });
     await app.get(LeavingSweeper).run();
     expect((await profile(taylor.memberId)).status).toBe('ONBOARDING');
     expect((await db.query(`SELECT metadata FROM dispatch_events WHERE event = 'REHIRED'`))[0].metadata).toEqual({ position: 'DISPATCHER', itSetup: true, restored: true, assists: null });

@@ -26,6 +26,7 @@ import { NotificationsService } from '../updates/notifications.service';
 import { applicantDocuments, currentDocuments, documentStatus } from '../documents/requirements';
 type ApplicantDocuments = Awaited<ReturnType<typeof applicantDocuments>>;
 import { BeginVerificationDto, CreateInvitationDto, DraftDto, SubmitDto, VerifyApplicantDto } from './dto';
+import { queueOnboarding } from '../updates/onboarding-group';
 export function invitationStatus(invitation: Invitation): string {
  if (invitation.completedAt) return 'COMPLETED';
  if (invitation.revokedAt) return 'REVOKED';
@@ -321,7 +322,7 @@ export class OnboardingService {
    await em.save(app);
    await this.activity(em,inv.id,submit ? (correcting ? 'APPLICATION_RESUBMITTED' : 'APPLICATION_SUBMITTED') : (correcting ? 'CORRECTIONS_SAVED' : 'DRAFT_SAVED'));
    // Someone catching up shows on the Paperwork tab; there is no new alert for it.
-   if (submit && !inv.catchUpMemberId) alerts = await this.notifications.queueReviewWaiting(em,app);
+   if (submit && !inv.catchUpMemberId) { alerts = await this.notifications.queueReviewWaiting(em,app); if (!correcting) await queueOnboarding(em,'ONB_REVIEW',app.id); }
    return this.applicantView(em,app,inv,documents);
   });
   this.notifications.dispatch(alerts);

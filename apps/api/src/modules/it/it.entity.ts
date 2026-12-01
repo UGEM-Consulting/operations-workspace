@@ -123,6 +123,8 @@ export class PortalNotification {
  @Column('uuid',{nullable:true}) leaveRequestId!:string|null;
  // An IT request about company accounts (IT_ACCOUNT_COMPLETED, section 33).
  @Column('uuid',{nullable:true}) accountRequestId!:string|null;
+ // A load board seat request IT finished or couldn't do (IT_SEAT_DONE, section 48).
+ @Column('uuid',{nullable:true}) seatRequestId!:string|null;
  @Column('varchar') kind!:string;
  @CreateDateColumn({type:'timestamptz'}) createdAt!:Date;
  @Column('timestamptz',{nullable:true}) readAt!:Date|null;

@@ -5,7 +5,8 @@ import { DataSource } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import type { User } from '../users/user.entity';
-import { ALERT_ROUTES, codeHash, groupButton, groupLine, PURPOSE_NAMES, type GroupAlertKind, type GroupPurpose, type SendTo } from './groups';
+import { ALERT_ROUTES, codeHash, groupButton, groupLine, ONBOARDING_KINDS, PURPOSE_NAMES, type GroupAlertKind, type GroupPurpose, type OnboardingKind, type SendTo } from './groups';
+import { onboardingLines } from './onboarding-group';
 import { TELEGRAM_FINAL, TelegramClient, TelegramError } from './telegram.client';
 import { DELIVERY_RETRY, UpdatesService } from './updates.service';
 
@@ -13,7 +14,7 @@ const CODE_TTL_MS = 10 * 60000;
 // Alerts that arrive within this long are sent to a group together.
 const COMBINE_AFTER = '45 seconds';
 const SEND_EVERY_MS = 60000;
-type Claimed = { id: string; groupId: string; kind: GroupAlertKind; attempts: number; status: string };
+type Claimed = { id: string; groupId: string; kind: GroupAlertKind; attempts: number; status: string; referenceId: string | null };
 
 @Injectable()
 export class TelegramGroupsService implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -35,7 +36,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
   // ── Admin › Telegram (administrators only) ──
   async view() {
     const groups = await this.db.query(`SELECT g.id, g.title, g.purpose, g."teamId", t.name AS team, g."linkedAt", u."firstName" || ' ' || u."lastName" AS "linkedBy", g."lastMessageAt", g."lostAt"
-      FROM telegram_groups g JOIN users u ON u.id = g."linkedBy" LEFT JOIN teams t ON t.id = g."teamId" WHERE g."unlinkedAt" IS NULL ORDER BY array_position(ARRAY['IT','SAFETY','DISPATCH_MANAGERS','TEAM'], g.purpose::text), t.name`);
+      FROM telegram_groups g JOIN users u ON u.id = g."linkedBy" LEFT JOIN teams t ON t.id = g."teamId" WHERE g."unlinkedAt" IS NULL ORDER BY array_position(ARRAY['IT','SAFETY','DISPATCH_MANAGERS','ONBOARDING','TEAM'], g.purpose::text), t.name`);
     const chosen: { alert: string; sendTo: SendTo }[] = await this.db.query(`SELECT alert, "sendTo" FROM telegram_alert_routes`);
     const linked = (purpose: string) => groups.some((group: { purpose: string; lostAt: Date | null }) => group.purpose === purpose && !group.lostAt);
     const routes = ALERT_ROUTES.map(route => { const choice = chosen.find(row => row.alert === route.alert)?.sendTo;
@@ -100,7 +101,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
         ORDER BY "createdAt" LIMIT 200 FOR UPDATE SKIP LOCKED)
        UPDATE telegram_group_deliveries d SET status = CASE WHEN d.attempts >= $1 THEN 'FAILED' ELSE 'SENDING' END, "failureCode" = CASE WHEN d.attempts >= $1 THEN 'MAX_ATTEMPTS' ELSE d."failureCode" END,
         attempts = CASE WHEN d.attempts >= $1 THEN d.attempts ELSE d.attempts + 1 END, "claimedAt" = now()
-       FROM due WHERE d.id = due.id RETURNING d.id, d."groupId", d.kind, d.attempts, d.status`, [DELIVERY_RETRY.maxAttempts]);
+       FROM due WHERE d.id = due.id RETURNING d.id, d."groupId", d.kind, d.attempts, d.status, d."referenceId"`, [DELIVERY_RETRY.maxAttempts]);
       const claimed = rows.filter(row => row.status === 'SENDING');
       for (const groupId of new Set(claimed.map(row => row.groupId))) {
         const mine = claimed.filter(row => row.groupId === groupId);
@@ -117,7 +118,16 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
   /** One message: a line per kind with how many arrived, in the order they came. */
   private async text(rows: Claimed[]) {
     const kinds = [...new Set(rows.map(row => row.kind))], lines: string[] = [];
-    for (const kind of kinds) lines.push(kind === 'SAFETY_WEEKLY' && this.messages.has(kind) ? await this.messages.get(kind)!() : groupLine(kind, rows.filter(row => row.kind === kind).length));
+    for (const kind of kinds) {
+      const mine = rows.filter(row => row.kind === kind);
+      // The onboarding and offboarding group names each person (section 48); one that can't be read is counted instead.
+      if ((ONBOARDING_KINDS as readonly string[]).includes(kind)) {
+        const named = await onboardingLines(this.db, kind as OnboardingKind, mine.map(row => row.referenceId!).filter(Boolean));
+        lines.push(...named.filter((line): line is string => !!line));
+        const missing = mine.length - named.filter(Boolean).length;
+        if (missing > 0) lines.push(groupLine(kind, missing));
+      } else lines.push(kind === 'SAFETY_WEEKLY' && this.messages.has(kind) ? await this.messages.get(kind)!() : groupLine(kind, mine.length));
+    }
     return `UGEM Workspace\n\n${lines.join('\n')}`;
   }
   /** Sends to a group; a bot that was removed marks the group as lost, so nothing more waits for it. */

@@ -216,11 +216,16 @@ export class MemberListService {
     (SELECT count(*)::integer FROM it_onboarding_requests r WHERE r."completedAt" IS NULL AND r."cancelledAt" IS NULL) AS setups,
     (SELECT count(*)::integer FROM it_removal_requests r WHERE r."completedAt" IS NULL AND r."cancelledAt" IS NULL AND (r."removeNowAt" IS NOT NULL OR r."dueOn" <= $1::date)) AS removals,
     (SELECT count(*)::integer FROM promotion_requests p WHERE p.status = 'PENDING') AS promotions,
+    (SELECT count(*)::integer FROM load_board_seat_requests q WHERE q.status = 'ASKED') AS "seatAsks",
     (SELECT min(p."createdAt") FROM promotion_requests p WHERE p.status = 'PENDING') AS "oldestPromotion",
     (SELECT count(*)::integer FROM invitations i JOIN dispatcher_applications a ON a."invitationId" = i.id JOIN dispatch_members d ON d.id = i."catchUpMemberId"
       JOIN existing_member_records e ON e."memberId" = d.id WHERE i."revokedAt" IS NULL AND a.status IN ('SUBMITTED', 'RESUBMITTED') AND e."acceptedAt" IS NULL AND d.status <> 'LEFT') AS "paperworkToReview"`, [usDay('latest')]);
   // onboarding: who the Onboarding tab lists (IT setting them up); setups and removals are every open IT checklist.
-  return { leaving: counts.leaving, onLeave: counts.onLeave, missingDetails: counts.missing, onboarding: counts.onboarding, ...row };
+  // Team leads' seat asks waiting for a manager (section 48): who, so the dashboard opens their page; names only.
+  // Oldest ask first, so the card opens the person who has waited longest.
+  const seatAskPeople = row.seatAsks ? await this.db.query(`SELECT id, name FROM (SELECT DISTINCT ON (d.id) d.id, d."firstName" || ' ' || d."lastName" AS name, q."createdAt" AS since FROM load_board_seat_requests q JOIN dispatch_members d ON d.id = q."memberId"
+   WHERE q.status = 'ASKED' ORDER BY d.id, q."createdAt") asks ORDER BY since LIMIT 5`) : [];
+  return { leaving: counts.leaving, onLeave: counts.onLeave, missingDetails: counts.missing, onboarding: counts.onboarding, ...row, seatAskPeople };
  }
  /** One person's row as the table shows it, with what it shows at a glance (the view-only page reads it, section 39). */
  async row(id: string): Promise<Record<string, unknown> | null> {

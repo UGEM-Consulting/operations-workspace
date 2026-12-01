@@ -1,6 +1,9 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { photoSummary } from '../documents/member-photos';
 import { askForMoveAccounts } from '../company-accounts/account-requests';
+import { accountsCard as accountsCardOf } from './account-lines';
+import { askSeatChanges, memberSeatRequests, seatChangesFor } from '../load-boards/requests';
+import { phoneKey } from '../onboarding/already-here';
 import { memberCompanyAccounts } from '../company-accounts/accounts';
 import { memberSeats, seatEmailsSql } from '../load-boards/seats';
 import { memberHistory } from './history';
@@ -28,6 +31,7 @@ import { PaperScansService } from './paper-scans';
 import { memberRowsSql } from './member-list';
 import { checkHandOver, memberSharing, sharingOnLeft } from './shared-accounts';
 import { BringBackService, memberReturns, WITH_LEAVING_MS } from './bring-back';
+import { queueOnboarding } from '../updates/onboarding-group';
 
 const STALE = 'Someone else changed this record. Reload and try again.';
 /**
@@ -289,6 +293,11 @@ export class DispatchService {
    done: supportOpen?.done ?? supportRows[0].done, total: supportOpen?.total ?? supportRows[0].total });
   const itSetup = member.position === 'SUPPORT' ? { open: supportOpen ? { id: supportOpen.id, items: supportOpen.items, done: supportOpen.done, total: supportOpen.total, createdAt: supportOpen.createdAt, requestedBy: supportOpen.requestedBy } : null,
    finished: supportRows.filter(row => row.completedAt).length } : null;
+  // Section 47: one Accounts card for everyone, each account saying where it came from (IT, a manager, a move, a restore).
+  // The extension follows its number, compared by digits with or without the US 1 (phoneKey), never another line's.
+  const shownNumber = it[0]?.workPhone ?? existing?.ringCentralNumber ?? null;
+  const accountsCard = await accountsCardOf(this.db.manager, id, application?.id ?? null, { email: it[0]?.companyEmail ?? existing?.companyEmail ?? null, number: shownNumber,
+   extension: it[0]?.ringCentralExtension ?? (!it[0]?.workPhone || phoneKey(it[0].workPhone) === phoneKey(existing?.ringCentralNumber) ? existing?.ringCentralExtension ?? null : null) });
   const signIns = { dat: it[0]?.datEmail ?? existing?.datEmail ?? null, truckstop: it[0]?.truckstopEmail ?? existing?.truckstopEmail ?? null };
   // Corrections with their values (staff only), and the record they left before coming back, or the one they came back as (section 37).
   const corrections: { changes: { field: string }[]; createdAt: Date; correctedBy: string; kind: string | null }[] = await this.details.history(this.db, id);
@@ -305,7 +314,7 @@ export class DispatchService {
   const timeline = await memberHistory(this.db, id);
   // Coming back (section 41): each undone leaving or rehire, and for someone who left whether either is offered now.
   const returns = await memberReturns(this.db, id), bringBack = member.status === 'LEFT' && member.leftAt ? await this.bringBack.summary(member) : null;
-  return { timeline, returns, bringBack, recordChanges, accountRequests, companyAccounts: await memberCompanyAccounts(this.db.manager, id), loadBoardSeats: await memberSeats(this.db.manager, id, true),
+  return { timeline, returns, bringBack, recordChanges, accountRequests, accountsCard, companyAccounts: await memberCompanyAccounts(this.db.manager, id), loadBoardSeats: await memberSeats(this.db.manager, id, true), seatRequests: await memberSeatRequests(this.db.manager, id),
    seatEmails: (await this.db.query(`SELECT ${seatEmailsSql('d', 'e')} AS emails FROM dispatch_members d LEFT JOIN existing_member_records e ON e."memberId" = d.id WHERE d.id = $1`, [id]))[0]?.emails ?? [], sharedSignIns: await sharedSignIns(this.db, id, signIns), sharing: await memberSharing(this.db, id), id: member.id, firstName: member.firstName, lastName: member.lastName, position: member.position, supportType: member.supportType, supportTypeChanges, status: member.status, version: member.version,
    joinedAt: member.joinedAt, leftAt: member.leftAt, applicationId: member.applicationId, jobTitle: jobTitle ? { id: jobTitle.id, name: jobTitle.name } : null,
    current, history, leadOf: leadOf ? { id: leadOf.id, name: leadOf.name } : null, accounts: it[0] ?? null, itSetup,
@@ -349,7 +358,8 @@ export class DispatchService {
  }
 
  async move(user: User, id: string, dto: MoveMemberDto) {
-  return this.write(async em => {
+  let seatAlerts: string[] = [];
+  const moved = await this.write(async em => {
    // A new name (section 45) reaches their unfinished IT setups, which are locked before the member, as corrections do.
    if (dto.newName) await lockForRename(em);
    const locked = dto.newName ? await lockSetupRequests(em, id) : [];
@@ -390,10 +400,15 @@ export class DispatchService {
     const mcs: { id: string; name: string }[] = await em.query(`SELECT id, name FROM mcs WHERE id = ANY($1)`, [[dto.mcId, current?.mcId].filter(Boolean)]);
     await askForMoveAccounts(em, user.id, member, mcs.find(mc => mc.id === current?.mcId) ?? null, mcs.find(mc => mc.id === dto.mcId)!, !!dto.closeKept, dto.emailAction);
    }
+   // Seats on the old MC's accounts (section 48): IT gets a task for each one to move or end.
+   const seatChanges = (dto.seats ?? []).filter(item => item.action === 'MOVE' || item.action === 'END');
+   if (seatChanges.length) seatAlerts = await askSeatChanges(em, this.alerts, user, id, await seatChangesFor(em, id, seatChanges, dto.mcId, current?.mcId ?? null), 'MOVE');
    member.version += 1; await em.save(member);
-   await this.event(em, user, 'MEMBER_MOVED', { memberId: id }, { fields: ['mcId', 'teamId'], leadCleared, ...(newAccounts ? { newAccounts: true } : {}), ...(dto.newName ? { newName: true } : {}) });
+   await this.event(em, user, 'MEMBER_MOVED', { memberId: id }, { fields: ['mcId', 'teamId'], leadCleared, ...(newAccounts ? { newAccounts: true } : {}), ...(dto.newName ? { newName: true } : {}), ...(seatChanges.length ? { seats: seatChanges.length } : {}) });
    return { id, version: member.version };
   });
+  this.alerts.dispatch(seatAlerts);
+  return moved;
  }
 
  /** Support or updater: only the name changes, so their dispatcher, MC and team stay as they are. */
@@ -539,10 +554,13 @@ export class DispatchService {
     member.version += 1; await em.save(member);
     if (removes) alerts = await createRemoval(em, this.alerts, { setup, taskKeys: await taskKeys(), accounts, position: positionLabel(member), memberId: id, name, dueOn: lastDay, scheduled: true, suspendedOnLeave, emailAfter: dto.emailAfter ?? 'SUSPEND', emailAction: dto.emailAction, actorId: user.id, handOverToId: dto.handOverTo ?? null, ...place });
     await this.event(em, user, 'NOTICE_RECORDED', { memberId: id }, { itRemoval: removes });
+    await queueOnboarding(em, 'ONB_LEAVING', id);
     await syncSignIns(em, [id], user.id);
     return { id, version: member.version };
    }
    await this.requireNobodyAssigned(em, member);
+   // Marked as left today: the onboarding and offboarding group hears it now (section 48).
+   await queueOnboarding(em, 'ONB_LEAVING', id);
    const leftAt = day(dto.leftAt);
    // The removal cancels the newest unfinished setup; any other unfinished one leaves the queue with it.
    for (const other of setups.slice(1).filter(item => !item.completedAt)) { other.cancelledAt = new Date(); other.version += 1; await em.save(other); }
@@ -595,6 +613,8 @@ export class DispatchService {
    await em.getRepository(ApplicationActivity).save({ invitationId: link.id, event: 'INVITATION_REVOKED', actorId: actor.id });
   }
   await this.event(em, actor, 'MEMBER_LEFT', { memberId: id }, { leadCleared, reasonGiven: true, itRemoval, signInOff });
+  // Their seat requests stop (section 48): IT's removal ends every seat they hold.
+  await em.query(`UPDATE load_board_seat_requests SET status = 'CANCELLED', "doneBy" = $2, "doneAt" = now(), version = version + 1, "updatedAt" = now() WHERE "memberId" = $1 AND status IN ('ASKED','WAITING')`, [id, actor.id]);
   // Leaving turns the account off with them, so a request still waiting for IT is cancelled.
   await syncSignIns(em, [id], actor.id);
  }
@@ -696,6 +716,7 @@ export class DispatchService {
        const removal = await em.getRepository(ItRemovalRequest).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
        if (!removal || removal.completedAt || removal.cancelledAt || removal.dueAlertedAt) return [];
        removal.dueAlertedAt = new Date(); await em.save(removal);
+       await queueOnboarding(em, 'ONB_LAST_DAY', removal.memberId);
        return this.alerts.queueItRemoval(em, removal, 'IT_REMOVAL_DUE');
       });
       this.alerts.dispatch(ids); counts.alerted += 1;
@@ -835,15 +856,16 @@ export class DispatchService {
    UNION ALL SELECT d.id, d.position, d.status FROM member_support_links l JOIN dispatch_members d ON d.id = l."supportId" WHERE l."teamId" = $1 AND l."endedAt" IS NULL AND d.status <> 'LEFT'`, [teamId]);
  }
  private async activeMc(em: EntityManager, id: string) {
-  const mc = await em.getRepository(Mc).findOneBy({ id });
-  if (!mc || mc.archivedAt) throw new BadRequestException('Choose an active MC.');
+  const mc = await em.getRepository(Mc).findOne({ where: { id }, lock: { mode: 'pessimistic_read' } });
+  // An accounts-only MC (section 48) is never where dispatchers work.
+  if (!mc || mc.archivedAt || mc.accountsOnly) throw new BadRequestException(mc?.accountsOnly ? 'That MC is kept for load board accounts and emails only. Choose an MC they dispatch for.' : 'Choose an active MC.');
   return mc;
  }
  private async write<T>(work: (em: EntityManager) => Promise<T>): Promise<T> {
   try { return await this.db.transaction(work); }
   catch (error) {
    const driver = error instanceof QueryFailedError ? error.driverError as { code?: string; constraint?: string } : null;
-   if (driver?.code === '23505') throw new ConflictException(driver.constraint === 'UQ_teams_nameKey' ? 'A team with this name already exists.' : 'This record changed at the same time. Reload and try again.');
+   if (driver?.code === '23505') throw new ConflictException(driver.constraint === 'UQ_teams_nameKey' ? 'A team with this name already exists.' : driver?.constraint === 'UQ_seat_requests_open_seat' ? 'A change to one of those seats is already waiting for IT.' : driver?.constraint === 'UQ_seat_requests_open_add' ? 'A request for one of those accounts is already waiting for IT.' : 'This record changed at the same time. Reload and try again.');
    throw error;
   }
  }

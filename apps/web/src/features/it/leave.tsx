@@ -100,6 +100,10 @@ export function ItLeave({ initial }: { initial: LeaveDetail }) {
     </Card>
     {profile.teamLead && !suspend && <Card><CardHeader title="Team lead sign-in" description={`${profile.displayName} still leads ${profile.teamName ?? 'a team'}, so a Turn sign-in back on request waits in IT tasks, with a new password to give them.`}/>
      <CardBody><Badge label={request.signInWaiting === false ? 'Done in Sign-ins' : 'Waiting in Sign-ins'} tone={request.signInWaiting === false ? 'success' : 'info'}/></CardBody></Card>}
+    {/* Their load board seats (section 48): completing Business software suspends them; the restore resumes the ones it suspended. */}
+    {data.seats && data.seats.length > 0 && <Card><CardHeader title="Load board seats" description={request.kind === 'SUSPEND' ? 'Completing Business software marks these Suspended on their page.' : 'Completing Business software resumes the seats this leave suspended.'} />
+      <CardBody><ul className="grid gap-2 text-sm">{data.seats.map(seat => <li key={seat.id}><span className="font-medium">{seat.account}</span><span className="text-muted-foreground"> · {[seat.provider === 'DAT' ? 'DAT' : 'Truckstop', seat.mc].filter(Boolean).join(' · ')}{seat.status === 'SUSPENDED' ? ' · suspended' : ''}</span>
+        <span className="block break-all text-[13px] text-muted-foreground">{seat.signInEmail}{seat.sharedWith.length ? ` · also used by ${seat.sharedWith.map(other => other.name).join(', ')}` : ''}</span></li>)}</ul></CardBody></Card>}
     <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event => ({ id: event.id, tone: event.event.startsWith('IT_') || event.metadata.newStatus === 'COMPLETED' ? 'success' as const : event.metadata.newStatus === 'BLOCKED' ? 'warning' as const : 'neutral' as const, title: activityTitle(event), meta: <LocalTime iso={event.createdAt}/> }))}/></CardBody></Card>
    </div>
    <div className="min-w-0 space-y-6 xl:sticky xl:top-20">

@@ -16,7 +16,7 @@ import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { middayIso, dayLabel } from '@/lib/navigation';
 import { EmailAfterFields } from '../it/email-choice';
 import type { EmailChoice } from '../it/email-words';
-import { fullName, type BringBackOptions, type Choice, type MemberProfile, type TeamRow } from './types';
+import { fullName, type BringBackOptions, type EndedSeat, type Choice, type MemberProfile, type TeamRow } from './types';
 
 /**
  * Bringing back someone who left (section 41: LeftBringBackScreen, UndoLeavingScreen, UndoLeavingDeletedEmailScreen,
@@ -83,6 +83,7 @@ export function UndoLeavingDialog({ member, onClose }: { member: MemberProfile; 
   const router = useRouter(), toast = useToast();
   const { options, failed } = useBringBack(member.id);
   const [pending, setPending] = useState(false), [error, setError] = useState('');
+  const [seatAdds, setSeatAdds] = useState<string[] | null>(null), addSeats = seatAdds ?? (options?.endedSeats ?? []).filter(seat => seat.addable).map(seat => seat.id);
   const name = fullName(member), first = member.firstName;
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -90,7 +91,7 @@ export function UndoLeavingDialog({ member, onClose }: { member: MemberProfile; 
     const reason = String(new FormData(event.currentTarget).get('reason') ?? '');
     if (!reason.trim()) { setError('Say why their leaving is undone.'); return; }
     setPending(true); setError('');
-    try { await mutate(`dispatch/members/${member.id}/undo-leaving`, 'POST', { version: member.version, reason }); toast({ title: `${name} is back`, description: 'Their leaving was undone.' }); onClose(); router.refresh(); }
+    try { await mutate(`dispatch/members/${member.id}/undo-leaving`, 'POST', { version: member.version, reason, ...(addSeats.length ? { seats: addSeats.map(seatId => ({ seatId, action: 'ADD' })) } : {}) }); toast({ title: `${name} is back`, description: 'Their leaving was undone.' }); onClose(); router.refresh(); }
     catch (caught) { setError(errorMessage(caught, 'Unable to undo their leaving. Your entries have been kept.')); }
     finally { setPending(false); }
   }
@@ -99,7 +100,7 @@ export function UndoLeavingDialog({ member, onClose }: { member: MemberProfile; 
     ...(notBack.drivers.length ? [`${plural(notBack.drivers.length, 'driver')} now with ${[...new Set(notBack.drivers.map(driver => driver.now ?? 'nobody yet'))].join(' and ')}: reassign them from Dispatch › Drivers.`] : []),
     ...notBack.supports.map(row => `${row.name} (${row.supportType === 'UPDATER' ? 'updater' : 'support'}) ${row.status === 'LEFT' ? 'has left' : `now helps ${row.now ?? 'nobody'}`}: change their dispatcher on ${row.name.split(' ')[0]}’s page.`),
     ...notBack.ledTeams.map(team => `Team lead of ${team}: choose them again on the team page.`),
-    ...(notBack.seats ?? []).map(seat => `Their ${PROVIDERS[seat.provider] ?? seat.provider} seat on ${seat.name} ended: IT or an administrator adds it again from the Load boards card.`),
+    ...(options?.endedSeats ? [] : notBack.seats ?? []).map(seat => `Their ${PROVIDERS[seat.provider] ?? seat.provider} seat on ${seat.name} ended: IT or an administrator adds it again from the Load boards card.`),
     ...(notBack.sharing ?? []).map(row => row.user ? `${row.user} stopped using their ${KIND_WORDS[row.kind]}: record it again if they still use it.` : `${first} stopped using ${row.owner ?? 'someone'}’s ${KIND_WORDS[row.kind]}: record it again if they still use it.`)] : [];
   // What IT is asked to do, from the steps the API restores (an older API sends none, and the earlier wording shows).
   const restoreWords = undo?.restore ? [
@@ -120,6 +121,7 @@ export function UndoLeavingDialog({ member, onClose }: { member: MemberProfile; 
           ...(member.position === 'SUPPORT' ? [{ label: 'Helps', value: back?.helps ? (back.helps.carriesOn ? `${back.helps.name}, carrying on from before` : `Not ${back.helps.name}: choose who they help again`) : null, emptyLabel: 'Choose who they help again' }]
             : [{ label: 'MC and team', value: back?.place ? (back.place.carriesOn ? `${back.place.mc} · ${back.place.team ?? 'Independent'}, carrying on from before` : `${back.place.mc} · ${back.place.team ?? 'Independent'} is archived: set MC and team again`) : null, emptyLabel: 'Set MC and team again' },
               { label: 'Job title', value: back?.jobTitle ?? null }])]} /></CardBody></Card>
+        {options.endedSeats && <EndedSeatsPick seats={options.endedSeats} value={addSeats} onChange={setSeatAdds} />}
         {notBackItems.length > 0 && <Card><CardHeader title="Doesn’t come back by itself" description={`These changed when ${first} left. Do them again if they should.`} />
           <CardBody><ul className="list-disc space-y-1 pl-5 text-sm">{notBackItems.map(item => <li key={item}>{item}</li>)}</ul></CardBody></Card>}
         {email?.was === 'DELETED' && email.deletedOn && (email.restorable
@@ -171,6 +173,8 @@ function RehireForm({ member, mcs, teams, jobTitles, dispatchers, onClose, optio
   const sendEmailAction = mayClose(email, options.email);
   const seats = `the load board ${keptFor.length > 1 ? 'seats' : 'seat'} on ${new Intl.ListFormat('en-US', { type: 'conjunction' }).format(keptFor)}`;
   const [software, setSoftware] = useState(member.position === 'DISPATCHER'), [equipment, setEquipment] = useState(false), [firstDay, setFirstDay] = useState(options.rehire.earliest);
+  // Seats that ended when they left (section 48): the ticked ones go to IT to add again.
+  const [seatAdds, setSeatAdds] = useState<string[]>((options.endedSeats ?? []).filter(seat => seat.addable).map(seat => seat.id));
   const name = fullName(member), first = member.firstName, dispatcher = position === 'DISPATCHER';
   const teamChoices = teams.filter(team => !team.archived && team.mc.id === mcId);
   // Section 45: coming back under another MC asks a dispatcher whether they'll use a new name there; a support or updater may give one.
@@ -190,7 +194,7 @@ function RehireForm({ member, mcs, teams, jobTitles, dispatchers, onClose, optio
     setPending(true); setError('');
     try {
       const result = await mutate<{ closeAsked?: boolean }>(`dispatch/members/${member.id}/rehire`, 'POST', { version: member.version, firstDay, position, email, ringCentral, businessSoftware: software, equipment,
-        ...(sendEmailAction ? { closeEmailAction: closeEmail.action } : {}), ...(askMc ? newNamePayload(newName) : {}),
+        ...(sendEmailAction ? { closeEmailAction: closeEmail.action } : {}), ...(askMc ? newNamePayload(newName) : {}), ...(seatAdds.length ? { seats: seatAdds.map(seatId => ({ seatId, action: 'ADD' })) } : {}),
         ...(dispatcher ? { mcId, teamId: teamId === INDEPENDENT ? null : teamId, jobTitleId: titleId } : assisting === 'TEAM' ? { supportsTeamId: helpsTeamId } : { supportsMemberId: helpsId }) });
       const asked = email !== 'NONE' || ringCentral !== 'NONE' || software || equipment || dispatcher;
       // An older API doesn't say, so the dialog's own reading stands in.
@@ -221,7 +225,7 @@ function RehireForm({ member, mcs, teams, jobTitles, dispatchers, onClose, optio
         </div>
         {dispatcher ? <>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Select label="MC" name="mcId" required value={mcId} placeholder="Choose an MC" width="full" onChange={event => { setMcId(event.target.value); setTeamId(INDEPENDENT); }} options={mcs.filter(mc => !mc.archived).map(mc => ({ value: mc.id, label: mc.name }))} />
+            <Select label="MC" name="mcId" required value={mcId} placeholder="Choose an MC" width="full" onChange={event => { setMcId(event.target.value); setTeamId(INDEPENDENT); }} options={mcs.filter(mc => !mc.archived && !mc.accountsOnly).map(mc => ({ value: mc.id, label: mc.name }))} />
             <Select label="Team" name="teamId" value={teamId} width="full" disabled={!mcId} onChange={event => setTeamId(event.target.value)} options={[{ value: INDEPENDENT, label: 'Independent' }, ...teamChoices.map(team => ({ value: team.id, label: team.name }))]} />
           </div>
           <Select label="Job title" name="jobTitleId" required value={titleId} placeholder="Choose a job title" onChange={event => setTitleId(event.target.value)} options={jobTitles.filter(title => !title.archived).map(title => ({ value: title.id, label: title.name }))} />
@@ -239,8 +243,18 @@ function RehireForm({ member, mcs, teams, jobTitles, dispatchers, onClose, optio
           <Checkbox label="Equipment" description="Laptop and headset." checked={equipment} onChange={event => setEquipment(event.target.checked)} />
           {dispatcher && <p className="text-[13px] leading-5 text-muted-foreground">IT also adds a dispatcher back to the Dispatch group.</p>}
         </CardBody></Card>
+        {options.endedSeats && <EndedSeatsPick seats={options.endedSeats} value={seatAdds} onChange={setSeatAdds} />}
         <p className="text-[13px] leading-5 text-muted-foreground">{first} isn’t messaged. Documents they signed stay on file.</p>
         <Notice message={error} error /><PendingHint pending={pending} />
       </form>
   </Dialog>;
+}
+
+/** Load board seats they had (section 48: LbRehireSeatsScreen): ticked ones go to IT to add again; an archived account can't. */
+function EndedSeatsPick({ seats, value, onChange }: { seats: EndedSeat[]; value: string[]; onChange: (next: string[]) => void }) {
+  if (!seats.length) return null;
+  return <Card><CardHeader title="Load board seats they had" description="Ended when they left. Ticked ones go to IT to add again, with the same sign-in." />
+    <CardBody className="space-y-3">{seats.map(seat => <Checkbox key={seat.id} label={[seat.account, seat.provider === 'DAT' ? 'DAT' : 'Truckstop', seat.addable ? seat.mc : 'archived'].filter(Boolean).join(' · ')}
+      description={seat.addable ? `Signed in with ${seat.signInEmail}` : 'The account is archived, so it can’t be added again.'} disabled={!seat.addable}
+      checked={seat.addable && value.includes(seat.id)} onChange={event => onChange(event.target.checked ? [...value, seat.id] : value.filter(id => id !== seat.id))} />)}</CardBody></Card>;
 }
