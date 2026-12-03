@@ -4,7 +4,7 @@ import { Role, User, UserStatus } from '../users/user.entity';
 import { ApplicationActivity, ApplicationManagerChange, DispatcherApplication, Invitation } from './entities';
 
 /** Roles that can be responsible for an invitation and its application. */
-export const RESPONSIBLE_ROLES = [Role.DISPATCHER_MANAGER, Role.SYSTEM_ADMIN];
+export const RESPONSIBLE_ROLES = [Role.DISPATCHER_MANAGER, Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER];
 
 /**
  * The new responsible manager: an active dispatch manager or administrator. Read FOR SHARE in the caller's transaction,

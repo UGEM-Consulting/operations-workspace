@@ -22,7 +22,7 @@ const position = (person: SeatRequestDetail['person']) => !person ? '' : person.
  * IT's task for one load board seat (section 48: LbItQueueScreen, LbItTaskScreen): the account, its MC and the sign-in.
  * Seat added (or moved, or ended) records it on their page and tells whoever asked; Can't do it needs a note they read.
  */
-export function SeatRequestView({ data }: { data: SeatRequestDetail }) {
+export function SeatRequestView({ data, readOnly = false }: { data: SeatRequestDetail; readOnly?: boolean }) {
   const router = useRouter(), toast = useToast();
   const { request, person } = data, open = request.status === 'WAITING';
   const [busy, setBusy] = useState(false), [cant, setCant] = useState(false), [error, setError] = useState('');
@@ -55,7 +55,7 @@ export function SeatRequestView({ data }: { data: SeatRequestDetail }) {
               { label: 'Sign-in email', value: signIn, emptyLabel: 'Not chosen yet' },
               ...(request.note ? [{ label: 'Note', value: request.note }] : []),
               ...(request.decisionNote ? [{ label: request.status === 'CANT' ? 'Why not' : 'Note', value: request.decisionNote }] : [])]} />
-            {open ? <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => void done()}>{busy ? 'Saving…' : verb}</Button><Button variant="outline" disabled={busy} onClick={() => { setCant(true); setError(''); }}>Can’t do it</Button></div>
+            {open && readOnly ? <p className="text-[13px] text-muted-foreground">Waiting for IT.</p> : open ? <div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => void done()}>{busy ? 'Saving…' : verb}</Button><Button variant="outline" disabled={busy} onClick={() => { setCant(true); setError(''); }}>Can’t do it</Button></div>
               : <p className="text-[13px] text-muted-foreground">{request.status === 'DONE' ? <>{requestTitle(request)}: done{request.doneBy ? ` by ${request.doneBy}` : ''}{request.doneAt ? <> on <LocalTime iso={request.doneAt} format="date" /></> : null}.</> : 'Nothing more to do here.'}</p>}
             <p className="text-[13px] leading-5 text-muted-foreground">{verb} records it on their Load boards card and tells whoever asked. Never store a password.</p>
             <Notice message={cant ? '' : error} error />

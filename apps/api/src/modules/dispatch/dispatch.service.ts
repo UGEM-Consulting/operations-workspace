@@ -10,7 +10,7 @@ import { memberHistory } from './history';
 import { DataSource, EntityManager, IsNull, MoreThanOrEqual, QueryFailedError } from 'typeorm';
 import type { User } from '../users/user.entity';
 import { JobTitle, listNameKey, Mc } from '../lists/lists.entity';
-import { Role } from '../users/user.entity';
+import { everyRecord } from '../users/user.entity';
 import { AddContactDto, ChangeLastDayDto, CreateTeamDto, LeaveMemberDto, NoticeActionDto, MoveMemberDto, PlaceMemberDto, ReassignSupportDto, StartDateDto, SupportTypeDto, UpdateMemberDto, UpdateTeamDto, validPhone } from './dispatch.dto';
 import { DispatchEvent, DispatchEventType, DispatchMember, ExistingMemberRecord, MemberAssignment, MemberContact, MemberNotice, MemberStartDateChange, MemberSupportLink, NO_MC, positionLabel, PromotionRequest, Team } from './dispatch.entity';
 import { ApplicationActivity, Invitation } from '../onboarding/entities';
@@ -221,7 +221,7 @@ export class DispatchService {
    // A dispatcher coming back (section 41) has a setup that names them too.
    member.position === 'SUPPORT' ? [] : this.supportSetups(id),
   ]);
-  const canOpenApplication = !!application && (user.role === Role.SYSTEM_ADMIN || application.assignedManagerId === user.id);
+  const canOpenApplication = !!application && (everyRecord(user.role) || application.assignedManagerId === user.id);
   const existing = await this.existingRecord(user, id);
   // On notice or after they left: IT's removal progress (never IT notes) and what happens to their company email.
   const [removalRow] = await this.db.query(`SELECT r.id, r."dueOn"::text AS "dueOn", r."completedAt", r."emailAfter", r."emailAction", r."emailDone", r."numberOutcome", r."removeNowAt", r."removeNowReason",
@@ -819,7 +819,7 @@ export class DispatchService {
     a.id AS "applicationId", a.status, a."assignedManagerId", a."applicantAccessUntil", a."submittedAt",
     coalesce((SELECT json_agg(json_build_object('kind', c.kind, 'signedAt', s."signedAt")) FROM document_signatures s JOIN company_documents c ON c.id = s."documentId" WHERE s."applicationId" = a.id AND s."signerRole" = 'APPLICANT'), '[]') AS signed
    FROM invitations i JOIN dispatcher_applications a ON a."invitationId" = i.id JOIN users su ON su.id = i."managerId" WHERE i."catchUpMemberId" = $1 AND i."revokedAt" IS NULL ORDER BY i."createdAt" DESC LIMIT 1`, [id]);
-  const started = !!link?.consumedAt, mine = !!link && (user.role === Role.SYSTEM_ADMIN || link.assignedManagerId === user.id);
+  const started = !!link?.consumedAt, mine = !!link && (everyRecord(user.role) || link.assignedManagerId === user.id);
   const published: { kind: string }[] = await this.db.query(`SELECT DISTINCT kind FROM company_documents`);
   // The one period with no date of its own, of either kind, so it never shows the day they were added.
   const undated: { id: string }[] = record.periodDateKnown ? [] : await this.db.query(`SELECT id FROM (SELECT id, "startedAt", "createdAt" FROM member_support_links WHERE "supportId" = $1
@@ -833,7 +833,7 @@ export class DispatchService {
    // Section 46: the link is shown only once, so the page says who sent it, when, with which email and until when they can finish.
    // An unused link that still works is replaced only by whoever sent it or an administrator (links() refuses anyone else).
    sentAt: link.sentAt, sentBy: link.sentBy, withEmail: started ? null : link.expectedEmail, startedAt: link.consumedAt, accessUntil: started ? link.applicantAccessUntil : null, submittedAt: link.submittedAt,
-   canReplace: !started && (user.role === Role.SYSTEM_ADMIN || link.managerId === user.id || new Date(link.expiresAt).getTime() < Date.now()) } : null };
+   canReplace: !started && (everyRecord(user.role) || link.managerId === user.id || new Date(link.expiresAt).getTime() < Date.now()) } : null };
  }
  private async lockMember(em: EntityManager, id: string, version: number) {
   const member = await em.getRepository(DispatchMember).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });

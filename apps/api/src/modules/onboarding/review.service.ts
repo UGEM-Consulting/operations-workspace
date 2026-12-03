@@ -10,7 +10,7 @@ import { askedAs, provisioningDetails, requiredApplicantFields } from './applica
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { canAccessAssignedApplication } from '../auth/policy';
-import { Role, User, UserStatus } from '../users/user.entity';
+import { Role, User, UserStatus, everyRecord } from '../users/user.entity';
 import { ApplicationQueryDto, ChangeManagerDto, ReviewDto } from './dto';
 import { moveApplication, responsibleManager, RESPONSIBLE_ROLES } from './hand-over';
 import { ApplicationActivity, ApplicationReview, ApplicationStatus, ApplicationSubmission, DispatcherApplication, Invitation, type RequestableItem } from './entities';
@@ -48,9 +48,9 @@ const REJECTED_CORRECTION_ACCESS_MS = 7*86400000;
 export class ReviewService {
  constructor(private readonly db: DataSource, private readonly storage: StorageService, private readonly updates: UpdatesService, private readonly notifications: NotificationsService) {}
  private scoped(user: User) {
-  if (user.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER].includes(user.role)) throw new ForbiddenException();
+  if (user.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERAL_MANAGER].includes(user.role)) throw new ForbiddenException();
   const query = this.db.getRepository(DispatcherApplication).createQueryBuilder('a');
-  if (user.role !== Role.SYSTEM_ADMIN) query.where('a.assignedManagerId = :manager',{manager:user.id});
+  if (!everyRecord(user.role)) query.where('a.assignedManagerId = :manager',{manager:user.id});
   return query;
  }
  /** The review queues: catch-up paperwork is handled from the Dispatchers page. */
@@ -157,7 +157,7 @@ export class ReviewService {
    if (dto.managerId === application.assignedManagerId) throw new BadRequestException('They are already the responsible manager.');
    const manager = await responsibleManager(em, dto.managerId);
    await moveApplication(em,{applicationId:id,invitationId:application.invitationId,fromId:application.assignedManagerId,toId:manager.id,actorId:user.id,reason:'CHANGED',note:dto.note||null});
-   return { responsibleManager: { id: manager.id, firstName: manager.firstName, lastName: manager.lastName }, canStillOpen: user.role === Role.SYSTEM_ADMIN };
+   return { responsibleManager: { id: manager.id, firstName: manager.firstName, lastName: manager.lastName }, canStillOpen: everyRecord(user.role) };
   });
  }
  /** People and other open applications sharing the applicant's verified email or submitted personal phone. */

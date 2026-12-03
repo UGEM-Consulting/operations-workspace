@@ -18,7 +18,7 @@ import { PaperScansService } from './paper-scans';
 import { StorageModule } from '../storage/storage.module';
 
 @Controller('dispatch')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER)
 class DispatchController {
  constructor(private readonly dispatch: DispatchService, private readonly list: MemberListService) {}
  // The dashboard's Dispatch row (section 44).
@@ -54,7 +54,7 @@ class DispatchController {
 }
 // Bringing back someone who left (section 41): what the dialogs show, Undo leaving and Rehire.
 @Controller('dispatch/members')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER)
 class BringBackController {
  constructor(private readonly bringBack: BringBackService) {}
  @Get(':id/bring-back') options(@Param('id', ParseUUIDPipe) id: string) { return this.bringBack.options(id); }
@@ -63,7 +63,7 @@ class BringBackController {
 }
 // Leave (section 35) and an administrator's corrections (section 36). Who may correct is checked in the service.
 @Controller('dispatch/members')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER)
 class LeaveController {
  constructor(private readonly leaves: LeaveService, private readonly details: MemberDetailsService) {}
  @Post(':id/on-leave') put(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: LeaveDto) { return this.leaves.put(req.currentUser, id, dto); }
@@ -79,7 +79,7 @@ class LeaveController {
 }
 // Cleared drivers: dispatch managers and administrators assign any of them to an MC and a dispatcher.
 @Controller('dispatch')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER)
 class ExistingDispatchersController {
  constructor(private readonly existing: ExistingDispatchersService) {}
  @Get('existing/options') options() { return this.existing.options(); }
@@ -98,7 +98,7 @@ class ExistingDispatchersController {
 }
 // Scans of an NDA or SOP signed on paper (section 38): added by any dispatch manager or administrator, opened as private files.
 @Controller('dispatch/members')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER)
 class PaperScansController {
  constructor(private readonly scans: PaperScansService) {}
  @Post(':id/paper-scans') add(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PaperScanDto) { return this.scans.upload(req.currentUser, id, dto); }
@@ -109,7 +109,7 @@ class PaperScansController {
  }
 }
 @Controller('dispatch/drivers')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER)
 class DispatchDriversController {
  constructor(private readonly drivers: DriverAssignmentsService) {}
  @Get() list() { return this.drivers.drivers(null); }
@@ -118,7 +118,7 @@ class DispatchDriversController {
 }
 // Promotion decisions for dispatch managers and administrators.
 @Controller('dispatch/promotions')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER)
 class PromotionsController {
  constructor(private readonly promotions: PromotionsService) {}
  @Get() list(@Query() query: PromotionQueryDto) { return this.promotions.list(query.status); }

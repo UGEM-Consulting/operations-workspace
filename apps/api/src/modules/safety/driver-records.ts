@@ -6,11 +6,11 @@ import { DataSource, EntityManager, IsNull, Not, QueryFailedError } from 'typeor
 import { Role, User } from '../users/user.entity';
 import { CLOSED_STATUSES, Driver, DriverEvent, DriverEventType, DriverLink, DriverOwner, type RenewalKind } from './safety.entity';
 
-export const SAFETY_ROLES = [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF];
+export const SAFETY_ROLES = [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER];
 /** Who may add leads, change any driver, screen, withdraw and assign owners. Safety staff change only drivers they own. */
-export const SCREENERS = [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD];
+export const SCREENERS = [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.GENERAL_MANAGER];
 /** Who decides on a screened driver: the Safety manager (and administrators). */
-export const DECIDERS = [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER];
+export const DECIDERS = [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.GENERAL_MANAGER];
 export const STALE = 'Someone else changed this driver. Reload and try again.';
 // Unique indexes, turned into messages a person can act on.
 const DUPLICATES: Record<string, string> = {

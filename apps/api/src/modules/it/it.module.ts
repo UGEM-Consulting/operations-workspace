@@ -10,8 +10,8 @@ import { UpdatesModule } from '../updates/updates.module';
 @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST)
 class ItController {
  constructor(private readonly service:ItService){}
- @Get() queue(@Req() req:AuthRequest,@Query() input:ItQueueDto){return this.service.queue(req.currentUser,input);}
- @Get(':id') get(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.service.get(req.currentUser,id);}
+ @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST,Role.GENERAL_MANAGER) @Get() queue(@Req() req:AuthRequest,@Query() input:ItQueueDto){return this.service.queue(req.currentUser,input);}
+ @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST,Role.GENERAL_MANAGER) @Get(':id') get(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.service.get(req.currentUser,id);}
  @Patch(':id/contact') contact(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Body() input:ItContactDto){return this.service.contact(req.currentUser,id,input);}
  // Section 48: the load board seats IT set them up on, from Approved business software.
  @Post(':id/seats') seats(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Body() input:SetupSeatsDto){return this.service.setupSeats(req.currentUser,id,input);}
@@ -21,13 +21,13 @@ class ItController {
 @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST)
 class ItTasksController {
  constructor(private readonly service:ItService){}
- @Get() list(@Req() req:AuthRequest,@Query() input:ItTasksDto){return this.service.tasks(req.currentUser,input);}
+ @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST,Role.GENERAL_MANAGER) @Get() list(@Req() req:AuthRequest,@Query() input:ItTasksDto){return this.service.tasks(req.currentUser,input);}
 }
 @Controller('it/removals')
 @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST)
 class ItRemovalController {
  constructor(private readonly service:ItService){}
- @Get(':id') get(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.service.getRemoval(req.currentUser,id);}
+ @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST,Role.GENERAL_MANAGER) @Get(':id') get(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.service.getRemoval(req.currentUser,id);}
  @Patch(':id/tasks/:key') task(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Param('key') key:string,@Body() input:RemovalTaskDto){return this.service.removalTask(req.currentUser,id,key,input);}
 }
 // Leave (section 35): suspending accounts while someone is away, and restoring them when they're back.
@@ -35,7 +35,7 @@ class ItRemovalController {
 @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST)
 class ItLeaveController {
  constructor(private readonly service:ItService){}
- @Get(':id') get(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.service.getLeave(req.currentUser,id);}
+ @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST,Role.GENERAL_MANAGER) @Get(':id') get(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.service.getLeave(req.currentUser,id);}
  @Patch(':id/tasks/:key') task(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Param('key') key:string,@Body() input:TaskUpdateDto){return this.service.leaveTask(req.currentUser,id,key,input);}
 }
 // A team lead's sign-in: IT or an administrator creates it with the company email, turns it back on or turns it off.
@@ -46,7 +46,7 @@ class ItSignInsController {
  @Post(':id') complete(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Body() input:SignInDto){return this.service.complete(req.currentUser,id,input);}
 }
 @Controller('notifications')
-@Roles(Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERAL_MANAGER)
 class NotificationController {
  constructor(private readonly service:ItService){}
  @Get() list(@Req() req:AuthRequest){return this.service.notifications(req.currentUser);}

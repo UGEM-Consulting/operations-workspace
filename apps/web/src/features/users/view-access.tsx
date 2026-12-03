@@ -18,7 +18,7 @@ const FILES: Record<ViewDepartment, { label: string; description: string }> = {
 };
 
 export function ViewAccessFields({ role, choice, onChange, name, mfaEnabled }: { role: string; choice: ViewChoice; onChange: (choice: ViewChoice) => void; name?: string; mfaEnabled?: boolean }) {
-  if (role === 'SYSTEM_ADMIN') return null;
+  if (role === 'SYSTEM_ADMIN' || role === 'GENERAL_MANAGER') return null;
   const viewer = role === 'VIEWER', any = viewer || chosenGrants(role, choice).length > 0;
   const set = (department: ViewDepartment, next: Partial<{ on: boolean; files: boolean }>) => {
     const merged = { ...choice[department], ...next };

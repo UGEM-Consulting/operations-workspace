@@ -21,7 +21,7 @@ export function WorkspaceShell({ identity, counts, collapsed = false, children }
 }
 const subscribeNothing = () => () => undefined;
 // The top bar's search (SearchEverywhereScreen): for those it finds something for. The API applies each page's own rules; this only hides an empty box.
-const SEARCHERS = ['SYSTEM_ADMIN', 'DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'];
+const SEARCHERS = ['SYSTEM_ADMIN', 'DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF', 'GENERAL_MANAGER'];
 function TopSearch() {
   const [query, setQuery] = useState('');
   return <SearchSuggest source="everywhere" label="Search people, drivers, teams…" value={query} onChange={setQuery} shortcut iconOnPhone className="sm:w-72" />;

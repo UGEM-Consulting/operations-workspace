@@ -22,9 +22,9 @@ import { PageHeader } from '@/components/workspace-ui';
 import { PasswordReadyDialog, type ReadyPassword } from './password-ready-dialog';
 import { ViewAccessFields } from './view-access';
 import { chosenGrants, viewChoice, viewLabel, type ViewChoice, type ViewGrant } from './view-grants';
-const roles = ['SYSTEM_ADMIN', 'DISPATCHER_MANAGER', 'IT_SPECIALIST', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF', 'VIEWER'];
+const roles = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER', 'IT_SPECIALIST', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF', 'VIEWER'];
 // Roles that can be responsible for invitations and applications; losing them (or the account) hands those records over.
-const RESPONSIBLE = ['DISPATCHER_MANAGER', 'SYSTEM_ADMIN'];
+const RESPONSIBLE = ['DISPATCHER_MANAGER', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'];
 interface OpenRecords { invitations: number; applications: number; changes: number; itSetup: number; removals?: number; leave?: number; total: number }
 // viewAccess: the departments they may also read (section 39); an older API sends none.
 type ManagedUser = StaffUser & { mustChangePassword?: boolean; memberId?: string | null; viewAccess?: ViewGrant[] };
@@ -162,6 +162,13 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
         {role === 'TEAM_LEAD' && <Select label="Team lead’s dispatcher record" name="memberId" value={leadId} onChange={event => setLeadId(event.target.value)} required placeholder="Choose a dispatcher" width="full"
           options={leads.map(lead => ({ value: lead.id, label: lead.team ? `${lead.name} · leads ${lead.team}` : `${lead.name} · leads no team yet` }))}
           hint="They see and act only for the team this dispatcher leads. Changing it ends their sessions." />}
+        {/* Section 51: GmRoleScreen. */}
+        {role === 'GENERAL_MANAGER' && <Alert tone="info" title="What a GM can do"><ul className="list-disc space-y-1 pl-5">
+          <li>Everything in Onboarding, Dispatch and Safety, for every record: what a dispatch manager and the Safety Director do.</li>
+          <li>Drug and alcohol test results, as the designated employer representative, and full SSNs. Each view is recorded.</li>
+          <li>Read IT tasks; Lists and Telegram groups.</li>
+          <li>Not staff accounts, Settings or the deleting switch in Keeping records.</li></ul></Alert>}
+        {role === 'GENERAL_MANAGER' && editing?.role === 'SYSTEM_ADMIN' && <Alert tone="warning" title={`${editing.firstName} stops being an administrator`}><p>Their sessions end and they sign in again. Two-step verification stays required; as a GM they may also use emailed codes and trust a device.</p></Alert>}
         {(viewsKnown || role === 'VIEWER') && <ViewAccessFields role={role} choice={views} onChange={setViews} name={editing?.firstName} mfaEnabled={editing?.mfaEnabled} />}
         {!editing && <p className="text-[13px] leading-5 text-muted-foreground">We’ll create a first password for you to send them. They replace it with their own when they first sign in.</p>}
         {editing && (editing.id === currentUserId

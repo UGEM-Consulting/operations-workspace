@@ -117,7 +117,7 @@ export default async function Page({params}:{params:Promise<{id:string}>}) {
   <PageHeader title={name} badge={<span className="flex flex-wrap gap-2"><StatusBadge status={app.status}/>{(data.member??data.invitation).position==='SUPPORT'&&<Badge label={supportName(data.member??data.invitation)} tone="info"/>}</span>}
    meta={[<span key="ref" className="font-mono">{app.id}</span>,app.submittedAt?<>Last submitted <LocalTime iso={app.submittedAt}/></>:'Not submitted yet',...(responsible?[`Responsible manager: ${responsible}${yours?' (you)':''}`]:[])]}
    action={<span className="flex flex-wrap items-center gap-2"><CopyButton text={app.id} label="Copy reference"/>
-    {data.managerOptions&&responsible&&<ChangeManager id={id} current={responsible} options={data.managerOptions} admin={identity.user.role==='SYSTEM_ADMIN'}/>}</span>}/>
+    {data.managerOptions&&responsible&&<ChangeManager id={id} current={responsible} options={data.managerOptions} admin={['SYSTEM_ADMIN','GENERAL_MANAGER'].includes(identity.user.role)}/>}</span>}/>
   <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
    <Tabs label="Application sections" items={[{key:'overview',label:'Overview'},{key:'documents',label:'Documents',count:data.documents.required?data.documents.items.length:undefined},
     ...(changes>0?[{key:'changes',label:'What changed',count:changes}]:[]),{key:'history',label:'History'}]}

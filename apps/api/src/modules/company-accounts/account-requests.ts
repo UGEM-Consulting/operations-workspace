@@ -81,6 +81,7 @@ async function openRequest(em: EntityManager, actorId: string, input: Pick<ItAcc
 export class AccountRequestsService {
  constructor(private readonly db: DataSource, private readonly config: ConfigService) {}
  private get fictionalOnly() { return !(this.config.get('NODE_ENV') === 'production' || this.config.get('DEPLOYMENT_PURPOSE') === 'production'); }
+ private allowRead(user: User) { if (user.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN, Role.IT_SPECIALIST, Role.GENERAL_MANAGER].includes(user.role)) throw new ForbiddenException(); }
  private allowIt(user: User) { if (user.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN, Role.IT_SPECIALIST].includes(user.role)) throw new ForbiddenException(); }
 
  /** Close one account at another company (CloseCompanyAccountScreen). Refused while a load board seat still signs in with it. */
@@ -103,7 +104,7 @@ export class AccountRequestsService {
  }
 
  async detail(user: User, id: string) {
-  this.allowIt(user);
+  this.allowRead(user);
   return this.view(this.db.manager, id);
  }
  private async view(em: EntityManager, id: string) {
