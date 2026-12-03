@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, IsNull } from 'typeorm';
-import { Role, type User } from '../users/user.entity';
+import { Role, type User, everyRecord } from '../users/user.entity';
 import { ApplicationSubmission, DispatcherApplication, Invitation } from '../onboarding/entities';
 import { ItLeaveActivity, ItLeaveRequest, ItOnboardingActivity, ItOnboardingRequest, ItRemovalActivity, ItRemovalRequest } from '../it/it.entity';
 import { alreadyHere } from '../onboarding/already-here';
@@ -96,7 +96,7 @@ export class MemberDetailsService {
   * came through onboarding or were added by hand. Locks as correct() does: their IT setups, then the member.
   */
  async changeName(user: User, id: string, dto: ChangeNameDto) {
-  if (user.role !== Role.SYSTEM_ADMIN && user.role !== Role.DISPATCHER_MANAGER) throw new ForbiddenException('Only dispatch managers and administrators change a name.');
+  if (!everyRecord(user.role) && user.role !== Role.DISPATCHER_MANAGER) throw new ForbiddenException('Only dispatch managers, GMs and administrators change a name.');
   if (dto.mcId && dto.companyName) throw new BadRequestException('Choose one place where the old name was used.');
   return this.db.transaction(async em => {
    await lockForRename(em);

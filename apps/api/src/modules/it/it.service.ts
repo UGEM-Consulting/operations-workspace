@@ -91,9 +91,10 @@ async function setupMemberId(em:EntityManager,request:ItOnboardingRequest):Promi
 @Injectable()
 export class ItService {
  constructor(private readonly db:DataSource,private readonly alerts:NotificationsService,private readonly config:ConfigService){}
+ private allowRead(user:User){if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.IT_SPECIALIST,Role.GENERAL_MANAGER].includes(user.role))throw new ForbiddenException();}
  private allowIt(user:User){if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.IT_SPECIALIST].includes(user.role))throw new ForbiddenException();}
  async queue(user:User,input:ItQueueDto){
-  this.allowIt(user);
+  this.allowRead(user);
   const query=this.db.getRepository(ItOnboardingRequest).createQueryBuilder('r')
    .innerJoin(DispatcherApplication,'a','a.id=r.applicationId AND a.status = :approved',{approved:'APPROVED'})
    .innerJoin(ApplicationReview,'v',"v.id=r.approvalId AND v.applicationId=r.applicationId AND v.decisionType='APPROVE'").where('r.cancelledAt IS NULL');
@@ -135,7 +136,7 @@ export class ItService {
   * recently updated, with scheduled removals last. Counts for each view and the stat cards cover every task.
   */
  async tasks(user:User,input:ItTasksDto){
-  this.allowIt(user);
+  this.allowRead(user);
   const search=input.search?'%'+input.search.replace(/[\\%_]/g,'\\$&')+'%':'';
   const today=usDay('latest');
   const taskSql=taskRows(input.signIns==='1',input.leave==='1',input.accounts==='1',input.seats==='1');
@@ -168,7 +169,7 @@ export class ItService {
    return this.detail(em,request);
   });
  }
- async get(user:User,id:string){this.allowIt(user);const request=await this.db.getRepository(ItOnboardingRequest).findOneBy({id});if(!request)throw new NotFoundException();await approvedApplication(this.db.manager,request);return this.detail(this.db.manager,request);}
+ async get(user:User,id:string){this.allowRead(user);const request=await this.db.getRepository(ItOnboardingRequest).findOneBy({id});if(!request)throw new NotFoundException();await approvedApplication(this.db.manager,request);return this.detail(this.db.manager,request);}
  private async locked(em:EntityManager,id:string,version:number){
   const request=await em.getRepository(ItOnboardingRequest).findOne({where:{id},lock:{mode:'pessimistic_write'}});
   if(!request)throw new NotFoundException();await approvedApplication(em,request);
@@ -271,7 +272,7 @@ export class ItService {
  }
   /** Open setups and removals waiting for IT (the sidebar count); same approved-application checks as the queue. */
  async openCount(user:User){
-  this.allowIt(user);
+  this.allowRead(user);
   const setups=await this.db.getRepository(ItOnboardingRequest).createQueryBuilder('r')
    .leftJoin(DispatcherApplication,'a','a.id=r.applicationId AND a.status = :approved',{approved:'APPROVED'})
    .leftJoin(ApplicationReview,'v',"v.id=r.approvalId AND v.applicationId=r.applicationId AND v.decisionType='APPROVE'")
@@ -299,7 +300,7 @@ export class ItService {
    tasks:REMOVAL_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:template.description,optional:!!template.optional}]:[];}),activity};
  }
  async getRemoval(user:User,id:string){
-  this.allowIt(user);const removal=await this.db.getRepository(ItRemovalRequest).findOneBy({id});if(!removal)throw new NotFoundException();
+  this.allowRead(user);const removal=await this.db.getRepository(ItRemovalRequest).findOneBy({id});if(!removal)throw new NotFoundException();
   return this.removalDetail(this.db.manager,removal);
  }
  async removalTask(user:User,id:string,key:string,input:RemovalTaskDto){
@@ -365,7 +366,7 @@ export class ItService {
  /** Suspending waits for the first day away: IT plans before then, but nothing is suspended while they're still working. */
  private leaveScheduled(request:Pick<ItLeaveRequest,'kind'|'dueOn'|'completedAt'>){return request.kind==='SUSPEND'&&!request.completedAt&&request.dueOn>usDay('latest');}
  async getLeave(user:User,id:string){
-  this.allowIt(user);const request=await this.db.getRepository(ItLeaveRequest).findOneBy({id});if(!request)throw new NotFoundException();
+  this.allowRead(user);const request=await this.db.getRepository(ItLeaveRequest).findOneBy({id});if(!request)throw new NotFoundException();
   return this.leaveDetail(this.db.manager,request);
  }
  async leaveTask(user:User,id:string,key:string,input:TaskUpdateDto){
@@ -404,11 +405,11 @@ export class ItService {
   });
  }
  async unreadCount(user:User){
-  if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER].includes(user.role))throw new ForbiddenException();
+  if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERAL_MANAGER].includes(user.role))throw new ForbiddenException();
   return this.db.getRepository(PortalNotification).countBy({recipientId:user.id,readAt:IsNull()});
  }
  async notifications(user:User){
-  if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER].includes(user.role))throw new ForbiddenException();
+  if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERAL_MANAGER].includes(user.role))throw new ForbiddenException();
   // A setup notice belongs to the request's current manager; a removal notice to whoever marked the dispatcher as left.
   const result=await this.db.getRepository(PortalNotification).createQueryBuilder('n')
    .leftJoin(ItOnboardingRequest,'r','r.id=n.requestId').leftJoin(ItRemovalRequest,'m','m.id=n.removalId').leftJoin(ItLeaveRequest,'l','l.id=n.leaveRequestId').leftJoin(ItAccountRequest,'q','q.id=n.accountRequestId')
@@ -422,14 +423,14 @@ export class ItService {
   return {items:result.entities.map((notification,index)=>({...notification,applicationId:result.raw[index].applicationId as string|null,memberId:result.raw[index].memberId as string|null,displayName:result.raw[index].displayName as string|null,seat:result.raw[index].seatStatus?{status:result.raw[index].seatStatus as string,kind:result.raw[index].seatKind as string}:null})),unread};
  }
  async readNotification(user:User,id:string){
-  if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER].includes(user.role))throw new ForbiddenException();
+  if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERAL_MANAGER].includes(user.role))throw new ForbiddenException();
   await onboardingLimit(this.db,'notification-read:'+user.id,60,60);
   const notification=await this.db.getRepository(PortalNotification).findOneBy({id,recipientId:user.id});if(!notification)throw new NotFoundException();
   if(!notification.readAt)await this.db.getRepository(PortalNotification).update(id,{readAt:new Date()});return {read:true};
  }
  /** Mark all as read (section 44): only the person's own unread notices; nothing else changes. Says how many. */
  async readAllNotifications(user:User){
-  if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER].includes(user.role))throw new ForbiddenException();
+  if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERAL_MANAGER].includes(user.role))throw new ForbiddenException();
   await onboardingLimit(this.db,'notification-read-all:'+user.id,20,60);
   const result=await this.db.getRepository(PortalNotification).update({recipientId:user.id,readAt:IsNull()},{readAt:new Date()});
   return {marked:result.affected??0};

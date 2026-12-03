@@ -21,7 +21,7 @@ export class MemberPhoto {
  @Column('timestamptz', { nullable: true }) replacedAt!: Date | null;
  @CreateDateColumn({ type: 'timestamptz' }) createdAt!: Date;
 }
-const STAFF = [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.IT_SPECIALIST, Role.TEAM_LEAD, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF];
+const STAFF = [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.IT_SPECIALIST, Role.TEAM_LEAD, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER];
 
 /**
  * Photos of dispatchers, supports and updaters for every staff role (section 33, the user's choice "for now", confirmed after
@@ -40,7 +40,7 @@ export class MemberPhotosService {
   */
  private async sees(em: Pick<EntityManager, 'query'>, user: User, memberId: string, kind: MemberPhotoKind) {
   if (user.status !== UserStatus.ACTIVE || !STAFF.includes(user.role)) return false;
-  if ([Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.IT_SPECIALIST].includes(user.role)) return true;
+  if ([Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.IT_SPECIALIST, Role.GENERAL_MANAGER].includes(user.role)) return true;
   const view = (await viewGrants(em, user)).find(grant => grant.department === 'DISPATCH');
   if (view && (kind === 'PROFILE' || view.withFiles)) return true;
   if (user.role === Role.TEAM_LEAD) {

@@ -19,7 +19,7 @@ class TakeBackDto {
 
 /** Announcements to team groups (section 37). Managers and administrators for every team; a team lead for the teams they lead (checked in the service). */
 @Controller('announcements')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.TEAM_LEAD)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER, Role.TEAM_LEAD)
 class AnnouncementsController {
  constructor(private readonly announcements: AnnouncementsService) {}
  @Get() list(@Req() req: AuthRequest) { return this.announcements.list(req.currentUser); }

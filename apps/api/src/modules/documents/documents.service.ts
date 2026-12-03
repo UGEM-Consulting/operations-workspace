@@ -24,7 +24,7 @@ const PHOTO_ITEMS: Record<PhotoKind,DocumentItem> = {SELFIE:'selfiePhoto',ID_SEL
 export class DocumentsService {
  constructor(private readonly db: DataSource, private readonly storage: StorageService, private readonly onboarding: OnboardingService) {}
  private requireStorage() { if (!this.storage.enabled) throw new ServiceUnavailableException('Document storage is not configured.'); }
- private staff(user: User) { if (user.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER].includes(user.role)) throw new ForbiddenException(); }
+ private staff(user: User) { if (user.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERAL_MANAGER].includes(user.role)) throw new ForbiddenException(); }
  private applicantId(req: Request) { if (!req.session?.applicantApplicationId) throw new UnauthorizedException('Please verify your access again.'); return req.session.applicantApplicationId; }
 
  // Company documents: published by managers and administrators, company-wide, immutable versions.
@@ -205,7 +205,8 @@ export class DocumentsService {
  }
  /** IT sees only the profile photo (plain selfie) of an approved request, never the ID selfie. */
  async itPhoto(user: User, requestId: string): Promise<FileResult> {
-  if (user.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN,Role.IT_SPECIALIST].includes(user.role)) throw new ForbiddenException();
+  // The GM reads IT checklists too (section 51).
+  if (user.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN,Role.IT_SPECIALIST,Role.GENERAL_MANAGER].includes(user.role)) throw new ForbiddenException();
   const request = await this.db.getRepository(ItOnboardingRequest).findOneBy({id:requestId}); if (!request) throw new NotFoundException();
   // The same approval relationship as every other IT access: the request's APPROVE review for this application.
   const application = await approvedApplication(this.db.manager,request);

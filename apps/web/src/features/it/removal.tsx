@@ -43,7 +43,7 @@ const PLANNING:readonly TaskOutcome[]=['PENDING','IN_PROGRESS','BLOCKED'];
  * archive, suspend or delete) and the RingCentral task what was turned off (section 40); finishing the last task tells the
  * manager who recorded it.
  */
-export function ItRemoval({initial}:{initial:RemovalDetail}){
+export function ItRemoval({initial,readOnly=false}:{initial:RemovalDetail;readOnly?:boolean}){
  const toast=useToast();
  const router=useRouter();
  const [data,setData]=useState(initial),[pending,setPending]=useState<'refresh'|'task'|null>(null);
@@ -96,7 +96,7 @@ export function ItRemoval({initial}:{initial:RemovalDetail}){
  const toChecklist=(task:ItTask):ChecklistItem=>({id:task.key,title:task.label,optional:task.optional,status:task.status,note:task.notes||undefined,
   description:taskText(task),
   meta:task.status!=='PENDING'&&<>Updated <LocalTime iso={task.updatedAt}/></>,
-  action:!closed&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>{scheduled?'Add note':'Update'}<span className="sr-only">: {task.label}</span></Button>});
+  action:!closed&&!readOnly&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>{scheduled?'Add note':'Update'}<span className="sr-only">: {task.label}</span></Button>});
  const ringCentral=tasks.filter(task=>task.key==='RINGCENTRAL'),before=tasks.filter(task=>['GOOGLE_WORKSPACE','DISPATCH_GROUP'].includes(task.key)),after=tasks.filter(task=>!['GOOGLE_WORKSPACE','DISPATCH_GROUP','RINGCENTRAL'].includes(task.key));
  // Who marked them as left stays the same when the manager's records are handed over; an older API sends only the manager.
  const recordedBy=request.recordedByName??request.managerName;

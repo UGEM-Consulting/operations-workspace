@@ -13,7 +13,7 @@ import { CompanyAccountsService } from './company-accounts.service';
 class CompanyAccountsController {
  constructor(private readonly accounts: CompanyAccountsService, private readonly requests: AccountRequestsService) {}
  // Asking IT to close one (CloseCompanyAccountScreen) is for dispatch managers and administrators.
- @Post(':id/close') @Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER) close(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CloseCompanyAccountDto) { return this.requests.askToClose(req.currentUser, id, dto); }
+ @Post(':id/close') @Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER) close(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CloseCompanyAccountDto) { return this.requests.askToClose(req.currentUser, id, dto); }
  @Post() add(@Req() req: AuthRequest, @Body() dto: AddCompanyAccountDto) { return this.accounts.add(req.currentUser, dto); }
  @Patch(':id') update(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateCompanyAccountDto) { return this.accounts.update(req.currentUser, id, dto); }
 }
@@ -22,7 +22,7 @@ class CompanyAccountsController {
 @Roles(Role.SYSTEM_ADMIN, Role.IT_SPECIALIST)
 class AccountRequestsController {
  constructor(private readonly requests: AccountRequestsService) {}
- @Get(':id') detail(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.requests.detail(req.currentUser, id); }
+ @Roles(Role.SYSTEM_ADMIN, Role.IT_SPECIALIST, Role.GENERAL_MANAGER) @Get(':id') detail(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.requests.detail(req.currentUser, id); }
  @Patch(':id/contact') contact(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AccountContactDto) { return this.requests.contact(req.currentUser, id, dto); }
  @Patch(':id/tasks/:key') task(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('key') key: string, @Body() dto: AccountTaskDto) { return this.requests.task(req.currentUser, id, key, dto); }
 }

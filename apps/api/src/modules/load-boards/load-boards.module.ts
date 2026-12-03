@@ -13,8 +13,8 @@ const KEEPERS = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST];
 @Roles(...KEEPERS)
 class LoadBoardsController {
  constructor(private readonly loadBoards: LoadBoardsService) {}
- @Get('lists/load-board-accounts') @Roles(...KEEPERS, Role.DISPATCHER_MANAGER) accounts(@Query() query: AccountQueryDto) { return this.loadBoards.accounts(query.status); }
- @Get('lists/load-board-accounts/:id') @Roles(...KEEPERS, Role.DISPATCHER_MANAGER) account(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.loadBoards.account(id, req.currentUser); }
+ @Get('lists/load-board-accounts') @Roles(...KEEPERS, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER) accounts(@Query() query: AccountQueryDto) { return this.loadBoards.accounts(query.status); }
+ @Get('lists/load-board-accounts/:id') @Roles(...KEEPERS, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER) account(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.loadBoards.account(id, req.currentUser); }
  @Post('lists/load-board-accounts') createAccount(@Req() req: AuthRequest, @Body() dto: CreateAccountDto) { return this.loadBoards.createAccount(req.currentUser, dto); }
  @Patch('lists/load-board-accounts/:id') updateAccount(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAccountDto) { return this.loadBoards.updateAccount(req.currentUser, id, dto); }
  @Get('load-board-seats/people') people() { return this.loadBoards.people(); }
@@ -23,7 +23,7 @@ class LoadBoardsController {
 }
 // Seat requests (section 48): dispatch managers and administrators ask and decide; IT and administrators do them. Each service method checks the role again.
 @Controller('load-board-requests')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.IT_SPECIALIST)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.IT_SPECIALIST, Role.GENERAL_MANAGER)
 class SeatRequestsController {
  constructor(private readonly requests: SeatRequestsService) {}
  @Post() request(@Req() req: AuthRequest, @Body() dto: RequestSeatDto) { return this.requests.request(req.currentUser, dto); }

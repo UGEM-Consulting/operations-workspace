@@ -7,7 +7,7 @@ import { SavedSignatureSettings, type SavedSignature } from '@/features/auth/sav
 import { TrustedDevices } from '@/features/auth/trusted-devices';
 export const metadata = { title: 'Account security' };
 // Managers and administrators countersign NDAs during approval, so they can keep a saved signature.
-const APPROVERS = ['SYSTEM_ADMIN', 'DISPATCHER_MANAGER'];
+const APPROVERS = ['SYSTEM_ADMIN', 'DISPATCHER_MANAGER', 'GENERAL_MANAGER'];
 export default async function AccountSecurityPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const identity = await requirePage('security');
   const approver = APPROVERS.includes(identity.user.role);

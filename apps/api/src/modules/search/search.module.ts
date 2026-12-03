@@ -8,7 +8,7 @@ import { DispatchModule } from '../dispatch/dispatch.module';
 import { escapeLike, MemberListService, searchTerms } from '../dispatch/member-list';
 import { OnboardingModule } from '../onboarding/onboarding.module';
 import { ReviewService } from '../onboarding/review.service';
-import { Role, type User } from '../users/user.entity';
+import { Role, type User, everyRecord } from '../users/user.entity';
 
 class SearchQueryDto { @IsString() @MaxLength(100) q!: string }
 type Tone = 'success' | 'info' | 'warning' | 'neutral' | 'danger';
@@ -36,7 +36,7 @@ export class SearchService {
  constructor(private readonly db: DataSource, private readonly members: MemberListService, private readonly reviews: ReviewService) {}
 
  async search(user: User, q: string): Promise<{ groups: SearchGroup[] }> {
-  const dispatch = user.role === Role.SYSTEM_ADMIN || user.role === Role.DISPATCHER_MANAGER, safety = user.role === Role.SYSTEM_ADMIN || SAFETY.includes(user.role);
+  const dispatch = everyRecord(user.role) || user.role === Role.DISPATCHER_MANAGER, safety = everyRecord(user.role) || SAFETY.includes(user.role);
   // View-only access (section 39): a department read only, linked to its view-only pages and searched by work details only.
   const grants = dispatch && safety ? [] : await viewGrants(this.db, user);
   const dispatchView = !dispatch && grants.some(grant => grant.department === 'DISPATCH'), safetyView = !safety && grants.some(grant => grant.department === 'SAFETY');
