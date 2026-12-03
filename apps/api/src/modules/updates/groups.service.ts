@@ -5,8 +5,8 @@ import { DataSource } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import type { User } from '../users/user.entity';
-import { ALERT_ROUTES, codeHash, groupButton, groupLine, ONBOARDING_KINDS, PURPOSE_NAMES, type GroupAlertKind, type GroupPurpose, type OnboardingKind, type SendTo } from './groups';
-import { onboardingLines } from './onboarding-group';
+import { ALERT_ROUTES, codeHash, groupButton, groupLine, ONBOARDING_KINDS, PURPOSE_NAMES, type GroupAlertKind, type GroupPurpose, type SendTo } from './groups';
+import { onboardingMessage, type GroupMessage } from './onboarding-group';
 import { TELEGRAM_FINAL, TelegramClient, TelegramError } from './telegram.client';
 import { DELIVERY_RETRY, UpdatesService } from './updates.service';
 
@@ -75,7 +75,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
     await onboardingLimit(this.db, `telegram-group-test:${user.id}`, 10, 3600);
     const [group]: { chatId: string; purpose: GroupPurpose }[] = await this.db.query(`SELECT "chatId", purpose FROM telegram_groups WHERE id = $1 AND "unlinkedAt" IS NULL`, [id]);
     if (!group) throw new NotFoundException('This group is no longer linked.');
-    const result = await this.deliver(id, group.chatId, 'Test message from UGEM Workspace. This group is linked; alerts arrive here as the Telegram page in Admin says.', null);
+    const result = await this.deliver(id, group.chatId, { text: 'Test message from UGEM Workspace. This group is linked; alerts arrive here as the Telegram page in Admin says.', html: false, keyboard: [] });
     if (result !== true) throw new ConflictException(result === 'FORBIDDEN' ? 'The bot can’t post in this group any more. Add it back, or unlink the group and link it again.' : 'Telegram could not be reached. Try again in a minute.');
     return this.view();
   }
@@ -106,7 +106,13 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
       for (const groupId of new Set(claimed.map(row => row.groupId))) {
         const mine = claimed.filter(row => row.groupId === groupId);
         const [group]: { chatId: string; unlinkedAt: Date | null; lostAt: Date | null }[] = await this.db.query(`SELECT "chatId", "unlinkedAt", "lostAt" FROM telegram_groups WHERE id = $1`, [groupId]);
-        const result = !group || group.unlinkedAt || group.lostAt ? 'UNLINKED' : await this.deliver(groupId, group.chatId, await this.text(mine), mine[0].kind);
+        const message = !group || group.unlinkedAt || group.lostAt ? null : await this.message(mine);
+        // Every onboarding update in it stopped being true (a leaving cancelled or undone before it went): nothing is sent.
+        if (group && !group.unlinkedAt && !group.lostAt && !message) {
+          for (const row of mine) await this.db.query(`UPDATE telegram_group_deliveries SET status = 'SKIPPED', "failureCode" = 'NO_LONGER_TRUE' WHERE id = $1 AND status = 'SENDING' AND attempts = $2`, [row.id, row.attempts]);
+          continue;
+        }
+        const result = message ? await this.deliver(groupId, group.chatId, message) : 'UNLINKED';
         if (result !== true) this.logger.warn(`Telegram group alert failed: ${result}`);
         const final = result === true || result === 'UNLINKED' || TELEGRAM_FINAL.has(result);
         for (const row of mine) await this.db.query(`UPDATE telegram_group_deliveries SET status = $2::varchar, "failureCode" = $3, "sentAt" = CASE WHEN $2::varchar = 'SENT' THEN now() ELSE NULL END WHERE id = $1 AND status = 'SENDING' AND attempts = $4`,
@@ -115,26 +121,26 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
     } catch { this.logger.warn('Telegram group alerts: the run failed'); }
     finally { this.sending = false; }
   }
-  /** One message: a line per kind with how many arrived, in the order they came. */
-  private async text(rows: Claimed[]) {
+  /**
+   * One message. The onboarding and offboarding group gets its own (section 49: each person named, with a button each; one
+   * that can't be read is counted instead); a department's group gets a line per kind with how many arrived, in the order
+   * they came, and one button to its list.
+   */
+  private async message(rows: Claimed[]): Promise<GroupMessage | null> {
+    if (rows.every(row => (ONBOARDING_KINDS as readonly string[]).includes(row.kind))) return onboardingMessage(this.db, rows, this.origin());
     const kinds = [...new Set(rows.map(row => row.kind))], lines: string[] = [];
     for (const kind of kinds) {
-      const mine = rows.filter(row => row.kind === kind);
-      // The onboarding and offboarding group names each person (section 48); one that can't be read is counted instead.
-      if ((ONBOARDING_KINDS as readonly string[]).includes(kind)) {
-        const named = await onboardingLines(this.db, kind as OnboardingKind, mine.map(row => row.referenceId!).filter(Boolean));
-        lines.push(...named.filter((line): line is string => !!line));
-        const missing = mine.length - named.filter(Boolean).length;
-        if (missing > 0) lines.push(groupLine(kind, missing));
-      } else lines.push(kind === 'SAFETY_WEEKLY' && this.messages.has(kind) ? await this.messages.get(kind)!() : groupLine(kind, mine.length));
+      const count = rows.filter(row => row.kind === kind).length;
+      lines.push(kind === 'SAFETY_WEEKLY' && this.messages.has(kind) ? await this.messages.get(kind)!() : groupLine(kind, count));
     }
-    return `UGEM Workspace\n\n${lines.join('\n')}`;
+    const button = groupButton(rows[0].kind);
+    return { text: `UGEM Workspace\n\n${lines.join('\n')}`, html: false, keyboard: [[{ text: button.text, url: `${this.origin()}${button.path}` }]] };
   }
   /** Sends to a group; a bot that was removed marks the group as lost, so nothing more waits for it. */
-  private async deliver(groupId: string, chatId: string, text: string, kind: GroupAlertKind | null): Promise<true | string> {
-    const button = kind ? groupButton(kind) : null;
+  private async deliver(groupId: string, chatId: string, message: GroupMessage): Promise<true | string> {
     try {
-      await this.telegram.sendMessage(chatId, text, button ? { text: button.text, url: `${this.origin()}${button.path}` } : undefined);
+      if (message.html) await this.telegram.sendHtml(chatId, message.text, message.keyboard);
+      else await this.telegram.sendMessage(chatId, message.text, message.keyboard[0]?.[0]);
       await this.db.query(`UPDATE telegram_groups SET "lastMessageAt" = now() WHERE id = $1`, [groupId]);
       return true;
     } catch (error) {

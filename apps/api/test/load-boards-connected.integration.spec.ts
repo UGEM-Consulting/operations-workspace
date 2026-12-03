@@ -18,7 +18,7 @@ import { WorkspaceModule } from '../src/modules/workspace/workspace.module';
 import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { LoadBoardsModule } from '../src/modules/load-boards/load-boards.module';
 import { ListsModule } from '../src/modules/lists/lists.module';
-import { onboardingLines } from '../src/modules/updates/onboarding-group';
+import { onboardingMessage, onboardingUpdates, type OnboardingUpdate } from '../src/modules/updates/onboarding-group';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'manager' | 'it' | 'lead';
 type Row = Record<string, unknown>;
@@ -218,9 +218,27 @@ integration('Load boards connected (disposable PostgreSQL)', () => {
     await notice(lastDay);
     const rows = await db.query(`SELECT kind, "referenceId" FROM telegram_group_deliveries`);
     expect(rows).toEqual([{ kind: 'ONB_LEAVING', referenceId: riley }]);
-    const [line] = await onboardingLines(db, 'ONB_LEAVING', [riley]);
-    expect(line).toMatch(/^Leaving: Riley Fictional, Northwind Freight, last day [A-Z][a-z]{2} \d{1,2}\.$/);
-    expect(line).not.toContain('Moving away');
-    expect(await onboardingLines(db, 'ONB_SETUP_DONE', [riley, '00000000-0000-0000-0000-000000000000'])).toEqual(['IT setup done: Riley Fictional.', null]);
+    // Section 49: an icon, what happened, the name, and details read at send time; never the reason.
+    const [update] = await onboardingUpdates(db, 'ONB_LEAVING', [riley]) as OnboardingUpdate[];
+    expect(update).toMatchObject({ icon: '👋', what: 'Leaving', name: 'Riley Fictional', path: `/dispatch/dispatchers/${riley}` });
+    expect(update.details).toMatch(/^Dispatcher at Northwind Freight \(Red team\) · last day [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2} · by Fictional manager$/);
+    expect(update.details).not.toContain('Moving away');
+    // IT setup done lists only what IT set up: a seat recorded outside a setup isn't named, and never a sign-in.
+    const dat = await account('Northwind DAT', northwind);
+    await db.query(`INSERT INTO member_load_board_seats ("memberId", "accountId", "signInEmail", status, "startedAt") VALUES ($1, $2, 'riley@example.test', 'ACTIVE', now())`, [riley, dat]);
+    const [setup, gone] = await onboardingUpdates(db, 'ONB_SETUP_DONE', [riley, '00000000-0000-0000-0000-000000000000']);
+    expect((setup as OnboardingUpdate).details).toBe('Northwind Freight (Red team)');
+    expect(gone).toBeNull();
+    // One message: a bold header, bold names, a button per person; a record that can't be read is counted instead.
+    const message = (await onboardingMessage(db, [{ kind: 'ONB_LEAVING', referenceId: riley }, { kind: 'ONB_SETUP_DONE', referenceId: riley }, { kind: 'ONB_REMOVED', referenceId: '00000000-0000-0000-0000-000000000000' }], 'https://workspace.example.test'))!;
+    expect(message.html).toBe(true);
+    expect(message.text).toBe(`<b>Onboarding and offboarding</b>\n\n👋 Leaving: <b>Riley Fictional</b>\n${update.details}\n\n💻 IT setup done: <b>Riley Fictional</b>\nNorthwind Freight (Red team)\n\nAccess removed for 1 person.`);
+    expect(message.text).not.toContain('riley@example.test');
+    expect(message.keyboard).toEqual([[{ text: 'Riley Fictional', url: `https://workspace.example.test/dispatch/dispatchers/${riley}` }], [{ text: 'Open dispatchers', url: 'https://workspace.example.test/dispatch/dispatchers' }]]);
+    // A notice cancelled before the message went: the update is left out, and with nothing else there's no message.
+    const current = (await profile(riley)).version;
+    await agents.manager.post(`/api/dispatch/members/${riley}/cancel-notice`).set(headers).send({ version: current, reason: 'Staying after all.' }).expect(201);
+    expect(await onboardingUpdates(db, 'ONB_LEAVING', [riley])).toEqual([false]);
+    expect(await onboardingMessage(db, [{ kind: 'ONB_LEAVING', referenceId: riley }], 'https://workspace.example.test')).toBeNull();
   });
 });
