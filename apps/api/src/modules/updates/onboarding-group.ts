@@ -55,7 +55,8 @@ function removalWords(removal: NonNullable<MemberRow['removal']>) {
  const { profile } = removal, words: string[] = [];
  if (profile.companyEmail) {
   if (handedOver(profile, 'EMAIL')) words.push(`Google Workspace email kept for ${profile.shared?.handOverTo ?? 'someone staying'}`);
-  else words.push(`Google Workspace email ${removal.emailDone === 'ARCHIVED' ? 'archived' : removal.emailDone === 'DELETED' ? 'deleted' : 'suspended'}`);
+  // What IT recorded; a removal finished without a record (an older page during a deploy) says only that the step is done.
+  else words.push(removal.emailDone === 'ARCHIVED' ? 'Google Workspace email archived' : removal.emailDone === 'DELETED' ? 'Google Workspace email deleted' : removal.emailDone === 'SUSPENDED' ? 'Google Workspace email suspended' : 'Google Workspace email step done');
  }
  if (profile.ringCentralNumber) {
   if (handedOver(profile, 'RINGCENTRAL')) words.push(`RingCentral number handed over to ${profile.shared?.handOverTo ?? 'someone staying'}`);
@@ -68,8 +69,11 @@ function removalWords(removal: NonNullable<MemberRow['removal']>) {
  return words.length ? words.join(', ') : 'IT’s checklist done';
 }
 
-/** One update per id, as the person is recorded now; null when the record can't be read any more. */
-export async function onboardingUpdates(em: Query, kind: OnboardingKind, ids: string[]): Promise<(OnboardingUpdate | null)[]> {
+/**
+ * One update per id, as the person is recorded now: null when the record can't be read any more (counted instead), false
+ * when it is no longer true (a leaving cancelled or undone before the message went), which is left out.
+ */
+export async function onboardingUpdates(em: Query, kind: OnboardingKind, ids: string[]): Promise<(OnboardingUpdate | null | false)[]> {
  if (kind === 'ONB_REVIEW') {
   // An application: the name from its latest submitted revision (the American name when both parts are there), the position
   // the manager invited them for, and the manager responsible for it.
@@ -90,11 +94,10 @@ export async function onboardingUpdates(em: Query, kind: OnboardingKind, ids: st
    n."lastDay"::text AS "lastDay", nu."firstName" || ' ' || nu."lastName" AS "noticeBy",
    (SELECT u."firstName" || ' ' || u."lastName" FROM dispatch_events e JOIN users u ON u.id = e."actorId" WHERE e."memberId" = d.id AND e.event = 'MEMBER_LEFT' ORDER BY e."createdAt" DESC LIMIT 1) AS "leftBy",
    (SELECT u."firstName" || ' ' || u."lastName" FROM application_reviews r JOIN users u ON u.id = r."reviewerId" WHERE r."applicationId" = d."applicationId" AND r."decisionType" = 'APPROVE' ORDER BY r."createdAt" DESC LIMIT 1) AS "approvedBy",
-   (SELECT json_build_object('email', s."companyEmail" IS NOT NULL, 'number', s."assignedRingCentralPhoneNumber" IS NOT NULL) FROM (
-     SELECT "companyEmail", "assignedRingCentralPhoneNumber", "completedAt" FROM it_onboarding_requests WHERE "applicationId" = d."applicationId" AND "completedAt" IS NOT NULL AND "cancelledAt" IS NULL
-     UNION ALL SELECT "companyEmail", "assignedRingCentralPhoneNumber", "completedAt" FROM it_onboarding_requests WHERE "memberId" = d.id AND "completedAt" IS NOT NULL AND "cancelledAt" IS NULL) s ORDER BY s."completedAt" DESC LIMIT 1) AS setup,
+   CASE WHEN su."completedAt" IS NOT NULL THEN json_build_object('email', su."companyEmail" IS NOT NULL, 'number', su."assignedRingCentralPhoneNumber" IS NOT NULL) END AS setup,
+   -- Only the open seats added while that setup was open (IT's Approved business software), never older ones.
    (SELECT json_agg(json_build_object('provider', ba.provider, 'account', ba.name, 'placeholder', ba.placeholder) ORDER BY ba.provider, ba."nameKey") FROM member_load_board_seats bs JOIN load_board_accounts ba ON ba.id = bs."accountId"
-     WHERE bs."memberId" = d.id AND bs.status = 'ACTIVE') AS seats,
+     WHERE bs."memberId" = d.id AND bs.status = 'ACTIVE' AND su."completedAt" IS NOT NULL AND bs."createdAt" BETWEEN su."createdAt" AND su."completedAt") AS seats,
    (SELECT json_build_object('profile', x.profile, 'emailDone', x."emailDone", 'ringCentralOff', x."ringCentralOff", 'numberOutcome', x."numberOutcome") FROM it_removal_requests x
      WHERE x."memberId" = d.id AND x."completedAt" IS NOT NULL AND x."reversedAt" IS NULL ORDER BY x."completedAt" DESC LIMIT 1) AS removal
   FROM dispatch_members d
@@ -107,6 +110,10 @@ export async function onboardingUpdates(em: Query, kind: OnboardingKind, ids: st
   LEFT JOIN teams st ON st.id = coalesce(l."teamId", sa."teamId") LEFT JOIN mcs sm ON sm.id = coalesce(st."mcId", sa."mcId")
   LEFT JOIN LATERAL (SELECT "lastDay", "recordedBy" FROM member_notices WHERE "memberId" = d.id AND "cancelledAt" IS NULL AND "finishedAt" IS NULL ORDER BY "createdAt" DESC LIMIT 1) n ON true
   LEFT JOIN users nu ON nu.id = n."recordedBy"
+  -- Their latest finished setup (by application, and by member: two index lookups).
+  LEFT JOIN LATERAL (SELECT * FROM (
+     SELECT "companyEmail", "assignedRingCentralPhoneNumber", "createdAt", "completedAt" FROM it_onboarding_requests WHERE "applicationId" = d."applicationId" AND "completedAt" IS NOT NULL AND "cancelledAt" IS NULL
+     UNION ALL SELECT "companyEmail", "assignedRingCentralPhoneNumber", "createdAt", "completedAt" FROM it_onboarding_requests WHERE "memberId" = d.id AND "completedAt" IS NOT NULL AND "cancelledAt" IS NULL) s ORDER BY s."completedAt" DESC LIMIT 1) su ON true
   WHERE d.id = ANY($1)`, [ids]);
  return ids.map(id => {
   const row = rows.find(item => item.id === id);
@@ -124,6 +131,8 @@ export async function onboardingUpdates(em: Query, kind: OnboardingKind, ids: st
      const today = !!row.leftAt && row.leftAt.slice(0, 10) === usDay('latest');
      return update(today ? 'Left today' : 'Left', joined([subject(row), !today && row.leftAt && `last day ${day(row.leftAt)}`, row.leftBy && `by ${row.leftBy}`]));
     }
+    // The notice was cancelled, or the leaving undone, before the message went: there's nothing to announce.
+    if (!row.lastDay) return false;
     return update(WORDS[kind], joined([subject(row), row.lastDay && `last day ${day(row.lastDay)}`, row.noticeBy && `by ${row.noticeBy}`]));
    case 'ONB_LAST_DAY': return update(WORDS[kind], joined([subject(row), 'IT removes their access today']));
    case 'ONB_REMOVED': return update(WORDS[kind], joined([row.removal?.profile.mcName ?? row.mc, row.removal ? removalWords(row.removal) : null]));
@@ -142,25 +151,37 @@ export interface GroupMessage { text: string; html: boolean; keyboard: { text: s
  * One message for the onboarding and offboarding group (section 49): a bold header, then each update as an icon and what
  * happened with the name in bold and a line of details, and a button per person (two to a row).
  */
-export async function onboardingMessage(em: Query, rows: { kind: string; referenceId: string | null }[], origin: string): Promise<GroupMessage> {
- const blocks: string[] = [], people: { name: string; path: string }[] = [];
+export async function onboardingMessage(em: Query, rows: { kind: string; referenceId: string | null }[], origin: string): Promise<GroupMessage | null> {
+ // Each block keeps the person it names (none for a counted line) and whether it is about an application.
+ const blocks: { text: string; person: { name: string; path: string } | null; application: boolean }[] = [];
  for (const kind of [...new Set(rows.map(row => row.kind as OnboardingKind))]) {
   const ids = rows.filter(row => row.kind === kind).map(row => row.referenceId);
   const updates = await onboardingUpdates(em, kind, ids.filter((id): id is string => !!id));
   for (const update of updates) {
    if (!update) continue;
-   blocks.push(`${update.icon} ${escapeHtml(update.what)}: <b>${escapeHtml(update.name)}</b>\n${escapeHtml(update.details)}`);
-   if (!people.some(person => person.path === update.path)) people.push({ name: update.name, path: update.path });
+   const details = update.details ? `\n${escapeHtml(update.details)}` : '';
+   blocks.push({ text: `${update.icon} ${escapeHtml(update.what)}: <b>${escapeHtml(update.name)}</b>${details}`, person: { name: update.name, path: update.path }, application: kind === 'ONB_REVIEW' });
   }
-  const missing = ids.length - updates.filter(Boolean).length;
-  if (missing > 0) blocks.push(escapeHtml(groupLine(kind, missing)));
+  // Ids that can't be read any more are counted; updates no longer true (false) are left out.
+  const missing = ids.length - updates.filter(update => update !== null).length;
+  if (missing > 0) blocks.push({ text: escapeHtml(groupLine(kind, missing)), person: null, application: kind === 'ONB_REVIEW' });
  }
+ // Nothing left to say (every update was cancelled or undone before it went).
+ if (!blocks.length) return null;
  let body = '', shown = 0;
- for (const block of blocks) { if (body.length + block.length > MESSAGE_ROOM) break; body += `${body ? '\n\n' : ''}${block}`; shown += 1; }
- if (shown < blocks.length) body += `\n\nAnd ${blocks.length - shown} more ${blocks.length - shown === 1 ? 'update' : 'updates'}: open Dispatchers.`;
- const buttons = people.slice(0, MAX_PERSON_BUTTONS).map(person => ({ text: person.name, url: `${origin}${person.path}` }));
+ for (const block of blocks) { if (body && body.length + block.text.length > MESSAGE_ROOM) break; body += `${body ? '\n\n' : ''}${block.text}`; shown += 1; }
+ const hidden = blocks.slice(shown).length;
+ if (hidden) body += `\n\nAnd ${hidden} more ${hidden === 1 ? 'update' : 'updates'} in the workspace.`;
+ // A button per person whose update is shown; whatever has no button of its own (past 6 people, cut, or counted) gets one
+ // to its list: Applications when it is all applications sent for review, else Dispatchers.
+ const people: { name: string; path: string }[] = [], rest: typeof blocks = [];
+ blocks.forEach((block, index) => {
+  if (index < shown && block.person && people.some(person => person.path === block.person!.path)) return;
+  if (index < shown && block.person && people.length < MAX_PERSON_BUTTONS) people.push(block.person);
+  else rest.push(block);
+ });
  const keyboard: { text: string; url: string }[][] = [];
- for (let index = 0; index < buttons.length; index += 2) keyboard.push(buttons.slice(index, index + 2));
- if (people.length > MAX_PERSON_BUTTONS || shown < blocks.length || !people.length) keyboard.push([{ text: 'Open dispatchers', url: `${origin}/dispatch/dispatchers` }]);
+ for (let index = 0; index < people.length; index += 2) keyboard.push(people.slice(index, index + 2).map(person => ({ text: person.name, url: `${origin}${person.path}` })));
+ if (rest.length) keyboard.push([rest.every(block => block.application) ? { text: 'Open applications', url: `${origin}/onboarding/applications` } : { text: 'Open dispatchers', url: `${origin}/dispatch/dispatchers` }]);
  return { text: `<b>Onboarding and offboarding</b>\n\n${body}`, html: true, keyboard };
 }

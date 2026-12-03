@@ -106,7 +106,13 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
       for (const groupId of new Set(claimed.map(row => row.groupId))) {
         const mine = claimed.filter(row => row.groupId === groupId);
         const [group]: { chatId: string; unlinkedAt: Date | null; lostAt: Date | null }[] = await this.db.query(`SELECT "chatId", "unlinkedAt", "lostAt" FROM telegram_groups WHERE id = $1`, [groupId]);
-        const result = !group || group.unlinkedAt || group.lostAt ? 'UNLINKED' : await this.deliver(groupId, group.chatId, await this.message(mine));
+        const message = !group || group.unlinkedAt || group.lostAt ? null : await this.message(mine);
+        // Every onboarding update in it stopped being true (a leaving cancelled or undone before it went): nothing is sent.
+        if (group && !group.unlinkedAt && !group.lostAt && !message) {
+          for (const row of mine) await this.db.query(`UPDATE telegram_group_deliveries SET status = 'SKIPPED', "failureCode" = 'NO_LONGER_TRUE' WHERE id = $1 AND status = 'SENDING' AND attempts = $2`, [row.id, row.attempts]);
+          continue;
+        }
+        const result = message ? await this.deliver(groupId, group.chatId, message) : 'UNLINKED';
         if (result !== true) this.logger.warn(`Telegram group alert failed: ${result}`);
         const final = result === true || result === 'UNLINKED' || TELEGRAM_FINAL.has(result);
         for (const row of mine) await this.db.query(`UPDATE telegram_group_deliveries SET status = $2::varchar, "failureCode" = $3, "sentAt" = CASE WHEN $2::varchar = 'SENT' THEN now() ELSE NULL END WHERE id = $1 AND status = 'SENDING' AND attempts = $4`,
@@ -120,7 +126,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
    * that can't be read is counted instead); a department's group gets a line per kind with how many arrived, in the order
    * they came, and one button to its list.
    */
-  private async message(rows: Claimed[]): Promise<GroupMessage> {
+  private async message(rows: Claimed[]): Promise<GroupMessage | null> {
     if (rows.every(row => (ONBOARDING_KINDS as readonly string[]).includes(row.kind))) return onboardingMessage(this.db, rows, this.origin());
     const kinds = [...new Set(rows.map(row => row.kind))], lines: string[] = [];
     for (const kind of kinds) {
