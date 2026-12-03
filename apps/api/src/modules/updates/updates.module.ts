@@ -26,9 +26,9 @@ class GroupCodeDto {
 class AlertRouteDto {
  @IsIn(SEND_TO) sendTo!: SendTo;
 }
-/** Admin › Telegram (section 34): linked groups and where each alert goes. Administrators only. */
+/** Admin › Telegram (section 34): linked groups and where each alert goes. Administrators and the GM (section 51). */
 @Controller('telegram')
-@Roles(Role.SYSTEM_ADMIN)
+@Roles(Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER)
 class TelegramGroupsController {
  constructor(private readonly groups: TelegramGroupsService) {}
  @Get('groups') view() { return this.groups.view(); }

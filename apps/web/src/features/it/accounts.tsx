@@ -36,7 +36,7 @@ const OUTCOMES = ['PENDING', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED'] as const;
  * One account request: what to close, keep and create, the checklist, and (for a move) the new accounts IT records. Finishing
  * the last task updates the record and tells whoever asked; nobody else is messaged.
  */
-export function ItAccountRequestView({ initial }: { initial: AccountRequestDetail }) {
+export function ItAccountRequestView({ initial, readOnly = false }: { initial: AccountRequestDetail; readOnly?: boolean }) {
   const toast = useToast(), router = useRouter();
   const [data, setData] = useState(initial), [pending, setPending] = useState<'refresh' | 'task' | 'contact' | null>(null);
   const [editing, setEditing] = useState<AccountRequestDetail['tasks'][number] | null>(null), [status, setStatus] = useState('PENDING'), [emailDone, setEmailDone] = useState<EmailDone | ''>(''), [error, setError] = useState('');
@@ -79,7 +79,7 @@ export function ItAccountRequestView({ initial }: { initial: AccountRequestDetai
     description: task.key === 'CLOSE_EMAIL' && request.emailAction && closedEmail ? emailStepText(closedEmail, request.emailAction, request.emailAfter === 'FORWARD', request.forwardToName)
       : task.key === 'CLOSE_EMAIL' && request.emailAfter === 'FORWARD' ? `${task.description} Forward new email to ${request.forwardToName ?? 'the manager'} for 30 days.` : task.description,
     meta: task.status !== 'PENDING' && <>Updated <LocalTime iso={task.updatedAt} /></>,
-    action: !closed && <Button variant="outline" size="sm" disabled={busy} onClick={() => open(task)}>Update<span className="sr-only">: {task.label}</span></Button> }));
+    action: !closed && !readOnly && <Button variant="outline" size="sm" disabled={busy} onClick={() => open(task)}>Update<span className="sr-only">: {task.label}</span></Button> }));
   const title = move ? `New accounts for ${profile.displayName}` : `Close ${profile.displayName}’s ${profile.fromMc ?? ''} account`.replace('  ', ' ');
   return <div className="space-y-6">
     <PageCrumb label={profile.displayName} />

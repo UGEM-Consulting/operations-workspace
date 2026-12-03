@@ -15,8 +15,8 @@ type Q = Pick<EntityManager, 'query'>;
 
 /** The roles that already work in each department (with every page of it). */
 const OWN: Record<ViewDepartment, Role[]> = {
-  DISPATCH: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER],
-  SAFETY: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF],
+  DISPATCH: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER],
+  SAFETY: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER],
 };
 export const ownsDepartment = (role: Role, department: ViewDepartment) => OWN[department].includes(role);
 /** The departments a role already works in, whose grants count for nothing (viewGrants and the two-step rule leave them out). */

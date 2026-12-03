@@ -48,7 +48,7 @@ export class LoadBoardsService {
    FROM member_load_board_seats s JOIN dispatch_members d ON d.id = s."memberId" WHERE s."accountId" = $1 ORDER BY (s.status = 'ENDED'), lower(d."firstName"), lower(d."lastName"), s."startedAt" DESC`, [id]);
   const users = await signInUsers(this.db.manager, [...new Set(rows.filter(row => row.status !== 'ENDED').map(row => row.signInEmail))]);
   // Sign-ins show to IT and administrators here; managers see them on each person's page.
-  const seesSignIns = user.role !== 'DISPATCHER_MANAGER';
+  const seesSignIns = user.role !== 'DISPATCHER_MANAGER' && user.role !== 'GENERAL_MANAGER';
   const seats = await Promise.all(rows.map(async row => ({ ...row, signInEmail: seesSignIns ? row.signInEmail : null, ...(row.status === 'ENDED' ? { mcName: null, teamName: null } : await memberPlace(this.db.manager, row.memberId)),
    sharedWith: row.status === 'ENDED' ? [] : users.filter(other => other.email === row.signInEmail && other.memberId !== row.memberId).map(other => other.name) })));
   return { account: { id: account.id, provider: account.provider, name: account.name, mcId: account.mcId, mc: account.mc, companyName: account.companyName, placeholder: account.placeholder, archived: !!account.archivedAt, version: account.version },

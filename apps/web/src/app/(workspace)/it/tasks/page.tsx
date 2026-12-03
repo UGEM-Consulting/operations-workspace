@@ -15,6 +15,7 @@ import { Badge, StatusBadge } from '@/components/ui/status-badge';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import type { ItTasks } from '@/features/it/types';
 import { SignInTaskButton } from '@/features/it/sign-in-task';
+import { readsItOnly } from '@/features/it/read-only';
 export const metadata={title:'IT tasks'};
 const VIEWS=['open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'];
 // Company accounts (section 33): closing one at another company, or a move's new accounts.
@@ -32,7 +33,9 @@ const signInTask=(task:ItTasks['items'][number])=>({id:task.id,signIn:(task.sign
  * come first, removals not due yet last. Each row opens its checklist.
  */
 export default async function Page({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
- await requirePage('it');const params=await searchParams;
+ const identity=await requirePage('it');const params=await searchParams;
+ // The GM reads IT tasks (section 51); only IT and administrators act on them.
+ const signInButton=(task:ItTasks['items'][number])=>readsItOnly(identity.user.role)?<span className="text-muted-foreground">Waiting for IT</span>:<SignInTaskButton task={signInTask(task)}/>;
  const filters=Object.fromEntries(Object.entries({...IT_TASK_DEFAULTS,page:'1'}).map(([key,value])=>[key,typeof params[key]==='string'?params[key].slice(0,100):value]));
  if(!VIEWS.includes(filters.view))filters.view=IT_TASK_DEFAULTS.view;
  const query=new URLSearchParams({...filters,pageSize:'20',signIns:'1',leave:'1',accounts:'1',seats:'1'});let response=await apiRequest(`it/tasks?${query}`);
@@ -57,11 +60,11 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   <Table caption="IT tasks" className="border-t border-border" rows={data.items} rowKey={task=>`${task.kind}-${task.id}`} columns={[
    {key:'person',label:'Person',primary:true,cell:task=>task.kind==='SIGN_IN'?<div className="space-y-2"><Person name={task.name??'Dispatcher'} secondary={task.signIn==='TURN_OFF'?'No longer a team lead':task.signIn==='TURN_ON'?`Team lead again${task.team?`, ${task.team}`:''}`:`New team lead${task.team?`, ${task.team}`:''}`}/>
     {/* Phones hide the Progress column, so the step's button sits under the name there. */}
-    {!task.completedAt&&<div className="md:hidden"><SignInTaskButton task={signInTask(task)}/></div>}</div>:<Link href={taskHref(task)} className="block rounded-sm hover:underline focus-visible:outline-2"><Person name={task.name??'Dispatcher'} secondary={task.kind==='SEAT'?`${task.signIn==='MOVE'?'Move to ':task.signIn==='END'?'End ':''}${task.team??''}`:task.assists??task.email??undefined}/></Link>},
+    {!task.completedAt&&<div className="md:hidden">{signInButton(task)}</div>}</div>:<Link href={taskHref(task)} className="block rounded-sm hover:underline focus-visible:outline-2"><Person name={task.name??'Dispatcher'} secondary={task.kind==='SEAT'?`${task.signIn==='MOVE'?'Move to ':task.signIn==='END'?'End ':''}${task.team??''}`:task.assists??task.email??undefined}/></Link>},
    {key:'kind',label:'Task',cell:task=><Badge label={taskName(task.kind,task.purpose)} tone={task.kind==='REMOVAL'||task.signIn==='TURN_OFF'||task.signIn==='END'?'danger':task.kind==='SUSPEND'||task.kind==='CLOSE_ACCOUNT'?'warning':task.kind==='RESTORE'||task.purpose==='RESTORE'?'success':'info'}/>},
    // Snapshots keep what they said: a removal recorded before 2026-11-09 left the MC empty for Independent; later ones say No MC yet.
    {key:'mc',label:'MC',hideBelow:'lg',cell:task=>task.mc??<span className="text-muted-foreground">Independent</span>},
-   {key:'progress',label:'Progress',hideBelow:'md',cell:task=>task.kind==='SIGN_IN'?(task.completedAt?<span className="text-muted-foreground">Done</span>:<SignInTaskButton task={signInTask(task)}/>):task.kind==='SEAT'?null:<Progress compact className="w-40" label={`${taskName(task.kind)} for ${task.name??'dispatcher'}`} value={task.done} max={task.total}/>},
+   {key:'progress',label:'Progress',hideBelow:'md',cell:task=>task.kind==='SIGN_IN'?(task.completedAt?<span className="text-muted-foreground">Done</span>:signInButton(task)):task.kind==='SEAT'?null:<Progress compact className="w-40" label={`${taskName(task.kind)} for ${task.name??'dispatcher'}`} value={task.done} max={task.total}/>},
    {key:'status',label:'Status',cell:task=>task.scheduled?<Badge label="Scheduled" tone="info"/>:<StatusBadge status={task.status}/>},
    {key:'when',label:'Due or updated',nowrap:true,muted:true,cell:task=>task.kind==='REMOVAL'&&!task.completedAt&&task.dueOn?<>{task.scheduled?'Remove':'Due'} <LocalTime iso={middayIso(task.dueOn)} format="date"/></>:LEAVE_KINDS.includes(task.kind)&&!task.completedAt&&task.dueOn?<>{task.kind==='SUSPEND'?'From':'Due'} <LocalTime iso={middayIso(task.dueOn)} format="date"/></>:task.completedAt?<>{task.kind==='SEAT'&&task.outcome==='CANT'?'Couldn’t do':'Finished'} <LocalTime iso={task.completedAt} format="date"/></>:task.kind==='SEAT'?<>Asked <LocalTime iso={task.createdAt??task.updatedAt} format="date"/>{task.assists?` by ${task.assists}`:''}</>:task.kind==='SIGN_IN'?<>Asked <LocalTime iso={task.updatedAt} format="date"/></>:<>Updated <LocalTime iso={task.updatedAt} format="date"/></>},
   ]} empty={<EmptyState compact title={filtered?'Nothing matches these filters':'Nothing waiting for IT'} description={filtered?'Try another view or search.':'Approvals add setups, new team leads add sign-ins, leave adds suspends and restores, and dispatchers who leave add removals here.'}/>}

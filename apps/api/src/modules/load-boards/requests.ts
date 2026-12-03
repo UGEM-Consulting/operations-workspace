@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { ConfigService } from '@nestjs/config';
 import { Transform } from 'class-transformer';
 import { IsEmail, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength } from 'class-validator';
-import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
+import { DataSource, EntityManager, In, QueryFailedError } from 'typeorm';
 import { DispatchEvent, DispatchMember } from '../dispatch/dispatch.entity';
 import { PortalNotification } from '../it/it.entity';
 import { NoSsn } from '../safety/pii';
@@ -36,7 +36,7 @@ export class SeatDecisionDto {
 }
 export class SeatVersionDto { @IsInt() @Min(1) version!: number; }
 
-const MANAGERS = [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER], KEEPERS = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST];
+const MANAGERS = [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER], KEEPERS = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST];
 const allow = (user: User, roles: Role[]) => { if (user.status !== UserStatus.ACTIVE || !roles.includes(user.role)) throw new ForbiddenException(); };
 const OPEN_ADD = 'UQ_seat_requests_open_add', OPEN_SEAT = 'UQ_seat_requests_open_seat';
 
@@ -178,7 +178,7 @@ export class SeatRequestsService {
  }
  /** IT's task page: the request, the person and who else uses the sign-in. */
  async detail(user: User, id: string) {
-  allow(user, KEEPERS);
+  allow(user, [...KEEPERS, Role.GENERAL_MANAGER]);
   const request = await this.get(id);
   const [person] = await this.db.query(`SELECT d.id, d."firstName" || ' ' || d."lastName" AS name, d.position, d."supportType", d.status, m.name AS mc
    FROM dispatch_members d LEFT JOIN member_assignments a ON a."memberId" = d.id AND a."endedAt" IS NULL LEFT JOIN mcs m ON m.id = a."mcId" WHERE d.id = $1`, [request.memberId]);
@@ -242,16 +242,17 @@ export class SeatRequestsService {
  }
  /** Their responsible manager when they came through onboarding and that manager is active, else every active dispatch manager, else every active administrator. */
  private async managersOf(em: EntityManager, member: DispatchMember): Promise<string[]> {
-  const [own]: { id: string }[] = member.applicationId ? await em.query(`SELECT u.id FROM dispatcher_applications a JOIN users u ON u.id = a."assignedManagerId" WHERE a.id = $1 AND u.status = 'ACTIVE' AND u.role IN ('DISPATCHER_MANAGER','SYSTEM_ADMIN')`, [member.applicationId]) : [];
+  const [own]: { id: string }[] = member.applicationId ? await em.query(`SELECT u.id FROM dispatcher_applications a JOIN users u ON u.id = a."assignedManagerId" WHERE a.id = $1 AND u.status = 'ACTIVE' AND u.role IN ('DISPATCHER_MANAGER','SYSTEM_ADMIN','GENERAL_MANAGER')`, [member.applicationId]) : [];
   if (own) return [own.id];
-  const managers = await em.getRepository(User).findBy({ role: Role.DISPATCHER_MANAGER, status: UserStatus.ACTIVE });
+  // Dispatch managers and GMs (section 51), else administrators.
+  const managers = await em.getRepository(User).findBy({ role: In([Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER]), status: UserStatus.ACTIVE });
   return (managers.length ? managers : await em.getRepository(User).findBy({ role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE })).map(user => user.id);
  }
  /** The manager who sent it to IT learns how it went; a team lead sees it on My team. */
  private async notify(em: EntityManager, request: LoadBoardSeatRequest) {
   const recipient = request.sentBy ?? request.askedBy;
   const [user] = await em.query(`SELECT role FROM users WHERE id = $1`, [recipient]);
-  if (user && [Role.DISPATCHER_MANAGER, Role.SYSTEM_ADMIN].includes(user.role)) await em.getRepository(PortalNotification).save({ recipientId: recipient, requestId: null, removalId: null, leaveRequestId: null, accountRequestId: null, seatRequestId: request.id, kind: 'IT_SEAT_DONE' });
+  if (user && [Role.DISPATCHER_MANAGER, Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER].includes(user.role)) await em.getRepository(PortalNotification).save({ recipientId: recipient, requestId: null, removalId: null, leaveRequestId: null, accountRequestId: null, seatRequestId: request.id, kind: 'IT_SEAT_DONE' });
  }
  private async shared(em: EntityManager, memberId: string, signIn: string) { return (await signInUsers(em, [signIn])).some(other => other.memberId !== memberId); }
  private event(em: EntityManager, user: User, memberId: string, event: string, metadata: Record<string, unknown>) {

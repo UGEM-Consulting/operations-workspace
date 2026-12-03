@@ -21,7 +21,7 @@ const CLAIM = 5;
 const DELETE_RETRY_AFTER = '5 minutes';
 // Deletes waiting to run, or worth trying again. DELETE_PENDING: taken back, not tried yet.
 const DELETE_AGAIN = ['DELETE_PENDING', 'DELETE_TIMEOUT', 'DELETE_NETWORK', 'DELETE_RATE_LIMITED', 'DELETE_SERVER', 'DELETE_FAILED'];
-const ROLE_NAMES: Partial<Record<Role, string>> = { [Role.SYSTEM_ADMIN]: 'Administrator', [Role.DISPATCHER_MANAGER]: 'Dispatch manager', [Role.TEAM_LEAD]: 'Team lead' };
+const ROLE_NAMES: Partial<Record<Role, string>> = { [Role.SYSTEM_ADMIN]: 'Administrator', [Role.DISPATCHER_MANAGER]: 'Dispatch manager', [Role.GENERAL_MANAGER]: 'General manager', [Role.TEAM_LEAD]: 'Team lead' };
 const author = (user: User) => ({ name: `${user.firstName} ${user.lastName}`.slice(0, 200), role: ROLE_NAMES[user.role] ?? 'Staff' });
 type Claimed = { id: string; announcementId: string; teamId: string; groupId: string; attempts: number; status: string };
 type Delivered = { id: string; messageId: string | null; chatId: string };

@@ -27,8 +27,8 @@ class WorkspaceController {
   @Get('counts')
   async counts(@Req() req: AuthRequest) {
     const user = req.currentUser;
-    const reviewer = [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER].includes(user.role);
-    const itStaff = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST].includes(user.role);
+    const reviewer = [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER].includes(user.role);
+    const itStaff = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST, Role.GENERAL_MANAGER].includes(user.role);
     const [summary, openIt, unread, promotions, drivers] = await Promise.all([reviewer ? this.reviews.summary(user) : null, itStaff ? this.it.openCount(user) : null, reviewer ? this.it.unreadCount(user) : null, reviewer ? this.promotions.pendingCount() : null, this.screening.waitingCount(user)]);
     const navigation: Record<string, number> = {};
     if (summary) navigation.applications = summary.awaitingReview;

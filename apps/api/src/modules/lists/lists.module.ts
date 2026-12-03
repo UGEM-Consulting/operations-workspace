@@ -6,7 +6,7 @@ import { CreateJobTitleDto, CreateMcDto, ListQueryDto, UpdateJobTitleDto, Update
 import { ListsService } from './lists.service';
 
 @Controller('lists')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER)
 class ListsController {
  constructor(private readonly lists: ListsService) {}
  @Get('mcs') mcs(@Query() query: ListQueryDto) { return this.lists.list('MC', query.status); }

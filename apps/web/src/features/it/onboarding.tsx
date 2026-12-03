@@ -50,7 +50,7 @@ const ReturnDay=({day}:{day:string})=><LocalTime iso={`${day}T12:00:00Z`} format
  * An IT request: the setup checklist with progress and the profile in a side rail. The Google Workspace and RingCentral
  * dialogs ask for the company email or number first; the status can change once it is filled in.
  */
-export function ItOnboarding({initial,loadBoardAccounts=[]}:{initial:ItDetail;loadBoardAccounts?:LoadBoardAccount[]}){
+export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false}:{initial:ItDetail;loadBoardAccounts?:LoadBoardAccount[];readOnly?:boolean}){
  // Load board seats IT set them up on (section 48): picked from the list in Approved business software, added when saved.
  const [newSeats,setNewSeats]=useState<{accountId:string;signInEmail:string}[]>([]);
  const toast=useToast();
@@ -127,7 +127,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[]}:{initial:ItDetail;lo
   return {id:task.key,title:task.label,optional:task.optional,status,note:task.notes||undefined,
   description:own.length?`${task.description} ${own.map(part=>`${RC_PARTS.find(item=>item.key===part.key)!.label} ${part.status==='COMPLETED'?'on':part.status==='BLOCKED'?'blocked':'not on yet'}`).join(' · ')}.`:task.description,
   meta:status!=='PENDING'&&<>Updated <LocalTime iso={updatedAt}/></>,
-  action:!closed&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>Update<span className="sr-only">: {task.label}</span></Button>};};
+  action:!closed&&!readOnly&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>Update<span className="sr-only">: {task.label}</span></Button>};};
  // RingCentral, SMS and call recording are one group, and the company email with the Dispatch group (a Google group) another
  // (section 47); each shows where the first of its tasks falls in the checklist.
  const groupOf=(key:string)=>GROUPS.find(group=>group.keys.includes(key));

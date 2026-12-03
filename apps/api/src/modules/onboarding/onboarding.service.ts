@@ -18,7 +18,7 @@ import { Request } from 'express';
 // Standalone ts-node commands must load our express-session type augmentation too.
 import type {} from '../auth/session';
 import { DataSource, EntityManager, IsNull } from 'typeorm';
-import { User, Role } from '../users/user.entity';
+import { User, Role, everyRecord } from '../users/user.entity';
 import { canAccessAssignedApplication } from '../auth/policy';
 import { ApplicationReview, ApplicationSubmission, CORRECTION_FIELDS, DOCUMENT_ITEMS, UNDECIDED_STATUSES, ApplicationFields, ApplicantChallenge, ApplicationActivity, DispatcherApplication, Invitation, type RequestableItem } from './entities';
 import { StorageService } from '../storage/storage.service';
@@ -84,7 +84,7 @@ export class OnboardingService {
  }
  async invitations(user: User) {
   // Catch-up links live on the Dispatchers page, not here.
-  const rows = await this.db.getRepository(Invitation).find({ where: user.role === Role.SYSTEM_ADMIN ? { catchUpMemberId: IsNull() } : { managerId: user.id, catchUpMemberId: IsNull() }, order: { createdAt: 'DESC' }, take: 200 });
+  const rows = await this.db.getRepository(Invitation).find({ where: everyRecord(user.role) ? { catchUpMemberId: IsNull() } : { managerId: user.id, catchUpMemberId: IsNull() }, order: { createdAt: 'DESC' }, take: 200 });
   // A support invitation shows the dispatcher or whole team they will assist.
   const ids = [...new Set(rows.map(row => row.supportsMemberId).filter((id): id is string => !!id))];
   // Once someone is a member, what they're called is on their record: a change or a promotion never reaches the invitation.

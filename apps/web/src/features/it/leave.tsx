@@ -38,7 +38,7 @@ const copyable = (text: string, label: string, mono = false) => <><span classNam
  * they're away, and restoring them when they're back. Suspending can be completed from the first day away. Finishing the
  * last task tells the manager who recorded the leave; the person on leave is never messaged.
  */
-export function ItLeave({ initial }: { initial: LeaveDetail }) {
+export function ItLeave({ initial, readOnly = false }: { initial: LeaveDetail; readOnly?: boolean }) {
  const toast = useToast(), router = useRouter();
  const [data, setData] = useState(initial), [pending, setPending] = useState<'refresh' | 'task' | null>(null);
  const [editing, setEditing] = useState<ItTask | null>(null), [taskStatus, setTaskStatus] = useState<TaskOutcome>('PENDING'), [taskError, setTaskError] = useState('');
@@ -71,7 +71,7 @@ export function ItLeave({ initial }: { initial: LeaveDetail }) {
   : !suspend && task.key === 'GOOGLE_WORKSPACE' ? `${sharedEmail.length ? 'Remove' : 'Restore the account and remove'} the ${profile.emailWhileAway === 'AUTO_REPLY' ? 'auto-reply' : `forwarding to ${forward}`}.` : task.description;
  const toChecklist = (task: ItTask): ChecklistItem => ({ id: task.key, title: task.label, optional: task.optional, status: task.status, note: task.notes || undefined, description: describe(task),
   meta: task.status !== 'PENDING' && <>Updated <LocalTime iso={task.updatedAt}/></>,
-  action: !closed && <Button variant="outline" size="sm" disabled={busy} onClick={() => open(task)}>{scheduled ? 'Add note' : 'Update'}<span className="sr-only">: {task.label}</span></Button> });
+  action: !closed && !readOnly && <Button variant="outline" size="sm" disabled={busy} onClick={() => open(task)}>{scheduled ? 'Add note' : 'Update'}<span className="sr-only">: {task.label}</span></Button> });
  const blocked = tasks.filter(task => task.status === 'BLOCKED');
  const activityTitle = (event: LeaveDetail['activity'][number]) => event.event === 'SUSPEND_REQUEST_CREATED' ? `Leave recorded${request.managerName ? ` by ${request.managerName}` : ''}` : event.event === 'RESTORE_REQUEST_CREATED' ? why ?? 'Back from leave'
   : event.event === 'MANAGER_HANDED_OVER' ? (event.metadata.forwardingStarted ? 'Handed over to another manager: change the forwarding' : 'Handed over to another manager') : event.event === 'IT_SUSPEND_COMPLETED' ? 'Access suspended' : event.event === 'IT_RESTORE_COMPLETED' ? 'Access restored' : event.event === 'BACK_ON_CHANGED' ? 'Return date changed' : event.event === 'DETAILS_CORRECTED' ? 'Name corrected' : event.event === 'CANCELLED' ? 'Stopped: the leave ended'

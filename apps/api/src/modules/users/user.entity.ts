@@ -3,7 +3,12 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, Update
 // SAFETY_*: the Safety department onboarding drivers (manager decides, lead screens, staff own approved drivers).
 // VIEWER: View only (section 39), someone with no department job here who reads the departments staff_view_access gives them.
 export enum Role { SYSTEM_ADMIN = 'SYSTEM_ADMIN', DISPATCHER_MANAGER = 'DISPATCHER_MANAGER', IT_SPECIALIST = 'IT_SPECIALIST', TEAM_LEAD = 'TEAM_LEAD',
-  SAFETY_MANAGER = 'SAFETY_MANAGER', SAFETY_LEAD = 'SAFETY_LEAD', SAFETY_STAFF = 'SAFETY_STAFF', VIEWER = 'VIEWER' }
+  SAFETY_MANAGER = 'SAFETY_MANAGER', SAFETY_LEAD = 'SAFETY_LEAD', SAFETY_STAFF = 'SAFETY_STAFF', VIEWER = 'VIEWER',
+  GENERAL_MANAGER = 'GENERAL_MANAGER' }
+// GENERAL_MANAGER (section 51): does what a dispatch manager, the Safety Director and the claims manager do, for every record,
+// sees drug and alcohol test results (as the designated employer representative) and SSNs, and reads IT tasks; never staff
+// accounts, Settings or the deleting switch. everyRecord: roles whose scope is every record, not only their own.
+export const everyRecord = (role: Role) => role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER;
 export enum UserStatus { ACTIVE = 'ACTIVE', INACTIVE = 'INACTIVE' }
 @Entity('users')
 @Index('users_email_lower_unique', { synchronize: false })

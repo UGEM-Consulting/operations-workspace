@@ -9,7 +9,7 @@ import { ApplicationActivity, DispatcherApplication, Invitation } from '../onboa
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { digest } from '../onboarding/verification-code';
 import { usDay } from '../safety/screening-rules';
-import { Role, type User } from '../users/user.entity';
+import { type User, everyRecord } from '../users/user.entity';
 import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, type EmailAction } from '../it/it.entity';
 import { checkEmailChoice, createRemoval, memberSetups, removalTaskKeys, setupAccounts } from '../it/removal';
 import { alreadyHere, type HereMatch } from '../onboarding/already-here';
@@ -797,7 +797,7 @@ export class ExistingDispatchersService {
    LEFT JOIN LATERAL (SELECT * FROM invitations v WHERE v."catchUpMemberId" = d.id AND v."revokedAt" IS NULL ORDER BY v."createdAt" DESC LIMIT 1) i ON true LEFT JOIN dispatcher_applications a ON a."invitationId" = i.id
    WHERE d.status <> 'LEFT' ORDER BY lower(d."firstName"), lower(d."lastName") LIMIT 1000`);
   const items = rows.map(row => {
-   const canReview = !!row.managerId && (user.role === Role.SYSTEM_ADMIN || row.managerId === user.id);
+   const canReview = !!row.managerId && (everyRecord(user.role) || row.managerId === user.id);
    const expired = !row.consumedAt && !!row.expiresAt && row.expiresAt.getTime() < Date.now();
    const timeEnded = !!row.accessUntil && !!row.applicationStatus && paperworkTimeEnded({ consumedAt: row.consumedAt, status: row.applicationStatus, applicantAccessUntil: row.accessUntil });
    const state = row.acceptedAt ? 'FINISHED' : !row.invitationId || expired ? (row.personalEmail ? 'TO_CREATE' : 'NO_EMAIL') : !row.consumedAt ? (row.openedAt ? 'OPENED' : 'SENT') : timeEnded ? 'TIME_ENDED'
@@ -807,7 +807,7 @@ export class ExistingDispatchersService {
     timeEndedAt: timeEnded ? row.accessUntil : null, returnEmail: row.consumedAt && canReview ? row.returnEmail : null,
     // Section 46: who sent the link and when, when they started and until when they can finish, and whether this manager may replace it.
     sentAt: row.sentAt, sentBy: row.sentBy, startedAt: row.consumedAt, accessUntil: row.consumedAt ? row.accessUntil : null, submittedAt: row.submittedAt,
-    canReplace: !row.consumedAt && (user.role === Role.SYSTEM_ADMIN || !row.linkManagerId || row.linkManagerId === user.id || expired) };
+    canReplace: !row.consumedAt && (everyRecord(user.role) || !row.linkManagerId || row.linkManagerId === user.id || expired) };
   });
   const count = (...states: string[]) => items.filter(item => states.includes(item.state)).length;
   return { items, counts: { toCreate: count('TO_CREATE', 'NO_EMAIL'), sent: count('SENT', 'OPENED', 'IN_PROGRESS', 'CHANGES_REQUESTED', 'TIME_ENDED'), waiting: count('WAITING'), finished: count('FINISHED') } };
@@ -837,7 +837,7 @@ export class ExistingDispatchersService {
     const open = await em.getRepository(Invitation).find({ where: { catchUpMemberId: memberId, revokedAt: IsNull() }, lock: { mode: 'pessimistic_write' } });
     if (open.some(item => item.consumedAt)) { refuse('They’ve already started. Give them their reference from their page.'); continue; }
     // A link in use belongs to the manager who sent it: whoever replaces it becomes responsible, and sees their ID selfie.
-    if (user.role !== Role.SYSTEM_ADMIN && open.some(item => item.managerId !== user.id && item.expiresAt > new Date())) { refuse('Another manager has sent their link. Ask that manager or an administrator.'); continue; }
+    if (!everyRecord(user.role) && open.some(item => item.managerId !== user.id && item.expiresAt > new Date())) { refuse('Another manager has sent their link. Ask that manager, a GM or an administrator.'); continue; }
     for (const earlier of open) { earlier.revokedAt = new Date(); await em.save(earlier); await em.getRepository(ApplicationActivity).save({ invitationId: earlier.id, event: 'INVITATION_REVOKED', actorId: user.id }); }
     const token = randomBytes(32).toString('hex'), expiresAt = new Date(Date.now() + LINK_DAYS * 86400000);
     const invitation = await em.getRepository(Invitation).save({ email: null, expectedEmail: record.personalEmail, mcName: null, teamLead: null, jobTitle: null, position: member.position, supportType: member.supportType, supportsMemberId: null,
@@ -867,7 +867,7 @@ export class ExistingDispatchersService {
    const link = await em.getRepository(Invitation).findOneBy({ catchUpMemberId: memberId, revokedAt: IsNull(), consumedAt: Not(IsNull()) });
    const application = link && await em.getRepository(DispatcherApplication).findOneBy({ invitationId: link.id });
    if (!link || !application) throw new ConflictException('They haven’t started their paperwork.');
-   if (user.role !== Role.SYSTEM_ADMIN && application.assignedManagerId !== user.id) throw new ForbiddenException('Only their manager or an administrator can give them more time.');
+   if (!everyRecord(user.role) && application.assignedManagerId !== user.id) throw new ForbiddenException('Only their manager, a GM or an administrator can give them more time.');
    if (!paperworkTimeEnded({ consumedAt: link.consumedAt, status: application.status, applicantAccessUntil: application.applicantAccessUntil })) throw new ConflictException('Their time hasn’t ended, or they have nothing left to do.');
    application.applicantAccessUntil = new Date(Date.now() + LINK_DAYS * 86400000);
    await em.save(application);

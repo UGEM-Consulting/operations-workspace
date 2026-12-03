@@ -101,6 +101,21 @@ export async function DispatchSummary() {
   </section>;
 }
 
+/** Safety on the dashboard (section 51: GmHomeScreen): drivers waiting for a decision and what is expiring, from the sidebar's counts. */
+export async function SafetySummary() {
+  const counts = await read<{ navigation: Record<string, number> }>('workspace/counts').catch(() => null);
+  if (!counts || counts.navigation.expiring === undefined) return null;
+  const decisions = counts.navigation.drivers, expiring = counts.navigation.expiring;
+  return <section aria-labelledby="safety-summary" className="space-y-3">
+    <div className="flex items-center justify-between gap-3"><h2 id="safety-summary" className="text-base font-semibold leading-6">Safety</h2>
+      <Button asChild size="sm" variant="ghost"><Link href="/safety/drivers">Drivers<ArrowRight aria-hidden="true" className="size-4" /></Link></Button></div>
+    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
+      {decisions !== undefined && <StatCard label="Drivers waiting for a decision" value={decisions} tone="warning" detail={decisions ? 'Including failed results and waits that are over' : 'None waiting'} href="/safety/drivers" />}
+      <StatCard label="Expiring documents" value={expiring} tone="danger" detail={expiring ? 'Expired, expiring, yearly reviews, tests and incidents' : 'Nothing due'} href="/safety/expiring" />
+    </div>
+  </section>;
+}
+
 const daysAhead = (days: number) => new Date(Date.now() + days * 86400_000).toISOString().slice(0, 10);
 /** Dispatchers leaving in the next 14 days, and last days that have passed. Shows nothing when nobody is leaving, or if it can't load. */
 export async function LeavingSoon() {

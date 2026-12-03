@@ -14,7 +14,7 @@ import { ApplicationQueryDto, ChangeManagerDto, ReviewDto, BeginVerificationDto,
 import { OnboardingService } from './onboarding.service';
 import { ReturningService } from './returning';
 @Controller('onboarding')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER)
 class OnboardingController {
  constructor(private readonly service: OnboardingService, private readonly reviews: ReviewService, private readonly returning: ReturningService) {}
  @Post('invitations') create(@Req() req: AuthRequest, @Body() dto: CreateInvitationDto) { return this.service.create(req.currentUser,dto); }

@@ -16,7 +16,7 @@ import { ApplicantSignedCopies } from './signed-copies';
 const FileResponse = () => applyDecorators(Header('Cache-Control', 'no-store, private'), Header('X-Content-Type-Options', 'nosniff'));
 const send = (file: FileResult) => new StreamableFile(file.body, { type: file.type, length: file.body.length, disposition: `inline; filename="${file.filename}"` });
 @Controller('documents')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER)
 class CompanyDocumentsController {
  constructor(private readonly service: DocumentsService) {}
  @Get() list(@Req() req: AuthRequest) { return this.service.list(req.currentUser); }
@@ -25,7 +25,7 @@ class CompanyDocumentsController {
 }
 // The signed-in approver's own saved countersigning signature; never another user's.
 @Controller('staff/signature')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER)
 class SavedSignatureController {
  constructor(private readonly db: DataSource) {}
  @Get() get(@Req() req: AuthRequest) { return savedSignature(this.db, req.currentUser); }
@@ -33,7 +33,7 @@ class SavedSignatureController {
  @Post('delete') remove(@Req() req: AuthRequest) { return deleteSignature(this.db, req.currentUser); }
 }
 @Controller('onboarding/applications')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER)
 class ApplicationFilesController {
  constructor(private readonly service: DocumentsService) {}
  @Get(':id/photos/:kind') @FileResponse() async photo(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('kind') kind: string) { return send(await this.service.staffPhoto(req.currentUser, id, photoKindParam(kind))); }
@@ -42,7 +42,7 @@ class ApplicationFilesController {
 // A dispatcher's photos and signed copies for every dispatch manager and administrator; the ID selfie only for the
 // responsible manager and administrators.
 @Controller('dispatch/members')
-@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER)
+@Roles(Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER)
 class MemberFilesController {
  constructor(private readonly service: DocumentsService, private readonly photos: MemberPhotosService) {}
  // Their application's photos, or what an administrator added for someone added by hand; each ID photo view is recorded.
@@ -59,7 +59,7 @@ class MemberPhotosController {
 }
 const handKind = (kind: string): MemberPhotoKind => { if (kind === 'profile') return 'PROFILE'; if (kind === 'id') return 'ID'; throw new NotFoundException(); };
 @Controller('it/onboarding')
-@Roles(Role.SYSTEM_ADMIN, Role.IT_SPECIALIST)
+@Roles(Role.SYSTEM_ADMIN, Role.IT_SPECIALIST, Role.GENERAL_MANAGER)
 class ItPhotoController {
  constructor(private readonly service: DocumentsService) {}
  @Get(':id/photo') @FileResponse() async photo(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return send(await this.service.itPhoto(req.currentUser, id)); }

@@ -110,9 +110,9 @@ export interface RenewalScan { id: string; version: number; pageCount: number; c
 export interface RenewalRow { kind: RenewalKind; checked: { id: string; expiresOn: string | null; current: boolean; fromPaper?: boolean } | null; link: RenewalLink | null; scan: RenewalScan | null }
 export interface SafetyPeople { leads: { id: string; name: string; role: string }[]; staff: { id: string; name: string; role: string }[] }
 
-export const SCREENER_ROLES = ['SYSTEM_ADMIN', 'SAFETY_MANAGER', 'SAFETY_LEAD'];
+export const SCREENER_ROLES = ['SYSTEM_ADMIN', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'GENERAL_MANAGER'];
 /** Who decides on a screened driver: the Safety manager and administrators. */
-export const DECIDER_ROLES = ['SYSTEM_ADMIN', 'SAFETY_MANAGER'];
+export const DECIDER_ROLES = ['SYSTEM_ADMIN', 'SAFETY_MANAGER', 'GENERAL_MANAGER'];
 export const CLOSED: DriverStatus[] = ['REJECTED', 'WITHDRAWN', 'LEFT'];
 export const WITHDRAWABLE: DriverStatus[] = ['LEAD', 'APPLYING', 'SCREENING', 'AWAITING_DECISION', 'PRE_ADVERSE'];
 /** Waiting for the Safety manager: a decision, or the end of a pre-adverse notice's waiting period. */

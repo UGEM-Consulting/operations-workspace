@@ -10,7 +10,7 @@ import { CLEARANCE_ITEMS, CLEARANCE_OPTIONAL, CLEARANCE_RESULTS, type ClearanceK
 import { addDays, usDay } from './screening-rules';
 
 /** Who may run clearance besides the driver's current owner. */
-export const CLEARERS = [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER];
+export const CLEARERS = [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.GENERAL_MANAGER];
 // Results come from the last year: an older test or query has to be done again.
 const MAX_AGE_DAYS = 365;
 const oldestDate = () => addDays(usDay('earliest'), -MAX_AGE_DAYS);
