@@ -7,12 +7,12 @@ import { ApplicationActivity, ApplicationManagerChange, DispatcherApplication, I
 export const RESPONSIBLE_ROLES = [Role.DISPATCHER_MANAGER, Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER];
 
 /**
- * The new responsible manager: an active dispatch manager or administrator. Read FOR SHARE in the caller's transaction,
+ * The new responsible manager: an active dispatch manager, GM or administrator. Read FOR SHARE in the caller's transaction,
  * so an account change waits for this record and sees it among their open records, or this sees the change and refuses.
  */
 export async function responsibleManager(em: EntityManager, id: string) {
  const user = await em.getRepository(User).findOne({ where: { id }, lock: { mode: 'pessimistic_read' } });
- if (!user || user.status !== UserStatus.ACTIVE || !RESPONSIBLE_ROLES.includes(user.role)) throw new BadRequestException('Choose an active dispatch manager or administrator.');
+ if (!user || user.status !== UserStatus.ACTIVE || !RESPONSIBLE_ROLES.includes(user.role)) throw new BadRequestException('Choose an active dispatch manager, GM or administrator.');
  return user;
 }
 

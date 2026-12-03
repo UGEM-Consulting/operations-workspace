@@ -13,7 +13,8 @@ export default async function Dashboard() {
     {reviews && <Suspense fallback={<PageLoading label="Loading applications…" />}><ReviewWork firstName={identity.user.firstName} /></Suspense>}
     {has('dispatchers') && <Suspense fallback={null}><DispatchSummary /></Suspense>}
     {has('dispatchers') && <Suspense fallback={null}><LeavingSoon /></Suspense>}
-    {has('expiring') && <Suspense fallback={null}><SafetySummary /></Suspense>}
+    {/* Safety on the home page is the GM's (section 51: GmHomeScreen); Safety staff land on Safety › Drivers. */}
+    {identity.user.role === 'GENERAL_MANAGER' && <Suspense fallback={null}><SafetySummary /></Suspense>}
     {it && <Suspense fallback={<PageLoading label="Loading IT setup…" header={!reviews} />}><ItWork heading={reviews ? 'h2' : 'h1'} /></Suspense>}
     {!reviews && !it && <div><h1 className="font-sans text-[22px] font-semibold leading-[30px] tracking-[-0.01em]">Welcome back, {identity.user.firstName}</h1><p className="mt-1 text-sm leading-6 text-muted-foreground">Your workspace pages are in the menu.</p></div>}
   </div>;

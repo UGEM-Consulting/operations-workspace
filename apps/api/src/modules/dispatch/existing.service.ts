@@ -837,7 +837,7 @@ export class ExistingDispatchersService {
     const open = await em.getRepository(Invitation).find({ where: { catchUpMemberId: memberId, revokedAt: IsNull() }, lock: { mode: 'pessimistic_write' } });
     if (open.some(item => item.consumedAt)) { refuse('They’ve already started. Give them their reference from their page.'); continue; }
     // A link in use belongs to the manager who sent it: whoever replaces it becomes responsible, and sees their ID selfie.
-    if (!everyRecord(user.role) && open.some(item => item.managerId !== user.id && item.expiresAt > new Date())) { refuse('Another manager has sent their link. Ask that manager or an administrator.'); continue; }
+    if (!everyRecord(user.role) && open.some(item => item.managerId !== user.id && item.expiresAt > new Date())) { refuse('Another manager has sent their link. Ask that manager, a GM or an administrator.'); continue; }
     for (const earlier of open) { earlier.revokedAt = new Date(); await em.save(earlier); await em.getRepository(ApplicationActivity).save({ invitationId: earlier.id, event: 'INVITATION_REVOKED', actorId: user.id }); }
     const token = randomBytes(32).toString('hex'), expiresAt = new Date(Date.now() + LINK_DAYS * 86400000);
     const invitation = await em.getRepository(Invitation).save({ email: null, expectedEmail: record.personalEmail, mcName: null, teamLead: null, jobTitle: null, position: member.position, supportType: member.supportType, supportsMemberId: null,
@@ -867,7 +867,7 @@ export class ExistingDispatchersService {
    const link = await em.getRepository(Invitation).findOneBy({ catchUpMemberId: memberId, revokedAt: IsNull(), consumedAt: Not(IsNull()) });
    const application = link && await em.getRepository(DispatcherApplication).findOneBy({ invitationId: link.id });
    if (!link || !application) throw new ConflictException('They haven’t started their paperwork.');
-   if (!everyRecord(user.role) && application.assignedManagerId !== user.id) throw new ForbiddenException('Only their manager or an administrator can give them more time.');
+   if (!everyRecord(user.role) && application.assignedManagerId !== user.id) throw new ForbiddenException('Only their manager, a GM or an administrator can give them more time.');
    if (!paperworkTimeEnded({ consumedAt: link.consumedAt, status: application.status, applicantAccessUntil: application.applicantAccessUntil })) throw new ConflictException('Their time hasn’t ended, or they have nothing left to do.');
    application.applicantAccessUntil = new Date(Date.now() + LINK_DAYS * 86400000);
    await em.save(application);

@@ -449,7 +449,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
             {member.canOpenApplication && member.applicationId && <Link href={`/onboarding/applications/${member.applicationId}`} className="inline-block text-primary underline-offset-4 hover:underline">Open onboarding record</Link>}
           </CardBody>
         </Card>}
-        <p className="text-xs leading-5 text-muted-foreground">Dispatch managers and administrators see this record. Dispatchers don’t have accounts and never see the workspace.</p>
+        <p className="text-xs leading-5 text-muted-foreground">Dispatch managers, GMs and administrators see this record. Dispatchers don’t have accounts and never see the workspace.</p>
       </div>
     </div>
     {bringing === 'undo' && <UndoLeavingDialog member={member} onClose={() => setBringing(null)} />}

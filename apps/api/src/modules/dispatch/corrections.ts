@@ -96,7 +96,7 @@ export class MemberDetailsService {
   * came through onboarding or were added by hand. Locks as correct() does: their IT setups, then the member.
   */
  async changeName(user: User, id: string, dto: ChangeNameDto) {
-  if (!everyRecord(user.role) && user.role !== Role.DISPATCHER_MANAGER) throw new ForbiddenException('Only dispatch managers and administrators change a name.');
+  if (!everyRecord(user.role) && user.role !== Role.DISPATCHER_MANAGER) throw new ForbiddenException('Only dispatch managers, GMs and administrators change a name.');
   if (dto.mcId && dto.companyName) throw new BadRequestException('Choose one place where the old name was used.');
   return this.db.transaction(async em => {
    await lockForRename(em);
