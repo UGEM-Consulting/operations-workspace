@@ -9,3 +9,8 @@ export async function changedRows(em: EntityManager, sql: string, parameters: un
  const [, affected] = await em.query(sql, parameters) as [unknown[], number];
  return affected;
 }
+/** The rows an UPDATE or DELETE … RETURNING gave back (the same [rows, affected] answer), for reading what was changed. */
+export async function updatedRows<T = Record<string, unknown>>(q: Pick<EntityManager, 'query'>, sql: string, parameters: unknown[]): Promise<T[]> {
+ const [rows] = await q.query(sql, parameters) as [T[], number];
+ return rows;
+}

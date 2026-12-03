@@ -1,0 +1,180 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { PDFDocument } from 'pdf-lib';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { validateEnvironment } from '../src/config/environment';
+import { databaseOptions } from '../src/database/options';
+import { configureApp } from '../src/common/configure-app';
+import { AuthModule } from '../src/modules/auth/auth.module';
+import { installSessions } from '../src/modules/auth/session';
+import { hashPassword } from '../src/modules/auth/password';
+import { User, Role, UserStatus } from '../src/modules/users/user.entity';
+import { InsuranceModule } from '../src/modules/insurance/insurance.module';
+import { readDate, readMoney, splitBroker, splitDriver } from '../src/modules/insurance/claims-import';
+import { completeMfa, enrolForTest } from './mfa-helpers';
+import { jpeg } from './documents.fixtures';
+type Agent = ReturnType<typeof request.agent>;
+type Key = 'manager' | 'gm' | 'dispatch' | 'viewer';
+const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+async function pdf(pages = 1, label = 'Fictional test document') {
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < pages; i++) doc.addPage([612, 792]).drawText(`${label} page ${i + 1}`, { x: 72, y: 700 });
+  return Buffer.from(await doc.save()).toString('base64');
+}
+const binary = (res: request.Response, callback: (error: Error | null, body: Buffer) => void) => { const chunks: Buffer[] = []; res.on('data', (chunk: Buffer) => chunks.push(chunk)); res.on('end', () => callback(null, Buffer.concat(chunks))); };
+
+describe('reading a claims spreadsheet', () => {
+  it('splits a driver and truck, a broker and its contact, and reads dates and amounts', () => {
+    expect(splitDriver('Sam 112')).toEqual({ driverName: 'Sam', truckNumber: '112' });
+    expect(splitDriver('#207 Jo Kim')).toEqual({ driverName: 'Jo Kim', truckNumber: '207' });
+    expect(splitDriver('')).toEqual({ driverName: null, truckNumber: null });
+    expect(splitBroker('Acme Logistics 312-555-0147')).toEqual({ broker: 'Acme Logistics', brokerContact: '312-555-0147' });
+    expect(splitBroker('Northbound claims@northbound.example')).toEqual({ broker: 'Northbound', brokerContact: 'claims@northbound.example' });
+    expect(readDate('3/14/26')).toBe('2026-03-14');
+    expect(readDate('2026-02-30')).toBe('BAD');
+    expect(readDate('')).toBeNull();
+    expect(readMoney('$1,250.50')).toBe(1250.5);
+    expect(readMoney('rate cut')).toBeNull();
+    expect(readMoney('12,5x')).toBe('BAD');
+  });
+});
+
+// Section 50: company documents, policies and claims. Fictional MCs, people and claims only.
+integration('Insurance, claims and company documents (disposable PostgreSQL)', () => {
+  let app: INestApplication, db: DataSource, closeSessions: () => Promise<void>;
+  let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>, mcId: string;
+  const storage = mkdtempSync(join(tmpdir(), 'insurance-'));
+  const password = randomBytes(24).toString('base64url');
+  const users = {} as Record<Key, User>, agents = {} as Record<Key, Agent>;
+  const ROLES: Record<Key, Role> = { manager: Role.INSURANCE_CLAIMS_MANAGER, gm: Role.GENERAL_MANAGER, dispatch: Role.DISPATCHER_MANAGER, viewer: Role.VIEWER };
+  const signIn = async (key: Key) => {
+    agents[key] = request.agent(app.getHttpServer());
+    const login = await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password }).expect(200);
+    if (login.body.mfa) {
+      const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users[key].id);
+      agents[key] = request.agent(app.getHttpServer());
+      const again = await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password }).expect(200);
+      if (again.body.mfa) expect((await completeMfa(agents[key], headers, db, users[key].id, secret)).status).toBe(200);
+    }
+  };
+
+  beforeAll(async () => {
+    env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
+      WEB_ORIGIN: 'http://localhost:3000', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600,
+      MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64'), STORAGE_DRIVER: 'local', STORAGE_LOCAL_DIR: storage });
+    headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
+    if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
+    db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)),
+      AuthModule, InsuranceModule] }).compile();
+    app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
+  }, 30000);
+  beforeEach(async () => {
+    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, mcs, claims, insurance_policies, mc_documents, mc_document_events, drivers CASCADE');
+    const passwordHash = await hashPassword(password);
+    for (const key of Object.keys(ROLES) as Key[]) {
+      users[key] = await db.getRepository(User).save({ firstName: key[0].toUpperCase() + key.slice(1), lastName: 'Example', email: `ins.${key}@example.test`, role: ROLES[key], status: UserStatus.ACTIVE, passwordHash });
+    }
+    [{ id: mcId }] = await db.query(`INSERT INTO mcs (name, "nameKey", "mcNumber") VALUES ('Northwind Freight', 'northwind freight', '123456') RETURNING id`);
+    await db.query(`INSERT INTO mcs (name, "nameKey", "accountsOnly") VALUES ('Lakeside Accounts', 'lakeside accounts', true)`);
+    await db.query(`INSERT INTO staff_view_access ("userId", department, "withFiles") VALUES ($1, 'COMPANY_DOCS', true)`, [users.viewer.id]);
+    for (const key of Object.keys(ROLES) as Key[]) await signIn(key);
+  });
+  afterAll(async () => {
+    if (closeSessions) await closeSessions(); if (app) await app.close();
+    if (db?.isInitialized) { await db.query('TRUNCATE mcs, claims, insurance_policies, mc_documents, mc_document_events, users CASCADE'); await db.destroy(); }
+    rmSync(storage, { recursive: true, force: true });
+  });
+
+  it('keeps each MC’s four documents, replaces with history, and lets the Company documents view read but not change them', async () => {
+    const upload = (agent: Agent, body: Record<string, unknown>, status: number) => agent.post(`/api/company-documents/mcs/${mcId}`).set(headers).send(body).expect(status);
+    await upload(agents.manager, { kind: 'COI', file: await pdf() }, 400);
+    await upload(agents.manager, { kind: 'W9', file: await pdf(), insurer: 'Fictional Mutual' }, 400);
+    await upload(agents.manager, { kind: 'COI', file: await pdf(), expiresOn: '2027-06-30', insurer: 'Fictional Mutual' }, 201);
+    await upload(agents.manager, { kind: 'W9', file: await pdf() }, 201);
+    await upload(agents.gm, { kind: 'W9', file: await pdf(2) }, 201);
+    await upload(agents.viewer, { kind: 'NOA', file: await pdf(), factoringCompany: 'Fictional Factoring' }, 403);
+    await upload(agents.dispatch, { kind: 'NOA', file: await pdf(), factoringCompany: 'Fictional Factoring' }, 403);
+    const list = (await agents.viewer.get('/api/company-documents').set(headers).expect(200)).body;
+    expect(list.canChange).toBe(false);
+    // An accounts-only MC is left out until a document is added for it.
+    expect(list.items.map((mc: { name: string }) => mc.name)).toEqual(['Northwind Freight']);
+    const states = Object.fromEntries(list.items[0].documents.map((doc: { kind: string; state: string }) => [doc.kind, doc.state]));
+    expect(states).toEqual({ MC_CERTIFICATE: 'MISSING', W9: 'OK', COI: 'OK', NOA: 'MISSING' });
+    await agents.dispatch.get('/api/company-documents').set(headers).expect(403);
+    const detail = (await agents.manager.get(`/api/company-documents/mcs/${mcId}`).set(headers).expect(200)).body;
+    const w9 = detail.documents.find((doc: { kind: string }) => doc.kind === 'W9');
+    expect(w9.current.pageCount).toBe(2);
+    expect(w9.earlier).toHaveLength(1);
+    // Every view and download is recorded with who did it.
+    const opened = await agents.viewer.get(`/api/company-documents/${w9.current.id}/download`).set(headers).buffer(true).parse(binary).expect(200);
+    expect(opened.headers['content-disposition']).toContain('attachment');
+    const packet = await agents.viewer.get(`/api/company-documents/mcs/${mcId}/packet`).set(headers).buffer(true).parse(binary).expect(200);
+    expect(await (await PDFDocument.load(packet.body as Buffer)).getPageCount()).toBe(3);
+    const events = await db.query(`SELECT event, metadata FROM mc_document_events WHERE "actorId" = $1 ORDER BY "createdAt"`, [users.viewer.id]);
+    expect(events.map((row: { event: string }) => row.event)).toEqual(['DOWNLOADED', 'PACKET_DOWNLOADED']);
+    expect(events[1].metadata).toMatchObject({ kinds: ['W9', 'COI'], missing: ['MC_CERTIFICATE', 'NOA'] });
+  });
+
+  it('keeps policies per MC and records claims with who paid, the driver charge and the timeline', async () => {
+    const policy = (await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId, kind: 'CARGO', insurer: 'Fictional Mutual', policyNumber: 'CG-1001',
+      effectiveOn: '2026-01-01', expiresOn: '2026-12-31', limitAmount: 100000, deductible: 2500 }).expect(201)).body;
+    await agents.dispatch.get('/api/insurance/policies').set(headers).expect(403);
+    await agents.viewer.get('/api/claims').set(headers).expect(403);
+    const claim = (await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, occurredOn: '2026-11-20', description: 'Two pallets crushed at the receiver',
+      driverName: 'Sam Rivera', truckNumber: '112', broker: 'Acme Logistics', policyId: policy.id }).expect(201)).body;
+    expect(claim.number).toMatch(/^C-\d{4}$/);
+    let detail = (await agents.gm.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
+    expect(detail.evidence.map((item: { item: string; state: string }) => `${item.item}:${item.state}`)).toEqual(['PHOTOS:NEEDED', 'BOL:NEEDED', 'FORMAL_CLAIM:NEEDED', 'INVOICE:NEEDED']);
+    let version = detail.claim.version;
+    // Filing needs the insurer's number and adjuster, and every item the kind needs.
+    await agents.manager.post(`/api/claims/${claim.id}/status`).set(headers).send({ version, status: 'FILED' }).expect(400);
+    const refused = await agents.manager.post(`/api/claims/${claim.id}/status`).set(headers).send({ version, status: 'FILED', insurerClaimNumber: 'FM-77', adjuster: 'Pat Adjuster' }).expect(409);
+    expect(refused.body.missing).toEqual(['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE']);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/files`).set(headers).send({ version, photo: jpeg().toString('base64') }).expect(200)).body);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/files`).set(headers).send({ version, item: 'BOL', file: await pdf() }).expect(200)).body);
+    for (const item of ['FORMAL_CLAIM', 'INVOICE']) ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/evidence`).set(headers).send({ version, item, notNeeded: true }).expect(200)).body);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/status`).set(headers).send({ version, status: 'FILED', insurerClaimNumber: 'FM-77', adjuster: 'Pat Adjuster', note: 'Sent the packet' }).expect(200)).body);
+    // A stale version is refused.
+    await agents.manager.post(`/api/claims/${claim.id}/notes`).set(headers).send({ version: version - 1, note: 'Called the broker' }).expect(409);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/payments`).set(headers).send({ version, payer: 'INSURANCE', amount: 4200, paidOn: '2026-11-28' }).expect(200)).body);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/payments`).set(headers).send({ version, payer: 'COMPANY', amount: 300 }).expect(200)).body);
+    await agents.manager.post(`/api/claims/${claim.id}/charge`).set(headers).send({ version, decision: 'NO_CHARGE' }).expect(400);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/charge`).set(headers).send({ version, decision: 'CHARGE', amount: 2500 }).expect(200)).body);
+    detail = (await agents.manager.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
+    expect(detail.claim).toMatchObject({ status: 'FILED', chargeDecision: 'CHARGE', chargeAmount: 2500, companyCost: 300 });
+    expect(detail.events.map((event: { event: string }) => event.event)).toEqual(expect.arrayContaining(['CREATED', 'FILE_ADDED', 'EVIDENCE', 'STATUS', 'PAYMENT_ADDED', 'CHARGE']));
+    expect(detail.events.find((event: { event: string }) => event.event === 'STATUS').note).toBe('Sent the packet');
+    const charges = (await agents.manager.get('/api/claims/charges').set(headers).expect(200)).body;
+    expect(charges.items[0]).toMatchObject({ driverName: 'Sam Rivera', chargeDecision: 'CHARGE', chargeAmount: 2500, deductible: 2500 });
+    // A claim with no change for 30 days is flagged.
+    await db.query(`UPDATE claims SET "lastChangeAt" = now() - interval '31 days' WHERE id = $1`, [claim.id]);
+    const list = (await agents.manager.get('/api/claims?status=STALE').set(headers).expect(200)).body;
+    expect(list.items.map((row: { id: string }) => row.id)).toEqual([claim.id]);
+  });
+
+  it('adds claims from a spreadsheet once, splitting drivers, brokers and payments', async () => {
+    const rows = [
+      { row: 2, kind: 'CARGO', mc: 'Northwind Freight', occurredOn: '11/02/26', driver: 'Sam 112', broker: 'Acme Logistics 312-555-0147', description: 'Wet load', amountClaimed: '$1,800', brokerPaid: '450', status: 'Settled' },
+      { row: 3, kind: 'CARGO', mc: 'Northwind Freight', occurredOn: '', driver: '', description: 'Shortage, no details yet' },
+      { row: 4, kind: 'AUTO_LIABILITY', mc: 'Nowhere Carriers', occurredOn: '11/05/26', driver: 'Jo 207', description: 'Mirror' },
+    ];
+    const check = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows }).expect(200)).body;
+    expect(check.ready).toBe(2);
+    expect(check.rows[0]).toMatchObject({ driverName: 'Sam', truckNumber: '112', broker: 'Acme Logistics', brokerContact: '312-555-0147', status: 'SETTLED', payments: [{ payer: 'BROKER', amount: 450 }] });
+    expect(check.rows[1].check).toEqual(['No date', 'No driver']);
+    expect(check.rows[2].problems[0]).toContain('Nowhere Carriers');
+    const added = (await agents.manager.post('/api/claims/import/add').set(headers).send({ rows, source: 'claims.csv' }).expect(201)).body;
+    expect(added.added).toBe(2);
+    // The same file again adds nothing it already added.
+    const again = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows }).expect(200)).body;
+    expect(again.rows[0].already).toMatch(/^C-\d{4}$/);
+  });
+});

@@ -8,7 +8,9 @@ const FILE_ROUTES = [`applicant/photos/${PHOTO}`, `applicant/documents/${ID}/(fi
   `safety/consents/${ID}/file`, `safety/letters/${ID}/file`, `safety/units/${ID}/files/${ID}/file`, `safety/drivers/${ID}/letters/(pre-adverse|final)`, `safety/drivers/${ID}/consents/${ID}/signed`, `driver/consents/${ID}/(file|signed)`,
   // View-only access (section 39): photos and documents an administrator gave, each checked and recorded by the API.
   `view/dispatch/members/${ID}/documents/${ID}/signed`, `view/dispatch/members/${ID}/paper-scans/${ID}/file`, `view/safety/drivers/${ID}/documents/${ID}/file`,
-  `view/safety/drivers/${ID}/consents/${ID}/signed`, `view/safety/units/${ID}/files/${ID}/file`];
+  `view/safety/drivers/${ID}/consents/${ID}/signed`, `view/safety/units/${ID}/files/${ID}/file`,
+  // Section 50: company documents (each open or download recorded), the carrier packet, policy declarations and claim files.
+  `company-documents/${ID}/(file|download)`, `company-documents/mcs/${ID}/packet`, `insurance/policies/${ID}/file`, `claims/${ID}/files/${ID}`];
 const SCAN = '(license|medical-card|work-authorization|return-to-duty)';
 export function allowedEndpoint(method: string, path: string): boolean {
   return (method === 'GET' && ['it/onboarding','notifications'].includes(path)) ||
@@ -118,6 +120,11 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && (path === 'safety/consents' || path === 'safety/letters' || match(`driver/consents/${ID}/(view|sign)`, path))) ||
     ((method === 'GET' || method === 'PATCH') && path === 'driver/application') || (method === 'PATCH' && match(`safety/drivers/${ID}`, path)) ||
     (method === 'POST' && (match(`applicant/photos/${PHOTO}`, path) || match(`applicant/documents/${ID}/(view|sign|acknowledge)`, path))) ||
+    // Insurance (section 50): company documents, policies and claims. The API decides who may do each.
+    (method === 'POST' && match(`company-documents/mcs/${ID}`, path)) ||
+    (method === 'POST' && (path === 'insurance/policies' || match(`insurance/policies/${ID}/(archive|restore|file)`, path))) || (method === 'PATCH' && match(`insurance/policies/${ID}`, path)) ||
+    (method === 'POST' && (path === 'claims' || path === 'claims/import/check' || path === 'claims/import/add' ||
+      match(`claims/${ID}/(status|notes|payments|payments/${ID}/remove|charge|evidence|link|files|files/${ID}/remove)`, path))) || (method === 'PATCH' && match(`claims/${ID}`, path)) ||
     (method === 'GET' && isFileEndpoint(path));
 }
 const LIST_QUERY = ['page', 'pageSize', 'status', 'search', 'sort', 'direction'];
@@ -134,7 +141,9 @@ export function isFileEndpoint(path: string): boolean { return FILE_ROUTES.some(
 export function bodyLimit(path: string): number {
   if (path === 'documents' || match(`applicant/photos/${PHOTO}`, path) || match(`dispatch/members/${ID}/hand-photos/(profile|id)`, path) || match(`driver/documents/${SCAN}`, path) || match(`driver/catch-up/documents/${SCAN}`, path) || path === 'driver/renewal' || match(`safety/owners/${ID}/contracts`, path) || match(`safety/drivers/${ID}/(mvr|psp|road-test|annual-reviews|documents/renew)`, path) || match(`safety/drivers/${ID}/trucks/${ID}/documents`, path) || match(`safety/units/${ID}/files`, path) || match(`dispatch/members/${ID}/paper-scans`, path) || path === 'safety/consents' || path === 'safety/letters') return 4_400_000;
   // A list of existing dispatchers, units or drivers, up to 500 rows of text.
-  if (['dispatch/existing/check', 'dispatch/existing/add', 'safety/units/check', 'safety/units/add', 'safety/drivers/existing/check', 'safety/drivers/existing/add'].includes(path)) return 1_000_000;
+  if (['dispatch/existing/check', 'dispatch/existing/add', 'safety/units/check', 'safety/units/add', 'safety/drivers/existing/check', 'safety/drivers/existing/add', 'claims/import/check', 'claims/import/add'].includes(path)) return 1_000_000;
+  // Section 50: a company document, a policy's declarations or a claim's photo or PDF.
+  if (match(`company-documents/mcs/${ID}`, path) || match(`insurance/policies/${ID}/file`, path) || match(`claims/${ID}/files`, path)) return 4_400_000;
   // Signature images (applicant signing, NDA countersignature during approval, a saved staff signature).
   if (match(`applicant/documents/${ID}/sign`, path) || match(`driver/consents/${ID}/sign`, path) || path === 'driver/contract/sign' || match(`onboarding/applications/${ID}/reviews`, path) || path === 'staff/signature') return 400_000;
   return 16384;

@@ -11,6 +11,8 @@ const U = '[0-9a-f-]{36}', S = '[a-z]+(?:-[a-z]+)*';
 const KEYS = [
  // Layout 1.
  `photos/${U}/${U}\\.jpg`, `documents/${U}\\.pdf`, `drivers/${U}/${U}\\.pdf`, `driver-reports/${U}/${U}\\.pdf`, `driver-consents/${U}\\.pdf`,
+ // Section 50: company documents per MC, policy declarations and claim files.
+ `company-documents/mcs/${U}/(mc-certificate|w9|coi|noa)/${U}\\.pdf`, `insurance/policies/${U}/${U}\\.pdf`, `claims/${U}/(photos|files)/${U}\\.(jpg|pdf)`,
  // Layout 2.
  `applicants/${U}/(selfie|id-selfie)/${U}\\.jpg`, `applicants/${U}/signed/${S}-v\\d+\\.pdf`, `company-documents/(onboarding|driver-consents|notice-letters)/${S}/${U}\\.pdf`,
  `drivers/${U}/(documents|reports|owner-operator)/${S}/${U}\\.pdf`, `drivers/${U}/signed/${S}-v\\d+\\.pdf`, `members/${U}/paper/${S}/${U}\\.pdf`, `members/${U}/photos/(profile|id)/${U}\\.jpg`, `units/${U}/${S}/${U}\\.pdf`, `truck-owners/${U}/contracts/${S}/${U}\\.pdf`,
@@ -118,6 +120,12 @@ export const paperScanKey = (scan: { id: string; kind: string; memberId: string 
 /** units/<unit>/<registration|inspection|permits|other>/<file>.pdf: an optional copy of a truck's or trailer's paper (always layout 2). */
 export const unitFileKey = (file: { id: string; kind: string; unitId: string }) => `units/${file.unitId}/${folder(file.kind)}/${file.id}.pdf`;
 // A truck owner's signed paper contract (section 39): truck-owners/<owner>/contracts/<kind>/<file>.pdf.
+/** company-documents/mcs/<mc>/<kind>/<document>.pdf (section 50) */
+export const mcDocumentKey = (doc: { id: string; kind: string; mcId: string }) => `company-documents/mcs/${doc.mcId}/${folder(doc.kind)}/${doc.id}.pdf`;
+/** insurance/policies/<policy>/<file>.pdf (section 50) */
+export const policyFileKey = (policy: { id: string; fileId: string }) => `insurance/policies/${policy.id}/${policy.fileId}.pdf`;
+/** claims/<claim>/(photos|files)/<file>.(jpg|pdf) (section 50) */
+export const claimFileKey = (file: { id: string; claimId: string; contentType: string }) => file.contentType === 'image/jpeg' ? `claims/${file.claimId}/photos/${file.id}.jpg` : `claims/${file.claimId}/files/${file.id}.pdf`;
 export const ownerContractKey = (file: { id: string; kind: string; ownerId: string }) => `truck-owners/${file.ownerId}/contracts/${folder(file.kind)}/${file.id}.pdf`;
 /** applicants/<application>/signed/<kind>-v<version>.pdf or drivers/<driver>/signed/<kind>-v<version>.pdf: saved signed copies. */
 export const signedCopyKey = (owner: { applicationId: string } | { driverId: string }, doc: { kind: string; version: number }) =>

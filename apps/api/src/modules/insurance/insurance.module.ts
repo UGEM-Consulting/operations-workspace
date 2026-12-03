@@ -1,0 +1,87 @@
+import { applyDecorators, Body, Controller, Get, Header, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, StreamableFile } from '@nestjs/common';
+import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { Roles, STAFF } from '../auth/policy';
+import { AuthRequest } from '../auth/session';
+import type { FileResult } from '../documents/documents.service';
+import { CLAIMS_ROLES } from '../users/user.entity';
+import { ClaimsService } from './claims';
+import { ClaimsImportService } from './claims-import';
+import { CompanyDocsService } from './company-docs';
+import { ChargeDto, CLAIM_KINDS, ClaimDto, ClaimFileDto, ClaimImportDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EvidenceDto, McDocumentDto, PolicyDto, PolicyFileDto, VersionDto } from './insurance.dto';
+import { PoliciesService } from './policies';
+import { StorageModule } from '../storage/storage.module';
+
+const FileResponse = () => applyDecorators(Header('Cache-Control', 'no-store, private'), Header('X-Content-Type-Options', 'nosniff'));
+const send = (file: FileResult, download = false) => new StreamableFile(file.body, { type: file.type, length: file.body.length, disposition: `${download ? 'attachment' : 'inline'}; filename="${file.filename}"` });
+
+class ArchivedQuery { @IsOptional() @IsIn(['1']) archived?: string; }
+class ClaimsQuery {
+ @IsOptional() @IsIn(['ALL', 'ACTIVE', 'STALE', 'OPEN', 'FILED', 'SETTLED', 'CLOSED', 'DISMISSED']) status?: string;
+ @IsOptional() @IsIn(CLAIM_KINDS) kind?: string;
+ @IsOptional() @IsUUID() mcId?: string;
+ @IsOptional() @IsString() @MaxLength(100) search?: string;
+}
+
+/**
+ * Company documents (section 50 part 2). Every staff role reaches the read routes; the service lets in the claims roles and
+ * anyone an administrator gave the Company documents view, checked from PostgreSQL on every request. Changes are the
+ * claims roles' only.
+ */
+@Controller('company-documents')
+@Roles(...STAFF)
+class CompanyDocsController {
+ constructor(private readonly docs: CompanyDocsService) {}
+ @Get() list(@Req() req: AuthRequest) { return this.docs.list(req.currentUser); }
+ @Get('mcs/:mcId') mc(@Req() req: AuthRequest, @Param('mcId', ParseUUIDPipe) mcId: string) { return this.docs.mc(req.currentUser, mcId); }
+ @Get('mcs/:mcId/packet') @FileResponse() async packet(@Req() req: AuthRequest, @Param('mcId', ParseUUIDPipe) mcId: string) { return send(await this.docs.packet(req.currentUser, mcId), true); }
+ // Opening and downloading are separate paths (the browser's proxy forwards no query), each recorded as what it was.
+ @Get(':id/file') @FileResponse() async file(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return send(await this.docs.file(req.currentUser, id, false)); }
+ @Get(':id/download') @FileResponse() async download(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return send(await this.docs.file(req.currentUser, id, true), true); }
+ @Post('mcs/:mcId') @Roles(...CLAIMS_ROLES) upload(@Req() req: AuthRequest, @Param('mcId', ParseUUIDPipe) mcId: string, @Body() dto: McDocumentDto) { return this.docs.upload(req.currentUser, mcId, dto); }
+}
+
+/** Insurance policies per MC (section 50 part 3). */
+@Controller('insurance/policies')
+@Roles(...CLAIMS_ROLES)
+class PoliciesController {
+ constructor(private readonly policies: PoliciesService) {}
+ @Get() list(@Req() req: AuthRequest, @Query() query: ArchivedQuery) { return this.policies.list(req.currentUser, query.archived === '1'); }
+ @Post() create(@Req() req: AuthRequest, @Body() dto: PolicyDto) { return this.policies.create(req.currentUser, dto); }
+ @Patch(':id') update(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PolicyDto) { return this.policies.update(req.currentUser, id, dto); }
+ @Post(':id/archive') @HttpCode(200) archive(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VersionDto) { return this.policies.archive(req.currentUser, id, dto, true); }
+ @Post(':id/restore') @HttpCode(200) restore(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VersionDto) { return this.policies.archive(req.currentUser, id, dto, false); }
+ @Post(':id/file') @HttpCode(200) attach(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PolicyFileDto) { return this.policies.attach(req.currentUser, id, dto); }
+ @Get(':id/file') @FileResponse() async file(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return send(await this.policies.file(req.currentUser, id)); }
+}
+
+/** Claims (section 50 part 4): the manager, the GM and administrators only. */
+@Controller('claims')
+@Roles(...CLAIMS_ROLES)
+class ClaimsController {
+ constructor(private readonly claims: ClaimsService, private readonly imports: ClaimsImportService) {}
+ @Get() list(@Req() req: AuthRequest, @Query() query: ClaimsQuery) { return this.claims.list(req.currentUser, query); }
+ @Get('charges') charges(@Req() req: AuthRequest) { return this.claims.charges(req.currentUser); }
+ @Post('import/check') @HttpCode(200) check(@Req() req: AuthRequest, @Body() dto: ClaimImportDto) { return this.imports.check(req.currentUser, dto); }
+ @Post('import/add') add(@Req() req: AuthRequest, @Body() dto: ClaimImportDto) { return this.imports.add(req.currentUser, dto); }
+ @Get(':id') detail(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.claims.detail(req.currentUser, id); }
+ @Post() create(@Req() req: AuthRequest, @Body() dto: ClaimDto) { return this.claims.create(req.currentUser, dto); }
+ @Patch(':id') update(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimDto) { return this.claims.update(req.currentUser, id, dto); }
+ @Post(':id/status') @HttpCode(200) status(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimStatusDto) { return this.claims.setStatus(req.currentUser, id, dto); }
+ @Post(':id/notes') @HttpCode(200) note(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimNoteDto) { return this.claims.note(req.currentUser, id, dto); }
+ @Post(':id/payments') @HttpCode(200) payment(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimPaymentDto) { return this.claims.addPayment(req.currentUser, id, dto); }
+ @Post(':id/payments/:paymentId/remove') @HttpCode(200) removePayment(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('paymentId', ParseUUIDPipe) paymentId: string, @Body() dto: VersionDto) {
+  return this.claims.removePayment(req.currentUser, id, paymentId, dto.version);
+ }
+ @Post(':id/charge') @HttpCode(200) charge(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ChargeDto) { return this.claims.charge(req.currentUser, id, dto); }
+ @Post(':id/evidence') @HttpCode(200) evidence(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: EvidenceDto) { return this.claims.evidence(req.currentUser, id, dto); }
+ @Post(':id/link') @HttpCode(200) link(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimLinkDto) { return this.claims.link(req.currentUser, id, dto); }
+ @Post(':id/files') @HttpCode(200) addFile(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimFileDto) { return this.claims.addFile(req.currentUser, id, dto); }
+ @Get(':id/files/:fileId') @FileResponse() async file(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string) { return send(await this.claims.file(req.currentUser, id, fileId)); }
+ @Post(':id/files/:fileId/remove') @HttpCode(200) removeFile(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string, @Body() dto: VersionDto) {
+  return this.claims.removeFile(req.currentUser, id, fileId, dto.version);
+ }
+}
+
+@Module({ imports: [StorageModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController], providers: [CompanyDocsService, PoliciesService, ClaimsService, ClaimsImportService],
+ exports: [ClaimsService] })
+export class InsuranceModule {}

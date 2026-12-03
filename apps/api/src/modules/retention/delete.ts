@@ -92,6 +92,9 @@ export async function deleteDriver(em: Q, driverId: string): Promise<string[]> {
   const copies: { storageKey: string }[] = await em.query(`SELECT "storageKey" FROM signed_copies WHERE "driverId" = $1`, [driverId]);
   const keys = [...documents.filter(doc => !doc.fromPaper).map(doc => driverDocumentKey({ ...doc, driverId })), ...reports.map(report => driverReportKey({ ...report, driverId })),
     ...ownerDocuments.map(doc => ownerDocumentKey({ ...doc, driverId })), ...unitFiles.map(file => unitFileKey(file)), ...copies.map(copy => copy.storageKey)];
+  // A claim keeps the driver and truck typed on it (section 50); only the link to Safety's record goes.
+  await em.query(`UPDATE claims SET "driverId" = NULL WHERE "driverId" = $1`, [driverId]);
+  if (trucks.length) await em.query(`UPDATE claims SET "unitId" = NULL WHERE "unitId" = ANY($1)`, [trucks]);
   await em.query(`DELETE FROM driver_leave_covers WHERE "driverId" = $1`, [driverId]);
   await em.query(`DELETE FROM signed_copies WHERE "driverId" = $1`, [driverId]);
   await em.query(`DELETE FROM driver_consent_signatures WHERE "driverId" = $1`, [driverId]);
@@ -132,6 +135,8 @@ export const KNOWN_REFERENCES = new Set([
   'driver_challenges.linkId', 'driver_annual_reviews.reportId', 'driver_assignments.trailerId', 'driver_assignments.unitId', 'driver_contracts.unitId', 'driver_owner_documents.truckId',
   'driver_road_ready.unitId', 'owner_contract_files.unitId', 'telegram_group_changes.unitId', 'telegram_group_changes.newUnitId', 'unit_events.unitId', 'unit_files.unitId', 'unit_permits.unitId',
   'safety_reminder_deliveries.reminderId',
+  // claims (section 50): the links to Safety's driver and unit are cleared; what was typed stays.
+  'claims.driverId', 'claims.unitId',
 ]);
 /** The parents whose references KNOWN_REFERENCES must cover. */
 export const DELETED_FROM = ['dispatcher_applications', 'invitations', 'application_reviews', 'dispatch_members', 'it_onboarding_requests', 'it_removal_requests', 'it_leave_requests', 'it_account_requests',
