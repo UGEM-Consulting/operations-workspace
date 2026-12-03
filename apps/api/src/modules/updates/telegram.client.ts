@@ -43,6 +43,10 @@ export class TelegramClient {
  sendMessage(chatId: string, text: string, button?: { text: string; url: string }) {
   return this.call<{ message_id?: number }>('sendMessage', { chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}) });
  }
+ /** Text with Telegram's HTML (bold names; every value escaped by the caller) and rows of link buttons (the onboarding group). */
+ sendHtml(chatId: string, html: string, keyboard: { text: string; url: string }[][]) {
+  return this.call<{ message_id?: number }>('sendMessage', { chat_id: chatId, text: html, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...(keyboard.length ? { reply_markup: { inline_keyboard: keyboard } } : {}) });
+ }
  /** Deletes a message the bot sent; Telegram allows it in groups for 48 hours (team announcements taken back). */
  deleteMessage(chatId: string, messageId: string) { return this.call<boolean>('deleteMessage', { chat_id: chatId, message_id: Number(messageId) }); }
 }
