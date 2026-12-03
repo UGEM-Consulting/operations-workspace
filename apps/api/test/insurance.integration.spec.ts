@@ -43,6 +43,7 @@ describe('reading a claims spreadsheet', () => {
     expect(readMoney('$1,250.50')).toBe(1250.5);
     expect(readMoney('rate cut')).toBeNull();
     expect(readMoney('12,5x')).toBe('BAD');
+    expect(readMoney('(1,250.00)')).toBe('BAD');
   });
 });
 
@@ -165,12 +166,17 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
       { row: 2, kind: 'CARGO', mc: 'Northwind Freight', occurredOn: '11/02/26', driver: 'Sam 112', broker: 'Acme Logistics 312-555-0147', description: 'Wet load', amountClaimed: '$1,800', brokerPaid: '450', status: 'Settled' },
       { row: 3, kind: 'CARGO', mc: 'Northwind Freight', occurredOn: '', driver: '', description: 'Shortage, no details yet' },
       { row: 4, kind: 'AUTO_LIABILITY', mc: 'Nowhere Carriers', occurredOn: '11/05/26', driver: 'Jo 207', description: 'Mirror' },
+      { row: 5, kind: 'CARGO', occurredOn: '11/06/26', driver: 'Kai 61', description: 'Hardware box', status: 'constructor' },
+      { row: 6, kind: 'CARGO', occurredOn: '11/07/26', driver: `${'A'.repeat(130)} 61`, description: 'Shortage' },
     ];
     const check = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows }).expect(200)).body;
     expect(check.ready).toBe(2);
     expect(check.rows[0]).toMatchObject({ driverName: 'Sam', truckNumber: '112', broker: 'Acme Logistics', brokerContact: '312-555-0147', status: 'SETTLED', payments: [{ payer: 'BROKER', amount: 450 }] });
     expect(check.rows[1].check).toEqual(['No date', 'No driver']);
     expect(check.rows[2].problems[0]).toContain('Nowhere Carriers');
+    // A status that isn't one of ours, and a driver longer than its column, are problems on their rows, not a failed import.
+    expect(check.rows[3].problems[0]).toContain('constructor');
+    expect(check.rows[4].problems).toEqual(['The driver is longer than 120 characters.']);
     const added = (await agents.manager.post('/api/claims/import/add').set(headers).send({ rows, source: 'claims.csv' }).expect(201)).body;
     expect(added.added).toBe(2);
     // The same file again adds nothing it already added.

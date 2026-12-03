@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { BadRequestException, BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, IsNull, MoreThan } from 'typeorm';
 import { webOrigins } from '../../config/environment';
@@ -7,15 +8,22 @@ import { EmailService } from '../email/email.service';
 import { ApplicationActivity, ApplicationReview, DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { DECISION_STATUSES, type DecisionStatus, statusMessage } from './status-messages';
-import { TelegramClient, TelegramError, type TelegramUpdate } from './telegram.client';
+import { TelegramClient, TelegramError, type TelegramMessage } from './telegram.client';
+import { claimIntake, queueReportAlerts, rememberChat } from './claim-intake';
 import { linkGroup } from './groups';
 import { ApplicantUpdateDelivery, ApplicantUpdateSettings, StaffTelegramLink, StaffTelegramLinkToken, TelegramLinkToken, TelegramPollState, type UpdateChannel } from './updates.entity';
 
 const LINK_TTL_MS = 30 * 60000;
+// Claim reports (section 50) come from group messages, so the bot reads its updates on a timer as well as on demand.
+export const CLAIM_POLL_MS = 30000;
 // Serializes Telegram polling across API instances so each update is handled once.
 const POLL_LOCK = 42002031;
 // Updates handled per check; the rest wait for the next check, so the lock and connection are held briefly.
 export const POLL_BATCH = 20;
+// Group messages (section 50) can outrun one batch: a check keeps reading batches until one comes back short, for up to this long.
+export const POLL_BUDGET_MS = 15000;
+// An update that fails this many times in a row is skipped.
+export const MAX_UPDATE_TRIES = 3;
 // Outbox recovery: rows still PENDING ten minutes after their decision (or after a failed attempt), longer than an
 // unclaimed send by an older API version can take during an overlapping deploy, and SENDING claims
 // older than ten minutes (a sender that died) are claimed again, up to five attempts in total.
@@ -29,18 +37,27 @@ type Claimed = Pick<ApplicantUpdateDelivery, 'id' | 'reviewId' | 'channel' | 'st
 export class UpdatesService implements OnApplicationBootstrap, BeforeApplicationShutdown {
  private readonly logger = new Logger('ApplicantUpdates');
  private timer: NodeJS.Timeout | null = null;
+ private pollTimer: NodeJS.Timeout | null = null;
+ private lastPollFailure: string | null = null;
+ /** Failed tries per Telegram update, so one that keeps failing is skipped instead of stopping the bot. */
+ private readonly failedUpdates = new Map<number, number>();
  private sweeping = false;
- constructor(private readonly db: DataSource, private readonly email: EmailService, private readonly telegram: TelegramClient, private readonly config: ConfigService) {}
+ constructor(private readonly db: DataSource, private readonly email: EmailService, private readonly telegram: TelegramClient, private readonly config: ConfigService,
+  @Optional() private readonly moduleRef?: ModuleRef) {}
  onApplicationBootstrap() {
   if (this.timer) clearInterval(this.timer);
   this.sweep();
   this.timer = setInterval(() => this.sweep(), DELIVERY_RETRY.sweepMs);
   this.timer.unref();
+  if (this.pollTimer) clearInterval(this.pollTimer);
+  if (this.telegram.enabled && this.config.get('NODE_ENV') !== 'test') { this.pollTimer = setInterval(() => void this.pollTelegram().catch(() => undefined), CLAIM_POLL_MS); this.pollTimer.unref(); }
  }
  beforeApplicationShutdown() {
   // Stop claiming new work; deliveries already in flight are drained by EmailService on shutdown.
   if (this.timer) clearInterval(this.timer);
   this.timer = null;
+  if (this.pollTimer) clearInterval(this.pollTimer);
+  this.pollTimer = null;
  }
 
  private async settingsFor(em: EntityManager, applicationId: string) {
@@ -87,43 +104,82 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  }
  /** Reads new bot messages (applicant and staff connect links, /stop) under the polling lock; also used for staff checks. */
  async pollTelegram() {
-  const runner = this.db.createQueryRunner(), replies: [string, string][] = [];
+  const runner = this.db.createQueryRunner(), replies: [string, string][] = [], alerts: string[] = [];
   let failure: string | null = null;
   try {
    await runner.connect();
    const [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [POLL_LOCK]);
    if (!locked) return; // Another request is reading updates right now.
    try {
+    const started = Date.now();
+    let updates: Awaited<ReturnType<TelegramClient['getUpdates']>>;
+    do {
     const state = await runner.manager.findOneBy(TelegramPollState, { id: 1 });
-    const updates = await this.telegram.getUpdates(Number(state?.updateOffset ?? 0), POLL_BATCH);
+    updates = await this.telegram.getUpdates(Number(state?.updateOffset ?? 0), POLL_BATCH);
     for (const update of updates) {
      // Each update commits with the offset past it, so a failure re-reads only unprocessed updates
      // and a connect link is never consumed by an update that is read again.
-     const reply = await runner.manager.transaction(async em => {
-      const result = await this.handle(em, update.message);
-      await em.update(TelegramPollState, { id: 1 }, { updateOffset: String(update.update_id + 1) });
-      return result;
-     });
+     // Alerts this update queues are sent only once its save has committed.
+     const queued: string[] = [];
+     let reply: [string, string] | null;
+     try {
+      reply = await runner.manager.transaction(async em => {
+       // The bot added to a group or removed from it: the group is recorded for Groups and keywords (section 50).
+       const member = update.my_chat_member;
+       if (member && (member.chat.type === 'group' || member.chat.type === 'supergroup')) await rememberChat(em, member.chat, ['left', 'kicked'].includes(member.new_chat_member?.status ?? ''));
+       const result = await this.handle(em, update.message, queued);
+       await em.update(TelegramPollState, { id: 1 }, { updateOffset: String(update.update_id + 1) });
+       return result;
+      });
+     } catch (error) {
+      // One update the bot can't handle is tried again on the next runs, then skipped (with a safe code), so it never stops
+      // group links, connect links, /stop or claim reports behind it.
+      const tries = (this.failedUpdates.get(update.update_id) ?? 0) + 1;
+      if (tries < MAX_UPDATE_TRIES) { this.failedUpdates.set(update.update_id, tries); throw error; }
+      this.failedUpdates.delete(update.update_id);
+      const code = typeof (error as { code?: unknown })?.code === 'string' && /^[0-9A-Z]{5}$/.test((error as { code: string }).code) ? (error as { code: string }).code : 'FAILED';
+      this.logger.warn(`Telegram update skipped after ${tries} failed tries: ${code}`);
+      await runner.manager.update(TelegramPollState, { id: 1 }, { updateOffset: String(update.update_id + 1) });
+      continue;
+     }
+     this.failedUpdates.delete(update.update_id);
+     alerts.push(...queued);
      if (reply) replies.push(reply);
     }
+    } while (updates.length === POLL_BATCH && Date.now() - started < POLL_BUDGET_MS);
    } finally { await runner.query('SELECT pg_advisory_unlock($1)', [POLL_LOCK]); }
   } catch (error) {
    failure = error instanceof TelegramError ? error.code : 'FAILED';
   } finally { await runner.release(); }
   // Courtesy replies go out after the lock and connection are released. A failed reply changes nothing.
   for (const [chatId, text] of replies) await this.telegram.sendMessage(chatId, text).catch(() => undefined);
+  // The claims manager's alerts for new claim reports, after commit (NotificationsService sends them; its sweeper retries).
+  if (alerts.length) {
+   const { NotificationsService } = await import('./notifications.service');
+   this.moduleRef?.get(NotificationsService, { strict: false }).dispatch(alerts);
+  }
+  if (failure !== this.lastPollFailure) { if (failure) this.logger.warn(`Telegram update check failed: ${failure}`); else this.logger.log('Telegram update checks work again'); }
+  this.lastPollFailure = failure;
   if (failure) {
-   this.logger.warn(`Telegram update check failed: ${failure}`);
    throw new ServiceUnavailableException('Telegram could not be reached. Try again in a minute.');
   }
  }
  /** Applies one bot message inside the caller's transaction and returns the reply to send afterwards, if any. */
- private async handle(em: EntityManager, message: TelegramUpdate['message']): Promise<[string, string] | null> {
+ private async handle(em: EntityManager, message: TelegramMessage | undefined, alerts: string[]): Promise<[string, string] | null> {
   if (!message) return null;
   const text = (message.text ?? '').trim(), chatId = String(message.chat.id);
   // A group (section 34): only an administrator's one-time /link code does anything there.
-  if (message.chat.type === 'group' || message.chat.type === 'supergroup') { const reply = await linkGroup(em, this.db, message.chat, text); return reply ? [chatId, reply] : null; }
+  if (message.chat.type === 'group' || message.chat.type === 'supergroup') {
+   const reply = await linkGroup(em, this.db, message.chat, text);
+   if (reply) return [chatId, reply];
+   if (message.from?.is_bot && message.from.username === this.telegram.botUsername) return null;
+   // Claims (section 50): a claim report is kept, or the message is dropped here and nothing about it is saved.
+   const intake = await claimIntake(em, message);
+   if (intake.alertReportId) alerts.push(...await queueReportAlerts(em, intake.alertReportId, this.telegram.enabled));
+   return intake.reply ? [chatId, intake.reply] : null;
+  }
   if (message.chat.type !== 'private') return null;
+  if (/^\/claim\b/i.test(text)) return [chatId, 'Claim reports come from your truck or team group, so we know where they came from. Nothing was saved.'];
   if (/^\/link\b/.test(text)) return [chatId, 'Send this code in the group you want to link, not here. Add the bot to the group first.'];
   if (text === '/stop') {
    await em.getRepository(ApplicantUpdateSettings).update({ telegramChatId: chatId }, { telegramChatId: null, telegramUsername: null, telegramLinkedAt: null, telegram: false, email: true });

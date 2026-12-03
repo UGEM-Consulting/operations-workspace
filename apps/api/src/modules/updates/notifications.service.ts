@@ -116,7 +116,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     return { kind, applicationId: recipient.applicationId ?? null, recipientId: recipient.recipientId ?? null, referenceId, channel, status: skipped ? 'SKIPPED' : 'PENDING', failureCode: skipped };
   }
   /** People, the department's group or both, as Admin › Telegram says (section 34). Returns the person rows to send now. */
-  private async routed(em: EntityManager, kind: StaffAlertKind, userIds: string[], referenceId: string) {
+  private async routed(em: EntityManager, kind: Exclude<StaffAlertKind, 'CLAIM_REPORT'>, userIds: string[], referenceId: string) {
     const targets = await alertTargets(em, kind);
     if (targets.groupId) await queueGroupAlert(em, targets.groupId, kind, referenceId);
     return targets.people ? this.insert(em, await this.staffRows(em, kind, userIds, referenceId)) : [];
@@ -170,17 +170,20 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     }
     const user = await this.db.getRepository(User).findOneBy({ id: delivery.recipientId! });
     if (!user || user.status !== UserStatus.ACTIVE) return 'INACTIVE';
+    // A claim report alert only while they're still the claims manager (their role may have changed since it was queued).
+    if (delivery.kind === 'CLAIM_REPORT' && user.role !== Role.INSURANCE_CLAIMS_MANAGER) return 'INACTIVE';
     const link = await this.db.getRepository(StaffTelegramLink).findOneBy({ userId: user.id });
     if (!link) return 'NOT_CONNECTED';
     const [asked]: { memberId: string }[] = delivery.kind === 'LB_SEAT_ASKED' ? await this.db.query(`SELECT "memberId" FROM load_board_seat_requests WHERE id = $1`, [delivery.referenceId]) : [];
     const path = delivery.kind === 'TRUCK_GROUP_CHANGE' ? `/safety/drivers/${delivery.referenceId}` : delivery.kind === 'REVIEW_WAITING' ? `/onboarding/applications/${delivery.referenceId}` : delivery.kind.startsWith('IT_REMOVAL') ? `/it/tasks/removals/${delivery.referenceId}` : delivery.kind.startsWith('IT_LEAVE') ? `/it/tasks/leave/${delivery.referenceId}` : delivery.kind === 'LB_SEAT_WAITING' ? `/it/tasks/seats/${delivery.referenceId}`
-      : delivery.kind === 'LB_SEAT_ASKED' ? (asked ? `/dispatch/dispatchers/${asked.memberId}` : '/dispatch/dispatchers') : `/it/tasks/${delivery.referenceId}`;
+      : delivery.kind === 'LB_SEAT_ASKED' ? (asked ? `/dispatch/dispatchers/${asked.memberId}` : '/dispatch/dispatchers') : delivery.kind === 'CLAIM_REPORT' ? '/insurance/claims/reports' : `/it/tasks/${delivery.referenceId}`;
     return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}${path}`));
   }
 }
 /** Which alerts a role receives, for the Account security description. */
 function alertsFor(role: Role): string[] {
   return [...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['REVIEW_WAITING'] : []), ...(role === Role.IT_SPECIALIST ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'LB_SEAT_WAITING'] : []), ...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['LB_SEAT_ASKED'] : []),
+    ...(role === Role.INSURANCE_CLAIMS_MANAGER ? ['CLAIM_REPORT'] : []),
     // Safety reminders (safety/reminders.ts): the Safety contact's morning message, and the Safety manager's (also for drivers with no contact) plus the Monday summary.
     ...(role === Role.SAFETY_STAFF ? ['SAFETY_REMINDER'] : []), ...(role === Role.SAFETY_MANAGER ? ['SAFETY_REMINDER', 'SAFETY_WEEKLY'] : [])];
 }

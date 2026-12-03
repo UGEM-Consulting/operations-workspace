@@ -41,7 +41,7 @@ export const mfaStatusSchema = z.looseObject({ enabled: z.boolean(), required: z
 /** GET /staff/telegram: own Telegram alert connection. */
 export const staffTelegramSchema = z.looseObject({ available: z.boolean(), connected: z.boolean(), username: nullableText, alerts: z.array(z.string()).transform(list => list.filter((kind): kind is StaffAlert => (STAFF_ALERTS as readonly string[]).includes(kind))) });
 /** Staff alert kinds this page can describe; an unknown kind from a newer API is left out. */
-export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'LB_SEAT_WAITING', 'LB_SEAT_ASKED', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
+export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'LB_SEAT_WAITING', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
 export type StaffAlert = typeof STAFF_ALERTS[number];
 
 /** GET /onboarding/applications/:id/returning (section 42) */

@@ -34,6 +34,7 @@ function eventTitle(event: ClaimDetail['events'][number]) {
   if (event.event === 'PAYMENT_ADDED' || event.event === 'PAYMENT_REMOVED') return `${EVENT_WORDS[event.event]}: ${payers[m.payer as string] ?? ''} ${dollars(m.amount as number)}`;
   if (event.event === 'CHARGE') return m.decision === 'CHARGE' ? `Driver charged ${dollars(m.amount as number)}` : `Driver: ${chargeDecisions[m.decision as ChargeDecision]}`;
   if (event.event === 'EVIDENCE') return `${evidenceNames[m.item as string] ?? 'Item'} ${m.notNeeded ? 'marked not needed' : 'needed again'}`;
+  if (event.event === 'REPORT_ADDED') return `${m.report ?? 'Report'} from Telegram added${typeof m.notKept === 'number' && m.notKept > 0 ? ` (${m.notKept} ${m.notKept === 1 ? 'photo' : 'photos'} couldn’t be kept)` : ''}`;
   if (event.event === 'UPDATED' && Array.isArray(m.fields)) return `Details changed: ${(m.fields as string[]).length} ${(m.fields as string[]).length === 1 ? 'field' : 'fields'}`;
   return EVENT_WORDS[event.event] ?? event.event;
 }

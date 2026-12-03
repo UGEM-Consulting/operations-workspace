@@ -43,6 +43,8 @@ const navigation = [
   { key: 'consents', href: '/safety/consents', label: 'Forms and letters', section: 'Safety', roles: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER] },
   // Insurance (section 50): claims (with Driver charges), policies and each MC's company documents.
   { key: 'claims', href: '/insurance/claims', label: 'Claims', section: 'Insurance', roles: CLAIMS_ROLES },
+  // Reports sent in Telegram groups, waiting to become claims (section 50 part 5).
+  { key: 'claimreports', href: '/insurance/claims/reports', label: 'From Telegram', section: 'Insurance', roles: CLAIMS_ROLES },
   { key: 'policies', href: '/insurance/policies', label: 'Policies', section: 'Insurance', roles: CLAIMS_ROLES },
   { key: 'companydocs', href: '/insurance/company-documents', label: 'Company documents', section: 'Insurance', roles: CLAIMS_ROLES },
   { key: 'it', href: '/it/tasks', label: 'IT tasks', section: 'IT', roles: [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST, Role.GENERAL_MANAGER] },

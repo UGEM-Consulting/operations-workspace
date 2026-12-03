@@ -9,6 +9,8 @@ import { ClaimsImportService } from './claims-import';
 import { CompanyDocsService } from './company-docs';
 import { ChargeDto, CLAIM_KINDS, ClaimDto, ClaimFileDto, ClaimImportDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EvidenceDto, McDocumentDto, PolicyDto, PolicyFileDto, VersionDto } from './insurance.dto';
 import { PoliciesService } from './policies';
+import { AddToClaimDto, ClaimChatDto, ClaimReportsService, ClaimSettingsDto, NotAClaimDto } from './claim-reports';
+import { UpdatesModule } from '../updates/updates.module';
 import { StorageModule } from '../storage/storage.module';
 
 const FileResponse = () => applyDecorators(Header('Cache-Control', 'no-store, private'), Header('X-Content-Type-Options', 'nosniff'));
@@ -82,6 +84,23 @@ class ClaimsController {
  }
 }
 
-@Module({ imports: [StorageModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController], providers: [CompanyDocsService, PoliciesService, ClaimsService, ClaimsImportService],
- exports: [ClaimsService] })
+class ReportsQuery { @IsOptional() @IsIn(['WAITING', 'POSSIBLE', 'DONE']) tab?: 'WAITING' | 'POSSIBLE' | 'DONE'; }
+/** Claims from Telegram (section 50 part 5): reports waiting, possible claims and done; the groups and keywords. */
+@Controller('claim-reports')
+@Roles(...CLAIMS_ROLES)
+class ClaimReportsController {
+ constructor(private readonly reports: ClaimReportsService) {}
+ @Get() list(@Req() req: AuthRequest, @Query() query: ReportsQuery) { return this.reports.list(req.currentUser, query.tab ?? 'WAITING'); }
+ @Post('refresh') @HttpCode(200) refresh(@Req() req: AuthRequest) { return this.reports.refresh(req.currentUser); }
+ @Get('groups') groups(@Req() req: AuthRequest) { return this.reports.chats(req.currentUser); }
+ @Patch('groups/:id') group(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimChatDto) { return this.reports.updateChat(req.currentUser, id, dto); }
+ @Patch('settings') settings(@Req() req: AuthRequest, @Body() dto: ClaimSettingsDto) { return this.reports.updateSettings(req.currentUser, dto); }
+ @Get(':id/start') start(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.reports.start(req.currentUser, id); }
+ @Get(':id/photos/:photoId') @FileResponse() async photo(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('photoId', ParseUUIDPipe) photoId: string) { return send(await this.reports.photo(req.currentUser, id, photoId)); }
+ @Post(':id/not-a-claim') @HttpCode(200) notAClaim(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NotAClaimDto) { return this.reports.notAClaim(req.currentUser, id, dto); }
+ @Post(':id/add') @HttpCode(200) add(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AddToClaimDto) { return this.reports.addToClaim(req.currentUser, id, dto); }
+}
+
+@Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController], providers: [CompanyDocsService, PoliciesService, ClaimsService, ClaimsImportService, ClaimReportsService],
+ exports: [ClaimsService, ClaimReportsService] })
 export class InsuranceModule {}

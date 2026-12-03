@@ -3,11 +3,15 @@ import { readResponse } from '@/lib/api-schemas';
 import { NewClaimView } from '@/features/insurance/claims';
 import type { ClaimDetail, PolicyList } from '@/features/insurance/types';
 export const metadata = { title: 'New claim' };
-/** New claim (section 50: ClaimNewScreen). */
-export default async function NewClaimPage() {
+/** New claim (section 50: ClaimNewScreen); from a Telegram report (?report=) it starts with the group's driver and truck. */
+export default async function NewClaimPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requirePage('claims');
-  const response = await apiRequest('insurance/policies');
-  if (!response.ok) throw new Error('Unable to load policies');
-  const policies = await readResponse<PolicyList>(response, 'policies');
-  return <NewClaimView options={{ mcs: policies.mcs, policies: policies.items as unknown as ClaimDetail['policies'] }} />;
+  const report = (await searchParams).report;
+  const [policies, start] = await Promise.all([apiRequest('insurance/policies'),
+    typeof report === 'string' && /^[0-9a-f-]{36}$/.test(report) ? apiRequest(`claim-reports/${report}/start`) : Promise.resolve(null)]);
+  if (!policies.ok) throw new Error('Unable to load policies');
+  const list = await readResponse<PolicyList>(policies, 'policies');
+  const prefill = start?.ok ? await readResponse<{ reportId: string; driverName: string | null; truckNumber: string | null; mcId: string | null; description: string }>(start, 'claim report') : undefined;
+  // A report someone already took (or marked Not a claim) starts nothing: say so instead of an empty form.
+  return <NewClaimView options={{ mcs: list.mcs, policies: list.items as unknown as ClaimDetail['policies'] }} start={prefill} handled={start?.status === 409} />;
 }

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Clock, FileSpreadsheet, Plus } from 'lucide-react';
-import { Notice } from '@/components/ui/alert';
+import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/feedback';
@@ -133,7 +133,11 @@ export function ClaimForm({ claim, options, start, onDone }: { claim?: ClaimRow;
       {claim && onDone && <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>}</div>
   </form>;
 }
-export function NewClaimView({ options, start }: { options: Options; start?: Partial<ClaimRow> & { reportId?: string } }) {
+export function NewClaimView({ options, start, handled = false }: { options: Options; start?: Partial<ClaimRow> & { reportId?: string }; handled?: boolean }) {
+  if (handled) return <div className="space-y-6">
+    <PageHeader title="New claim" />
+    <Alert tone="warning" title="This report was already handled"><p>Someone started a claim from it, added it to a claim or marked it Not a claim. <Link href="/insurance/claims/reports?tab=DONE" className="font-medium underline">See it in From Telegram</Link>.</p></Alert>
+  </div>;
   return <div className="space-y-6">
     <PageHeader title="New claim" description={start?.reportId ? 'From a report sent in Telegram. You can change anything.' : 'Start with what you know; the rest can be added on the claim.'} />
     <Card className="p-4 sm:p-5"><ClaimForm options={options} start={start} /></Card>

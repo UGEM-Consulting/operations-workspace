@@ -43,7 +43,9 @@ export function splitBroker(value: string | undefined): { broker: string | null;
 export function readMoney(value: string | undefined): number | null | 'BAD' {
  const text = value?.trim();
  if (!text) return null;
- const number = text.replace(/[$,\s]/g, '').replace(/^\((.*)\)$/, '$1');
+ // "(1,250.00)" is a credit back in accounting, never a payment: reported as a problem on its row.
+ if (/^\(.*\)$/.test(text)) return 'BAD';
+ const number = text.replace(/[$,\s]/g, '');
  if (!/^\d+(\.\d{1,2})?$/.test(number)) return /\d/.test(text) ? 'BAD' : null;
  return Number(number);
 }
@@ -104,16 +106,20 @@ export class ClaimsImportService {
    else if (!occurredOn) check.push('No date');
    const { driverName, truckNumber } = splitDriver(row.driver);
    if (!driverName) check.push('No driver');
+   const broker = splitBroker(row.broker), loadNumber = row.loadNumber?.trim() || null;
+   for (const [label, value, max] of [['The driver', driverName, 120], ['The truck number', truckNumber, 40], ['The broker', broker.broker, 160], ['The broker’s contact', broker.brokerContact, 200], ['The load number', loadNumber, 60]] as const)
+    if (value && value.length > max) problems.push(`${label} is longer than ${max} characters.`);
    const money: Record<string, number | null | 'BAD'> = { amountClaimed: readMoney(row.amountClaimed), INSURANCE: readMoney(row.insurancePaid), DRIVER: readMoney(row.driverPaid),
     BROKER: readMoney(row.brokerPaid), COMPANY: readMoney(row.companyPaid) };
    for (const [field, value] of Object.entries(money)) if (value === 'BAD') problems.push(`${field === 'amountClaimed' ? 'The amount claimed' : 'An amount paid'} can’t be read.`);
    const description = row.description?.trim() || [row.driver, row.broker].filter(Boolean).join(' · ') || '';
    if (!description) problems.push('The row has nothing to say what happened.');
-   const status = row.status?.trim() ? STATUS[row.status.trim().toLowerCase()] : 'OPEN';
+   const statusText = row.status?.trim().toLowerCase() ?? '';
+   const status = !statusText ? 'OPEN' : Object.hasOwn(STATUS, statusText) ? STATUS[statusText] : undefined;
    if (!status) problems.push(`Status “${row.status}” isn’t one we know: use Open, Filed, Settled, Closed or Dismissed.`);
    const payments = (['INSURANCE', 'DRIVER', 'BROKER', 'COMPANY'] as const).map(payer => ({ payer, amount: money[payer] })).filter((payment): payment is { payer: typeof payment.payer; amount: number } => typeof payment.amount === 'number' && payment.amount > 0);
    return { row: row.row, kind: row.kind, mcId: mc?.id ?? null, mc: mc?.name ?? null, occurredOn: typeof occurredOn === 'string' && occurredOn !== 'BAD' ? occurredOn : null, driverName, truckNumber,
-    ...splitBroker(row.broker), loadNumber: row.loadNumber?.trim() || null, description: description.slice(0, 2000), amountClaimed: typeof money.amountClaimed === 'number' ? money.amountClaimed : null,
+    ...broker, loadNumber, description: description.slice(0, 2000), amountClaimed: typeof money.amountClaimed === 'number' ? money.amountClaimed : null,
     status: status ?? 'OPEN', payments, problems, check, already: null };
   });
   // Already here: the same kind, MC, day, driver and load as a claim on file (or an earlier row of this file).

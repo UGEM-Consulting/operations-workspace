@@ -5,7 +5,9 @@ import { ItModule } from '../it/it.module';
 import { ItService } from '../it/it.service';
 import { OnboardingModule } from '../onboarding/onboarding.module';
 import { ReviewService } from '../onboarding/review.service';
-import { Role } from '../users/user.entity';
+import { CLAIMS_ROLES, Role } from '../users/user.entity';
+import { InsuranceModule } from '../insurance/insurance.module';
+import { ClaimReportsService } from '../insurance/claim-reports';
 import { DispatchModule } from '../dispatch/dispatch.module';
 import { PromotionsService } from '../dispatch/promotions.service';
 import { SafetyModule } from '../safety/safety.module';
@@ -23,7 +25,7 @@ import { SAFETY_ROLES } from '../safety/driver-records';
 @Controller('workspace')
 @Roles(...STAFF)
 class WorkspaceController {
-  constructor(private readonly reviews: ReviewService, private readonly it: ItService, private readonly promotions: PromotionsService, private readonly screening: ScreeningService, private readonly safety: SafetyService, private readonly annual: AnnualReviewService, private readonly testing: TestingService, private readonly incidents: IncidentService) {}
+  constructor(private readonly reports: ClaimReportsService, private readonly reviews: ReviewService, private readonly it: ItService, private readonly promotions: PromotionsService, private readonly screening: ScreeningService, private readonly safety: SafetyService, private readonly annual: AnnualReviewService, private readonly testing: TestingService, private readonly incidents: IncidentService) {}
   @Get('counts')
   async counts(@Req() req: AuthRequest) {
     const user = req.currentUser;
@@ -39,8 +41,10 @@ class WorkspaceController {
       const [expiring, due, tests, incidents] = await Promise.all([this.safety.expiringCount(), this.annual.due(), this.testing.attentionFor(user), this.incidents.attention()]);
       navigation.expiring = expiring + due.items.length + tests.length + incidents.length;
     }
+    // Claim reports from Telegram waiting for the claims manager (section 50); possible claims from keywords don't count.
+    if (CLAIMS_ROLES.includes(user.role)) navigation.claimreports = (await this.reports.counts()).waiting;
     return { navigation, unreadNotifications: unread };
   }
 }
-@Module({ imports: [OnboardingModule, ItModule, DispatchModule, SafetyModule], controllers: [WorkspaceController] })
+@Module({ imports: [OnboardingModule, ItModule, DispatchModule, SafetyModule, InsuranceModule], controllers: [WorkspaceController] })
 export class WorkspaceModule {}

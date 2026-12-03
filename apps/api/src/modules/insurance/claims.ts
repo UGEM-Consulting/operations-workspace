@@ -10,6 +10,7 @@ import { usDay } from '../safety/screening-rules';
 import { claimFileKey, StorageService } from '../storage/storage.service';
 import type { User } from '../users/user.entity';
 import { requireClaims } from './company-docs';
+import { ClaimReportsService } from './claim-reports';
 import { ChargeDto, ClaimDto, ClaimFileDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EVIDENCE, EvidenceDto, type ClaimKind } from './insurance.dto';
 
 type Q = Pick<EntityManager, 'query'>;
@@ -26,10 +27,10 @@ const LIST_COLUMNS = `c.id, c.number, c.kind, c."mcId", m.name AS mc, to_char(c.
  COALESCE((SELECT sum(p.amount) FROM claim_payments p WHERE p."claimId" = c.id AND p."removedAt" IS NULL AND p.payer = 'COMPANY'), 0)::float AS "companyCost"`;
 
 /** The evidence a kind needs and where each item is: files tagged with it, photos for PHOTOS, or marked not needed. */
-export function evidenceFor(kind: ClaimKind, files: { item: string | null; contentType: string }[], notNeeded: string[], reports = 0) {
+export function evidenceFor(kind: ClaimKind, files: { item: string | null; contentType: string }[], notNeeded: string[]) {
  return EVIDENCE[kind].map(item => {
   const tagged = files.filter(file => file.item === item || (item === 'PHOTOS' && file.contentType === 'image/jpeg' && !file.item)).length;
-  const state = tagged ? 'HAVE' : item === 'PHOTOS' && reports ? 'TELEGRAM' : notNeeded.includes(item) ? 'NOT_NEEDED' : 'NEEDED';
+  const state = tagged ? 'HAVE' : notNeeded.includes(item) ? 'NOT_NEEDED' : 'NEEDED';
   return { item, state, files: tagged };
  });
 }
@@ -41,7 +42,7 @@ export function evidenceFor(kind: ClaimKind, files: { item: string | null; conte
  */
 @Injectable()
 export class ClaimsService {
- constructor(private readonly db: DataSource, private readonly storage: StorageService) {}
+ constructor(private readonly db: DataSource, private readonly storage: StorageService, private readonly reports: ClaimReportsService) {}
 
  async list(user: User, query: { status?: string; kind?: string; mcId?: string; search?: string }) {
   requireClaims(user);
@@ -68,7 +69,7 @@ export class ClaimsService {
    FROM claims c LEFT JOIN mcs m ON m.id = c."mcId" LEFT JOIN users u ON u.id = c."createdBy" LEFT JOIN drivers d ON d.id = c."driverId" LEFT JOIN driver_trucks t ON t.id = c."unitId"
    WHERE c.id = $1`, [id]) as (Record<string, unknown> & { kind: ClaimKind; evidenceNotNeeded: string[]; driverName: string | null; truckNumber: string | null; mcId: string | null; driverId: string | null; unitId: string | null })[];
   if (!claim) throw new NotFoundException();
-  const [payments, files, events, policies, reports] = await Promise.all([
+  const [payments, files, events, policies] = await Promise.all([
    this.db.query(`SELECT p.id, p.payer, p.amount::float AS amount, to_char(p."paidOn", 'YYYY-MM-DD') AS "paidOn", p.note, p."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
     FROM claim_payments p LEFT JOIN users u ON u.id = p."createdBy" WHERE p."claimId" = $1 AND p."removedAt" IS NULL ORDER BY p."createdAt"`, [id]),
    this.db.query(`SELECT f.id, f.item, f."contentType", f.name, f."pageCount", f.source, f."reportId", f."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
@@ -76,22 +77,14 @@ export class ClaimsService {
    this.db.query(`SELECT e.id, e.event, e.note, e.metadata, e."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
     FROM claim_events e LEFT JOIN users u ON u.id = e."actorId" WHERE e."claimId" = $1 ORDER BY e."createdAt" DESC`, [id]),
    this.db.query(`SELECT p.id, p.kind, p."otherKind", p.insurer, p."policyNumber", p.deductible::float AS deductible, to_char(p."expiresOn", 'YYYY-MM-DD') AS "expiresOn", p."mcId"
-    FROM insurance_policies p WHERE p."archivedAt" IS NULL OR p.id = (SELECT "policyId" FROM claims WHERE id = $1) ORDER BY p."expiresOn" DESC`, [id]),
-   this.reportCount(id)]);
+    FROM insurance_policies p WHERE p."archivedAt" IS NULL OR p.id = (SELECT "policyId" FROM claims WHERE id = $1) ORDER BY p."expiresOn" DESC`, [id])]);
   // Drivers and units Safety added that match what was typed, offered for linking (part 4, point 3).
   const suggestions = claim.driverId && (claim.unitId || !claim.truckNumber) ? { drivers: [], units: [] } : await this.suggestions(this.db, claim.driverName, claim.truckNumber);
   const mcs = await this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL OR id = $1 ORDER BY lower(name)`, [claim.mcId]);
   return { claim: { ...claim, numberLabel: claimNumber(claim.number as number) }, payments, files, events, policies, suggestions, mcs, storageEnabled: this.storage.enabled,
-   evidence: evidenceFor(claim.kind, files, claim.evidenceNotNeeded, reports) };
+   evidence: evidenceFor(claim.kind, files, claim.evidenceNotNeeded) };
  }
 
- /** Reports from Telegram added to this claim (section 50 part 5); 0 until that table exists. */
- private async reportCount(id: string): Promise<number> {
-  const [exists] = await this.db.query(`SELECT to_regclass('claim_reports') IS NOT NULL AS found`);
-  if (!exists.found) return 0;
-  const [row] = await this.db.query(`SELECT count(*)::int AS n FROM claim_reports WHERE "claimId" = $1`, [id]);
-  return row.n;
- }
 
  private async suggestions(q: Q, driverName: string | null, truckNumber: string | null) {
   const drivers = driverName ? await q.query(`SELECT d.id, d."firstName" || ' ' || d."lastName" AS name, d.status FROM drivers d
@@ -100,20 +93,27 @@ export class ClaimsService {
   return { drivers, units };
  }
 
- async create(user: User, dto: ClaimDto, source: 'MANUAL' | 'TELEGRAM' = 'MANUAL', em?: EntityManager) {
+ /** A new claim; started from a Telegram report (reportId), it takes the report and its photos (section 50 part 5). */
+ async create(user: User, dto: ClaimDto) {
   requireClaims(user);
   if (!dto.kind) throw new BadRequestException('Choose what kind of claim it is.');
   if (!dto.description) throw new BadRequestException('Say what happened.');
+  const claimId = randomUUID(), source = dto.reportId ? 'TELEGRAM' : 'MANUAL';
+  if (dto.reportId) await this.reports.assertOpen(dto.reportId, null);
+  const photos = dto.reportId ? await this.reports.fetchPhotos(dto.reportId, claimId) : [];
   const run = async (tx: EntityManager) => {
    await this.checkRefs(tx, dto);
-   const [row] = await tx.query(`INSERT INTO claims (kind, "mcId", "occurredOn", location, description, "driverName", "truckNumber", "dispatcherName", "loadNumber", broker, "brokerContact",
-    "amountClaimed", "policyId", "insurerClaimNumber", adjuster, source, "createdBy") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id, number, version`,
+   const [row] = await tx.query(`INSERT INTO claims (id, kind, "mcId", "occurredOn", location, description, "driverName", "truckNumber", "dispatcherName", "loadNumber", broker, "brokerContact",
+    "amountClaimed", "policyId", "insurerClaimNumber", adjuster, source, "createdBy") VALUES ($18, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id, number, version`,
     [dto.kind, dto.mcId ?? null, dto.occurredOn || null, dto.location || null, dto.description, dto.driverName || null, dto.truckNumber || null, dto.dispatcherName || null,
-     dto.loadNumber || null, dto.broker || null, dto.brokerContact || null, dto.amountClaimed ?? null, dto.policyId ?? null, dto.insurerClaimNumber || null, dto.adjuster || null, source, user.id]);
+     dto.loadNumber || null, dto.broker || null, dto.brokerContact || null, dto.amountClaimed ?? null, dto.policyId ?? null, dto.insurerClaimNumber || null, dto.adjuster || null, source, user.id, claimId]);
    await claimEvent(tx, user, row.id, 'CREATED', null, { kind: dto.kind, source });
-   return { id: row.id as string, number: claimNumber(row.number), version: row.version as number };
+   if (dto.reportId) await this.reports.takeInto(tx, user, dto.reportId, claimId, 'CLAIMED', null, photos);
+   const [now]: { version: number }[] = await tx.query(`SELECT version FROM claims WHERE id = $1`, [claimId]);
+   return { id: row.id as string, number: claimNumber(row.number), version: now.version };
   };
-  return em ? run(em) : this.db.transaction(run);
+  try { return await this.db.transaction(run); }
+  catch (error) { await this.reports.forget(photos, claimId); throw error; }
  }
 
  async update(user: User, id: string, dto: ClaimDto) {
@@ -148,7 +148,7 @@ export class ClaimsService {
    if (dto.status === 'FILED') {
     if (!number || !adjuster) throw new BadRequestException('Enter the insurer’s claim number and the adjuster to file it.');
     const files = await em.query(`SELECT item, "contentType" FROM claim_files WHERE "claimId" = $1 AND "removedAt" IS NULL`, [id]);
-    const missing = evidenceFor(claim.kind as ClaimKind, files, claim.evidenceNotNeeded as string[], await this.reportCount(id)).filter(item => item.state === 'NEEDED').map(item => item.item);
+    const missing = evidenceFor(claim.kind as ClaimKind, files, claim.evidenceNotNeeded as string[]).filter(item => item.state === 'NEEDED').map(item => item.item);
     if (missing.length) throw new ConflictException({ message: 'Add what the claim still needs, or mark it not needed, before filing.', missing });
    }
    const [row] = await updatedRows(em, `UPDATE claims SET status = $2, "insurerClaimNumber" = $3, adjuster = $4, version = version + 1, "lastChangeAt" = now(), "updatedAt" = now()
@@ -288,7 +288,7 @@ export class ClaimsService {
    FROM claims c LEFT JOIN mcs m ON m.id = c."mcId" LEFT JOIN drivers d ON d.id = c."driverId"
    WHERE c.status <> 'DISMISSED' ORDER BY (c."chargeDecision" = 'UNDECIDED') DESC, c."occurredOn" DESC NULLS LAST, c.number DESC`);
   const year = usDay('latest').slice(0, 4);
-  const thisYear = rows.filter(row => row.chargeDecision === 'CHARGE' && row.chargeDecidedAt && new Date(row.chargeDecidedAt).toISOString().slice(0, 4) === year);
+  const thisYear = rows.filter(row => row.chargeDecision === 'CHARGE' && row.chargeDecidedAt && usDay('latest', new Date(row.chargeDecidedAt)).slice(0, 4) === year);
   return { items: rows, year, chargedThisYear: thisYear.reduce((sum, row) => sum + (row.chargeAmount ?? 0), 0), chargedCount: thisYear.length,
    undecided: rows.filter(row => row.chargeDecision === 'UNDECIDED').length };
  }

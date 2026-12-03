@@ -1,9 +1,21 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+/** A group or private message as the bot reads it. Section 50 reads claim reports from groups: captions, photos, replies and albums. */
+export interface TelegramMessage {
+ message_id?: number; date?: number; text?: string; caption?: string; media_group_id?: string;
+ /** A group upgraded to a supergroup gets a new id: the old chat names the new one, and the new one the old (section 50). */
+ migrate_to_chat_id?: number; migrate_from_chat_id?: number;
+ chat: { id: number; type: string; title?: string };
+ from?: { id?: number; username?: string; first_name?: string; last_name?: string; is_bot?: boolean };
+ photo?: { file_id: string; file_unique_id: string; width?: number; height?: number; file_size?: number }[];
+ reply_to_message?: Omit<TelegramMessage, 'reply_to_message'>;
+}
 export interface TelegramUpdate {
  update_id: number;
- message?: { text?: string; chat: { id: number; type: string; title?: string }; from?: { username?: string } };
+ message?: TelegramMessage;
+ /** The bot was added to a group or removed from it (section 50: a group shows in Groups and keywords once the bot is added). */
+ my_chat_member?: { chat: { id: number; type: string; title?: string }; new_chat_member?: { status?: string } };
 }
 /** A failure reduced to a safe code. Bot tokens appear in request URLs, so raw errors are never logged or returned. */
 export class TelegramError extends Error {
@@ -38,7 +50,17 @@ export class TelegramClient {
   // 403: the user blocked the bot or never started it. 429: rate limited. Others are generic.
   throw new TelegramError(response.status === 403 ? 'FORBIDDEN' : response.status === 429 ? 'RATE_LIMITED' : response.status >= 500 ? 'SERVER' : 'REJECTED');
  }
- getUpdates(offset: number, limit: number) { return this.call<TelegramUpdate[]>('getUpdates', { offset, timeout: 0, limit, allowed_updates: ['message'] }); }
+ getUpdates(offset: number, limit: number) { return this.call<TelegramUpdate[]>('getUpdates', { offset, timeout: 0, limit, allowed_updates: ['message', 'my_chat_member'] }); }
+ /** A photo sent in a claim report (section 50), fetched when the claims manager opens it or adds it to a claim. */
+ async downloadFile(fileId: string): Promise<Buffer> {
+  const file = await this.call<{ file_path?: string; file_size?: number }>('getFile', { file_id: fileId });
+  if (!file.file_path || file.file_size === undefined || file.file_size > 20_000_000) throw new TelegramError('TOO_LARGE');
+  let response: Response;
+  try { response = await fetch(`${this.base}/file/bot${this.token}/${file.file_path}`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'error' }); }
+  catch (error) { throw new TelegramError(error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK'); }
+  if (!response.ok) throw new TelegramError(response.status >= 500 ? 'SERVER' : 'REJECTED');
+  return Buffer.from(await response.arrayBuffer());
+ }
  /** Plain text, and optionally one button that opens a link (driver reminders). */
  sendMessage(chatId: string, text: string, button?: { text: string; url: string }) {
   return this.call<{ message_id?: number }>('sendMessage', { chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}) });
