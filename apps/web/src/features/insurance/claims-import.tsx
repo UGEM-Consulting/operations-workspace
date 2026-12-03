@@ -17,9 +17,10 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { claimKinds, dollars, payers, type ClaimKind } from './types';
 
 /** Header words matched to each field, ignoring case and anything after them; the first column that matches wins. */
-const COLUMNS: [string, RegExp][] = [['occurredOn', /^(date|when|happened)/], ['driver', /^(driver|truck)/], ['broker', /^broker/], ['loadNumber', /^(load|ref)/],
-  ['description', /^(what|description|details|damage|claim$|notes?)/], ['amountClaimed', /^(amount|claim amount|claimed|value)/], ['insurancePaid', /^insurance/],
-  ['driverPaid', /^(driver paid|charged|deduct)/], ['brokerPaid', /^(rate cut|broker paid|cut)/], ['companyPaid', /^(company|we paid|out of pocket)/], ['status', /^status/]];
+// Who paid comes first, so "Driver paid" and "Company paid" are never taken for the Driver or MC column.
+const COLUMNS: [string, RegExp][] = [['driverPaid', /^(driver paid|driver charge|charged|deduct)/], ['brokerPaid', /^(rate cut|broker paid|cut)/], ['companyPaid', /^(company paid|we paid|out of pocket)/],
+  ['insurancePaid', /^insurance/], ['occurredOn', /^(date|when|happened)/], ['mc', /^(mc|carrier)\b/], ['driver', /^(driver|truck)/], ['broker', /^broker/], ['loadNumber', /^(load|ref)/],
+  ['description', /^(what|description|details|damage|claim$|notes?)/], ['amountClaimed', /^(amount|claim amount|claimed|value)/], ['status', /^status/]];
 const MAX_ROWS = 1000;
 type Row = Record<string, string> & { row: number };
 interface Checked {
@@ -45,18 +46,20 @@ export function readClaimsCsv(text: string): { rows: Row[]; columns: string[] } 
  */
 export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string }[] }) {
   const router = useRouter(), toast = useToast();
-  const [kind, setKind] = useState<ClaimKind>('CARGO'), [mc, setMc] = useState(''), [file, setFile] = useState(''), [rows, setRows] = useState<Row[] | null>(null);
+  const [kind, setKind] = useState<ClaimKind>('CARGO'), [mc, setMc] = useState(''), [file, setFile] = useState(''), [rows, setRows] = useState<Row[] | null>(null), [hasMc, setHasMc] = useState(false);
   const [checked, setChecked] = useState<Checked[] | null>(null), [pending, setPending] = useState(false), [error, setError] = useState('');
   async function read(input: File | undefined) {
     setChecked(null); setRows(null); setError('');
     if (!input) return;
     const result = readClaimsCsv(await input.text());
     if ('error' in result) { setError(result.error); return; }
-    setFile(input.name); setRows(result.rows);
+    setFile(input.name); setRows(result.rows); setHasMc(result.columns.includes('mc'));
   }
   const payload = () => ({ source: file, rows: (rows ?? []).map(row => ({ ...row, kind, ...(mc ? { mc: mcs.find(item => item.id === mc)?.name } : {}) })) });
   async function check() {
     if (!rows || pending) return;
+    // Without an MC column, the MC is chosen here: claims are never added with no MC by accident.
+    if (!mc && !hasMc) { setError('Choose the MC this tab holds; the file has no MC column.'); return; }
     setPending(true); setError('');
     try { setChecked((await mutate<{ rows: Checked[] }>('claims/import/check', 'POST', payload())).rows); }
     catch (failure) { setError(errorMessage(failure, 'Unable to check the rows.')); }
@@ -74,7 +77,7 @@ export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string }[] 
     <PageHeader title="Add claims from a spreadsheet" description="Once, to bring in today’s records. Save each tab as CSV and add it with the MC and kind it holds." />
     <Card><CardHeader title="1. The tab" /><CardBody className="space-y-4">
       <RadioGroup name="kind" label="Kind of claims in this tab" value={kind} onChange={value => { setKind(value as ClaimKind); setChecked(null); }} options={(Object.keys(claimKinds) as ClaimKind[]).map(value => ({ value, label: claimKinds[value] }))} />
-      <Select label="MC" width="md" value={mc} onChange={event => { setMc(event.target.value); setChecked(null); }} placeholder="Read it from an MC column" options={mcs.map(item => ({ value: item.id, label: item.name }))} hint="Each tab is usually one MC." />
+      <Select label="MC" width="md" value={mc} onChange={event => { setMc(event.target.value); setChecked(null); }} placeholder={hasMc ? 'Read it from the MC column' : 'Choose the MC'} options={mcs.map(item => ({ value: item.id, label: item.name }))} hint="Each tab is usually one MC." />
       <Field id="claims-csv" label="The tab, saved as CSV" hint="Its first row names the columns: Date, Driver (“Sam 112” is read as driver Sam, truck 112), Broker, Load, What happened, Amount, and who paid (Insurance, Driver, Rate cut, Company)."><input id="claims-csv" type="file" accept=".csv,text/csv"
         onChange={event => void read(event.target.files?.[0])} className="block w-full text-sm file:mr-3 file:min-h-9 file:cursor-pointer file:rounded-sm file:border file:border-input file:bg-card file:px-3 file:text-sm file:font-medium file:shadow-xs hover:file:bg-accent" /></Field>
       <Alert tone="info"><p>Fines, such as for wrong company signs, aren’t claims: leave those rows out. Never SSNs or bank details.</p></Alert>

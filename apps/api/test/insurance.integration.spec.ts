@@ -148,6 +148,12 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/payments`).set(headers).send({ version, payer: 'INSURANCE', amount: 4200, paidOn: '2026-11-28' }).expect(200)).body);
     ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/payments`).set(headers).send({ version, payer: 'COMPANY', amount: 300 }).expect(200)).body);
     await agents.manager.post(`/api/claims/${claim.id}/charge`).set(headers).send({ version, decision: 'NO_CHARGE' }).expect(400);
+    // A Can't charge note is checked like a No charge reason.
+    await agents.manager.post(`/api/claims/${claim.id}/charge`).set(headers).send({ version, decision: 'CANT_CHARGE', reason: 'SSN 123-45-6789' }).expect(400);
+    // A policy of another MC is refused.
+    const [{ id: otherMc }] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Southbound Lines', 'southbound lines') RETURNING id`);
+    const other = (await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId: otherMc, kind: 'CARGO', insurer: 'Fictional Mutual', policyNumber: 'CG-2002', effectiveOn: '2026-01-01', expiresOn: '2026-12-31' }).expect(201)).body;
+    await agents.manager.patch(`/api/claims/${claim.id}`).set(headers).send({ version, policyId: other.id }).expect(400);
     ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/charge`).set(headers).send({ version, decision: 'CHARGE', amount: 2500 }).expect(200)).body);
     detail = (await agents.manager.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
     expect(detail.claim).toMatchObject({ status: 'FILED', chargeDecision: 'CHARGE', chargeAmount: 2500, companyCost: 300 });
@@ -168,6 +174,7 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
       { row: 4, kind: 'AUTO_LIABILITY', mc: 'Nowhere Carriers', occurredOn: '11/05/26', driver: 'Jo 207', description: 'Mirror' },
       { row: 5, kind: 'CARGO', occurredOn: '11/06/26', driver: 'Kai 61', description: 'Hardware box', status: 'constructor' },
       { row: 6, kind: 'CARGO', occurredOn: '11/07/26', driver: `${'A'.repeat(130)} 61`, description: 'Shortage' },
+      { row: 7, kind: 'CARGO', occurredOn: '11/08/26', driver: 'Ray 90', description: 'Driver SSN 123-45-6789 on file' },
     ];
     const check = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows }).expect(200)).body;
     expect(check.ready).toBe(2);
@@ -177,6 +184,8 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     // A status that isn't one of ours, and a driver longer than its column, are problems on their rows, not a failed import.
     expect(check.rows[3].problems[0]).toContain('constructor');
     expect(check.rows[4].problems).toEqual(['The driver is longer than 120 characters.']);
+    expect(check.rows[5].problems[0]).toContain('looks like an SSN');
+    expect(JSON.stringify(check.rows[5].problems)).not.toContain('123-45');
     const added = (await agents.manager.post('/api/claims/import/add').set(headers).send({ rows, source: 'claims.csv' }).expect(201)).body;
     expect(added.added).toBe(2);
     // The same file again adds nothing it already added.

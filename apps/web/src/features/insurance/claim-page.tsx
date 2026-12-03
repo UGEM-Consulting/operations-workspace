@@ -222,7 +222,7 @@ function FileDialog({ data, onClose }: { data: ClaimDetail; onClose: () => void 
       if (pdf && file.size > MAX_PDF_BYTES) throw new PhotoError('The PDF is larger than 3 MB.');
       const body = pdf ? { file: await fileToBase64(file) } : { photo: await imageForUpload(file, { maxSide: 2000, maxBytes: 1_500_000 }) };
       await run('files', { ...body, item: String(form.get('item') ?? '') || undefined, name: String(form.get('name') ?? '') || undefined }, 'File added');
-    } catch (failure) { if (failure instanceof PhotoError) setFileError(failure.message); else throw failure; }
+    } catch (failure) { if (failure instanceof PhotoError) setFileError(failure.message); else setError(errorMessage(failure, 'This file couldn’t be prepared. Try another photo or a PDF.')); }
   }
   return <Dialog open onClose={onClose} busy={pending} title="Add a photo or file" actions={<Button type="submit" form="claim-file" disabled={pending}>{pending ? 'Uploading…' : 'Add'}</Button>}>
     <form id="claim-file" className="space-y-4" onSubmit={event => void submit(event)}>

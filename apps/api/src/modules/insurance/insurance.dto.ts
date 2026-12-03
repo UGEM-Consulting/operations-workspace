@@ -96,7 +96,7 @@ export class ChargeDto {
  @IsInt() @Min(1) version!: number;
  @IsIn(CHARGE_DECISIONS) decision!: typeof CHARGE_DECISIONS[number];
  @ValidateIf(dto => dto.decision === 'CHARGE') @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01, { message: 'Enter the amount to charge.' }) @Max(99_999_999) amount?: number;
- @ValidateIf(dto => dto.decision === 'NO_CHARGE') @text() @IsString() @MinLength(1, { message: 'Say why the driver isn’t charged.' }) @MaxLength(500) @NoSsn() reason?: string;
+ @ValidateIf(dto => dto.decision === 'NO_CHARGE' || (dto.decision === 'CANT_CHARGE' && dto.reason !== undefined && dto.reason !== '')) @text() @IsString() @MinLength(1, { message: 'Say why the driver isn’t charged.' }) @MaxLength(500) @NoSsn() reason?: string;
 }
 export class ClaimFileDto {
  @IsInt() @Min(1) version!: number;
@@ -117,22 +117,25 @@ export class ClaimLinkDto {
  @IsOptional() @ValidateIf((_o, v) => v !== null) @IsUUID() unitId?: string | null;
 }
 
-/** One row of the one-time spreadsheet import, as text read in the browser. */
+/**
+ * One row of the one-time spreadsheet import, as text read in the browser. Limits here only bound the request: a cell
+ * longer than its field, or one that looks like an SSN, is reported as a problem on its row (ClaimsImportService).
+ */
 export class ClaimImportRowDto {
  @IsInt() @Min(1) row!: number;
  @IsIn(CLAIM_KINDS) kind!: ClaimKind;
- @IsOptional() @IsString() @MaxLength(100) mc?: string;
- @IsOptional() @IsString() @MaxLength(40) occurredOn?: string;
- @IsOptional() @IsString() @MaxLength(160) driver?: string;
- @IsOptional() @IsString() @MaxLength(200) broker?: string;
- @IsOptional() @IsString() @MaxLength(60) loadNumber?: string;
- @IsOptional() @IsString() @MaxLength(2000) @NoSsn() description?: string;
- @IsOptional() @IsString() @MaxLength(40) amountClaimed?: string;
- @IsOptional() @IsString() @MaxLength(40) insurancePaid?: string;
- @IsOptional() @IsString() @MaxLength(40) driverPaid?: string;
- @IsOptional() @IsString() @MaxLength(40) brokerPaid?: string;
- @IsOptional() @IsString() @MaxLength(40) companyPaid?: string;
- @IsOptional() @IsString() @MaxLength(60) status?: string;
+ @IsOptional() @IsString() @MaxLength(500) mc?: string;
+ @IsOptional() @IsString() @MaxLength(500) occurredOn?: string;
+ @IsOptional() @IsString() @MaxLength(1000) driver?: string;
+ @IsOptional() @IsString() @MaxLength(1000) broker?: string;
+ @IsOptional() @IsString() @MaxLength(1000) loadNumber?: string;
+ @IsOptional() @IsString() @MaxLength(8000) description?: string;
+ @IsOptional() @IsString() @MaxLength(500) amountClaimed?: string;
+ @IsOptional() @IsString() @MaxLength(500) insurancePaid?: string;
+ @IsOptional() @IsString() @MaxLength(500) driverPaid?: string;
+ @IsOptional() @IsString() @MaxLength(500) brokerPaid?: string;
+ @IsOptional() @IsString() @MaxLength(500) companyPaid?: string;
+ @IsOptional() @IsString() @MaxLength(500) status?: string;
 }
 export class ClaimImportDto {
  @IsOptional() @IsString() @MaxLength(120) source?: string;

@@ -23,7 +23,7 @@ export class CreateUserDto {
   // A team lead's dispatcher record (required for TEAM_LEAD, ignored otherwise; omitted keeps the current link).
   @ValidateIf((_object, value) => value !== undefined && value !== null) @IsUUID() memberId?: string | null;
   // The departments they may also read (section 39); omitted keeps theirs, so an older page's edit changes nothing here.
-  @ValidateIf((_object, value) => value !== undefined) @IsArray() @ArrayMaxSize(2) @ValidateNested({ each: true }) @Type(() => ViewGrantDto) viewAccess?: ViewGrantDto[];
+  @ValidateIf((_object, value) => value !== undefined) @IsArray() @ArrayMaxSize(VIEW_DEPARTMENTS.length) @ValidateNested({ each: true }) @Type(() => ViewGrantDto) viewAccess?: ViewGrantDto[];
 }
 export class UpdateUserDto extends PartialType(CreateUserDto, { skipNullProperties: false }) {
   // Who takes over a manager's open invitations and applications when this change deactivates them or changes their role.

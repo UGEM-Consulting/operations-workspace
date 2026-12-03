@@ -51,7 +51,7 @@ export class PoliciesService {
   this.check(dto);
   if (!dto.version) throw new BadRequestException('Reload the page and try again.');
   return this.db.transaction(async em => {
-   const [mc] = await em.query(`SELECT id FROM mcs WHERE id = $1 FOR SHARE`, [dto.mcId]);
+   const [mc] = await em.query(`SELECT id FROM mcs WHERE id = $1 AND ("archivedAt" IS NULL OR id = (SELECT "mcId" FROM insurance_policies WHERE id = $2)) FOR SHARE`, [dto.mcId, id]);
    if (!mc) throw new BadRequestException('Choose an MC from the list.');
    const [row] = await updatedRows(em, `UPDATE insurance_policies SET "mcId" = $3, kind = $4, "otherKind" = $5, insurer = $6, "policyNumber" = $7, "effectiveOn" = $8, "expiresOn" = $9,
     "limitAmount" = $10, deductible = $11, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 AND "archivedAt" IS NULL RETURNING id, version`,
@@ -99,7 +99,8 @@ export class PoliciesService {
   if (dto.kind === 'OTHER' && !dto.otherKind) throw new BadRequestException('Name the kind of policy.');
  }
  private async stale(id: string) {
-  const [row] = await this.db.query(`SELECT id FROM insurance_policies WHERE id = $1`, [id]);
-  return row ? new ConflictException('This policy changed since you opened it. Reload the page and try again.') : new NotFoundException();
+  const [row]: { archivedAt: string | null }[] = await this.db.query(`SELECT "archivedAt" FROM insurance_policies WHERE id = $1`, [id]);
+  if (!row) return new NotFoundException();
+  return new ConflictException(row.archivedAt ? 'This policy was archived. Restore it from Archived to change it.' : 'This policy changed since you opened it. Reload the page and try again.');
  }
 }

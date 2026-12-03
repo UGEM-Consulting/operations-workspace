@@ -43,9 +43,11 @@ export function keywordIn(text: string, keywords: string[]): string | null {
  return null;
 }
 /** /claim (or /claim@bot) at the very start, with an optional report number and the rest of the text. */
-export function readCommand(text: string): { report: number | null; rest: string } | null {
- const found = /^\/claim(?:@[A-Za-z0-9_]+)?(?![\w@])(?:\s+#?R-?(\d{1,6})\b)?\s*([\s\S]*)$/i.exec(text.trim());
- return found ? { report: found[1] ? Number(found[1]) : null, rest: found[2].trim() } : null;
+/** /claim@name counts only when the name is the workspace's bot: a /claim for another bot in the group is ignored. */
+export function readCommand(text: string, botUsername?: string | null): { report: number | null; rest: string } | null {
+ const found = /^\/claim(?:@([A-Za-z0-9_]+))?(?![\w@])(?:\s+#?R-?(\d{1,6})\b)?\s*([\s\S]*)$/i.exec(text.trim());
+ if (!found || (found[1] && found[1].toLowerCase() !== (botUsername ?? '').toLowerCase())) return null;
+ return { report: found[2] ? Number(found[2]) : null, rest: found[3].trim() };
 }
 export const hashtagClaim = (text: string) => /(^|\s)#claim(?![\w-])/i.test(text);
 export const hashtagReport = (text: string) => { const found = /(^|\s)#R-?(\d{1,6})(?!\w)/i.exec(text); return found ? Number(found[2]) : null; };
@@ -82,12 +84,12 @@ async function moveChat(q: Q, from: string, to: string) {
 }
 
 /** One group message: keep it as a report, add it to one, or drop it. Runs inside the poller's transaction for that update. */
-export async function claimIntake(em: Q, message: TelegramMessage): Promise<IntakeResult> {
+export async function claimIntake(em: Q, message: TelegramMessage, botUsername: string | null = null): Promise<IntakeResult> {
  const none: IntakeResult = { reply: null, alertReportId: null };
  if (message.migrate_to_chat_id) { await moveChat(em, String(message.chat.id), String(message.migrate_to_chat_id)); return none; }
  if (message.migrate_from_chat_id) { await moveChat(em, String(message.migrate_from_chat_id), String(message.chat.id)); return none; }
  const text = (message.text ?? message.caption ?? '').trim();
- const command = readCommand(text), tagged = hashtagClaim(text), reference = command?.report ?? hashtagReport(text);
+ const command = readCommand(text, botUsername), tagged = hashtagClaim(text), reference = command?.report ?? hashtagReport(text);
  const chat = await rememberChat(em, message.chat);
  const settings = await readSettings(em);
  // A photo of an album whose first message started or joined a report follows it.

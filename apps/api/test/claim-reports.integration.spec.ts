@@ -27,7 +27,9 @@ const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 describe('reading claim reports from group messages', () => {
   it('reads commands, hashtags, keywords and driver group names', () => {
     expect(readCommand('/claim 2 pallets crushed')).toEqual({ report: null, rest: '2 pallets crushed' });
-    expect(readCommand('/claim@ugem_bot R-0031')).toEqual({ report: 31, rest: '' });
+    expect(readCommand('/claim@ugem_bot R-0031', 'ugem_bot')).toEqual({ report: 31, rest: '' });
+    // A /claim meant for another bot in the group isn't ours.
+    expect(readCommand('/claim@OtherBot hello', 'ugem_bot')).toBeNull();
     expect(readCommand('/claimed it')).toBeNull();
     expect(readCommand('please /claim')).toBeNull();
     expect(hashtagReport('more photos #R-0031')).toBe(31);

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
+import { looksLikeSsn } from '../safety/pii';
 import { usDay } from '../safety/screening-rules';
 import type { User } from '../users/user.entity';
 import { claimEvent, claimNumber } from './claims';
@@ -97,6 +98,9 @@ export class ClaimsImportService {
   const today = usDay('latest');
   const parsed = input.map((row): Parsed => {
    const problems: string[] = [], check: string[] = [];
+   // Never echoes the value: a cell that looks like an SSN is named only by its row.
+   if (Object.values(row).some(value => typeof value === 'string' && looksLikeSsn(value))) problems.push('A cell looks like an SSN. Take it out of the spreadsheet; SSNs are never kept with claims.');
+   if ((row.description ?? '').trim().length > 2000) problems.push('What happened is longer than 2,000 characters.');
    const mcText = row.mc?.trim() || null;
    const mc = mcText ? mcs.find(item => item.nameKey === key(mcText) || item.mcNumber === mcText.replace(/\D/g, '')) : null;
    if (mcText && !mc) problems.push(`MC “${mcText}” isn’t on the list.`);

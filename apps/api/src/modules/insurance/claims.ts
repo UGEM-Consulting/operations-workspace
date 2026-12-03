@@ -121,7 +121,7 @@ export class ClaimsService {
   if (!dto.version) throw new BadRequestException('Reload the page and try again.');
   return this.db.transaction(async em => {
    const claim = await this.lock(em, id, dto.version!);
-   await this.checkRefs(em, dto);
+   await this.checkRefs(em, dto, claim);
    const sets: string[] = [], params: unknown[] = [id], changed: string[] = [];
    for (const field of DETAIL_FIELDS) {
     if (dto[field] === undefined) continue;
@@ -293,9 +293,15 @@ export class ClaimsService {
    undecided: rows.filter(row => row.chargeDecision === 'UNDECIDED').length };
  }
 
- private async checkRefs(q: Q, dto: ClaimDto) {
+ /** The MC and policy a claim would have: both on the lists, and the policy one of that MC's (an unchanged one included). */
+ private async checkRefs(q: Q, dto: ClaimDto, current?: Record<string, unknown>) {
   if (dto.mcId && !(await q.query(`SELECT 1 FROM mcs WHERE id = $1 FOR SHARE`, [dto.mcId])).length) throw new BadRequestException('Choose an MC from the list.');
-  if (dto.policyId && !(await q.query(`SELECT 1 FROM insurance_policies WHERE id = $1 FOR SHARE`, [dto.policyId])).length) throw new BadRequestException('Choose a policy from the list.');
+  const mcId = dto.mcId !== undefined ? dto.mcId : (current?.mcId as string | null | undefined) ?? null;
+  const policyId = dto.policyId !== undefined ? dto.policyId : (current?.policyId as string | null | undefined) ?? null;
+  if (!policyId) return;
+  const [policy]: { mcId: string }[] = await q.query(`SELECT "mcId" FROM insurance_policies WHERE id = $1 FOR SHARE`, [policyId]);
+  if (!policy) throw new BadRequestException('Choose a policy from the list.');
+  if (mcId && policy.mcId !== mcId) throw new BadRequestException('That policy is for another MC. Choose one of this MC’s policies.');
  }
  /** The claim row, locked, at the version the page had; 409 when it changed since. */
  private async lock(em: EntityManager, id: string, version: number): Promise<Record<string, unknown> & { version: number; status: string }> {

@@ -86,6 +86,13 @@ export function ClaimForm({ claim, options, start, onDone }: { claim?: ClaimRow;
   const router = useRouter(), toast = useToast();
   const initial = { ...start, ...claim };
   const [kind, setKind] = useState<ClaimKind>(initial.kind ?? 'CARGO'), [mcId, setMcId] = useState(initial.mcId ?? '');
+  const [policyId, setPolicyId] = useState(initial.policyId ?? ''), [policyCleared, setPolicyCleared] = useState(false);
+  // A policy belongs to one MC: choosing another MC clears it, and says so.
+  function chooseMc(next: string) {
+    setMcId(next);
+    const policy = options.policies.find(item => item.id === policyId);
+    if (policy && next && policy.mcId !== next) { setPolicyId(''); setPolicyCleared(true); }
+  }
   const [pending, setPending] = useState(false), [error, setError] = useState('');
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,7 +101,7 @@ export function ClaimForm({ claim, options, start, onDone }: { claim?: ClaimRow;
     const amount = text('amountClaimed').replace(/[$,\s]/g, '');
     const body = { kind, mcId: mcId || null, occurredOn: text('occurredOn') || null, location: text('location'), description: text('description'), driverName: text('driverName'),
       truckNumber: text('truckNumber'), dispatcherName: text('dispatcherName'), loadNumber: text('loadNumber'), broker: text('broker'), brokerContact: text('brokerContact'),
-      amountClaimed: amount ? Number(amount) : null, policyId: text('policyId') || null };
+      amountClaimed: amount ? Number(amount) : null, policyId: policyId || null };
     setPending(true); setError('');
     try {
       if (claim) { await mutate(`claims/${claim.id}`, 'PATCH', { ...body, version: claim.version }); toast({ title: 'Claim saved' }); onDone?.(); router.refresh(); }
@@ -110,7 +117,7 @@ export function ClaimForm({ claim, options, start, onDone }: { claim?: ClaimRow;
     {!claim && <RadioGroup name="kind" label="Kind" value={kind} onChange={value => setKind(value as ClaimKind)} cards
       options={(Object.keys(claimKinds) as ClaimKind[]).map(value => ({ value, label: claimKinds[value], description: claimKindHints[value] }))} />}
     <div className="grid gap-4 sm:grid-cols-2">
-      <Select label="MC" width="full" value={mcId} onChange={event => setMcId(event.target.value)} placeholder="Choose an MC" options={options.mcs.map(mc => ({ value: mc.id, label: mc.name }))} />
+      <Select label="MC" width="full" value={mcId} onChange={event => chooseMc(event.target.value)} placeholder="Choose an MC" options={options.mcs.map(mc => ({ value: mc.id, label: mc.name }))} />
       <Input name="occurredOn" label="When it happened" type="date" width="full" defaultValue={initial.occurredOn ?? ''} optional />
       <Input name="location" label="Where" maxLength={160} width="full" defaultValue={initial.location ?? ''} optional />
       <Input name="loadNumber" label="Load number" maxLength={60} width="full" defaultValue={initial.loadNumber ?? ''} optional />
@@ -125,7 +132,8 @@ export function ClaimForm({ claim, options, start, onDone }: { claim?: ClaimRow;
       <Input name="broker" label="Broker" maxLength={160} width="full" defaultValue={initial.broker ?? ''} optional />
       <Input name="brokerContact" label="Broker’s claims contact" maxLength={200} width="full" defaultValue={initial.brokerContact ?? ''} optional hint="A name, phone or email." />
       <Input name="amountClaimed" label="Amount claimed" inputMode="decimal" width="full" defaultValue={initial.amountClaimed ?? ''} optional hint="Often known later." />
-      <Select name="policyId" label="Policy" width="full" defaultValue={initial.policyId ?? ''} placeholder="Not chosen yet" optional
+      <Select name="policyId" label="Policy" width="full" value={policyId} onChange={event => { setPolicyId(event.target.value); setPolicyCleared(false); }} placeholder="Not chosen yet" optional
+        hint={policyCleared ? 'The policy chosen was another MC’s, so it was cleared. Choose one of this MC’s.' : undefined}
         options={policies.map(policy => ({ value: policy.id, label: `${policyName(policy)} · ${policy.insurer} · ${policy.policyNumber}` }))} />
     </div>
     <Notice message={error} error /><PendingHint pending={pending} />

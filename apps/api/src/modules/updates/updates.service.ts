@@ -50,7 +50,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   this.timer = setInterval(() => this.sweep(), DELIVERY_RETRY.sweepMs);
   this.timer.unref();
   if (this.pollTimer) clearInterval(this.pollTimer);
-  if (this.telegram.enabled && this.config.get('NODE_ENV') !== 'test') { this.pollTimer = setInterval(() => void this.pollTelegram().catch(() => undefined), CLAIM_POLL_MS); this.pollTimer.unref(); }
+  if (this.telegram.enabled && this.config.get('NODE_ENV') !== 'test') { this.pollTimer = setInterval(() => void this.pollTelegram(false).catch(() => undefined), CLAIM_POLL_MS); this.pollTimer.unref(); }
  }
  beforeApplicationShutdown() {
   // Stop claiming new work; deliveries already in flight are drained by EmailService on shutdown.
@@ -103,13 +103,19 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   return this.view(em, application.id);
  }
  /** Reads new bot messages (applicant and staff connect links, /stop) under the polling lock; also used for staff checks. */
- async pollTelegram() {
+ async pollTelegram(wait = true) {
   const runner = this.db.createQueryRunner(), replies: [string, string][] = [], alerts: string[] = [];
   let failure: string | null = null;
   try {
    await runner.connect();
-   const [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [POLL_LOCK]);
-   if (!locked) return; // Another request is reading updates right now.
+   let [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [POLL_LOCK]);
+   // Another check is reading updates right now: someone pressing a check waits for it (up to its budget), then reads what's
+   // left; the timer doesn't wait.
+   for (const until = Date.now() + POLL_BUDGET_MS + 5000; !locked && wait && Date.now() < until;) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [POLL_LOCK]);
+   }
+   if (!locked) return;
    try {
     const started = Date.now();
     let updates: Awaited<ReturnType<TelegramClient['getUpdates']>>;
@@ -174,7 +180,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    if (reply) return [chatId, reply];
    if (message.from?.is_bot && message.from.username === this.telegram.botUsername) return null;
    // Claims (section 50): a claim report is kept, or the message is dropped here and nothing about it is saved.
-   const intake = await claimIntake(em, message);
+   const intake = await claimIntake(em, message, this.telegram.botUsername);
    if (intake.alertReportId) alerts.push(...await queueReportAlerts(em, intake.alertReportId, this.telegram.enabled));
    return intake.reply ? [chatId, intake.reply] : null;
   }
