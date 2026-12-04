@@ -45,6 +45,8 @@ export class ApplicantUpdateDelivery {
 export class TelegramPollState {
  @PrimaryColumn('smallint') id!: number;
  @Column('bigint') updateOffset!: string;
+ /** The bot the position belongs to (the number before the colon in its token); NULL until a check records it. */
+ @Column('varchar', { length: 20, nullable: true }) botId!: string | null;
 }
 /** A staff member's private chat with the company bot, for workspace alerts. One chat belongs to one person. */
 @Entity('staff_telegram_links')

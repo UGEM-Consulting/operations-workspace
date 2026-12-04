@@ -3,9 +3,10 @@
 
 /** Header words matched to each field, ignoring case and anything after them; the first column that matches wins. */
 // Who paid comes first, so "Driver paid" and "Company paid" are never taken for the Driver or MC column. Only money paid
-// counts: a Deductible or Driver charge column (an amount owed, not paid) matches nothing and is left out.
+// counts: a Deductible or Driver charge column (an amount owed, not paid) matches nothing and is left out. Insurance is paid
+// unless the header names something else about the insurer (claim #, company, adjuster, policy).
 export const CLAIM_COLUMNS: [string, RegExp][] = [['driverPaid', /^(driver paid|paid by driver)/], ['brokerPaid', /^(rate cut|broker paid|cut)/], ['companyPaid', /^(company paid|we paid|out of pocket)/],
-  ['insurancePaid', /^insurance/], ['occurredOn', /^(date|when|happened)/], ['mc', /^(mc|carrier)\b/], ['truck', /^(?!.*\b(driver|name)\b)(truck|unit)/],
+  ['insurancePaid', /^(?!.*\b(claim|company|carrier|adjuster|policy|name|number|no|agent|contact|deductible)\b)(?!.*#)(insurance\b|paid by insurance)/], ['occurredOn', /^(date|when|happened)/], ['mc', /^(mc|carrier)\b/], ['truck', /^(?!.*\b(driver|name)\b)(truck|unit)/],
   ['driver', /^(?!.*\b(paid|charges?|charged|deduct\w*)\b)(driver|name|truck)/], ['broker', /^broker/], ['loadNumber', /^(load|ref)/],
   ['description', /^(what|description|details|damage|claim$|notes?)/], ['amountClaimed', /^(amount|claim amount|claimed|value)/], ['status', /^status/]];
 

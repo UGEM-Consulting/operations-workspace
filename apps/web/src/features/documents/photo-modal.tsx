@@ -12,7 +12,9 @@ export interface ViewablePhoto { src: string; title: string; meta?: string; alt:
  * A photo over the page, with arrows between someone's photos. A portal, since photos also show inside application forms. Only photos
  * this person may see are ever listed; the routes still check each one. No download, so ID photos aren't copied around.
  */
-function PhotoModal({ photos, start, onClose }: { photos: ViewablePhoto[]; start: number; onClose: () => void }) {
+/** What a photo that didn't load says; a page whose photos come from elsewhere (Telegram claim reports) says why it may be slow. */
+const FAILED_NOTE = 'The connection may have dropped. Try again in a moment.';
+function PhotoModal({ photos, start, onClose, failedNote = FAILED_NOTE }: { photos: ViewablePhoto[]; start: number; onClose: () => void; failedNote?: string }) {
   const ref = useRef<HTMLDialogElement>(null), heading = useRef<HTMLHeadingElement>(null);
   const [index, setIndex] = useState(start), [zoomed, setZoomed] = useState(false);
   // Loading, shown or failed: a photo fetched from Telegram can take a few seconds, or fail once, so the viewer says so
@@ -44,7 +46,7 @@ function PhotoModal({ photos, start, onClose }: { photos: ViewablePhoto[]; start
       {/* Choosing the photo shows it at full size, for reading what's on an ID. */}
       {state === 'failed' ? <div role="alert" className="mx-auto flex h-full max-w-sm flex-col items-center justify-center gap-3 text-center">
         <p className="text-sm font-medium">This photo couldn’t be loaded.</p>
-        <p className="text-[13px] text-muted-foreground">The connection may have dropped, or a photo sent in Telegram is still being fetched. Try again in a moment.</p>
+        <p className="text-[13px] text-muted-foreground">{failedNote}</p>
         <Button type="button" variant="outline" onClick={() => { setState('loading'); setAttempt(value => value + 1); }}><RotateCw aria-hidden="true" className="size-4" />Try again</Button>
       </div> : <>
         {state === 'loading' && <p role="status" className="py-2 text-center text-[13px] text-muted-foreground">Loading the photo…</p>}
@@ -63,10 +65,10 @@ function PhotoModal({ photos, start, onClose }: { photos: ViewablePhoto[]; start
 }
 
 /** Wraps a photo so choosing it opens the modal at that photo. */
-export function PhotoButton({ photos, src, label, className, children }: { photos: ViewablePhoto[]; src: string; label: string; className?: string; children: ReactNode }) {
+export function PhotoButton({ photos, src, label, className, children, failedNote }: { photos: ViewablePhoto[]; src: string; label: string; className?: string; children: ReactNode; failedNote?: string }) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" aria-label={label} onClick={() => setOpen(true)} className={cn('block cursor-zoom-in rounded-md focus-visible:outline-2', className)}>{children}</button>
-    {open && <PhotoModal photos={photos} start={Math.max(photos.findIndex(photo => photo.src === src), 0)} onClose={() => setOpen(false)} />}
+    {open && <PhotoModal photos={photos} start={Math.max(photos.findIndex(photo => photo.src === src), 0)} onClose={() => setOpen(false)} failedNote={failedNote} />}
   </>;
 }

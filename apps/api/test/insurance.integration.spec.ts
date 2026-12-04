@@ -40,6 +40,13 @@ describe('reading a claims spreadsheet', () => {
     expect(splitBroker('Acme Logistics 312-555-0147')).toEqual({ broker: 'Acme Logistics', brokerContact: '312-555-0147' });
     expect(splitBroker('Northbound claims@northbound.example')).toEqual({ broker: 'Northbound', brokerContact: 'claims@northbound.example' });
     expect(readDate('3/14/26')).toBe('2026-03-14');
+    // Excel often saves a date with a time after it; the time is ignored.
+    expect(readDate('3/14/2026 0:00')).toBe('2026-03-14');
+    expect(readDate('2026-03-14 13:45:00')).toBe('2026-03-14');
+    expect(readDate('3/14/2026 9:30 AM')).toBe('2026-03-14');
+    expect(readDate('2026-03-14T00:00:00Z')).toBe('2026-03-14');
+    expect(readDate('2026-03-14T00:00:00.000+00:00')).toBe('2026-03-14');
+    expect(readDate('2026-03-14t00:00')).toBe('BAD');
     expect(readDate('2026-02-30')).toBe('BAD');
     expect(readDate('')).toBeNull();
     expect(readMoney('$1,250.50')).toBe(1250.5);
@@ -151,6 +158,12 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/files`).set(headers).send({ version, item: 'BOL', file: await pdf() }).expect(200)).body);
     for (const item of ['FORMAL_CLAIM', 'INVOICE']) ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/evidence`).set(headers).send({ version, item, notNeeded: true }).expect(200)).body);
     ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/status`).set(headers).send({ version, status: 'FILED', insurerClaimNumber: 'FM-77', adjuster: 'Pat Adjuster', note: 'Sent the packet' }).expect(200)).body);
+    // A file taken off the claim (a wrong upload) no longer opens from an old link.
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/files`).set(headers).send({ version, photo: jpeg().toString('base64'), name: 'Wrong upload' }).expect(200)).body);
+    const [{ id: wrong }] = await db.query(`SELECT id FROM claim_files WHERE "claimId" = $1 AND name = 'Wrong upload'`, [claim.id]);
+    await agents.manager.get(`/api/claims/${claim.id}/files/${wrong}`).set(headers).expect(200);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/files/${wrong}/remove`).set(headers).send({ version }).expect(200)).body);
+    await agents.manager.get(`/api/claims/${claim.id}/files/${wrong}`).set(headers).expect(404);
     // A stale version is refused.
     await agents.manager.post(`/api/claims/${claim.id}/notes`).set(headers).send({ version: version - 1, note: 'Called the broker' }).expect(409);
     ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/payments`).set(headers).send({ version, payer: 'INSURANCE', amount: 4200, paidOn: '2026-11-28' }).expect(200)).body);

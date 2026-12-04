@@ -69,21 +69,21 @@ export async function rememberChat(q: Q, chat: TelegramMessage['chat'], left = f
  return created;
 }
 
-/** Telegram upgraded a group and gave it a new id: its record moves to the new id. A record the new id already got (from a
- * message that arrived first) is dropped when it holds no reports, so the group's settings and history stay in one place. */
+/** Telegram upgraded a group and gave it a new id: its record moves to the new id, or joins the record the new id already has. */
 async function moveChat(q: Q, from: string, to: string) {
- const [old]: { id: string; leftAt: string | null }[] = await q.query(`SELECT id, "leftAt" FROM claim_chats WHERE "chatId" = $1 FOR UPDATE`, [from]);
+ const [old]: { id: string; leftAt: string | null; confirmedAt: Date | null }[] = await q.query(`SELECT id, "leftAt", "confirmedAt" FROM claim_chats WHERE "chatId" = $1 FOR UPDATE`, [from]);
  // Telegram sends the upgrade twice (in the old group and the new one): an old record already marked left was moved by the
  // first, and copying it again would turn the group off.
  if (!old || old.leftAt) return;
- await q.query(`DELETE FROM claim_chats g WHERE g."chatId" = $1 AND NOT EXISTS(SELECT 1 FROM claim_reports r WHERE r."chatId" = g.id)`, [to]);
- const [taken]: { id: string }[] = await q.query(`SELECT id FROM claim_chats WHERE "chatId" = $1 FOR UPDATE`, [to]);
+ const [taken]: { id: string; confirmedAt: Date | null }[] = await q.query(`SELECT id, "confirmedAt" FROM claim_chats WHERE "chatId" = $1 FOR UPDATE`, [to]);
  if (!taken) { await q.query(`UPDATE claim_chats SET "chatId" = $2, "updatedAt" = now() WHERE id = $1`, [old.id, to]); return; }
- // A report was already saved under the new id: the new record takes the group's settings, and the old one is marked left.
- await q.query(`UPDATE claim_chats n SET enabled = o.enabled, purpose = o.purpose, "driverName" = o."driverName", "truckNumber" = o."truckNumber", "mcId" = o."mcId", "driverId" = o."driverId",
+ // The new id already has a record (a message there arrived first, or the manager set it up meanwhile): it keeps whichever
+ // settings were confirmed most recently, takes every report, and the old record is marked left. Nothing is deleted.
+ const newerThere = !!taken.confirmedAt && (!old.confirmedAt || new Date(taken.confirmedAt) > new Date(old.confirmedAt));
+ if (!newerThere) await q.query(`UPDATE claim_chats n SET enabled = o.enabled, purpose = o.purpose, "driverName" = o."driverName", "truckNumber" = o."truckNumber", "mcId" = o."mcId", "driverId" = o."driverId",
   "autoEnabled" = o."autoEnabled", "confirmedAt" = o."confirmedAt", "confirmedBy" = o."confirmedBy", version = n.version + 1, "updatedAt" = now() FROM claim_chats o WHERE n.id = $1 AND o.id = $2`, [taken.id, old.id]);
- // Reports still waiting go with it, so #R-0031 and the rest of an album still find them in the group's new id.
- await q.query(`UPDATE claim_reports SET "chatId" = $1, version = version + 1 WHERE "chatId" = $2 AND status = 'WAITING'`, [taken.id, old.id]);
+ // Its reports go with it, so #R-0031 and the rest of an album still find them in the group's new id.
+ await q.query(`UPDATE claim_reports SET "chatId" = $1, version = version + 1 WHERE "chatId" = $2`, [taken.id, old.id]);
  await q.query(`UPDATE claim_chats SET "leftAt" = now(), enabled = false, version = version + 1, "updatedAt" = now() WHERE id = $1`, [old.id]);
 }
 
@@ -119,6 +119,12 @@ export async function claimIntake(em: Q, message: TelegramMessage, botUsername: 
   if (command && message.reply_to_message) await addOwnPart(em, report.id, message, command.rest);
   const [counts] = await em.query(`SELECT (SELECT count(*)::int FROM claim_report_messages WHERE "reportId" = $1) AS messages, (SELECT count(*)::int FROM claim_report_photos WHERE "reportId" = $1) AS photos`, [report.id]);
   return { reply: `Added to ${reportNumber(reference)} (${counts.messages} ${counts.messages === 1 ? 'message' : 'messages'}, ${counts.photos} ${counts.photos === 1 ? 'file' : 'files'}).`, alertReportId: null };
+ }
+ // /claim R-0031 with nothing to add: how to add to that report, so nobody starts a second one.
+ if (command && reference !== null) {
+  const [open]: { status: string }[] = await em.query(`SELECT status FROM claim_reports WHERE number = $1 AND "chatId" = $2`, [reference, chat.id]);
+  if (open?.status !== 'WAITING') return { reply: `${reportNumber(reference)} isn’t open any more. Reply /claim to start a new report.`, alertReportId: null };
+  return { reply: `To add to ${reportNumber(reference)}, reply /claim ${reportNumber(reference)} to the message or photo, or send #${reportNumber(reference)} with what to add.`, alertReportId: null };
  }
  if (command) {
   const source = message.reply_to_message ? { ...message.reply_to_message, chat: message.chat } : { ...message, text: command.rest, caption: undefined };
@@ -170,6 +176,8 @@ async function newReport(q: Q, chat: Chat, message: TelegramMessage, how: 'COMMA
 async function addOwnPart(q: Q, reportId: string, message: TelegramMessage, rest: string) {
  if (rest || hasFile(message)) await addMessage(q, reportId, { ...message, text: rest, caption: undefined });
 }
+/** Telegram's file ids fit their columns (200 and 100); one that doesn't is left out rather than cut, since a cut id names no file. */
+const fits = (file: { file_id: string; file_unique_id: string }) => file.file_id.length <= 200 && file.file_unique_id.length <= 100;
 async function addMessage(q: Q, reportId: string, message: TelegramMessage) {
  const text = (message.text ?? message.caption ?? '').trim().slice(0, 4096) || null;
  const sentAt = message.date ? new Date(message.date * 1000) : new Date();
@@ -178,13 +186,13 @@ async function addMessage(q: Q, reportId: string, message: TelegramMessage) {
   [reportId, message.message_id ?? 0, message.media_group_id ?? null, text, senderName(message.from), sentAt]);
  // The largest size of each photo; the file stays with Telegram until it's added to a claim.
  const photo = message.photo?.length ? message.photo[message.photo.length - 1] : null;
- if (photo) await q.query(`INSERT INTO claim_report_photos ("reportId", "messageId", "fileId", "fileUniqueId") VALUES ($1, $2, $3, $4) ON CONFLICT ("reportId", "fileUniqueId") DO NOTHING`,
-  [reportId, row.id, photo.file_id.slice(0, 200), photo.file_unique_id.slice(0, 100)]);
+ if (photo && fits(photo)) await q.query(`INSERT INTO claim_report_photos ("reportId", "messageId", "fileId", "fileUniqueId") VALUES ($1, $2, $3, $4) ON CONFLICT ("reportId", "fileUniqueId") DO NOTHING`,
+  [reportId, row.id, photo.file_id, photo.file_unique_id]);
  // A PDF (a bill of lading, a police report, a repair estimate) is kept the same way, with its name.
  const pdf = pdfOf(message);
  // One Telegram says is larger than the workspace can open is left out (the words of the message are kept).
- if (pdf && (pdf.file_size === undefined || pdf.file_size <= MAX_TELEGRAM_PDF_BYTES)) await q.query(`INSERT INTO claim_report_photos ("reportId", "messageId", "fileId", "fileUniqueId", "contentType", "fileName") VALUES ($1, $2, $3, $4, 'application/pdf', $5)
-  ON CONFLICT ("reportId", "fileUniqueId") DO NOTHING`, [reportId, row.id, pdf.file_id.slice(0, 200), pdf.file_unique_id.slice(0, 100), pdf.file_name?.slice(0, 160) || null]);
+ if (pdf && fits(pdf) && (pdf.file_size === undefined || pdf.file_size <= MAX_TELEGRAM_PDF_BYTES)) await q.query(`INSERT INTO claim_report_photos ("reportId", "messageId", "fileId", "fileUniqueId", "contentType", "fileName") VALUES ($1, $2, $3, $4, 'application/pdf', $5)
+  ON CONFLICT ("reportId", "fileUniqueId") DO NOTHING`, [reportId, row.id, pdf.file_id, pdf.file_unique_id, pdf.file_name?.slice(0, 160) || null]);
  await q.query(`UPDATE claim_reports SET "lastMessageAt" = now(), version = version + 1 WHERE id = $1`, [reportId]);
 }
 

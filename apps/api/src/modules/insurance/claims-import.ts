@@ -10,9 +10,9 @@ import type { ChargeImportDto, ChargeImportRowDto, ClaimImportDto, ClaimImportRo
 type Q = Pick<EntityManager, 'query'>;
 const IMPORT_LOCK = 42002043;
 
-/** A date as a spreadsheet saves it: 2026-03-14, 3/14/2026 or 3/14/26. */
+/** A date as a spreadsheet saves it: 2026-03-14, 3/14/2026 or 3/14/26, also with a time after it (3/14/2026 0:00, 2026-03-14T00:00:00Z or …+00:00), which is ignored. */
 export function readDate(value: string | undefined): string | null | 'BAD' {
- const text = value?.trim();
+ const text = value?.trim().replace(/(?:[ T]+\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*[AaPp][Mm])?(?:\s*Z|[+-]\d{2}:?\d{2})?)$/, '');
  if (!text) return null;
  let y: number, m: number, d: number;
  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text), us = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/.exec(text);
@@ -78,6 +78,11 @@ interface Parsed {
 export class ClaimsImportService {
  constructor(private readonly db: DataSource) {}
 
+ /** The MCs a tab can be imported under: every MC on the list, archived ones too (the sheet holds old claims), marked. */
+ async options(user: User) {
+  requireClaims(user);
+  return { mcs: await this.db.query(`SELECT id, name, "archivedAt" IS NOT NULL AS archived FROM mcs ORDER BY ("archivedAt" IS NOT NULL), lower(name)`) };
+ }
  async check(user: User, dto: ClaimImportDto) {
   requireClaims(user);
   const rows = await this.parse(this.db, dto.rows);

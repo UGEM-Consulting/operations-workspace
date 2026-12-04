@@ -26,6 +26,20 @@ export const POLL_BATCH = 20;
 export const POLL_BUDGET_MS = 15000;
 // An update that fails this many times in a row is skipped.
 export const MAX_UPDATE_TRIES = 3;
+/** How long an update must keep failing before it is skipped (with MAX_UPDATE_TRIES), so overlapping checks can't skip it in seconds. */
+export const SKIP_AFTER_MS = 5 * 60_000;
+/**
+ * Whether an update's error is one that passes: the database's connection (08), a serialization failure or deadlock (40001,
+ * 40P01), a statement timeout or shutdown (57014, 57P0x), too few resources (53), or the connection dropping on the way. An
+ * update is tried again for these however often; any other error counts as permanent once MAX_UPDATE_TRIES and SKIP_AFTER_MS
+ * are used up, so one message that will always fail never stops the bot behind it.
+ */
+export function passingFailure(error: unknown): boolean {
+ const code = (error as { code?: unknown })?.code, message = error instanceof Error ? error.message : '';
+ if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return /^(08|53|40001|40P01|57014|57P0[1-3])/.test(code);
+ if (typeof code === 'string' && /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN)$/.test(code)) return true;
+ return /Connection terminated|connection timeout|Client has encountered a connection error|timeout exceeded when trying to connect/i.test(message);
+}
 // Outbox recovery: rows still PENDING ten minutes after their decision (or after a failed attempt), longer than an
 // unclaimed send by an older API version can take during an overlapping deploy, and SENDING claims
 // older than ten minutes (a sender that died) are claimed again, up to five attempts in total.
@@ -42,7 +56,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  private pollTimer: NodeJS.Timeout | null = null;
  private lastPollFailure: string | null = null;
  /** Failed tries per Telegram update, so one that keeps failing is skipped instead of stopping the bot. */
- private readonly failedUpdates = new Map<number, number>();
+ private readonly failedUpdates = new Map<number, { tries: number; since: number }>();
  private sweeping = false;
  constructor(private readonly db: DataSource, private readonly email: EmailService, private readonly telegram: TelegramClient, private readonly config: ConfigService,
   @Optional() private readonly moduleRef?: ModuleRef) {}
@@ -118,12 +132,23 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   try {
    await runner.connect();
    const [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [POLL_LOCK]);
-   if (!locked) return; // Another check is reading updates right now.
+   // Another check is reading updates right now: other checks just let it; Check now says so instead of reporting a read.
+   if (!locked) { if (wait) throw new ServiceUnavailableException('Another check is still reading Telegram. Try again in a moment.'); return; }
+   // (Check now's 503 passes the catch below untouched: it isn't a failure of the bot.)
    try {
     const started = Date.now();
     let updates: Awaited<ReturnType<TelegramClient['getUpdates']>>;
     do {
-    const state = await runner.manager.findOneBy(TelegramPollState, { id: 1 });
+    let state = await runner.manager.findOneBy(TelegramPollState, { id: 1 });
+    // The position belongs to one bot. Another bot (the token was replaced) numbers its updates separately, so its read starts
+    // over instead of skipping everything below the old bot's number; the first check after deploy just records the bot.
+    const bot = this.telegram.botId;
+    if (state && bot && state.botId !== bot) {
+     const changed = state.botId !== null;
+     await runner.manager.update(TelegramPollState, { id: 1 }, { botId: bot, ...(changed ? { updateOffset: '0' } : {}) });
+     if (changed) this.logger.log('Telegram bot changed: reading its updates from the start');
+     state = { ...state, botId: bot, updateOffset: changed ? '0' : state.updateOffset };
+    }
     updates = await this.telegram.getUpdates(Number(state?.updateOffset ?? 0), POLL_BATCH);
     for (const update of updates) {
      // Each update commits with the offset past it, so a failure re-reads only unprocessed updates
@@ -143,8 +168,10 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
      } catch (error) {
       // One update the bot can't handle is tried again on the next runs, then skipped (with a safe code), so it never stops
       // group links, connect links, /stop or claim reports behind it.
-      const tries = (this.failedUpdates.get(update.update_id) ?? 0) + 1;
-      if (tries < MAX_UPDATE_TRIES) { this.failedUpdates.set(update.update_id, tries); notSaved = true; throw error; }
+      // Counted across every check (the timer, Check now, connect and link checks overlap), so it must also have kept failing
+      // for SKIP_AFTER_MS, and never for a failure that passes (passingFailure), which is tried again however often.
+      const seen = this.failedUpdates.get(update.update_id), tries = (seen?.tries ?? 0) + 1, since = seen?.since ?? Date.now();
+      if (tries < MAX_UPDATE_TRIES || Date.now() - since < SKIP_AFTER_MS || passingFailure(error)) { this.failedUpdates.set(update.update_id, { tries, since }); notSaved = true; throw error; }
       this.failedUpdates.delete(update.update_id);
       const code = typeof (error as { code?: unknown })?.code === 'string' && /^[0-9A-Z]{5}$/.test((error as { code: string }).code) ? (error as { code: string }).code : 'FAILED';
       this.logger.warn(`Telegram update skipped after ${tries} failed tries: ${code}`);
@@ -158,6 +185,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
     } while (updates.length === POLL_BATCH && Date.now() - started < POLL_BUDGET_MS);
    } finally { await runner.query('SELECT pg_advisory_unlock($1)', [POLL_LOCK]); }
   } catch (error) {
+   if (error instanceof ServiceUnavailableException) throw error;
    // A Telegram code when Telegram failed; NOT_SAVED only when an update itself couldn't be saved; anything else (the
    // database before anything was read) is FAILED.
    failure = error instanceof TelegramError ? error.code : notSaved ? 'NOT_SAVED' : 'FAILED';
