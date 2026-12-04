@@ -53,6 +53,7 @@ export class PoliciesService {
   return this.db.transaction(async em => {
    const [mc] = await em.query(`SELECT id FROM mcs WHERE id = $1 AND ("archivedAt" IS NULL OR id = (SELECT "mcId" FROM insurance_policies WHERE id = $2)) FOR SHARE`, [dto.mcId, id]);
    if (!mc) throw new BadRequestException('Choose an MC from the list.');
+   await em.query(`SELECT id FROM insurance_policies WHERE id = $1 FOR UPDATE`, [id]);
    const [used] = await em.query(`SELECT 1 FROM insurance_policies p WHERE p.id = $1 AND p."mcId" <> $2 AND EXISTS(SELECT 1 FROM claims c WHERE c."policyId" = p.id)`, [id, dto.mcId]);
    if (used) throw new ConflictException('Claims are made under this policy, so its MC can’t change. Add a new policy for the other MC.');
    const [row] = await updatedRows(em, `UPDATE insurance_policies SET "mcId" = $3, kind = $4, "otherKind" = $5, insurer = $6, "policyNumber" = $7, "effectiveOn" = $8, "expiresOn" = $9,

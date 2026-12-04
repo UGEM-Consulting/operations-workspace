@@ -133,6 +133,9 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     const claim = (await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, occurredOn: '2026-11-20', description: 'Two pallets crushed at the receiver',
       driverName: 'Sam Rivera', truckNumber: '112', broker: 'Acme Logistics', policyId: policy.id }).expect(201)).body;
     expect(claim.number).toMatch(/^C-\d{4}$/);
+    // A new claim never goes under an archived MC.
+    const [{ id: oldMc }] = await db.query(`INSERT INTO mcs (name, "nameKey", "archivedAt") VALUES ('Retired Freight', 'retired freight', now()) RETURNING id`);
+    await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId: oldMc, description: 'Old MC' }).expect(400);
     let detail = (await agents.gm.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
     expect(detail.evidence.map((item: { item: string; state: string }) => `${item.item}:${item.state}`)).toEqual(['PHOTOS:NEEDED', 'BOL:NEEDED', 'FORMAL_CLAIM:NEEDED', 'INVOICE:NEEDED']);
     let version = detail.claim.version;
@@ -178,9 +181,10 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
       { row: 5, kind: 'CARGO', occurredOn: '11/06/26', driver: 'Kai 61', description: 'Hardware box', status: 'constructor' },
       { row: 6, kind: 'CARGO', occurredOn: '11/07/26', driver: `${'A'.repeat(130)} 61`, description: 'Shortage' },
       { row: 7, kind: 'CARGO', occurredOn: '11/08/26', driver: 'Ray 90', description: 'Driver SSN 123-45-6789 on file' },
+      { row: 8, kind: 'CARGO', occurredOn: '11/09/26', driver: 'Ava 33', broker: 'Acme 312-555-0199', status: 'Filed' },
     ];
     const check = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows }).expect(200)).body;
-    expect(check.ready).toBe(2);
+    expect(check.ready).toBe(3);
     expect(check.rows[0]).toMatchObject({ driverName: 'Sam', truckNumber: '112', broker: 'Acme Logistics', brokerContact: '312-555-0147', status: 'SETTLED', payments: [{ payer: 'BROKER', amount: 450 }] });
     expect(check.rows[1].check).toEqual(['No date', 'No driver']);
     expect(check.rows[2].problems[0]).toContain('Nowhere Carriers');
@@ -189,8 +193,11 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     expect(check.rows[4].problems).toEqual(['The driver is longer than 120 characters.']);
     expect(check.rows[5].problems[0]).toContain('looks like an SSN');
     expect(JSON.stringify(check.rows[5].problems)).not.toContain('123-45');
+    // A row the sheet calls Filed comes in Open, marked to check; a made-up description leaves out the broker's phone.
+    expect(check.rows[6]).toMatchObject({ status: 'OPEN', description: 'Ava · Truck 33 · Acme' });
+    expect(check.rows[6].check[0]).toContain('The sheet says filed');
     const added = (await agents.manager.post('/api/claims/import/add').set(headers).send({ rows, source: 'claims.csv' }).expect(201)).body;
-    expect(added.added).toBe(2);
+    expect(added.added).toBe(3);
     // The same file again adds nothing it already added.
     const again = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows }).expect(200)).body;
     expect(again.rows[0].already).toMatch(/^C-\d{4}$/);

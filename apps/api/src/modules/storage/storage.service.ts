@@ -80,7 +80,7 @@ export class StorageService {
     catch { /* logged by run() */ }
   }
   /** Stored objects under a prefix and when each was stored. Only API-generated keys are returned; anything else is never touched. */
-  async list(prefix: 'drivers/' | 'driver-reports/' | 'driver-consents/' | 'company-documents/driver-consents/' | 'company-documents/notice-letters/' | 'members/' | 'units/' | 'truck-owners/'): Promise<{ key: string; storedAt: Date }[]> {
+  async list(prefix: 'drivers/' | 'driver-reports/' | 'driver-consents/' | 'company-documents/driver-consents/' | 'company-documents/notice-letters/' | 'members/' | 'units/' | 'truck-owners/' | 'company-documents/mcs/' | 'insurance/policies/' | 'claims/'): Promise<{ key: string; storedAt: Date }[]> {
     const objects = await this.run('listing', async () => {
       if (!this.directory) return (await (await this.gcs()).getFiles({ prefix, autoPaginate: true }))[0].map(file => ({ key: file.name, storedAt: new Date(String(file.metadata.timeCreated)) }));
       const root = join(this.directory, prefix);

@@ -29,6 +29,11 @@ const MEMBER_PHOTOS = `SELECT id FROM member_photos WHERE id = ANY($1::uuid[])`;
 // A copy of a unit's paper (every copy is kept, replaced ones included); only a file no row names is a leftover.
 const UNIT_FILES = `SELECT id FROM unit_files WHERE id = ANY($1::uuid[])`;
 const OWNER_CONTRACTS = `SELECT id FROM owner_contract_files WHERE id = ANY($1::uuid[])`;
+// Section 50: company documents per MC and claim files (every version and removed file keeps its row), and policy
+// declarations, kept while their policy exists (a replaced declarations file stays with its policy).
+const MC_DOCUMENTS = `SELECT id FROM mc_documents WHERE id = ANY($1::uuid[])`;
+const CLAIM_FILES = `SELECT id FROM claim_files WHERE id = ANY($1::uuid[])`;
+const POLICIES = `SELECT id FROM insurance_policies WHERE id = ANY($1::uuid[])`;
 /**
  * Each listed prefix, and which file patterns under it are swept against which rows (both storage layouts). The captured
  * group is the record ID. A file matching no pattern, such as a saved signed copy under drivers/<driver>/signed/, is never touched.
@@ -45,6 +50,9 @@ const SWEPT = [
  { prefix: 'company-documents/notice-letters/', rules: [{ pattern: new RegExp(`^company-documents/notice-letters/${S}/(${U})\\.pdf$`), kept: LETTERS }] },
  { prefix: 'members/', rules: [{ pattern: new RegExp(`^members/${U}/paper/${S}/(${U})\\.pdf$`), kept: PAPER_SCANS }, { pattern: new RegExp(`^members/${U}/photos/(?:profile|id)/(${U})\\.jpg$`), kept: MEMBER_PHOTOS }] },
  { prefix: 'units/', rules: [{ pattern: new RegExp(`^units/${U}/${S}/(${U})\\.pdf$`), kept: UNIT_FILES }] },
+ { prefix: 'company-documents/mcs/', rules: [{ pattern: new RegExp(`^company-documents/mcs/${U}/(?:mc-certificate|w9|coi|noa)/(${U})\\.pdf$`), kept: MC_DOCUMENTS }] },
+ { prefix: 'insurance/policies/', rules: [{ pattern: new RegExp(`^insurance/policies/(${U})/${U}\\.pdf$`), kept: POLICIES }] },
+ { prefix: 'claims/', rules: [{ pattern: new RegExp(`^claims/${U}/(?:photos|files)/(${U})\\.(?:jpg|pdf)$`), kept: CLAIM_FILES }] },
  { prefix: 'truck-owners/', rules: [{ pattern: new RegExp(`^truck-owners/${U}/contracts/${S}/(${U})\\.pdf$`), kept: OWNER_CONTRACTS }] },
 ] as const;
 

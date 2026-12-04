@@ -295,13 +295,13 @@ export class ClaimsService {
 
  /** The MC and policy a claim would have: both on the lists, and the policy one of that MC's (an unchanged one included). */
  private async checkRefs(q: Q, dto: ClaimDto, current?: Record<string, unknown>) {
-  if (dto.mcId && !(await q.query(`SELECT 1 FROM mcs WHERE id = $1 FOR SHARE`, [dto.mcId])).length) throw new BadRequestException('Choose an MC from the list.');
+  if (dto.mcId && !(await q.query(`SELECT 1 FROM mcs WHERE id = $1 AND ("archivedAt" IS NULL OR id = $2) FOR SHARE`, [dto.mcId, current?.mcId ?? null])).length) throw new BadRequestException('Choose an MC from the list.');
   // An edit that leaves the policy and MC as they are isn't checked against them again.
   if (current && (dto.mcId === undefined || dto.mcId === current.mcId) && (dto.policyId === undefined || dto.policyId === current.policyId)) return;
   const mcId = dto.mcId !== undefined ? dto.mcId : (current?.mcId as string | null | undefined) ?? null;
   const policyId = dto.policyId !== undefined ? dto.policyId : (current?.policyId as string | null | undefined) ?? null;
   if (!policyId) return;
-  const [policy]: { mcId: string }[] = await q.query(`SELECT "mcId" FROM insurance_policies WHERE id = $1 FOR SHARE`, [policyId]);
+  const [policy]: { mcId: string }[] = await q.query(`SELECT "mcId" FROM insurance_policies WHERE id = $1 AND ("archivedAt" IS NULL OR id = $2) FOR SHARE`, [policyId, current?.policyId ?? null]);
   if (!policy) throw new BadRequestException('Choose a policy from the list.');
   if (mcId && policy.mcId !== mcId) throw new BadRequestException('That policy is for another MC. Choose one of this MC’s policies.');
  }

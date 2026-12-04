@@ -13,5 +13,5 @@ export default async function NewClaimPage({ searchParams }: { searchParams: Pro
   const list = await readResponse<PolicyList>(policies, 'policies');
   const prefill = start?.ok ? await readResponse<{ reportId: string; driverName: string | null; truckNumber: string | null; mcId: string | null; description: string }>(start, 'claim report') : undefined;
   // A report someone already took (or marked Not a claim) starts nothing: say so instead of an empty form.
-  return <NewClaimView options={{ mcs: list.mcs, policies: list.items as unknown as ClaimDetail['policies'] }} start={prefill} handled={start?.status === 409} />;
+  return <NewClaimView options={{ mcs: list.mcs.filter(mc => !mc.archived), policies: list.items as unknown as ClaimDetail['policies'] }} start={prefill} handled={start?.status === 409} />;
 }

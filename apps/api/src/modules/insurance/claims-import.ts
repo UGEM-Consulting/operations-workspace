@@ -117,15 +117,16 @@ export class ClaimsImportService {
    const money: Record<string, number | null | 'BAD'> = { amountClaimed: readMoney(row.amountClaimed), INSURANCE: readMoney(row.insurancePaid), DRIVER: readMoney(row.driverPaid),
     BROKER: readMoney(row.brokerPaid), COMPANY: readMoney(row.companyPaid) };
    for (const [field, value] of Object.entries(money)) if (value === 'BAD') problems.push(`${field === 'amountClaimed' ? 'The amount claimed' : 'An amount paid'} can’t be read.`);
-   const description = row.description?.trim() || [row.driver, row.broker].filter(Boolean).join(' · ') || '';
+   const description = row.description?.trim() || [driverName, truckNumber ? `Truck ${truckNumber}` : null, broker.broker].filter(Boolean).join(' · ') || '';
    if (!description) problems.push('The row has nothing to say what happened.');
    const statusText = row.status?.trim().toLowerCase() ?? '';
    const status = !statusText ? 'OPEN' : Object.hasOwn(STATUS, statusText) ? STATUS[statusText] : undefined;
+   if (status === 'FILED') check.push('The sheet says filed: file it here with the insurer’s number and adjuster');
    if (!status) problems.push(`Status “${row.status}” isn’t one we know: use Open, Filed, Settled, Closed or Dismissed.`);
    const payments = (['INSURANCE', 'DRIVER', 'BROKER', 'COMPANY'] as const).map(payer => ({ payer, amount: money[payer] })).filter((payment): payment is { payer: typeof payment.payer; amount: number } => typeof payment.amount === 'number' && payment.amount > 0);
    return { row: row.row, kind: row.kind, mcId: mc?.id ?? null, mc: mc?.name ?? null, occurredOn: typeof occurredOn === 'string' && occurredOn !== 'BAD' ? occurredOn : null, driverName, truckNumber,
     ...broker, loadNumber, description: description.slice(0, 2000), amountClaimed: typeof money.amountClaimed === 'number' ? money.amountClaimed : null,
-    status: status ?? 'OPEN', payments, problems, check, already: null };
+    status: !status || status === 'FILED' ? 'OPEN' : status, payments, problems, check, already: null };
   });
   // Already here: the same kind, MC, day, driver and load as a claim on file (or an earlier row of this file).
   const existing: { number: number; kind: string; mcId: string | null; occurredOn: string | null; driverName: string | null; loadNumber: string | null }[] = await q.query(`SELECT number, kind, "mcId",

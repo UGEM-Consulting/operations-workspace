@@ -1,4 +1,10 @@
 // Section 50: insurance, claims and company documents, as the API sends them.
+/** "NEW_STATUS" as "New status": what a label map shows for a value a newer API sends that it doesn't know. */
+const readable = (key: string) => (key.charAt(0) + key.slice(1).toLowerCase()).replace(/_/g, ' ');
+/** A label map with a neutral fallback, so an unknown value never breaks a page (Object.keys still lists only the known ones). */
+function withFallback<T extends object>(record: T, fallback: (key: string) => unknown): T {
+  return new Proxy(record, { get: (target, key) => typeof key !== 'string' || key in target ? Reflect.get(target, key) : fallback(key) });
+}
 export type McDocumentKind = 'MC_CERTIFICATE' | 'W9' | 'COI' | 'NOA';
 export type DocumentState = 'MISSING' | 'EXPIRED' | 'EXPIRING' | 'OK';
 export interface McDocument {
@@ -16,13 +22,13 @@ export interface McDocumentsDetail {
   history: { id: string; event: string; metadata: Record<string, unknown>; createdAt: string; by: string | null; role: string | null }[];
 }
 export const documentNames: Record<McDocumentKind, string> = { MC_CERTIFICATE: 'MC certificate', W9: 'W-9', COI: 'COI', NOA: 'NOA' };
-export const documentStates: Record<DocumentState, [string, 'neutral' | 'danger' | 'warning' | 'success']> = {
+export const documentStates: Record<DocumentState, [string, 'neutral' | 'danger' | 'warning' | 'success']> = withFallback({
   MISSING: ['Missing', 'neutral'], EXPIRED: ['Expired', 'danger'], EXPIRING: ['Expiring', 'warning'], OK: ['On file', 'success'],
-};
+}, key => [readable(key), 'neutral']);
 
 export type PolicyKind = 'AUTO_LIABILITY' | 'CARGO' | 'PHYSICAL_DAMAGE' | 'GENERAL_LIABILITY' | 'OCCUPATIONAL_ACCIDENT' | 'OTHER';
-export const policyKinds: Record<PolicyKind, string> = { AUTO_LIABILITY: 'Auto liability', CARGO: 'Cargo', PHYSICAL_DAMAGE: 'Physical damage', GENERAL_LIABILITY: 'General liability',
-  OCCUPATIONAL_ACCIDENT: 'Occupational accident', OTHER: 'Other' };
+export const policyKinds: Record<PolicyKind, string> = withFallback({ AUTO_LIABILITY: 'Auto liability', CARGO: 'Cargo', PHYSICAL_DAMAGE: 'Physical damage', GENERAL_LIABILITY: 'General liability',
+  OCCUPATIONAL_ACCIDENT: 'Occupational accident', OTHER: 'Other' }, key => readable(key));
 export interface Policy {
   id: string; mcId: string; mc: string; kind: PolicyKind; otherKind: string | null; insurer: string; policyNumber: string; effectiveOn: string; expiresOn: string;
   limitAmount: number | null; deductible: number | null; hasFile: boolean; filePages: number | null; archivedAt: string | null; version: number; state: DocumentState;
@@ -33,15 +39,15 @@ export const policyName = (policy: Pick<Policy, 'kind' | 'otherKind'>) => policy
 export type ClaimKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT';
 export type ClaimStatus = 'OPEN' | 'FILED' | 'SETTLED' | 'CLOSED' | 'DISMISSED';
 export type ChargeDecision = 'UNDECIDED' | 'CHARGE' | 'NO_CHARGE' | 'CANT_CHARGE';
-export const claimKinds: Record<ClaimKind, string> = { CARGO: 'Cargo', AUTO_LIABILITY: 'Auto liability', OWN_EQUIPMENT: 'Our truck or trailer' };
+export const claimKinds: Record<ClaimKind, string> = withFallback({ CARGO: 'Cargo', AUTO_LIABILITY: 'Auto liability', OWN_EQUIPMENT: 'Our truck or trailer' }, key => readable(key));
 export const claimKindHints: Record<ClaimKind, string> = { CARGO: 'The load was damaged, wet, short or lost.', AUTO_LIABILITY: 'Damage to someone else: a car, a truck, a driveway.',
   OWN_EQUIPMENT: 'Damage to our own truck or trailer.' };
-export const claimStatuses: Record<ClaimStatus, [string, 'info' | 'warning' | 'success' | 'neutral']> = { OPEN: ['Open', 'info'], FILED: ['Filed with insurer', 'warning'],
-  SETTLED: ['Settled', 'success'], CLOSED: ['Closed', 'neutral'], DISMISSED: ['Dismissed', 'neutral'] };
-export const chargeDecisions: Record<ChargeDecision, string> = { UNDECIDED: 'Not decided', CHARGE: 'Charged', NO_CHARGE: 'Not charged', CANT_CHARGE: 'Can’t charge' };
-export const payers: Record<string, string> = { INSURANCE: 'Insurance', DRIVER: 'Driver', BROKER: 'Broker off the rate', COMPANY: 'Company' };
-export const evidenceNames: Record<string, string> = { PHOTOS: 'Photos', BOL: 'BOL or delivery receipt with the receiver’s notes', FORMAL_CLAIM: 'The formal claim with its amount',
-  INVOICE: 'Invoice or value of the goods', OTHER_PARTY: 'The other party’s details', POLICE_REPORT: 'Police report, when there is one', REPAIR_QUOTE: 'Repair quote', OTHER: 'Other' };
+export const claimStatuses: Record<ClaimStatus, [string, 'info' | 'warning' | 'success' | 'neutral']> = withFallback({ OPEN: ['Open', 'info'], FILED: ['Filed with insurer', 'warning'],
+  SETTLED: ['Settled', 'success'], CLOSED: ['Closed', 'neutral'], DISMISSED: ['Dismissed', 'neutral'] }, key => [readable(key), 'neutral']);
+export const chargeDecisions: Record<ChargeDecision, string> = withFallback({ UNDECIDED: 'Not decided', CHARGE: 'Charged', NO_CHARGE: 'Not charged', CANT_CHARGE: 'Can’t charge' }, key => readable(key));
+export const payers: Record<string, string> = withFallback({ INSURANCE: 'Insurance', DRIVER: 'Driver', BROKER: 'Broker off the rate', COMPANY: 'Company' }, key => readable(key));
+export const evidenceNames: Record<string, string> = withFallback({ PHOTOS: 'Photos', BOL: 'BOL or delivery receipt with the receiver’s notes', FORMAL_CLAIM: 'The formal claim with its amount',
+  INVOICE: 'Invoice or value of the goods', OTHER_PARTY: 'The other party’s details', POLICE_REPORT: 'Police report, when there is one', REPAIR_QUOTE: 'Repair quote', OTHER: 'Other' }, key => readable(key));
 
 export interface ClaimRow {
   id: string; number: number; kind: ClaimKind; mcId: string | null; mc: string | null; occurredOn: string | null; location: string | null; description: string;

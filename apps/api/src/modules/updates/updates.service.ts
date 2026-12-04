@@ -107,7 +107,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   // Check now (wait) while another check is reading: wait for it (up to its budget) without holding a connection, asking
   // briefly whether the lock is free; then read what's left. Everything else doesn't wait.
   for (const until = Date.now() + POLL_BUDGET_MS + 5000; wait && Date.now() < until;) {
-   const [{ free }] = await this.db.query('SELECT pg_try_advisory_lock($1) AND pg_advisory_unlock($1) AS free', [POLL_LOCK]);
+   const [{ free }] = await this.db.query('SELECT CASE WHEN pg_try_advisory_lock($1) THEN pg_advisory_unlock($1) ELSE false END AS free', [POLL_LOCK]);
    if (free) break;
    await new Promise(resolve => setTimeout(resolve, 500));
   }
