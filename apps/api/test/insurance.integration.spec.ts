@@ -279,6 +279,12 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     // The same file again adds nothing it already added.
     const again = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows }).expect(200)).body;
     expect(again.rows[0].already).toMatch(/^C-\d{4}$/);
+    // A row with no date, driver or load is matched by what happened, so the same sheet added again never adds it twice
+    // (found in the staging test), while a different undated row is still new.
+    expect(again.rows[1].already).toMatch(/^C-\d{4}$/);
+    expect((await agents.manager.post('/api/claims/import/add').set(headers).send({ rows, source: 'claims.csv' }).expect(201)).body.added).toBe(0);
+    const other = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows: [{ ...rows[1], description: 'A different shortage' }] }).expect(200)).body;
+    expect(other.rows[0].already).toBeNull();
     // A Truck column of its own says the truck, and the driver cell is then the whole name.
     const truck = (await agents.manager.post('/api/claims/import/check').set(headers)
       .send({ rows: [{ row: 2, kind: 'CARGO', mc: 'Northwind Freight', occurredOn: '11/10/26', driver: 'Lee  Park', truck: '#44', description: 'Shortage' }] }).expect(200)).body;

@@ -205,11 +205,15 @@ export class ClaimsImportService {
     ...broker, loadNumber, description: description.slice(0, 2000), amountClaimed: typeof money.amountClaimed === 'number' ? money.amountClaimed : null,
     status: !status || status === 'FILED' ? 'OPEN' : status, payments, problems, check, already: null };
   });
-  // Already here: the same kind, MC, day, driver and load as a claim on file (or an earlier row of this file).
-  const existing: { number: number; kind: string; mcId: string | null; occurredOn: string | null; driverName: string | null; loadNumber: string | null }[] = await q.query(`SELECT number, kind, "mcId",
-   to_char("occurredOn", 'YYYY-MM-DD') AS "occurredOn", "driverName", "loadNumber" FROM claims`);
-  const same = (a: { kind: string; mcId: string | null; occurredOn: string | null; driverName: string | null; loadNumber: string | null }, b: typeof a) => a.kind === b.kind && a.mcId === b.mcId
-   && a.occurredOn === b.occurredOn && (a.driverName ?? '').toLowerCase() === (b.driverName ?? '').toLowerCase() && (a.loadNumber ?? '') === (b.loadNumber ?? '') && !!(a.occurredOn || a.loadNumber);
+  // Already here: the same kind, MC, day, driver and load as a claim on file (or an earlier row of this file). A row with
+  // neither a day nor a load also needs the same description, so adding the same sheet again never adds it twice while
+  // unrelated undated claims still don't match each other.
+  const existing: { number: number; kind: string; mcId: string | null; occurredOn: string | null; driverName: string | null; loadNumber: string | null; description: string }[] = await q.query(`SELECT number, kind, "mcId",
+   to_char("occurredOn", 'YYYY-MM-DD') AS "occurredOn", "driverName", "loadNumber", description FROM claims`);
+  const text = (value: string | null) => (value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const same = (a: { kind: string; mcId: string | null; occurredOn: string | null; driverName: string | null; loadNumber: string | null; description: string }, b: typeof a) => a.kind === b.kind && a.mcId === b.mcId
+   && a.occurredOn === b.occurredOn && text(a.driverName) === text(b.driverName) && (a.loadNumber ?? '') === (b.loadNumber ?? '')
+   && (!!(a.occurredOn || a.loadNumber) || (!!text(a.description) && text(a.description) === text(b.description)));
   parsed.forEach((row, index) => {
    const found = existing.find(claim => same(claim, row));
    if (found) row.already = claimNumber(found.number);

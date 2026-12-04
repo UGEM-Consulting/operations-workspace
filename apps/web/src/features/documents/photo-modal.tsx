@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, RotateCw, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PrivateImage } from '@/components/ui/private-image';
 import { cn } from '@/lib/utils';
@@ -15,6 +15,9 @@ export interface ViewablePhoto { src: string; title: string; meta?: string; alt:
 function PhotoModal({ photos, start, onClose }: { photos: ViewablePhoto[]; start: number; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null), heading = useRef<HTMLHeadingElement>(null);
   const [index, setIndex] = useState(start), [zoomed, setZoomed] = useState(false);
+  // Loading, shown or failed: a photo fetched from Telegram can take a few seconds, or fail once, so the viewer says so
+  // and offers Try again (the file is served no-store, so a new request is made) instead of an empty frame.
+  const [state, setState] = useState<'loading' | 'shown' | 'failed'>('loading'), [attempt, setAttempt] = useState(0);
   const photo = photos[index], previous = photos[index - 1], next = photos[index + 1];
   useEffect(() => {
     const dialog = ref.current, trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null, overflow = document.body.style.overflow;
@@ -23,7 +26,7 @@ function PhotoModal({ photos, start, onClose }: { photos: ViewablePhoto[]; start
     heading.current?.focus();
     return () => { dialog?.close(); document.body.style.overflow = overflow; trigger?.focus(); };
   }, []);
-  const go = (to: number) => { setIndex(to); setZoomed(false); };
+  const go = (to: number) => { setIndex(to); setZoomed(false); setState('loading'); setAttempt(0); };
   const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
   return createPortal(<dialog ref={ref} aria-labelledby="photo-title" onCancel={event => { event.preventDefault(); onClose(); }} onChange={stop} onInput={stop} onSubmit={stop} onKeyDown={event => {
     event.stopPropagation();
@@ -39,9 +42,17 @@ function PhotoModal({ photos, start, onClose }: { photos: ViewablePhoto[]; start
     </header>
     <div className="min-h-0 flex-1 overflow-auto bg-muted p-3 [touch-action:pan-x_pan-y_pinch-zoom] sm:p-6">
       {/* Choosing the photo shows it at full size, for reading what's on an ID. */}
-      <button type="button" aria-pressed={zoomed} aria-label={zoomed ? 'Fit the photo to the screen' : 'Show the photo at full size'} onClick={() => setZoomed(value => !value)} className={cn('mx-auto block rounded-md', zoomed ? 'w-max cursor-zoom-out' : 'h-full cursor-zoom-in')}>
-        <PrivateImage key={photo.src} src={photo.src} alt={photo.alt} className={cn('mx-auto rounded-md', zoomed ? 'max-w-none' : 'h-full max-h-full max-w-full object-contain')} />
-      </button>
+      {state === 'failed' ? <div role="alert" className="mx-auto flex h-full max-w-sm flex-col items-center justify-center gap-3 text-center">
+        <p className="text-sm font-medium">This photo couldn’t be loaded.</p>
+        <p className="text-[13px] text-muted-foreground">The connection may have dropped, or a photo sent in Telegram is still being fetched. Try again in a moment.</p>
+        <Button type="button" variant="outline" onClick={() => { setState('loading'); setAttempt(value => value + 1); }}><RotateCw aria-hidden="true" className="size-4" />Try again</Button>
+      </div> : <>
+        {state === 'loading' && <p role="status" className="py-2 text-center text-[13px] text-muted-foreground">Loading the photo…</p>}
+        <button type="button" aria-pressed={zoomed} aria-label={zoomed ? 'Fit the photo to the screen' : 'Show the photo at full size'} onClick={() => setZoomed(value => !value)} className={cn('mx-auto block rounded-md', zoomed ? 'w-max cursor-zoom-out' : 'h-full cursor-zoom-in', state === 'loading' && 'sr-only')}>
+          <PrivateImage key={`${photo.src}#${attempt}`} src={photo.src} alt={photo.alt} onLoad={() => setState('shown')} onError={() => setState('failed')}
+            className={cn('mx-auto rounded-md', zoomed ? 'max-w-none' : 'h-full max-h-full max-w-full object-contain')} />
+        </button>
+      </>}
     </div>
     {photos.length > 1 && <div className="flex shrink-0 items-center justify-between gap-3 border-t bg-card px-4 py-3 sm:px-5">
       <Button type="button" variant="outline" disabled={!previous} onClick={() => go(index - 1)}><ArrowLeft aria-hidden="true" className="size-4" /><span className="sm:hidden">Back</span><span className="max-sm:sr-only">{previous ? previous.title.split(' · ')[0] : 'Back'}</span></Button>
