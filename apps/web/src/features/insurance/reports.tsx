@@ -19,7 +19,7 @@ import { PageHeader } from '@/components/workspace-ui';
 import { PhotoButton } from '@/features/documents/photo-modal';
 import { ViewDocumentButton } from '@/features/documents/document-modal';
 import { errorMessage, mutate } from '@/lib/client-api';
-import { claimKinds, claimLabel, type ClaimKind, type ClaimRow } from './types';
+import { claimKinds, claimLabel, readable, withFallback, type ClaimKind, type ClaimRow } from './types';
 
 export interface ClaimReport {
   id: string; number: number; numberLabel: string; how: 'COMMAND' | 'REPLY' | 'HASHTAG' | 'KEYWORD'; possible: boolean; status: 'WAITING' | 'CLAIMED' | 'ADDED' | 'NOT_A_CLAIM';
@@ -36,8 +36,8 @@ export interface ClaimGroups {
   settings: { keywords: string[]; keywordsOn: boolean; autoDriverGroups: boolean; driverPattern: string; version: number };
   mcs: { id: string; name: string }[]; telegramEnabled: boolean; botUsername: string | null;
 }
-const HOW: Record<ClaimReport['how'], [string, 'info' | 'warning']> = { COMMAND: ['/claim', 'info'], REPLY: ['Reply /claim', 'info'], HASHTAG: ['#claim', 'info'], KEYWORD: ['Keyword · possible claim', 'warning'] };
-const DONE: Record<string, string> = { CLAIMED: 'Started a claim', ADDED: 'Added to a claim', NOT_A_CLAIM: 'Not a claim' };
+const HOW: Record<ClaimReport['how'], [string, 'info' | 'warning']> = withFallback({ COMMAND: ['/claim', 'info'], REPLY: ['Reply /claim', 'info'], HASHTAG: ['#claim', 'info'], KEYWORD: ['Keyword · possible claim', 'warning'] }, key => [readable(key), 'info']);
+const DONE: Record<string, string> = withFallback({ CLAIMED: 'Started a claim', ADDED: 'Added to a claim', NOT_A_CLAIM: 'Not a claim' } as Record<string, string>, readable);
 
 /** From Telegram (section 50: ClaimInboxScreen): each report becomes a claim, joins one, or is marked Not a claim. */
 export function ReportsView({ data, tab, openClaims }: { data: ReportList; tab: 'WAITING' | 'POSSIBLE' | 'DONE'; openClaims: ClaimRow[] }) {

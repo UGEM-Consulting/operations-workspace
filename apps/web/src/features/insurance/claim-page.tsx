@@ -21,10 +21,10 @@ import { imageForUpload, PhotoError } from '@/features/onboarding/photo';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { fileToBase64, MAX_PDF_BYTES } from '@/lib/files';
 import { ClaimForm, driverAndTruck, StatusChip } from './claims';
-import { chargeDecisions, claimKinds, claimStatuses, dollars, evidenceNames, payers, policyName, type ChargeDecision, type ClaimDetail, type ClaimStatus } from './types';
+import { chargeDecisions, claimKinds, claimStatuses, dollars, evidenceNames, payers, policyName, readable, withFallback, type ChargeDecision, type ClaimDetail, type ClaimStatus } from './types';
 
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
-const STATE_WORDS: Record<string, [string, 'success' | 'info' | 'neutral' | 'warning']> = { HAVE: ['On file', 'success'], TELEGRAM: ['From Telegram', 'info'], NOT_NEEDED: ['Not needed', 'neutral'], NEEDED: ['Still needed', 'warning'] };
+const STATE_WORDS: Record<string, [string, 'success' | 'info' | 'neutral' | 'warning']> = withFallback({ HAVE: ['On file', 'success'], TELEGRAM: ['From Telegram', 'info'], NOT_NEEDED: ['Not needed', 'neutral'], NEEDED: ['Still needed', 'warning'] }, key => [readable(key), 'neutral']);
 const EVENT_WORDS: Record<string, string> = { CREATED: 'Claim started', UPDATED: 'Details changed', STATUS: 'Status changed', NOTE: 'Note', PAYMENT_ADDED: 'Payment recorded',
   PAYMENT_REMOVED: 'Payment removed', CHARGE: 'Driver charge decided', EVIDENCE: 'What it needs changed', FILE_ADDED: 'File added', FILE_REMOVED: 'File removed', LINKED: 'Linked to Safety', IMPORTED: 'Added from the spreadsheet',
   REPORT_ADDED: 'Report from Telegram added' };

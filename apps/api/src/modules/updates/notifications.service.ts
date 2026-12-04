@@ -14,7 +14,7 @@ import { ApplicantUpdateSettings, NotificationDelivery, type NotificationKind, S
 import { DELIVERY_RETRY, UpdatesService } from './updates.service';
 
 const LINK_TTL_MS = 30 * 60000;
-const PERMANENT_FAILURES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE', 'FORBIDDEN', 'REJECTED', 'NO_ADDRESS', 'NOT_CONNECTED', 'DISABLED', 'INACTIVE', 'NO_LONGER_DUE']);
+const PERMANENT_FAILURES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE', 'FORBIDDEN', 'REJECTED', 'NO_ADDRESS', 'NOT_CONNECTED', 'DISABLED', 'INACTIVE', 'NO_LONGER_DUE', 'NOT_RECIPIENT']);
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 type Claimed = Pick<NotificationDelivery, 'id' | 'kind' | 'applicationId' | 'recipientId' | 'referenceId' | 'channel' | 'status' | 'attempts'>;
 type Row = Pick<NotificationDelivery, 'kind' | 'applicationId' | 'recipientId' | 'referenceId' | 'channel' | 'status' | 'failureCode'>;
@@ -148,7 +148,8 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   private async deliver(ids: string[] | null) {
     for (const delivery of await this.claim(ids)) {
       const result = await this.send(delivery).catch(() => 'FAILED');
-      const skipped = result === 'NO_LONGER_DUE';
+      // Nothing went wrong when the alert no longer applies, or they no longer get this kind: recorded as skipped, not failed.
+      const skipped = result === 'NO_LONGER_DUE' || result === 'NOT_RECIPIENT';
       if (result !== true && !skipped) this.logger.warn(`${delivery.kind} ${delivery.channel} notification failed: ${result}`);
       const final = result === true || PERMANENT_FAILURES.has(result) || delivery.attempts >= DELIVERY_RETRY.maxAttempts;
       // Only this claim may finish the row.
@@ -172,7 +173,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     const user = await this.db.getRepository(User).findOneBy({ id: delivery.recipientId! });
     if (!user || user.status !== UserStatus.ACTIVE) return 'INACTIVE';
     // A claim report alert only while they're still the claims manager (their role may have changed since it was queued).
-    if ((delivery.kind === 'CLAIM_REPORT' || delivery.kind === 'INSURANCE_EXPIRING') && user.role !== Role.INSURANCE_CLAIMS_MANAGER) return 'INACTIVE';
+    if ((delivery.kind === 'CLAIM_REPORT' || delivery.kind === 'INSURANCE_EXPIRING') && user.role !== Role.INSURANCE_CLAIMS_MANAGER) return 'NOT_RECIPIENT';
     const [reminded]: { kind: string; current: boolean }[] = delivery.kind === 'INSURANCE_EXPIRING' ? await this.db.query(`SELECT r.kind, CASE WHEN r.kind = 'COI'
       THEN EXISTS(SELECT 1 FROM mc_documents d JOIN mcs m ON m.id = d."mcId" AND m."archivedAt" IS NULL WHERE d."mcId" = r."recordId" AND d.kind = 'COI' AND d."replacedAt" IS NULL AND d."expiresOn" = r."expiresOn")
       ELSE EXISTS(SELECT 1 FROM insurance_policies p JOIN mcs m ON m.id = p."mcId" AND m."archivedAt" IS NULL WHERE p.id = r."recordId" AND p."archivedAt" IS NULL AND p."expiresOn" = r."expiresOn") END AS current

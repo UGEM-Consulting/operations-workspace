@@ -223,7 +223,7 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
       { row: 4, driver: 'Jo Kim', amount: '100', note: 'Fine for wrong sign' },
       { row: 5, driver: 'Kai Lee', amount: '75' },
       { row: 6, driver: 'Jo Kim', amount: 'lots' },
-      { row: 7, driver: 'Jo Kim', truck: '207', amount: '60', note: 'Damage' },
+      { row: 7, driver: 'Jo Kim', truck: '#207', amount: '60', note: 'Damage' },
       { row: 8, driver: 'Kai Lee', amount: '5', note: 'x'.repeat(2500) },
     ];
     const check = (await agents.manager.post('/api/claims/import/charges/check').set(headers).send({ rows }).expect(200)).body;
@@ -279,5 +279,9 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     // The same file again adds nothing it already added.
     const again = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows }).expect(200)).body;
     expect(again.rows[0].already).toMatch(/^C-\d{4}$/);
+    // A Truck column of its own says the truck, and the driver cell is then the whole name.
+    const truck = (await agents.manager.post('/api/claims/import/check').set(headers)
+      .send({ rows: [{ row: 2, kind: 'CARGO', mc: 'Northwind Freight', occurredOn: '11/10/26', driver: 'Lee  Park', truck: '#44', description: 'Shortage' }] }).expect(200)).body;
+    expect(truck.rows[0]).toMatchObject({ driverName: 'Lee Park', truckNumber: '44', problems: [] });
   });
 });

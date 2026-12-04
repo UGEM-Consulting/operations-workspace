@@ -1,8 +1,8 @@
 // Section 50: insurance, claims and company documents, as the API sends them.
 /** "NEW_STATUS" as "New status": what a label map shows for a value a newer API sends that it doesn't know. */
-const readable = (key: string) => (key.charAt(0) + key.slice(1).toLowerCase()).replace(/_/g, ' ');
+export const readable = (key: string) => (key.charAt(0) + key.slice(1).toLowerCase()).replace(/_/g, ' ');
 /** A label map with a neutral fallback, so an unknown value never breaks a page (Object.keys still lists only the known ones). */
-function withFallback<T extends object>(record: T, fallback: (key: string) => unknown): T {
+export function withFallback<T extends object>(record: T, fallback: (key: string) => unknown): T {
   return new Proxy(record, { get: (target, key) => typeof key !== 'string' || key in target ? Reflect.get(target, key) : fallback(key) });
 }
 export type McDocumentKind = 'MC_CERTIFICATE' | 'W9' | 'COI' | 'NOA';

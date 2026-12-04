@@ -30,6 +30,15 @@ export function splitDriver(value: string | undefined): { driverName: string | n
  const name = words.filter(word => word !== truck).join(' ') || null;
  return { driverName: name, truckNumber: truck?.replace(/^#/, '') ?? null };
 }
+/**
+ * The driver and truck of a row in either import: a Truck column of its own says the truck and leaves the driver cell as the
+ * whole name; without one, "Sam 112" says both. A truck never keeps a leading #.
+ */
+export function driverAndTruck(driver: string | undefined, truck: string | undefined): { driverName: string | null; truckNumber: string | null } {
+ const truckColumn = truck?.trim().replace(/^#\s*/, '') || null;
+ if (!truckColumn) return splitDriver(driver);
+ return { driverName: driver?.trim().replace(/\s+/g, ' ') || null, truckNumber: truckColumn };
+}
 /** A broker cell with a phone number or an email in it: the name, and the phone or email kept as the contact. */
 export function splitBroker(value: string | undefined): { broker: string | null; brokerContact: string | null } {
  let text = (value ?? '').trim();
@@ -137,7 +146,7 @@ export class ClaimsImportService {
    if (Object.values(row).some(value => typeof value === 'string' && looksLikeSsn(value))) problems.push('A cell looks like an SSN. Take it out of the spreadsheet.');
    const leftOut = /\b(fines?|tickets?|signs?|violations?)\b/i.test(`${row.note ?? ''} ${row.driver ?? ''}`) ? 'A fine, not a claim charge: left out.' : null;
    // A Truck column, when there is one, says the truck; otherwise "Sam 112" in the driver column does.
-   const split = splitDriver(row.driver), driverName = split.driverName, truckNumber = row.truck?.trim().slice(0, 40) || split.truckNumber;
+   const { driverName, truckNumber } = driverAndTruck(row.driver, row.truck);
    const amount = readMoney(row.amount), date = readDate(row.date);
    if (!driverName) problems.push('No driver.');
    if (amount === 'BAD' || amount === null || amount === 0) problems.push('The amount can’t be read.');
@@ -170,12 +179,14 @@ export class ClaimsImportService {
    if ((row.description ?? '').trim().length > 2000) problems.push('What happened is longer than 2,000 characters.');
    const mcText = row.mc?.trim() || null;
    const mc = mcText ? mcs.find(item => item.nameKey === key(mcText) || item.mcNumber === mcText.replace(/\D/g, '')) : null;
+   // Any MC on the list matches: an archived one on purpose (the sheet holds old claims), an accounts-only one as New claim allows.
    if (mcText && !mc) problems.push(`MC “${mcText}” isn’t on the list.`);
    const occurredOn = readDate(row.occurredOn);
    if (occurredOn === 'BAD') problems.push('The date can’t be read.');
    else if (occurredOn && occurredOn > today) problems.push('The date is in the future.');
    else if (!occurredOn) check.push('No date');
-   const { driverName, truckNumber } = splitDriver(row.driver);
+   // A Truck column, when the tab has one, says the truck and leaves the driver cell as the name; otherwise "Sam 112" says both.
+   const { driverName, truckNumber } = driverAndTruck(row.driver, row.truck);
    if (!driverName) check.push('No driver');
    const broker = splitBroker(row.broker), loadNumber = row.loadNumber?.trim() || null;
    for (const [label, value, max] of [['The driver', driverName, 120], ['The truck number', truckNumber, 40], ['The broker', broker.broker, 160], ['The broker’s contact', broker.brokerContact, 200], ['The load number', loadNumber, 60]] as const)

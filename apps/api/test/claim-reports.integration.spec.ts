@@ -57,7 +57,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>, nextUpdate = 900000, messageId = 1;
   const botToken = `12345678:${randomBytes(24).toString("base64url")}`, password = randomBytes(24).toString('base64url');
   const storage = mkdtempSync(join(tmpdir(), 'claim-reports-'));
-  const updates: Record<string, unknown>[] = [], sent: { chat_id: string; text: string }[] = [];
+  const updates: Record<string, unknown>[] = [], sent: { chat_id: string; text: string; thread?: number }[] = [];
   const photoBytes = jpeg();
   let pdfBytes = Buffer.alloc(0);
   const email = { enabled: false, runInBackground: (work: () => Promise<unknown>) => { void work(); } } as unknown as EmailService;
@@ -76,7 +76,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       if (req.url?.split('/')[1] !== `bot${botToken}`) return reply(401, { ok: false });
       const input = JSON.parse(body || '{}'), method = req.url?.split('/').pop();
       if (method === 'getUpdates') return reply(200, { ok: true, result: updates.filter(update => (update.update_id as number) >= input.offset).slice(0, input.limit ?? 100) });
-      if (method === 'sendMessage') { sent.push({ chat_id: String(input.chat_id), text: input.text }); return reply(200, { ok: true, result: {} }); }
+      if (method === 'sendMessage') { sent.push({ chat_id: String(input.chat_id), text: input.text, thread: input.message_thread_id }); return reply(200, { ok: true, result: {} }); }
       if (method === 'getFile') return reply(200, { ok: true, result: { file_id: input.file_id, file_path: `photos/${input.file_id}.jpg`, file_size: String(input.file_id).startsWith('doc-') ? pdfBytes.length : photoBytes.length } });
       reply(404, { ok: false }); }); });
     await new Promise<void>(resolve => telegram.listen(0, '127.0.0.1', resolve));
@@ -205,6 +205,18 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await agent.post(`/api/claim-reports/${possible.id}/not-a-claim`).set(headers).send({ version: possible.version }).expect(400);
     await agent.post(`/api/claim-reports/${possible.id}/not-a-claim`).set(headers).send({ version: possible.version, reason: 'Talking about an old load' }).expect(200);
     expect((await agent.get('/api/claim-reports?tab=DONE').set(headers).expect(200)).body.items.map((item: { status: string }) => item.status).sort()).toEqual(['CLAIMED', 'NOT_A_CLAIM']);
+  });
+
+  it('reads /claim in a topic as a command, not as a reply to the topic’s first message', async () => {
+    added(driverGroup);
+    const topic = post(driverGroup, { forum_topic_created: { name: 'Damage' } }, riley);
+    post(driverGroup, { text: '/claim hit a pole at the fuel stop', is_topic_message: true, message_thread_id: topic.message_id, reply_to_message: topic });
+    await read();
+    const report = (await agent.get('/api/claim-reports').set(headers).expect(200)).body.items[0];
+    expect(report).toMatchObject({ how: 'COMMAND', senderName: 'Sam Rivera' });
+    expect(report.messages.map((message: { text: string }) => message.text)).toEqual(['hit a pole at the fuel stop']);
+    // The reply with the report number goes to that topic, where the driver will see it.
+    expect(sent.at(-1)).toMatchObject({ chat_id: String(driverGroup.id), thread: topic.message_id, text: expect.stringContaining(report.numberLabel) });
   });
 
   it('adds to a report only from its own group, keeps a reply’s own words, and never adds to a closed claim', async () => {

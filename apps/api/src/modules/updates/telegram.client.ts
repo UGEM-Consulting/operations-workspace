@@ -14,6 +14,10 @@ export interface TelegramMessage {
  /** A file sent as a document; only PDFs are kept for claim reports (section 50). */
  document?: { file_id: string; file_unique_id: string; mime_type?: string; file_name?: string; file_size?: number };
  reply_to_message?: Omit<TelegramMessage, 'reply_to_message'>;
+ /** In a group with topics, every message in a topic carries the topic (message_thread_id) and replies to its first message. */
+ is_topic_message?: boolean; message_thread_id?: number;
+ /** The service message that opened a topic. */
+ forum_topic_created?: { name?: string };
 }
 export interface TelegramUpdate {
  update_id: number;
@@ -66,9 +70,10 @@ export class TelegramClient {
   try { return Buffer.from(await response.arrayBuffer()); }
   catch (error) { throw new TelegramError(error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK'); }
  }
- /** Plain text, and optionally one button that opens a link (driver reminders). */
- sendMessage(chatId: string, text: string, button?: { text: string; url: string }) {
-  return this.call<{ message_id?: number }>('sendMessage', { chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}) });
+ /** Plain text, and optionally one button that opens a link (driver reminders), in a group's topic when given. */
+ sendMessage(chatId: string, text: string, button?: { text: string; url: string }, threadId?: number) {
+  return this.call<{ message_id?: number }>('sendMessage', { chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}),
+   ...(threadId ? { message_thread_id: threadId } : {}) });
  }
  /** Text with Telegram's HTML (bold names; every value escaped by the caller) and rows of link buttons (the onboarding group). */
  sendHtml(chatId: string, html: string, keyboard: { text: string; url: string }[][]) {

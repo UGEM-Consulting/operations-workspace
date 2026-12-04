@@ -129,6 +129,8 @@ export class ClaimImportRowDto {
  @IsOptional() @IsString() @MaxLength(500) mc?: string;
  @IsOptional() @IsString() @MaxLength(500) occurredOn?: string;
  @IsOptional() @IsString() @MaxLength(1000) driver?: string;
+ // A Truck column of its own, when the tab has one; otherwise "Sam 112" in the driver column says the truck.
+ @IsOptional() @IsString() @MaxLength(1000) truck?: string;
  @IsOptional() @IsString() @MaxLength(1000) broker?: string;
  @IsOptional() @IsString() @MaxLength(1000) loadNumber?: string;
  @IsOptional() @IsString() @MaxLength(8000) description?: string;

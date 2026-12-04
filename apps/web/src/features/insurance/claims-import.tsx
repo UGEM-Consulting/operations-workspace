@@ -17,9 +17,11 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { claimKinds, dollars, payers, type ClaimKind } from './types';
 
 /** Header words matched to each field, ignoring case and anything after them; the first column that matches wins. */
-// Who paid comes first, so "Driver paid" and "Company paid" are never taken for the Driver or MC column.
-const COLUMNS: [string, RegExp][] = [['driverPaid', /^(driver paid|driver charge|charged|deduct)/], ['brokerPaid', /^(rate cut|broker paid|cut)/], ['companyPaid', /^(company paid|we paid|out of pocket)/],
-  ['insurancePaid', /^insurance/], ['occurredOn', /^(date|when|happened)/], ['mc', /^(mc|carrier)\b/], ['driver', /^(driver|truck)/], ['broker', /^broker/], ['loadNumber', /^(load|ref)/],
+// Who paid comes first, so "Driver paid" and "Company paid" are never taken for the Driver or MC column. Only money paid
+// counts: a Deductible or Driver charge column (an amount owed, not paid) matches nothing and is left out.
+const COLUMNS: [string, RegExp][] = [['driverPaid', /^(driver paid|paid by driver)/], ['brokerPaid', /^(rate cut|broker paid|cut)/], ['companyPaid', /^(company paid|we paid|out of pocket)/],
+  ['insurancePaid', /^insurance/], ['occurredOn', /^(date|when|happened)/], ['mc', /^(mc|carrier)\b/], ['truck', /^(?!.*\b(driver|name)\b)(truck|unit)/],
+  ['driver', /^(?!.*\b(paid|charges?|charged|deduct\w*)\b)(driver|name|truck)/], ['broker', /^broker/], ['loadNumber', /^(load|ref)/],
   ['description', /^(what|description|details|damage|claim$|notes?)/], ['amountClaimed', /^(amount|claim amount|claimed|value)/], ['status', /^status/]];
 const MAX_ROWS = 1000;
 type Row = Record<string, string> & { row: number };
@@ -78,7 +80,7 @@ export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string }[] 
     <Card><CardHeader title="1. The tab" /><CardBody className="space-y-4">
       <RadioGroup name="kind" label="Kind of claims in this tab" value={kind} onChange={value => { setKind(value as ClaimKind); setChecked(null); }} options={(Object.keys(claimKinds) as ClaimKind[]).map(value => ({ value, label: claimKinds[value] }))} />
       <Select label="MC" width="md" value={mc} onChange={event => { setMc(event.target.value); setChecked(null); }} placeholder={hasMc ? 'Read it from the MC column' : 'Choose the MC'} options={mcs.map(item => ({ value: item.id, label: item.name }))} hint="Each tab is usually one MC." />
-      <Field id="claims-csv" label="The tab, saved as CSV" hint="Its first row names the columns: Date, Driver (“Sam 112” is read as driver Sam, truck 112), Broker, Load, What happened, Amount, and who paid (Insurance, Driver, Rate cut, Company)."><input id="claims-csv" type="file" accept=".csv,text/csv"
+      <Field id="claims-csv" label="The tab, saved as CSV" hint="Its first row names the columns: Date, Driver (“Sam 112” is read as driver Sam, truck 112, unless there is a Truck column), Broker, Load, What happened, Amount, and who paid (Insurance, Driver, Rate cut, Company)."><input id="claims-csv" type="file" accept=".csv,text/csv"
         onChange={event => void read(event.target.files?.[0])} className="block w-full text-sm file:mr-3 file:min-h-9 file:cursor-pointer file:rounded-sm file:border file:border-input file:bg-card file:px-3 file:text-sm file:font-medium file:shadow-xs hover:file:bg-accent" /></Field>
       <Alert tone="info"><p>Fines, such as for wrong company signs, aren’t claims: leave those rows out. Never SSNs or bank details.</p></Alert>
       <Notice message={error} error /><PendingHint pending={pending} />
@@ -102,7 +104,10 @@ export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string }[] 
   </div>;
 }
 
-const CHARGE_COLUMNS: [string, RegExp][] = [['date', /(^|\s)(date|when)\b/], ['amount', /^(?!.*\b(date|when)\b)(amount|charge|charged|deduct)/], ['note', /^(note|reason|for|what)/], ['truck', /^(truck|unit)/], ['driver', /^(driver|name)/]];
+// Date first ("Charge date"), then the amount by its words anywhere ("Driver charge") so the Driver pattern never takes it, and Truck
+// only when the header doesn't also name the driver ("Truck/Driver" is the driver column, "Sam 112" split).
+const CHARGE_COLUMNS: [string, RegExp][] = [['date', /(^|\s)(date|when)\b/], ['amount', /^(?!.*\b(date|when)\b).*\b(amount|charges?|charged|deduct\w*)\b/],
+  ['note', /^(note|reason|for|what)/], ['truck', /^(?!.*\b(driver|name)\b)(truck|unit)/], ['driver', /^(driver|name|truck)/]];
 interface CheckedCharge { row: number; driverName: string | null; truckNumber: string | null; amount: number | null; date: string | null; note: string | null; claimId: string | null; claimNumber: string | null; already?: string | null; leftOut: string | null; problems: string[] }
 /** The driver charge list, matched to claims (section 50 part 4, point 9): each charge becomes that claim's decision. Fines are left out. */
 function ChargesImport() {

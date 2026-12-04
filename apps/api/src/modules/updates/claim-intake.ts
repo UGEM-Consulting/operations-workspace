@@ -88,6 +88,11 @@ export async function claimIntake(em: Q, message: TelegramMessage, botUsername: 
  const none: IntakeResult = { reply: null, alertReportId: null };
  if (message.migrate_to_chat_id) { await moveChat(em, String(message.chat.id), String(message.migrate_to_chat_id)); return none; }
  if (message.migrate_from_chat_id) { await moveChat(em, String(message.migrate_from_chat_id), String(message.chat.id)); return none; }
+ // In a group with topics Telegram marks every message in a topic as a reply to the topic's first message: that isn't a
+ // reply anyone made, so only a reply to another message counts as replying /claim to it.
+ const topicRoot = message.reply_to_message && message.is_topic_message
+  && (!!message.reply_to_message.forum_topic_created || message.reply_to_message.message_id === message.message_thread_id);
+ message = topicRoot ? { ...message, reply_to_message: undefined } : message;
  const text = (message.text ?? message.caption ?? '').trim();
  const command = readCommand(text, botUsername), tagged = hashtagClaim(text), reference = command?.report ?? hashtagReport(text);
  const chat = await rememberChat(em, message.chat);
