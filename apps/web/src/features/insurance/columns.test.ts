@@ -15,6 +15,12 @@ describe('reading a claims tab header (section 50)', () => {
   it('reads Truck/Driver as the driver column', () => {
     assert.deepEqual(read(['Date', 'Truck/Driver', 'Truck'], CLAIM_COLUMNS), ['Date=occurredOn', 'Truck/Driver=driver', 'Truck=truck']);
   });
+  it('reads Insurance as paid only with payment wording', () => {
+    assert.deepEqual(read(['Driver', 'Insurance claim #', 'Insurance company', 'Insurance paid'], CLAIM_COLUMNS), ['Driver=driver', 'Insurance claim #=-', 'Insurance company=-', 'Insurance paid=insurancePaid']);
+    assert.deepEqual(read(['Driver', 'Insurance'], CLAIM_COLUMNS), ['Driver=driver', 'Insurance=insurancePaid']);
+    for (const header of ['Insurance ($)', 'Insurance amount', 'Insurance payout ($)', 'Paid by insurance']) assert.deepEqual(read(['Driver', header], CLAIM_COLUMNS), ['Driver=driver', `${header}=insurancePaid`]);
+    for (const header of ['Insurance adjuster', 'Insurance policy', 'Insurance claim no']) assert.deepEqual(read(['Driver', header], CLAIM_COLUMNS), ['Driver=driver', `${header}=-`]);
+  });
   it('leaves an owed amount out of who paid', () => {
     assert.deepEqual(read(['Driver', 'Driver charge', 'Deductible'], CLAIM_COLUMNS), ['Driver=driver', 'Driver charge=-', 'Deductible=-']);
   });

@@ -246,7 +246,8 @@ export class ClaimsService {
  async file(user: User, id: string, fileId: string): Promise<FileResult> {
   requireClaims(user);
   await onboardingLimit(this.db, `claim-file-view:${user.id}`, 120, 900);
-  const [file] = await this.db.query(`SELECT id, "claimId", "contentType" FROM claim_files WHERE id = $1 AND "claimId" = $2`, [fileId, id]) as { id: string; claimId: string; contentType: 'image/jpeg' | 'application/pdf' }[];
+  const [file] = await this.db.query(`SELECT id, "claimId", "contentType" FROM claim_files WHERE id = $1 AND "claimId" = $2 AND "removedAt" IS NULL`, [fileId, id]) as { id: string; claimId: string; contentType: 'image/jpeg' | 'application/pdf' }[];
+  // A file taken off the claim (a wrong upload, someone else's document) no longer opens; the timeline keeps that it was there.
   if (!file) throw new NotFoundException();
   return { body: await this.storage.get(claimFileKey(file)), type: file.contentType, filename: file.contentType === 'image/jpeg' ? 'photo.jpg' : 'file.pdf' };
  }

@@ -20,6 +20,7 @@ import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { InsuranceModule } from '../src/modules/insurance/insurance.module';
 import { EmailService } from '../src/modules/email/email.service';
 import { hashtagReport, keywordIn, readCommand, readDriverGroup } from '../src/modules/updates/claim-intake';
+import { passingFailure } from '../src/modules/updates/updates.service';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { jpeg } from './documents.fixtures';
 import { PDFDocument } from 'pdf-lib';
@@ -31,6 +32,13 @@ describe('reading claim reports from group messages', () => {
     expect(readCommand('/claim@ugem_bot R-0031', 'ugem_bot')).toEqual({ report: 31, rest: '' });
     // Only a number written in full names a report: R12 may be a truck.
     expect(readCommand('/claim R12 tire blew out')).toEqual({ report: null, rest: 'R12 tire blew out' });
+    // An update is ever skipped only for an error that will always fail, never for a passing one.
+    expect([passingFailure({ code: '40P01' }), passingFailure({ code: '40001' }), passingFailure({ code: '57014' }), passingFailure({ code: '08006' }), passingFailure({ code: '53300' }),
+      passingFailure({ code: 'ECONNRESET' }), passingFailure(new Error('Connection terminated unexpectedly'))]).toEqual([true, true, true, true, true, true, true]);
+    // Anything else is permanent once the tries and time are used up: a constraint, bad data, a trigger's RAISE, an aborted
+    // transaction, or a plain error from our own code.
+    expect([passingFailure({ code: '23505' }), passingFailure({ code: '22P02' }), passingFailure({ code: 'P0001' }), passingFailure({ code: '25P02' }), passingFailure(new Error('x')), passingFailure(new TypeError('x'))])
+      .toEqual([false, false, false, false, false, false]);
     expect(readCommand('/claim #R-0007 more photos')).toEqual({ report: 7, rest: 'more photos' });
     // A /claim meant for another bot in the group isn't ours.
     expect(readCommand('/claim@OtherBot hello', 'ugem_bot')).toBeNull();
@@ -217,6 +225,15 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect(report.messages.map((message: { text: string }) => message.text)).toEqual(['hit a pole at the fuel stop']);
     // The reply with the report number goes to that topic, where the driver will see it.
     expect(sent.at(-1)).toMatchObject({ chat_id: String(driverGroup.id), thread: topic.message_id, text: expect.stringContaining(report.numberLabel) });
+    // /claim with only a report number says how to add to it, and starts nothing.
+    post(driverGroup, { text: `/claim ${report.numberLabel}` });
+    await read();
+    expect(sent.at(-1)!.text).toBe(`To add to ${report.numberLabel}, reply /claim ${report.numberLabel} to the message or photo, or send #${report.numberLabel} with what to add.`);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(1);
+    // A number that isn't open in this group says so, instead of explaining how to add to it.
+    post(driverGroup, { text: '/claim R-9999' });
+    await read();
+    expect(sent.at(-1)!.text).toBe('R-9999 isn’t open any more. Reply /claim to start a new report.');
   });
 
   it('adds to a report only from its own group, keeps a reply’s own words, and never adds to a closed claim', async () => {
@@ -296,6 +313,57 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     post(upgraded, { text: `#R-${String(earlier).padStart(4, '0')} the bulb is out too` });
     await read();
     expect(sent.at(-1)!.text).toMatch(/^Added to R-\d{4} \(2 messages/);
+  });
+
+  it('keeps the settings the manager confirmed last when a group is upgraded, and says so when Check now can’t read', async () => {
+    const small = { id: -5001, type: 'group', title: 'Truck 90 · Ray Park' }, upgraded = { id: -1005001, type: 'supergroup', title: 'Truck 90 · Ray Park' };
+    added(small); await read();
+    const [old] = await db.query(`SELECT id, version FROM claim_chats WHERE "chatId" = '-5001'`);
+    await agent.patch(`/api/claim-reports/groups/${old.id}`).set(headers).send({ version: old.version, enabled: true, purpose: 'DRIVER', driverName: 'Ray Park', truckNumber: '90' }).expect(200);
+    // The new id shows up first, and the manager sets it up for the driver who drives that truck now.
+    added(upgraded); await read();
+    const [fresh] = await db.query(`SELECT id, version FROM claim_chats WHERE "chatId" = '-1005001'`);
+    await agent.patch(`/api/claim-reports/groups/${fresh.id}`).set(headers).send({ version: fresh.version, enabled: true, purpose: 'DRIVER', driverName: 'Noor Diaz', truckNumber: '90' }).expect(200);
+    post(upgraded, { migrate_from_chat_id: small.id });
+    post(small, { migrate_to_chat_id: upgraded.id });
+    await read();
+    expect(await db.query(`SELECT "chatId", "driverName", enabled, "leftAt" IS NOT NULL AS "left" FROM claim_chats WHERE "chatId" IN ('-5001', '-1005001') ORDER BY "chatId"`)).toEqual([
+      { chatId: '-1005001', driverName: 'Noor Diaz', enabled: true, left: false }, { chatId: '-5001', driverName: 'Ray Park', enabled: false, left: true }]);
+    // Another check holding the read: Check now says so instead of reporting a read.
+    const holder = db.createQueryRunner(); await holder.connect();
+    await holder.query('SELECT pg_advisory_lock(42002031)');
+    try { expect((await agent.post('/api/claim-reports/refresh').set(headers).send({}).expect(503)).body.message).toContain('Another check is still reading'); }
+    finally { await holder.query('SELECT pg_advisory_unlock(42002031)'); await holder.release(); }
+  }, 60000);
+
+  it('records the bot running at deploy with the position it read, so a later swap is noticed', async () => {
+    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('TelegramPollBot1793470000000');
+    const before = process.env.TELEGRAM_BOT_TOKEN;
+    try {
+      await db.undoLastMigration();
+      process.env.TELEGRAM_BOT_TOKEN = botToken; // The migration reads only the number before the colon.
+      await db.runMigrations();
+      expect(await db.query(`SELECT "botId" FROM telegram_poll_state`)).toEqual([{ botId: botToken.split(':')[0] }]);
+    } finally { if (before === undefined) delete process.env.TELEGRAM_BOT_TOKEN; else process.env.TELEGRAM_BOT_TOKEN = before; }
+  });
+
+  it('reads a new bot from the start after the token is replaced, and keeps the position of the same bot', async () => {
+    added(driverGroup);
+    // The first check after deploy records the bot that is running; the position is that bot's, so it stays.
+    await db.query(`UPDATE telegram_poll_state SET "botId" = NULL, "updateOffset" = $1`, [nextUpdate]);
+    post(driverGroup, { text: '/claim first message (fictional)' });
+    await read();
+    expect(await db.query(`SELECT "botId" FROM telegram_poll_state`)).toEqual([{ botId: botToken.split(':')[0] }]);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(1);
+    // The position belonged to another bot, far past this bot's numbers: without starting over, this message would be skipped.
+    updates.length = 0; // A new bot has none of the old bot's messages.
+    await db.query(`UPDATE telegram_poll_state SET "botId" = '99999999', "updateOffset" = $1`, [nextUpdate + 1_000_000]);
+    post(driverGroup, { text: '/claim after the swap (fictional)' });
+    await read();
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(2);
+    const [state] = await db.query(`SELECT "botId", "updateOffset" FROM telegram_poll_state`);
+    expect(state.botId).toBe(botToken.split(':')[0]);
+    expect(Number(state.updateOffset)).toBe(nextUpdate);
   });
 
   it('confirms whose group it is and keeps the keyword list', async () => {

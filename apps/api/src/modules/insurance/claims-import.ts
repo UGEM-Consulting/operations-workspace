@@ -10,9 +10,9 @@ import type { ChargeImportDto, ChargeImportRowDto, ClaimImportDto, ClaimImportRo
 type Q = Pick<EntityManager, 'query'>;
 const IMPORT_LOCK = 42002043;
 
-/** A date as a spreadsheet saves it: 2026-03-14, 3/14/2026 or 3/14/26. */
+/** A date as a spreadsheet saves it: 2026-03-14, 3/14/2026 or 3/14/26, also with a time after it (3/14/2026 0:00, 2026-03-14T00:00:00Z or …+00:00), which is ignored. */
 export function readDate(value: string | undefined): string | null | 'BAD' {
- const text = value?.trim();
+ const text = value?.trim().replace(/(?:[ T]+\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*[AaPp][Mm])?(?:\s*Z|[+-]\d{2}:?\d{2})?)$/, '');
  if (!text) return null;
  let y: number, m: number, d: number;
  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text), us = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/.exec(text);
@@ -78,6 +78,11 @@ interface Parsed {
 export class ClaimsImportService {
  constructor(private readonly db: DataSource) {}
 
+ /** The MCs a tab can be imported under: every MC on the list, archived ones too (the sheet holds old claims), marked. */
+ async options(user: User) {
+  requireClaims(user);
+  return { mcs: await this.db.query(`SELECT id, name, "archivedAt" IS NOT NULL AS archived FROM mcs ORDER BY ("archivedAt" IS NOT NULL), lower(name)`) };
+ }
  async check(user: User, dto: ClaimImportDto) {
   requireClaims(user);
   const rows = await this.parse(this.db, dto.rows);
@@ -205,11 +210,15 @@ export class ClaimsImportService {
     ...broker, loadNumber, description: description.slice(0, 2000), amountClaimed: typeof money.amountClaimed === 'number' ? money.amountClaimed : null,
     status: !status || status === 'FILED' ? 'OPEN' : status, payments, problems, check, already: null };
   });
-  // Already here: the same kind, MC, day, driver and load as a claim on file (or an earlier row of this file).
-  const existing: { number: number; kind: string; mcId: string | null; occurredOn: string | null; driverName: string | null; loadNumber: string | null }[] = await q.query(`SELECT number, kind, "mcId",
-   to_char("occurredOn", 'YYYY-MM-DD') AS "occurredOn", "driverName", "loadNumber" FROM claims`);
-  const same = (a: { kind: string; mcId: string | null; occurredOn: string | null; driverName: string | null; loadNumber: string | null }, b: typeof a) => a.kind === b.kind && a.mcId === b.mcId
-   && a.occurredOn === b.occurredOn && (a.driverName ?? '').toLowerCase() === (b.driverName ?? '').toLowerCase() && (a.loadNumber ?? '') === (b.loadNumber ?? '') && !!(a.occurredOn || a.loadNumber);
+  // Already here: the same kind, MC, day, driver and load as a claim on file (or an earlier row of this file). A row with
+  // neither a day nor a load also needs the same description, so adding the same sheet again never adds it twice while
+  // unrelated undated claims still don't match each other.
+  const existing: { number: number; kind: string; mcId: string | null; occurredOn: string | null; driverName: string | null; loadNumber: string | null; description: string }[] = await q.query(`SELECT number, kind, "mcId",
+   to_char("occurredOn", 'YYYY-MM-DD') AS "occurredOn", "driverName", "loadNumber", description FROM claims`);
+  const text = (value: string | null) => (value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const same = (a: { kind: string; mcId: string | null; occurredOn: string | null; driverName: string | null; loadNumber: string | null; description: string }, b: typeof a) => a.kind === b.kind && a.mcId === b.mcId
+   && a.occurredOn === b.occurredOn && text(a.driverName) === text(b.driverName) && (a.loadNumber ?? '') === (b.loadNumber ?? '')
+   && (!!(a.occurredOn || a.loadNumber) || (!!text(a.description) && text(a.description) === text(b.description)));
   parsed.forEach((row, index) => {
    const found = existing.find(claim => same(claim, row));
    if (found) row.already = claimNumber(found.number);

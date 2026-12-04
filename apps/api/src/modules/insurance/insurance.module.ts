@@ -64,6 +64,7 @@ class ClaimsController {
  constructor(private readonly claims: ClaimsService, private readonly imports: ClaimsImportService) {}
  @Get() list(@Req() req: AuthRequest, @Query() query: ClaimsQuery) { return this.claims.list(req.currentUser, query); }
  @Get('charges') charges(@Req() req: AuthRequest) { return this.claims.charges(req.currentUser); }
+ @Get('import/options') importOptions(@Req() req: AuthRequest) { return this.imports.options(req.currentUser); }
  @Post('import/check') @HttpCode(200) check(@Req() req: AuthRequest, @Body() dto: ClaimImportDto) { return this.imports.check(req.currentUser, dto); }
  @Post('import/add') add(@Req() req: AuthRequest, @Body() dto: ClaimImportDto) { return this.imports.add(req.currentUser, dto); }
  @Post('import/charges/check') @HttpCode(200) checkCharges(@Req() req: AuthRequest, @Body() dto: ChargeImportDto) { return this.imports.checkCharges(req.currentUser, dto); }

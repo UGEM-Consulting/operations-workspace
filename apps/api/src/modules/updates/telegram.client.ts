@@ -46,6 +46,8 @@ export class TelegramClient {
   this.base = config.get<string>('TELEGRAM_API_BASE') ?? 'https://api.telegram.org';
  }
  get enabled() { return this.token !== null && this.botUsername !== null; }
+ /** The bot's id: the number before the colon in its token, which is not secret (it's in every update the bot sends). */
+ get botId(): string | null { return this.token?.split(':')[0] ?? null; }
  private async call<T>(method: string, body: Record<string, unknown>): Promise<T> {
   if (!this.token) throw new TelegramError('DISABLED');
   let response: Response;

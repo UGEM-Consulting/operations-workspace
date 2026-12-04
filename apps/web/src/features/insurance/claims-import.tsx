@@ -38,7 +38,7 @@ export function readClaimsCsv(text: string): { rows: Row[]; columns: string[] } 
  * Add claims from a spreadsheet, once (section 50: ClaimImportScreen). Each tab is saved as CSV and added with the MC and
  * kind it holds. Nothing is added until the rows are checked; rows missing a date or driver are added, marked to check.
  */
-export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string }[] }) {
+export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string; archived?: boolean }[] }) {
   const router = useRouter(), toast = useToast();
   const [kind, setKind] = useState<ClaimKind>('CARGO'), [mc, setMc] = useState(''), [file, setFile] = useState(''), [rows, setRows] = useState<Row[] | null>(null), [hasMc, setHasMc] = useState(false);
   const [checked, setChecked] = useState<Checked[] | null>(null), [pending, setPending] = useState(false), [error, setError] = useState('');
@@ -71,7 +71,7 @@ export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string }[] 
     <PageHeader title="Add claims from a spreadsheet" description="Once, to bring in today’s records. Save each tab as CSV and add it with the MC and kind it holds." />
     <Card><CardHeader title="1. The tab" /><CardBody className="space-y-4">
       <RadioGroup name="kind" label="Kind of claims in this tab" value={kind} onChange={value => { setKind(value as ClaimKind); setChecked(null); }} options={(Object.keys(claimKinds) as ClaimKind[]).map(value => ({ value, label: claimKinds[value] }))} />
-      <Select label="MC" width="md" value={mc} onChange={event => { setMc(event.target.value); setChecked(null); }} placeholder={hasMc ? 'Read it from the MC column' : 'Choose the MC'} options={mcs.map(item => ({ value: item.id, label: item.name }))} hint="Each tab is usually one MC." />
+      <Select label="MC" width="md" value={mc} onChange={event => { setMc(event.target.value); setChecked(null); }} placeholder={hasMc ? 'Read it from the MC column' : 'Choose the MC'} options={mcs.map(item => ({ value: item.id, label: item.archived ? `${item.name} (archived)` : item.name }))} hint="Each tab is usually one MC." />
       <Field id="claims-csv" label="The tab, saved as CSV" hint="Its first row names the columns: Date, Driver (“Sam 112” is read as driver Sam, truck 112, unless there is a Truck column), Broker, Load, What happened, Amount, and who paid (Insurance, Driver, Rate cut, Company)."><input id="claims-csv" type="file" accept=".csv,text/csv"
         onChange={event => void read(event.target.files?.[0])} className="block w-full text-sm file:mr-3 file:min-h-9 file:cursor-pointer file:rounded-sm file:border file:border-input file:bg-card file:px-3 file:text-sm file:font-medium file:shadow-xs hover:file:bg-accent" /></Field>
       <Alert tone="info"><p>Fines, such as for wrong company signs, aren’t claims: leave those rows out. Never SSNs or bank details.</p></Alert>
