@@ -14,7 +14,7 @@ import { ApplicantUpdateSettings, NotificationDelivery, type NotificationKind, S
 import { DELIVERY_RETRY, UpdatesService } from './updates.service';
 
 const LINK_TTL_MS = 30 * 60000;
-const PERMANENT_FAILURES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE', 'FORBIDDEN', 'REJECTED', 'NO_ADDRESS', 'NOT_CONNECTED', 'DISABLED', 'INACTIVE']);
+const PERMANENT_FAILURES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE', 'FORBIDDEN', 'REJECTED', 'NO_ADDRESS', 'NOT_CONNECTED', 'DISABLED', 'INACTIVE', 'NO_LONGER_DUE', 'NOT_RECIPIENT']);
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 type Claimed = Pick<NotificationDelivery, 'id' | 'kind' | 'applicationId' | 'recipientId' | 'referenceId' | 'channel' | 'status' | 'attempts'>;
 type Row = Pick<NotificationDelivery, 'kind' | 'applicationId' | 'recipientId' | 'referenceId' | 'channel' | 'status' | 'failureCode'>;
@@ -116,7 +116,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     return { kind, applicationId: recipient.applicationId ?? null, recipientId: recipient.recipientId ?? null, referenceId, channel, status: skipped ? 'SKIPPED' : 'PENDING', failureCode: skipped };
   }
   /** People, the department's group or both, as Admin › Telegram says (section 34). Returns the person rows to send now. */
-  private async routed(em: EntityManager, kind: StaffAlertKind, userIds: string[], referenceId: string) {
+  private async routed(em: EntityManager, kind: Exclude<StaffAlertKind, 'CLAIM_REPORT' | 'INSURANCE_EXPIRING'>, userIds: string[], referenceId: string) {
     const targets = await alertTargets(em, kind);
     if (targets.groupId) await queueGroupAlert(em, targets.groupId, kind, referenceId);
     return targets.people ? this.insert(em, await this.staffRows(em, kind, userIds, referenceId)) : [];
@@ -148,11 +148,13 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   private async deliver(ids: string[] | null) {
     for (const delivery of await this.claim(ids)) {
       const result = await this.send(delivery).catch(() => 'FAILED');
-      if (result !== true) this.logger.warn(`${delivery.kind} ${delivery.channel} notification failed: ${result}`);
+      // Nothing went wrong when the alert no longer applies, or they no longer get this kind: recorded as skipped, not failed.
+      const skipped = result === 'NO_LONGER_DUE' || result === 'NOT_RECIPIENT';
+      if (result !== true && !skipped) this.logger.warn(`${delivery.kind} ${delivery.channel} notification failed: ${result}`);
       const final = result === true || PERMANENT_FAILURES.has(result) || delivery.attempts >= DELIVERY_RETRY.maxAttempts;
       // Only this claim may finish the row.
       await this.db.getRepository(NotificationDelivery).update({ id: delivery.id, status: 'SENDING', attempts: delivery.attempts },
-        result === true ? { status: 'SENT', sentAt: new Date(), failureCode: null } : { status: final ? 'FAILED' : 'PENDING', failureCode: result.slice(0, 32) });
+        result === true ? { status: 'SENT', sentAt: new Date(), failureCode: null } : { status: skipped ? 'SKIPPED' : final ? 'FAILED' : 'PENDING', failureCode: result.slice(0, 32) });
     }
   }
   /** Resolves the recipient at send time (current email, connected chat, active account) and sends one message. */
@@ -170,17 +172,26 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     }
     const user = await this.db.getRepository(User).findOneBy({ id: delivery.recipientId! });
     if (!user || user.status !== UserStatus.ACTIVE) return 'INACTIVE';
+    // A claim report alert only while they're still the claims manager (their role may have changed since it was queued).
+    if ((delivery.kind === 'CLAIM_REPORT' || delivery.kind === 'INSURANCE_EXPIRING') && user.role !== Role.INSURANCE_CLAIMS_MANAGER) return 'NOT_RECIPIENT';
+    const [reminded]: { kind: string; current: boolean }[] = delivery.kind === 'INSURANCE_EXPIRING' ? await this.db.query(`SELECT r.kind, CASE WHEN r.kind = 'COI'
+      THEN EXISTS(SELECT 1 FROM mc_documents d JOIN mcs m ON m.id = d."mcId" AND m."archivedAt" IS NULL WHERE d."mcId" = r."recordId" AND d.kind = 'COI' AND d."replacedAt" IS NULL AND d."expiresOn" = r."expiresOn")
+      ELSE EXISTS(SELECT 1 FROM insurance_policies p JOIN mcs m ON m.id = p."mcId" AND m."archivedAt" IS NULL WHERE p.id = r."recordId" AND p."archivedAt" IS NULL AND p."expiresOn" = r."expiresOn") END AS current
+      FROM insurance_reminders r WHERE r.id = $1`, [delivery.referenceId]) : [];
+    // Renewed, archived or given a new date since it was queued: no longer due.
+    if (delivery.kind === 'INSURANCE_EXPIRING' && !reminded?.current) return 'NO_LONGER_DUE';
     const link = await this.db.getRepository(StaffTelegramLink).findOneBy({ userId: user.id });
     if (!link) return 'NOT_CONNECTED';
     const [asked]: { memberId: string }[] = delivery.kind === 'LB_SEAT_ASKED' ? await this.db.query(`SELECT "memberId" FROM load_board_seat_requests WHERE id = $1`, [delivery.referenceId]) : [];
     const path = delivery.kind === 'TRUCK_GROUP_CHANGE' ? `/safety/drivers/${delivery.referenceId}` : delivery.kind === 'REVIEW_WAITING' ? `/onboarding/applications/${delivery.referenceId}` : delivery.kind.startsWith('IT_REMOVAL') ? `/it/tasks/removals/${delivery.referenceId}` : delivery.kind.startsWith('IT_LEAVE') ? `/it/tasks/leave/${delivery.referenceId}` : delivery.kind === 'LB_SEAT_WAITING' ? `/it/tasks/seats/${delivery.referenceId}`
-      : delivery.kind === 'LB_SEAT_ASKED' ? (asked ? `/dispatch/dispatchers/${asked.memberId}` : '/dispatch/dispatchers') : `/it/tasks/${delivery.referenceId}`;
+      : delivery.kind === 'LB_SEAT_ASKED' ? (asked ? `/dispatch/dispatchers/${asked.memberId}` : '/dispatch/dispatchers') : delivery.kind === 'CLAIM_REPORT' ? '/insurance/claims/reports' : delivery.kind === 'INSURANCE_EXPIRING' ? (reminded?.kind === 'POLICY' ? '/insurance/policies' : '/insurance/company-documents') : `/it/tasks/${delivery.referenceId}`;
     return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}${path}`));
   }
 }
 /** Which alerts a role receives, for the Account security description. */
 function alertsFor(role: Role): string[] {
   return [...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['REVIEW_WAITING'] : []), ...(role === Role.IT_SPECIALIST ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'LB_SEAT_WAITING'] : []), ...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['LB_SEAT_ASKED'] : []),
+    ...(role === Role.INSURANCE_CLAIMS_MANAGER ? ['CLAIM_REPORT', 'INSURANCE_EXPIRING'] : []),
     // Safety reminders (safety/reminders.ts): the Safety contact's morning message, and the Safety manager's (also for drivers with no contact) plus the Monday summary.
     ...(role === Role.SAFETY_STAFF ? ['SAFETY_REMINDER'] : []), ...(role === Role.SAFETY_MANAGER ? ['SAFETY_REMINDER', 'SAFETY_WEEKLY'] : [])];
 }

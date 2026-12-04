@@ -11,7 +11,7 @@ import { driverDocumentKey, StorageService } from '../storage/storage.service';
 import { DriverVersionDto, VerifyDocumentDto } from './driver-application.dto';
 import { PiiService } from './pii';
 import { documentSql, eventMetadataSql, eventSql, fieldsSql, hiddenItems, RESULT_ITEMS, resultKeySql, resultViewer, withoutResultGaps } from './results';
-import { Role, User, UserStatus } from '../users/user.entity';
+import { CLAIMS_ROLES, Role, User, UserStatus } from '../users/user.entity';
 import { AssignOwnerDto, CreateDriverDto, MarkLeftDto, ReopenDriverDto, UpdateDriverDto, WithdrawDriverDto } from './safety.dto';
 import { paperKeys } from './existing-drivers';
 import { askGroupChange, pickedUnitId, readySummaries } from './road-ready';
@@ -61,6 +61,13 @@ const blank = (value: string | null | undefined) => value === undefined ? undefi
  */
 @Injectable()
 export class SafetyService {
+ /** Claims linked to this driver, with their charges (section 50), for the claims roles only: nobody else sees claims. */
+ async claimsFor(user: User, driverId: string) {
+  if (!CLAIMS_ROLES.includes(user.role)) return undefined;
+  return this.db.query(`SELECT c.id, c.number, c.kind, c.status, to_char(c."occurredOn", 'YYYY-MM-DD') AS "occurredOn", c."truckNumber", c."chargeDecision",
+   c."chargeAmount"::float AS "chargeAmount", COALESCE((SELECT sum(p.amount) FROM claim_payments p WHERE p."claimId" = c.id AND p."removedAt" IS NULL AND p.payer = 'DRIVER'), 0)::float AS "driverPaid"
+   FROM claims c WHERE c."driverId" = $1 ORDER BY c."occurredOn" DESC NULLS LAST, c.number DESC`, [driverId]);
+ }
  constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly pii: PiiService, private readonly storage: StorageService) {}
 
  async drivers(viewer: User, status: 'OPEN' | 'CLOSED' | 'ALL' = 'ALL') {

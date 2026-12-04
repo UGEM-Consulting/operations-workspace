@@ -8,8 +8,9 @@ import { Role, User, UserStatus } from './user.entity';
  * photos and documents. Grants live in staff_view_access and are read from PostgreSQL on every request, so taking one away
  * works at once. A role's own department is never granted: it already has more than a viewer.
  */
-export type ViewDepartment = 'DISPATCH' | 'SAFETY';
-export const VIEW_DEPARTMENTS: readonly ViewDepartment[] = ['DISPATCH', 'SAFETY'];
+// COMPANY_DOCS (section 50): the company documents, read only, for the broker setup employee; files are the point, so withFiles is ignored.
+export type ViewDepartment = 'DISPATCH' | 'SAFETY' | 'COMPANY_DOCS';
+export const VIEW_DEPARTMENTS: readonly ViewDepartment[] = ['DISPATCH', 'SAFETY', 'COMPANY_DOCS'];
 export interface ViewGrant { department: ViewDepartment; withFiles: boolean }
 type Q = Pick<EntityManager, 'query'>;
 
@@ -17,6 +18,7 @@ type Q = Pick<EntityManager, 'query'>;
 const OWN: Record<ViewDepartment, Role[]> = {
   DISPATCH: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER],
   SAFETY: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER],
+  COMPANY_DOCS: [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.INSURANCE_CLAIMS_MANAGER],
 };
 export const ownsDepartment = (role: Role, department: ViewDepartment) => OWN[department].includes(role);
 /** The departments a role already works in, whose grants count for nothing (viewGrants and the two-step rule leave them out). */

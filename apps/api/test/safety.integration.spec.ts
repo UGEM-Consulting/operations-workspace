@@ -160,6 +160,14 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     expect((await agents.staff.get('/api/safety/drivers').set(headers).expect(200)).body.items).toHaveLength(2);
   });
 
+  it('shows claims linked to a driver to the claims roles only (section 50)', async () => {
+    const created = (await add(agents.lead).expect(201)).body;
+    await db.query(`INSERT INTO claims (kind, description, "driverName", "driverId", "chargeDecision", "chargeAmount", "chargeDecidedAt") VALUES ('CARGO', 'Fictional damage', 'Jordan', $1, 'CHARGE', 300, now())`, [created.id]);
+    const claims = (await driver(created.id, agents.admin)).claims;
+    expect(claims).toEqual([expect.objectContaining({ kind: 'CARGO', status: 'OPEN', chargeDecision: 'CHARGE', chargeAmount: 300, driverPaid: 0 })]);
+    expect(await driver(created.id, agents.manager)).not.toHaveProperty('claims');
+  });
+
   it('keeps Social Security numbers out of notes and reasons', async () => {
     for (const notes of ['Number 123-45-6789', 'Card 123.45.6789', 'ss# 123456789', 'SS no. 123456789', 'soc sec 123 45 6789', 'Social Security number: 123456789'])
       expect((await add(agents.lead, { ...lead, notes }).expect(400)).body.message).toEqual([expect.stringMatching(/Remove the Social Security number/)]);
@@ -2201,6 +2209,9 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     await publish(agents.manager, 'CLEARINGHOUSE_CONSENT', 201);
     // Ready for the road (or an acknowledgement, an owner's contract, a group change or their events) keeps RoadReady.
     await db.query(`INSERT INTO driver_road_ready ("driverId") VALUES ($1)`, [id]);
+    await db.undoLastMigration(); // InsuranceFollowUps, with none here
+    await db.query('TRUNCATE claim_chats CASCADE'); await db.undoLastMigration(); // ClaimReports, with no claim groups here
+    await db.undoLastMigration(); // InsuranceClaims, with no claims or documents here
     await db.undoLastMigration(); // GeneralManager, with no GM here
     await db.undoLastMigration(); // LoadBoardsConnected, with none here
     await db.undoLastMigration(); // NameChanges, with none here
@@ -2337,6 +2348,6 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
       expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('SafetyDrivers1792860000000');
     } finally { await db.runMigrations(); }
     } finally { await db.runMigrations(); }
-    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('GeneralManager1793430000000');
+    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('InsuranceFollowUps1793460000000');
   });
 });
