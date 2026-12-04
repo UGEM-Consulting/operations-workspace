@@ -92,7 +92,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, claims, claim_chats, notification_deliveries, drivers, dispatch_members CASCADE');
+    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, claims, claim_chats, notification_deliveries, drivers, dispatch_members, telegram_groups CASCADE');
     await db.query(`UPDATE claim_settings SET keywords = ARRAY['damage','wet load']::varchar(40)[], "keywordsOn" = true, "autoDriverGroups" = true, "driverPattern" = 'Truck <number> · <driver>', version = 1`);
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
     updates.length = 0; sent.length = 0;
@@ -275,14 +275,27 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await read();
     const [old] = await db.query(`SELECT id, version FROM claim_chats WHERE "chatId" = '-4001'`);
     await agent.patch(`/api/claim-reports/groups/${old.id}`).set(headers).send({ version: old.version, enabled: true, purpose: 'DRIVER', driverName: 'Lee Park', truckNumber: '75' }).expect(200);
+    // A report still waiting from before the upgrade.
+    post(small, { text: '/claim trailer light out' });
+    await read();
+    const [{ number: earlier }] = await db.query(`SELECT number FROM claim_reports ORDER BY number DESC LIMIT 1`);
     // The new id's first message arrives before the upgrade notice: it is recorded as a new group, and turns itself on by its name.
     post(upgraded, { text: '/claim door seal torn' }, { id: 777, is_bot: true, username: 'GroupAnonymousBot', first_name: 'Group' });
+    // A linked IT group in the same chat (fictional) follows the upgrade too.
+    await db.query(`INSERT INTO telegram_groups ("chatId", title, purpose, "linkedBy") VALUES ($1, 'IT', 'IT', $2)`, [String(small.id), manager.id]);
+    // Telegram sends the upgrade in both groups; the second must not undo the first.
     post(upgraded, { migrate_from_chat_id: small.id });
+    post(small, { migrate_to_chat_id: upgraded.id });
     await read();
+    expect((await db.query(`SELECT "chatId" FROM telegram_groups`))).toEqual([{ chatId: String(upgraded.id) }]);
     const groups = await db.query(`SELECT "chatId", enabled, "driverName", "truckNumber", "confirmedAt" IS NOT NULL AS confirmed, "leftAt" IS NOT NULL AS "left" FROM claim_chats ORDER BY "chatId"`);
     expect(groups).toEqual([{ chatId: '-1004001', enabled: true, driverName: 'Lee Park', truckNumber: '75', confirmed: true, left: false },
       { chatId: '-4001', enabled: false, driverName: 'Lee Park', truckNumber: '75', confirmed: true, left: true }]);
     expect(sent.at(-1)!.text).toMatch(/^Saved for the claims team as report R-\d{4}\./);
+    // The waiting report moved with the group, so it still takes more from the new id.
+    post(upgraded, { text: `#R-${String(earlier).padStart(4, '0')} the bulb is out too` });
+    await read();
+    expect(sent.at(-1)!.text).toMatch(/^Added to R-\d{4} \(2 messages/);
   });
 
   it('confirms whose group it is and keeps the keyword list', async () => {

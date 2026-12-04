@@ -15,14 +15,8 @@ import { PageHeader } from '@/components/workspace-ui';
 import { parseRows } from '@/features/dispatch/existing-csv';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { claimKinds, dollars, payers, type ClaimKind } from './types';
+import { CHARGE_COLUMNS, CLAIM_COLUMNS, matchColumns } from './columns';
 
-/** Header words matched to each field, ignoring case and anything after them; the first column that matches wins. */
-// Who paid comes first, so "Driver paid" and "Company paid" are never taken for the Driver or MC column. Only money paid
-// counts: a Deductible or Driver charge column (an amount owed, not paid) matches nothing and is left out.
-const COLUMNS: [string, RegExp][] = [['driverPaid', /^(driver paid|paid by driver)/], ['brokerPaid', /^(rate cut|broker paid|cut)/], ['companyPaid', /^(company paid|we paid|out of pocket)/],
-  ['insurancePaid', /^insurance/], ['occurredOn', /^(date|when|happened)/], ['mc', /^(mc|carrier)\b/], ['truck', /^(?!.*\b(driver|name)\b)(truck|unit)/],
-  ['driver', /^(?!.*\b(paid|charges?|charged|deduct\w*)\b)(driver|name|truck)/], ['broker', /^broker/], ['loadNumber', /^(load|ref)/],
-  ['description', /^(what|description|details|damage|claim$|notes?)/], ['amountClaimed', /^(amount|claim amount|claimed|value)/], ['status', /^status/]];
 const MAX_ROWS = 1000;
 type Row = Record<string, string> & { row: number };
 interface Checked {
@@ -34,9 +28,7 @@ interface Checked {
 export function readClaimsCsv(text: string): { rows: Row[]; columns: string[] } | { error: string } {
   const lines = parseRows(text);
   if (lines.length < 2) return { error: 'The file has no rows under its header.' };
-  const header = lines[0].cells.map(cell => cell.trim().toLowerCase());
-  const map = new Map<number, string>();
-  for (const [field, pattern] of COLUMNS) { const index = header.findIndex((cell, at) => !map.has(at) && pattern.test(cell)); if (index >= 0) map.set(index, field); }
+  const map = matchColumns(lines[0].cells, CLAIM_COLUMNS);
   if (![...map.values()].some(field => field === 'driver' || field === 'description')) return { error: 'No Driver or What happened column was found in the first row.' };
   if (lines.length - 1 > MAX_ROWS) return { error: `Add at most ${MAX_ROWS} rows at a time.` };
   return { columns: [...map.values()], rows: lines.slice(1).map(line => ({ row: line.number, ...Object.fromEntries([...map].map(([index, field]) => [field, (line.cells[index] ?? '').trim()])) }) as Row) };
@@ -104,10 +96,6 @@ export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string }[] 
   </div>;
 }
 
-// Date first ("Charge date"), then the amount by its words anywhere ("Driver charge") so the Driver pattern never takes it, and Truck
-// only when the header doesn't also name the driver ("Truck/Driver" is the driver column, "Sam 112" split).
-const CHARGE_COLUMNS: [string, RegExp][] = [['date', /(^|\s)(date|when)\b/], ['amount', /^(?!.*\b(date|when)\b).*\b(amount|charges?|charged|deduct\w*)\b/],
-  ['note', /^(note|reason|for|what)/], ['truck', /^(?!.*\b(driver|name)\b)(truck|unit)/], ['driver', /^(driver|name|truck)/]];
 interface CheckedCharge { row: number; driverName: string | null; truckNumber: string | null; amount: number | null; date: string | null; note: string | null; claimId: string | null; claimNumber: string | null; already?: string | null; leftOut: string | null; problems: string[] }
 /** The driver charge list, matched to claims (section 50 part 4, point 9): each charge becomes that claim's decision. Fines are left out. */
 function ChargesImport() {
@@ -118,8 +106,7 @@ function ChargesImport() {
     setChecked(null); setRows(null); setError('');
     if (!input) return;
     const lines = parseRows(await input.text());
-    const header = lines[0]?.cells.map(cell => cell.trim().toLowerCase()) ?? [], map = new Map<number, string>();
-    for (const [field, pattern] of CHARGE_COLUMNS) { const index = header.findIndex((cell, at) => !map.has(at) && pattern.test(cell)); if (index >= 0) map.set(index, field); }
+    const map = matchColumns(lines[0]?.cells ?? [], CHARGE_COLUMNS);
     if (![...map.values()].includes('driver') || ![...map.values()].includes('amount')) { setError('No Driver or Amount column was found in the first row.'); return; }
     if (lines.length - 1 > MAX_ROWS) { setError(`Add at most ${MAX_ROWS} rows at a time.`); return; }
     setFile(input.name);

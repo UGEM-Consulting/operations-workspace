@@ -151,7 +151,7 @@ export class ClaimsImportService {
    if (!driverName) problems.push('No driver.');
    if (amount === 'BAD' || amount === null || amount === 0) problems.push('The amount can’t be read.');
    if (date === 'BAD') problems.push('The date can’t be read.');
-   for (const [label, value, max] of [['The driver', row.driver, 160], ['The truck', row.truck, 40], ['The amount', row.amount, 40], ['The date', row.date, 40], ['The note', row.note, 2000]] as const)
+   for (const [label, value, max] of [['The driver', row.driver, 160], ['The truck', truckNumber, 40], ['The amount', row.amount, 40], ['The date', row.date, 40], ['The note', row.note, 2000]] as const)
     if (value && value.trim().length > max) problems.push(`${label} is longer than ${max.toLocaleString('en-US')} characters.`);
    const day = typeof date === 'string' && date !== 'BAD' ? date : null;
    const earlier = leftOut || problems.length ? undefined : recorded.find((charge, at) => !usedBefore.has(at) && charge.driverName && sameDriver(driverName!, charge.driverName)

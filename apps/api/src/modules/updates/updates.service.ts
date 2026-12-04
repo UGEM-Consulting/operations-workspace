@@ -171,8 +171,9 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   }
   if (failure !== this.lastPollFailure) { if (failure) this.logger.warn(`Telegram update check failed: ${failure}`); else this.logger.log('Telegram update checks work again'); }
   this.lastPollFailure = failure;
-  if (failure === 'NOT_SAVED') throw new ServiceUnavailableException('Some Telegram messages couldn’t be saved. They’ll be tried again in a minute.');
-  if (failure === 'FAILED') throw new ServiceUnavailableException('Telegram messages couldn’t be checked just now. Try again in a minute.');
+  // Only the claims manager's Check now (wait) hears that group messages couldn't be saved; a connect or link check isn't about them.
+  if (failure === 'NOT_SAVED' && wait) throw new ServiceUnavailableException('Some Telegram messages couldn’t be saved. They’ll be tried again in a minute.');
+  if (failure === 'NOT_SAVED' || failure === 'FAILED') throw new ServiceUnavailableException('Telegram messages couldn’t be checked just now. Try again in a minute.');
   if (failure) throw new ServiceUnavailableException('Telegram could not be reached. Try again in a minute.');
  }
  /** Applies one bot message inside the caller's transaction and returns the reply to send afterwards, if any. */
@@ -183,6 +184,11 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   if (message.chat.type === 'group' || message.chat.type === 'supergroup') {
    // In a group with topics the reply goes to the message's topic, where the person who wrote it will see it.
    const topic = message.is_topic_message ? message.message_thread_id : undefined;
+   // A group upgraded to a supergroup (turning on topics does it) gets a new id: a linked department or team group moves to it,
+   // so its alerts and announcements keep arriving. Either of Telegram's two upgrade messages does it; the second finds nothing.
+   const moved = message.migrate_to_chat_id ? [chatId, String(message.migrate_to_chat_id)] : message.migrate_from_chat_id ? [String(message.migrate_from_chat_id), chatId] : null;
+   if (moved) await em.query(`UPDATE telegram_groups SET "chatId" = $2 WHERE "chatId" = $1 AND "unlinkedAt" IS NULL
+    AND NOT EXISTS(SELECT 1 FROM telegram_groups g WHERE g."chatId" = $2 AND g."unlinkedAt" IS NULL)`, moved);
    const reply = await linkGroup(em, this.db, message.chat, text);
    if (reply) return [chatId, reply, topic];
    if (message.from?.is_bot && message.from.username === this.telegram.botUsername) return null;

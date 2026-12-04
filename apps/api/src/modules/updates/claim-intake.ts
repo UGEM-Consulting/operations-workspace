@@ -72,14 +72,18 @@ export async function rememberChat(q: Q, chat: TelegramMessage['chat'], left = f
 /** Telegram upgraded a group and gave it a new id: its record moves to the new id. A record the new id already got (from a
  * message that arrived first) is dropped when it holds no reports, so the group's settings and history stay in one place. */
 async function moveChat(q: Q, from: string, to: string) {
- const [old]: { id: string }[] = await q.query(`SELECT id FROM claim_chats WHERE "chatId" = $1 FOR UPDATE`, [from]);
- if (!old) return;
+ const [old]: { id: string; leftAt: string | null }[] = await q.query(`SELECT id, "leftAt" FROM claim_chats WHERE "chatId" = $1 FOR UPDATE`, [from]);
+ // Telegram sends the upgrade twice (in the old group and the new one): an old record already marked left was moved by the
+ // first, and copying it again would turn the group off.
+ if (!old || old.leftAt) return;
  await q.query(`DELETE FROM claim_chats g WHERE g."chatId" = $1 AND NOT EXISTS(SELECT 1 FROM claim_reports r WHERE r."chatId" = g.id)`, [to]);
  const [taken]: { id: string }[] = await q.query(`SELECT id FROM claim_chats WHERE "chatId" = $1 FOR UPDATE`, [to]);
  if (!taken) { await q.query(`UPDATE claim_chats SET "chatId" = $2, "updatedAt" = now() WHERE id = $1`, [old.id, to]); return; }
  // A report was already saved under the new id: the new record takes the group's settings, and the old one is marked left.
  await q.query(`UPDATE claim_chats n SET enabled = o.enabled, purpose = o.purpose, "driverName" = o."driverName", "truckNumber" = o."truckNumber", "mcId" = o."mcId", "driverId" = o."driverId",
   "autoEnabled" = o."autoEnabled", "confirmedAt" = o."confirmedAt", "confirmedBy" = o."confirmedBy", version = n.version + 1, "updatedAt" = now() FROM claim_chats o WHERE n.id = $1 AND o.id = $2`, [taken.id, old.id]);
+ // Reports still waiting go with it, so #R-0031 and the rest of an album still find them in the group's new id.
+ await q.query(`UPDATE claim_reports SET "chatId" = $1, version = version + 1 WHERE "chatId" = $2 AND status = 'WAITING'`, [taken.id, old.id]);
  await q.query(`UPDATE claim_chats SET "leftAt" = now(), enabled = false, version = version + 1, "updatedAt" = now() WHERE id = $1`, [old.id]);
 }
 
