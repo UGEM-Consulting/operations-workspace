@@ -22,6 +22,7 @@ import { EmailService } from '../src/modules/email/email.service';
 import { hashtagReport, keywordIn, readCommand, readDriverGroup } from '../src/modules/updates/claim-intake';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { jpeg } from './documents.fixtures';
+import { PDFDocument } from 'pdf-lib';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 
 describe('reading claim reports from group messages', () => {
@@ -55,6 +56,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   const storage = mkdtempSync(join(tmpdir(), 'claim-reports-'));
   const updates: Record<string, unknown>[] = [], sent: { chat_id: string; text: string }[] = [];
   const photoBytes = jpeg();
+  let pdfBytes = Buffer.alloc(0);
   const email = { enabled: false, runInBackground: (work: () => Promise<unknown>) => { void work(); } } as unknown as EmailService;
   const driverGroup = { id: -2001, type: 'supergroup', title: 'Truck 112 · Sam Rivera' }, otherGroup = { id: -2002, type: 'supergroup', title: 'Weekend chat' };
   const sam = { id: 501, first_name: 'Sam', last_name: 'Rivera', username: 'samrivera' }, riley = { id: 502, first_name: 'Riley', last_name: 'Santos' };
@@ -64,14 +66,15 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   const read = async () => (await agent.post('/api/claim-reports/refresh').set(headers).send({}).expect(200)).body;
 
   beforeAll(async () => {
+    const blank = await PDFDocument.create(); blank.addPage([612, 792]); blank.addPage([612, 792]); pdfBytes = Buffer.from(await blank.save());
     telegram = createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
       const reply = (status: number, data: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
-      if (req.url?.startsWith(`/file/bot${botToken}/`)) { res.writeHead(200, { 'content-type': 'image/jpeg' }); return res.end(photoBytes); }
+      if (req.url?.startsWith(`/file/bot${botToken}/`)) { const pdf = req.url.includes('doc-'); res.writeHead(200, { 'content-type': pdf ? 'application/pdf' : 'image/jpeg' }); return res.end(pdf ? pdfBytes : photoBytes); }
       if (req.url?.split('/')[1] !== `bot${botToken}`) return reply(401, { ok: false });
       const input = JSON.parse(body || '{}'), method = req.url?.split('/').pop();
       if (method === 'getUpdates') return reply(200, { ok: true, result: updates.filter(update => (update.update_id as number) >= input.offset).slice(0, input.limit ?? 100) });
       if (method === 'sendMessage') { sent.push({ chat_id: String(input.chat_id), text: input.text }); return reply(200, { ok: true, result: {} }); }
-      if (method === 'getFile') return reply(200, { ok: true, result: { file_id: input.file_id, file_path: `photos/${input.file_id}.jpg`, file_size: photoBytes.length } });
+      if (method === 'getFile') return reply(200, { ok: true, result: { file_id: input.file_id, file_path: `photos/${input.file_id}.jpg`, file_size: String(input.file_id).startsWith('doc-') ? pdfBytes.length : photoBytes.length } });
       reply(404, { ok: false }); }); });
     await new Promise<void>(resolve => telegram.listen(0, '127.0.0.1', resolve));
     env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
@@ -86,7 +89,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, claims, claim_chats, notification_deliveries CASCADE');
+    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, claims, claim_chats, notification_deliveries, drivers, dispatch_members CASCADE');
     await db.query(`UPDATE claim_settings SET keywords = ARRAY['damage','wet load']::varchar(40)[], "keywordsOn" = true, "autoDriverGroups" = true, "driverPattern" = 'Truck <number> · <driver>', version = 1`);
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
     updates.length = 0; sent.length = 0;
@@ -98,7 +101,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   });
   afterAll(async () => {
     if (closeSessions) await closeSessions(); if (app) await app.close(); telegram?.close();
-    if (db?.isInitialized) { await db.query('TRUNCATE users, claims, claim_chats, notification_deliveries CASCADE'); await db.query(`UPDATE claim_settings SET version = 1`); await db.destroy(); }
+    if (db?.isInitialized) { await db.query('TRUNCATE users, claims, claim_chats, notification_deliveries, drivers, dispatch_members CASCADE'); await db.query(`UPDATE claim_settings SET version = 1`); await db.destroy(); }
     rmSync(storage, { recursive: true, force: true });
   });
 
@@ -129,11 +132,43 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       { title: 'Weekend chat', enabled: false, purpose: null, driverName: null, truckNumber: null, confirmedAt: null }]);
     const replies = sent.map(message => `${message.chat_id}: ${message.text}`);
     expect(replies).toEqual(expect.arrayContaining([expect.stringContaining('-2002: This group isn’t set up for claim reports'), expect.stringMatching(/^-2001: Saved for the claims team as report R-\d{4}\. To add more/),
-      expect.stringMatching(/^-2001: Added to R-\d{4} \(3 messages, 3 photos\)\.$/), expect.stringMatching(/^-2001: Saved for the claims team as report R-\d{4}\.$/),
+      expect.stringMatching(/^-2001: Added to R-\d{4} \(3 messages, 3 files\)\.$/), expect.stringMatching(/^-2001: Saved for the claims team as report R-\d{4}\.$/),
       expect.stringContaining('-2001: Add what happened after /claim'), expect.stringContaining('501: Claim reports come from your truck or team group')]));
     expect(replies.some(reply => reply.includes('DAMAGE'))).toBe(false);
     // The manager hasn't connected Telegram: their alerts are recorded as not connected, and only for /claim and #claim.
     expect((await db.query(`SELECT status, "failureCode" FROM notification_deliveries WHERE kind = 'CLAIM_REPORT'`))).toEqual([{ status: 'SKIPPED', failureCode: 'NOT_CONNECTED' }, { status: 'SKIPPED', failureCode: 'NOT_CONNECTED' }]);
+  });
+
+  it('keeps PDFs sent in the group, names a dispatcher by their recorded Telegram, and links a driver everywhere at once', async () => {
+    added(driverGroup);
+    // A dispatcher here now whose record has their Telegram username; another one who left with the same name doesn't count.
+    const [jo] = await db.query(`INSERT INTO dispatch_members ("firstName", "lastName", position, status, "joinedAt") VALUES ('Jo', 'Kim', 'DISPATCHER', 'ACTIVE', now()) RETURNING id`);
+    await db.query(`INSERT INTO existing_member_records ("memberId", "addedBy", telegram) VALUES ($1, $2, 'https://t.me/Jo_Dispatch/')`, [jo.id, manager.id]);
+    const dispatcher = { id: 503, first_name: 'Jo', username: 'jo_dispatch' };
+    post(driverGroup, { caption: '/claim Receiver noted shortage on the BOL', document: { file_id: 'doc-bol', file_unique_id: 'bol-1', mime_type: 'application/pdf', file_name: 'BOL 4471.pdf' } }, dispatcher);
+    post(driverGroup, { caption: '#claim spreadsheet and a big scan', document: { file_id: 'sheet-1', file_unique_id: 'xls-1', mime_type: 'application/vnd.ms-excel', file_name: 'loads.xls' } });
+    post(driverGroup, { caption: `#R-PLACEHOLDER`, document: { file_id: 'doc-big', file_unique_id: 'big-1', mime_type: 'application/pdf', file_name: 'Scan.pdf', file_size: 5_000_000 } });
+    const [{ last_value: last, is_called: called }] = await db.query(`SELECT last_value, is_called FROM claim_reports_number_seq`);
+    (updates.at(-1)!.message as { caption: string }).caption = `#R-${String(Number(called ? last : last - 1) + 2).padStart(4, '0')}`;
+    await read();
+    const items = (await agent.get('/api/claim-reports').set(headers).expect(200)).body.items as { id: string; senderDispatcher: string | null; senderMemberId: string | null; photos: string[]; pdfs: { id: string; name: string }[] }[];
+    const fromJo = items.find(item => item.senderMemberId)!, other = items.find(item => !item.senderMemberId)!;
+    expect(fromJo).toMatchObject({ senderDispatcher: 'Jo Kim', photos: [], pdfs: [{ id: expect.any(String), name: 'BOL 4471.pdf' }] });
+    // A file that isn't a PDF, or a PDF too large to open here, is dropped; only the words are kept.
+    expect(other).toMatchObject({ senderDispatcher: null, photos: [], pdfs: [] });
+    await agent.get(`/api/claim-reports/${fromJo.id}/photos/${fromJo.pdfs[0].id}`).set(headers).expect(200).expect('content-type', 'application/pdf');
+    const claim = (await agent.post('/api/claims').set(headers).send({ kind: 'CARGO', description: 'Shortage', driverName: 'Sam Rivera', truckNumber: '112', reportId: fromJo.id }).expect(201)).body;
+    const detail = (await agent.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
+    expect(detail.files).toEqual([expect.objectContaining({ source: 'TELEGRAM', contentType: 'application/pdf', name: 'BOL 4471.pdf', pageCount: 2 })]);
+    // Safety adds Sam: linking him on one claim links his other claim and his truck group in the same step.
+    const second = (await agent.post('/api/claims').set(headers).send({ kind: 'OWN_EQUIPMENT', description: 'Mirror', driverName: ' sam  RIVERA ' }).expect(201)).body;
+    const [driver] = await db.query(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", email, "driverType", status) VALUES ('Sam', 'Rivera', '202 555 0188', '2025550188', 'sam.rivera@example.test', 'COMPANY', 'LEAD') RETURNING id`);
+    const offered = (await agent.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
+    expect(offered.suggestions).toMatchObject({ drivers: [{ id: driver.id }], sameName: { claims: 1, groups: 1 } });
+    const linked = (await agent.post(`/api/claims/${claim.id}/link`).set(headers).send({ version: offered.claim.version, driverId: driver.id, everywhere: true }).expect(200)).body;
+    expect(linked).toMatchObject({ claims: 1, groups: 1 });
+    expect((await db.query(`SELECT "driverId" FROM claims WHERE id = $1`, [second.id]))[0].driverId).toBe(driver.id);
+    expect((await db.query(`SELECT "driverId" FROM claim_chats WHERE purpose = 'DRIVER'`))[0].driverId).toBe(driver.id);
   });
 
   it('starts a claim from a report with its photos, and marks a possible claim as not one', async () => {

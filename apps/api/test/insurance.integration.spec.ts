@@ -17,6 +17,8 @@ import { installSessions } from '../src/modules/auth/session';
 import { hashPassword } from '../src/modules/auth/password';
 import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { InsuranceModule } from '../src/modules/insurance/insurance.module';
+import { InsuranceRemindersService, reminderStep } from '../src/modules/insurance/reminders';
+import { usDay } from '../src/modules/safety/screening-rules';
 import { readDate, readMoney, splitBroker, splitDriver } from '../src/modules/insurance/claims-import';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { jpeg } from './documents.fixtures';
@@ -79,7 +81,7 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, mcs, claims, insurance_policies, mc_documents, mc_document_events, drivers CASCADE');
+    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, mcs, claims, insurance_policies, mc_documents, mc_document_events, drivers, insurance_reminders, notification_deliveries CASCADE');
     const passwordHash = await hashPassword(password);
     for (const key of Object.keys(ROLES) as Key[]) {
       users[key] = await db.getRepository(User).save({ firstName: key[0].toUpperCase() + key.slice(1), lastName: 'Example', email: `ins.${key}@example.test`, role: ROLES[key], status: UserStatus.ACTIVE, passwordHash });
@@ -91,7 +93,7 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
   });
   afterAll(async () => {
     if (closeSessions) await closeSessions(); if (app) await app.close();
-    if (db?.isInitialized) { await db.query('TRUNCATE mcs, claims, insurance_policies, mc_documents, mc_document_events, users CASCADE'); await db.destroy(); }
+    if (db?.isInitialized) { await db.query('TRUNCATE mcs, claims, insurance_policies, mc_documents, mc_document_events, insurance_reminders, notification_deliveries, users CASCADE'); await db.destroy(); }
     rmSync(storage, { recursive: true, force: true });
   });
 
@@ -171,6 +173,77 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     await db.query(`UPDATE claims SET "lastChangeAt" = now() - interval '31 days' WHERE id = $1`, [claim.id]);
     const list = (await agents.manager.get('/api/claims?status=STALE').set(headers).expect(200)).body;
     expect(list.items.map((row: { id: string }) => row.id)).toEqual([claim.id]);
+  });
+
+  it('reminds the claims manager of COIs and policies at 30 and 7 days and on the day, once each', async () => {
+    expect([reminderStep(30), reminderStep(8), reminderStep(7), reminderStep(1), reminderStep(0), reminderStep(-3)]).toEqual([30, 30, 7, 7, 0, 0]);
+    const day = (offset: number) => { const at = new Date(`${usDay('latest')}T12:00:00Z`); at.setUTCDate(at.getUTCDate() + offset); return at.toISOString().slice(0, 10); };
+    await agents.manager.post(`/api/company-documents/mcs/${mcId}`).set(headers).send({ kind: 'COI', file: await pdf(), expiresOn: day(5), insurer: 'Fictional Mutual' }).expect(201);
+    const policy = (await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId, kind: 'CARGO', insurer: 'Fictional Mutual', policyNumber: 'CG-2001',
+      effectiveOn: day(-300), expiresOn: day(20), limitAmount: 100000, deductible: 2500 }).expect(201)).body;
+    await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId, kind: 'AUTO_LIABILITY', insurer: 'Fictional Mutual', policyNumber: 'AL-2001',
+      effectiveOn: day(-300), expiresOn: day(90), limitAmount: 1000000, deductible: 1000 }).expect(201);
+    // Not reminded: a COI or policy of an archived MC (Company documents doesn't list it), and a policy that expired long before the first run.
+    const [{ id: archivedMc }] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Old Carrier', 'old carrier') RETURNING id`);
+    await agents.manager.post(`/api/company-documents/mcs/${archivedMc}`).set(headers).send({ kind: 'COI', file: await pdf(), expiresOn: day(3), insurer: 'Fictional Mutual' }).expect(201);
+    await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId: archivedMc, kind: 'CARGO', insurer: 'Fictional Mutual', policyNumber: 'CG-9001',
+      effectiveOn: day(-300), expiresOn: day(10), limitAmount: 100000, deductible: 2500 }).expect(201);
+    await db.query(`UPDATE mcs SET "archivedAt" = now() WHERE id = $1`, [archivedMc]);
+    await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId, kind: 'GENERAL_LIABILITY', insurer: 'Fictional Mutual', policyNumber: 'GL-2001',
+      effectiveOn: day(-400), expiresOn: day(-30), limitAmount: 1000000, deductible: 1000 }).expect(201);
+    const reminders = app.get(InsuranceRemindersService);
+    // With no claims manager yet nothing is recorded, so the one added later still gets these steps.
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [users.manager.id]);
+    expect(await reminders.run()).toBe(0);
+    await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [users.manager.id]);
+    expect(await reminders.run()).toBe(2);
+    expect(await reminders.run()).toBe(0);
+    expect(await db.query(`SELECT kind, step FROM insurance_reminders ORDER BY kind`)).toEqual([{ kind: 'COI', step: 7 }, { kind: 'POLICY', step: 30 }]);
+    // Only the claims manager, who hasn't connected Telegram here (it's off in this test), and not the GM.
+    expect(await db.query(`SELECT "recipientId", status FROM notification_deliveries WHERE kind = 'INSURANCE_EXPIRING'`)).toEqual([
+      { recipientId: users.manager.id, status: 'SKIPPED' }, { recipientId: users.manager.id, status: 'SKIPPED' }]);
+    // A policy moved to expire on the day is a new step; an archived one isn't reminded.
+    await db.query(`UPDATE insurance_policies SET "expiresOn" = $2 WHERE id = $1`, [policy.id, day(0)]);
+    expect(await reminders.run()).toBe(1);
+    // The sidebar still counts the old policy (it's past its date), never the archived MC's COI.
+    expect(await reminders.counts()).toEqual({ coi: 1, policies: 2 });
+  });
+
+  it('matches the driver charge list to claims, leaving fines out', async () => {
+    const make = async (driverName: string, occurredOn: string) => (await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, occurredOn, description: 'Damage', driverName }).expect(201)).body;
+    const early = await make('Sam Rivera', '2026-10-01'), late = await make('Sam Rivera', '2026-11-01'), jo = await make('Jo Kim', '2026-11-03');
+    const rows = [
+      { row: 2, driver: 'Sam Rivera', amount: '$500', date: '11/10/26', note: 'Cargo claim' },
+      { row: 3, driver: 'Sam', amount: '250', date: '10/15/26' },
+      { row: 4, driver: 'Jo Kim', amount: '100', note: 'Fine for wrong sign' },
+      { row: 5, driver: 'Kai Lee', amount: '75' },
+      { row: 6, driver: 'Jo Kim', amount: 'lots' },
+      { row: 7, driver: 'Jo Kim', truck: '207', amount: '60', note: 'Damage' },
+      { row: 8, driver: 'Kai Lee', amount: '5', note: 'x'.repeat(2500) },
+    ];
+    const check = (await agents.manager.post('/api/claims/import/charges/check').set(headers).send({ rows }).expect(200)).body;
+    expect(check.ready).toBe(3);
+    expect(check.rows.map((row: { claimId: string | null }) => row.claimId)).toEqual([late.id, early.id, null, null, null, jo.id, null]);
+    // A long cell is a problem on its own row, not a refused sheet.
+    expect(check.rows[6].problems).toEqual(['The note is longer than 2,000 characters.']);
+    expect(check.rows[5]).toMatchObject({ driverName: 'Jo Kim', truckNumber: '207' });
+    expect(check.rows[2].leftOut).toContain('fine');
+    expect(check.rows[3].problems).toEqual(['No undecided claim of this driver to charge.']);
+    expect(check.rows[4].problems).toEqual(['The amount can’t be read.']);
+    await agents.dispatch.post('/api/claims/import/charges/check').set(headers).send({ rows }).expect(403);
+    expect((await agents.manager.post('/api/claims/import/charges/add').set(headers).send({ rows, source: 'charges.csv' }).expect(201)).body.added).toBe(3);
+    expect(await db.query(`SELECT id, "chargeDecision", "chargeAmount"::float AS amount FROM claims ORDER BY number`)).toEqual([
+      { id: early.id, chargeDecision: 'CHARGE', amount: 250 }, { id: late.id, chargeDecision: 'CHARGE', amount: 500 }, { id: jo.id, chargeDecision: 'CHARGE', amount: 60 }]);
+    // Each charge is dated from its row, so an old sheet never counts toward this year; one without a date is today.
+    expect((await db.query(`SELECT to_char("chargeDecidedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day FROM claims WHERE id = $1`, [early.id]))[0].day).toBe('2026-10-15');
+    // The same list again records nothing more, even with an older undecided claim of Sam's it could otherwise fall through to.
+    const older = await make('Sam Rivera', '2026-09-01');
+    const already = async (source: string) => (await agents.manager.post('/api/claims/import/charges/check').set(headers).send({ rows, source }).expect(200)).body.rows.map((row: { already: string | null }) => row.already);
+    expect(await already('charges.csv')).toEqual([expect.stringMatching(/^C-/), expect.stringMatching(/^C-/), null, null, null, expect.stringMatching(/^C-/), null]);
+    // Without a date, only the same row of the same file is the same charge: another sheet's $60 for Jo is a new charge.
+    expect((await already('november.csv'))[5]).toBeNull();
+    expect((await agents.manager.post('/api/claims/import/charges/add').set(headers).send({ rows, source: 'charges.csv' }).expect(201)).body.added).toBe(0);
+    expect((await db.query(`SELECT "chargeDecision" FROM claims WHERE id = $1`, [older.id]))[0].chargeDecision).toBe('UNDECIDED');
   });
 
   it('adds claims from a spreadsheet once, splitting drivers, brokers and payments', async () => {

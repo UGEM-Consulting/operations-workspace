@@ -115,6 +115,8 @@ export class ClaimLinkDto {
  @IsInt() @Min(1) version!: number;
  @IsOptional() @ValidateIf((_o, v) => v !== null) @IsUUID() driverId?: string | null;
  @IsOptional() @ValidateIf((_o, v) => v !== null) @IsUUID() unitId?: string | null;
+ /** With a driver: also link their other claims and Telegram groups with the same typed name that aren't linked yet. */
+ @IsOptional() @IsBoolean() everywhere?: boolean;
 }
 
 /**
@@ -136,6 +138,20 @@ export class ClaimImportRowDto {
  @IsOptional() @IsString() @MaxLength(500) brokerPaid?: string;
  @IsOptional() @IsString() @MaxLength(500) companyPaid?: string;
  @IsOptional() @IsString() @MaxLength(500) status?: string;
+}
+/** One row of the driver charge list (section 50 part 4, point 9), matched to a claim; fines are left out. */
+export class ChargeImportRowDto {
+ @IsInt() @Min(1) row!: number;
+ // Generous bounds only: a cell longer than its field is a problem on its own row (matchCharges), not a refused sheet.
+ @IsOptional() @IsString() @MaxLength(20000) driver?: string;
+ @IsOptional() @IsString() @MaxLength(20000) truck?: string;
+ @IsOptional() @IsString() @MaxLength(20000) amount?: string;
+ @IsOptional() @IsString() @MaxLength(20000) date?: string;
+ @IsOptional() @IsString() @MaxLength(20000) note?: string;
+}
+export class ChargeImportDto {
+ @IsOptional() @IsString() @MaxLength(120) source?: string;
+ @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => ChargeImportRowDto) rows!: ChargeImportRowDto[];
 }
 export class ClaimImportDto {
  @IsOptional() @IsString() @MaxLength(120) source?: string;

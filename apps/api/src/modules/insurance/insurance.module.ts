@@ -7,8 +7,9 @@ import { CLAIMS_ROLES } from '../users/user.entity';
 import { ClaimsService } from './claims';
 import { ClaimsImportService } from './claims-import';
 import { CompanyDocsService } from './company-docs';
-import { ChargeDto, CLAIM_KINDS, ClaimDto, ClaimFileDto, ClaimImportDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EvidenceDto, McDocumentDto, PolicyDto, PolicyFileDto, VersionDto } from './insurance.dto';
+import { ChargeDto, ChargeImportDto, CLAIM_KINDS, ClaimDto, ClaimFileDto, ClaimImportDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EvidenceDto, McDocumentDto, PolicyDto, PolicyFileDto, VersionDto } from './insurance.dto';
 import { PoliciesService } from './policies';
+import { InsuranceRemindersService } from './reminders';
 import { AddToClaimDto, ClaimChatDto, ClaimReportsService, ClaimSettingsDto, NotAClaimDto } from './claim-reports';
 import { UpdatesModule } from '../updates/updates.module';
 import { StorageModule } from '../storage/storage.module';
@@ -65,6 +66,8 @@ class ClaimsController {
  @Get('charges') charges(@Req() req: AuthRequest) { return this.claims.charges(req.currentUser); }
  @Post('import/check') @HttpCode(200) check(@Req() req: AuthRequest, @Body() dto: ClaimImportDto) { return this.imports.check(req.currentUser, dto); }
  @Post('import/add') add(@Req() req: AuthRequest, @Body() dto: ClaimImportDto) { return this.imports.add(req.currentUser, dto); }
+ @Post('import/charges/check') @HttpCode(200) checkCharges(@Req() req: AuthRequest, @Body() dto: ChargeImportDto) { return this.imports.checkCharges(req.currentUser, dto); }
+ @Post('import/charges/add') addCharges(@Req() req: AuthRequest, @Body() dto: ChargeImportDto) { return this.imports.addCharges(req.currentUser, dto); }
  @Get(':id') detail(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.claims.detail(req.currentUser, id); }
  @Post() create(@Req() req: AuthRequest, @Body() dto: ClaimDto) { return this.claims.create(req.currentUser, dto); }
  @Patch(':id') update(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimDto) { return this.claims.update(req.currentUser, id, dto); }
@@ -101,6 +104,6 @@ class ClaimReportsController {
  @Post(':id/add') @HttpCode(200) add(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AddToClaimDto) { return this.reports.addToClaim(req.currentUser, id, dto); }
 }
 
-@Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController], providers: [CompanyDocsService, PoliciesService, ClaimsService, ClaimsImportService, ClaimReportsService],
- exports: [ClaimsService, ClaimReportsService] })
+@Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController], providers: [CompanyDocsService, PoliciesService, ClaimsService, ClaimsImportService, ClaimReportsService, InsuranceRemindersService],
+ exports: [ClaimsService, ClaimReportsService, InsuranceRemindersService] })
 export class InsuranceModule {}

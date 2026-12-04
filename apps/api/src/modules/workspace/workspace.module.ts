@@ -8,6 +8,7 @@ import { ReviewService } from '../onboarding/review.service';
 import { CLAIMS_ROLES, Role } from '../users/user.entity';
 import { InsuranceModule } from '../insurance/insurance.module';
 import { ClaimReportsService } from '../insurance/claim-reports';
+import { InsuranceRemindersService } from '../insurance/reminders';
 import { DispatchModule } from '../dispatch/dispatch.module';
 import { PromotionsService } from '../dispatch/promotions.service';
 import { SafetyModule } from '../safety/safety.module';
@@ -25,7 +26,7 @@ import { SAFETY_ROLES } from '../safety/driver-records';
 @Controller('workspace')
 @Roles(...STAFF)
 class WorkspaceController {
-  constructor(private readonly reports: ClaimReportsService, private readonly reviews: ReviewService, private readonly it: ItService, private readonly promotions: PromotionsService, private readonly screening: ScreeningService, private readonly safety: SafetyService, private readonly annual: AnnualReviewService, private readonly testing: TestingService, private readonly incidents: IncidentService) {}
+  constructor(private readonly insurance: InsuranceRemindersService, private readonly reports: ClaimReportsService, private readonly reviews: ReviewService, private readonly it: ItService, private readonly promotions: PromotionsService, private readonly screening: ScreeningService, private readonly safety: SafetyService, private readonly annual: AnnualReviewService, private readonly testing: TestingService, private readonly incidents: IncidentService) {}
   @Get('counts')
   async counts(@Req() req: AuthRequest) {
     const user = req.currentUser;
@@ -42,7 +43,12 @@ class WorkspaceController {
       navigation.expiring = expiring + due.items.length + tests.length + incidents.length;
     }
     // Claim reports from Telegram waiting for the claims manager (section 50); possible claims from keywords don't count.
-    if (CLAIMS_ROLES.includes(user.role)) navigation.claimreports = (await this.reports.counts()).waiting;
+    if (CLAIMS_ROLES.includes(user.role)) {
+      navigation.claimreports = (await this.reports.counts()).waiting;
+      // What a reminder is about, also for a manager not on Telegram: COIs and policies expired or expiring within 30 days.
+      const expiring = await this.insurance.counts();
+      navigation.companydocs = expiring.coi; navigation.policies = expiring.policies;
+    }
     return { navigation, unreadNotifications: unread };
   }
 }

@@ -63,7 +63,7 @@ export interface ClaimDetail {
   files: { id: string; item: string | null; contentType: string; name: string | null; pageCount: number | null; source: string; createdAt: string; by: string | null }[];
   events: { id: string; event: string; note: string | null; metadata: Record<string, unknown>; createdAt: string; by: string | null }[];
   policies: { id: string; kind: PolicyKind; otherKind: string | null; insurer: string; policyNumber: string; deductible: number | null; expiresOn: string; mcId: string }[];
-  suggestions: { drivers: { id: string; name: string; status: string }[]; units: { id: string; number: string; kind: string }[] };
+  suggestions: { drivers: { id: string; name: string; status: string }[]; units: { id: string; number: string; kind: string }[]; sameName?: { claims: number; groups: number } };
   evidence: { item: string; state: 'HAVE' | 'TELEGRAM' | 'NOT_NEEDED' | 'NEEDED'; files: number }[];
   storageEnabled: boolean; mcs: { id: string; name: string }[];
 }

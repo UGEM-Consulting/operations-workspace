@@ -11,7 +11,7 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import type { StaffAlert } from '@/lib/api-schemas';
 export interface StaffTelegram { available: boolean; connected: boolean; username: string | null; alerts: StaffAlert[] }
 const alertText: Record<StaffAlert, string> = { REVIEW_WAITING: 'an application assigned to you is waiting for review', IT_SETUP_WAITING: 'a new IT setup checklist is waiting',
-  IT_REMOVAL_WAITING: 'a dispatcher has left and their accounts are waiting to be removed', LB_SEAT_WAITING: 'a load board seat is waiting to be added, moved or ended', LB_SEAT_ASKED: 'a team lead asks for a load board seat', CLAIM_REPORT: 'a claim report comes in from Telegram', SAFETY_REMINDER: 'your drivers’ documents or yearly reviews come due',
+  IT_REMOVAL_WAITING: 'a dispatcher has left and their accounts are waiting to be removed', LB_SEAT_WAITING: 'a load board seat is waiting to be added, moved or ended', LB_SEAT_ASKED: 'a team lead asks for a load board seat', CLAIM_REPORT: 'a claim report comes in from Telegram', INSURANCE_EXPIRING: 'a COI or insurance policy is 30 or 7 days from expiring, or expires', SAFETY_REMINDER: 'your drivers’ documents or yearly reviews come due',
   SAFETY_WEEKLY: 'it’s Monday, with the week’s Safety summary' };
 type Pending = 'link' | 'check' | 'disconnect' | null;
 // The connect link works once, for 30 minutes; after that it is dropped from the page.

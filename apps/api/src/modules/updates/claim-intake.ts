@@ -1,5 +1,5 @@
 import type { EntityManager } from 'typeorm';
-import type { TelegramMessage } from './telegram.client';
+import { MAX_TELEGRAM_PDF_BYTES, type TelegramMessage } from './telegram.client';
 
 /**
  * Claims from Telegram (Design System section 50 part 5, approved 2026-12-03). The bot reads every message in the groups it
@@ -101,7 +101,7 @@ export async function claimIntake(em: Q, message: TelegramMessage, botUsername: 
  if (!chat.enabled) return command || tagged ? { reply: 'This group isn’t set up for claim reports, so nothing was saved. Ask your dispatcher to send it from your truck group.', alertReportId: null } : none;
  if (album) { await addMessage(em, album, message); return none; }
  // /claim R-0031 in a reply, or #R-0031: adds to an open report.
- if (reference !== null && (!command || message.reply_to_message || command.rest || message.photo?.length)) {
+ if (reference !== null && (!command || message.reply_to_message || command.rest || hasFile(message))) {
   // Only a report from this group: numbers go up in order, so another group's report must never take these messages.
   const [report]: { id: string; status: string }[] = await em.query(`SELECT id, status FROM claim_reports WHERE number = $1 AND "chatId" = $2 FOR UPDATE`, [reference, chat.id]);
   if (!report || report.status !== 'WAITING') return { reply: `${reportNumber(reference)} isn’t open any more. Reply /claim to start a new report.`, alertReportId: null };
@@ -109,11 +109,11 @@ export async function claimIntake(em: Q, message: TelegramMessage, botUsername: 
   await addMessage(em, report.id, { ...source, chat: message.chat });
   if (command && message.reply_to_message) await addOwnPart(em, report.id, message, command.rest);
   const [counts] = await em.query(`SELECT (SELECT count(*)::int FROM claim_report_messages WHERE "reportId" = $1) AS messages, (SELECT count(*)::int FROM claim_report_photos WHERE "reportId" = $1) AS photos`, [report.id]);
-  return { reply: `Added to ${reportNumber(reference)} (${counts.messages} ${counts.messages === 1 ? 'message' : 'messages'}, ${counts.photos} ${counts.photos === 1 ? 'photo' : 'photos'}).`, alertReportId: null };
+  return { reply: `Added to ${reportNumber(reference)} (${counts.messages} ${counts.messages === 1 ? 'message' : 'messages'}, ${counts.photos} ${counts.photos === 1 ? 'file' : 'files'}).`, alertReportId: null };
  }
  if (command) {
   const source = message.reply_to_message ? { ...message.reply_to_message, chat: message.chat } : { ...message, text: command.rest, caption: undefined };
-  if (!message.reply_to_message && !command.rest && !message.photo?.length) return { reply: 'Add what happened after /claim, send it with a photo, or reply /claim to the message with the details.', alertReportId: null };
+  if (!message.reply_to_message && !command.rest && !hasFile(message)) return { reply: 'Add what happened after /claim, send it with a photo, or reply /claim to the message with the details.', alertReportId: null };
   const report = await newReport(em, chat, source, message.reply_to_message ? 'REPLY' : 'COMMAND', false);
   if (message.reply_to_message) await addOwnPart(em, report.id, message, command.rest);
   return { reply: `Saved for the claims team as report ${reportNumber(report.number)}. To add more, reply /claim ${reportNumber(report.number)} to a message, or start one with #${reportNumber(report.number)}.`, alertReportId: report.id };
@@ -127,20 +127,39 @@ export async function claimIntake(em: Q, message: TelegramMessage, botUsername: 
  return none;
 }
 
+/** A PDF sent as a document; other kinds of file are dropped like any other message. */
+const pdfOf = (message: TelegramMessage) => message.document && (message.document.mime_type === 'application/pdf' || /\.pdf$/i.test(message.document.file_name ?? '')) ? message.document : null;
+const hasFile = (message: TelegramMessage) => !!message.photo?.length || !!pdfOf(message);
+/** How a recorded Telegram username is compared: lower case, without @ or a t.me link. */
+const TELEGRAM_KEY = (value: string) => `regexp_replace(regexp_replace(lower(btrim(${value})), '^(https?://)?((www\\.)?(t|telegram)\\.me/)?@?', ''), '[/?#].*$', '')`;
+/**
+ * A dispatcher, support or updater here now whose recorded Telegram username (their application's answer, a correction, or a
+ * manager's record) is the sender's, when exactly one is: the report names them. Staff who connected Telegram are matched apart.
+ */
+async function senderMember(q: Q, username: string | undefined): Promise<string | null> {
+ const name = username?.trim().toLowerCase();
+ if (!name) return null;
+ const rows: { id: string }[] = await q.query(`SELECT dm.id FROM dispatch_members dm LEFT JOIN existing_member_records e ON e."memberId" = dm.id
+  LEFT JOIN LATERAL (SELECT x.fields FROM application_submissions x WHERE x."applicationId" = dm."applicationId" ORDER BY x.version DESC LIMIT 1) s ON true
+  WHERE dm.status <> 'LEFT' AND ${TELEGRAM_KEY(`CASE WHEN dm."correctedDetails" ? 'telegram' THEN dm."correctedDetails"->>'telegram' ELSE coalesce(s.fields->>'telegram', e.telegram) END`)} = $1 LIMIT 2`, [name]);
+ return rows.length === 1 ? rows[0].id : null;
+}
+
 async function newReport(q: Q, chat: Chat, message: TelegramMessage, how: 'COMMAND' | 'REPLY' | 'HASHTAG' | 'KEYWORD', possible: boolean) {
  const from = message.from;
  const [staff]: { userId: string }[] = from?.id ? await q.query(`SELECT "userId" FROM staff_telegram_links WHERE "chatId" = $1`, [String(from.id)]) : [];
+ const member = staff ? null : await senderMember(q, from?.username);
  const driver = chat.purpose === 'DRIVER';
- const [report]: { id: string; number: number }[] = await q.query(`INSERT INTO claim_reports ("chatId", how, possible, "senderName", "senderUsername", "senderUserId", "driverName", "truckNumber", "mcId")
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, number`, [chat.id, how, possible, senderName(from), from?.username?.slice(0, 40) ?? null, staff?.userId ?? null,
-  driver ? chat.driverName : null, driver ? chat.truckNumber : null, chat.mcId]);
+ const [report]: { id: string; number: number }[] = await q.query(`INSERT INTO claim_reports ("chatId", how, possible, "senderName", "senderUsername", "senderUserId", "driverName", "truckNumber", "mcId", "senderMemberId")
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, number`, [chat.id, how, possible, senderName(from), from?.username?.slice(0, 40) ?? null, staff?.userId ?? null,
+  driver ? chat.driverName : null, driver ? chat.truckNumber : null, chat.mcId, member]);
  await addMessage(q, report.id, message);
  return report;
 }
 
 /** A reply of /claim that has words or a photo of its own: those are part of the report too (the command itself isn't). */
 async function addOwnPart(q: Q, reportId: string, message: TelegramMessage, rest: string) {
- if (rest || message.photo?.length) await addMessage(q, reportId, { ...message, text: rest, caption: undefined });
+ if (rest || hasFile(message)) await addMessage(q, reportId, { ...message, text: rest, caption: undefined });
 }
 async function addMessage(q: Q, reportId: string, message: TelegramMessage) {
  const text = (message.text ?? message.caption ?? '').trim().slice(0, 4096) || null;
@@ -152,6 +171,11 @@ async function addMessage(q: Q, reportId: string, message: TelegramMessage) {
  const photo = message.photo?.length ? message.photo[message.photo.length - 1] : null;
  if (photo) await q.query(`INSERT INTO claim_report_photos ("reportId", "messageId", "fileId", "fileUniqueId") VALUES ($1, $2, $3, $4) ON CONFLICT ("reportId", "fileUniqueId") DO NOTHING`,
   [reportId, row.id, photo.file_id.slice(0, 200), photo.file_unique_id.slice(0, 100)]);
+ // A PDF (a bill of lading, a police report, a repair estimate) is kept the same way, with its name.
+ const pdf = pdfOf(message);
+ // One Telegram says is larger than the workspace can open is left out (the words of the message are kept).
+ if (pdf && (pdf.file_size === undefined || pdf.file_size <= MAX_TELEGRAM_PDF_BYTES)) await q.query(`INSERT INTO claim_report_photos ("reportId", "messageId", "fileId", "fileUniqueId", "contentType", "fileName") VALUES ($1, $2, $3, $4, 'application/pdf', $5)
+  ON CONFLICT ("reportId", "fileUniqueId") DO NOTHING`, [reportId, row.id, pdf.file_id.slice(0, 200), pdf.file_unique_id.slice(0, 100), pdf.file_name?.slice(0, 160) || null]);
  await q.query(`UPDATE claim_reports SET "lastMessageAt" = now(), version = version + 1 WHERE id = $1`, [reportId]);
 }
 

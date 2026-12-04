@@ -17,15 +17,16 @@ import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { PageHeader } from '@/components/workspace-ui';
 import { PhotoButton } from '@/features/documents/photo-modal';
+import { ViewDocumentButton } from '@/features/documents/document-modal';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { claimKinds, claimLabel, type ClaimKind, type ClaimRow } from './types';
 
 export interface ClaimReport {
   id: string; number: number; numberLabel: string; how: 'COMMAND' | 'REPLY' | 'HASHTAG' | 'KEYWORD'; possible: boolean; status: 'WAITING' | 'CLAIMED' | 'ADDED' | 'NOT_A_CLAIM';
-  claimId: string | null; claimNumber: number | null; reason: string | null; senderName: string | null; senderUsername: string | null; senderStaff: string | null;
+  claimId: string | null; claimNumber: number | null; reason: string | null; senderName: string | null; senderUsername: string | null; senderStaff: string | null; senderDispatcher?: string | null; senderMemberId?: string | null;
   driverName: string | null; truckNumber: string | null; groupTitle: string | null; groupPurpose: string | null; mc: string | null; createdAt: string; lastMessageAt: string; version: number;
   decidedBy: string | null; decidedAt: string | null;
-  messages: { id: string; text: string | null; senderName: string | null; sentAt: string }[]; photos: string[];
+  messages: { id: string; text: string | null; senderName: string | null; sentAt: string }[]; photos: string[]; pdfs?: { id: string; name: string | null }[];
   looksLike: { id: string; number: string; occurredOn: string | null; kind: ClaimKind } | null;
 }
 export interface ReportList { counts: { waiting: number; possible: number; done: number }; telegramEnabled: boolean; items: ClaimReport[] }
@@ -70,12 +71,14 @@ function ReportCard({ report, onAdd, onDismiss }: { report: ClaimReport; onAdd: 
   const senders = [...new Set(report.messages.map(message => message.senderName).filter(Boolean))];
   return <Card>
     <CardHeader title={<span className="flex flex-wrap items-center gap-2">{report.numberLabel}<span className="text-[13px] font-normal text-muted-foreground">{group}</span><Badge label={how} tone={tone} /></span>}
-      description={<>Sent by {senders.join(' and ') || report.senderName || 'someone'}{report.senderStaff ? ` (${report.senderStaff} in the workspace)` : ''} · <LocalTime iso={report.lastMessageAt} /> · {report.messages.length} {report.messages.length === 1 ? 'message' : 'messages'}</>} />
+      description={<>Sent by {senders.join(' and ') || report.senderName || 'someone'}{report.senderStaff ? ` (${report.senderStaff} in the workspace)` : report.senderDispatcher ? ` (dispatcher ${report.senderDispatcher}, by their recorded Telegram)` : ''} · <LocalTime iso={report.lastMessageAt} /> · {report.messages.length} {report.messages.length === 1 ? 'message' : 'messages'}</>} />
     <CardBody className="space-y-3">
-      <div className="space-y-1.5 border-l-2 border-border pl-3 text-sm">{report.messages.map(message => <p key={message.id} className="whitespace-pre-line">{message.text || <span className="text-muted-foreground">Photo</span>}</p>)}</div>
+      <div className="space-y-1.5 border-l-2 border-border pl-3 text-sm">{report.messages.map(message => <p key={message.id} className="whitespace-pre-line">{message.text || <span className="text-muted-foreground">Photo or PDF</span>}</p>)}</div>
       {!!report.photos.length && <div className="flex flex-wrap gap-2">{report.photos.map((photo, index) => { const src = `/api/backend/claim-reports/${report.id}/photos/${photo}`;
         return <PhotoButton key={photo} src={src} label={`Photo ${index + 1} of ${report.numberLabel}`} photos={report.photos.map((other, at) => ({ src: `/api/backend/claim-reports/${report.id}/photos/${other}`, title: `Photo ${at + 1}`, alt: `Photo ${at + 1} of ${report.numberLabel}` }))}
           className="inline-flex size-16 items-center justify-center rounded-md border border-border bg-muted"><ImageIcon aria-hidden="true" className="size-5 text-muted-foreground" /></PhotoButton>; })}</div>}
+      {!!report.pdfs?.length && <div className="flex flex-wrap gap-2">{report.pdfs.map((pdf, index, all) => <ViewDocumentButton key={pdf.id} index={index} variant="outline" label={`View ${pdf.name ?? 'PDF'}`}
+        documents={all.map((other, at) => ({ url: `/api/backend/claim-reports/${report.id}/photos/${other.id}`, title: other.name ?? `PDF ${at + 1} of ${report.numberLabel}`, fallbackName: 'report.pdf' }))}>{pdf.name ?? `PDF ${index + 1}`}</ViewDocumentButton>)}</div>}
       {waiting && report.looksLike && <Alert tone="info"><p>Looks like {report.looksLike.number} ({claimKinds[report.looksLike.kind]}). <Button size="sm" variant="link" className="h-auto p-0" onClick={onAdd}>Add it there?</Button></p></Alert>}
       {waiting ? <div className="flex flex-wrap gap-2"><Button asChild size="sm"><Link href={`/insurance/claims/new?report=${report.id}`}><Plus aria-hidden="true" className="size-4" />Start a claim</Link></Button>
         <Button size="sm" variant="outline" onClick={onAdd}>Add to a claim</Button><Button size="sm" variant="ghost" onClick={onDismiss}>Not a claim</Button></div>

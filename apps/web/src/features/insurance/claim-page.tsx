@@ -34,7 +34,7 @@ function eventTitle(event: ClaimDetail['events'][number]) {
   if (event.event === 'PAYMENT_ADDED' || event.event === 'PAYMENT_REMOVED') return `${EVENT_WORDS[event.event]}: ${payers[m.payer as string] ?? ''} ${dollars(m.amount as number)}`;
   if (event.event === 'CHARGE') return m.decision === 'CHARGE' ? `Driver charged ${dollars(m.amount as number)}` : `Driver: ${chargeDecisions[m.decision as ChargeDecision]}`;
   if (event.event === 'EVIDENCE') return `${evidenceNames[m.item as string] ?? 'Item'} ${m.notNeeded ? 'marked not needed' : 'needed again'}`;
-  if (event.event === 'REPORT_ADDED') return `${m.report ?? 'Report'} from Telegram added${typeof m.notKept === 'number' && m.notKept > 0 ? ` (${m.notKept} ${m.notKept === 1 ? 'photo' : 'photos'} couldn’t be kept)` : ''}`;
+  if (event.event === 'REPORT_ADDED') return `${m.report ?? 'Report'} from Telegram added${typeof m.notKept === 'number' && m.notKept > 0 ? ` (${m.notKept} ${m.notKept === 1 ? 'file' : 'files'} couldn’t be kept)` : ''}`;
   if (event.event === 'UPDATED' && Array.isArray(m.fields)) return `Details changed: ${(m.fields as string[]).length} ${(m.fields as string[]).length === 1 ? 'field' : 'fields'}`;
   return EVENT_WORDS[event.event] ?? event.event;
 }
@@ -127,14 +127,17 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
 
 /** The typed driver and truck, and the records Safety added that match them, offered for linking (ClaimLinkScreen). */
 function LinkCard({ data, act }: { data: ClaimDetail; act: (path: string, body: Record<string, unknown>, done: string) => Promise<void> }) {
-  const { claim, suggestions } = data;
+  const { claim, suggestions } = data, same = suggestions.sameName;
+  // Their other claims and Telegram groups typed with the same name, linked in the same step.
+  const others = same ? [same.claims ? `${same.claims} other ${same.claims === 1 ? 'claim' : 'claims'}` : '', same.groups ? `their Telegram ${same.groups === 1 ? 'group' : 'groups'}` : ''].filter(Boolean).join(' and ') : '';
   return <Card>
     <CardHeader title="Driver and truck" description="Typed on the claim; linked once Safety adds them. What was typed stays." />
     <CardBody className="space-y-3 text-sm">
       <DescriptionList layout="rows" items={[{ label: 'Driver', value: claim.linkedDriver ? `${claim.linkedDriver} (linked)` : claim.driverName ? `${claim.driverName} (typed)` : null, emptyLabel: 'Not recorded' },
         { label: 'Truck', value: claim.linkedUnit ? `${claim.linkedUnit} (linked)` : claim.truckNumber ? `${claim.truckNumber} (typed)` : null, emptyLabel: 'Not recorded' }]} />
       {!claim.driverId && suggestions.drivers.map(driver => <div key={driver.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2.5">
-        <span>Safety has {driver.name}</span><Button size="sm" variant="outline" onClick={() => void act('link', { driverId: driver.id }, 'Driver linked')}><Link2 aria-hidden="true" className="size-4" />Link</Button></div>)}
+        <span>Safety has {driver.name}{others ? <span className="block text-[13px] text-muted-foreground">Also links {others}</span> : null}</span>
+        <Button size="sm" variant="outline" onClick={() => void act('link', { driverId: driver.id, ...(others ? { everywhere: true } : {}) }, 'Driver linked')}><Link2 aria-hidden="true" className="size-4" />Link</Button></div>)}
       {!claim.unitId && suggestions.units.map(unit => <div key={unit.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2.5">
         <span>Safety has unit {unit.number}</span><Button size="sm" variant="outline" onClick={() => void act('link', { unitId: unit.id }, 'Truck linked')}><Link2 aria-hidden="true" className="size-4" />Link</Button></div>)}
     </CardBody>

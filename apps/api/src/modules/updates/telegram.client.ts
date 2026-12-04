@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 /** A group or private message as the bot reads it. Section 50 reads claim reports from groups: captions, photos, replies and albums. */
+/** The largest PDF from Telegram kept for a claim report: what the BFF can pass so it can be opened (section 50). */
+export const MAX_TELEGRAM_PDF_BYTES = 4_000_000;
 export interface TelegramMessage {
  message_id?: number; date?: number; text?: string; caption?: string; media_group_id?: string;
  /** A group upgraded to a supergroup gets a new id: the old chat names the new one, and the new one the old (section 50). */
@@ -9,6 +11,8 @@ export interface TelegramMessage {
  chat: { id: number; type: string; title?: string };
  from?: { id?: number; username?: string; first_name?: string; last_name?: string; is_bot?: boolean };
  photo?: { file_id: string; file_unique_id: string; width?: number; height?: number; file_size?: number }[];
+ /** A file sent as a document; only PDFs are kept for claim reports (section 50). */
+ document?: { file_id: string; file_unique_id: string; mime_type?: string; file_name?: string; file_size?: number };
  reply_to_message?: Omit<TelegramMessage, 'reply_to_message'>;
 }
 export interface TelegramUpdate {
@@ -52,9 +56,9 @@ export class TelegramClient {
  }
  getUpdates(offset: number, limit: number) { return this.call<TelegramUpdate[]>('getUpdates', { offset, timeout: 0, limit, allowed_updates: ['message', 'my_chat_member'] }); }
  /** A photo sent in a claim report (section 50), fetched when the claims manager opens it or adds it to a claim. */
- async downloadFile(fileId: string): Promise<Buffer> {
+ async downloadFile(fileId: string, maxBytes = 20_000_000): Promise<Buffer> {
   const file = await this.call<{ file_path?: string; file_size?: number }>('getFile', { file_id: fileId });
-  if (!file.file_path || file.file_size === undefined || file.file_size > 20_000_000) throw new TelegramError('TOO_LARGE');
+  if (!file.file_path || file.file_size === undefined || file.file_size > maxBytes) throw new TelegramError('TOO_LARGE');
   let response: Response;
   try { response = await fetch(`${this.base}/file/bot${this.token}/${file.file_path}`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'error' }); }
   catch (error) { throw new TelegramError(error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK'); }

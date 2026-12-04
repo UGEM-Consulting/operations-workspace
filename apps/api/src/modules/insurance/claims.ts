@@ -90,7 +90,10 @@ export class ClaimsService {
   const drivers = driverName ? await q.query(`SELECT d.id, d."firstName" || ' ' || d."lastName" AS name, d.status FROM drivers d
    WHERE lower(d."firstName" || ' ' || d."lastName") = lower($1) OR lower(d."firstName") = lower($1) ORDER BY d."createdAt" DESC LIMIT 5`, [driverName.trim()]) : [];
   const units = truckNumber ? await q.query(`SELECT t.id, t.unit AS number, t.kind FROM driver_trucks t WHERE lower(t.unit) = lower($1) AND t."archivedAt" IS NULL LIMIT 5`, [truckNumber.trim()]) : [];
-  return { drivers, units };
+  // Other claims and drivers' Telegram groups typed with the same name and not linked yet, linked together when asked (everywhere).
+  const [sameName] = driverName ? await q.query(`SELECT (SELECT count(*)::int FROM claims WHERE regexp_replace(lower(btrim("driverName")), '\\s+', ' ', 'g') = regexp_replace(lower(btrim($1)), '\\s+', ' ', 'g') AND "driverId" IS NULL) - 1 AS claims,
+   (SELECT count(*)::int FROM claim_chats WHERE purpose = 'DRIVER' AND regexp_replace(lower(btrim("driverName")), '\\s+', ' ', 'g') = regexp_replace(lower(btrim($1)), '\\s+', ' ', 'g') AND "driverId" IS NULL) AS groups`, [driverName]) : [{ claims: 0, groups: 0 }];
+  return { drivers, units, sameName: { claims: Math.max(0, sameName.claims), groups: sameName.groups } };
  }
 
  /** A new claim; started from a Telegram report (reportId), it takes the report and its photos (section 50 part 5). */
@@ -273,7 +276,20 @@ export class ClaimsService {
    if (!sets.length) throw new BadRequestException('Choose a driver or a unit.');
    const [row] = await updatedRows(em, `UPDATE claims SET ${sets.join(', ')}, version = version + 1, "updatedAt" = now() WHERE id = $1 RETURNING version`, params);
    await claimEvent(em, user, id, 'LINKED', null, { driver: dto.driverId === undefined ? undefined : !!dto.driverId, unit: dto.unitId === undefined ? undefined : !!dto.unitId });
-   return { id, version: row.version as number };
+   // Their other claims and groups with the same typed name, in the same step; what was typed stays. A claim another write holds is left for later.
+   let claims = 0, groups = 0;
+   if (dto.everywhere && dto.driverId) {
+    const [{ driverName }] = await em.query(`SELECT "driverName" FROM claims WHERE id = $1`, [id]);
+    if (driverName) {
+     const others: { id: string }[] = await updatedRows(em, `UPDATE claims SET "driverId" = $2, version = version + 1, "updatedAt" = now()
+      WHERE id IN (SELECT id FROM claims WHERE id <> $1 AND "driverId" IS NULL AND regexp_replace(lower(btrim("driverName")), '\\s+', ' ', 'g') = regexp_replace(lower(btrim($3)), '\\s+', ' ', 'g') FOR UPDATE SKIP LOCKED) RETURNING id`, [id, dto.driverId, driverName]);
+     for (const other of others) await claimEvent(em, user, other.id, 'LINKED', null, { driver: true, withClaim: true });
+     claims = others.length;
+     groups = (await updatedRows(em, `UPDATE claim_chats SET "driverId" = $1, version = version + 1, "updatedAt" = now()
+      WHERE purpose = 'DRIVER' AND "driverId" IS NULL AND regexp_replace(lower(btrim("driverName")), '\\s+', ' ', 'g') = regexp_replace(lower(btrim($2)), '\\s+', ' ', 'g') RETURNING id`, [dto.driverId, driverName])).length;
+    }
+   }
+   return { id, version: row.version as number, claims, groups };
   });
  }
 

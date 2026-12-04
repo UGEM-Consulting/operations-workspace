@@ -5,7 +5,7 @@ import { usDay } from '../safety/screening-rules';
 import type { User } from '../users/user.entity';
 import { claimEvent, claimNumber } from './claims';
 import { requireClaims } from './company-docs';
-import type { ClaimImportDto, ClaimImportRowDto, ClaimKind } from './insurance.dto';
+import type { ChargeImportDto, ChargeImportRowDto, ClaimImportDto, ClaimImportRowDto, ClaimKind } from './insurance.dto';
 
 type Q = Pick<EntityManager, 'query'>;
 const IMPORT_LOCK = 42002043;
@@ -93,6 +93,72 @@ export class ClaimsImportService {
   });
  }
 
+ /** The driver charge list: each charge matched to the claim it belongs to (check writes nothing). */
+ async checkCharges(user: User, dto: ChargeImportDto) {
+  requireClaims(user);
+  const rows = await this.matchCharges(this.db, dto.rows, dto.source);
+  return { rows, ready: rows.filter(row => row.claimId && !row.problems.length && !row.leftOut && !row.already).length };
+ }
+ /** Records each matched charge as the claim's decision (charged, that amount), under the import lock. */
+ async addCharges(user: User, dto: ChargeImportDto) {
+  requireClaims(user);
+  return this.db.transaction(async em => {
+   await em.query(`SELECT pg_advisory_xact_lock($1)`, [IMPORT_LOCK]);
+   const rows = await this.matchCharges(em, dto.rows, dto.source);
+   let added = 0;
+   for (const row of rows.filter(row => row.claimId && !row.problems.length && !row.leftOut && !row.already)) {
+    const [changed] = await em.query(`UPDATE claims SET "chargeDecision" = 'CHARGE', "chargeAmount" = $2, "chargeReason" = NULL, "chargeDecidedAt" = COALESCE($4::timestamptz, now()), "chargeDecidedBy" = $3,
+     version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 AND "chargeDecision" = 'UNDECIDED' RETURNING id`,
+     // Dated from its row (midday UTC, the same day across US time zones), so an old sheet never counts toward this year; today only without a date.
+     [row.claimId, row.amount, user.id, row.date ? `${row.date}T12:00:00Z` : null]).then(result => result[0]);
+    if (!changed) continue;
+    await claimEvent(em, user, row.claimId!, 'CHARGE', null, { decision: 'CHARGE', amount: row.amount, date: row.date, fromSheet: true, row: row.row, source: dto.source?.slice(0, 120) ?? null });
+    added += 1;
+   }
+   return { added };
+  });
+ }
+ /**
+  * A charge belongs to the undecided claim of the same driver (and truck, when both say one) that happened on or before the
+  * charge's date, the nearest first; each claim takes one charge. Fines (wrong signs, tickets) aren't claim charges and are
+  * left out; money matters outside claims wait for their own department.
+  */
+ private async matchCharges(q: Q, input: ChargeImportRowDto[], source?: string) {
+  const claims: { id: string; number: number; driverName: string | null; truckNumber: string | null; occurredOn: string | null }[] = await q.query(`SELECT id, number, "driverName", "truckNumber",
+   to_char("occurredOn", 'YYYY-MM-DD') AS "occurredOn" FROM claims WHERE "chargeDecision" = 'UNDECIDED' AND status <> 'DISMISSED' AND "driverName" IS NOT NULL`);
+  // Charges recorded from a sheet before (the driver on the claim, the amount and the charge's date), so the same list added again records nothing.
+  const recorded: { number: number; driverName: string | null; amount: string | null; date: string | null; source: string | null; row: string | null }[] = await q.query(`SELECT c.number, c."driverName", e.metadata->>'amount' AS amount,
+   e.metadata->>'date' AS date, e.metadata->>'source' AS source, e.metadata->>'row' AS row FROM claim_events e JOIN claims c ON c.id = e."claimId" WHERE e.event = 'CHARGE' AND e.metadata->>'fromSheet' = 'true' AND c."chargeDecision" = 'CHARGE'`);
+  const usedBefore = new Set<number>();
+  const taken = new Set<string>(), words = (value: string) => value.toLowerCase().split(/\s+/).filter(Boolean);
+  const sameDriver = (typed: string, onClaim: string) => { const a = words(typed), b = words(onClaim); return a.length > 0 && b.length > 0 && (a.every((word, i) => b[i] === word) || b.every((word, i) => a[i] === word)); };
+  return input.map(row => {
+   const problems: string[] = [];
+   if (Object.values(row).some(value => typeof value === 'string' && looksLikeSsn(value))) problems.push('A cell looks like an SSN. Take it out of the spreadsheet.');
+   const leftOut = /\b(fines?|tickets?|signs?|violations?)\b/i.test(`${row.note ?? ''} ${row.driver ?? ''}`) ? 'A fine, not a claim charge: left out.' : null;
+   // A Truck column, when there is one, says the truck; otherwise "Sam 112" in the driver column does.
+   const split = splitDriver(row.driver), driverName = split.driverName, truckNumber = row.truck?.trim().slice(0, 40) || split.truckNumber;
+   const amount = readMoney(row.amount), date = readDate(row.date);
+   if (!driverName) problems.push('No driver.');
+   if (amount === 'BAD' || amount === null || amount === 0) problems.push('The amount can’t be read.');
+   if (date === 'BAD') problems.push('The date can’t be read.');
+   for (const [label, value, max] of [['The driver', row.driver, 160], ['The truck', row.truck, 40], ['The amount', row.amount, 40], ['The date', row.date, 40], ['The note', row.note, 2000]] as const)
+    if (value && value.trim().length > max) problems.push(`${label} is longer than ${max.toLocaleString('en-US')} characters.`);
+   const day = typeof date === 'string' && date !== 'BAD' ? date : null;
+   const earlier = leftOut || problems.length ? undefined : recorded.find((charge, at) => !usedBefore.has(at) && charge.driverName && sameDriver(driverName!, charge.driverName)
+    && Number(charge.amount) === amount && (day ? charge.date === day : !charge.date && !!source && charge.source === source.slice(0, 120) && Number(charge.row) === row.row));
+   if (earlier) { usedBefore.add(recorded.indexOf(earlier)); return { row: row.row, driverName, truckNumber, amount: amount as number, date: day, note: row.note?.trim().slice(0, 300) || null,
+    claimId: null, claimNumber: null, already: claimNumber(earlier.number), leftOut, problems }; }
+   const match = leftOut || problems.length ? undefined : claims
+    .filter(claim => !taken.has(claim.id) && sameDriver(driverName!, claim.driverName!) && (!truckNumber || !claim.truckNumber || claim.truckNumber.toLowerCase() === truckNumber.toLowerCase())
+     && (!day || !claim.occurredOn || claim.occurredOn <= day))
+    .sort((a, b) => (b.occurredOn ?? '').localeCompare(a.occurredOn ?? ''))[0];
+   if (!leftOut && !problems.length && !match) problems.push('No undecided claim of this driver to charge.');
+   if (match) taken.add(match.id);
+   return { row: row.row, driverName, truckNumber, amount: typeof amount === 'number' ? amount : null, date: day, note: row.note?.trim().slice(0, 300) || null,
+    claimId: match?.id ?? null, claimNumber: match ? claimNumber(match.number) : null, already: null as string | null, leftOut, problems };
+  });
+ }
  private async parse(q: Q, input: ClaimImportRowDto[]): Promise<Parsed[]> {
   const mcs: { id: string; name: string; nameKey: string; mcNumber: string | null }[] = await q.query(`SELECT id, name, "nameKey", "mcNumber" FROM mcs`);
   const key = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');

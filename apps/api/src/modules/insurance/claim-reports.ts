@@ -6,12 +6,15 @@ import { DataSource, EntityManager } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import type { FileResult } from '../documents/documents.service';
 import { cleanJpeg } from '../documents/images';
+import { inspectPdf } from '../documents/certificate';
+/** A report's photo or PDF, fetched from Telegram and stored under the claim before the transaction that records it. */
+export interface ReportFile { id: string; body: Buffer; pageCount: number | null; contentType: 'image/jpeg' | 'application/pdf'; fileName: string | null }
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { oneLine, text } from '../safety/dto-helpers';
 import { NoSsn } from '../safety/pii';
 import { claimFileKey, StorageService } from '../storage/storage.service';
 import { reportNumber } from '../updates/claim-intake';
-import { TelegramClient, TelegramError } from '../updates/telegram.client';
+import { MAX_TELEGRAM_PDF_BYTES, TelegramClient, TelegramError } from '../updates/telegram.client';
 import { UpdatesService } from '../updates/updates.service';
 import type { User } from '../users/user.entity';
 import { claimEvent, claimNumber, insertClaimFile } from './claims';
@@ -54,14 +57,14 @@ export class ClaimReportsService {
   requireClaims(user);
   const where = tab === 'DONE' ? `r.status <> 'WAITING'` : `r.status = 'WAITING' AND r.possible = ${tab === 'POSSIBLE'}`;
   const reports: { id: string; number: number; driverName: string | null; truckNumber: string | null; lastMessageAt: string }[] = await this.db.query(`SELECT r.id, r.number, r.how, r.possible, r.status,
-   r."claimId", c.number AS "claimNumber", r.reason, r."senderName", r."senderUsername", su."firstName" || ' ' || su."lastName" AS "senderStaff", r."driverName", r."truckNumber",
+   r."claimId", c.number AS "claimNumber", r.reason, r."senderName", r."senderUsername", su."firstName" || ' ' || su."lastName" AS "senderStaff", sm."firstName" || ' ' || sm."lastName" AS "senderDispatcher", r."senderMemberId", r."driverName", r."truckNumber",
    r."createdAt", r."lastMessageAt", r.version, g.title AS "groupTitle", g.purpose AS "groupPurpose", m.name AS mc, du."firstName" || ' ' || du."lastName" AS "decidedBy", r."decidedAt"
-   FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" LEFT JOIN claims c ON c.id = r."claimId" LEFT JOIN users su ON su.id = r."senderUserId"
+   FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" LEFT JOIN claims c ON c.id = r."claimId" LEFT JOIN users su ON su.id = r."senderUserId" LEFT JOIN dispatch_members sm ON sm.id = r."senderMemberId"
    LEFT JOIN mcs m ON m.id = r."mcId" LEFT JOIN users du ON du.id = r."decidedBy" WHERE ${where} ORDER BY r."lastMessageAt" DESC LIMIT 200`);
   const ids = reports.map(report => report.id);
   const [messages, photos] = ids.length ? await Promise.all([
    this.db.query(`SELECT id, "reportId", text, "senderName", "sentAt" FROM claim_report_messages WHERE "reportId" = ANY($1) ORDER BY "sentAt"`, [ids]),
-   this.db.query(`SELECT id, "reportId" FROM claim_report_photos WHERE "reportId" = ANY($1) ORDER BY "createdAt"`, [ids])]) : [[], []];
+   this.db.query(`SELECT id, "reportId", "contentType", "fileName" FROM claim_report_photos WHERE "reportId" = ANY($1) ORDER BY "createdAt"`, [ids])]) : [[], []];
   // An open claim that looks like the same event: the same driver or truck, within two weeks of the report.
   const open: { id: string; number: number; driverName: string | null; truckNumber: string | null; occurredOn: string | null; near: string; kind: string }[] = tab === 'DONE' ? [] : await this.db.query(`SELECT id, number,
    "driverName", "truckNumber", to_char("occurredOn", 'YYYY-MM-DD') AS "occurredOn", to_char(COALESCE("occurredOn", "createdAt"::date), 'YYYY-MM-DD') AS "near", kind
@@ -72,7 +75,8 @@ export class ClaimReportsService {
    const same = (a: string | null, b: string | null) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
    const like = open.find(claim => near(claim) && (same(claim.driverName, report.driverName) || same(claim.truckNumber, report.truckNumber)));
    return { ...report, numberLabel: reportNumber(report.number), messages: messages.filter((row: { reportId: string }) => row.reportId === report.id),
-    photos: photos.filter((row: { reportId: string }) => row.reportId === report.id).map((row: { id: string }) => row.id),
+    photos: photos.filter((row: { reportId: string; contentType: string }) => row.reportId === report.id && row.contentType !== 'application/pdf').map((row: { id: string }) => row.id),
+    pdfs: photos.filter((row: { reportId: string; contentType: string }) => row.reportId === report.id && row.contentType === 'application/pdf').map((row: { id: string; fileName: string | null }) => ({ id: row.id, name: row.fileName })),
     looksLike: like ? { id: like.id, number: claimNumber(like.number), occurredOn: like.occurredOn, kind: like.kind } : null };
   }) };
  }
@@ -97,16 +101,24 @@ export class ClaimReportsService {
  async photo(user: User, reportId: string, photoId: string): Promise<FileResult> {
   requireClaims(user);
   await onboardingLimit(this.db, `claim-report-photo:${user.id}`, 120, 900);
-  const [photo] = await this.db.query(`SELECT "fileId" FROM claim_report_photos WHERE id = $1 AND "reportId" = $2`, [photoId, reportId]) as { fileId: string }[];
+  const [photo] = await this.db.query(`SELECT "fileId", "contentType" FROM claim_report_photos WHERE id = $1 AND "reportId" = $2`, [photoId, reportId]) as { fileId: string; contentType: string }[];
   if (!photo) throw new NotFoundException();
-  return { body: await this.download(photo.fileId), type: 'image/jpeg', filename: 'photo.jpg' };
+  const pdf = photo.contentType === 'application/pdf';
+  return { body: (await this.download(photo.fileId, pdf)).body, type: pdf ? 'application/pdf' : 'image/jpeg', filename: pdf ? 'report.pdf' : 'photo.jpg' };
  }
- private async download(fileId: string) {
-  try { return cleanJpeg(await this.telegram.downloadFile(fileId)); }
+ /** A photo is cleaned like an upload; a PDF must be a readable PDF, and its page count is kept. */
+ private async download(fileId: string, pdf = false): Promise<{ body: Buffer; pageCount: number | null }> {
+  try {
+   // A PDF must fit through the BFF (about 4.5 MB) to be opened; a larger one isn't fetched and counts as not kept.
+   const body = await this.telegram.downloadFile(fileId, pdf ? MAX_TELEGRAM_PDF_BYTES : undefined);
+   if (!pdf) return { body: cleanJpeg(body), pageCount: null };
+   if (body.subarray(0, 5).toString('latin1') !== '%PDF-') throw new BadRequestException('Not a PDF.');
+   return { body, pageCount: await inspectPdf(body).catch(() => { throw new BadRequestException('Not a readable PDF.'); }) };
+  }
   catch (error) {
    // Telegram won't send it (too big, size unknown, or gone): no point trying again.
-   if (error instanceof BadRequestException || (error instanceof TelegramError && ['TOO_LARGE', 'REJECTED', 'FORBIDDEN'].includes(error.code))) throw new BadRequestException('Telegram won’t send this photo: it’s too large or no longer there.');
-   if (error instanceof TelegramError) throw new ServiceUnavailableException('The photo couldn’t be fetched from Telegram. Try again in a minute.');
+   if (error instanceof BadRequestException || (error instanceof TelegramError && ['TOO_LARGE', 'REJECTED', 'FORBIDDEN'].includes(error.code))) throw new BadRequestException('Telegram won’t send this file: it’s too large, unreadable or no longer there.');
+   if (error instanceof TelegramError) throw new ServiceUnavailableException('The file couldn’t be fetched from Telegram. Try again in a minute.');
    throw error;
   }
  }
@@ -120,12 +132,13 @@ export class ClaimReportsService {
  }
 
  /** Takes a report into a claim, in the caller's transaction: its photos become the claim's files (fetched beforehand). */
- async takeInto(em: EntityManager, user: User, reportId: string, claimId: string, status: 'CLAIMED' | 'ADDED', version: number | null, photos: { id: string; body: Buffer }[]) {
+ async takeInto(em: EntityManager, user: User, reportId: string, claimId: string, status: 'CLAIMED' | 'ADDED', version: number | null, photos: ReportFile[]) {
   const [report]: { status: string; version: number; number: number }[] = await em.query(`SELECT status, version, number FROM claim_reports WHERE id = $1 FOR UPDATE`, [reportId]);
   if (!report) throw new NotFoundException('That report no longer exists.');
   if (report.status !== 'WAITING' || (version !== null && report.version !== version)) throw new ConflictException('This report was handled or changed since you opened it. Reload the page.');
   await em.query(`UPDATE claim_reports SET status = $2, "claimId" = $3, "decidedAt" = now(), "decidedBy" = $4, version = version + 1 WHERE id = $1`, [reportId, status, claimId, user.id]);
-  for (const photo of photos) await insertClaimFile(em, { id: photo.id, claimId, contentType: 'image/jpeg', item: null, name: `Photo from ${reportNumber(report.number)}`, pageCount: null, body: photo.body,
+  for (const photo of photos) await insertClaimFile(em, { id: photo.id, claimId, contentType: photo.contentType, item: null,
+   name: photo.contentType === 'application/pdf' ? (photo.fileName ?? `PDF from ${reportNumber(report.number)}`) : `Photo from ${reportNumber(report.number)}`, pageCount: photo.pageCount, body: photo.body,
    source: 'TELEGRAM', reportId, uploadedBy: user.id });
   const [{ total }] = await em.query(`SELECT count(*)::int AS total FROM claim_report_photos WHERE "reportId" = $1`, [reportId]);
   await claimEvent(em, user, claimId, 'REPORT_ADDED', null, { report: reportNumber(report.number), photos: photos.length, notKept: total - photos.length });
@@ -139,17 +152,19 @@ export class ClaimReportsService {
   if (report.status !== 'WAITING' || (version !== null && report.version !== version)) throw new ConflictException('This report was handled or changed since you opened it. Reload the page.');
  }
  async fetchPhotos(reportId: string, claimId: string) {
-  const rows: { fileId: string }[] = await this.db.query(`SELECT "fileId" FROM claim_report_photos WHERE "reportId" = $1 ORDER BY "createdAt" LIMIT ${MAX_REPORT_PHOTOS}`, [reportId]);
+  const rows: { fileId: string; contentType: 'image/jpeg' | 'application/pdf'; fileName: string | null }[] = await this.db.query(`SELECT "fileId", "contentType", "fileName" FROM claim_report_photos WHERE "reportId" = $1 ORDER BY "createdAt" LIMIT ${MAX_REPORT_PHOTOS}`, [reportId]);
   // Without file storage (staging) no photo can be kept; the claim records how many weren't (takeInto) and shows photos as still needed.
   if (!rows.length || !this.storage.enabled) return [];
-  const results = await Promise.allSettled(rows.map(async row => {
-   const body = await this.download(row.fileId), id = randomUUID();
-   await this.storage.put(claimFileKey({ id, claimId, contentType: 'image/jpeg' }), body, 'image/jpeg');
-   return { id, body };
-  }));
+  // A few at a time, so 20 files never sit in memory at once (Render Free).
+  const results: PromiseSettledResult<ReportFile>[] = [];
+  for (let at = 0; at < rows.length; at += 4) results.push(...await Promise.allSettled(rows.slice(at, at + 4).map(async row => {
+   const { body, pageCount } = await this.download(row.fileId, row.contentType === 'application/pdf'), id = randomUUID();
+   await this.storage.put(claimFileKey({ id, claimId, contentType: row.contentType }), body, row.contentType);
+   return { id, body, pageCount, contentType: row.contentType, fileName: row.fileName };
+  })));
   return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
  }
- async forget(stored: { id: string }[], claimId: string) { for (const file of stored) await this.storage.remove(claimFileKey({ id: file.id, claimId, contentType: 'image/jpeg' })); }
+ async forget(stored: ReportFile[], claimId: string) { for (const file of stored) await this.storage.remove(claimFileKey({ id: file.id, claimId, contentType: file.contentType })); }
 
  async addToClaim(user: User, id: string, dto: AddToClaimDto) {
   requireClaims(user);

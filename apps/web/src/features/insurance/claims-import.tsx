@@ -97,6 +97,52 @@ export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string }[] 
           : row.already ? <Badge label={`Already here: ${row.already}`} /> : row.check.length ? <Badge label={`Check: ${row.check.join(', ')}`} tone="warning" /> : <Badge label="Ready" tone="success" /> },
       ]} />
     </Card>}
+    <ChargesImport />
     <p className="text-[13px] text-muted-foreground"><Link href="/insurance/claims" className="hover:underline">Back to claims</Link></p>
   </div>;
+}
+
+const CHARGE_COLUMNS: [string, RegExp][] = [['date', /(^|\s)(date|when)\b/], ['amount', /^(?!.*\b(date|when)\b)(amount|charge|charged|deduct)/], ['note', /^(note|reason|for|what)/], ['truck', /^(truck|unit)/], ['driver', /^(driver|name)/]];
+interface CheckedCharge { row: number; driverName: string | null; truckNumber: string | null; amount: number | null; date: string | null; note: string | null; claimId: string | null; claimNumber: string | null; already?: string | null; leftOut: string | null; problems: string[] }
+/** The driver charge list, matched to claims (section 50 part 4, point 9): each charge becomes that claim's decision. Fines are left out. */
+function ChargesImport() {
+  const router = useRouter(), toast = useToast();
+  const [file, setFile] = useState(''), [rows, setRows] = useState<Record<string, string | number>[] | null>(null), [checked, setChecked] = useState<CheckedCharge[] | null>(null);
+  const [pending, setPending] = useState(false), [error, setError] = useState('');
+  async function read(input: File | undefined) {
+    setChecked(null); setRows(null); setError('');
+    if (!input) return;
+    const lines = parseRows(await input.text());
+    const header = lines[0]?.cells.map(cell => cell.trim().toLowerCase()) ?? [], map = new Map<number, string>();
+    for (const [field, pattern] of CHARGE_COLUMNS) { const index = header.findIndex((cell, at) => !map.has(at) && pattern.test(cell)); if (index >= 0) map.set(index, field); }
+    if (![...map.values()].includes('driver') || ![...map.values()].includes('amount')) { setError('No Driver or Amount column was found in the first row.'); return; }
+    if (lines.length - 1 > MAX_ROWS) { setError(`Add at most ${MAX_ROWS} rows at a time.`); return; }
+    setFile(input.name);
+    setRows(lines.slice(1).map(line => ({ row: line.number, ...Object.fromEntries([...map].map(([index, field]) => [field, (line.cells[index] ?? '').trim()])) })));
+  }
+  async function send(step: 'check' | 'add') {
+    if (!rows || pending) return;
+    setPending(true); setError('');
+    try {
+      if (step === 'check') setChecked((await mutate<{ rows: CheckedCharge[] }>('claims/import/charges/check', 'POST', { source: file, rows })).rows);
+      else { const done = await mutate<{ added: number }>('claims/import/charges/add', 'POST', { source: file, rows }); toast({ title: `${done.added} ${done.added === 1 ? 'charge' : 'charges'} recorded` }); router.push('/insurance/claims/charges'); }
+    } catch (failure) { setError(errorMessage(failure, 'Unable to read the charges.')); }
+    finally { setPending(false); }
+  }
+  const ready = (checked ?? []).filter(row => row.claimId && !row.problems.length && !row.leftOut && !row.already);
+  return <Card><CardHeader title="The driver charge list" description="After the claims are in: each charge is matched to that driver's undecided claim, the nearest before its date, and recorded as charged. Fines are left out." />
+    <CardBody className="space-y-4">
+      <Field id="charges-csv" label="The charge list, saved as CSV" hint="Its first row names the columns: Driver, Amount, Date, and optionally Truck and a Note."><input id="charges-csv" type="file" accept=".csv,text/csv"
+        onChange={event => void read(event.target.files?.[0])} className="block w-full text-sm file:mr-3 file:min-h-9 file:cursor-pointer file:rounded-sm file:border file:border-input file:bg-card file:px-3 file:text-sm file:font-medium file:shadow-xs hover:file:bg-accent" /></Field>
+      <Notice message={error} error /><PendingHint pending={pending} />
+      <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void send('check')} disabled={!rows || pending}>{rows ? `Check ${rows.length} charges` : 'Check charges'}</Button>
+        {checked && <Button onClick={() => void send('add')} disabled={!ready.length || pending}>{`Record ${ready.length} ${ready.length === 1 ? 'charge' : 'charges'}`}</Button>}</div>
+      {checked && <Table caption="Charges to record" className="border-t border-border" rows={checked} rowKey={row => String(row.row)} columns={[
+        { key: 'row', label: 'Row', cell: row => row.row },
+        { key: 'driver', label: 'Driver', primary: true, cell: row => [row.driverName, row.truckNumber ? `Truck ${row.truckNumber}` : null].filter(Boolean).join(' · ') || '—' },
+        { key: 'amount', label: 'Amount', cell: row => dollars(row.amount) },
+        { key: 'claim', label: 'Claim', cell: row => row.claimNumber ?? row.already ?? '—' },
+        { key: 'state', label: 'Status', cell: row => row.leftOut ? <Badge label="Fine: left out" /> : row.already ? <Badge label={`Already added to ${row.already}`} /> : row.problems.length ? <><Badge label="Problem" tone="danger" /><span className="block text-[13px]">{row.problems.join(' ')}</span></> : <Badge label="Ready" tone="success" /> },
+      ]} />}
+    </CardBody></Card>;
 }

@@ -58,6 +58,8 @@ export async function deleteMember(em: Q, memberId: string): Promise<string[]> {
   const photos: { id: string; kind: 'PROFILE' | 'ID' }[] = await em.query(`SELECT id, kind FROM member_photos WHERE "memberId" = $1`, [memberId]);
   const scans: { id: string; kind: string }[] = await em.query(`SELECT id, kind FROM member_paper_scans WHERE "memberId" = $1`, [memberId]);
   const keys = [...photos.map(photo => memberPhotoKey({ ...photo, memberId })), ...scans.map(scan => paperScanKey({ ...scan, memberId }))];
+  // A claim report from Telegram names the dispatcher who sent it (section 50); the report stays, with the sender's Telegram name.
+  await em.query(`UPDATE claim_reports SET "senderMemberId" = NULL WHERE "senderMemberId" = $1`, [memberId]);
   // Times they came back (section 41) name the removal and setup they reversed, so they go first.
   await em.query(`DELETE FROM member_returns WHERE "memberId" = $1`, [memberId]);
   await deleteChecklists(em, memberId);
@@ -137,7 +139,7 @@ export const KNOWN_REFERENCES = new Set([
   'driver_road_ready.unitId', 'owner_contract_files.unitId', 'telegram_group_changes.unitId', 'telegram_group_changes.newUnitId', 'unit_events.unitId', 'unit_files.unitId', 'unit_permits.unitId',
   'safety_reminder_deliveries.reminderId',
   // claims (section 50): the links to Safety's driver and unit are cleared; what was typed stays.
-  'claims.driverId', 'claims.unitId', 'claim_chats.driverId',
+  'claims.driverId', 'claims.unitId', 'claim_chats.driverId', 'claim_reports.senderMemberId',
 ]);
 /** The parents whose references KNOWN_REFERENCES must cover. */
 export const DELETED_FROM = ['dispatcher_applications', 'invitations', 'application_reviews', 'dispatch_members', 'it_onboarding_requests', 'it_removal_requests', 'it_leave_requests', 'it_account_requests',

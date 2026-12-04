@@ -91,7 +91,9 @@ class SafetyController {
   const driver = await this.safety.driver(id, sees);
   const [annualReviews, { testing, hold }, incidents, trucks, noticeLetters, reminders, paperFile, roadReady, contracts] = await Promise.all([this.annual.forDriver(id, driver.clearedAt), this.testing.forProfile(req.currentUser, id, sees),
    this.incidents.forDriver(id), this.trucks.forDriver(id), DECIDERS.includes(req.currentUser.role) ? this.letters.current() : undefined, this.reminders.forDriver(id), this.existing.forDriver(id, sees), this.roadReady.forDriver(id), this.contracts.forDriver(id)]);
-  return { ...driver, paperFile, annualReviews, testing, incidents, trucks, hold, noticeLetters, reminders, roadReady, contracts };
+  // Linked claims and their charges (section 50), sent only to the claims roles.
+  const claims = await this.safety.claimsFor(req.currentUser, id);
+  return { ...driver, paperFile, annualReviews, testing, incidents, trucks, hold, noticeLetters, reminders, roadReady, contracts, claims };
  }
  // Owner-operators' trucks and their lease, insurance and registration PDFs (no-store files; every open is recorded).
  @Get('trucks') truckList() { return this.trucks.list(); }
