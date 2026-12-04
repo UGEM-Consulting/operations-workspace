@@ -1,6 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 // The rest of section 50 (Design System, approved 2026-12-03):
-// - insurance_reminders: each COI or policy reminder step reached (30 and 7 days before, and the day), once per expiration
+// - insurance_reminders (recordId: a COI's MC, so a re-scan with the same date isn't reminded again; or the policy): each COI or policy reminder step reached (30 and 7 days before, and the day), once per expiration
 //   date, so a renewed document with a new date is reminded about again; the alert kind INSURANCE_EXPIRING.
 // - claim_reports."senderMemberId": a dispatcher recognised by the Telegram username on their record.
 // - claim_report_photos holds PDFs sent in Telegram too ("contentType", "fileName").

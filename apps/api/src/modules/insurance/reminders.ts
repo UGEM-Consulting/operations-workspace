@@ -40,7 +40,7 @@ export class InsuranceRemindersService implements OnApplicationBootstrap, Before
    if (!locked) return 0;
    const today = usDay('latest');
    const due: { kind: 'COI' | 'POLICY'; recordId: string; expiresOn: string; daysLeft: number }[] = await em.query(`
-    SELECT 'COI' AS kind, d.id AS "recordId", to_char(d."expiresOn", 'YYYY-MM-DD') AS "expiresOn", (d."expiresOn" - $1::date) AS "daysLeft"
+    SELECT 'COI' AS kind, d."mcId" AS "recordId", to_char(d."expiresOn", 'YYYY-MM-DD') AS "expiresOn", (d."expiresOn" - $1::date) AS "daysLeft"
      FROM mc_documents d JOIN mcs m ON m.id = d."mcId" AND m."archivedAt" IS NULL WHERE d.kind = 'COI' AND d."replacedAt" IS NULL AND d."expiresOn" <= $1::date + $2::int AND d."expiresOn" >= $1::date - $3::int
     UNION ALL SELECT 'POLICY', p.id, to_char(p."expiresOn", 'YYYY-MM-DD'), (p."expiresOn" - $1::date)
      FROM insurance_policies p JOIN mcs m ON m.id = p."mcId" AND m."archivedAt" IS NULL WHERE p."archivedAt" IS NULL AND p."expiresOn" <= $1::date + $2::int AND p."expiresOn" >= $1::date - $3::int`, [today, EXPIRING_DAYS, PAST_DAYS]);

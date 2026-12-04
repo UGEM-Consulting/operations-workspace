@@ -174,7 +174,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     // A claim report alert only while they're still the claims manager (their role may have changed since it was queued).
     if ((delivery.kind === 'CLAIM_REPORT' || delivery.kind === 'INSURANCE_EXPIRING') && user.role !== Role.INSURANCE_CLAIMS_MANAGER) return 'INACTIVE';
     const [reminded]: { kind: string; current: boolean }[] = delivery.kind === 'INSURANCE_EXPIRING' ? await this.db.query(`SELECT r.kind, CASE WHEN r.kind = 'COI'
-      THEN EXISTS(SELECT 1 FROM mc_documents d JOIN mcs m ON m.id = d."mcId" AND m."archivedAt" IS NULL WHERE d.id = r."recordId" AND d."replacedAt" IS NULL AND d."expiresOn" = r."expiresOn")
+      THEN EXISTS(SELECT 1 FROM mc_documents d JOIN mcs m ON m.id = d."mcId" AND m."archivedAt" IS NULL WHERE d."mcId" = r."recordId" AND d.kind = 'COI' AND d."replacedAt" IS NULL AND d."expiresOn" = r."expiresOn")
       ELSE EXISTS(SELECT 1 FROM insurance_policies p JOIN mcs m ON m.id = p."mcId" AND m."archivedAt" IS NULL WHERE p.id = r."recordId" AND p."archivedAt" IS NULL AND p."expiresOn" = r."expiresOn") END AS current
       FROM insurance_reminders r WHERE r.id = $1`, [delivery.referenceId]) : [];
     // Renewed, archived or given a new date since it was queued: no longer due.

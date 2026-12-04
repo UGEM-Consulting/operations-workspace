@@ -42,10 +42,10 @@ export function keywordIn(text: string, keywords: string[]): string | null {
  }
  return null;
 }
-/** /claim (or /claim@bot) at the very start, with an optional report number and the rest of the text. */
+/** /claim (or /claim@bot) at the very start, with an optional report number written in full (R-0031 or #R-0031, as the bot's replies give it: "R12" may be a truck) and the rest of the text. */
 /** /claim@name counts only when the name is the workspace's bot: a /claim for another bot in the group is ignored. */
 export function readCommand(text: string, botUsername?: string | null): { report: number | null; rest: string } | null {
- const found = /^\/claim(?:@([A-Za-z0-9_]+))?(?![\w@])(?:\s+#?R-?(\d{1,6})\b)?\s*([\s\S]*)$/i.exec(text.trim());
+ const found = /^\/claim(?:@([A-Za-z0-9_]+))?(?![\w@])(?:\s+#?R-(\d{1,6})(?![\w-]))?\s*([\s\S]*)$/i.exec(text.trim());
  if (!found || (found[1] && found[1].toLowerCase() !== (botUsername ?? '').toLowerCase())) return null;
  return { report: found[2] ? Number(found[2]) : null, rest: found[3].trim() };
 }

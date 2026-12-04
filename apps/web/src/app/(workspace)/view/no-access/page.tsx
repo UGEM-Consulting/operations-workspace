@@ -9,7 +9,7 @@ export default async function ViewNoAccessPage() {
   const identity = await requireIdentity();
   const views = identity.navigation.filter(item => item.href.startsWith('/view/'));
   const departments = [...new Set(views.map(item => item.section?.replace(' · view only', '')).filter(Boolean))];
-  const reads = departments.map(department => department === 'Dispatch' ? 'Dispatch’s teams, dispatchers and drivers' : 'Safety’s drivers, units and expiring documents').join(' and ');
+  const reads = departments.map(department => department === 'Dispatch' ? 'Dispatch’s teams, dispatchers and drivers' : department === 'Company documents' ? 'each MC’s company documents' : 'Safety’s drivers, units and expiring documents').join(' and ');
   const back = views.find(item => item.key === 'viewdispatchers') ?? views[0];
   return <section className="mx-auto grid max-w-xl justify-items-center gap-3 py-16 text-center">
     <span className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground"><Eye aria-hidden="true" className="size-6" /></span>

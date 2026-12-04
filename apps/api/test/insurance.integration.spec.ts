@@ -131,6 +131,8 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     const policy = (await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId, kind: 'CARGO', insurer: 'Fictional Mutual', policyNumber: 'CG-1001',
       effectiveOn: '2026-01-01', expiresOn: '2026-12-31', limitAmount: 100000, deductible: 2500 }).expect(201)).body;
     await agents.dispatch.get('/api/insurance/policies').set(headers).expect(403);
+    // A claim can't be dated in the future.
+    await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, occurredOn: '2099-01-01', description: 'Not yet' }).expect(400);
     await agents.viewer.get('/api/claims').set(headers).expect(403);
     const claim = (await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, occurredOn: '2026-11-20', description: 'Two pallets crushed at the receiver',
       driverName: 'Sam Rivera', truckNumber: '112', broker: 'Acme Logistics', policyId: policy.id }).expect(201)).body;
@@ -197,6 +199,9 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     expect(await reminders.run()).toBe(0);
     await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [users.manager.id]);
     expect(await reminders.run()).toBe(2);
+    expect(await reminders.run()).toBe(0);
+    // A re-scan of the COI with the same date isn't reminded again.
+    await agents.manager.post(`/api/company-documents/mcs/${mcId}`).set(headers).send({ kind: 'COI', file: await pdf(2), expiresOn: day(5), insurer: 'Fictional Mutual' }).expect(201);
     expect(await reminders.run()).toBe(0);
     expect(await db.query(`SELECT kind, step FROM insurance_reminders ORDER BY kind`)).toEqual([{ kind: 'COI', step: 7 }, { kind: 'POLICY', step: 30 }]);
     // Only the claims manager, who hasn't connected Telegram here (it's off in this test), and not the GM.

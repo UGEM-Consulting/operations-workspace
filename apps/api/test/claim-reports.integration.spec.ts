@@ -29,6 +29,9 @@ describe('reading claim reports from group messages', () => {
   it('reads commands, hashtags, keywords and driver group names', () => {
     expect(readCommand('/claim 2 pallets crushed')).toEqual({ report: null, rest: '2 pallets crushed' });
     expect(readCommand('/claim@ugem_bot R-0031', 'ugem_bot')).toEqual({ report: 31, rest: '' });
+    // Only a number written in full names a report: R12 may be a truck.
+    expect(readCommand('/claim R12 tire blew out')).toEqual({ report: null, rest: 'R12 tire blew out' });
+    expect(readCommand('/claim #R-0007 more photos')).toEqual({ report: 7, rest: 'more photos' });
     // A /claim meant for another bot in the group isn't ours.
     expect(readCommand('/claim@OtherBot hello', 'ugem_bot')).toBeNull();
     expect(readCommand('/claimed it')).toBeNull();
@@ -169,6 +172,12 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect(linked).toMatchObject({ claims: 1, groups: 1 });
     expect((await db.query(`SELECT "driverId" FROM claims WHERE id = $1`, [second.id]))[0].driverId).toBe(driver.id);
     expect((await db.query(`SELECT "driverId" FROM claim_chats WHERE purpose = 'DRIVER'`))[0].driverId).toBe(driver.id);
+    // The truck goes to another driver: the group's link to Sam's record goes too; the same name (in other capitals) keeps it.
+    const [group] = await db.query(`SELECT id, version FROM claim_chats WHERE purpose = 'DRIVER'`);
+    await agent.patch(`/api/claim-reports/groups/${group.id}`).set(headers).send({ version: group.version, enabled: true, purpose: 'DRIVER', driverName: 'SAM rivera', truckNumber: '112' }).expect(200);
+    expect((await db.query(`SELECT "driverId" FROM claim_chats WHERE id = $1`, [group.id]))[0].driverId).toBe(driver.id);
+    await agent.patch(`/api/claim-reports/groups/${group.id}`).set(headers).send({ version: group.version + 1, enabled: true, purpose: 'DRIVER', driverName: 'Alex Moore', truckNumber: '112' }).expect(200);
+    expect((await db.query(`SELECT "driverId" FROM claim_chats WHERE id = $1`, [group.id]))[0].driverId).toBeNull();
   });
 
   it('starts a claim from a report with its photos, and marks a possible claim as not one', async () => {
