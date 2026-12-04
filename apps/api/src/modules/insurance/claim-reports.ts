@@ -206,7 +206,7 @@ export class ClaimReportsService {
   requireClaims(user);
   if (!this.telegram.enabled) throw new BadRequestException('Telegram isn’t set up for this workspace.');
   await onboardingLimit(this.db, `claim-reports-refresh:${user.id}`, 30, 600);
-  await this.updates.pollTelegram();
+  await this.updates.pollTelegram(true);
   return this.counts();
  }
 }

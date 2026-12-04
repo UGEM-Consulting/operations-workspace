@@ -27,7 +27,7 @@ export interface Policy {
   id: string; mcId: string; mc: string; kind: PolicyKind; otherKind: string | null; insurer: string; policyNumber: string; effectiveOn: string; expiresOn: string;
   limitAmount: number | null; deductible: number | null; hasFile: boolean; filePages: number | null; archivedAt: string | null; version: number; state: DocumentState;
 }
-export interface PolicyList { storageEnabled: boolean; mcs: { id: string; name: string }[]; items: Policy[] }
+export interface PolicyList { storageEnabled: boolean; mcs: { id: string; name: string; archived?: boolean }[]; items: Policy[] }
 export const policyName = (policy: Pick<Policy, 'kind' | 'otherKind'>) => policy.kind === 'OTHER' ? policy.otherKind ?? 'Other' : policyKinds[policy.kind];
 
 export type ClaimKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT';
@@ -66,5 +66,7 @@ export interface ChargeList {
     chargeDecision: ChargeDecision; chargeAmount: number | null; chargeReason: string | null; status: ClaimStatus; driverPaid: number; deductible: number | null }[];
   year: string; chargedThisYear: number; chargedCount: number; undecided: number;
 }
+/** The Claims list's filters with nothing chosen. Here, not in a 'use client' module, so the server page can read it. */
+export const CLAIM_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '' };
 export const claimLabel = (number: number) => `C-${String(number).padStart(4, '0')}`;
 export const dollars = (value: number | null | undefined) => value === null || value === undefined ? '—' : `$${value.toLocaleString('en-US', { minimumFractionDigits: value % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;

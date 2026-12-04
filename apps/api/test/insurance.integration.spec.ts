@@ -44,6 +44,7 @@ describe('reading a claims spreadsheet', () => {
     expect(readMoney('rate cut')).toBeNull();
     expect(readMoney('12,5x')).toBe('BAD');
     expect(readMoney('(1,250.00)')).toBe('BAD');
+    expect(readMoney('3125550147')).toBe('BAD');
   });
 });
 
@@ -154,6 +155,8 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     const [{ id: otherMc }] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Southbound Lines', 'southbound lines') RETURNING id`);
     const other = (await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId: otherMc, kind: 'CARGO', insurer: 'Fictional Mutual', policyNumber: 'CG-2002', effectiveOn: '2026-01-01', expiresOn: '2026-12-31' }).expect(201)).body;
     await agents.manager.patch(`/api/claims/${claim.id}`).set(headers).send({ version, policyId: other.id }).expect(400);
+    // A policy claims are made under keeps its MC.
+    await agents.manager.patch(`/api/insurance/policies/${policy.id}`).set(headers).send({ version: policy.version, mcId: otherMc, kind: 'CARGO', insurer: 'Fictional Mutual', policyNumber: 'CG-1001', effectiveOn: '2026-01-01', expiresOn: '2026-12-31' }).expect(409);
     ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/charge`).set(headers).send({ version, decision: 'CHARGE', amount: 2500 }).expect(200)).body);
     detail = (await agents.manager.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
     expect(detail.claim).toMatchObject({ status: 'FILED', chargeDecision: 'CHARGE', chargeAmount: 2500, companyCost: 300 });

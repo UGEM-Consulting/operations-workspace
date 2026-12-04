@@ -79,7 +79,7 @@ function PolicyDialog({ policy, mcs, onClose }: { policy: Policy | null; mcs: Po
   return <Dialog open onClose={onClose} busy={pending} title={policy ? 'Edit policy' : 'Add policy'} size="lg"
     actions={<Button type="submit" form="policy" disabled={pending}>{pending ? 'Saving…' : policy ? 'Save changes' : 'Add policy'}</Button>}>
     <form id="policy" onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-      <Select name="mcId" label="MC" required width="full" defaultValue={policy?.mcId ?? ''} placeholder="Choose an MC" options={mcs.map(mc => ({ value: mc.id, label: mc.name }))} />
+      <Select name="mcId" label="MC" required width="full" defaultValue={policy?.mcId ?? ''} placeholder="Choose an MC" options={mcs.filter(mc => !mc.archived || mc.id === policy?.mcId).map(mc => ({ value: mc.id, label: mc.archived ? `${mc.name} (archived)` : mc.name }))} />
       <Select label="Kind" width="full" value={kind} onChange={event => setKind(event.target.value as PolicyKind)} options={Object.entries(policyKinds).map(([value, label]) => ({ value, label }))} />
       {kind === 'OTHER' && <Input name="otherKind" label="What kind" required maxLength={80} width="full" defaultValue={policy?.otherKind ?? ''} />}
       <Input name="insurer" label="Insurer" required maxLength={120} width="full" defaultValue={policy?.insurer ?? ''} />

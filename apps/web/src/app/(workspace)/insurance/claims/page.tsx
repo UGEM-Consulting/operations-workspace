@@ -1,7 +1,7 @@
 import { apiRequest, requirePage } from '@/lib/auth';
 import { readResponse } from '@/lib/api-schemas';
-import { CLAIM_DEFAULTS, ClaimsListView } from '@/features/insurance/claims';
-import type { ClaimList } from '@/features/insurance/types';
+import { ClaimsListView } from '@/features/insurance/claims';
+import { CLAIM_DEFAULTS, type ClaimList } from '@/features/insurance/types';
 export const metadata = { title: 'Claims' };
 /** Claims (section 50: ClaimsListScreen). */
 export default async function ClaimsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {

@@ -48,7 +48,8 @@ export function readMoney(value: string | undefined): number | null | 'BAD' {
  if (/^\(.*\)$/.test(text)) return 'BAD';
  const number = text.replace(/[$,\s]/g, '');
  if (!/^\d+(\.\d{1,2})?$/.test(number)) return /\d/.test(text) ? 'BAD' : null;
- return Number(number);
+ // Larger than any claim (a phone number typed in Amount, say): a problem, never a failed import.
+ return Number(number) > 99_999_999 ? 'BAD' : Number(number);
 }
 const STATUS: Record<string, string> = { open: 'OPEN', pending: 'OPEN', filed: 'FILED', 'in progress': 'FILED', settled: 'SETTLED', paid: 'SETTLED', closed: 'CLOSED', denied: 'DISMISSED', dismissed: 'DISMISSED', 'no claim': 'DISMISSED' };
 
@@ -134,7 +135,7 @@ export class ClaimsImportService {
   parsed.forEach((row, index) => {
    const found = existing.find(claim => same(claim, row));
    if (found) row.already = claimNumber(found.number);
-   else if (parsed.slice(0, index).some(earlier => same(earlier, row))) row.already = `row ${parsed.slice(0, index).find(earlier => same(earlier, row))!.row}`;
+   else { const earlier = parsed.slice(0, index).find(other => !other.problems.length && !other.already && same(other, row)); if (earlier) row.already = `row ${earlier.row}`; }
   });
   return parsed;
  }

@@ -50,7 +50,7 @@ export function readCommand(text: string, botUsername?: string | null): { report
  return { report: found[2] ? Number(found[2]) : null, rest: found[3].trim() };
 }
 export const hashtagClaim = (text: string) => /(^|\s)#claim(?![\w-])/i.test(text);
-export const hashtagReport = (text: string) => { const found = /(^|\s)#R-?(\d{1,6})(?!\w)/i.exec(text); return found ? Number(found[2]) : null; };
+export const hashtagReport = (text: string) => { const found = /(^|\s)#R-(\d{1,6})(?!\w)/i.exec(text); return found ? Number(found[2]) : null; };
 
 const senderName = (from: TelegramMessage['from']) => [from?.first_name, from?.last_name].filter(Boolean).join(' ').slice(0, 160) || from?.username || null;
 

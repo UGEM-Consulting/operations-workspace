@@ -59,7 +59,8 @@ export class TelegramClient {
   try { response = await fetch(`${this.base}/file/bot${this.token}/${file.file_path}`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'error' }); }
   catch (error) { throw new TelegramError(error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK'); }
   if (!response.ok) throw new TelegramError(response.status >= 500 ? 'SERVER' : 'REJECTED');
-  return Buffer.from(await response.arrayBuffer());
+  try { return Buffer.from(await response.arrayBuffer()); }
+  catch (error) { throw new TelegramError(error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK'); }
  }
  /** Plain text, and optionally one button that opens a link (driver reminders). */
  sendMessage(chatId: string, text: string, button?: { text: string; url: string }) {

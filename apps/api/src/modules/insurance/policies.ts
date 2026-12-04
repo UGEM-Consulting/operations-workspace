@@ -29,7 +29,7 @@ export class PoliciesService {
   const rows: { expiresOn: string }[] = await this.db.query(`SELECT ${POLICY_COLUMNS} FROM insurance_policies p JOIN mcs m ON m.id = p."mcId"
    WHERE (p."archivedAt" IS NOT NULL) = $1 ORDER BY p."expiresOn", lower(m.name), p.kind`, [archived]);
   const today = usDay('latest');
-  const mcs = await this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL ORDER BY lower(name)`);
+  const mcs = await this.db.query(`SELECT id, name, "archivedAt" IS NOT NULL AS archived FROM mcs WHERE "archivedAt" IS NULL OR id IN (SELECT "mcId" FROM insurance_policies) ORDER BY lower(name)`);
   return { storageEnabled: this.storage.enabled, mcs, items: rows.map(row => ({ ...row, state: documentState('COI', row, today) })) };
  }
 
@@ -53,6 +53,8 @@ export class PoliciesService {
   return this.db.transaction(async em => {
    const [mc] = await em.query(`SELECT id FROM mcs WHERE id = $1 AND ("archivedAt" IS NULL OR id = (SELECT "mcId" FROM insurance_policies WHERE id = $2)) FOR SHARE`, [dto.mcId, id]);
    if (!mc) throw new BadRequestException('Choose an MC from the list.');
+   const [used] = await em.query(`SELECT 1 FROM insurance_policies p WHERE p.id = $1 AND p."mcId" <> $2 AND EXISTS(SELECT 1 FROM claims c WHERE c."policyId" = p.id)`, [id, dto.mcId]);
+   if (used) throw new ConflictException('Claims are made under this policy, so its MC can’t change. Add a new policy for the other MC.');
    const [row] = await updatedRows(em, `UPDATE insurance_policies SET "mcId" = $3, kind = $4, "otherKind" = $5, insurer = $6, "policyNumber" = $7, "effectiveOn" = $8, "expiresOn" = $9,
     "limitAmount" = $10, deductible = $11, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 AND "archivedAt" IS NULL RETURNING id, version`,
     [id, dto.version, dto.mcId, dto.kind, dto.kind === 'OTHER' ? dto.otherKind : null, dto.insurer, dto.policyNumber, dto.effectiveOn, dto.expiresOn, dto.limitAmount ?? null, dto.deductible ?? null]);

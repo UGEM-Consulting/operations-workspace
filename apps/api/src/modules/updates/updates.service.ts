@@ -50,7 +50,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   this.timer = setInterval(() => this.sweep(), DELIVERY_RETRY.sweepMs);
   this.timer.unref();
   if (this.pollTimer) clearInterval(this.pollTimer);
-  if (this.telegram.enabled && this.config.get('NODE_ENV') !== 'test') { this.pollTimer = setInterval(() => void this.pollTelegram(false).catch(() => undefined), CLAIM_POLL_MS); this.pollTimer.unref(); }
+  if (this.telegram.enabled && this.config.get('NODE_ENV') !== 'test') { this.pollTimer = setInterval(() => void this.pollTelegram().catch(() => undefined), CLAIM_POLL_MS); this.pollTimer.unref(); }
  }
  beforeApplicationShutdown() {
   // Stop claiming new work; deliveries already in flight are drained by EmailService on shutdown.
@@ -103,19 +103,20 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   return this.view(em, application.id);
  }
  /** Reads new bot messages (applicant and staff connect links, /stop) under the polling lock; also used for staff checks. */
- async pollTelegram(wait = true) {
+ async pollTelegram(wait = false) {
+  // Check now (wait) while another check is reading: wait for it (up to its budget) without holding a connection, asking
+  // briefly whether the lock is free; then read what's left. Everything else doesn't wait.
+  for (const until = Date.now() + POLL_BUDGET_MS + 5000; wait && Date.now() < until;) {
+   const [{ free }] = await this.db.query('SELECT pg_try_advisory_lock($1) AND pg_advisory_unlock($1) AS free', [POLL_LOCK]);
+   if (free) break;
+   await new Promise(resolve => setTimeout(resolve, 500));
+  }
   const runner = this.db.createQueryRunner(), replies: [string, string][] = [], alerts: string[] = [];
   let failure: string | null = null;
   try {
    await runner.connect();
-   let [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [POLL_LOCK]);
-   // Another check is reading updates right now: someone pressing a check waits for it (up to its budget), then reads what's
-   // left; the timer doesn't wait.
-   for (const until = Date.now() + POLL_BUDGET_MS + 5000; !locked && wait && Date.now() < until;) {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [POLL_LOCK]);
-   }
-   if (!locked) return;
+   const [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [POLL_LOCK]);
+   if (!locked) return; // Another check is reading updates right now.
    try {
     const started = Date.now();
     let updates: Awaited<ReturnType<TelegramClient['getUpdates']>>;

@@ -33,6 +33,8 @@ describe('reading claim reports from group messages', () => {
     expect(readCommand('/claimed it')).toBeNull();
     expect(readCommand('please /claim')).toBeNull();
     expect(hashtagReport('more photos #R-0031')).toBe(31);
+    // Ordinary chat such as a dock number isn't a report number.
+    expect(hashtagReport('parked at dock #R12')).toBeNull();
     expect(keywordIn('Rear bumper DAMAGE after backing', ['damage'])).toBe('damage');
     expect(keywordIn('undamaged, all good', ['damage'])).toBeNull();
     expect(keywordIn('It was a wet  load again', ['wet load'])).toBe('wet load');

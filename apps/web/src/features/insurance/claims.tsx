@@ -17,10 +17,9 @@ import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
-import { chargeDecisions, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, policyName, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
+import { CLAIM_DEFAULTS, chargeDecisions, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, policyName, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
 
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
-export const CLAIM_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '' };
 function Section({ value }: { value: 'claims' | 'charges' }) {
   return <TabLinks label="Claims" value={value} items={[{ key: 'claims', label: 'Claims', href: '/insurance/claims' }, { key: 'charges', label: 'Driver charges', href: '/insurance/claims/charges' }]} />;
 }
