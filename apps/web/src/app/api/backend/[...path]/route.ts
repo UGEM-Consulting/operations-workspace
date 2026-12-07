@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { backendConfig } from '@/lib/auth';
 import { allowedEndpoint, bodyLimit, forwardedQuery, isFileEndpoint, validMutation } from '@/lib/bff-policy';
 import { backendFailureCode } from '@/lib/backend-connection';
+import { DEMO_ROLE_COOKIE, demoFetch, isDemo } from '@/lib/demo-mode';
 import { deviceCookieName, sessionCookieName, sessionKindForPath, usesDeviceCookie } from '@/lib/session-cookie';
 export const runtime = 'nodejs';
 // Allow a sleeping Render Free API time to start; keep the request deadline
@@ -10,6 +11,15 @@ export const maxDuration = 120;
 async function proxy(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const path = (await context.params).path.join('/');
   if (!allowedEndpoint(req.method, path)) return NextResponse.json({ message: 'Not found' }, { status: 404 });
+  // The live demo: the same allowlist, then fictional answers from this process. Nothing reaches the API or is saved.
+  if (isDemo()) {
+    const query = new URLSearchParams();
+    for (const name of forwardedQuery(path)) { const value = req.nextUrl.searchParams.get(name); if (value !== null) query.set(name, value); }
+    const mutating = !['GET', 'HEAD'].includes(req.method);
+    if (mutating && !validMutation(req.headers, backendConfig().origins)) return NextResponse.json({ message: 'Invalid request origin or CSRF protection' }, { status: 403 });
+    const answer = await demoFetch(req.method, `${path}${query.size ? `?${query}` : ''}`, req.cookies.get(DEMO_ROLE_COOKIE)?.value, mutating ? await req.text() : undefined);
+    return new NextResponse(answer.status === 204 ? null : await answer.arrayBuffer(), { status: answer.status, headers: { 'content-type': answer.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store' } });
+  }
   try {
     const { base, key, origin: primary, origins } = backendConfig();
     const mutating = !['GET', 'HEAD'].includes(req.method);

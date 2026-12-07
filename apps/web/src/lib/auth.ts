@@ -6,12 +6,15 @@ import { readBackendConfig } from './backend-connection';
 import { sessionCookieName } from './session-cookie';
 import { identitySchema, readResponse } from './api-schemas';
 import type { NavigationItem } from './navigation';
+import { DEMO_ROLE_COOKIE, demoFetch, isDemo } from './demo-mode';
 export interface StaffUser { id: string; firstName: string; lastName: string; email: string; role: string; status: string; mfaEnabled?: boolean; mfaMethod?: 'TOTP' | 'EMAIL' | null; }
 export interface Identity { user: StaffUser; navigation: NavigationItem[]; landingPage: string; }
 export function backendConfig() {
   return readBackendConfig(process.env);
 }
 export async function apiRequest(path: string) {
+  // The live demo answers from fictional records in this process; it never calls the API.
+  if (isDemo()) return demoFetch('GET', path, (await cookies()).get(DEMO_ROLE_COOKIE)?.value);
   const { base, key } = backendConfig();
   const jar = await cookies();
   const name = sessionCookieName('staff');
@@ -26,7 +29,7 @@ export const getIdentity = cache(async (): Promise<Identity | null> => {
   const jar = await cookies();
   const name = sessionCookieName('staff');
   // No cookie means there is no session to verify. Never treat an API outage as a valid session.
-  if (!jar.get(name)?.value) return null;
+  if (!jar.get(name)?.value && !isDemo()) return null;
   const response = await apiRequest('auth/me');
   if (response.status === 401) return null;
   if (!response.ok) throw new Error('The authentication service is unavailable. Please try again.');

@@ -15,8 +15,15 @@ const securityHeaders = [
   ...(process.env.NODE_ENV === 'production' ? [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' }] : []),
 ];
 
+// The live demo (AGENTS.md "Live demo") exists only on a development server started with DEMO_MODE=1. Every other build
+// gets src/demo/disabled in place of src/demo/router, so no fictional record or demo answer is bundled.
+const demoBuild = process.env.DEMO_MODE === '1' && process.env.NODE_ENV !== 'production';
 const config: NextConfig = {
  poweredByHeader: false,
+ webpack(webpackConfig, { webpack }) {
+  if (!demoBuild) webpackConfig.plugins.push(new webpack.NormalModuleReplacementPlugin(/[\\/]demo[\\/]router$/, (resource: { request: string }) => { resource.request = resource.request.replace(/router$/, 'disabled'); }));
+  return webpackConfig;
+ },
  // Development request logs stay off: applicant paths and query strings are not written to the terminal.
  logging: { incomingRequests: false },
  async headers() { return [
