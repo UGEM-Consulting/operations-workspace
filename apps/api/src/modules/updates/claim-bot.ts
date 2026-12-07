@@ -24,18 +24,21 @@ export const KIND_WORDS: Record<ReportKind, { button: string; title: string }> =
 };
 export interface ReportState {
  id: string; number: number; how: string; status: string; kind: ReportKind | null; kindClosedAt: Date | null; firstStepsShown: boolean; receivedAt: Date | null;
- claimNumber: number | null; photos: number; pdfs: number;
+ claimNumber: number | null; photos: number; pdfs: number; videos?: number; tooLarge?: number; tooMany?: number;
 }
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
-export function filesLine(photos: number, pdfs: number) {
- return [photos ? plural(photos, 'photo') : null, pdfs ? plural(pdfs, 'PDF') : null].filter(Boolean).join(' and ');
+export function filesLine(photos: number, pdfs: number, videos = 0, tooLarge = 0, tooMany = 0) {
+ const parts = [photos ? plural(photos, 'photo') : null, videos ? plural(videos, 'video') : null, pdfs ? plural(pdfs, 'PDF') : null].filter(Boolean);
+ // With videos (section 54) the counts are a list, and videos not kept are counted too: too large, or past the 5 a report keeps.
+ if (!videos && !tooLarge && !tooMany) return parts.join(' and ');
+ return [...parts, tooLarge ? `${tooLarge} too large` : null, tooMany ? `${tooMany} more not kept` : null].filter(Boolean).join(' · ');
 }
 /** The last line of the report's message: where the report is, never what it is about (section 53 screen 5). */
 export function statusLine(report: ReportState) {
  if (report.status === 'CLAIMED' && report.claimNumber) return `📁 Claim ${claimNumber(report.claimNumber)} opened`;
  if (report.status === 'ADDED' && report.claimNumber) return `📁 Added to claim ${claimNumber(report.claimNumber)}`;
  if (report.status === 'NOT_A_CLAIM') return '☑️ Looked at: not a claim';
- const files = filesLine(report.photos, report.pdfs);
+ const files = filesLine(report.photos, report.pdfs, report.videos, report.tooLarge, report.tooMany);
  return `${report.receivedAt ? '✅ Received by the claims team' : '⏳ Waiting for the claims team'}${files ? ` · ${files}` : ''}`;
 }
 const kindKeyboard = (reportId: string): CallbackButton[][] => {
@@ -66,7 +69,7 @@ const EASTERN_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_Yo
 /** When an open report started, for its Add to button: the time today (US Eastern), else the day. */
 export const startedLabel = (at: Date, now = new Date()) => EASTERN_DAY.format(at) === EASTERN_DAY.format(now) ? `${SHORT_TIME.format(at)} ET` : SHORT_DAY.format(at);
 
-interface QuestionRow { id: string; kind: 'KEYWORD' | 'FOLLOW_UP'; answer: string | null; botMessageId: string | null; replyTo: string; threadId: string | null; held: { photo?: unknown[]; document?: unknown }[] | null;
+interface QuestionRow { id: string; kind: 'KEYWORD' | 'FOLLOW_UP'; answer: string | null; botMessageId: string | null; replyTo: string; threadId: string | null; held: { photo?: unknown[]; document?: { mime_type?: string }; video?: unknown; video_note?: unknown }[] | null;
  choices: string[]; reportId: string | null; addedTo: string | null; chatId: string }
 
 @Injectable()
@@ -78,7 +81,7 @@ export class ClaimBot {
  async run(chatId: string, threadId: number | undefined, work: BotWork[]) {
   for (const item of work) {
    try {
-    if (item.kind === 'reply') await this.telegram.send(chatId, { text: item.text, threadId });
+    if (item.kind === 'reply') await this.telegram.send(chatId, { text: item.text, threadId, replyTo: item.replyTo });
     else if (item.kind === 'react') await this.telegram.react(chatId, item.messageId).catch(() => this.telegram.send(chatId, { text: item.fallback, threadId }));
     else if (item.kind === 'report') await this.showReport(item.reportId, { threadId, replyTo: item.replyTo, editOnly: item.editOnly });
     else if (item.kind === 'question') await this.showQuestion(item.questionId);
@@ -108,7 +111,10 @@ export class ClaimBot {
  async showReport(reportId: string, options: { threadId?: number; replyTo?: number; editOnly?: boolean } = {}) {
   const [report]: (ReportState & { botMessageId: string | null; botThreadId: string | null; chat: string })[] = await this.db.query(`SELECT r.id, r.number, r.how, r.status, r.kind, r."kindClosedAt", r."firstStepsShown",
    r."receivedAt", c.number AS "claimNumber", r."botMessageId", r."botThreadId", g."chatId" AS chat,
-   (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."contentType" <> 'application/pdf') AS photos,
+   (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."contentType" = 'image/jpeg') AS photos,
+   (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."contentType" LIKE 'video/%' AND p."notKept" IS NULL) AS videos,
+   (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."notKept" = 'TOO_LARGE') AS "tooLarge",
+   (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."notKept" = 'TOO_MANY') AS "tooMany",
    (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."contentType" = 'application/pdf') AS pdfs
    FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" LEFT JOIN claims c ON c.id = r."claimId" WHERE r.id = $1`, [reportId]);
   if (!report) return;
@@ -152,8 +158,9 @@ export class ClaimBot {
   if (question.kind === 'FOLLOW_UP') {
    const target = await numberOf(question.addedTo ?? question.reportId), n = target ? reportNumber(target) : 'the report';
    if (question.answer === 'ADD') return { text: `Added to ${n}.` };
-   const photos = (question.held ?? []).filter(item => item.photo?.length).length, pdfs = (question.held ?? []).filter(item => item.document).length;
-   const what = photos + pdfs === 1 ? `this ${photos ? 'photo' : 'PDF'}` : `these ${pdfs ? plural(photos + pdfs, 'file') : plural(photos, 'photo')}`;
+   const held = question.held ?? [], videos = held.filter(item => item.video || item.video_note || /^video\//.test(item.document?.mime_type ?? '')).length;
+   const photos = held.filter(item => item.photo?.length).length, pdfs = held.length - photos - videos;
+   const what = held.length === 1 ? `this ${photos ? 'photo' : videos ? 'video' : 'PDF'}` : `these ${pdfs || (photos && videos) ? plural(held.length, 'file') : videos ? plural(videos, 'video') : plural(photos, 'photo')}`;
    return { text: `Add ${what} to ${n}?`, keyboard: [[{ text: `Add to ${n}`, callback_data: `q:${question.id}:a0` }, { text: 'No', callback_data: `q:${question.id}:x` }]] };
   }
   if (question.answer === 'ADD') { const target = await numberOf(question.addedTo); return { text: `Added to ${target ? reportNumber(target) : 'the report'}.` }; }

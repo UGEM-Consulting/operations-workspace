@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedEndpoint, bodyLimit, forwardedQuery, isFileEndpoint } from './bff-policy.ts';
+import { allowedEndpoint, bodyLimit, forwardedQuery, isFileEndpoint, isVideoEndpoint } from './bff-policy.ts';
 import { deviceCookieName, usesDeviceCookie } from './session-cookie.ts';
 
 const ID = '3f2b8c1e-0a4d-4f6e-9b7a-1c2d3e4f5a6b';
@@ -280,5 +280,19 @@ describe('the claims helper through the BFF (section 53)', () => {
     assert.equal(allowedEndpoint('POST', `claim-reports/${ID}/kind`), false);
     assert.equal(allowedEndpoint('PATCH', `claim-reports/groups/${ID}/pin`), false);
     assert.equal(allowedEndpoint('POST', 'claim-reports/groups/not-an-id/pin'), false);
+  });
+});
+
+describe('videos in claims through the BFF (section 54)', () => {
+  it('reads a video’s link as JSON, and lets a video type through only on the video file routes', () => {
+    assert.equal(allowedEndpoint('GET', `claim-reports/${ID}/videos/${ID}/link`), true);
+    assert.equal(allowedEndpoint('GET', `claim-reports/${ID}/videos/${ID}/download-link`), true);
+    assert.equal(allowedEndpoint('GET', `claims/${ID}/files/${ID}/link`), true);
+    assert.equal(allowedEndpoint('POST', `claims/${ID}/files/${ID}/link`), false);
+    assert.equal(allowedEndpoint('GET', `claim-reports/${ID}/videos/${ID}/other`), false);
+    assert.equal(isFileEndpoint(`claim-reports/${ID}/videos/${ID}/file`), true);
+    assert.equal(isVideoEndpoint(`claim-reports/${ID}/videos/${ID}/file`), true);
+    assert.equal(isVideoEndpoint(`claims/${ID}/files/${ID}`), true);
+    assert.equal(isVideoEndpoint(`company-documents/${ID}/file`), false);
   });
 });

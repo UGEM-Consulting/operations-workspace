@@ -21,7 +21,7 @@ import { InsuranceModule } from '../src/modules/insurance/insurance.module';
 import { EmailService } from '../src/modules/email/email.service';
 import { hashtagReport, keywordIn, readCommand, readDriverGroup } from '../src/modules/updates/claim-intake';
 import { passingFailure, UpdatesService } from '../src/modules/updates/updates.service';
-import { reportMessage, startedLabel, statusLine } from '../src/modules/updates/claim-bot';
+import { filesLine, reportMessage, startedLabel, statusLine } from '../src/modules/updates/claim-bot';
 import { TelegramClient } from '../src/modules/updates/telegram.client';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { jpeg } from './documents.fixtures';
@@ -81,6 +81,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   // The bot changes its messages after a check ends, and after the manager's change in the background: wait for it.
   const until = async (check: () => boolean) => { for (let i = 0; i < 40 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 50)); expect(check()).toBe(true); };
   const photoBytes = jpeg();
+  // A fictional MP4: its first box names ftyp, which is all the API checks.
+  const videoBytes = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom', 'latin1'), Buffer.alloc(200, 7)]);
+  const video = (unique: string, fields: Record<string, unknown> = {}) => ({ file_id: `vid-${unique}`, file_unique_id: unique, duration: 42, mime_type: 'video/mp4', file_size: 14_000_000, ...fields });
   let pdfBytes = Buffer.alloc(0);
   const email = { enabled: false, runInBackground: (work: () => Promise<unknown>) => { void work(); } } as unknown as EmailService;
   const driverGroup = { id: -2001, type: 'supergroup', title: 'Truck 112 · Sam Rivera' }, otherGroup = { id: -2002, type: 'supergroup', title: 'Weekend chat' };
@@ -95,7 +98,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     const blank = await PDFDocument.create(); blank.addPage([612, 792]); blank.addPage([612, 792]); pdfBytes = Buffer.from(await blank.save());
     telegram = createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
       const reply = (status: number, data: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
-      if (req.url?.startsWith(`/file/bot${botToken}/`)) { const pdf = req.url.includes('doc-'); res.writeHead(200, { 'content-type': pdf ? 'application/pdf' : 'image/jpeg' }); return res.end(pdf ? pdfBytes : photoBytes); }
+      if (req.url?.startsWith(`/file/bot${botToken}/`)) { const pdf = req.url.includes('doc-'), video = req.url.includes('vid-'); res.writeHead(200, { 'content-type': video ? 'video/mp4' : pdf ? 'application/pdf' : 'image/jpeg' }); return res.end(video ? videoBytes : pdf ? pdfBytes : photoBytes); }
       if (req.url?.split('/')[1] !== `bot${botToken}`) return reply(401, { ok: false });
       const input = JSON.parse(body || '{}'), method = req.url?.split('/').pop();
       if (method === 'getUpdates' && conflicts > 0) { conflicts -= 1; return reply(409, { ok: false, description: 'Conflict: terminated by other getUpdates request' }); }
@@ -113,6 +116,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       if (method === 'pinChatMessage' && deletedPins.has(input.message_id)) return reply(400, { ok: false, description: 'Bad Request: message to pin not found' });
       if (method === 'pinChatMessage') { if (pinRefused.has(String(input.chat_id))) return reply(400, { ok: false, description: 'Bad Request: not enough rights to manage pinned messages in the chat' });
         pins.push(input.message_id); return reply(200, { ok: true, result: true }); }
+      // Section 54: a video's real size; "vid-huge" is larger than Telegram lets a bot fetch, though the message didn't say so.
+      if (method === 'getFile' && input.file_id === 'vid-gone') return reply(400, { ok: false, description: 'Bad Request: wrong file_id or the file is temporarily unavailable' });
+      if (method === 'getFile' && String(input.file_id).startsWith('vid-')) return reply(200, { ok: true, result: { file_id: input.file_id, file_path: `videos/${input.file_id}.mp4`, file_size: input.file_id === 'vid-huge' ? 30_000_000 : videoBytes.length } });
       if (method === 'getFile') return reply(200, { ok: true, result: { file_id: input.file_id, file_path: `photos/${input.file_id}.jpg`, file_size: String(input.file_id).startsWith('doc-') ? pdfBytes.length : photoBytes.length } });
       reply(404, { ok: false }); }); });
     await new Promise<void>(resolve => telegram.listen(0, '127.0.0.1', resolve));
@@ -372,10 +378,10 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Production on Dec 4, 2026: the new bot's token went live on the older version, so the stored position is the old bot's
     // and nothing says so. The migration leaves the bot unrecorded; the first check sees an unread update far below the
     // position and starts over, instead of skipping the new bot's messages.
-    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('ClaimHelper1793480000000');
-    // ClaimHelper rolls back only with its settings as they started.
+    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('ClaimVideos1793490000000');
+    // ClaimVideos rolls back with no videos; ClaimHelper only with its settings as they started.
     await db.query(`UPDATE claim_settings SET "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true`);
-    await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
     expect(await db.query(`SELECT "botId" FROM telegram_poll_state`)).toEqual([{ botId: null }]);
     added(driverGroup); await read();
     await db.query(`UPDATE telegram_poll_state SET "botId" = NULL, "updateOffset" = $1`, [nextUpdate + 1_000_000]);
@@ -783,6 +789,103 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect(sent.filter(message => message.text === pinText)).toHaveLength(2);
   });
 
+  it('keeps videos with a report, answers one too large at once, plays them through a link and takes them into a claim', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim pallets crushed, walked around the trailer', video: video('v1') }); await read();
+    const [report] = await db.query(`SELECT id, number, "botMessageId" FROM claim_reports`);
+    const label = `R-${String(report.number).padStart(4, '0')}`;
+    expect(sent.at(-1)!.text).toContain('⏳ Waiting for the claims team · 1 video');
+    // A phone video sent as a file, over 20 MB: answered at once with its size, and noted on the report.
+    const big = post(driverGroup, { document: { file_id: 'vid-big', file_unique_id: 'big-v', mime_type: 'video/quicktime', file_name: 'IMG_4471.MOV', file_size: 50_000_000 },
+      reply_to_message: { message_id: Number(report.botMessageId), chat: driverGroup, from: bot } }); await read();
+    const answer = sent.find(message => message.text.startsWith('This video is too large'))!;
+    expect(answer).toMatchObject({ replyTo: big.message_id });
+    expect(answer.text).toContain('(48 MB; it can keep up to 20 MB)');
+    await until(() => !!edits.at(-1)?.text.includes('1 video · 1 too large'));
+    // A round video message and one Telegram didn't give the size of.
+    post(driverGroup, { video_note: { file_id: 'vid-round', file_unique_id: 'r1', duration: 9, length: 240 }, reply_to_message: { message_id: Number(report.botMessageId), chat: driverGroup, from: bot } });
+    post(driverGroup, { video: video('huge', { file_id: 'vid-huge', file_size: undefined }), reply_to_message: { message_id: Number(report.botMessageId), chat: driverGroup, from: bot } }); await read();
+    const list = (await agent.get('/api/claim-reports').set(headers).expect(200)).body.items[0];
+    expect(list.photos).toEqual([]);
+    expect(list.videos.map((row: { name: string | null; notKept: string | null; durationSeconds: number | null }) => [row.name, row.notKept, row.durationSeconds]))
+      .toEqual([[null, null, 42], ['IMG_4471.MOV', 'TOO_LARGE', null], [null, null, 9], [null, null, 42]]);
+    const [first, tooBig, round, huge] = list.videos as { id: string }[];
+    // Played: fetched from Telegram once, kept, and served (local storage) through the link the page follows.
+    const link = (await agent.get(`/api/claim-reports/${report.id}/videos/${first.id}/link`).set(headers).expect(200)).body;
+    expect(link).toEqual({ url: `/api/backend/claim-reports/${report.id}/videos/${first.id}/file`, expiresIn: 900 });
+    const played = await agent.get(`/api/claim-reports/${report.id}/videos/${first.id}/file`).set(headers).buffer(true).parse((res, done) => { const parts: Buffer[] = []; res.on('data', (c: Buffer) => parts.push(c)); res.on('end', () => done(null, Buffer.concat(parts))); }).expect(200);
+    expect(played.headers['content-type']).toBe('video/mp4');
+    expect(Buffer.compare(played.body as Buffer, videoBytes)).toBe(0);
+    expect((await db.query(`SELECT "keptAt" IS NOT NULL AS kept FROM claim_report_photos WHERE id = $1`, [first.id]))[0].kept).toBe(true);
+    // Two people playing a new video at once both get it, fetched once.
+    const both = await Promise.all([round, round].map(row => agent.get(`/api/claim-reports/${report.id}/videos/${row.id}/link`).set(headers)));
+    expect(both.map(response => response.status)).toEqual([200, 200]);
+    // Not a photo; one too large plays nothing; one larger than Telegram said is noted when fetched.
+    await agent.get(`/api/claim-reports/${report.id}/photos/${first.id}`).set(headers).expect(404);
+    await agent.get(`/api/claim-reports/${report.id}/videos/${tooBig.id}/link`).set(headers).expect(409);
+    await agent.get(`/api/claim-reports/${report.id}/videos/${huge.id}/link`).set(headers).expect(400);
+    expect((await db.query(`SELECT "notKept" FROM claim_report_photos WHERE id = $1`, [huge.id]))[0].notKept).toBe('TOO_LARGE');
+    // Taken into a claim: the two videos kept become its files, counted as photos for what it needs.
+    const claim = (await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Pallets crushed (fictional)' }).expect(201)).body;
+    const files = await db.query(`SELECT id, "contentType", name, "durationSeconds", "byteSize"::int AS size FROM claim_files WHERE "claimId" = $1 ORDER BY "createdAt", name`, [claim.id]);
+    expect(files.map((file: { contentType: string; name: string; durationSeconds: number | null; size: number }) => [file.contentType, file.name, file.durationSeconds, file.size]))
+      .toEqual([['video/mp4', `Video from ${label}`, 42, videoBytes.length], ['video/mp4', `Video from ${label}`, 9, videoBytes.length]]);
+    const [event] = await db.query(`SELECT metadata FROM claim_events WHERE "claimId" = $1 AND event = 'REPORT_ADDED'`, [claim.id]);
+    expect(event.metadata).toEqual({ report: label, photos: 0, videos: 2, notKept: 2 });
+    const detail = (await agent.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
+    expect(detail.evidence.find((item: { item: string }) => item.item === 'PHOTOS')).toMatchObject({ state: 'HAVE', files: 2 });
+    const claimLink = (await agent.get(`/api/claims/${claim.id}/files/${files[0].id}/link`).set(headers).expect(200)).body;
+    expect(claimLink.url).toBe(`/api/backend/claims/${claim.id}/files/${files[0].id}`);
+    expect((await agent.get(`/api/claims/${claim.id}/files/${files[0].id}`).set(headers).expect(200)).headers['content-type']).toBe('video/mp4');
+  });
+
+  it('marks a video too large only when Telegram says so, and treats only video files as videos', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim the gate hit the trailer', video: video('gone', { file_id: 'vid-gone' }) }); await read();
+    const [report] = await db.query(`SELECT id FROM claim_reports`);
+    const [row] = await db.query(`SELECT id FROM claim_report_photos`);
+    // Telegram won't send it now: the play fails, and it can be tried again later.
+    await agent.get(`/api/claim-reports/${report.id}/videos/${row.id}/link`).set(headers).expect(400);
+    expect((await db.query(`SELECT "notKept" FROM claim_report_photos`))[0].notKept).toBeNull();
+    // A file with no type or name isn't a video.
+    post(driverGroup, { caption: `#R-${String((await db.query(`SELECT number FROM claim_reports`))[0].number).padStart(4, '0')}`, document: { file_id: 'other-1', file_unique_id: 'o-1' } }); await read();
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_photos`))[0].n).toBe(1);
+    // The group hears too large and past 5 apart.
+    expect(filesLine(0, 0, 5, 0, 1)).toBe('5 videos · 1 more not kept');
+    expect(filesLine(1, 0, 1, 1, 0)).toBe('1 photo · 1 video · 1 too large');
+  });
+
+  it('keeps 5 videos in a report when Add to moves a possible claim’s video in', async () => {
+    await helperOn({ askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim five angles', video: video('a1') }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    for (const unique of ['a2', 'a3', 'a4', 'a5']) post(driverGroup, { caption: `#R-${String(report.number).padStart(4, '0')}`, video: video(unique) });
+    await read();
+    post(driverGroup, { caption: 'more damage on the door', video: video('a6') }, riley); await read();
+    const [question] = await db.query(`SELECT id, "botMessageId" FROM claim_questions`);
+    tap(`q:${question.id}:a0`, Number(question.botMessageId), driverGroup, riley); await read();
+    expect(await db.query(`SELECT "notKept", count(*)::int AS n FROM claim_report_photos WHERE "reportId" = $1 GROUP BY "notKept" ORDER BY "notKept" NULLS FIRST`, [report.id]))
+      .toEqual([{ notKept: null, n: 5 }, { notKept: 'TOO_MANY', n: 1 }]);
+  });
+
+  it('notes a sixth video instead of keeping it, and never answers about one in a possible claim', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim six angles', video: video('s1') }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    const tag = `#R-${String(report.number).padStart(4, '0')}`;
+    for (const unique of ['s2', 's3', 's4', 's5', 's6']) post(driverGroup, { caption: tag, video: video(unique) });
+    await read();
+    expect((await db.query(`SELECT "notKept" FROM claim_report_photos ORDER BY "createdAt"`)).map((row: { notKept: string | null }) => row.notKept)).toEqual([null, null, null, null, null, 'TOO_MANY']);
+    sent.length = 0;
+    post(driverGroup, { caption: 'trailer damage, see the video', video: video('k1', { file_size: 60_000_000 }) }); await read();
+    expect(sent).toHaveLength(0);
+    expect((await db.query(`SELECT p."notKept" FROM claim_report_photos p JOIN claim_reports r ON r.id = p."reportId" WHERE r.possible`))[0].notKept).toBe('TOO_LARGE');
+  });
+
   it('keeps the helper’s settings, and an older page that sends none keeps them as they are', async () => {
     const page = (await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body;
     const base = { keywords: ['damage'], keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>' };
@@ -792,8 +895,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version + 1 }).expect(200);
     expect((await db.query(`SELECT "askKind", "askKeyword", "accidentSteps", "photoLists" FROM claim_settings`))[0])
       .toEqual({ askKind: true, askKeyword: false, accidentSteps: 'Call 911 first.', photoLists: { CARGO: ['The damage'], AUTO_LIABILITY: ['Plates'], OWN_EQUIPMENT: [] } });
-    // The migration's rollback refuses while a setting differs from how it started.
-    await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+    // The migration's rollback refuses while a setting differs from how it started (ClaimVideos, with no videos, goes first).
+    await db.undoLastMigration();
+    try { await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back'); } finally { await db.runMigrations(); }
   });
 });
 

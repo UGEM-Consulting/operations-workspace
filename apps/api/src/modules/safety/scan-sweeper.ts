@@ -34,6 +34,8 @@ const OWNER_CONTRACTS = `SELECT id FROM owner_contract_files WHERE id = ANY($1::
 const MC_DOCUMENTS = `SELECT id FROM mc_documents WHERE id = ANY($1::uuid[])`;
 const CLAIM_FILES = `SELECT id FROM claim_files WHERE id = ANY($1::uuid[])`;
 const POLICIES = `SELECT id FROM insurance_policies WHERE id = ANY($1::uuid[])`;
+// Section 54: a report's video fetched into storage, kept while its row says so (a report deleted by Add to moves its rows first).
+const REPORT_VIDEOS = `SELECT id FROM claim_report_photos WHERE id = ANY($1::uuid[]) AND "keptAt" IS NOT NULL`;
 /**
  * Each listed prefix, and which file patterns under it are swept against which rows (both storage layouts). The captured
  * group is the record ID. A file matching no pattern, such as a saved signed copy under drivers/<driver>/signed/, is never touched.
@@ -52,7 +54,8 @@ const SWEPT = [
  { prefix: 'units/', rules: [{ pattern: new RegExp(`^units/${U}/${S}/(${U})\\.pdf$`), kept: UNIT_FILES }] },
  { prefix: 'company-documents/mcs/', rules: [{ pattern: new RegExp(`^company-documents/mcs/${U}/(?:mc-certificate|w9|coi|noa)/(${U})\\.pdf$`), kept: MC_DOCUMENTS }] },
  { prefix: 'insurance/policies/', rules: [{ pattern: new RegExp(`^insurance/policies/(${U})/${U}\\.pdf$`), kept: POLICIES }] },
- { prefix: 'claims/', rules: [{ pattern: new RegExp(`^claims/${U}/(?:photos|files)/(${U})\\.(?:jpg|pdf)$`), kept: CLAIM_FILES }] },
+ { prefix: 'claims/', rules: [{ pattern: new RegExp(`^claims/${U}/(?:photos|files|videos)/(${U})\\.(?:jpg|pdf|mp4|mov)$`), kept: CLAIM_FILES }] },
+ { prefix: 'claim-reports/', rules: [{ pattern: new RegExp(`^claim-reports/videos/(${U})\\.(?:mp4|mov)$`), kept: REPORT_VIDEOS }] },
  { prefix: 'truck-owners/', rules: [{ pattern: new RegExp(`^truck-owners/${U}/contracts/${S}/(${U})\\.pdf$`), kept: OWNER_CONTRACTS }] },
 ] as const;
 

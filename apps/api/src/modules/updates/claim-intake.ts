@@ -1,6 +1,6 @@
 import type { EntityManager } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
-import { MAX_TELEGRAM_PDF_BYTES, type CallbackQuery, type TelegramMessage } from './telegram.client';
+import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, type CallbackQuery, type TelegramMessage, type TelegramVideo } from './telegram.client';
 
 /**
  * Claims from Telegram (Design System section 50 part 5, approved 2026-12-03). The bot reads every message in the groups it
@@ -162,6 +162,15 @@ async function added(q: Q, settings: ClaimSettings, reportId: string, number: nu
 
 /** One group message: keep it as a report, add it to one, ask about it, or drop it. Runs inside the poller's transaction for that update. */
 export async function claimIntake(em: Q, message: TelegramMessage, botUsername: string | null = null): Promise<IntakeResult> {
+ const result = await intake(em, message, botUsername);
+ const video = videoOf(message);
+ if (!video || !tooLarge(message) || !message.message_id) return result;
+ const [joined]: { id: string }[] = await em.query(`SELECT p.id FROM claim_report_photos p JOIN claim_reports r ON r.id = p."reportId" JOIN claim_chats g ON g.id = r."chatId"
+  JOIN claim_report_messages m ON m.id = p."messageId" WHERE g."chatId" = $1 AND m."telegramMessageId" = $2 AND p."fileUniqueId" = $3 AND p."notKept" = 'TOO_LARGE' AND NOT r.possible LIMIT 1`,
+  [String(message.chat.id), message.message_id, video.file.file_unique_id]);
+ return joined ? { ...result, work: [...result.work, { kind: 'reply', text: TOO_LARGE_WORDS(video.file.file_size ?? 0), replyTo: message.message_id }] } : result;
+}
+async function intake(em: Q, message: TelegramMessage, botUsername: string | null): Promise<IntakeResult> {
  const none: IntakeResult = { work: [], alertReportId: null };
  const reply = (text: string): IntakeResult => ({ work: [{ kind: 'reply', text }], alertReportId: null });
  if (message.migrate_to_chat_id) { await moveChat(em, String(message.chat.id), String(message.migrate_to_chat_id)); return none; }
@@ -250,12 +259,13 @@ export async function claimIntake(em: Q, message: TelegramMessage, botUsername: 
 /** The most files one follow-up question holds; more from the same person are dropped like other messages. */
 const MAX_HELD = 20;
 /** A held photo or PDF: only what's needed to add it later (Telegram can't send a message again), never the file itself. */
-type Held = Pick<TelegramMessage, 'message_id' | 'date' | 'caption' | 'media_group_id' | 'photo' | 'document'> & { from?: TelegramMessage['from'] };
+type Held = Pick<TelegramMessage, 'message_id' | 'date' | 'caption' | 'media_group_id' | 'photo' | 'document' | 'video' | 'video_note'> & { from?: TelegramMessage['from'] };
 async function followUp(q: Q, chat: Chat, message: TelegramMessage): Promise<BotWork | null> {
  const fromId = message.from?.id;
- if (!fromId || !message.message_id || message.from?.is_bot) return null;
+ if (!fromId || !message.message_id || message.from?.is_bot || tooLarge(message)) return null;
  const photo = message.photo?.length ? [message.photo[message.photo.length - 1]] : undefined;
- const held: Held = { message_id: message.message_id, date: message.date, caption: message.caption?.slice(0, 1024), media_group_id: message.media_group_id, photo, document: pdfOf(message) ?? undefined,
+ const held: Held = { message_id: message.message_id, date: message.date, caption: message.caption?.slice(0, 1024), media_group_id: message.media_group_id, photo, document: pdfOf(message) ?? (message.document && videoOf(message) ? message.document : undefined),
+  video: message.video, video_note: message.video_note,
   from: { id: fromId, first_name: message.from?.first_name, last_name: message.from?.last_name, username: message.from?.username } };
  // The rest of an album, and more photos from the same person while their question is open, join that question.
  const [open] = await updatedRows<{ id: string }>(q, `UPDATE claim_questions SET held = held || $4::jsonb WHERE id = (SELECT id FROM claim_questions WHERE "chatId" = $1 AND kind = 'FOLLOW_UP'
@@ -335,6 +345,9 @@ export async function claimTap(em: Q, tap: CallbackQuery): Promise<TapResult> {
   WHERE p."reportId" = $1 AND m.id = p."messageId" AND t."reportId" = $2 AND t."telegramMessageId" = m."telegramMessageId"`, [possible.id, target.id]);
  await em.query(`UPDATE claim_report_messages m SET "reportId" = $2, via = 'BUTTON' WHERE m."reportId" = $1 AND NOT EXISTS(SELECT 1 FROM claim_report_messages t WHERE t."reportId" = $2 AND t."telegramMessageId" = m."telegramMessageId")`, [possible.id, target.id]);
  await em.query(`UPDATE claim_report_photos SET "reportId" = $2 WHERE "reportId" = $1`, [possible.id, target.id]);
+ // The report still keeps at most 5 videos: ones past that are noted, as when sent to it.
+ await em.query(`UPDATE claim_report_photos SET "notKept" = 'TOO_MANY' WHERE id IN (SELECT id FROM claim_report_photos WHERE "reportId" = $1 AND "contentType" LIKE 'video/%' AND "notKept" IS NULL
+  ORDER BY "keptAt" IS NULL, "createdAt" OFFSET ${MAX_REPORT_VIDEOS})`, [target.id]);
  await close('ADD', target.id);
  await em.query(`DELETE FROM claim_reports WHERE id = $1`, [possible.id]);
  await em.query(`UPDATE claim_reports SET "lastMessageAt" = now(), version = version + 1 WHERE id = $1`, [target.id]);
@@ -343,7 +356,22 @@ export async function claimTap(em: Q, tap: CallbackQuery): Promise<TapResult> {
 
 /** A PDF sent as a document; other kinds of file are dropped like any other message. */
 const pdfOf = (message: Pick<TelegramMessage, 'document'>) => message.document && (message.document.mime_type === 'application/pdf' || /\.pdf$/i.test(message.document.file_name ?? '')) ? message.document : null;
-const hasFile = (message: Pick<TelegramMessage, 'photo' | 'document'>) => !!message.photo?.length || !!pdfOf(message);
+/** A video (section 54): sent as a video, as a round video message, or as a file of a video type (MP4 or MOV). */
+export function videoOf(message: Pick<TelegramMessage, 'video' | 'video_note' | 'document'>): { file: TelegramVideo; contentType: 'video/mp4' | 'video/quicktime' } | null {
+ const typeOf = (file: TelegramVideo) => file.mime_type === 'video/quicktime' || /\.mov$/i.test(file.file_name ?? '') ? 'video/quicktime' as const
+  : file.mime_type === 'video/mp4' || /\.mp4$/i.test(file.file_name ?? '') ? 'video/mp4' as const : null;
+ if (message.video_note) return { file: message.video_note, contentType: 'video/mp4' };
+ // Telegram's videos are MP4 unless they say otherwise; a file sent as a document is a video only by its type or name.
+ if (message.video) return { file: message.video, contentType: typeOf(message.video) ?? 'video/mp4' };
+ const contentType = message.document ? typeOf(message.document) : null;
+ return message.document && contentType ? { file: message.document, contentType } : null;
+}
+/** A video too large for the bot to fetch, by the size Telegram gives. */
+const tooLarge = (message: Pick<TelegramMessage, 'video' | 'video_note' | 'document'>) => (videoOf(message)?.file.file_size ?? 0) > MAX_TELEGRAM_VIDEO_BYTES;
+/** At most this many videos are kept in one report; more are noted, like one too large. */
+export const MAX_REPORT_VIDEOS = 5;
+export const TOO_LARGE_WORDS = (bytes: number) => `This video is too large for the bot to keep (${Math.ceil(bytes / 1_048_576)} MB; it can keep up to ${MAX_TELEGRAM_VIDEO_BYTES / 1_048_576} MB). Send a shorter one, or send it again as a video, not as a file, so Telegram makes it smaller.`;
+const hasFile = (message: Pick<TelegramMessage, 'photo' | 'document' | 'video' | 'video_note'>) => !!message.photo?.length || !!pdfOf(message) || !!videoOf(message);
 /** How a recorded Telegram username is compared: lower case, without @ or a t.me link. */
 const TELEGRAM_KEY = (value: string) => `regexp_replace(regexp_replace(lower(btrim(${value})), '^(https?://)?((www\\.)?(t|telegram)\\.me/)?@?', ''), '[/?#].*$', '')`;
 /**
@@ -393,6 +421,15 @@ async function addMessage(q: Q, reportId: string, message: TelegramMessage, via:
  // One Telegram says is larger than the workspace can open is left out (the words of the message are kept).
  if (pdf && fits(pdf) && (pdf.file_size === undefined || pdf.file_size <= MAX_TELEGRAM_PDF_BYTES)) await q.query(`INSERT INTO claim_report_photos ("reportId", "messageId", "fileId", "fileUniqueId", "contentType", "fileName") VALUES ($1, $2, $3, $4, 'application/pdf', $5)
   ON CONFLICT ("reportId", "fileUniqueId") DO NOTHING`, [reportId, row.id, pdf.file_id, pdf.file_unique_id, pdf.file_name?.slice(0, 160) || null]);
+ // A video (section 54): kept like a photo up to 20 MB and 5 a report; one larger, or past 5, is noted so the report says so.
+ const video = videoOf(message);
+ if (video && fits(video.file)) {
+  const [{ kept }]: { kept: number }[] = await q.query(`SELECT count(*)::int AS kept FROM claim_report_photos WHERE "reportId" = $1 AND "contentType" LIKE 'video/%' AND "notKept" IS NULL`, [reportId]);
+  const notKept = (video.file.file_size ?? 0) > MAX_TELEGRAM_VIDEO_BYTES ? 'TOO_LARGE' : kept >= MAX_REPORT_VIDEOS ? 'TOO_MANY' : null;
+  await q.query(`INSERT INTO claim_report_photos ("reportId", "messageId", "fileId", "fileUniqueId", "contentType", "fileName", "durationSeconds", "byteSize", "notKept")
+   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT ("reportId", "fileUniqueId") DO NOTHING`,
+   [reportId, row.id, video.file.file_id, video.file.file_unique_id, video.contentType, video.file.file_name?.slice(0, 160) || null, video.file.duration ?? null, video.file.file_size ?? null, notKept]);
+ }
  await q.query(`UPDATE claim_reports SET "lastMessageAt" = now(), version = version + 1 WHERE id = $1`, [reportId]);
 }
 

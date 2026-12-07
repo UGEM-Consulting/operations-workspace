@@ -4,6 +4,10 @@ import { ConfigService } from '@nestjs/config';
 /** A group or private message as the bot reads it. Section 50 reads claim reports from groups: captions, photos, replies and albums. */
 /** The largest PDF from Telegram kept for a claim report: what the BFF can pass so it can be opened (section 50). */
 export const MAX_TELEGRAM_PDF_BYTES = 4_000_000;
+/** Telegram's limit for a file a bot fetches: a larger video is never fetched, and the group is told (section 54). */
+export const MAX_TELEGRAM_VIDEO_BYTES = 20 * 1024 * 1024;
+/** A video sent as a video or as a round video message (section 54). */
+export interface TelegramVideo { file_id: string; file_unique_id: string; duration?: number; mime_type?: string; file_name?: string; file_size?: number }
 export interface TelegramMessage {
  message_id?: number; date?: number; text?: string; caption?: string; media_group_id?: string;
  /** A group upgraded to a supergroup gets a new id: the old chat names the new one, and the new one the old (section 50). */
@@ -13,6 +17,8 @@ export interface TelegramMessage {
  photo?: { file_id: string; file_unique_id: string; width?: number; height?: number; file_size?: number }[];
  /** A file sent as a document; only PDFs are kept for claim reports (section 50). */
  document?: { file_id: string; file_unique_id: string; mime_type?: string; file_name?: string; file_size?: number };
+ /** A video, and a round video message (section 54); a video sent as a file is a document of a video type. */
+ video?: TelegramVideo; video_note?: TelegramVideo;
  reply_to_message?: Omit<TelegramMessage, 'reply_to_message'>;
  /** A service message: someone pinned a message (section 53 notices the bot's own pin). */
  pinned_message?: { message_id?: number };
@@ -91,11 +97,11 @@ export class TelegramClient {
   return found.length > 0;
  }
  /** A photo sent in a claim report (section 50), fetched when the claims manager opens it or adds it to a claim. */
- async downloadFile(fileId: string, maxBytes = 20_000_000): Promise<Buffer> {
+ async downloadFile(fileId: string, maxBytes = MAX_TELEGRAM_VIDEO_BYTES, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Buffer> {
   const file = await this.call<{ file_path?: string; file_size?: number }>('getFile', { file_id: fileId });
   if (!file.file_path || file.file_size === undefined || file.file_size > maxBytes) throw new TelegramError('TOO_LARGE');
   let response: Response;
-  try { response = await fetch(`${this.base}/file/bot${this.token}/${file.file_path}`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'error' }); }
+  try { response = await fetch(`${this.base}/file/bot${this.token}/${file.file_path}`, { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' }); }
   catch (error) { throw new TelegramError(error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK'); }
   if (!response.ok) throw new TelegramError(response.status >= 500 ? 'SERVER' : 'REJECTED');
   try { return Buffer.from(await response.arrayBuffer()); }

@@ -82,6 +82,9 @@ class ClaimsController {
  @Post(':id/evidence') @HttpCode(200) evidence(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: EvidenceDto) { return this.claims.evidence(req.currentUser, id, dto); }
  @Post(':id/link') @HttpCode(200) link(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimLinkDto) { return this.claims.link(req.currentUser, id, dto); }
  @Post(':id/files') @HttpCode(200) addFile(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimFileDto) { return this.claims.addFile(req.currentUser, id, dto); }
+ // Section 54: a link that plays or downloads a claim's video for a few minutes.
+ @Get(':id/files/:fileId/link') fileLink(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string) { return this.claims.fileLink(req.currentUser, id, fileId, false); }
+ @Get(':id/files/:fileId/download-link') fileDownloadLink(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string) { return this.claims.fileLink(req.currentUser, id, fileId, true); }
  @Get(':id/files/:fileId') @FileResponse() async file(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string) { return send(await this.claims.file(req.currentUser, id, fileId)); }
  @Post(':id/files/:fileId/remove') @HttpCode(200) removeFile(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string, @Body() dto: VersionDto) {
   return this.claims.removeFile(req.currentUser, id, fileId, dto.version);
@@ -101,6 +104,10 @@ class ClaimReportsController {
  @Patch('settings') settings(@Req() req: AuthRequest, @Body() dto: ClaimSettingsDto) { return this.reports.updateSettings(req.currentUser, dto); }
  @Get(':id/start') start(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.reports.start(req.currentUser, id); }
  @Get(':id/photos/:photoId') @FileResponse() async photo(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('photoId', ParseUUIDPipe) photoId: string) { return send(await this.reports.photo(req.currentUser, id, photoId)); }
+ // Section 54: a link that plays or downloads a report's video (fetched from Telegram the first time), and the file itself for local storage.
+ @Get(':id/videos/:videoId/link') videoLink(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('videoId', ParseUUIDPipe) videoId: string) { return this.reports.videoLink(req.currentUser, id, videoId, false); }
+ @Get(':id/videos/:videoId/download-link') videoDownloadLink(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('videoId', ParseUUIDPipe) videoId: string) { return this.reports.videoLink(req.currentUser, id, videoId, true); }
+ @Get(':id/videos/:videoId/file') @FileResponse() async videoFile(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('videoId', ParseUUIDPipe) videoId: string) { return send(await this.reports.videoFile(req.currentUser, id, videoId)); }
  @Post(':id/not-a-claim') @HttpCode(200) notAClaim(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NotAClaimDto) { return this.reports.notAClaim(req.currentUser, id, dto); }
  @Post(':id/add') @HttpCode(200) add(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AddToClaimDto) { return this.reports.addToClaim(req.currentUser, id, dto); }
  // Section 53: the kind the group tapped, changed by the claims manager; and Pin again for a group's how-to.
