@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
   managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
+  itTasksSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import { demoResponse } from './router.ts';
@@ -91,6 +92,22 @@ describe('live demo records', () => {
     assert.equal(hidden.testing.hidden, true);
     assert.ok(hidden.clearance.items.filter(item => ['DRUG_TEST', 'CLEARINGHOUSE'].includes(item.key)).every(item => item.hidden));
     assert.equal((await read(`safety/drivers/${other}`, 'SAFETY_MANAGER') as Profile).testing.hidden, undefined);
+  });
+  it('reads every IT, Lists and admin answer with its page’s schema', async () => {
+    const detail: Record<string, [string, z.ZodType]> = { SETUP: ['it/onboarding', itDetailSchema], REMOVAL: ['it/removals', itRemovalSchema], SUSPEND: ['it/leave', itLeaveSchema], RESTORE: ['it/leave', itLeaveSchema],
+      CLOSE_ACCOUNT: ['it/accounts', itAccountRequestSchema], MOVE_ACCOUNTS: ['it/accounts', itAccountRequestSchema], SEAT: ['load-board-requests', seatRequestDetailSchema] };
+    for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST']) {
+      for (const view of ['open', 'setup', 'removal', 'scheduled', 'leave', 'accounts', 'seats', 'finished', 'all']) valid(itTasksSchema, await read(`it/tasks?view=${view}&signIns=1&leave=1&accounts=1&seats=1`, role), `IT tasks ${view} as ${role}`);
+      const all = await read('it/tasks?view=all', role) as { items: { kind: string; id: string }[] };
+      assert.ok(all.items.length >= 6);
+      for (const item of all.items) { const [path, schema] = detail[item.kind]; valid(schema, await read(`${path}/${item.id}`, role), `${item.kind} ${item.id} as ${role}`); }
+      valid(loadBoardAccountsSchema, await read('lists/load-board-accounts', role), 'load board accounts');
+    }
+    const accounts = await read('lists/load-board-accounts') as { items: { id: string }[] };
+    for (const account of accounts.items) valid(loadBoardAccountSchema, await read(`lists/load-board-accounts/${account.id}`), `account ${account.id}`);
+    valid(seatPeopleSchema, await read('load-board-seats/people'), 'seat people');
+    for (const path of ['telegram/groups', 'users', 'settings/security', 'retention', 'retention/due', 'retention/runs']) assert.equal((await demoResponse('GET', path, 'SYSTEM_ADMIN')).status, 200, path);
+    assert.equal((await demoResponse('GET', 'it/tasks', 'DISPATCHER_MANAGER')).status, 403);
   });
   it('answers 404 for what it doesn’t know, and saves nothing on a write', async () => {
     assert.equal((await demoResponse('GET', 'insurance/claims', 'SYSTEM_ADMIN')).status, 404);
