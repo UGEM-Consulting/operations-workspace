@@ -1,5 +1,4 @@
 import type { EntityManager } from 'typeorm';
-import { updatedRows } from '../../common/changed-rows';
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, type CallbackQuery, type TelegramMessage, type TelegramVideo } from './telegram.client';
 
 /**
@@ -176,7 +175,7 @@ export async function claimIntake(em: Q, message: TelegramMessage, botUsername: 
 }
 async function intake(em: Q, message: TelegramMessage, botUsername: string | null): Promise<IntakeResult> {
  const none: IntakeResult = { work: [], alertReportId: null };
- const reply = (text: string): IntakeResult => ({ work: [{ kind: 'reply', text }], alertReportId: null });
+ const reply = (text: string, replyTo?: number): IntakeResult => ({ work: [{ kind: 'reply', text, replyTo }], alertReportId: null });
  if (message.migrate_to_chat_id) { await moveChat(em, String(message.chat.id), String(message.migrate_to_chat_id)); return none; }
  if (message.migrate_from_chat_id) { await moveChat(em, String(message.migrate_from_chat_id), String(message.chat.id)); return none; }
  // In a group with topics Telegram marks every message in a topic as a reply to the topic's first message: that isn't a
@@ -200,7 +199,7 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
  if (toBot) {
   if (toBot.status !== 'WAITING') return reply(['CLAIMED', 'ADDED'].includes(toBot.status)
    ? `${reportNumber(toBot.number)} is already with the claims team. Reply /claim to this message to send it as a new report.`
-   : `${reportNumber(toBot.number)} isn’t open any more. Reply /claim to this message to start a new report.`);
+   : `${reportNumber(toBot.number)} isn’t open any more. Reply /claim to this message to start a new report.`, message.message_id);
   await addMessage(em, toBot.id, message, 'BOT_REPLY');
   return { work: await added(em, settings, toBot.id, toBot.number, message.message_id), alertReportId: null };
  }
@@ -272,10 +271,14 @@ async function followUp(q: Q, chat: Chat, message: TelegramMessage): Promise<Bot
   video: message.video, video_note: message.video_note,
   from: { id: fromId, first_name: message.from?.first_name, last_name: message.from?.last_name, username: message.from?.username } };
  // The rest of an album, and more photos from the same person while their question is open, join that question.
- const [open] = await updatedRows<{ id: string }>(q, `UPDATE claim_questions SET held = held || $4::jsonb WHERE id = (SELECT id FROM claim_questions WHERE "chatId" = $1 AND kind = 'FOLLOW_UP'
-  AND answer IS NULL AND held IS NOT NULL AND "expiresAt" > now() AND ("mediaGroupId" = $2 OR "senderTelegramId" = $3) ORDER BY "createdAt" DESC LIMIT 1 FOR UPDATE)
-  AND jsonb_array_length(held) < ${MAX_HELD} RETURNING id`, [chat.id, message.media_group_id ?? null, fromId, JSON.stringify([held])]);
- if (open) return { kind: 'question', questionId: open.id };
+ const [open]: { id: string; count: number }[] = await q.query(`SELECT id, jsonb_array_length(held) AS count FROM claim_questions WHERE "chatId" = $1 AND kind = 'FOLLOW_UP'
+  AND answer IS NULL AND held IS NOT NULL AND "expiresAt" > now() AND ("mediaGroupId" = $2 OR "senderTelegramId" = $3) ORDER BY "createdAt" DESC LIMIT 1 FOR UPDATE`, [chat.id, message.media_group_id ?? null, fromId]);
+ if (open) {
+  // Full (MAX_HELD files): this one is dropped like any other message, and no second question starts.
+  if (open.count >= MAX_HELD) return null;
+  await q.query(`UPDATE claim_questions SET held = held || $2::jsonb WHERE id = $1`, [open.id, JSON.stringify([held])]);
+  return { kind: 'question', questionId: open.id };
+ }
  // Never a possible claim (nobody was told its number, and its keyword question asks about it already).
  const [report]: { id: string }[] = await q.query(`SELECT r.id FROM claim_reports r WHERE r."chatId" = $1 AND r.status = 'WAITING' AND NOT r.possible AND EXISTS(SELECT 1 FROM claim_report_messages m
   WHERE m."reportId" = r.id AND m."senderTelegramId" = $2 AND m."createdAt" > now() - interval '${FOLLOW_UP_MINUTES} minutes') ORDER BY r."lastMessageAt" DESC LIMIT 1`, [chat.id, fromId]);

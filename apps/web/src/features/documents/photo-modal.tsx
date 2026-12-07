@@ -15,8 +15,14 @@ export interface ViewablePhoto { src: string; title: string; meta?: string; alt:
 
 /** Asks the API for a video's link (a POST: the first one fetches the video from Telegram): { url }, or the API's words for why not. */
 async function videoLink(src: string): Promise<string> {
-  try { return (await mutate<{ url: string }>(src.replace(/^\/api\/backend\//, ''), 'POST')).url; }
-  catch (error) { throw new Error(errorMessage(error, '')); }
+  for (let tries = 0; ; tries++) {
+    let answer: { url?: string; pending?: boolean; retryIn?: number };
+    try { answer = await mutate<{ url?: string; pending?: boolean; retryIn?: number }>(src.replace(/^\/api\/backend\//, ''), 'POST'); }
+    catch (error) { throw new Error(errorMessage(error, '')); }
+    if (typeof answer.url === 'string') return answer.url;
+    if (!answer.pending || tries >= 40) throw new Error('The video is still coming from Telegram. Try again in a moment.');
+    await new Promise(resolve => setTimeout(resolve, Math.min(Math.max(answer.retryIn ?? 3, 1), 10) * 1000));
+  }
 }
 /**
  * Asks for a video's link, then plays it. Shown as soon as the link arrives, with the video's own controls: an iPhone loads

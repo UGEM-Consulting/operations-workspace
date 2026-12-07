@@ -390,6 +390,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await db.query(`UPDATE telegram_poll_state SET "botId" = NULL, "updateOffset" = $1`, [nextUpdate + 1_000_000]);
     updates.length = 0; // The new bot has only its own messages, numbered far below the old bot's position.
     post(driverGroup, { text: '/claim sent to the new bot (fictional)' });
+    conflicts = 1; // The waiting read meets the first look at the oldest update: it tries again instead of failing.
     await read();
     expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(1);
     const [state] = await db.query(`SELECT "botId", "updateOffset" FROM telegram_poll_state`);
@@ -479,6 +480,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // A reply after that adds nothing and says where it went.
     post(driverGroup, { text: 'one more', reply_to_message: { message_id: ask.message_id, chat: driverGroup, from: bot } }); await read();
     expect(sent.at(-1)!.text).toMatch(/is already with the claims team\. Reply \/claim to this message to send it as a new report\.$/);
+    // "This message" is theirs: the bot's words reply to it.
+    expect(sent.at(-1)!.replyTo).toBe(messageId - 1);
   });
 
   it('asks about a keyword message once, and New claim, Add to and Not a claim each do what they say', async () => {
@@ -831,7 +834,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect((await db.query(`SELECT "notKept" FROM claim_report_photos WHERE id = $1`, [huge.id]))[0].notKept).toBe('TOO_LARGE');
     // Taken into a claim: the two videos kept become its files, counted as photos for what it needs.
     const claim = (await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Pallets crushed (fictional)' }).expect(201)).body;
-    const files = await db.query(`SELECT id, "contentType", name, "durationSeconds", "byteSize"::int AS size FROM claim_files WHERE "claimId" = $1 ORDER BY "createdAt", name`, [claim.id]);
+    const files = await db.query(`SELECT id, "contentType", name, "durationSeconds", "byteSize"::int AS size FROM claim_files WHERE "claimId" = $1 ORDER BY "durationSeconds" DESC`, [claim.id]);
     expect(files.map((file: { contentType: string; name: string; durationSeconds: number | null; size: number }) => [file.contentType, file.name, file.durationSeconds, file.size]))
       .toEqual([['video/mp4', `Video from ${label}`, 42, videoBytes.length], ['video/mp4', `Video from ${label}`, 9, videoBytes.length]]);
     const [event] = await db.query(`SELECT metadata FROM claim_events WHERE "claimId" = $1 AND event = 'REPORT_ADDED'`, [claim.id]);
@@ -874,7 +877,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await app.get(ClaimReportsService, { strict: false }).sweepClaimVideos();
     // Telegram's own "too big" marks it too large; a size Telegram didn't give is fetched and checked by what arrived.
     expect((await db.query(`SELECT metadata FROM claim_events WHERE "claimId" = $1 AND event = 'REPORT_VIDEO' ORDER BY "createdAt"`, [claim.id])).map((row: { metadata: unknown }) => row.metadata))
-      .toEqual([{ report: tag.slice(1), kept: true }, { report: tag.slice(1), kept: false, tooLarge: true }, { report: tag.slice(1), kept: true }]);
+      .toEqual([{ report: tag.slice(1), kept: true }, { report: tag.slice(1), kept: false, tooLarge: true, reason: 'TOO_LARGE' }, { report: tag.slice(1), kept: true }]);
     expect((await db.query(`SELECT count(*)::int AS n FROM claim_files WHERE "claimId" = $1 AND "contentType" LIKE 'video/%'`, [claim.id]))[0].n).toBe(2);
     expect((await db.query(`SELECT "notKept" FROM claim_report_photos ORDER BY "createdAt"`)).map((row: { notKept: string | null }) => row.notKept)).toEqual([null, 'TOO_LARGE', null]);
   });
@@ -924,6 +927,50 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Nothing is left for the job.
     await jobs.sweepClaimVideos();
     expect((await db.query(`SELECT count(*)::int AS n FROM claim_files WHERE "claimId" = $1`, [claim.id]))[0].n).toBe(1);
+  });
+
+  it('gives up once on a video storage can’t copy, answers pending while another fetch runs, and keeps 20 slots for photos', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim played before the claim', video: video('s1') }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    const [row] = await db.query(`SELECT id FROM claim_report_photos`);
+    await agent.post(`/api/claim-reports/${report.id}/videos/${row.id}/link`).set(headers).send({}).expect(200);
+    // Its stored copy is gone (storage failing): the claim can't copy it, and the job gives up once, saying so.
+    rmSync(join(storage, 'claim-reports'), { recursive: true, force: true });
+    const claim = (await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Storage failing (fictional)' }).expect(201)).body;
+    const jobs = app.get(ClaimReportsService, { strict: false });
+    await jobs.sweepClaimVideos();
+    await db.query(`UPDATE claim_report_photos SET "fetchTries" = 9`);
+    await jobs.sweepClaimVideos(); await jobs.sweepClaimVideos();
+    expect((await db.query(`SELECT metadata FROM claim_events WHERE "claimId" = $1 AND event = 'REPORT_VIDEO'`, [claim.id])).map((event: { metadata: unknown }) => event.metadata))
+      .toEqual([{ report: `R-${String(report.number).padStart(4, '0')}`, kept: false, tooLarge: false, reason: 'STORAGE' }]);
+    expect((await db.query(`SELECT "notKept", "fetchTries" FROM claim_report_photos`))[0]).toEqual({ notKept: null, fetchTries: 10 });
+    // Another fetch holds the video: after 20 seconds the page hears it's pending, not a failure.
+    post(driverGroup, { caption: '/claim another', video: video('s2') }); await read();
+    const [other] = await db.query(`SELECT p.id, p."reportId" FROM claim_report_photos p WHERE p."fileUniqueId" = 's2'`);
+    await db.query(`UPDATE claim_report_photos SET "fetchingAt" = now() WHERE id = $1`, [other.id]);
+    expect((await agent.post(`/api/claim-reports/${other.reportId}/videos/${other.id}/link`).set(headers).send({}).expect(200)).body).toEqual({ pending: true, retryIn: 3 });
+  });
+
+  it('keeps a full follow-up question at 20 files, and copies 20 photos besides the videos', async () => {
+    await helperOn({ askKeyword: false, askKind: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim lots of photos', photo: photo('p0') }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    post(driverGroup, { photo: photo('p-held') }); await read();
+    await db.query(`UPDATE claim_questions SET held = (SELECT jsonb_agg(x.h) FROM (SELECT q.held->0 AS h FROM claim_questions q, generate_series(1, 20) WHERE q.kind = 'FOLLOW_UP') x) WHERE kind = 'FOLLOW_UP'`);
+    post(driverGroup, { photo: photo('p-more') }); await read();
+    expect(await db.query(`SELECT jsonb_array_length(held) AS n FROM claim_questions`)).toEqual([{ n: 20 }]);
+    // 20 photos and a video: all 20 photos are copied, and the video comes too.
+    await db.query(`UPDATE claim_questions SET answer = 'NO', held = NULL`);
+    const tag = `#R-${String(report.number).padStart(4, '0')}`;
+    for (let n = 1; n < 20; n += 1) post(driverGroup, { caption: tag, photo: photo(`p${n}`) });
+    post(driverGroup, { caption: tag, video: video('v20') }); await read();
+    const claim = (await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Twenty photos (fictional)' }).expect(201)).body;
+    await app.get(ClaimReportsService, { strict: false }).sweepClaimVideos();
+    expect(await db.query(`SELECT "contentType", count(*)::int AS n FROM claim_files WHERE "claimId" = $1 GROUP BY "contentType" ORDER BY "contentType"`, [claim.id]))
+      .toEqual([{ contentType: 'image/jpeg', n: 20 }, { contentType: 'video/mp4', n: 1 }]);
   });
 
   it('keeps 5 videos in a report when Add to moves a possible claim’s video in', async () => {

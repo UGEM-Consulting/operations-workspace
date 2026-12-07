@@ -320,8 +320,16 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   */
  private async foreignPosition(offset: number): Promise<boolean> {
   if (!offset) return false;
-  const [oldest] = await this.telegram.getUpdates(0, 1);
-  return !!oldest && oldest.update_id < offset - FOREIGN_MARGIN;
+  for (let attempt = 0; ; attempt++) {
+   try {
+    const [oldest] = await this.telegram.getUpdates(0, 1);
+    return !!oldest && oldest.update_id < offset - FOREIGN_MARGIN;
+   } catch (error) {
+    // The waiting read is open (section 53): a moment later it has ended or read; a third conflict is a real failure.
+    if (!(error instanceof TelegramError && error.code === 'CONFLICT') || attempt >= 2) throw error;
+    await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+   }
+  }
  }
  /** Applies one bot message inside the caller's transaction and returns the reply to send afterwards, if any. */
  private async handle(em: EntityManager, message: TelegramMessage | undefined, alerts: string[], work: GroupWork[] = []): Promise<Reply | null> {

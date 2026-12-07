@@ -34,14 +34,14 @@ export interface ClaimReport {
   looksLike: { id: string; number: string; occurredOn: string | null; kind: ClaimKind } | null;
 }
 export type ReportKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT' | 'OTHER';
-export interface ReportVideo { id: string; name: string | null; durationSeconds: number | null; byteSize: number | null; notKept: 'TOO_LARGE' | 'TOO_MANY' | null; senderName: string | null; sentAt: string | null }
+export interface ReportVideo { id: string; name: string | null; durationSeconds: number | null; byteSize: number | null; notKept: 'TOO_LARGE' | 'TOO_MANY' | 'FAILED' | null; contentType?: string; senderName: string | null; sentAt: string | null }
 /** The report's photos and kept videos, for one viewer with arrows between them. */
 function reportMedia(report: ClaimReport): ViewablePhoto[] {
   const base = `/api/backend/claim-reports/${report.id}`, videos = (report.videos ?? []).filter(video => !video.notKept);
   return [...report.photos.map((photo, at) => ({ src: `${base}/photos/${photo}`, title: `Photo ${at + 1}`, alt: `Photo ${at + 1} of ${report.numberLabel}` })),
     ...videos.map((video, at) => ({ src: `${base}/videos/${video.id}/link`, title: `Video ${at + 1}`, alt: `Video ${at + 1} of ${report.numberLabel}`,
       meta: [video.senderName && `From ${video.senderName}`, video.durationSeconds != null && videoLength(video.durationSeconds), video.byteSize != null && megabytes(video.byteSize)].filter(Boolean).join(' · ') || undefined,
-      video: { download: `${base}/videos/${video.id}/download-link`, name: video.name ?? 'video.mp4' } }))];
+      video: { download: `${base}/videos/${video.id}/download-link`, name: video.name ?? (video.contentType === 'video/quicktime' ? 'video.mov' : 'video.mp4') } }))];
 }
 /** The kinds as the group sees them (section 53): Accident is an auto liability claim. */
 const REPORT_KINDS: Record<ReportKind, string> = withFallback({ CARGO: 'Cargo', AUTO_LIABILITY: 'Accident', OWN_EQUIPMENT: 'Our truck', OTHER: 'Something else' }, readable);
@@ -115,7 +115,7 @@ function ReportCard({ report, onAdd, onDismiss, onKind }: { report: ClaimReport;
           className="inline-flex size-16 items-center justify-center rounded-md border border-border bg-muted"><ImageIcon aria-hidden="true" className="size-5 text-muted-foreground" /></PhotoButton>)}
         {notKept.map(video => <span key={video.id} title="Not kept" className="inline-flex size-16 items-center justify-center rounded-md border border-dashed border-border text-muted-foreground"><VideoOff aria-hidden="true" className="size-5" /><span className="sr-only">A video not kept</span></span>)}</div>}
       {!!notKept.length && <Alert tone="warning" title={`${notKept.length} ${notKept.length === 1 ? 'video wasn’t' : 'videos weren’t'} kept`}><ul className="space-y-0.5">{notKept.map(video => <li key={video.id}>
-        {video.name ?? 'A video'}{video.byteSize != null ? `, ${megabytes(video.byteSize)}` : ''}{video.senderName ? `, from ${video.senderName}` : ''}{video.sentAt ? <> at <LocalTime iso={video.sentAt} /></> : null}: {video.notKept === 'TOO_LARGE' ? 'too large for the bot to keep (over 20 MB). Ask in the group for a shorter one if you need it.' : 'the report already had 5 videos.'}</li>)}</ul></Alert>}
+        {video.name ?? 'A video'}{video.byteSize != null ? `, ${megabytes(video.byteSize)}` : ''}{video.senderName ? `, from ${video.senderName}` : ''}{video.sentAt ? <> at <LocalTime iso={video.sentAt} /></> : null}: {video.notKept === 'TOO_LARGE' ? 'too large for the bot to keep (over 20 MB). Ask in the group for a shorter one if you need it.' : video.notKept === 'TOO_MANY' ? 'the report already had 5 videos.' : 'Telegram didn’t send it, after several tries.'}</li>)}</ul></Alert>}
       {!!report.pdfs?.length && <div className="flex flex-wrap gap-2">{report.pdfs.map((pdf, index, all) => <ViewDocumentButton key={pdf.id} index={index} variant="outline" label={`View ${pdf.name ?? 'PDF'}`}
         documents={all.map((other, at) => ({ url: `/api/backend/claim-reports/${report.id}/photos/${other.id}`, title: other.name ?? `PDF ${at + 1} of ${report.numberLabel}`, fallbackName: 'report.pdf' }))}>{pdf.name ?? `PDF ${index + 1}`}</ViewDocumentButton>)}</div>}
       {group53 && <p className="text-[13px] text-muted-foreground">In the group: {group53}</p>}
