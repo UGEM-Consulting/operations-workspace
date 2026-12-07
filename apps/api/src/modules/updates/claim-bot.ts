@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
-import { kindCode, readSettings, reportNumber, type BotWork, type ClaimSettings, type ReportKind } from './claim-intake';
+import { kindCode, readSettings, reportNumber, videoOf, type BotWork, type ClaimSettings, type ReportKind } from './claim-intake';
 import { escapeHtml, TelegramClient, TelegramError, type CallbackButton, type OutMessage } from './telegram.client';
 
 /**
@@ -158,7 +158,7 @@ export class ClaimBot {
   if (question.kind === 'FOLLOW_UP') {
    const target = await numberOf(question.addedTo ?? question.reportId), n = target ? reportNumber(target) : 'the report';
    if (question.answer === 'ADD') return { text: `Added to ${n}.` };
-   const held = question.held ?? [], videos = held.filter(item => item.video || item.video_note || /^video\//.test(item.document?.mime_type ?? '')).length;
+   const held = question.held ?? [], videos = held.filter(item => videoOf(item as Parameters<typeof videoOf>[0])).length;
    const photos = held.filter(item => item.photo?.length).length, pdfs = held.length - photos - videos;
    const what = held.length === 1 ? `this ${photos ? 'photo' : videos ? 'video' : 'PDF'}` : `these ${pdfs || (photos && videos) ? plural(held.length, 'file') : videos ? plural(videos, 'video') : plural(photos, 'photo')}`;
    return { text: `Add ${what} to ${n}?`, keyboard: [[{ text: `Add to ${n}`, callback_data: `q:${question.id}:a0` }, { text: 'No', callback_data: `q:${question.id}:x` }]] };

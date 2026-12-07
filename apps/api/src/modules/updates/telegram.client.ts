@@ -84,6 +84,8 @@ export class TelegramClient {
   const description = String((data as { description?: unknown } | null)?.description ?? '');
   throw new TelegramError(response.status === 403 ? 'FORBIDDEN' : response.status === 429 ? 'RATE_LIMITED' : response.status === 409 ? 'CONFLICT' : response.status >= 500 ? 'SERVER'
    : /message is not modified/i.test(description) ? 'NOT_MODIFIED'
+   // A file larger than a bot may fetch (section 54): Telegram refuses getFile with "file is too big".
+   : method === 'getFile' && /file is too big/i.test(description) ? 'TOO_LARGE'
    // Only the claims bot's edits and pins read a deleted message apart; everything else (an announcement taken back) keeps REJECTED.
    : ['editMessageText', 'pinChatMessage'].includes(method) && /message (to \w+ )?not found/i.test(description) ? 'NOT_FOUND' : 'REJECTED');
  }
@@ -99,13 +101,28 @@ export class TelegramClient {
  /** A photo sent in a claim report (section 50), fetched when the claims manager opens it or adds it to a claim. */
  async downloadFile(fileId: string, maxBytes = MAX_TELEGRAM_VIDEO_BYTES, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Buffer> {
   const file = await this.call<{ file_path?: string; file_size?: number }>('getFile', { file_id: fileId });
-  if (!file.file_path || file.file_size === undefined || file.file_size > maxBytes) throw new TelegramError('TOO_LARGE');
+  if (file.file_size !== undefined && file.file_size > maxBytes) throw new TelegramError('TOO_LARGE');
+  if (!file.file_path) throw new TelegramError('REJECTED');
   let response: Response;
   try { response = await fetch(`${this.base}/file/bot${this.token}/${file.file_path}`, { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' }); }
   catch (error) { throw new TelegramError(error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK'); }
   if (!response.ok) throw new TelegramError(response.status >= 500 ? 'SERVER' : 'REJECTED');
-  try { return Buffer.from(await response.arrayBuffer()); }
-  catch (error) { throw new TelegramError(error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK'); }
+  // A size Telegram didn't give is checked as it arrives: never more than the limit is held in memory.
+  if (Number(response.headers.get('content-length') ?? 0) > maxBytes) { await response.body?.cancel().catch(() => undefined); throw new TelegramError('TOO_LARGE'); }
+  const parts: Buffer[] = [];
+  let size = 0;
+  try {
+   const reader = response.body?.getReader();
+   for (let chunk = await reader?.read(); reader && chunk && !chunk.done; chunk = await reader.read()) {
+    size += chunk.value.length;
+    if (size > maxBytes) { await reader.cancel().catch(() => undefined); throw new TelegramError('TOO_LARGE'); }
+    parts.push(Buffer.from(chunk.value));
+   }
+  } catch (error) {
+   if (error instanceof TelegramError) throw error;
+   throw new TelegramError(error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK');
+  }
+  return Buffer.concat(parts);
  }
  /** Plain text, and optionally one button that opens a link (driver reminders), in a group's topic when given. */
  sendMessage(chatId: string, text: string, button?: { text: string; url: string }, threadId?: number) {

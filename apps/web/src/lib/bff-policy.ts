@@ -131,8 +131,9 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && (path === 'claims' || path === 'claims/import/check' || path === 'claims/import/add' || path === 'claims/import/charges/check' || path === 'claims/import/charges/add' ||
       match(`claims/${ID}/(status|notes|payments|payments/${ID}/remove|charge|evidence|link|files|files/${ID}/remove)`, path))) || (method === 'PATCH' && match(`claims/${ID}`, path)) ||
     (method === 'POST' && (path === 'claim-reports/refresh' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/pin`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
-    // Section 54: a link that plays or downloads a video for a few minutes (JSON; the video itself comes from private storage).
-    (method === 'GET' && (match(`claim-reports/${ID}/videos/${ID}/(link|download-link)`, path) || match(`claims/${ID}/files/${ID}/(link|download-link)`, path))) ||
+    // Section 54: a link that plays or downloads a video for a few minutes (JSON; the video itself comes from private storage). A
+    // POST, since the first one fetches the video from Telegram and stores it.
+    (method === 'POST' && (match(`claim-reports/${ID}/videos/${ID}/(link|download-link)`, path) || match(`claims/${ID}/files/${ID}/(link|download-link)`, path))) ||
     (method === 'GET' && isFileEndpoint(path));
 }
 const LIST_QUERY = ['page', 'pageSize', 'status', 'search', 'sort', 'direction'];

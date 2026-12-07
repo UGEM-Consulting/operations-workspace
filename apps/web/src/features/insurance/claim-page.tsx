@@ -35,7 +35,9 @@ function eventTitle(event: ClaimDetail['events'][number]) {
   if (event.event === 'PAYMENT_ADDED' || event.event === 'PAYMENT_REMOVED') return `${EVENT_WORDS[event.event]}: ${payers[m.payer as string] ?? ''} ${dollars(m.amount as number)}`;
   if (event.event === 'CHARGE') return m.decision === 'CHARGE' ? `Driver charged ${dollars(m.amount as number)}` : `Driver: ${chargeDecisions[m.decision as ChargeDecision]}`;
   if (event.event === 'EVIDENCE') return `${evidenceNames[m.item as string] ?? 'Item'} ${m.notNeeded ? 'marked not needed' : 'needed again'}`;
-  if (event.event === 'REPORT_ADDED') return `${m.report ?? 'Report'} from Telegram added${typeof m.videos === 'number' && m.videos > 0 ? ` with ${m.videos} ${m.videos === 1 ? 'video' : 'videos'}` : ''}${typeof m.notKept === 'number' && m.notKept > 0 ? ` (${m.notKept} ${m.notKept === 1 ? 'file' : 'files'} couldn’t be kept)` : ''}`;
+  if (event.event === 'REPORT_ADDED') return `${m.report ?? 'Report'} from Telegram added${typeof m.videos === 'number' && m.videos > 0 ? ` with ${m.videos} ${m.videos === 1 ? 'video' : 'videos'}` : ''}${typeof m.notKept === 'number' && m.notKept > 0 ? ` (${m.notKept} ${m.notKept === 1 ? 'file' : 'files'} couldn’t be kept)` : ''}${typeof m.later === 'number' && m.later > 0 ? `; ${m.later} ${m.later === 1 ? 'video is' : 'videos are'} still coming from Telegram` : ''}`;
+  // Section 54: a video fetched after the claim was saved.
+  if (event.event === 'REPORT_VIDEO') return m.kept ? `Video from ${m.report ?? 'the report'} added` : `Video from ${m.report ?? 'the report'} couldn’t be kept${m.tooLarge ? ': too large for the bot (over 20 MB)' : ': Telegram didn’t send it'}`;
   if (event.event === 'UPDATED' && Array.isArray(m.fields)) return `Details changed: ${(m.fields as string[]).length} ${(m.fields as string[]).length === 1 ? 'field' : 'fields'}`;
   return EVENT_WORDS[event.event] ?? event.event;
 }

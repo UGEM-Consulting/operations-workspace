@@ -163,12 +163,16 @@ async function added(q: Q, settings: ClaimSettings, reportId: string, number: nu
 /** One group message: keep it as a report, add it to one, ask about it, or drop it. Runs inside the poller's transaction for that update. */
 export async function claimIntake(em: Q, message: TelegramMessage, botUsername: string | null = null): Promise<IntakeResult> {
  const result = await intake(em, message, botUsername);
- const video = videoOf(message);
- if (!video || !tooLarge(message) || !message.message_id) return result;
- const [joined]: { id: string }[] = await em.query(`SELECT p.id FROM claim_report_photos p JOIN claim_reports r ON r.id = p."reportId" JOIN claim_chats g ON g.id = r."chatId"
-  JOIN claim_report_messages m ON m.id = p."messageId" WHERE g."chatId" = $1 AND m."telegramMessageId" = $2 AND p."fileUniqueId" = $3 AND p."notKept" = 'TOO_LARGE' AND NOT r.possible LIMIT 1`,
-  [String(message.chat.id), message.message_id, video.file.file_unique_id]);
- return joined ? { ...result, work: [...result.work, { kind: 'reply', text: TOO_LARGE_WORDS(video.file.file_size ?? 0), replyTo: message.message_id }] } : result;
+ const replies: BotWork[] = [];
+ for (const sent of [message, message.reply_to_message]) {
+  const video = sent ? videoOf(sent) : null;
+  if (!sent || !video || !tooLarge(sent) || !sent.message_id || replies.some(work => work.kind === 'reply' && work.replyTo === sent.message_id)) continue;
+  const [joined]: { id: string }[] = await em.query(`SELECT p.id FROM claim_report_photos p JOIN claim_reports r ON r.id = p."reportId" JOIN claim_chats g ON g.id = r."chatId"
+   JOIN claim_report_messages m ON m.id = p."messageId" WHERE g."chatId" = $1 AND m."telegramMessageId" = $2 AND p."fileUniqueId" = $3 AND p."notKept" = 'TOO_LARGE' AND NOT r.possible
+   AND p."createdAt" = now() LIMIT 1`, [String(message.chat.id), sent.message_id, video.file.file_unique_id]);
+  if (joined) replies.push({ kind: 'reply', text: TOO_LARGE_WORDS(video.file.file_size ?? 0), replyTo: sent.message_id });
+ }
+ return replies.length ? { ...result, work: [...result.work, ...replies] } : result;
 }
 async function intake(em: Q, message: TelegramMessage, botUsername: string | null): Promise<IntakeResult> {
  const none: IntakeResult = { work: [], alertReportId: null };
@@ -262,7 +266,7 @@ const MAX_HELD = 20;
 type Held = Pick<TelegramMessage, 'message_id' | 'date' | 'caption' | 'media_group_id' | 'photo' | 'document' | 'video' | 'video_note'> & { from?: TelegramMessage['from'] };
 async function followUp(q: Q, chat: Chat, message: TelegramMessage): Promise<BotWork | null> {
  const fromId = message.from?.id;
- if (!fromId || !message.message_id || message.from?.is_bot || tooLarge(message)) return null;
+ if (!fromId || !message.message_id || message.from?.is_bot) return null;
  const photo = message.photo?.length ? [message.photo[message.photo.length - 1]] : undefined;
  const held: Held = { message_id: message.message_id, date: message.date, caption: message.caption?.slice(0, 1024), media_group_id: message.media_group_id, photo, document: pdfOf(message) ?? (message.document && videoOf(message) ? message.document : undefined),
   video: message.video, video_note: message.video_note,
@@ -319,6 +323,9 @@ export async function claimTap(em: Q, tap: CallbackQuery): Promise<TapResult> {
   if (!target || target.status !== 'WAITING') { await close('NO'); return result(`${target ? reportNumber(target.number) : 'That report'} isn’t open any more.`, [again]); }
   for (const held of question.held ?? []) await addMessage(em, target.id, { ...held, chat: { id: Number(chatId), type: 'supergroup' } }, 'BUTTON');
   await close('ADD', target.id);
+  // A video in it too large to keep is noted on the report, and answered in the group as when sent to it.
+  const large: BotWork[] = (question.held ?? []).filter(held => tooLarge(held) && held.message_id).map(held => ({ kind: 'reply', text: TOO_LARGE_WORDS(videoOf(held)?.file.file_size ?? 0), replyTo: held.message_id }));
+  if (large.length) return result(null, [again, { kind: 'report', reportId: target.id, editOnly: true }, ...large]);
   return result(null, [again, { kind: 'report', reportId: target.id, editOnly: true }]);
  }
  // A keyword question: its possible claim becomes a report, joins an open one, or isn't a claim.

@@ -284,12 +284,13 @@ describe('the claims helper through the BFF (section 53)', () => {
 });
 
 describe('videos in claims through the BFF (section 54)', () => {
-  it('reads a video’s link as JSON, and lets a video type through only on the video file routes', () => {
-    assert.equal(allowedEndpoint('GET', `claim-reports/${ID}/videos/${ID}/link`), true);
-    assert.equal(allowedEndpoint('GET', `claim-reports/${ID}/videos/${ID}/download-link`), true);
-    assert.equal(allowedEndpoint('GET', `claims/${ID}/files/${ID}/link`), true);
-    assert.equal(allowedEndpoint('POST', `claims/${ID}/files/${ID}/link`), false);
-    assert.equal(allowedEndpoint('GET', `claim-reports/${ID}/videos/${ID}/other`), false);
+  it('asks for a video’s link by POST, and lets a video type through only on the video file routes', () => {
+    assert.equal(allowedEndpoint('POST', `claim-reports/${ID}/videos/${ID}/link`), true);
+    assert.equal(allowedEndpoint('POST', `claim-reports/${ID}/videos/${ID}/download-link`), true);
+    assert.equal(allowedEndpoint('POST', `claims/${ID}/files/${ID}/link`), true);
+    // A link starts a fetch from Telegram, so never a GET a page elsewhere could make.
+    assert.equal(allowedEndpoint('GET', `claim-reports/${ID}/videos/${ID}/link`), false);
+    assert.equal(allowedEndpoint('POST', `claim-reports/${ID}/videos/${ID}/other`), false);
     assert.equal(isFileEndpoint(`claim-reports/${ID}/videos/${ID}/file`), true);
     assert.equal(isVideoEndpoint(`claim-reports/${ID}/videos/${ID}/file`), true);
     assert.equal(isVideoEndpoint(`claims/${ID}/files/${ID}`), true);

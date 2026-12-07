@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, Download, RotateCw, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PrivateImage } from '@/components/ui/private-image';
+import { errorMessage, mutate } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
 
 /**
@@ -12,11 +13,10 @@ import { cn } from '@/lib/utils';
  */
 export interface ViewablePhoto { src: string; title: string; meta?: string; alt: string; video?: { download: string; name: string } }
 
-/** Asks the API for a video's link: { url } or the API's words for why not. */
+/** Asks the API for a video's link (a POST: the first one fetches the video from Telegram): { url }, or the API's words for why not. */
 async function videoLink(src: string): Promise<string> {
-  const response = await fetch(src, { cache: 'no-store' }), body = await response.json().catch(() => ({})) as { url?: string; message?: string };
-  if (response.ok && typeof body.url === 'string') return body.url;
-  throw new Error(typeof body.message === 'string' ? body.message : '');
+  try { return (await mutate<{ url: string }>(src.replace(/^\/api\/backend\//, ''), 'POST')).url; }
+  catch (error) { throw new Error(errorMessage(error, '')); }
 }
 /**
  * Asks for a video's link, then plays it. Shown as soon as the link arrives, with the video's own controls: an iPhone loads

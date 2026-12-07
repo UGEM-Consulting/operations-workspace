@@ -119,8 +119,8 @@ export class ClaimsService {
   let created: Awaited<ReturnType<typeof run>>;
   try { created = await this.db.transaction(run); }
   catch (error) { await this.reports.forget(photos, claimId); throw error; }
-  // The bot's message in the group says the claim was opened (section 53).
-  if (dto.reportId) this.reports.bot.refresh([dto.reportId]);
+  // The bot's message in the group says the claim was opened (section 53); its videos not fetched yet follow (section 54).
+  if (dto.reportId) { this.reports.bot.refresh([dto.reportId]); this.reports.kickClaimVideos(); }
   return created;
  }
 
