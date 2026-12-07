@@ -28,6 +28,8 @@ export const POLL_BUDGET_MS = 15000;
 export const MAX_UPDATE_TRIES = 3;
 /** How long an update must keep failing before it is skipped (with MAX_UPDATE_TRIES), so overlapping checks can't skip it in seconds. */
 export const SKIP_AFTER_MS = 5 * 60_000;
+/** How far below the stored position an unread update must be to show the position is another bot's (one batch is 20). */
+export const FOREIGN_MARGIN = 1000;
 /**
  * Whether an update's error is one that passes: the database's connection (08), a serialization failure or deadlock (40001,
  * 40P01), a statement timeout or shutdown (57014, 57P0x), too few resources (53), or the connection dropping on the way. An
@@ -141,10 +143,10 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
     do {
     let state = await runner.manager.findOneBy(TelegramPollState, { id: 1 });
     // The position belongs to one bot. Another bot (the token was replaced) numbers its updates separately, so its read starts
-    // over instead of skipping everything below the old bot's number; the first check after deploy just records the bot.
+    // over instead of skipping everything below the old bot's number.
     const bot = this.telegram.botId;
     if (state && bot && state.botId !== bot) {
-     const changed = state.botId !== null;
+     const changed = state.botId !== null || await this.foreignPosition(Number(state.updateOffset));
      await runner.manager.update(TelegramPollState, { id: 1 }, { botId: bot, ...(changed ? { updateOffset: '0' } : {}) });
      if (changed) this.logger.log('Telegram bot changed: reading its updates from the start');
      state = { ...state, botId: bot, updateOffset: changed ? '0' : state.updateOffset };
@@ -203,6 +205,17 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   if (failure === 'NOT_SAVED' && wait) throw new ServiceUnavailableException('Some Telegram messages couldn’t be saved. They’ll be tried again in a minute.');
   if (failure === 'NOT_SAVED' || failure === 'FAILED') throw new ServiceUnavailableException('Telegram messages couldn’t be checked just now. Try again in a minute.');
   if (failure) throw new ServiceUnavailableException('Telegram could not be reached. Try again in a minute.');
+ }
+ /**
+  * With no bot recorded (the first check after this version deploys, whatever token it runs with), whether the stored position
+  * is another bot's. Telegram keeps unread updates and confirms only those below the offset a check sends, so for the bot the
+  * position was read with nothing unread lies far below it (only the last batch, read but not confirmed yet). The oldest
+  * unread update, asked for with offset 0 (which confirms nothing), far below the position means a new bot's numbers.
+  */
+ private async foreignPosition(offset: number): Promise<boolean> {
+  if (!offset) return false;
+  const [oldest] = await this.telegram.getUpdates(0, 1);
+  return !!oldest && oldest.update_id < offset - FOREIGN_MARGIN;
  }
  /** Applies one bot message inside the caller's transaction and returns the reply to send afterwards, if any. */
  private async handle(em: EntityManager, message: TelegramMessage | undefined, alerts: string[]): Promise<Reply | null> {
