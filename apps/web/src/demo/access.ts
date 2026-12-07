@@ -38,7 +38,7 @@ const NAVIGATION: { key: string; href: string; label: string; section: string | 
 ];
 
 /** The fictional staff account each switcher role signs in as. */
-const STAFF_FOR: Record<string, StaffKey> = { SYSTEM_ADMIN: 'admin', GENERAL_MANAGER: 'gm', DISPATCHER_MANAGER: 'manager', IT_SPECIALIST: 'it', SAFETY_MANAGER: 'safetyDirector', SAFETY_STAFF: 'safetyManager', TEAM_LEAD: 'teamLead' };
+const STAFF_FOR: Record<string, StaffKey> = { SYSTEM_ADMIN: 'admin', GENERAL_MANAGER: 'gm', DISPATCHER_MANAGER: 'manager', IT_SPECIALIST: 'it', SAFETY_MANAGER: 'safetyDirector', SAFETY_STAFF: 'safetyManager', TEAM_LEAD: 'teamLead', INSURANCE_CLAIMS_MANAGER: 'claims' };
 /** The chosen role and its account; the administrator when the cookie is missing or names something else. */
 export const demoRole = (role: string | undefined) => { const choice = demoChoice(role); return { role: choice.role as string, label: choice.label, staff: STAFF_FOR[choice.role] }; };
 
@@ -47,6 +47,6 @@ export function identityFor(role: string | undefined) {
   const chosen = demoRole(role), user = STAFF[chosen.staff];
   const own = NAVIGATION.filter(item => item.roles.includes(chosen.role)).map(({ key, href, label, section }) => ({ key, href, label, section }));
   const navigation = [...own.filter(item => item.section !== 'Account'), ...own.filter(item => item.section === 'Account')];
-  const landingPage = chosen.role === IT ? '/it/tasks' : chosen.role === TL ? '/team' : [SD, SL, SM].includes(chosen.role) ? '/safety/drivers' : '/dashboard';
+  const landingPage = chosen.role === IT ? '/it/tasks' : chosen.role === CLAIMS ? '/insurance/claims' : chosen.role === TL ? '/team' : [SD, SL, SM].includes(chosen.role) ? '/safety/drivers' : '/dashboard';
   return { user: { ...user, status: 'ACTIVE', mfaEnabled: true, mfaMethod: 'TOTP' as const }, navigation, viewAccess: [], landingPage };
 }

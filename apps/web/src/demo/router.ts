@@ -8,6 +8,7 @@ import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboard
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
 import { accountRequest, itDetail, itQueue, itTasks, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
 import { loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, telegramGroups, users } from './admin.ts';
+import { charges, claim, claimGroups, claims, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 
@@ -17,6 +18,7 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data),
 const notFound = () => json({ message: 'Not found' }, 404);
 const MANAGERS = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER'];
 const IT = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST'];
+const CLAIMS = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER'];
 const SAFETY = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'];
 /** Read routes: a path pattern (`:id` is one segment) and who may read it. */
 const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
@@ -82,6 +84,19 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['it/leave/:id', IT, ({ params }) => leaveDetail(params[0])],
   ['it/accounts/:id', IT, ({ params }) => accountRequest(params[0])],
   ['load-board-requests/:id', [...IT, 'DISPATCHER_MANAGER'], ({ params }) => seatRequest(params[0])],
+  // Insurance (phase 4): the claims manager, the GM and administrators.
+  ['claims', CLAIMS, ({ query }) => claims(query)],
+  ['claims/charges', CLAIMS, () => charges()],
+  ['claims/import/options', CLAIMS, () => importOptions()],
+  ['claims/:id', CLAIMS, ({ params }) => claim(params[0])],
+  ['claims/:id/files/:id', CLAIMS, () => placeholderPhoto('Claim photo')],
+  ['insurance/policies', CLAIMS, () => policies()],
+  ['company-documents', CLAIMS, () => companyDocs()],
+  ['company-documents/mcs/:id', CLAIMS, ({ params }) => mcDocuments(params[0])],
+  ['claim-reports', CLAIMS, ({ query }) => reports(query.get('tab') ?? 'WAITING')],
+  ['claim-reports/groups', CLAIMS, () => claimGroups()],
+  ['claim-reports/:id/start', CLAIMS, ({ params }) => reportStart(params[0])],
+  ['claim-reports/:id/photos/:id', CLAIMS, () => placeholderPhoto('Photo from Telegram')],
   // Admin (phase 3).
   ['telegram/groups', ['SYSTEM_ADMIN', 'GENERAL_MANAGER'], () => telegramGroups()],
   ['users', ['SYSTEM_ADMIN'], () => users()],
@@ -96,6 +111,12 @@ function portrait(id: string) {
   const person = PEOPLE.find(item => item.id === id || item.applicationId === id);
   const initials = person ? person.firstName[0] + person.lastName[0] : 'NA', hue = (parseInt(id.slice(-4), 16) * 47) % 360;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="hsl(${hue} 45% 88%)"/><circle cx="200" cy="120" r="62" fill="hsl(${hue} 35% 70%)"/><rect x="110" y="196" width="180" height="104" rx="90" fill="hsl(${hue} 35% 70%)"/><text x="200" y="138" text-anchor="middle" font-family="sans-serif" font-size="48" font-weight="600" fill="hsl(${hue} 40% 25%)">${initials}</text></svg>`;
+  return new Response(svg, { headers: { 'content-type': 'image/svg+xml' } });
+}
+
+/** A placeholder for a photo of damage: a labelled grey card, never a real picture. */
+function placeholderPhoto(label: string) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#d9dde3"/><rect x="120" y="95" width="160" height="110" rx="10" fill="#b5bcc6"/><circle cx="200" cy="150" r="32" fill="#d9dde3"/><text x="200" y="245" text-anchor="middle" font-family="sans-serif" font-size="20" fill="#4b5563">${label} (demo)</text></svg>`;
   return new Response(svg, { headers: { 'content-type': 'image/svg+xml' } });
 }
 

@@ -6,6 +6,7 @@ import { memberRow, promotions } from './dispatch.ts';
 import { reviewQueue, reviewSummary } from './onboarding.ts';
 import { deciding, expiring } from './safety.ts';
 import { openItWork } from './it.ts';
+import { insuranceCounts } from './insurance.ts';
 
 /** GET workspace/counts: what waits for this role, by menu key. */
 export function workspaceCounts(role: string, userId: string) {
@@ -18,6 +19,7 @@ export function workspaceCounts(role: string, userId: string) {
   if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST'].includes(role)) navigation.it = openItWork();
   if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER'].includes(role)) navigation.drivers = deciding();
   if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_STAFF'].includes(role)) { const due = expiring(); navigation.expiring = due.items.length + (due.scans?.length ?? 0) + (due.units?.items.length ?? 0); }
+  if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER'].includes(role)) Object.assign(navigation, insuranceCounts());
   if (role === 'TEAM_LEAD') navigation.teamdrivers = DRIVERS.filter(driver => !driver.dispatcherId && !driver.onHold).length;
   return { navigation, unreadNotifications: ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER'].includes(role) ? notifications().unread : null };
 }

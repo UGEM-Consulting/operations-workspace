@@ -109,8 +109,20 @@ describe('live demo records', () => {
     for (const path of ['telegram/groups', 'users', 'settings/security', 'retention', 'retention/due', 'retention/runs']) assert.equal((await demoResponse('GET', path, 'SYSTEM_ADMIN')).status, 200, path);
     assert.equal((await demoResponse('GET', 'it/tasks', 'DISPATCHER_MANAGER')).status, 403);
   });
+  // Insurance pages read their answers without a zod schema; the records are typed with the pages' own types (typecheck).
+  it('answers every Insurance page for the claims roles only', async () => {
+    for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER']) {
+      const list = await read('claims?status=ALL', role) as { items: { id: string }[]; counts: Record<string, number> };
+      assert.ok(list.items.length >= 5);
+      for (const item of list.items) assert.equal((await read(`claims/${item.id}`, role) as { claim: { id: string } }).claim.id, item.id);
+      const docs = await read('company-documents', role) as { items: { id: string }[] };
+      for (const mc of docs.items) await read(`company-documents/mcs/${mc.id}`, role);
+      for (const path of ['claims/charges', 'claims/import/options', 'insurance/policies', 'claim-reports?tab=WAITING', 'claim-reports?tab=DONE', 'claim-reports/groups']) await read(path, role);
+    }
+    for (const role of ['DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'IT_SPECIALIST']) assert.equal((await demoResponse('GET', 'claims', role)).status, 403, role);
+  });
   it('answers 404 for what it doesn’t know, and saves nothing on a write', async () => {
-    assert.equal((await demoResponse('GET', 'insurance/claims', 'SYSTEM_ADMIN')).status, 404);
+    assert.equal((await demoResponse('GET', 'insurance/nothing-here', 'SYSTEM_ADMIN')).status, 404);
     assert.equal((await demoResponse('GET', `dispatch/members/${uid(5, 999)}`, 'SYSTEM_ADMIN')).status, 404);
     const write = await demoResponse('POST', `dispatch/members/${PEOPLE[0].id}/start-date`, 'SYSTEM_ADMIN', JSON.stringify({ version: 3 }));
     assert.equal(((await write.json()) as { version: number }).version, 4);

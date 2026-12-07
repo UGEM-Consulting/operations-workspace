@@ -50,7 +50,6 @@ export function users(): (StaffUser & { memberId: string | null; mustChangePassw
     { id: uid(3, 9), firstName: 'Devon', lastName: 'Park', email: 'devon.park@example.test', role: 'SAFETY_STAFF' },
     { id: uid(3, 10), firstName: 'Jesse', lastName: 'Ward', email: 'jesse.ward@example.test', role: 'SAFETY_LEAD' },
     { id: uid(3, 11), firstName: 'Lee', lastName: 'Carter', email: 'lee.carter@example.test', role: 'VIEWER' },
-    { id: uid(3, 12), firstName: 'Drew', lastName: 'Sutton', email: 'drew.sutton@example.test', role: 'INSURANCE_CLAIMS_MANAGER' },
   ];
   return [...Object.values(STAFF), ...extra].map(user => ({ ...user, status: user.id === uid(3, 11) ? 'INACTIVE' : 'ACTIVE', mfaEnabled: true, mfaMethod: user.role === 'SYSTEM_ADMIN' ? 'TOTP' as const : 'EMAIL' as const,
     memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [] }));
