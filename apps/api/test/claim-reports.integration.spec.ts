@@ -336,15 +336,22 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     finally { await holder.query('SELECT pg_advisory_unlock(42002031)'); await holder.release(); }
   }, 60000);
 
-  it('records the bot running at deploy with the position it read, so a later swap is noticed', async () => {
+  it('finds out by itself when the token was replaced before this version, with no bot recorded yet', async () => {
+    // Production on Dec 4, 2026: the new bot's token went live on the older version, so the stored position is the old bot's
+    // and nothing says so. The migration leaves the bot unrecorded; the first check sees an unread update far below the
+    // position and starts over, instead of skipping the new bot's messages.
     expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('TelegramPollBot1793470000000');
-    const before = process.env.TELEGRAM_BOT_TOKEN;
-    try {
-      await db.undoLastMigration();
-      process.env.TELEGRAM_BOT_TOKEN = botToken; // The migration reads only the number before the colon.
-      await db.runMigrations();
-      expect(await db.query(`SELECT "botId" FROM telegram_poll_state`)).toEqual([{ botId: botToken.split(':')[0] }]);
-    } finally { if (before === undefined) delete process.env.TELEGRAM_BOT_TOKEN; else process.env.TELEGRAM_BOT_TOKEN = before; }
+    await db.undoLastMigration(); await db.runMigrations();
+    expect(await db.query(`SELECT "botId" FROM telegram_poll_state`)).toEqual([{ botId: null }]);
+    added(driverGroup); await read();
+    await db.query(`UPDATE telegram_poll_state SET "botId" = NULL, "updateOffset" = $1`, [nextUpdate + 1_000_000]);
+    updates.length = 0; // The new bot has only its own messages, numbered far below the old bot's position.
+    post(driverGroup, { text: '/claim sent to the new bot (fictional)' });
+    await read();
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(1);
+    const [state] = await db.query(`SELECT "botId", "updateOffset" FROM telegram_poll_state`);
+    expect(state.botId).toBe(botToken.split(':')[0]);
+    expect(Number(state.updateOffset)).toBe(nextUpdate);
   });
 
   it('reads a new bot from the start after the token is replaced, and keeps the position of the same bot', async () => {
