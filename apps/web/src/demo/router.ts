@@ -2,18 +2,24 @@
 // the API, as the chosen role. Reads answer from fictional records; writes answer success and save nothing. A path it
 // doesn't know answers 404, so its page shows the usual empty or older-API state. Only bundled with DEMO_MODE=1 on a
 // development server: every other build replaces this file with disabled.ts (next.config.ts).
-import type { ItQueue } from '@/features/it/types';
 import { demoRole, identityFor } from './access.ts';
-import { dispatchDrivers, dispatchSummary, driverOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, staffUsers, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
+import { dispatchDrivers, dispatchSummary, driverOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
-import { JOB_TITLES, MCS, PEOPLE, STAFF, at, fullName, uid } from './world.ts';
+import { accountRequest, itDetail, itQueue, itTasks, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
+import { loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, telegramGroups, users } from './admin.ts';
+import { charges, claim, claimGroups, claims, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
+import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
+import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 
 interface Ask { role: string; userId: string; query: URLSearchParams; params: string[]; body: Record<string, unknown> }
 type Handler = (ask: Ask) => unknown;
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 const notFound = () => json({ message: 'Not found' }, 404);
 const MANAGERS = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER'];
+const IT = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST'];
+const CLAIMS = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER'];
+const SAFETY = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'];
 /** Read routes: a path pattern (`:id` is one segment) and who may read it. */
 const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['auth/me', null, ({ role }) => identityFor(role)],
@@ -29,11 +35,11 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['onboarding/review-queue', MANAGERS, ({ query, role, userId }) => reviewQueue(query, role, userId)],
   ['onboarding/invitations', MANAGERS, ({ role, userId }) => invitations(role, userId)],
   ['onboarding/applications/:id', MANAGERS, ({ params, role, userId }) => reviewDetail(params[0], role, userId)],
-  ['users', ['SYSTEM_ADMIN'], () => staffUsers()],
   ['lists/mcs', [...MANAGERS, 'IT_SPECIALIST'], () => ({ items: MCS.map(mc => ({ id: mc.id, name: mc.name, mcNumber: mc.number, dotNumber: mc.dot, archived: false, accountsOnly: false, version: 1, usage: PEOPLE.filter(item => item.mc?.id === mc.id && item.status !== 'LEFT').length })), counts: { active: MCS.length, archived: 0 } })],
   ['lists/job-titles', [...MANAGERS, 'IT_SPECIALIST'], () => ({ items: JOB_TITLES.map(title => ({ ...title, archived: false, version: 1, usage: PEOPLE.filter(item => item.jobTitle?.id === title.id && item.status !== 'LEFT').length })), counts: { active: JOB_TITLES.length, archived: 0 } })],
-  ['lists/load-board-accounts', [...MANAGERS, 'IT_SPECIALIST'], () => ({ items: LOAD_BOARD_ACCOUNTS.map(account => ({ ...account, placeholder: false, archived: false, version: 1, mcId: MCS.find(mc => mc.name === account.mc)?.id ?? null, companyName: null, accountsOnly: false })),
-    counts: { active: LOAD_BOARD_ACCOUNTS.length, archived: 0 }, mcs: MCS.map(mc => ({ id: mc.id, name: mc.name, archived: false })) })],
+  ['lists/load-board-accounts', [...MANAGERS, 'IT_SPECIALIST'], () => loadBoardAccounts()],
+  ['lists/load-board-accounts/:id', [...MANAGERS, 'IT_SPECIALIST'], ({ params }) => loadBoardAccount(params[0])],
+  ['load-board-seats/people', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], () => seatPeople()],
   ['dispatch/summary', MANAGERS, () => dispatchSummary()],
   ['dispatch/teams', MANAGERS, () => teamList()],
   ['dispatch/teams/:id', MANAGERS, ({ params }) => teamDetail(params[0])],
@@ -56,11 +62,48 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['onboarding/applications/:id/photos/:id', MANAGERS, ({ params }) => portrait(params[0])],
   ['dispatch/members/:id/photos/:id', MANAGERS, ({ params }) => portrait(params[0])],
   ['member-photos/:id/:id', null, ({ params }) => portrait(params[0])],
-  // Safety comes in phase 2: its landing page opens empty instead of failing.
-  ['safety/drivers', ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'], () => ({ items: [] })],
-  ['safety/people', ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'], () => ({ leads: [], staff: [] })],
-  // The dashboard's IT row (IT tasks themselves come in a later phase).
-  ['it/onboarding', ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST'], ({ query }) => itQueue(query.get('status') ?? '')],
+  // Safety (phase 2): every Safety role and administrators read; results follow the driver's Safety Manager rule.
+  ['safety/people', SAFETY, () => safetyPeople()],
+  ['safety/drivers', SAFETY, () => driverList()],
+  ['safety/drivers/existing/options', SAFETY, () => existingDriverOptions()],
+  ['safety/drivers/:id', SAFETY, ({ params, role, userId }) => driverProfile(params[0], role, userId)],
+  ['safety/expiring', SAFETY, () => expiring()],
+  ['safety/due', SAFETY, ({ role, userId }) => due(role, userId)],
+  ['safety/units', SAFETY, () => unitList()],
+  ['safety/units/permits', SAFETY, () => permitsYear()],
+  ['safety/units/:id', SAFETY, ({ params }) => unitDetail(params[0])],
+  ['safety/owners', SAFETY, () => ownerList()],
+  ['safety/owners/:id', SAFETY, ({ params }) => ownerDetail(params[0])],
+  ['safety/consents', SAFETY, ({ role }) => consents(role)],
+  // IT (phase 3): IT specialists and administrators work these; the GM reads them.
+  ['it/onboarding', IT, ({ query }) => itQueue(query.get('status') ?? '')],
+  ['it/tasks', IT, ({ query }) => itTasks(query)],
+  ['it/onboarding/:id', IT, ({ params }) => itDetail(params[0])],
+  ['it/onboarding/:id/photo', IT, ({ params }) => portrait(setupPerson(params[0]) ?? params[0])],
+  ['it/removals/:id', IT, ({ params }) => removalDetail(params[0])],
+  ['it/leave/:id', IT, ({ params }) => leaveDetail(params[0])],
+  ['it/accounts/:id', IT, ({ params }) => accountRequest(params[0])],
+  ['load-board-requests/:id', [...IT, 'DISPATCHER_MANAGER'], ({ params }) => seatRequest(params[0])],
+  // Insurance (phase 4): the claims manager, the GM and administrators.
+  ['claims', CLAIMS, ({ query }) => claims(query)],
+  ['claims/charges', CLAIMS, () => charges()],
+  ['claims/import/options', CLAIMS, () => importOptions()],
+  ['claims/:id', CLAIMS, ({ params }) => claim(params[0])],
+  ['claims/:id/files/:id', CLAIMS, () => placeholderPhoto('Claim photo')],
+  ['insurance/policies', CLAIMS, () => policies()],
+  ['company-documents', CLAIMS, () => companyDocs()],
+  ['company-documents/mcs/:id', CLAIMS, ({ params }) => mcDocuments(params[0])],
+  ['claim-reports', CLAIMS, ({ query }) => reports(query.get('tab') ?? 'WAITING')],
+  ['claim-reports/groups', CLAIMS, () => claimGroups()],
+  ['claim-reports/:id/start', CLAIMS, ({ params }) => reportStart(params[0])],
+  ['claim-reports/:id/photos/:id', CLAIMS, () => placeholderPhoto('Photo from Telegram')],
+  // Admin (phase 3).
+  ['telegram/groups', ['SYSTEM_ADMIN', 'GENERAL_MANAGER'], () => telegramGroups()],
+  ['users', ['SYSTEM_ADMIN'], () => users()],
+  ['settings/security', ['SYSTEM_ADMIN'], () => securitySettings()],
+  ['retention', ['SYSTEM_ADMIN'], () => retention()],
+  ['retention/due', ['SYSTEM_ADMIN'], () => retentionDue()],
+  ['retention/runs', ['SYSTEM_ADMIN'], () => retentionRuns()],
 ];
 
 /** A placeholder photo: initials on a tinted square, as an SVG. */
@@ -71,13 +114,10 @@ function portrait(id: string) {
   return new Response(svg, { headers: { 'content-type': 'image/svg+xml' } });
 }
 
-function itQueue(status: string): ItQueue {
-  const nina = PEOPLE.find(item => item.id === uid(5, 6))!;
-  const items = status === 'IN_PROGRESS' ? [{ id: uid(14, 6), applicationId: nina.applicationId!, purpose: 'DISPATCHER' as const, version: 4, status: 'IN_PROGRESS' as const, assignedRingCentralPhoneNumber: null, companyEmail: null,
-    workPhoneVerifiedAt: null, completedAt: null, updatedAt: at(-1),
-    profile: { legalFirstName: 'Nina', legalLastName: 'Okafor', preferredAmericanFirstName: 'Nina', preferredAmericanLastName: 'Okafor', proposedDisplayName: fullName(nina), personalPhoneNumber: nina.personalPhone, workPhoneNumber: null,
-      personalEmail: nina.personalEmail, mcName: 'Northwind Freight', teamLead: 'Priya Shah', jobTitle: 'Dispatcher' } }] : [];
-  return { items, total: status === 'COMPLETED' ? 11 : items.length, page: 1, pageCount: 1, pageSize: 5 };
+/** A placeholder for a photo of damage: a labelled grey card, never a real picture. */
+function placeholderPhoto(label: string) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#d9dde3"/><rect x="120" y="95" width="160" height="110" rx="10" fill="#b5bcc6"/><circle cx="200" cy="150" r="32" fill="#d9dde3"/><text x="200" y="245" text-anchor="middle" font-family="sans-serif" font-size="20" fill="#4b5563">${label} (demo)</text></svg>`;
+  return new Response(svg, { headers: { 'content-type': 'image/svg+xml' } });
 }
 
 function match(pattern: string, path: string): string[] | null {

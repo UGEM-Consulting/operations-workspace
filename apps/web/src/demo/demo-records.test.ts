@@ -4,10 +4,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
-  managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema } from '../lib/api-schemas.ts';
+  managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
+  itTasksSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema,
+  consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import { demoResponse } from './router.ts';
-import { PEOPLE, TEAMS, uid } from './world.ts';
+import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
 
 async function read(path: string, role = 'SYSTEM_ADMIN') {
   const response = await demoResponse('GET', path, role);
@@ -63,15 +65,72 @@ describe('live demo records', () => {
     valid(announcementOptionsSchema, await read('announcements/options'), 'announcement options');
     for (const item of announcements.items) valid(announcementDetailSchema, await read(`announcements/${item.id}`), `announcement ${item.id}`);
   });
+  it('reads every Safety answer with its page’s schema, as every Safety role', async () => {
+    for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_STAFF']) {
+      const drivers = await read('safety/drivers', role) as { items: { id: string }[] };
+      valid(driverListSchema, drivers, `drivers as ${role}`);
+      valid(safetyPeopleSchema, await read('safety/people', role), 'Safety people');
+      for (const driver of drivers.items) valid(driverProfileSchema, await read(`safety/drivers/${driver.id}`, role), `driver ${driver.id} as ${role}`);
+      valid(expiringSchema, await read('safety/expiring', role), 'expiring documents');
+      valid(dueReviewsSchema, await read('safety/due', role), 'due reviews');
+      valid(consentListSchema, await read('safety/consents', role), 'forms and letters');
+    }
+    const units = await read('safety/units') as { items: { id: string }[] };
+    valid(unitListSchema, units, 'units');
+    for (const unit of units.items) valid(unitDetailSchema, await read(`safety/units/${unit.id}`), `unit ${unit.id}`);
+    const owners = await read('safety/owners') as { items: { id: string }[] };
+    valid(ownerListSchema, owners, 'truck owners');
+    for (const owner of owners.items) valid(ownerDetailSchema, await read(`safety/owners/${owner.id}`), `owner ${owner.id}`);
+    valid(permitsYearSchema, await read('safety/units/permits'), 'permits');
+    valid(existingDriverOptionsSchema, await read('safety/drivers/existing/options'), 'existing driver options');
+  });
+  it('shows test results only to the Safety Director, administrators, the GM and the driver’s own Safety Manager', async () => {
+    const own = DRIVERS[0].id, other = DRIVERS[2].id;
+    type Profile = { testing: { hidden?: boolean }; clearance: { items: { key: string; hidden?: boolean }[] } };
+    assert.equal((await read(`safety/drivers/${own}`, 'SAFETY_STAFF') as Profile).testing.hidden, undefined);
+    const hidden = await read(`safety/drivers/${other}`, 'SAFETY_STAFF') as Profile;
+    assert.equal(hidden.testing.hidden, true);
+    assert.ok(hidden.clearance.items.filter(item => ['DRUG_TEST', 'CLEARINGHOUSE'].includes(item.key)).every(item => item.hidden));
+    assert.equal((await read(`safety/drivers/${other}`, 'SAFETY_MANAGER') as Profile).testing.hidden, undefined);
+  });
+  it('reads every IT, Lists and admin answer with its page’s schema', async () => {
+    const detail: Record<string, [string, z.ZodType]> = { SETUP: ['it/onboarding', itDetailSchema], REMOVAL: ['it/removals', itRemovalSchema], SUSPEND: ['it/leave', itLeaveSchema], RESTORE: ['it/leave', itLeaveSchema],
+      CLOSE_ACCOUNT: ['it/accounts', itAccountRequestSchema], MOVE_ACCOUNTS: ['it/accounts', itAccountRequestSchema], SEAT: ['load-board-requests', seatRequestDetailSchema] };
+    for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST']) {
+      for (const view of ['open', 'setup', 'removal', 'scheduled', 'leave', 'accounts', 'seats', 'finished', 'all']) valid(itTasksSchema, await read(`it/tasks?view=${view}&signIns=1&leave=1&accounts=1&seats=1`, role), `IT tasks ${view} as ${role}`);
+      const all = await read('it/tasks?view=all', role) as { items: { kind: string; id: string }[] };
+      assert.ok(all.items.length >= 6);
+      for (const item of all.items) { const [path, schema] = detail[item.kind]; valid(schema, await read(`${path}/${item.id}`, role), `${item.kind} ${item.id} as ${role}`); }
+      valid(loadBoardAccountsSchema, await read('lists/load-board-accounts', role), 'load board accounts');
+    }
+    const accounts = await read('lists/load-board-accounts') as { items: { id: string }[] };
+    for (const account of accounts.items) valid(loadBoardAccountSchema, await read(`lists/load-board-accounts/${account.id}`), `account ${account.id}`);
+    valid(seatPeopleSchema, await read('load-board-seats/people'), 'seat people');
+    for (const path of ['telegram/groups', 'users', 'settings/security', 'retention', 'retention/due', 'retention/runs']) assert.equal((await demoResponse('GET', path, 'SYSTEM_ADMIN')).status, 200, path);
+    assert.equal((await demoResponse('GET', 'it/tasks', 'DISPATCHER_MANAGER')).status, 403);
+  });
+  // Insurance pages read their answers without a zod schema; the records are typed with the pages' own types (typecheck).
+  it('answers every Insurance page for the claims roles only', async () => {
+    for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER']) {
+      const list = await read('claims?status=ALL', role) as { items: { id: string }[]; counts: Record<string, number> };
+      assert.ok(list.items.length >= 5);
+      for (const item of list.items) assert.equal((await read(`claims/${item.id}`, role) as { claim: { id: string } }).claim.id, item.id);
+      const docs = await read('company-documents', role) as { items: { id: string }[] };
+      for (const mc of docs.items) await read(`company-documents/mcs/${mc.id}`, role);
+      for (const path of ['claims/charges', 'claims/import/options', 'insurance/policies', 'claim-reports?tab=WAITING', 'claim-reports?tab=DONE', 'claim-reports/groups']) await read(path, role);
+    }
+    for (const role of ['DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'IT_SPECIALIST']) assert.equal((await demoResponse('GET', 'claims', role)).status, 403, role);
+  });
   it('answers 404 for what it doesn’t know, and saves nothing on a write', async () => {
-    assert.equal((await demoResponse('GET', 'insurance/claims', 'SYSTEM_ADMIN')).status, 404);
+    assert.equal((await demoResponse('GET', 'insurance/nothing-here', 'SYSTEM_ADMIN')).status, 404);
     assert.equal((await demoResponse('GET', `dispatch/members/${uid(5, 999)}`, 'SYSTEM_ADMIN')).status, 404);
     const write = await demoResponse('POST', `dispatch/members/${PEOPLE[0].id}/start-date`, 'SYSTEM_ADMIN', JSON.stringify({ version: 3 }));
     assert.equal(((await write.json()) as { version: number }).version, 4);
     assert.equal((await read(`dispatch/members/${PEOPLE[0].id}`) as { version: number }).version, 3);
   });
   it('holds fictional contact details only', async () => {
-    const text = JSON.stringify([await read('dispatch/members'), await read('onboarding/invitations'), ...await Promise.all(PEOPLE.map(person => read(`dispatch/members/${person.id}`)))]);
+    const drivers = (await read('safety/drivers') as { items: { id: string }[] }).items;
+    const text = JSON.stringify([await read('dispatch/members'), await read('onboarding/invitations'), await read('safety/owners'), ...await Promise.all([...PEOPLE.map(person => read(`dispatch/members/${person.id}`)), ...drivers.map(driver => read(`safety/drivers/${driver.id}`))])]);
     for (const email of text.match(/[\w.+-]+@[\w.-]+/g) ?? []) assert.match(email, /\.example\.test$|@example\.test$/, email);
     for (const phone of text.match(/\+1\d{10}/g) ?? []) assert.match(phone, /^\+1\d{3}5550\d{3}$/, phone);
   });
