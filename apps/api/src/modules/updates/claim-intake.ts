@@ -194,8 +194,8 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
   && !(chat.pinFailedAt && Date.now() - new Date(chat.pinFailedAt).getTime() < PIN_RETRY_HOURS * 3_600_000) ? [{ kind: 'pin', chatId: chat.id }] : [];
  const withPin = (result: IntakeResult): IntakeResult => pinWork.length ? { ...result, work: [...pinWork, ...result.work] } : result;
  // A reply to the bot's own report message adds to that report (section 53): no number to remember.
- const toBot = !command && !tagged && reference === null && chat.enabled && message.reply_to_message?.from?.is_bot && !!botUsername && message.reply_to_message.from.username?.toLowerCase() === botUsername.toLowerCase()
-  ? (await em.query(`SELECT id, number, status FROM claim_reports WHERE "chatId" = $1 AND "botMessageId" = $2 FOR UPDATE`, [chat.id, message.reply_to_message.message_id ?? 0]) as { id: string; number: number; status: string }[])[0] ?? null : null;
+ const toBotMessage = !command && !tagged && reference === null && chat.enabled && message.reply_to_message?.from?.is_bot && !!botUsername && message.reply_to_message.from.username?.toLowerCase() === botUsername.toLowerCase();
+ const toBot = toBotMessage ? await repliedReport(em, chat.id, message.reply_to_message?.message_id ?? 0) : null;
  if (toBot) {
   if (toBot.status !== 'WAITING') return reply(['CLAIMED', 'ADDED'].includes(toBot.status)
    ? `${reportNumber(toBot.number)} is already with the claims team. Reply /claim to this message to send it as a new report.`
@@ -261,6 +261,18 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
 
 /** The most files one follow-up question holds; more from the same person are dropped like other messages. */
 const MAX_HELD = 20;
+/**
+ * The report a reply to the bot is about: its own report message, or (since the staging test, Dec 7, 2026) one of its other
+ * messages about a report the group knows: a question about photos sent soon after, or a keyword question answered Add to.
+ * A possible claim's number is never shown, so a reply to a keyword question about one is left alone.
+ */
+async function repliedReport(q: Q, chatId: string, messageId: number) {
+ const [own]: { id: string; number: number; status: string }[] = await q.query(`SELECT id, number, status FROM claim_reports WHERE "chatId" = $1 AND "botMessageId" = $2 FOR UPDATE`, [chatId, messageId]);
+ if (own) return own;
+ const [asked]: { id: string; number: number; status: string }[] = await q.query(`SELECT r.id, r.number, r.status FROM claim_questions x JOIN claim_reports r ON r.id = COALESCE(x."addedTo", x."reportId")
+  WHERE x."chatId" = $1 AND x."botMessageId" = $2 AND (x.kind = 'FOLLOW_UP' OR x.answer = 'ADD') AND NOT r.possible LIMIT 1 FOR UPDATE OF r`, [chatId, messageId]);
+ return asked ?? null;
+}
 /** A held photo or PDF: only what's needed to add it later (Telegram can't send a message again), never the file itself. */
 type Held = Pick<TelegramMessage, 'message_id' | 'date' | 'caption' | 'media_group_id' | 'photo' | 'document' | 'video' | 'video_note'> & { from?: TelegramMessage['from'] };
 async function followUp(q: Q, chat: Chat, message: TelegramMessage): Promise<BotWork | null> {
