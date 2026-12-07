@@ -4,10 +4,13 @@ import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, Update
 // VIEWER: View only (section 39), someone with no department job here who reads the departments staff_view_access gives them.
 export enum Role { SYSTEM_ADMIN = 'SYSTEM_ADMIN', DISPATCHER_MANAGER = 'DISPATCHER_MANAGER', IT_SPECIALIST = 'IT_SPECIALIST', TEAM_LEAD = 'TEAM_LEAD',
   SAFETY_MANAGER = 'SAFETY_MANAGER', SAFETY_LEAD = 'SAFETY_LEAD', SAFETY_STAFF = 'SAFETY_STAFF', VIEWER = 'VIEWER',
-  GENERAL_MANAGER = 'GENERAL_MANAGER' }
+  GENERAL_MANAGER = 'GENERAL_MANAGER', INSURANCE_CLAIMS_MANAGER = 'INSURANCE_CLAIMS_MANAGER' }
+// INSURANCE_CLAIMS_MANAGER (section 50): claims, insurance policies, claim reports from Telegram and the company documents.
 // GENERAL_MANAGER (section 51): does what a dispatch manager, the Safety Director and the claims manager do, for every record,
 // sees drug and alcohol test results (as the designated employer representative) and SSNs, and reads IT tasks; never staff
 // accounts, Settings or the deleting switch. everyRecord: roles whose scope is every record, not only their own.
+/** Who works claims, policies and company documents (section 50): the manager, the GM and administrators. */
+export const CLAIMS_ROLES = [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.INSURANCE_CLAIMS_MANAGER];
 export const everyRecord = (role: Role) => role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER;
 export enum UserStatus { ACTIVE = 'ACTIVE', INACTIVE = 'INACTIVE' }
 @Entity('users')

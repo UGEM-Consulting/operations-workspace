@@ -39,7 +39,7 @@ const PENDING_PAGES: Record<MfaStage, string> = { password: '/login/password', v
 /** Every per-user code counter (hashed keys); an administrator reset clears them all. */
 const codeKeys = (userId: string) => ({ failures: attemptKey('mfa', userId), lock: attemptKey('mfa-lock', userId), lockouts: attemptKey('mfa-lockouts', userId),
   sends: attemptKey('mfa-email-send', userId) });
-export const mfaRequired = (role: Role, policy: MfaPolicy) => role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER || policy === MfaPolicy.ALL_STAFF;
+export const mfaRequired = (role: Role, policy: MfaPolicy) => role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER || role === Role.INSURANCE_CLAIMS_MANAGER || policy === MfaPolicy.ALL_STAFF;
 /** Administrators keep an authenticator app: their account can change everyone else's. */
 export const emailCodesAllowed = (role: Role) => role !== Role.SYSTEM_ADMIN;
 type CodeKind = 'totp' | 'email' | 'recovery';

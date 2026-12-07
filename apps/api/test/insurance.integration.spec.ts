@@ -1,0 +1,306 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { PDFDocument } from 'pdf-lib';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { validateEnvironment } from '../src/config/environment';
+import { databaseOptions } from '../src/database/options';
+import { configureApp } from '../src/common/configure-app';
+import { AuthModule } from '../src/modules/auth/auth.module';
+import { installSessions } from '../src/modules/auth/session';
+import { hashPassword } from '../src/modules/auth/password';
+import { User, Role, UserStatus } from '../src/modules/users/user.entity';
+import { InsuranceModule } from '../src/modules/insurance/insurance.module';
+import { InsuranceRemindersService, reminderStep } from '../src/modules/insurance/reminders';
+import { usDay } from '../src/modules/safety/screening-rules';
+import { readDate, readMoney, splitBroker, splitDriver } from '../src/modules/insurance/claims-import';
+import { completeMfa, enrolForTest } from './mfa-helpers';
+import { jpeg } from './documents.fixtures';
+type Agent = ReturnType<typeof request.agent>;
+type Key = 'manager' | 'gm' | 'dispatch' | 'viewer';
+const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+async function pdf(pages = 1, label = 'Fictional test document') {
+  const doc = await PDFDocument.create();
+  for (let i = 0; i < pages; i++) doc.addPage([612, 792]).drawText(`${label} page ${i + 1}`, { x: 72, y: 700 });
+  return Buffer.from(await doc.save()).toString('base64');
+}
+const binary = (res: request.Response, callback: (error: Error | null, body: Buffer) => void) => { const chunks: Buffer[] = []; res.on('data', (chunk: Buffer) => chunks.push(chunk)); res.on('end', () => callback(null, Buffer.concat(chunks))); };
+
+describe('reading a claims spreadsheet', () => {
+  it('splits a driver and truck, a broker and its contact, and reads dates and amounts', () => {
+    expect(splitDriver('Sam 112')).toEqual({ driverName: 'Sam', truckNumber: '112' });
+    expect(splitDriver('#207 Jo Kim')).toEqual({ driverName: 'Jo Kim', truckNumber: '207' });
+    expect(splitDriver('')).toEqual({ driverName: null, truckNumber: null });
+    expect(splitBroker('Acme Logistics 312-555-0147')).toEqual({ broker: 'Acme Logistics', brokerContact: '312-555-0147' });
+    expect(splitBroker('Northbound claims@northbound.example')).toEqual({ broker: 'Northbound', brokerContact: 'claims@northbound.example' });
+    expect(readDate('3/14/26')).toBe('2026-03-14');
+    // Excel often saves a date with a time after it; the time is ignored.
+    expect(readDate('3/14/2026 0:00')).toBe('2026-03-14');
+    expect(readDate('2026-03-14 13:45:00')).toBe('2026-03-14');
+    expect(readDate('3/14/2026 9:30 AM')).toBe('2026-03-14');
+    expect(readDate('2026-03-14T00:00:00Z')).toBe('2026-03-14');
+    expect(readDate('2026-03-14T00:00:00.000+00:00')).toBe('2026-03-14');
+    expect(readDate('2026-03-14t00:00')).toBe('BAD');
+    expect(readDate('2026-02-30')).toBe('BAD');
+    expect(readDate('')).toBeNull();
+    expect(readMoney('$1,250.50')).toBe(1250.5);
+    expect(readMoney('rate cut')).toBeNull();
+    expect(readMoney('12,5x')).toBe('BAD');
+    expect(readMoney('(1,250.00)')).toBe('BAD');
+    expect(readMoney('3125550147')).toBe('BAD');
+  });
+});
+
+// Section 50: company documents, policies and claims. Fictional MCs, people and claims only.
+integration('Insurance, claims and company documents (disposable PostgreSQL)', () => {
+  let app: INestApplication, db: DataSource, closeSessions: () => Promise<void>;
+  let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>, mcId: string;
+  const storage = mkdtempSync(join(tmpdir(), 'insurance-'));
+  const password = randomBytes(24).toString('base64url');
+  const users = {} as Record<Key, User>, agents = {} as Record<Key, Agent>;
+  const ROLES: Record<Key, Role> = { manager: Role.INSURANCE_CLAIMS_MANAGER, gm: Role.GENERAL_MANAGER, dispatch: Role.DISPATCHER_MANAGER, viewer: Role.VIEWER };
+  const signIn = async (key: Key) => {
+    agents[key] = request.agent(app.getHttpServer());
+    const login = await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password }).expect(200);
+    if (login.body.mfa) {
+      const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users[key].id);
+      agents[key] = request.agent(app.getHttpServer());
+      const again = await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password }).expect(200);
+      if (again.body.mfa) expect((await completeMfa(agents[key], headers, db, users[key].id, secret)).status).toBe(200);
+    }
+  };
+
+  beforeAll(async () => {
+    env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
+      WEB_ORIGIN: 'http://localhost:3000', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600,
+      MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64'), STORAGE_DRIVER: 'local', STORAGE_LOCAL_DIR: storage });
+    headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
+    if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
+    db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)),
+      AuthModule, InsuranceModule] }).compile();
+    app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
+  }, 30000);
+  beforeEach(async () => {
+    await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, mcs, claims, insurance_policies, mc_documents, mc_document_events, drivers, insurance_reminders, notification_deliveries CASCADE');
+    const passwordHash = await hashPassword(password);
+    for (const key of Object.keys(ROLES) as Key[]) {
+      users[key] = await db.getRepository(User).save({ firstName: key[0].toUpperCase() + key.slice(1), lastName: 'Example', email: `ins.${key}@example.test`, role: ROLES[key], status: UserStatus.ACTIVE, passwordHash });
+    }
+    [{ id: mcId }] = await db.query(`INSERT INTO mcs (name, "nameKey", "mcNumber") VALUES ('Northwind Freight', 'northwind freight', '123456') RETURNING id`);
+    await db.query(`INSERT INTO mcs (name, "nameKey", "accountsOnly") VALUES ('Lakeside Accounts', 'lakeside accounts', true)`);
+    await db.query(`INSERT INTO staff_view_access ("userId", department, "withFiles") VALUES ($1, 'COMPANY_DOCS', true)`, [users.viewer.id]);
+    for (const key of Object.keys(ROLES) as Key[]) await signIn(key);
+  });
+  afterAll(async () => {
+    if (closeSessions) await closeSessions(); if (app) await app.close();
+    if (db?.isInitialized) { await db.query('TRUNCATE mcs, claims, insurance_policies, mc_documents, mc_document_events, insurance_reminders, notification_deliveries, users CASCADE'); await db.destroy(); }
+    rmSync(storage, { recursive: true, force: true });
+  });
+
+  it('keeps each MC’s four documents, replaces with history, and lets the Company documents view read but not change them', async () => {
+    const upload = (agent: Agent, body: Record<string, unknown>, status: number) => agent.post(`/api/company-documents/mcs/${mcId}`).set(headers).send(body).expect(status);
+    await upload(agents.manager, { kind: 'COI', file: await pdf() }, 400);
+    await upload(agents.manager, { kind: 'W9', file: await pdf(), insurer: 'Fictional Mutual' }, 400);
+    await upload(agents.manager, { kind: 'COI', file: await pdf(), expiresOn: '2027-06-30', insurer: 'Fictional Mutual' }, 201);
+    await upload(agents.manager, { kind: 'W9', file: await pdf() }, 201);
+    await upload(agents.gm, { kind: 'W9', file: await pdf(2) }, 201);
+    await upload(agents.viewer, { kind: 'NOA', file: await pdf(), factoringCompany: 'Fictional Factoring' }, 403);
+    await upload(agents.dispatch, { kind: 'NOA', file: await pdf(), factoringCompany: 'Fictional Factoring' }, 403);
+    const list = (await agents.viewer.get('/api/company-documents').set(headers).expect(200)).body;
+    expect(list.canChange).toBe(false);
+    // An accounts-only MC is left out until a document is added for it.
+    expect(list.items.map((mc: { name: string }) => mc.name)).toEqual(['Northwind Freight']);
+    const states = Object.fromEntries(list.items[0].documents.map((doc: { kind: string; state: string }) => [doc.kind, doc.state]));
+    expect(states).toEqual({ MC_CERTIFICATE: 'MISSING', W9: 'OK', COI: 'OK', NOA: 'MISSING' });
+    await agents.dispatch.get('/api/company-documents').set(headers).expect(403);
+    const detail = (await agents.manager.get(`/api/company-documents/mcs/${mcId}`).set(headers).expect(200)).body;
+    const w9 = detail.documents.find((doc: { kind: string }) => doc.kind === 'W9');
+    expect(w9.current.pageCount).toBe(2);
+    expect(w9.earlier).toHaveLength(1);
+    // Every view and download is recorded with who did it.
+    const opened = await agents.viewer.get(`/api/company-documents/${w9.current.id}/download`).set(headers).buffer(true).parse(binary).expect(200);
+    expect(opened.headers['content-disposition']).toContain('attachment');
+    const packet = await agents.viewer.get(`/api/company-documents/mcs/${mcId}/packet`).set(headers).buffer(true).parse(binary).expect(200);
+    expect(await (await PDFDocument.load(packet.body as Buffer)).getPageCount()).toBe(3);
+    const events = await db.query(`SELECT event, metadata FROM mc_document_events WHERE "actorId" = $1 ORDER BY "createdAt"`, [users.viewer.id]);
+    expect(events.map((row: { event: string }) => row.event)).toEqual(['DOWNLOADED', 'PACKET_DOWNLOADED']);
+    expect(events[1].metadata).toMatchObject({ kinds: ['W9', 'COI'], missing: ['MC_CERTIFICATE', 'NOA'] });
+  });
+
+  it('keeps policies per MC and records claims with who paid, the driver charge and the timeline', async () => {
+    const policy = (await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId, kind: 'CARGO', insurer: 'Fictional Mutual', policyNumber: 'CG-1001',
+      effectiveOn: '2026-01-01', expiresOn: '2026-12-31', limitAmount: 100000, deductible: 2500 }).expect(201)).body;
+    await agents.dispatch.get('/api/insurance/policies').set(headers).expect(403);
+    // A claim can't be dated in the future.
+    await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, occurredOn: '2099-01-01', description: 'Not yet' }).expect(400);
+    await agents.viewer.get('/api/claims').set(headers).expect(403);
+    const claim = (await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, occurredOn: '2026-11-20', description: 'Two pallets crushed at the receiver',
+      driverName: 'Sam Rivera', truckNumber: '112', broker: 'Acme Logistics', policyId: policy.id }).expect(201)).body;
+    expect(claim.number).toMatch(/^C-\d{4}$/);
+    // A new claim never goes under an archived MC.
+    const [{ id: oldMc }] = await db.query(`INSERT INTO mcs (name, "nameKey", "archivedAt") VALUES ('Retired Freight', 'retired freight', now()) RETURNING id`);
+    await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId: oldMc, description: 'Old MC' }).expect(400);
+    let detail = (await agents.gm.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
+    expect(detail.evidence.map((item: { item: string; state: string }) => `${item.item}:${item.state}`)).toEqual(['PHOTOS:NEEDED', 'BOL:NEEDED', 'FORMAL_CLAIM:NEEDED', 'INVOICE:NEEDED']);
+    let version = detail.claim.version;
+    // Filing needs the insurer's number and adjuster, and every item the kind needs.
+    await agents.manager.post(`/api/claims/${claim.id}/status`).set(headers).send({ version, status: 'FILED' }).expect(400);
+    const refused = await agents.manager.post(`/api/claims/${claim.id}/status`).set(headers).send({ version, status: 'FILED', insurerClaimNumber: 'FM-77', adjuster: 'Pat Adjuster' }).expect(409);
+    expect(refused.body.missing).toEqual(['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE']);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/files`).set(headers).send({ version, photo: jpeg().toString('base64') }).expect(200)).body);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/files`).set(headers).send({ version, item: 'BOL', file: await pdf() }).expect(200)).body);
+    for (const item of ['FORMAL_CLAIM', 'INVOICE']) ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/evidence`).set(headers).send({ version, item, notNeeded: true }).expect(200)).body);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/status`).set(headers).send({ version, status: 'FILED', insurerClaimNumber: 'FM-77', adjuster: 'Pat Adjuster', note: 'Sent the packet' }).expect(200)).body);
+    // A file taken off the claim (a wrong upload) no longer opens from an old link.
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/files`).set(headers).send({ version, photo: jpeg().toString('base64'), name: 'Wrong upload' }).expect(200)).body);
+    const [{ id: wrong }] = await db.query(`SELECT id FROM claim_files WHERE "claimId" = $1 AND name = 'Wrong upload'`, [claim.id]);
+    await agents.manager.get(`/api/claims/${claim.id}/files/${wrong}`).set(headers).expect(200);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/files/${wrong}/remove`).set(headers).send({ version }).expect(200)).body);
+    await agents.manager.get(`/api/claims/${claim.id}/files/${wrong}`).set(headers).expect(404);
+    // A stale version is refused.
+    await agents.manager.post(`/api/claims/${claim.id}/notes`).set(headers).send({ version: version - 1, note: 'Called the broker' }).expect(409);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/payments`).set(headers).send({ version, payer: 'INSURANCE', amount: 4200, paidOn: '2026-11-28' }).expect(200)).body);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/payments`).set(headers).send({ version, payer: 'COMPANY', amount: 300 }).expect(200)).body);
+    await agents.manager.post(`/api/claims/${claim.id}/charge`).set(headers).send({ version, decision: 'NO_CHARGE' }).expect(400);
+    // A Can't charge note is checked like a No charge reason.
+    await agents.manager.post(`/api/claims/${claim.id}/charge`).set(headers).send({ version, decision: 'CANT_CHARGE', reason: 'SSN 123-45-6789' }).expect(400);
+    // A policy of another MC is refused.
+    const [{ id: otherMc }] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Southbound Lines', 'southbound lines') RETURNING id`);
+    const other = (await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId: otherMc, kind: 'CARGO', insurer: 'Fictional Mutual', policyNumber: 'CG-2002', effectiveOn: '2026-01-01', expiresOn: '2026-12-31' }).expect(201)).body;
+    await agents.manager.patch(`/api/claims/${claim.id}`).set(headers).send({ version, policyId: other.id }).expect(400);
+    // A policy claims are made under keeps its MC.
+    await agents.manager.patch(`/api/insurance/policies/${policy.id}`).set(headers).send({ version: policy.version, mcId: otherMc, kind: 'CARGO', insurer: 'Fictional Mutual', policyNumber: 'CG-1001', effectiveOn: '2026-01-01', expiresOn: '2026-12-31' }).expect(409);
+    ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/charge`).set(headers).send({ version, decision: 'CHARGE', amount: 2500 }).expect(200)).body);
+    detail = (await agents.manager.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
+    expect(detail.claim).toMatchObject({ status: 'FILED', chargeDecision: 'CHARGE', chargeAmount: 2500, companyCost: 300 });
+    expect(detail.events.map((event: { event: string }) => event.event)).toEqual(expect.arrayContaining(['CREATED', 'FILE_ADDED', 'EVIDENCE', 'STATUS', 'PAYMENT_ADDED', 'CHARGE']));
+    expect(detail.events.find((event: { event: string }) => event.event === 'STATUS').note).toBe('Sent the packet');
+    const charges = (await agents.manager.get('/api/claims/charges').set(headers).expect(200)).body;
+    expect(charges.items[0]).toMatchObject({ driverName: 'Sam Rivera', chargeDecision: 'CHARGE', chargeAmount: 2500, deductible: 2500 });
+    // A claim with no change for 30 days is flagged.
+    await db.query(`UPDATE claims SET "lastChangeAt" = now() - interval '31 days' WHERE id = $1`, [claim.id]);
+    const list = (await agents.manager.get('/api/claims?status=STALE').set(headers).expect(200)).body;
+    expect(list.items.map((row: { id: string }) => row.id)).toEqual([claim.id]);
+  });
+
+  it('reminds the claims manager of COIs and policies at 30 and 7 days and on the day, once each', async () => {
+    expect([reminderStep(30), reminderStep(8), reminderStep(7), reminderStep(1), reminderStep(0), reminderStep(-3)]).toEqual([30, 30, 7, 7, 0, 0]);
+    const day = (offset: number) => { const at = new Date(`${usDay('latest')}T12:00:00Z`); at.setUTCDate(at.getUTCDate() + offset); return at.toISOString().slice(0, 10); };
+    await agents.manager.post(`/api/company-documents/mcs/${mcId}`).set(headers).send({ kind: 'COI', file: await pdf(), expiresOn: day(5), insurer: 'Fictional Mutual' }).expect(201);
+    const policy = (await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId, kind: 'CARGO', insurer: 'Fictional Mutual', policyNumber: 'CG-2001',
+      effectiveOn: day(-300), expiresOn: day(20), limitAmount: 100000, deductible: 2500 }).expect(201)).body;
+    await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId, kind: 'AUTO_LIABILITY', insurer: 'Fictional Mutual', policyNumber: 'AL-2001',
+      effectiveOn: day(-300), expiresOn: day(90), limitAmount: 1000000, deductible: 1000 }).expect(201);
+    // Not reminded: a COI or policy of an archived MC (Company documents doesn't list it), and a policy that expired long before the first run.
+    const [{ id: archivedMc }] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Old Carrier', 'old carrier') RETURNING id`);
+    await agents.manager.post(`/api/company-documents/mcs/${archivedMc}`).set(headers).send({ kind: 'COI', file: await pdf(), expiresOn: day(3), insurer: 'Fictional Mutual' }).expect(201);
+    await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId: archivedMc, kind: 'CARGO', insurer: 'Fictional Mutual', policyNumber: 'CG-9001',
+      effectiveOn: day(-300), expiresOn: day(10), limitAmount: 100000, deductible: 2500 }).expect(201);
+    await db.query(`UPDATE mcs SET "archivedAt" = now() WHERE id = $1`, [archivedMc]);
+    await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId, kind: 'GENERAL_LIABILITY', insurer: 'Fictional Mutual', policyNumber: 'GL-2001',
+      effectiveOn: day(-400), expiresOn: day(-30), limitAmount: 1000000, deductible: 1000 }).expect(201);
+    const reminders = app.get(InsuranceRemindersService);
+    // With no claims manager yet nothing is recorded, so the one added later still gets these steps.
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [users.manager.id]);
+    expect(await reminders.run()).toBe(0);
+    await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [users.manager.id]);
+    expect(await reminders.run()).toBe(2);
+    expect(await reminders.run()).toBe(0);
+    // A re-scan of the COI with the same date isn't reminded again.
+    await agents.manager.post(`/api/company-documents/mcs/${mcId}`).set(headers).send({ kind: 'COI', file: await pdf(2), expiresOn: day(5), insurer: 'Fictional Mutual' }).expect(201);
+    expect(await reminders.run()).toBe(0);
+    expect(await db.query(`SELECT kind, step FROM insurance_reminders ORDER BY kind`)).toEqual([{ kind: 'COI', step: 7 }, { kind: 'POLICY', step: 30 }]);
+    // Only the claims manager, who hasn't connected Telegram here (it's off in this test), and not the GM.
+    expect(await db.query(`SELECT "recipientId", status FROM notification_deliveries WHERE kind = 'INSURANCE_EXPIRING'`)).toEqual([
+      { recipientId: users.manager.id, status: 'SKIPPED' }, { recipientId: users.manager.id, status: 'SKIPPED' }]);
+    // A policy moved to expire on the day is a new step; an archived one isn't reminded.
+    await db.query(`UPDATE insurance_policies SET "expiresOn" = $2 WHERE id = $1`, [policy.id, day(0)]);
+    expect(await reminders.run()).toBe(1);
+    // The sidebar still counts the old policy (it's past its date), never the archived MC's COI.
+    expect(await reminders.counts()).toEqual({ coi: 1, policies: 2 });
+  });
+
+  it('matches the driver charge list to claims, leaving fines out', async () => {
+    const make = async (driverName: string, occurredOn: string) => (await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, occurredOn, description: 'Damage', driverName }).expect(201)).body;
+    const early = await make('Sam Rivera', '2026-10-01'), late = await make('Sam Rivera', '2026-11-01'), jo = await make('Jo Kim', '2026-11-03');
+    const rows = [
+      { row: 2, driver: 'Sam Rivera', amount: '$500', date: '11/10/26', note: 'Cargo claim' },
+      { row: 3, driver: 'Sam', amount: '250', date: '10/15/26' },
+      { row: 4, driver: 'Jo Kim', amount: '100', note: 'Fine for wrong sign' },
+      { row: 5, driver: 'Kai Lee', amount: '75' },
+      { row: 6, driver: 'Jo Kim', amount: 'lots' },
+      { row: 7, driver: 'Jo Kim', truck: '#207', amount: '60', note: 'Damage' },
+      { row: 8, driver: 'Kai Lee', amount: '5', note: 'x'.repeat(2500) },
+    ];
+    const check = (await agents.manager.post('/api/claims/import/charges/check').set(headers).send({ rows }).expect(200)).body;
+    expect(check.ready).toBe(3);
+    expect(check.rows.map((row: { claimId: string | null }) => row.claimId)).toEqual([late.id, early.id, null, null, null, jo.id, null]);
+    // A long cell is a problem on its own row, not a refused sheet.
+    expect(check.rows[6].problems).toEqual(['The note is longer than 2,000 characters.']);
+    expect(check.rows[5]).toMatchObject({ driverName: 'Jo Kim', truckNumber: '207' });
+    expect(check.rows[2].leftOut).toContain('fine');
+    expect(check.rows[3].problems).toEqual(['No undecided claim of this driver to charge.']);
+    expect(check.rows[4].problems).toEqual(['The amount can’t be read.']);
+    await agents.dispatch.post('/api/claims/import/charges/check').set(headers).send({ rows }).expect(403);
+    expect((await agents.manager.post('/api/claims/import/charges/add').set(headers).send({ rows, source: 'charges.csv' }).expect(201)).body.added).toBe(3);
+    expect(await db.query(`SELECT id, "chargeDecision", "chargeAmount"::float AS amount FROM claims ORDER BY number`)).toEqual([
+      { id: early.id, chargeDecision: 'CHARGE', amount: 250 }, { id: late.id, chargeDecision: 'CHARGE', amount: 500 }, { id: jo.id, chargeDecision: 'CHARGE', amount: 60 }]);
+    // Each charge is dated from its row, so an old sheet never counts toward this year; one without a date is today.
+    expect((await db.query(`SELECT to_char("chargeDecidedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day FROM claims WHERE id = $1`, [early.id]))[0].day).toBe('2026-10-15');
+    // The same list again records nothing more, even with an older undecided claim of Sam's it could otherwise fall through to.
+    const older = await make('Sam Rivera', '2026-09-01');
+    const already = async (source: string) => (await agents.manager.post('/api/claims/import/charges/check').set(headers).send({ rows, source }).expect(200)).body.rows.map((row: { already: string | null }) => row.already);
+    expect(await already('charges.csv')).toEqual([expect.stringMatching(/^C-/), expect.stringMatching(/^C-/), null, null, null, expect.stringMatching(/^C-/), null]);
+    // Without a date, only the same row of the same file is the same charge: another sheet's $60 for Jo is a new charge.
+    expect((await already('november.csv'))[5]).toBeNull();
+    expect((await agents.manager.post('/api/claims/import/charges/add').set(headers).send({ rows, source: 'charges.csv' }).expect(201)).body.added).toBe(0);
+    expect((await db.query(`SELECT "chargeDecision" FROM claims WHERE id = $1`, [older.id]))[0].chargeDecision).toBe('UNDECIDED');
+  });
+
+  it('adds claims from a spreadsheet once, splitting drivers, brokers and payments', async () => {
+    const rows = [
+      { row: 2, kind: 'CARGO', mc: 'Northwind Freight', occurredOn: '11/02/26', driver: 'Sam 112', broker: 'Acme Logistics 312-555-0147', description: 'Wet load', amountClaimed: '$1,800', brokerPaid: '450', status: 'Settled' },
+      { row: 3, kind: 'CARGO', mc: 'Northwind Freight', occurredOn: '', driver: '', description: 'Shortage, no details yet' },
+      { row: 4, kind: 'AUTO_LIABILITY', mc: 'Nowhere Carriers', occurredOn: '11/05/26', driver: 'Jo 207', description: 'Mirror' },
+      { row: 5, kind: 'CARGO', occurredOn: '11/06/26', driver: 'Kai 61', description: 'Hardware box', status: 'constructor' },
+      { row: 6, kind: 'CARGO', occurredOn: '11/07/26', driver: `${'A'.repeat(130)} 61`, description: 'Shortage' },
+      { row: 7, kind: 'CARGO', occurredOn: '11/08/26', driver: 'Ray 90', description: 'Driver SSN 123-45-6789 on file' },
+      { row: 8, kind: 'CARGO', occurredOn: '11/09/26', driver: 'Ava 33', broker: 'Acme 312-555-0199', status: 'Filed' },
+    ];
+    const check = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows }).expect(200)).body;
+    expect(check.ready).toBe(3);
+    expect(check.rows[0]).toMatchObject({ driverName: 'Sam', truckNumber: '112', broker: 'Acme Logistics', brokerContact: '312-555-0147', status: 'SETTLED', payments: [{ payer: 'BROKER', amount: 450 }] });
+    expect(check.rows[1].check).toEqual(['No date', 'No driver']);
+    expect(check.rows[2].problems[0]).toContain('Nowhere Carriers');
+    // A status that isn't one of ours, and a driver longer than its column, are problems on their rows, not a failed import.
+    expect(check.rows[3].problems[0]).toContain('constructor');
+    expect(check.rows[4].problems).toEqual(['The driver is longer than 120 characters.']);
+    expect(check.rows[5].problems[0]).toContain('looks like an SSN');
+    expect(JSON.stringify(check.rows[5].problems)).not.toContain('123-45');
+    // A row the sheet calls Filed comes in Open, marked to check; a made-up description leaves out the broker's phone.
+    expect(check.rows[6]).toMatchObject({ status: 'OPEN', description: 'Ava · Truck 33 · Acme' });
+    expect(check.rows[6].check[0]).toContain('The sheet says filed');
+    const added = (await agents.manager.post('/api/claims/import/add').set(headers).send({ rows, source: 'claims.csv' }).expect(201)).body;
+    expect(added.added).toBe(3);
+    // The same file again adds nothing it already added.
+    const again = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows }).expect(200)).body;
+    expect(again.rows[0].already).toMatch(/^C-\d{4}$/);
+    // A row with no date, driver or load is matched by what happened, so the same sheet added again never adds it twice
+    // (found in the staging test), while a different undated row is still new.
+    expect(again.rows[1].already).toMatch(/^C-\d{4}$/);
+    expect((await agents.manager.post('/api/claims/import/add').set(headers).send({ rows, source: 'claims.csv' }).expect(201)).body.added).toBe(0);
+    const other = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows: [{ ...rows[1], description: 'A different shortage' }] }).expect(200)).body;
+    expect(other.rows[0].already).toBeNull();
+    // A Truck column of its own says the truck, and the driver cell is then the whole name.
+    const truck = (await agents.manager.post('/api/claims/import/check').set(headers)
+      .send({ rows: [{ row: 2, kind: 'CARGO', mc: 'Northwind Freight', occurredOn: '11/10/26', driver: 'Lee  Park', truck: '#44', description: 'Shortage' }] }).expect(200)).body;
+    expect(truck.rows[0]).toMatchObject({ driverName: 'Lee Park', truckNumber: '44', problems: [] });
+  });
+});

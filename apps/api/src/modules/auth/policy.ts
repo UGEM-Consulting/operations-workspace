@@ -1,5 +1,5 @@
 import { ForbiddenException, SetMetadata } from '@nestjs/common';
-import { Role, User, UserStatus, everyRecord } from '../users/user.entity';
+import { CLAIMS_ROLES, Role, User, UserStatus, everyRecord } from '../users/user.entity';
 import type { ViewDepartment, ViewGrant } from '../users/view-access';
 import type { MfaStage } from './session';
 export const PUBLIC = 'auth:public';
@@ -41,6 +41,12 @@ const navigation = [
   { key: 'expiring', href: '/safety/expiring', label: 'Expiring documents', section: 'Safety', roles: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER] },
   // The consent forms drivers sign; the Safety manager publishes them.
   { key: 'consents', href: '/safety/consents', label: 'Forms and letters', section: 'Safety', roles: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER] },
+  // Insurance (section 50): claims (with Driver charges), policies and each MC's company documents.
+  { key: 'claims', href: '/insurance/claims', label: 'Claims', section: 'Insurance', roles: CLAIMS_ROLES },
+  // Reports sent in Telegram groups, waiting to become claims (section 50 part 5).
+  { key: 'claimreports', href: '/insurance/claims/reports', label: 'From Telegram', section: 'Insurance', roles: CLAIMS_ROLES },
+  { key: 'policies', href: '/insurance/policies', label: 'Policies', section: 'Insurance', roles: CLAIMS_ROLES },
+  { key: 'companydocs', href: '/insurance/company-documents', label: 'Company documents', section: 'Insurance', roles: CLAIMS_ROLES },
   { key: 'it', href: '/it/tasks', label: 'IT tasks', section: 'IT', roles: [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST, Role.GENERAL_MANAGER] },
   { key: 'lists', href: '/lists', label: 'Lists', section: 'Admin', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.IT_SPECIALIST, Role.GENERAL_MANAGER] },
   { key: 'users', href: '/staff-accounts', label: 'Staff accounts', section: 'Admin', roles: [Role.SYSTEM_ADMIN] },
@@ -55,10 +61,11 @@ const navigation = [
 const viewNavigation: Record<ViewDepartment, { key: string; href: string; label: string }[]> = {
   DISPATCH: [{ key: 'viewteams', href: '/view/dispatch/teams', label: 'Teams' }, { key: 'viewdispatchers', href: '/view/dispatch/dispatchers', label: 'Dispatchers' },
     { key: 'viewdispatchdrivers', href: '/view/dispatch/drivers', label: 'Drivers' }],
+  COMPANY_DOCS: [{ key: 'viewcompanydocs', href: '/view/company-documents', label: 'Company documents' }],
   SAFETY: [{ key: 'viewdrivers', href: '/view/safety/drivers', label: 'Drivers' }, { key: 'viewunits', href: '/view/safety/units', label: 'Units' },
     { key: 'viewexpiring', href: '/view/safety/expiring', label: 'Expiring documents' }],
 };
-const VIEW_SECTION: Record<ViewDepartment, string> = { DISPATCH: 'Dispatch · view only', SAFETY: 'Safety · view only' };
+const VIEW_SECTION: Record<ViewDepartment, string> = { DISPATCH: 'Dispatch · view only', SAFETY: 'Safety · view only', COMPANY_DOCS: 'Company documents · view only' };
 /** The menu and landing page; grants are the person's view-only departments (viewGrants), read by the caller. */
 export function accessFor(user: User, grants: ViewGrant[] = []) {
   const views = grants.flatMap(grant => viewNavigation[grant.department].map(item => ({ ...item, section: VIEW_SECTION[grant.department] })));
@@ -66,7 +73,7 @@ export function accessFor(user: User, grants: ViewGrant[] = []) {
   // Account security stays last, after the departments they view.
   const items = [...own.filter(item => item.section !== 'Account'), ...views, ...own.filter(item => item.section === 'Account')];
   return { navigation: items, viewAccess: grants,
-    landingPage: user.role === Role.VIEWER ? (views.find(item => item.key === 'viewdispatchers') ?? views[0])?.href ?? '/account/security' : user.role === Role.IT_SPECIALIST ? '/it/tasks' : user.role === Role.TEAM_LEAD ? '/team'
+    landingPage: user.role === Role.VIEWER ? (views.find(item => item.key === 'viewdispatchers') ?? views[0])?.href ?? '/account/security' : user.role === Role.IT_SPECIALIST ? '/it/tasks' : user.role === Role.INSURANCE_CLAIMS_MANAGER ? '/insurance/claims' : user.role === Role.TEAM_LEAD ? '/team'
     : [Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF].includes(user.role) ? '/safety/drivers' : '/dashboard' };
 }
 export function requirePage(user: User, key: string, grants: ViewGrant[] = []): void {

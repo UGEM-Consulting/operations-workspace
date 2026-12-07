@@ -204,11 +204,12 @@ integration('Applicant status updates by email and Telegram (disposable PostgreS
   await manager.post(`/api/onboarding/applications/${permanent.id}/reviews`).set(headers).send({version:2,decisionType:'REJECT',reason:'Fictional reason',confirmed:true}).expect(201);await settle();
   expect((await deliveries(permanent.id)).map(row=>[row.status,row.attempts,row.failureCode])).toEqual([['FAILED',1,'EAUTH']]);
  });
- it('reads at most one batch of Telegram updates per check and replies only after releasing the lock',async()=>{
+ // Section 50: group messages can outrun one batch, so a check reads batches until one comes back short (within POLL_BUDGET_MS).
+ it('reads batches of Telegram updates until it is caught up and replies only after releasing the lock',async()=>{
   const {applicant}=await submitted('batch.updates@example.test');
   for(let i=0;i<POLL_BATCH+5;i++)start('hello',6000+i);
   await applicant.post('/api/applicant/updates/telegram/check').set(headers).send({}).expect(201);
-  expect(messages).toHaveLength(POLL_BATCH);
+  expect(messages).toHaveLength(POLL_BATCH+5);
   // The polling lock is free again (taken and released in one statement, on one connection).
   expect((await db.query('SELECT pg_try_advisory_lock(42002031) AND pg_advisory_unlock(42002031) AS free'))[0].free).toBe(true);
   await applicant.post('/api/applicant/updates/telegram/check').set(headers).send({}).expect(201);

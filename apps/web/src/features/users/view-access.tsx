@@ -1,7 +1,7 @@
 'use client';
 import { Alert } from '@/components/ui/alert';
 import { Checkbox } from '@/components/ui/field';
-import { chosenGrants, ownsDepartment, type ViewChoice, type ViewDepartment } from './view-grants';
+import { chosenGrants, departmentName, ownsDepartment, VIEW_DEPARTMENTS, type ViewChoice, type ViewDepartment } from './view-grants';
 
 /**
  * View-only access in the staff account dialog (section 39: ViewAccessGrantScreen, ViewOnlyAccountAddScreen; approved
@@ -10,9 +10,10 @@ import { chosenGrants, ownsDepartment, type ViewChoice, type ViewDepartment } fr
  */
 const SEES: Record<ViewDepartment, { summary: string; lines: string[] }> = {
   DISPATCH: { summary: 'Teams, dispatchers and the drivers they work with.', lines: ['Teams, dispatchers, supports and updaters: MC, team, job title, status and dates.', 'Work contacts: company email, RingCentral number and Telegram.', 'Their drivers, who helps them, load board accounts and History.'] },
+  COMPANY_DOCS: { summary: 'Each MC’s MC certificate, W-9, COI and NOA, for carrier setup with brokers.', lines: ['Open and download each document, and the carrier packet.', 'Each one opened is recorded. They never replace a document.'] },
   SAFETY: { summary: 'Drivers, units and expiring documents.', lines: ['Drivers: status, license, Safety Manager, unit and dispatcher.', 'Document dates, holds, clearance steps and yearly reviews.', 'Units and Expiring documents.'] },
 };
-const FILES: Record<ViewDepartment, { label: string; description: string }> = {
+const FILES: Partial<Record<ViewDepartment, { label: string; description: string }>> = {
   DISPATCH: { label: 'Also photos and signed documents', description: 'Their ID photo, signed NDA, SOP and contact list, and paper scans. Each one opened is recorded. The profile photo shows either way.' },
   SAFETY: { label: 'Also document scans', description: 'License, medical card and work authorization scans, signed consent forms and unit papers. Each one opened is recorded. Never MVRs, PSP reports or test papers.' },
 };
@@ -29,13 +30,13 @@ export function ViewAccessFields({ role, choice, onChange, name, mfaEnabled }: {
       <legend className="mb-1 text-sm font-medium">{viewer ? 'Departments they can view' : 'Also view, read only'}</legend>
       <p className="-mt-2 text-[13px] leading-5 text-muted-foreground">{viewer ? 'Choose at least one. They change nothing anywhere.' : 'They can open these pages but change nothing there.'}</p>
       <div className={viewer ? 'grid gap-4 sm:grid-cols-2' : 'grid gap-3'}>
-        {(['DISPATCH', 'SAFETY'] as const).map(department => ownsDepartment(role, department)
-          ? <Checkbox key={department} label={department === 'DISPATCH' ? 'Dispatch' : 'Safety'} checked disabled readOnly description="Included in their role." />
+        {VIEW_DEPARTMENTS.map(department => ownsDepartment(role, department)
+          ? <Checkbox key={department} label={departmentName(department)} checked disabled readOnly description="Included in their role." />
           : <div key={department}>
-            <Checkbox label={department === 'DISPATCH' ? 'Dispatch' : 'Safety'} checked={choice[department].on} onChange={event => set(department, { on: event.target.checked })}
+            <Checkbox label={departmentName(department)} checked={choice[department].on} onChange={event => set(department, { on: event.target.checked })}
               description={<>{viewer ? null : SEES[department].summary}<ul className="mt-1 list-disc space-y-0.5 pl-4">{SEES[department].lines.map(line => <li key={line}>{line}</li>)}</ul></>} />
-            {choice[department].on && <div className="ml-7 mt-2 border-l-2 border-border py-1 pl-3">
-              <Checkbox label={FILES[department].label} checked={choice[department].files} onChange={event => set(department, { files: event.target.checked })} description={FILES[department].description} />
+            {choice[department].on && FILES[department] && <div className="ml-7 mt-2 border-l-2 border-border py-1 pl-3">
+              <Checkbox label={FILES[department]!.label} checked={choice[department].files} onChange={event => set(department, { files: event.target.checked })} description={FILES[department]!.description} />
             </div>}
           </div>)}
       </div>

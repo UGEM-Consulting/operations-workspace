@@ -11,6 +11,10 @@ integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
  const count=async(table:string)=>Number((await db.query(`SELECT count(*)::integer AS n FROM ${table}`))[0].n);
  // Recreates the state of a starter database converted to the demo: real operator email, fictional staff and data.
  async function convertedStarter(extraUsers:string[]=[]){
+ if(await latest()==='TelegramPollBot1793470000000')await db.undoLastMigration();
+ if(await latest()==='InsuranceFollowUps1793460000000')await db.undoLastMigration();
+ if(await latest()==='ClaimReports1793450000000'){await db.query('TRUNCATE claim_chats CASCADE');await db.undoLastMigration();}
+ if(await latest()==='InsuranceClaims1793440000000')await db.undoLastMigration();
  if(await latest()==='GeneralManager1793430000000')await db.undoLastMigration();
  if(await latest()==='LoadBoardsConnected1793420000000')await db.undoLastMigration();
  if(await latest()==='NameChanges1793410000000')await db.undoLastMigration();
@@ -129,7 +133,7 @@ integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
   // Real addresses are accepted again once unmarked, and the deploy migration drops the demo schema.
   await db.query(`INSERT INTO users ("firstName","lastName",email,role,status) VALUES ('Real','Manager','manager@company.example','DISPATCHER_MANAGER','ACTIVE')`);
   await db.runMigrations();
-  expect(await latest()).toBe('GeneralManager1793430000000');
+  expect(await latest()).toBe('TelegramPollBot1793470000000');
   await expect(retireDemoDatabase(db,false)).rejects.toThrow('no demo marking');
  });
  it('refuses to delete a non-fictional staff account and changes nothing',async()=>{

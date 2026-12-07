@@ -29,6 +29,10 @@ const STAFF_ALERTS = {
   // Load board seats (section 48): to IT, and to a dispatch manager for a team lead's ask. They name no one.
   LB_SEAT_WAITING: 'A load board seat is waiting to be added, moved or ended in UGEM Workspace.',
   LB_SEAT_ASKED: 'A team lead asks for a load board seat in UGEM Workspace.',
+  // Claims from Telegram (section 50): to the insurance and claims manager; names no one and quotes nothing.
+  CLAIM_REPORT: 'A claim report came in from Telegram in UGEM Workspace.',
+  // COI and policy reminders (section 50): 30 and 7 days before and on the day; names no company or insurer.
+  INSURANCE_EXPIRING: 'A COI or insurance policy expires soon, or has expired, in UGEM Workspace.',
 };
 export type StaffAlertKind = keyof typeof STAFF_ALERTS;
 export function staffAlertMessage(kind: StaffAlertKind, url: string) { return `${STAFF_ALERTS[kind]}\n\n${url}`; }

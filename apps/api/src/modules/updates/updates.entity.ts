@@ -45,6 +45,8 @@ export class ApplicantUpdateDelivery {
 export class TelegramPollState {
  @PrimaryColumn('smallint') id!: number;
  @Column('bigint') updateOffset!: string;
+ /** The bot the position belongs to (the number before the colon in its token); NULL until a check records it. */
+ @Column('varchar', { length: 20, nullable: true }) botId!: string | null;
 }
 /** A staff member's private chat with the company bot, for workspace alerts. One chat belongs to one person. */
 @Entity('staff_telegram_links')
@@ -64,7 +66,7 @@ export class StaffTelegramLinkToken {
  @Column('timestamptz', { nullable: true }) consumedAt!: Date | null;
  @CreateDateColumn({ type: 'timestamptz' }) createdAt!: Date;
 }
-export const NOTIFICATION_KINDS = ['SETUP_COMPLETE', 'REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_DUE', 'IT_REMOVAL_NOW', 'IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE', 'TRUCK_GROUP_CHANGE', 'LB_SEAT_WAITING', 'LB_SEAT_ASKED'] as const;
+export const NOTIFICATION_KINDS = ['SETUP_COMPLETE', 'REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_DUE', 'IT_REMOVAL_NOW', 'IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE', 'TRUCK_GROUP_CHANGE', 'LB_SEAT_WAITING', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING'] as const;
 export type NotificationKind = typeof NOTIFICATION_KINDS[number];
 /**
  * Outbox for notifications other than applicant decisions: written in the transaction that causes them, sent after it

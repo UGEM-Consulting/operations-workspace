@@ -39,6 +39,8 @@ export interface DriverProfile extends DriverRow { experienceYears: number | nul
   paperFile?: PaperFile | null;
   // Ready for the road and the acknowledgements (section 39). Null before clearing; absent from an older API.
   roadReady?: RoadReady | null; contracts?: ContractRow[];
+  /** Linked claims with their charges (section 50), for the claims roles only. */
+  claims?: import('@/features/insurance/driver-claims').DriverClaim[];
   // From an API with renewals: where renewing the license and medical card stands (the latest checked one, an open link, a scan to check).
   renewals?: RenewalRow[];
   // From an API with screening and decisions; absent on an older one.
