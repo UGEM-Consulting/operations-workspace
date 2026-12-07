@@ -7,6 +7,7 @@ import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, staffUsers, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
+import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, fullName, uid } from './world.ts';
 
 interface Ask { role: string; userId: string; query: URLSearchParams; params: string[]; body: Record<string, unknown> }
@@ -14,6 +15,7 @@ type Handler = (ask: Ask) => unknown;
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 const notFound = () => json({ message: 'Not found' }, 404);
 const MANAGERS = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER'];
+const SAFETY = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'];
 /** Read routes: a path pattern (`:id` is one segment) and who may read it. */
 const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['auth/me', null, ({ role }) => identityFor(role)],
@@ -56,9 +58,19 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['onboarding/applications/:id/photos/:id', MANAGERS, ({ params }) => portrait(params[0])],
   ['dispatch/members/:id/photos/:id', MANAGERS, ({ params }) => portrait(params[0])],
   ['member-photos/:id/:id', null, ({ params }) => portrait(params[0])],
-  // Safety comes in phase 2: its landing page opens empty instead of failing.
-  ['safety/drivers', ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'], () => ({ items: [] })],
-  ['safety/people', ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'], () => ({ leads: [], staff: [] })],
+  // Safety (phase 2): every Safety role and administrators read; results follow the driver's Safety Manager rule.
+  ['safety/people', SAFETY, () => safetyPeople()],
+  ['safety/drivers', SAFETY, () => driverList()],
+  ['safety/drivers/existing/options', SAFETY, () => existingDriverOptions()],
+  ['safety/drivers/:id', SAFETY, ({ params, role, userId }) => driverProfile(params[0], role, userId)],
+  ['safety/expiring', SAFETY, () => expiring()],
+  ['safety/due', SAFETY, ({ role, userId }) => due(role, userId)],
+  ['safety/units', SAFETY, () => unitList()],
+  ['safety/units/permits', SAFETY, () => permitsYear()],
+  ['safety/units/:id', SAFETY, ({ params }) => unitDetail(params[0])],
+  ['safety/owners', SAFETY, () => ownerList()],
+  ['safety/owners/:id', SAFETY, ({ params }) => ownerDetail(params[0])],
+  ['safety/consents', SAFETY, ({ role }) => consents(role)],
   // The dashboard's IT row (IT tasks themselves come in a later phase).
   ['it/onboarding', ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST'], ({ query }) => itQueue(query.get('status') ?? '')],
 ];

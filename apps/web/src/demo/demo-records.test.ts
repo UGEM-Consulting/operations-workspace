@@ -4,10 +4,11 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
-  managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema } from '../lib/api-schemas.ts';
+  managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
+  consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import { demoResponse } from './router.ts';
-import { PEOPLE, TEAMS, uid } from './world.ts';
+import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
 
 async function read(path: string, role = 'SYSTEM_ADMIN') {
   const response = await demoResponse('GET', path, role);
@@ -63,6 +64,34 @@ describe('live demo records', () => {
     valid(announcementOptionsSchema, await read('announcements/options'), 'announcement options');
     for (const item of announcements.items) valid(announcementDetailSchema, await read(`announcements/${item.id}`), `announcement ${item.id}`);
   });
+  it('reads every Safety answer with its page’s schema, as every Safety role', async () => {
+    for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_STAFF']) {
+      const drivers = await read('safety/drivers', role) as { items: { id: string }[] };
+      valid(driverListSchema, drivers, `drivers as ${role}`);
+      valid(safetyPeopleSchema, await read('safety/people', role), 'Safety people');
+      for (const driver of drivers.items) valid(driverProfileSchema, await read(`safety/drivers/${driver.id}`, role), `driver ${driver.id} as ${role}`);
+      valid(expiringSchema, await read('safety/expiring', role), 'expiring documents');
+      valid(dueReviewsSchema, await read('safety/due', role), 'due reviews');
+      valid(consentListSchema, await read('safety/consents', role), 'forms and letters');
+    }
+    const units = await read('safety/units') as { items: { id: string }[] };
+    valid(unitListSchema, units, 'units');
+    for (const unit of units.items) valid(unitDetailSchema, await read(`safety/units/${unit.id}`), `unit ${unit.id}`);
+    const owners = await read('safety/owners') as { items: { id: string }[] };
+    valid(ownerListSchema, owners, 'truck owners');
+    for (const owner of owners.items) valid(ownerDetailSchema, await read(`safety/owners/${owner.id}`), `owner ${owner.id}`);
+    valid(permitsYearSchema, await read('safety/units/permits'), 'permits');
+    valid(existingDriverOptionsSchema, await read('safety/drivers/existing/options'), 'existing driver options');
+  });
+  it('shows test results only to the Safety Director, administrators, the GM and the driver’s own Safety Manager', async () => {
+    const own = DRIVERS[0].id, other = DRIVERS[2].id;
+    type Profile = { testing: { hidden?: boolean }; clearance: { items: { key: string; hidden?: boolean }[] } };
+    assert.equal((await read(`safety/drivers/${own}`, 'SAFETY_STAFF') as Profile).testing.hidden, undefined);
+    const hidden = await read(`safety/drivers/${other}`, 'SAFETY_STAFF') as Profile;
+    assert.equal(hidden.testing.hidden, true);
+    assert.ok(hidden.clearance.items.filter(item => ['DRUG_TEST', 'CLEARINGHOUSE'].includes(item.key)).every(item => item.hidden));
+    assert.equal((await read(`safety/drivers/${other}`, 'SAFETY_MANAGER') as Profile).testing.hidden, undefined);
+  });
   it('answers 404 for what it doesn’t know, and saves nothing on a write', async () => {
     assert.equal((await demoResponse('GET', 'insurance/claims', 'SYSTEM_ADMIN')).status, 404);
     assert.equal((await demoResponse('GET', `dispatch/members/${uid(5, 999)}`, 'SYSTEM_ADMIN')).status, 404);
@@ -71,7 +100,8 @@ describe('live demo records', () => {
     assert.equal((await read(`dispatch/members/${PEOPLE[0].id}`) as { version: number }).version, 3);
   });
   it('holds fictional contact details only', async () => {
-    const text = JSON.stringify([await read('dispatch/members'), await read('onboarding/invitations'), ...await Promise.all(PEOPLE.map(person => read(`dispatch/members/${person.id}`)))]);
+    const drivers = (await read('safety/drivers') as { items: { id: string }[] }).items;
+    const text = JSON.stringify([await read('dispatch/members'), await read('onboarding/invitations'), await read('safety/owners'), ...await Promise.all([...PEOPLE.map(person => read(`dispatch/members/${person.id}`)), ...drivers.map(driver => read(`safety/drivers/${driver.id}`))])]);
     for (const email of text.match(/[\w.+-]+@[\w.-]+/g) ?? []) assert.match(email, /\.example\.test$|@example\.test$/, email);
     for (const phone of text.match(/\+1\d{10}/g) ?? []) assert.match(phone, /^\+1\d{3}5550\d{3}$/, phone);
   });

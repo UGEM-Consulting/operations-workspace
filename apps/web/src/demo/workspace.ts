@@ -4,6 +4,7 @@ import type { Notifications } from '@/features/it/types';
 import { DRIVERS, PEOPLE, STAFF, TEAMS, at, fullName, uid } from './world.ts';
 import { memberRow, promotions } from './dispatch.ts';
 import { reviewQueue, reviewSummary } from './onboarding.ts';
+import { deciding, expiring } from './safety.ts';
 
 /** GET workspace/counts: what waits for this role, by menu key. */
 export function workspaceCounts(role: string, userId: string) {
@@ -14,7 +15,8 @@ export function workspaceCounts(role: string, userId: string) {
     navigation.dispatchdrivers = DRIVERS.filter(driver => !driver.dispatcherId && !driver.onHold).length;
   }
   if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST'].includes(role)) navigation.it = 3;
-  if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_STAFF'].includes(role)) { navigation.drivers = 2; navigation.expiring = 4; }
+  if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER'].includes(role)) navigation.drivers = deciding();
+  if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_STAFF'].includes(role)) { const due = expiring(); navigation.expiring = due.items.length + (due.scans?.length ?? 0) + (due.units?.items.length ?? 0); }
   if (role === 'TEAM_LEAD') navigation.teamdrivers = DRIVERS.filter(driver => !driver.dispatcherId && !driver.onHold).length;
   return { navigation, unreadNotifications: ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER'].includes(role) ? notifications().unread : null };
 }
