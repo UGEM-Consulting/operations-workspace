@@ -20,7 +20,9 @@ import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { InsuranceModule } from '../src/modules/insurance/insurance.module';
 import { EmailService } from '../src/modules/email/email.service';
 import { hashtagReport, keywordIn, readCommand, readDriverGroup } from '../src/modules/updates/claim-intake';
-import { passingFailure } from '../src/modules/updates/updates.service';
+import { passingFailure, UpdatesService } from '../src/modules/updates/updates.service';
+import { reportMessage, startedLabel, statusLine } from '../src/modules/updates/claim-bot';
+import { TelegramClient } from '../src/modules/updates/telegram.client';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { jpeg } from './documents.fixtures';
 import { PDFDocument } from 'pdf-lib';
@@ -65,7 +67,19 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>, nextUpdate = 900000, messageId = 1;
   const botToken = `12345678:${randomBytes(24).toString("base64url")}`, password = randomBytes(24).toString('base64url');
   const storage = mkdtempSync(join(tmpdir(), 'claim-reports-'));
-  const updates: Record<string, unknown>[] = [], sent: { chat_id: string; text: string; thread?: number }[] = [];
+  const updates: Record<string, unknown>[] = [], sent: { chat_id: string; text: string; thread?: number; message_id?: number; buttons?: { text: string; callback_data: string }[][]; replyTo?: number }[] = [];
+  // Section 53: what the bot changed, answered, reacted to, pinned and deleted, and the groups where it isn't allowed to pin.
+  const edits: { chat_id: string; message_id: number; text: string; buttons: { text: string; callback_data: string }[][] }[] = [], taps: { id: string; text?: string }[] = [];
+  const reactions: number[] = [], pins: number[] = [], deleted: number[] = [], pinRefused = new Set<string>(), deletedPins = new Set<number>(), sendRefused = new Set<string>();
+  // How many of the next reads Telegram refuses because another read is open (409).
+  let conflicts = 0;
+  let botMessage = 70000;
+  const tap = (data: string, messageId: number, chat: { id: number; type: string } = driverGroup, from: object = sam) => updates.push({ update_id: nextUpdate++, callback_query: { id: `tap-${nextUpdate}`, data, from, message: { message_id: messageId, chat } } });
+  const bot = { id: 999, is_bot: true, username: 'ugem_claims_bot', first_name: 'UGEM Workspace' };
+  const helperOn = (fields: Record<string, boolean> = {}) => db.query(`UPDATE claim_settings SET "askKeyword" = $1, "askKind" = $2, "askFollowUp" = $3, "showStatus" = $4, "pinOn" = $5`,
+    [fields.askKeyword ?? true, fields.askKind ?? true, fields.askFollowUp ?? true, fields.showStatus ?? true, fields.pinOn ?? false]);
+  // The bot changes its messages after a check ends, and after the manager's change in the background: wait for it.
+  const until = async (check: () => boolean) => { for (let i = 0; i < 40 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 50)); expect(check()).toBe(true); };
   const photoBytes = jpeg();
   let pdfBytes = Buffer.alloc(0);
   const email = { enabled: false, runInBackground: (work: () => Promise<unknown>) => { void work(); } } as unknown as EmailService;
@@ -74,7 +88,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   const post = (chat: object, fields: Record<string, unknown>, from: object = sam) => { const message = { message_id: messageId++, date: Math.floor(Date.now() / 1000), chat, from, ...fields }; updates.push({ update_id: nextUpdate++, message }); return message; };
   const added = (chat: object) => updates.push({ update_id: nextUpdate++, my_chat_member: { chat, new_chat_member: { status: 'member' } } });
   const photo = (unique: string) => [{ file_id: `small-${unique}`, file_unique_id: `s-${unique}`, width: 90, height: 90 }, { file_id: `large-${unique}`, file_unique_id: unique, width: 1280, height: 960 }];
-  const read = async () => (await agent.post('/api/claim-reports/refresh').set(headers).send({}).expect(200)).body;
+  // Check now answers before the bot's work in the groups is done (section 53): wait for that too.
+  const read = async () => { const body = (await agent.post('/api/claim-reports/refresh').set(headers).send({}).expect(200)).body; await app.get(UpdatesService, { strict: false }).claimBotIdle(); return body; };
 
   beforeAll(async () => {
     const blank = await PDFDocument.create(); blank.addPage([612, 792]); blank.addPage([612, 792]); pdfBytes = Buffer.from(await blank.save());
@@ -83,8 +98,21 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       if (req.url?.startsWith(`/file/bot${botToken}/`)) { const pdf = req.url.includes('doc-'); res.writeHead(200, { 'content-type': pdf ? 'application/pdf' : 'image/jpeg' }); return res.end(pdf ? pdfBytes : photoBytes); }
       if (req.url?.split('/')[1] !== `bot${botToken}`) return reply(401, { ok: false });
       const input = JSON.parse(body || '{}'), method = req.url?.split('/').pop();
+      if (method === 'getUpdates' && conflicts > 0) { conflicts -= 1; return reply(409, { ok: false, description: 'Conflict: terminated by other getUpdates request' }); }
+      if (method === 'sendMessage' && sendRefused.has(String(input.chat_id))) return reply(403, { ok: false, description: 'Forbidden: bot is not a member of the supergroup chat' });
+      if ((method === 'deleteMessage' || method === 'editMessageText') && input.message_id === 424242) return reply(400, { ok: false, description: `Bad Request: message to ${method === 'deleteMessage' ? 'delete' : 'edit'} not found` });
       if (method === 'getUpdates') return reply(200, { ok: true, result: updates.filter(update => (update.update_id as number) >= input.offset).slice(0, input.limit ?? 100) });
-      if (method === 'sendMessage') { sent.push({ chat_id: String(input.chat_id), text: input.text, thread: input.message_thread_id }); return reply(200, { ok: true, result: {} }); }
+      if (method === 'sendMessage') { const id = botMessage++; sent.push({ chat_id: String(input.chat_id), text: input.text, thread: input.message_thread_id, message_id: id, buttons: input.reply_markup?.inline_keyboard, replyTo: input.reply_parameters?.message_id });
+        return reply(200, { ok: true, result: { message_id: id } }); }
+      if (method === 'editMessageText') { const same = [...edits].reverse().find(edit => edit.message_id === input.message_id && edit.chat_id === String(input.chat_id));
+        if (same && same.text === input.text && JSON.stringify(same.buttons) === JSON.stringify(input.reply_markup?.inline_keyboard ?? [])) return reply(400, { ok: false, description: 'Bad Request: message is not modified' });
+        edits.push({ chat_id: String(input.chat_id), message_id: input.message_id, text: input.text, buttons: input.reply_markup?.inline_keyboard ?? [] }); return reply(200, { ok: true, result: true }); }
+      if (method === 'answerCallbackQuery') { taps.push({ id: input.callback_query_id, text: input.text }); return reply(200, { ok: true, result: true }); }
+      if (method === 'setMessageReaction') { reactions.push(input.message_id); return reply(200, { ok: true, result: true }); }
+      if (method === 'deleteMessage') { deleted.push(input.message_id); return reply(200, { ok: true, result: true }); }
+      if (method === 'pinChatMessage' && deletedPins.has(input.message_id)) return reply(400, { ok: false, description: 'Bad Request: message to pin not found' });
+      if (method === 'pinChatMessage') { if (pinRefused.has(String(input.chat_id))) return reply(400, { ok: false, description: 'Bad Request: not enough rights to manage pinned messages in the chat' });
+        pins.push(input.message_id); return reply(200, { ok: true, result: true }); }
       if (method === 'getFile') return reply(200, { ok: true, result: { file_id: input.file_id, file_path: `photos/${input.file_id}.jpg`, file_size: String(input.file_id).startsWith('doc-') ? pdfBytes.length : photoBytes.length } });
       reply(404, { ok: false }); }); });
     await new Promise<void>(resolve => telegram.listen(0, '127.0.0.1', resolve));
@@ -101,9 +129,11 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, claims, claim_chats, notification_deliveries, drivers, dispatch_members, telegram_groups CASCADE');
-    await db.query(`UPDATE claim_settings SET keywords = ARRAY['damage','wet load']::varchar(40)[], "keywordsOn" = true, "autoDriverGroups" = true, "driverPattern" = 'Truck <number> · <driver>', version = 1`);
+    // Section 50's tests run with the helper off (its words, word for word); section 53's turn it on.
+    await db.query(`UPDATE claim_settings SET keywords = ARRAY['damage','wet load']::varchar(40)[], "keywordsOn" = true, "autoDriverGroups" = true, "driverPattern" = 'Truck <number> · <driver>', version = 1,
+      "askKeyword" = false, "askKind" = false, "askFollowUp" = false, "showStatus" = false, "pinOn" = false, "accidentSteps" = NULL`);
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
-    updates.length = 0; sent.length = 0;
+    updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); conflicts = 0;
     manager = await db.getRepository(User).save({ firstName: 'Dana', lastName: 'Claims', email: 'dana.claims@example.test', role: Role.INSURANCE_CLAIMS_MANAGER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
     const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, manager.id);
     agent = request.agent(app.getHttpServer());
@@ -112,7 +142,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   });
   afterAll(async () => {
     if (closeSessions) await closeSessions(); if (app) await app.close(); telegram?.close();
-    if (db?.isInitialized) { await db.query('TRUNCATE users, claims, claim_chats, notification_deliveries, drivers, dispatch_members CASCADE'); await db.query(`UPDATE claim_settings SET version = 1`); await db.destroy(); }
+    if (db?.isInitialized) { await db.query('TRUNCATE users, claims, claim_chats, notification_deliveries, drivers, dispatch_members CASCADE');
+      await db.query(`UPDATE claim_settings SET version = 1, "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true, "accidentSteps" = NULL,
+        "pinText" = DEFAULT, "photoLists" = DEFAULT`); await db.destroy(); }
     rmSync(storage, { recursive: true, force: true });
   });
 
@@ -248,7 +280,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Another group naming this report's number is turned away, and nothing of it is kept.
     post(jo, { text: `#${label} bumper photo`, photo: photo('jo1') }, { id: 503, first_name: 'Jo', last_name: 'Kim' });
     await read();
-    expect(sent.at(-1)).toEqual({ chat_id: '-2003', text: `${label} isn’t open any more. Reply /claim to start a new report.` });
+    expect(sent.at(-1)).toMatchObject({ chat_id: '-2003', text: `${label} isn’t open any more. Reply /claim to start a new report.` });
     expect(Number((await db.query(`SELECT count(*) FROM claim_report_photos WHERE "reportId" = $1`, [report.id]))[0].count)).toBe(0);
     // A claim closed meanwhile takes no report.
     const claim = (await agent.post('/api/claims').set(headers).send({ kind: 'OWN_EQUIPMENT', description: 'Mirror' }).expect(201)).body;
@@ -340,8 +372,10 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Production on Dec 4, 2026: the new bot's token went live on the older version, so the stored position is the old bot's
     // and nothing says so. The migration leaves the bot unrecorded; the first check sees an unread update far below the
     // position and starts over, instead of skipping the new bot's messages.
-    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('TelegramPollBot1793470000000');
-    await db.undoLastMigration(); await db.runMigrations();
+    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('ClaimHelper1793480000000');
+    // ClaimHelper rolls back only with its settings as they started.
+    await db.query(`UPDATE claim_settings SET "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true`);
+    await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
     expect(await db.query(`SELECT "botId" FROM telegram_poll_state`)).toEqual([{ botId: null }]);
     added(driverGroup); await read();
     await db.query(`UPDATE telegram_poll_state SET "botId" = NULL, "updateOffset" = $1`, [nextUpdate + 1_000_000]);
@@ -388,5 +422,396 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     post(driverGroup, { text: 'small dent on the trailer door' });
     await read();
     expect(Number((await db.query(`SELECT count(*) FROM claim_reports`))[0].count)).toBe(0);
+  });
+
+  // Section 53: the claims helper.
+  it('asks what happened in the group, lists the photos that help, adds a reply to its message and says Received', async () => {
+    await helperOn({ askKeyword: false, askFollowUp: false });
+    await db.query(`UPDATE claim_settings SET "accidentSteps" = 'If anyone is hurt, call 911 first.'`);
+    added(driverGroup);
+    const start = post(driverGroup, { caption: '/claim 2 pallets crushed at the receiver', photo: photo('h1') });
+    await read();
+    const [report] = await db.query(`SELECT id, number, "botMessageId" FROM claim_reports`);
+    const ask = sent.find(message => message.text.includes('What happened?'))!;
+    expect(ask).toMatchObject({ chat_id: String(driverGroup.id), replyTo: start.message_id });
+    expect(Number(report.botMessageId)).toBe(ask.message_id);
+    expect(ask.buttons!.flat().map(button => button.callback_data)).toEqual([`k:${report.id}:C`, `k:${report.id}:A`, `k:${report.id}:T`, `k:${report.id}:O`]);
+    tap(`k:${report.id}:C`, ask.message_id!);
+    await read();
+    expect(edits.at(-1)).toMatchObject({ message_id: ask.message_id, buttons: [] });
+    expect(edits.at(-1)!.text).toContain('Photos that help a cargo claim:');
+    expect(edits.at(-1)!.text).toContain('⏳ Waiting for the claims team · 1 photo');
+    expect(taps).toHaveLength(1);
+    expect(await db.query(`SELECT kind, "kindBy" FROM claim_reports`)).toEqual([{ kind: 'CARGO', kindBy: 'Sam Rivera' }]);
+    // A second tap changes nothing and says so.
+    tap(`k:${report.id}:A`, ask.message_id!, driverGroup, riley); await read();
+    expect(taps.at(-1)!.text).toBe('Someone already answered.');
+    // A reply to the bot's message adds to the report with a 👍, and the count goes up.
+    const more = post(driverGroup, { photo: photo('h2'), caption: 'the seal', reply_to_message: { message_id: ask.message_id, chat: driverGroup, from: bot, text: 'R' } }, riley);
+    await read();
+    expect(reactions).toEqual([more.message_id]);
+    expect(edits.at(-1)!.text).toContain('· 2 photos');
+    expect((await db.query(`SELECT via FROM claim_report_messages ORDER BY "createdAt"`)).map((row: { via: string | null }) => row.via)).toEqual([null, 'BOT_REPLY']);
+    // The claims team opening From Telegram says Received in the group.
+    const list = (await agent.get('/api/claim-reports').set(headers).expect(200)).body;
+    expect(list.items[0]).toMatchObject({ kind: 'CARGO', kindBy: 'Sam Rivera', byReply: 1 });
+    await until(() => !!edits.at(-1)?.text.includes('✅ Received by the claims team · 2 photos'));
+    // Accident shows the company's first steps first.
+    post(driverGroup, { text: '#claim got hit on the highway exit' });
+    await read();
+    const second = sent.at(-1)!, [accident] = await db.query(`SELECT id FROM claim_reports WHERE id <> $1`, [report.id]);
+    tap(`k:${accident.id}:A`, second.message_id!); await read();
+    expect(edits.at(-1)!.text).toMatch(/^<b>🚨 R-\d{4} · Accident<\/b>\n\nIf anyone is hurt, call 911 first\.\n\nWhen it’s safe, photos that help:/);
+    expect((await db.query(`SELECT "firstStepsShown" FROM claim_reports WHERE id = $1`, [accident.id]))[0].firstStepsShown).toBe(true);
+    // A claim started from the report starts with that kind, and the group sees it opened.
+    expect((await agent.get(`/api/claim-reports/${report.id}/start`).set(headers).expect(200)).body.kind).toBe('CARGO');
+    const claim = (await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Two pallets crushed (fictional)' }).expect(201)).body;
+    await until(() => edits.some(edit => edit.message_id === ask.message_id && edit.text.endsWith(`📁 Claim ${claim.number} opened`)));
+    // A reply after that adds nothing and says where it went.
+    post(driverGroup, { text: 'one more', reply_to_message: { message_id: ask.message_id, chat: driverGroup, from: bot } }); await read();
+    expect(sent.at(-1)!.text).toMatch(/is already with the claims team\. Reply \/claim to this message to send it as a new report\.$/);
+  });
+
+  it('asks about a keyword message once, and New claim, Add to and Not a claim each do what they say', async () => {
+    await helperOn({ askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { text: '/claim pallets wet at delivery' }); await read();
+    const [open] = await db.query(`SELECT id, number FROM claim_reports`);
+    const label = `R-${String(open.number).padStart(4, '0')}`;
+    const first = post(driverGroup, { photo: photo('k1'), caption: 'Rear bumper damage after backing at the yard' }, riley);
+    post(driverGroup, { text: 'more damage on the door, see you Monday' }, riley); // Within 10 minutes: kept, no question.
+    await read();
+    const questions = sent.filter(message => message.text === 'Is this a claim?');
+    expect(questions).toHaveLength(1);
+    expect(questions[0].replyTo).toBe(first.message_id);
+    expect(questions[0].buttons!.flat().map(button => button.text)).toEqual(['New claim', 'Not a claim', expect.stringMatching(new RegExp(`^Add to ${label} · `))]);
+    expect(Number((await db.query(`SELECT count(*) FROM claim_reports WHERE possible`))[0].count)).toBe(2);
+    // Add to: the possible claim's message and photo join the open report.
+    const [question] = await db.query(`SELECT id FROM claim_questions WHERE "replyTo" = $1`, [first.message_id]);
+    tap(`q:${question.id}:a0`, questions[0].message_id!, driverGroup, riley); await read();
+    expect(edits.at(-1)).toMatchObject({ message_id: questions[0].message_id, text: `Added to ${label}.`, buttons: [] });
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_photos WHERE "reportId" = $1`, [open.id]))[0].n).toBe(1);
+    expect(Number((await db.query(`SELECT count(*) FROM claim_reports WHERE possible`))[0].count)).toBe(1);
+    // Not a claim: kept for the claims team under Done, and they can still start a claim from it.
+    await db.query(`UPDATE claim_chats SET "lastQuestionAt" = NULL`);
+    const second = post(driverGroup, { text: 'no damage, all good, delivered' }); await read();
+    const [asked] = await db.query(`SELECT id, "botMessageId", "reportId" FROM claim_questions WHERE "replyTo" = $1`, [second.message_id]);
+    tap(`q:${asked.id}:x`, Number(asked.botMessageId), driverGroup, riley); await read();
+    expect(edits.at(-1)!.text).toBe('OK, not a claim.');
+    expect((await db.query(`SELECT status, answer, "answeredBy" FROM claim_reports WHERE id = $1`, [asked.reportId]))[0]).toEqual({ status: 'NOT_A_CLAIM', answer: 'NOT_A_CLAIM', answeredBy: 'Riley Santos' });
+    await agent.get(`/api/claim-reports/${asked.reportId}/start`).set(headers).expect(200);
+    // Taken into a claim, it no longer says why it wasn't one.
+    await agent.post('/api/claims').set(headers).send({ reportId: asked.reportId, kind: 'CARGO', description: 'Checked after all (fictional)' }).expect(201);
+    expect((await db.query(`SELECT status, reason FROM claim_reports WHERE id = $1`, [asked.reportId]))[0]).toEqual({ status: 'CLAIMED', reason: null });
+    // An answered question says so to anyone who taps it again.
+    tap(`q:${asked.id}:n`, Number(asked.botMessageId)); await read();
+    expect(taps.at(-1)!.text).toBe('Someone already answered.');
+    // New claim: the question becomes the report's own message, and the claims manager is alerted.
+    await db.query(`UPDATE claim_chats SET "lastQuestionAt" = NULL`);
+    const third = post(driverGroup, { text: 'wet load at the receiver' }); await read();
+    const [newOne] = await db.query(`SELECT id, "botMessageId", "reportId" FROM claim_questions WHERE "replyTo" = $1`, [third.message_id]);
+    tap(`q:${newOne.id}:n`, Number(newOne.botMessageId)); await read();
+    const made = (await db.query(`SELECT possible, answer, "botMessageId" FROM claim_reports WHERE id = $1`, [newOne.reportId]))[0];
+    expect(made).toMatchObject({ possible: false, answer: 'NEW' });
+    expect(made.botMessageId).toBe(newOne.botMessageId);
+    expect(edits.at(-1)!.text).toMatch(/^Saved for the claims team as report R-\d{4}\./);
+    expect(Number((await db.query(`SELECT count(*) FROM notification_deliveries WHERE kind = 'CLAIM_REPORT' AND "referenceId" = $1`, [newOne.reportId]))[0].count)).toBe(1);
+  });
+
+  it('asks about photos sent soon after a report by whoever started it, and forgets them when nobody answers', async () => {
+    await helperOn({ askKeyword: false, askKind: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { text: '/claim trailer door dented at the dock' }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    const label = `R-${String(report.number).padStart(4, '0')}`;
+    const firstPhoto = post(driverGroup, { photo: photo('f1'), media_group_id: 'album-f' });
+    post(driverGroup, { photo: photo('f2'), media_group_id: 'album-f' });
+    post(driverGroup, { photo: photo('f3') }, riley); // Riley didn't start or add to it: not asked about, and dropped.
+    await read();
+    const asks = sent.filter(message => message.text.startsWith('Add '));
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).toMatchObject({ replyTo: firstPhoto.message_id });
+    // Sent once both photos were saved, or changed to count them.
+    const shown = edits.filter(edit => edit.message_id === asks[0].message_id).at(-1)?.text ?? asks[0].text;
+    expect(shown).toBe(`Add these 2 photos to ${label}?`);
+    expect((await db.query(`SELECT jsonb_array_length(held) AS n FROM claim_questions`))[0].n).toBe(2);
+    const [question] = await db.query(`SELECT id FROM claim_questions`);
+    tap(`q:${question.id}:a0`, asks[0].message_id!); await read();
+    expect(edits.at(-1)).toMatchObject({ text: `Added to ${label}.`, buttons: [] });
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_photos WHERE "reportId" = $1`, [report.id]))[0].n).toBe(2);
+    expect((await db.query(`SELECT held, answer FROM claim_questions`))[0]).toEqual({ held: null, answer: 'ADD' });
+    // Nobody answers the next one: after 24 hours it's removed and what it held is forgotten.
+    post(driverGroup, { photo: photo('f4') }); await read();
+    // Another photo on its own joins the question that's open instead of asking again.
+    post(driverGroup, { photo: photo('f5') }); await read();
+    expect(await db.query(`SELECT jsonb_array_length(held) AS n FROM claim_questions WHERE answer IS NULL`)).toEqual([{ n: 2 }]);
+    const [later] = await db.query(`SELECT id, "botMessageId" FROM claim_questions WHERE answer IS NULL`);
+    await db.query(`UPDATE claim_questions SET "expiresAt" = now() - interval '1 minute' WHERE id = $1`, [later.id]);
+    await read();
+    expect((await db.query(`SELECT held, answer FROM claim_questions WHERE id = $1`, [later.id]))[0]).toEqual({ held: null, answer: 'EXPIRED' });
+    expect(deleted).toContain(Number(later.botMessageId));
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_photos`))[0].n).toBe(2);
+  });
+
+  it('posts and pins the how-to in a group turned on, says how to let it pin, and pins again from the page', async () => {
+    await helperOn({ pinOn: true });
+    const truck = { id: -2010, type: 'supergroup', title: 'Truck 300 · Ali Moss' }, team = { id: -2011, type: 'supergroup', title: 'Truck 301 · Jo Kim' };
+    pinRefused.add(String(team.id));
+    added(truck); added(team); added(otherGroup);
+    await read();
+    const pinText = (await db.query(`SELECT "pinText" FROM claim_settings`))[0].pinText;
+    expect(sent.filter(message => message.text === pinText).map(message => message.chat_id).sort()).toEqual([String(team.id), String(truck.id)].sort());
+    expect(sent.find(message => message.chat_id === String(team.id) && message.text.startsWith('To pin this for everyone'))!.text).toContain('@ugem_claims_bot');
+    const groups = (await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body;
+    const state = (title: string) => groups.chats.find((chat: { title: string }) => chat.title === title);
+    expect([state(truck.title).pinState, state(team.title).pinState, state(otherGroup.title).pinState]).toEqual(['PINNED', 'POSTED', null]);
+    // Once someone lets the bot pin, Pin again pins the message already posted.
+    pinRefused.clear();
+    expect((await agent.post(`/api/claim-reports/groups/${state(team.title).id}/pin`).set(headers).send({}).expect(200)).body).toEqual({ pinState: 'PINNED' });
+    expect(sent.filter(message => message.text === pinText)).toHaveLength(2);
+    // A group that's off can't be pinned from the page; turning it on posts and pins once.
+    await agent.post(`/api/claim-reports/groups/${state(otherGroup.title).id}/pin`).set(headers).send({}).expect(409);
+    await agent.patch(`/api/claim-reports/groups/${state(otherGroup.title).id}`).set(headers).send({ version: state(otherGroup.title).version, enabled: true, purpose: 'OTHER' }).expect(200);
+    await until(() => sent.filter(message => message.text === pinText).length === 3);
+    // New words reach every group where the bot posted it.
+    const page = (await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body;
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ version: page.settings.version, keywords: page.settings.keywords, keywordsOn: true, autoDriverGroups: true,
+      driverPattern: page.settings.driverPattern, pinText: 'Send /claim with photos (fictional).' }).expect(200);
+    await until(() => edits.filter(edit => edit.text === 'Send /claim with photos (fictional).').length === 3);
+  });
+
+  it('posts the how-to in a group already on, posts a deleted one again, and sends again after a send lost mid-way', async () => {
+    added(driverGroup); await read();
+    expect(sent).toHaveLength(0);
+    // Pinning turned on later: the next thing said there posts it, without a word about the message itself.
+    await helperOn({ pinOn: true, askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    post(driverGroup, { text: 'running 20 min late' }); await read();
+    const pinText = (await db.query(`SELECT "pinText" FROM claim_settings`))[0].pinText;
+    const first = sent.filter(message => message.text === pinText);
+    expect(first).toHaveLength(1);
+    expect(pins).toEqual([first[0].message_id]);
+    expect(Number((await db.query(`SELECT count(*) FROM claim_report_messages`))[0].count)).toBe(0);
+    // Someone deleted it: Pin again posts it again.
+    deletedPins.add(first[0].message_id!);
+    const [chat] = await db.query(`SELECT id FROM claim_chats`);
+    expect((await agent.post(`/api/claim-reports/groups/${chat.id}/pin`).set(headers).send({}).expect(200)).body).toEqual({ pinState: 'PINNED' });
+    expect(sent.filter(message => message.text === pinText)).toHaveLength(2);
+    // A send under way isn't sent twice; one lost mid-way (the API stopped) is sent again after two minutes.
+    await db.query(`UPDATE claim_chats SET "pinMessageId" = -(extract(epoch from now())::bigint), "pinState" = NULL`);
+    post(driverGroup, { text: 'ok' }); await read();
+    expect(sent.filter(message => message.text === pinText)).toHaveLength(2);
+    await db.query(`UPDATE claim_chats SET "pinMessageId" = -(extract(epoch from now())::bigint - 300)`);
+    post(driverGroup, { text: 'ok again' }); await read();
+    expect(sent.filter(message => message.text === pinText)).toHaveLength(3);
+    // An empty pinned message is refused only while pinning is on; with it off, the words saved stay.
+    const page = (await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body;
+    const base = { keywords: ['damage'], keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>', pinText: '' };
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version }).expect(400);
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version, pinOn: false }).expect(200);
+    expect((await db.query(`SELECT "pinText", "pinOn" FROM claim_settings`))[0]).toEqual({ pinText, pinOn: false });
+  });
+
+  it('adds to a report from before this version with a 👍, without sending it a new message or question', async () => {
+    added(driverGroup);
+    post(driverGroup, { text: '/claim sent before the helper (fictional)' }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    // As an older version left it: no message of the bot's on record.
+    await db.query(`UPDATE claim_reports SET "botMessageId" = NULL`);
+    sent.length = 0; edits.length = 0;
+    await helperOn({ askKeyword: false, askFollowUp: false });
+    const more = post(driverGroup, { text: `#R-${String(report.number).padStart(4, '0')} the other side`, photo: photo('o1') }); await read();
+    expect(reactions).toEqual([more.message_id]);
+    expect(sent).toHaveLength(0);
+    expect(edits).toHaveLength(0);
+  });
+
+  it('tries a read once more when the waiting read is open, and otherwise counts it as nothing new', async () => {
+    added(driverGroup);
+    post(driverGroup, { text: '/claim read on the second try (fictional)' });
+    conflicts = 1; await read();
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(1);
+    post(driverGroup, { text: '/claim read on the next check (fictional)' });
+    conflicts = 2; await read(); // Check now still answers 200, with nothing read.
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(1);
+    await read();
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(2);
+    // A message someone deleted is NOT_FOUND only for the claims bot's edits and pins; a deleted announcement stays REJECTED.
+    const client = app.get(TelegramClient, { strict: false });
+    await expect(client.edit(String(driverGroup.id), 424242, { text: 'x' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(client.deleteMessage(String(driverGroup.id), '424242')).rejects.toMatchObject({ code: 'REJECTED' });
+  });
+
+  it('waits an hour before posting the how-to again where the bot may not post', async () => {
+    await helperOn({ pinOn: true, askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    sendRefused.add(String(driverGroup.id));
+    added(driverGroup);
+    post(driverGroup, { text: 'morning' }); post(driverGroup, { text: 'running late' }); await read();
+    post(driverGroup, { text: 'at the dock' }); await read();
+    const [chat] = await db.query(`SELECT "pinMessageId", "pinFailedAt" IS NOT NULL AS failed FROM claim_chats`);
+    expect(chat).toEqual({ pinMessageId: null, failed: true });
+    sendRefused.clear();
+    post(driverGroup, { text: 'loaded' }); await read();
+    expect(sent).toHaveLength(0);
+    await db.query(`UPDATE claim_chats SET "pinFailedAt" = now() - interval '2 hours'`);
+    post(driverGroup, { text: 'leaving now' }); await read();
+    expect(sent.map(message => message.text)).toEqual([(await db.query(`SELECT "pinText" FROM claim_settings`))[0].pinText]);
+  });
+
+  it('records the claims team’s kind under their name, shows the first steps for Accident, and keeps a photo Add to moves', async () => {
+    await helperOn({ askKeyword: true, askFollowUp: false });
+    await db.query(`UPDATE claim_settings SET "accidentSteps" = 'If anyone is hurt, call 911 first.'`);
+    added(driverGroup);
+    post(driverGroup, { text: '/claim mirror hit at the dock' }); await read();
+    const [report] = await db.query(`SELECT id, version FROM claim_reports`);
+    tap(`k:${report.id}:C`, sent.at(-1)!.message_id!); await read();
+    const [now] = await db.query(`SELECT version FROM claim_reports`);
+    await agent.patch(`/api/claim-reports/${report.id}/kind`).set(headers).send({ version: now.version, kind: 'AUTO_LIABILITY' }).expect(200);
+    expect((await db.query(`SELECT kind, "kindBy", "firstStepsShown" FROM claim_reports`))[0]).toEqual({ kind: 'AUTO_LIABILITY', kindBy: 'Dana Claims', firstStepsShown: true });
+    await until(() => !!edits.at(-1)?.text.includes('If anyone is hurt, call 911 first.'));
+    // Add to: a message the report already has keeps its photo on the report.
+    const keyword = post(driverGroup, { photo: photo('dup1'), caption: 'more damage on the mirror' }); await read();
+    const [question] = await db.query(`SELECT id, "botMessageId", "reportId" FROM claim_questions`);
+    await db.query(`INSERT INTO claim_report_messages ("reportId", "telegramMessageId", text, "sentAt") VALUES ($1, $2, 'already here', now())`, [report.id, keyword.message_id]);
+    tap(`q:${question.id}:a0`, Number(question.botMessageId)); await read();
+    expect((await db.query(`SELECT p."fileUniqueId", m."reportId" FROM claim_report_photos p JOIN claim_report_messages m ON m.id = p."messageId"`)))
+      .toEqual([{ fileUniqueId: 'dup1', reportId: report.id }]);
+  });
+
+  it('forgets the bot’s message numbers when Telegram upgrades the group, and posts the how-to again there', async () => {
+    await helperOn({ pinOn: true, askKeyword: false, askFollowUp: false });
+    added(driverGroup);
+    post(driverGroup, { text: '/claim door dented (fictional)' }); await read();
+    expect((await db.query(`SELECT "botMessageId" FROM claim_reports`))[0].botMessageId).not.toBeNull();
+    const upgraded = { id: -1002001, type: 'supergroup', title: driverGroup.title };
+    updates.push({ update_id: nextUpdate++, message: { message_id: messageId++, date: Math.floor(Date.now() / 1000), chat: driverGroup, migrate_to_chat_id: upgraded.id } });
+    await read();
+    expect((await db.query(`SELECT "botMessageId", "kindClosedAt" IS NOT NULL AS closed FROM claim_reports`))[0]).toEqual({ botMessageId: null, closed: true });
+    expect((await db.query(`SELECT "chatId", "pinMessageId" FROM claim_chats`))[0]).toEqual({ chatId: String(upgraded.id), pinMessageId: null });
+    sent.length = 0;
+    post(upgraded, { text: 'hello from the new group' }); await read();
+    expect(sent.map(message => message.chat_id)).toEqual([String(upgraded.id)]);
+  });
+
+  it('takes Add to off a report that closed, says when the claims team handled a possible claim, and sets a kind only on a waiting report', async () => {
+    await helperOn({ askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { text: '/claim pallets wet at delivery' }); await read();
+    const [open] = await db.query(`SELECT id, version FROM claim_reports`);
+    post(driverGroup, { text: 'more damage on the trailer' }, riley); await read();
+    const [question] = await db.query(`SELECT id, "botMessageId", "reportId" FROM claim_questions`);
+    const asked = Number(question.botMessageId);
+    expect(sent.find(message => message.message_id === asked)!.buttons!.flat()).toHaveLength(3);
+    // A possible claim has no kind to choose.
+    const versionOf = async (id: string) => (await db.query(`SELECT version FROM claim_reports WHERE id = $1`, [id]))[0].version;
+    await agent.patch(`/api/claim-reports/${question.reportId}/kind`).set(headers).send({ version: await versionOf(question.reportId), kind: 'CARGO' }).expect(409);
+    // The open report is handled: Add to it comes off the question, and a tap on the old button says why.
+    await agent.post(`/api/claim-reports/${open.id}/not-a-claim`).set(headers).send({ version: open.version, reason: 'Same load as another report (fictional)' }).expect(200);
+    await until(() => edits.some(edit => edit.message_id === asked && edit.buttons.flat().length === 2));
+    tap(`q:${question.id}:a0`, asked, driverGroup, riley); await read();
+    expect(taps.at(-1)!.text).toMatch(/isn’t open any more\.$/);
+    // The claims team decides the possible claim first: the question says so, never "No answer".
+    await agent.post(`/api/claim-reports/${question.reportId}/not-a-claim`).set(headers).send({ version: await versionOf(question.reportId), reason: 'Talking about an old load (fictional)' }).expect(200);
+    await until(() => edits.at(-1)?.message_id === asked && edits.at(-1)?.text === 'The claims team already looked at this.');
+    expect((await db.query(`SELECT answer FROM claim_questions`))[0].answer).toBe('HANDLED');
+  });
+
+  it('adds replies to the bot whatever its name’s capitals, and asks whoever replied /claim about their photos', async () => {
+    await helperOn({ askKeyword: false, askKind: false, showStatus: false });
+    added(driverGroup);
+    const note = post(driverGroup, { text: 'door seal torn at the dock' }, riley);
+    post(driverGroup, { text: '/claim', reply_to_message: note }); await read();
+    const [report] = await db.query(`SELECT id, number, "botMessageId" FROM claim_reports`);
+    sent.length = 0;
+    // Riley wrote the message but Sam put it in the report: Sam's photos are asked about, Riley's aren't.
+    post(driverGroup, { photo: photo('w1') }, riley); await read();
+    expect(sent).toHaveLength(0);
+    post(driverGroup, { photo: photo('w2') }); await read();
+    expect(sent.map(message => message.text)).toEqual([`Add this photo to R-${String(report.number).padStart(4, '0')}?`]);
+    // The bot's name in other capitals than TELEGRAM_BOT_USERNAME: a reply to its message still adds.
+    post(driverGroup, { text: 'the seal is on the left door', reply_to_message: { message_id: Number(report.botMessageId), chat: driverGroup, from: { ...bot, username: 'UGEM_Claims_Bot' } } }, riley); await read();
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_messages WHERE via = 'BOT_REPLY'`))[0].n).toBe(1);
+    // Pin again where the bot may not post says so, not that Telegram couldn't be reached.
+    sendRefused.add(String(driverGroup.id));
+    const [chat] = await db.query(`SELECT id FROM claim_chats`);
+    expect((await agent.post(`/api/claim-reports/groups/${chat.id}/pin`).set(headers).send({}).expect(409)).body.message).toMatch(/^The bot can’t post in this group/);
+  });
+
+  it('keeps the new group’s own report messages when an upgrade joins a record it already has', async () => {
+    await helperOn({ askKeyword: false, askFollowUp: false });
+    added(driverGroup);
+    post(driverGroup, { text: '/claim mirror cracked (fictional)' }); await read();
+    const upgraded = { id: -1002002, type: 'supergroup', title: driverGroup.title };
+    // A /claim in the new group is read before the upgrade message.
+    post(upgraded, { text: '/claim tire blown on the ramp (fictional)' }); await read();
+    const before = await db.query(`SELECT r.id, r."botMessageId", g."chatId" FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" ORDER BY r.number`);
+    expect(before.map((row: { botMessageId: string | null }) => row.botMessageId !== null)).toEqual([true, true]);
+    updates.push({ update_id: nextUpdate++, message: { message_id: messageId++, date: Math.floor(Date.now() / 1000), chat: driverGroup, migrate_to_chat_id: upgraded.id } });
+    await read();
+    const after = await db.query(`SELECT r.id, r."botMessageId", g."chatId" FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" ORDER BY r.number`);
+    expect(after).toEqual([{ id: before[0].id, botMessageId: null, chatId: String(upgraded.id) }, before[1]]);
+  });
+
+  it('never asks about a possible claim, changes nothing from a closed What happened, and posts the how-to again when the bot comes back', async () => {
+    await helperOn({ askKeyword: false });
+    added(driverGroup);
+    // A possible claim's number is never shown: photos after it aren't asked about.
+    post(driverGroup, { text: 'trailer damage at the yard (fictional)' }, riley); await read();
+    sent.length = 0;
+    post(driverGroup, { photo: photo('p1') }, riley); await read();
+    expect(sent).toHaveLength(0);
+    // A What happened button left on a report the claims team handled changes nothing.
+    post(driverGroup, { text: '/claim strap snapped (fictional)' }); await read();
+    const [report] = await db.query(`SELECT id, version, "botMessageId" FROM claim_reports WHERE NOT possible`);
+    await agent.post(`/api/claim-reports/${report.id}/not-a-claim`).set(headers).send({ version: report.version, reason: 'Nothing damaged (fictional)' }).expect(200);
+    tap(`k:${report.id}:C`, Number(report.botMessageId)); await read();
+    expect(taps.at(-1)!.text).toBe('This question has closed.');
+    expect((await db.query(`SELECT kind FROM claim_reports WHERE id = $1`, [report.id]))[0].kind).toBeNull();
+    // One whose 24 hours ran out says it closed, not that someone answered.
+    post(driverGroup, { text: '/claim mirror bent (fictional)' }); await read();
+    const [late] = await db.query(`SELECT id, "botMessageId" FROM claim_reports WHERE NOT possible AND id <> $1`, [report.id]);
+    await db.query(`UPDATE claim_reports SET "kindClosedAt" = now() WHERE id = $1`, [late.id]);
+    tap(`k:${late.id}:A`, Number(late.botMessageId)); await read();
+    expect(taps.at(-1)!.text).toBe('This question has closed.');
+    // The bot removed and added back: the how-to is posted again, and the page no longer says Pinned meanwhile.
+    await helperOn({ pinOn: true, askKeyword: false, askFollowUp: false });
+    post(driverGroup, { text: 'ok' }); await read();
+    const pinText = (await db.query(`SELECT "pinText" FROM claim_settings`))[0].pinText;
+    expect(sent.filter(message => message.text === pinText)).toHaveLength(1);
+    updates.push({ update_id: nextUpdate++, my_chat_member: { chat: driverGroup, new_chat_member: { status: 'kicked' } } }); await read();
+    expect((await db.query(`SELECT "pinMessageId", "pinState" FROM claim_chats`))[0]).toEqual({ pinMessageId: null, pinState: null });
+    added(driverGroup); await read();
+    expect(sent.filter(message => message.text === pinText)).toHaveLength(2);
+  });
+
+  it('keeps the helper’s settings, and an older page that sends none keeps them as they are', async () => {
+    const page = (await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body;
+    const base = { keywords: ['damage'], keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>' };
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version, photoLists: { CARGO: ['SSN 123-45-6789'], AUTO_LIABILITY: [], OWN_EQUIPMENT: [] } }).expect(400);
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version, askKind: true, accidentSteps: ' Call 911 first. ',
+      photoLists: { CARGO: [' The  damage ', ''], AUTO_LIABILITY: ['Plates'], OWN_EQUIPMENT: [] } }).expect(200);
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version + 1 }).expect(200);
+    expect((await db.query(`SELECT "askKind", "askKeyword", "accidentSteps", "photoLists" FROM claim_settings`))[0])
+      .toEqual({ askKind: true, askKeyword: false, accidentSteps: 'Call 911 first.', photoLists: { CARGO: ['The damage'], AUTO_LIABILITY: ['Plates'], OWN_EQUIPMENT: [] } });
+    // The migration's rollback refuses while a setting differs from how it started.
+    await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+  });
+});
+
+// Section 53: the claims helper in Telegram. Fictional people and messages only.
+describe('the claims bot’s own messages', () => {
+  const report = { id: '6c0b7f6e-1f1e-4d0e-9a55-3b1f8c0a7d11', number: 35, how: 'COMMAND', status: 'WAITING', kind: null, kindClosedAt: null, firstStepsShown: false, receivedAt: null, claimNumber: null, photos: 1, pdfs: 0 } as const;
+  const settings = { askKind: true, showStatus: true, accidentSteps: 'If anyone is hurt, call 911 first.', photoLists: { CARGO: ['The damage', 'The BOL <with notes>'], AUTO_LIABILITY: ['Every vehicle'] } };
+  it('asks what happened, then lists what helps, and says where the report is without saying what it is about', () => {
+    expect(reportMessage(report, settings)).toMatchObject({ text: '<b>Saved as R-0035.</b> What happened?', keyboard: [[{ text: '📦 Cargo' }, { text: '💥 Accident' }], [{ text: '🔧 Our truck' }, { text: 'Something else' }]] });
+    // The claims manager's words are escaped for Telegram.
+    expect(reportMessage({ ...report, kind: 'CARGO' }, settings).text).toBe('<b>📦 R-0035 · Cargo</b>\n\nPhotos that help a cargo claim:\n• The damage\n• The BOL &lt;with notes&gt;\n\nReply to this message to add them.\n\n⏳ Waiting for the claims team · 1 photo');
+    expect(reportMessage({ ...report, kind: 'AUTO_LIABILITY', firstStepsShown: true }, settings).text).toContain('If anyone is hurt, call 911 first.\n\nWhen it’s safe, photos that help:\n• Every vehicle');
+    expect(reportMessage({ ...report, kind: 'OTHER' }, settings).text).toBe('<b>R-0035 saved.</b>\nReply to this message to add photos or details.\n\n⏳ Waiting for the claims team · 1 photo');
+    // With every switch off, section 50's words exactly.
+    expect(reportMessage(report, { ...settings, askKind: false, showStatus: false })).toEqual({ text: 'Saved for the claims team as report R-0035. To add more, reply /claim R-0035 to a message, or start one with #R-0035.' });
+    expect([statusLine({ ...report, receivedAt: new Date(), photos: 2, pdfs: 1 }), statusLine({ ...report, status: 'CLAIMED', claimNumber: 21 }), statusLine({ ...report, status: 'ADDED', claimNumber: 19 }), statusLine({ ...report, status: 'NOT_A_CLAIM' })])
+      .toEqual(['✅ Received by the claims team · 2 photos and 1 PDF', '📁 Claim C-0021 opened', '📁 Added to claim C-0019', '☑️ Looked at: not a claim']);
+    expect(startedLabel(new Date('2026-12-07T19:02:00Z'), new Date('2026-12-07T21:00:00Z'))).toBe('2:02 PM ET');
+    expect(startedLabel(new Date('2026-12-05T19:02:00Z'), new Date('2026-12-07T21:00:00Z'))).toBe('Dec 5');
   });
 });

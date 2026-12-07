@@ -9,6 +9,7 @@ import { EmailModule } from '../email/email.module';
 import { NotificationsService } from './notifications.service';
 import { TelegramClient } from './telegram.client';
 import { UpdatesService } from './updates.service';
+import { ClaimBot } from './claim-bot';
 /** Each staff member's own Telegram connection for workspace alerts (Account security). */
 @Controller('staff/telegram')
 @Roles(...WORKING_STAFF)
@@ -38,5 +39,5 @@ class TelegramGroupsController {
  @Post('groups/:id/test') @HttpCode(200) test(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.groups.test(req.currentUser, id); }
  @Patch('routes/:alert') route(@Req() req: AuthRequest, @Param('alert') alert: string, @Body() dto: AlertRouteDto) { return this.groups.setRoute(req.currentUser, alert, dto.sendTo); }
 }
-@Module({ imports: [EmailModule], controllers: [StaffTelegramController, TelegramGroupsController], providers: [UpdatesService, NotificationsService, TelegramClient, TelegramGroupsService], exports: [UpdatesService, NotificationsService, TelegramClient, TelegramGroupsService] })
+@Module({ imports: [EmailModule], controllers: [StaffTelegramController, TelegramGroupsController], providers: [UpdatesService, NotificationsService, TelegramClient, TelegramGroupsService, ClaimBot], exports: [UpdatesService, NotificationsService, TelegramClient, TelegramGroupsService, ClaimBot] })
 export class UpdatesModule {}

@@ -272,3 +272,13 @@ describe('view-only access through the BFF (section 39)', () => {
     assert.equal(allowedEndpoint('POST', `view/dispatch/members/${ID}`), false);
   });
 });
+
+describe('the claims helper through the BFF (section 53)', () => {
+  it('lets the claims manager change a report’s kind and pin a group’s how-to again, and nothing else under them', () => {
+    assert.equal(allowedEndpoint('PATCH', `claim-reports/${ID}/kind`), true);
+    assert.equal(allowedEndpoint('POST', `claim-reports/groups/${ID}/pin`), true);
+    assert.equal(allowedEndpoint('POST', `claim-reports/${ID}/kind`), false);
+    assert.equal(allowedEndpoint('PATCH', `claim-reports/groups/${ID}/pin`), false);
+    assert.equal(allowedEndpoint('POST', 'claim-reports/groups/not-an-id/pin'), false);
+  });
+});

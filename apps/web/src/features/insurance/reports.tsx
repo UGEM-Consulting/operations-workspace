@@ -26,23 +26,41 @@ export interface ClaimReport {
   claimId: string | null; claimNumber: number | null; reason: string | null; senderName: string | null; senderUsername: string | null; senderStaff: string | null; senderDispatcher?: string | null; senderMemberId?: string | null;
   driverName: string | null; truckNumber: string | null; groupTitle: string | null; groupPurpose: string | null; mc: string | null; createdAt: string; lastMessageAt: string; version: number;
   decidedBy: string | null; decidedAt: string | null;
+  /** Section 53, from what was tapped in the group; an older API sends none. */
+  kind?: ReportKind | null; kindBy?: string | null; answer?: 'NEW' | 'NOT_A_CLAIM' | null; answeredBy?: string | null; firstStepsShown?: boolean; receivedAt?: string | null; byReply?: number; byButton?: number;
   messages: { id: string; text: string | null; senderName: string | null; sentAt: string }[]; photos: string[]; pdfs?: { id: string; name: string | null }[];
   looksLike: { id: string; number: string; occurredOn: string | null; kind: ClaimKind } | null;
+}
+export type ReportKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT' | 'OTHER';
+/** The kinds as the group sees them (section 53): Accident is an auto liability claim. */
+const REPORT_KINDS: Record<ReportKind, string> = withFallback({ CARGO: 'Cargo', AUTO_LIABILITY: 'Accident', OWN_EQUIPMENT: 'Our truck', OTHER: 'Something else' }, readable);
+/** What was answered in the group, in one line: who said what happened, who tapped New claim, how much came by replying. */
+export function inGroup(report: Pick<ClaimReport, 'kind' | 'kindBy' | 'answer' | 'answeredBy' | 'firstStepsShown' | 'byReply' | 'byButton'>) {
+  const parts = [report.kind ? `${REPORT_KINDS[report.kind]}${report.kindBy ? `, chosen by ${report.kindBy}` : ''}${report.firstStepsShown ? ' · first steps shown' : ''}` : null,
+    report.answer === 'NEW' ? `New claim, tapped by ${report.answeredBy ?? 'someone'}` : report.answer === 'NOT_A_CLAIM' ? `Not a claim, said by ${report.answeredBy ?? 'someone'}` : null,
+    report.byReply ? `${report.byReply} added by replying to the bot` : null, report.byButton ? `${report.byButton} added with a button` : null];
+  return parts.filter(Boolean).join(' · ');
 }
 export interface ReportList { counts: { waiting: number; possible: number; done: number }; telegramEnabled: boolean; items: ClaimReport[] }
 export interface ClaimGroups {
   chats: { id: string; title: string | null; enabled: boolean; purpose: 'DRIVER' | 'OTHER' | null; driverName: string | null; truckNumber: string | null; mcId: string | null; mc: string | null;
-    autoEnabled: boolean; confirmedAt: string | null; addedAt: string; leftAt: string | null; version: number; reports: number }[];
-  settings: { keywords: string[]; keywordsOn: boolean; autoDriverGroups: boolean; driverPattern: string; version: number };
+    autoEnabled: boolean; confirmedAt: string | null; addedAt: string; leftAt: string | null; version: number; reports: number; pinState?: 'PINNED' | 'POSTED' | null }[];
+  settings: { keywords: string[]; keywordsOn: boolean; autoDriverGroups: boolean; driverPattern: string; version: number } & Partial<HelperSettings>;
   mcs: { id: string; name: string }[]; telegramEnabled: boolean; botUsername: string | null;
 }
+/** The photo lists' limits, as the API checks them. */
+const PHOTO_LIST_LINES = 8, PHOTO_LINE_LENGTH = 120;
+/** Section 53's settings: what the bot asks and says in the groups. An older API sends none, and the page leaves them out. */
+export interface HelperSettings { askKeyword: boolean; askKind: boolean; askFollowUp: boolean; showStatus: boolean; pinOn: boolean; pinText: string; accidentSteps: string | null;
+  photoLists: Partial<Record<Exclude<ReportKind, 'OTHER'>, string[]>> }
 const HOW: Record<ClaimReport['how'], [string, 'info' | 'warning']> = withFallback({ COMMAND: ['/claim', 'info'], REPLY: ['Reply /claim', 'info'], HASHTAG: ['#claim', 'info'], KEYWORD: ['Keyword · possible claim', 'warning'] }, key => [readable(key), 'info']);
 const DONE: Record<string, string> = withFallback({ CLAIMED: 'Started a claim', ADDED: 'Added to a claim', NOT_A_CLAIM: 'Not a claim' } as Record<string, string>, readable);
 
 /** From Telegram (section 50: ClaimInboxScreen): each report becomes a claim, joins one, or is marked Not a claim. */
 export function ReportsView({ data, tab, openClaims }: { data: ReportList; tab: 'WAITING' | 'POSSIBLE' | 'DONE'; openClaims: ClaimRow[] }) {
   const router = useRouter(), toast = useToast();
-  const [adding, setAdding] = useState<ClaimReport | null>(null), [dismissing, setDismissing] = useState<ClaimReport | null>(null), [pending, setPending] = useState(false), [error, setError] = useState('');
+  const [adding, setAdding] = useState<ClaimReport | null>(null), [dismissing, setDismissing] = useState<ClaimReport | null>(null), [changingKind, setChangingKind] = useState<ClaimReport | null>(null);
+  const [pending, setPending] = useState(false), [error, setError] = useState('');
   async function refresh() {
     if (pending) return;
     setPending(true); setError('');
@@ -58,19 +76,22 @@ export function ReportsView({ data, tab, openClaims }: { data: ReportList; tab: 
     <Notice message={error} error />
     <TabLinks label="Reports" value={tab} items={[{ key: 'WAITING', label: 'Waiting', count: data.counts.waiting, href: '/insurance/claims/reports' },
       { key: 'POSSIBLE', label: 'Possible claims', count: data.counts.possible, href: '/insurance/claims/reports?tab=POSSIBLE' }, { key: 'DONE', label: 'Done', count: data.counts.done, href: '/insurance/claims/reports?tab=DONE' }]} />
-    {data.items.length ? <div className="space-y-4">{data.items.map(report => <ReportCard key={report.id} report={report} onAdd={() => setAdding(report)} onDismiss={() => setDismissing(report)} />)}</div>
+    {data.items.length ? <div className="space-y-4">{data.items.map(report => <ReportCard key={report.id} report={report} onAdd={() => setAdding(report)} onDismiss={() => setDismissing(report)} onKind={() => setChangingKind(report)} />)}</div>
       : <EmptyState title={tab === 'DONE' ? 'Nothing handled yet' : tab === 'POSSIBLE' ? 'No possible claims' : 'No reports waiting'}
         description={tab === 'POSSIBLE' ? 'Messages with a word from the keyword list wait here, without a word from the bot.' : 'Drivers and dispatchers send /claim or #claim in their group, or reply /claim to a message.'} />}
     {adding && <AddDialog report={adding} claims={openClaims} onClose={() => setAdding(null)} />}
     {dismissing && <DismissDialog report={dismissing} onClose={() => setDismissing(null)} />}
+    {changingKind && <KindDialog report={changingKind} onClose={() => setChangingKind(null)} />}
   </div>;
 }
-function ReportCard({ report, onAdd, onDismiss }: { report: ClaimReport; onAdd: () => void; onDismiss: () => void }) {
+function ReportCard({ report, onAdd, onDismiss, onKind }: { report: ClaimReport; onAdd: () => void; onDismiss: () => void; onKind: () => void }) {
   const [how, tone] = HOW[report.how], waiting = report.status === 'WAITING';
+  // Marked not a claim in the group by a tap (section 53): the claims team can still take it.
+  const saidInGroup = report.status === 'NOT_A_CLAIM' && report.answer === 'NOT_A_CLAIM' && !report.decidedBy, group53 = inGroup(report);
   const group = report.groupPurpose === 'DRIVER' && report.driverName ? `From ${report.driverName}’s group${report.truckNumber ? ` · Truck ${report.truckNumber}` : ''}` : report.groupTitle ?? 'A group';
   const senders = [...new Set(report.messages.map(message => message.senderName).filter(Boolean))];
   return <Card>
-    <CardHeader title={<span className="flex flex-wrap items-center gap-2">{report.numberLabel}<span className="text-[13px] font-normal text-muted-foreground">{group}</span><Badge label={how} tone={tone} /></span>}
+    <CardHeader title={<span className="flex flex-wrap items-center gap-2">{report.numberLabel}<span className="text-[13px] font-normal text-muted-foreground">{group}</span><Badge label={how} tone={tone} />{report.kind && <Badge label={REPORT_KINDS[report.kind]} />}</span>}
       description={<>Sent by {senders.join(' and ') || report.senderName || 'someone'}{report.senderStaff ? ` (${report.senderStaff} in the workspace)` : report.senderDispatcher ? ` (dispatcher ${report.senderDispatcher}, by their recorded Telegram)` : ''} · <LocalTime iso={report.lastMessageAt} /> · {report.messages.length} {report.messages.length === 1 ? 'message' : 'messages'}</>} />
     <CardBody className="space-y-3">
       <div className="space-y-1.5 border-l-2 border-border pl-3 text-sm">{report.messages.map(message => <p key={message.id} className="whitespace-pre-line">{message.text || <span className="text-muted-foreground">Photo or PDF</span>}</p>)}</div>
@@ -79,9 +100,12 @@ function ReportCard({ report, onAdd, onDismiss }: { report: ClaimReport; onAdd: 
           className="inline-flex size-16 items-center justify-center rounded-md border border-border bg-muted"><ImageIcon aria-hidden="true" className="size-5 text-muted-foreground" /></PhotoButton>; })}</div>}
       {!!report.pdfs?.length && <div className="flex flex-wrap gap-2">{report.pdfs.map((pdf, index, all) => <ViewDocumentButton key={pdf.id} index={index} variant="outline" label={`View ${pdf.name ?? 'PDF'}`}
         documents={all.map((other, at) => ({ url: `/api/backend/claim-reports/${report.id}/photos/${other.id}`, title: other.name ?? `PDF ${at + 1} of ${report.numberLabel}`, fallbackName: 'report.pdf' }))}>{pdf.name ?? `PDF ${index + 1}`}</ViewDocumentButton>)}</div>}
+      {group53 && <p className="text-[13px] text-muted-foreground">In the group: {group53}</p>}
       {waiting && report.looksLike && <Alert tone="info"><p>Looks like {report.looksLike.number} ({claimKinds[report.looksLike.kind]}). <Button size="sm" variant="link" className="h-auto p-0" onClick={onAdd}>Add it there?</Button></p></Alert>}
-      {waiting ? <div className="flex flex-wrap gap-2"><Button asChild size="sm"><Link href={`/insurance/claims/new?report=${report.id}`}><Plus aria-hidden="true" className="size-4" />Start a claim</Link></Button>
-        <Button size="sm" variant="outline" onClick={onAdd}>Add to a claim</Button><Button size="sm" variant="ghost" onClick={onDismiss}>Not a claim</Button></div>
+      {waiting || saidInGroup ? <div className="flex flex-wrap gap-2"><Button asChild size="sm"><Link href={`/insurance/claims/new?report=${report.id}`}><Plus aria-hidden="true" className="size-4" />Start a claim</Link></Button>
+        <Button size="sm" variant="outline" onClick={onAdd}>Add to a claim</Button>{waiting && <Button size="sm" variant="ghost" onClick={onDismiss}>Not a claim</Button>}
+        {waiting && !report.possible && report.kind !== undefined && <Button size="sm" variant="ghost" onClick={onKind}>Change kind</Button>}
+        {saidInGroup && <span className="self-center text-[13px] text-muted-foreground">Not a claim, said in the group by {report.answeredBy ?? 'someone'}</span>}</div>
         : <p className="text-[13px] text-muted-foreground">{DONE[report.status]}{report.claimId && report.claimNumber ? <> · <Link className="hover:underline" href={`/insurance/claims/${report.claimId}`}>{claimLabel(report.claimNumber)}</Link></> : null}
           {report.reason ? ` · ${report.reason}` : ''}{report.decidedBy ? ` · ${report.decidedBy}` : ''}</p>}
     </CardBody>
@@ -103,6 +127,26 @@ function AddDialog({ report, claims, onClose }: { report: ClaimReport; claims: C
     <form id="report-add" onSubmit={submit} className="space-y-4">
       <Select label="Claim" required width="full" value={claimId} onChange={event => setClaimId(event.target.value)} placeholder="Choose an open claim"
         options={claims.map(claim => ({ value: claim.id, label: `${claimLabel(claim.number)} · ${claimKinds[claim.kind]} · ${[claim.driverName, claim.truckNumber].filter(Boolean).join(' ') || claim.description.slice(0, 40)}` }))} />
+      <Notice message={error} error /><PendingHint pending={pending} />
+    </form>
+  </Dialog>;
+}
+/** The kind tapped in the group, changed here; the bot's message in the group follows (section 53). */
+function KindDialog({ report, onClose }: { report: ClaimReport; onClose: () => void }) {
+  const router = useRouter(), toast = useToast();
+  const [kind, setKind] = useState<ReportKind>(report.kind ?? 'CARGO'), [pending, setPending] = useState(false), [error, setError] = useState('');
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (pending) return;
+    setPending(true); setError('');
+    try { await mutate(`claim-reports/${report.id}/kind`, 'PATCH', { version: report.version, kind }); toast({ title: 'Kind changed' }); onClose(); router.refresh(); }
+    catch (failure) { setError(errorMessage(failure, 'Unable to save.')); }
+    finally { setPending(false); }
+  }
+  return <Dialog open onClose={onClose} busy={pending} title={`What happened in ${report.numberLabel}`} description="The bot’s message in the group shows the photos that help for this kind."
+    actions={<Button type="submit" form="report-kind" disabled={pending}>{pending ? 'Saving…' : 'Save'}</Button>}>
+    <form id="report-kind" onSubmit={submit} className="space-y-4">
+      <RadioGroup name="kind" label="Kind" value={kind} onChange={value => setKind(value as ReportKind)} options={(Object.keys(REPORT_KINDS) as ReportKind[]).map(value => ({ value, label: REPORT_KINDS[value] }))} />
       <Notice message={error} error /><PendingHint pending={pending} />
     </form>
   </Dialog>;
@@ -132,14 +176,37 @@ export function GroupsView({ data }: { data: ClaimGroups }) {
   const [editing, setEditing] = useState<ClaimGroups['chats'][number] | null>(null);
   const [pending, setPending] = useState(false), [error, setError] = useState('');
   const waiting = data.chats.filter(chat => chat.enabled && chat.purpose === 'DRIVER' && !chat.confirmedAt && !chat.leftAt);
+  // Section 53: shown only when the API sends the helper's settings.
+  const helper = data.settings.askKind !== undefined ? data.settings as ClaimGroups['settings'] & HelperSettings : null;
+  // Posted where the bot can't pin yet; one not posted yet is posted by itself when anything is said there next.
+  const notPinned = helper?.pinOn ? data.chats.filter(chat => chat.enabled && !chat.leftAt && chat.pinState === 'POSTED') : [];
+  const [pinning, setPinning] = useState<string | null>(null);
+  async function pinAgain(id: string) {
+    if (pinning) return;
+    setPinning(id); setError('');
+    try {
+      const result = await mutate<{ pinState: 'PINNED' | 'POSTED' | null }>(`claim-reports/groups/${id}/pin`, 'POST', {});
+      toast({ title: result.pinState === 'PINNED' ? 'Pinned' : 'Posted, not pinned', description: result.pinState === 'PINNED' ? undefined : 'The bot isn’t an admin allowed to pin there yet.' }); router.refresh();
+    } catch (failure) { setError(errorMessage(failure, 'Unable to pin the message.')); }
+    finally { setPinning(null); }
+  }
+  const lines = (form: FormData, name: string) => String(form.get(name) ?? '').split('\n').map(line => line.trim()).filter(Boolean);
   async function saveSettings(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
     const form = new FormData(event.currentTarget);
+    // The photo lists' limits, said here, since the API answers only that the request was refused.
+    if (helper) for (const [name, label] of [['listCargo', 'Cargo'], ['listAccident', 'Accident'], ['listTruck', 'Our truck']] as const) {
+      const list = lines(form, name);
+      if (list.length > PHOTO_LIST_LINES || list.some(line => line.length > PHOTO_LINE_LENGTH)) { setError(`Keep the ${label} photo list to ${PHOTO_LIST_LINES} lines of up to ${PHOTO_LINE_LENGTH} characters each.`); return; }
+    }
     setPending(true); setError('');
     try {
       await mutate('claim-reports/settings', 'PATCH', { version: data.settings.version, keywords: String(form.get('keywords') ?? '').split('\n').map(line => line.trim()).filter(Boolean),
-        keywordsOn: form.get('keywordsOn') === 'on', autoDriverGroups: form.get('autoDriverGroups') === 'on', driverPattern: String(form.get('driverPattern') ?? '') });
+        keywordsOn: form.get('keywordsOn') === 'on', autoDriverGroups: form.get('autoDriverGroups') === 'on', driverPattern: String(form.get('driverPattern') ?? ''),
+        ...(helper ? { askKeyword: form.get('askKeyword') === 'on', askKind: form.get('askKind') === 'on', askFollowUp: form.get('askFollowUp') === 'on', showStatus: form.get('showStatus') === 'on',
+          pinOn: form.get('pinOn') === 'on', pinText: String(form.get('pinText') ?? ''), accidentSteps: String(form.get('accidentSteps') ?? ''),
+          photoLists: { CARGO: lines(form, 'listCargo'), AUTO_LIABILITY: lines(form, 'listAccident'), OWN_EQUIPMENT: lines(form, 'listTruck') } } : {}) });
       toast({ title: 'Settings saved' }); router.refresh();
     } catch (failure) { setError(errorMessage(failure, 'Unable to save the settings.')); }
     finally { setPending(false); }
@@ -148,6 +215,7 @@ export function GroupsView({ data }: { data: ClaimGroups }) {
     <PageHeader title="Groups and keywords" description="Where the bot looks for claim reports, whose group each one is, and the words that make a message a possible claim." />
     {!data.telegramEnabled && <Alert tone="warning" title="Telegram isn’t set up"><p>The bot isn’t connected in this workspace.</p></Alert>}
     {!!waiting.length && <Alert tone="info" title={`${waiting.length} new driver ${waiting.length === 1 ? 'group' : 'groups'} to confirm`}><p>Turned on by themselves because their names look like driver groups. Check the driver and truck.</p></Alert>}
+    {!!notPinned.length && <Alert tone="info" title={`Not pinned in ${notPinned.length} ${notPinned.length === 1 ? 'group' : 'groups'}`}><p>Make the bot an admin with Pin messages in {notPinned.length === 1 ? 'that group' : 'those groups'}, then Pin again.</p></Alert>}
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
       <Card>
         <CardHeader title="Groups the bot is in" description={`One group per driver. Reports from a driver’s group start with that driver and truck. A group shows here once someone adds ${data.botUsername ? `@${data.botUsername}` : 'the bot'}.`} />
@@ -156,6 +224,9 @@ export function GroupsView({ data }: { data: ClaimGroups }) {
           { key: 'who', label: 'Driver and truck', cell: chat => chat.purpose === 'DRIVER' ? <>{chat.driverName}<span className="block text-[13px] text-muted-foreground">{[chat.truckNumber ? `Truck ${chat.truckNumber}` : null, chat.mc, chat.confirmedAt ? null : 'from the group name, not confirmed'].filter(Boolean).join(' · ')}</span></>
             : chat.purpose === 'OTHER' ? <span className="text-muted-foreground">Not a driver’s group</span> : <span className="text-muted-foreground">—</span> },
           { key: 'on', label: 'Claim reports', cell: chat => chat.enabled ? <Badge label="On" tone="success" /> : <Badge label="Off" /> },
+          ...(helper ? [{ key: 'pin', label: 'Pinned message', cell: (chat: ClaimGroups['chats'][number]) => !chat.enabled || chat.leftAt ? <span className="text-muted-foreground">—</span>
+            : <div className="flex flex-wrap items-center gap-2">{chat.pinState === 'PINNED' ? <Badge label="Pinned" tone="success" /> : chat.pinState === 'POSTED' ? <Badge label="Posted, not pinned" tone="warning" /> : <Badge label="Not posted" />}
+              {chat.pinState !== 'PINNED' && <Button size="sm" variant="outline" disabled={!!pinning} onClick={() => void pinAgain(chat.id)}>{pinning === chat.id ? 'Pinning…' : 'Pin again'}</Button>}</div> }] : []),
           { key: 'actions', label: 'Actions', srOnly: true, align: 'right', cell: chat => <Button size="sm" variant={chat.enabled && chat.purpose === 'DRIVER' && !chat.confirmedAt ? 'default' : 'outline'} onClick={() => setEditing(chat)}>
             {chat.enabled && chat.purpose === 'DRIVER' && !chat.confirmedAt ? 'Confirm' : 'Edit'}</Button> },
         ]} empty={<EmptyState compact title="No groups yet" description="Add the bot to a truck or team group; it shows here." />} />
@@ -167,13 +238,35 @@ export function GroupsView({ data }: { data: ClaimGroups }) {
           <Input name="driverPattern" label="A driver group’s name looks like" width="full" required defaultValue={data.settings.driverPattern} hint="Use <number> for the truck and <driver> for the driver." />
           <Textarea name="keywords" label="Keywords, one per line" rows={6} defaultValue={data.settings.keywords.join('\n')} hint="Whole words, any capitals. A message with one is kept as a possible claim, without a word from the bot." />
           <Checkbox name="keywordsOn" label="Look for keywords" defaultChecked={data.settings.keywordsOn} />
-          <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-muted-foreground"><li>Always on: /claim at the start of a message or photo caption</li><li>A reply of /claim, or /claim R-0031 to add to a report</li><li>#claim anywhere in a message, and #R-0031 to add to one</li></ul>
+          <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-muted-foreground"><li>Always on: /claim at the start of a message or photo caption</li><li>A reply of /claim, or /claim R-0031 to add to a report</li><li>#claim anywhere in a message, and #R-0031 to add to one</li>{helper && <li>A reply to the bot’s report message adds to that report</li>}</ul>
+          {helper && <HelperFields settings={helper} />}
           <Notice message={error} error /><PendingHint pending={pending} />
           <Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save settings'}</Button>
         </form></CardBody>
       </Card>
     </div>
     {editing && <GroupDialog chat={editing} mcs={data.mcs} onClose={() => setEditing(null)} />}
+  </div>;
+}
+/** Section 53: what the bot asks and says in the groups, the photos that help for each kind, the accident first steps and the pinned how-to. */
+function HelperFields({ settings }: { settings: HelperSettings }) {
+  return <div className="space-y-4 border-t border-border pt-4">
+    <h3 className="text-sm font-semibold">What the bot does in the groups</h3>
+    <Checkbox name="askKeyword" label="Ask “Is this a claim?” about a keyword message" defaultChecked={settings.askKeyword} description="With New claim, Add to an open report and Not a claim. At most once every 10 minutes in a group." />
+    <Checkbox name="askKind" label="Ask “What happened?” on a new report" defaultChecked={settings.askKind} description="And show what photos help for that kind." />
+    <Checkbox name="askFollowUp" label="Ask about photos sent soon after a report" defaultChecked={settings.askFollowUp} description="Only for whoever started or added to it, within 30 minutes." />
+    <Checkbox name="showStatus" label="Show where a report is on the bot’s message" defaultChecked={settings.showStatus} description="Waiting, Received, Claim opened, Not a claim. Additions get a 👍 instead of a message." />
+    <h3 className="pt-2 text-sm font-semibold">Photos that help</h3>
+    <p className="text-[13px] text-muted-foreground">Shown after someone taps what happened. Keep each list short: four or five lines.</p>
+    <Textarea name="listCargo" label="📦 Cargo" rows={4} defaultValue={(settings.photoLists.CARGO ?? []).join('\n')} />
+    <Textarea name="listAccident" label="💥 Accident" rows={4} defaultValue={(settings.photoLists.AUTO_LIABILITY ?? []).join('\n')} />
+    <Textarea name="listTruck" label="🔧 Our truck" rows={3} defaultValue={(settings.photoLists.OWN_EQUIPMENT ?? []).join('\n')} />
+    <Textarea name="accidentSteps" label="Accident first steps" optional rows={3} maxLength={400} defaultValue={settings.accidentSteps ?? ''}
+      hint="Shown first when someone taps Accident. Your company’s words; leave it empty to show none. Have your adviser approve it." />
+    <h3 className="pt-2 text-sm font-semibold">Pinned message</h3>
+    <Textarea name="pinText" label="Message" rows={5} maxLength={600} defaultValue={settings.pinText}
+      hint="Posted and pinned by the bot in each group when it’s turned on for claims. Changing it changes the message in every group where the bot posted it." />
+    <Checkbox name="pinOn" label="Pin it in groups turned on for claims" defaultChecked={settings.pinOn} />
   </div>;
 }
 function GroupDialog({ chat, mcs, onClose }: { chat: ClaimGroups['chats'][number]; mcs: ClaimGroups['mcs']; onClose: () => void }) {

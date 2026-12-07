@@ -125,7 +125,7 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && (path === 'insurance/policies' || match(`insurance/policies/${ID}/(archive|restore|file)`, path))) || (method === 'PATCH' && match(`insurance/policies/${ID}`, path)) ||
     (method === 'POST' && (path === 'claims' || path === 'claims/import/check' || path === 'claims/import/add' || path === 'claims/import/charges/check' || path === 'claims/import/charges/add' ||
       match(`claims/${ID}/(status|notes|payments|payments/${ID}/remove|charge|evidence|link|files|files/${ID}/remove)`, path))) || (method === 'PATCH' && match(`claims/${ID}`, path)) ||
-    (method === 'POST' && (path === 'claim-reports/refresh' || match(`claim-reports/${ID}/(not-a-claim|add)`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/groups/${ID}`, path))) ||
+    (method === 'POST' && (path === 'claim-reports/refresh' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/pin`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
     (method === 'GET' && isFileEndpoint(path));
 }
 const LIST_QUERY = ['page', 'pageSize', 'status', 'search', 'sort', 'direction'];

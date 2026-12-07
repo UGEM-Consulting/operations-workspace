@@ -10,7 +10,7 @@ import { CompanyDocsService } from './company-docs';
 import { ChargeDto, ChargeImportDto, CLAIM_KINDS, ClaimDto, ClaimFileDto, ClaimImportDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EvidenceDto, McDocumentDto, PolicyDto, PolicyFileDto, VersionDto } from './insurance.dto';
 import { PoliciesService } from './policies';
 import { InsuranceRemindersService } from './reminders';
-import { AddToClaimDto, ClaimChatDto, ClaimReportsService, ClaimSettingsDto, NotAClaimDto } from './claim-reports';
+import { AddToClaimDto, ClaimChatDto, ClaimReportsService, ClaimSettingsDto, NotAClaimDto, ReportKindDto } from './claim-reports';
 import { UpdatesModule } from '../updates/updates.module';
 import { StorageModule } from '../storage/storage.module';
 
@@ -103,6 +103,9 @@ class ClaimReportsController {
  @Get(':id/photos/:photoId') @FileResponse() async photo(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('photoId', ParseUUIDPipe) photoId: string) { return send(await this.reports.photo(req.currentUser, id, photoId)); }
  @Post(':id/not-a-claim') @HttpCode(200) notAClaim(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NotAClaimDto) { return this.reports.notAClaim(req.currentUser, id, dto); }
  @Post(':id/add') @HttpCode(200) add(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AddToClaimDto) { return this.reports.addToClaim(req.currentUser, id, dto); }
+ // Section 53: the kind the group tapped, changed by the claims manager; and Pin again for a group's how-to.
+ @Patch(':id/kind') kind(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReportKindDto) { return this.reports.setKind(req.currentUser, id, dto); }
+ @Post('groups/:id/pin') @HttpCode(200) pin(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.reports.pinAgain(req.currentUser, id); }
 }
 
 @Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController], providers: [CompanyDocsService, PoliciesService, ClaimsService, ClaimsImportService, ClaimReportsService, InsuranceRemindersService],

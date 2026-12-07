@@ -115,8 +115,12 @@ export class ClaimsService {
    const [now]: { version: number }[] = await tx.query(`SELECT version FROM claims WHERE id = $1`, [claimId]);
    return { id: row.id as string, number: claimNumber(row.number), version: now.version };
   };
-  try { return await this.db.transaction(run); }
+  let created: Awaited<ReturnType<typeof run>>;
+  try { created = await this.db.transaction(run); }
   catch (error) { await this.reports.forget(photos, claimId); throw error; }
+  // The bot's message in the group says the claim was opened (section 53).
+  if (dto.reportId) this.reports.bot.refresh([dto.reportId]);
+  return created;
  }
 
  async update(user: User, id: string, dto: ClaimDto) {

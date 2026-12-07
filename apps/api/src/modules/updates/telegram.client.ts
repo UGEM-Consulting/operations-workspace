@@ -14,6 +14,8 @@ export interface TelegramMessage {
  /** A file sent as a document; only PDFs are kept for claim reports (section 50). */
  document?: { file_id: string; file_unique_id: string; mime_type?: string; file_name?: string; file_size?: number };
  reply_to_message?: Omit<TelegramMessage, 'reply_to_message'>;
+ /** A service message: someone pinned a message (section 53 notices the bot's own pin). */
+ pinned_message?: { message_id?: number };
  /** In a group with topics, every message in a topic carries the topic (message_thread_id) and replies to its first message. */
  is_topic_message?: boolean; message_thread_id?: number;
  /** The service message that opened a topic. */
@@ -24,16 +26,29 @@ export interface TelegramUpdate {
  message?: TelegramMessage;
  /** The bot was added to a group or removed from it (section 50: a group shows in Groups and keywords once the bot is added). */
  my_chat_member?: { chat: { id: number; type: string; title?: string }; new_chat_member?: { status?: string } };
+ /** A tap on one of the bot's buttons (section 53): who tapped, the message it was on and the button's data. */
+ callback_query?: CallbackQuery;
 }
+export interface CallbackQuery { id: string; data?: string; from: NonNullable<TelegramMessage['from']>; message?: { message_id: number; chat: { id: number; type: string } } }
+/** A button that sends its data back to the bot when tapped (section 53's questions). */
+export interface CallbackButton { text: string; callback_data: string }
+/** What the bot sends or edits in a group: plain text, or Telegram HTML when html is set (every value escaped by the caller). */
+export interface OutMessage { text: string; html?: boolean; keyboard?: CallbackButton[][]; threadId?: number; replyTo?: number }
+/** Escapes text for Telegram's HTML. */
+export const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** A failure reduced to a safe code. Bot tokens appear in request URLs, so raw errors are never logged or returned. */
 export class TelegramError extends Error {
  constructor(readonly code: string) { super(code); }
 }
 const REQUEST_TIMEOUT_MS = 10000;
+/** How long a waiting read asks Telegram to hold the request open when nothing is new (section 53: taps answered at once). */
+export const LONG_POLL_SECONDS = 25;
 /** Failures no retry fixes: the bot was removed or blocked, Telegram refused the request, or the bot isn't set up. */
 export const TELEGRAM_FINAL = new Set(['FORBIDDEN', 'REJECTED', 'DISABLED']);
+/** The updates the bot asks for: messages, being added to or removed from a group, and taps on its buttons (section 53). */
+const UPDATE_KINDS = ['message', 'my_chat_member', 'callback_query'];
 
-/** Minimal Telegram Bot API client: read Start messages and send plain-text messages. */
+/** Minimal Telegram Bot API client: read updates, send and change messages, answer taps, react and pin. */
 @Injectable()
 export class TelegramClient {
  private readonly token: string | null;
@@ -48,19 +63,33 @@ export class TelegramClient {
  get enabled() { return this.token !== null && this.botUsername !== null; }
  /** The bot's id: the number before the colon in its token, which is not secret (it's in every update the bot sends). */
  get botId(): string | null { return this.token?.split(':')[0] ?? null; }
- private async call<T>(method: string, body: Record<string, unknown>): Promise<T> {
+ private async call<T>(method: string, body: Record<string, unknown>, timeoutMs = REQUEST_TIMEOUT_MS, stop?: AbortSignal): Promise<T> {
   if (!this.token) throw new TelegramError('DISABLED');
   let response: Response;
   try {
    response = await fetch(`${this.base}/bot${this.token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: 'error' });
+    body: JSON.stringify(body), signal: stop ? AbortSignal.any([AbortSignal.timeout(timeoutMs), stop]) : AbortSignal.timeout(timeoutMs), redirect: 'error' });
   } catch (error) { throw new TelegramError(error instanceof Error && error.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK'); }
   const data = await response.json().catch(() => null) as { ok?: boolean; result?: T } | null;
   if (response.ok && data?.ok) return data.result as T;
   // 403: the user blocked the bot or never started it. 429: rate limited. Others are generic.
-  throw new TelegramError(response.status === 403 ? 'FORBIDDEN' : response.status === 429 ? 'RATE_LIMITED' : response.status >= 500 ? 'SERVER' : 'REJECTED');
+  // 409 on getUpdates: another read for this bot is open (a waiting read and a check at the same moment). An edit that changes
+  // nothing is NOT_MODIFIED, which callers treat as done; a message someone deleted is NOT_FOUND.
+  const description = String((data as { description?: unknown } | null)?.description ?? '');
+  throw new TelegramError(response.status === 403 ? 'FORBIDDEN' : response.status === 429 ? 'RATE_LIMITED' : response.status === 409 ? 'CONFLICT' : response.status >= 500 ? 'SERVER'
+   : /message is not modified/i.test(description) ? 'NOT_MODIFIED'
+   // Only the claims bot's edits and pins read a deleted message apart; everything else (an announcement taken back) keeps REJECTED.
+   : ['editMessageText', 'pinChatMessage'].includes(method) && /message (to \w+ )?not found/i.test(description) ? 'NOT_FOUND' : 'REJECTED');
  }
- getUpdates(offset: number, limit: number) { return this.call<TelegramUpdate[]>('getUpdates', { offset, timeout: 0, limit, allowed_updates: ['message', 'my_chat_member'] }); }
+ getUpdates(offset: number, limit: number) { return this.call<TelegramUpdate[]>('getUpdates', { offset, timeout: 0, limit, allowed_updates: UPDATE_KINDS }); }
+ /**
+  * Waits up to LONG_POLL_SECONDS for anything past offset (section 53, so a tap is answered at once). It asks with the stored
+  * position, so it confirms nothing that wasn't confirmed already; the caller then reads under the poll lock. stop ends it at shutdown.
+  */
+ async waitForUpdates(offset: number, stop?: AbortSignal) {
+  const found = await this.call<TelegramUpdate[]>('getUpdates', { offset, timeout: LONG_POLL_SECONDS, limit: 1, allowed_updates: UPDATE_KINDS }, (LONG_POLL_SECONDS + 10) * 1000, stop);
+  return found.length > 0;
+ }
  /** A photo sent in a claim report (section 50), fetched when the claims manager opens it or adds it to a claim. */
  async downloadFile(fileId: string, maxBytes = 20_000_000): Promise<Buffer> {
   const file = await this.call<{ file_path?: string; file_size?: number }>('getFile', { file_id: fileId });
@@ -81,6 +110,23 @@ export class TelegramClient {
  sendHtml(chatId: string, html: string, keyboard: { text: string; url: string }[][]) {
   return this.call<{ message_id?: number }>('sendMessage', { chat_id: chatId, text: html, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...(keyboard.length ? { reply_markup: { inline_keyboard: keyboard } } : {}) });
  }
+ /** A message with buttons, or HTML, in a group's topic and as a reply when given (section 53). */
+ send(chatId: string, message: OutMessage) {
+  return this.call<{ message_id?: number }>('sendMessage', { chat_id: chatId, text: message.text, link_preview_options: { is_disabled: true }, ...(message.html ? { parse_mode: 'HTML' } : {}),
+   ...(message.keyboard?.length ? { reply_markup: { inline_keyboard: message.keyboard } } : {}), ...(message.threadId ? { message_thread_id: message.threadId } : {}),
+   ...(message.replyTo ? { reply_parameters: { message_id: message.replyTo, allow_sending_without_reply: true } } : {}) });
+ }
+ /** Changes a message the bot sent: its words and buttons (none takes the buttons off). An edit makes no sound in the group. */
+ edit(chatId: string, messageId: number, message: OutMessage) {
+  return this.call<unknown>('editMessageText', { chat_id: chatId, message_id: messageId, text: message.text, link_preview_options: { is_disabled: true }, ...(message.html ? { parse_mode: 'HTML' } : {}),
+   reply_markup: { inline_keyboard: message.keyboard ?? [] } });
+ }
+ /** Answers a tap, so the button stops spinning; the text shows briefly to whoever tapped. */
+ answerTap(callbackId: string, text?: string) { return this.call<boolean>('answerCallbackQuery', { callback_query_id: callbackId, ...(text ? { text } : {}) }); }
+ /** A 👍 on a message: it was added to a report, without another message in the group. */
+ react(chatId: string, messageId: number) { return this.call<boolean>('setMessageReaction', { chat_id: chatId, message_id: messageId, reaction: [{ type: 'emoji', emoji: '👍' }] }); }
+ /** Pins a message without a notification sound; Telegram allows it only when the bot is an admin allowed to pin. */
+ pin(chatId: string, messageId: number) { return this.call<boolean>('pinChatMessage', { chat_id: chatId, message_id: messageId, disable_notification: true }); }
  /** Deletes a message the bot sent; Telegram allows it in groups for 48 hours (team announcements taken back). */
  deleteMessage(chatId: string, messageId: string) { return this.call<boolean>('deleteMessage', { chat_id: chatId, message_id: Number(messageId) }); }
 }
