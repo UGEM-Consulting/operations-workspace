@@ -7,7 +7,7 @@ import { decodeJpeg, decodePdf, sha256 } from '../documents/images';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { inspectPdf } from '../documents/certificate';
 import { usDay } from '../safety/screening-rules';
-import { claimFileKey, StorageService } from '../storage/storage.service';
+import { claimFileKey, LINK_SECONDS, StorageService, type StoredType } from '../storage/storage.service';
 import type { User } from '../users/user.entity';
 import { requireClaims } from './company-docs';
 import { ClaimReportsService } from './claim-reports';
@@ -29,7 +29,8 @@ const LIST_COLUMNS = `c.id, c.number, c.kind, c."mcId", m.name AS mc, to_char(c.
 /** The evidence a kind needs and where each item is: files tagged with it, photos for PHOTOS, or marked not needed. */
 export function evidenceFor(kind: ClaimKind, files: { item: string | null; contentType: string }[], notNeeded: string[]) {
  return EVIDENCE[kind].map(item => {
-  const tagged = files.filter(file => file.item === item || (item === 'PHOTOS' && file.contentType === 'image/jpeg' && !file.item)).length;
+  // A photo or video (section 54) nobody tagged counts as photos.
+  const tagged = files.filter(file => file.item === item || (item === 'PHOTOS' && (file.contentType === 'image/jpeg' || file.contentType.startsWith('video/')) && !file.item)).length;
   const state = tagged ? 'HAVE' : notNeeded.includes(item) ? 'NOT_NEEDED' : 'NEEDED';
   return { item, state, files: tagged };
  });
@@ -72,7 +73,7 @@ export class ClaimsService {
   const [payments, files, events, policies] = await Promise.all([
    this.db.query(`SELECT p.id, p.payer, p.amount::float AS amount, to_char(p."paidOn", 'YYYY-MM-DD') AS "paidOn", p.note, p."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
     FROM claim_payments p LEFT JOIN users u ON u.id = p."createdBy" WHERE p."claimId" = $1 AND p."removedAt" IS NULL ORDER BY p."createdAt"`, [id]),
-   this.db.query(`SELECT f.id, f.item, f."contentType", f.name, f."pageCount", f.source, f."reportId", f."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
+   this.db.query(`SELECT f.id, f.item, f."contentType", f.name, f."pageCount", f."durationSeconds", f."byteSize"::float AS "byteSize", f.source, f."reportId", f."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
     FROM claim_files f LEFT JOIN users u ON u.id = f."uploadedBy" WHERE f."claimId" = $1 AND f."removedAt" IS NULL ORDER BY f."createdAt"`, [id]) as Promise<{ item: string | null; contentType: string }[]>,
    this.db.query(`SELECT e.id, e.event, e.note, e.metadata, e."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
     FROM claim_events e LEFT JOIN users u ON u.id = e."actorId" WHERE e."claimId" = $1 ORDER BY e."createdAt" DESC`, [id]),
@@ -115,8 +116,12 @@ export class ClaimsService {
    const [now]: { version: number }[] = await tx.query(`SELECT version FROM claims WHERE id = $1`, [claimId]);
    return { id: row.id as string, number: claimNumber(row.number), version: now.version };
   };
-  try { return await this.db.transaction(run); }
+  let created: Awaited<ReturnType<typeof run>>;
+  try { created = await this.db.transaction(run); }
   catch (error) { await this.reports.forget(photos, claimId); throw error; }
+  // The bot's message in the group says the claim was opened (section 53); its videos not fetched yet follow (section 54).
+  if (dto.reportId) { this.reports.bot.refresh([dto.reportId]); this.reports.kickClaimVideos(); }
+  return created;
  }
 
  async update(user: User, id: string, dto: ClaimDto) {
@@ -246,10 +251,19 @@ export class ClaimsService {
  async file(user: User, id: string, fileId: string): Promise<FileResult> {
   requireClaims(user);
   await onboardingLimit(this.db, `claim-file-view:${user.id}`, 120, 900);
-  const [file] = await this.db.query(`SELECT id, "claimId", "contentType" FROM claim_files WHERE id = $1 AND "claimId" = $2 AND "removedAt" IS NULL`, [fileId, id]) as { id: string; claimId: string; contentType: 'image/jpeg' | 'application/pdf' }[];
+  const [file] = await this.db.query(`SELECT id, "claimId", "contentType" FROM claim_files WHERE id = $1 AND "claimId" = $2 AND "removedAt" IS NULL`, [fileId, id]) as { id: string; claimId: string; contentType: FileResult['type'] }[];
   // A file taken off the claim (a wrong upload, someone else's document) no longer opens; the timeline keeps that it was there.
   if (!file) throw new NotFoundException();
-  return { body: await this.storage.get(claimFileKey(file)), type: file.contentType, filename: file.contentType === 'image/jpeg' ? 'photo.jpg' : 'file.pdf' };
+  return { body: await this.storage.get(claimFileKey(file)), type: file.contentType, filename: file.contentType === 'image/jpeg' ? 'photo.jpg' : file.contentType === 'video/quicktime' ? 'video.mov' : file.contentType === 'video/mp4' ? 'video.mp4' : 'file.pdf' };
+ }
+ /** Section 54: a link that plays (or downloads) a claim's video for a few minutes, straight from private storage. */
+ async fileLink(user: User, id: string, fileId: string, download: boolean) {
+  requireClaims(user);
+  await onboardingLimit(this.db, `claim-file-view:${user.id}`, 120, 900);
+  const [file] = await this.db.query(`SELECT id, "claimId", "contentType" FROM claim_files WHERE id = $1 AND "claimId" = $2 AND "removedAt" IS NULL AND "contentType" LIKE 'video/%'`, [fileId, id]) as { id: string; claimId: string; contentType: StoredType }[];
+  if (!file) throw new NotFoundException();
+  const url = await this.storage.link(claimFileKey(file), { download, filename: file.contentType === 'video/quicktime' ? 'video.mov' : 'video.mp4', contentType: file.contentType });
+  return { url: url ?? `/api/backend/claims/${id}/files/${fileId}`, expiresIn: LINK_SECONDS };
  }
  /** Taken off the claim; the stored file stays (deleting records belongs to the retention job). */
  async removeFile(user: User, id: string, fileId: string, version: number) {
@@ -335,8 +349,10 @@ export class ClaimsService {
 export async function claimEvent(q: Q, user: { id: string } | null, claimId: string, event: string, note: string | null, metadata: Record<string, unknown>) {
  await q.query(`INSERT INTO claim_events ("claimId", event, note, metadata, "actorId") VALUES ($1, $2, $3, $4, $5)`, [claimId, event, note, metadata, user?.id ?? null]);
 }
-export async function insertClaimFile(q: Q, file: { id: string; claimId: string; contentType: string; item: string | null; name: string | null; pageCount: number | null; body: Buffer;
- source: 'UPLOAD' | 'TELEGRAM'; reportId: string | null; uploadedBy: string | null }) {
- await q.query(`INSERT INTO claim_files (id, "claimId", item, "contentType", name, "pageCount", sha256, "byteSize", source, "reportId", "uploadedBy") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-  [file.id, file.claimId, file.item, file.contentType, file.name, file.pageCount, sha256(file.body), file.body.length, file.source, file.reportId, file.uploadedBy]);
+/** A claim's file row: from the file itself, or from its fingerprint and size when it isn't held in memory (a report's video). */
+export async function insertClaimFile(q: Q, file: { id: string; claimId: string; contentType: string; item: string | null; name: string | null; pageCount: number | null;
+ source: 'UPLOAD' | 'TELEGRAM'; reportId: string | null; uploadedBy: string | null; durationSeconds?: number | null } & ({ body: Buffer } | { digest: { sha256: string; byteSize: number } })) {
+ const digest = 'digest' in file ? file.digest : { sha256: sha256(file.body), byteSize: file.body.length };
+ await q.query(`INSERT INTO claim_files (id, "claimId", item, "contentType", name, "pageCount", sha256, "byteSize", source, "reportId", "uploadedBy", "durationSeconds") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+  [file.id, file.claimId, file.item, file.contentType, file.name, file.pageCount, digest.sha256, digest.byteSize, file.source, file.reportId, file.uploadedBy, file.durationSeconds ?? null]);
 }

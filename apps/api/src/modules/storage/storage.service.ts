@@ -13,6 +13,8 @@ const KEYS = [
  `photos/${U}/${U}\\.jpg`, `documents/${U}\\.pdf`, `drivers/${U}/${U}\\.pdf`, `driver-reports/${U}/${U}\\.pdf`, `driver-consents/${U}\\.pdf`,
  // Section 50: company documents per MC, policy declarations and claim files.
  `company-documents/mcs/${U}/(mc-certificate|w9|coi|noa)/${U}\\.pdf`, `insurance/policies/${U}/${U}\\.pdf`, `claims/${U}/(photos|files)/${U}\\.(jpg|pdf)`,
+ // Section 54: videos of a claim, and of a claim report once someone played one (named by the report file's id, so it follows a move).
+ `claims/${U}/videos/${U}\\.(mp4|mov)`, `claim-reports/videos/${U}\\.(mp4|mov)`,
  // Layout 2.
  `applicants/${U}/(selfie|id-selfie)/${U}\\.jpg`, `applicants/${U}/signed/${S}-v\\d+\\.pdf`, `company-documents/(onboarding|driver-consents|notice-letters)/${S}/${U}\\.pdf`,
  `drivers/${U}/(documents|reports|owner-operator)/${S}/${U}\\.pdf`, `drivers/${U}/signed/${S}-v\\d+\\.pdf`, `members/${U}/paper/${S}/${U}\\.pdf`, `members/${U}/photos/(profile|id)/${U}\\.jpg`, `units/${U}/${S}/${U}\\.pdf`, `truck-owners/${U}/contracts/${S}/${U}\\.pdf`,
@@ -62,7 +64,7 @@ export class StorageService {
     }
   }
   /** Stores a new object. Keys are never reused, so an existing object is never overwritten. */
-  put(key: string, body: Buffer, contentType: 'image/jpeg' | 'application/pdf', options: { replaceUnrecorded?: boolean } = {}) {
+  put(key: string, body: Buffer, contentType: StoredType, options: { replaceUnrecorded?: boolean } = {}) {
     return this.run('upload', async () => {
       if (!KEY.test(key)) throw new Error('Invalid storage key');
       // Only for a saved signed copy that no record names yet: a save that stopped before its record committed.
@@ -74,13 +76,27 @@ export class StorageService {
   get(key: string): Promise<Buffer> {
     return this.run('download', async () => this.directory ? readFile(this.path(key)) : (await (await this.gcs()).file(key).download())[0]);
   }
+  /**
+   * A link that opens a stored video for a few minutes (LINK_SECONDS), straight from the private bucket: a video can be larger
+   * than the BFF passes (about 4.5 MB). Null for local storage (development), where the API serves the file itself. The link
+   * names only the API-made key; download asks the browser to save it under filename.
+   */
+  link(key: string, options: { download: boolean; filename: string; contentType: StoredType }): Promise<string | null> {
+    if (this.directory || !this.enabled) return Promise.resolve(null);
+    return this.run('link', async () => {
+      if (!KEY.test(key)) throw new Error('Invalid storage key');
+      const [url] = await (await this.gcs()).file(key).getSignedUrl({ version: 'v4', action: 'read', expires: Date.now() + LINK_SECONDS * 1000, responseType: options.contentType,
+        ...(options.download ? { responseDisposition: `attachment; filename="${options.filename}"` } : {}) });
+      return url;
+    });
+  }
   /** Best effort: a failed removal is logged (code only) and never fails the caller. */
   async remove(key: string): Promise<void> {
     try { await this.run('removal', async () => { if (this.directory) await rm(this.path(key), { force: true }); else await (await this.gcs()).file(key).delete({ ignoreNotFound: true }); }); }
     catch { /* logged by run() */ }
   }
   /** Stored objects under a prefix and when each was stored. Only API-generated keys are returned; anything else is never touched. */
-  async list(prefix: 'drivers/' | 'driver-reports/' | 'driver-consents/' | 'company-documents/driver-consents/' | 'company-documents/notice-letters/' | 'members/' | 'units/' | 'truck-owners/' | 'company-documents/mcs/' | 'insurance/policies/' | 'claims/'): Promise<{ key: string; storedAt: Date }[]> {
+  async list(prefix: 'drivers/' | 'driver-reports/' | 'driver-consents/' | 'company-documents/driver-consents/' | 'company-documents/notice-letters/' | 'members/' | 'units/' | 'truck-owners/' | 'company-documents/mcs/' | 'insurance/policies/' | 'claims/' | 'claim-reports/'): Promise<{ key: string; storedAt: Date }[]> {
     const objects = await this.run('listing', async () => {
       if (!this.directory) return (await (await this.gcs()).getFiles({ prefix, autoPaginate: true }))[0].map(file => ({ key: file.name, storedAt: new Date(String(file.metadata.timeCreated)) }));
       const root = join(this.directory, prefix);
@@ -92,6 +108,11 @@ export class StorageService {
   }
 }
 export type StorageLayout = 1 | 2;
+/** What the API stores: photos, PDFs and (section 54) claim videos. */
+export type StoredType = 'image/jpeg' | 'application/pdf' | 'video/mp4' | 'video/quicktime';
+/** How long a video link works. */
+export const LINK_SECONDS = 900;
+const videoExtension = (contentType: string) => contentType === 'video/quicktime' ? 'mov' : 'mp4';
 /** New files use layout 2; the column defaults to 1, so a row written by an older API during a deploy names its old path. */
 export const CURRENT_LAYOUT: StorageLayout = 2;
 const folder = (kind: string) => kind.toLowerCase().replace(/_/g, '-');
@@ -125,7 +146,10 @@ export const mcDocumentKey = (doc: { id: string; kind: string; mcId: string }) =
 /** insurance/policies/<policy>/<file>.pdf (section 50) */
 export const policyFileKey = (policy: { id: string; fileId: string }) => `insurance/policies/${policy.id}/${policy.fileId}.pdf`;
 /** claims/<claim>/(photos|files)/<file>.(jpg|pdf) (section 50) */
-export const claimFileKey = (file: { id: string; claimId: string; contentType: string }) => file.contentType === 'image/jpeg' ? `claims/${file.claimId}/photos/${file.id}.jpg` : `claims/${file.claimId}/files/${file.id}.pdf`;
+export const claimFileKey = (file: { id: string; claimId: string; contentType: string }) => file.contentType === 'image/jpeg' ? `claims/${file.claimId}/photos/${file.id}.jpg`
+ : file.contentType.startsWith('video/') ? `claims/${file.claimId}/videos/${file.id}.${videoExtension(file.contentType)}` : `claims/${file.claimId}/files/${file.id}.pdf`;
+/** claim-reports/videos/<report file>.(mp4|mov) (section 54): a report's video, kept once someone played it. */
+export const reportVideoKey = (file: { id: string; contentType: string }) => `claim-reports/videos/${file.id}.${videoExtension(file.contentType)}`;
 export const ownerContractKey = (file: { id: string; kind: string; ownerId: string }) => `truck-owners/${file.ownerId}/contracts/${folder(file.kind)}/${file.id}.pdf`;
 /** applicants/<application>/signed/<kind>-v<version>.pdf or drivers/<driver>/signed/<kind>-v<version>.pdf: saved signed copies. */
 export const signedCopyKey = (owner: { applicationId: string } | { driverId: string }, doc: { kind: string; version: number }) =>

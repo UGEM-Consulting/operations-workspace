@@ -20,7 +20,10 @@ import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { InsuranceModule } from '../src/modules/insurance/insurance.module';
 import { EmailService } from '../src/modules/email/email.service';
 import { hashtagReport, keywordIn, readCommand, readDriverGroup } from '../src/modules/updates/claim-intake';
-import { passingFailure } from '../src/modules/updates/updates.service';
+import { passingFailure, UpdatesService } from '../src/modules/updates/updates.service';
+import { filesLine, reportMessage, startedLabel, statusLine } from '../src/modules/updates/claim-bot';
+import { TelegramClient } from '../src/modules/updates/telegram.client';
+import { ClaimReportsService } from '../src/modules/insurance/claim-reports';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { jpeg } from './documents.fixtures';
 import { PDFDocument } from 'pdf-lib';
@@ -65,8 +68,23 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>, nextUpdate = 900000, messageId = 1;
   const botToken = `12345678:${randomBytes(24).toString("base64url")}`, password = randomBytes(24).toString('base64url');
   const storage = mkdtempSync(join(tmpdir(), 'claim-reports-'));
-  const updates: Record<string, unknown>[] = [], sent: { chat_id: string; text: string; thread?: number }[] = [];
+  const updates: Record<string, unknown>[] = [], sent: { chat_id: string; text: string; thread?: number; message_id?: number; buttons?: { text: string; callback_data: string }[][]; replyTo?: number }[] = [];
+  // Section 53: what the bot changed, answered, reacted to, pinned and deleted, and the groups where it isn't allowed to pin.
+  const edits: { chat_id: string; message_id: number; text: string; buttons: { text: string; callback_data: string }[][] }[] = [], taps: { id: string; text?: string }[] = [];
+  const reactions: number[] = [], pins: number[] = [], deleted: number[] = [], pinRefused = new Set<string>(), deletedPins = new Set<number>(), sendRefused = new Set<string>();
+  // How many of the next reads Telegram refuses because another read is open (409).
+  let conflicts = 0;
+  let botMessage = 70000;
+  const tap = (data: string, messageId: number, chat: { id: number; type: string } = driverGroup, from: object = sam) => updates.push({ update_id: nextUpdate++, callback_query: { id: `tap-${nextUpdate}`, data, from, message: { message_id: messageId, chat } } });
+  const bot = { id: 999, is_bot: true, username: 'ugem_claims_bot', first_name: 'UGEM Workspace' };
+  const helperOn = (fields: Record<string, boolean> = {}) => db.query(`UPDATE claim_settings SET "askKeyword" = $1, "askKind" = $2, "askFollowUp" = $3, "showStatus" = $4, "pinOn" = $5`,
+    [fields.askKeyword ?? true, fields.askKind ?? true, fields.askFollowUp ?? true, fields.showStatus ?? true, fields.pinOn ?? false]);
+  // The bot changes its messages after a check ends, and after the manager's change in the background: wait for it.
+  const until = async (check: () => boolean) => { for (let i = 0; i < 40 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 50)); expect(check()).toBe(true); };
   const photoBytes = jpeg();
+  // A fictional MP4: its first box names ftyp, which is all the API checks.
+  const videoBytes = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom', 'latin1'), Buffer.alloc(200, 7)]);
+  const video = (unique: string, fields: Record<string, unknown> = {}) => ({ file_id: `vid-${unique}`, file_unique_id: unique, duration: 42, mime_type: 'video/mp4', file_size: 14_000_000, ...fields });
   let pdfBytes = Buffer.alloc(0);
   const email = { enabled: false, runInBackground: (work: () => Promise<unknown>) => { void work(); } } as unknown as EmailService;
   const driverGroup = { id: -2001, type: 'supergroup', title: 'Truck 112 · Sam Rivera' }, otherGroup = { id: -2002, type: 'supergroup', title: 'Weekend chat' };
@@ -74,17 +92,36 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   const post = (chat: object, fields: Record<string, unknown>, from: object = sam) => { const message = { message_id: messageId++, date: Math.floor(Date.now() / 1000), chat, from, ...fields }; updates.push({ update_id: nextUpdate++, message }); return message; };
   const added = (chat: object) => updates.push({ update_id: nextUpdate++, my_chat_member: { chat, new_chat_member: { status: 'member' } } });
   const photo = (unique: string) => [{ file_id: `small-${unique}`, file_unique_id: `s-${unique}`, width: 90, height: 90 }, { file_id: `large-${unique}`, file_unique_id: unique, width: 1280, height: 960 }];
-  const read = async () => (await agent.post('/api/claim-reports/refresh').set(headers).send({}).expect(200)).body;
+  // Check now answers before the bot's work in the groups is done (section 53): wait for that too.
+  const read = async () => { const body = (await agent.post('/api/claim-reports/refresh').set(headers).send({}).expect(200)).body; await app.get(UpdatesService, { strict: false }).claimBotIdle(); return body; };
 
   beforeAll(async () => {
     const blank = await PDFDocument.create(); blank.addPage([612, 792]); blank.addPage([612, 792]); pdfBytes = Buffer.from(await blank.save());
     telegram = createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
       const reply = (status: number, data: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
-      if (req.url?.startsWith(`/file/bot${botToken}/`)) { const pdf = req.url.includes('doc-'); res.writeHead(200, { 'content-type': pdf ? 'application/pdf' : 'image/jpeg' }); return res.end(pdf ? pdfBytes : photoBytes); }
+      if (req.url?.startsWith(`/file/bot${botToken}/`)) { const pdf = req.url.includes('doc-'), video = req.url.includes('vid-'); res.writeHead(200, { 'content-type': video ? 'video/mp4' : pdf ? 'application/pdf' : 'image/jpeg' }); return res.end(video ? videoBytes : pdf ? pdfBytes : photoBytes); }
       if (req.url?.split('/')[1] !== `bot${botToken}`) return reply(401, { ok: false });
       const input = JSON.parse(body || '{}'), method = req.url?.split('/').pop();
+      if (method === 'getUpdates' && conflicts > 0) { conflicts -= 1; return reply(409, { ok: false, description: 'Conflict: terminated by other getUpdates request' }); }
+      if (method === 'sendMessage' && sendRefused.has(String(input.chat_id))) return reply(403, { ok: false, description: 'Forbidden: bot is not a member of the supergroup chat' });
+      if ((method === 'deleteMessage' || method === 'editMessageText') && input.message_id === 424242) return reply(400, { ok: false, description: `Bad Request: message to ${method === 'deleteMessage' ? 'delete' : 'edit'} not found` });
       if (method === 'getUpdates') return reply(200, { ok: true, result: updates.filter(update => (update.update_id as number) >= input.offset).slice(0, input.limit ?? 100) });
-      if (method === 'sendMessage') { sent.push({ chat_id: String(input.chat_id), text: input.text, thread: input.message_thread_id }); return reply(200, { ok: true, result: {} }); }
+      if (method === 'sendMessage') { const id = botMessage++; sent.push({ chat_id: String(input.chat_id), text: input.text, thread: input.message_thread_id, message_id: id, buttons: input.reply_markup?.inline_keyboard, replyTo: input.reply_parameters?.message_id });
+        return reply(200, { ok: true, result: { message_id: id } }); }
+      if (method === 'editMessageText') { const same = [...edits].reverse().find(edit => edit.message_id === input.message_id && edit.chat_id === String(input.chat_id));
+        if (same && same.text === input.text && JSON.stringify(same.buttons) === JSON.stringify(input.reply_markup?.inline_keyboard ?? [])) return reply(400, { ok: false, description: 'Bad Request: message is not modified' });
+        edits.push({ chat_id: String(input.chat_id), message_id: input.message_id, text: input.text, buttons: input.reply_markup?.inline_keyboard ?? [] }); return reply(200, { ok: true, result: true }); }
+      if (method === 'answerCallbackQuery') { taps.push({ id: input.callback_query_id, text: input.text }); return reply(200, { ok: true, result: true }); }
+      if (method === 'setMessageReaction') { reactions.push(input.message_id); return reply(200, { ok: true, result: true }); }
+      if (method === 'deleteMessage') { deleted.push(input.message_id); return reply(200, { ok: true, result: true }); }
+      if (method === 'pinChatMessage' && deletedPins.has(input.message_id)) return reply(400, { ok: false, description: 'Bad Request: message to pin not found' });
+      if (method === 'pinChatMessage') { if (pinRefused.has(String(input.chat_id))) return reply(400, { ok: false, description: 'Bad Request: not enough rights to manage pinned messages in the chat' });
+        pins.push(input.message_id); return reply(200, { ok: true, result: true }); }
+      // Section 54: a video's real size; "vid-huge" is larger than Telegram lets a bot fetch, though the message didn't say so.
+      if (method === 'getFile' && input.file_id === 'vid-gone') return reply(400, { ok: false, description: 'Bad Request: wrong file_id or the file is temporarily unavailable' });
+      if (method === 'getFile' && input.file_id === 'vid-toobig') return reply(400, { ok: false, description: 'Bad Request: file is too big' });
+      if (method === 'getFile' && input.file_id === 'vid-nosize') return reply(200, { ok: true, result: { file_id: input.file_id, file_path: 'videos/vid-nosize.mp4' } });
+      if (method === 'getFile' && String(input.file_id).startsWith('vid-')) return reply(200, { ok: true, result: { file_id: input.file_id, file_path: `videos/${input.file_id}.mp4`, file_size: input.file_id === 'vid-huge' ? 30_000_000 : videoBytes.length } });
       if (method === 'getFile') return reply(200, { ok: true, result: { file_id: input.file_id, file_path: `photos/${input.file_id}.jpg`, file_size: String(input.file_id).startsWith('doc-') ? pdfBytes.length : photoBytes.length } });
       reply(404, { ok: false }); }); });
     await new Promise<void>(resolve => telegram.listen(0, '127.0.0.1', resolve));
@@ -101,9 +138,11 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa, claims, claim_chats, notification_deliveries, drivers, dispatch_members, telegram_groups CASCADE');
-    await db.query(`UPDATE claim_settings SET keywords = ARRAY['damage','wet load']::varchar(40)[], "keywordsOn" = true, "autoDriverGroups" = true, "driverPattern" = 'Truck <number> · <driver>', version = 1`);
+    // Section 50's tests run with the helper off (its words, word for word); section 53's turn it on.
+    await db.query(`UPDATE claim_settings SET keywords = ARRAY['damage','wet load']::varchar(40)[], "keywordsOn" = true, "autoDriverGroups" = true, "driverPattern" = 'Truck <number> · <driver>', version = 1,
+      "askKeyword" = false, "askKind" = false, "askFollowUp" = false, "showStatus" = false, "pinOn" = false, "accidentSteps" = NULL`);
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
-    updates.length = 0; sent.length = 0;
+    updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); conflicts = 0;
     manager = await db.getRepository(User).save({ firstName: 'Dana', lastName: 'Claims', email: 'dana.claims@example.test', role: Role.INSURANCE_CLAIMS_MANAGER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
     const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, manager.id);
     agent = request.agent(app.getHttpServer());
@@ -112,7 +151,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   });
   afterAll(async () => {
     if (closeSessions) await closeSessions(); if (app) await app.close(); telegram?.close();
-    if (db?.isInitialized) { await db.query('TRUNCATE users, claims, claim_chats, notification_deliveries, drivers, dispatch_members CASCADE'); await db.query(`UPDATE claim_settings SET version = 1`); await db.destroy(); }
+    if (db?.isInitialized) { await db.query('TRUNCATE users, claims, claim_chats, notification_deliveries, drivers, dispatch_members CASCADE');
+      await db.query(`UPDATE claim_settings SET version = 1, "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true, "accidentSteps" = NULL,
+        "pinText" = DEFAULT, "photoLists" = DEFAULT`); await db.destroy(); }
     rmSync(storage, { recursive: true, force: true });
   });
 
@@ -248,7 +289,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Another group naming this report's number is turned away, and nothing of it is kept.
     post(jo, { text: `#${label} bumper photo`, photo: photo('jo1') }, { id: 503, first_name: 'Jo', last_name: 'Kim' });
     await read();
-    expect(sent.at(-1)).toEqual({ chat_id: '-2003', text: `${label} isn’t open any more. Reply /claim to start a new report.` });
+    expect(sent.at(-1)).toMatchObject({ chat_id: '-2003', text: `${label} isn’t open any more. Reply /claim to start a new report.` });
     expect(Number((await db.query(`SELECT count(*) FROM claim_report_photos WHERE "reportId" = $1`, [report.id]))[0].count)).toBe(0);
     // A claim closed meanwhile takes no report.
     const claim = (await agent.post('/api/claims').set(headers).send({ kind: 'OWN_EQUIPMENT', description: 'Mirror' }).expect(201)).body;
@@ -340,13 +381,16 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Production on Dec 4, 2026: the new bot's token went live on the older version, so the stored position is the old bot's
     // and nothing says so. The migration leaves the bot unrecorded; the first check sees an unread update far below the
     // position and starts over, instead of skipping the new bot's messages.
-    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('TelegramPollBot1793470000000');
-    await db.undoLastMigration(); await db.runMigrations();
+    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('ClaimVideos1793490000000');
+    // ClaimVideos rolls back with no videos; ClaimHelper only with its settings as they started.
+    await db.query(`UPDATE claim_settings SET "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true`);
+    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
     expect(await db.query(`SELECT "botId" FROM telegram_poll_state`)).toEqual([{ botId: null }]);
     added(driverGroup); await read();
     await db.query(`UPDATE telegram_poll_state SET "botId" = NULL, "updateOffset" = $1`, [nextUpdate + 1_000_000]);
     updates.length = 0; // The new bot has only its own messages, numbered far below the old bot's position.
     post(driverGroup, { text: '/claim sent to the new bot (fictional)' });
+    conflicts = 1; // The waiting read meets the first look at the oldest update: it tries again instead of failing.
     await read();
     expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(1);
     const [state] = await db.query(`SELECT "botId", "updateOffset" FROM telegram_poll_state`);
@@ -388,5 +432,606 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     post(driverGroup, { text: 'small dent on the trailer door' });
     await read();
     expect(Number((await db.query(`SELECT count(*) FROM claim_reports`))[0].count)).toBe(0);
+  });
+
+  // Section 53: the claims helper.
+  it('asks what happened in the group, lists the photos that help, adds a reply to its message and says Received', async () => {
+    await helperOn({ askKeyword: false, askFollowUp: false });
+    await db.query(`UPDATE claim_settings SET "accidentSteps" = 'If anyone is hurt, call 911 first.'`);
+    added(driverGroup);
+    const start = post(driverGroup, { caption: '/claim 2 pallets crushed at the receiver', photo: photo('h1') });
+    await read();
+    const [report] = await db.query(`SELECT id, number, "botMessageId" FROM claim_reports`);
+    const ask = sent.find(message => message.text.includes('What happened?'))!;
+    expect(ask).toMatchObject({ chat_id: String(driverGroup.id), replyTo: start.message_id });
+    expect(Number(report.botMessageId)).toBe(ask.message_id);
+    expect(ask.buttons!.flat().map(button => button.callback_data)).toEqual([`k:${report.id}:C`, `k:${report.id}:A`, `k:${report.id}:T`, `k:${report.id}:O`]);
+    tap(`k:${report.id}:C`, ask.message_id!);
+    await read();
+    expect(edits.at(-1)).toMatchObject({ message_id: ask.message_id, buttons: [] });
+    expect(edits.at(-1)!.text).toContain('Photos that help a cargo claim:');
+    expect(edits.at(-1)!.text).toContain('⏳ Waiting for the claims team · 1 photo');
+    expect(taps).toHaveLength(1);
+    expect(await db.query(`SELECT kind, "kindBy" FROM claim_reports`)).toEqual([{ kind: 'CARGO', kindBy: 'Sam Rivera' }]);
+    // A second tap changes nothing and says so.
+    tap(`k:${report.id}:A`, ask.message_id!, driverGroup, riley); await read();
+    expect(taps.at(-1)!.text).toBe('Someone already answered.');
+    // A reply to the bot's message adds to the report with a 👍, and the count goes up.
+    const more = post(driverGroup, { photo: photo('h2'), caption: 'the seal', reply_to_message: { message_id: ask.message_id, chat: driverGroup, from: bot, text: 'R' } }, riley);
+    await read();
+    expect(reactions).toEqual([more.message_id]);
+    expect(edits.at(-1)!.text).toContain('· 2 photos');
+    expect((await db.query(`SELECT via FROM claim_report_messages ORDER BY "createdAt"`)).map((row: { via: string | null }) => row.via)).toEqual([null, 'BOT_REPLY']);
+    // The claims team opening From Telegram says Received in the group.
+    const list = (await agent.get('/api/claim-reports').set(headers).expect(200)).body;
+    expect(list.items[0]).toMatchObject({ kind: 'CARGO', kindBy: 'Sam Rivera', byReply: 1 });
+    await until(() => !!edits.at(-1)?.text.includes('✅ Received by the claims team · 2 photos'));
+    // Accident shows the company's first steps first.
+    post(driverGroup, { text: '#claim got hit on the highway exit' });
+    await read();
+    const second = sent.at(-1)!, [accident] = await db.query(`SELECT id FROM claim_reports WHERE id <> $1`, [report.id]);
+    tap(`k:${accident.id}:A`, second.message_id!); await read();
+    expect(edits.at(-1)!.text).toMatch(/^<b>🚨 R-\d{4} · Accident<\/b>\n\nIf anyone is hurt, call 911 first\.\n\nWhen it’s safe, photos that help:/);
+    expect((await db.query(`SELECT "firstStepsShown" FROM claim_reports WHERE id = $1`, [accident.id]))[0].firstStepsShown).toBe(true);
+    // A claim started from the report starts with that kind, and the group sees it opened.
+    expect((await agent.get(`/api/claim-reports/${report.id}/start`).set(headers).expect(200)).body.kind).toBe('CARGO');
+    const claim = (await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Two pallets crushed (fictional)' }).expect(201)).body;
+    await until(() => edits.some(edit => edit.message_id === ask.message_id && edit.text.endsWith(`📁 Claim ${claim.number} opened`)));
+    // A reply after that adds nothing and says where it went.
+    post(driverGroup, { text: 'one more', reply_to_message: { message_id: ask.message_id, chat: driverGroup, from: bot } }); await read();
+    expect(sent.at(-1)!.text).toMatch(/is already with the claims team\. Reply \/claim to this message to send it as a new report\.$/);
+    // "This message" is theirs: the bot's words reply to it.
+    expect(sent.at(-1)!.replyTo).toBe(messageId - 1);
+  });
+
+  it('asks about a keyword message once, and New claim, Add to and Not a claim each do what they say', async () => {
+    await helperOn({ askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { text: '/claim pallets wet at delivery' }); await read();
+    const [open] = await db.query(`SELECT id, number FROM claim_reports`);
+    const label = `R-${String(open.number).padStart(4, '0')}`;
+    const first = post(driverGroup, { photo: photo('k1'), caption: 'Rear bumper damage after backing at the yard' }, riley);
+    post(driverGroup, { text: 'more damage on the door, see you Monday' }, riley); // Within 10 minutes: kept, no question.
+    await read();
+    const questions = sent.filter(message => message.text === 'Is this a claim?');
+    expect(questions).toHaveLength(1);
+    expect(questions[0].replyTo).toBe(first.message_id);
+    expect(questions[0].buttons!.flat().map(button => button.text)).toEqual(['New claim', 'Not a claim', expect.stringMatching(new RegExp(`^Add to ${label} · `))]);
+    expect(Number((await db.query(`SELECT count(*) FROM claim_reports WHERE possible`))[0].count)).toBe(2);
+    // Add to: the possible claim's message and photo join the open report.
+    const [question] = await db.query(`SELECT id FROM claim_questions WHERE "replyTo" = $1`, [first.message_id]);
+    tap(`q:${question.id}:a0`, questions[0].message_id!, driverGroup, riley); await read();
+    expect(edits.at(-1)).toMatchObject({ message_id: questions[0].message_id, text: `Added to ${label}.`, buttons: [] });
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_photos WHERE "reportId" = $1`, [open.id]))[0].n).toBe(1);
+    expect(Number((await db.query(`SELECT count(*) FROM claim_reports WHERE possible`))[0].count)).toBe(1);
+    // Not a claim: kept for the claims team under Done, and they can still start a claim from it.
+    await db.query(`UPDATE claim_chats SET "lastQuestionAt" = NULL`);
+    const second = post(driverGroup, { text: 'no damage, all good, delivered' }); await read();
+    const [asked] = await db.query(`SELECT id, "botMessageId", "reportId" FROM claim_questions WHERE "replyTo" = $1`, [second.message_id]);
+    tap(`q:${asked.id}:x`, Number(asked.botMessageId), driverGroup, riley); await read();
+    expect(edits.at(-1)!.text).toBe('OK, not a claim.');
+    expect((await db.query(`SELECT status, answer, "answeredBy" FROM claim_reports WHERE id = $1`, [asked.reportId]))[0]).toEqual({ status: 'NOT_A_CLAIM', answer: 'NOT_A_CLAIM', answeredBy: 'Riley Santos' });
+    await agent.get(`/api/claim-reports/${asked.reportId}/start`).set(headers).expect(200);
+    // Taken into a claim, it no longer says why it wasn't one.
+    await agent.post('/api/claims').set(headers).send({ reportId: asked.reportId, kind: 'CARGO', description: 'Checked after all (fictional)' }).expect(201);
+    expect((await db.query(`SELECT status, reason FROM claim_reports WHERE id = $1`, [asked.reportId]))[0]).toEqual({ status: 'CLAIMED', reason: null });
+    // An answered question says so to anyone who taps it again.
+    tap(`q:${asked.id}:n`, Number(asked.botMessageId)); await read();
+    expect(taps.at(-1)!.text).toBe('Someone already answered.');
+    // New claim: the question becomes the report's own message, and the claims manager is alerted.
+    await db.query(`UPDATE claim_chats SET "lastQuestionAt" = NULL`);
+    const third = post(driverGroup, { text: 'wet load at the receiver' }); await read();
+    const [newOne] = await db.query(`SELECT id, "botMessageId", "reportId" FROM claim_questions WHERE "replyTo" = $1`, [third.message_id]);
+    tap(`q:${newOne.id}:n`, Number(newOne.botMessageId)); await read();
+    const made = (await db.query(`SELECT possible, answer, "botMessageId" FROM claim_reports WHERE id = $1`, [newOne.reportId]))[0];
+    expect(made).toMatchObject({ possible: false, answer: 'NEW' });
+    expect(made.botMessageId).toBe(newOne.botMessageId);
+    expect(edits.at(-1)!.text).toMatch(/^Saved for the claims team as report R-\d{4}\./);
+    expect(Number((await db.query(`SELECT count(*) FROM notification_deliveries WHERE kind = 'CLAIM_REPORT' AND "referenceId" = $1`, [newOne.reportId]))[0].count)).toBe(1);
+  });
+
+  it('asks about photos sent soon after a report by whoever started it, and forgets them when nobody answers', async () => {
+    await helperOn({ askKeyword: false, askKind: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { text: '/claim trailer door dented at the dock' }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    const label = `R-${String(report.number).padStart(4, '0')}`;
+    const firstPhoto = post(driverGroup, { photo: photo('f1'), media_group_id: 'album-f' });
+    post(driverGroup, { photo: photo('f2'), media_group_id: 'album-f' });
+    post(driverGroup, { photo: photo('f3') }, riley); // Riley didn't start or add to it: not asked about, and dropped.
+    await read();
+    const asks = sent.filter(message => message.text.startsWith('Add '));
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).toMatchObject({ replyTo: firstPhoto.message_id });
+    // Sent once both photos were saved, or changed to count them.
+    const shown = edits.filter(edit => edit.message_id === asks[0].message_id).at(-1)?.text ?? asks[0].text;
+    expect(shown).toBe(`Add these 2 photos to ${label}?`);
+    expect((await db.query(`SELECT jsonb_array_length(held) AS n FROM claim_questions`))[0].n).toBe(2);
+    const [question] = await db.query(`SELECT id FROM claim_questions`);
+    tap(`q:${question.id}:a0`, asks[0].message_id!); await read();
+    expect(edits.at(-1)).toMatchObject({ text: `Added to ${label}.`, buttons: [] });
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_photos WHERE "reportId" = $1`, [report.id]))[0].n).toBe(2);
+    expect((await db.query(`SELECT held, answer FROM claim_questions`))[0]).toEqual({ held: null, answer: 'ADD' });
+    // Nobody answers the next one: after 24 hours it's removed and what it held is forgotten.
+    post(driverGroup, { photo: photo('f4') }); await read();
+    // Another photo on its own joins the question that's open instead of asking again.
+    post(driverGroup, { photo: photo('f5') }); await read();
+    expect(await db.query(`SELECT jsonb_array_length(held) AS n FROM claim_questions WHERE answer IS NULL`)).toEqual([{ n: 2 }]);
+    const [later] = await db.query(`SELECT id, "botMessageId" FROM claim_questions WHERE answer IS NULL`);
+    await db.query(`UPDATE claim_questions SET "expiresAt" = now() - interval '1 minute' WHERE id = $1`, [later.id]);
+    await read();
+    expect((await db.query(`SELECT held, answer FROM claim_questions WHERE id = $1`, [later.id]))[0]).toEqual({ held: null, answer: 'EXPIRED' });
+    expect(deleted).toContain(Number(later.botMessageId));
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_photos`))[0].n).toBe(2);
+  });
+
+  it('posts and pins the how-to in a group turned on, says how to let it pin, and pins again from the page', async () => {
+    await helperOn({ pinOn: true });
+    const truck = { id: -2010, type: 'supergroup', title: 'Truck 300 · Ali Moss' }, team = { id: -2011, type: 'supergroup', title: 'Truck 301 · Jo Kim' };
+    pinRefused.add(String(team.id));
+    added(truck); added(team); added(otherGroup);
+    await read();
+    const pinText = (await db.query(`SELECT "pinText" FROM claim_settings`))[0].pinText;
+    expect(sent.filter(message => message.text === pinText).map(message => message.chat_id).sort()).toEqual([String(team.id), String(truck.id)].sort());
+    expect(sent.find(message => message.chat_id === String(team.id) && message.text.startsWith('To pin this for everyone'))!.text).toContain('@ugem_claims_bot');
+    const groups = (await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body;
+    const state = (title: string) => groups.chats.find((chat: { title: string }) => chat.title === title);
+    expect([state(truck.title).pinState, state(team.title).pinState, state(otherGroup.title).pinState]).toEqual(['PINNED', 'POSTED', null]);
+    // Once someone lets the bot pin, Pin again pins the message already posted.
+    pinRefused.clear();
+    expect((await agent.post(`/api/claim-reports/groups/${state(team.title).id}/pin`).set(headers).send({}).expect(200)).body).toEqual({ pinState: 'PINNED' });
+    expect(sent.filter(message => message.text === pinText)).toHaveLength(2);
+    // A group that's off can't be pinned from the page; turning it on posts and pins once.
+    await agent.post(`/api/claim-reports/groups/${state(otherGroup.title).id}/pin`).set(headers).send({}).expect(409);
+    await agent.patch(`/api/claim-reports/groups/${state(otherGroup.title).id}`).set(headers).send({ version: state(otherGroup.title).version, enabled: true, purpose: 'OTHER' }).expect(200);
+    await until(() => sent.filter(message => message.text === pinText).length === 3);
+    // New words reach every group where the bot posted it.
+    const page = (await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body;
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ version: page.settings.version, keywords: page.settings.keywords, keywordsOn: true, autoDriverGroups: true,
+      driverPattern: page.settings.driverPattern, pinText: 'Send /claim with photos (fictional).' }).expect(200);
+    await until(() => edits.filter(edit => edit.text === 'Send /claim with photos (fictional).').length === 3);
+  });
+
+  it('posts the how-to in a group already on, posts a deleted one again, and sends again after a send lost mid-way', async () => {
+    added(driverGroup); await read();
+    expect(sent).toHaveLength(0);
+    // Pinning turned on later: the next thing said there posts it, without a word about the message itself.
+    await helperOn({ pinOn: true, askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    post(driverGroup, { text: 'running 20 min late' }); await read();
+    const pinText = (await db.query(`SELECT "pinText" FROM claim_settings`))[0].pinText;
+    const first = sent.filter(message => message.text === pinText);
+    expect(first).toHaveLength(1);
+    expect(pins).toEqual([first[0].message_id]);
+    expect(Number((await db.query(`SELECT count(*) FROM claim_report_messages`))[0].count)).toBe(0);
+    // Someone deleted it: Pin again posts it again.
+    deletedPins.add(first[0].message_id!);
+    const [chat] = await db.query(`SELECT id FROM claim_chats`);
+    expect((await agent.post(`/api/claim-reports/groups/${chat.id}/pin`).set(headers).send({}).expect(200)).body).toEqual({ pinState: 'PINNED' });
+    expect(sent.filter(message => message.text === pinText)).toHaveLength(2);
+    // A send under way isn't sent twice; one lost mid-way (the API stopped) is sent again after two minutes.
+    await db.query(`UPDATE claim_chats SET "pinMessageId" = -(extract(epoch from now())::bigint), "pinState" = NULL`);
+    post(driverGroup, { text: 'ok' }); await read();
+    expect(sent.filter(message => message.text === pinText)).toHaveLength(2);
+    await db.query(`UPDATE claim_chats SET "pinMessageId" = -(extract(epoch from now())::bigint - 300)`);
+    post(driverGroup, { text: 'ok again' }); await read();
+    expect(sent.filter(message => message.text === pinText)).toHaveLength(3);
+    // An empty pinned message is refused only while pinning is on; with it off, the words saved stay.
+    const page = (await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body;
+    const base = { keywords: ['damage'], keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>', pinText: '' };
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version }).expect(400);
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version, pinOn: false }).expect(200);
+    expect((await db.query(`SELECT "pinText", "pinOn" FROM claim_settings`))[0]).toEqual({ pinText, pinOn: false });
+  });
+
+  it('adds to a report from before this version with a 👍, without sending it a new message or question', async () => {
+    added(driverGroup);
+    post(driverGroup, { text: '/claim sent before the helper (fictional)' }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    // As an older version left it: no message of the bot's on record.
+    await db.query(`UPDATE claim_reports SET "botMessageId" = NULL`);
+    sent.length = 0; edits.length = 0;
+    await helperOn({ askKeyword: false, askFollowUp: false });
+    const more = post(driverGroup, { text: `#R-${String(report.number).padStart(4, '0')} the other side`, photo: photo('o1') }); await read();
+    expect(reactions).toEqual([more.message_id]);
+    expect(sent).toHaveLength(0);
+    expect(edits).toHaveLength(0);
+  });
+
+  it('tries a read once more when the waiting read is open, and otherwise counts it as nothing new', async () => {
+    added(driverGroup);
+    post(driverGroup, { text: '/claim read on the second try (fictional)' });
+    conflicts = 1; await read();
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(1);
+    post(driverGroup, { text: '/claim read on the next check (fictional)' });
+    conflicts = 2; await read(); // Check now still answers 200, with nothing read.
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(1);
+    await read();
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(2);
+    // A message someone deleted is NOT_FOUND only for the claims bot's edits and pins; a deleted announcement stays REJECTED.
+    const client = app.get(TelegramClient, { strict: false });
+    await expect(client.edit(String(driverGroup.id), 424242, { text: 'x' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(client.deleteMessage(String(driverGroup.id), '424242')).rejects.toMatchObject({ code: 'REJECTED' });
+  });
+
+  it('waits an hour before posting the how-to again where the bot may not post', async () => {
+    await helperOn({ pinOn: true, askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    sendRefused.add(String(driverGroup.id));
+    added(driverGroup);
+    post(driverGroup, { text: 'morning' }); post(driverGroup, { text: 'running late' }); await read();
+    post(driverGroup, { text: 'at the dock' }); await read();
+    const [chat] = await db.query(`SELECT "pinMessageId", "pinFailedAt" IS NOT NULL AS failed FROM claim_chats`);
+    expect(chat).toEqual({ pinMessageId: null, failed: true });
+    sendRefused.clear();
+    post(driverGroup, { text: 'loaded' }); await read();
+    expect(sent).toHaveLength(0);
+    await db.query(`UPDATE claim_chats SET "pinFailedAt" = now() - interval '2 hours'`);
+    post(driverGroup, { text: 'leaving now' }); await read();
+    expect(sent.map(message => message.text)).toEqual([(await db.query(`SELECT "pinText" FROM claim_settings`))[0].pinText]);
+  });
+
+  it('records the claims team’s kind under their name, shows the first steps for Accident, and keeps a photo Add to moves', async () => {
+    await helperOn({ askKeyword: true, askFollowUp: false });
+    await db.query(`UPDATE claim_settings SET "accidentSteps" = 'If anyone is hurt, call 911 first.'`);
+    added(driverGroup);
+    post(driverGroup, { text: '/claim mirror hit at the dock' }); await read();
+    const [report] = await db.query(`SELECT id, version FROM claim_reports`);
+    tap(`k:${report.id}:C`, sent.at(-1)!.message_id!); await read();
+    const [now] = await db.query(`SELECT version FROM claim_reports`);
+    await agent.patch(`/api/claim-reports/${report.id}/kind`).set(headers).send({ version: now.version, kind: 'AUTO_LIABILITY' }).expect(200);
+    expect((await db.query(`SELECT kind, "kindBy", "firstStepsShown" FROM claim_reports`))[0]).toEqual({ kind: 'AUTO_LIABILITY', kindBy: 'Dana Claims', firstStepsShown: true });
+    await until(() => !!edits.at(-1)?.text.includes('If anyone is hurt, call 911 first.'));
+    // Add to: a message the report already has keeps its photo on the report.
+    const keyword = post(driverGroup, { photo: photo('dup1'), caption: 'more damage on the mirror' }); await read();
+    const [question] = await db.query(`SELECT id, "botMessageId", "reportId" FROM claim_questions`);
+    await db.query(`INSERT INTO claim_report_messages ("reportId", "telegramMessageId", text, "sentAt") VALUES ($1, $2, 'already here', now())`, [report.id, keyword.message_id]);
+    tap(`q:${question.id}:a0`, Number(question.botMessageId)); await read();
+    expect((await db.query(`SELECT p."fileUniqueId", m."reportId" FROM claim_report_photos p JOIN claim_report_messages m ON m.id = p."messageId"`)))
+      .toEqual([{ fileUniqueId: 'dup1', reportId: report.id }]);
+  });
+
+  it('forgets the bot’s message numbers when Telegram upgrades the group, and posts the how-to again there', async () => {
+    await helperOn({ pinOn: true, askKeyword: false, askFollowUp: false });
+    added(driverGroup);
+    post(driverGroup, { text: '/claim door dented (fictional)' }); await read();
+    expect((await db.query(`SELECT "botMessageId" FROM claim_reports`))[0].botMessageId).not.toBeNull();
+    const upgraded = { id: -1002001, type: 'supergroup', title: driverGroup.title };
+    updates.push({ update_id: nextUpdate++, message: { message_id: messageId++, date: Math.floor(Date.now() / 1000), chat: driverGroup, migrate_to_chat_id: upgraded.id } });
+    await read();
+    expect((await db.query(`SELECT "botMessageId", "kindClosedAt" IS NOT NULL AS closed FROM claim_reports`))[0]).toEqual({ botMessageId: null, closed: true });
+    expect((await db.query(`SELECT "chatId", "pinMessageId" FROM claim_chats`))[0]).toEqual({ chatId: String(upgraded.id), pinMessageId: null });
+    sent.length = 0;
+    post(upgraded, { text: 'hello from the new group' }); await read();
+    expect(sent.map(message => message.chat_id)).toEqual([String(upgraded.id)]);
+  });
+
+  it('takes Add to off a report that closed, says when the claims team handled a possible claim, and sets a kind only on a waiting report', async () => {
+    await helperOn({ askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { text: '/claim pallets wet at delivery' }); await read();
+    const [open] = await db.query(`SELECT id, version FROM claim_reports`);
+    post(driverGroup, { text: 'more damage on the trailer' }, riley); await read();
+    const [question] = await db.query(`SELECT id, "botMessageId", "reportId" FROM claim_questions`);
+    const asked = Number(question.botMessageId);
+    expect(sent.find(message => message.message_id === asked)!.buttons!.flat()).toHaveLength(3);
+    // A possible claim has no kind to choose.
+    const versionOf = async (id: string) => (await db.query(`SELECT version FROM claim_reports WHERE id = $1`, [id]))[0].version;
+    await agent.patch(`/api/claim-reports/${question.reportId}/kind`).set(headers).send({ version: await versionOf(question.reportId), kind: 'CARGO' }).expect(409);
+    // The open report is handled: Add to it comes off the question, and a tap on the old button says why.
+    await agent.post(`/api/claim-reports/${open.id}/not-a-claim`).set(headers).send({ version: open.version, reason: 'Same load as another report (fictional)' }).expect(200);
+    await until(() => edits.some(edit => edit.message_id === asked && edit.buttons.flat().length === 2));
+    tap(`q:${question.id}:a0`, asked, driverGroup, riley); await read();
+    expect(taps.at(-1)!.text).toMatch(/isn’t open any more\.$/);
+    // The claims team decides the possible claim first: the question says so, never "No answer".
+    await agent.post(`/api/claim-reports/${question.reportId}/not-a-claim`).set(headers).send({ version: await versionOf(question.reportId), reason: 'Talking about an old load (fictional)' }).expect(200);
+    await until(() => edits.at(-1)?.message_id === asked && edits.at(-1)?.text === 'The claims team already looked at this.');
+    expect((await db.query(`SELECT answer FROM claim_questions`))[0].answer).toBe('HANDLED');
+  });
+
+  it('adds replies to the bot whatever its name’s capitals, and asks whoever replied /claim about their photos', async () => {
+    await helperOn({ askKeyword: false, askKind: false, showStatus: false });
+    added(driverGroup);
+    const note = post(driverGroup, { text: 'door seal torn at the dock' }, riley);
+    post(driverGroup, { text: '/claim', reply_to_message: note }); await read();
+    const [report] = await db.query(`SELECT id, number, "botMessageId" FROM claim_reports`);
+    sent.length = 0;
+    // Riley wrote the message but Sam put it in the report: Sam's photos are asked about, Riley's aren't.
+    post(driverGroup, { photo: photo('w1') }, riley); await read();
+    expect(sent).toHaveLength(0);
+    post(driverGroup, { photo: photo('w2') }); await read();
+    expect(sent.map(message => message.text)).toEqual([`Add this photo to R-${String(report.number).padStart(4, '0')}?`]);
+    // The bot's name in other capitals than TELEGRAM_BOT_USERNAME: a reply to its message still adds.
+    post(driverGroup, { text: 'the seal is on the left door', reply_to_message: { message_id: Number(report.botMessageId), chat: driverGroup, from: { ...bot, username: 'UGEM_Claims_Bot' } } }, riley); await read();
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_messages WHERE via = 'BOT_REPLY'`))[0].n).toBe(1);
+    // Pin again where the bot may not post says so, not that Telegram couldn't be reached.
+    sendRefused.add(String(driverGroup.id));
+    const [chat] = await db.query(`SELECT id FROM claim_chats`);
+    expect((await agent.post(`/api/claim-reports/groups/${chat.id}/pin`).set(headers).send({}).expect(409)).body.message).toMatch(/^The bot can’t post in this group/);
+  });
+
+  it('keeps the new group’s own report messages when an upgrade joins a record it already has', async () => {
+    await helperOn({ askKeyword: false, askFollowUp: false });
+    added(driverGroup);
+    post(driverGroup, { text: '/claim mirror cracked (fictional)' }); await read();
+    const upgraded = { id: -1002002, type: 'supergroup', title: driverGroup.title };
+    // A /claim in the new group is read before the upgrade message.
+    post(upgraded, { text: '/claim tire blown on the ramp (fictional)' }); await read();
+    const before = await db.query(`SELECT r.id, r."botMessageId", g."chatId" FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" ORDER BY r.number`);
+    expect(before.map((row: { botMessageId: string | null }) => row.botMessageId !== null)).toEqual([true, true]);
+    updates.push({ update_id: nextUpdate++, message: { message_id: messageId++, date: Math.floor(Date.now() / 1000), chat: driverGroup, migrate_to_chat_id: upgraded.id } });
+    await read();
+    const after = await db.query(`SELECT r.id, r."botMessageId", g."chatId" FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" ORDER BY r.number`);
+    expect(after).toEqual([{ id: before[0].id, botMessageId: null, chatId: String(upgraded.id) }, before[1]]);
+  });
+
+  it('never asks about a possible claim, changes nothing from a closed What happened, and posts the how-to again when the bot comes back', async () => {
+    await helperOn({ askKeyword: false });
+    added(driverGroup);
+    // A possible claim's number is never shown: photos after it aren't asked about.
+    post(driverGroup, { text: 'trailer damage at the yard (fictional)' }, riley); await read();
+    sent.length = 0;
+    post(driverGroup, { photo: photo('p1') }, riley); await read();
+    expect(sent).toHaveLength(0);
+    // A What happened button left on a report the claims team handled changes nothing.
+    post(driverGroup, { text: '/claim strap snapped (fictional)' }); await read();
+    const [report] = await db.query(`SELECT id, version, "botMessageId" FROM claim_reports WHERE NOT possible`);
+    await agent.post(`/api/claim-reports/${report.id}/not-a-claim`).set(headers).send({ version: report.version, reason: 'Nothing damaged (fictional)' }).expect(200);
+    tap(`k:${report.id}:C`, Number(report.botMessageId)); await read();
+    expect(taps.at(-1)!.text).toBe('This question has closed.');
+    expect((await db.query(`SELECT kind FROM claim_reports WHERE id = $1`, [report.id]))[0].kind).toBeNull();
+    // One whose 24 hours ran out says it closed, not that someone answered.
+    post(driverGroup, { text: '/claim mirror bent (fictional)' }); await read();
+    const [late] = await db.query(`SELECT id, "botMessageId" FROM claim_reports WHERE NOT possible AND id <> $1`, [report.id]);
+    await db.query(`UPDATE claim_reports SET "kindClosedAt" = now() WHERE id = $1`, [late.id]);
+    tap(`k:${late.id}:A`, Number(late.botMessageId)); await read();
+    expect(taps.at(-1)!.text).toBe('This question has closed.');
+    // The bot removed and added back: the how-to is posted again, and the page no longer says Pinned meanwhile.
+    await helperOn({ pinOn: true, askKeyword: false, askFollowUp: false });
+    post(driverGroup, { text: 'ok' }); await read();
+    const pinText = (await db.query(`SELECT "pinText" FROM claim_settings`))[0].pinText;
+    expect(sent.filter(message => message.text === pinText)).toHaveLength(1);
+    updates.push({ update_id: nextUpdate++, my_chat_member: { chat: driverGroup, new_chat_member: { status: 'kicked' } } }); await read();
+    expect((await db.query(`SELECT "pinMessageId", "pinState" FROM claim_chats`))[0]).toEqual({ pinMessageId: null, pinState: null });
+    added(driverGroup); await read();
+    expect(sent.filter(message => message.text === pinText)).toHaveLength(2);
+  });
+
+  it('keeps videos with a report, answers one too large at once, plays them through a link and takes them into a claim', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim pallets crushed, walked around the trailer', video: video('v1') }); await read();
+    const [report] = await db.query(`SELECT id, number, "botMessageId" FROM claim_reports`);
+    const label = `R-${String(report.number).padStart(4, '0')}`;
+    expect(sent.at(-1)!.text).toContain('⏳ Waiting for the claims team · 1 video');
+    // A phone video sent as a file, over 20 MB: answered at once with its size, and noted on the report.
+    const big = post(driverGroup, { document: { file_id: 'vid-big', file_unique_id: 'big-v', mime_type: 'video/quicktime', file_name: 'IMG_4471.MOV', file_size: 50_000_000 },
+      reply_to_message: { message_id: Number(report.botMessageId), chat: driverGroup, from: bot } }); await read();
+    const answer = sent.find(message => message.text.startsWith('This video is too large'))!;
+    expect(answer).toMatchObject({ replyTo: big.message_id });
+    expect(answer.text).toContain('(48 MB; it can keep up to 20 MB)');
+    await until(() => !!edits.at(-1)?.text.includes('1 video · 1 too large'));
+    // A round video message and one Telegram didn't give the size of.
+    post(driverGroup, { video_note: { file_id: 'vid-round', file_unique_id: 'r1', duration: 9, length: 240 }, reply_to_message: { message_id: Number(report.botMessageId), chat: driverGroup, from: bot } });
+    post(driverGroup, { video: video('huge', { file_id: 'vid-huge', file_size: undefined }), reply_to_message: { message_id: Number(report.botMessageId), chat: driverGroup, from: bot } }); await read();
+    const list = (await agent.get('/api/claim-reports').set(headers).expect(200)).body.items[0];
+    expect(list.photos).toEqual([]);
+    expect(list.videos.map((row: { name: string | null; notKept: string | null; durationSeconds: number | null }) => [row.name, row.notKept, row.durationSeconds]))
+      .toEqual([[null, null, 42], ['IMG_4471.MOV', 'TOO_LARGE', null], [null, null, 9], [null, null, 42]]);
+    const [first, tooBig, round, huge] = list.videos as { id: string }[];
+    // Played: fetched from Telegram once, kept, and served (local storage) through the link the page follows.
+    const link = (await agent.post(`/api/claim-reports/${report.id}/videos/${first.id}/link`).set(headers).send({}).expect(200)).body;
+    expect(link).toEqual({ url: `/api/backend/claim-reports/${report.id}/videos/${first.id}/file`, expiresIn: 900 });
+    const played = await agent.get(`/api/claim-reports/${report.id}/videos/${first.id}/file`).set(headers).buffer(true).parse((res, done) => { const parts: Buffer[] = []; res.on('data', (c: Buffer) => parts.push(c)); res.on('end', () => done(null, Buffer.concat(parts))); }).expect(200);
+    expect(played.headers['content-type']).toBe('video/mp4');
+    expect(Buffer.compare(played.body as Buffer, videoBytes)).toBe(0);
+    expect((await db.query(`SELECT "keptAt" IS NOT NULL AS kept FROM claim_report_photos WHERE id = $1`, [first.id]))[0].kept).toBe(true);
+    // Two people playing a new video at once both get it, fetched once.
+    const both = await Promise.all([round, round].map(row => agent.post(`/api/claim-reports/${report.id}/videos/${row.id}/link`).set(headers).send({})));
+    expect(both.map(response => response.status)).toEqual([200, 200]);
+    // Not a photo; one too large plays nothing; one larger than Telegram said is noted when fetched.
+    await agent.get(`/api/claim-reports/${report.id}/photos/${first.id}`).set(headers).expect(404);
+    await agent.post(`/api/claim-reports/${report.id}/videos/${tooBig.id}/link`).set(headers).send({}).expect(400);
+    await agent.post(`/api/claim-reports/${report.id}/videos/${huge.id}/link`).set(headers).send({}).expect(400);
+    expect((await db.query(`SELECT "notKept" FROM claim_report_photos WHERE id = $1`, [huge.id]))[0].notKept).toBe('TOO_LARGE');
+    // Taken into a claim: the two videos kept become its files, counted as photos for what it needs.
+    const claim = (await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Pallets crushed (fictional)' }).expect(201)).body;
+    const files = await db.query(`SELECT id, "contentType", name, "durationSeconds", "byteSize"::int AS size FROM claim_files WHERE "claimId" = $1 ORDER BY "durationSeconds" DESC`, [claim.id]);
+    expect(files.map((file: { contentType: string; name: string; durationSeconds: number | null; size: number }) => [file.contentType, file.name, file.durationSeconds, file.size]))
+      .toEqual([['video/mp4', `Video from ${label}`, 42, videoBytes.length], ['video/mp4', `Video from ${label}`, 9, videoBytes.length]]);
+    const [event] = await db.query(`SELECT metadata FROM claim_events WHERE "claimId" = $1 AND event = 'REPORT_ADDED'`, [claim.id]);
+    expect(event.metadata).toEqual({ report: label, photos: 0, videos: 2, notKept: 2 });
+    const detail = (await agent.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
+    expect(detail.evidence.find((item: { item: string }) => item.item === 'PHOTOS')).toMatchObject({ state: 'HAVE', files: 2 });
+    const claimLink = (await agent.post(`/api/claims/${claim.id}/files/${files[0].id}/link`).set(headers).send({}).expect(200)).body;
+    expect(claimLink.url).toBe(`/api/backend/claims/${claim.id}/files/${files[0].id}`);
+    expect((await agent.get(`/api/claims/${claim.id}/files/${files[0].id}`).set(headers).expect(200)).headers['content-type']).toBe('video/mp4');
+  });
+
+  it('marks a video too large only when Telegram says so, and treats only video files as videos', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim the gate hit the trailer', video: video('gone', { file_id: 'vid-gone' }) }); await read();
+    const [report] = await db.query(`SELECT id FROM claim_reports`);
+    const [row] = await db.query(`SELECT id FROM claim_report_photos`);
+    // Telegram won't send it now: the play fails, and it can be tried again later.
+    await agent.post(`/api/claim-reports/${report.id}/videos/${row.id}/link`).set(headers).send({}).expect(400);
+    expect((await db.query(`SELECT "notKept" FROM claim_report_photos`))[0].notKept).toBeNull();
+    // A file with no type or name isn't a video.
+    post(driverGroup, { caption: `#R-${String((await db.query(`SELECT number FROM claim_reports`))[0].number).padStart(4, '0')}`, document: { file_id: 'other-1', file_unique_id: 'o-1' } }); await read();
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_photos`))[0].n).toBe(1);
+    // The group hears too large and past 5 apart.
+    expect(filesLine(0, 0, 5, 0, 1)).toBe('5 videos · 1 more not kept');
+    expect(filesLine(1, 0, 1, 1, 0)).toBe('1 photo · 1 video · 1 too large');
+  });
+
+  it('fetches videos nobody played after the claim is saved, and marks too large only by Telegram', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim three videos', video: video('l1') }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    const tag = `#R-${String(report.number).padStart(4, '0')}`;
+    post(driverGroup, { caption: tag, video: video('l2', { file_id: 'vid-toobig' }) });
+    post(driverGroup, { caption: tag, video: video('l3', { file_id: 'vid-nosize', file_size: undefined }) }); await read();
+    const claim = (await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Three videos (fictional)' }).expect(201)).body;
+    const [reportAdded] = await db.query(`SELECT metadata FROM claim_events WHERE "claimId" = $1 AND event = 'REPORT_ADDED'`, [claim.id]);
+    expect(reportAdded.metadata).toEqual({ report: tag.slice(1), photos: 0, later: 3, notKept: 0 });
+    await app.get(ClaimReportsService, { strict: false }).sweepClaimVideos();
+    // Telegram's own "too big" marks it too large; a size Telegram didn't give is fetched and checked by what arrived.
+    expect((await db.query(`SELECT metadata FROM claim_events WHERE "claimId" = $1 AND event = 'REPORT_VIDEO' ORDER BY "createdAt"`, [claim.id])).map((row: { metadata: unknown }) => row.metadata))
+      .toEqual([{ report: tag.slice(1), kept: true }, { report: tag.slice(1), kept: false, tooLarge: true, reason: 'TOO_LARGE' }, { report: tag.slice(1), kept: true }]);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_files WHERE "claimId" = $1 AND "contentType" LIKE 'video/%'`, [claim.id]))[0].n).toBe(2);
+    expect((await db.query(`SELECT "notKept" FROM claim_report_photos ORDER BY "createdAt"`)).map((row: { notKept: string | null }) => row.notKept)).toEqual([null, 'TOO_LARGE', null]);
+  });
+
+  it('answers a video too large in the message a /claim replied to, and one sent soon after once someone adds it', async () => {
+    await helperOn({ askKeyword: false, askKind: false, showStatus: false });
+    added(driverGroup);
+    const big = post(driverGroup, { video: video('b1', { file_size: 50_000_000 }) }); await read();
+    post(driverGroup, { text: '/claim', reply_to_message: big }); await read();
+    expect(sent.filter(message => message.text.startsWith('This video is too large')).map(message => message.replyTo)).toEqual([big.message_id]);
+    // A chat reply to that video later isn't answered again.
+    post(driverGroup, { text: 'ok', reply_to_message: big }, riley); await read();
+    expect(sent.filter(message => message.text.startsWith('This video is too large'))).toHaveLength(1);
+    sent.length = 0;
+    // The same person sends another too large soon after: asked about, then noted and answered when added.
+    const later = post(driverGroup, { video: video('b2', { file_size: 50_000_000 }) }); await read();
+    const [question] = await db.query(`SELECT id, "botMessageId" FROM claim_questions`);
+    expect(sent.map(message => message.text)).toEqual([expect.stringMatching(/^Add this video to R-\d{4}\?$/)]);
+    tap(`q:${question.id}:a0`, Number(question.botMessageId)); await read();
+    expect(sent.filter(message => message.text.startsWith('This video is too large')).map(message => message.replyTo)).toEqual([later.message_id]);
+    expect((await db.query(`SELECT "notKept" FROM claim_report_photos ORDER BY "createdAt"`)).map((row: { notKept: string | null }) => row.notKept)).toEqual(['TOO_LARGE', 'TOO_LARGE']);
+  });
+
+  it('tries a claim’s video again on the next run, waits for a fetch under way, and gives up only after its tries', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim two videos', video: video('j1') }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    post(driverGroup, { caption: `#R-${String(report.number).padStart(4, '0')}`, video: video('j2', { file_id: 'vid-gone' }) }); await read();
+    // Someone is fetching the first right now (a lease): the job leaves it for its next run.
+    await db.query(`UPDATE claim_report_photos SET "fetchingAt" = now() WHERE "fileUniqueId" = 'j1'`);
+    const jobs = app.get(ClaimReportsService, { strict: false });
+    const claim = (await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Two videos (fictional)' }).expect(201)).body;
+    await jobs.sweepClaimVideos();
+    const state = async () => await db.query(`SELECT "fileUniqueId", "notKept", "fetchTries", "claimFileId" IS NOT NULL AS added FROM claim_report_photos ORDER BY "createdAt"`);
+    // (The job also ran right after the claim was saved, so the second may have been tried twice.)
+    const first = await state();
+    expect(first[0]).toEqual({ fileUniqueId: 'j1', notKept: null, fetchTries: 0, added: false });
+    expect(first[1]).toMatchObject({ fileUniqueId: 'j2', notKept: null, added: false });
+    expect(first[1].fetchTries).toBeGreaterThan(0);
+    // A lease left by a fetch that stopped runs out; Telegram still won't send the second, until its last try.
+    await db.query(`UPDATE claim_report_photos SET "fetchingAt" = now() - interval '10 minutes' WHERE "fileUniqueId" = 'j1'`);
+    await db.query(`UPDATE claim_report_photos SET "fetchTries" = 9 WHERE "fileUniqueId" = 'j2'`);
+    await jobs.sweepClaimVideos();
+    expect(await state()).toEqual([{ fileUniqueId: 'j1', notKept: null, fetchTries: 0, added: true }, { fileUniqueId: 'j2', notKept: 'FAILED', fetchTries: 10, added: false }]);
+    expect((await db.query(`SELECT metadata FROM claim_events WHERE "claimId" = $1 AND event = 'REPORT_VIDEO' ORDER BY "createdAt"`, [claim.id])).map((row: { metadata: { kept: boolean } }) => row.metadata.kept)).toEqual([true, false]);
+    // Nothing is left for the job.
+    await jobs.sweepClaimVideos();
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_files WHERE "claimId" = $1`, [claim.id]))[0].n).toBe(1);
+  });
+
+  it('gives up once on a video storage can’t copy, answers pending while another fetch runs, and keeps 20 slots for photos', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim played before the claim', video: video('s1') }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    const [row] = await db.query(`SELECT id FROM claim_report_photos`);
+    await agent.post(`/api/claim-reports/${report.id}/videos/${row.id}/link`).set(headers).send({}).expect(200);
+    // Its stored copy is gone (storage failing): the claim can't copy it, and the job gives up once, saying so.
+    rmSync(join(storage, 'claim-reports'), { recursive: true, force: true });
+    const claim = (await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Storage failing (fictional)' }).expect(201)).body;
+    const jobs = app.get(ClaimReportsService, { strict: false });
+    await jobs.sweepClaimVideos();
+    await db.query(`UPDATE claim_report_photos SET "fetchTries" = 9`);
+    await jobs.sweepClaimVideos(); await jobs.sweepClaimVideos();
+    expect((await db.query(`SELECT metadata FROM claim_events WHERE "claimId" = $1 AND event = 'REPORT_VIDEO'`, [claim.id])).map((event: { metadata: unknown }) => event.metadata))
+      .toEqual([{ report: `R-${String(report.number).padStart(4, '0')}`, kept: false, tooLarge: false, reason: 'STORAGE' }]);
+    expect((await db.query(`SELECT "notKept", "fetchTries" FROM claim_report_photos`))[0]).toEqual({ notKept: null, fetchTries: 10 });
+    // Another fetch holds the video: after 20 seconds the page hears it's pending, not a failure.
+    post(driverGroup, { caption: '/claim another', video: video('s2') }); await read();
+    const [other] = await db.query(`SELECT p.id, p."reportId" FROM claim_report_photos p WHERE p."fileUniqueId" = 's2'`);
+    await db.query(`UPDATE claim_report_photos SET "fetchingAt" = now() WHERE id = $1`, [other.id]);
+    expect((await agent.post(`/api/claim-reports/${other.reportId}/videos/${other.id}/link`).set(headers).send({}).expect(200)).body).toEqual({ pending: true, retryIn: 3 });
+  });
+
+  it('keeps a full follow-up question at 20 files, and copies 20 photos besides the videos', async () => {
+    await helperOn({ askKeyword: false, askKind: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim lots of photos', photo: photo('p0') }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    post(driverGroup, { photo: photo('p-held') }); await read();
+    await db.query(`UPDATE claim_questions SET held = (SELECT jsonb_agg(x.h) FROM (SELECT q.held->0 AS h FROM claim_questions q, generate_series(1, 20) WHERE q.kind = 'FOLLOW_UP') x) WHERE kind = 'FOLLOW_UP'`);
+    post(driverGroup, { photo: photo('p-more') }); await read();
+    expect(await db.query(`SELECT jsonb_array_length(held) AS n FROM claim_questions`)).toEqual([{ n: 20 }]);
+    // 20 photos and a video: all 20 photos are copied, and the video comes too.
+    await db.query(`UPDATE claim_questions SET answer = 'NO', held = NULL`);
+    const tag = `#R-${String(report.number).padStart(4, '0')}`;
+    for (let n = 1; n < 20; n += 1) post(driverGroup, { caption: tag, photo: photo(`p${n}`) });
+    post(driverGroup, { caption: tag, video: video('v20') }); await read();
+    const claim = (await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Twenty photos (fictional)' }).expect(201)).body;
+    await app.get(ClaimReportsService, { strict: false }).sweepClaimVideos();
+    expect(await db.query(`SELECT "contentType", count(*)::int AS n FROM claim_files WHERE "claimId" = $1 GROUP BY "contentType" ORDER BY "contentType"`, [claim.id]))
+      .toEqual([{ contentType: 'image/jpeg', n: 20 }, { contentType: 'video/mp4', n: 1 }]);
+  });
+
+  it('keeps 5 videos in a report when Add to moves a possible claim’s video in', async () => {
+    await helperOn({ askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim five angles', video: video('a1') }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    for (const unique of ['a2', 'a3', 'a4', 'a5']) post(driverGroup, { caption: `#R-${String(report.number).padStart(4, '0')}`, video: video(unique) });
+    await read();
+    post(driverGroup, { caption: 'more damage on the door', video: video('a6') }, riley); await read();
+    const [question] = await db.query(`SELECT id, "botMessageId" FROM claim_questions`);
+    tap(`q:${question.id}:a0`, Number(question.botMessageId), driverGroup, riley); await read();
+    expect(await db.query(`SELECT "notKept", count(*)::int AS n FROM claim_report_photos WHERE "reportId" = $1 GROUP BY "notKept" ORDER BY "notKept" NULLS FIRST`, [report.id]))
+      .toEqual([{ notKept: null, n: 5 }, { notKept: 'TOO_MANY', n: 1 }]);
+  });
+
+  it('notes a sixth video instead of keeping it, and never answers about one in a possible claim', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim six angles', video: video('s1') }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    const tag = `#R-${String(report.number).padStart(4, '0')}`;
+    for (const unique of ['s2', 's3', 's4', 's5', 's6']) post(driverGroup, { caption: tag, video: video(unique) });
+    await read();
+    expect((await db.query(`SELECT "notKept" FROM claim_report_photos ORDER BY "createdAt"`)).map((row: { notKept: string | null }) => row.notKept)).toEqual([null, null, null, null, null, 'TOO_MANY']);
+    sent.length = 0;
+    post(driverGroup, { caption: 'trailer damage, see the video', video: video('k1', { file_size: 60_000_000 }) }); await read();
+    expect(sent).toHaveLength(0);
+    expect((await db.query(`SELECT p."notKept" FROM claim_report_photos p JOIN claim_reports r ON r.id = p."reportId" WHERE r.possible`))[0].notKept).toBe('TOO_LARGE');
+  });
+
+  it('keeps the helper’s settings, and an older page that sends none keeps them as they are', async () => {
+    const page = (await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body;
+    const base = { keywords: ['damage'], keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>' };
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version, photoLists: { CARGO: ['SSN 123-45-6789'], AUTO_LIABILITY: [], OWN_EQUIPMENT: [] } }).expect(400);
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version, askKind: true, accidentSteps: ' Call 911 first. ',
+      photoLists: { CARGO: [' The  damage ', ''], AUTO_LIABILITY: ['Plates'], OWN_EQUIPMENT: [] } }).expect(200);
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version + 1 }).expect(200);
+    expect((await db.query(`SELECT "askKind", "askKeyword", "accidentSteps", "photoLists" FROM claim_settings`))[0])
+      .toEqual({ askKind: true, askKeyword: false, accidentSteps: 'Call 911 first.', photoLists: { CARGO: ['The damage'], AUTO_LIABILITY: ['Plates'], OWN_EQUIPMENT: [] } });
+    // The migration's rollback refuses while a setting differs from how it started (ClaimVideos, with no videos, goes first).
+    await db.undoLastMigration();
+    try { await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back'); } finally { await db.runMigrations(); }
+  });
+});
+
+// Section 53: the claims helper in Telegram. Fictional people and messages only.
+describe('the claims bot’s own messages', () => {
+  const report = { id: '6c0b7f6e-1f1e-4d0e-9a55-3b1f8c0a7d11', number: 35, how: 'COMMAND', status: 'WAITING', kind: null, kindClosedAt: null, firstStepsShown: false, receivedAt: null, claimNumber: null, photos: 1, pdfs: 0 } as const;
+  const settings = { askKind: true, showStatus: true, accidentSteps: 'If anyone is hurt, call 911 first.', photoLists: { CARGO: ['The damage', 'The BOL <with notes>'], AUTO_LIABILITY: ['Every vehicle'] } };
+  it('asks what happened, then lists what helps, and says where the report is without saying what it is about', () => {
+    expect(reportMessage(report, settings)).toMatchObject({ text: '<b>Saved as R-0035.</b> What happened?', keyboard: [[{ text: '📦 Cargo' }, { text: '💥 Accident' }], [{ text: '🔧 Our truck' }, { text: 'Something else' }]] });
+    // The claims manager's words are escaped for Telegram.
+    expect(reportMessage({ ...report, kind: 'CARGO' }, settings).text).toBe('<b>📦 R-0035 · Cargo</b>\n\nPhotos that help a cargo claim:\n• The damage\n• The BOL &lt;with notes&gt;\n\nReply to this message to add them.\n\n⏳ Waiting for the claims team · 1 photo');
+    expect(reportMessage({ ...report, kind: 'AUTO_LIABILITY', firstStepsShown: true }, settings).text).toContain('If anyone is hurt, call 911 first.\n\nWhen it’s safe, photos that help:\n• Every vehicle');
+    expect(reportMessage({ ...report, kind: 'OTHER' }, settings).text).toBe('<b>R-0035 saved.</b>\nReply to this message to add photos or details.\n\n⏳ Waiting for the claims team · 1 photo');
+    // With every switch off, section 50's words exactly.
+    expect(reportMessage(report, { ...settings, askKind: false, showStatus: false })).toEqual({ text: 'Saved for the claims team as report R-0035. To add more, reply /claim R-0035 to a message, or start one with #R-0035.' });
+    expect([statusLine({ ...report, receivedAt: new Date(), photos: 2, pdfs: 1 }), statusLine({ ...report, status: 'CLAIMED', claimNumber: 21 }), statusLine({ ...report, status: 'ADDED', claimNumber: 19 }), statusLine({ ...report, status: 'NOT_A_CLAIM' })])
+      .toEqual(['✅ Received by the claims team · 2 photos and 1 PDF', '📁 Claim C-0021 opened', '📁 Added to claim C-0019', '☑️ Looked at: not a claim']);
+    expect(startedLabel(new Date('2026-12-07T19:02:00Z'), new Date('2026-12-07T21:00:00Z'))).toBe('2:02 PM ET');
+    expect(startedLabel(new Date('2026-12-05T19:02:00Z'), new Date('2026-12-07T21:00:00Z'))).toBe('Dec 5');
   });
 });

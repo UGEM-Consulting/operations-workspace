@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendConfig } from '@/lib/auth';
-import { allowedEndpoint, bodyLimit, forwardedQuery, isFileEndpoint, validMutation } from '@/lib/bff-policy';
+import { allowedEndpoint, bodyLimit, forwardedQuery, isFileEndpoint, isVideoEndpoint, validMutation } from '@/lib/bff-policy';
 import { backendFailureCode } from '@/lib/backend-connection';
 import { DEMO_ROLE_COOKIE, demoFetch, isDemo } from '@/lib/demo-mode';
 import { deviceCookieName, sessionCookieName, sessionKindForPath, usesDeviceCookie } from '@/lib/session-cookie';
@@ -44,7 +44,7 @@ async function proxy(req: NextRequest, context: { params: Promise<{ path: string
       cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(90000) });
     const type = upstream.headers.get('content-type')?.split(';')[0].trim();
     // Private photos and PDFs pass through as files of an allowlisted type; everything else is JSON.
-    if (upstream.ok && isFileEndpoint(path) && (type === 'image/jpeg' || type === 'application/pdf')) {
+    if (upstream.ok && isFileEndpoint(path) && (type === 'image/jpeg' || type === 'application/pdf' || ((type === 'video/mp4' || type === 'video/quicktime') && isVideoEndpoint(path)))) {
       const disposition = upstream.headers.get('content-disposition');
       return new NextResponse(await upstream.arrayBuffer(), { status: 200, headers: { 'content-type': type, 'cache-control': 'no-store, private', 'x-content-type-options': 'nosniff',
         ...(disposition && /^inline; filename="[a-z0-9._-]+"$/.test(disposition) ? { 'content-disposition': disposition } : {}) } });
