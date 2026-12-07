@@ -1,0 +1,139 @@
+// IT answers (phase 3): IT tasks (setups, removals, leave, account and seat requests) for the people in world.ts.
+import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, RemovalDetail, TaskOutcome, TaskStatus } from '@/features/it/types';
+import type { AccountRequestDetail } from '@/features/it/accounts';
+import type { SeatRequestDetail } from '@/features/it/seat-request';
+import { at, byId, day, fullName, midday, placeOf, staffName, uid, type Person } from './world.ts';
+
+const IT = staffName('it');
+const SETUP_TASKS: [string, string, string, boolean?][] = [
+  ['GOOGLE_WORKSPACE', 'Google Workspace', 'Create the Workspace account using the American display name and record the company email.'],
+  ['DISPATCH_GROUP', 'Dispatch group membership', 'Confirm membership in the approved Dispatch group.'],
+  ['RINGCENTRAL', 'RingCentral', 'Confirm setup and record the actual assigned RingCentral phone number separately.'],
+  ['SMS', 'SMS', 'Confirm approved RingCentral SMS capability and settings.'],
+  ['CALL_RECORDING', 'Call recording', 'Confirm the company-approved RingCentral recording configuration.'],
+  ['BUSINESS_SOFTWARE', 'Approved business software', 'Confirm only the business software authorized for this dispatcher. List the software in notes; never store credentials.'],
+  ['EQUIPMENT', 'Equipment', 'Confirm the headset and laptop are ready, or mark Not needed when the dispatcher uses their own.', true],
+];
+const REMOVAL_TASKS: [string, string, string, boolean?][] = [
+  ['GOOGLE_WORKSPACE', 'Google Workspace', 'Archive, suspend or delete the account as the manager chose, and sign it out everywhere. Record what you did.'],
+  ['DISPATCH_GROUP', 'Dispatch group membership', 'Remove them from the Dispatch group.'],
+  ['RINGCENTRAL', 'RingCentral', 'Disable the user, with SMS and call recording (inbound and outbound) turned off. Don’t delete it: the number stays with the disabled user.'],
+  ['BUSINESS_SOFTWARE', 'Business software', 'Remove their access to every business app they had, including any load board sign-ins listed here. List the apps in notes; never store credentials.'],
+  ['SHARED_PASSWORDS', 'Shared passwords', 'Change any shared password they knew, such as load board or carrier portal logins.'],
+  ['EQUIPMENT', 'Equipment', 'Record the laptop and headset as returned, or Not needed when they used their own.', true],
+];
+const tasks = (id: string, list: [string, string, string, boolean?][], statuses: TaskOutcome[]): (ItTask)[] =>
+  list.map(([key, label, description, optional], index) => ({ id: `${id}-${key}`, key, label, description, optional: !!optional, status: statuses[index] ?? 'PENDING',
+    notes: statuses[index] === 'BLOCKED' ? 'Waiting for the laptop to arrive from the supplier.' : '', updatedAt: at(-1, index) }));
+const statusOf = (list: { status: TaskOutcome }[]): TaskStatus => list.every(task => task.status === 'COMPLETED' || task.status === 'NOT_NEEDED') ? 'COMPLETED'
+  : list.some(task => task.status === 'BLOCKED') ? 'BLOCKED' : list.some(task => task.status !== 'PENDING') ? 'IN_PROGRESS' : 'PENDING';
+const profile = (item: Person) => { const { mc, team } = placeOf(item), lead = team?.leadId ? byId(team.leadId) : undefined;
+  return { legalFirstName: item.legalFirstName ?? item.firstName, legalLastName: item.legalLastName ?? item.lastName, preferredAmericanFirstName: item.firstName, preferredAmericanLastName: item.lastName, proposedDisplayName: fullName(item),
+    personalPhoneNumber: item.personalPhone, workPhoneNumber: null, personalEmail: item.personalEmail, mcName: mc?.name ?? '', teamLead: lead ? fullName(lead) : 'Independent', jobTitle: item.jobTitle?.name ?? '' }; };
+
+/** The setups: Nina's under way (one task blocked), Riley's support setup not started, and two finished. */
+const SETUPS = [
+  { id: uid(14, 6), person: uid(5, 6), statuses: ['COMPLETED', 'COMPLETED', 'IN_PROGRESS', 'PENDING', 'PENDING', 'PENDING', 'BLOCKED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -3 },
+  { id: uid(14, 10), person: uid(5, 10), statuses: ['PENDING'] as TaskOutcome[], purpose: 'SUPPORT' as const, created: -1, only: ['GOOGLE_WORKSPACE'] },
+  { id: uid(14, 1), person: uid(5, 9), statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -200 },
+  { id: uid(14, 2), person: uid(5, 14), statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -350 },
+];
+function setupRequest(setup: typeof SETUPS[number]): { request: ItRequest; list: ItTask[] } {
+  const item = byId(setup.person)!, list = tasks(setup.id, SETUP_TASKS.filter(([key]) => !setup.only || setup.only.includes(key)), setup.statuses), status = statusOf(list), done = status === 'COMPLETED';
+  return { list, request: { id: setup.id, applicationId: setup.purpose === 'DISPATCHER' ? item.applicationId ?? null : null, purpose: setup.purpose, profile: { ...profile(item), assists: setup.purpose === 'SUPPORT' ? 'Support for Sam Rivera' : null },
+    version: 4, status, assignedRingCentralPhoneNumber: done ? item.ringCentral ?? null : null, companyEmail: done || setup.statuses[0] === 'COMPLETED' ? item.companyEmail ?? `${item.firstName.toLowerCase()}.${item.lastName.toLowerCase()}@northwind.example.test` : null,
+    ringCentralExtension: done ? item.extension ?? null : null, profilePhoto: true, workPhoneVerifiedAt: null, completedAt: done ? at(setup.created + 3) : null, cancelledAt: null, updatedAt: at(done ? setup.created + 3 : -1),
+    note: setup.purpose === 'SUPPORT' ? 'A company email only, for load board sign-ins.' : null, requestedByName: setup.purpose === 'SUPPORT' ? staffName('manager') : null } };
+}
+export function itDetail(id: string): ItDetail | null {
+  const setup = SETUPS.find(entry => entry.id === id);
+  if (!setup) return null;
+  const { request, list } = setupRequest(setup);
+  return { request, tasks: list, seats: [], activity: [{ id: `${id}-a1`, event: 'IT_REQUEST_CREATED', createdAt: at(setup.created), metadata: {} },
+    ...list.filter(task => task.status !== 'PENDING').map((task, index) => ({ id: `${id}-a${index + 2}`, event: 'IT_TASK_UPDATED', createdAt: task.updatedAt, metadata: { taskKey: task.key, previousStatus: 'PENDING', newStatus: task.status } }))].reverse() };
+}
+/** GET it/onboarding?status= (the dashboard's IT row): setups by status. */
+export function itQueue(status: string): ItQueue {
+  const items = SETUPS.map(setupRequest).filter(entry => !status || entry.request.status === status).map(entry => entry.request);
+  return { items: items.slice(0, 5), total: items.length, page: 1, pageCount: 1, pageSize: 5 };
+}
+
+const REMOVALS = [
+  { id: uid(19, 5), person: uid(5, 5), due: 9, statuses: ['IN_PROGRESS'] as TaskOutcome[], scheduled: true },
+  { id: uid(19, 12), person: uid(5, 12), due: -40, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false },
+];
+export function removalDetail(id: string): RemovalDetail | null {
+  const removal = REMOVALS.find(entry => entry.id === id);
+  if (!removal) return null;
+  const item = byId(removal.person)!, { mc, team } = placeOf(item), list = tasks(id, REMOVAL_TASKS, removal.statuses), done = statusOf(list) === 'COMPLETED';
+  return { photos: { profile: true, id: true }, seats: [],
+    request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), emailAfter: done ? 'SUSPEND' : 'FORWARD',
+      forwardToName: done ? null : staffName('manager2'), managerName: staffName(item.managerKey ?? 'manager'), recordedByName: staffName(item.managerKey ?? 'manager'), leftAt: item.left !== undefined ? midday(item.left) : null, note: null,
+      numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : [],
+      handedOver: { email: false, number: false },
+      profile: { displayName: fullName(item), position: item.position, companyEmail: item.companyEmail ?? null, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: [] } },
+    tasks: list, activity: [{ id: `${id}-a1`, event: 'IT_REMOVAL_CREATED', createdAt: at(-5), metadata: {} }] };
+}
+
+const LEAVE_ID = uid(20, 3);
+export function leaveDetail(id: string): LeaveDetail | null {
+  if (id !== LEAVE_ID) return null;
+  const item = byId(uid(5, 3))!, { mc, team } = placeOf(item);
+  const list: ItTask[] = [['GOOGLE_WORKSPACE', 'Google Workspace', 'Turn on the auto-reply the manager chose; don’t suspend a shared email.'], ['RINGCENTRAL', 'RingCentral', 'Forward calls to the manager while they’re away.'],
+    ['BUSINESS_SOFTWARE', 'Business software', 'Suspend their business app access while they’re away.']].map(([key, label, description]) => ({ id: `${id}-${key}`, key, label, description, optional: key === 'BUSINESS_SOFTWARE', status: 'COMPLETED', notes: '', updatedAt: at(-5) }));
+  return { photos: { profile: true, id: true }, seats: [], tasks: list, activity: [{ id: `${id}-a1`, event: 'IT_LEAVE_CREATED', createdAt: at(-12), metadata: {} }],
+    request: { id, memberId: item.id, kind: 'SUSPEND', version: 4, status: 'COMPLETED', scheduled: false, dueOn: day(-5), completedAt: at(-5), cancelledAt: null, managerName: staffName('manager'), suspended: { by: IT, at: at(-5) }, leaveEnded: null,
+      profile: { displayName: fullName(item), position: 'DISPATCHER', companyEmail: item.companyEmail ?? null, ringCentralNumber: item.ringCentral ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, firstDay: day(-5), backOn: day(16),
+        emailWhileAway: 'AUTO_REPLY', callsWhileAway: 'FORWARD', forwardToName: staffName('manager'), datEmail: null, truckstopEmail: null } } };
+}
+
+const ACCOUNT_ID = uid(21, 1);
+export function accountRequest(id: string): AccountRequestDetail | null {
+  if (id !== ACCOUNT_ID) return null;
+  const item = byId(uid(5, 8))!;
+  const list = [['CLOSE_EMAIL', 'Close the email', 'Archive the email at Cedar Line Carriers as the manager chose.', 'COMPLETED'], ['CLOSE_NUMBER', 'Close the number', 'Disable the RingCentral user at Cedar Line Carriers.', 'BLOCKED'],
+    ['SHARED_PASSWORDS', 'Shared passwords', 'Change any shared password they knew at Cedar Line Carriers.', 'PENDING']].map(([key, label, description, status]) => ({ id: `${id}-${key}`, key, label, description, status, notes: status === 'BLOCKED' ? 'RingCentral admin access for that MC is pending.' : '', updatedAt: at(-1) }));
+  return { tasks: list, activity: [{ id: `${id}-a1`, event: 'IT_ACCOUNT_REQUESTED', createdAt: at(-2), metadata: {} }],
+    request: { id, memberId: item.id, kind: 'CLOSE', version: 3, status: 'BLOCKED', note: 'She doesn’t work for Cedar Line any more.', emailAfter: 'SUSPEND', forwardToName: null, managerName: staffName('manager'), emailAction: 'ARCHIVE', emailDone: 'ARCHIVED',
+      newCompanyEmail: null, newRingCentralNumber: null, newRingCentralExtension: null, createdAt: at(-2), completedAt: null, cancelledAt: null,
+      profile: { displayName: fullName(item), fromMc: 'Cedar Line Carriers', toMc: null, close: [{ label: 'Company email', value: 'hannah.kim@cedarline.example.test' }, { label: 'RingCentral number', value: '+12025550148' }], keep: [], create: [] } } };
+}
+
+const SEAT_ID = uid(22, 1);
+export function seatRequest(id: string): SeatRequestDetail | null {
+  if (id !== SEAT_ID) return null;
+  const item = byId(uid(5, 2))!;
+  return { sharedWith: [], person: { id: item.id, name: fullName(item), position: 'DISPATCHER', supportType: 'SUPPORT', status: 'ACTIVE', mc: 'Northwind Freight' },
+    request: { id, memberId: item.id, kind: 'ADD', source: 'LEAD', status: 'WAITING', signInEmail: item.companyEmail ?? null, note: 'Needs Truckstop for the Midwest lanes.', decisionNote: null, version: 2, createdAt: at(-2), sentAt: at(-1), doneAt: null,
+      accountId: uid(8, 2), account: 'Northwind Truckstop', provider: 'TRUCKSTOP', mc: 'Northwind Freight', accountsOnly: false, seatId: null, seatAccount: null, seatProvider: null, seatSignIn: null, askedByRole: 'TEAM_LEAD', askedBy: 'Sam Rivera', sentBy: staffName('manager'), doneBy: null } };
+}
+
+type Row = ItTasks['items'][number];
+/** GET it/tasks: every kind together, filtered by view and search, with the counts for each view. */
+export function itTasks(query: URLSearchParams): ItTasks {
+  const setups: Row[] = SETUPS.map(setupRequest).map(({ request, list }) => ({ kind: 'SETUP', id: request.id, purpose: request.purpose ?? null, name: request.profile.proposedDisplayName, email: request.companyEmail, mc: request.profile.mcName || null,
+    assists: request.profile.assists ?? null, status: request.status, done: list.filter(task => task.status === 'COMPLETED' || task.status === 'NOT_NEEDED').length, total: list.length, dueOn: null, scheduled: false, updatedAt: request.updatedAt,
+    createdAt: at(-3), completedAt: request.completedAt, memberId: SETUPS.find(entry => entry.id === request.id)!.person }));
+  const removals: Row[] = REMOVALS.map(entry => removalDetail(entry.id)!).map(({ request, tasks: list }) => ({ kind: 'REMOVAL', id: request.id, name: request.profile.displayName, email: request.profile.companyEmail, mc: request.profile.mcName,
+    status: request.status, done: list.filter(task => task.status === 'COMPLETED' || task.status === 'NOT_NEEDED').length, total: list.length, dueOn: request.dueOn, scheduled: request.scheduled, updatedAt: at(-1), completedAt: request.completedAt, memberId: request.memberId }));
+  const leave = leaveDetail(LEAVE_ID)!, account = accountRequest(ACCOUNT_ID)!, seat = seatRequest(SEAT_ID)!;
+  const others: Row[] = [
+    { kind: 'SUSPEND', id: LEAVE_ID, name: leave.request.profile.displayName, email: leave.request.profile.companyEmail, mc: leave.request.profile.mcName, status: 'COMPLETED', done: 3, total: 3, dueOn: leave.request.dueOn, scheduled: false, updatedAt: at(-5), completedAt: at(-5), memberId: leave.request.memberId },
+    { kind: 'CLOSE_ACCOUNT', id: ACCOUNT_ID, name: account.request.profile.displayName, email: null, mc: 'Cedar Line Carriers', status: 'BLOCKED', done: 1, total: 3, dueOn: null, scheduled: false, updatedAt: at(-1), completedAt: null, memberId: account.request.memberId },
+    { kind: 'SEAT', id: SEAT_ID, signIn: 'ADD', name: seat.person!.name, email: seat.request.signInEmail, mc: 'Northwind Freight', status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1), outcome: 'WAITING', completedAt: null, memberId: seat.request.memberId },
+  ];
+  const all = [...setups, ...removals, ...others], open = (row: Row) => !row.completedAt && !row.scheduled;
+  const view = query.get('view') ?? 'open', search = (query.get('search') ?? '').trim().toLowerCase();
+  const inView: Record<string, (row: Row) => boolean> = { open, setup: row => row.kind === 'SETUP' && !row.completedAt, removal: row => row.kind === 'REMOVAL' && !row.completedAt, scheduled: row => row.scheduled,
+    signin: row => row.kind === 'SIGN_IN', leave: row => (row.kind === 'SUSPEND' || row.kind === 'RESTORE') && !row.completedAt, accounts: row => (row.kind === 'CLOSE_ACCOUNT' || row.kind === 'MOVE_ACCOUNTS') && !row.completedAt,
+    seats: row => row.kind === 'SEAT' && !row.completedAt, finished: row => !!row.completedAt, all: () => true };
+  const items = all.filter(inView[view] ?? open).filter(row => !search || [row.name ?? '', row.email ?? '', row.mc ?? ''].some(value => value.toLowerCase().includes(search)));
+  return { items, total: items.length, page: 1, pageCount: 1, pageSize: 20,
+    stats: { open: all.filter(open).length, setup: all.filter(inView.setup).length, removal: all.filter(inView.removal).length, scheduled: all.filter(inView.scheduled).length, nextScheduled: day(9), finished: all.filter(inView.finished).length, all: all.length,
+      removalsDue: 0, setupsWaiting: all.filter(row => row.kind === 'SETUP' && row.status === 'PENDING').length, blocked: all.filter(row => row.status === 'BLOCKED').length, finishedThisMonth: 1, signIns: 0, leave: all.filter(inView.leave).length,
+      accounts: all.filter(inView.accounts).length, seats: all.filter(inView.seats).length } };
+}
+/** The sidebar's IT count: open work, as the API counts it. */
+export const openItWork = () => itTasks(new URLSearchParams({ view: 'open' })).stats.open;
+/** Whose setup this is, for its profile photo. */
+export const setupPerson = (id: string) => SETUPS.find(entry => entry.id === id)?.person;

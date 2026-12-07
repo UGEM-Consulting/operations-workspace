@@ -4,7 +4,7 @@ import type { HistoryEntry, MemberTimeline } from '@/features/dispatch/history';
 import type { PromotionRow } from '@/features/dispatch/promotions';
 import type { DispatchDriverOptions, DispatchDriverRow } from '@/features/dispatch/drivers';
 import type { TeamView } from '@/features/dispatch/my-team';
-import { DRIVERS, JOB_TITLES, MCS, PEOPLE, STAFF, TEAMS, at, byId, day, fullName, leads, midday, onLeave, placeOf, staffName, uid, type Person } from './world.ts';
+import { DRIVERS, JOB_TITLES, MCS, PEOPLE, TEAMS, at, byId, day, fullName, leads, midday, onLeave, placeOf, staffName, uid, type Person } from './world.ts';
 
 const dispatcherDrivers = (item: Person) => DRIVERS.filter(driver => (driver.coveredBy ?? driver.dispatcherId) === item.id).length || (item.drivers ?? 0);
 const helpersOf = (item: Person) => PEOPLE.filter(other => other.status !== 'LEFT' && other.position === 'SUPPORT'
@@ -261,4 +261,3 @@ export function leadTeam(): TeamView {
       since: midday(item.joined), supportType: item.supportType, pending: null, hasApplication: !!item.applicationId, contacts: contacts(item) })),
     requests: [{ id: uid(10, 2), status: 'DECLINED', reason: 'Ready to take on two drivers of his own.', note: 'Let’s look again after the holidays, once he has three months with Jordan.', createdAt: at(-30), decidedAt: at(-28), support: 'Kai Morales' }] };
 }
-export const staffUsers = () => Object.values(STAFF).map(user => ({ ...user, status: 'ACTIVE' }));

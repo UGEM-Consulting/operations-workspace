@@ -33,6 +33,7 @@ export const STAFF = {
   it: { id: uid(3, 5), firstName: 'Taylor', lastName: 'Brooks', email: 'taylor.brooks@example.test', role: 'IT_SPECIALIST' },
   safetyDirector: { id: uid(3, 6), firstName: 'Morgan', lastName: 'Diaz', email: 'morgan.diaz@example.test', role: 'SAFETY_MANAGER' },
   safetyManager: { id: uid(3, 7), firstName: 'Quinn', lastName: 'Foster', email: 'quinn.foster@example.test', role: 'SAFETY_STAFF' },
+  claims: { id: uid(3, 12), firstName: 'Drew', lastName: 'Sutton', email: 'drew.sutton@example.test', role: 'INSURANCE_CLAIMS_MANAGER' },
   teamLead: { id: uid(3, 8), firstName: 'Sam', lastName: 'Rivera', email: 'sam.rivera@northwind.example.test', role: 'TEAM_LEAD' },
 };
 export type StaffKey = keyof typeof STAFF;
