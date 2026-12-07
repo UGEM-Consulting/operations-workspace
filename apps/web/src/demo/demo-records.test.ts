@@ -1,0 +1,78 @@
+// The live demo's records must read as the real API's answers: each is checked with the schema its page uses, so a field
+// a page newly requires fails here (and the records' web types fail typecheck) until the demo records gain it.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import type { z } from 'zod';
+import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
+  managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema } from '../lib/api-schemas.ts';
+import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
+import { demoResponse } from './router.ts';
+import { PEOPLE, TEAMS, uid } from './world.ts';
+
+async function read(path: string, role = 'SYSTEM_ADMIN') {
+  const response = await demoResponse('GET', path, role);
+  assert.equal(response.status, 200, `${path} as ${role}`);
+  return response.json() as Promise<unknown>;
+}
+function valid(schema: z.ZodType, data: unknown, what: string) {
+  const result = schema.safeParse(data);
+  assert.ok(result.success, `${what}: ${result.success ? '' : JSON.stringify(result.error.issues.slice(0, 3))}`);
+}
+
+describe('live demo records', () => {
+  it('signs in as every switcher role with the menu and landing page the API gives it', async () => {
+    for (const { role } of DEMO_ROLE_CHOICES) {
+      const identity = await read('auth/me', role) as { user: { role: string }; landingPage: string; navigation: { href: string }[] };
+      valid(identitySchema, identity, `auth/me as ${role}`);
+      assert.equal(identity.user.role, role);
+      assert.ok(identity.navigation.some(item => identity.landingPage.startsWith(item.href)), `${role} lands on a page in its menu`);
+      valid(workspaceCountsSchema, await read('workspace/counts', role), `counts as ${role}`);
+    }
+  });
+  it('opens a page only for roles whose menu has it', async () => {
+    assert.equal((await demoResponse('GET', 'access/dispatchers', 'DISPATCHER_MANAGER')).status, 200);
+    assert.equal((await demoResponse('GET', 'access/dispatchers', 'IT_SPECIALIST')).status, 403);
+    assert.equal((await demoResponse('GET', 'dispatch/members', 'TEAM_LEAD')).status, 403);
+  });
+  it('reads every Dispatch answer with its page’s schema', async () => {
+    valid(teamListSchema, await read('dispatch/teams'), 'teams');
+    for (const team of TEAMS) valid(teamDetailSchema, await read(`dispatch/teams/${team.id}`), `team ${team.name}`);
+    for (const tab of ['ONBOARDING', 'ACTIVE', 'ON_LEAVE', 'LEAVING', 'LEFT', 'MISSING', 'ALL']) {
+      const list = await read(`dispatch/members?status=${tab}&page=1&pageSize=20`) as { items: unknown[] };
+      valid(memberListSchema, list, `dispatchers ${tab}`);
+      assert.ok(list.items.length > 0, `the ${tab} tab has someone on it`);
+    }
+    valid(memberListSchema, await read('dispatch/members'), 'the whole list');
+    for (const person of PEOPLE) valid(memberProfileSchema, await read(`dispatch/members/${person.id}`), `profile of ${person.firstName}`);
+    valid(paperworkSchema, await read('dispatch/paperwork'), 'paperwork');
+    valid(promotionListSchema, await read('dispatch/promotions'), 'promotions');
+    valid(dispatchDriverListSchema, await read('dispatch/drivers'), 'drivers');
+    valid(dispatchDriverOptionsSchema, await read('dispatch/drivers/options'), 'driver options');
+    valid(managedListSchema, await read('lists/mcs'), 'MCs');
+    valid(managedListSchema, await read('lists/job-titles'), 'job titles');
+    valid(loadBoardAccountsSchema, await read('lists/load-board-accounts'), 'load board accounts');
+    valid(teamViewSchema, await read('team', 'TEAM_LEAD'), 'the team lead’s team');
+  });
+  it('reads every Onboarding and Announcements answer with its page’s schema', async () => {
+    valid(invitationListSchema, await read('onboarding/invitations'), 'invitations');
+    const queue = await read('onboarding/review-queue?status=ALL&pageSize=100') as { items: { id: string }[] };
+    assert.ok(queue.items.length >= 5);
+    for (const item of queue.items) valid(reviewDetailSchema, await read(`onboarding/applications/${item.id}`), `application ${item.id}`);
+    const announcements = await read('announcements') as { items: { id: string }[] };
+    valid(announcementListSchema, announcements, 'announcements');
+    valid(announcementOptionsSchema, await read('announcements/options'), 'announcement options');
+    for (const item of announcements.items) valid(announcementDetailSchema, await read(`announcements/${item.id}`), `announcement ${item.id}`);
+  });
+  it('answers 404 for what it doesn’t know, and saves nothing on a write', async () => {
+    assert.equal((await demoResponse('GET', 'insurance/claims', 'SYSTEM_ADMIN')).status, 404);
+    assert.equal((await demoResponse('GET', `dispatch/members/${uid(5, 999)}`, 'SYSTEM_ADMIN')).status, 404);
+    const write = await demoResponse('POST', `dispatch/members/${PEOPLE[0].id}/start-date`, 'SYSTEM_ADMIN', JSON.stringify({ version: 3 }));
+    assert.equal(((await write.json()) as { version: number }).version, 4);
+    assert.equal((await read(`dispatch/members/${PEOPLE[0].id}`) as { version: number }).version, 3);
+  });
+  it('holds fictional contact details only', async () => {
+    const text = JSON.stringify([await read('dispatch/members'), await read('onboarding/invitations'), ...await Promise.all(PEOPLE.map(person => read(`dispatch/members/${person.id}`)))]);
+    for (const email of text.match(/[\w.+-]+@[\w.-]+/g) ?? []) assert.match(email, /\.example\.test$|@example\.test$/, email);
+    for (const phone of text.match(/\+1\d{10}/g) ?? []) assert.match(phone, /^\+1\d{3}5550\d{3}$/, phone);
+  });
+});

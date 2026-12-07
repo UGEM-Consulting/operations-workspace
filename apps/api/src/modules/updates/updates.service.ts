@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { updatedRows } from '../../common/changed-rows';
 import { BadRequestException, BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
@@ -9,17 +10,26 @@ import { ApplicationActivity, ApplicationReview, DispatcherApplication, Invitati
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { DECISION_STATUSES, type DecisionStatus, statusMessage } from './status-messages';
 import { TelegramClient, TelegramError, type TelegramMessage } from './telegram.client';
-import { claimIntake, queueReportAlerts, rememberChat } from './claim-intake';
+import { chatMembership, claimIntake, claimTap, queueReportAlerts, type BotWork } from './claim-intake';
+import { ClaimBot } from './claim-bot';
 import { linkGroup } from './groups';
 import { ApplicantUpdateDelivery, ApplicantUpdateSettings, StaffTelegramLink, StaffTelegramLinkToken, TelegramLinkToken, TelegramPollState, type UpdateChannel } from './updates.entity';
 
 const LINK_TTL_MS = 30 * 60000;
-// Claim reports (section 50) come from group messages, so the bot reads its updates on a timer as well as on demand.
+// Claim reports (section 50) come from group messages, so the bot reads its updates by itself as well as on demand. Section 53's
+// buttons must answer at once, so it keeps a waiting read open (waitLoop); with no recorded bot yet, or after failures, it
+// checks every CLAIM_POLL_MS instead.
 export const CLAIM_POLL_MS = 30000;
+/** How long shutdown waits for the claims bot's queued messages. */
+const SHUTDOWN_BOT_MS = 10000;
+/** How long one instance keeps the waiting read (renewed every round, at most 25 seconds apart) before another may take it. */
+const WAIT_LEASE_SECONDS = 90;
 // Serializes Telegram polling across API instances so each update is handled once.
 const POLL_LOCK = 42002031;
 /** A reply to send after the poll: the chat, the text and, in a group with topics, the topic it goes to. */
 type Reply = [chatId: string, text: string, threadId?: number];
+/** The claims bot's work in a group after the poll (section 53), with the tap to answer first when it came from a button. */
+type GroupWork = { chatId: string; threadId?: number; work: BotWork[]; tap?: { id: string; answer: string | null } };
 // Updates handled per check; the rest wait for the next check, so the lock and connection are held briefly.
 export const POLL_BATCH = 20;
 // Group messages (section 50) can outrun one batch: a check keeps reading batches until one comes back short, for up to this long.
@@ -56,27 +66,90 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  private readonly logger = new Logger('ApplicantUpdates');
  private timer: NodeJS.Timeout | null = null;
  private pollTimer: NodeJS.Timeout | null = null;
+ private readonly stopWaiting = new AbortController();
+ /** This instance, for the waiting read's lease (telegram_poll_state."waiterId"). */
+ private readonly waiterId = randomUUID();
+ private readonly bot: ClaimBot;
+ /** The claims bot's work still going, in order (section 53). */
+ private botWork: Promise<void> = Promise.resolve();
+ /** Resolves once the claims bot's work queued so far is done (tests, and shutdown). */
+ claimBotIdle() { return this.botWork; }
  private lastPollFailure: string | null = null;
  /** Failed tries per Telegram update, so one that keeps failing is skipped instead of stopping the bot. */
  private readonly failedUpdates = new Map<number, { tries: number; since: number }>();
  private sweeping = false;
  constructor(private readonly db: DataSource, private readonly email: EmailService, private readonly telegram: TelegramClient, private readonly config: ConfigService,
-  @Optional() private readonly moduleRef?: ModuleRef) {}
+  @Optional() private readonly moduleRef?: ModuleRef, @Optional() claimBot?: ClaimBot) { this.bot = claimBot ?? new ClaimBot(db, telegram); }
  onApplicationBootstrap() {
   if (this.timer) clearInterval(this.timer);
   this.sweep();
   this.timer = setInterval(() => this.sweep(), DELIVERY_RETRY.sweepMs);
   this.timer.unref();
   if (this.pollTimer) clearInterval(this.pollTimer);
-  if (this.telegram.enabled && this.config.get('NODE_ENV') !== 'test') { this.pollTimer = setInterval(() => void this.pollTelegram().catch(() => undefined), CLAIM_POLL_MS); this.pollTimer.unref(); }
+  if (this.telegram.enabled && this.config.get('NODE_ENV') !== 'test') void this.waitLoop();
  }
- beforeApplicationShutdown() {
+ async beforeApplicationShutdown() {
   // Stop claiming new work; deliveries already in flight are drained by EmailService on shutdown.
   if (this.timer) clearInterval(this.timer);
   this.timer = null;
   if (this.pollTimer) clearInterval(this.pollTimer);
   this.pollTimer = null;
+  this.stopWaiting.abort();
+  // Another instance may take the waiting read at once instead of after the lease runs out.
+  void this.db.query(`UPDATE telegram_poll_state SET "waiterId" = NULL, "waiterUntil" = NULL WHERE id = 1 AND "waiterId" = $1`, [this.waiterId]).catch(() => undefined);
+  // The claims bot's queued messages go out first (up to 10 seconds), so a report saved just before a deploy still gets its
+  // number in the group instead of waiting for its reservation to run out.
+  await Promise.race([this.botWork, new Promise(resolve => setTimeout(resolve, SHUTDOWN_BOT_MS).unref())]);
  }
+ /**
+  * Section 53: waits on Telegram (up to 25 seconds at a time) and reads the moment anything arrives, so a tap on a button is
+  * answered at once. The wait holds no database connection or lock, and asks with the stored position, so it confirms nothing
+  * new. Only while the stored position is this bot's: after a token change pollTelegram first decides where to read from (a
+  * wait with another bot's position would confirm, and so lose, the new bot's messages). Every wait ends with a read, which
+  * also closes questions nobody answered. A conflict (a check reading at the same moment) just reads; other failures wait longer.
+  * Only one instance waits: Telegram ends a waiting read when another starts, so two instances (an overlapping deploy) would end
+  * each other's every second. The one holding the lease (WAIT_LEASE, renewed each round) waits; the others read every 30 seconds.
+  */
+ private async waitLoop() {
+  const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms).unref());
+  let failures = 0, conflicts = 0;
+  while (!this.stopWaiting.signal.aborted) {
+   try {
+    const [state] = await updatedRows<{ updateOffset: string; botId: string | null }>(this.db, `UPDATE telegram_poll_state SET "waiterId" = $1, "waiterUntil" = now() + interval '${WAIT_LEASE_SECONDS} seconds'
+     WHERE id = 1 AND ("waiterId" IS NULL OR "waiterId" = $1 OR "waiterUntil" < now()) RETURNING "updateOffset", "botId"`, [this.waiterId]);
+    if (!state || state.botId !== this.telegram.botId) { await this.pollTelegram().catch(() => undefined); await pause(CLAIM_POLL_MS); continue; }
+    const waiting = await this.telegram.waitForUpdates(Number(state.updateOffset), this.stopWaiting.signal);
+    conflicts = 0;
+    // A read that fails (the database down, an update that keeps failing) leaves the update waiting, so the next wait would
+    // end at once: each failure in a row waits longer, as the timer did, instead of asking again every moment.
+    const read = await this.pollTelegram().then(result => result ?? 'READ', () => 'FAILED' as const);
+    if (read === 'FAILED') { failures += 1; await pause(this.backOff(failures)); continue; }
+    failures = 0;
+    // A check elsewhere holding the lock leaves the update unread: wait until it's done (asking the database, not Telegram)
+    // instead of asking Telegram again every moment while it reads.
+    if (read === 'BUSY') await this.lockFree();
+    else if (waiting) await pause(300);
+   } catch (error) {
+    if (this.stopWaiting.signal.aborted) return;
+    // One conflict is a check reading at the same moment; more in a row are something else reading with this bot, so each waits longer.
+    if (error instanceof TelegramError && error.code === 'CONFLICT' && ++conflicts < 3) { await this.pollTelegram().catch(() => undefined); await pause(1000); continue; }
+    failures += 1;
+    await pause(this.backOff(failures));
+    await this.pollTelegram().catch(() => undefined);
+   }
+  }
+ }
+
+ /** Waits (up to a read's budget) until no check holds the poll lock, asking briefly without holding a connection. */
+ private async lockFree() {
+  for (const until = Date.now() + POLL_BUDGET_MS + 5000; Date.now() < until;) {
+   const [{ free }] = await this.db.query('SELECT CASE WHEN pg_try_advisory_lock($1) THEN pg_advisory_unlock($1) ELSE false END AS free', [POLL_LOCK]);
+   if (free) return;
+   await new Promise(resolve => setTimeout(resolve, 500).unref());
+  }
+ }
+ /** How long the waiting read rests after failures in a row: 2, 4, 8, 16 seconds, then every 30 seconds. */
+ private backOff(failures: number) { return Math.min(CLAIM_POLL_MS, 1000 * 2 ** Math.min(failures, 5)); }
 
  private async settingsFor(em: EntityManager, applicationId: string) {
   return await em.getRepository(ApplicantUpdateSettings).findOneBy({ applicationId })
@@ -121,21 +194,17 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   return this.view(em, application.id);
  }
  /** Reads new bot messages (applicant and staff connect links, /stop) under the polling lock; also used for staff checks. */
- async pollTelegram(wait = false) {
+ async pollTelegram(wait = false): Promise<'BUSY' | void> {
   // Check now (wait) while another check is reading: wait for it (up to its budget) without holding a connection, asking
   // briefly whether the lock is free; then read what's left. Everything else doesn't wait.
-  for (const until = Date.now() + POLL_BUDGET_MS + 5000; wait && Date.now() < until;) {
-   const [{ free }] = await this.db.query('SELECT CASE WHEN pg_try_advisory_lock($1) THEN pg_advisory_unlock($1) ELSE false END AS free', [POLL_LOCK]);
-   if (free) break;
-   await new Promise(resolve => setTimeout(resolve, 500));
-  }
-  const runner = this.db.createQueryRunner(), replies: Reply[] = [], alerts: string[] = [];
+  if (wait) await this.lockFree();
+  const runner = this.db.createQueryRunner(), replies: Reply[] = [], alerts: string[] = [], groupWork: GroupWork[] = [];
   let failure: string | null = null, notSaved = false;
   try {
    await runner.connect();
    const [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [POLL_LOCK]);
    // Another check is reading updates right now: other checks just let it; Check now says so instead of reporting a read.
-   if (!locked) { if (wait) throw new ServiceUnavailableException('Another check is still reading Telegram. Try again in a moment.'); return; }
+   if (!locked) { if (wait) throw new ServiceUnavailableException('Another check is still reading Telegram. Try again in a moment.'); return 'BUSY'; }
    // (Check now's 503 passes the catch below untouched: it isn't a failure of the bot.)
    try {
     const started = Date.now();
@@ -151,19 +220,31 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
      if (changed) this.logger.log('Telegram bot changed: reading its updates from the start');
      state = { ...state, botId: bot, updateOffset: changed ? '0' : state.updateOffset };
     }
-    updates = await this.telegram.getUpdates(Number(state?.updateOffset ?? 0), POLL_BATCH);
+    updates = await this.readBatch(Number(state?.updateOffset ?? 0));
     for (const update of updates) {
      // Each update commits with the offset past it, so a failure re-reads only unprocessed updates
      // and a connect link is never consumed by an update that is read again.
      // Alerts this update queues are sent only once its save has committed.
      const queued: string[] = [];
      let reply: Reply | null;
+     const work: GroupWork[] = [];
      try {
       reply = await runner.manager.transaction(async em => {
-       // The bot added to a group or removed from it: the group is recorded for Groups and keywords (section 50).
+       // The bot added to a group or removed from it: the group is recorded for Groups and keywords (section 50), and one that
+       // turned on by itself gets the pinned how-to (section 53).
        const member = update.my_chat_member;
-       if (member && (member.chat.type === 'group' || member.chat.type === 'supergroup')) await rememberChat(em, member.chat, ['left', 'kicked'].includes(member.new_chat_member?.status ?? ''));
-       const result = await this.handle(em, update.message, queued);
+       if (member && (member.chat.type === 'group' || member.chat.type === 'supergroup')) {
+        const pin = await chatMembership(em, member.chat, ['left', 'kicked'].includes(member.new_chat_member?.status ?? ''));
+        if (pin.length) work.push({ chatId: String(member.chat.id), work: pin });
+       }
+       // A tap on one of the claims bot's buttons (section 53).
+       const tap = update.callback_query;
+       if (tap?.message && ['group', 'supergroup'].includes(tap.message.chat.type)) {
+        const tapped = await claimTap(em, tap);
+        if (tapped.alertReportId) queued.push(...await queueReportAlerts(em, tapped.alertReportId, this.telegram.enabled));
+        work.push({ chatId: String(tap.message.chat.id), work: tapped.work, tap: { id: tap.id, answer: tapped.answer } });
+       } else if (tap) work.push({ chatId: '', work: [], tap: { id: tap.id, answer: null } });
+       const result = await this.handle(em, update.message, queued, work);
        await em.update(TelegramPollState, { id: 1 }, { updateOffset: String(update.update_id + 1) });
        return result;
       });
@@ -182,6 +263,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
      }
      this.failedUpdates.delete(update.update_id);
      alerts.push(...queued);
+     groupWork.push(...work);
      if (reply) replies.push(reply);
     }
     } while (updates.length === POLL_BATCH && Date.now() - started < POLL_BUDGET_MS);
@@ -194,6 +276,16 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   } finally { await runner.release(); }
   // Courtesy replies go out after the lock and connection are released. A failed reply changes nothing.
   for (const [chatId, text, threadId] of replies) await this.telegram.sendMessage(chatId, text, undefined, threadId).catch(() => undefined);
+  // The claims bot's taps, messages and questions (section 53), each tap answered first so its button stops spinning, and then
+  // questions nobody answered close. They run after the check answers (a connect or link check, or Check now, never waits for
+  // them), one check's work after the last one's, so a group sees them in order. Never fails the check.
+  if (this.telegram.enabled) this.botWork = this.botWork.then(async () => {
+   for (const item of groupWork) {
+    if (item.tap) await this.telegram.answerTap(item.tap.id, item.tap.answer ?? undefined).catch(() => undefined);
+    if (item.work.length) await this.bot.run(item.chatId, item.threadId, item.work);
+   }
+   await this.bot.expire();
+  }).catch(() => undefined);
   // The claims manager's alerts for new claim reports, after commit (NotificationsService sends them; its sweeper retries).
   if (alerts.length) {
    const { NotificationsService } = await import('./notifications.service');
@@ -207,6 +299,20 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   if (failure) throw new ServiceUnavailableException('Telegram could not be reached. Try again in a minute.');
  }
  /**
+  * One batch of updates. Telegram refuses a read while another is open (409): the waiting read (section 53) usually is, so a
+  * check that meets it tries once more and then counts as nothing new, instead of saying Telegram couldn't be reached.
+  */
+ private async readBatch(offset: number) {
+  for (let attempt = 0; ; attempt++) {
+   try { return await this.telegram.getUpdates(offset, POLL_BATCH); }
+   catch (error) {
+    if (!(error instanceof TelegramError && error.code === 'CONFLICT')) throw error;
+    if (attempt) return [];
+    await new Promise(resolve => setTimeout(resolve, 500));
+   }
+  }
+ }
+ /**
   * With no bot recorded (the first check after this version deploys, whatever token it runs with), whether the stored position
   * is another bot's. Telegram keeps unread updates and confirms only those below the offset a check sends, so for the bot the
   * position was read with nothing unread lies far below it (only the last batch, read but not confirmed yet). The oldest
@@ -214,11 +320,19 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   */
  private async foreignPosition(offset: number): Promise<boolean> {
   if (!offset) return false;
-  const [oldest] = await this.telegram.getUpdates(0, 1);
-  return !!oldest && oldest.update_id < offset - FOREIGN_MARGIN;
+  for (let attempt = 0; ; attempt++) {
+   try {
+    const [oldest] = await this.telegram.getUpdates(0, 1);
+    return !!oldest && oldest.update_id < offset - FOREIGN_MARGIN;
+   } catch (error) {
+    // The waiting read is open (section 53): a moment later it has ended or read; a third conflict is a real failure.
+    if (!(error instanceof TelegramError && error.code === 'CONFLICT') || attempt >= 2) throw error;
+    await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+   }
+  }
  }
  /** Applies one bot message inside the caller's transaction and returns the reply to send afterwards, if any. */
- private async handle(em: EntityManager, message: TelegramMessage | undefined, alerts: string[]): Promise<Reply | null> {
+ private async handle(em: EntityManager, message: TelegramMessage | undefined, alerts: string[], work: GroupWork[] = []): Promise<Reply | null> {
   if (!message) return null;
   const text = (message.text ?? '').trim(), chatId = String(message.chat.id);
   // A group (section 34): only an administrator's one-time /link code does anything there.
@@ -232,11 +346,12 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
     AND NOT EXISTS(SELECT 1 FROM telegram_groups g WHERE g."chatId" = $2 AND g."unlinkedAt" IS NULL)`, moved);
    const reply = await linkGroup(em, this.db, message.chat, text);
    if (reply) return [chatId, reply, topic];
-   if (message.from?.is_bot && message.from.username === this.telegram.botUsername) return null;
+   if (message.from?.is_bot && !!this.telegram.botUsername && message.from.username?.toLowerCase() === this.telegram.botUsername.toLowerCase()) return null;
    // Claims (section 50): a claim report is kept, or the message is dropped here and nothing about it is saved.
    const intake = await claimIntake(em, message, this.telegram.botUsername);
    if (intake.alertReportId) alerts.push(...await queueReportAlerts(em, intake.alertReportId, this.telegram.enabled));
-   return intake.reply ? [chatId, intake.reply, topic] : null;
+   if (intake.work.length) work.push({ chatId, threadId: topic, work: intake.work });
+   return null;
   }
   if (message.chat.type !== 'private') return null;
   if (/^\/claim\b/i.test(text)) return [chatId, 'Claim reports come from your truck or team group, so we know where they came from. Nothing was saved.'];

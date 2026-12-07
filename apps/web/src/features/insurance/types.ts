@@ -1,6 +1,10 @@
 // Section 50: insurance, claims and company documents, as the API sends them.
 /** "NEW_STATUS" as "New status": what a label map shows for a value a newer API sends that it doesn't know. */
 export const readable = (key: string) => (key.charAt(0) + key.slice(1).toLowerCase()).replace(/_/g, ' ');
+/** A video's length (section 54): 0:42, 12:05. */
+export const videoLength = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
+/** A file's size in whole megabytes, as Telegram counts them. */
+export const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1_048_576))} MB`;
 /** A label map with a neutral fallback, so an unknown value never breaks a page (Object.keys still lists only the known ones). */
 export function withFallback<T extends object>(record: T, fallback: (key: string) => unknown): T {
   return new Proxy(record, { get: (target, key) => typeof key !== 'string' || key in target ? Reflect.get(target, key) : fallback(key) });
@@ -60,7 +64,7 @@ export interface ClaimList { items: ClaimRow[]; counts: Record<string, number>; 
 export interface ClaimDetail {
   claim: ClaimRow & { numberLabel: string; createdByName: string | null; linkedDriver: string | null; linkedUnit: string | null };
   payments: { id: string; payer: string; amount: number; paidOn: string | null; note: string | null; createdAt: string; by: string | null }[];
-  files: { id: string; item: string | null; contentType: string; name: string | null; pageCount: number | null; source: string; createdAt: string; by: string | null }[];
+  files: { id: string; item: string | null; contentType: string; name: string | null; pageCount: number | null; source: string; createdAt: string; by: string | null; durationSeconds?: number | null }[];
   events: { id: string; event: string; note: string | null; metadata: Record<string, unknown>; createdAt: string; by: string | null }[];
   policies: { id: string; kind: PolicyKind; otherKind: string | null; insurer: string; policyNumber: string; deductible: number | null; expiresOn: string; mcId: string }[];
   suggestions: { drivers: { id: string; name: string; status: string }[]; units: { id: string; number: string; kind: string }[]; sameName?: { claims: number; groups: number } };

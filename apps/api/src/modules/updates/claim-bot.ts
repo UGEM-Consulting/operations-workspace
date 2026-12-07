@@ -1,0 +1,236 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { updatedRows } from '../../common/changed-rows';
+import { kindCode, readSettings, reportNumber, videoOf, type BotWork, type ClaimSettings, type ReportKind } from './claim-intake';
+import { escapeHtml, TelegramClient, TelegramError, type CallbackButton, type OutMessage } from './telegram.client';
+
+/**
+ * What the claims bot says and changes in a group (Design System section 53, approved 2026-12-07), always after the update or
+ * the manager's change has committed: the report's own message (what happened, the photos that help, where it is), the
+ * keyword and follow-up questions, 👍 on messages added to a report, and the pinned how-to. Every message names only report
+ * and claim numbers and fixed words, or the claims manager's own words (photo lists, accident first steps, the pinned message).
+ * A failure in Telegram changes nothing saved; it's logged with a safe code only.
+ */
+const claimNumber = (n: number) => `C-${String(n).padStart(4, '0')}`;
+/**
+ * A send is reserved before it goes, so two checks finishing together never post twice: the message id column holds minus the
+ * Unix time until Telegram answers. A reservation older than two minutes was lost (the API stopped mid-send) and may be taken again.
+ */
+const free = (column: string) => `(${column} IS NULL OR (${column} < 0 AND -${column} < extract(epoch from now())::bigint - 120))`;
+const RESERVED = `-(extract(epoch from now())::bigint)`;
+export const KIND_WORDS: Record<ReportKind, { button: string; title: string }> = {
+ CARGO: { button: '📦 Cargo', title: '📦 {n} · Cargo' }, AUTO_LIABILITY: { button: '💥 Accident', title: '🚨 {n} · Accident' },
+ OWN_EQUIPMENT: { button: '🔧 Our truck', title: '🔧 {n} · Our truck' }, OTHER: { button: 'Something else', title: '' },
+};
+export interface ReportState {
+ id: string; number: number; how: string; status: string; kind: ReportKind | null; kindClosedAt: Date | null; firstStepsShown: boolean; receivedAt: Date | null;
+ claimNumber: number | null; photos: number; pdfs: number; videos?: number; tooLarge?: number; tooMany?: number;
+}
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+export function filesLine(photos: number, pdfs: number, videos = 0, tooLarge = 0, tooMany = 0) {
+ const parts = [photos ? plural(photos, 'photo') : null, videos ? plural(videos, 'video') : null, pdfs ? plural(pdfs, 'PDF') : null].filter(Boolean);
+ // With videos (section 54) the counts are a list, and videos not kept are counted too: too large, or past the 5 a report keeps.
+ if (!videos && !tooLarge && !tooMany) return parts.join(' and ');
+ return [...parts, tooLarge ? `${tooLarge} too large` : null, tooMany ? `${tooMany} more not kept` : null].filter(Boolean).join(' · ');
+}
+/** The last line of the report's message: where the report is, never what it is about (section 53 screen 5). */
+export function statusLine(report: ReportState) {
+ if (report.status === 'CLAIMED' && report.claimNumber) return `📁 Claim ${claimNumber(report.claimNumber)} opened`;
+ if (report.status === 'ADDED' && report.claimNumber) return `📁 Added to claim ${claimNumber(report.claimNumber)}`;
+ if (report.status === 'NOT_A_CLAIM') return '☑️ Looked at: not a claim';
+ const files = filesLine(report.photos, report.pdfs, report.videos, report.tooLarge, report.tooMany);
+ return `${report.receivedAt ? '✅ Received by the claims team' : '⏳ Waiting for the claims team'}${files ? ` · ${files}` : ''}`;
+}
+const kindKeyboard = (reportId: string): CallbackButton[][] => {
+ const button = (kind: ReportKind) => ({ text: KIND_WORDS[kind].button, callback_data: `k:${reportId}:${kindCode(kind)}` });
+ return [[button('CARGO'), button('AUTO_LIABILITY')], [button('OWN_EQUIPMENT'), button('OTHER')]];
+};
+/** The report's own message, as it should read now. With the helper's switches off it is section 50's reply, word for word. */
+export function reportMessage(report: ReportState, settings: Pick<ClaimSettings, 'askKind' | 'showStatus' | 'photoLists' | 'accidentSteps'>): OutMessage {
+ const n = reportNumber(report.number);
+ if (!settings.askKind && !settings.showStatus) return { text: report.how === 'HASHTAG' ? `Saved for the claims team as report ${n}.`
+  : `Saved for the claims team as report ${n}. To add more, reply /claim ${n} to a message, or start one with #${n}.` };
+ const foot = settings.showStatus ? `\n\n${escapeHtml(statusLine(report))}` : '';
+ // Still asking what happened: one tap, nothing to type.
+ if (settings.askKind && !report.kind && !report.kindClosedAt && report.status === 'WAITING') return { html: true, text: `<b>Saved as ${n}.</b> What happened?`, keyboard: kindKeyboard(report.id) };
+ if (!report.kind || report.kind === 'OTHER') return { html: true, text: `<b>${n} saved.</b>\nReply to this message to add photos or details.${foot}` };
+ const list = (settings.photoLists[report.kind] ?? []).map(line => line.trim()).filter(Boolean);
+ const steps = report.kind === 'AUTO_LIABILITY' && report.firstStepsShown ? settings.accidentSteps?.trim() : '';
+ const intro = report.kind === 'CARGO' ? 'Photos that help a cargo claim:' : steps ? 'When it’s safe, photos that help:' : 'Photos that help:';
+ const body = [`<b>${escapeHtml(KIND_WORDS[report.kind].title.replace('{n}', n))}</b>`, steps ? escapeHtml(steps) : null,
+  list.length ? `${intro}\n${list.map(line => `• ${escapeHtml(line)}`).join('\n')}` : null,
+  list.length ? 'Reply to this message to add them.' : 'Reply to this message to add photos or details.'].filter(Boolean).join('\n\n');
+ return { html: true, text: `${body}${foot}` };
+}
+
+const SHORT_TIME = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+const SHORT_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
+const EASTERN_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' });
+/** When an open report started, for its Add to button: the time today (US Eastern), else the day. */
+export const startedLabel = (at: Date, now = new Date()) => EASTERN_DAY.format(at) === EASTERN_DAY.format(now) ? `${SHORT_TIME.format(at)} ET` : SHORT_DAY.format(at);
+
+interface QuestionRow { id: string; kind: 'KEYWORD' | 'FOLLOW_UP'; answer: string | null; botMessageId: string | null; replyTo: string; threadId: string | null; held: { photo?: unknown[]; document?: { mime_type?: string }; video?: unknown; video_note?: unknown }[] | null;
+ choices: string[]; reportId: string | null; addedTo: string | null; chatId: string }
+
+@Injectable()
+export class ClaimBot {
+ private readonly logger = new Logger('ClaimBot');
+ constructor(private readonly db: DataSource, private readonly telegram: TelegramClient) {}
+
+ /** Does an update's work in its group (chatId is Telegram's), in order. Never throws. */
+ async run(chatId: string, threadId: number | undefined, work: BotWork[]) {
+  for (const item of work) {
+   try {
+    if (item.kind === 'reply') await this.telegram.send(chatId, { text: item.text, threadId, replyTo: item.replyTo });
+    else if (item.kind === 'react') await this.telegram.react(chatId, item.messageId).catch(() => this.telegram.send(chatId, { text: item.fallback, threadId }));
+    else if (item.kind === 'report') await this.showReport(item.reportId, { threadId, replyTo: item.replyTo, editOnly: item.editOnly });
+    else if (item.kind === 'question') await this.showQuestion(item.questionId);
+    else await this.pinChat(item.chatId);
+   } catch (error) { this.failed(error); }
+  }
+ }
+ /** Brings reports' messages up to date after the claims manager changed them (Received, a claim, not a claim, the kind). */
+ refresh(reportIds: string[]) {
+  if (!this.telegram.enabled || !reportIds.length) return;
+  void (async () => {
+   for (const id of reportIds) await this.showReport(id, { editOnly: true }).catch(error => this.failed(error));
+   // An open question about a possible claim the team handled closes; one offering Add to a report that closed loses that button.
+   await this.db.query(`UPDATE claim_questions q SET answer = 'HANDLED', "answeredAt" = now() FROM claim_reports r
+    WHERE q.kind = 'KEYWORD' AND q.answer IS NULL AND r.id = q."reportId" AND r.id = ANY($1) AND (r.status <> 'WAITING' OR NOT r.possible)`, [reportIds]);
+   const questions: { id: string }[] = await this.db.query(`SELECT id FROM claim_questions WHERE kind = 'KEYWORD' AND "botMessageId" > 0
+    AND ((answer = 'HANDLED' AND "reportId" = ANY($1)) OR (answer IS NULL AND choices && $1::uuid[]))`, [reportIds]);
+   for (const { id } of questions) await this.showQuestion(id).catch(error => this.failed(error));
+  })().catch(error => this.failed(error));
+ }
+ private failed(error: unknown) {
+  const code = error instanceof TelegramError ? error.code : 'FAILED';
+  if (code !== 'NOT_MODIFIED') this.logger.warn(`Claims bot message failed: ${code}`);
+ }
+
+ /** Sends the report's message (replying to the message that started it), or changes the one it has. */
+ async showReport(reportId: string, options: { threadId?: number; replyTo?: number; editOnly?: boolean } = {}) {
+  const [report]: (ReportState & { botMessageId: string | null; botThreadId: string | null; chat: string })[] = await this.db.query(`SELECT r.id, r.number, r.how, r.status, r.kind, r."kindClosedAt", r."firstStepsShown",
+   r."receivedAt", c.number AS "claimNumber", r."botMessageId", r."botThreadId", g."chatId" AS chat,
+   (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."contentType" = 'image/jpeg') AS photos,
+   (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."contentType" LIKE 'video/%' AND p."notKept" IS NULL) AS videos,
+   (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."notKept" = 'TOO_LARGE') AS "tooLarge",
+   (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."notKept" = 'TOO_MANY') AS "tooMany",
+   (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."contentType" = 'application/pdf') AS pdfs
+   FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" LEFT JOIN claims c ON c.id = r."claimId" WHERE r.id = $1`, [reportId]);
+  if (!report) return;
+  const message = reportMessage(report, await readSettings(this.db));
+  const existing = Number(report.botMessageId ?? 0);
+  if (existing > 0) { await this.edit(report.chat, existing, message); return; }
+  if (options.editOnly) return;
+  const [reserved] = await updatedRows(this.db, `UPDATE claim_reports SET "botMessageId" = ${RESERVED}, "botThreadId" = $2 WHERE id = $1 AND ${free('"botMessageId"')} RETURNING id`, [reportId, options.threadId ?? null]);
+  if (!reserved) return;
+  try {
+   const sent = await this.telegram.send(report.chat, { ...message, threadId: options.threadId, replyTo: options.replyTo });
+   await this.db.query(`UPDATE claim_reports SET "botMessageId" = $2 WHERE id = $1 AND "botMessageId" < 0`, [reportId, sent.message_id ?? null]);
+   // Changed meanwhile (a tap can't come before the message exists, but the manager may have opened it): bring it up to date.
+   if (sent.message_id) await this.showReport(reportId, { editOnly: true });
+  } catch (error) { await this.db.query(`UPDATE claim_reports SET "botMessageId" = NULL WHERE id = $1 AND "botMessageId" < 0`, [reportId]); throw error; }
+ }
+
+ /** Sends a question, or changes it once it was answered or its photos were counted again. */
+ async showQuestion(questionId: string) {
+  const [question]: QuestionRow[] = await this.db.query(`SELECT q.id, q.kind, q.answer, q."botMessageId", q."replyTo", q."threadId", q.held, q.choices, q."reportId", q."addedTo", g."chatId" AS "chatId"
+   FROM claim_questions q JOIN claim_chats g ON g.id = q."chatId" WHERE q.id = $1`, [questionId]);
+  if (!question) return;
+  const existing = Number(question.botMessageId ?? 0);
+  // A keyword question answered New claim became the report's own message, which showReport keeps.
+  if (question.kind === 'KEYWORD' && question.answer === 'NEW') return;
+  if (question.kind === 'FOLLOW_UP' && question.answer && question.answer !== 'ADD') { if (existing > 0) await this.telegram.deleteMessage(question.chatId, String(existing)).catch(() => undefined); return; }
+  const message = await this.questionMessage(question);
+  if (existing > 0) { await this.edit(question.chatId, existing, message); return; }
+  if (question.answer) return;
+  const [reserved] = await updatedRows(this.db, `UPDATE claim_questions SET "botMessageId" = ${RESERVED} WHERE id = $1 AND ${free('"botMessageId"')} RETURNING id`, [questionId]);
+  if (!reserved) return;
+  try {
+   const sent = await this.telegram.send(question.chatId, { ...message, threadId: question.threadId ? Number(question.threadId) : undefined, replyTo: Number(question.replyTo) });
+   await this.db.query(`UPDATE claim_questions SET "botMessageId" = $2 WHERE id = $1 AND "botMessageId" < 0`, [questionId, sent.message_id ?? null]);
+   // Answered or counted again while it was on its way: bring it up to date.
+   if (sent.message_id) await this.showQuestion(questionId);
+  } catch (error) { await this.db.query(`UPDATE claim_questions SET "botMessageId" = NULL WHERE id = $1 AND "botMessageId" < 0`, [questionId]); throw error; }
+ }
+ private async questionMessage(question: QuestionRow): Promise<OutMessage> {
+  const numberOf = async (id: string | null) => id ? ((await this.db.query(`SELECT number FROM claim_reports WHERE id = $1`, [id]))[0]?.number as number | undefined) : undefined;
+  if (question.kind === 'FOLLOW_UP') {
+   const target = await numberOf(question.addedTo ?? question.reportId), n = target ? reportNumber(target) : 'the report';
+   if (question.answer === 'ADD') return { text: `Added to ${n}.` };
+   const held = question.held ?? [], videos = held.filter(item => videoOf(item as Parameters<typeof videoOf>[0])).length;
+   const photos = held.filter(item => item.photo?.length).length, pdfs = held.length - photos - videos;
+   const what = held.length === 1 ? `this ${photos ? 'photo' : videos ? 'video' : 'PDF'}` : `these ${pdfs || (photos && videos) ? plural(held.length, 'file') : videos ? plural(videos, 'video') : plural(photos, 'photo')}`;
+   return { text: `Add ${what} to ${n}?`, keyboard: [[{ text: `Add to ${n}`, callback_data: `q:${question.id}:a0` }, { text: 'No', callback_data: `q:${question.id}:x` }]] };
+  }
+  if (question.answer === 'ADD') { const target = await numberOf(question.addedTo); return { text: `Added to ${target ? reportNumber(target) : 'the report'}.` }; }
+  if (question.answer === 'NOT_A_CLAIM') return { text: 'OK, not a claim.' };
+  if (question.answer === 'EXPIRED') return { text: 'No answer, so the claims team will look at it.' };
+  if (question.answer === 'HANDLED') return { text: 'The claims team already looked at this.' };
+  // Open reports in this group that can still be added to, by number and when they started: never what they are about.
+  const open: { id: string; number: number; createdAt: Date }[] = question.choices.length ? await this.db.query(`SELECT id, number, "createdAt" FROM claim_reports WHERE id = ANY($1) AND status = 'WAITING' AND NOT possible`, [question.choices]) : [];
+  const adds = question.choices.flatMap((id, index) => { const report = open.find(row => row.id === id);
+   return report ? [[{ text: `Add to ${reportNumber(report.number)} · ${startedLabel(new Date(report.createdAt))}`, callback_data: `q:${question.id}:a${index}` }]] : []; });
+  return { text: 'Is this a claim?', keyboard: [[{ text: 'New claim', callback_data: `q:${question.id}:n` }, { text: 'Not a claim', callback_data: `q:${question.id}:x` }], ...adds] };
+ }
+ private async edit(chatId: string, messageId: number, message: OutMessage) {
+  await this.telegram.edit(chatId, messageId, message).catch((error: unknown) => { if (!(error instanceof TelegramError && error.code === 'NOT_MODIFIED')) throw error; });
+ }
+
+ /**
+  * The pinned how-to (section 53 screen 7): posted once in a group turned on for claims and pinned without a sound. Without
+  * the right to pin it stays posted, with one line saying how a group admin can let the bot pin. again: Pin again from the page.
+  * One someone deleted in the group is posted again, by Pin again or when anything is said there next.
+  */
+ async pinChat(chatId: string, again = false): Promise<'PINNED' | 'POSTED' | null> {
+  const [chat]: { chatId: string; enabled: boolean; leftAt: Date | null; pinMessageId: string | null; pinState: 'PINNED' | 'POSTED' | null }[] = await this.db.query(`SELECT "chatId", enabled, "leftAt", "pinMessageId", "pinState" FROM claim_chats WHERE id = $1`, [chatId]);
+  if (!chat || !this.telegram.enabled) return null;
+  const settings = await readSettings(this.db);
+  let messageId = Math.max(0, Number(chat.pinMessageId ?? 0));
+  if (!again && (!settings.pinOn || !chat.enabled || chat.leftAt || messageId)) return chat.pinState;
+  let posted = false;
+  if (!messageId) {
+   if (!settings.pinText.trim()) return chat.pinState;
+   const [reserved] = await updatedRows(this.db, `UPDATE claim_chats SET "pinMessageId" = ${RESERVED} WHERE id = $1 AND ${free('"pinMessageId"')} RETURNING id`, [chatId]);
+   if (!reserved) return chat.pinState; // Being posted right now.
+   try { messageId = (await this.telegram.send(chat.chatId, { text: settings.pinText })).message_id ?? 0; }
+   catch (error) { await this.db.query(`UPDATE claim_chats SET "pinMessageId" = NULL, "pinFailedAt" = now() WHERE id = $1 AND "pinMessageId" < 0`, [chatId]); throw error; }
+   await this.db.query(`UPDATE claim_chats SET "pinMessageId" = $2, "pinState" = 'POSTED', "pinFailedAt" = NULL WHERE id = $1`, [chatId, messageId || null]);
+   posted = true;
+  }
+  if (!messageId) return null;
+  let gone = false;
+  const pinned = await this.telegram.pin(chat.chatId, messageId).then(() => true, (error: unknown) => {
+   if (error instanceof TelegramError && error.code === 'NOT_FOUND') { gone = true; return false; }
+   if (error instanceof TelegramError && ['REJECTED', 'FORBIDDEN'].includes(error.code)) return false; throw error; });
+  // Someone deleted the how-to: forget it and post it again.
+  if (gone && !posted) { await this.db.query(`UPDATE claim_chats SET "pinMessageId" = NULL, "pinState" = NULL WHERE id = $1 AND "pinMessageId" = $2`, [chatId, messageId]); return this.pinChat(chatId, true); }
+  await this.db.query(`UPDATE claim_chats SET "pinState" = $2::varchar, "pinnedAt" = CASE WHEN $2::varchar = 'PINNED' THEN now() ELSE "pinnedAt" END WHERE id = $1`, [chatId, pinned ? 'PINNED' : 'POSTED']);
+  if (!pinned && posted) await this.telegram.send(chat.chatId, { text: `To pin this for everyone, a group admin can make ${this.telegram.botUsername ? `@${this.telegram.botUsername}` : 'the bot'} an admin with Pin messages allowed, or pin it by hand.` }).catch(() => undefined);
+  return pinned ? 'PINNED' : 'POSTED';
+ }
+ /** The pinned message's new words, in every group where the bot posted it. */
+ rewordPins() {
+  if (!this.telegram.enabled) return;
+  void (async () => {
+   const settings = await readSettings(this.db);
+   const chats: { chatId: string; pinMessageId: string }[] = await this.db.query(`SELECT "chatId", "pinMessageId" FROM claim_chats WHERE "pinMessageId" > 0 AND "leftAt" IS NULL`);
+   for (const chat of chats) await this.edit(chat.chatId, Number(chat.pinMessageId), { text: settings.pinText }).catch(async error => {
+    // Deleted in the group: forgotten, so it's posted again with the new words when anything is said there next.
+    if (error instanceof TelegramError && error.code === 'NOT_FOUND') await this.db.query(`UPDATE claim_chats SET "pinMessageId" = NULL, "pinState" = NULL WHERE "chatId" = $1 AND "pinMessageId" = $2`, [chat.chatId, chat.pinMessageId]);
+    else this.failed(error);
+   });
+  })().catch(error => this.failed(error));
+ }
+
+ /** Questions nobody answered in 24 hours close (held photos forgotten), and reports nobody said the kind of stop asking. */
+ async expire() {
+  // A keyword question whose possible claim the claims team handled meanwhile says so instead of "No answer".
+  const questions = await updatedRows<{ id: string }>(this.db, `UPDATE claim_questions q SET answer = CASE WHEN q.kind = 'KEYWORD' AND NOT EXISTS(SELECT 1 FROM claim_reports r
+   WHERE r.id = q."reportId" AND r.status = 'WAITING' AND r.possible) THEN 'HANDLED' ELSE 'EXPIRED' END, held = NULL, "answeredAt" = now() WHERE answer IS NULL AND "expiresAt" < now() RETURNING id`, []);
+  const reports = await updatedRows<{ id: string }>(this.db, `UPDATE claim_reports SET "kindClosedAt" = now() WHERE kind IS NULL AND "kindClosedAt" IS NULL AND "botMessageId" > 0
+   AND COALESCE("answeredAt", "createdAt") < now() - interval '24 hours' RETURNING id`, []);
+  for (const { id } of questions) await this.showQuestion(id).catch(error => this.failed(error));
+  for (const { id } of reports) await this.showReport(id, { editOnly: true }).catch(error => this.failed(error));
+ }
+}

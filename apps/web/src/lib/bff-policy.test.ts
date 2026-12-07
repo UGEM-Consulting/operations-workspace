@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { allowedEndpoint, bodyLimit, forwardedQuery, isFileEndpoint } from './bff-policy.ts';
+import { allowedEndpoint, bodyLimit, forwardedQuery, isFileEndpoint, isVideoEndpoint } from './bff-policy.ts';
 import { deviceCookieName, usesDeviceCookie } from './session-cookie.ts';
 
 const ID = '3f2b8c1e-0a4d-4f6e-9b7a-1c2d3e4f5a6b';
@@ -270,5 +270,30 @@ describe('view-only access through the BFF (section 39)', () => {
     // The pages read on the server; the browser reaches no view route except these files.
     assert.equal(allowedEndpoint('GET', 'view/dispatch/members'), false);
     assert.equal(allowedEndpoint('POST', `view/dispatch/members/${ID}`), false);
+  });
+});
+
+describe('the claims helper through the BFF (section 53)', () => {
+  it('lets the claims manager change a report’s kind and pin a group’s how-to again, and nothing else under them', () => {
+    assert.equal(allowedEndpoint('PATCH', `claim-reports/${ID}/kind`), true);
+    assert.equal(allowedEndpoint('POST', `claim-reports/groups/${ID}/pin`), true);
+    assert.equal(allowedEndpoint('POST', `claim-reports/${ID}/kind`), false);
+    assert.equal(allowedEndpoint('PATCH', `claim-reports/groups/${ID}/pin`), false);
+    assert.equal(allowedEndpoint('POST', 'claim-reports/groups/not-an-id/pin'), false);
+  });
+});
+
+describe('videos in claims through the BFF (section 54)', () => {
+  it('asks for a video’s link by POST, and lets a video type through only on the video file routes', () => {
+    assert.equal(allowedEndpoint('POST', `claim-reports/${ID}/videos/${ID}/link`), true);
+    assert.equal(allowedEndpoint('POST', `claim-reports/${ID}/videos/${ID}/download-link`), true);
+    assert.equal(allowedEndpoint('POST', `claims/${ID}/files/${ID}/link`), true);
+    // A link starts a fetch from Telegram, so never a GET a page elsewhere could make.
+    assert.equal(allowedEndpoint('GET', `claim-reports/${ID}/videos/${ID}/link`), false);
+    assert.equal(allowedEndpoint('POST', `claim-reports/${ID}/videos/${ID}/other`), false);
+    assert.equal(isFileEndpoint(`claim-reports/${ID}/videos/${ID}/file`), true);
+    assert.equal(isVideoEndpoint(`claim-reports/${ID}/videos/${ID}/file`), true);
+    assert.equal(isVideoEndpoint(`claims/${ID}/files/${ID}`), true);
+    assert.equal(isVideoEndpoint(`company-documents/${ID}/file`), false);
   });
 });

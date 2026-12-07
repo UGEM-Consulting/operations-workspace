@@ -18,7 +18,7 @@ import { checkedFields } from './fields';
 import { assertSignatureEmbeds, decodeJpeg, decodePdf, decodeSignature, sha256 } from './images';
 import { currentDocuments, photoFor } from './requirements';
 import { applicantStatement, ESIGN_CONSENT } from './statements';
-export interface FileResult {body:Buffer;type:'image/jpeg'|'application/pdf';filename:string;}
+export interface FileResult {body:Buffer;type:'image/jpeg'|'application/pdf'|'video/mp4'|'video/quicktime';filename:string;}
 const PHOTO_ITEMS: Record<PhotoKind,DocumentItem> = {SELFIE:'selfiePhoto',ID_SELFIE:'idPhoto'};
 @Injectable()
 export class DocumentsService {
