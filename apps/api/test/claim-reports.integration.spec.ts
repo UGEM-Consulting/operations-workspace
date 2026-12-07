@@ -973,6 +973,34 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       .toEqual([{ contentType: 'image/jpeg', n: 20 }, { contentType: 'video/mp4', n: 1 }]);
   });
 
+  it('treats a reply to the bot’s Added to and follow-up messages like a reply to the report’s message', async () => {
+    await helperOn({ askKind: false, showStatus: true });
+    added(driverGroup);
+    post(driverGroup, { text: '/claim strap snapped (fictional)' }); await read();
+    const [report] = await db.query(`SELECT id, number FROM claim_reports`);
+    const label = `R-${String(report.number).padStart(4, '0')}`;
+    post(driverGroup, { text: 'more damage on the strap (fictional)' }, riley); await read();
+    const [question] = await db.query(`SELECT id, "botMessageId" FROM claim_questions WHERE kind = 'KEYWORD'`);
+    tap(`q:${question.id}:a0`, Number(question.botMessageId), driverGroup, riley); await read();
+    // A reply to "Added to R-…" while the report is open adds to it, with a 👍.
+    const reply = post(driverGroup, { text: 'the buckle too', reply_to_message: { message_id: Number(question.botMessageId), chat: driverGroup, from: bot } }, riley); await read();
+    expect(reactions).toContain(reply.message_id);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_messages WHERE "reportId" = $1 AND via = 'BOT_REPLY'`, [report.id]))[0].n).toBe(1);
+    // Taken into a claim: a reply there says where the report went, as a reply to theirs.
+    await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Strap (fictional)' }).expect(201);
+    sent.length = 0;
+    const late = post(driverGroup, { video: video('late'), reply_to_message: { message_id: Number(question.botMessageId), chat: driverGroup, from: bot } }, riley); await read();
+    expect(sent.map(message => [message.text, message.replyTo])).toEqual([[`${label} is already with the claims team. Reply /claim to this message to send it as a new report.`, late.message_id]]);
+    // A keyword question answered Not a claim names a possible claim, so a reply to it stays silent.
+    await db.query(`UPDATE claim_chats SET "lastQuestionAt" = NULL`);
+    post(driverGroup, { text: 'no damage after all, all good' }); await read();
+    const [other] = await db.query(`SELECT id, "botMessageId" FROM claim_questions WHERE kind = 'KEYWORD' AND answer IS NULL`);
+    tap(`q:${other.id}:x`, Number(other.botMessageId)); await read();
+    sent.length = 0;
+    post(driverGroup, { text: 'ok', reply_to_message: { message_id: Number(other.botMessageId), chat: driverGroup, from: bot } }); await read();
+    expect(sent).toHaveLength(0);
+  });
+
   it('keeps 5 videos in a report when Add to moves a possible claim’s video in', async () => {
     await helperOn({ askKind: false, askFollowUp: false, showStatus: false });
     added(driverGroup);
