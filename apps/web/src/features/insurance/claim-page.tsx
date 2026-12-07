@@ -38,7 +38,7 @@ function eventTitle(event: ClaimDetail['events'][number]) {
   if (event.event === 'REPORT_ADDED') return `${m.report ?? 'Report'} from Telegram added${typeof m.videos === 'number' && m.videos > 0 ? ` with ${m.videos} ${m.videos === 1 ? 'video' : 'videos'}` : ''}${typeof m.notKept === 'number' && m.notKept > 0 ? ` (${m.notKept} ${m.notKept === 1 ? 'file' : 'files'} couldn’t be kept)` : ''}${typeof m.later === 'number' && m.later > 0 ? `; ${m.later} ${m.later === 1 ? 'video is' : 'videos are'} still coming from Telegram` : ''}`;
   // Section 54: a video fetched after the claim was saved.
   if (event.event === 'REPORT_VIDEO') return m.kept ? `Video from ${m.report ?? 'the report'} added` : `Video from ${m.report ?? 'the report'} couldn’t be kept${m.tooLarge || m.reason === 'TOO_LARGE' ? ': too large for the bot (over 20 MB)'
-    : m.reason === 'STORAGE' ? ': file storage failed (it can still be played on the report)' : ': Telegram didn’t send it'}`;
+    : m.reason === 'NOT_VIDEO' ? ': it isn’t a video the workspace can play' : m.reason === 'STORAGE' ? ': file storage failed (it can still be played on the report)' : ': Telegram didn’t send it'}`;
   if (event.event === 'UPDATED' && Array.isArray(m.fields)) return `Details changed: ${(m.fields as string[]).length} ${(m.fields as string[]).length === 1 ? 'field' : 'fields'}`;
   return EVENT_WORDS[event.event] ?? event.event;
 }
@@ -47,10 +47,14 @@ function eventTitle(event: ClaimDetail['events'][number]) {
 export function ClaimPage({ data }: { data: ClaimDetail }) {
   const router = useRouter(), toast = useToast(), { claim } = data;
   const [editing, setEditing] = useState(false), [dialog, setDialog] = useState<'status' | 'payment' | 'charge' | 'file' | 'note' | null>(null), [error, setError] = useState('');
+  // One quick action at a time, so a double click never sends twice.
+  const [acting, setActing] = useState(false), [removing, setRemoving] = useState<Removing | null>(null);
   async function act(path: string, body: Record<string, unknown>, done: string) {
-    setError('');
+    if (acting) return;
+    setActing(true); setError('');
     try { await mutate(`claims/${claim.id}/${path}`, 'POST', { version: claim.version, ...body }); toast({ title: done }); router.refresh(); }
     catch (failure) { setError(errorMessage(failure, 'Unable to save. Reload the page and try again.')); }
+    finally { setActing(false); }
   }
   const policy = data.policies.find(item => item.id === claim.policyId);
   const options = { mcs: data.mcs, policies: data.policies };
@@ -82,21 +86,22 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
           <CardBody><ul className="divide-y divide-border">{data.evidence.map(item => { const [label, tone] = STATE_WORDS[item.state]; return <li key={item.item} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
             <span className="flex items-center gap-2">{item.state === 'NEEDED' ? <CircleDashed aria-hidden="true" className="size-4 text-muted-foreground" /> : <Check aria-hidden="true" className="size-4 text-success" />}{evidenceNames[item.item]}</span>
             <span className="flex items-center gap-2"><Badge label={item.files > 1 ? `${item.files} files` : label} tone={tone} />
-              {item.state === 'NEEDED' && <Button size="sm" variant="ghost" onClick={() => void act('evidence', { item: item.item, notNeeded: true }, 'Marked not needed')}>Not needed</Button>}
-              {item.state === 'NOT_NEEDED' && <Button size="sm" variant="ghost" onClick={() => void act('evidence', { item: item.item, notNeeded: false }, 'Needed again')}>Needed after all</Button>}</span>
+              {item.state === 'NEEDED' && <Button size="sm" variant="ghost" disabled={acting} onClick={() => void act('evidence', { item: item.item, notNeeded: true }, 'Marked not needed')}>Not needed</Button>}
+              {item.state === 'NOT_NEEDED' && <Button size="sm" variant="ghost" disabled={acting} onClick={() => void act('evidence', { item: item.item, notNeeded: false }, 'Needed again')}>Needed after all</Button>}</span>
           </li>; })}</ul></CardBody>
         </Card>
         <Card>
           <CardHeader title="Photos and files" actions={data.storageEnabled ? <Button size="sm" variant="outline" onClick={() => setDialog('file')}><Upload aria-hidden="true" className="size-4" />Add</Button> : undefined} />
           <CardBody>{data.files.length ? <ul className="divide-y divide-border">{data.files.map(file => { const url = `/api/backend/claims/${claim.id}/files/${file.id}`, photo = file.contentType === 'image/jpeg', video = file.contentType.startsWith('video/');
+            const fileName = file.name ?? (file.item ? evidenceNames[file.item] : photo ? 'Photo' : video ? 'Video' : 'File');
             return <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
               <span className="flex min-w-0 items-center gap-2">{photo ? <ImageIcon aria-hidden="true" className="size-4 shrink-0" /> : video ? <Film aria-hidden="true" className="size-4 shrink-0" /> : <FileText aria-hidden="true" className="size-4 shrink-0" />}
-                <span className="min-w-0">{file.name ?? (file.item ? evidenceNames[file.item] : photo ? 'Photo' : video ? 'Video' : 'File')}<span className="block text-[13px] text-muted-foreground">
+                <span className="min-w-0">{fileName}<span className="block text-[13px] text-muted-foreground">
                   {file.source === 'TELEGRAM' ? 'From Telegram' : `Added by ${file.by ?? 'someone'}`} · <LocalTime iso={file.createdAt} format="date" />{video && file.durationSeconds != null ? ` · ${videoLength(file.durationSeconds)}` : ''}</span></span></span>
               <span className="flex gap-1">{video ? <PhotoButton photos={[{ src: `${url}/link`, title: file.name ?? 'Video', meta: file.durationSeconds != null ? videoLength(file.durationSeconds) : undefined, alt: file.name ?? 'Claim video',
                 video: { download: `${url}/download-link`, name: file.contentType === 'video/quicktime' ? 'video.mov' : 'video.mp4' } }]} src={`${url}/link`} label={`Play ${file.name ?? 'video'}`} className="inline-flex h-8 items-center rounded-sm px-2 text-sm font-medium hover:bg-accent">Play</PhotoButton>
                 : photo ? <PhotoButton photos={[{ src: url, title: file.name ?? 'Photo', alt: file.name ?? 'Claim photo' }]} src={url} label={`View ${file.name ?? 'photo'}`} className="inline-flex h-8 items-center rounded-sm px-2 text-sm font-medium hover:bg-accent">View</PhotoButton> : <ViewDocumentButton documents={[{ url, title: file.name ?? 'Claim file' }]}>View</ViewDocumentButton>}
-                <Button size="sm" variant="ghost" aria-label="Remove file" onClick={() => void act(`files/${file.id}/remove`, {}, 'File removed')}><Trash2 aria-hidden="true" className="size-4" /></Button></span>
+                <Button size="sm" variant="ghost" aria-label={`Remove ${fileName}`} disabled={acting} onClick={() => setRemoving({ path: `files/${file.id}/remove`, what: fileName, file: true })}><Trash2 aria-hidden="true" className="size-4" /></Button></span>
             </li>; })}</ul> : <p className="text-sm text-muted-foreground">No photos or files yet.</p>}</CardBody>
         </Card>
         <Card>
@@ -112,7 +117,8 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
             <p className="text-sm font-medium">Cost to the company: {dollars(claim.companyCost)}</p>
             {!!data.payments.length && <ul className="space-y-1 text-[13px] text-muted-foreground">{data.payments.map(payment => <li key={payment.id} className="flex items-center justify-between gap-2">
               <span>{payers[payment.payer]} {dollars(payment.amount)}{payment.paidOn ? <> · {day(payment.paidOn)}</> : null}{payment.note ? ` · ${payment.note}` : ''}</span>
-              <Button size="sm" variant="ghost" aria-label="Remove payment" onClick={() => void act(`payments/${payment.id}/remove`, {}, 'Payment removed')}><Trash2 aria-hidden="true" className="size-4" /></Button></li>)}</ul>}
+              <Button size="sm" variant="ghost" aria-label={`Remove ${payers[payment.payer]} ${dollars(payment.amount)}`} disabled={acting}
+                onClick={() => setRemoving({ path: `payments/${payment.id}/remove`, what: `${payers[payment.payer]} ${dollars(payment.amount)}`, file: false })}><Trash2 aria-hidden="true" className="size-4" /></Button></li>)}</ul>}
           </CardBody>
         </Card>
         <Card>
@@ -120,7 +126,7 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
           <CardBody className="text-sm">{claim.chargeDecision === 'CHARGE' ? <p>Charge {dollars(claim.chargeAmount)}{policy?.deductible ? ` (deductible ${dollars(policy.deductible)})` : ''}</p>
             : <p>{chargeDecisions[claim.chargeDecision]}{claim.chargeReason ? ` · ${claim.chargeReason}` : ''}</p>}</CardBody>
         </Card>
-        <LinkCard data={data} act={act} />
+        <LinkCard data={data} act={act} acting={acting} />
       </div>
     </div>
     {dialog === 'status' && <StatusDialog data={data} onClose={() => setDialog(null)} />}
@@ -128,11 +134,12 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
     {dialog === 'charge' && <ChargeDialog data={data} deductible={policy?.deductible ?? null} onClose={() => setDialog(null)} />}
     {dialog === 'file' && <FileDialog data={data} onClose={() => setDialog(null)} />}
     {dialog === 'note' && <NoteDialog data={data} onClose={() => setDialog(null)} />}
+    {removing && <RemoveDialog data={data} removing={removing} onClose={() => setRemoving(null)} />}
   </div>;
 }
 
 /** The typed driver and truck, and the records Safety added that match them, offered for linking (ClaimLinkScreen). */
-function LinkCard({ data, act }: { data: ClaimDetail; act: (path: string, body: Record<string, unknown>, done: string) => Promise<void> }) {
+function LinkCard({ data, act, acting }: { data: ClaimDetail; act: (path: string, body: Record<string, unknown>, done: string) => Promise<void>; acting: boolean }) {
   const { claim, suggestions } = data, same = suggestions.sameName;
   // Their other claims and Telegram groups typed with the same name, linked in the same step.
   const others = same ? [same.claims ? `${same.claims} other ${same.claims === 1 ? 'claim' : 'claims'}` : '', same.groups ? `their Telegram ${same.groups === 1 ? 'group' : 'groups'}` : ''].filter(Boolean).join(' and ') : '';
@@ -143,9 +150,9 @@ function LinkCard({ data, act }: { data: ClaimDetail; act: (path: string, body: 
         { label: 'Truck', value: claim.linkedUnit ? `${claim.linkedUnit} (linked)` : claim.truckNumber ? `${claim.truckNumber} (typed)` : null, emptyLabel: 'Not recorded' }]} />
       {!claim.driverId && suggestions.drivers.map(driver => <div key={driver.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2.5">
         <span>Safety has {driver.name}{others ? <span className="block text-[13px] text-muted-foreground">Also links {others}</span> : null}</span>
-        <Button size="sm" variant="outline" onClick={() => void act('link', { driverId: driver.id, ...(others ? { everywhere: true } : {}) }, 'Driver linked')}><Link2 aria-hidden="true" className="size-4" />Link</Button></div>)}
+        <Button size="sm" variant="outline" disabled={acting} onClick={() => void act('link', { driverId: driver.id, ...(others ? { everywhere: true } : {}) }, 'Driver linked')}><Link2 aria-hidden="true" className="size-4" />Link</Button></div>)}
       {!claim.unitId && suggestions.units.map(unit => <div key={unit.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2.5">
-        <span>Safety has unit {unit.number}</span><Button size="sm" variant="outline" onClick={() => void act('link', { unitId: unit.id }, 'Truck linked')}><Link2 aria-hidden="true" className="size-4" />Link</Button></div>)}
+        <span>Safety has unit {unit.number}</span><Button size="sm" variant="outline" disabled={acting} onClick={() => void act('link', { unitId: unit.id }, 'Truck linked')}><Link2 aria-hidden="true" className="size-4" />Link</Button></div>)}
     </CardBody>
   </Card>;
 }
@@ -161,6 +168,18 @@ function useClaimAction(data: ClaimDetail, onClose: () => void) {
     finally { setPending(false); }
   }
   return { pending, error, setError, run };
+}
+
+interface Removing { path: string; what: string; file: boolean }
+/** Asks before a file or a payment comes off the claim; the timeline keeps that it was there. */
+function RemoveDialog({ data, removing, onClose }: { data: ClaimDetail; removing: Removing; onClose: () => void }) {
+  const { pending, error, run } = useClaimAction(data, onClose);
+  return <Dialog open onClose={onClose} busy={pending} tone="danger" size="sm" title={removing.file ? 'Remove this file?' : 'Remove this payment?'}
+    description={removing.file ? `${removing.what} comes off ${data.claim.numberLabel} and no longer opens. The timeline keeps that it was there.`
+      : `${removing.what} comes off ${data.claim.numberLabel}. The timeline keeps that it was recorded.`}
+    actions={<Button variant="destructive" disabled={pending} onClick={() => void run(removing.path, {}, removing.file ? 'File removed' : 'Payment removed')}>{pending ? 'Removing…' : 'Remove'}</Button>}>
+    <Notice message={error} error /><PendingHint pending={pending} />
+  </Dialog>;
 }
 
 function StatusDialog({ data, onClose }: { data: ClaimDetail; onClose: () => void }) {

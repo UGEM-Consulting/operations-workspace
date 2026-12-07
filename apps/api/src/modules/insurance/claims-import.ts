@@ -142,10 +142,15 @@ export class ClaimsImportService {
    to_char("occurredOn", 'YYYY-MM-DD') AS "occurredOn" FROM claims WHERE "chargeDecision" = 'UNDECIDED' AND status <> 'DISMISSED' AND "driverName" IS NOT NULL`);
   // Charges recorded from a sheet before (the driver on the claim, the amount and the charge's date), so the same list added again records nothing.
   const recorded: { number: number; driverName: string | null; amount: string | null; date: string | null; source: string | null; row: string | null }[] = await q.query(`SELECT c.number, c."driverName", e.metadata->>'amount' AS amount,
-   e.metadata->>'date' AS date, e.metadata->>'source' AS source, e.metadata->>'row' AS row FROM claim_events e JOIN claims c ON c.id = e."claimId" WHERE e.event = 'CHARGE' AND e.metadata->>'fromSheet' = 'true' AND c."chargeDecision" = 'CHARGE'`);
+   e.metadata->>'date' AS date, e.metadata->>'source' AS source, e.metadata->>'row' AS row FROM claim_events e JOIN claims c ON c.id = e."claimId" WHERE e.event = 'CHARGE' AND e.metadata->>'fromSheet' = 'true'`);
   const usedBefore = new Set<number>();
   const taken = new Set<string>(), words = (value: string) => value.toLowerCase().split(/\s+/).filter(Boolean);
-  const sameDriver = (typed: string, onClaim: string) => { const a = words(typed), b = words(onClaim); return a.length > 0 && b.length > 0 && (a.every((word, i) => b[i] === word) || b.every((word, i) => a[i] === word)); };
+  // The same name, ignoring capitals and spaces; overlaps is only for saying which claims are near (one name the start of the other).
+  const sameName = (typed: string, onClaim: string) => { const a = words(typed).join(' '); return a.length > 0 && a === words(onClaim).join(' '); };
+  const overlaps = (typed: string, onClaim: string) => { const a = words(typed), b = words(onClaim); return a.length > 0 && b.length > 0 && (a.every((word, i) => b[i] === word) || b.every((word, i) => a[i] === word)); };
+  // A truck typed "#112" on a claim is truck 112, as the sheet's is.
+  const truckKey = (value: string) => value.trim().replace(/^#\s*/, '').toLowerCase();
+  const today = usDay('latest');
   return input.map(row => {
    const problems: string[] = [];
    if (Object.values(row).some(value => typeof value === 'string' && looksLikeSsn(value))) problems.push('A cell looks like an SSN. Take it out of the spreadsheet.');
@@ -156,17 +161,22 @@ export class ClaimsImportService {
    if (!driverName) problems.push('No driver.');
    if (amount === 'BAD' || amount === null || amount === 0) problems.push('The amount can’t be read.');
    if (date === 'BAD') problems.push('The date can’t be read.');
+   else if (date && date > today) problems.push('The date is in the future.');
    for (const [label, value, max] of [['The driver', row.driver, 160], ['The truck', truckNumber, 40], ['The amount', row.amount, 40], ['The date', row.date, 40], ['The note', row.note, 2000]] as const)
     if (value && value.trim().length > max) problems.push(`${label} is longer than ${max.toLocaleString('en-US')} characters.`);
    const day = typeof date === 'string' && date !== 'BAD' ? date : null;
-   const earlier = leftOut || problems.length ? undefined : recorded.find((charge, at) => !usedBefore.has(at) && charge.driverName && sameDriver(driverName!, charge.driverName)
+   const earlier = leftOut || problems.length ? undefined : recorded.find((charge, at) => !usedBefore.has(at) && charge.driverName && sameName(driverName!, charge.driverName)
     && Number(charge.amount) === amount && (day ? charge.date === day : !charge.date && !!source && charge.source === source.slice(0, 120) && Number(charge.row) === row.row));
    if (earlier) { usedBefore.add(recorded.indexOf(earlier)); return { row: row.row, driverName, truckNumber, amount: amount as number, date: day, note: row.note?.trim().slice(0, 300) || null,
     claimId: null, claimNumber: null, already: claimNumber(earlier.number), leftOut, problems }; }
-   const match = leftOut || problems.length ? undefined : claims
-    .filter(claim => !taken.has(claim.id) && sameDriver(driverName!, claim.driverName!) && (!truckNumber || !claim.truckNumber || claim.truckNumber.toLowerCase() === truckNumber.toLowerCase())
-     && (!day || !claim.occurredOn || claim.occurredOn <= day))
-    .sort((a, b) => (b.occurredOn ?? '').localeCompare(a.occurredOn ?? ''))[0];
+   const fits = (claim: typeof claims[number]) => (!truckNumber || !claim.truckNumber || truckKey(claim.truckNumber) === truckKey(truckNumber)) && (!day || !claim.occurredOn || claim.occurredOn <= day);
+   // One firm rule (the claims review, Dec 7, 2026): a charge goes only to a claim whose driver is the same name, ignoring capitals
+   // and spaces. Anything else ("Sam" against Sam Jones and Sam Lee, or "Sam Jones" against a claim that says only "Sam") is
+   // a problem on the row for a person to settle; whose money it is is never guessed.
+   const named = leftOut || problems.length ? [] : claims.filter(claim => sameName(driverName!, claim.driverName!) && fits(claim));
+   const near = !leftOut && !problems.length && !named.length ? [...new Set(claims.filter(claim => fits(claim) && overlaps(driverName!, claim.driverName!)).map(claim => claim.driverName!.trim().replace(/\s+/g, ' ')))].sort((x, y) => x.localeCompare(y)) : [];
+   if (near.length) problems.push(`No claim names the driver exactly “${driverName}”. Claims name ${near.map(name => `“${name}”`).join(', ')}: write the name as it is on the claim, or correct the claim.`);
+   const match = problems.length ? undefined : named.filter(claim => !taken.has(claim.id)).sort((x, y) => (y.occurredOn ?? '').localeCompare(x.occurredOn ?? ''))[0];
    if (!leftOut && !problems.length && !match) problems.push('No undecided claim of this driver to charge.');
    if (match) taken.add(match.id);
    return { row: row.row, driverName, truckNumber, amount: typeof amount === 'number' ? amount : null, date: day, note: row.note?.trim().slice(0, 300) || null,

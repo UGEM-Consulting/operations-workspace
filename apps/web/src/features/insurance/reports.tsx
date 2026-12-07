@@ -75,13 +75,13 @@ export function ReportsView({ data, tab, openClaims }: { data: ReportList; tab: 
   async function refresh() {
     if (pending) return;
     setPending(true); setError('');
-    try { await mutate('claim-reports/refresh', 'POST', {}); toast({ title: 'Read new messages' }); router.refresh(); }
+    try { await mutate('claim-reports/refresh', 'POST', {}); toast({ title: 'Checked Telegram' }); router.refresh(); }
     catch (failure) { setError(errorMessage(failure, 'Telegram couldn’t be reached. Try again in a minute.')); }
     finally { setPending(false); }
   }
   return <div className="space-y-6">
     <PageHeader title="From Telegram" description="Reports from truck and team groups. The bot reads the groups turned on for claims; anything that isn’t a report is never kept."
-      action={<div className="flex flex-wrap gap-2">{data.telegramEnabled && <Button variant="outline" onClick={() => void refresh()} disabled={pending}><RefreshCw aria-hidden="true" className="size-4" />Check now</Button>}
+      action={<div className="flex flex-wrap gap-2">{data.telegramEnabled && <Button variant="outline" onClick={() => void refresh()} disabled={pending}><RefreshCw aria-hidden="true" className="size-4" />{pending ? 'Checking…' : 'Check now'}</Button>}
         <Button asChild variant="outline"><Link href="/insurance/claims/reports/groups"><Settings aria-hidden="true" className="size-4" />Groups and keywords</Link></Button></div>} />
     {!data.telegramEnabled && <Alert tone="warning" title="Telegram isn’t set up"><p>The bot isn’t connected in this workspace, so no reports come in.</p></Alert>}
     <Notice message={error} error />
@@ -115,7 +115,7 @@ function ReportCard({ report, onAdd, onDismiss, onKind }: { report: ClaimReport;
           className="inline-flex size-16 items-center justify-center rounded-md border border-border bg-muted"><ImageIcon aria-hidden="true" className="size-5 text-muted-foreground" /></PhotoButton>)}
         {notKept.map(video => <span key={video.id} title="Not kept" className="inline-flex size-16 items-center justify-center rounded-md border border-dashed border-border text-muted-foreground"><VideoOff aria-hidden="true" className="size-5" /><span className="sr-only">A video not kept</span></span>)}</div>}
       {!!notKept.length && <Alert tone="warning" title={`${notKept.length} ${notKept.length === 1 ? 'video wasn’t' : 'videos weren’t'} kept`}><ul className="space-y-0.5">{notKept.map(video => <li key={video.id}>
-        {video.name ?? 'A video'}{video.byteSize != null ? `, ${megabytes(video.byteSize)}` : ''}{video.senderName ? `, from ${video.senderName}` : ''}{video.sentAt ? <> at <LocalTime iso={video.sentAt} /></> : null}: {video.notKept === 'TOO_LARGE' ? 'too large for the bot to keep (over 20 MB). Ask in the group for a shorter one if you need it.' : video.notKept === 'TOO_MANY' ? 'the report already had 5 videos.' : 'Telegram didn’t send it, after several tries.'}</li>)}</ul></Alert>}
+        {video.name ?? 'A video'}{video.byteSize != null ? `, ${megabytes(video.byteSize)}` : ''}{video.senderName ? `, from ${video.senderName}` : ''}{video.sentAt ? <> at <LocalTime iso={video.sentAt} /></> : null}: {video.notKept === 'TOO_LARGE' ? 'too large for the bot to keep (over 20 MB). Ask in the group for a shorter one if you need it.' : video.notKept === 'TOO_MANY' ? 'the report already had 5 videos.' : 'it isn’t a video the workspace can play, or Telegram didn’t send it after several tries.'}</li>)}</ul></Alert>}
       {!!report.pdfs?.length && <div className="flex flex-wrap gap-2">{report.pdfs.map((pdf, index, all) => <ViewDocumentButton key={pdf.id} index={index} variant="outline" label={`View ${pdf.name ?? 'PDF'}`}
         documents={all.map((other, at) => ({ url: `/api/backend/claim-reports/${report.id}/photos/${other.id}`, title: other.name ?? `PDF ${at + 1} of ${report.numberLabel}`, fallbackName: 'report.pdf' }))}>{pdf.name ?? `PDF ${index + 1}`}</ViewDocumentButton>)}</div>}
       {group53 && <p className="text-[13px] text-muted-foreground">In the group: {group53}</p>}
@@ -242,7 +242,7 @@ export function GroupsView({ data }: { data: ClaimGroups }) {
           { key: 'who', label: 'Driver and truck', cell: chat => chat.purpose === 'DRIVER' ? <>{chat.driverName}<span className="block text-[13px] text-muted-foreground">{[chat.truckNumber ? `Truck ${chat.truckNumber}` : null, chat.mc, chat.confirmedAt ? null : 'from the group name, not confirmed'].filter(Boolean).join(' · ')}</span></>
             : chat.purpose === 'OTHER' ? <span className="text-muted-foreground">Not a driver’s group</span> : <span className="text-muted-foreground">—</span> },
           { key: 'on', label: 'Claim reports', cell: chat => chat.enabled ? <Badge label="On" tone="success" /> : <Badge label="Off" /> },
-          ...(helper ? [{ key: 'pin', label: 'Pinned message', cell: (chat: ClaimGroups['chats'][number]) => !chat.enabled || chat.leftAt ? <span className="text-muted-foreground">—</span>
+          ...(helper?.pinOn ? [{ key: 'pin', label: 'Pinned message', cell: (chat: ClaimGroups['chats'][number]) => !chat.enabled || chat.leftAt ? <span className="text-muted-foreground">—</span>
             : <div className="flex flex-wrap items-center gap-2">{chat.pinState === 'PINNED' ? <Badge label="Pinned" tone="success" /> : chat.pinState === 'POSTED' ? <Badge label="Posted, not pinned" tone="warning" /> : <Badge label="Not posted" />}
               {chat.pinState !== 'PINNED' && <Button size="sm" variant="outline" disabled={!!pinning} onClick={() => void pinAgain(chat.id)}>{pinning === chat.id ? 'Pinning…' : 'Pin again'}</Button>}</div> }] : []),
           { key: 'actions', label: 'Actions', srOnly: true, align: 'right', cell: chat => <Button size="sm" variant={chat.enabled && chat.purpose === 'DRIVER' && !chat.confirmedAt ? 'default' : 'outline'} onClick={() => setEditing(chat)}>

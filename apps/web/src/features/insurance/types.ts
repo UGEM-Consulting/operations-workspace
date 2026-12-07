@@ -79,4 +79,10 @@ export interface ChargeList {
 /** The Claims list's filters with nothing chosen. Here, not in a 'use client' module, so the server page can read it. */
 export const CLAIM_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '' };
 export const claimLabel = (number: number) => `C-${String(number).padStart(4, '0')}`;
+/** An amount typed in a form: null when empty (no amount), NaN when it isn't a number ("12k"), so the form can say so. */
+export function readAmount(typed: string): number | null {
+  const value = typed.replace(/[$,\s]/g, '');
+  if (!value) return null;
+  return /^\d+(\.\d+)?$|^\.\d+$/.test(value) ? Number(value) : NaN;
+}
 export const dollars = (value: number | null | undefined) => value === null || value === undefined ? '—' : `$${value.toLocaleString('en-US', { minimumFractionDigits: value % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;

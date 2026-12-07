@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { apiRequest, requirePage } from '@/lib/auth';
-import { readResponse } from '@/lib/api-schemas';
+import { mcDocumentsSchema, readResponse } from '@/lib/api-schemas';
 import { McDocumentsView } from '@/features/insurance/company-docs';
 import type { McDocumentsDetail } from '@/features/insurance/types';
 export const metadata = { title: 'Company documents' };
@@ -12,5 +12,5 @@ export default async function McDocumentsPage({ params }: { params: Promise<{ mc
   const response = await apiRequest(`company-documents/mcs/${mcId}`);
   if (response.status === 404) notFound();
   if (!response.ok) throw new Error('Unable to load the MC’s documents');
-  return <McDocumentsView data={await readResponse<McDocumentsDetail>(response, 'company documents')} base="/insurance/company-documents" />;
+  return <McDocumentsView data={await readResponse<McDocumentsDetail>(response, 'company documents', mcDocumentsSchema)} base="/insurance/company-documents" />;
 }

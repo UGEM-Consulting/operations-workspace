@@ -19,14 +19,46 @@ import { PageCrumb } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { ViewDocumentButton } from '@/features/documents/document-modal';
 import { imageForUpload, PhotoError } from '@/features/onboarding/photo';
-import { errorMessage, mutate } from '@/lib/client-api';
+import { downloadBlob } from '@/features/documents/pdf';
+import { errorMessage, mutate, responseError } from '@/lib/client-api';
 import { fileToBase64, MAX_PDF_BYTES } from '@/lib/files';
-import { documentNames, documentStates, type CompanyDocsList, type McDocument, type McDocumentKind, type McDocumentsDetail, type McDocumentSlot } from './types';
+import { documentNames, documentStates, readable, type CompanyDocsList, type McDocument, type McDocumentKind, type McDocumentsDetail, type McDocumentSlot } from './types';
 
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 const fileUrl = (id: string) => `/api/backend/company-documents/${id}/file`;
-const downloadUrl = (id: string) => `/api/backend/company-documents/${id}/download`;
-const packetUrl = (mcId: string) => `/api/backend/company-documents/mcs/${mcId}/packet`;
+const downloadPath = (id: string) => `company-documents/${id}/download`;
+const packetPath = (mcId: string) => `company-documents/mcs/${mcId}/packet`;
+
+/** The name the API gives the file (Content-Disposition), else the fallback. */
+function fileName(response: Response, fallback: string) {
+  const header = response.headers.get('content-disposition') ?? '';
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(header)?.[1], plain = /filename="?([^";]+)"?/i.exec(header)?.[1];
+  try { return star ? decodeURIComponent(star) : plain ?? fallback; } catch { return plain ?? fallback; }
+}
+/**
+ * Download and Carrier packet. The file is fetched first and saved only when it is a PDF, so a refusal (too many downloads,
+ * a document replaced meanwhile) shows as a message instead of being saved as the document.
+ */
+function DownloadButton({ path, name, size, variant, children }: { path: string; name: string; size?: 'sm'; variant?: 'ghost' | 'outline'; children: React.ReactNode }) {
+  const toast = useToast();
+  const [pending, setPending] = useState(false);
+  async function download() {
+    if (pending) return;
+    setPending(true);
+    try {
+      const response = await fetch(`/api/backend/${path}`, { credentials: 'same-origin' });
+      const type = response.headers.get('content-type') ?? '';
+      if (!response.ok) {
+        const json = type.includes('application/json');
+        throw responseError(path, response.status, json ? await response.json().catch(() => null) : null, json);
+      }
+      if (!type.includes('application/pdf')) throw new Error('not a PDF');
+      downloadBlob(await response.blob(), fileName(response, name));
+    } catch (failure) { toast({ tone: 'danger', title: 'Not downloaded', description: errorMessage(failure, 'The file couldn’t be downloaded. Try again.') }); }
+    finally { setPending(false); }
+  }
+  return <Button type="button" size={size} variant={variant} disabled={pending} onClick={() => void download()}>{children}{pending ? <span className="sr-only"> (preparing)</span> : null}</Button>;
+}
 function StateBadge({ slot }: { slot: McDocumentSlot }) {
   const [label, tone] = documentStates[slot.state];
   return <Badge label={label} tone={tone} />;
@@ -55,8 +87,11 @@ export function CompanyDocsListView({ data, base }: { data: CompanyDocsList; bas
       <Table caption="Company documents by MC" rows={data.items} rowKey={mc => mc.id} columns={[
         { key: 'mc', label: 'MC', primary: true, cell: mc => <Link href={`${base}/${mc.id}`} className="font-medium hover:underline">{mc.name}{mc.mcNumber ? <span className="block text-[13px] font-normal text-muted-foreground">MC {mc.mcNumber}</span> : null}</Link> },
         ...kinds.map(kind => ({ key: kind, label: documentNames[kind], cell: (mc: CompanyDocsList['items'][number]) => <StateBadge slot={mc.documents.find(slot => slot.kind === kind)!} /> })),
-        { key: 'packet', label: 'Carrier packet', srOnly: true, align: 'right' as const, cell: mc => mc.documents.some(slot => slot.current)
-          ? <Button asChild size="sm" variant="outline"><a href={packetUrl(mc.id)} download><FileDown aria-hidden="true" className="size-4" />Packet</a></Button> : null },
+        { key: 'packet', label: 'Carrier packet', srOnly: true, align: 'right' as const, cell: mc => { const warning = packetWarning(mc.documents);
+          return mc.documents.some(slot => slot.current) ? <>
+            <DownloadButton path={packetPath(mc.id)} name={`${mc.name} carrier packet.pdf`} size="sm" variant="outline"><FileDown aria-hidden="true" className="size-4" />Packet</DownloadButton>
+            {/* What the packet would leave out or send expired, as the MC's page says it. */}
+            {warning && <span className="block text-[13px] text-warning">{warning}</span>}</> : null; } },
       ]} empty={<EmptyState compact title="No MCs yet" description="MCs come from Lists › MCs." />} />
     </Card>
   </div>;
@@ -70,7 +105,8 @@ export function McDocumentsView({ data, base }: { data: McDocumentsDetail; base:
   return <div className="space-y-6">
     <PageCrumb label={data.mc.name} />
     <PageHeader title={data.mc.name} meta={[data.mc.mcNumber ? `MC ${data.mc.mcNumber}` : 'No MC number', data.mc.dotNumber ? `DOT ${data.mc.dotNumber}` : null].filter(Boolean)}
-      action={any ? <Button asChild><a href={packetUrl(data.mc.id)} download><Download aria-hidden="true" className="size-4" />Download carrier packet</a></Button> : undefined} />
+      action={any ? <DownloadButton path={packetPath(data.mc.id)} name={`${data.mc.name} carrier packet.pdf`}><Download aria-hidden="true" className="size-4" />Download carrier packet</DownloadButton> : undefined} />
+    {data.canChange && !data.storageEnabled && <Alert tone="info"><p>Uploads aren’t available here: file storage isn’t set up.</p></Alert>}
     {any && warning && <Alert tone="warning" title="The packet will leave something out"><p>{warning}. Download it anyway, or add what’s missing first.</p></Alert>}
     <div className="grid gap-4 lg:grid-cols-2">
       {data.documents.map(slot => <Card key={slot.kind}>
@@ -78,16 +114,16 @@ export function McDocumentsView({ data, base }: { data: McDocumentsDetail; base:
         <CardBody className="space-y-3">
           {slot.current ? <div className="space-y-1 text-sm">
             <p>{details(slot.current)}</p>
-            <p className="text-[13px] text-muted-foreground">Added {day(slot.current.createdAt.slice(0, 10))}{slot.current.uploadedBy ? ` by ${slot.current.uploadedBy}` : ''}</p>
+            <p className="text-[13px] text-muted-foreground">Added <LocalTime iso={slot.current.createdAt} format="date" />{slot.current.uploadedBy ? ` by ${slot.current.uploadedBy}` : ''}</p>
           </div> : <p className="text-sm text-muted-foreground">Not on file yet.</p>}
           <div className="flex flex-wrap gap-2">
             {slot.current && <ViewDocumentButton variant="outline" documents={[{ url: fileUrl(slot.current.id), title: `${documentNames[slot.kind]} · ${data.mc.name}` }]}>View</ViewDocumentButton>}
-            {slot.current && <Button asChild size="sm" variant="ghost"><a href={downloadUrl(slot.current.id)} download><Download aria-hidden="true" className="size-4" />Download</a></Button>}
+            {slot.current && <DownloadButton path={downloadPath(slot.current.id)} name={`${documentNames[slot.kind]} ${data.mc.name}.pdf`} size="sm" variant="ghost"><Download aria-hidden="true" className="size-4" />Download</DownloadButton>}
             {canUpload && <Button size="sm" variant={slot.current ? 'ghost' : 'default'} onClick={() => setUploading(slot.kind)}><Upload aria-hidden="true" className="size-4" />{slot.current ? 'Replace' : 'Upload'}</Button>}
           </div>
           {!!slot.earlier?.length && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">Earlier versions ({slot.earlier.length})</summary>
             <ul className="mt-2 space-y-1">{slot.earlier.map(doc => <li key={doc.id} className="flex flex-wrap items-center gap-2">
-              <span>{details(doc)} · replaced {day(doc.replacedAt!.slice(0, 10))}</span>
+              <span>{details(doc)} · replaced {doc.replacedAt ? <LocalTime iso={doc.replacedAt} format="date" /> : null}</span>
               <ViewDocumentButton size="sm" documents={[{ url: fileUrl(doc.id), title: `${documentNames[slot.kind]} (earlier) · ${data.mc.name}` }]}>View</ViewDocumentButton>
             </li>)}</ul></details>}
         </CardBody>
@@ -107,6 +143,7 @@ function historyTitle(row: McDocumentsDetail['history'][number]) {
   if (row.event === 'UPLOADED') return `${kind} ${row.metadata.replaced ? 'replaced' : 'added'}`;
   if (row.event === 'VIEWED') return `${kind} opened`;
   if (row.event === 'DOWNLOADED') return `${kind} downloaded`;
+  if (row.event !== 'PACKET_DOWNLOADED') return readable(row.event);
   const missing = Array.isArray(row.metadata.missing) && row.metadata.missing.length ? ` without ${(row.metadata.missing as McDocumentKind[]).map(item => documentNames[item]).join(', ')}` : '';
   return `Carrier packet downloaded${missing}`;
 }

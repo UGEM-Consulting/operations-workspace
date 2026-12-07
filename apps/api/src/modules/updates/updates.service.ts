@@ -234,7 +234,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
        // turned on by itself gets the pinned how-to (section 53).
        const member = update.my_chat_member;
        if (member && (member.chat.type === 'group' || member.chat.type === 'supergroup')) {
-        const pin = await chatMembership(em, member.chat, ['left', 'kicked'].includes(member.new_chat_member?.status ?? ''));
+        const pin = await chatMembership(em, member.chat, ['left', 'kicked'].includes(member.new_chat_member?.status ?? ''), member.new_chat_member?.status === 'administrator');
         if (pin.length) work.push({ chatId: String(member.chat.id), work: pin });
        }
        // A tap on one of the claims bot's buttons (section 53).
@@ -280,9 +280,10 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   // questions nobody answered close. They run after the check answers (a connect or link check, or Check now, never waits for
   // them), one check's work after the last one's, so a group sees them in order. Never fails the check.
   if (this.telegram.enabled) this.botWork = this.botWork.then(async () => {
+   const edited = new Set<string>();
    for (const item of groupWork) {
     if (item.tap) await this.telegram.answerTap(item.tap.id, item.tap.answer ?? undefined).catch(() => undefined);
-    if (item.work.length) await this.bot.run(item.chatId, item.threadId, item.work);
+    if (item.work.length) await this.bot.run(item.chatId, item.threadId, item.work, edited);
    }
    await this.bot.expire();
   }).catch(() => undefined);

@@ -19,6 +19,8 @@ export interface TelegramMessage {
  document?: { file_id: string; file_unique_id: string; mime_type?: string; file_name?: string; file_size?: number };
  /** A video, and a round video message (section 54); a video sent as a file is a document of a video type. */
  video?: TelegramVideo; video_note?: TelegramVideo;
+ /** A GIF: Telegram also fills document with an MP4 of it. Never kept as a video. */
+ animation?: TelegramVideo;
  reply_to_message?: Omit<TelegramMessage, 'reply_to_message'>;
  /** A service message: someone pinned a message (section 53 notices the bot's own pin). */
  pinned_message?: { message_id?: number };

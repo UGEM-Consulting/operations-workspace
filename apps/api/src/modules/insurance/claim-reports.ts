@@ -40,6 +40,8 @@ const FROM_TELEGRAM = new WeakSet<object>();
 type KeptVideo = { id: string; fileId: string; contentType: StoredType; notKept: string | null; keptAt: Date | null };
 /** Telegram says a video is larger than a bot may fetch: the only failure that marks a video too large. */
 class VideoTooLarge extends BadRequestException { constructor() { super('This video is too large for the bot to keep (over 20 MB).'); } }
+/** What Telegram sent isn't an MP4 or MOV file: it never will be, so the claim video job doesn't try it again. */
+class NotAVideo extends BadRequestException { constructor() { super('This file isn’t a video the workspace can play.'); } }
 const videoName = (contentType: string) => contentType === 'video/quicktime' ? 'video.mov' : 'video.mp4';
 export class NotAClaimDto {
  @IsInt() @Min(1) version!: number;
@@ -195,7 +197,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   for (const until = Date.now() + (waitMs ?? 0); ;) {
    const video = await read();
    if (!video) throw new NotFoundException();
-   if (video.notKept) throw video.notKept === 'TOO_LARGE' ? new VideoTooLarge() : new ConflictException(video.notKept === 'TOO_MANY' ? 'This report already has 5 videos kept; this one wasn’t.' : 'Telegram wouldn’t send this video.');
+   if (video.notKept) throw video.notKept === 'TOO_LARGE' ? new VideoTooLarge() : new ConflictException(video.notKept === 'TOO_MANY' ? 'This report already has 5 videos kept; this one wasn’t.' : 'This video couldn’t be kept: it isn’t a video the workspace can play, or Telegram wouldn’t send it.');
    if (!this.storage.enabled) throw new ServiceUnavailableException('Videos can’t be kept here: file storage isn’t set up.');
    if (video.keptAt) return video;
    const [lease] = await updatedRows(this.db, `UPDATE claim_report_photos SET "fetchingAt" = now() WHERE id = $1 AND "keptAt" IS NULL AND "notKept" IS NULL
@@ -226,7 +228,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    return video;
   } catch (error) {
    // Only Telegram saying it's over its limit marks it too large; a passing failure, or one it won't send, can be tried again.
-   await this.db.query(`UPDATE claim_report_photos SET "fetchingAt" = NULL${error instanceof VideoTooLarge ? `, "notKept" = 'TOO_LARGE'` : ''} WHERE id = $1 AND "keptAt" IS NULL`, [video.id]);
+   await this.db.query(`UPDATE claim_report_photos SET "fetchingAt" = NULL${error instanceof VideoTooLarge ? `, "notKept" = 'TOO_LARGE'` : error instanceof NotAVideo ? `, "notKept" = 'FAILED'` : ''} WHERE id = $1 AND "keptAt" IS NULL`, [video.id]);
    throw error;
   }
  }
@@ -244,7 +246,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
      throw error;
     });
     // An MP4 or MOV file is a list of boxes; the first one's type is four printable letters (ftyp, moov, wide, free...).
-    if (!/^[a-z0-9 ]{4}$/i.test(body.subarray(4, 8).toString('latin1'))) throw new BadRequestException('Not a video.');
+    if (!/^[a-z0-9 ]{4}$/i.test(body.subarray(4, 8).toString('latin1'))) throw new NotAVideo();
     return body;
    }
    // A PDF must fit through the BFF (about 4.5 MB) to be opened; a larger one isn't fetched and counts as not kept.
@@ -255,7 +257,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   }
   catch (error) {
    // Telegram won't send it (too big, size unknown, or gone): no point trying again.
-   if (error instanceof VideoTooLarge) throw error;
+   if (error instanceof VideoTooLarge || error instanceof NotAVideo) throw error;
    if (error instanceof BadRequestException || (error instanceof TelegramError && ['TOO_LARGE', 'REJECTED', 'FORBIDDEN'].includes(error.code))) throw new BadRequestException('Telegram won’t send this file: it’s too large, unreadable or no longer there.');
    if (error instanceof TelegramError) throw new ServiceUnavailableException('The file couldn’t be fetched from Telegram. Try again in a minute.');
    throw error;
@@ -296,6 +298,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    await em.query(`UPDATE claim_report_photos SET "claimFileId" = $2 WHERE id = $1`, [photo.sourceId, photo.id]);
   }
   const [{ total }] = await em.query(`SELECT count(*)::int AS total FROM claim_report_photos WHERE "reportId" = $1`, [reportId]);
+  await em.query(`UPDATE claim_report_photos SET "fetchTries" = ${VIDEO_TRIES} WHERE "reportId" = $1 AND "contentType" LIKE 'video/%' AND "notKept" IS NOT NULL`, [reportId]);
   // Videos not copied now (not played yet, or kept while this claim was being saved) are the claim video job's (sweepClaimVideos).
   const [{ later }] = this.storage.enabled ? await em.query(`SELECT count(*)::int AS later FROM claim_report_photos WHERE "reportId" = $1 AND "contentType" LIKE 'video/%' AND "notKept" IS NULL AND "claimFileId" IS NULL`, [reportId]) : [{ later: 0 }];
   const videos = photos.filter(photo => photo.contentType.startsWith('video/')).length;
@@ -355,6 +358,17 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   const rows: { id: string; reportId: string; claimId: string; number: number; decidedBy: string | null; durationSeconds: number | null; fetchTries: number }[] = await this.db.query(`SELECT p.id, p."reportId", r."claimId", r.number, r."decidedBy", p."durationSeconds", p."fetchTries"
    FROM claim_report_photos p JOIN claim_reports r ON r.id = p."reportId" WHERE p."contentType" LIKE 'video/%' AND p."notKept" IS NULL AND p."claimFileId" IS NULL
    AND p."fetchTries" < ${VIDEO_TRIES} AND r."claimId" IS NOT NULL AND r.status IN ('CLAIMED','ADDED') ORDER BY p."createdAt" LIMIT 10`);
+  // Videos found not kept after the claim took the report (someone played them meanwhile): the claim's timeline says so, once.
+  const noted: { id: string; claimId: string; number: number; decidedBy: string | null; notKept: string }[] = await this.db.query(`SELECT p.id, r."claimId", r.number, r."decidedBy", p."notKept"
+   FROM claim_report_photos p JOIN claim_reports r ON r.id = p."reportId" WHERE p."contentType" LIKE 'video/%' AND p."notKept" IN ('TOO_LARGE', 'FAILED') AND p."claimFileId" IS NULL
+   AND p."fetchTries" < ${VIDEO_TRIES} AND r."claimId" IS NOT NULL AND r.status IN ('CLAIMED','ADDED') LIMIT 10`);
+  for (const row of noted) {
+   await this.db.transaction(async em => {
+    const [claimed] = await updatedRows(em, `UPDATE claim_report_photos SET "fetchTries" = ${VIDEO_TRIES} WHERE id = $1 AND "fetchTries" < ${VIDEO_TRIES} RETURNING id`, [row.id]);
+    if (claimed) await claimEvent(em, row.decidedBy ? { id: row.decidedBy } : null, row.claimId, 'REPORT_VIDEO', null,
+     { report: reportNumber(row.number), kept: false, tooLarge: row.notKept === 'TOO_LARGE', reason: row.notKept === 'TOO_LARGE' ? 'TOO_LARGE' : 'NOT_VIDEO' });
+   }).catch(() => undefined);
+  }
   for (const row of rows) {
    const by = row.decidedBy ? { id: row.decidedBy } : null, label = reportNumber(row.number);
    let stored: { id: string; contentType: StoredType } | null = null;
@@ -378,11 +392,12 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    } catch (error) {
     if (stored) await this.storage.remove(claimFileKey({ ...stored, claimId: row.claimId }));
     if (error instanceof VideoBusy) continue;
-    const tooLarge = error instanceof VideoTooLarge, tries = tooLarge ? VIDEO_TRIES : row.fetchTries + 1;
-    const reason = tooLarge ? 'TOO_LARGE' : error && typeof error === 'object' && FROM_TELEGRAM.has(error) ? 'TELEGRAM' : 'STORAGE';
+    const permanent = error instanceof NotAVideo;
+    const tooLarge = error instanceof VideoTooLarge, tries = tooLarge || permanent ? VIDEO_TRIES : row.fetchTries + 1;
+    const reason = tooLarge ? 'TOO_LARGE' : permanent ? 'NOT_VIDEO' : error && typeof error === 'object' && FROM_TELEGRAM.has(error) ? 'TELEGRAM' : 'STORAGE';
     // Given up: no more runs (fetchTries), and one Telegram never sent is FAILED on the report too. A video kept on the report
     // that couldn't be copied (storage) stays there, playable.
-    await this.db.query(`UPDATE claim_report_photos SET "fetchTries" = $2${tries >= VIDEO_TRIES && reason === 'TELEGRAM' ? `, "notKept" = 'FAILED'` : ''} WHERE id = $1 AND ("notKept" IS NULL OR "notKept" = 'TOO_LARGE')`, [row.id, tries]).catch(() => undefined);
+    await this.db.query(`UPDATE claim_report_photos SET "fetchTries" = $2${tries >= VIDEO_TRIES && (reason === 'TELEGRAM' || reason === 'NOT_VIDEO') ? `, "notKept" = 'FAILED'` : ''} WHERE id = $1 AND ("notKept" IS NULL OR "notKept" IN ('TOO_LARGE', 'FAILED'))`, [row.id, tries]).catch(() => undefined);
     if (tries >= VIDEO_TRIES) await claimEvent(this.db.manager, by, row.claimId, 'REPORT_VIDEO', null, { report: label, kept: false, tooLarge, reason }).catch(() => undefined);
    }
   }

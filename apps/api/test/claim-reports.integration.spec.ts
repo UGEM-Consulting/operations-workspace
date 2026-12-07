@@ -71,7 +71,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   const updates: Record<string, unknown>[] = [], sent: { chat_id: string; text: string; thread?: number; message_id?: number; buttons?: { text: string; callback_data: string }[][]; replyTo?: number }[] = [];
   // Section 53: what the bot changed, answered, reacted to, pinned and deleted, and the groups where it isn't allowed to pin.
   const edits: { chat_id: string; message_id: number; text: string; buttons: { text: string; callback_data: string }[][] }[] = [], taps: { id: string; text?: string }[] = [];
-  const reactions: number[] = [], pins: number[] = [], deleted: number[] = [], pinRefused = new Set<string>(), deletedPins = new Set<number>(), sendRefused = new Set<string>();
+  const reactions: number[] = [], pins: number[] = [], deleted: number[] = [], pinRefused = new Set<string>(), deletedPins = new Set<number>(), sendRefused = new Set<string>(), sendLimited = new Set<string>();
   // How many of the next reads Telegram refuses because another read is open (409).
   let conflicts = 0;
   let botMessage = 70000;
@@ -99,10 +99,11 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     const blank = await PDFDocument.create(); blank.addPage([612, 792]); blank.addPage([612, 792]); pdfBytes = Buffer.from(await blank.save());
     telegram = createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
       const reply = (status: number, data: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
-      if (req.url?.startsWith(`/file/bot${botToken}/`)) { const pdf = req.url.includes('doc-'), video = req.url.includes('vid-'); res.writeHead(200, { 'content-type': video ? 'video/mp4' : pdf ? 'application/pdf' : 'image/jpeg' }); return res.end(video ? videoBytes : pdf ? pdfBytes : photoBytes); }
+      if (req.url?.startsWith(`/file/bot${botToken}/`)) { const pdf = req.url.includes('doc-') || req.url.includes('vid-junk'), video = !pdf && req.url.includes('vid-'); res.writeHead(200, { 'content-type': video ? 'video/mp4' : pdf ? 'application/pdf' : 'image/jpeg' }); return res.end(video ? videoBytes : pdf ? pdfBytes : photoBytes); }
       if (req.url?.split('/')[1] !== `bot${botToken}`) return reply(401, { ok: false });
       const input = JSON.parse(body || '{}'), method = req.url?.split('/').pop();
       if (method === 'getUpdates' && conflicts > 0) { conflicts -= 1; return reply(409, { ok: false, description: 'Conflict: terminated by other getUpdates request' }); }
+      if (method === 'sendMessage' && sendLimited.has(String(input.chat_id))) return reply(429, { ok: false, description: 'Too Many Requests: retry after 1', parameters: { retry_after: 1 } });
       if (method === 'sendMessage' && sendRefused.has(String(input.chat_id))) return reply(403, { ok: false, description: 'Forbidden: bot is not a member of the supergroup chat' });
       if ((method === 'deleteMessage' || method === 'editMessageText') && input.message_id === 424242) return reply(400, { ok: false, description: `Bad Request: message to ${method === 'deleteMessage' ? 'delete' : 'edit'} not found` });
       if (method === 'getUpdates') return reply(200, { ok: true, result: updates.filter(update => (update.update_id as number) >= input.offset).slice(0, input.limit ?? 100) });
@@ -142,7 +143,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await db.query(`UPDATE claim_settings SET keywords = ARRAY['damage','wet load']::varchar(40)[], "keywordsOn" = true, "autoDriverGroups" = true, "driverPattern" = 'Truck <number> · <driver>', version = 1,
       "askKeyword" = false, "askKind" = false, "askFollowUp" = false, "showStatus" = false, "pinOn" = false, "accidentSteps" = NULL`);
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
-    updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); conflicts = 0;
+    updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); sendLimited.clear(); conflicts = 0;
     manager = await db.getRepository(User).save({ firstName: 'Dana', lastName: 'Claims', email: 'dana.claims@example.test', role: Role.INSURANCE_CLAIMS_MANAGER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
     const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, manager.id);
     agent = request.agent(app.getHttpServer());
@@ -381,10 +382,10 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Production on Dec 4, 2026: the new bot's token went live on the older version, so the stored position is the old bot's
     // and nothing says so. The migration leaves the bot unrecorded; the first check sees an unread update far below the
     // position and starts over, instead of skipping the new bot's messages.
-    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('ClaimVideos1793490000000');
+    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('ClaimMessageRetry1793500000000');
     // ClaimVideos rolls back with no videos; ClaimHelper only with its settings as they started.
     await db.query(`UPDATE claim_settings SET "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true`);
-    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
     expect(await db.query(`SELECT "botId" FROM telegram_poll_state`)).toEqual([{ botId: null }]);
     added(driverGroup); await read();
     await db.query(`UPDATE telegram_poll_state SET "botId" = NULL, "updateOffset" = $1`, [nextUpdate + 1_000_000]);
@@ -697,7 +698,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     const upgraded = { id: -1002001, type: 'supergroup', title: driverGroup.title };
     updates.push({ update_id: nextUpdate++, message: { message_id: messageId++, date: Math.floor(Date.now() / 1000), chat: driverGroup, migrate_to_chat_id: upgraded.id } });
     await read();
-    expect((await db.query(`SELECT "botMessageId", "kindClosedAt" IS NOT NULL AS closed FROM claim_reports`))[0]).toEqual({ botMessageId: null, closed: true });
+    expect((await db.query(`SELECT "botMessageId", "kindClosedAt" IS NOT NULL AS closed FROM claim_reports`))[0]).toEqual({ botMessageId: '0', closed: true });
+    // Never posted again in the new group, however long after.
+    await db.query(`UPDATE claim_reports SET "createdAt" = now() - interval '2 minutes'`);
     expect((await db.query(`SELECT "chatId", "pinMessageId" FROM claim_chats`))[0]).toEqual({ chatId: String(upgraded.id), pinMessageId: null });
     sent.length = 0;
     post(upgraded, { text: 'hello from the new group' }); await read();
@@ -760,7 +763,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     updates.push({ update_id: nextUpdate++, message: { message_id: messageId++, date: Math.floor(Date.now() / 1000), chat: driverGroup, migrate_to_chat_id: upgraded.id } });
     await read();
     const after = await db.query(`SELECT r.id, r."botMessageId", g."chatId" FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" ORDER BY r.number`);
-    expect(after).toEqual([{ id: before[0].id, botMessageId: null, chatId: String(upgraded.id) }, before[1]]);
+    expect(after).toEqual([{ id: before[0].id, botMessageId: '0', chatId: String(upgraded.id) }, before[1]]);
   });
 
   it('never asks about a possible claim, changes nothing from a closed What happened, and posts the how-to again when the bot comes back', async () => {
@@ -929,6 +932,91 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect((await db.query(`SELECT count(*)::int AS n FROM claim_files WHERE "claimId" = $1`, [claim.id]))[0].n).toBe(1);
   });
 
+  it('gives up at once on a file that isn’t a video', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim junk (fictional)', video: video('junk', { file_id: 'vid-junk' }) }); await read();
+    const [report] = await db.query(`SELECT id FROM claim_reports`);
+    await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Junk (fictional)' }).expect(201);
+    await app.get(ClaimReportsService, { strict: false }).sweepClaimVideos();
+    expect((await db.query(`SELECT "notKept", "fetchTries" FROM claim_report_photos`))[0]).toEqual({ notKept: 'FAILED', fetchTries: 10 });
+  });
+
+  it('never confirms a possible claim’s number, keeps the photo #claim replies to, and leaves GIFs out', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: true, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { text: 'trailer damage at the yard (fictional)' }); await read();
+    const [possible] = await db.query(`SELECT number FROM claim_reports WHERE possible`);
+    const tag = `#R-${String(possible.number).padStart(4, '0')}`;
+    sent.length = 0;
+    post(driverGroup, { text: `${tag} more of it` }); await read();
+    expect(sent.map(message => message.text)).toEqual([`${tag.slice(1)} isn’t open any more. Reply /claim to start a new report.`]);
+    expect(reactions).toHaveLength(0);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_messages`))[0].n).toBe(1);
+    // #claim as a reply to a photo keeps the photo.
+    const shot = post(driverGroup, { photo: photo('rp1') }, riley);
+    post(driverGroup, { text: '#claim this one', reply_to_message: shot }, riley); await read();
+    const [report] = await db.query(`SELECT id FROM claim_reports WHERE NOT possible`);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_photos WHERE "reportId" = $1`, [report.id]))[0].n).toBe(1);
+    // A GIF right after isn't a video: no question, nothing kept.
+    sent.length = 0;
+    post(driverGroup, { animation: { file_id: 'gif-1', file_unique_id: 'g1', mime_type: 'video/mp4' }, document: { file_id: 'gif-1', file_unique_id: 'g1', mime_type: 'video/mp4', file_name: 'funny.mp4' } }, riley); await read();
+    expect(sent).toHaveLength(0);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_photos`))[0].n).toBe(1);
+  });
+
+  it('answers an album to a closed report once, turns a keyword message /claim replies to into the report, and sends a lost report message later', async () => {
+    await helperOn({ askKind: false, askFollowUp: false, showStatus: true });
+    added(driverGroup);
+    post(driverGroup, { text: '/claim gate scraped the trailer (fictional)' }); await read();
+    const [closed] = await db.query(`SELECT id, version, "botMessageId" FROM claim_reports`);
+    await agent.post(`/api/claim-reports/${closed.id}/not-a-claim`).set(headers).send({ version: closed.version, reason: 'Old damage (fictional)' }).expect(200);
+    sent.length = 0;
+    for (const unique of ['al1', 'al2', 'al3']) post(driverGroup, { photo: photo(unique), media_group_id: 'album-closed', reply_to_message: { message_id: Number(closed.botMessageId), chat: driverGroup, from: bot } });
+    await read();
+    expect(sent.filter(message => message.text.includes('isn’t open any more'))).toHaveLength(1);
+    // A keyword message, then /claim replied to it: that possible claim becomes the report (no second one), on the question's message.
+    const said = post(driverGroup, { text: 'mirror damage on the left side (fictional)' }, riley); await read();
+    const [asked] = await db.query(`SELECT id, "botMessageId", "reportId" FROM claim_questions WHERE kind = 'KEYWORD'`);
+    post(driverGroup, { text: '/claim', reply_to_message: said }); await read();
+    expect(await db.query(`SELECT possible, answer, "botMessageId" FROM claim_reports WHERE id = $1`, [asked.reportId])).toEqual([{ possible: false, answer: 'NEW', botMessageId: asked.botMessageId }]);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(2);
+    expect((await db.query(`SELECT answer FROM claim_questions WHERE id = $1`, [asked.id]))[0].answer).toBe('NEW');
+    // Telegram rate-limited the report's message: a later check sends it. One Telegram refused is never retried.
+    sendLimited.add(String(driverGroup.id));
+    post(driverGroup, { text: '/claim strap snapped (fictional)' }); await read();
+    sendLimited.clear();
+    const [lost] = await db.query(`SELECT id, "botMessageId" FROM claim_reports ORDER BY number DESC LIMIT 1`);
+    expect(lost.botMessageId).toBeNull();
+    sendRefused.add(String(driverGroup.id));
+    post(driverGroup, { text: '/claim hinge broken (fictional)' }); await read();
+    sendRefused.clear();
+    const [refused] = await db.query(`SELECT id, "botMessageId" FROM claim_reports ORDER BY number DESC LIMIT 1`);
+    expect(refused.botMessageId).toBe('0');
+    await db.query(`UPDATE claim_reports SET "botSendFailedAt" = now() - interval '2 minutes' WHERE id = ANY($1) AND "botSendFailedAt" IS NOT NULL`, [[lost.id, refused.id]]);
+    await read();
+    expect(Number((await db.query(`SELECT "botMessageId" FROM claim_reports WHERE id = $1`, [lost.id]))[0].botMessageId)).toBeGreaterThan(0);
+    expect((await db.query(`SELECT "botMessageId" FROM claim_reports WHERE id = $1`, [refused.id]))[0].botMessageId).toBe('0');
+  });
+
+  it('turns a keyword message #claim replies to into the report too', async () => {
+    await helperOn({ askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    const said = post(driverGroup, { text: 'trailer damage at the dock (fictional)' }, riley); await read();
+    post(driverGroup, { text: '#claim', reply_to_message: said }); await read();
+    expect(await db.query(`SELECT possible, how, answer FROM claim_reports`)).toEqual([{ possible: false, how: 'HASHTAG', answer: 'NEW' }]);
+  });
+
+  it('pins the how-to once the bot is made an admin', async () => {
+    await helperOn({ pinOn: true, askKeyword: false, askFollowUp: false });
+    pinRefused.add(String(driverGroup.id));
+    added(driverGroup); await read();
+    expect((await db.query(`SELECT "pinState" FROM claim_chats`))[0].pinState).toBe('POSTED');
+    pinRefused.clear();
+    updates.push({ update_id: nextUpdate++, my_chat_member: { chat: driverGroup, new_chat_member: { status: 'administrator' } } }); await read();
+    expect((await db.query(`SELECT "pinState" FROM claim_chats`))[0].pinState).toBe('PINNED');
+  });
+
   it('gives up once on a video storage can’t copy, answers pending while another fetch runs, and keeps 20 slots for photos', async () => {
     await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
     added(driverGroup);
@@ -1039,8 +1127,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version + 1 }).expect(200);
     expect((await db.query(`SELECT "askKind", "askKeyword", "accidentSteps", "photoLists" FROM claim_settings`))[0])
       .toEqual({ askKind: true, askKeyword: false, accidentSteps: 'Call 911 first.', photoLists: { CARGO: ['The damage'], AUTO_LIABILITY: ['Plates'], OWN_EQUIPMENT: [] } });
-    // The migration's rollback refuses while a setting differs from how it started (ClaimVideos, with no videos, goes first).
-    await db.undoLastMigration();
+    // The migration's rollback refuses while a setting differs from how it started (ClaimMessageRetry and ClaimVideos, with no videos, go first).
+    await db.undoLastMigration(); await db.undoLastMigration();
     try { await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back'); } finally { await db.runMigrations(); }
   });
 });
