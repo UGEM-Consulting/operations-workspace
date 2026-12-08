@@ -19,6 +19,10 @@ export class ClaimKeywordsClaude1793520000000 implements MigrationInterface {
    ADD COLUMN "aiSummary" varchar(200) NULL, ADD COLUMN "aiLanguage" varchar(40) NULL,
    ADD COLUMN "aiFallback" varchar(10) NULL CONSTRAINT "CHK_claim_reports_ai_fallback" CHECK ("aiFallback" IN ('TIMEOUT','ERROR','REFUSED','LIMIT','LOST'))`);
   await q.query(`ALTER TABLE claim_settings ALTER COLUMN keywords TYPE varchar(60)[]`);
+  // Before this version * was an ordinary character; a keyword saved with one would now break the new rules and block every save
+  // of the settings, so any * already saved is removed (keywords then match as the whole words they matched before).
+  await q.query(`UPDATE claim_settings SET keywords = ARRAY(SELECT DISTINCT btrim(replace(word, '*', '')) FROM unnest(keywords) AS word WHERE btrim(replace(word, '*', '')) <> '')
+   WHERE EXISTS(SELECT 1 FROM unnest(keywords) AS word WHERE word LIKE '%*%')`);
   await q.query(`CREATE INDEX "IDX_claim_reports_ai_month" ON claim_reports ("aiAskedAt") WHERE "aiAskedAt" IS NOT NULL`);
   await q.query(`CREATE TABLE claude_settings (id smallint PRIMARY KEY CHECK (id = 1), "on" boolean NOT NULL DEFAULT false, "askOnlyClaims" boolean NOT NULL DEFAULT true,
    "monthlyLimit" integer NOT NULL DEFAULT 2000 CHECK ("monthlyLimit" BETWEEN 0 AND 100000), version integer NOT NULL DEFAULT 1,

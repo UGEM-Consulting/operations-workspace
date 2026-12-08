@@ -60,21 +60,22 @@ const OUTCOMES: Record<TryAnswer['outcome'], [string, 'warning' | 'info' | 'neut
  * Try a message (TryMessageScreen): checks a message against the keywords being edited (read from the form when it has them),
  * saved or not, and asks Claude when it's on. Nothing is kept or sent to the group.
  */
-export function TryMessageCard({ keywords, claude }: { keywords: () => string[]; claude: boolean }) {
-  const [text, setText] = useState(''), [answer, setAnswer] = useState<(TryAnswer & { tried: string }) | null>(null), [pending, setPending] = useState(false), [error, setError] = useState('');
+export function TryMessageCard({ keywords, claude, keywordsOn }: { keywords: () => string[]; claude: boolean; keywordsOn?: () => boolean }) {
+  const [text, setText] = useState(''), [answer, setAnswer] = useState<(TryAnswer & { tried: string; off?: boolean }) | null>(null), [pending, setPending] = useState(false), [error, setError] = useState('');
   async function tryIt() {
     const message = text.trim();
     if (!message || pending) return;
     setPending(true); setError('');
-    try { setAnswer({ ...await mutate<TryAnswer>('claim-reports/keywords/try', 'POST', { text: message.slice(0, 4000), keywords: keywords() }), tried: message }); }
+    const on = keywordsOn?.() ?? true;
+    try { setAnswer({ ...await mutate<TryAnswer>('claim-reports/keywords/try', 'POST', { text: message.slice(0, 4000), keywords: keywords(), keywordsOn: on }), tried: message, off: !on }); }
     catch (failure) { setAnswer(null); setError(errorMessage(failure, 'The message couldn’t be checked. Try again.')); }
     finally { setPending(false); }
   }
   const [label, tone] = answer ? OUTCOMES[answer.outcome] : ['', 'neutral' as const];
   const why = !answer ? '' : answer.outcome === 'POSSIBLE' && answer.keyword ? `Finds ${answer.keyword}${answer.word && answer.word !== answer.keyword ? ` in “${answer.word}”` : ''}.`
-    : answer.outcome === 'REPORT' ? (/^\/claim/i.test(answer.tried) ? '/claim always starts a report.' : /#claim/i.test(answer.tried) ? '#claim always starts a report.' : 'It adds to a report.') : 'No keyword.';
+    : answer.outcome === 'REPORT' ? (/^\/claim/i.test(answer.tried) ? '/claim always starts a report.' : /#claim/i.test(answer.tried) ? '#claim always starts a report.' : 'It adds to a report.') : answer.off ? 'Look for keywords is off: the bot keeps only /claim, #claim and replies to it.' : 'No keyword.';
   const judged = answer?.claude && 'verdict' in answer.claude ? answer.claude : null;
-  return <Card><CardHeader title="Try a message" description={claude ? 'Checks a message with the keywords and, when Claude is on, asks Claude too. Nothing is kept.' : 'Checks a message against the keywords above, saved or not. Nothing is kept or sent.'} />
+  return <Card><CardHeader title="Try a message" description={claude ? 'Checks a message with the keywords and, when Claude is on, asks Claude too. Nothing is kept. Tries are sent to Anthropic like the bot’s messages but don’t count toward the month’s limit.' : 'Checks a message against the keywords above, saved or not. Nothing is kept or sent.'} />
     <CardBody className="space-y-3">
       <Textarea label="Message" rows={3} maxLength={4000} value={text} onChange={event => setText(event.target.value)} placeholder="Попал в аварию на трассе" />
       <Button type="button" variant="outline" disabled={pending || !text.trim()} onClick={() => void tryIt()}>{pending ? 'Trying…' : 'Try'}</Button>

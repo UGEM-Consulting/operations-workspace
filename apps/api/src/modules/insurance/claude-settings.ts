@@ -21,7 +21,8 @@ export class ClaudeSettingsDto {
 export class KeywordTryDto {
  @IsString() @MaxLength(4000) text!: string;
  @IsArray() @ArrayMaxSize(MAX_KEYWORDS) @IsString({ each: true }) @MaxLength(MAX_KEYWORD_LENGTH, { each: true }) @Type(() => String) keywords!: string[];
- @IsOptional() @IsBoolean() hasFile?: boolean;
+ /** "Look for keywords" as it is in the form; left out, it's on. */
+ @IsOptional() @IsBoolean() keywordsOn?: boolean;
 }
 
 /**
@@ -67,7 +68,8 @@ export class ClaudeSettingsService {
   const text = dto.text.trim();
   // As the bot reads it: /claim (or /claim@ours), #claim, or a report number (#R-0031) is a report, never sent to Claude.
   if (readCommand(text, this.telegram.botUsername) || hashtagClaim(text) || hashtagReport(text) !== null) return { outcome: 'REPORT' as const, keyword: null, word: null, claude: null };
-  const found = keywordMatch(text, checked.keywords);
+  // With "Look for keywords" off the bot keeps no keyword message, so neither does a try.
+  const found = dto.keywordsOn === false ? null : keywordMatch(text, checked.keywords);
   if (!found) return { outcome: 'NONE' as const, keyword: null, word: null, claude: null };
   const state = await claudeState(this.db);
   // The month's limit applies here too: once it's reached, Claude isn't asked, as for the bot.

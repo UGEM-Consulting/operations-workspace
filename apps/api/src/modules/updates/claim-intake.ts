@@ -150,6 +150,8 @@ async function moveChat(q: Q, from: string, to: string) {
  */
 async function forgetMessages(q: Q, chatId: string) {
  await q.query(`UPDATE claim_reports SET "botMessageId" = 0, "botReplyTo" = NULL, "botSendFailedAt" = NULL, "botRetryAt" = NULL, "kindClosedAt" = COALESCE("kindClosedAt", now()) WHERE "chatId" = $1 AND "botMessageId" IS DISTINCT FROM 0 AND NOT (possible AND "botMessageId" IS NULL)`, [chatId]);
+ // A possible claim waiting for Claude (section 61) forgets the old group's message too, so its question is never sent there.
+ await q.query(`UPDATE claim_reports SET "botReplyTo" = NULL, "botThreadId" = NULL WHERE "chatId" = $1 AND possible AND "botReplyTo" IS NOT NULL`, [chatId]);
  await q.query(`UPDATE claim_questions SET answer = COALESCE(answer, 'EXPIRED'), "answeredAt" = COALESCE("answeredAt", now()), held = NULL, "botMessageId" = NULL WHERE "chatId" = $1`, [chatId]);
  await q.query(`UPDATE claim_chats SET "pinMessageId" = NULL, "pinState" = NULL, "pinFailedAt" = NULL WHERE id = $1`, [chatId]);
 }

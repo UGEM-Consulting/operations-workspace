@@ -331,7 +331,7 @@ export function GroupsView({ data }: { data: ClaimGroups }) {
           <Button type="button" variant="outline" size="sm" onClick={() => setSuggesting(true)}>Add suggested words</Button>
           <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-muted-foreground"><li>Always on: /claim at the start of a message or photo caption</li><li>A reply of /claim, or /claim R-0031 to add to a report</li><li>#claim anywhere in a message, and #R-0031 to add to one</li>{helper && <li>A reply to the bot’s report message adds to that report</li>}</ul>
         </CardBody></Card>
-        <TryMessageCard keywords={() => keywordLines(keywordsRef)} claude={!!data.claude?.on} />
+        <TryMessageCard keywords={() => keywordLines(keywordsRef)} claude={!!data.claude?.on} keywordsOn={() => (formRef.current?.elements.namedItem('keywordsOn') as HTMLInputElement | null)?.checked ?? true} />
         {data.claude && <ClaudeReadsCard claude={data.claude} />}
         {helper && <HelperFields settings={helper} />}
         <Card data-card="New driver groups"><CardHeader title="New driver groups" /><CardBody className="space-y-4">

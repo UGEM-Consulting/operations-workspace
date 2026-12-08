@@ -50,7 +50,12 @@ describe('keywords in every form and masking (sections 60 and 61)', () => {
       .toBe('Позвони [phone] или [email], VIN [vin], номер [plate], load [number], I-80, Truck 112');
     // Seven digits with a separator are a phone; plates with a space, a dash or lowercase are plates; report numbers and roads stay.
     expect(maskText('позвони 555-0142 или 867 5309')).toBe('позвони [phone] или [phone]');
-    expect(maskText('ABC-1234, ABC 1234, 01KG123ABC, abc1234')).toBe('[plate], [plate], [plate], [plate]');
+    expect(maskText('ABC-1234, abc-1234, ABC 1234, 01KG123ABC, abc1234')).toBe('[plate], [plate], [plate], [plate], [plate]');
+    // Claim words, amounts with units, dates and plain amounts stay, so Claude can still tell what happened.
+    expect(maskText('ДТП 10 минут назад на трассе')).toBe('ДТП 10 минут назад на трассе');
+    expect(maskText('100kg, 200км, 3паллеты, 200lbs')).toBe('100kg, 200км, 3паллеты, 200lbs');
+    expect(maskText('08.12.2026 и 2026-12-08, сумма 1500 2000')).toBe('08.12.2026 и 2026-12-08, сумма 1500 2000');
+    expect(maskText('звони 555\n0142')).toBe('звони 555\n0142'); // never across lines
     expect(maskText('#R-0031 on I-80, Truck 2258, 3 boxes')).toBe('#R-0031 on I-80, Truck 2258, 3 boxes');
     // A letter that grows when lowercased (İ) doesn't shift the word that's saved.
     expect(keywordMatch('İstanbul авария', ['авари*'])?.word).toBe('авария');
@@ -230,6 +235,13 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect(await tried('/claim@ugem_claims_bot кырсык')).toMatchObject({ outcome: 'REPORT' });
     expect(await tried('Когда зарплата?')).toMatchObject({ outcome: 'NONE' });
     await agent.post('/api/claim-reports/keywords/try').set(headers).send({ text: 'x', keywords: ['ab*'] }).expect(400);
+    // With Look for keywords off in the form, a keyword message isn't kept, as in the group.
+    expect((await agent.post('/api/claim-reports/keywords/try').set(headers).send({ text: 'Жолдо кырсыкка учурадым', keywords: ['кырсык*'], keywordsOn: false }).expect(200)).body.outcome).toBe('NONE');
+    // A group Telegram upgrades forgets the old group's message on a possible claim, so a late question never replies there.
+    const [{ id: possibleId }] = await db.query(`SELECT id FROM claim_reports WHERE possible`);
+    expect((await db.query(`SELECT "botReplyTo" FROM claim_reports WHERE id = $1`, [possibleId]))[0].botReplyTo).not.toBeNull();
+    post(driverGroup, { migrate_to_chat_id: -1002001 }); post({ ...driverGroup, id: -1002001 }, { migrate_from_chat_id: driverGroup.id }); await read();
+    expect((await db.query(`SELECT "botReplyTo" FROM claim_reports WHERE id = $1`, [possibleId]))[0].botReplyTo).toBeNull();
   });
 
   it('asks Claude about the masked text of a flagged message, and asks in the group only when Claude thinks it is a claim', async () => {

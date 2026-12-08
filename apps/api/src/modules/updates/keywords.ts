@@ -60,16 +60,31 @@ export function maskText(text: string): string {
   return text
     .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu, '[email]')
     .replace(/\b[A-HJ-NPR-Z0-9]{17}\b/gi, value => /\d/.test(value) && /[a-z]/i.test(value) ? '[vin]' : value)
-    // A phone number: 7 or more digits, with any separators (555-0142, 867 5309, +1 (202) 555-0188).
-    .replace(/(?:\+?\d[\d\s().-]{5,}\d)/g, value => value.replace(/\D/g, '').length >= 7 ? '[phone]' : value)
+    // A phone number, on one line, shaped like one (555-0142, 867 5309, 202 555 0188, +1 (202) 555-0188); not dates or amounts.
+    .replace(/\+?\(?\d[\d ().-]{5,}\d/g, value => isPhone(value) ? '[phone]' : value)
     .replace(/\b\d{6,}\b/g, '[number]')
-    // A plate in two parts, capitals and digits with one space or dash (ABC-1234, ABC 1234, 01 KG123).
-    .replace(/(?<![\p{L}\p{N}])[A-ZА-Я0-9]{1,4}[ -][A-ZА-Я0-9]{2,7}(?![\p{L}\p{N}])/gu, value => isPlate(value) ? '[plate]' : value)
+    // A plate in two parts with a dash, any capitals (ABC-1234, abc-1234), or a space, capitals (ABC 1234, 01 KG123).
+    .replace(/(?<![\p{L}\p{N}])[A-Za-z0-9]{1,4}-[A-Za-z0-9]{2,7}(?![\p{L}\p{N}])/gu, value => isPlate(value) ? '[plate]' : value)
+    .replace(/(?<![\p{L}\p{N}])[A-Z0-9]{1,4} [A-Z0-9]{2,7}(?![\p{L}\p{N}])/gu, value => isPlate(value) ? '[plate]' : value)
     // A plate written together, any capitals (7ABC123, KT4521, 01KG123ABC, abc1234).
-    .replace(/(?<![\p{L}\p{N}])[A-Za-zА-Яа-я0-9]{5,10}(?![\p{L}\p{N}])/gu, value => isPlate(value) ? '[plate]' : value);
+    .replace(/(?<![\p{L}\p{N}])[A-Za-z0-9]{5,10}(?![\p{L}\p{N}])/gu, value => isPlate(value) ? '[plate]' : value);
 }
-/** Letters and digits that look like a plate: 5 to 10 of them, with a digit and at least two letters (so R-0031 and I-80 stay). */
+/**
+ * Latin letters and digits that look like a plate: 5 to 10 of them, at least 3 digits and 2 letters, and not an amount with its
+ * unit (100kg, 200lbs). Cyrillic is never a plate here (US and Kyrgyz plates use Latin letters), so words like ДТП and 200км stay.
+ */
 function isPlate(value: string) {
   const compact = value.replace(/[ -]/g, '');
-  return compact.length >= 5 && compact.length <= 10 && /\d/.test(compact) && (compact.match(/[A-Za-zА-Яа-я]/g) ?? []).length >= 2;
+  if (compact.length < 5 || compact.length > 10 || /^\d+[A-Za-z]+$/.test(compact)) return false;
+  return (compact.match(/\d/g) ?? []).length >= 3 && (compact.match(/[A-Za-z]/g) ?? []).length >= 2;
+}
+/** A phone number's shape: an international number, or digit groups of 3-4, 3-3-4 or 1-3-3-4 (dates like 08.12.2026 and 2026-12-08, and amounts, aren't). */
+function isPhone(value: string) {
+  const trimmed = value.trim();
+  if (/^\d{1,4}[.-]\d{1,2}[.-]\d{1,4}$/.test(trimmed) || /^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+  const groups = trimmed.replace(/^\+/, '').replace(/[()]/g, ' ').split(/[ .-]+/).filter(Boolean).map(group => group.length);
+  const digits = groups.reduce((sum, length) => sum + length, 0);
+  if (trimmed.startsWith('+')) return digits >= 8 && digits <= 15;
+  const shape = groups.join('-');
+  return ['3-4', '3-3-4', '1-3-3-4', '10', '11'].includes(shape);
 }
