@@ -7,8 +7,9 @@ import { Timeline } from '@/components/ui/timeline';
 import type { DriverEventRow } from './types';
 
 const PAGE = 50;
-// Someone opening or downloading a file, or the full SSN: shown only with Show who opened files, as a dispatcher's History does.
-const VIEWS = new Set(['DOCUMENT_VIEWED', 'MVR_VIEWED', 'PSP_VIEWED', 'OWNER_DOCUMENT_VIEWED', 'CONSENT_VIEWED', 'SSN_REVEALED', 'NOTICE_LETTER_DOWNLOADED']);
+// Someone opening or downloading a file: shown only with Show who opened files, as a dispatcher's History does. A full SSN
+// view isn't a file view and always shows.
+const VIEWS = new Set(['DOCUMENT_VIEWED', 'MVR_VIEWED', 'PSP_VIEWED', 'OWNER_DOCUMENT_VIEWED', 'CONSENT_VIEWED', 'NOTICE_LETTER_DOWNLOADED']);
 const month = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'America/New_York' });
 
 /** The driver's Activity tab (SafetyDriverActivityScreen): grouped by month in US Eastern time, 50 at a time with Show older. */

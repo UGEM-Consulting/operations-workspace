@@ -57,13 +57,19 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
   const mine = data.items.filter(item => item.owner?.id === meId), soon = addDays(data.today, 30);
   const query = (filters.search ?? '').toLowerCase();
   const due = (EXPIRING_DUE as readonly string[]).includes(filters.due ?? '') ? filters.due : '';
-  const shown = (filters.view === 'mine' ? mine : data.items).filter(item => `${item.firstName} ${item.lastName}`.toLowerCase().includes(query) && inWindow(due, item.expired, item.expiresOn, soon));
+  // The view (My drivers or All) and the search apply to both lists; the tiles count what they'd show, before their own filter.
+  const viewed = (filters.view === 'mine' ? mine : data.items).filter(item => `${item.firstName} ${item.lastName}`.toLowerCase().includes(query));
+  const shown = viewed.filter(item => inWindow(due, item.expired, item.expiresOn, soon));
   const href = (view: string) => queueHref('/safety/expiring', filters, { view });
   // Each tile filters both lists (drivers' documents and unit dates); the chosen one again shows everything.
   const dueHref = (next: string) => queueHref('/safety/expiring', filters, { due: due === next ? '' : next });
   // The search finds units too, by number or who drives it now.
-  const allUnits = data.units?.items ?? [], unitItems = allUnits.filter(item => !query || `${item.number} ${item.driverNow ?? ''}`.toLowerCase().includes(query));
-  const counted = (window: string) => data.items.filter(item => inWindow(window, item.expired, item.expiresOn, soon)).length + allUnits.filter(item => inWindow(window, item.expired, item.dueOn, soon)).length;
+  // My drivers shows the units the person is responsible for.
+  const allUnits = data.units?.items ?? [], unitItems = allUnits.filter(item => (filters.view !== 'mine' || item.responsibleId === meId) && (!query || `${item.number} ${item.driverNow ?? ''}`.toLowerCase().includes(query)));
+  const counted = (window: string) => viewed.filter(item => inWindow(window, item.expired, item.expiresOn, soon)).length + unitItems.filter(item => inWindow(window, item.expired, item.dueOn, soon)).length;
+  // The page's starting view: My drivers for a Safety Manager, All for everyone else, so Clear shows only when something changed it.
+  const defaults = { ...EXPIRING_DEFAULTS, view: ownsDrivers ? 'mine' : 'all' };
+  const barFiltered = !!filters.search || filters.view !== defaults.view;
   // Everything the sidebar's count adds up, so the two agree: documents, renewal scans whose document isn't listed already,
   // unit dates, yearly reviews, test follow-ups and open incidents.
   const unlistedScans = (data.scans ?? []).filter(scan => !data.items.some(item => item.driverId === scan.driverId && item.kind === scan.kind)).length;
@@ -108,7 +114,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
       <StatCard label={`Within ${data.warningDays} days`} value={counted('later')} detail="Coming up" href={dueHref('later')} current={due === 'later'} tone="neutral" />
       {/* The Safety Director and administrators look after no drivers themselves: their fourth tile is what waits on them (section 59). */}
       {ownsDrivers ? <StatCard label="Yours" value={mine.length} detail="Drivers you’re the Safety Manager for" href={href('mine')} tone="info" />
-        : <StatCard label="Renewal scans to check" value={scans.length} detail="Sent by drivers, waiting for a date" href="#scans" tone="info" />}
+        : <StatCard label="Renewal scans to check" value={scans.length} detail="Sent by drivers, waiting for a date" href={scans.length ? '#scans' : '#documents'} tone="info" />}
     </div>
     <p className="text-sm text-muted-foreground">{total ? <>{total} to act on, as the sidebar counts them: {parts.filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(', ')}.</> : 'Nothing to act on.'}
       {due && <> Showing {due === 'expired' ? 'what has expired' : due === '30' ? 'what is due within 30 days' : `what is due within ${data.warningDays} days`} only. <Link className="underline" href={dueHref(due)}>Show everything</Link></>}</p>
@@ -124,9 +130,9 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
           { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: scan => checkable(scan) ? checkIt(scan) : null },
         ]} />
     </Card>}
-    <Card>
-      <FilterBar path="/safety/expiring" filters={filters} defaults={EXPIRING_DEFAULTS} statusKey="view" wideSearch searchLabel="Search driver or unit" statuses={[{ key: 'mine', label: 'My drivers', count: mine.filter(item => inWindow(due, item.expired, item.expiresOn, soon)).length }, { key: 'all', label: 'All', count: data.items.filter(item => inWindow(due, item.expired, item.expiresOn, soon)).length }]}>
-        {due && !filters.search && <Link href={dueHref(due)} className="inline-flex min-h-(--control) items-center gap-1 rounded-sm px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"><X aria-hidden="true" className="size-4" />Clear</Link>}
+    <Card id="documents" className="scroll-mt-20">
+      <FilterBar path="/safety/expiring" filters={filters} defaults={defaults} statusKey="view" wideSearch searchLabel="Search driver or unit" statuses={[{ key: 'mine', label: 'My drivers', count: mine.filter(item => inWindow(due, item.expired, item.expiresOn, soon)).length }, { key: 'all', label: 'All', count: data.items.filter(item => inWindow(due, item.expired, item.expiresOn, soon)).length }]}>
+        {due && !barFiltered && <Link href={dueHref(due)} className="inline-flex min-h-(--control) items-center gap-1 rounded-sm px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"><X aria-hidden="true" className="size-4" />Clear</Link>}
       </FilterBar>
       <Table<ExpiringItem> caption="Documents that have expired or expire soon" className="border-t border-border" rows={shown} rowKey={item => item.documentId}
         empty={empty}

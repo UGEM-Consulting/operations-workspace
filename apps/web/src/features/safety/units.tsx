@@ -68,7 +68,8 @@ export function Units({ tab, data, owners, filters, currentUserId }: { tab: Unit
   const current = searched.filter(row => !row.archivedAt);
   const show = SHOWS[filters.show ?? ''] ? filters.show : '';
   // An older link's status=SEMI, PICKUP or MINE still works: it reads as the kind or Only mine.
-  const archived = filters.status === 'ARCHIVED', kind = ['SEMI', 'PICKUP'].includes(filters.kind) ? filters.kind : ['SEMI', 'PICKUP'].includes(filters.status) ? filters.status : '';
+  // The kind is a Trucks filter: a kind left in a link has no effect on Trailers, so it doesn't count there.
+  const archived = filters.status === 'ARCHIVED', kind = tab !== 'trucks' ? '' : ['SEMI', 'PICKUP'].includes(filters.kind) ? filters.kind : ['SEMI', 'PICKUP'].includes(filters.status) ? filters.status : '';
   const mine = filters.mine === '1' || filters.status === 'MINE';
   const kindOf = (row: UnitRow) => tab === 'trailers' || !kind || row.kind === kind, mineOf = (row: UnitRow) => !mine || row.responsibleId === currentUserId;
   const visible = archived ? searched.filter(row => row.archivedAt) : current.filter(row => kindOf(row) && mineOf(row) && (!show || SHOWS[show](row, data)));

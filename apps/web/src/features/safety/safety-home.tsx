@@ -10,6 +10,8 @@ import { permitLabels, type PermitKind } from './units-types';
 
 const NEXT: Record<string, string> = { UNIT: 'Unit', ACKNOWLEDGEMENT: 'Acknowledgement', BINDER: 'Binder and accident kit', PERMITS: 'Permits', SAMSARA: 'Samsara camera',
   DECALS: 'Decals and signs', ORIENTATION: 'Orientation', TELEGRAM_GROUP: 'Telegram group' };
+// The day a record was added, in US Eastern time as Safety's dates are (the same on the server and in the browser).
+const easternDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' });
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 const name = (row: { firstName: string; lastName: string }) => `${row.firstName} ${row.lastName}`.trim();
 const unitWhat = (document: string) => document === 'REGISTRATION' ? 'Registration' : document === 'INSPECTION' ? 'Yearly inspection' : permitLabels[document.slice(7) as PermitKind] ?? 'Permit';
@@ -36,7 +38,7 @@ export function SafetyHome({ role, meId, drivers, expiring, due, updates }: { ro
   // First tile: what waits on this role's decision or work.
   const first: { title: string; tile: string; hint: string; rows: Row[]; href: string } = lead
     ? { title: 'Screening', tile: 'In screening', hint: 'Drivers you screen', href: '/safety/drivers?status=SCREENING',
-      rows: drivers.filter(row => row.status === 'SCREENING' && row.safetyLead?.id === meId).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row), detail: <>Added {day(row.createdAt.slice(0, 10))}</> })) }
+      rows: drivers.filter(row => row.status === 'SCREENING' && row.safetyLead?.id === meId).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row), detail: `Added ${easternDay.format(new Date(row.createdAt))}` })) }
     : own ? { title: 'Clearance to finish', tile: 'Clearance to finish', hint: 'Approved, not cleared yet', href: '/safety/drivers?status=OPEN',
       rows: drivers.filter(row => row.status === 'APPROVED' && mine(row)).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row), detail: 'Approved' })) }
     : { title: 'Decisions waiting', tile: 'Decisions waiting', hint: 'Sent for decision or in the pre-adverse wait', href: '/safety/drivers?status=DECISION',
