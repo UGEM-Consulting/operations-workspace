@@ -288,7 +288,7 @@ export function GroupsView({ data }: { data: ClaimGroups }) {
         {helper && <HelperFields settings={helper} />}
         <Card data-card="New driver groups"><CardHeader title="New driver groups" /><CardBody className="space-y-4">
           <Checkbox name="autoDriverGroups" label="Turn on new driver groups by themselves" defaultChecked={data.settings.autoDriverGroups} description="They wait for you to confirm the driver and truck. Other new groups stay off." />
-          <Input name="driverPattern" label="A driver group’s name looks like" width="full" required defaultValue={data.settings.driverPattern} hint="Use <number> for the truck and <driver> for the driver." />
+          <Input name="driverPattern" label="A driver group’s name looks like" width="full" required defaultValue={data.settings.driverPattern} hint="Use <number> for the truck and <driver> for the driver. Unit, Truck or # before the number is fine, and an MC in brackets at the end, like (Saur Trans Inc), sets the group’s MC when it’s on the list." />
         </CardBody></Card>
       </div>
       <Notice message={error} error /><PendingHint pending={pending} />

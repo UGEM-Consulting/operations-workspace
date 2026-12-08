@@ -55,18 +55,22 @@ export async function readSettings(q: Q): Promise<ClaimSettings> {
  return row ?? DEFAULT_SETTINGS;
 }
 
-/** A driver group's name, read with the manager's pattern ("Truck <number> · <driver>"): the truck and the driver. */
-export function readDriverGroup(title: string | null | undefined, pattern: string): { truckNumber: string; driverName: string } | null {
+/**
+ * A driver group's name, read with the manager's pattern ("Truck <number> · <driver>"): the truck and the driver. The number may
+ * have Unit, Truck or # before it, and a name in brackets at the end ("… (Saur Trans Inc)") is the MC's, never the driver's.
+ */
+export function readDriverGroup(title: string | null | undefined, pattern: string): { truckNumber: string; driverName: string; mcName?: string } | null {
  if (!title || !pattern.includes('<number>') || !pattern.includes('<driver>')) return null;
  // Separators and spaces are marked first, so "|" works as a separator; then the rest is escaped and the marks become patterns.
  const escaped = pattern.trim().replace(/\s*[·•|\-–—:]\s*/g, '\u0001').replace(/\s+/g, '\u0002')
   .replace(/[.*+?^${}()|[\]\\]/g, '\\$&').split('\u0001').join('\\s*[·•|\\-–—:]\\s*').split('\u0002').join('\\s+');
  const numberFirst = escaped.indexOf('<number>') < escaped.indexOf('<driver>');
- const regex = new RegExp(`^${escaped.replace('<number>', '#?([A-Za-z]{0,3}\\d[\\w-]*)').replace('<driver>', '(\\S.*?)')}\\s*$`, 'i');
+ const regex = new RegExp(`^${escaped.replace('<number>', '(?:(?:unit|truck|trk)\\.?\\s*)?#?([A-Za-z]{0,3}\\d[\\w-]*)').replace('<driver>', '(\\S.*?)')}(?:\\s*[([]([^()[\\]]+)[)\\]])?\\s*$`, 'i');
  const found = regex.exec(title.trim());
  if (!found) return null;
  const [truckNumber, driverName] = numberFirst ? [found[1], found[2]] : [found[2], found[1]];
- return { truckNumber: truckNumber.slice(0, 40), driverName: driverName.trim().slice(0, 120) };
+ const mcName = found[3]?.trim();
+ return { truckNumber: truckNumber.slice(0, 40), driverName: driverName.trim().slice(0, 120), ...(mcName ? { mcName: mcName.slice(0, 120) } : {}) };
 }
 /** Whole words, any capitals: "damage" matches "Damage" but not "undamaged". */
 export function keywordIn(text: string, keywords: string[]): string | null {
@@ -96,10 +100,13 @@ export async function rememberChat(q: Q, chat: TelegramMessage['chat'], left = f
  if (known) return known;
  const settings = await readSettings(q);
  const driver = settings.autoDriverGroups && !left ? readDriverGroup(title, settings.driverPattern) : null;
- const [created]: Chat[] = await q.query(`INSERT INTO claim_chats ("chatId", title, enabled, purpose, "driverName", "truckNumber", "autoEnabled", "leftAt")
-  VALUES ($1, $2, $3, $4, $5, $6, $3, CASE WHEN $7::boolean THEN now() ELSE NULL END)
+ // The MC named in brackets, when it is exactly one MC on the list (ignoring capitals, spaces and punctuation); otherwise none.
+ const mcs: { id: string }[] = driver?.mcName ? await q.query(`SELECT id FROM mcs WHERE "archivedAt" IS NULL
+  AND regexp_replace(lower(name), '[^a-z0-9]', '', 'g') = regexp_replace(lower($1::varchar), '[^a-z0-9]', '', 'g') LIMIT 2`, [driver.mcName]) : [];
+ const [created]: Chat[] = await q.query(`INSERT INTO claim_chats ("chatId", title, enabled, purpose, "driverName", "truckNumber", "autoEnabled", "leftAt", "mcId")
+  VALUES ($1, $2, $3, $4, $5, $6, $3, CASE WHEN $7::boolean THEN now() ELSE NULL END, $8::uuid)
   ON CONFLICT ("chatId") DO UPDATE SET title = COALESCE(EXCLUDED.title, claim_chats.title) RETURNING id, enabled, purpose, "driverName", "truckNumber", "mcId", "lastQuestionAt", "pinMessageId", "pinFailedAt"`,
-  [chatId, title, !!driver, driver ? 'DRIVER' : null, driver?.driverName ?? null, driver?.truckNumber ?? null, left]);
+  [chatId, title, !!driver, driver ? 'DRIVER' : null, driver?.driverName ?? null, driver?.truckNumber ?? null, left, mcs.length === 1 ? mcs[0].id : null]);
  return { ...created, created: true };
 }
 /**

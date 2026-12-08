@@ -59,6 +59,11 @@ describe('reading claim reports from group messages', () => {
     // A "|" in the pattern is a separator like the others.
     expect(readDriverGroup('Truck 112 | Sam Rivera', 'Truck <number> | <driver>')).toEqual({ truckNumber: '112', driverName: 'Sam Rivera' });
     expect(readDriverGroup('Sam Rivera (Truck 112)', 'Truck <number> | <driver>')).toBeNull();
+    // Unit, Truck or # before the number, and an MC in brackets at the end, kept apart from the driver.
+    const ozon = 'Ozon LLC & <number> <driver>';
+    expect(readDriverGroup('OZON LLC & 3083 Birzhan Tilepov (Saur Trans Inc)', ozon)).toEqual({ truckNumber: '3083', driverName: 'Birzhan Tilepov', mcName: 'Saur Trans Inc' });
+    expect(readDriverGroup('Ozon LLC & Unit 2258 Timur Kenesbayev (Ozon Logistics Corp)', ozon)).toEqual({ truckNumber: '2258', driverName: 'Timur Kenesbayev', mcName: 'Ozon Logistics Corp' });
+    expect(readDriverGroup('Ozon LLC & #77 Kai Lund', ozon)).toEqual({ truckNumber: '77', driverName: 'Kai Lund' });
   });
 });
 
@@ -1096,6 +1101,17 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect((await db.query(`SELECT "driverName", "driverId" FROM claim_chats`))[0]).toEqual({ driverName: 'Sam Rivera', driverId: null });
     expect((await agent.get('/api/claim-reports/drivers?q=%25%25').set(headers).expect(200)).body.items).toEqual([]);
     expect((await agent.get('/api/claim-reports/drivers?q=__').set(headers).expect(200)).body.items).toEqual([]);
+  });
+
+  it('turns on a group named with Unit and an MC in brackets, with that MC when it is on the list', async () => {
+    const [{ id: saur }] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Saur Trans Inc.', 'saur trans inc.') RETURNING id`);
+    await db.query(`UPDATE claim_settings SET "driverPattern" = 'Ozon LLC & <number> <driver>'`);
+    added({ id: -2101, type: 'supergroup', title: 'OZON LLC & 3083 Birzhan Tilepov (Saur Trans Inc)' });
+    added({ id: -2102, type: 'supergroup', title: 'Ozon LLC & Unit 2258 Timur Kenesbayev (Ozon Logistics Corp)' });
+    await read();
+    expect(await db.query(`SELECT "chatId", enabled, purpose, "driverName", "truckNumber", "mcId" FROM claim_chats ORDER BY "chatId"::bigint DESC`)).toEqual([
+      { chatId: '-2101', enabled: true, purpose: 'DRIVER', driverName: 'Birzhan Tilepov', truckNumber: '3083', mcId: saur },
+      { chatId: '-2102', enabled: true, purpose: 'DRIVER', driverName: 'Timur Kenesbayev', truckNumber: '2258', mcId: null }]);
   });
 
   it('turns a keyword message #claim replies to into the report too', async () => {
