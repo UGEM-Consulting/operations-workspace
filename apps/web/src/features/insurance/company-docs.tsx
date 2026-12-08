@@ -22,9 +22,9 @@ import { imageForUpload, PhotoError } from '@/features/onboarding/photo';
 import { downloadBlob } from '@/features/documents/pdf';
 import { errorMessage, mutate, responseError } from '@/lib/client-api';
 import { fileToBase64, MAX_PDF_BYTES } from '@/lib/files';
+import { ExpiringBadge, ExpiryWords } from './expiry';
 import { documentNames, documentStates, readable, type CompanyDocsList, type McDocument, type McDocumentKind, type McDocumentsDetail, type McDocumentSlot } from './types';
 
-const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 const fileUrl = (id: string) => `/api/backend/company-documents/${id}/file`;
 const downloadPath = (id: string) => `company-documents/${id}/download`;
 const packetPath = (mcId: string) => `company-documents/mcs/${mcId}/packet`;
@@ -60,12 +60,15 @@ function DownloadButton({ path, name, size, variant, children }: { path: string;
   return <Button type="button" size={size} variant={variant} disabled={pending} onClick={() => void download()}>{children}{pending ? <span className="sr-only"> (preparing)</span> : null}</Button>;
 }
 function StateBadge({ slot }: { slot: McDocumentSlot }) {
+  // An expiring COI says when ("Expires in 2 days"), not only that it will.
+  if (slot.state === 'EXPIRING' && slot.current?.expiresOn) return <ExpiringBadge expiresOn={slot.current.expiresOn} />;
   const [label, tone] = documentStates[slot.state];
   return <Badge label={label} tone={tone} />;
 }
-/** What the document says beyond its kind: a COI's expiration and insurer, an NOA's factoring company. */
+/** What the document says beyond its kind: a COI's expiration and insurer, an NOA's factoring company, else when it was added. */
 function details(doc: McDocument) {
-  return doc.kind === 'COI' ? <>Expires {day(doc.expiresOn!)} · {doc.insurer}</> : doc.kind === 'NOA' ? <>Factoring: {doc.factoringCompany}</> : <>{doc.pageCount} {doc.pageCount === 1 ? 'page' : 'pages'}</>;
+  return doc.kind === 'COI' ? <>{doc.expiresOn ? <ExpiryWords expiresOn={doc.expiresOn} /> : 'No expiration recorded'} · {doc.insurer}</> : doc.kind === 'NOA' ? <>Factoring: {doc.factoringCompany}</>
+    : <>Added <LocalTime iso={doc.createdAt} format="date" /></>;
 }
 /** What a packet would leave out or send expired, named before downloading (section 50 part 2). */
 function packetWarning(slots: McDocumentSlot[]) {
@@ -85,7 +88,7 @@ export function CompanyDocsListView({ data, base }: { data: CompanyDocsList; bas
     {!data.canChange && <Alert tone="info" title="View only"><p>You can open, download and send these documents. The insurance and claims manager keeps them up to date.</p></Alert>}
     <Card>
       <Table caption="Company documents by MC" rows={data.items} rowKey={mc => mc.id} columns={[
-        { key: 'mc', label: 'MC', primary: true, cell: mc => <Link href={`${base}/${mc.id}`} className="font-medium hover:underline">{mc.name}{mc.mcNumber ? <span className="block text-[13px] font-normal text-muted-foreground">MC {mc.mcNumber}</span> : null}</Link> },
+        { key: 'mc', label: 'MC', primary: true, cell: mc => <Link href={`${base}/${mc.id}`} className="font-medium text-primary underline-offset-4 hover:underline">{mc.name}{mc.mcNumber ? <span className="block text-[13px] font-normal text-muted-foreground">MC {mc.mcNumber}</span> : null}</Link> },
         ...kinds.map(kind => ({ key: kind, label: documentNames[kind], cell: (mc: CompanyDocsList['items'][number]) => <StateBadge slot={mc.documents.find(slot => slot.kind === kind)!} /> })),
         { key: 'packet', label: 'Carrier packet', srOnly: true, align: 'right' as const, cell: mc => { const warning = packetWarning(mc.documents);
           return mc.documents.some(slot => slot.current) ? <>
@@ -114,7 +117,8 @@ export function McDocumentsView({ data, base }: { data: McDocumentsDetail; base:
         <CardBody className="space-y-3">
           {slot.current ? <div className="space-y-1 text-sm">
             <p>{details(slot.current)}</p>
-            <p className="text-[13px] text-muted-foreground">Added <LocalTime iso={slot.current.createdAt} format="date" />{slot.current.uploadedBy ? ` by ${slot.current.uploadedBy}` : ''}</p>
+            <p className="text-[13px] text-muted-foreground">{slot.kind === 'MC_CERTIFICATE' || slot.kind === 'W9' ? <>{slot.current.pageCount} {slot.current.pageCount === 1 ? 'page' : 'pages'}</>
+              : <>Added <LocalTime iso={slot.current.createdAt} format="date" /></>}{slot.current.uploadedBy ? ` by ${slot.current.uploadedBy}` : ''}</p>
           </div> : <p className="text-sm text-muted-foreground">Not on file yet.</p>}
           <div className="flex flex-wrap gap-2">
             {slot.current && <ViewDocumentButton variant="outline" documents={[{ url: fileUrl(slot.current.id), title: `${documentNames[slot.kind]} · ${data.mc.name}` }]}>View</ViewDocumentButton>}

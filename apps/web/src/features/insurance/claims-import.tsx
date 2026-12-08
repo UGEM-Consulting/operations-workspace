@@ -12,6 +12,7 @@ import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
+import { PageCrumb } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { parseRows } from '@/features/dispatch/existing-csv';
 import { errorMessage, mutate } from '@/lib/client-api';
@@ -70,6 +71,7 @@ export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string; arc
   }
   const ready = (checked ?? []).filter(row => !row.problems.length && !row.already);
   return <div className="space-y-6">
+    <PageCrumb label="Add from a spreadsheet" />
     <PageHeader title="Add claims from a spreadsheet" description="Once, to bring in today’s records. Save each tab as CSV and add it with the MC and kind it holds." />
     <Card><CardHeader title="1. The tab" /><CardBody className="space-y-4">
       <RadioGroup name="kind" label="Kind of claims in this tab" value={kind} onChange={value => { setKind(value as ClaimKind); setChecked(null); }} options={(Object.keys(claimKinds) as ClaimKind[]).map(value => ({ value, label: claimKinds[value] }))} />

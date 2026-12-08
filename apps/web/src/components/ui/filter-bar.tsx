@@ -39,7 +39,7 @@ export function FilterBar({ path, filters, statuses, statusKey = 'status', searc
         onSubmit={search => router.push(queueHref(path, filters, { search }))} filterHref={changes => queueHref(path, filters, changes)} />
       : <form role="search" className={cn('relative min-w-0 basis-full sm:basis-auto sm:flex-none', wideSearch ? 'sm:w-72' : 'sm:w-56')} onSubmit={event => { event.preventDefault(); router.push(queueHref(path, filters, { search: query.trim() })); }}>
         <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input type="search" aria-label={searchLabel} placeholder={searchLabel} value={query} maxLength={100} onChange={event => setQuery(event.target.value)} className={cn(inputClass, 'mt-0 w-full pl-8')} />
+        <input type="search" aria-label={searchLabel} placeholder={searchLabel} value={query} maxLength={100} onChange={event => setQuery(event.target.value)} className={cn(inputClass, 'mt-0 w-full pl-8 [&::-webkit-search-cancel-button]:appearance-none')} />
       </form>}
       {sortOptions && <><label className="sr-only" htmlFor="queue-sort">Sort</label>
       <div className="relative flex items-center"><select id="queue-sort" value={sortOptions.some(option => option.value === sortValue) ? sortValue : ''} className={cn(inputClass, 'mt-0 w-auto cursor-pointer appearance-none pr-9')}

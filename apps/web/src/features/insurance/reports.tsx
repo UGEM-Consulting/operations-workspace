@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/status-badge';
 import { TabLinks } from '@/components/ui/tabs';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
+import { PageCrumb } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { PhotoButton, type ViewablePhoto } from '@/features/documents/photo-modal';
 import { ViewDocumentButton } from '@/features/documents/document-modal';
@@ -45,11 +46,12 @@ function reportMedia(report: ClaimReport): ViewablePhoto[] {
 }
 /** The kinds as the group sees them (section 53): Accident is an auto liability claim. */
 const REPORT_KINDS: Record<ReportKind, string> = withFallback({ CARGO: 'Cargo', AUTO_LIABILITY: 'Accident', OWN_EQUIPMENT: 'Our truck', OTHER: 'Something else' }, readable);
-/** What was answered in the group, in one line: who said what happened, who tapped New claim, how much came by replying. */
-export function inGroup(report: Pick<ClaimReport, 'kind' | 'kindBy' | 'answer' | 'answeredBy' | 'firstStepsShown' | 'byReply' | 'byButton'>) {
-  const parts = [report.kind ? `${REPORT_KINDS[report.kind]}${report.kindBy ? `, chosen by ${report.kindBy}` : ''}${report.firstStepsShown ? ' · first steps shown' : ''}` : null,
+/** What was answered in the group, in plain words: "Cargo, chosen by Sam · 3 added later". */
+export function inGroup(report: Pick<ClaimReport, 'kind' | 'kindBy' | 'answer' | 'answeredBy' | 'byReply' | 'byButton'>) {
+  const later = (report.byReply ?? 0) + (report.byButton ?? 0);
+  const parts = [report.kind ? `${REPORT_KINDS[report.kind]}${report.kindBy ? `, chosen by ${report.kindBy}` : ''}` : null,
     report.answer === 'NEW' ? `New claim, tapped by ${report.answeredBy ?? 'someone'}` : report.answer === 'NOT_A_CLAIM' ? `Not a claim, said by ${report.answeredBy ?? 'someone'}` : null,
-    report.byReply ? `${report.byReply} added by replying to the bot` : null, report.byButton ? `${report.byButton} added with a button` : null];
+    later ? `${later} added later` : null];
   return parts.filter(Boolean).join(' · ');
 }
 export interface ReportList { counts: { waiting: number; possible: number; done: number }; telegramEnabled: boolean; items: ClaimReport[] }
@@ -104,9 +106,11 @@ function ReportCard({ report, onAdd, onDismiss, onKind }: { report: ClaimReport;
   const media = reportMedia(report), notKept = (report.videos ?? []).filter(video => video.notKept);
   return <Card>
     <CardHeader title={<span className="flex flex-wrap items-center gap-2">{report.numberLabel}<span className="text-[13px] font-normal text-muted-foreground">{group}</span><Badge label={how} tone={tone} />{report.kind && <Badge label={REPORT_KINDS[report.kind]} />}</span>}
-      description={<>Sent by {senders.join(' and ') || report.senderName || 'someone'}{report.senderStaff ? ` (${report.senderStaff} in the workspace)` : report.senderDispatcher ? ` (dispatcher ${report.senderDispatcher}, by their recorded Telegram)` : ''} · <LocalTime iso={report.lastMessageAt} /> · {report.messages.length} {report.messages.length === 1 ? 'message' : 'messages'}</>} />
+      description={<>Sent by {senders.join(' and ') || report.senderName || 'someone'}{report.senderStaff ? ` (${report.senderStaff})` : report.senderDispatcher ? ` (dispatcher ${report.senderDispatcher}, by their recorded Telegram)` : ''} · <LocalTime iso={report.lastMessageAt} /> · {report.messages.length} {report.messages.length === 1 ? 'message' : 'messages'}</>} />
     <CardBody className="space-y-3">
-      <div className="space-y-1.5 border-l-2 border-border pl-3 text-sm">{report.messages.map(message => <p key={message.id} className="whitespace-pre-line">{message.text || <span className="text-muted-foreground">Photo, video or PDF</span>}</p>)}</div>
+      {/* A photo or file with no caption has no line: it shows below. */}
+      {report.messages.some(message => message.text) && <div className="space-y-1.5 border-l-2 border-border pl-3 text-sm">
+        {report.messages.filter(message => message.text).map(message => <p key={message.id} className="whitespace-pre-line">{message.text}</p>)}</div>}
       {!!(media.length || notKept.length) && <div className="flex flex-wrap gap-2">{media.map(item => item.video
         ? <PhotoButton key={item.src} failedNote="The video is fetched from Telegram the first time, which can take a few seconds or fail once. Try again in a moment." src={item.src} label={`Play ${item.alt}`} photos={media}
           className="relative inline-flex size-16 items-center justify-center rounded-md bg-slate-700 text-white"><Play aria-hidden="true" className="size-5" />
@@ -118,7 +122,7 @@ function ReportCard({ report, onAdd, onDismiss, onKind }: { report: ClaimReport;
         {video.name ?? 'A video'}{video.byteSize != null ? `, ${megabytes(video.byteSize)}` : ''}{video.senderName ? `, from ${video.senderName}` : ''}{video.sentAt ? <> at <LocalTime iso={video.sentAt} /></> : null}: {video.notKept === 'TOO_LARGE' ? 'too large for the bot to keep (over 20 MB). Ask in the group for a shorter one if you need it.' : video.notKept === 'TOO_MANY' ? 'the report already had 5 videos.' : 'it isn’t a video the workspace can play, or Telegram didn’t send it after several tries.'}</li>)}</ul></Alert>}
       {!!report.pdfs?.length && <div className="flex flex-wrap gap-2">{report.pdfs.map((pdf, index, all) => <ViewDocumentButton key={pdf.id} index={index} variant="outline" label={`View ${pdf.name ?? 'PDF'}`}
         documents={all.map((other, at) => ({ url: `/api/backend/claim-reports/${report.id}/photos/${other.id}`, title: other.name ?? `PDF ${at + 1} of ${report.numberLabel}`, fallbackName: 'report.pdf' }))}>{pdf.name ?? `PDF ${index + 1}`}</ViewDocumentButton>)}</div>}
-      {group53 && <p className="text-[13px] text-muted-foreground">In the group: {group53}</p>}
+      {group53 && <p className="text-[13px] text-muted-foreground">{group53}</p>}
       {waiting && report.looksLike && <Alert tone="info"><p>Looks like {report.looksLike.number} ({claimKinds[report.looksLike.kind]}). <Button size="sm" variant="link" className="h-auto p-0" onClick={onAdd}>Add it there?</Button></p></Alert>}
       {waiting || saidInGroup ? <div className="flex flex-wrap gap-2"><Button asChild size="sm"><Link href={`/insurance/claims/new?report=${report.id}`}><Plus aria-hidden="true" className="size-4" />Start a claim</Link></Button>
         <Button size="sm" variant="outline" onClick={onAdd}>Add to a claim</Button>{waiting && <Button size="sm" variant="ghost" onClick={onDismiss}>Not a claim</Button>}
@@ -230,6 +234,7 @@ export function GroupsView({ data }: { data: ClaimGroups }) {
     finally { setPending(false); }
   }
   return <div className="space-y-6">
+    <PageCrumb label="Groups and keywords" />
     <PageHeader title="Groups and keywords" description="Where the bot looks for claim reports, whose group each one is, and the words that make a message a possible claim." />
     {!data.telegramEnabled && <Alert tone="warning" title="Telegram isn’t set up"><p>The bot isn’t connected in this workspace.</p></Alert>}
     {!!waiting.length && <Alert tone="info" title={`${waiting.length} new driver ${waiting.length === 1 ? 'group' : 'groups'} to confirm`}><p>Turned on by themselves because their names look like driver groups. Check the driver and truck.</p></Alert>}
