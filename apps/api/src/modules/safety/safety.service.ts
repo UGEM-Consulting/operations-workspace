@@ -214,8 +214,8 @@ export class SafetyService {
    this.db.query(`SELECT id, name, "fromMonth", "toMonth", source, location, phone, to_char("requestedOn", 'YYYY-MM-DD') AS "requestedOn", to_char("answeredOn", 'YYYY-MM-DD') AS "answeredOn",
      to_char("goodFaithOn", 'YYYY-MM-DD') AS "goodFaithOn", "goodFaithNote"
     FROM driver_previous_employers WHERE "driverId" = $1 ORDER BY "toMonth" DESC, "createdAt"`, [id]),
-   this.db.query(`SELECT a.id, a."startedAt", a."endedAt", a.truck, m.name AS mc, t.name AS team, x."firstName" || ' ' || x."lastName" AS dispatcher
-    FROM driver_assignments a JOIN mcs m ON m.id = a."mcId" JOIN dispatch_members x ON x.id = a."memberId"
+   this.db.query(`SELECT a.id, a."startedAt", a."endedAt", a.truck, tr.unit AS trailer, m.name AS mc, t.name AS team, x."firstName" || ' ' || x."lastName" AS dispatcher
+    FROM driver_assignments a JOIN mcs m ON m.id = a."mcId" JOIN dispatch_members x ON x.id = a."memberId" LEFT JOIN driver_trucks tr ON tr.id = a."trailerId"
     LEFT JOIN member_assignments ma ON ma."memberId" = x.id AND ma."endedAt" IS NULL LEFT JOIN teams t ON t.id = ma."teamId"
     WHERE a."driverId" = $1 ORDER BY a."startedAt" DESC, a."createdAt" DESC`, [id]),
    hasActiveOwner(this.db.manager, id),

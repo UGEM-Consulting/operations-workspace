@@ -68,13 +68,13 @@ export async function planCovers(em: EntityManager, leave: MemberLeave, member: 
 }
 
 /** Moves one driver from their open assignment to the covering dispatcher. */
-async function moveTo(em: EntityManager, current: DriverAssignment, to: string, at: Date, reason: string, actorId: string | null, group: { add: string | null; remove: string | null }) {
+async function moveTo(em: EntityManager, current: DriverAssignment, to: string, at: Date, reason: string, actorId: string | null, group: { add: string | null; remove: string | null }, back = false) {
  current.endedAt = after(at, current.startedAt); await em.save(current);
  const next = await em.getRepository(DriverAssignment).save({ driverId: current.driverId, mcId: current.mcId, memberId: to, truck: current.truck, unitId: current.unitId, trailerId: current.trailerId,
   startedAt: new Date(current.endedAt.getTime()), reason, actorId });
  await askGroupChange(em, current.driverId, { reason: 'DISPATCHER_CHANGED', unitId: current.unitId, addMemberId: group.add, removeMemberId: group.remove });
  await em.getRepository(Driver).increment({ id: current.driverId }, 'version', 1);
- await driverEvent(em, actorId, current.driverId, 'DISPATCH_ASSIGNED', { first: false, truck: !!current.truck, trailer: !!current.trailerId, cover: true });
+ await driverEvent(em, actorId, current.driverId, 'DISPATCH_ASSIGNED', { first: false, truck: !!current.truck, trailer: !!current.trailerId, cover: true, ...back ? { back: true } : {} });
  return next;
 }
 
@@ -101,7 +101,7 @@ export async function endCovers(em: EntityManager, leave: MemberLeave, member: D
   if (how === 'LEAVING') { await end(em, cover, 'KEPT'); continue; }
   const current = await em.getRepository(DriverAssignment).findOneBy({ driverId: cover.driverId, endedAt: IsNull() });
   if (!current || current.id !== cover.coverAssignmentId) { await end(em, cover, 'REASSIGNED'); continue; }
-  await moveTo(em, current, member.id, today, `Back with ${name(member)} after their leave.`, actorId, { add: null, remove: cover.coverMemberId });
+  await moveTo(em, current, member.id, today, `Back with ${name(member)} after their leave.`, actorId, { add: null, remove: cover.coverMemberId }, true);
   await end(em, cover, 'RETURNED');
  }
 }

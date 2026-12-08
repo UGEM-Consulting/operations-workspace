@@ -36,7 +36,10 @@ const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="dat
 
 // A calendar day (YYYY-MM-DD) plus some days.
 const addDays = (day: string, days: number) => new Date(Date.parse(`${day}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-export const EXPIRING_DEFAULTS: Record<string, string> = { view: 'all', search: '' };
+export const EXPIRING_DEFAULTS: Record<string, string> = { view: 'all', search: '', due: '' };
+/** The tiles' filters: expired, due within 30 days, or due after that within the warning window. */
+export const EXPIRING_DUE = ['expired', '30', 'later'] as const;
+const inWindow = (due: string, expired: boolean, on: string, soon: string) => !due || (due === 'expired' ? expired : !expired && (due === '30' ? on <= soon : on > soon));
 
 /**
  * Safety › Expiring documents (designed as ExpiringDocumentsScreen): verified scans that have expired or expire soon,
@@ -50,8 +53,19 @@ export function ExpiringDocuments({ data, reviews, meId, screener, filters, tele
   telegram?: { available: boolean; connected: boolean; email: string } }) {
   const mine = data.items.filter(item => item.owner?.id === meId), soon = addDays(data.today, 30);
   const query = (filters.search ?? '').toLowerCase();
-  const shown = (filters.view === 'mine' ? mine : data.items).filter(item => `${item.firstName} ${item.lastName}`.toLowerCase().includes(query));
+  const due = (EXPIRING_DUE as readonly string[]).includes(filters.due ?? '') ? filters.due : '';
+  const shown = (filters.view === 'mine' ? mine : data.items).filter(item => `${item.firstName} ${item.lastName}`.toLowerCase().includes(query) && inWindow(due, item.expired, item.expiresOn, soon));
   const href = (view: string) => queueHref('/safety/expiring', filters, { view });
+  // Each tile filters both lists (drivers' documents and unit dates); the chosen one again shows everything.
+  const dueHref = (next: string) => queueHref('/safety/expiring', filters, { due: due === next ? '' : next });
+  const unitItems = data.units?.items ?? [];
+  const counted = (window: string) => data.items.filter(item => inWindow(window, item.expired, item.expiresOn, soon)).length + unitItems.filter(item => inWindow(window, item.expired, item.dueOn, soon)).length;
+  // Everything the sidebar's count adds up, so the two agree: documents, renewal scans whose document isn't listed already,
+  // unit dates, yearly reviews, test follow-ups and open incidents.
+  const unlistedScans = (data.scans ?? []).filter(scan => !data.items.some(item => item.driverId === scan.driverId && item.kind === scan.kind)).length;
+  const parts: [number, string, string][] = [[data.items.length, 'driver document', 'driver documents'], [unlistedScans, 'renewal scan to check', 'renewal scans to check'], [unitItems.length, 'unit date', 'unit dates'],
+    [reviews.items.length, 'yearly review', 'yearly reviews'], [reviews.tests?.length ?? 0, 'test follow-up', 'test follow-ups'], [reviews.incidents?.length ?? 0, 'open incident', 'open incidents']];
+  const total = parts.reduce((sum, [n]) => sum + n, 0);
   // Safety leads, the Safety manager, administrators and the driver's owner renew (the API decides).
   const renewable = (item: ExpiringItem) => !!item.renewal && item.version !== undefined && (screener || item.owner?.id === meId);
   const scans = data.scans ?? [];
@@ -85,11 +99,13 @@ export function ExpiringDocuments({ data, reviews, meId, screener, filters, tele
       <p>{scans.length === 1 ? `${name(scans[0])} sent a new ${documentLabels[scans[0].kind].toLowerCase()} through the renewal link. Type the date printed on it to make it count.`
         : 'Drivers sent renewed documents through renewal links. Type the date printed on each one to make it count.'}</p></Alert>}
     <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-      <StatCard label="Expired" value={data.items.filter(item => item.expired).length} detail="Renew or replace them now" href={href('all')} tone="danger" />
-      <StatCard label="Within 30 days" value={data.items.filter(item => !item.expired && item.expiresOn <= soon).length} detail="Contact the driver now" href={href('all')} tone="warning" />
-      <StatCard label={`Within ${data.warningDays} days`} value={data.items.filter(item => !item.expired && item.expiresOn > soon).length} detail="Coming up" href={href('all')} tone="neutral" />
+      <StatCard label="Expired" value={counted('expired')} detail="Drivers’ documents and unit dates: renew or replace them now" href={dueHref('expired')} current={due === 'expired'} tone="danger" />
+      <StatCard label="Within 30 days" value={counted('30')} detail="Contact the driver now" href={dueHref('30')} current={due === '30'} tone="warning" />
+      <StatCard label={`Within ${data.warningDays} days`} value={counted('later')} detail="Coming up" href={dueHref('later')} current={due === 'later'} tone="neutral" />
       <StatCard label="Yours" value={mine.length} detail="Drivers you’re the Safety Manager for" href={href('mine')} tone="info" />
     </div>
+    <p className="text-sm text-muted-foreground">{total ? <>{total} to act on, as the sidebar counts them: {parts.filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(', ')}.</> : 'Nothing to act on.'}
+      {due && <> Showing {due === 'expired' ? 'what has expired' : due === '30' ? 'what is due within 30 days' : `what is due within ${data.warningDays} days`} only. <Link className="underline" href={dueHref(due)}>Show everything</Link></>}</p>
     {scans.length > 0 && <Card>
       <CardHeader title="Renewal scans to check" description="Sent by drivers through a renewal link. Until someone checks it, the earlier document still counts." />
       <Table<ScanToCheck> caption="Renewal scans to check" className="border-t border-border" rows={scans} rowKey={scan => scan.id}
@@ -114,7 +130,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, filters, tele
           // Drivers are reminded about their license and medical card only; the rest go to Safety (ReminderStaffScreen).
           ...(data.items.some(item => item.reminded !== undefined) ? [{ key: 'reminded', label: 'Driver reminded', hideBelow: 'lg' as const, cell: (item: ExpiringItem) => item.reminded
             ? <>{reminderOutcome({ ...item.reminded, failureCode: item.reminded.failureCode ?? null })} · <LocalTime iso={item.reminded.at} format="date" /></>
-            : item.truck || !['LICENSE', 'MEDICAL_CARD'].includes(item.kind) ? <span className="text-muted-foreground">Staff only</span> : '—' }] : []),
+            : item.truck || !['LICENSE', 'MEDICAL_CARD'].includes(item.kind) ? <span className="text-muted-foreground">Not sent to drivers: only staff are reminded about {item.truck ? 'truck papers' : 'this document'}</span> : '—' }] : []),
           { key: 'owner', label: 'Safety Manager', hideBelow: 'lg', cell: item => item.owner?.name ?? '—' },
           { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: item => renewable(item) && !checkedAbove(item) ? <ExpiringRenewal kind={item.kind as RenewalKind} scan={item.renewal?.scan ?? null} link={item.renewal?.link ?? null} expired={item.expired}
             name={`${item.firstName} ${item.lastName}`.trim()} driver={{ id: item.driverId, firstName: item.firstName, email: item.email ?? null, version: item.version! }} /> : null },
@@ -124,7 +140,9 @@ export function ExpiringDocuments({ data, reviews, meId, screener, filters, tele
     {data.units && data.units.yearEnd.due > 0 && data.today.slice(5) >= '10-01' && <Alert tone="info" title={`Permits for ${Number(data.units.yearEnd.on.slice(0, 4)) + 1}: ${data.units.yearEnd.due} to renew by Dec 31`}
       action={<Button size="sm" variant="outline" asChild><Link href="/safety/expiring/permits">Open year-end permits</Link></Button>}>
       <p>They’re gathered by unit so they don’t fill this page.</p></Alert>}
-    {data.units && <UnitsDue units={data.units} today={data.today} meId={meId} />}
+    {data.units && <UnitsDue units={due ? { ...data.units, items: unitItems.filter(item => inWindow(due, item.expired, item.dueOn, soon)) } : data.units} today={data.today} meId={meId} />}
+    {/* A tile's filter is about dates, so the reviews, tests and incidents below wait until it's cleared. */}
+    {!due && <>
     <Card>
       <Table<DueReview> caption="Yearly reviews that are due" rows={reviews.items} rowKey={item => item.driverId}
         empty={<EmptyState title="No yearly review is due" description={`No cleared driver is due for a yearly review within ${reviews.warningDays} days.`} />}
@@ -151,6 +169,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, filters, tele
           { key: 'owner', label: 'Safety Manager', hideBelow: 'md', cell: item => item.owner ?? '—' },
         ]} />
     </Card>}
+    </>}
   </div>;
 }
 

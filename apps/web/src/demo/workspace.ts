@@ -4,7 +4,7 @@ import type { Notifications } from '@/features/it/types';
 import { DRIVERS, PEOPLE, STAFF, TEAMS, at, fullName, uid } from './world.ts';
 import { memberRow, promotions } from './dispatch.ts';
 import { reviewQueue, reviewSummary } from './onboarding.ts';
-import { deciding, expiring } from './safety.ts';
+import { deciding, due as dueList, expiring } from './safety.ts';
 import { openItWork } from './it.ts';
 import { insuranceCounts } from './insurance.ts';
 
@@ -18,7 +18,11 @@ export function workspaceCounts(role: string, userId: string) {
   }
   if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST'].includes(role)) navigation.it = openItWork();
   if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER'].includes(role)) navigation.drivers = deciding();
-  if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_STAFF'].includes(role)) { const due = expiring(); navigation.expiring = due.items.length + (due.scans?.length ?? 0) + (due.units?.items.length ?? 0); }
+  if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_STAFF'].includes(role)) {
+    // As the API adds it up: documents, renewal scans whose document isn't listed, unit dates, yearly reviews, test follow-ups and open incidents.
+    const due = expiring(), reviews = dueList(role, userId), unlisted = (due.scans ?? []).filter(scan => !due.items.some(item => item.driverId === scan.driverId && item.kind === scan.kind)).length;
+    navigation.expiring = due.items.length + unlisted + (due.units?.items.length ?? 0) + reviews.items.length + (reviews.tests?.length ?? 0) + (reviews.incidents?.length ?? 0);
+  }
   if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER'].includes(role)) Object.assign(navigation, insuranceCounts());
   if (role === 'TEAM_LEAD') navigation.teamdrivers = DRIVERS.filter(driver => !driver.dispatcherId && !driver.onHold).length;
   return { navigation, unreadNotifications: ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER'].includes(role) ? notifications().unread : null };

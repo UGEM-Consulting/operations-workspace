@@ -58,7 +58,10 @@ export function driverProfile(id: string, role: string, userId: string): DriverP
   const clearedOn = driver.cleared ?? -1, bianca = driver.status === 'APPROVED';
   const tests: TestRow[] = decided && driver.status !== 'APPROVED' ? [{ id: `${driver.id}-t1`, kind: 'DRUG', reason: 'RANDOM', testedOn: day(-60), result: 'NEGATIVE', note: null, recordedBy: QUINN.name, voidedAt: null, voidReason: null }] : [];
   const roadReady: RoadReady | null = driver.ready !== undefined ? { steps: READY_KEYS.map((key, index) => ({ key, status: index < driver.ready! ? 'COMPLETED' : index === driver.ready ? 'IN_PROGRESS' : 'PENDING', note: null, updatedAt: index < driver.ready! ? at(-1) : null, updatedBy: index < driver.ready! ? QUINN.name : null })),
-    done: driver.ready, total: 8, ready: driver.ready === 8, unit: { id: uid(15, 4), number: driver.truck ?? '1104', kind: 'SEMI', owner: 'UGEM fleet', ownerId: null, operatorId: null, fromDispatch: !!dispatcher }, groupChanges: [], sharing: [], choices: [] } : null;
+    done: driver.ready, total: 8, ready: driver.ready === 8, unit: { id: uid(15, 4), number: driver.truck ?? '1104', kind: 'SEMI', owner: 'UGEM fleet', ownerId: null, operatorId: null, fromDispatch: !!dispatcher },
+    // A driver on the road whose dispatcher changed: their truck's group needs updating (shows the group change card).
+    groupChanges: driver.ready === 8 ? [{ id: `${driver.id}-g1`, reason: 'DISPATCHER_CHANGED' as const, unit: driver.truck ?? '1104', newUnit: null, createdAt: at(-1), doneAt: null, doneBy: null, remove: null, add: dispatcher ? fullName(dispatcher) : 'Riley Santos' }] : [],
+    sharing: [], choices: [] } : null;
   return {
     ...row(driver), experienceYears: 6, source: driver.existing ? 'Paper file' : 'Referral', notes: null, statusReason: driver.reason ?? null, updatedAt: at(-1), addedBy: driver.existing ? MORGAN : JESSE,
     owners: driver.owner ? [{ id: `${driver.id}-o1`, startedAt: midday(clearedOn - 2), endedAt: driver.status === 'LEFT' ? midday(driver.closed!) : null, reason: null, owner: driver.owner, assignedBy: MORGAN.name }] : [],
@@ -66,6 +69,10 @@ export function driverProfile(id: string, role: string, userId: string): DriverP
       { id: `${driver.id}-e1`, event: driver.existing ? 'EXISTING_ADDED' : 'CREATED', metadata: {}, createdAt: midday(driver.created), actor: driver.existing ? MORGAN.name : JESSE.name },
       ...(applied ? [{ id: `${driver.id}-e2`, event: 'APPLICATION_SUBMITTED', metadata: {}, createdAt: midday(driver.created + 2), actor: null }] : []),
       ...(driver.cleared !== undefined && !driver.existing ? [{ id: `${driver.id}-e3`, event: 'CLEARED', metadata: {}, createdAt: midday(driver.cleared), actor: QUINN.name }] : []),
+      ...(driver.ready !== undefined ? [{ id: `${driver.id}-e4`, event: 'DISPATCH_ASSIGNED', metadata: { first: true, truck: true }, createdAt: midday(clearedOn + 1), actor: MORGAN.name },
+        { id: `${driver.id}-e5`, event: 'CONTRACT_SIGNED', metadata: {}, createdAt: midday(clearedOn + 1), actor: null },
+        { id: `${driver.id}-e6`, event: 'ROAD_READY_RECORDED', metadata: { step: 'BINDER', status: 'COMPLETED' }, createdAt: at(-1), actor: QUINN.name },
+        { id: `${driver.id}-e7`, event: 'DISPATCH_ASSIGNED', metadata: { first: false, truck: true, dispatcherChanged: true }, createdAt: at(-1), actor: MORGAN.name }] : []),
     ].reverse(),
     link: driver.status === 'APPLYING' ? { email: driver.email, createdAt: at(-4), expiresAt: at(10), openedAt: at(-3), expired: false } : null,
     application: driver.status === 'LEAD' || driver.existing ? null : { status: driver.status === 'APPLYING' ? 'DRAFT' : 'SUBMITTED', ssnLast4: driver.status === 'APPLYING' ? null : '4821', version: 6,
@@ -73,7 +80,7 @@ export function driverProfile(id: string, role: string, userId: string): DriverP
       fields: { legalFirstName: driver.firstName, legalLastName: driver.lastName, dateOfBirth: '1988-04-12', phone: driver.phone, addressLine: '1200 Example Ave', city: 'Springfield', state: driver.licenseState, zip: '62701',
         licenseClass: driver.licenseType === 'DL' ? 'DL' : 'A', licenseState: driver.licenseState, licenseNumber: 'D000-0000-0000', licenseExpiresOn: day(700), englishOk: 'YES', everHeldCdl: driver.licenseType === 'DL' ? 'NO' : 'YES',
         examinerName: 'Dr. Lee Example', examinerRegistry: '0000000000', emergencyName: 'Pat Example', emergencyRelationship: 'Sibling', emergencyPhone: '+12025550199', dotPositive: 'NO', dotFollowUp: 'NO' },
-      history: { currentSince: day(-900).slice(0, 7), addresses: [{ id: 'a1', line1: '1200 Example Ave', city: 'Springfield', state: driver.licenseState, zip: '62701', fromMonth: day(-1200).slice(0, 7), toMonth: day(0).slice(0, 7) }],
+      history: { currentSince: day(-900).slice(0, 7), addresses: [{ id: 'a1', line1: '1200 Example Ave', city: 'Springfield', state: driver.licenseState, zip: '62701', fromMonth: day(-1200).slice(0, 7), toMonth: day(-900).slice(0, 7) }],
         jobs: [{ id: 'j1', company: 'Prairie Haul Co.', city: 'Peoria', state: 'IL', phone: '+12025550188', position: 'Driver', fromMonth: day(-1400).slice(0, 7), toMonth: day(-30).slice(0, 7), drove: 'YES', fmcsr: 'YES', dotTesting: 'YES', reasonLeft: 'Looking for longer routes' }],
         gaps: [], accidents: 'NO', tickets: 'NO', otherLicenses: 'NO', licenseTrouble: 'NO' } },
     documents: driver.status === 'LEAD' ? [] : [doc('LICENSE', 700), doc('MEDICAL_CARD', medical), doc('WORK_AUTHORIZATION', null, 'US_PASSPORT')],
@@ -102,7 +109,7 @@ export function driverProfile(id: string, role: string, userId: string): DriverP
       ...(bianca ? [] : [clearanceItem('ROAD_TEST', 'COMPLETED', null, clearedOn - 3)]), ...(driver.driverType === 'COMPANY' ? [clearanceItem('E_VERIFY', 'COMPLETED', 'EMPLOYMENT_AUTHORIZED', clearedOn)] : [])],
       employers: [{ id: `${driver.id}-emp`, name: 'Prairie Haul Co.', fromMonth: day(-1400).slice(0, 7), toMonth: day(-30).slice(0, 7), requestedOn: day(clearedOn - 5), answeredOn: bianca ? null : day(clearedOn - 4), source: 'APPLICATION', location: 'Peoria, IL', phone: '+12025550188' }],
       missing: bianca ? ['clearance:PREVIOUS_EMPLOYERS', 'employers'] : [], roadTest: null } : undefined,
-    assignments: dispatcher && place?.mc ? [{ id: `${driver.id}-as`, startedAt: midday(clearedOn + 1), endedAt: null, truck: driver.truck ?? null, mc: place.mc.name, team: place.team?.name ?? null, dispatcher: fullName(dispatcher) }] : [],
+    assignments: dispatcher && place?.mc ? [{ id: `${driver.id}-as`, startedAt: midday(clearedOn + 1), endedAt: null, truck: driver.truck ?? null, trailer: null, mc: place.mc.name, team: place.team?.name ?? null, dispatcher: fullName(dispatcher) }] : [],
     license: { cdl: driver.licenseType !== 'DL', clearinghouse: driver.licenseType !== 'DL', psp: driver.licenseType !== 'DL', dotTesting: driver.licenseType !== 'DL', roadTestAccepted: driver.licenseType !== 'DL' },
     annualReviews: decided ? { items: driver.existing ? [] : [{ id: `${driver.id}-ar`, reviewedOn: day(-200), outcome: 'QUALIFIED', note: null, reviewer: QUINN.name, mvr: { id: `${driver.id}-amvr`, pulledOn: day(-205), pageCount: 2 } }],
       dueOn: day(driver.existing ? 10 : 165), notQualified: false, storageEnabled: false } : undefined,

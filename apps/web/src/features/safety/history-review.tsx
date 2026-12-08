@@ -6,6 +6,7 @@ import { Table } from '@/components/ui/table';
 import { jobGaps, type DriverHistory, type HistoryJob } from '@/features/drivers/history-rules';
 import { monthLabel } from '@/features/drivers/history-section';
 import { licenseTypes } from './types';
+import { phoneLabel } from '@/lib/phone';
 
 const span = (from: string, to: string | null) => from === to ? monthLabel(from) : `${monthLabel(from)} – ${to ? monthLabel(to) : 'now'}`;
 const answer = (value: string | undefined, yes: string) => value === 'YES' ? yes : value === 'NO' ? 'None' : 'Not answered';
@@ -33,7 +34,7 @@ export function HistoryReview({ history, sentOn, currentAddress }: { history: Dr
           { key: 'd', label: 'Dates', muted: true, nowrap: true, cell: row => span(row.from, row.to) }]} empty={<p className="text-sm text-muted-foreground">No addresses given.</p>} /></section>
       <section className="space-y-2"><h3 className="text-sm font-medium">Jobs (3 years, driving jobs 10 years)</h3>
         <Table caption="Jobs" rows={rows} rowKey={row => row.kind === 'job' ? row.job.id : `${row.from}_${row.to}`} columns={[
-          { key: 'e', label: 'Employer', primary: true, cell: row => row.kind === 'job' ? <><span className="font-medium">{row.job.company}</span><span className="block text-[13px] text-muted-foreground">{row.job.city}, {row.job.state} · {row.job.phone}</span></>
+          { key: 'e', label: 'Employer', primary: true, cell: row => row.kind === 'job' ? <><span className="font-medium">{row.job.company}</span><span className="block text-[13px] text-muted-foreground">{row.job.city}, {row.job.state} · {phoneLabel(row.job.phone)}</span></>
             : <><span className="font-medium">Gap</span><span className="block whitespace-pre-wrap text-[13px] text-muted-foreground">Driver: {row.explanation || 'not explained'}</span></> },
           { key: 'p', label: 'Position', cell: row => row.kind === 'job' ? row.job.position : '—' },
           { key: 'd', label: 'Dates', muted: true, nowrap: true, cell: row => row.kind === 'job' ? span(row.job.fromMonth, row.job.toMonth) : span(row.from, row.to) },

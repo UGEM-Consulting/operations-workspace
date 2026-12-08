@@ -37,27 +37,13 @@ import { OneTimeLinkDialog } from './one-time-link-dialog';
 import { RemindersCard } from './reminders-card';
 import { CatchUpCard, CatchUpLinkDialog, PaperFileCard } from './paper-file';
 import { GroupChangeAlert, readyMain, RoadReadyCard } from './road-ready';
+import { driverEventActor, driverEventTitle } from './driver-events';
 import { CLEARANCE_ITEMS, CLOSED, consentLabels, DECIDING, documentLabels, driverBadge, driverTypes, fieldLabels, license, OWNABLE, screeningChecks, testReasons, WITHDRAWABLE, type DocumentKind, type DriverEventRow, type DriverProfile,
   type RenewalKind, type RenewalScan, type SafetyPeople, type SafetyPerson } from './types';
+import { phoneLabel } from '@/lib/phone';
 
 type Action = 'edit' | 'withdraw' | 'reopen' | 'owner' | 'left' | 'telegram' | 'catchup' | 'ready';
-const events: Record<string, string> = { CREATED: 'Added as a lead', UPDATED: 'Details updated', WITHDRAWN: 'Withdrawn', LEFT: 'Marked as left', REOPENED: 'Reopened as a lead',
-  SAFETY_LEAD_CHANGED: 'Safety lead changed', OWNER_ASSIGNED: 'Safety Manager assigned', LINK_SENT: 'Application link created', LINK_CANCELLED: 'Application link cancelled',
-  APPLICATION_VERIFIED: 'Driver opened their application', APPLICATION_SUBMITTED: 'Driver submitted their application', SSN_REVEALED: 'Full SSN viewed',
-  DOCUMENT_UPLOADED: 'Driver scanned a document', DOCUMENT_VERIFIED: 'Document verified', DOCUMENT_VIEWED: 'Document opened', CONSENT_VIEWED: 'Signed consent form opened (view only)',
-  SCREENING_CHECKED: 'Screening check recorded', MVR_UPLOADED: 'MVR uploaded', MVR_VIEWED: 'MVR opened', CORRECTIONS_REQUESTED: 'Sent back to the driver for corrections',
-  SENT_FOR_DECISION: 'Sent to the Safety Director', APPROVED: 'Approved', MORE_INFO_REQUESTED: 'Sent back to screening', PRE_ADVERSE_RECORDED: 'Pre-adverse notice recorded', REJECTED: 'Rejected', CONSENT_SIGNED: 'Driver signed a consent form',
-  CLEARANCE_RECORDED: 'Clearance item recorded', EMPLOYER_RECORDED: 'Previous employer recorded', CLEARED: 'Cleared', DISPATCH_ASSIGNED: 'Assigned to a dispatcher',
-  ANNUAL_REVIEW_RECORDED: 'Yearly review recorded', TEST_RECORDED: 'Test result recorded', TEST_VOIDED: 'Test result voided', INCIDENT_RECORDED: 'Incident recorded', INCIDENT_UPDATED: 'Incident settled',
-  INCIDENT_VOIDED: 'Incident voided', OWNER_DOCUMENT_UPLOADED: 'Truck document uploaded', OWNER_DOCUMENT_VIEWED: 'Truck document opened',
-  RENEWAL_LINK_SENT: 'Renewal link created', RENEWAL_LINK_CANCELLED: 'Renewal link cancelled', RENEWAL_OPENED: 'Driver opened a renewal link', DOCUMENT_RENEWED: 'Document renewed',
-  DOCUMENT_UNREADABLE: 'Scan marked as not readable', TELEGRAM_LINK_CREATED: 'Telegram link for reminders created', TELEGRAM_CONNECTED: 'Driver connected Telegram for reminders',
-  TELEGRAM_STOPPED: 'Driver turned off Telegram reminders', EXISTING_ADDED: 'Added from a paper file', PAPER_ITEM_RECORDED: 'Paper file item confirmed',
-  CATCH_UP_LINK_SENT: 'Catch-up link created', CATCH_UP_LINK_CANCELLED: 'Catch-up link cancelled', CATCH_UP_OPENED: 'Driver opened the catch-up link', CATCH_UP_SENT: 'Driver sent their catch-up photos and forms' };
-const truckActions: Record<string, string> = { added: 'Truck added', updated: 'Truck updated', archived: 'Truck archived' };
-const eventTitle = (row: DriverEventRow) => row.event === 'TRUCK_SAVED' ? truckActions[row.metadata.action ?? ''] ?? 'Truck saved'
-  : row.event === 'DOCUMENT_UPLOADED' && row.metadata.renewal ? 'Driver sent a renewed document' : row.event === 'RENEWAL_LINK_SENT' && row.metadata.reminder ? 'Renewal link sent with a reminder'
-  : events[row.event] ?? 'Other change';
+const eventTitle = driverEventTitle;
 const employerActions: Record<string, string> = { 'from-application': 'added from the application', added: 'added', requested: 'asked', answered: 'answered', 'good-faith': 'good-faith effort recorded', updated: 'dates changed', removed: 'removed', archived: 'archived' };
 const results: Record<string, string> = { PASS: 'passed', CONCERN: 'concern' };
 const otherKinds: Record<string, string> = { DRUG: 'drug', ALCOHOL: 'alcohol', ACCIDENT: 'accident', VIOLATION: 'violation', INSPECTION: 'inspection', LEASE: 'lease', INSURANCE: 'insurance', REGISTRATION: 'registration' };
@@ -66,15 +52,13 @@ const kindLabel = (kind: string) => documentLabels[kind as DocumentKind] ?? cons
 const who = (person: SafetyPerson | null) => person ? `${person.name}${person.active ? '' : ' (inactive)'}` : null;
 function eventMeta(row: DriverEventRow) {
   const fields = row.event === 'UPDATED' && row.metadata.fields?.length ? ` · ${row.metadata.fields.map(field => fieldLabels[field] ?? field).join(', ')}` : '';
-  // Steps the driver takes have no staff actor.
-  const actor = row.actor ?? (['APPLICATION_VERIFIED', 'APPLICATION_SUBMITTED', 'DOCUMENT_UPLOADED', 'CONSENT_SIGNED', 'RENEWAL_OPENED', 'TELEGRAM_CONNECTED', 'TELEGRAM_STOPPED'].includes(row.event) ? 'Driver'
-    : row.event === 'RENEWAL_LINK_SENT' && row.metadata.reminder ? 'Workspace' : 'Someone');
+  const actor = driverEventActor(row);
   const check = row.metadata.check ? ` · ${screeningChecks.find(item => item.key === row.metadata.check)?.label ?? row.metadata.check}: ${row.metadata.result ? results[row.metadata.result] ?? statusLabel(row.metadata.result) : 'cleared'}` : '';
-  return <>{actor} · <LocalTime iso={row.createdAt} />{fields}{row.metadata.emailChanged ? ' · email changed' : ''}{row.metadata.reopened ? ' · application reopened' : ''}{row.metadata.kind ? ` · ${kindLabel(row.metadata.kind)}` : ''}{row.metadata.reason ? ` · ${testReasons[row.metadata.reason]?.toLowerCase() ?? 'other reason'}` : ''}
+  return <>{actor} · <LocalTime iso={row.createdAt} />{fields}{row.metadata.emailChanged ? ' · email changed' : ''}{row.metadata.reopened ? ' · application reopened' : ''}{row.metadata.kind && row.event !== 'NOTICE_LETTER_DOWNLOADED' ? ` · ${kindLabel(row.metadata.kind)}` : ''}{row.metadata.reason ? ` · ${testReasons[row.metadata.reason]?.toLowerCase() ?? 'other reason'}` : ''}
     {row.metadata.outcome ? ` · ${outcomes[row.metadata.outcome] ?? 'outcome recorded'}` : ''}{row.metadata.withMvr === false ? ' · no MVR attached' : ''}
     {check}{row.metadata.replaced ? ' · replaced the earlier one' : ''}{row.metadata.authorization === 'PAPER' ? ' · paper authorization on file' : ''}{row.metadata.conditional ? ' · with conditions' : ''}{row.metadata.concerns ? ` · ${row.metadata.concerns} ${row.metadata.concerns === 1 ? 'concern' : 'concerns'}` : ''}
     {row.metadata.item ? ` · ${CLEARANCE_ITEMS.find(item => item.key === row.metadata.item)?.label ?? row.metadata.item}${row.metadata.hidden ? '' : `: ${row.metadata.status ? statusLabel(row.metadata.status).toLowerCase() : 'not started'}`}` : ''}
-    {row.metadata.action && row.event !== 'TRUCK_SAVED' ? ` · ${employerActions[row.metadata.action] ?? 'changed'}` : ''}{row.event === 'DISPATCH_ASSIGNED' && row.metadata.first === false ? ' · changed' : ''}</>;
+    {row.metadata.action && row.event !== 'TRUCK_SAVED' ? ` · ${employerActions[row.metadata.action] ?? 'changed'}` : ''}</>;
 }
 
 /**
@@ -171,7 +155,7 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
   return <div className="space-y-6">
     <PageCrumb label={name} />
     <PageHeader title={name} badge={gettingReady ? <Badge label="Getting ready" tone="info" /> : <Badge label={badge.label} tone={badge.tone} />}
-      meta={[driverTypes[driver.driverType], license(driver) || driver.phone, owner?.owner ? `Safety Manager ${owner.owner.name}` : driver.safetyLead ? `Safety lead ${driver.safetyLead.name}` : <>Added <LocalTime iso={driver.createdAt} format="date" /></>,
+      meta={[driverTypes[driver.driverType], license(driver) || phoneLabel(driver.phone), owner?.owner ? `Safety Manager ${owner.owner.name}` : driver.safetyLead ? `Safety lead ${driver.safetyLead.name}` : <>Added <LocalTime iso={driver.createdAt} format="date" /></>,
         ...(paperFile ? ['From a paper file'] : [])]}
       action={<div className="flex flex-wrap gap-2">
         {renewFirst && <Button onClick={() => setRenewing({ kind: renewFirst.kind })}><FileUp aria-hidden="true" className="size-4" />Renew {renewalWords[renewFirst.kind]}</Button>}
@@ -221,7 +205,7 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
           <CardHeader title="Details" />
           <CardBody><DescriptionList items={[
             { label: 'First name', value: driver.firstName }, { label: 'Last name', value: driver.lastName },
-            { label: 'Phone', value: driver.phone }, { label: 'Email', value: driver.email },
+            { label: 'Phone', value: phoneLabel(driver.phone) }, { label: 'Email', value: driver.email },
             { label: 'Driver type', value: driverTypes[driver.driverType] }, { label: 'License', value: license(driver), emptyLabel: 'Not known yet' },
             { label: 'Years driving', value: driver.experienceYears === null ? null : String(driver.experienceYears), emptyLabel: 'Not known yet' },
             { label: 'Where they came from', value: driver.source },
@@ -248,7 +232,8 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
       {driver.status === 'CLEARED' && driver.assignments && <Card>
         <CardHeader title="Dispatch" />
         <CardBody>{assignment ? <DescriptionList layout="rows" items={[{ label: 'MC', value: assignment.mc }, { label: 'Dispatcher', value: `${assignment.dispatcher}${assignment.team ? ` · ${assignment.team}` : ''}` },
-          { label: 'Truck', value: assignment.truck, emptyLabel: 'No truck yet' }, { label: 'Since', value: <LocalTime iso={assignment.startedAt} format="date" /> }]} />
+          { label: 'Truck', value: assignment.truck, emptyLabel: 'No truck yet' },
+          ...(assignment.trailer !== undefined ? [{ label: 'Trailer', value: assignment.trailer, emptyLabel: 'No trailer' }] : []), { label: 'Since', value: <LocalTime iso={assignment.startedAt} format="date" /> }]} />
           : <p className="text-sm text-muted-foreground">Waiting for Dispatch to assign an MC and a dispatcher.</p>}</CardBody>
       </Card>}
       {gettingReady && <Card><CardHeader title="Telegram group" description="One per truck. The workspace can’t create or change groups; it reminds whoever looks after the driver when someone joins or leaves." /></Card>}

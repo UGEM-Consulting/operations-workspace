@@ -83,7 +83,9 @@ export interface ClearanceItemRow { key: ClearanceKey; status: string; result: s
 export interface EmployerRow { id: string; name: string; fromMonth: string; toMonth: string; requestedOn: string | null; answeredOn: string | null; goodFaithOn?: string | null; goodFaithNote?: string | null;
   // From an API with address and work history: where the employer came from, and how to reach them.
   source?: 'SAFETY' | 'APPLICATION'; location?: string | null; phone?: string | null }
-export interface DriverAssignmentRow { id: string; startedAt: string; endedAt: string | null; truck: string | null; mc: string; team: string | null; dispatcher: string }
+export interface DriverAssignmentRow { id: string; startedAt: string; endedAt: string | null; truck: string | null;
+  // The trailer Dispatch picked from Units (absent from an older API).
+  trailer?: string | null; mc: string; team: string | null; dispatcher: string }
 export interface ConsentSignature { documentId: string; kind: string; title: string; version: number; typedName: string; signedAt: string; hasSignature?: boolean }
 export const consentLabels: Record<string, string> = { CONTRACTOR_ACKNOWLEDGEMENT: 'Driver and Contractor Acknowledgement', BACKGROUND_DISCLOSURE: 'Background check disclosure', BACKGROUND_AUTHORIZATION: 'Background check authorization', CLEARINGHOUSE_CONSENT: 'Clearinghouse consent',
   PSP_AUTHORIZATION: 'PSP disclosure and authorization', DOT_TESTING_AUTHORIZATION: 'DOT drug and alcohol testing authorization', APPLICATION_CERTIFICATION: 'Application certification' };

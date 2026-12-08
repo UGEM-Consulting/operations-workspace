@@ -115,7 +115,8 @@ export function RoadReadyCard({ driver, ready, contracts, canWork, opened, onOpe
       if (!contract) return unit ? `Not sent. ${unit.owner ?? 'The truck owner'} signs after the driver.` : 'Choose the unit first.';
       if (contract.ownerSignedAt) return <>Signed by the driver {day(contract.driverSignedAt!)} and by {contract.ownerName}{contract.ownerTitle ? `, ${contract.ownerTitle}` : ''} {day(contract.ownerSignedAt)}</>;
       const waiting = contract.driverSignedAt ? <>Signed by {driver.firstName} {day(contract.driverSignedAt)}. Waiting for {contract.owner}</> : <>Waiting for {driver.firstName}</>;
-      return contract.link ? <>{waiting}: link sent to {contract.link.email}, {contract.link.expired ? 'no longer works' : <>works until {day(contract.link.expiresAt)}</>}.</> : <>{waiting}. Send a link.</>;
+      return contract.link ? contract.link.expired ? <>{waiting}. The link sent to {contract.link.email} expired {day(contract.link.expiresAt)}: send a new link.</>
+        : <>{waiting}: link sent to {contract.link.email}, works until {day(contract.link.expiresAt)}.</> : <>{waiting}. Send a link.</>;
     }
     if (item.key === 'PERMITS') { const missing = (item.detail?.missing as PermitKind[] | undefined) ?? [];
       return !unit ? 'Choose the unit first.' : missing.length ? `Missing or expired on unit ${unit.number}: ${missing.map(kind => permitShort[kind]).join(', ')}` : `All current on unit ${unit.number}`; }
@@ -172,13 +173,16 @@ export function RoadReadyCard({ driver, ready, contracts, canWork, opened, onOpe
 export function GroupChangeAlert({ driver, ready, onDone }: { driver: DriverProfile; ready: RoadReady; onDone?: (target: string) => void }) {
   const open = ready.groupChanges.filter(change => !change.doneAt);
   if (!open.length) return null;
+  // On a phone the button goes under the text (a button beside it squeezed the text to a word or two per line).
+  const button = (change: GroupChange) => onDone ? <Button size="sm" variant="outline" onClick={() => onDone(`group:${change.id}`)}>Mark group updated</Button> : null;
   return <>{open.map(change => <Alert key={change.id} tone="warning" title={`Update the Telegram group${change.unit ? ` for unit ${change.unit}` : ''}`}
-    action={onDone ? <Button size="sm" variant="outline" onClick={() => onDone(`group:${change.id}`)}>Mark group updated</Button> : undefined}>
+    action={onDone ? <div className="hidden sm:block">{button(change)}</div> : undefined}>
     <ul className="list-disc space-y-1 pl-5">
       {change.remove && <li>Remove {change.remove}: {change.reason === 'DRIVER_LEFT' ? `${driver.firstName} left` : `Dispatch moved ${driver.firstName} to another dispatcher`} on <LocalTime iso={change.createdAt} format="date" />.</li>}
       {change.add && <li>Add {change.add}, their new dispatcher.</li>}
       {change.newUnit && <li>{driver.firstName} moved to unit {change.newUnit}: add them to that truck’s group.</li>}
     </ul>
     {ready.sharing.length > 0 && <p className="mt-2">{ready.sharing.join(' and ')} {ready.sharing.length === 1 ? 'shares' : 'share'} the truck, so this one step covers {ready.sharing.length === 1 ? 'both drivers' : 'every driver in it'}.</p>}
+    {onDone && <div className="pt-2 sm:hidden">{button(change)}</div>}
   </Alert>)}</>;
 }

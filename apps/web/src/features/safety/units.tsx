@@ -23,7 +23,7 @@ import { US_STATES } from './types';
 import { daysLeft, inspectionDue, permitShort, unitKinds, unitStatus, type OwnerRow, type UnitKind, type UnitList, type UnitRow } from './units-types';
 
 export type UnitsTab = 'trucks' | 'trailers' | 'owners';
-import { UNIT_DEFAULTS } from '@/lib/navigation';
+import { queueHref, UNIT_DEFAULTS } from '@/lib/navigation';
 const states = US_STATES.map(state => ({ value: state, label: state }));
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 
@@ -31,16 +31,29 @@ const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="dat
 export function DateCell({ value, today, missing = 'Not recorded' }: { value: string | null; today: string; missing?: string }) {
   if (!value) return <span className="text-muted-foreground">{missing}</span>;
   const left = daysLeft(value, today);
-  return <span className="whitespace-nowrap">{day(value)}{left < 0 ? <> <Badge label="Expired" tone="danger" /></> : left <= 60 ? <> <Badge label="Due soon" tone="warning" /></> : null}</span>;
+  // The badge may go under the date, so the Trucks table fits a 1366px screen without scrolling sideways.
+  return <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1"><span className="whitespace-nowrap">{day(value)}</span>{left < 0 ? <Badge label="Expired" tone="danger" /> : left <= 60 ? <Badge label="Due soon" tone="warning" /> : null}</span>;
+}
+const missingPermits = (row: UnitRow, data: UnitList) => (data.permitsFor[row.kind] ?? []).filter(kind => !row.permits.some(permit => permit.kind === kind));
+/** The tiles above the list, each a filter (show=…). Need attention is what the list marks red or amber: a date expired or due within 60 days, or a permit the unit's type needs that isn't recorded. */
+const SHOWS: Record<string, (row: UnitRow, data: UnitList) => boolean> = {
+  IN_SERVICE: row => !row.outOfServiceAt, OUT_OF_SERVICE: row => !!row.outOfServiceAt, NO_DRIVER: row => !row.driverNow,
+  ATTENTION: (row, data) => missingPermits(row, data).length > 0 || permitsDue(row, data) !== null || [row.registrationExpiresOn, inspectionDue(row.inspectedOn)].some(date => date && daysLeft(date, data.today) <= 60),
+};
+/** Whether a permit has expired or comes due within 60 days. This year's Dec 31 permits are renewed together from their own page, so they don't count here until they expire. */
+function permitsDue(row: UnitRow, data: UnitList): 'expired' | 'soon' | null {
+  const yearEnd = `${data.today.slice(0, 4)}-12-31`, left = row.permits.map(permit => ({ on: permit.expiresOn, left: daysLeft(permit.expiresOn, data.today) }));
+  return left.some(permit => permit.left < 0) ? 'expired' : left.some(permit => permit.left <= 60 && permit.on !== yearEnd) ? 'soon' : null;
 }
 /** "5 · Dec 31, 2026", or which permit is missing. */
 function permitsCell(row: UnitRow, data: UnitList) {
   const needed = data.permitsFor[row.kind] ?? [];
   if (!needed.length) return <span className="text-muted-foreground">None</span>;
-  const missing = needed.filter(kind => !row.permits.some(permit => permit.kind === kind));
+  const missing = missingPermits(row, data);
   const soonest = row.permits.map(permit => permit.expiresOn).sort()[0];
-  return <span className="whitespace-nowrap">{needed.length - missing.length} of {needed.length}{soonest ? <> · {day(soonest)}</> : null}
-    {missing.length > 0 && <> <Badge label={missing.length === 1 ? `${permitShort[missing[0]]} missing` : `${missing.length} missing`} tone="danger" /></>}</span>;
+  return <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1"><span className="whitespace-nowrap">{needed.length - missing.length} of {needed.length}{soonest ? <> · {day(soonest)}</> : null}</span>
+    {missing.length > 0 ? <Badge label={missing.length === 1 ? `${permitShort[missing[0]]} missing` : `${missing.length} missing`} tone="danger" />
+      : permitsDue(row, data) === 'expired' ? <Badge label="Expired" tone="danger" /> : permitsDue(row, data) === 'soon' ? <Badge label="Due soon" tone="warning" /> : null}</span>;
 }
 
 /**
@@ -53,9 +66,13 @@ export function Units({ tab, data, owners, filters, currentUserId }: { tab: Unit
   const inTab = data.items.filter(row => tab === 'trailers' ? row.kind === 'TRAILER' : row.kind !== 'TRAILER');
   const searched = inTab.filter(row => `${row.number} ${row.vin} ${row.plate ?? ''} ${row.owner ?? ''} ${row.driverNow ?? ''}`.toLowerCase().includes(query));
   const current = searched.filter(row => !row.archivedAt);
-  const visible = filters.status === 'ARCHIVED' ? searched.filter(row => row.archivedAt) : current.filter(row => filters.status === 'ALL' || (filters.status === 'MINE' ? row.responsibleId === currentUserId
-    : filters.status === 'SEMI' || filters.status === 'PICKUP' ? row.kind === filters.status : true));
-  const due = (row: UnitRow) => [row.registrationExpiresOn, inspectionDue(row.inspectedOn), ...row.permits.map(permit => permit.expiresOn)].some(date => date && daysLeft(date, data.today) <= 60);
+  const show = SHOWS[filters.show ?? ''] ? filters.show : '';
+  const visible = filters.status === 'ARCHIVED' ? searched.filter(row => row.archivedAt) : current.filter(row => (filters.status === 'ALL' || (filters.status === 'MINE' ? row.responsibleId === currentUserId
+    : filters.status === 'SEMI' || filters.status === 'PICKUP' ? row.kind === filters.status : true)) && (!show || SHOWS[show](row, data)));
+  // The list's links keep the Trailers tab (the path alone is Trucks), and each tile toggles its filter.
+  const listFilters = tab === 'trailers' ? { ...filters, tab: 'trailers' } : filters;
+  const showHref = (next: string) => queueHref('/safety/units', listFilters, { show: show === next ? '' : next, ...(filters.status === 'ARCHIVED' ? { status: 'ALL' } : {}) });
+  const tile = (key: string) => ({ value: current.filter(row => SHOWS[key](row, data)).length, href: showHref(key), current: show === key });
   const tabs = [{ key: 'trucks', label: 'Trucks', count: data.items.filter(row => row.kind !== 'TRAILER' && !row.archivedAt).length, href: '/safety/units' },
     { key: 'trailers', label: 'Trailers', count: data.items.filter(row => row.kind === 'TRAILER' && !row.archivedAt).length, href: '/safety/units?tab=trailers' },
     { key: 'owners', label: 'Owners', count: owners.filter(row => !row.archivedAt).length, href: '/safety/units?tab=owners' }];
@@ -65,13 +82,13 @@ export function Units({ tab, data, owners, filters, currentUserId }: { tab: Unit
     <TabLinks label="Units" value={tab} items={tabs} />
     {tab === 'owners' ? <OwnersTable owners={owners} /> : <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="In service" value={current.filter(row => !row.outOfServiceAt).length} detail="Dispatch can pick these" href="/safety/units" />
-        <StatCard label="Out of service" value={current.filter(row => row.outOfServiceAt).length} detail="In the shop or waiting for a part" href="/safety/units" tone="warning" />
-        <StatCard label="Need attention" value={current.filter(due).length} detail="Expired or due within 60 days" href="/safety/expiring" tone="danger" />
-        <StatCard label="Without a driver" value={current.filter(row => !row.driverNow).length} detail="Nobody has it now" href="/safety/units" />
+        <StatCard label="In service" {...tile('IN_SERVICE')} detail="Dispatch can pick these" />
+        <StatCard label="Out of service" {...tile('OUT_OF_SERVICE')} detail="In the shop or waiting for a part" tone="warning" />
+        <StatCard label="Need attention" {...tile('ATTENTION')} detail="A date expired or due within 60 days, or a permit missing" tone="danger" />
+        <StatCard label="Without a driver" {...tile('NO_DRIVER')} detail="Nobody has it now" />
       </div>
       <Card>
-        <FilterBar path="/safety/units" filters={filters} defaults={UNIT_DEFAULTS} searchLabel="Search unit, VIN, plate, owner or driver" statuses={[
+        <FilterBar path="/safety/units" filters={listFilters} defaults={UNIT_DEFAULTS} searchLabel="Search unit, VIN, plate, owner or driver" statuses={[
           { key: 'ALL', label: 'All', count: current.length },
           ...(tab === 'trucks' ? [{ key: 'SEMI', label: 'Semi trucks', count: current.filter(row => row.kind === 'SEMI').length }, { key: 'PICKUP', label: 'Pickups', count: current.filter(row => row.kind === 'PICKUP').length }] : []),
           { key: 'MINE', label: 'Mine', count: current.filter(row => row.responsibleId === currentUserId).length },
@@ -83,9 +100,9 @@ export function Units({ tab, data, owners, filters, currentUserId }: { tab: Unit
           { key: 'registration', label: 'Registration', hideBelow: 'lg', cell: row => <DateCell value={row.registrationExpiresOn} today={data.today} /> },
           { key: 'inspection', label: 'Yearly inspection', hideBelow: 'lg', cell: row => <DateCell value={inspectionDue(row.inspectedOn)} today={data.today} /> },
           ...(tab === 'trucks' ? [{ key: 'permits', label: 'Permits', hideBelow: 'lg' as const, cell: (row: UnitRow) => permitsCell(row, data) }] : []),
-          { key: 'status', label: 'Status', cell: row => <Badge {...unitStatus(row)} /> },
-        ]} empty={<EmptyState compact title={filters.search || filters.status !== 'ALL' ? 'Nothing matches these filters' : tab === 'trailers' ? 'No trailers yet' : 'No units yet'}
-          description={filters.search || filters.status !== 'ALL' ? 'Try another filter or search.' : 'Add a unit with Add unit.'} />}
+          { key: 'status', label: 'Status', nowrap: true, cell: row => <Badge {...unitStatus(row)} /> },
+        ]} empty={<EmptyState compact title={filters.search || filters.status !== 'ALL' || show ? 'Nothing matches these filters' : tab === 'trailers' ? 'No trailers yet' : 'No units yet'}
+          description={filters.search || filters.status !== 'ALL' || show ? 'Try another filter or search.' : 'Add a unit with Add unit.'} />}
           footer={<p className="text-[13px] text-muted-foreground">{visible.length} of {inTab.length} {tab === 'trailers' ? 'trailers' : 'trucks'}.</p>} />
       </Card></>}
     {adding === 'unit' && <UnitDialog data={data} kind={tab === 'trailers' ? 'TRAILER' : 'SEMI'} onClose={() => setAdding(null)} />}
