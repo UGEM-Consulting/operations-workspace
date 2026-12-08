@@ -25,8 +25,10 @@ export type ReadyKey = 'UNIT' | 'ACKNOWLEDGEMENT' | 'BINDER' | 'PERMITS' | 'SAMS
 type Status = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'NOT_NEEDED';
 export interface ReadyStep { key: ReadyKey; status: Status; note?: string | null; updatedAt?: string | null; updatedBy?: string | null; detail?: Record<string, unknown> }
 export interface ReadyUnit { id: string; number: string; kind: 'SEMI' | 'PICKUP'; owner: string | null; ownerId: string | null; operatorId: string | null; fromDispatch: boolean }
-export interface GroupChange { id: string; reason: 'DISPATCHER_CHANGED' | 'TRUCK_CHANGED' | 'DRIVER_LEFT'; unit: string | null; newUnit: string | null; createdAt: string; doneAt: string | null; doneBy: string | null; remove: string | null; add: string | null }
-export interface RoadReady { steps: ReadyStep[]; done: number; total: number; ready: boolean; unit: ReadyUnit | null; groupChanges: GroupChange[]; sharing: string[]; choices: { id: string; number: string; kind: string; owner: string | null }[] }
+export interface GroupChange { id: string; reason: 'DISPATCHER_CHANGED' | 'TRUCK_CHANGED' | 'DRIVER_LEFT'; unit: string | null; newUnit: string | null; createdAt: string; doneAt: string | null; doneBy: string | null; remove: string | null; add: string | null;
+  // Section 59: the dispatcher at the time, and whether the change left the driver with no truck (absent from an older API).
+  dispatcher?: string | null; noTruck?: boolean }
+export interface RoadReady { steps: ReadyStep[]; done: number; total: number; ready: boolean; unit: ReadyUnit | null; groupChanges: GroupChange[]; sharing: string[]; dispatcher?: string | null; choices: { id: string; number: string; kind: string; owner: string | null }[] }
 export interface ContractRow { id: string; unitId: string; unit: string; owner: string; createdAt: string; cancelledAt: string | null; driverSignedAt: string | null; ownerSignedAt: string | null;
   ownerName: string | null; ownerTitle: string | null; link: { purpose: 'CONTRACT' | 'CONTRACT_OWNER'; email: string; createdAt: string; expiresAt: string; openedAt: string | null; expired: boolean } | null }
 
@@ -127,7 +129,7 @@ export function RoadReadyCard({ driver, ready, contracts, canWork, opened, onOpe
     return item.updatedAt ? <>{item.status === 'COMPLETED' ? 'Done ' : 'Updated '}{day(item.updatedAt)}{item.updatedBy ? ` · ${item.updatedBy}` : ''}</> : undefined;
   };
   const noteFor = (item: ReadyStep) => item.status === 'IN_PROGRESS' && MANUAL.includes(item.key) ? item.note ?? undefined : undefined;
-  const net = netGroupChanges(ready.groupChanges, `${driver.firstName} ${driver.lastName}`.trim());
+  const net = netGroupChanges(ready.groupChanges, `${driver.firstName} ${driver.lastName}`.trim(), ready.dispatcher ?? null);
   const openChange = opened?.startsWith('group:') && net.ids.length ? net : null;
   return <>
     <Card id="road-ready" className="scroll-mt-20">
@@ -172,7 +174,7 @@ export function RoadReadyCard({ driver, ready, contracts, canWork, opened, onOpe
   </>;
 }
 
-const changeTitle = (change: GroupChange) => change.reason === 'TRUCK_CHANGED' ? `Truck changed${change.unit ? ` from unit ${change.unit}` : ''}${change.newUnit ? ` to unit ${change.newUnit}` : ''}`
+const changeTitle = (change: GroupChange) => change.reason === 'TRUCK_CHANGED' ? change.noTruck ? `Truck taken away${change.unit ? `: unit ${change.unit}` : ''}` : `Truck changed${change.unit ? ` from unit ${change.unit}` : ''}${change.newUnit ? ` to unit ${change.newUnit}` : ''}`
   : change.reason === 'DISPATCHER_CHANGED' ? `Dispatcher changed${change.remove ? ` from ${change.remove}` : ''}${change.add ? ` to ${change.add}` : ''}${change.newUnit ? `, and truck${change.unit ? ` from unit ${change.unit}` : ''} to unit ${change.newUnit}` : change.unit ? ` · unit ${change.unit}` : ''}`
   : `${reasons[change.reason]}${change.unit ? ` · unit ${change.unit}` : ''}`;
 const groupTitle = (groups: GroupNet[]) => groups.length === 1 && groups[0].unit ? `Update the Telegram group for unit ${groups[0].unit}` : groups.length ? 'Update the trucks’ Telegram groups' : 'Telegram group changes';
@@ -194,7 +196,7 @@ function NetChanges({ net }: { net: { ids: string[]; groups: GroupNet[] } }) {
  * folded into one card that says who to add and remove now, with one button. Each change stays in Group changes.
  */
 export function GroupChangeAlert({ driver, ready, onDone }: { driver: DriverProfile; ready: RoadReady; onDone?: (target: string) => void }) {
-  const net = netGroupChanges(ready.groupChanges, `${driver.firstName} ${driver.lastName}`.trim());
+  const net = netGroupChanges(ready.groupChanges, `${driver.firstName} ${driver.lastName}`.trim(), ready.dispatcher ?? null);
   if (!net.ids.length) return null;
   // On a phone the button goes under the text (a button beside it squeezed the text to a word or two per line).
   const button = onDone ? <Button size="sm" variant="outline" onClick={() => onDone('group:all')}>Mark group updated</Button> : null;

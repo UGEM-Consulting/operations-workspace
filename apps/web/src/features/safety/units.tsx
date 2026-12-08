@@ -76,7 +76,8 @@ export function Units({ tab, data, owners, filters, currentUserId }: { tab: Unit
   // The list's links keep the Trailers tab (the path alone is Trucks), and each tile toggles its filter.
   const listFilters = tab === 'trailers' ? { ...filters, tab: 'trailers' } : filters;
   const showHref = (next: string) => queueHref('/safety/units', listFilters, { show: show === next ? '' : next, ...(filters.status === 'ARCHIVED' ? { status: 'ALL' } : {}) });
-  const tile = (key: string) => ({ value: current.filter(row => SHOWS[key](row, data)).length, href: showHref(key), current: show === key });
+  // Each tile counts what the list would show with it: the kind and Only mine apply.
+  const tile = (key: string) => ({ value: current.filter(row => kindOf(row) && mineOf(row) && SHOWS[key](row, data)).length, href: showHref(key), current: show === key });
   const tabs = [{ key: 'trucks', label: 'Trucks', count: data.items.filter(row => row.kind !== 'TRAILER' && !row.archivedAt).length, href: '/safety/units' },
     { key: 'trailers', label: 'Trailers', count: data.items.filter(row => row.kind === 'TRAILER' && !row.archivedAt).length, href: '/safety/units?tab=trailers' },
     { key: 'owners', label: 'Owners', count: owners.filter(row => !row.archivedAt).length, href: '/safety/units?tab=owners' }];

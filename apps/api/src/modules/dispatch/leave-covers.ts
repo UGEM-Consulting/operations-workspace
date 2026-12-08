@@ -72,7 +72,7 @@ async function moveTo(em: EntityManager, current: DriverAssignment, to: string, 
  current.endedAt = after(at, current.startedAt); await em.save(current);
  const next = await em.getRepository(DriverAssignment).save({ driverId: current.driverId, mcId: current.mcId, memberId: to, truck: current.truck, unitId: current.unitId, trailerId: current.trailerId,
   startedAt: new Date(current.endedAt.getTime()), reason, actorId });
- await askGroupChange(em, current.driverId, { reason: 'DISPATCHER_CHANGED', unitId: current.unitId, addMemberId: group.add, removeMemberId: group.remove }, { notify: false });
+ await askGroupChange(em, current.driverId, { reason: 'DISPATCHER_CHANGED', unitId: current.unitId, addMemberId: group.add, removeMemberId: group.remove, memberId: current.memberId }, { notify: false });
  await em.getRepository(Driver).increment({ id: current.driverId }, 'version', 1);
  await driverEvent(em, actorId, current.driverId, 'DISPATCH_ASSIGNED', { first: false, truck: !!current.truck, trailer: !!current.trailerId, cover: true, ...back ? { back: true } : {} });
  return next;

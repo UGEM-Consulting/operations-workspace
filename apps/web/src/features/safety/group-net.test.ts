@@ -34,6 +34,16 @@ describe('net Telegram group changes', () => {
       { unit: '9101', add: [], remove: [{ name: 'Quinn Roadready', who: 'driver' }, { name: 'Blake Chen', who: 'dispatcher' }] },
       { unit: '9102', add: [{ name: 'Quinn Roadready', who: 'driver' }, { name: 'Riley Santos', who: 'dispatcher' }], remove: [] }]);
   });
+  it('brings the dispatcher along on a truck-only change', () => {
+    const recorded = netGroupChanges([change('a', 5, { reason: 'TRUCK_CHANGED', unit: '9101', newUnit: '9102', dispatcher: 'Riley Santos' })], 'Quinn Roadready');
+    const older = netGroupChanges([change('a', 5, { reason: 'TRUCK_CHANGED', unit: '9101', newUnit: '9102' })], 'Quinn Roadready', 'Riley Santos');
+    for (const result of [recorded, older]) assert.deepEqual(result.groups.map(group => [group.unit, names(group.add), names(group.remove)]),
+      [['9101', [], ['Quinn Roadready', 'Riley Santos']], ['9102', ['Quinn Roadready', 'Riley Santos'], []]]);
+  });
+  it('removes the driver and dispatcher from the group when the truck is taken away', () => {
+    const result = netGroupChanges([change('a', 6, { reason: 'TRUCK_CHANGED', unit: '9101', newUnit: null, noTruck: true, dispatcher: 'Riley Santos' })], 'Quinn Roadready');
+    assert.deepEqual(result.groups.map(group => [group.unit, names(group.add), names(group.remove)]), [['9101', [], ['Quinn Roadready', 'Riley Santos']]]);
+  });
   it('removes the driver and their dispatcher when the driver left', () => {
     const result = netGroupChanges([change('a', 3, { reason: 'DRIVER_LEFT', remove: 'Riley Santos' })], 'Quinn Roadready');
     assert.deepEqual(names(result.groups[0].remove), ['Quinn Roadready', 'Riley Santos']);

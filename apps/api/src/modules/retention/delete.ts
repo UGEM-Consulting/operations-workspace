@@ -134,7 +134,7 @@ export const KNOWN_REFERENCES = new Set([
   'driver_contracts.driverId', 'driver_documents.driverId', 'driver_events.driverId', 'driver_incidents.driverId', 'driver_leave_covers.driverId', 'driver_links.driverId', 'driver_owner_documents.driverId',
   'driver_owners.driverId', 'driver_paper_items.driverId', 'driver_previous_employers.driverId', 'driver_reports.driverId', 'driver_reviews.driverId', 'driver_road_ready.driverId',
   'driver_road_ready_steps.driverId', 'driver_screening_checks.driverId', 'driver_telegram_link_tokens.driverId', 'driver_telegram_links.driverId', 'driver_tests.driverId', 'driver_trucks.driverId',
-  'existing_driver_records.driverId', 'safety_reminders.driverId', 'signed_copies.driverId', 'telegram_group_changes.driverId', 'driver_leave_covers.coverAssignmentId', 'driver_links.contractId',
+  'existing_driver_records.driverId', 'safety_reminders.driverId', 'signed_copies.driverId', 'telegram_group_changes.driverId', 'telegram_group_changes.memberId', 'driver_leave_covers.coverAssignmentId', 'driver_links.contractId',
   'driver_challenges.linkId', 'driver_annual_reviews.reportId', 'driver_assignments.trailerId', 'driver_assignments.unitId', 'driver_contracts.unitId', 'driver_owner_documents.truckId',
   'driver_road_ready.unitId', 'owner_contract_files.unitId', 'telegram_group_changes.unitId', 'telegram_group_changes.newUnitId', 'unit_events.unitId', 'unit_files.unitId', 'unit_permits.unitId',
   'safety_reminder_deliveries.reminderId',

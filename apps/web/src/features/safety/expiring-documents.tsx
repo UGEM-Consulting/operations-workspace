@@ -70,6 +70,10 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
   // The page's starting view: My drivers for a Safety Manager, All for everyone else, so Clear shows only when something changed it.
   const defaults = { ...EXPIRING_DEFAULTS, view: ownsDrivers ? 'mine' : 'all' };
   const barFiltered = !!filters.search || filters.view !== defaults.view;
+  // The tabs count what each would list: drivers' documents and unit dates (yours: units you're responsible for), with the search and the tile filter.
+  const searchedUnits = allUnits.filter(item => !query || `${item.number} ${item.driverNow ?? ''}`.toLowerCase().includes(query));
+  const tabCount = (items: ExpiringItem[], mineOnly: boolean) => items.filter(item => `${item.firstName} ${item.lastName}`.toLowerCase().includes(query) && inWindow(due, item.expired, item.expiresOn, soon)).length
+    + searchedUnits.filter(item => (!mineOnly || item.responsibleId === meId) && inWindow(due, item.expired, item.dueOn, soon)).length;
   // Everything the sidebar's count adds up, so the two agree: documents, renewal scans whose document isn't listed already,
   // unit dates, yearly reviews, test follow-ups and open incidents.
   const unlistedScans = (data.scans ?? []).filter(scan => !data.items.some(item => item.driverId === scan.driverId && item.kind === scan.kind)).length;
@@ -131,7 +135,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
         ]} />
     </Card>}
     <Card id="documents" className="scroll-mt-20">
-      <FilterBar path="/safety/expiring" filters={filters} defaults={defaults} statusKey="view" wideSearch searchLabel="Search driver or unit" statuses={[{ key: 'mine', label: 'My drivers', count: mine.filter(item => inWindow(due, item.expired, item.expiresOn, soon)).length }, { key: 'all', label: 'All', count: data.items.filter(item => inWindow(due, item.expired, item.expiresOn, soon)).length }]}>
+      <FilterBar path="/safety/expiring" filters={filters} defaults={defaults} statusKey="view" wideSearch searchLabel="Search driver or unit" statuses={[{ key: 'mine', label: 'My drivers', count: tabCount(mine, true) }, { key: 'all', label: 'All', count: tabCount(data.items, false) }]}>
         {due && !barFiltered && <Link href={dueHref(due)} className="inline-flex min-h-(--control) items-center gap-1 rounded-sm px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"><X aria-hidden="true" className="size-4" />Clear</Link>}
       </FilterBar>
       <Table<ExpiringItem> caption="Documents that have expired or expire soon" className="border-t border-border" rows={shown} rowKey={item => item.documentId}

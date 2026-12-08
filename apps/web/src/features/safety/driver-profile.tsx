@@ -69,7 +69,7 @@ function eventMeta(row: DriverEventRow) {
  * `screener` is a Safety lead, manager or administrator; `decider` the Safety manager or an administrator; `owns` is the
  * safety staff member who currently owns the driver.
  */
-export function DriverProfileView({ driver, people, screener, decider, owns }: { driver: DriverProfile; people: SafetyPeople; screener: boolean; decider: boolean; owns: boolean }) {
+export function DriverProfileView({ driver, people, screener, decider, owns, lastOwner = false }: { driver: DriverProfile; people: SafetyPeople; screener: boolean; decider: boolean; owns: boolean; lastOwner?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const today = useToday();
@@ -138,7 +138,7 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
   const paperFile = driver.paperFile ?? null, canPaper = !!paperFile && !closed && (decider || owns);
   const sendCatchUp = canPaper && !!driver.email && !paperFile!.catchUp.link && !paperFile!.catchUp.sentAt;
   // Ready for the road (section 39): leads, the Safety Director, administrators and the Safety Manager work it; its next step is the main button.
-  const roadReady = driver.roadReady ?? null, canReady = !!roadReady && (screener || decider || owns), gettingReady = !!roadReady && driver.status === 'CLEARED' && !roadReady.ready;
+  const roadReady = driver.roadReady ?? null, canReady = !!roadReady && (screener || decider || owns || lastOwner), gettingReady = !!roadReady && driver.status === 'CLEARED' && !roadReady.ready;
   const [readyOpen, setReadyOpen] = useState<string | null>(null);
   const hasReady = !!roadReady && (driver.status === 'CLEARED' || roadReady.groupChanges.length > 0);
   const openGroupChanges = roadReady ? roadReady.groupChanges.filter(change => !change.doneAt).length : 0;
@@ -208,7 +208,7 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
         <label className="mb-4 grid gap-1.5 text-sm font-medium sm:hidden">Show
           <select value={tab} onChange={event => setTab(event.target.value)} className={cn(inputClass, 'mt-0 w-full')}>
             {tabs.map(item => <option key={item.key} value={item.key}>{item.label}{item.count ? ` (${item.count})` : ''}</option>)}</select></label>
-        <Tabs label="Driver sections" value={tab} onValueChange={setTab} items={tabs} className="max-sm:[&>[role=tablist]]:hidden" panels={{
+        <Tabs label="Driver sections" keepMounted value={tab} onValueChange={setTab} items={tabs} className="max-sm:[&>[role=tablist]]:hidden" panels={{
           ready: <div className="space-y-6">
         {roadReady && (driver.status === 'CLEARED' || roadReady.groupChanges.length > 0) && <RoadReadyCard driver={driver} ready={roadReady} contracts={driver.contracts ?? []} canWork={canReady && driver.status === 'CLEARED'} opened={readyOpen} onOpen={openReady} />}
           </div>,

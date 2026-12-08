@@ -97,7 +97,9 @@ export class SafetyService {
      'paperOnly', coalesce(po.n, 0), 'toCheck', coalesce(tc.n, 0), 'reviewed', rv."driverId" IS NOT NULL,
      'linkSentAt', lk."linkSentAt", 'catchUpSentAt', lk."catchUpSentAt") END AS existing, ${sees} AS "seesResults",
     -- Open Telegram group changes, also for a driver who left (section 59: the Safety home's Group changes to do).
-    (SELECT count(*)::int FROM telegram_group_changes g WHERE g."driverId" = d.id AND g."doneAt" IS NULL) AS "groupChanges"
+    (SELECT count(*)::int FROM telegram_group_changes g WHERE g."driverId" = d.id AND g."doneAt" IS NULL) AS "groupChanges",
+    -- A driver who left: their last Safety Manager, who still finishes the group updates their leaving asked for.
+    CASE WHEN d.status = 'LEFT' THEN (SELECT w."ownerId" FROM driver_owners w WHERE w."driverId" = d.id ORDER BY w."startedAt" DESC, w."createdAt" DESC LIMIT 1) END AS "lastOwnerId"
    FROM drivers d LEFT JOIN users l ON l.id = d."safetyLeadId" LEFT JOIN existing r ON r."driverId" = d.id
    LEFT JOIN driver_owners x ON x."driverId" = d.id AND x."endedAt" IS NULL LEFT JOIN users o ON o.id = x."ownerId"
    LEFT JOIN paper pa ON pa."driverId" = d.id LEFT JOIN "paperOnly" po ON po."driverId" = d.id LEFT JOIN "toCheck" tc ON tc."driverId" = d.id
@@ -341,7 +343,7 @@ export class SafetyService {
    const assignment = await assignments.findOneBy({ driverId: id, endedAt: IsNull() });
    if (assignment) await assignments.update(assignment.id, { endedAt: end(assignment.startedAt) });
    // Also before any Dispatch assignment, when the group was made for Safety's pick.
-   await askGroupChange(em, id, { reason: 'DRIVER_LEFT', unitId: assignment?.unitId ?? await pickedUnitId(em, id), removeMemberId: assignment?.memberId ?? null }, { actorId: user.id });
+   await askGroupChange(em, id, { reason: 'DRIVER_LEFT', unitId: assignment?.unitId ?? await pickedUnitId(em, id), removeMemberId: assignment?.memberId ?? null, memberId: assignment?.memberId ?? null }, { actorId: user.id });
    const owner = await owners.findOneBy({ driverId: id, endedAt: IsNull() });
    if (owner) await owners.update(owner.id, { endedAt: end(owner.startedAt) });
    await em.getRepository(DriverLink).update({ driverId: id, revokedAt: IsNull() }, { revokedAt: new Date() });

@@ -10,8 +10,6 @@ import { permitLabels, type PermitKind } from './units-types';
 
 const NEXT: Record<string, string> = { UNIT: 'Unit', ACKNOWLEDGEMENT: 'Acknowledgement', BINDER: 'Binder and accident kit', PERMITS: 'Permits', SAMSARA: 'Samsara camera',
   DECALS: 'Decals and signs', ORIENTATION: 'Orientation', TELEGRAM_GROUP: 'Telegram group' };
-// The day a record was added, in US Eastern time as Safety's dates are (the same on the server and in the browser).
-const easternDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' });
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 const name = (row: { firstName: string; lastName: string }) => `${row.firstName} ${row.lastName}`.trim();
 const unitWhat = (document: string) => document === 'REGISTRATION' ? 'Registration' : document === 'INSPECTION' ? 'Yearly inspection' : permitLabels[document.slice(7) as PermitKind] ?? 'Permit';
@@ -38,7 +36,7 @@ export function SafetyHome({ role, meId, drivers, expiring, due, updates }: { ro
   // First tile: what waits on this role's decision or work.
   const first: { title: string; tile: string; hint: string; rows: Row[]; href: string } = lead
     ? { title: 'Screening', tile: 'In screening', hint: 'Drivers you screen', href: '/safety/drivers?status=SCREENING',
-      rows: drivers.filter(row => row.status === 'SCREENING' && row.safetyLead?.id === meId).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row), detail: `Added ${easternDay.format(new Date(row.createdAt))}` })) }
+      rows: drivers.filter(row => row.status === 'SCREENING' && row.safetyLead?.id === meId).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row), detail: <>Added <LocalTime iso={row.createdAt} format="date" /></> })) }
     : own ? { title: 'Clearance to finish', tile: 'Clearance to finish', hint: 'Approved, not cleared yet', href: '/safety/drivers?status=OPEN',
       rows: drivers.filter(row => row.status === 'APPROVED' && mine(row)).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row), detail: 'Approved' })) }
     : { title: 'Decisions waiting', tile: 'Decisions waiting', hint: 'Sent for decision or in the pre-adverse wait', href: '/safety/drivers?status=DECISION',
@@ -53,7 +51,9 @@ export function SafetyHome({ role, meId, drivers, expiring, due, updates }: { ro
   const expired = docs.filter(item => item.expired).length + units.filter(item => item.expired).length;
   const cleared = drivers.filter(row => row.status === 'CLEARED' && row.readySummary && mine(row));
   // Cleared drivers whose truck changed, and drivers who left (to be removed from the group), whoever's they are now.
-  const groups: Row[] = drivers.filter(row => (row.groupChanges ?? 0) > 0 && (row.status === 'LEFT' || mine(row))).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row),
+  // A departed driver's changes go to their last Safety Manager and to those who can mark any (leads, the Director); a Safety
+  // Manager sees the rest only for their own drivers.
+  const groups: Row[] = drivers.filter(row => (row.groupChanges ?? 0) > 0 && (row.status === 'LEFT' ? !own || row.lastOwnerId === meId : mine(row))).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row),
     detail: row.status === 'LEFT' ? 'Left: remove them from the group' : row.readySummary?.unit ? `Unit ${row.readySummary.unit}` : 'Their truck' }));
   const ready: Row[] = cleared.filter(row => row.readySummary!.done < row.readySummary!.total).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row),
     detail: `${row.readySummary!.done} of ${row.readySummary!.total} · next: ${NEXT[row.readySummary!.next ?? ''] ?? '—'}` }));

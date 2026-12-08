@@ -16,8 +16,10 @@ function Count({ value, active, segmented }: { value?: number; active: boolean; 
 }
 
 /** Sections of one record, switched in place with arrow keys. Panels are given by key. */
-export function Tabs({ items, value, defaultValue, onValueChange, label, panels, className }: {
+export function Tabs({ items, value, defaultValue, onValueChange, label, panels, className, keepMounted = false }: {
   items: TabItem[]; value?: string; defaultValue?: string; onValueChange?: (value: string) => void; label: string; panels: Record<string, ReactNode>; className?: string;
+  /** Keep every panel mounted and only hide the others, so unsaved work in a panel (a scanner, a dialog) survives switching. */
+  keepMounted?: boolean;
 }) {
   return <RadixTabs.Root value={value} defaultValue={defaultValue ?? items[0]?.key} onValueChange={onValueChange} className={className}>
     <RadixTabs.List aria-label={label} className={underlineList}>
@@ -25,7 +27,7 @@ export function Tabs({ items, value, defaultValue, onValueChange, label, panels,
         {item.label}<Count value={item.count} active={false} segmented={false} />
       </RadixTabs.Trigger>)}
     </RadixTabs.List>
-    {items.map(item => <RadixTabs.Content key={item.key} value={item.key} className="mt-5 rounded-xs focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">{panels[item.key]}</RadixTabs.Content>)}
+    {items.map(item => <RadixTabs.Content key={item.key} value={item.key} forceMount={keepMounted || undefined} className="mt-5 rounded-xs data-[state=inactive]:hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">{panels[item.key]}</RadixTabs.Content>)}
   </RadixTabs.Root>;
 }
 

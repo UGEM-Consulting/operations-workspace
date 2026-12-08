@@ -100,12 +100,14 @@ export async function readySummaries(em: EntityManager, driverIds: string[]) {
  * Called in the transaction that makes the change.
  */
 export async function askGroupChange(em: EntityManager, driverId: string, change: { reason: 'DISPATCHER_CHANGED' | 'TRUCK_CHANGED' | 'DRIVER_LEFT'; unitId: string | null;
- removeMemberId?: string | null; addMemberId?: string | null; newUnitId?: string | null },
+ removeMemberId?: string | null; addMemberId?: string | null; newUnitId?: string | null;
+ // The dispatcher when this was asked for, and whether the driver was left with no truck (section 59's group card).
+ memberId?: string | null; noTruck?: boolean },
  options: { actorId?: string | null; notify?: boolean } = {}) {
  const [made] = await em.query(`SELECT 1 FROM driver_road_ready_steps WHERE "driverId" = $1 AND key = 'TELEGRAM_GROUP' AND status = 'COMPLETED'`, [driverId]) as unknown[];
  if (!made) return;
- await em.query(`INSERT INTO telegram_group_changes ("driverId", "unitId", reason, "removeMemberId", "addMemberId", "newUnitId") VALUES ($1, $2, $3, $4, $5, $6)`,
-  [driverId, change.unitId, change.reason, change.removeMemberId ?? null, change.addMemberId ?? null, change.newUnitId ?? null]);
+ await em.query(`INSERT INTO telegram_group_changes ("driverId", "unitId", reason, "removeMemberId", "addMemberId", "newUnitId", "memberId", "noTruck") VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+  [driverId, change.unitId, change.reason, change.removeMemberId ?? null, change.addMemberId ?? null, change.newUnitId ?? null, change.memberId ?? null, change.noTruck ?? false]);
  await askGroupChangeAlert(em, driverId);
  // Safety's bell (section 59): Dispatch changed their dispatcher or truck, or the driver left (not to whoever marked them as
  // left). A leave cover's moves (notify false) ask for the group change without a notice: Dispatch didn't make them.
@@ -149,9 +151,11 @@ export class RoadReadyService {
   if (!input) return null;
   const list = steps(input, usDay('latest'));
   const changes = await this.db.query(`SELECT g.id, g.reason, t.unit, n.unit AS "newUnit", g."createdAt", g."doneAt", ${personName('u')} AS "doneBy",
-    ${personName('rm')} AS remove, ${personName('am')} AS add
+    ${personName('rm')} AS remove, ${personName('am')} AS add, ${personName('dm')} AS dispatcher, g."noTruck"
    FROM telegram_group_changes g LEFT JOIN driver_trucks t ON t.id = g."unitId" LEFT JOIN driver_trucks n ON n.id = g."newUnitId" LEFT JOIN users u ON u.id = g."doneBy"
-   LEFT JOIN dispatch_members rm ON rm.id = g."removeMemberId" LEFT JOIN dispatch_members am ON am.id = g."addMemberId" WHERE g."driverId" = $1 ORDER BY g."createdAt" DESC`, [driverId]);
+   LEFT JOIN dispatch_members rm ON rm.id = g."removeMemberId" LEFT JOIN dispatch_members am ON am.id = g."addMemberId" LEFT JOIN dispatch_members dm ON dm.id = g."memberId" WHERE g."driverId" = $1 ORDER BY g."createdAt" DESC`, [driverId]);
+  // Their dispatcher now: the group card's starting point for changes recorded before memberId was kept.
+  const [current] = await this.db.query(`SELECT ${personName('m')} AS name FROM driver_assignments a JOIN dispatch_members m ON m.id = a."memberId" WHERE a."driverId" = $1 AND a."endedAt" IS NULL`, [driverId]) as { name: string | null }[];
   // Someone else in the same truck now (team drivers share one group).
   const sharing = input.unit ? await this.db.query(`SELECT d."firstName" || ' ' || d."lastName" AS name FROM driver_assignments a JOIN drivers d ON d.id = a."driverId"
    WHERE a."unitId" = $1 AND a."endedAt" IS NULL AND a."driverId" <> $2 AND d.status = 'CLEARED'`, [input.unit.id, driverId]) as { name: string }[] : [];
@@ -159,7 +163,7 @@ export class RoadReadyService {
   const choices = input.unit?.fromDispatch ? [] : await this.db.query(`SELECT t.id, t.unit AS number, t.kind, coalesce(o.name, od."firstName" || ' ' || od."lastName") AS owner FROM driver_trucks t
    LEFT JOIN truck_owners o ON o.id = t."ownerId" LEFT JOIN drivers od ON od.id = t."driverId" JOIN drivers d ON d.id = $1
    WHERE t."archivedAt" IS NULL AND t."outOfServiceAt" IS NULL AND t.kind <> 'TRAILER' AND (CASE WHEN d."driverType" = 'OWNER_OPERATOR' THEN t."driverId" = d.id ELSE t."driverId" IS NULL END) ORDER BY lower(t.unit) LIMIT 3000`, [driverId]);
-  return { steps: list, done: list.filter(done).length, total: list.length, ready: list.every(done), unit: input.unit, groupChanges: changes, sharing: sharing.map(row => row.name), choices };
+  return { steps: list, done: list.filter(done).length, total: list.length, ready: list.every(done), unit: input.unit, groupChanges: changes, sharing: sharing.map(row => row.name), choices, dispatcher: current?.name ?? null };
  }
 
  async record(user: User, driverId: string, key: string, dto: ReadyStepDto) {
