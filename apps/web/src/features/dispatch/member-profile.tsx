@@ -252,11 +252,11 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
         <PrivateImage src={selfieUrl(member.id)} alt={`Profile photo of ${name}`} className="size-24 rounded-lg border object-cover sm:size-28" /></PhotoButton> : <Avatar name={name} size="lg" />}
       <div className="min-w-0 flex-1"><PageHeader title={name} badge={<span className="flex flex-wrap gap-2">{!away && <Badge label={badge.label} tone={badge.tone} />}{leave && <Badge {...leaveBadge(leave)} />}{existing && <Badge label="Added by hand" tone="neutral" />}{notice && <Badge label={notice.passed ? 'Last day passed' : `Leaving ${new Date(middayIso(notice.lastDay)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`} tone={notice.passed ? 'danger' : 'warning'} />}</span>}
         meta={[support ? (supportOf ? <>{called} for {assists(supportOf)} · {supportOf.wholeTeam ? supportOf.mc : where(supportOf)}</> : leftMeta ? leftMeta : 'No dispatcher')
-          : current ? (current.id === undated || !current.mc ? where(current) : <>{where(current)} since <LocalTime iso={current.startedAt} format="date" /></>) : leftMeta ? leftMeta : noMc ? 'No MC yet' : 'No MC or team',
+          : current ? where(current) : leftMeta ? leftMeta : noMc ? 'No MC yet' : 'No MC or team',
           ...(rehired && !notice && !leave ? rehiredMeta(member).slice(1) : []),
           ...(wasName ? [`Was ${wasName}`] : []),
           ...(support ? [] : [member.leadOf ? `Team lead of ${member.leadOf.name}` : addedLeft ? lastWorked(member) : member.jobTitle?.name ?? 'Dispatcher']),
-          notice ? <>Last day <LastDay day={notice.lastDay} /></> : leave ? <>Away {shortDay(leave.firstDay)} to <Day day={leave.backOn} /></> : rehired ? rehiredMeta(member)[0] : existing ? (startKnown ? <>Started <LocalTime iso={member.joinedAt} format="date" /></> : 'Start date not recorded') : <>Approved <LocalTime iso={member.joinedAt} format="date" /></>]}
+          notice ? <>Last day <LastDay day={notice.lastDay} /></> : leave ? <>Away {shortDay(leave.firstDay)} to <Day day={leave.backOn} /></> : rehired ? rehiredMeta(member)[0] : existing ? (startKnown ? <>Started <LocalTime iso={member.joinedAt} format="date" /></> : 'Start date not recorded') : <>Started <LocalTime iso={member.joinedAt} format="date" /></>]}
         action={open ? <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
           <Button className="max-sm:flex-1" variant={main.outline ? 'outline' : 'default'} disabled={catchUp.busy && mainKey === 'link'} onClick={main.onClick}><main.icon aria-hidden="true" className="size-4" />{/* A phone shows the short label, so the button and More actions fit on one line. */}{main.short ? <><span className="sm:hidden">{main.short}</span><span className="max-sm:hidden">{main.label}</span></> : main.label}</Button>
           {more.length > 0 && <DropdownMenu label="More actions" triggerIcon={Ellipsis} align="end" items={more} />}
@@ -281,7 +281,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
       : existing?.addedAsLeft && !removal ? <AddedAsLeftAlert member={member} /> : <Alert tone="info" title="This dispatcher has left"><p>{removal?.completedAt ? <>IT removed their access <LocalTime iso={removal.completedAt} format="date" />. </> : null}The record and its history are kept. It can’t be moved or edited.</p></Alert>)}
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
       <div className="min-w-0">
-        <Tabs label="Dispatcher sections" defaultValue="overview" items={[{ key: 'overview', label: 'Overview' }, { key: 'files', label: 'Photos and documents', count: (member.photo ? 1 : 0) + (member.idPhoto ? 1 : 0) + (member.documents?.length ?? 0) }, { key: 'history', label: 'History' }]}
+        <Tabs label="Dispatcher sections" defaultValue="overview" items={[{ key: 'overview', label: 'Overview' }, { key: 'files', label: 'Photos and documents', shortLabel: 'Files', count: (member.photo ? 1 : 0) + (member.idPhoto ? 1 : 0) + (member.documents?.length ?? 0) }, { key: 'history', label: 'History' }]}
           panels={{
             overview: <div className="space-y-6">
             {leave && <LeaveCard leave={leave} />}
@@ -301,13 +301,8 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
               <CardBody className="space-y-1"><p className="whitespace-pre-wrap text-sm">{member.leftReason}</p>
                 {existing?.addedAsLeft ? <p className="text-[13px] text-muted-foreground">From {existing.sourceName ? 'the file' : 'their record'}, added by {existing.addedBy} on <LocalTime iso={existing.createdAt} format="date" />.</p>
                   : (member.leftBy || member.leftAt) && <p className="text-[13px] text-muted-foreground">Marked as left{member.leftBy ? ` by ${member.leftBy}` : ''}{member.leftAt ? <> on <LocalTime iso={member.leftAt} format="date" /></> : null}.</p>}</CardBody></Card>}
-            {/* Load boards (section 33): an administrator adds and changes seats here; IT does it from each account's page. */}
-            {member.loadBoardSeats && <LoadBoardsCard memberId={member.id} name={name} seats={member.loadBoardSeats} seatEmails={member.seatEmails} accounts={loadBoardAccounts} canChange={admin} left={gone} requests={member.seatRequests} canRequest={!admin} canDecide
-              companyEmails={cardCompanyEmails} />}
-            <NamesCard member={member} onEdit={() => setLeftDialog('names')} onChangeName={open ? () => setNaming(true) : undefined} />
-            {gone && mcHistory}
-            {/* Someone added as Left never had paperwork to do here. */}
-            {existing && !addedLeft && <ExistingPaperworkCard member={member} />}
+            {/* Overview in the order it's used (DispatcherProfileOrderScreen, section 58): how to reach them, paperwork while any is
+                outstanding, names, load boards, then MC and team history. */}
             {details && <Card>
               <CardHeader title="Personal details" description={<>From the approved application{details.submittedAt ? <>, last submitted <LocalTime iso={details.submittedAt} format="date" /></> : null}.</>} />
               <CardBody><DescriptionList items={[
@@ -334,6 +329,14 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
                   <li className="px-4 py-4 text-sm text-muted-foreground sm:px-5">No contacts yet.</li>}
               </ul>
             </Card>
+            {/* Someone added as Left never had paperwork to do here. */}
+            {existing && !addedLeft && !existing.acceptedAt && <ExistingPaperworkCard member={member} />}
+            <NamesCard member={member} onEdit={() => setLeftDialog('names')} onChangeName={open ? () => setNaming(true) : undefined} />
+            {/* Load boards (section 33): an administrator adds and changes seats here; IT does it from each account's page. */}
+            {member.loadBoardSeats && <LoadBoardsCard memberId={member.id} name={name} seats={member.loadBoardSeats} seatEmails={member.seatEmails} accounts={loadBoardAccounts} canChange={admin} left={gone} requests={member.seatRequests} canRequest={!admin} canDecide
+              companyEmails={cardCompanyEmails} />}
+            {existing && !addedLeft && existing.acceptedAt && <ExistingPaperworkCard member={member} />}
+            {mcHistory}
                 </div>,
             files: <div className="space-y-6">
               <MemberPhotosCard member={member} name={name} photos={photos} profileUrl={selfieUrl(member.id)} idUrl={idSelfieUrl(member.id)} admin={admin} />
@@ -347,12 +350,8 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
             </Card>}
                   {!member.photo && !member.idPhoto && !member.documents?.length && <p className="text-sm text-muted-foreground">No photos or signed documents.</p>}
             </div>,
-            // One timeline of every change (section 38), with MC and team beside it; an older API sends no timeline and gets the earlier cards.
-            history: member.timeline ? <div className="grid gap-6 min-[1800px]:grid-cols-[minmax(0,1fr)_320px] min-[1800px]:items-start">
-              <HistoryTimeline timeline={member.timeline} />
-              {/* Beside the timeline only where the page's own rail leaves room; under it otherwise, as on a phone. */}
-              {!gone && mcHistory ? <div className="min-w-0">{mcHistory}</div> : null}
-            </div> : <div className="space-y-6">
+            // One timeline of every change (section 38; MC and team history is on Overview since section 58); an older API sends no timeline and gets the earlier cards.
+            history: member.timeline ? <HistoryTimeline timeline={member.timeline} /> : <div className="space-y-6">
             <LeaveHistory leaves={member.leaveHistory ?? []} />
             {!!member.noticeHistory?.length && <Card><CardHeader title="Notices" description="Last days that changed, and notices that were cancelled." />
               <CardBody><Timeline items={member.noticeHistory.flatMap(row => [
@@ -369,7 +368,6 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
                 title: row.wholeTeam ? `${row.wholeTeam}, everyone on it` : `${row.dispatcher}${row.dispatcherStatus === 'LEFT' ? ' (left)' : ''}`,
                 meta: <>{when(row)} – {row.endedAt ? <LocalTime iso={row.endedAt} format="date" /> : 'today'}{row.changedBy ? ` · by ${row.changedBy}` : ''}</>, body: row.reason ?? undefined }))} /></CardBody>
             </Card>}
-            {!gone && mcHistory}
                   {/* One timeline, newest first: onboarding from the invitation to IT setup, each correction (CorrectionHistoryScreen)
                       and, for someone added by hand, their paper scans and when they were added (PaperScanProfileScreen). */}
                   {(!!member.activity?.length || !!member.corrections?.length || !!existing || !!member.recordChanges?.length) && <Card><CardHeader title="History" description={member.corrections?.length ? 'Onboarding and corrections. The application keeps what was sent.' : member.activity?.length && !existing ? 'From the invitation to IT setup.' : undefined} />
@@ -379,7 +377,10 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
             </div>,
           }} />
       </div>
-      <div className="min-w-0 space-y-6 xl:sticky xl:top-20">
+      {/* Below 1280px the page is one column: Now and Accounts come first, right under the header, then the tabs, then the rest
+          of this column (DispatcherProfileOrderPhoneScreen, section 58). From 1280px it is the sticky column on the right. */}
+      <div className="min-w-0 max-xl:contents xl:sticky xl:top-20 xl:space-y-6">
+        <div className="min-w-0 space-y-6 max-xl:-order-1">
         {open && <LeaveItCard member={member} leave={leave} restore={member.restore ?? null} />}
         {itOpen && <Alert tone="info" title={`IT setup: ${itOpen.done} of ${itOpen.total} done`}><p>{askedFor(itOpen.items)}, asked <LocalTime iso={itOpen.createdAt} format="date" />{itOpen.requestedBy ? ` by ${itOpen.requestedBy}` : ''}.</p></Alert>}
         {open && existing && (noMc || !startKnown) && <Card><CardHeader title="Still to fill in" />
@@ -406,6 +407,8 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
         </Card>}
         {/* One Accounts card for everyone (section 47); an older API sends no accountsCard and the cards below show instead. */}
         {card && (existing ? <ExistingAccountsCard member={member} open={open} admin={admin} lines={card} editing={leftDialog === 'record'} onEditing={value => setLeftDialog(value ? 'record' : null)} /> : <AccountsCard member={member} data={card} />)}
+        </div>
+        <div className="min-w-0 space-y-6">
         {!support && !!member.supports?.length && <Card>
           <CardHeader title="Supports and updaters" description="Who assists this dispatcher." />
           <ul className="mt-3 divide-y divide-border border-t border-border">{member.supports.map(row => <li key={row.id} className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
@@ -454,6 +457,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
         <p className="text-xs leading-5 text-muted-foreground">Dispatch managers, GMs and administrators see this record. {member.signIn?.status === 'ACTIVE'
           ? `As a team lead, ${member.firstName} signs in to see their team only, never this record.`
           : 'Dispatchers don’t have accounts and never see the workspace.'}</p>
+        </div>
       </div>
     </div>
     {bringing === 'undo' && <UndoLeavingDialog member={member} onClose={() => setBringing(null)} />}

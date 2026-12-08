@@ -30,13 +30,16 @@ export function PositionChip({ row }: { row: Pick<MemberRow, 'position' | 'suppo
 }
 
 /** Name, position chip, who a support helps, and the name they used before. Links to their page (base: Dispatch's, or the view-only one). */
-export function NameCell({ row, children, base = '/dispatch/dispatchers' }: { row: MemberRow; children?: ReactNode; base?: string }) {
+export function NameCell({ row, children, base = '/dispatch/dispatchers', phoneTags }: { row: MemberRow; children?: ReactNode; base?: string;
+  /** Phones: the status (and its flags) on the position's line; who a support helps then moves to the next line (section 58). */
+  phoneTags?: ReactNode }) {
   const name = fullName(row);
   return <span className="flex min-w-0 items-start gap-2.5">
     <Avatar name={name} size="sm" />
     <span className="grid min-w-0 gap-0.5">
       <Link href={`${base}/${row.id}`} className="truncate text-sm font-medium text-foreground hover:underline focus-visible:outline-2">{name}</Link>
-      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"><PositionChip row={row} />{row.position === 'SUPPORT' && <span className="text-[13px] leading-[18px] text-muted-foreground">for {assists(row)}</span>}</span>
+      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1"><PositionChip row={row} />{row.position === 'SUPPORT' && <span className={cn('text-[13px] leading-[18px] text-muted-foreground', phoneTags && 'max-sm:hidden')}>for {assists(row)}</span>}
+        {phoneTags && <span className="contents sm:hidden">{phoneTags}</span>}</span>
       {row.otherName && <span className="text-[13px] leading-[18px] text-muted-foreground">Was {row.otherName}</span>}
       {children}
     </span>
@@ -61,14 +64,17 @@ export function ContactCell({ row }: { row: MemberRow }) {
   const c = workContacts(row), left = row.status === 'LEFT';
   const owners = [...new Set([c.emailOwner, c.numberOwner].filter(Boolean))];
   // At laptop widths the table squeezes its columns; the contact keeps room for a whole email (the staging test, 2026-11-25).
+  // Nothing of their own or shared (usual for supports and updaters): one quiet dash, not two lines (section 58).
+  const nothing = !c.number && !c.email;
   return <div className={cn('grid gap-0.5 text-[13px] leading-5 lg:min-w-[14.5rem]', left && 'text-muted-foreground')}>
+    {nothing ? <span className="text-muted-foreground" title="No number or email recorded"><span aria-hidden="true">—</span><span className="sr-only">No number or email recorded</span></span> : <>
     {c.number ? <span className={line}><Phone aria-hidden="true" className={lineIcon} />
       {left ? <span className="font-mono">{phoneLabel(c.number)}</span> : <a href={tel(c.number)} className="font-mono text-foreground hover:underline">{phoneLabel(c.number)}</a>}
       {c.extension && <span className="text-muted-foreground">ext {c.extension}</span>}{!left && <CopyIcon text={c.extension ? `${c.number} ext ${c.extension}` : c.number} label="number" />}</span>
       : <span className={cn(line, 'text-muted-foreground')}><Phone aria-hidden="true" className={lineIcon} />No number recorded</span>}
     {c.email ? <span className={line}><Mail aria-hidden="true" className={lineIcon} />
       {left ? <span className="truncate">{c.email}</span> : <a href={`mailto:${c.email}`} title={c.email} className="truncate text-foreground hover:underline">{c.email}</a>}{!left && <CopyIcon text={c.email} label="email" />}</span>
-      : <span className={cn(line, 'text-muted-foreground')}><Mail aria-hidden="true" className={lineIcon} />No email recorded</span>}
+      : <span className={cn(line, 'text-muted-foreground')}><Mail aria-hidden="true" className={lineIcon} />No email recorded</span>}</>}
     {owners.length > 0 && <span className="pl-5 text-xs leading-4 text-muted-foreground">{owners.join(' and ')}’s, shared</span>}
     {c.telegram && !left && <span className={line}><Send aria-hidden="true" className={lineIcon} /><a href={`https://t.me/${encodeURIComponent(c.telegram.slice(1))}`} target="_blank" rel="noreferrer" className="text-primary hover:underline">{c.telegram}</a><CopyIcon text={c.telegram} label="Telegram" /></span>}
     {left && row.accountsClosed && <span className="text-xs leading-4">Closed by IT</span>}
@@ -118,13 +124,16 @@ export function statusFlags(row: MemberRow) {
  * The phone card's extra lines (GlancePhoneScreen): where they work, drivers, helpers and load boards, and Call, Email and
  * Telegram buttons; a missing one is dashed so it's clear what to record.
  */
-export function PhoneDetails({ row, where }: { row: MemberRow; where: string }) {
+export function PhoneDetails({ row, where, facts: withFacts = true }: { row: MemberRow; where: string;
+  /** Drivers, helpers and load boards as a line; Dispatchers leaves them to the person's page and puts drivers in where (section 58). */
+  facts?: boolean }) {
   const c = workContacts(row), left = row.status === 'LEFT';
-  const facts = [row.position === 'DISPATCHER' && row.drivers !== undefined ? ['Drivers', String(row.drivers)] : null,
+  const shown = [row.position === 'DISPATCHER' && row.drivers !== undefined ? ['Drivers', String(row.drivers)] : null,
     row.helpers?.length ? ['Helped by', row.helpers.map(helper => helper.name).join(', ')] : null,
     row.loadBoards?.length ? ['Load boards', row.loadBoards.map(board => board === 'TRUCKSTOP' ? 'Truckstop' : board).join(', ')] : null].filter(Boolean) as [string, string][];
+  const facts = withFacts ? shown : [];
   const owners = [...new Set([c.emailOwner, c.numberOwner].filter(Boolean))];
-  const action = 'flex flex-col items-center gap-0.5 rounded-lg border border-border px-1 py-2 text-xs leading-4 text-foreground', off = 'border-dashed text-muted-foreground';
+  const action = 'flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-lg text-center border border-border px-1 py-2 text-xs leading-4 text-foreground', off = 'border-dashed text-muted-foreground';
   return <span className="mt-1 grid gap-2">
     {where && <span className="text-[13px] leading-[18px] text-muted-foreground">{where}</span>}
     {(facts.length > 0 || owners.length > 0) && <span className="flex flex-wrap gap-x-3.5 gap-y-1 text-[13px] leading-[18px] text-muted-foreground">

@@ -24,7 +24,7 @@ const subscribeNothing = () => () => undefined;
 const SEARCHERS = ['SYSTEM_ADMIN', 'DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF', 'GENERAL_MANAGER'];
 function TopSearch() {
   const [query, setQuery] = useState('');
-  return <SearchSuggest source="everywhere" label="Search people, drivers, teams…" value={query} onChange={setQuery} shortcut iconOnPhone className="sm:w-72" />;
+  return <SearchSuggest source="everywhere" label="Search people, drivers, teams…" value={query} onChange={setQuery} shortcut iconOnPhone className="sm:w-72 xl:w-80" />;
 }
 function Shell({ identity, counts, initiallyCollapsed, children }: { identity: Identity; counts: WorkspaceCounts | null; initiallyCollapsed: boolean; children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
