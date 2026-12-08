@@ -102,9 +102,12 @@ export function statusFlags(row: MemberRow) {
   if (row.status === 'ONBOARDING') flags.push(<Flag key="it" icon={Clock3} label="IT setting up" />);
   // Paperwork only when someone has to act (section 44); not started stays on the Paperwork tab. An older API sends no state: as before.
   const paper = row.paperworkState;
-  // The date sits under the flag, so the Status column stays as narrow as its badges (Dispatch review).
-  if (paper) flags.push(<Flag key="paper" icon={FileWarning} tone={paper.state === 'SENT' ? 'neutral' : 'warning'} label={paper.state === 'REVIEW' ? 'Paperwork to review' : paper.state === 'TIME_ENDED' ? 'Paperwork time ended' : 'Paperwork link sent'} />,
-    ...(paper.state === 'SENT' && paper.until ? [<span key="paper-until" className="-mt-0.5 pl-2 text-xs leading-4 text-muted-foreground">until <LocalTime iso={paper.until} format="monthDay" /></span>] : []));
+  // The date sits under its flag, together, so the Status column stays as narrow as its badges and, on a phone, where the
+  // flags wrap in a row, the date never lands under another badge (Dispatch review).
+  if (paper) {
+    const flag = <Flag key="paper" icon={FileWarning} tone={paper.state === 'SENT' ? 'neutral' : 'warning'} label={paper.state === 'REVIEW' ? 'Paperwork to review' : paper.state === 'TIME_ENDED' ? 'Paperwork time ended' : 'Paperwork link sent'} />;
+    flags.push(paper.state === 'SENT' && paper.until ? <span key="paper" className="grid justify-items-start gap-0.5">{flag}<span className="pl-2 text-xs leading-4 text-muted-foreground">until <LocalTime iso={paper.until} format="monthDay" /></span></span> : flag);
+  }
   else if (paper === undefined && row.addedByHand && row.paperworkAccepted === false && row.status !== 'LEFT') flags.push(<Flag key="paper" icon={FileWarning} label="Paperwork waiting" />);
   if (missingDetails(row)) flags.push(<Flag key="missing" icon={CircleAlert} label="Missing details" />);
   if (row.status === 'LEFT' && row.accountsClosed) flags.push(<Flag key="closed" icon={ShieldCheck} label="Accounts closed" />);
