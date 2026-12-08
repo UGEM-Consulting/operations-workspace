@@ -173,10 +173,10 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    }
    await onboardingLimit(this.db, preview ? `claim-report-preview:${user.id}` : `claim-report-photo:${user.id}`, preview ? 1000 : 120, 900);
    const { body } = await this.download(photo.fileId);
-   // Kept again over a copy that couldn't be read; one that can't be stored isn't marked kept, so the next view doesn't try storage first.
+   // Kept again over a copy that couldn't be read. keptAt is never cleared here: storage failing for a moment must not leave a stored
+   // file that no row keeps, which ScanSweeper would delete.
    await this.storage.put(reportPhotoKey({ id: photoId }), body, 'image/jpeg', { replaceUnrecorded: true })
-    .then(() => this.db.query(`UPDATE claim_report_photos SET "keptAt" = now() WHERE id = $1`, [photoId]),
-     () => this.db.query(`UPDATE claim_report_photos SET "keptAt" = NULL WHERE id = $1`, [photoId])).catch(() => undefined);
+    .then(() => this.db.query(`UPDATE claim_report_photos SET "keptAt" = now() WHERE id = $1`, [photoId])).catch(() => undefined);
    return { body, type: 'image/jpeg', filename: 'photo.jpg' };
   }
   await onboardingLimit(this.db, `claim-report-photo:${user.id}`, 120, 900);
@@ -344,7 +344,9 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   const results: PromiseSettledResult<ReportFile>[] = [];
   const files = rows.filter(row => !row.contentType.startsWith('video/'));
   for (let at = 0; at < files.length; at += 4) results.push(...await Promise.allSettled(files.slice(at, at + 4).map(async row => {
-   const { body, pageCount } = await this.download(row.fileId, row.contentType === 'application/pdf'), id = randomUUID();
+   // A photo kept when someone opened it (section 57) is read from storage, not Telegram again; one that can't be read is fetched.
+   const kept = row.contentType === 'image/jpeg' && row.keptAt ? await this.storage.get(reportPhotoKey(row)).catch(() => null) : null;
+   const { body, pageCount } = kept ? { body: kept, pageCount: null } : await this.download(row.fileId, row.contentType === 'application/pdf'), id = randomUUID();
    await this.storage.put(claimFileKey({ id, claimId, contentType: row.contentType }), body, row.contentType);
    return { id, sourceId: row.id, sha256: sha256(body), byteSize: body.length, pageCount, contentType: row.contentType, fileName: row.fileName, durationSeconds: null };
   })));

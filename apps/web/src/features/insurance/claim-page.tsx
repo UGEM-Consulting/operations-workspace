@@ -1,6 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Check, CircleDashed, FileText, Film, Image as ImageIcon, Link2, PenLine, Plus, Trash2, Upload } from 'lucide-react';
 import { videoLength } from './types';
 import { Alert, Notice } from '@/components/ui/alert';
@@ -276,6 +276,8 @@ function FileDialog({ data, onClose }: { data: ClaimDetail; onClose: () => void 
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [fileError, setFileError] = useState('');
   // Starts at the first item still needed, the likeliest reason for adding a file.
   const firstNeeded = data.evidence.find(item => item.state === 'NEEDED')?.item ?? '';
+  // After a partial upload, Add again goes on with the same choice from the first file not added, with the version the last one returned.
+  const progress = useRef<{ key: string; done: number; version: number } | null>(null);
   /** Several files go one request each, in order, each with the version the last one returned. */
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -288,9 +290,12 @@ function FileDialog({ data, onClose }: { data: ClaimDetail; onClose: () => void 
     const big = files.find(file => file.type === 'application/pdf' && file.size > MAX_PDF_BYTES);
     if (big) { setFileError(`${big.name} is larger than 3 MB.`); return; }
     setPending(true);
-    let version = data.claim.version, added = 0;
+    const key = files.map(file => `${file.name}:${file.size}:${file.lastModified}`).join('|');
+    const resume = progress.current?.key === key ? progress.current : null;
+    const before = resume?.done ?? 0;
+    let version = resume?.version ?? data.claim.version, added = before;
     try {
-      for (const file of files) {
+      for (const file of files.slice(before)) {
         const body = file.type === 'application/pdf' ? { file: await fileToBase64(file) } : { photo: await imageForUpload(file, { maxSide: 2000, maxBytes: 1_500_000 }) };
         version = (await mutate<{ version: number }>(`claims/${data.claim.id}/files`, 'POST', { version, ...body, item, name })).version;
         added++;
@@ -299,7 +304,7 @@ function FileDialog({ data, onClose }: { data: ClaimDetail; onClose: () => void 
     } catch (failure) {
       const why = failure instanceof PhotoError ? failure.message : errorMessage(failure, 'This file couldn’t be prepared. Try another photo or a PDF.');
       // What was added stays added; the page shows it once the dialog closes.
-      if (added) { setError(`${added} of ${files.length} added. The next one wasn’t: ${why}`); router.refresh(); }
+      if (added) { progress.current = { key, done: added, version }; setError(`${added} of ${files.length} added. The next one wasn’t: ${why} Add goes on from there.`); router.refresh(); }
       else if (failure instanceof PhotoError) setFileError(why); else setError(why);
     } finally { setPending(false); }
   }

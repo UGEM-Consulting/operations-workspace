@@ -86,7 +86,11 @@ export class ClaimBot {
      await this.telegram.send(chatId, { text: item.text, threadId, replyTo: item.replyTo });
      if (item.once) this.remember(item.once);
     }
-    else if (item.kind === 'react') await this.telegram.react(chatId, item.messageId).catch(error => { if (error instanceof TelegramError && error.code === 'REJECTED') return this.telegram.send(chatId, { text: item.fallback, threadId }); this.failed(error); });
+    else if (item.kind === 'react') await this.telegram.react(chatId, item.messageId).catch(async error => {
+     const rejected = error instanceof TelegramError && error.code === 'REJECTED';
+     if (!rejected) this.failed(error);
+     if (rejected || item.noReportMessage) await this.telegram.send(chatId, { text: item.fallback, threadId }).catch(failure => this.failed(failure));
+    });
     else if (item.kind === 'report') {
      if (item.editOnly && edited.has(item.reportId)) continue;
      await this.showReport(item.reportId, { threadId, replyTo: item.replyTo, editOnly: item.editOnly });

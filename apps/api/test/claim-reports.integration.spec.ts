@@ -497,6 +497,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect(Number((await db.query(`SELECT count(*) FROM claim_reports WHERE possible`))[0].count)).toBe(0);
     expect(await db.query(`SELECT "reportId" FROM claim_report_photos`)).toEqual([{ reportId: open.id }]);
     expect((await db.query(`SELECT answer, "addedTo" FROM claim_questions WHERE kind = 'KEYWORD'`))[0]).toEqual({ answer: 'ADD', addedTo: open.id });
+    // Moved by a reply, so not counted as added by a button.
+    expect((await db.query(`SELECT via FROM claim_report_messages WHERE "telegramMessageId" = $1`, [keyword.message_id]))[0].via).toBeNull();
     // The question in the group closes as added; tapping it changes nothing.
     const [question] = await db.query(`SELECT id, "botMessageId" FROM claim_questions WHERE kind = 'KEYWORD'`);
     tap(`q:${question.id}:n`, Number(question.botMessageId), driverGroup, riley); await read();
@@ -1027,10 +1029,18 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     post(driverGroup, { text: '/claim', reply_to_message: shot }, riley); await read();
     expect(sent.map(message => message.text)).toEqual([`That message is already in R-${String(first.number).padStart(4, '0')}. To add to it, reply to the bot’s message for R-${String(first.number).padStart(4, '0')}.`]);
     expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(1);
+    // Once that report is with the claims team, the advice doesn't send them to its message (which takes nothing more).
+    const other = post(driverGroup, { photo: photo('one9'), caption: '/claim bent rail (fictional)' }); await read();
+    const [taken] = await db.query(`SELECT id, number FROM claim_reports WHERE id <> $1`, [first.id]);
+    await agent.post('/api/claims').set(headers).send({ reportId: taken.id, kind: 'CARGO', description: 'Rail (fictional)' }).expect(201);
+    sent.length = 0;
+    post(driverGroup, { text: '/claim', reply_to_message: other }, riley); await read();
+    expect(sent.map(message => message.text)).toEqual([`That message is already in R-${String(taken.number).padStart(4, '0')}, which is with the claims team. Send anything new with /claim and what happened.`]);
+    sent.length = 0;
     // Marked not a claim: a #claim reply to that photo later takes it into the new report.
     await agent.post(`/api/claim-reports/${first.id}/not-a-claim`).set(headers).send({ version: first.version, reason: 'Old damage (fictional)' }).expect(200);
     post(driverGroup, { text: '#claim it got worse', reply_to_message: shot }, riley); await read();
-    const [second] = await db.query(`SELECT id FROM claim_reports WHERE id <> $1`, [first.id]);
+    const [second] = await db.query(`SELECT id FROM claim_reports WHERE id <> ALL($1)`, [[first.id, taken.id]]);
     expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_photos WHERE "reportId" = $1`, [second.id]))[0].n).toBe(1);
   });
 
@@ -1052,6 +1062,10 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     }
     // Kept previews don't use up the Telegram fetches: 130 reads pass the 120 limit.
     for (let n = 0; n < 130; n++) await agent.get(`/api/claim-reports/${report.id}/photos/${shot.id}`).set(headers).expect(200);
+    // Taking it into a claim copies the kept photo from storage: Telegram no longer knows the file.
+    await db.query(`UPDATE claim_report_photos SET "fileId" = 'gone-for-good'`);
+    const claim = (await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Door (fictional)' }).expect(201)).body;
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_files WHERE "claimId" = $1`, [claim.id]))[0].n).toBe(1);
   });
 
   it('links a driver’s group to Safety’s driver picked from the list, and keeps typing for one Safety hasn’t added', async () => {

@@ -174,6 +174,15 @@ export class ClaimsImportService {
    // and spaces. Anything else ("Sam" against Sam Jones and Sam Lee, or "Sam Jones" against a claim that says only "Sam") is
    // a problem on the row for a person to settle; whose money it is is never guessed.
    const named = leftOut || problems.length ? [] : claims.filter(claim => sameName(driverName!, claim.driverName!) && fits(claim));
+   // The driver is named exactly but the date or truck doesn't fit: say which, not that no claim names them.
+   const unfit = !leftOut && !problems.length && !named.length ? claims.filter(claim => sameName(driverName!, claim.driverName!)) : [];
+   if (unfit.length) {
+    const truckOff = !!truckNumber && unfit.every(claim => !!claim.truckNumber && truckKey(claim.truckNumber) !== truckKey(truckNumber));
+    const dateOff = !!day && unfit.every(claim => !!claim.occurredOn && claim.occurredOn > day);
+    problems.push(truckOff ? `${driverName}’s claims are for another truck, not ${truckNumber}. Check the truck on this row or on the claim.`
+     : dateOff ? `${driverName}’s claims happened after ${day}. Check the date on this row or on the claim.`
+     : `${driverName}’s claims don’t match this row’s truck and date together. Check them on this row or on the claim.`);
+   }
    const near = !leftOut && !problems.length && !named.length ? [...new Set(claims.filter(claim => fits(claim) && overlaps(driverName!, claim.driverName!)).map(claim => claim.driverName!.trim().replace(/\s+/g, ' ')))].sort((x, y) => x.localeCompare(y)) : [];
    if (near.length) problems.push(`No claim names the driver exactly “${driverName}”. Claims name ${near.map(name => `“${name}”`).join(', ')}: write the name as it is on the claim, or correct the claim.`);
    const match = problems.length ? undefined : named.filter(claim => !taken.has(claim.id)).sort((x, y) => (y.occurredOn ?? '').localeCompare(x.occurredOn ?? ''))[0];

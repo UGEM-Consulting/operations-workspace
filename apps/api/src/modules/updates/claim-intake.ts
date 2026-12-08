@@ -30,7 +30,7 @@ export type ReportKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT' | 'OTHER';
  */
 export type BotWork =
  | { kind: 'reply'; text: string; replyTo?: number; once?: string }
- | { kind: 'react'; messageId: number; fallback: string }
+ | { kind: 'react'; messageId: number; fallback: string; noReportMessage?: boolean }
  | { kind: 'report'; reportId: string; replyTo?: number; editOnly?: boolean }
  | { kind: 'question'; questionId: string }
  | { kind: 'pin'; chatId: string; again?: boolean };
@@ -160,7 +160,10 @@ async function counts(q: Q, reportId: string) {
 async function added(q: Q, settings: ClaimSettings, reportId: string, number: number, messageId: number | undefined): Promise<BotWork[]> {
  const { messages, files } = await counts(q, reportId);
  const fallback = `Added to ${reportNumber(number)} (${messages} ${messages === 1 ? 'message' : 'messages'}, ${files} ${files === 1 ? 'file' : 'files'}).`;
- return settings.showStatus && messageId ? [{ kind: 'react', messageId, fallback }, { kind: 'report', reportId, editOnly: true }] : [{ kind: 'reply', text: fallback }];
+ if (!(settings.showStatus && messageId)) return [{ kind: 'reply', text: fallback }];
+ // With no live report message to update, a 👍 that fails for any reason falls back to the words, so the sender always hears back.
+ const [{ live }]: { live: boolean }[] = await q.query(`SELECT COALESCE("botMessageId", 0) > 0 AS live FROM claim_reports WHERE id = $1`, [reportId]);
+ return [{ kind: 'react', messageId, fallback, ...(live ? {} : { noReportMessage: true }) }, { kind: 'report', reportId, editOnly: true }];
 }
 
 /** One group message: keep it as a report, add it to one, ask about it, or drop it. Runs inside the poller's transaction for that update. */
@@ -242,7 +245,7 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
   if (held) {
    const questions: { id: string }[] = await em.query(`UPDATE claim_questions SET answer = 'ADD', "answeredBy" = $2, "answeredAt" = now(), held = NULL, "addedTo" = $3 WHERE "reportId" = $1 AND kind = 'KEYWORD' AND answer IS NULL RETURNING id`,
     [held.id, senderName(message.from), report.id]);
-   await mergePossible(em, held.id, report.id);
+   await mergePossible(em, held.id, report.id, null); // Moved by a reply, not a tap.
    closed.push(...questions.map(question => ({ kind: 'question' as const, questionId: question.id })));
   }
   // /claim R-… replied to a message that's in another live report keeps it there (only their own words join this one).
@@ -276,7 +279,12 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
  }
  if (command && repliedMessage(message)) {
   const already = await onOtherReport(em, chat.id, message.reply_to_message!.message_id, null);
-  if (already !== null) return reply(`That message is already in ${reportNumber(already)}. To add to it, reply to the bot’s message for ${reportNumber(already)}.`, message.message_id);
+  if (already !== null) {
+   // Only a waiting report takes more from a reply to its message; one already with the claims team takes nothing more here.
+   const [{ status }]: { status: string }[] = await em.query(`SELECT status FROM claim_reports WHERE number = $1 AND "chatId" = $2`, [already, chat.id]);
+   return reply(status === 'WAITING' ? `That message is already in ${reportNumber(already)}. To add to it, reply to the bot’s message for ${reportNumber(already)}.`
+    : `That message is already in ${reportNumber(already)}, which is with the claims team. Send anything new with /claim and what happened.`, message.message_id);
+  }
  }
  if (command) {
   const source = message.reply_to_message ? { ...message.reply_to_message, chat: message.chat } : { ...message, text: command.rest, caption: undefined };
@@ -422,13 +430,13 @@ export async function claimTap(em: Q, tap: CallbackQuery): Promise<TapResult> {
 }
 
 /** A possible claim's messages and files join a report, and the possible claim goes (nobody was told its number): one message, one live report. */
-async function mergePossible(em: Q, possibleId: string, targetId: string) {
+async function mergePossible(em: Q, possibleId: string, targetId: string, via: 'BUTTON' | null = 'BUTTON') {
  // The possible claim's messages and files join the report; the possible claim itself goes (nobody was told its number).
  await em.query(`DELETE FROM claim_report_photos p WHERE p."reportId" = $1 AND EXISTS(SELECT 1 FROM claim_report_photos t WHERE t."reportId" = $2 AND t."fileUniqueId" = p."fileUniqueId")`, [possibleId, targetId]);
  // A photo whose message the report already has moves onto that message first, so it isn't deleted with the possible claim.
  await em.query(`UPDATE claim_report_photos p SET "messageId" = t.id FROM claim_report_messages m, claim_report_messages t
   WHERE p."reportId" = $1 AND m.id = p."messageId" AND t."reportId" = $2 AND t."telegramMessageId" = m."telegramMessageId"`, [possibleId, targetId]);
- await em.query(`UPDATE claim_report_messages m SET "reportId" = $2, via = 'BUTTON' WHERE m."reportId" = $1 AND NOT EXISTS(SELECT 1 FROM claim_report_messages t WHERE t."reportId" = $2 AND t."telegramMessageId" = m."telegramMessageId")`, [possibleId, targetId]);
+ await em.query(`UPDATE claim_report_messages m SET "reportId" = $2, via = $3 WHERE m."reportId" = $1 AND NOT EXISTS(SELECT 1 FROM claim_report_messages t WHERE t."reportId" = $2 AND t."telegramMessageId" = m."telegramMessageId")`, [possibleId, targetId, via]);
  await em.query(`UPDATE claim_report_photos SET "reportId" = $2 WHERE "reportId" = $1`, [possibleId, targetId]);
  // The report still keeps at most 5 videos: ones past that are noted, as when sent to it.
  await em.query(`UPDATE claim_report_photos SET "notKept" = 'TOO_MANY' WHERE id IN (SELECT id FROM claim_report_photos WHERE "reportId" = $1 AND "contentType" LIKE 'video/%' AND "notKept" IS NULL

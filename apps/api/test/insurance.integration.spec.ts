@@ -236,6 +236,11 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     expect(check.rows[0].problems).toEqual(['No claim names the driver exactly “Sam”. Claims name “Sam Jones”, “Sam Lee”: write the name as it is on the claim, or correct the claim.']);
     expect(check.rows[1].claimId).toBe(kai.id);
     expect(check.rows[2].problems).toEqual(['The date is in the future.']);
+    // The driver named exactly, but on another truck or before the claim happened: the row says which.
+    const off = (await agents.manager.post('/api/claims/import/charges/check').set(headers).send({ rows: [{ row: 5, driver: 'Kai Lund', truck: '7', amount: '50', date: '11/10/26' },
+      { row: 6, driver: 'Kai Lund', truck: '112', amount: '50', date: '10/01/26' }] }).expect(200)).body;
+    expect(off.rows[0].problems).toEqual(['Kai Lund’s claims are for another truck, not 7. Check the truck on this row or on the claim.']);
+    expect(off.rows[1].problems).toEqual(['Kai Lund’s claims happened after 2026-10-01. Check the date on this row or on the claim.']);
     expect((await agents.manager.post('/api/claims/import/charges/add').set(headers).send({ rows, source: 'charges.csv' }).expect(201)).body.added).toBe(1);
     // Set back to undecided by hand: the same sheet added again is "already added", not a second charge.
     const [now] = await db.query(`SELECT version FROM claims WHERE id = $1`, [kai.id]);
