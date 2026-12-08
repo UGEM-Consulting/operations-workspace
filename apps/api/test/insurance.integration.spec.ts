@@ -207,10 +207,10 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     await agents.manager.post('/api/insurance/policies').set(headers).send({ mcId, kind: 'GENERAL_LIABILITY', insurer: 'Fictional Mutual', policyNumber: 'GL-2001',
       effectiveOn: day(-400), expiresOn: day(-30), limitAmount: 1000000, deductible: 1000 }).expect(201);
     const reminders = app.get(InsuranceRemindersService);
-    // With no claims manager yet nothing is recorded, so the one added later still gets these steps.
-    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [users.manager.id]);
+    // With nobody to tell (no claims manager, and no GM standing in for one) nothing is recorded, so the one added later still gets these steps.
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = ANY($1)`, [[users.manager.id, users.gm.id]]);
     expect(await reminders.run()).toBe(0);
-    await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [users.manager.id]);
+    await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = ANY($1)`, [[users.manager.id, users.gm.id]]);
     expect(await reminders.run()).toBe(2);
     expect(await reminders.run()).toBe(0);
     // A re-scan of the COI with the same date isn't reminded again.
@@ -223,6 +223,12 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     // A policy moved to expire on the day is a new step; an archived one isn't reminded.
     await db.query(`UPDATE insurance_policies SET "expiresOn" = $2 WHERE id = $1`, [policy.id, day(0)]);
     expect(await reminders.run()).toBe(1);
+    // With no claims manager, the GM stands in: the next step goes to the GM only.
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [users.manager.id]);
+    await db.query(`UPDATE insurance_policies SET "expiresOn" = $2 WHERE id = $1`, [policy.id, day(6)]);
+    expect(await reminders.run()).toBe(1);
+    expect(await db.query(`SELECT "recipientId" FROM notification_deliveries WHERE kind = 'INSURANCE_EXPIRING' ORDER BY "createdAt" DESC, id LIMIT 1`)).toEqual([{ recipientId: users.gm.id }]);
+    await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [users.manager.id]);
     // The sidebar still counts the old policy (it's past its date), never the archived MC's COI.
     expect(await reminders.counts()).toEqual({ coi: 1, policies: 2 });
   });

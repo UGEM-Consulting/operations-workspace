@@ -271,6 +271,11 @@ export function DriverProfileView({ driver, people, screener, decider, owns, las
           <DescriptionList layout="rows" items={[{ label: 'Safety lead', value: who(driver.safetyLead), emptyLabel: 'Not set' },
             { label: 'Safety Manager', value: owner ? <>{who(owner.owner) ?? 'A former account'}<span className="block text-[13px] font-normal text-muted-foreground">Since <LocalTime iso={owner.startedAt} format="date" /></span></> : null,
               emptyLabel: OWNABLE.includes(driver.status) ? 'None yet' : 'Assigned after approval' }]} />
+          {/* A lead added by someone who isn't a Safety lead (the GM, an administrator) starts with nobody screening them. */}
+          {screener && !driver.safetyLead && WITHDRAWABLE.includes(driver.status) && <div className="space-y-2">
+            <p className="text-[13px] text-muted-foreground">Nobody screens this driver yet. Choose a Safety lead.</p>
+            <Button variant="outline" className="w-full" disabled={!people.leads.length} onClick={() => start('edit')}><UserCheck aria-hidden="true" className="size-4" />Choose Safety lead</Button>
+          </div>}
           {screener && OWNABLE.includes(driver.status) && <Button variant="outline" className="w-full" disabled={!staff.length} onClick={() => start('owner')}>
             <UserCheck aria-hidden="true" className="size-4" />{owner ? 'Change Safety Manager' : 'Assign Safety Manager'}</Button>}
           {driver.owners.length > 1 && <div>

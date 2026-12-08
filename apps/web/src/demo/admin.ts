@@ -39,7 +39,7 @@ export function telegramGroups(): TelegramData {
       { alert: 'IT_SETUP_WAITING', label: 'IT setup is waiting', people: 'Every IT specialist', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'GROUP', groupLinked: true },
       { alert: 'IT_REMOVAL_WAITING', label: 'Someone left: remove their access', people: 'Every IT specialist', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'BOTH', groupLinked: true },
       { alert: 'IT_SIGN_IN_WAITING', label: 'A team lead needs a sign-in', people: null, group: 'IT', choices: ['GROUP'], sendTo: 'GROUP', groupLinked: true },
-      { alert: 'SAFETY_WEEKLY', label: 'Safety’s weekly summary', people: 'Every Safety Director', group: 'Safety', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'PEOPLE', groupLinked: true },
+      { alert: 'SAFETY_WEEKLY', label: 'Safety’s weekly summary', people: 'The Safety Director and the GM', group: 'Safety', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'PEOPLE', groupLinked: true },
       { alert: 'ONBOARDING_UPDATES', label: 'Onboarding and offboarding updates', people: null, group: 'Onboarding and offboarding', choices: ['GROUP'], sendTo: 'GROUP', groupLinked: true },
     ] };
 }

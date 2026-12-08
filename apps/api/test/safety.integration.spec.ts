@@ -32,6 +32,7 @@ import { addMonths } from '../src/modules/safety/history-rules';
 import { PDFDocument } from 'pdf-lib';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { ReminderService } from '../src/modules/safety/reminders';
+import { askGroupChange } from '../src/modules/safety/road-ready';
 import { UpdatesService } from '../src/modules/updates/updates.service';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'lead' | 'staff' | 'staff2' | 'dispatch';
@@ -2201,6 +2202,28 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     const summary = mails.find(mail => mail.to === users.manager.email && mail.subject === 'Safety this week')!;
     expect(summary.text).toContain('Expired: 1 document, 1 driver on hold.');
     expect(summary.text).not.toMatch(/Jordan|Wheeler/);
+  });
+
+  it('gives the Safety Director and the GM what has no Safety Manager, and the Monday summary, once each', async () => {
+    const gm = await db.getRepository(User).save({ firstName: 'Reese', lastName: 'Taylor', email: 'reese.taylor@example.test', role: Role.GENERAL_MANAGER, status: UserStatus.ACTIVE, passwordHash: null });
+    const { id } = await clearedExpiringIn(-2);
+    await db.query(`UPDATE driver_owners SET "endedAt" = now() WHERE "driverId" = $1`, [id]);
+    const reminders = app.get(ReminderService);
+    let monday = usDay('latest');
+    while (new Date(`${monday}T12:00:00Z`).getUTCDay() !== 1) monday = addDays(monday, 1);
+    await reminders.deliver(await reminders.run(at(monday, 17)));
+    for (const person of [users.manager, gm]) for (const subject of ['Documents to renew', 'Safety this week'])
+      expect(mails.filter(mail => mail.to === person.email && mail.subject === subject)).toHaveLength(1);
+    // The driver's former Safety Manager and the Safety lead get neither.
+    expect(mails.filter(mail => mail.to === users.staff.email || mail.to === users.lead.email)).toEqual([]);
+    // A truck's Telegram group change and Safety's bell go the same way while the driver has no Safety Manager.
+    await db.query(`INSERT INTO driver_road_ready ("driverId") VALUES ($1)`, [id]);
+    await db.query(`INSERT INTO driver_road_ready_steps ("driverId", key, status, "updatedAt") VALUES ($1, 'TELEGRAM_GROUP', 'COMPLETED', now())`, [id]);
+    await db.transaction(em => askGroupChange(em, id, { reason: 'DRIVER_LEFT', unitId: null }));
+    const recipients = async (sql: string) => ((await db.query(sql, [id])) as { recipientId: string }[]).map(row => row.recipientId).sort();
+    const leaders = [users.manager.id, gm.id].sort();
+    expect(await recipients(`SELECT "recipientId" FROM notification_deliveries WHERE kind = 'TRUCK_GROUP_CHANGE' AND "referenceId" = $1`)).toEqual(leaders);
+    expect(await recipients(`SELECT "recipientId" FROM portal_notifications WHERE kind = 'DRIVER_LEFT_GROUP' AND "driverId" = $1`)).toEqual(leaders);
   });
 
   it('keeps the migrations from discarding driver documents, applications, driver records or Safety accounts', async () => {

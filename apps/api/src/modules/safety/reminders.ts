@@ -4,13 +4,13 @@ import { TelegramGroupsService } from '../updates/groups.service';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, ForbiddenException, Injectable, Logger, OnApplicationBootstrap, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { EmailService } from '../email/email.service';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { UpdatesService } from '../updates/updates.service';
-import { Role, User, UserStatus } from '../users/user.entity';
+import { Role, SAFETY_LEADERS, SAFETY_LEADERS_SQL, User, UserStatus } from '../users/user.entity';
 import { AnnualReviewService } from './annual-review.service';
 import { driverEvent, lockOpenDriver, mayEmail, ownsDriver, SCREENERS, sessionLink, writeDriver } from './driver-records';
 import { onHoldSql } from './holds';
@@ -50,9 +50,9 @@ interface Subject { subject: 'DOCUMENT' | 'OWNER_DOCUMENT' | 'ANNUAL_REVIEW' | '
 /**
  * Expiration reminders (designed as the Reminders and E-Verify group, approved 2026-11-09). Once a US Eastern day, from
  * 8 AM, the first API instance to get there records every step reached by approved and cleared drivers' checked
- * documents, owner-operator truck documents and yearly reviews: the Safety contact (or, with none, the Safety manager)
+ * documents, owner-operator truck documents and yearly reviews: the Safety contact (or, with none, the Safety Director and GM)
  * gets one message for all of theirs, by Telegram or else email; drivers get their license and medical card reminders with
- * a fresh renewal link (or a pointer to the one Safety sent); on Mondays the Safety manager gets a summary of counts. The
+ * a fresh renewal link (or a pointer to the one Safety sent); on Mondays the Safety Director and GM get a summary of counts. The
  * outbox holds no text or addresses, recipients are resolved at send time, and what changed in the meantime (a document
  * renewed or corrected, a scan sent) is not reminded about.
  */
@@ -122,7 +122,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   const reviews = (await this.annual.due()).items.filter(item => item.dueOn <= last).map(item => ({ subject: 'ANNUAL_REVIEW' as const, subjectId: item.driverId, driverId: item.driverId,
    kind: 'ANNUAL_REVIEW', dueOn: item.dueOn, email: null, telegram: false, waiting: false }));
   // Unit dates (section 34): the registration, the yearly inspection and a permit outside the year-end batch, from the same
-  // list Expiring documents shows. Staff only; the unit's responsible Safety Manager (or, with none, the Safety Director).
+  // list Expiring documents shows. Staff only; the unit's responsible Safety Manager (or, with none, the Safety Director and GM).
   // Permits of one unit that end the same day are one reminder (the step is recorded per unit and date), and its line
   // names every permit due then, so a second permit is never dropped as a repeat.
   const permitDays = new Set<string>();
@@ -136,11 +136,11 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   return [...documents, ...reviews, ...units];
  }
 
- /** One morning message per Safety contact (or each Safety manager, for drivers with none), with every step reached. */
+ /** One morning message per Safety contact (or each Safety Director and GM, for drivers and units with none), with every step reached. */
  private async queueStaff(em: EntityManager, subjects: Subject[], today: string) {
-  // The active Safety Managers and Safety Directors, read once; a driver's contact counts only while they are active.
-  const people: { id: string; role: string }[] = await em.query(`SELECT id, role::text AS role FROM users WHERE status = 'ACTIVE' AND role::text IN ('SAFETY_STAFF','SAFETY_MANAGER')`);
-  const activeStaff = new Set(people.filter(row => row.role === Role.SAFETY_STAFF).map(row => row.id)), managers = people.filter(row => row.role === Role.SAFETY_MANAGER).map(row => row.id);
+  // The active Safety Managers, Safety Directors and GMs, read once; a driver's contact counts only while they are active.
+  const people: { id: string; role: string }[] = await em.query(`SELECT id, role::text AS role FROM users WHERE status = 'ACTIVE' AND (role::text = 'SAFETY_STAFF' OR role::text IN ${SAFETY_LEADERS_SQL})`);
+  const activeStaff = new Set(people.filter(row => row.role === Role.SAFETY_STAFF).map(row => row.id)), managers = people.filter(row => row.role !== Role.SAFETY_STAFF).map(row => row.id);
   const contacts: { driverId: string; ownerId: string }[] = await em.query(`SELECT "driverId", "ownerId" FROM driver_owners WHERE "endedAt" IS NULL`);
   const linked = await this.staffOnTelegram(em);
   const owners = new Map(contacts.filter(row => activeStaff.has(row.ownerId)).map(row => [row.driverId, row.ownerId]));
@@ -177,14 +177,14 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   return ids;
  }
 
- /** Mondays: every active Safety manager gets the week's counts. */
+ /** Mondays: every active Safety Director and GM gets the week's counts. */
  private async queueWeekly(em: EntityManager, today: string) {
   const ids: string[] = [], linked = await this.staffOnTelegram(em);
   // People, Safety's group or both, as Admin › Telegram says; the run day is recorded once, so the group gets it once.
   const targets = await alertTargets(em, 'SAFETY_WEEKLY');
   if (targets.groupId) await queueGroupAlert(em, targets.groupId, 'SAFETY_WEEKLY', null);
   if (!targets.people) return ids;
-  for (const manager of await em.getRepository(User).findBy({ role: Role.SAFETY_MANAGER, status: UserStatus.ACTIVE })) {
+  for (const manager of await em.getRepository(User).findBy({ role: In(SAFETY_LEADERS), status: UserStatus.ACTIVE })) {
    const [batch]: { id: string }[] = await em.query(`INSERT INTO safety_reminder_batches ("recipientId", kind, day) VALUES ($1, 'WEEKLY', $2) ON CONFLICT DO NOTHING RETURNING id`, [manager.id, today]);
    if (batch) ids.push(...await this.delivery(em, { batchId: batch.id }, this.staffChannel(linked.has(manager.id))));
   }
@@ -301,14 +301,14 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
  }
 
  /**
-  * A Safety contact's morning message or the Safety manager's Monday summary, to whoever the batch names, if still active.
+  * A Safety contact's morning message or the Safety Director's or GM's Monday summary, to whoever the batch names, if still active.
   * The morning message lists only what is still due: a document renewed or corrected, or a yearly review recorded, since
   * the run drops out (a retry never lists it).
   */
  private async sendStaff(batchId: string, channel: Channel): Promise<Outcome> {
   const [batch]: { recipientId: string; kind: 'DAILY' | 'WEEKLY'; day: string }[] = await this.db.query(`SELECT "recipientId", kind, to_char(day, 'YYYY-MM-DD') AS day FROM safety_reminder_batches WHERE id = $1`, [batchId]);
   const user = await this.db.getRepository(User).findOneBy({ id: batch.recipientId });
-  if (!user || user.status !== UserStatus.ACTIVE || ![Role.SAFETY_STAFF, Role.SAFETY_MANAGER].includes(user.role)) return { result: 'INACTIVE', channel };
+  if (!user || user.status !== UserStatus.ACTIVE || ![Role.SAFETY_STAFF, ...SAFETY_LEADERS].includes(user.role)) return { result: 'INACTIVE', channel };
   const url = `${this.origin()}/safety/expiring`, today = usDay('latest');
   let message: Message;
   if (batch.kind === 'WEEKLY') message = weeklySummaryMessage(await this.weeklyCounts(today), url);

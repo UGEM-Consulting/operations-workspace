@@ -65,7 +65,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['member-photos/:id/:id', null, ({ params }) => portrait(params[0])],
   // Safety (phase 2): every Safety role and administrators read; results follow the driver's Safety Manager rule.
   ['safety/people', SAFETY, () => safetyPeople()],
-  ['safety/drivers', SAFETY, () => driverList()],
+  ['safety/drivers', SAFETY, ({ role }) => driverList(role)],
   ['safety/drivers/existing/options', SAFETY, () => existingDriverOptions()],
   ['safety/drivers/:id', SAFETY, ({ params, role, userId }) => driverProfile(params[0], role, userId)],
   ['safety/expiring', SAFETY, () => expiring()],

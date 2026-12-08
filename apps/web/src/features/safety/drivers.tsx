@@ -45,7 +45,9 @@ export function Drivers({ items, filters, people, canAdd, canAddExisting, curren
   const missing = (row: DriverRow) => open(row) && !!row.existing && !!existingMissing(row.existing);
   // READY: cleared drivers with Ready for the road steps left (RoadReadyListScreen).
   const gettingReady = (row: DriverRow) => row.status === 'CLEARED' && !!row.readySummary && row.readySummary.done < row.readySummary.total;
-  const visible = searched.filter(row => filters.status === 'ALL' || (filters.status === 'OPEN' ? open(row) : filters.status === 'CLOSED' ? !open(row)
+  // WAITING: exactly what the sidebar's Drivers count counts for this person (the API marks them), so a counted driver can always be found.
+  const counted = items.some(row => row.waiting !== undefined), waiting = (row: DriverRow) => !!row.waiting;
+  const visible = searched.filter(row => filters.status === 'ALL' || (filters.status === 'OPEN' ? open(row) : filters.status === 'CLOSED' ? !open(row) : filters.status === 'WAITING' ? waiting(row)
     : filters.status === 'DECISION' ? deciding(row) : filters.status === 'MISSING' ? missing(row) : filters.status === 'READY' ? gettingReady(row) : row.status === filters.status));
   const filtered = filters.search !== '' || filters.status !== DRIVER_DEFAULTS.status;
   async function add(event: React.FormEvent<HTMLFormElement>) {
@@ -65,6 +67,7 @@ export function Drivers({ items, filters, people, canAdd, canAddExisting, curren
         {canAdd && <Button onClick={() => { setAdding(true); setError(''); }}><Plus aria-hidden="true" className="size-4" />Add driver lead</Button>}</div>} />
     <Card>
       <FilterBar path="/safety/drivers" filters={filters} defaults={DRIVER_DEFAULTS} wideSearch="widest" phoneSelect searchLabel="Search name, phone, email or Safety person" statuses={[
+        ...(counted ? [{ key: 'WAITING', label: 'Waiting for you', count: searched.filter(waiting).length }] : []),
         { key: 'OPEN', label: 'Open', count: searched.filter(open).length },
         { key: 'LEAD', label: 'Leads', count: searched.filter(row => row.status === 'LEAD').length },
         { key: 'SCREENING', label: 'Screening', count: searched.filter(row => row.status === 'SCREENING').length },

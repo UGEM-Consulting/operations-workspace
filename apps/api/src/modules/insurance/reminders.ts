@@ -4,6 +4,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { usDay } from '../safety/screening-rules';
 import { NotificationsService } from '../updates/notifications.service';
 import { TelegramClient } from '../updates/telegram.client';
+import { CLAIMS_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
 import { EXPIRING_DAYS } from './company-docs';
 
 const REMINDER_LOCK = 42002044, CHECK_MS = 60 * 60_000;
@@ -45,8 +46,8 @@ export class InsuranceRemindersService implements OnApplicationBootstrap, Before
     UNION ALL SELECT 'POLICY', p.id, to_char(p."expiresOn", 'YYYY-MM-DD'), (p."expiresOn" - $1::date)
      FROM insurance_policies p JOIN mcs m ON m.id = p."mcId" AND m."archivedAt" IS NULL WHERE p."archivedAt" IS NULL AND p."expiresOn" <= $1::date + $2::int AND p."expiresOn" >= $1::date - $3::int`, [today, EXPIRING_DAYS, PAST_DAYS]);
    let count = 0;
-   // With no claims manager yet, nothing is recorded, so the first one added still gets this step.
-   const [{ managers }] = await em.query(`SELECT count(*)::int AS managers FROM users WHERE role::text = 'INSURANCE_CLAIMS_MANAGER' AND status = 'ACTIVE'`);
+   // With nobody to tell (no claims manager and no GM standing in), nothing is recorded, so the first one added still gets this step.
+   const [{ managers }] = await em.query(`SELECT count(*)::int AS managers FROM users u WHERE ${CLAIMS_ALERT_RECIPIENTS_SQL}`);
    if (!managers) return 0;
    for (const row of due) {
     const [reminder]: { id: string }[] = await em.query(`INSERT INTO insurance_reminders (kind, "recordId", "expiresOn", step) VALUES ($1, $2, $3, $4)
@@ -62,7 +63,7 @@ export class InsuranceRemindersService implements OnApplicationBootstrap, Before
  }
  private async queue(em: EntityManager, reminderId: string): Promise<string[]> {
   const managers: { id: string; linked: boolean }[] = await em.query(`SELECT u.id, EXISTS(SELECT 1 FROM staff_telegram_links l WHERE l."userId" = u.id) AS linked
-   FROM users u WHERE u.role::text = 'INSURANCE_CLAIMS_MANAGER' AND u.status = 'ACTIVE'`);
+   FROM users u WHERE ${CLAIMS_ALERT_RECIPIENTS_SQL}`);
   const ids: string[] = [];
   for (const manager of managers) {
    const skipped = !this.telegram.enabled ? 'DISABLED' : manager.linked ? null : 'NOT_CONNECTED';

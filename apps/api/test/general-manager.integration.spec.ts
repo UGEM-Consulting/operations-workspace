@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -19,6 +19,7 @@ import { ItModule } from '../src/modules/it/it.module';
 import { ListsModule } from '../src/modules/lists/lists.module';
 import { DocumentsModule } from '../src/modules/documents/documents.module';
 import { WorkspaceModule } from '../src/modules/workspace/workspace.module';
+import { queueReportAlerts } from '../src/modules/updates/claim-intake';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 type Agent = ReturnType<typeof request.agent>;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -91,6 +92,43 @@ integration('The GM role (disposable PostgreSQL)', () => {
     const test = driver.clearance.items.find((item: { key: string }) => item.key === 'DRUG_TEST');
     expect(test).toMatchObject({ status: 'COMPLETED', result: 'NEGATIVE' });
     expect(test.hidden).toBeUndefined();
+  });
+
+  it('finds every driver the sidebar counts under Waiting for you, failed results included', async () => {
+    await signIn();
+    const [{ id }] = await db.query(`INSERT INTO drivers ("firstName","lastName",phone,"phoneKey","driverType","licenseType",status) VALUES ('Dana','Okafor','+1 469 555 0191','4695550191','COMPANY','CDL_A','APPROVED') RETURNING id`);
+    await db.query(`INSERT INTO driver_clearance_items ("driverId", key, status, result, "updatedAt") VALUES ($1, 'DRUG_TEST', 'BLOCKED', 'NOT_NEGATIVE', now())`, [id]);
+    const [{ id: lead }] = await db.query(`INSERT INTO drivers ("firstName","lastName",phone,"phoneKey","driverType",status) VALUES ('Kai','Lund','+1 469 555 0192','4695550192','COMPANY','LEAD') RETURNING id`);
+    const items = (await gmAgent.get('/api/safety/drivers').set(headers).expect(200)).body.items as { id: string; waiting?: boolean }[];
+    expect(items.filter(item => item.waiting).map(item => item.id)).toEqual([id]);
+    expect(items.find(item => item.id === lead)!.waiting).toBe(false);
+    expect((await gmAgent.get('/api/workspace/counts').set(headers).expect(200)).body.navigation.drivers).toBe(1);
+  });
+
+  it('adds a driver lead with the Safety lead it picks, and none when it picks nobody', async () => {
+    await signIn();
+    const safetyLead = await db.getRepository(User).save({ firstName: 'Jamie', lastName: 'Reyes', email: 'jamie.reyes@example.test', role: Role.SAFETY_LEAD, status: UserStatus.ACTIVE, passwordHash: null });
+    // The GM isn't Safety staff, so it isn't offered as a Safety lead.
+    const people = (await gmAgent.get('/api/safety/people').set(headers).expect(200)).body;
+    expect(people.leads.map((row: { id: string }) => row.id)).toEqual([safetyLead.id]);
+    const picked = (await gmAgent.post('/api/safety/drivers').set(headers).send({ firstName: 'Sam', lastName: 'Rivera', phone: '+1 469 555 0193', driverType: 'COMPANY', safetyLeadId: safetyLead.id }).expect(201)).body;
+    expect((await gmAgent.get(`/api/safety/drivers/${picked.id}`).set(headers).expect(200)).body.safetyLead).toMatchObject({ id: safetyLead.id });
+    const none = (await gmAgent.post('/api/safety/drivers').set(headers).send({ firstName: 'Ari', lastName: 'Cole', phone: '+1 469 555 0194', driverType: 'COMPANY' }).expect(201)).body;
+    expect((await gmAgent.get(`/api/safety/drivers/${none.id}`).set(headers).expect(200)).body.safetyLead).toBeNull();
+  });
+
+  it('stands in for the claims manager in claims alerts only while there is none', async () => {
+    const recipients = async () => {
+      await db.query(`DELETE FROM notification_deliveries WHERE kind = 'CLAIM_REPORT'`);
+      await queueReportAlerts(db, randomUUID(), false);
+      return ((await db.query(`SELECT "recipientId" FROM notification_deliveries WHERE kind = 'CLAIM_REPORT'`)) as { recipientId: string }[]).map(row => row.recipientId);
+    };
+    expect(await recipients()).toEqual([gm.id]);
+    const claims = await db.getRepository(User).save({ firstName: 'Dana', lastName: 'Claims', email: 'dana.claims@example.test', role: Role.INSURANCE_CLAIMS_MANAGER, status: UserStatus.ACTIVE, passwordHash: null });
+    expect(await recipients()).toEqual([claims.id]);
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [claims.id]);
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [gm.id]);
+    expect(await recipients()).toEqual([]);
   });
 
   it('reads IT tasks and changes nothing there', async () => {

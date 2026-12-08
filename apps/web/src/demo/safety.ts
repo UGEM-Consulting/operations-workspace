@@ -40,7 +40,8 @@ function row(driver: Driver): DriverRow {
     existing: driver.existing ? { addedAt: midday(driver.created), paperDone: 6, paperOpen: 1, paperTotal: 8, paperOnly: 3, toCheck: 1, reviewed: false, linkSentAt: null, catchUpSentAt: at(-6) } : null,
     readySummary: driver.ready !== undefined ? { done: driver.ready, total: 8, next: driver.ready < 8 ? READY_KEYS[driver.ready] : null, unit: driver.truck ?? 'T-1104' } : undefined, groupChanges: driver.ready === 8 ? 3 : 0 };
 }
-export const driverList = () => ({ items: SAFETY_DRIVERS.map(row) });
+/** GET safety/drivers: deciders' rows say which the sidebar counts (Waiting for you), as deciding() counts them. */
+export const driverList = (role: string) => ({ items: SAFETY_DRIVERS.map(driver => ({ ...row(driver), ...(DECIDERS.includes(role) ? { waiting: WAITING.includes(driver.status) } : {}) })) });
 
 const passed = ['CLEARED', 'APPROVED', 'LEFT'];
 /** GET safety/drivers/:id as this role sees it. */
@@ -209,4 +210,5 @@ export const existingDriverOptions = (): ExistingDriverOptions => ({ staff: [QUI
   units: UNITS.filter(entry => entry.kind !== 'TRAILER').map(entry => ({ id: entry.id, number: entry.number, kind: entry.kind, ownerOperator: entry.ownerKind === 'DRIVER', owner: entry.owner ?? 'UGEM fleet' })),
   mcs: MCS.map(mc => ({ id: mc.id, name: mc.name, dispatchers: PEOPLE.filter(item => item.position === 'DISPATCHER' && item.status === 'ACTIVE' && item.mc?.id === mc.id).map(item => ({ id: item.id, name: fullName(item), team: item.team?.name ?? null })) })) });
 /** Drivers waiting for the Safety Director, for the sidebar. */
-export const deciding = () => SAFETY_DRIVERS.filter(driver => ['AWAITING_DECISION', 'PRE_ADVERSE'].includes(driver.status)).length;
+const DECIDERS = ['SYSTEM_ADMIN', 'SAFETY_MANAGER', 'GENERAL_MANAGER'], WAITING: string[] = ['AWAITING_DECISION', 'PRE_ADVERSE'];
+export const deciding = () => SAFETY_DRIVERS.filter(driver => WAITING.includes(driver.status)).length;
