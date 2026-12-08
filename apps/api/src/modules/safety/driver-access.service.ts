@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { notifySafety } from './notices';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
@@ -177,6 +178,7 @@ export class DriverAccessService {
     await em.getRepository(DriverLink).update(link.id, { completedAt: now });
     await em.getRepository(Driver).update(driver.id, { status: 'SCREENING', version: driver.version + 1 });
     await em.getRepository(DriverEvent).save({ driverId: driver.id, actorId: null, event: 'APPLICATION_SUBMITTED', metadata: {} });
+    await notifySafety(em, driver.id, 'DRIVER_APPLICATION_SENT');
    }
    await repo.update(application.id, changes);
    const saved = await repo.findOneByOrFail({ id: application.id });

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { notifySafety } from './notices';
 import { IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -174,6 +175,7 @@ export class ContractsService {
    await em.getRepository(DriverLink).update(link.id, { completedAt: new Date() });
    await em.getRepository(Driver).update(driver.id, { version: driver.version + 1 });
    await driverEvent(em, null, driver.id, owner ? 'OWNER_SIGNED' : 'CONTRACT_SIGNED', {});
+   await notifySafety(em, driver.id, 'ACKNOWLEDGEMENT_SIGNED');
    return this.describe(em, { ...link, completedAt: new Date() }, await this.contract(em, contract.id, driver.id, false));
   });
  }

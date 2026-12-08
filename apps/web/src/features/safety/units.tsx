@@ -2,15 +2,15 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Plus, Upload } from 'lucide-react';
+import { Plus, Search, Upload, X } from 'lucide-react';
 import { Notice } from '@/components/ui/alert';
 import { Person } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/feedback';
-import { Input, RadioGroup, Select } from '@/components/ui/field';
-import { FilterBar } from '@/components/ui/filter-bar';
+import { Input, inputClass, RadioGroup, Select } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
 import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
@@ -23,7 +23,7 @@ import { US_STATES } from './types';
 import { daysLeft, inspectionDue, permitShort, unitKinds, unitStatus, type OwnerRow, type UnitKind, type UnitList, type UnitRow } from './units-types';
 
 export type UnitsTab = 'trucks' | 'trailers' | 'owners';
-import { UNIT_DEFAULTS } from '@/lib/navigation';
+import { queueHref } from '@/lib/navigation';
 const states = US_STATES.map(state => ({ value: state, label: state }));
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 
@@ -31,16 +31,29 @@ const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="dat
 export function DateCell({ value, today, missing = 'Not recorded' }: { value: string | null; today: string; missing?: string }) {
   if (!value) return <span className="text-muted-foreground">{missing}</span>;
   const left = daysLeft(value, today);
-  return <span className="whitespace-nowrap">{day(value)}{left < 0 ? <> <Badge label="Expired" tone="danger" /></> : left <= 60 ? <> <Badge label="Due soon" tone="warning" /></> : null}</span>;
+  // The badge may go under the date, so the Trucks table fits a 1366px screen without scrolling sideways.
+  return <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1"><span className="whitespace-nowrap">{day(value)}</span>{left < 0 ? <Badge label="Expired" tone="danger" /> : left <= 60 ? <Badge label="Due soon" tone="warning" /> : null}</span>;
+}
+const missingPermits = (row: UnitRow, data: UnitList) => (data.permitsFor[row.kind] ?? []).filter(kind => !row.permits.some(permit => permit.kind === kind));
+/** The tiles above the list, each a filter (show=…). Need attention is what the list marks red or amber: a date expired or due within 60 days, or a permit the unit's type needs that isn't recorded. */
+const SHOWS: Record<string, (row: UnitRow, data: UnitList) => boolean> = {
+  IN_SERVICE: row => !row.outOfServiceAt, OUT_OF_SERVICE: row => !!row.outOfServiceAt, NO_DRIVER: row => !row.driverNow,
+  ATTENTION: (row, data) => missingPermits(row, data).length > 0 || permitsDue(row, data) !== null || [row.registrationExpiresOn, inspectionDue(row.inspectedOn)].some(date => date && daysLeft(date, data.today) <= 60),
+};
+/** Whether a permit has expired or comes due within 60 days. This year's Dec 31 permits are renewed together from their own page, so they don't count here until they expire. */
+function permitsDue(row: UnitRow, data: UnitList): 'expired' | 'soon' | null {
+  const yearEnd = `${data.today.slice(0, 4)}-12-31`, left = row.permits.map(permit => ({ on: permit.expiresOn, left: daysLeft(permit.expiresOn, data.today) }));
+  return left.some(permit => permit.left < 0) ? 'expired' : left.some(permit => permit.left <= 60 && permit.on !== yearEnd) ? 'soon' : null;
 }
 /** "5 · Dec 31, 2026", or which permit is missing. */
 function permitsCell(row: UnitRow, data: UnitList) {
   const needed = data.permitsFor[row.kind] ?? [];
   if (!needed.length) return <span className="text-muted-foreground">None</span>;
-  const missing = needed.filter(kind => !row.permits.some(permit => permit.kind === kind));
+  const missing = missingPermits(row, data);
   const soonest = row.permits.map(permit => permit.expiresOn).sort()[0];
-  return <span className="whitespace-nowrap">{needed.length - missing.length} of {needed.length}{soonest ? <> · {day(soonest)}</> : null}
-    {missing.length > 0 && <> <Badge label={missing.length === 1 ? `${permitShort[missing[0]]} missing` : `${missing.length} missing`} tone="danger" /></>}</span>;
+  return <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1"><span className="whitespace-nowrap">{needed.length - missing.length} of {needed.length}{soonest ? <> · {day(soonest)}</> : null}</span>
+    {missing.length > 0 ? <Badge label={missing.length === 1 ? `${permitShort[missing[0]]} missing` : `${missing.length} missing`} tone="danger" />
+      : permitsDue(row, data) === 'expired' ? <Badge label="Expired" tone="danger" /> : permitsDue(row, data) === 'soon' ? <Badge label="Due soon" tone="warning" /> : null}</span>;
 }
 
 /**
@@ -53,9 +66,18 @@ export function Units({ tab, data, owners, filters, currentUserId }: { tab: Unit
   const inTab = data.items.filter(row => tab === 'trailers' ? row.kind === 'TRAILER' : row.kind !== 'TRAILER');
   const searched = inTab.filter(row => `${row.number} ${row.vin} ${row.plate ?? ''} ${row.owner ?? ''} ${row.driverNow ?? ''}`.toLowerCase().includes(query));
   const current = searched.filter(row => !row.archivedAt);
-  const visible = filters.status === 'ARCHIVED' ? searched.filter(row => row.archivedAt) : current.filter(row => filters.status === 'ALL' || (filters.status === 'MINE' ? row.responsibleId === currentUserId
-    : filters.status === 'SEMI' || filters.status === 'PICKUP' ? row.kind === filters.status : true));
-  const due = (row: UnitRow) => [row.registrationExpiresOn, inspectionDue(row.inspectedOn), ...row.permits.map(permit => permit.expiresOn)].some(date => date && daysLeft(date, data.today) <= 60);
+  const show = SHOWS[filters.show ?? ''] ? filters.show : '';
+  // An older link's status=SEMI, PICKUP or MINE still works: it reads as the kind or Only mine.
+  // The kind is a Trucks filter: a kind left in a link has no effect on Trailers, so it doesn't count there.
+  const archived = filters.status === 'ARCHIVED', kind = tab !== 'trucks' ? '' : ['SEMI', 'PICKUP'].includes(filters.kind) ? filters.kind : ['SEMI', 'PICKUP'].includes(filters.status) ? filters.status : '';
+  const mine = filters.mine === '1' || filters.status === 'MINE';
+  const kindOf = (row: UnitRow) => tab === 'trailers' || !kind || row.kind === kind, mineOf = (row: UnitRow) => !mine || row.responsibleId === currentUserId;
+  const visible = archived ? searched.filter(row => row.archivedAt) : current.filter(row => kindOf(row) && mineOf(row) && (!show || SHOWS[show](row, data)));
+  // The list's links keep the Trailers tab (the path alone is Trucks), and each tile toggles its filter.
+  const listFilters = tab === 'trailers' ? { ...filters, tab: 'trailers' } : filters;
+  const showHref = (next: string) => queueHref('/safety/units', listFilters, { show: show === next ? '' : next, ...(filters.status === 'ARCHIVED' ? { status: 'ALL' } : {}) });
+  // Each tile counts what the list would show with it: the kind and Only mine apply.
+  const tile = (key: string) => ({ value: current.filter(row => kindOf(row) && mineOf(row) && SHOWS[key](row, data)).length, href: showHref(key), current: show === key });
   const tabs = [{ key: 'trucks', label: 'Trucks', count: data.items.filter(row => row.kind !== 'TRAILER' && !row.archivedAt).length, href: '/safety/units' },
     { key: 'trailers', label: 'Trailers', count: data.items.filter(row => row.kind === 'TRAILER' && !row.archivedAt).length, href: '/safety/units?tab=trailers' },
     { key: 'owners', label: 'Owners', count: owners.filter(row => !row.archivedAt).length, href: '/safety/units?tab=owners' }];
@@ -65,17 +87,15 @@ export function Units({ tab, data, owners, filters, currentUserId }: { tab: Unit
     <TabLinks label="Units" value={tab} items={tabs} />
     {tab === 'owners' ? <OwnersTable owners={owners} /> : <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="In service" value={current.filter(row => !row.outOfServiceAt).length} detail="Dispatch can pick these" href="/safety/units" />
-        <StatCard label="Out of service" value={current.filter(row => row.outOfServiceAt).length} detail="In the shop or waiting for a part" href="/safety/units" tone="warning" />
-        <StatCard label="Need attention" value={current.filter(due).length} detail="Expired or due within 60 days" href="/safety/expiring" tone="danger" />
-        <StatCard label="Without a driver" value={current.filter(row => !row.driverNow).length} detail="Nobody has it now" href="/safety/units" />
+        <StatCard label="In service" {...tile('IN_SERVICE')} detail="Dispatch can pick these" />
+        <StatCard label="Out of service" {...tile('OUT_OF_SERVICE')} detail="In the shop or waiting for a part" tone="warning" />
+        <StatCard label="Need attention" {...tile('ATTENTION')} detail="A date expired or due within 60 days, or a permit missing" tone="danger" />
+        <StatCard label="Without a driver" {...tile('NO_DRIVER')} detail="Nobody has it now" />
       </div>
       <Card>
-        <FilterBar path="/safety/units" filters={filters} defaults={UNIT_DEFAULTS} searchLabel="Search unit, VIN, plate, owner or driver" statuses={[
-          { key: 'ALL', label: 'All', count: current.length },
-          ...(tab === 'trucks' ? [{ key: 'SEMI', label: 'Semi trucks', count: current.filter(row => row.kind === 'SEMI').length }, { key: 'PICKUP', label: 'Pickups', count: current.filter(row => row.kind === 'PICKUP').length }] : []),
-          { key: 'MINE', label: 'Mine', count: current.filter(row => row.responsibleId === currentUserId).length },
-          { key: 'ARCHIVED', label: 'Archived', count: searched.filter(row => row.archivedAt).length }]} />
+        <UnitsBar tab={tab} filters={{ ...listFilters, status: archived ? 'ARCHIVED' : 'ALL', kind, mine: mine ? '1' : '' }} archived={archived}
+          kinds={{ all: current.filter(mineOf).length, SEMI: current.filter(row => row.kind === 'SEMI' && mineOf(row)).length, PICKUP: current.filter(row => row.kind === 'PICKUP' && mineOf(row)).length }}
+          mineCount={current.filter(row => row.responsibleId === currentUserId && kindOf(row)).length} archivedCount={searched.filter(row => row.archivedAt).length} />
         <Table caption={tab === 'trailers' ? 'Trailers' : 'Trucks'} className="border-t border-border" rows={visible} rowKey={row => row.id} columns={[
           { key: 'unit', label: 'Unit', primary: true, cell: row => <Link href={`/safety/units/${row.id}`} className="block rounded-sm hover:underline focus-visible:outline-2">
             <Person name={row.number} secondary={`${row.kind === 'TRAILER' ? row.trailerType ?? 'Trailer' : unitKinds[row.kind]} · ${row.ownerKind === 'COMPANY' ? 'company trailer' : row.ownerKind === 'DRIVER' ? 'owner-operator' : row.owner ?? ''}`} /></Link> },
@@ -83,13 +103,42 @@ export function Units({ tab, data, owners, filters, currentUserId }: { tab: Unit
           { key: 'registration', label: 'Registration', hideBelow: 'lg', cell: row => <DateCell value={row.registrationExpiresOn} today={data.today} /> },
           { key: 'inspection', label: 'Yearly inspection', hideBelow: 'lg', cell: row => <DateCell value={inspectionDue(row.inspectedOn)} today={data.today} /> },
           ...(tab === 'trucks' ? [{ key: 'permits', label: 'Permits', hideBelow: 'lg' as const, cell: (row: UnitRow) => permitsCell(row, data) }] : []),
-          { key: 'status', label: 'Status', cell: row => <Badge {...unitStatus(row)} /> },
-        ]} empty={<EmptyState compact title={filters.search || filters.status !== 'ALL' ? 'Nothing matches these filters' : tab === 'trailers' ? 'No trailers yet' : 'No units yet'}
-          description={filters.search || filters.status !== 'ALL' ? 'Try another filter or search.' : 'Add a unit with Add unit.'} />}
+          { key: 'status', label: 'Status', nowrap: true, cell: row => <Badge {...unitStatus(row)} /> },
+        ]} empty={<EmptyState compact title={filters.search || archived || kind || mine || show ? 'Nothing matches these filters' : tab === 'trailers' ? 'No trailers yet' : 'No units yet'}
+          description={filters.search || archived || kind || mine || show ? 'Try another filter or search.' : 'Add a unit with Add unit.'} />}
           footer={<p className="text-[13px] text-muted-foreground">{visible.length} of {inTab.length} {tab === 'trailers' ? 'trailers' : 'trucks'}.</p>} />
       </Card></>}
     {adding === 'unit' && <UnitDialog data={data} kind={tab === 'trailers' ? 'TRAILER' : 'SEMI'} onClose={() => setAdding(null)} />}
     {adding === 'owner' && <OwnerDialog onClose={() => setAdding(null)} />}
+  </div>;
+}
+
+/**
+ * The one filter row under the page's tabs (SafetyUnitsOneRowScreen): search, the kind (trucks only), Only mine, and
+ * Archived as a link at the end, so Units has a single row of tabs. Filters live in the URL, like FilterBar's.
+ */
+function UnitsBar({ tab, filters, archived, kinds, mineCount, archivedCount }: { tab: UnitsTab; filters: Record<string, string>; archived: boolean;
+  kinds: { all: number; SEMI: number; PICKUP: number }; mineCount: number; archivedCount: number }) {
+  const router = useRouter();
+  const [query, setQuery] = useState(filters.search ?? '');
+  const [urlSearch, setUrlSearch] = useState(filters.search ?? '');
+  if (urlSearch !== (filters.search ?? '')) { setUrlSearch(filters.search ?? ''); setQuery(filters.search ?? ''); }
+  const go = (changes: Record<string, string>) => router.push(queueHref('/safety/units', filters, changes));
+  const filtered = !!(filters.search || filters.kind || filters.mine || filters.show);
+  return <div className="flex flex-wrap items-center gap-2 px-4 pb-3 pt-4 sm:gap-3 sm:px-5">
+    <form role="search" className="relative min-w-0 basis-full sm:basis-auto sm:w-[22rem] sm:flex-none" onSubmit={event => { event.preventDefault(); go({ search: query.trim() }); }}>
+      <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <input type="search" aria-label="Search unit, VIN, plate, owner or driver" placeholder="Search unit, VIN, plate, owner or driver" value={query} maxLength={100}
+        onChange={event => setQuery(event.target.value)} className={cn(inputClass, 'mt-0 w-full pl-8')} />
+    </form>
+    {!archived && tab === 'trucks' && <label className="flex items-center gap-2 text-sm"><span className="sr-only sm:not-sr-only">Kind</span>
+      <select value={filters.kind} className={cn(inputClass, 'mt-0 w-auto')} onChange={event => go({ kind: event.target.value })}>
+        <option value="">All kinds ({kinds.all})</option><option value="SEMI">Semi trucks ({kinds.SEMI})</option><option value="PICKUP">Pickups ({kinds.PICKUP})</option>
+      </select></label>}
+    {!archived && <label className="flex min-h-(--control) items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={filters.mine === '1'} onChange={event => go({ mine: event.target.checked ? '1' : '' })} />Only mine ({mineCount})</label>}
+    {filtered && <Link href={queueHref('/safety/units', filters, { search: '', kind: '', mine: '', show: '' })} onClick={() => setQuery('')} className="inline-flex min-h-(--control) items-center gap-1 rounded-sm px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"><X aria-hidden="true" className="size-4" />Clear</Link>}
+    <Link href={queueHref('/safety/units', filters, { status: archived ? 'ALL' : 'ARCHIVED', show: '' })} className="ml-auto text-sm text-primary underline-offset-4 hover:underline">
+      {archived ? 'Back to current units' : `Archived (${archivedCount})`}</Link>
   </div>;
 }
 

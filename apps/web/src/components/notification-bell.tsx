@@ -17,7 +17,7 @@ import { useGuardedLink, useShell } from './shell-context';
  * The signed-in manager's portal notifications in a popover. The badge counts unread items from the server; the list
  * loads when opened, and opening an item marks it read before going to the application.
  */
-export function NotificationBell({ unread: initialUnread }: { unread: number }) {
+export function NotificationBell({ unread: initialUnread, allHref = '/dashboard#updates' }: { unread: number; allHref?: string }) {
   const router = useRouter();
   const { guard } = useShell();
   const guarded = useGuardedLink();
@@ -58,7 +58,7 @@ export function NotificationBell({ unread: initialUnread }: { unread: number }) 
         className="z-50 flex max-h-[min(480px,calc(100dvh-80px))] w-[min(380px,calc(100vw-24px))] flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg">
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <p className="flex items-center gap-2 text-[15px] font-semibold">Notifications{unread > 0 && <span className="rounded-full bg-brand-subtle px-2 text-xs font-semibold leading-5 text-brand-subtle-foreground tabular-nums">{unread}</span>}</p>
-          <Link href="/dashboard#updates" onClick={event => { guarded('/dashboard#updates')(event); if (!event.defaultPrevented) setOpen(false); }} className="text-[13px] text-primary underline-offset-4 hover:underline">See all</Link>
+          <Link href={allHref} onClick={event => { guarded(allHref)(event); if (!event.defaultPrevented) setOpen(false); }} className="text-[13px] text-primary underline-offset-4 hover:underline">See all</Link>
         </div>
         <div className="overflow-y-auto">
           {error ? <div className="space-y-3 p-4"><p role="alert" className="text-sm text-danger">{error}</p><Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button></div>
@@ -74,7 +74,7 @@ export function NotificationBell({ unread: initialUnread }: { unread: number }) 
                 {!item.readAt && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary"><span className="sr-only">Unread</span></span>}
               </button>
             </li>)}</ul>
-            : <EmptyState compact icon={Bell} title="You are all caught up" description="Completion updates from IT appear here." />}
+            : <EmptyState compact icon={Bell} title="You are all caught up" description={allHref.startsWith('/safety') ? 'Applications, renewal scans, signed acknowledgements and Dispatch changes appear here.' : 'Completion updates from IT appear here.'} />}
         </div>
       </Popover.Content>
     </Popover.Portal>

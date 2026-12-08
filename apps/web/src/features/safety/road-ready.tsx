@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { UserMinus, UserPlus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Alert, Notice } from '@/components/ui/alert';
@@ -17,14 +18,17 @@ import { ViewDocumentButton } from '@/features/documents/document-modal';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { OneTimeLinkDialog } from './one-time-link-dialog';
 import { permitShort, type PermitKind } from './units-types';
+import { netGroupChanges, type GroupNet } from './group-net';
 import type { DriverProfile } from './types';
 
 export type ReadyKey = 'UNIT' | 'ACKNOWLEDGEMENT' | 'BINDER' | 'PERMITS' | 'SAMSARA' | 'DECALS' | 'ORIENTATION' | 'TELEGRAM_GROUP';
 type Status = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'NOT_NEEDED';
 export interface ReadyStep { key: ReadyKey; status: Status; note?: string | null; updatedAt?: string | null; updatedBy?: string | null; detail?: Record<string, unknown> }
 export interface ReadyUnit { id: string; number: string; kind: 'SEMI' | 'PICKUP'; owner: string | null; ownerId: string | null; operatorId: string | null; fromDispatch: boolean }
-export interface GroupChange { id: string; reason: 'DISPATCHER_CHANGED' | 'TRUCK_CHANGED' | 'DRIVER_LEFT'; unit: string | null; newUnit: string | null; createdAt: string; doneAt: string | null; doneBy: string | null; remove: string | null; add: string | null }
-export interface RoadReady { steps: ReadyStep[]; done: number; total: number; ready: boolean; unit: ReadyUnit | null; groupChanges: GroupChange[]; sharing: string[]; choices: { id: string; number: string; kind: string; owner: string | null }[] }
+export interface GroupChange { id: string; reason: 'DISPATCHER_CHANGED' | 'TRUCK_CHANGED' | 'DRIVER_LEFT'; unit: string | null; newUnit: string | null; createdAt: string; doneAt: string | null; doneBy: string | null; remove: string | null; add: string | null;
+  // Section 59: the dispatcher at the time, and whether the change left the driver with no truck (absent from an older API).
+  dispatcher?: string | null; noTruck?: boolean }
+export interface RoadReady { steps: ReadyStep[]; done: number; total: number; ready: boolean; unit: ReadyUnit | null; groupChanges: GroupChange[]; sharing: string[]; dispatcher?: string | null; choices: { id: string; number: string; kind: string; owner: string | null }[] }
 export interface ContractRow { id: string; unitId: string; unit: string; owner: string; createdAt: string; cancelledAt: string | null; driverSignedAt: string | null; ownerSignedAt: string | null;
   ownerName: string | null; ownerTitle: string | null; link: { purpose: 'CONTRACT' | 'CONTRACT_OWNER'; email: string; createdAt: string; expiresAt: string; openedAt: string | null; expired: boolean } | null }
 
@@ -48,7 +52,7 @@ const done = (step: ReadyStep) => step.status === 'COMPLETED' || step.status ===
 /** What the header's one main button does for Ready for the road: the next step, named as its finishing action. */
 export function readyMain(ready: RoadReady, contracts: ContractRow[]) {
   const open = ready.groupChanges.find(change => !change.doneAt);
-  if (open) return { label: 'Mark group updated', target: `group:${open.id}` };
+  if (open) return { label: 'Mark group updated', target: 'group:all' };
   const next = ready.steps.find(step => !done(step));
   if (!next) return null;
   if (next.key === 'UNIT') return { label: 'Choose unit', target: 'UNIT' };
@@ -86,7 +90,9 @@ export function RoadReadyCard({ driver, ready, contracts, canWork, opened, onOpe
     setPending(true); setError('');
     try {
       if (opened === 'UNIT') await mutate(`safety/drivers/${driver.id}/road-ready/unit`, 'POST', { version: driver.version, unitId: form.get('unitId') });
-      else if (opened.startsWith('group:')) await mutate(`safety/drivers/${driver.id}/group-changes/${opened.slice(6)}/done`, 'POST', { version: driver.version });
+      else if (opened.startsWith('group:')) { const [first, ...also] = net.ids;
+        // One button marks every open change (section 59); a single change is sent as before, so an older API takes it.
+        await mutate(`safety/drivers/${driver.id}/group-changes/${first}/done`, 'POST', { version: driver.version, ...(also.length ? { also } : {}) }); }
       else await mutate(`safety/drivers/${driver.id}/road-ready/${opened}`, 'POST', { version: driver.version, status, note: String(form.get('note') ?? '') });
       toast({ title: 'Saved' }); onOpen(null); router.refresh();
     } catch (failure) { setError(errorMessage(failure, 'Unable to save. Your entries have been kept.')); }
@@ -115,14 +121,16 @@ export function RoadReadyCard({ driver, ready, contracts, canWork, opened, onOpe
       if (!contract) return unit ? `Not sent. ${unit.owner ?? 'The truck owner'} signs after the driver.` : 'Choose the unit first.';
       if (contract.ownerSignedAt) return <>Signed by the driver {day(contract.driverSignedAt!)} and by {contract.ownerName}{contract.ownerTitle ? `, ${contract.ownerTitle}` : ''} {day(contract.ownerSignedAt)}</>;
       const waiting = contract.driverSignedAt ? <>Signed by {driver.firstName} {day(contract.driverSignedAt)}. Waiting for {contract.owner}</> : <>Waiting for {driver.firstName}</>;
-      return contract.link ? <>{waiting}: link sent to {contract.link.email}, {contract.link.expired ? 'no longer works' : <>works until {day(contract.link.expiresAt)}</>}.</> : <>{waiting}. Send a link.</>;
+      return contract.link ? contract.link.expired ? <>{waiting}. The link sent to {contract.link.email} expired {day(contract.link.expiresAt)}: send a new link.</>
+        : <>{waiting}: link sent to {contract.link.email}, works until {day(contract.link.expiresAt)}.</> : <>{waiting}. Send a link.</>;
     }
     if (item.key === 'PERMITS') { const missing = (item.detail?.missing as PermitKind[] | undefined) ?? [];
       return !unit ? 'Choose the unit first.' : missing.length ? `Missing or expired on unit ${unit.number}: ${missing.map(kind => permitShort[kind]).join(', ')}` : `All current on unit ${unit.number}`; }
     return item.updatedAt ? <>{item.status === 'COMPLETED' ? 'Done ' : 'Updated '}{day(item.updatedAt)}{item.updatedBy ? ` · ${item.updatedBy}` : ''}</> : undefined;
   };
   const noteFor = (item: ReadyStep) => item.status === 'IN_PROGRESS' && MANUAL.includes(item.key) ? item.note ?? undefined : undefined;
-  const openChange = opened?.startsWith('group:') ? ready.groupChanges.find(change => change.id === opened.slice(6)) : null;
+  const net = netGroupChanges(ready.groupChanges, `${driver.firstName} ${driver.lastName}`.trim(), ready.dispatcher ?? null);
+  const openChange = opened?.startsWith('group:') && net.ids.length ? net : null;
   return <>
     <Card id="road-ready" className="scroll-mt-20">
       <CardHeader title="Ready for the road" description="Each step records who did it and when. Nothing here holds the driver for Dispatch."
@@ -131,19 +139,17 @@ export function RoadReadyCard({ driver, ready, contracts, canWork, opened, onOpe
         note: noteFor(item), meta: metaFor(item), action: actionFor(item) }))} />
     </Card>
     {ready.groupChanges.length > 0 && <Card><CardHeader title="Group changes" description="Every change that asked for a group update, and who did it." />
-      <CardBody><Timeline items={ready.groupChanges.map(change => ({ id: change.id, title: `${reasons[change.reason]}: update the group${change.unit ? ` for unit ${change.unit}` : ''}`,
+      <CardBody><Timeline items={ready.groupChanges.map(change => ({ id: change.id, title: changeTitle(change),
         meta: change.doneAt ? <>Done by {change.doneBy ?? 'a former account'} · {day(change.doneAt)}</> : <>Asked {day(change.createdAt)} · waiting</> }))} /></CardBody></Card>}
     {opened && (MANUAL.includes(opened as ReadyKey) || opened === 'UNIT' || openChange) && <Dialog open onClose={() => onOpen(null)} busy={pending}
-      title={opened === 'UNIT' ? 'Choose the unit' : openChange ? `Update the Telegram group${openChange.unit ? ` for unit ${openChange.unit}` : ''}` : ITEMS[opened as ReadyKey][0]}
+      title={opened === 'UNIT' ? 'Choose the unit' : openChange ? groupTitle(openChange.groups) : ITEMS[opened as ReadyKey][0]}
       description={opened === 'UNIT' ? 'The truck they’ll drive until Dispatch assigns one. Dispatch’s choice replaces it.' : openChange ? 'The workspace can’t change Telegram groups. Mark it done once you have.' : ITEMS[opened as ReadyKey][1]}
       actions={<Button type="submit" form="road-ready-step" disabled={pending}>{pending ? 'Saving…' : openChange ? 'Mark group updated' : 'Save'}</Button>}>
       <form id="road-ready-step" onSubmit={save} className="space-y-4">
         {opened === 'UNIT' ? <Select name="unitId" label="Unit" required placeholder="Choose a unit" width="full" defaultValue={unit?.id ?? ''}
           options={ready.choices.map(choice => ({ value: choice.id, label: `${choice.number} · ${choice.kind === 'SEMI' ? 'Semi truck' : 'Pickup'}${choice.owner ? ` · ${choice.owner}` : ''}` }))}
           hint={driver.driverType === 'OWNER_OPERATOR' ? 'Their own trucks from Units.' : 'Truck owners’ trucks from Units.'} />
-        : openChange ? <ul className="list-disc space-y-1 pl-5 text-sm">{openChange.remove && <li>Remove {openChange.remove}{openChange.reason === 'DRIVER_LEFT' ? `: ${driver.firstName} left.` : '.'}</li>}
-            {openChange.reason === 'DRIVER_LEFT' && <li>Remove {driver.firstName}.</li>}{openChange.add && <li>Add {openChange.add}, their new dispatcher.</li>}
-            {openChange.newUnit && <li>Move {driver.firstName} to the group for unit {openChange.newUnit}.</li>}</ul>
+        : openChange ? <NetChanges net={openChange} />
         : <>
           <RadioGroup name="status" label="Where it stands" value={status} onChange={setStatus} options={[{ value: 'PENDING', label: 'Not started' }, { value: 'IN_PROGRESS', label: 'In progress', ...(opened === 'SAMSARA' ? { description: 'Say what’s happening in the note.' } : {}) }, { value: 'COMPLETED', label: 'Done' }]} />
           <Textarea name="note" label="Note" optional={!noteNeeded} required={noteNeeded} maxLength={500} rows={2} defaultValue={step(opened as ReadyKey).note ?? ''} hint="No medical details or SSNs." />
@@ -168,17 +174,36 @@ export function RoadReadyCard({ driver, ready, contracts, canWork, opened, onOpe
   </>;
 }
 
-/** The alert above the page while a Telegram group update waits (GroupChangeTaskScreen). */
+const changeTitle = (change: GroupChange) => change.reason === 'TRUCK_CHANGED' ? change.noTruck ? `Truck taken away${change.unit ? `: unit ${change.unit}` : ''}` : `Truck changed${change.unit ? ` from unit ${change.unit}` : ''}${change.newUnit ? ` to unit ${change.newUnit}` : ''}`
+  : change.reason === 'DISPATCHER_CHANGED' ? `Dispatcher changed${change.remove ? ` from ${change.remove}` : ''}${change.add ? ` to ${change.add}` : ''}${change.newUnit ? `, and truck${change.unit ? ` from unit ${change.unit}` : ''} to unit ${change.newUnit}` : change.unit ? ` · unit ${change.unit}` : ''}`
+  : `${reasons[change.reason]}${change.unit ? ` · unit ${change.unit}` : ''}`;
+const groupTitle = (groups: GroupNet[]) => groups.length === 1 && groups[0].unit ? `Update the Telegram group for unit ${groups[0].unit}` : groups.length ? 'Update the trucks’ Telegram groups' : 'Telegram group changes';
+const whoWords = { driver: 'the driver', dispatcher: 'dispatcher' } as const;
+
+/** Who to add and remove now in each truck's group, or that the changes cancelled out. */
+function NetChanges({ net }: { net: { ids: string[]; groups: GroupNet[] } }) {
+  if (!net.groups.length) return <p className="text-sm">The {net.ids.length} recorded changes cancel each other out: the group needs nothing now. Mark them done to clear the card.</p>;
+  return <div className="space-y-3">{net.groups.map(group => <div key={group.unit ?? 'none'} className="space-y-1">
+    {net.groups.length > 1 && <p className="font-medium">{group.unit ? `Unit ${group.unit}` : 'Their truck'}</p>}
+    <ul className="space-y-1">
+      {group.add.map(person => <li key={`a${person.name}`} className="flex items-start gap-2"><UserPlus aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />Add {person.name}{person.who === 'dispatcher' ? ', their dispatcher now' : ` (${whoWords.driver})`}</li>)}
+      {group.remove.map(person => <li key={`r${person.name}`} className="flex items-start gap-2"><UserMinus aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger" />Remove {person.name}{person.who === 'dispatcher' ? ', who no longer dispatches them' : person.who === 'driver' ? ` (${whoWords.driver})` : ''}</li>)}
+    </ul></div>)}</div>;
+}
+
+/**
+ * The card above the page while Telegram group updates wait (SafetyGroupChangeNetScreen, section 59): every open change
+ * folded into one card that says who to add and remove now, with one button. Each change stays in Group changes.
+ */
 export function GroupChangeAlert({ driver, ready, onDone }: { driver: DriverProfile; ready: RoadReady; onDone?: (target: string) => void }) {
-  const open = ready.groupChanges.filter(change => !change.doneAt);
-  if (!open.length) return null;
-  return <>{open.map(change => <Alert key={change.id} tone="warning" title={`Update the Telegram group${change.unit ? ` for unit ${change.unit}` : ''}`}
-    action={onDone ? <Button size="sm" variant="outline" onClick={() => onDone(`group:${change.id}`)}>Mark group updated</Button> : undefined}>
-    <ul className="list-disc space-y-1 pl-5">
-      {change.remove && <li>Remove {change.remove}: {change.reason === 'DRIVER_LEFT' ? `${driver.firstName} left` : `Dispatch moved ${driver.firstName} to another dispatcher`} on <LocalTime iso={change.createdAt} format="date" />.</li>}
-      {change.add && <li>Add {change.add}, their new dispatcher.</li>}
-      {change.newUnit && <li>{driver.firstName} moved to unit {change.newUnit}: add them to that truck’s group.</li>}
-    </ul>
+  const net = netGroupChanges(ready.groupChanges, `${driver.firstName} ${driver.lastName}`.trim(), ready.dispatcher ?? null);
+  if (!net.ids.length) return null;
+  // On a phone the button goes under the text (a button beside it squeezed the text to a word or two per line).
+  const button = onDone ? <Button size="sm" variant="outline" onClick={() => onDone('group:all')}>Mark group updated</Button> : null;
+  return <Alert tone="warning" title={groupTitle(net.groups)} action={button ? <div className="hidden sm:block">{button}</div> : undefined}>
+    <NetChanges net={net} />
+    {net.ids.length > 1 && <p className="mt-2 text-muted-foreground">{net.ids.length} changes since the group was last updated; each is listed in Group changes.</p>}
     {ready.sharing.length > 0 && <p className="mt-2">{ready.sharing.join(' and ')} {ready.sharing.length === 1 ? 'shares' : 'share'} the truck, so this one step covers {ready.sharing.length === 1 ? 'both drivers' : 'every driver in it'}.</p>}
-  </Alert>)}</>;
+    {button && <div className="pt-2 sm:hidden">{button}</div>}
+  </Alert>;
 }

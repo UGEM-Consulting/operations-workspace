@@ -126,7 +126,7 @@ export const KNOWN_REFERENCES = new Set([
   'member_company_accounts.memberId', 'member_contacts.memberId', 'member_shared_accounts.memberId', 'member_shared_accounts.ownerMemberId', 'member_detail_corrections.memberId', 'member_leaves.memberId', 'member_load_board_seats.memberId', 'member_load_board_seats.suspendedByLeaveId', 'load_board_seat_requests.memberId', 'member_notices.memberId',
   'member_other_names.memberId', 'member_paper_documents.memberId', 'member_paper_scans.memberId', 'member_photos.memberId', 'member_start_date_changes.memberId', 'member_support_links.supportId',
   'member_support_links.dispatcherId', 'member_returns.memberId', 'member_returns.removalId', 'member_returns.setupRequestId', 'promotion_requests.supportId', 'team_lead_sign_ins.memberId', 'teams.leadMemberId', 'telegram_group_changes.addMemberId', 'telegram_group_changes.removeMemberId',
-  'it_account_activity.requestId', 'it_account_tasks.requestId', 'portal_notifications.accountRequestId', 'it_leave_activity.requestId', 'it_leave_tasks.requestId', 'portal_notifications.leaveRequestId',
+  'it_account_activity.requestId', 'it_account_tasks.requestId', 'portal_notifications.accountRequestId', 'portal_notifications.driverId', 'it_leave_activity.requestId', 'it_leave_tasks.requestId', 'portal_notifications.leaveRequestId',
   'it_onboarding_activity.requestId', 'it_onboarding_tasks.requestId', 'it_removal_requests.setupRequestId', 'portal_notifications.requestId', 'promotion_requests.itRequestId',
   'it_removal_activity.requestId', 'it_removal_tasks.requestId', 'portal_notifications.removalId', 'it_account_requests.accountId', 'driver_leave_covers.leaveId', 'it_leave_requests.leaveId',
   // drivers and their trucks
@@ -134,7 +134,7 @@ export const KNOWN_REFERENCES = new Set([
   'driver_contracts.driverId', 'driver_documents.driverId', 'driver_events.driverId', 'driver_incidents.driverId', 'driver_leave_covers.driverId', 'driver_links.driverId', 'driver_owner_documents.driverId',
   'driver_owners.driverId', 'driver_paper_items.driverId', 'driver_previous_employers.driverId', 'driver_reports.driverId', 'driver_reviews.driverId', 'driver_road_ready.driverId',
   'driver_road_ready_steps.driverId', 'driver_screening_checks.driverId', 'driver_telegram_link_tokens.driverId', 'driver_telegram_links.driverId', 'driver_tests.driverId', 'driver_trucks.driverId',
-  'existing_driver_records.driverId', 'safety_reminders.driverId', 'signed_copies.driverId', 'telegram_group_changes.driverId', 'driver_leave_covers.coverAssignmentId', 'driver_links.contractId',
+  'existing_driver_records.driverId', 'safety_reminders.driverId', 'signed_copies.driverId', 'telegram_group_changes.driverId', 'telegram_group_changes.memberId', 'driver_leave_covers.coverAssignmentId', 'driver_links.contractId',
   'driver_challenges.linkId', 'driver_annual_reviews.reportId', 'driver_assignments.trailerId', 'driver_assignments.unitId', 'driver_contracts.unitId', 'driver_owner_documents.truckId',
   'driver_road_ready.unitId', 'owner_contract_files.unitId', 'telegram_group_changes.unitId', 'telegram_group_changes.newUnitId', 'unit_events.unitId', 'unit_files.unitId', 'unit_permits.unitId',
   'safety_reminder_deliveries.reminderId',

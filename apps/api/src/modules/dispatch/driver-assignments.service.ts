@@ -137,10 +137,13 @@ export class DriverAssignmentsService {
    // none) with their dispatcher (none before the first assignment); a new dispatcher or truck asks for an update.
    const groupUnit = current?.unitId ?? await pickedUnitId(em, id), groupMember = current?.memberId ?? null;
    if (groupMember !== member.id || groupUnit !== unitId) await askGroupChange(em, id, { reason: groupMember !== member.id ? 'DISPATCHER_CHANGED' : 'TRUCK_CHANGED',
-    unitId: groupUnit, removeMemberId: groupMember !== member.id ? groupMember : null, addMemberId: groupMember !== member.id ? member.id : null, newUnitId: groupUnit !== unitId ? unitId : null });
+    unitId: groupUnit, removeMemberId: groupMember !== member.id ? groupMember : null, addMemberId: groupMember !== member.id ? member.id : null, newUnitId: groupUnit !== unitId ? unitId : null,
+    memberId: groupMember, noTruck: !!groupUnit && !unitId }, { actorId: user.id });
    await assignments.save({ driverId: id, mcId: mc.id, memberId: member.id, truck, unitId, trailerId, startedAt, reason: dto.reason || null, actorId: user.id });
    await em.getRepository(Driver).update(id, { version: driver.version + 1 });
-   await driverEvent(em, user.id, id, 'DISPATCH_ASSIGNED', { first: !current, truck: !!truck, trailer: !!trailerId });
+   // What changed, as flags, so Activity can say "Changed dispatcher" or "Changed truck" (never names or numbers).
+   await driverEvent(em, user.id, id, 'DISPATCH_ASSIGNED', { first: !current, truck: !!truck, trailer: !!trailerId,
+    ...current ? { mcChanged: current.mcId !== mc.id, dispatcherChanged: current.memberId !== member.id, truckChanged: current.truck !== truck || current.unitId !== unitId, trailerChanged: current.trailerId !== trailerId } : {} });
    return { id, version: driver.version + 1 };
   });
  }

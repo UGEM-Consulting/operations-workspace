@@ -16,13 +16,20 @@ export interface SetupSeat {id:string;accountId:string;account:string;provider:'
 export interface ItDetail {seats?:SetupSeat[];request:ItRequest;tasks:ItTask[];activity:{id:string;event:string;createdAt:string;metadata:Record<string,string|boolean|null>}[];}
 export interface ItQueue {items:ItRequest[];total:number;page:number;pageCount:number;pageSize:number;}
 // A notice is IT_ONBOARDING_COMPLETED (an application) or IT_REMOVAL_COMPLETED (a dispatcher who left); an older API sends only the first, without kind.
-export interface Notifications {items:{seat?:{status:string;kind:string}|null;id:string;kind?:string;requestId:string|null;applicationId:string|null;memberId?:string|null;displayName:string|null;createdAt:string;readAt:string|null}[];unread:number;}
+export interface Notifications {items:{seat?:{status:string;kind:string}|null;id:string;kind?:string;driverId?:string|null;requestId:string|null;applicationId:string|null;memberId?:string|null;displayName:string|null;createdAt:string;readAt:string|null}[];unread:number;}
 /**
  * What a notice says and where it goes, shared by the bell and the dashboard. A support's or updater's setup (section 32)
  * names no application, so it opens their page and doesn't say they're ready to work: nothing changed about their work.
  */
 export function notificationView(item:Notifications['items'][number]){
  const name=item.displayName;
+ // Safety's bell (section 59): what someone else did about a driver that Safety waits on. Each opens the driver.
+ const driver=item.driverId?`/safety/drivers/${item.driverId}`:null;
+ if(item.kind==='DRIVER_APPLICATION_SENT')return {title:'Application sent',text:`${name??'A driver'} sent their application. It’s ready for screening.`,href:driver,link:'Open the driver'};
+ if(item.kind==='DRIVER_RENEWAL_SENT')return {title:'Renewal scan sent',text:`${name??'A driver'} sent a renewed document. Type the date printed on it to make it count.`,href:driver,link:'Open the driver'};
+ if(item.kind==='ACKNOWLEDGEMENT_SIGNED')return {title:'Acknowledgement signed',text:`The Driver and Contractor Acknowledgement for ${name??'a driver'} was signed.`,href:driver,link:'Open the driver'};
+ if(item.kind==='DRIVER_LEFT_GROUP')return {title:'A driver left',text:`${name??'A driver'} left. Remove them and their dispatcher from the truck’s Telegram group.`,href:driver,link:'Open the driver'};
+ if(item.kind==='DRIVER_DISPATCH_CHANGED')return {title:'Dispatch changed a driver',text:`Dispatch changed ${name??'a driver'}’s dispatcher or truck. Update the truck’s Telegram group.`,href:driver,link:'Open the driver'};
  // Leave (section 35): IT suspended or restored the accounts of someone on leave.
  if(item.kind==='IT_SUSPEND_COMPLETED')return {title:'Access suspended',text:name?`IT suspended ${name}’s accounts while they’re away.`:'IT suspended their accounts while they’re away.',href:item.memberId?`/dispatch/dispatchers/${item.memberId}`:null,link:'View their page'};
  if(item.kind==='IT_RESTORE_COMPLETED')return {title:'Access restored',text:name?`IT restored ${name}’s accounts.`:'IT restored their accounts.',href:item.memberId?`/dispatch/dispatchers/${item.memberId}`:null,link:'View their page'};

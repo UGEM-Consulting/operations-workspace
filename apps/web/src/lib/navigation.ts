@@ -51,5 +51,7 @@ export function queueHref(path: string, filters: Record<string, string>, changes
   return `${path}?${new URLSearchParams({ ...filters, page: '1', ...changes })}`;
 }
 // Safety › Units and the year-end permits page (section 34): kept here because server pages read them.
-export const UNIT_DEFAULTS: Record<string, string> = { status: 'ALL', search: '' };
+// show: the tile chosen above the list (IN_SERVICE, OUT_OF_SERVICE, ATTENTION, NO_DRIVER), or '' for every unit.
+// status: ALL or ARCHIVED; kind: '' or SEMI or PICKUP; mine: '' or '1' (section 59: one row of tabs, the rest in the filter bar).
+export const UNIT_DEFAULTS: Record<string, string> = { status: 'ALL', search: '', show: '', kind: '', mine: '' };
 export const PERMIT_DEFAULTS: Record<string, string> = { status: 'MINE', search: '' };

@@ -9,11 +9,13 @@ import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Alert, Notice } from '@/components/ui/alert';
 import { DescriptionList } from '@/components/ui/description-list';
-import { EmptyState } from '@/components/ui/feedback';
 import { Input, Select, Textarea } from '@/components/ui/field';
 import { useToday } from './driver-documents';
 import { LocalTime } from '@/components/ui/local-time';
-import { Timeline } from '@/components/ui/timeline';
+import { Tabs } from '@/components/ui/tabs';
+import { inputClass } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
+import { DriverActivity } from './driver-activity';
 import { Badge, statusLabel } from '@/components/ui/status-badge';
 import { useToast } from '@/components/ui/toast';
 import { PageHeader } from '@/components/workspace-ui';
@@ -37,27 +39,13 @@ import { OneTimeLinkDialog } from './one-time-link-dialog';
 import { RemindersCard } from './reminders-card';
 import { CatchUpCard, CatchUpLinkDialog, PaperFileCard } from './paper-file';
 import { GroupChangeAlert, readyMain, RoadReadyCard } from './road-ready';
+import { driverEventActor, driverEventTitle } from './driver-events';
 import { CLEARANCE_ITEMS, CLOSED, consentLabels, DECIDING, documentLabels, driverBadge, driverTypes, fieldLabels, license, OWNABLE, screeningChecks, testReasons, WITHDRAWABLE, type DocumentKind, type DriverEventRow, type DriverProfile,
   type RenewalKind, type RenewalScan, type SafetyPeople, type SafetyPerson } from './types';
+import { phoneLabel } from '@/lib/phone';
 
 type Action = 'edit' | 'withdraw' | 'reopen' | 'owner' | 'left' | 'telegram' | 'catchup' | 'ready';
-const events: Record<string, string> = { CREATED: 'Added as a lead', UPDATED: 'Details updated', WITHDRAWN: 'Withdrawn', LEFT: 'Marked as left', REOPENED: 'Reopened as a lead',
-  SAFETY_LEAD_CHANGED: 'Safety lead changed', OWNER_ASSIGNED: 'Safety Manager assigned', LINK_SENT: 'Application link created', LINK_CANCELLED: 'Application link cancelled',
-  APPLICATION_VERIFIED: 'Driver opened their application', APPLICATION_SUBMITTED: 'Driver submitted their application', SSN_REVEALED: 'Full SSN viewed',
-  DOCUMENT_UPLOADED: 'Driver scanned a document', DOCUMENT_VERIFIED: 'Document verified', DOCUMENT_VIEWED: 'Document opened', CONSENT_VIEWED: 'Signed consent form opened (view only)',
-  SCREENING_CHECKED: 'Screening check recorded', MVR_UPLOADED: 'MVR uploaded', MVR_VIEWED: 'MVR opened', CORRECTIONS_REQUESTED: 'Sent back to the driver for corrections',
-  SENT_FOR_DECISION: 'Sent to the Safety Director', APPROVED: 'Approved', MORE_INFO_REQUESTED: 'Sent back to screening', PRE_ADVERSE_RECORDED: 'Pre-adverse notice recorded', REJECTED: 'Rejected', CONSENT_SIGNED: 'Driver signed a consent form',
-  CLEARANCE_RECORDED: 'Clearance item recorded', EMPLOYER_RECORDED: 'Previous employer recorded', CLEARED: 'Cleared', DISPATCH_ASSIGNED: 'Assigned to a dispatcher',
-  ANNUAL_REVIEW_RECORDED: 'Yearly review recorded', TEST_RECORDED: 'Test result recorded', TEST_VOIDED: 'Test result voided', INCIDENT_RECORDED: 'Incident recorded', INCIDENT_UPDATED: 'Incident settled',
-  INCIDENT_VOIDED: 'Incident voided', OWNER_DOCUMENT_UPLOADED: 'Truck document uploaded', OWNER_DOCUMENT_VIEWED: 'Truck document opened',
-  RENEWAL_LINK_SENT: 'Renewal link created', RENEWAL_LINK_CANCELLED: 'Renewal link cancelled', RENEWAL_OPENED: 'Driver opened a renewal link', DOCUMENT_RENEWED: 'Document renewed',
-  DOCUMENT_UNREADABLE: 'Scan marked as not readable', TELEGRAM_LINK_CREATED: 'Telegram link for reminders created', TELEGRAM_CONNECTED: 'Driver connected Telegram for reminders',
-  TELEGRAM_STOPPED: 'Driver turned off Telegram reminders', EXISTING_ADDED: 'Added from a paper file', PAPER_ITEM_RECORDED: 'Paper file item confirmed',
-  CATCH_UP_LINK_SENT: 'Catch-up link created', CATCH_UP_LINK_CANCELLED: 'Catch-up link cancelled', CATCH_UP_OPENED: 'Driver opened the catch-up link', CATCH_UP_SENT: 'Driver sent their catch-up photos and forms' };
-const truckActions: Record<string, string> = { added: 'Truck added', updated: 'Truck updated', archived: 'Truck archived' };
-const eventTitle = (row: DriverEventRow) => row.event === 'TRUCK_SAVED' ? truckActions[row.metadata.action ?? ''] ?? 'Truck saved'
-  : row.event === 'DOCUMENT_UPLOADED' && row.metadata.renewal ? 'Driver sent a renewed document' : row.event === 'RENEWAL_LINK_SENT' && row.metadata.reminder ? 'Renewal link sent with a reminder'
-  : events[row.event] ?? 'Other change';
+const eventTitle = driverEventTitle;
 const employerActions: Record<string, string> = { 'from-application': 'added from the application', added: 'added', requested: 'asked', answered: 'answered', 'good-faith': 'good-faith effort recorded', updated: 'dates changed', removed: 'removed', archived: 'archived' };
 const results: Record<string, string> = { PASS: 'passed', CONCERN: 'concern' };
 const otherKinds: Record<string, string> = { DRUG: 'drug', ALCOHOL: 'alcohol', ACCIDENT: 'accident', VIOLATION: 'violation', INSPECTION: 'inspection', LEASE: 'lease', INSURANCE: 'insurance', REGISTRATION: 'registration' };
@@ -66,15 +54,13 @@ const kindLabel = (kind: string) => documentLabels[kind as DocumentKind] ?? cons
 const who = (person: SafetyPerson | null) => person ? `${person.name}${person.active ? '' : ' (inactive)'}` : null;
 function eventMeta(row: DriverEventRow) {
   const fields = row.event === 'UPDATED' && row.metadata.fields?.length ? ` · ${row.metadata.fields.map(field => fieldLabels[field] ?? field).join(', ')}` : '';
-  // Steps the driver takes have no staff actor.
-  const actor = row.actor ?? (['APPLICATION_VERIFIED', 'APPLICATION_SUBMITTED', 'DOCUMENT_UPLOADED', 'CONSENT_SIGNED', 'RENEWAL_OPENED', 'TELEGRAM_CONNECTED', 'TELEGRAM_STOPPED'].includes(row.event) ? 'Driver'
-    : row.event === 'RENEWAL_LINK_SENT' && row.metadata.reminder ? 'Workspace' : 'Someone');
+  const actor = driverEventActor(row);
   const check = row.metadata.check ? ` · ${screeningChecks.find(item => item.key === row.metadata.check)?.label ?? row.metadata.check}: ${row.metadata.result ? results[row.metadata.result] ?? statusLabel(row.metadata.result) : 'cleared'}` : '';
-  return <>{actor} · <LocalTime iso={row.createdAt} />{fields}{row.metadata.emailChanged ? ' · email changed' : ''}{row.metadata.reopened ? ' · application reopened' : ''}{row.metadata.kind ? ` · ${kindLabel(row.metadata.kind)}` : ''}{row.metadata.reason ? ` · ${testReasons[row.metadata.reason]?.toLowerCase() ?? 'other reason'}` : ''}
+  return <>{actor} · <LocalTime iso={row.createdAt} />{fields}{row.metadata.emailChanged ? ' · email changed' : ''}{row.metadata.reopened ? ' · application reopened' : ''}{row.metadata.kind && row.event !== 'NOTICE_LETTER_DOWNLOADED' ? ` · ${kindLabel(row.metadata.kind)}` : ''}{row.metadata.reason ? ` · ${testReasons[row.metadata.reason]?.toLowerCase() ?? 'other reason'}` : ''}
     {row.metadata.outcome ? ` · ${outcomes[row.metadata.outcome] ?? 'outcome recorded'}` : ''}{row.metadata.withMvr === false ? ' · no MVR attached' : ''}
     {check}{row.metadata.replaced ? ' · replaced the earlier one' : ''}{row.metadata.authorization === 'PAPER' ? ' · paper authorization on file' : ''}{row.metadata.conditional ? ' · with conditions' : ''}{row.metadata.concerns ? ` · ${row.metadata.concerns} ${row.metadata.concerns === 1 ? 'concern' : 'concerns'}` : ''}
     {row.metadata.item ? ` · ${CLEARANCE_ITEMS.find(item => item.key === row.metadata.item)?.label ?? row.metadata.item}${row.metadata.hidden ? '' : `: ${row.metadata.status ? statusLabel(row.metadata.status).toLowerCase() : 'not started'}`}` : ''}
-    {row.metadata.action && row.event !== 'TRUCK_SAVED' ? ` · ${employerActions[row.metadata.action] ?? 'changed'}` : ''}{row.event === 'DISPATCH_ASSIGNED' && row.metadata.first === false ? ' · changed' : ''}</>;
+    {row.metadata.action && row.event !== 'TRUCK_SAVED' ? ` · ${employerActions[row.metadata.action] ?? 'changed'}` : ''}</>;
 }
 
 /**
@@ -83,7 +69,7 @@ function eventMeta(row: DriverEventRow) {
  * `screener` is a Safety lead, manager or administrator; `decider` the Safety manager or an administrator; `owns` is the
  * safety staff member who currently owns the driver.
  */
-export function DriverProfileView({ driver, people, screener, decider, owns }: { driver: DriverProfile; people: SafetyPeople; screener: boolean; decider: boolean; owns: boolean }) {
+export function DriverProfileView({ driver, people, screener, decider, owns, lastOwner = false }: { driver: DriverProfile; people: SafetyPeople; screener: boolean; decider: boolean; owns: boolean; lastOwner?: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const today = useToday();
@@ -129,7 +115,7 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
     catch (error) { toast({ tone: 'danger', title: 'The link wasn’t created', description: errorMessage(error, 'Reload and try again.') }); }
     finally { setLinking(false); }
   }
-  function start(next: Action) { if (next === 'telegram') { void createTelegramLink(); return; } if (next === 'ready') { setReadyOpen(readyNext?.target ?? null); return; } setAction(next); setError(''); }
+  function start(next: Action) { if (next === 'telegram') { void createTelegramLink(); return; } if (next === 'ready') { openReady(readyNext?.target ?? null); return; } setAction(next); setError(''); }
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || !action) return;
@@ -152,8 +138,18 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
   const paperFile = driver.paperFile ?? null, canPaper = !!paperFile && !closed && (decider || owns);
   const sendCatchUp = canPaper && !!driver.email && !paperFile!.catchUp.link && !paperFile!.catchUp.sentAt;
   // Ready for the road (section 39): leads, the Safety Director, administrators and the Safety Manager work it; its next step is the main button.
-  const roadReady = driver.roadReady ?? null, canReady = !!roadReady && (screener || decider || owns), gettingReady = !!roadReady && driver.status === 'CLEARED' && !roadReady.ready;
+  const roadReady = driver.roadReady ?? null, canReady = !!roadReady && (screener || decider || owns || lastOwner), gettingReady = !!roadReady && driver.status === 'CLEARED' && !roadReady.ready;
   const [readyOpen, setReadyOpen] = useState<string | null>(null);
+  const hasReady = !!roadReady && (driver.status === 'CLEARED' || roadReady.groupChanges.length > 0);
+  const openGroupChanges = roadReady ? roadReady.groupChanges.filter(change => !change.doneAt).length : 0;
+  const tabs = [
+    ...(hasReady ? [{ key: 'ready', label: roadReady!.ready && !openGroupChanges ? 'Ready for the road' : 'Getting ready', count: (roadReady!.total - roadReady!.done) + (openGroupChanges ? 1 : 0) || undefined }] : []),
+    { key: 'clearance', label: 'Clearance', count: driver.status === 'APPROVED' ? driver.clearance?.missing.length || undefined : undefined },
+    { key: 'docs', label: 'Application and documents', count: (driver.renewals ?? []).filter(row => row.scan && !row.scan.unreadable).length || undefined },
+    { key: 'activity', label: 'Activity' }];
+  // A cleared driver opens on Getting ready, an approved one on Clearance, everyone else on their application and screening.
+  const [tab, setTab] = useState(hasReady && driver.status === 'CLEARED' ? 'ready' : driver.status === 'APPROVED' || (driver.status === 'CLEARED' && !hasReady) ? 'clearance' : 'docs');
+  const openReady = (target: string | null) => { if (target && hasReady) setTab('ready'); setReadyOpen(target); };
   const readyNext = canReady && (driver.status === 'CLEARED' || roadReady!.groupChanges.some(change => !change.doneAt)) ? readyMain(roadReady!, driver.contracts ?? []) : null;
   const staff = people.staff.filter(person => person.id !== owner?.owner?.id);
   // One main button (the next thing the record needs, else Edit) and the rest under More actions, with what ends the record last.
@@ -171,13 +167,13 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
   return <div className="space-y-6">
     <PageCrumb label={name} />
     <PageHeader title={name} badge={gettingReady ? <Badge label="Getting ready" tone="info" /> : <Badge label={badge.label} tone={badge.tone} />}
-      meta={[driverTypes[driver.driverType], license(driver) || driver.phone, owner?.owner ? `Safety Manager ${owner.owner.name}` : driver.safetyLead ? `Safety lead ${driver.safetyLead.name}` : <>Added <LocalTime iso={driver.createdAt} format="date" /></>,
+      meta={[driverTypes[driver.driverType], license(driver) || phoneLabel(driver.phone), owner?.owner ? `Safety Manager ${owner.owner.name}` : driver.safetyLead ? `Safety lead ${driver.safetyLead.name}` : <>Added <LocalTime iso={driver.createdAt} format="date" /></>,
         ...(paperFile ? ['From a paper file'] : [])]}
       action={<div className="flex flex-wrap gap-2">
         {renewFirst && <Button onClick={() => setRenewing({ kind: renewFirst.kind })}><FileUp aria-hidden="true" className="size-4" />Renew {renewalWords[renewFirst.kind]}</Button>}
         {main && <Button onClick={() => start(main.action)}><main.icon aria-hidden="true" className="size-4" />{main.label}</Button>}
         {more.length > 0 && <DropdownMenu label="More actions" triggerIcon={Ellipsis} align="end" items={more.map(item => ({ label: item.label, icon: item.icon, danger: item.danger, onSelect: () => start(item.action) }))} />}</div>} />
-    {roadReady && <GroupChangeAlert driver={driver} ready={roadReady} onDone={canReady ? setReadyOpen : undefined} />}
+    {roadReady && <GroupChangeAlert driver={driver} ready={roadReady} onDone={canReady ? openReady : undefined} />}
     {gettingReady && driver.clearedAt && <Alert tone="info" title={<>Cleared <LocalTime iso={driver.clearedAt} format="date" /></>}><p>Dispatch can already assign {driver.firstName || name}, and sees Getting ready until these steps are done.</p></Alert>}
     {driver.status === 'WITHDRAWN' && <Alert tone="info" title="This driver was withdrawn">
       <p className="whitespace-pre-wrap">{driver.closedAt && <><LocalTime iso={driver.closedAt} format="date" />: </>}{driver.statusReason}</p>{screener && <p className="mt-1">Reopen them as a lead if they get back in touch.</p>}</Alert>}
@@ -205,10 +201,18 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
         <p>{expired ? `Check it to lift the hold. Until then the expired ${words} still counts.` : 'Check it so it counts.'}</p></Alert>;
     })}
     {conditions && <Alert tone="info" title="Condition from the approval"><p className="whitespace-pre-wrap">{conditions}</p></Alert>}
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
-      <div className="min-w-0 space-y-6">
-        {/* While the driver is being cleared (and after), clearance is the work in hand, so it comes first. */}
-        {roadReady && (driver.status === 'CLEARED' || roadReady.groupChanges.length > 0) && <RoadReadyCard driver={driver} ready={roadReady} contracts={driver.contracts ?? []} canWork={canReady && driver.status === 'CLEARED'} opened={readyOpen} onOpen={setReadyOpen} />}
+    {/* Section 59 (SafetyDriverTabsScreen): four tabs beside a right column. Below xl the right column's first cards
+        (licence rules, Dispatch, contact) come before the tabs, and the rest after them (SafetyDriverTabsPhoneScreen). */}
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:grid-rows-[auto_1fr] xl:items-start">
+      <div className="order-2 min-w-0 xl:order-none xl:col-start-1 xl:row-span-2 xl:row-start-1">
+        <label className="mb-4 grid gap-1.5 text-sm font-medium sm:hidden">Show
+          <select value={tab} onChange={event => setTab(event.target.value)} className={cn(inputClass, 'mt-0 w-full')}>
+            {tabs.map(item => <option key={item.key} value={item.key}>{item.label}{item.count ? ` (${item.count})` : ''}</option>)}</select></label>
+        <Tabs label="Driver sections" keepMounted value={tab} onValueChange={setTab} items={tabs} className="max-sm:[&>[role=tablist]]:hidden" panels={{
+          ready: <div className="space-y-6">
+        {roadReady && (driver.status === 'CLEARED' || roadReady.groupChanges.length > 0) && <RoadReadyCard driver={driver} ready={roadReady} contracts={driver.contracts ?? []} canWork={canReady && driver.status === 'CLEARED'} opened={readyOpen} onOpen={openReady} />}
+          </div>,
+          clearance: <div className="space-y-6">
         {/* A driver added from a paper file was cleared on paper: their paper file takes clearance's place. */}
         {paperFile ? <PaperFileCard driver={driver} file={paperFile} canWork={canPaper} />
           : driver.clearance && (clearing || driver.clearance.items.length > 0 || driver.clearance.employers.length > 0) && <ClearanceCard driver={driver} canWork={canClear} />}
@@ -217,11 +221,13 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
         {!!driver.claims?.length && <DriverClaimsCard claims={driver.claims} />}
         {driver.incidents && (driver.status === 'CLEARED' || driver.incidents.items.length > 0) && <IncidentsCard driver={driver} canRecord={driver.status === 'CLEARED' && (decider || owns)} canVoid={decider && !closed} />}
         {driver.trucks && driver.driverType === 'OWNER_OPERATOR' && (driver.status === 'APPROVED' || driver.status === 'CLEARED' || driver.trucks.items.length > 0) && <TrucksCard driver={driver} canChange={(driver.status === 'APPROVED' || driver.status === 'CLEARED') && (screener || owns)} />}
+          </div>,
+          docs: <div className="space-y-6">
         <Card>
           <CardHeader title="Details" />
           <CardBody><DescriptionList items={[
             { label: 'First name', value: driver.firstName }, { label: 'Last name', value: driver.lastName },
-            { label: 'Phone', value: driver.phone }, { label: 'Email', value: driver.email },
+            { label: 'Phone', value: phoneLabel(driver.phone) }, { label: 'Email', value: driver.email },
             { label: 'Driver type', value: driverTypes[driver.driverType] }, { label: 'License', value: license(driver), emptyLabel: 'Not known yet' },
             { label: 'Years driving', value: driver.experienceYears === null ? null : String(driver.experienceYears), emptyLabel: 'Not known yet' },
             { label: 'Where they came from', value: driver.source },
@@ -236,21 +242,24 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
         {driver.documents !== undefined && (driver.documents.length > 0 || driver.application) && <DriverDocuments driver={driver} canVerify={screener || owns}
           renewals={canRenew ? { renew: kind => setRenewing({ kind }), check: (kind, scan) => setChecking({ kind, scan }), cancelLink: kind => void cancelLink(kind) } : undefined} />}
         {driver.consents && (driver.consents.signatures.length > 0 || (driver.application && driver.consents.missing.length > 0)) && <ConsentCard driver={driver} />}
-        <Card>
-          <CardHeader title="Activity" description="What changed and who did it." />
-          <CardBody>{driver.activity.length ? <Timeline items={driver.activity.map(row => ({ id: row.id, title: eventTitle(row), meta: eventMeta(row),
-            tone: row.event === 'WITHDRAWN' ? 'neutral' : row.event === 'CREATED' ? 'info' : undefined }))} /> : <EmptyState compact title="Nothing yet" />}</CardBody>
-        </Card>
+          </div>,
+          activity: <DriverActivity activity={driver.activity} title={eventTitle} meta={eventMeta} />,
+        }} />
       </div>
-      <div className="space-y-6 xl:sticky xl:top-20">
+      <div className="order-1 min-w-0 space-y-6 xl:order-none xl:col-start-2 xl:row-start-1">
       {driver.clearance && clearing && !paperFile && <ClearanceProgress driver={driver} canWork={canClear} />}
-      {(clearing || driver.status === 'SCREENING' || driver.status === 'AWAITING_DECISION') && <LicenseRulesCard driver={driver} />}
       {driver.status === 'CLEARED' && driver.assignments && <Card>
         <CardHeader title="Dispatch" />
         <CardBody>{assignment ? <DescriptionList layout="rows" items={[{ label: 'MC', value: assignment.mc }, { label: 'Dispatcher', value: `${assignment.dispatcher}${assignment.team ? ` · ${assignment.team}` : ''}` },
-          { label: 'Truck', value: assignment.truck, emptyLabel: 'No truck yet' }, { label: 'Since', value: <LocalTime iso={assignment.startedAt} format="date" /> }]} />
+          { label: 'Truck', value: assignment.truck, emptyLabel: 'No truck yet' },
+          ...(assignment.trailer ? [{ label: 'Trailer', value: assignment.trailer }] : []), { label: 'Since', value: <LocalTime iso={assignment.startedAt} format="date" /> }]} />
           : <p className="text-sm text-muted-foreground">Waiting for Dispatch to assign an MC and a dispatcher.</p>}</CardBody>
       </Card>}
+        <Card><CardHeader title="Contact" /><CardBody><DescriptionList layout="rows" items={[{ label: 'Phone', value: driver.phone ? <a className="underline-offset-4 hover:underline" href={`tel:${driver.phone}`}>{phoneLabel(driver.phone)}</a> : null, emptyLabel: 'Not recorded' },
+          { label: 'Email', value: driver.email, emptyLabel: 'Not recorded' }]} /></CardBody></Card>
+      </div>
+      <div className="order-3 min-w-0 space-y-6 xl:order-none xl:col-start-2 xl:row-start-2">
+      {(clearing || driver.status === 'SCREENING' || driver.status === 'AWAITING_DECISION') && <LicenseRulesCard driver={driver} />}
       {gettingReady && <Card><CardHeader title="Telegram group" description="One per truck. The workspace can’t create or change groups; it reminds whoever looks after the driver when someone joins or leaves." /></Card>}
       {paperFile && !closed && <CatchUpCard driver={driver} file={paperFile} canWork={canPaper} onSend={() => start('catchup')} />}
       {driver.reminders && clearing && <RemindersCard driver={driver} onLink={canLinkTelegram ? () => void createTelegramLink() : undefined} pending={linking} />}

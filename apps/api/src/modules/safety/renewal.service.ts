@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { notifySafety } from './notices';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
@@ -151,6 +152,7 @@ export class RenewalService {
     await em.getRepository(DriverLink).update(link.id, { completedAt: now });
     await em.getRepository(Driver).update(driver.id, { version: driver.version + 1 });
     await driverEvent(em, null, driver.id, 'DOCUMENT_UPLOADED', { kind, pages: dto.pages.length, renewal: true });
+    await notifySafety(em, driver.id, 'DRIVER_RENEWAL_SENT');
     return { view: await this.describe(em, { ...link, completedAt: now }), removable };
    });
   } catch (error) { await this.storage.remove(driverDocumentKey(stored)); throw error; }

@@ -88,6 +88,8 @@ async function setupMemberId(em:EntityManager,request:ItOnboardingRequest):Promi
  if(request.memberId)return request.memberId;
  const [row]:{id:string}[]=await em.query(`SELECT id FROM dispatch_members WHERE "applicationId" = $1`,[request.applicationId]);return row?.id??null;
 }
+/** Who has the bell: managers for IT's notices, and Safety roles for their own (section 59). */
+export const NOTICE_ROLES=[Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERAL_MANAGER,Role.SAFETY_MANAGER,Role.SAFETY_LEAD,Role.SAFETY_STAFF];
 @Injectable()
 export class ItService {
  constructor(private readonly db:DataSource,private readonly alerts:NotificationsService,private readonly config:ConfigService){}
@@ -405,32 +407,34 @@ export class ItService {
   });
  }
  async unreadCount(user:User){
-  if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERAL_MANAGER].includes(user.role))throw new ForbiddenException();
+  if(user.status!==UserStatus.ACTIVE||!NOTICE_ROLES.includes(user.role))throw new ForbiddenException();
   return this.db.getRepository(PortalNotification).countBy({recipientId:user.id,readAt:IsNull()});
  }
  async notifications(user:User){
-  if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERAL_MANAGER].includes(user.role))throw new ForbiddenException();
+  if(user.status!==UserStatus.ACTIVE||!NOTICE_ROLES.includes(user.role))throw new ForbiddenException();
   // A setup notice belongs to the request's current manager; a removal notice to whoever marked the dispatcher as left.
   const result=await this.db.getRepository(PortalNotification).createQueryBuilder('n')
    .leftJoin(ItOnboardingRequest,'r','r.id=n.requestId').leftJoin(ItRemovalRequest,'m','m.id=n.removalId').leftJoin(ItLeaveRequest,'l','l.id=n.leaveRequestId').leftJoin(ItAccountRequest,'q','q.id=n.accountRequestId')
    // A load board seat request IT finished or couldn't do (section 48): status says which.
    .leftJoin('load_board_seat_requests','s','s.id = n."seatRequestId"').leftJoin('dispatch_members','sd','sd.id = s."memberId"')
-   .where('n.recipientId = :owner AND (r.managerId = :owner OR m.id IS NOT NULL OR l.id IS NOT NULL OR q.id IS NOT NULL OR s.id IS NOT NULL)',{owner:user.id})
-   .addSelect('r.applicationId','applicationId').addSelect('coalesce(m.memberId, r.memberId, l.memberId, q.memberId, s."memberId")','memberId').addSelect("coalesce(r.profile->>'proposedDisplayName', m.profile->>'displayName', l.profile->>'displayName', q.profile->>'displayName', sd.\"firstName\" || ' ' || sd.\"lastName\")",'displayName')
+   // A Safety notice (section 59) names a driver; it was written for this recipient.
+   .leftJoin('drivers','dv','dv.id = n."driverId"')
+   .where('n.recipientId = :owner AND (r.managerId = :owner OR m.id IS NOT NULL OR l.id IS NOT NULL OR q.id IS NOT NULL OR s.id IS NOT NULL OR dv.id IS NOT NULL)',{owner:user.id})
+   .addSelect('r.applicationId','applicationId').addSelect('coalesce(m.memberId, r.memberId, l.memberId, q.memberId, s."memberId")','memberId').addSelect("coalesce(r.profile->>'proposedDisplayName', m.profile->>'displayName', l.profile->>'displayName', q.profile->>'displayName', sd.\"firstName\" || ' ' || sd.\"lastName\", dv.\"firstName\" || ' ' || dv.\"lastName\")",'displayName')
    .addSelect('s.status','seatStatus').addSelect('s.kind','seatKind')
    .orderBy('n.createdAt','DESC').addOrderBy('n.id','ASC').limit(50).getRawAndEntities();
   const unread=await this.db.getRepository(PortalNotification).countBy({recipientId:user.id,readAt:IsNull()});
   return {items:result.entities.map((notification,index)=>({...notification,applicationId:result.raw[index].applicationId as string|null,memberId:result.raw[index].memberId as string|null,displayName:result.raw[index].displayName as string|null,seat:result.raw[index].seatStatus?{status:result.raw[index].seatStatus as string,kind:result.raw[index].seatKind as string}:null})),unread};
  }
  async readNotification(user:User,id:string){
-  if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERAL_MANAGER].includes(user.role))throw new ForbiddenException();
+  if(user.status!==UserStatus.ACTIVE||!NOTICE_ROLES.includes(user.role))throw new ForbiddenException();
   await onboardingLimit(this.db,'notification-read:'+user.id,60,60);
   const notification=await this.db.getRepository(PortalNotification).findOneBy({id,recipientId:user.id});if(!notification)throw new NotFoundException();
   if(!notification.readAt)await this.db.getRepository(PortalNotification).update(id,{readAt:new Date()});return {read:true};
  }
  /** Mark all as read (section 44): only the person's own unread notices; nothing else changes. Says how many. */
  async readAllNotifications(user:User){
-  if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERAL_MANAGER].includes(user.role))throw new ForbiddenException();
+  if(user.status!==UserStatus.ACTIVE||!NOTICE_ROLES.includes(user.role))throw new ForbiddenException();
   await onboardingLimit(this.db,'notification-read-all:'+user.id,20,60);
   const result=await this.db.getRepository(PortalNotification).update({recipientId:user.id,readAt:IsNull()},{readAt:new Date()});
   return {marked:result.affected??0};

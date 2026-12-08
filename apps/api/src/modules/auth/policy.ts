@@ -33,6 +33,8 @@ const navigation = [
   { key: 'dispatchdrivers', href: '/dispatch/drivers', label: 'Drivers', section: 'Dispatch', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
   // Announcements to teams' Telegram groups (section 37).
   { key: 'announcements', href: '/dispatch/announcements', label: 'Announcements', section: 'Dispatch', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
+  // Safety's home (section 59): what waits for the person today, by role. Administrators and the GM have the dashboard.
+  { key: 'safetyhome', href: '/safety', label: 'Home', section: null, roles: [Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF] },
   // Safety onboards drivers; every Safety role reads all driver records, and the service decides who changes what.
   { key: 'drivers', href: '/safety/drivers', label: 'Drivers', section: 'Safety', roles: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER] },
   // Units (section 34): trucks and trailers with their owners, dates and permits; owner-operators' trucks among them.
@@ -74,7 +76,7 @@ export function accessFor(user: User, grants: ViewGrant[] = []) {
   const items = [...own.filter(item => item.section !== 'Account'), ...views, ...own.filter(item => item.section === 'Account')];
   return { navigation: items, viewAccess: grants,
     landingPage: user.role === Role.VIEWER ? (views.find(item => item.key === 'viewdispatchers') ?? views[0])?.href ?? '/account/security' : user.role === Role.IT_SPECIALIST ? '/it/tasks' : user.role === Role.INSURANCE_CLAIMS_MANAGER ? '/insurance/claims' : user.role === Role.TEAM_LEAD ? '/team'
-    : [Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF].includes(user.role) ? '/safety/drivers' : '/dashboard' };
+    : [Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF].includes(user.role) ? '/safety' : '/dashboard' };
 }
 export function requirePage(user: User, key: string, grants: ViewGrant[] = []): void {
   if (!accessFor(user, grants).navigation.some(item => item.key === key)) throw new ForbiddenException();
