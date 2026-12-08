@@ -106,7 +106,7 @@ integration('Assigning cleared drivers to dispatch (disposable PostgreSQL)', () 
     const history = await db.query(`SELECT "memberId", "endedAt" IS NULL AS open, reason FROM driver_assignments WHERE "driverId" = $1 ORDER BY "createdAt"`, [sam.id]);
     expect(history).toEqual([{ memberId: taylor.id, open: false, reason: null }, { memberId: casey.id, open: true, reason: 'Moving to Lakeside lanes' }]);
     expect((await db.query(`SELECT event, metadata FROM driver_events WHERE "driverId" = $1 ORDER BY "createdAt"`, [sam.id])).map((row: { metadata: unknown }) => row.metadata))
-      .toEqual([{ first: true, truck: true, trailer: false }, { first: false, truck: false, trailer: false }]);
+      .toEqual([{ first: true, truck: true, trailer: false }, { first: false, truck: false, trailer: false, mcChanged: true, dispatcherChanged: true, truckChanged: true, trailerChanged: false }]);
     // Only cleared drivers.
     const approved = await one<{ id: string }>(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", "driverType", status) VALUES ('Not', 'Cleared', '5550108888', '5550108888', 'COMPANY', 'APPROVED') RETURNING id`, []);
     await assign(agents.manager, 'dispatch', approved.id, { version: 1, mcId: northwind, memberId: taylor.id, startsOn: today() }).expect(409);
@@ -144,7 +144,7 @@ integration('Assigning cleared drivers to dispatch (disposable PostgreSQL)', () 
     const theirTrailer = await unit('T-301', 'TRAILER', '"driverId"', [own.id]);
     expect((await assign(agents.manager, 'dispatch', other.id, { ...base, version: other.version, trailerId: theirTrailer }).expect(400)).body.message).toMatch(/trailer belongs to an owner-operator/);
     expect((await db.query(`SELECT metadata FROM driver_events WHERE "driverId" = $1 ORDER BY "createdAt"`, [sam.id])).map((row: { metadata: unknown }) => row.metadata))
-      .toEqual([{ first: true, truck: true, trailer: true }, { first: false, truck: true, trailer: false }]);
+      .toEqual([{ first: true, truck: true, trailer: true }, { first: false, truck: true, trailer: false, mcChanged: false, dispatcherChanged: false, truckChanged: false, trailerChanged: true }]);
   });
 
   it('asks for a Telegram group update when the first assignment differs from what Safety made the group for', async () => {

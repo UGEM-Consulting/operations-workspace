@@ -12,7 +12,12 @@ export interface DriverRow { id: string; firstName: string; lastName: string; ph
   // Added from a paper file (section 34): what the record still needs. Absent from an older API.
   existing?: ExistingSummary | null;
   // Ready for the road (section 39): steps done and the next one, for a cleared driver who has it.
-  readySummary?: { done: number; total: number; next: string | null; unit: string | null } }
+  readySummary?: { done: number; total: number; next: string | null; unit: string | null;
+  }
+  // Open Telegram group changes, also for a driver who left (section 59); absent from an older API.
+  groupChanges?: number;
+  // A driver who left: their last Safety Manager (section 59); absent from an older API.
+  lastOwnerId?: string | null }
 export interface ExistingSummary { addedAt: string; paperDone: number; paperOpen: number; paperTotal: number; paperOnly: number; toCheck: number; reviewed: boolean; linkSentAt: string | null; catchUpSentAt: string | null }
 /** What an existing driver's record still needs, with the one next step (ExistingDriversMissingScreen). Null when nothing is missing. */
 export function existingMissing(summary: ExistingSummary) {
@@ -83,7 +88,9 @@ export interface ClearanceItemRow { key: ClearanceKey; status: string; result: s
 export interface EmployerRow { id: string; name: string; fromMonth: string; toMonth: string; requestedOn: string | null; answeredOn: string | null; goodFaithOn?: string | null; goodFaithNote?: string | null;
   // From an API with address and work history: where the employer came from, and how to reach them.
   source?: 'SAFETY' | 'APPLICATION'; location?: string | null; phone?: string | null }
-export interface DriverAssignmentRow { id: string; startedAt: string; endedAt: string | null; truck: string | null; mc: string; team: string | null; dispatcher: string }
+export interface DriverAssignmentRow { id: string; startedAt: string; endedAt: string | null; truck: string | null;
+  // The trailer Dispatch picked from Units (absent from an older API).
+  trailer?: string | null; mc: string; team: string | null; dispatcher: string }
 export interface ConsentSignature { documentId: string; kind: string; title: string; version: number; typedName: string; signedAt: string; hasSignature?: boolean }
 export const consentLabels: Record<string, string> = { CONTRACTOR_ACKNOWLEDGEMENT: 'Driver and Contractor Acknowledgement', BACKGROUND_DISCLOSURE: 'Background check disclosure', BACKGROUND_AUTHORIZATION: 'Background check authorization', CLEARINGHOUSE_CONSENT: 'Clearinghouse consent',
   PSP_AUTHORIZATION: 'PSP disclosure and authorization', DOT_TESTING_AUTHORIZATION: 'DOT drug and alcohol testing authorization', APPLICATION_CERTIFICATION: 'Application certification' };

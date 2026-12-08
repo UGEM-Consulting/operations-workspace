@@ -40,8 +40,8 @@ const UNIT_DUE = `WITH due AS (
  */
 export async function expiringUnits(em: EntityManager, today: string, until: string) {
  const yearEnd = `${today.slice(0, 4)}-12-31`;
- const items: { unitId: string; number: string; kind: string; document: string; dueOn: string; responsibleId: string | null; responsible: string | null; owner: string | null; driverNow: string | null }[] = await em.query(`${UNIT_DUE}
-  SELECT t.id AS "unitId", t.unit AS number, t.kind, d.document, to_char(d."dueOn", 'YYYY-MM-DD') AS "dueOn", t."responsibleId", ${personName('r')} AS responsible,
+ const items: { unitId: string; number: string; kind: string; document: string; dueOn: string; responsibleId: string | null; responsible: string | null; owner: string | null; driverNow: string | null; version: number }[] = await em.query(`${UNIT_DUE}
+  SELECT t.id AS "unitId", t.unit AS number, t.kind, t.version, d.document, to_char(d."dueOn", 'YYYY-MM-DD') AS "dueOn", t."responsibleId", ${personName('r')} AS responsible,
    coalesce(o.name, ${personName('od')}) AS owner,
    (SELECT string_agg(${personName('x')}, ' and ' ORDER BY x."lastName") FROM driver_assignments a JOIN drivers x ON x.id = a."driverId" WHERE a."endedAt" IS NULL AND x.status = 'CLEARED' AND (a."unitId" = t.id OR a."trailerId" = t.id)) AS "driverNow"
   FROM due d JOIN driver_trucks t ON t.id = d.id LEFT JOIN users r ON r.id = t."responsibleId" LEFT JOIN truck_owners o ON o.id = t."ownerId" LEFT JOIN drivers od ON od.id = t."driverId"

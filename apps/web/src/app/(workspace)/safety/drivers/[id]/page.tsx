@@ -14,5 +14,7 @@ export default async function DriverPage({ params }: { params: Promise<{ id: str
   const [profile, peopleList] = await Promise.all([readResponse<DriverProfile>(driver, 'driver', driverProfileSchema), readResponse<SafetyPeople>(people, 'Safety people', safetyPeopleSchema)]);
   // The API decides; these only choose which actions to offer.
   const owns = profile.owners.some(row => row.endedAt === null && row.owner?.id === identity.user.id);
-  return <DriverProfileView driver={profile} people={peopleList} screener={SCREENER_ROLES.includes(identity.user.role)} decider={DECIDER_ROLES.includes(identity.user.role)} owns={owns} />;
+  // After a driver leaves, their last Safety Manager still marks the truck's group updated (as the API allows).
+  const lastOwner = profile.status === 'LEFT' && profile.owners[0]?.owner?.id === identity.user.id;
+  return <DriverProfileView driver={profile} people={peopleList} screener={SCREENER_ROLES.includes(identity.user.role)} decider={DECIDER_ROLES.includes(identity.user.role)} owns={owns} lastOwner={lastOwner} />;
 }

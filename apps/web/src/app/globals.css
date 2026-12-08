@@ -277,3 +277,17 @@
 [data-hidden-columns~="loadBoards"] [data-column="loadBoards"],
 [data-hidden-columns~="title"] [data-column="title"],
 [data-hidden-columns~="since"] [data-column="since"] { display: none !important; }
+
+/* Search boxes draw their own × (ClearSearch) at a fixed place on the right; the browser's own moved with the padding. */
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+
+/* The at-a-glance Dispatchers table (Dispatch review): Status takes only what its badges need, Helped by and MC get room, and
+   slightly narrower cell padding keeps it inside a 1366px laptop without sideways scrolling. Phones show cards instead. */
+@media (min-width: 640px) {
+  [data-hidden-columns] :is(th, td) { padding-inline: 0.75rem; }
+  [data-hidden-columns] th[data-column="status"] { width: 1%; }
+}
+@media (min-width: 1400px) {
+  [data-hidden-columns] th[data-column="helpers"] { min-width: 10rem; }
+  [data-hidden-columns] th[data-column="mc"] { min-width: 7.5rem; }
+}

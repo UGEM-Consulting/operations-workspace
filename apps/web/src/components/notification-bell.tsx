@@ -3,9 +3,10 @@ import * as Popover from '@radix-ui/react-popover';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Bell, CircleCheck } from 'lucide-react';
+import { Bell } from 'lucide-react';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { notificationView, type Notifications } from '@/features/it/types';
+import { NoticeIcon } from '@/features/it/notifications';
 import { cn } from '@/lib/utils';
 import { Button } from './ui/button';
 import { EmptyState, Skeleton } from './ui/feedback';
@@ -17,7 +18,7 @@ import { useGuardedLink, useShell } from './shell-context';
  * The signed-in manager's portal notifications in a popover. The badge counts unread items from the server; the list
  * loads when opened, and opening an item marks it read before going to the application.
  */
-export function NotificationBell({ unread: initialUnread }: { unread: number }) {
+export function NotificationBell({ unread: initialUnread, allHref = '/dashboard#updates' }: { unread: number; allHref?: string }) {
   const router = useRouter();
   const { guard } = useShell();
   const guarded = useGuardedLink();
@@ -58,14 +59,14 @@ export function NotificationBell({ unread: initialUnread }: { unread: number }) 
         className="z-50 flex max-h-[min(480px,calc(100dvh-80px))] w-[min(380px,calc(100vw-24px))] flex-col overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg">
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
           <p className="flex items-center gap-2 text-[15px] font-semibold">Notifications{unread > 0 && <span className="rounded-full bg-brand-subtle px-2 text-xs font-semibold leading-5 text-brand-subtle-foreground tabular-nums">{unread}</span>}</p>
-          <Link href="/dashboard#updates" onClick={event => { guarded('/dashboard#updates')(event); if (!event.defaultPrevented) setOpen(false); }} className="text-[13px] text-primary underline-offset-4 hover:underline">See all</Link>
+          <Link href={allHref} onClick={event => { guarded(allHref)(event); if (!event.defaultPrevented) setOpen(false); }} className="text-[13px] text-primary underline-offset-4 hover:underline">See all</Link>
         </div>
         <div className="overflow-y-auto">
           {error ? <div className="space-y-3 p-4"><p role="alert" className="text-sm text-danger">{error}</p><Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button></div>
             : !data ? <div className="space-y-4 p-4" role="status" aria-label="Loading notifications">{[0, 1, 2].map(index => <div key={index} className="flex gap-3"><Skeleton className="size-8 rounded-full" /><Skeleton lines={2} className="flex-1" /></div>)}</div>
             : data.items.length ? <ul className="divide-y divide-border">{data.items.map(item => <li key={item.id}>
               <button type="button" onClick={() => void openItem(item)} className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none">
-                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-success-background text-success"><CircleCheck aria-hidden="true" className="size-4" /></span>
+                <NoticeIcon warning={notificationView(item).warning} />
                 <span className="grid min-w-0 flex-1">
                   <span className={cn('text-sm', !item.readAt && 'font-medium')}>{notificationView(item).title}</span>
                   <span className="truncate text-[13px] leading-5 text-muted-foreground">{notificationView(item).text}</span>
@@ -74,7 +75,7 @@ export function NotificationBell({ unread: initialUnread }: { unread: number }) 
                 {!item.readAt && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary"><span className="sr-only">Unread</span></span>}
               </button>
             </li>)}</ul>
-            : <EmptyState compact icon={Bell} title="You are all caught up" description="Completion updates from IT appear here." />}
+            : <EmptyState compact icon={Bell} title="You are all caught up" description={allHref.startsWith('/safety') ? 'Applications, renewal scans, signed acknowledgements and Dispatch changes appear here.' : 'Completion updates from IT appear here.'} />}
         </div>
       </Popover.Content>
     </Popover.Portal>

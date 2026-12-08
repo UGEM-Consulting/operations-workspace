@@ -71,7 +71,7 @@ function Shell({ identity, counts, initiallyCollapsed, children }: { identity: I
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {(SEARCHERS.includes(identity.user.role) || identity.navigation.some(item => item.href.startsWith('/view/dispatch/') || item.href.startsWith('/view/safety/'))) && <TopSearch key={pathname} />}
-          {counts && counts.unreadNotifications !== null && <NotificationBell unread={counts.unreadNotifications} />}
+          {counts && counts.unreadNotifications !== null && <NotificationBell unread={counts.unreadNotifications} allHref={identity.navigation.some(item => item.key === 'safetyhome') ? '/safety#updates' : '/dashboard#updates'} />}
           <AppearanceSelect />
         </div>
       </header>

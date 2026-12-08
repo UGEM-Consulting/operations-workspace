@@ -18,6 +18,7 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { DRIVER_DEFAULTS } from '@/lib/navigation';
 import { DriverForm, driverBody } from './driver-form';
 import { CLOSED, DECIDING, driverBadge, driverTypes, existingMissing, license, type DriverRow, type SafetyPeople } from './types';
+import { phoneLabel } from '@/lib/phone';
 
 const name = (driver: { firstName: string; lastName: string }) => `${driver.firstName} ${driver.lastName}`.trim();
 const readyWords: Record<string, string> = { UNIT: 'Unit', ACKNOWLEDGEMENT: 'Driver and Contractor Acknowledgement', BINDER: 'Truck binder and accident kit', PERMITS: 'Permits in the truck',
@@ -34,7 +35,9 @@ export function Drivers({ items, filters, people, canAdd, canAddExisting, curren
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const query = filters.search.toLowerCase();
-  const searched = items.filter(row => `${name(row)} ${row.phone} ${row.email ?? ''} ${row.safetyLead?.name ?? ''} ${row.owner?.name ?? ''}`.toLowerCase().includes(query));
+  // Phones show as (202) 555-0123, so a search with 3 or more digits also matches the phone's digits (without a leading US 1).
+  const digits = query.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''), phoneMatch = (phone: string) => digits.length >= 3 && phone.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '').includes(digits);
+  const searched = items.filter(row => `${name(row)} ${row.phone} ${row.email ?? ''} ${row.safetyLead?.name ?? ''} ${row.owner?.name ?? ''}`.toLowerCase().includes(query) || phoneMatch(row.phone));
   const open = (row: DriverRow) => !CLOSED.includes(row.status);
   // DECISION: waiting for the Safety manager (a decision, or a pre-adverse notice's waiting period).
   const deciding = (row: DriverRow) => DECIDING.includes(row.status);
@@ -61,7 +64,7 @@ export function Drivers({ items, filters, people, canAdd, canAddExisting, curren
       action={(canAdd || canAddExisting) && <div className="flex flex-wrap gap-2">{canAddExisting && <Button variant="outline" asChild><Link href="/safety/drivers/existing"><Upload aria-hidden="true" className="size-4" />Add existing drivers</Link></Button>}
         {canAdd && <Button onClick={() => { setAdding(true); setError(''); }}><Plus aria-hidden="true" className="size-4" />Add driver lead</Button>}</div>} />
     <Card>
-      <FilterBar path="/safety/drivers" filters={filters} defaults={DRIVER_DEFAULTS} searchLabel="Search name, phone, email or Safety person" statuses={[
+      <FilterBar path="/safety/drivers" filters={filters} defaults={DRIVER_DEFAULTS} wideSearch="widest" phoneSelect searchLabel="Search name, phone, email or Safety person" statuses={[
         { key: 'OPEN', label: 'Open', count: searched.filter(open).length },
         { key: 'LEAD', label: 'Leads', count: searched.filter(row => row.status === 'LEAD').length },
         { key: 'SCREENING', label: 'Screening', count: searched.filter(row => row.status === 'SCREENING').length },
@@ -87,7 +90,7 @@ export function Drivers({ items, filters, people, canAdd, canAddExisting, curren
           return <Button size="sm" variant={next === 'Open' || next === 'Record review' ? 'outline' : 'default'} asChild><Link href={`/safety/drivers/${row.id}`}>{next}<span className="sr-only"> for {name(row)}</span></Link></Button>; } },
       ]} empty={<EmptyState compact title="Nothing missing" description="Every driver added from a paper file has what their record needs." />} />
       : <Table caption="Drivers" className="border-t border-border" rows={visible} rowKey={row => row.id} columns={[
-        { key: 'name', label: 'Driver', primary: true, cell: row => <Link href={`/safety/drivers/${row.id}`} className="block rounded-sm hover:underline focus-visible:outline-2"><Person name={name(row)} secondary={row.phone} /></Link> },
+        { key: 'name', label: 'Driver', primary: true, cell: row => <Link href={`/safety/drivers/${row.id}`} className="block rounded-sm hover:underline focus-visible:outline-2"><Person name={name(row)} secondary={phoneLabel(row.phone)} /></Link> },
         { key: 'type', label: 'Type', hideBelow: 'md', cell: row => <>{driverTypes[row.driverType]}{license(row) && <span className="block text-[13px] text-muted-foreground">{license(row)}</span>}</> },
         { key: 'lead', label: 'Safety lead', hideBelow: 'lg', cell: row => row.safetyLead ? <>{row.safetyLead.name}{row.safetyLead.id === currentUserId && <span className="text-muted-foreground"> (you)</span>}</> : <span className="text-muted-foreground">Not set</span> },
         { key: 'owner', label: 'Safety Manager', hideBelow: 'xl', cell: row => row.owner?.name ?? <span className="text-muted-foreground">None yet</span> },

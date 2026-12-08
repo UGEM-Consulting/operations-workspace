@@ -4,7 +4,7 @@ import type { Notifications } from '@/features/it/types';
 import { DRIVERS, PEOPLE, STAFF, TEAMS, at, fullName, uid } from './world.ts';
 import { memberRow, promotions } from './dispatch.ts';
 import { reviewQueue, reviewSummary } from './onboarding.ts';
-import { deciding, expiring } from './safety.ts';
+import { deciding, due as dueList, expiring } from './safety.ts';
 import { openItWork } from './it.ts';
 import { insuranceCounts } from './insurance.ts';
 
@@ -18,18 +18,31 @@ export function workspaceCounts(role: string, userId: string) {
   }
   if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST'].includes(role)) navigation.it = openItWork();
   if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER'].includes(role)) navigation.drivers = deciding();
-  if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_STAFF'].includes(role)) { const due = expiring(); navigation.expiring = due.items.length + (due.scans?.length ?? 0) + (due.units?.items.length ?? 0); }
+  if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_STAFF'].includes(role)) {
+    // As the API adds it up: documents, renewal scans whose document isn't listed, unit dates, yearly reviews, test follow-ups and open incidents.
+    const due = expiring(), reviews = dueList(role, userId), unlisted = (due.scans ?? []).filter(scan => !due.items.some(item => item.driverId === scan.driverId && item.kind === scan.kind)).length;
+    navigation.expiring = due.items.length + unlisted + (due.units?.items.length ?? 0) + reviews.items.length + (reviews.tests?.length ?? 0) + (reviews.incidents?.length ?? 0);
+  }
   if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER'].includes(role)) Object.assign(navigation, insuranceCounts());
   if (role === 'TEAM_LEAD') navigation.teamdrivers = DRIVERS.filter(driver => !driver.dispatcherId && !driver.onHold).length;
-  return { navigation, unreadNotifications: ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER'].includes(role) ? notifications().unread : null };
+  return { navigation, unreadNotifications: ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'].includes(role) ? notifications(role).unread : null };
 }
 
 /** GET notifications: IT finishing a setup and other portal notices for the manager. */
-export function notifications(): Notifications {
+export function notifications(role = 'SYSTEM_ADMIN'): Notifications {
+  // Safety's bell (section 59): what others did about a driver that Safety waits on.
+  if (['SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'].includes(role)) return { unread: 2, items: [
+    { id: uid(13, 11), kind: 'DRIVER_RENEWAL_SENT', requestId: null, applicationId: null, driverId: uid(6, 9), displayName: 'Noah Bennett', createdAt: at(0, -2), readAt: null },
+    { id: uid(13, 12), kind: 'DRIVER_DISPATCH_CHANGED', requestId: null, applicationId: null, driverId: uid(6, 8), displayName: 'Marta Kowalski', createdAt: at(-1, -1), readAt: null },
+    { id: uid(13, 13), kind: 'ACKNOWLEDGEMENT_SIGNED', requestId: null, applicationId: null, driverId: uid(6, 7), displayName: 'Luis Ferreira', createdAt: at(-3), readAt: at(-2) },
+  ] };
   return { unread: 2, items: [
     { id: uid(13, 1), kind: 'IT_COMPLETED', requestId: uid(14, 1), applicationId: uid(7, 9), memberId: uid(5, 9), displayName: 'Leo Novak', createdAt: at(0, -3), readAt: null },
     { id: uid(13, 2), kind: 'IT_SEAT_DONE', requestId: null, applicationId: null, memberId: uid(5, 1), displayName: 'Sam Rivera', createdAt: at(-1, -2), readAt: null, seat: { status: 'DONE', kind: 'ADD' } },
     { id: uid(13, 3), kind: 'IT_COMPLETED', requestId: uid(14, 2), applicationId: uid(7, 14), memberId: uid(5, 14), displayName: 'Ethan Brooks', createdAt: at(-6), readAt: at(-5) },
+    { id: uid(13, 4), kind: 'IT_SEAT_DONE', requestId: null, applicationId: null, memberId: uid(5, 9), displayName: 'Leo Novak', createdAt: at(-7), readAt: at(-7), seat: { status: 'CANT', kind: 'ADD' } },
+    { id: uid(13, 5), kind: 'IT_SUSPEND_COMPLETED', requestId: null, applicationId: null, memberId: uid(5, 1), displayName: 'Sam Rivera', createdAt: at(-9), readAt: at(-9) },
+    { id: uid(13, 6), kind: 'IT_ACCOUNT_COMPLETED', requestId: null, applicationId: null, memberId: uid(5, 14), displayName: 'Ethan Brooks', createdAt: at(-12), readAt: at(-11) },
   ] };
 }
 

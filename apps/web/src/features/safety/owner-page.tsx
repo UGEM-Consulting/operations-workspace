@@ -27,6 +27,7 @@ import { fileToBase64, MAX_PDF_BYTES } from '@/lib/files';
 import { useToday } from './driver-documents';
 import { OwnerDialog } from './units';
 import { unitEventWords, unitKinds, type OwnerDetail } from './units-types';
+import { phoneLabel } from '@/lib/phone';
 
 const contractKinds: Record<string, string> = { IC_AGREEMENT: 'Independent Contractor Agreement', EQUIPMENT_LEASE: 'Equipment Lease Agreement', EQUIPMENT_RECEIPT: 'Equipment receipt', OTHER: 'Other contract' };
 const acknowledgements: Record<string, [string, 'success' | 'warning' | 'info']> = { SIGNED: ['Signed', 'success'], OWNER_TO_SIGN: ['Owner to sign', 'warning'], DRIVER_TO_SIGN: ['Driver to sign', 'info'] };
@@ -89,7 +90,7 @@ export function OwnerPage({ owner, canArchive }: { owner: OwnerDetail; canArchiv
       </div>
       <div className="space-y-6 xl:sticky xl:top-20">
         <Card><CardHeader title="Details" /><CardBody className="space-y-3"><DescriptionList layout="rows" items={[{ label: 'Company', value: owner.name },
-          { label: 'Signs for it', value: owner.signerName ? `${owner.signerName}${owner.signerTitle ? `, ${owner.signerTitle}` : ''}` : null }, { label: 'Email', value: owner.email }, { label: 'Phone', value: owner.phone }]} />
+          { label: 'Signs for it', value: owner.signerName ? `${owner.signerName}${owner.signerTitle ? `, ${owner.signerTitle}` : ''}` : null }, { label: 'Email', value: owner.email }, { label: 'Phone', value: phoneLabel(owner.phone) }]} />
           <p className="text-[13px] leading-5 text-muted-foreground">Truck owners have no workspace sign-in. They sign through a one-time link and talk with Safety in each truck’s Telegram group.</p></CardBody></Card>
       </div>
     </div>

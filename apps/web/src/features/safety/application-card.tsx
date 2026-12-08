@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/status-badge';
 import { useToast } from '@/components/ui/toast';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { licenseTypes, type DriverProfile, type LicenseType } from './types';
+import { phoneLabel } from '@/lib/phone';
 
 // A revealed SSN stays on the page only briefly: it is cleared after a minute, when the tab is hidden and on leaving.
 const SSN_VISIBLE_MS = 60_000;
@@ -88,9 +89,9 @@ export function ApplicationCard({ driver, screener, owns }: { driver: DriverProf
         { label: 'Social Security number', value: application.ssnLast4 ? <span className="flex flex-wrap items-center gap-2"><span className="font-mono">{ssn || `•••-••-${application.ssnLast4}`}</span>
           {ssn ? <Button size="sm" variant="ghost" onClick={hideSsn}><EyeOff aria-hidden="true" className="size-4" />Hide<span className="sr-only"> the full number</span></Button>
             : (screener || owns) && <Button size="sm" variant="ghost" disabled={!!pending} aria-describedby="ssn-recorded" onClick={() => void reveal()}><Eye aria-hidden="true" className="size-4" />{pending === 'ssn' ? 'Loading…' : 'Show'}<span className="sr-only"> the full number</span></Button>}</span> : null },
-        { label: 'Phone', value: fields.phone },
+        { label: 'Phone', value: phoneLabel(fields.phone) },
         { label: 'Home address', value: address.length ? address.join(', ') : null, span: true },
-        { label: 'Emergency contact', value: fields.emergencyName ? `${fields.emergencyName}${fields.emergencyRelationship ? ` (${fields.emergencyRelationship})` : ''}${fields.emergencyPhone ? ` · ${fields.emergencyPhone}` : ''}` : null, span: true },
+        { label: 'Emergency contact', value: fields.emergencyName ? `${fields.emergencyName}${fields.emergencyRelationship ? ` (${fields.emergencyRelationship})` : ''}${fields.emergencyPhone ? ` · ${phoneLabel(fields.emergencyPhone)}` : ''}` : null, span: true },
         { label: 'License number', value: fields.licenseNumber ? <span className="font-mono">{fields.licenseNumber}</span> : null },
         { label: 'License', value: fields.licenseClass ? `${licenseTypes[fields.licenseClass as LicenseType] ?? fields.licenseClass}${fields.licenseState ? ` · ${fields.licenseState}` : ''}` : null },
         { label: 'License expires', value: date(fields.licenseExpiresOn) },

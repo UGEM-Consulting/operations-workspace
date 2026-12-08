@@ -20,6 +20,7 @@ const NAVIGATION: { key: string; href: string; label: string; section: string | 
   { key: 'promotions', href: '/dispatch/promotions', label: 'Promotions', section: 'Dispatch', roles: [ADMIN, DM, GM] },
   { key: 'dispatchdrivers', href: '/dispatch/drivers', label: 'Drivers', section: 'Dispatch', roles: [ADMIN, DM, GM] },
   { key: 'announcements', href: '/dispatch/announcements', label: 'Announcements', section: 'Dispatch', roles: [ADMIN, DM, GM] },
+  { key: 'safetyhome', href: '/safety', label: 'Home', section: null, roles: [SD, SL, SM] },
   { key: 'drivers', href: '/safety/drivers', label: 'Drivers', section: 'Safety', roles: SAFETY },
   { key: 'units', href: '/safety/units', label: 'Units', section: 'Safety', roles: SAFETY },
   { key: 'expiring', href: '/safety/expiring', label: 'Expiring documents', section: 'Safety', roles: SAFETY },
@@ -47,6 +48,6 @@ export function identityFor(role: string | undefined) {
   const chosen = demoRole(role), user = STAFF[chosen.staff];
   const own = NAVIGATION.filter(item => item.roles.includes(chosen.role)).map(({ key, href, label, section }) => ({ key, href, label, section }));
   const navigation = [...own.filter(item => item.section !== 'Account'), ...own.filter(item => item.section === 'Account')];
-  const landingPage = chosen.role === IT ? '/it/tasks' : chosen.role === CLAIMS ? '/insurance/claims' : chosen.role === TL ? '/team' : [SD, SL, SM].includes(chosen.role) ? '/safety/drivers' : '/dashboard';
+  const landingPage = chosen.role === IT ? '/it/tasks' : chosen.role === CLAIMS ? '/insurance/claims' : chosen.role === TL ? '/team' : [SD, SL, SM].includes(chosen.role) ? '/safety' : '/dashboard';
   return { user: { ...user, status: 'ACTIVE', mfaEnabled: true, mfaMethod: 'TOTP' as const }, navigation, viewAccess: [], landingPage };
 }

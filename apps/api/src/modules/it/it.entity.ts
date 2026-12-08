@@ -125,6 +125,8 @@ export class PortalNotification {
  @Column('uuid',{nullable:true}) accountRequestId!:string|null;
  // A load board seat request IT finished or couldn't do (IT_SEAT_DONE, section 48).
  @Column('uuid',{nullable:true}) seatRequestId!:string|null;
+ // A Safety notice about a driver (section 59): DRIVER_APPLICATION_SENT, DRIVER_RENEWAL_SENT, ACKNOWLEDGEMENT_SIGNED, DRIVER_DISPATCH_CHANGED.
+ @Column('uuid',{nullable:true}) driverId!:string|null;
  @Column('varchar') kind!:string;
  @CreateDateColumn({type:'timestamptz'}) createdAt!:Date;
  @Column('timestamptz',{nullable:true}) readAt!:Date|null;

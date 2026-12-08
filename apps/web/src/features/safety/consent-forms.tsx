@@ -71,18 +71,27 @@ export function ConsentForms({ initial }: { initial: ConsentList }) {
       <span>version {version.version}</span>{index === 0 && <Badge label="Current" tone="success" />}
       <span>· {pages(version.pageCount)}{item.letter && version.fields ? ` · fields: ${[...new Set(version.fields.map(field => fieldLabels[field.kind].toLowerCase()))].join(', ') || 'none'}` : ''} · {version.uploader ?? 'A former account'} · <LocalTime iso={version.createdAt} format="date" /></span>
     </p>)}</div>;
-  const consents: Publishing[] = initial.kinds.map(item => ({ ...item, letter: false }));
+  // Forms drivers sign with their application that have no version yet come first, with a warning above (SafetyFormsMissingScreen).
+  // The acknowledgement isn't part of the application, so it never counts as missing here.
+  const missing = (item: { kind: string; versions: ConsentVersion[] }) => !item.versions.length && item.kind !== 'CONTRACTOR_ACKNOWLEDGEMENT';
+  const consents: Publishing[] = initial.kinds.map(item => ({ ...item, letter: false })).sort((a, b) => Number(missing(b)) - Number(missing(a)));
+  const unpublished = consents.filter(missing);
   const letters: Publishing[] = (initial.letters ?? []).map(item => ({ ...item, letter: true, signature: false }));
   return <div className="space-y-6">
     <PageHeader title="Forms and letters" description="Publish the final PDFs your legal or compliance adviser approved. The workspace adds no legal text of its own; it only fills in the driver’s details where you place them." />
     {!initial.storageEnabled && <Alert tone="warning" title="Document storage is not configured"><p>Nothing can be published, and drivers aren’t asked to sign.</p></Alert>}
+    {initial.storageEnabled && unpublished.length > 0 && <Alert tone="warning" title={unpublished.length === 1 ? `A form drivers need isn’t published: ${unpublished[0].label}` : `${unpublished.length} forms drivers need aren’t published`}>
+      <p>{unpublished.length > 1 && <>{unpublished.map(item => item.label).join(', ')}. </>}Until {unpublished.length === 1 ? 'it is' : 'they are'}, drivers aren’t asked to sign {unpublished.length === 1 ? 'it' : 'them'} with their application{unpublished.some(item => item.kind === 'PSP_AUTHORIZATION') ? ', and pulling a PSP report needs a signed paper copy instead' : ''}.</p>
+      {initial.canPublish && <div className="mt-2 flex flex-wrap gap-2">{unpublished.map((item, index) => <Button key={item.kind} size="sm" variant={index === 0 ? 'default' : 'outline'} onClick={() => start(item)}>
+        <Upload aria-hidden="true" className="size-4" />Publish {item.label}</Button>)}</div>}
+    </Alert>}
     <Card>
       <CardHeader title="Consent forms" description="Signed by drivers in their application. Each driver signs those their license calls for. Check that every form names the carrier the driver works under." />
       <ul className="mt-3 divide-y divide-border border-t border-border">{consents.map(item => <li key={item.kind} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 sm:px-5">
         <div className="min-w-0 flex-1 text-sm">
           <p className="font-medium">{item.label}</p>
           <p className="text-[13px] text-muted-foreground">{hints[item.kind]} {item.signature ? 'Typed name and a drawn or typed signature.' : 'Acknowledged as read.'}</p>
-          {item.versions.length ? <div className="mt-1">{versions(item)}</div> : <p className="mt-1 text-[13px] text-muted-foreground">Not published. Drivers aren’t asked to sign it until a version is published.</p>}
+          {item.versions.length ? <div className="mt-1">{versions(item)}</div> : <p className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">{missing(item) && <Badge label="Not published" tone="warning" />}Drivers aren’t asked to sign it until a version is published.</p>}
         </div>
         {publishButton(item)}
       </li>)}</ul>

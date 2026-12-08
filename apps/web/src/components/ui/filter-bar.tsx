@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { queueHref } from '@/lib/navigation';
 import { inputClass } from './field';
 import { TabLinks, type TabItem } from './tabs';
-import { SearchSuggest } from '../search-suggest';
+import { ClearSearch, SearchSuggest } from '../search-suggest';
 
 export interface SortOption { value: string; label: string }
 
@@ -16,11 +16,15 @@ export interface SortOption { value: string; label: string }
  * so the server renders the filtered list and links can be shared. Sort values are "field:direction"; without sortOptions
  * there is no sort menu.
  */
-export function FilterBar({ path, filters, statuses, statusKey = 'status', searchLabel, sortOptions, defaults, wideSearch = false, suggest }: {
+export function FilterBar({ path, filters, statuses, statusKey = 'status', searchLabel, sortOptions, defaults, wideSearch = false, suggest, phoneSelect = false, children }: {
   path: string; filters: Record<string, string>; statuses: (TabItem & { key: string })[]; statusKey?: string; searchLabel: string;
   sortOptions?: SortOption[]; defaults: Record<string, string>;
-  /** A wider search box, for a longer hint such as "Search name, email or phone" (DispatchersFiltersScreen). */
-  wideSearch?: boolean;
+  /** A wider search box, for a longer hint such as "Search name, email or phone" (DispatchersFiltersScreen): true is 288px, 'widest' 352px (section 59). */
+  wideSearch?: boolean | 'widest';
+  /** Below 640px the tabs become one Show select with each count, so none is hidden off the side (sections 57 to 59). */
+  phoneSelect?: boolean;
+  /** More controls after the search box (a select or a box, as on Units). */
+  children?: React.ReactNode;
   /** Matches as you type (section 35); Enter still filters the list. */
   suggest?: 'dispatchers';
 }) {
@@ -29,17 +33,27 @@ export function FilterBar({ path, filters, statuses, statusKey = 'status', searc
   // Back/forward (or Clear) changes the search in the URL: show it. Typing alone never changes the URL, so it is kept.
   const [urlSearch, setUrlSearch] = useState(filters.search ?? '');
   if (urlSearch !== (filters.search ?? '')) { setUrlSearch(filters.search ?? ''); setQuery(filters.search ?? ''); }
+  // The × empties the box and, when the list is filtered by that search, shows the list without it (tab and filters kept).
+  const clearSearch = () => { setQuery(''); if (filters.search) router.push(queueHref(path, filters, { search: '' })); };
+  // Clear undoes the search and the sort only: the tab and any other filters stay, each with its own way to remove it.
+  const cleared = { search: '', ...('sort' in defaults ? { sort: defaults.sort } : {}), ...('direction' in defaults ? { direction: defaults.direction } : {}) };
   const sortValue = `${filters.sort}:${filters.direction}`;
-  const filtered = (filters.search ?? '') !== '' || filters[statusKey] !== defaults[statusKey] || filters.sort !== defaults.sort || filters.direction !== defaults.direction;
+  // Clear undoes a search or a sort. The tab is where you are, not a filter: it stays, and a tab alone never shows Clear.
+  const filtered = (filters.search ?? '') !== '' || filters.sort !== defaults.sort || filters.direction !== defaults.direction;
   // Tabs and controls share a row only on very wide screens; otherwise the controls sit below the tabs, which scroll sideways if needed.
   return <div className="flex flex-col gap-3 px-4 pb-3 pt-4 sm:px-5 2xl:flex-row 2xl:items-center 2xl:justify-between">
-    <TabLinks className="min-w-0 self-start" variant="segmented" label="Status" value={filters[statusKey]} items={statuses.map(status => ({ ...status, href: queueHref(path, filters, { [statusKey]: status.key }) }))} />
+    {phoneSelect && <label className="grid gap-1.5 text-sm font-medium sm:hidden">Show
+      <select value={filters[statusKey]} className={cn(inputClass, 'mt-0 w-full')} onChange={event => router.push(queueHref(path, filters, { [statusKey]: event.target.value }))}>
+        {statuses.map(status => <option key={status.key} value={status.key}>{status.label}{status.count !== undefined ? ` (${status.count})` : ''}</option>)}
+      </select></label>}
+    <TabLinks className={cn('min-w-0 self-start', phoneSelect && 'max-sm:hidden')} variant="segmented" label="Status" value={filters[statusKey]} items={statuses.map(status => ({ ...status, href: queueHref(path, filters, { [statusKey]: status.key }) }))} />
     <div className="flex flex-wrap items-center gap-2 2xl:shrink-0 2xl:flex-nowrap">
-      {suggest ? <SearchSuggest source={suggest} label={searchLabel} value={query} onChange={setQuery} className={cn('min-w-0 basis-full sm:basis-auto sm:flex-none', wideSearch ? 'sm:w-72' : 'sm:w-56')}
+      {suggest ? <SearchSuggest source={suggest} label={searchLabel} value={query} onChange={setQuery} onClear={clearSearch} className={cn('min-w-0 basis-full sm:basis-auto sm:flex-none', wideSearch === 'widest' ? 'sm:w-[22rem]' : wideSearch ? 'sm:w-72' : 'sm:w-56')}
         onSubmit={search => router.push(queueHref(path, filters, { search }))} filterHref={changes => queueHref(path, filters, changes)} />
-      : <form role="search" className={cn('relative min-w-0 basis-full sm:basis-auto sm:flex-none', wideSearch ? 'sm:w-72' : 'sm:w-56')} onSubmit={event => { event.preventDefault(); router.push(queueHref(path, filters, { search: query.trim() })); }}>
+      : <form role="search" className={cn('relative min-w-0 basis-full sm:basis-auto sm:flex-none', wideSearch === 'widest' ? 'sm:w-[22rem]' : wideSearch ? 'sm:w-72' : 'sm:w-56')} onSubmit={event => { event.preventDefault(); router.push(queueHref(path, filters, { search: query.trim() })); }}>
         <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input type="search" aria-label={searchLabel} placeholder={searchLabel} value={query} maxLength={100} onChange={event => setQuery(event.target.value)} className={cn(inputClass, 'mt-0 w-full pl-8 [&::-webkit-search-cancel-button]:appearance-none')} />
+        <input type="search" aria-label={searchLabel} placeholder={searchLabel} value={query} maxLength={100} onChange={event => setQuery(event.target.value)} className={cn(inputClass, 'mt-0 w-full pl-8', query && 'pr-9')} />
+        {query && <ClearSearch onClear={clearSearch} />}
       </form>}
       {sortOptions && <><label className="sr-only" htmlFor="queue-sort">Sort</label>
       <div className="relative flex items-center"><select id="queue-sort" value={sortOptions.some(option => option.value === sortValue) ? sortValue : ''} className={cn(inputClass, 'mt-0 w-auto cursor-pointer appearance-none pr-9')}
@@ -47,7 +61,8 @@ export function FilterBar({ path, filters, statuses, statusKey = 'status', searc
         {!sortOptions.some(option => option.value === sortValue) && <option value="" disabled>Custom order</option>}
         {sortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select><ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2.5 size-4 text-muted-foreground" /></div></>}
-      {filtered && <Link href={queueHref(path, filters, { ...defaults, search: '' })} onClick={() => setQuery('')} className="inline-flex min-h-(--control) items-center gap-1 rounded-sm px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"><X aria-hidden="true" className="size-4" />Clear</Link>}
+      {children}
+      {filtered && <Link href={queueHref(path, filters, cleared)} onClick={() => setQuery('')} className="inline-flex min-h-(--control) items-center gap-1 rounded-sm px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"><X aria-hidden="true" className="size-4" />Clear</Link>}
     </div>
   </div>;
 }

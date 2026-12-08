@@ -1,10 +1,11 @@
 import { alertTargets, queueGroupAlert } from '../updates/groups';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import type { User } from '../users/user.entity';
 import { driverEvent, lockOpenDriver, ownsDriver, SCREENERS, writeDriver } from './driver-records';
 import { NoSsn } from './pii';
+import { notifySafety } from './notices';
 import { usDay } from './screening-rules';
 import { PERMITS_FOR, type UnitKind } from './units.dto';
 import { personName } from './sql';
@@ -23,7 +24,11 @@ export class ReadyUnitDto {
  @IsInt() @Min(1) version!: number;
  @IsUUID() unitId!: string;
 }
-export class GroupDoneDto { @IsInt() @Min(1) version!: number; }
+export class GroupDoneDto {
+ @IsInt() @Min(1) version!: number;
+ /** Section 59: the other open changes the same card covers, marked done together (one card, one button). */
+ @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) also?: string[];
+}
 
 type Step = { key: ReadyStep; status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'NOT_NEEDED'; note?: string | null; updatedAt?: Date | null; updatedBy?: string | null; detail?: Record<string, unknown> };
 interface Inputs {
@@ -95,12 +100,18 @@ export async function readySummaries(em: EntityManager, driverIds: string[]) {
  * Called in the transaction that makes the change.
  */
 export async function askGroupChange(em: EntityManager, driverId: string, change: { reason: 'DISPATCHER_CHANGED' | 'TRUCK_CHANGED' | 'DRIVER_LEFT'; unitId: string | null;
- removeMemberId?: string | null; addMemberId?: string | null; newUnitId?: string | null }) {
+ removeMemberId?: string | null; addMemberId?: string | null; newUnitId?: string | null;
+ // The dispatcher when this was asked for, and whether the driver was left with no truck (section 59's group card).
+ memberId?: string | null; noTruck?: boolean },
+ options: { actorId?: string | null; notify?: boolean } = {}) {
  const [made] = await em.query(`SELECT 1 FROM driver_road_ready_steps WHERE "driverId" = $1 AND key = 'TELEGRAM_GROUP' AND status = 'COMPLETED'`, [driverId]) as unknown[];
  if (!made) return;
- await em.query(`INSERT INTO telegram_group_changes ("driverId", "unitId", reason, "removeMemberId", "addMemberId", "newUnitId") VALUES ($1, $2, $3, $4, $5, $6)`,
-  [driverId, change.unitId, change.reason, change.removeMemberId ?? null, change.addMemberId ?? null, change.newUnitId ?? null]);
+ await em.query(`INSERT INTO telegram_group_changes ("driverId", "unitId", reason, "removeMemberId", "addMemberId", "newUnitId", "memberId", "noTruck") VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+  [driverId, change.unitId, change.reason, change.removeMemberId ?? null, change.addMemberId ?? null, change.newUnitId ?? null, change.memberId ?? null, change.noTruck ?? false]);
  await askGroupChangeAlert(em, driverId);
+ // Safety's bell (section 59): Dispatch changed their dispatcher or truck, or the driver left (not to whoever marked them as
+ // left). A leave cover's moves (notify false) ask for the group change without a notice: Dispatch didn't make them.
+ if (options.notify !== false) await notifySafety(em, driverId, change.reason === 'DRIVER_LEFT' ? 'DRIVER_LEFT_GROUP' : 'DRIVER_DISPATCH_CHANGED', options.actorId ?? null);
 }
 /**
  * The alert for it (section 34): to the driver's Safety Manager (every Safety Director when they have none) and/or Safety's
@@ -140,9 +151,11 @@ export class RoadReadyService {
   if (!input) return null;
   const list = steps(input, usDay('latest'));
   const changes = await this.db.query(`SELECT g.id, g.reason, t.unit, n.unit AS "newUnit", g."createdAt", g."doneAt", ${personName('u')} AS "doneBy",
-    ${personName('rm')} AS remove, ${personName('am')} AS add
+    ${personName('rm')} AS remove, ${personName('am')} AS add, ${personName('dm')} AS dispatcher, g."noTruck"
    FROM telegram_group_changes g LEFT JOIN driver_trucks t ON t.id = g."unitId" LEFT JOIN driver_trucks n ON n.id = g."newUnitId" LEFT JOIN users u ON u.id = g."doneBy"
-   LEFT JOIN dispatch_members rm ON rm.id = g."removeMemberId" LEFT JOIN dispatch_members am ON am.id = g."addMemberId" WHERE g."driverId" = $1 ORDER BY g."createdAt" DESC`, [driverId]);
+   LEFT JOIN dispatch_members rm ON rm.id = g."removeMemberId" LEFT JOIN dispatch_members am ON am.id = g."addMemberId" LEFT JOIN dispatch_members dm ON dm.id = g."memberId" WHERE g."driverId" = $1 ORDER BY g."createdAt" DESC`, [driverId]);
+  // Their dispatcher now: the group card's starting point for changes recorded before memberId was kept.
+  const [current] = await this.db.query(`SELECT ${personName('m')} AS name FROM driver_assignments a JOIN dispatch_members m ON m.id = a."memberId" WHERE a."driverId" = $1 AND a."endedAt" IS NULL`, [driverId]) as { name: string | null }[];
   // Someone else in the same truck now (team drivers share one group).
   const sharing = input.unit ? await this.db.query(`SELECT d."firstName" || ' ' || d."lastName" AS name FROM driver_assignments a JOIN drivers d ON d.id = a."driverId"
    WHERE a."unitId" = $1 AND a."endedAt" IS NULL AND a."driverId" <> $2 AND d.status = 'CLEARED'`, [input.unit.id, driverId]) as { name: string }[] : [];
@@ -150,7 +163,7 @@ export class RoadReadyService {
   const choices = input.unit?.fromDispatch ? [] : await this.db.query(`SELECT t.id, t.unit AS number, t.kind, coalesce(o.name, od."firstName" || ' ' || od."lastName") AS owner FROM driver_trucks t
    LEFT JOIN truck_owners o ON o.id = t."ownerId" LEFT JOIN drivers od ON od.id = t."driverId" JOIN drivers d ON d.id = $1
    WHERE t."archivedAt" IS NULL AND t."outOfServiceAt" IS NULL AND t.kind <> 'TRAILER' AND (CASE WHEN d."driverType" = 'OWNER_OPERATOR' THEN t."driverId" = d.id ELSE t."driverId" IS NULL END) ORDER BY lower(t.unit) LIMIT 3000`, [driverId]);
-  return { steps: list, done: list.filter(done).length, total: list.length, ready: list.every(done), unit: input.unit, groupChanges: changes, sharing: sharing.map(row => row.name), choices };
+  return { steps: list, done: list.filter(done).length, total: list.length, ready: list.every(done), unit: input.unit, groupChanges: changes, sharing: sharing.map(row => row.name), choices, dispatcher: current?.name ?? null };
  }
 
  async record(user: User, driverId: string, key: string, dto: ReadyStepDto) {
@@ -188,12 +201,13 @@ export class RoadReadyService {
  async groupDone(user: User, driverId: string, changeId: string, dto: GroupDoneDto) {
   return writeDriver(this.db, async em => {
    const driver = await this.lock(em, user, driverId, dto.version, true);
-   const [change] = await em.query(`SELECT "doneAt" FROM telegram_group_changes WHERE id = $1 AND "driverId" = $2 FOR UPDATE`, [changeId, driverId]) as { doneAt: Date | null }[];
-   if (!change) throw new NotFoundException('This group change no longer exists.');
-   if (change.doneAt) throw new ConflictException('Someone already marked this group updated.');
-   await em.query(`UPDATE telegram_group_changes SET "doneAt" = now(), "doneBy" = $2 WHERE id = $1`, [changeId, user.id]);
+   const ids = [...new Set([changeId, ...(dto.also ?? [])])];
+   const changes = await em.query(`SELECT id, "doneAt" FROM telegram_group_changes WHERE id = ANY($1::uuid[]) AND "driverId" = $2 ORDER BY id FOR UPDATE`, [ids, driverId]) as { id: string; doneAt: Date | null }[];
+   if (changes.length !== ids.length) throw new NotFoundException('This group change no longer exists.');
+   if (changes.some(change => change.doneAt)) throw new ConflictException('Someone already marked this group updated.');
+   await em.query(`UPDATE telegram_group_changes SET "doneAt" = now(), "doneBy" = $2 WHERE id = ANY($1::uuid[])`, [ids, user.id]);
    await em.query(`UPDATE drivers SET version = version + 1 WHERE id = $1`, [driverId]);
-   await driverEvent(em, user.id, driverId, 'GROUP_UPDATED', {});
+   await driverEvent(em, user.id, driverId, 'GROUP_UPDATED', ids.length > 1 ? { changes: ids.length } : {});
    return { id: driverId, version: driver.version + 1 };
   });
  }
