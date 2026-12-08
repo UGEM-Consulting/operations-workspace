@@ -142,12 +142,14 @@ export class ClaimBot {
   if (!reserved) return;
   try {
    const sent = await this.telegram.send(report.chat, { ...message, threadId: options.threadId, replyTo: options.replyTo });
-   await this.db.query(`UPDATE claim_reports SET "botMessageId" = $2, "botSendFailedAt" = NULL WHERE id = $1 AND "botMessageId" < 0`, [reportId, sent.message_id ?? 0]);
+   await this.db.query(`UPDATE claim_reports SET "botMessageId" = $2, "botSendFailedAt" = NULL, "botRetryAt" = NULL WHERE id = $1 AND "botMessageId" < 0`, [reportId, sent.message_id ?? 0]);
    // Changed meanwhile (a tap can't come before the message exists, but the manager may have opened it): bring it up to date.
    if (sent.message_id) await this.showReport(reportId, { editOnly: true });
   } catch (error) {
    const retry = error instanceof TelegramError && (error.code === 'RATE_LIMITED' || error.code === 'SERVER');
-   await this.db.query(`UPDATE claim_reports SET "botMessageId" = $2, "botSendFailedAt" = CASE WHEN $3::boolean THEN now() ELSE NULL END WHERE id = $1 AND "botMessageId" < 0`, [reportId, retry ? null : 0, retry]);
+   const wait = Math.max(60, Math.min(error instanceof TelegramError ? error.retryAfter ?? 0 : 0, 3600));
+   await this.db.query(`UPDATE claim_reports SET "botMessageId" = $2, "botSendFailedAt" = CASE WHEN $3::boolean THEN COALESCE("botSendFailedAt", now()) END,
+    "botRetryAt" = CASE WHEN $3::boolean THEN now() + make_interval(secs => $4) END WHERE id = $1 AND "botMessageId" < 0`, [reportId, retry ? null : 0, retry, wait]);
    throw error;
   }
  }
@@ -261,11 +263,11 @@ export class ClaimBot {
   // Waiting reports of the last hour (not possible claims) with no message of the bot's, a minute after they were saved (so the
   // first send isn't raced), as a reply to the message that started them. Reports from before section 53 are older than that.
   // Only a report whose send failed without posting anything (botSendFailedAt: a rate limit or Telegram's server error; a refusal
-  // or a lost answer is 0, never sent again), 30 seconds to an hour after that failure, in groups still on for claims that the bot
-  // is in, replying where the first try did and in its topic.
+  // or a lost answer is 0, never sent again), within an hour of the first failure and from botRetryAt (a minute after each failed
+  // try, or what Telegram asked for), in groups still on for claims that the bot is in, replying where the first try did, in its topic.
   const unsent: { id: string; replyTo: string | null; threadId: string | null }[] = await this.db.query(`SELECT r.id, r."botThreadId" AS "threadId", r."botReplyTo" AS "replyTo"
    FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" WHERE g.enabled AND g."leftAt" IS NULL AND r.status = 'WAITING' AND NOT r.possible
-   AND r."botMessageId" IS NULL AND r."botSendFailedAt" BETWEEN now() - interval '1 hour' AND now() - interval '30 seconds' ORDER BY r."botSendFailedAt" LIMIT 10`);
+   AND r."botMessageId" IS NULL AND r."botSendFailedAt" > now() - interval '1 hour' AND r."botRetryAt" <= now() ORDER BY r."botRetryAt" LIMIT 10`);
   for (const row of unsent) await this.showReport(row.id, { replyTo: row.replyTo ? Number(row.replyTo) : undefined, threadId: row.threadId ? Number(row.threadId) : undefined }).catch(error => this.failed(error));
  }
 }

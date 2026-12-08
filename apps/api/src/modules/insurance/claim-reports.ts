@@ -397,8 +397,12 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
     const reason = tooLarge ? 'TOO_LARGE' : permanent ? 'NOT_VIDEO' : error && typeof error === 'object' && FROM_TELEGRAM.has(error) ? 'TELEGRAM' : 'STORAGE';
     // Given up: no more runs (fetchTries), and one Telegram never sent is FAILED on the report too. A video kept on the report
     // that couldn't be copied (storage) stays there, playable.
-    await this.db.query(`UPDATE claim_report_photos SET "fetchTries" = $2${tries >= VIDEO_TRIES && (reason === 'TELEGRAM' || reason === 'NOT_VIDEO') ? `, "notKept" = 'FAILED'` : ''} WHERE id = $1 AND ("notKept" IS NULL OR "notKept" IN ('TOO_LARGE', 'FAILED'))`, [row.id, tries]).catch(() => undefined);
-    if (tries >= VIDEO_TRIES) await claimEvent(this.db.manager, by, row.claimId, 'REPORT_VIDEO', null, { report: label, kept: false, tooLarge, reason }).catch(() => undefined);
+    // The mark and the note together, and only by the run that took the row from below its last try: never noted twice.
+    await this.db.transaction(async em => {
+     const [marked] = await updatedRows(em, `UPDATE claim_report_photos SET "fetchTries" = $2${tries >= VIDEO_TRIES && (reason === 'TELEGRAM' || reason === 'NOT_VIDEO') ? `, "notKept" = 'FAILED'` : ''}
+      WHERE id = $1 AND "fetchTries" < ${VIDEO_TRIES} AND ("notKept" IS NULL OR "notKept" IN ('TOO_LARGE', 'FAILED')) RETURNING id`, [row.id, tries]);
+     if (marked && tries >= VIDEO_TRIES) await claimEvent(em, by, row.claimId, 'REPORT_VIDEO', null, { report: label, kept: false, tooLarge, reason });
+    }).catch(() => undefined);
    }
   }
  }

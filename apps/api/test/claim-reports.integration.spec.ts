@@ -993,10 +993,27 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     sendRefused.clear();
     const [refused] = await db.query(`SELECT id, "botMessageId" FROM claim_reports ORDER BY number DESC LIMIT 1`);
     expect(refused.botMessageId).toBe('0');
-    await db.query(`UPDATE claim_reports SET "botSendFailedAt" = now() - interval '2 minutes' WHERE id = ANY($1) AND "botSendFailedAt" IS NOT NULL`, [[lost.id, refused.id]]);
+    expect((await db.query(`SELECT "botRetryAt" > now() + interval '50 seconds' AS later FROM claim_reports WHERE id = $1`, [lost.id]))[0].later).toBe(true);
+    await db.query(`UPDATE claim_reports SET "botRetryAt" = now() - interval '1 second' WHERE id = ANY($1) AND "botSendFailedAt" IS NOT NULL`, [[lost.id, refused.id]]);
     await read();
     expect(Number((await db.query(`SELECT "botMessageId" FROM claim_reports WHERE id = $1`, [lost.id]))[0].botMessageId)).toBeGreaterThan(0);
     expect((await db.query(`SELECT "botMessageId" FROM claim_reports WHERE id = $1`, [refused.id]))[0].botMessageId).toBe('0');
+  });
+
+  it('keeps a message in one live report: a /claim reply says where it is, and one said not a claim can be reported again', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    const shot = post(driverGroup, { photo: photo('one1'), caption: '/claim cracked panel (fictional)' }); await read();
+    const [first] = await db.query(`SELECT id, number, version FROM claim_reports`);
+    sent.length = 0;
+    post(driverGroup, { text: '/claim', reply_to_message: shot }, riley); await read();
+    expect(sent.map(message => message.text)).toEqual([`That message is already in R-${String(first.number).padStart(4, '0')}. To add to it, reply to the bot’s message for R-${String(first.number).padStart(4, '0')}.`]);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports`))[0].n).toBe(1);
+    // Marked not a claim: a #claim reply to that photo later takes it into the new report.
+    await agent.post(`/api/claim-reports/${first.id}/not-a-claim`).set(headers).send({ version: first.version, reason: 'Old damage (fictional)' }).expect(200);
+    post(driverGroup, { text: '#claim it got worse', reply_to_message: shot }, riley); await read();
+    const [second] = await db.query(`SELECT id FROM claim_reports WHERE id <> $1`, [first.id]);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_photos WHERE "reportId" = $1`, [second.id]))[0].n).toBe(1);
   });
 
   it('turns a keyword message #claim replies to into the report too', async () => {

@@ -142,7 +142,7 @@ async function moveChat(q: Q, from: string, to: string) {
  * a word and forget what they held, and the how-to is posted again in the new group.
  */
 async function forgetMessages(q: Q, chatId: string) {
- await q.query(`UPDATE claim_reports SET "botMessageId" = 0, "botReplyTo" = NULL, "botSendFailedAt" = NULL, "kindClosedAt" = COALESCE("kindClosedAt", now()) WHERE "chatId" = $1 AND "botMessageId" IS DISTINCT FROM 0`, [chatId]);
+ await q.query(`UPDATE claim_reports SET "botMessageId" = 0, "botReplyTo" = NULL, "botSendFailedAt" = NULL, "botRetryAt" = NULL, "kindClosedAt" = COALESCE("kindClosedAt", now()) WHERE "chatId" = $1 AND "botMessageId" IS DISTINCT FROM 0 AND NOT (possible AND "botMessageId" IS NULL)`, [chatId]);
  await q.query(`UPDATE claim_questions SET answer = COALESCE(answer, 'EXPIRED'), "answeredAt" = COALESCE("answeredAt", now()), held = NULL, "botMessageId" = NULL WHERE "chatId" = $1`, [chatId]);
  await q.query(`UPDATE claim_chats SET "pinMessageId" = NULL, "pinState" = NULL, "pinFailedAt" = NULL WHERE id = $1`, [chatId]);
 }
@@ -232,8 +232,9 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
   const [report]: { id: string; status: string }[] = await em.query(`SELECT id, status FROM claim_reports WHERE number = $1 AND "chatId" = $2 AND NOT possible FOR UPDATE`, [reference, chat.id]);
   if (!report || report.status !== 'WAITING') return reply(`${reportNumber(reference)} isn’t open any more. Reply /claim to start a new report.`);
   const source = command && message.reply_to_message ? message.reply_to_message : command ? { ...message, text: command.rest, caption: undefined } : message;
-  await addMessage(em, report.id, { ...source, chat: message.chat }, null, message.from?.id);
-  if (!command && repliedMessage(message) && !await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id)) await addMessage(em, report.id, { ...message.reply_to_message!, chat: message.chat }, null, message.from?.id);
+  // /claim R-… replied to a message that's in another live report keeps it there (only their own words join this one).
+  if (!(command && repliedMessage(message) && await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id) !== null)) await addMessage(em, report.id, { ...source, chat: message.chat }, null, message.from?.id);
+  if (!command && repliedMessage(message) && await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id) === null) await addMessage(em, report.id, { ...message.reply_to_message!, chat: message.chat }, null, message.from?.id);
   if (command && message.reply_to_message) await addOwnPart(em, report.id, message, command.rest);
   return { work: await added(em, settings, report.id, reference, message.message_id), alertReportId: null };
  }
@@ -258,6 +259,10 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
    return withPin({ work: [{ kind: 'report', reportId: possible.id, ...(helper(settings) ? { replyTo: message.message_id } : {}) }], alertReportId: possible.id });
   }
  }
+ if (command && repliedMessage(message)) {
+  const already = await onOtherReport(em, chat.id, message.reply_to_message!.message_id, null);
+  if (already !== null) return reply(`That message is already in ${reportNumber(already)}. To add to it, reply to the bot’s message for ${reportNumber(already)}.`, message.message_id);
+ }
  if (command) {
   const source = message.reply_to_message ? { ...message.reply_to_message, chat: message.chat } : { ...message, text: command.rest, caption: undefined };
   if (!message.reply_to_message && !command.rest && !hasFile(message)) return reply('Add what happened after /claim, send it with a photo, or reply /claim to the message with the details.');
@@ -268,7 +273,7 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
  if (tagged) {
   const report = await newReport(em, chat, message, 'HASHTAG', false);
   // #claim as a reply to someone's photo or message keeps that one too.
-  if (repliedMessage(message) && !await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id)) await addMessage(em, report.id, { ...message.reply_to_message!, chat: message.chat }, null, message.from?.id);
+  if (repliedMessage(message) && await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id) === null) await addMessage(em, report.id, { ...message.reply_to_message!, chat: message.chat }, null, message.from?.id);
   return withPin({ work: [{ kind: 'report', reportId: report.id, ...(helper(settings) ? { replyTo: message.message_id } : {}) }], alertReportId: report.id });
  }
  // A keyword: kept as a possible claim. Section 50 says nothing in the group; section 53 asks once, at most every 10 minutes per group.
@@ -283,11 +288,14 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
  return withPin({ work: [{ kind: 'question', questionId: question.id }], alertReportId: null });
 }
 
-/** Whether a group message is already on another report of this group (a photo belongs to one report, so one claim). */
-async function onOtherReport(q: Q, chatId: string, messageId: number | undefined, reportId: string) {
- const [found]: { id: string }[] = await q.query(`SELECT m.id FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId" WHERE r."chatId" = $1 AND m."telegramMessageId" = $2 AND r.id <> $3 LIMIT 1`,
-  [chatId, messageId ?? 0, reportId]);
- return !!found;
+/**
+ * The live report of this group a message is already on, if any: open, or taken into a claim (a photo belongs to one report, so
+ * one claim). One on a report marked not a claim is free to be reported again.
+ */
+async function onOtherReport(q: Q, chatId: string, messageId: number | undefined, reportId: string | null): Promise<number | null> {
+ const [found]: { number: number }[] = await q.query(`SELECT r.number FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId" WHERE r."chatId" = $1 AND m."telegramMessageId" = $2
+  AND r.id IS DISTINCT FROM $3::uuid AND r.status IN ('WAITING','CLAIMED','ADDED') AND NOT r.possible LIMIT 1`, [chatId, messageId ?? 0, reportId]);
+ return found?.number ?? null;
 }
 /** A real reply to someone's message (not a topic's first message, which Telegram puts on every message in a topic, nor the bot's). */
 const repliedMessage = (message: TelegramMessage) => !!message.reply_to_message && !message.reply_to_message.from?.is_bot;
