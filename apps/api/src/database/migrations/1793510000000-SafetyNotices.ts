@@ -1,0 +1,28 @@
+import { MigrationInterface, QueryRunner } from 'typeorm';
+// Section 59 (approved Dec 8, 2026): Safety roles get the bell. portal_notifications."driverId" names the driver a Safety notice
+// is about, for four kinds: DRIVER_APPLICATION_SENT (to the driver's Safety lead), DRIVER_RENEWAL_SENT (a renewal scan to check),
+// ACKNOWLEDGEMENT_SIGNED (the driver or the truck owner signed) and DRIVER_DISPATCH_CHANGED (Dispatch changed their dispatcher or
+// truck: the truck's Telegram group needs updating); the last three to the driver's Safety Manager, else every Safety Director.
+// The notice holds the kind and the driver only. Additive: an older API never reads these rows (its list joins only IT records).
+// Its rollback refuses while any Safety notice exists.
+const PORTAL_KINDS = `'IT_ONBOARDING_COMPLETED','IT_REMOVAL_COMPLETED','IT_SUSPEND_COMPLETED','IT_RESTORE_COMPLETED','IT_ACCOUNT_COMPLETED','IT_SEAT_DONE'`;
+const SAFETY_KINDS = `'DRIVER_APPLICATION_SENT','DRIVER_RENEWAL_SENT','ACKNOWLEDGEMENT_SIGNED','DRIVER_DISPATCH_CHANGED'`;
+export class SafetyNotices1793510000000 implements MigrationInterface {
+ name = 'SafetyNotices1793510000000';
+
+ async up(q: QueryRunner): Promise<void> {
+  await q.query(`ALTER TABLE portal_notifications ADD COLUMN "driverId" uuid NULL REFERENCES drivers(id) ON DELETE CASCADE,
+   DROP CONSTRAINT portal_notifications_subject_check, ADD CONSTRAINT portal_notifications_subject_check CHECK (num_nonnulls("requestId", "removalId", "leaveRequestId", "accountRequestId", "seatRequestId", "driverId") = 1),
+   DROP CONSTRAINT portal_notifications_kind_check, ADD CONSTRAINT portal_notifications_kind_check CHECK (kind IN (${PORTAL_KINDS},${SAFETY_KINDS}))`);
+  await q.query(`CREATE INDEX "IDX_portal_notifications_driver" ON portal_notifications ("driverId") WHERE "driverId" IS NOT NULL`);
+ }
+
+ async down(q: QueryRunner): Promise<void> {
+  const [row] = await q.query(`SELECT EXISTS(SELECT 1 FROM portal_notifications WHERE "driverId" IS NOT NULL) AS found`) as { found: boolean }[];
+  if (row.found) throw new Error('Refusing to roll back: Safety notices exist.');
+  await q.query(`DROP INDEX "IDX_portal_notifications_driver"`);
+  await q.query(`ALTER TABLE portal_notifications DROP CONSTRAINT portal_notifications_kind_check, DROP CONSTRAINT portal_notifications_subject_check, DROP COLUMN "driverId",
+   ADD CONSTRAINT portal_notifications_subject_check CHECK (num_nonnulls("requestId", "removalId", "leaveRequestId", "accountRequestId", "seatRequestId") = 1),
+   ADD CONSTRAINT portal_notifications_kind_check CHECK (kind IN (${PORTAL_KINDS}))`);
+ }
+}

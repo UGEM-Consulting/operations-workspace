@@ -24,7 +24,7 @@ const SAFETY = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEA
 const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['auth/me', null, ({ role }) => identityFor(role)],
   ['workspace/counts', null, ({ role, userId }) => workspaceCounts(role, userId)],
-  ['notifications', MANAGERS, () => notifications()],
+  ['notifications', [...MANAGERS, 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'], ({ role }) => notifications(role)],
   ['search', null, ({ query, role, userId }) => search(query.get('q') ?? '', role, userId)],
   ['staff/signature', MANAGERS, () => ({ saved: null })],
   // Account security: an authenticator app with most recovery codes left, and Telegram alerts connected.

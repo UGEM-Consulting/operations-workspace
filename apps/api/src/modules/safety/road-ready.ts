@@ -1,10 +1,11 @@
 import { alertTargets, queueGroupAlert } from '../updates/groups';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import type { User } from '../users/user.entity';
 import { driverEvent, lockOpenDriver, ownsDriver, SCREENERS, writeDriver } from './driver-records';
 import { NoSsn } from './pii';
+import { notifySafety } from './notices';
 import { usDay } from './screening-rules';
 import { PERMITS_FOR, type UnitKind } from './units.dto';
 import { personName } from './sql';
@@ -23,7 +24,11 @@ export class ReadyUnitDto {
  @IsInt() @Min(1) version!: number;
  @IsUUID() unitId!: string;
 }
-export class GroupDoneDto { @IsInt() @Min(1) version!: number; }
+export class GroupDoneDto {
+ @IsInt() @Min(1) version!: number;
+ /** Section 59: the other open changes the same card covers, marked done together (one card, one button). */
+ @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true }) also?: string[];
+}
 
 type Step = { key: ReadyStep; status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'NOT_NEEDED'; note?: string | null; updatedAt?: Date | null; updatedBy?: string | null; detail?: Record<string, unknown> };
 interface Inputs {
@@ -81,10 +86,12 @@ async function inputs(em: EntityManager, driverIds: string[]): Promise<Map<strin
 }
 /** For lists (Getting ready, Dispatch): how many steps are done and the next one, for drivers with Ready for the road. */
 export async function readySummaries(em: EntityManager, driverIds: string[]) {
- const today = usDay('latest'), result = new Map<string, { done: number; total: number; next: ReadyStep | null; unit: string | null }>();
+ const today = usDay('latest'), result = new Map<string, { done: number; total: number; next: ReadyStep | null; unit: string | null; groupChanges: number }>();
+ // Open Telegram group changes per driver, for the Safety home's Group changes to do (section 59).
+ const open = new Map((await em.query(`SELECT "driverId", count(*)::int AS n FROM telegram_group_changes WHERE "driverId" = ANY($1::uuid[]) AND "doneAt" IS NULL GROUP BY "driverId"`, [driverIds]) as { driverId: string; n: number }[]).map(row => [row.driverId, row.n]));
  for (const [driverId, input] of await inputs(em, driverIds)) {
   const list = steps(input, today);
-  result.set(driverId, { done: list.filter(done).length, total: list.length, next: list.find(step => !done(step))?.key ?? null, unit: input.unit?.number ?? null });
+  result.set(driverId, { done: list.filter(done).length, total: list.length, next: list.find(step => !done(step))?.key ?? null, unit: input.unit?.number ?? null, groupChanges: open.get(driverId) ?? 0 });
  }
  return result;
 }
@@ -101,6 +108,8 @@ export async function askGroupChange(em: EntityManager, driverId: string, change
  await em.query(`INSERT INTO telegram_group_changes ("driverId", "unitId", reason, "removeMemberId", "addMemberId", "newUnitId") VALUES ($1, $2, $3, $4, $5, $6)`,
   [driverId, change.unitId, change.reason, change.removeMemberId ?? null, change.addMemberId ?? null, change.newUnitId ?? null]);
  await askGroupChangeAlert(em, driverId);
+ // Safety's bell (section 59): Dispatch changed their dispatcher or truck (Safety marks a driver as left itself).
+ if (change.reason !== 'DRIVER_LEFT') await notifySafety(em, driverId, 'DRIVER_DISPATCH_CHANGED');
 }
 /**
  * The alert for it (section 34): to the driver's Safety Manager (every Safety Director when they have none) and/or Safety's
@@ -188,12 +197,13 @@ export class RoadReadyService {
  async groupDone(user: User, driverId: string, changeId: string, dto: GroupDoneDto) {
   return writeDriver(this.db, async em => {
    const driver = await this.lock(em, user, driverId, dto.version, true);
-   const [change] = await em.query(`SELECT "doneAt" FROM telegram_group_changes WHERE id = $1 AND "driverId" = $2 FOR UPDATE`, [changeId, driverId]) as { doneAt: Date | null }[];
-   if (!change) throw new NotFoundException('This group change no longer exists.');
-   if (change.doneAt) throw new ConflictException('Someone already marked this group updated.');
-   await em.query(`UPDATE telegram_group_changes SET "doneAt" = now(), "doneBy" = $2 WHERE id = $1`, [changeId, user.id]);
+   const ids = [...new Set([changeId, ...(dto.also ?? [])])];
+   const changes = await em.query(`SELECT id, "doneAt" FROM telegram_group_changes WHERE id = ANY($1::uuid[]) AND "driverId" = $2 ORDER BY id FOR UPDATE`, [ids, driverId]) as { id: string; doneAt: Date | null }[];
+   if (changes.length !== ids.length) throw new NotFoundException('This group change no longer exists.');
+   if (changes.some(change => change.doneAt)) throw new ConflictException('Someone already marked this group updated.');
+   await em.query(`UPDATE telegram_group_changes SET "doneAt" = now(), "doneBy" = $2 WHERE id = ANY($1::uuid[])`, [ids, user.id]);
    await em.query(`UPDATE drivers SET version = version + 1 WHERE id = $1`, [driverId]);
-   await driverEvent(em, user.id, driverId, 'GROUP_UPDATED', {});
+   await driverEvent(em, user.id, driverId, 'GROUP_UPDATED', ids.length > 1 ? { changes: ids.length } : {});
    return { id: driverId, version: driver.version + 1 };
   });
  }

@@ -126,7 +126,7 @@ export const KNOWN_REFERENCES = new Set([
   'member_company_accounts.memberId', 'member_contacts.memberId', 'member_shared_accounts.memberId', 'member_shared_accounts.ownerMemberId', 'member_detail_corrections.memberId', 'member_leaves.memberId', 'member_load_board_seats.memberId', 'member_load_board_seats.suspendedByLeaveId', 'load_board_seat_requests.memberId', 'member_notices.memberId',
   'member_other_names.memberId', 'member_paper_documents.memberId', 'member_paper_scans.memberId', 'member_photos.memberId', 'member_start_date_changes.memberId', 'member_support_links.supportId',
   'member_support_links.dispatcherId', 'member_returns.memberId', 'member_returns.removalId', 'member_returns.setupRequestId', 'promotion_requests.supportId', 'team_lead_sign_ins.memberId', 'teams.leadMemberId', 'telegram_group_changes.addMemberId', 'telegram_group_changes.removeMemberId',
-  'it_account_activity.requestId', 'it_account_tasks.requestId', 'portal_notifications.accountRequestId', 'it_leave_activity.requestId', 'it_leave_tasks.requestId', 'portal_notifications.leaveRequestId',
+  'it_account_activity.requestId', 'it_account_tasks.requestId', 'portal_notifications.accountRequestId', 'portal_notifications.driverId', 'it_leave_activity.requestId', 'it_leave_tasks.requestId', 'portal_notifications.leaveRequestId',
   'it_onboarding_activity.requestId', 'it_onboarding_tasks.requestId', 'it_removal_requests.setupRequestId', 'portal_notifications.requestId', 'promotion_requests.itRequestId',
   'it_removal_activity.requestId', 'it_removal_tasks.requestId', 'portal_notifications.removalId', 'it_account_requests.accountId', 'driver_leave_covers.leaveId', 'it_leave_requests.leaveId',
   // drivers and their trucks

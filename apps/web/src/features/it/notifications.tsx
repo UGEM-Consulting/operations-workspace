@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { readApi } from '@/features/onboarding/types';
 import { Notifications, notificationView } from './types';
 /** The manager's IT completion updates on the dashboard; the bell's "See all" lands here. */
-export function ManagerNotifications({initial}:{initial:Notifications}){
+export function ManagerNotifications({initial,emptyText='Completion updates from IT appear here.'}:{initial:Notifications;emptyText?:string}){
  const toast=useToast();
  const router=useRouter();
  const [data,setData]=useState(initial),[pending,setPending]=useState<string|null>(null),[server,setServer]=useState(initial),[readAllMissing,setReadAllMissing]=useState(false);
@@ -37,6 +37,6 @@ export function ManagerNotifications({initial}:{initial:Notifications}){
      {!item.readAt&&<button type="button" disabled={!!pending} onClick={()=>void read(item.id)} className="text-primary underline-offset-4 hover:underline disabled:opacity-50">{pending===item.id?'Updating…':'Mark as read'}<span className="sr-only">: {item.displayName??'dispatcher'}</span></button>}</div>
    </div>
    {!item.readAt&&<span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary"><span className="sr-only">Unread</span></span>}
-  </li>)}</ul>:<EmptyState compact icon={Bell} title="You are all caught up" description="Completion updates from IT appear here."/>}
+  </li>)}</ul>:<EmptyState compact icon={Bell} title="You are all caught up" description={emptyText}/>}
  </Card>;
 }

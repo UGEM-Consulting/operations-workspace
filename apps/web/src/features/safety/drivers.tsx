@@ -62,7 +62,7 @@ export function Drivers({ items, filters, people, canAdd, canAddExisting, curren
       action={(canAdd || canAddExisting) && <div className="flex flex-wrap gap-2">{canAddExisting && <Button variant="outline" asChild><Link href="/safety/drivers/existing"><Upload aria-hidden="true" className="size-4" />Add existing drivers</Link></Button>}
         {canAdd && <Button onClick={() => { setAdding(true); setError(''); }}><Plus aria-hidden="true" className="size-4" />Add driver lead</Button>}</div>} />
     <Card>
-      <FilterBar path="/safety/drivers" filters={filters} defaults={DRIVER_DEFAULTS} searchLabel="Search name, phone, email or Safety person" statuses={[
+      <FilterBar path="/safety/drivers" filters={filters} defaults={DRIVER_DEFAULTS} wideSearch="widest" phoneSelect searchLabel="Search name, phone, email or Safety person" statuses={[
         { key: 'OPEN', label: 'Open', count: searched.filter(open).length },
         { key: 'LEAD', label: 'Leads', count: searched.filter(row => row.status === 'LEAD').length },
         { key: 'SCREENING', label: 'Screening', count: searched.filter(row => row.status === 'SCREENING').length },

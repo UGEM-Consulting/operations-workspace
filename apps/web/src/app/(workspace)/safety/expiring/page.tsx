@@ -17,5 +17,5 @@ export default async function ExpiringDocumentsPage({ searchParams }: { searchPa
   const [data, reviews] = await Promise.all([readResponse<ExpiringList>(expiring, 'expiring documents', expiringSchema), readResponse<DueList>(due, 'due reviews', dueReviewsSchema)]);
   const connection = telegram.ok ? staffTelegramSchema.safeParse(await telegram.json().catch(() => null)) : null;
   const reminded = connection?.success && connection.data.alerts.includes('SAFETY_REMINDER') ? { available: connection.data.available, connected: connection.data.connected, email: user.email } : undefined;
-  return <ExpiringDocuments data={data} reviews={reviews} meId={user.id} screener={SCREENER_ROLES.includes(user.role)} filters={filters} telegram={reminded} />;
+  return <ExpiringDocuments data={data} reviews={reviews} meId={user.id} screener={SCREENER_ROLES.includes(user.role)} ownsDrivers={user.role === 'SAFETY_STAFF'} filters={filters} telegram={reminded} />;
 }

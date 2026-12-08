@@ -2,7 +2,7 @@ import { Controller, Get, Module, Req } from '@nestjs/common';
 import { Roles, STAFF } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
 import { ItModule } from '../it/it.module';
-import { ItService } from '../it/it.service';
+import { ItService, NOTICE_ROLES } from '../it/it.service';
 import { OnboardingModule } from '../onboarding/onboarding.module';
 import { ReviewService } from '../onboarding/review.service';
 import { CLAIMS_ROLES, Role } from '../users/user.entity';
@@ -32,7 +32,7 @@ class WorkspaceController {
     const user = req.currentUser;
     const reviewer = [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER].includes(user.role);
     const itStaff = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST, Role.GENERAL_MANAGER].includes(user.role);
-    const [summary, openIt, unread, promotions, drivers] = await Promise.all([reviewer ? this.reviews.summary(user) : null, itStaff ? this.it.openCount(user) : null, reviewer ? this.it.unreadCount(user) : null, reviewer ? this.promotions.pendingCount() : null, this.screening.waitingCount(user)]);
+    const [summary, openIt, unread, promotions, drivers] = await Promise.all([reviewer ? this.reviews.summary(user) : null, itStaff ? this.it.openCount(user) : null, NOTICE_ROLES.includes(user.role) ? this.it.unreadCount(user) : null, reviewer ? this.promotions.pendingCount() : null, this.screening.waitingCount(user)]);
     const navigation: Record<string, number> = {};
     if (summary) navigation.applications = summary.awaitingReview;
     if (openIt !== null) navigation.it = openIt;

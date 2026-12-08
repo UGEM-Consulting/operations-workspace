@@ -12,7 +12,9 @@ export interface DriverRow { id: string; firstName: string; lastName: string; ph
   // Added from a paper file (section 34): what the record still needs. Absent from an older API.
   existing?: ExistingSummary | null;
   // Ready for the road (section 39): steps done and the next one, for a cleared driver who has it.
-  readySummary?: { done: number; total: number; next: string | null; unit: string | null } }
+  readySummary?: { done: number; total: number; next: string | null; unit: string | null;
+    // Open Telegram group changes (section 59); absent from an older API.
+    groupChanges?: number } }
 export interface ExistingSummary { addedAt: string; paperDone: number; paperOpen: number; paperTotal: number; paperOnly: number; toCheck: number; reviewed: boolean; linkSentAt: string | null; catchUpSentAt: string | null }
 /** What an existing driver's record still needs, with the one next step (ExistingDriversMissingScreen). Null when nothing is missing. */
 export function existingMissing(summary: ExistingSummary) {

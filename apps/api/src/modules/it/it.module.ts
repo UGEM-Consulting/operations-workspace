@@ -3,7 +3,7 @@ import { Roles } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
 import { Role } from '../users/user.entity';
 import { ItContactDto, ItQueueDto, ItTasksDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
-import { ItService } from './it.service';
+import { ItService, NOTICE_ROLES } from './it.service';
 import { SignInDto, SignInsService } from './sign-ins';
 import { UpdatesModule } from '../updates/updates.module';
 @Controller('it/onboarding')
@@ -46,7 +46,7 @@ class ItSignInsController {
  @Post(':id') complete(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Body() input:SignInDto){return this.service.complete(req.currentUser,id,input);}
 }
 @Controller('notifications')
-@Roles(Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERAL_MANAGER)
+@Roles(...NOTICE_ROLES)
 class NotificationController {
  constructor(private readonly service:ItService){}
  @Get() list(@Req() req:AuthRequest){return this.service.notifications(req.currentUser);}

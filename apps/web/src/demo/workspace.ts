@@ -25,11 +25,17 @@ export function workspaceCounts(role: string, userId: string) {
   }
   if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER'].includes(role)) Object.assign(navigation, insuranceCounts());
   if (role === 'TEAM_LEAD') navigation.teamdrivers = DRIVERS.filter(driver => !driver.dispatcherId && !driver.onHold).length;
-  return { navigation, unreadNotifications: ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER'].includes(role) ? notifications().unread : null };
+  return { navigation, unreadNotifications: ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'].includes(role) ? notifications(role).unread : null };
 }
 
 /** GET notifications: IT finishing a setup and other portal notices for the manager. */
-export function notifications(): Notifications {
+export function notifications(role = 'SYSTEM_ADMIN'): Notifications {
+  // Safety's bell (section 59): what others did about a driver that Safety waits on.
+  if (['SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'].includes(role)) return { unread: 2, items: [
+    { id: uid(13, 11), kind: 'DRIVER_RENEWAL_SENT', requestId: null, applicationId: null, driverId: uid(6, 9), displayName: 'Noah Bennett', createdAt: at(0, -2), readAt: null },
+    { id: uid(13, 12), kind: 'DRIVER_DISPATCH_CHANGED', requestId: null, applicationId: null, driverId: uid(6, 8), displayName: 'Marta Kowalski', createdAt: at(-1, -1), readAt: null },
+    { id: uid(13, 13), kind: 'ACKNOWLEDGEMENT_SIGNED', requestId: null, applicationId: null, driverId: uid(6, 7), displayName: 'Luis Ferreira', createdAt: at(-3), readAt: at(-2) },
+  ] };
   return { unread: 2, items: [
     { id: uid(13, 1), kind: 'IT_COMPLETED', requestId: uid(14, 1), applicationId: uid(7, 9), memberId: uid(5, 9), displayName: 'Leo Novak', createdAt: at(0, -3), readAt: null },
     { id: uid(13, 2), kind: 'IT_SEAT_DONE', requestId: null, applicationId: null, memberId: uid(5, 1), displayName: 'Sam Rivera', createdAt: at(-1, -2), readAt: null, seat: { status: 'DONE', kind: 'ADD' } },

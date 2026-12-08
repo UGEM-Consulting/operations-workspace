@@ -11,6 +11,7 @@ import { FilterBar } from '@/components/ui/filter-bar';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { queueHref } from '@/lib/navigation';
 import { ExpiringRenewal } from './expiring-renewal';
+import { UnitDateButton } from './unit-date';
 import { reminderOutcome } from './reminder-words';
 import { permitLabels, unitKinds, type PermitKind, type UnitKind } from './units-types';
 import { documentLabels, ownerDocumentLabels, type DocumentKind, type RenewalKind, type RenewalLink, type RenewalScan } from './types';
@@ -29,7 +30,9 @@ export interface ScanToCheck { id: string; kind: RenewalKind; version: number; p
   owner: { id?: string; name: string } | null; replacesExpiresOn: string | null;
   // The document's open renewal link, so Not readable warns that a new link stops it; absent from an older API.
   link?: RenewalLink | null }
-export interface UnitDue { unitId: string; number: string; kind: string; document: string; dueOn: string; expired: boolean; responsibleId: string | null; responsible: string | null; owner: string | null; driverNow: string | null }
+export interface UnitDue { unitId: string; number: string; kind: string; document: string; dueOn: string; expired: boolean; responsibleId: string | null; responsible: string | null; owner: string | null; driverNow: string | null;
+  // The unit's version, for Record new date (section 59); absent from an older API, which then offers Open unit only.
+  version?: number }
 export interface ExpiringList { today: string; warningDays: number; items: ExpiringItem[]; scans?: ScanToCheck[]; units?: { items: UnitDue[]; yearEnd: { on: string; due: number; units: number } } }
 
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
@@ -49,7 +52,7 @@ const inWindow = (due: string, expired: boolean, on: string, soon: string) => !d
  * at the top until someone checks them (ScansToCheckScreen), and an empty My drivers says so about your drivers only
  * (ExpiringMineEmptyScreen). An older API sends no scans.
  */
-export function ExpiringDocuments({ data, reviews, meId, screener, filters, telegram }: { data: ExpiringList; reviews: DueList; meId: string; screener: boolean; filters: Record<string, string>;
+export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers = true, filters, telegram }: { data: ExpiringList; reviews: DueList; meId: string; screener: boolean; ownsDrivers?: boolean; filters: Record<string, string>;
   telegram?: { available: boolean; connected: boolean; email: string } }) {
   const mine = data.items.filter(item => item.owner?.id === meId), soon = addDays(data.today, 30);
   const query = (filters.search ?? '').toLowerCase();
@@ -58,12 +61,13 @@ export function ExpiringDocuments({ data, reviews, meId, screener, filters, tele
   const href = (view: string) => queueHref('/safety/expiring', filters, { view });
   // Each tile filters both lists (drivers' documents and unit dates); the chosen one again shows everything.
   const dueHref = (next: string) => queueHref('/safety/expiring', filters, { due: due === next ? '' : next });
-  const unitItems = data.units?.items ?? [];
-  const counted = (window: string) => data.items.filter(item => inWindow(window, item.expired, item.expiresOn, soon)).length + unitItems.filter(item => inWindow(window, item.expired, item.dueOn, soon)).length;
+  // The search finds units too, by number or who drives it now.
+  const allUnits = data.units?.items ?? [], unitItems = allUnits.filter(item => !query || `${item.number} ${item.driverNow ?? ''}`.toLowerCase().includes(query));
+  const counted = (window: string) => data.items.filter(item => inWindow(window, item.expired, item.expiresOn, soon)).length + allUnits.filter(item => inWindow(window, item.expired, item.dueOn, soon)).length;
   // Everything the sidebar's count adds up, so the two agree: documents, renewal scans whose document isn't listed already,
   // unit dates, yearly reviews, test follow-ups and open incidents.
   const unlistedScans = (data.scans ?? []).filter(scan => !data.items.some(item => item.driverId === scan.driverId && item.kind === scan.kind)).length;
-  const parts: [number, string, string][] = [[data.items.length, 'driver document', 'driver documents'], [unlistedScans, 'renewal scan to check', 'renewal scans to check'], [unitItems.length, 'unit date', 'unit dates'],
+  const parts: [number, string, string][] = [[data.items.length, 'driver document', 'driver documents'], [unlistedScans, 'renewal scan to check', 'renewal scans to check'], [allUnits.length, 'unit date', 'unit dates'],
     [reviews.items.length, 'yearly review', 'yearly reviews'], [reviews.tests?.length ?? 0, 'test follow-up', 'test follow-ups'], [reviews.incidents?.length ?? 0, 'open incident', 'open incidents']];
   const total = parts.reduce((sum, [n]) => sum + n, 0);
   // Safety leads, the Safety manager, administrators and the driver's owner renew (the API decides).
@@ -91,7 +95,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, filters, tele
     return '—';
   };
   return <div className="space-y-6">
-    <PageHeader title="Expiring documents" description={`Licenses, medical cards and work permits that have expired or expire within ${data.warningDays} days, and yearly driver reviews that are due. Reminders go out by themselves; open the driver to act.`} />
+    <PageHeader title="Expiring documents" description={`Drivers’ licenses, medical cards and work permits, and unit registrations, inspections and permits, that have expired or expire within ${data.warningDays} days, with yearly reviews, test follow-ups and open incidents. Reminders go out by themselves.`} />
     {telegram?.available && !telegram.connected && <Alert tone="info" title="Get your reminders on Telegram"
       action={<Button size="sm" asChild><Link href="/account/security"><Send aria-hidden="true" className="size-4" />Connect my Telegram</Link></Button>}>
       <p>Until you connect, reminders about your drivers’ documents go to {telegram.email}.</p></Alert>}
@@ -102,11 +106,13 @@ export function ExpiringDocuments({ data, reviews, meId, screener, filters, tele
       <StatCard label="Expired" value={counted('expired')} detail="Drivers’ documents and unit dates: renew or replace them now" href={dueHref('expired')} current={due === 'expired'} tone="danger" />
       <StatCard label="Within 30 days" value={counted('30')} detail="Contact the driver now" href={dueHref('30')} current={due === '30'} tone="warning" />
       <StatCard label={`Within ${data.warningDays} days`} value={counted('later')} detail="Coming up" href={dueHref('later')} current={due === 'later'} tone="neutral" />
-      <StatCard label="Yours" value={mine.length} detail="Drivers you’re the Safety Manager for" href={href('mine')} tone="info" />
+      {/* The Safety Director and administrators look after no drivers themselves: their fourth tile is what waits on them (section 59). */}
+      {ownsDrivers ? <StatCard label="Yours" value={mine.length} detail="Drivers you’re the Safety Manager for" href={href('mine')} tone="info" />
+        : <StatCard label="Renewal scans to check" value={scans.length} detail="Sent by drivers, waiting for a date" href="#scans" tone="info" />}
     </div>
     <p className="text-sm text-muted-foreground">{total ? <>{total} to act on, as the sidebar counts them: {parts.filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`).join(', ')}.</> : 'Nothing to act on.'}
       {due && <> Showing {due === 'expired' ? 'what has expired' : due === '30' ? 'what is due within 30 days' : `what is due within ${data.warningDays} days`} only. <Link className="underline" href={dueHref(due)}>Show everything</Link></>}</p>
-    {scans.length > 0 && <Card>
+    {scans.length > 0 && <Card id="scans" className="scroll-mt-20">
       <CardHeader title="Renewal scans to check" description="Sent by drivers through a renewal link. Until someone checks it, the earlier document still counts." />
       <Table<ScanToCheck> caption="Renewal scans to check" className="border-t border-border" rows={scans} rowKey={scan => scan.id}
         columns={[
@@ -119,7 +125,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, filters, tele
         ]} />
     </Card>}
     <Card>
-      <FilterBar path="/safety/expiring" filters={filters} defaults={EXPIRING_DEFAULTS} statusKey="view" searchLabel="Search driver" statuses={[{ key: 'mine', label: 'My drivers', count: mine.length }, { key: 'all', label: 'All', count: data.items.length }]} />
+      <FilterBar path="/safety/expiring" filters={filters} defaults={EXPIRING_DEFAULTS} statusKey="view" wideSearch searchLabel="Search driver or unit" statuses={[{ key: 'mine', label: 'My drivers', count: mine.length }, { key: 'all', label: 'All', count: data.items.length }]} />
       <Table<ExpiringItem> caption="Documents that have expired or expire soon" className="border-t border-border" rows={shown} rowKey={item => item.documentId}
         empty={empty}
         columns={[
@@ -140,7 +146,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, filters, tele
     {data.units && data.units.yearEnd.due > 0 && data.today.slice(5) >= '10-01' && <Alert tone="info" title={`Permits for ${Number(data.units.yearEnd.on.slice(0, 4)) + 1}: ${data.units.yearEnd.due} to renew by Dec 31`}
       action={<Button size="sm" variant="outline" asChild><Link href="/safety/expiring/permits">Open year-end permits</Link></Button>}>
       <p>They’re gathered by unit so they don’t fill this page.</p></Alert>}
-    {data.units && <UnitsDue units={due ? { ...data.units, items: unitItems.filter(item => inWindow(due, item.expired, item.dueOn, soon)) } : data.units} today={data.today} meId={meId} />}
+    {data.units && <UnitsDue screener={screener} units={{ ...data.units, items: unitItems.filter(item => inWindow(due, item.expired, item.dueOn, soon)) }} today={data.today} meId={meId} />}
     {/* A tile's filter is about dates, so the reviews, tests and incidents below wait until it's cleared. */}
     {!due && <>
     <Card>
@@ -177,7 +183,7 @@ const unitDocument = (document: string) => document === 'REGISTRATION' ? 'Regist
   : document.startsWith('PERMIT:') ? permitLabels[document.slice(7) as PermitKind] ?? 'Permit' : 'Document';
 
 /** Units with a registration, yearly inspection or permit due (ExpiringUnitsScreen). Reminders go to the unit's responsible Safety Manager. */
-function UnitsDue({ units, today, meId }: { units: NonNullable<ExpiringList['units']>; today: string; meId: string }) {
+function UnitsDue({ units, today, meId, screener }: { units: NonNullable<ExpiringList['units']>; today: string; meId: string; screener: boolean }) {
   const mine = units.items.filter(item => item.responsibleId === meId).length;
   return <Card>
     <CardHeader title="Units" description={`Registrations, yearly inspections and permits that have expired or come due soon.${mine ? ` ${mine} on units you’re responsible for.` : ''}`}
@@ -190,6 +196,10 @@ function UnitsDue({ units, today, meId }: { units: NonNullable<ExpiringList['uni
         { key: 'due', label: 'Due', nowrap: true, cell: item => <>{day(item.dueOn)} <Badge label={item.expired ? 'Expired' : item.dueOn === today ? 'Today' : 'Coming up'} tone={item.expired ? 'danger' : 'warning'} /></> },
         { key: 'driver', label: 'Driver now', hideBelow: 'lg', cell: item => item.driverNow ?? '—' },
         { key: 'responsible', label: 'Responsible', hideBelow: 'md', cell: item => item.responsible ?? '—' },
+        // Record new date for Safety leads, the Safety Director, administrators and the unit's responsible Safety Manager (the API decides).
+        { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: item => <div className="flex flex-wrap justify-end gap-2">
+          {item.version !== undefined && (screener || item.responsibleId === meId) && <UnitDateButton unit={{ unitId: item.unitId, number: item.number, document: item.document, version: item.version }} expired={item.expired} />}
+          <Button size="sm" variant="outline" asChild><Link href={`/safety/units/${item.unitId}`}>Open unit<span className="sr-only"> {item.number}</span></Link></Button></div> },
       ]} />
   </Card>;
 }

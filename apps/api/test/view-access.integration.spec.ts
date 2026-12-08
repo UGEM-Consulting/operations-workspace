@@ -91,7 +91,7 @@ integration('View-only access (disposable PostgreSQL)', () => {
     const me = (await agents.director.get('/api/auth/me').set(headers).expect(200)).body;
     expect(me.navigation.filter((item: { section: string }) => item.section === 'Dispatch · view only').map((item: { href: string }) => item.href))
       .toEqual(['/view/dispatch/teams', '/view/dispatch/dispatchers', '/view/dispatch/drivers']);
-    expect(me.landingPage).toBe('/safety/drivers');
+    expect(me.landingPage).toBe('/safety');
     // Dispatch's own pages and every change stay closed.
     await agents.director.get('/api/dispatch/members').set(headers).expect(403);
     await agents.director.patch(`/api/dispatch/members/${riley}`).set(headers).send({ version: 1 }).expect(403);

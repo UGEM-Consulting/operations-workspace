@@ -38,7 +38,7 @@ function row(driver: Driver): DriverRow {
   return { id: driver.id, firstName: driver.firstName, lastName: driver.lastName, phone: driver.phone, email: driver.email, driverType: driver.driverType, licenseType: driver.licenseType, licenseState: driver.licenseState,
     status: driver.status, version: 4, createdAt: midday(driver.created), closedAt: driver.closed !== undefined ? midday(driver.closed) : null, safetyLead: driver.existing ? null : JESSE, owner: driver.owner ?? null,
     existing: driver.existing ? { addedAt: midday(driver.created), paperDone: 6, paperOpen: 1, paperTotal: 8, paperOnly: 3, toCheck: 1, reviewed: false, linkSentAt: null, catchUpSentAt: at(-6) } : null,
-    readySummary: driver.ready !== undefined ? { done: driver.ready, total: 8, next: driver.ready < 8 ? READY_KEYS[driver.ready] : null, unit: driver.truck ?? 'T-1104' } : undefined };
+    readySummary: driver.ready !== undefined ? { done: driver.ready, total: 8, next: driver.ready < 8 ? READY_KEYS[driver.ready] : null, unit: driver.truck ?? 'T-1104', groupChanges: driver.ready === 8 ? 3 : 0 } : undefined };
 }
 export const driverList = () => ({ items: SAFETY_DRIVERS.map(row) });
 
@@ -60,7 +60,10 @@ export function driverProfile(id: string, role: string, userId: string): DriverP
   const roadReady: RoadReady | null = driver.ready !== undefined ? { steps: READY_KEYS.map((key, index) => ({ key, status: index < driver.ready! ? 'COMPLETED' : index === driver.ready ? 'IN_PROGRESS' : 'PENDING', note: null, updatedAt: index < driver.ready! ? at(-1) : null, updatedBy: index < driver.ready! ? QUINN.name : null })),
     done: driver.ready, total: 8, ready: driver.ready === 8, unit: { id: uid(15, 4), number: driver.truck ?? '1104', kind: 'SEMI', owner: 'UGEM fleet', ownerId: null, operatorId: null, fromDispatch: !!dispatcher },
     // A driver on the road whose dispatcher changed: their truck's group needs updating (shows the group change card).
-    groupChanges: driver.ready === 8 ? [{ id: `${driver.id}-g1`, reason: 'DISPATCHER_CHANGED' as const, unit: driver.truck ?? '1104', newUnit: null, createdAt: at(-1), doneAt: null, doneBy: null, remove: null, add: dispatcher ? fullName(dispatcher) : 'Riley Santos' }] : [],
+    groupChanges: driver.ready === 8 ? [{ id: uid(40, 1), reason: 'DISPATCHER_CHANGED' as const, unit: driver.truck ?? '1104', newUnit: null, createdAt: at(-1), doneAt: null, doneBy: null, remove: 'Blake Chen', add: dispatcher ? fullName(dispatcher) : 'Riley Santos' },
+      // A move to another truck and back: the net card leaves them out (section 59).
+      { id: uid(40, 2), reason: 'TRUCK_CHANGED' as const, unit: driver.truck ?? '1104', newUnit: '1105', createdAt: at(-3), doneAt: null, doneBy: null, remove: null, add: null },
+      { id: uid(40, 3), reason: 'TRUCK_CHANGED' as const, unit: '1105', newUnit: driver.truck ?? '1104', createdAt: at(-2), doneAt: null, doneBy: null, remove: null, add: null }] : [],
     sharing: [], choices: [] } : null;
   return {
     ...row(driver), experienceYears: 6, source: driver.existing ? 'Paper file' : 'Referral', notes: null, statusReason: driver.reason ?? null, updatedAt: at(-1), addedBy: driver.existing ? MORGAN : JESSE,
@@ -137,8 +140,8 @@ export function expiring(): ExpiringList {
     item(2, 'MEDICAL_CARD', 21, { reminded: { channel: 'TELEGRAM', status: 'SENT', at: at(-9) } }),
     item(6, 'LICENSE', 44), item(5, 'INSURANCE', 45),
   ], scans: [{ id: uid(18, 1), kind: 'LICENSE', version: 1, pageCount: 2, createdAt: at(-1), driverId: uid(6, 9), firstName: 'Noah', lastName: 'Bennett', driverVersion: 4, email: 'noah.b@example.test', owner: { id: QUINN.id, name: QUINN.name }, replacesExpiresOn: day(30), link: null }],
-    units: { items: [{ unitId: uid(15, 2), number: '1051', kind: 'SEMI', document: 'REGISTRATION', dueOn: day(12), expired: false, responsibleId: QUINN.id, responsible: QUINN.name, owner: 'UGEM fleet', driverNow: 'Femi Adeyemi' },
-      { unitId: uid(15, 6), number: 'T-2', kind: 'TRAILER', document: 'INSPECTION', dueOn: day(-6), expired: true, responsibleId: DEVON.id, responsible: DEVON.name, owner: 'UGEM fleet', driverNow: null }],
+    units: { items: [{ unitId: uid(15, 2), number: '1051', kind: 'SEMI', document: 'REGISTRATION', dueOn: day(12), expired: false, responsibleId: QUINN.id, responsible: QUINN.name, owner: 'UGEM fleet', driverNow: 'Femi Adeyemi', version: 3 },
+      { unitId: uid(15, 6), number: 'T-2', kind: 'TRAILER', document: 'INSPECTION', dueOn: day(-6), expired: true, responsibleId: DEVON.id, responsible: DEVON.name, owner: 'UGEM fleet', driverNow: null, version: 2 }],
       yearEnd: { on: `${day(0).slice(0, 4)}-12-31`, due: 9, units: UNITS.filter(unit => unit.kind !== 'TRAILER').length } } };
 }
 export function due(role: string, userId: string): DueList {

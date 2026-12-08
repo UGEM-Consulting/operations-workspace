@@ -9,11 +9,13 @@ import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Alert, Notice } from '@/components/ui/alert';
 import { DescriptionList } from '@/components/ui/description-list';
-import { EmptyState } from '@/components/ui/feedback';
 import { Input, Select, Textarea } from '@/components/ui/field';
 import { useToday } from './driver-documents';
 import { LocalTime } from '@/components/ui/local-time';
-import { Timeline } from '@/components/ui/timeline';
+import { Tabs } from '@/components/ui/tabs';
+import { inputClass } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
+import { DriverActivity } from './driver-activity';
 import { Badge, statusLabel } from '@/components/ui/status-badge';
 import { useToast } from '@/components/ui/toast';
 import { PageHeader } from '@/components/workspace-ui';
@@ -113,7 +115,7 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
     catch (error) { toast({ tone: 'danger', title: 'The link wasn’t created', description: errorMessage(error, 'Reload and try again.') }); }
     finally { setLinking(false); }
   }
-  function start(next: Action) { if (next === 'telegram') { void createTelegramLink(); return; } if (next === 'ready') { setReadyOpen(readyNext?.target ?? null); return; } setAction(next); setError(''); }
+  function start(next: Action) { if (next === 'telegram') { void createTelegramLink(); return; } if (next === 'ready') { openReady(readyNext?.target ?? null); return; } setAction(next); setError(''); }
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || !action) return;
@@ -138,6 +140,16 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
   // Ready for the road (section 39): leads, the Safety Director, administrators and the Safety Manager work it; its next step is the main button.
   const roadReady = driver.roadReady ?? null, canReady = !!roadReady && (screener || decider || owns), gettingReady = !!roadReady && driver.status === 'CLEARED' && !roadReady.ready;
   const [readyOpen, setReadyOpen] = useState<string | null>(null);
+  const hasReady = !!roadReady && (driver.status === 'CLEARED' || roadReady.groupChanges.length > 0);
+  const openGroupChanges = roadReady ? roadReady.groupChanges.filter(change => !change.doneAt).length : 0;
+  const tabs = [
+    ...(hasReady ? [{ key: 'ready', label: roadReady!.ready && !openGroupChanges ? 'Ready for the road' : 'Getting ready', count: (roadReady!.total - roadReady!.done) + (openGroupChanges ? 1 : 0) || undefined }] : []),
+    { key: 'clearance', label: 'Clearance', count: driver.status === 'APPROVED' ? driver.clearance?.missing.length || undefined : undefined },
+    { key: 'docs', label: 'Application and documents', count: (driver.renewals ?? []).filter(row => row.scan && !row.scan.unreadable).length || undefined },
+    { key: 'activity', label: 'Activity' }];
+  // A cleared driver opens on Getting ready, an approved one on Clearance, everyone else on their application and screening.
+  const [tab, setTab] = useState(hasReady && driver.status === 'CLEARED' ? 'ready' : driver.status === 'APPROVED' || (driver.status === 'CLEARED' && !hasReady) ? 'clearance' : 'docs');
+  const openReady = (target: string | null) => { if (target && hasReady) setTab('ready'); setReadyOpen(target); };
   const readyNext = canReady && (driver.status === 'CLEARED' || roadReady!.groupChanges.some(change => !change.doneAt)) ? readyMain(roadReady!, driver.contracts ?? []) : null;
   const staff = people.staff.filter(person => person.id !== owner?.owner?.id);
   // One main button (the next thing the record needs, else Edit) and the rest under More actions, with what ends the record last.
@@ -161,7 +173,7 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
         {renewFirst && <Button onClick={() => setRenewing({ kind: renewFirst.kind })}><FileUp aria-hidden="true" className="size-4" />Renew {renewalWords[renewFirst.kind]}</Button>}
         {main && <Button onClick={() => start(main.action)}><main.icon aria-hidden="true" className="size-4" />{main.label}</Button>}
         {more.length > 0 && <DropdownMenu label="More actions" triggerIcon={Ellipsis} align="end" items={more.map(item => ({ label: item.label, icon: item.icon, danger: item.danger, onSelect: () => start(item.action) }))} />}</div>} />
-    {roadReady && <GroupChangeAlert driver={driver} ready={roadReady} onDone={canReady ? setReadyOpen : undefined} />}
+    {roadReady && <GroupChangeAlert driver={driver} ready={roadReady} onDone={canReady ? openReady : undefined} />}
     {gettingReady && driver.clearedAt && <Alert tone="info" title={<>Cleared <LocalTime iso={driver.clearedAt} format="date" /></>}><p>Dispatch can already assign {driver.firstName || name}, and sees Getting ready until these steps are done.</p></Alert>}
     {driver.status === 'WITHDRAWN' && <Alert tone="info" title="This driver was withdrawn">
       <p className="whitespace-pre-wrap">{driver.closedAt && <><LocalTime iso={driver.closedAt} format="date" />: </>}{driver.statusReason}</p>{screener && <p className="mt-1">Reopen them as a lead if they get back in touch.</p>}</Alert>}
@@ -189,10 +201,18 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
         <p>{expired ? `Check it to lift the hold. Until then the expired ${words} still counts.` : 'Check it so it counts.'}</p></Alert>;
     })}
     {conditions && <Alert tone="info" title="Condition from the approval"><p className="whitespace-pre-wrap">{conditions}</p></Alert>}
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
-      <div className="min-w-0 space-y-6">
-        {/* While the driver is being cleared (and after), clearance is the work in hand, so it comes first. */}
-        {roadReady && (driver.status === 'CLEARED' || roadReady.groupChanges.length > 0) && <RoadReadyCard driver={driver} ready={roadReady} contracts={driver.contracts ?? []} canWork={canReady && driver.status === 'CLEARED'} opened={readyOpen} onOpen={setReadyOpen} />}
+    {/* Section 59 (SafetyDriverTabsScreen): four tabs beside a right column. Below xl the right column's first cards
+        (licence rules, Dispatch, contact) come before the tabs, and the rest after them (SafetyDriverTabsPhoneScreen). */}
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:grid-rows-[auto_1fr] xl:items-start">
+      <div className="order-2 min-w-0 xl:order-none xl:col-start-1 xl:row-span-2 xl:row-start-1">
+        <label className="mb-4 grid gap-1.5 text-sm font-medium sm:hidden">Show
+          <select value={tab} onChange={event => setTab(event.target.value)} className={cn(inputClass, 'mt-0 w-full')}>
+            {tabs.map(item => <option key={item.key} value={item.key}>{item.label}{item.count ? ` (${item.count})` : ''}</option>)}</select></label>
+        <Tabs label="Driver sections" value={tab} onValueChange={setTab} items={tabs} className="max-sm:[&>[role=tablist]]:hidden" panels={{
+          ready: <div className="space-y-6">
+        {roadReady && (driver.status === 'CLEARED' || roadReady.groupChanges.length > 0) && <RoadReadyCard driver={driver} ready={roadReady} contracts={driver.contracts ?? []} canWork={canReady && driver.status === 'CLEARED'} opened={readyOpen} onOpen={openReady} />}
+          </div>,
+          clearance: <div className="space-y-6">
         {/* A driver added from a paper file was cleared on paper: their paper file takes clearance's place. */}
         {paperFile ? <PaperFileCard driver={driver} file={paperFile} canWork={canPaper} />
           : driver.clearance && (clearing || driver.clearance.items.length > 0 || driver.clearance.employers.length > 0) && <ClearanceCard driver={driver} canWork={canClear} />}
@@ -201,6 +221,8 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
         {!!driver.claims?.length && <DriverClaimsCard claims={driver.claims} />}
         {driver.incidents && (driver.status === 'CLEARED' || driver.incidents.items.length > 0) && <IncidentsCard driver={driver} canRecord={driver.status === 'CLEARED' && (decider || owns)} canVoid={decider && !closed} />}
         {driver.trucks && driver.driverType === 'OWNER_OPERATOR' && (driver.status === 'APPROVED' || driver.status === 'CLEARED' || driver.trucks.items.length > 0) && <TrucksCard driver={driver} canChange={(driver.status === 'APPROVED' || driver.status === 'CLEARED') && (screener || owns)} />}
+          </div>,
+          docs: <div className="space-y-6">
         <Card>
           <CardHeader title="Details" />
           <CardBody><DescriptionList items={[
@@ -220,15 +242,12 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
         {driver.documents !== undefined && (driver.documents.length > 0 || driver.application) && <DriverDocuments driver={driver} canVerify={screener || owns}
           renewals={canRenew ? { renew: kind => setRenewing({ kind }), check: (kind, scan) => setChecking({ kind, scan }), cancelLink: kind => void cancelLink(kind) } : undefined} />}
         {driver.consents && (driver.consents.signatures.length > 0 || (driver.application && driver.consents.missing.length > 0)) && <ConsentCard driver={driver} />}
-        <Card>
-          <CardHeader title="Activity" description="What changed and who did it." />
-          <CardBody>{driver.activity.length ? <Timeline items={driver.activity.map(row => ({ id: row.id, title: eventTitle(row), meta: eventMeta(row),
-            tone: row.event === 'WITHDRAWN' ? 'neutral' : row.event === 'CREATED' ? 'info' : undefined }))} /> : <EmptyState compact title="Nothing yet" />}</CardBody>
-        </Card>
+          </div>,
+          activity: <DriverActivity activity={driver.activity} title={eventTitle} meta={eventMeta} />,
+        }} />
       </div>
-      <div className="space-y-6 xl:sticky xl:top-20">
+      <div className="order-1 min-w-0 space-y-6 xl:order-none xl:col-start-2 xl:row-start-1">
       {driver.clearance && clearing && !paperFile && <ClearanceProgress driver={driver} canWork={canClear} />}
-      {(clearing || driver.status === 'SCREENING' || driver.status === 'AWAITING_DECISION') && <LicenseRulesCard driver={driver} />}
       {driver.status === 'CLEARED' && driver.assignments && <Card>
         <CardHeader title="Dispatch" />
         <CardBody>{assignment ? <DescriptionList layout="rows" items={[{ label: 'MC', value: assignment.mc }, { label: 'Dispatcher', value: `${assignment.dispatcher}${assignment.team ? ` · ${assignment.team}` : ''}` },
@@ -236,6 +255,11 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
           ...(assignment.trailer !== undefined ? [{ label: 'Trailer', value: assignment.trailer, emptyLabel: 'No trailer' }] : []), { label: 'Since', value: <LocalTime iso={assignment.startedAt} format="date" /> }]} />
           : <p className="text-sm text-muted-foreground">Waiting for Dispatch to assign an MC and a dispatcher.</p>}</CardBody>
       </Card>}
+        <Card><CardHeader title="Contact" /><CardBody><DescriptionList layout="rows" items={[{ label: 'Phone', value: driver.phone ? <a className="underline-offset-4 hover:underline" href={`tel:${driver.phone}`}>{phoneLabel(driver.phone)}</a> : null, emptyLabel: 'Not recorded' },
+          { label: 'Email', value: driver.email, emptyLabel: 'Not recorded' }]} /></CardBody></Card>
+      </div>
+      <div className="order-3 min-w-0 space-y-6 xl:order-none xl:col-start-2 xl:row-start-2">
+      {(clearing || driver.status === 'SCREENING' || driver.status === 'AWAITING_DECISION') && <LicenseRulesCard driver={driver} />}
       {gettingReady && <Card><CardHeader title="Telegram group" description="One per truck. The workspace can’t create or change groups; it reminds whoever looks after the driver when someone joins or leaves." /></Card>}
       {paperFile && !closed && <CatchUpCard driver={driver} file={paperFile} canWork={canPaper} onSend={() => start('catchup')} />}
       {driver.reminders && clearing && <RemindersCard driver={driver} onLink={canLinkTelegram ? () => void createTelegramLink() : undefined} pending={linking} />}
