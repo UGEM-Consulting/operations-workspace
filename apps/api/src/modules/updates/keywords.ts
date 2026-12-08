@@ -60,8 +60,8 @@ export function maskText(text: string): string {
   return text
     .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu, '[email]')
     .replace(/\b[A-HJ-NPR-Z0-9]{17}\b/gi, value => /\d/.test(value) && /[a-z]/i.test(value) ? '[vin]' : value)
-    // A phone number, on one line, shaped like one (555-0142, 867 5309, 202 555 0188, +1 (202) 555-0188); not dates or amounts.
-    .replace(/\+?\(?\d[\d ().-]{5,}\d/g, value => isPhone(value) ? '[phone]' : value)
+    // A phone number in one of its real shapes, on one line (PHONE); dates and amounts don't have these shapes.
+    .replace(PHONE, '[phone]')
     .replace(/\b\d{6,}\b/g, '[number]')
     // A plate in two parts with a dash, any capitals (ABC-1234, abc-1234), or a space, capitals (ABC 1234, 01 KG123).
     .replace(/(?<![\p{L}\p{N}])[A-Za-z0-9]{1,4}-[A-Za-z0-9]{2,7}(?![\p{L}\p{N}])/gu, value => isPlate(value) ? '[plate]' : value)
@@ -78,13 +78,21 @@ function isPlate(value: string) {
   if (compact.length < 5 || compact.length > 10 || /^\d+[A-Za-z]+$/.test(compact)) return false;
   return (compact.match(/\d/g) ?? []).length >= 3 && (compact.match(/[A-Za-z]/g) ?? []).length >= 2;
 }
-/** A phone number's shape: an international number, or digit groups of 3-4, 3-3-4 or 1-3-3-4 (dates like 08.12.2026 and 2026-12-08, and amounts, aren't). */
-function isPhone(value: string) {
-  const trimmed = value.trim();
-  if (/^\d{1,4}[.-]\d{1,2}[.-]\d{1,4}$/.test(trimmed) || /^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
-  const groups = trimmed.replace(/^\+/, '').replace(/[()]/g, ' ').split(/[ .-]+/).filter(Boolean).map(group => group.length);
-  const digits = groups.reduce((sum, length) => sum + length, 0);
-  if (trimmed.startsWith('+')) return digits >= 8 && digits <= 15;
-  const shape = groups.join('-');
-  return ['3-4', '3-3-4', '1-3-3-4', '10', '11'].includes(shape);
-}
+/**
+ * The phone shapes drivers here write, matched directly so a number next to another ("Unit 2258 555-0142") is still found:
+ * international (+7 900 123-45-67, +996 555 123 456, +1 (202) 555-0188); Russian and Kazakh with 8 (8 900 123-45-67,
+ * 8 (700) 123-45-67); Kyrgyz with 0 (0555 12 34 56, 0700 123 456); without the prefix (900 123-45-67); local 123-45-67;
+ * US (202 555 0188, (202) 555-0188, 1-202-555-0188, 555-0142, 867 5309). A separator is one space, dot or dash, never a line
+ * break. Dates (08.12.2026, 2026-12-08) and amounts (1500 2000) have none of these shapes.
+ */
+const S = '[ .-]?';
+const PHONE = new RegExp(`(?<![\\d+])(?:${[
+  `\\+\\d{1,3}${S}\\(?\\d{2,4}\\)?(?:${S}\\d{2,4}){2,4}`,
+  `8${S}\\(?\\d{3}\\)?${S}\\d{3}${S}\\d{2}${S}\\d{2}`,
+  `0\\d{3}${S}\\d{2}${S}\\d{2}${S}\\d{2}`,
+  `0\\d{3}${S}\\d{3}${S}\\d{3}`,
+  `\\d{3}${S}\\d{3}${S}\\d{2}${S}\\d{2}`,
+  `(?:1${S})?\\(?\\d{3}\\)?${S}\\d{3}${S}\\d{4}`,
+  `\\d{3}-\\d{2}-\\d{2}`,
+  `\\d{3}[ .-]\\d{4}`,
+].join('|')})(?!\\d)`, 'g');

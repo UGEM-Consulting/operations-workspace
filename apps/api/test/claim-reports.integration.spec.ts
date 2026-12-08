@@ -56,6 +56,14 @@ describe('keywords in every form and masking (sections 60 and 61)', () => {
     expect(maskText('100kg, 200км, 3паллеты, 200lbs')).toBe('100kg, 200км, 3паллеты, 200lbs');
     expect(maskText('08.12.2026 и 2026-12-08, сумма 1500 2000')).toBe('08.12.2026 и 2026-12-08, сумма 1500 2000');
     expect(maskText('звони 555\n0142')).toBe('звони 555\n0142'); // never across lines
+    // The phone shapes drivers here write: Russian and Kazakh with 8, Kyrgyz with 0, international, local, and next to another number.
+    expect(maskText('авария, звони 8 900 123-45-67')).toBe('авария, звони [phone]');
+    expect(maskText('8 (700) 123-45-67')).toBe('[phone]');
+    expect(maskText('0555 12 34 56 и 0700 123 456')).toBe('[phone] и [phone]');
+    expect(maskText('+7 900 123-45-67, +996 555 123 456, +1 (202) 555-0188')).toBe('[phone], [phone], [phone]');
+    expect(maskText('900 123-45-67 и 123-45-67')).toBe('[phone] и [phone]');
+    expect(maskText('Unit 2258 555-0142')).toBe('Unit 2258 [phone]');
+    expect(maskText('звони 555-0142 08.12')).toBe('звони [phone] 08.12');
     expect(maskText('#R-0031 on I-80, Truck 2258, 3 boxes')).toBe('#R-0031 on I-80, Truck 2258, 3 boxes');
     // A letter that grows when lowercased (İ) doesn't shift the word that's saved.
     expect(keywordMatch('İstanbul авария', ['авари*'])?.word).toBe('авария');
@@ -200,6 +208,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       "askKeyword" = false, "askKind" = false, "askFollowUp" = false, "showStatus" = false, "pinOn" = false, "accidentSteps" = NULL`);
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
     await db.query(`UPDATE claude_settings SET "on" = false, "askOnlyClaims" = true, "monthlyLimit" = 2000, version = 1`);
+    await db.query(`TRUNCATE claude_usage`);
     claudeAsked.length = 0; claudeAnswer = { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'A load got wet.', language: 'Russian' };
     updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); sendLimited.clear(); conflicts = 0;
     manager = await db.getRepository(User).save({ firstName: 'Dana', lastName: 'Claims', email: 'dana.claims@example.test', role: Role.INSURANCE_CLAIMS_MANAGER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
@@ -278,6 +287,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     post(driverGroup, { text: 'more damage (fictional)' }, riley); await read(); await app.get(ClaimBot).claudeIdle();
     expect(claudeAsked).toHaveLength(0);
     expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports WHERE "aiFallback" = 'LIMIT'`))[0].n).toBe(1);
+    // A possible claim merged into a report is deleted, but its Claude call still counts toward the month.
+    await db.query(`DELETE FROM claim_reports WHERE "aiFallback" = 'ERROR'`);
+    expect(await db.query(`SELECT asked, failed FROM claude_usage`)).toEqual([{ asked: 3, failed: 1 }]);
     // Try a message keeps to the limit too.
     expect((await agent.post('/api/claim-reports/keywords/try').set(headers).send({ text: 'damage here', keywords: ['damage'] }).expect(200)).body.claude).toEqual({ fallback: 'LIMIT' });
     expect(claudeAsked).toHaveLength(0);
@@ -286,6 +298,12 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     const [{ id: cut }] = await db.query(`UPDATE claim_reports SET "aiAt" = NULL, "aiVerdict" = NULL, "aiAskedAt" = now() - interval '3 minutes' WHERE id = $1 RETURNING id`, [first.id]).then(([rows]: [{ id: string }[]]) => rows);
     await app.get(ClaimBot).expire();
     expect((await db.query(`SELECT "aiFallback" FROM claim_reports WHERE id = $1`, [cut]))[0].aiFallback).toBe('LOST');
+    // One lost days ago (the API was down) is finished too, so it never stays "reading"; the group isn't asked about it now.
+    sent.length = 0; await db.query(`UPDATE claim_chats SET "lastQuestionAt" = NULL`);
+    await db.query(`UPDATE claim_reports SET "aiFallback" = NULL, "aiAskedAt" = now() - interval '3 days' WHERE id = $1`, [cut]);
+    await app.get(ClaimBot).expire();
+    expect((await db.query(`SELECT "aiFallback" FROM claim_reports WHERE id = $1`, [cut]))[0].aiFallback).toBe('LOST');
+    expect(sent.filter(message => message.text === 'Is this a claim?')).toHaveLength(0);
   });
 
   it('lets only an administrator change Claude’s settings, and refuses turning it on without a key', async () => {

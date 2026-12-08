@@ -97,18 +97,22 @@ export function readAnswer(text: string): ClaudeAnswer | null {
 }
 
 type Q = Pick<EntityManager, 'query'>;
-/** The month (US Eastern) Claude's limit counts in. */
-const MONTH_START = `date_trunc('month', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York'`;
+/** The month (US Eastern) Claude's limit counts in, as claude_usage's key. */
+const MONTH_KEY = `date_trunc('month', now() AT TIME ZONE 'America/New_York')::date`;
 export interface ClaudeState { on: boolean; askOnlyClaims: boolean; monthlyLimit: number; version: number; used: number }
-/** The administrator's settings and how many messages Claude was asked about this month (read for every flagged message; uses IDX_claim_reports_ai_month). */
+/** The administrator's settings and how many messages Claude was asked about this month (claude_usage, one row a month). */
 export async function claudeState(q: Q): Promise<ClaudeState> {
   const [row]: ClaudeState[] = await q.query(`SELECT s."on", s."askOnlyClaims", s."monthlyLimit", s.version,
-   (SELECT count(*)::int FROM claim_reports WHERE "aiAskedAt" >= ${MONTH_START}) AS used
+   COALESCE((SELECT asked FROM claude_usage WHERE month = ${MONTH_KEY}), 0) AS used
    FROM claude_settings s WHERE s.id = 1`);
   return row ?? { on: false, askOnlyClaims: true, monthlyLimit: 0, version: 0, used: 0 };
 }
 /** This month's messages Claude was asked about but couldn't answer (the keywords decided); the settings page only. Not ones the limit kept from Claude. */
 export async function claudeFellBack(q: Q): Promise<number> {
-  const [row]: { n: number }[] = await q.query(`SELECT count(*)::int AS n FROM claim_reports WHERE "aiAskedAt" >= ${MONTH_START} AND "aiFallback" IS NOT NULL`);
+  const [row]: { n: number }[] = await q.query(`SELECT failed AS n FROM claude_usage WHERE month = ${MONTH_KEY}`);
   return row?.n ?? 0;
+}
+/** Counts a message sent to Claude, or one it couldn't answer, in this month's row. */
+export async function countClaude(q: Q, what: 'asked' | 'failed'): Promise<void> {
+  await q.query(`INSERT INTO claude_usage (month, ${what}) VALUES (${MONTH_KEY}, 1) ON CONFLICT (month) DO UPDATE SET ${what} = claude_usage.${what} + 1`);
 }

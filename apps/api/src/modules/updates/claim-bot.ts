@@ -2,7 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { askKeyword, kindCode, readSettings, reportNumber, videoOf, type BotWork, type ClaimSettings, type ReportKind } from './claim-intake';
-import { CLAUDE_LOST_MINUTES, ClaudeClient, claudeState, type ClaudeVerdict } from './claude';
+import { CLAUDE_LOST_MINUTES, ClaudeClient, claudeState, countClaude, type ClaudeVerdict } from './claude';
 import { escapeHtml, TelegramClient, TelegramError, type CallbackButton, type OutMessage } from './telegram.client';
 
 /**
@@ -96,6 +96,7 @@ export class ClaimBot {
    ? await updatedRows(this.db, `UPDATE claim_reports SET "aiFallback" = $2 WHERE id = $1 AND "aiAt" IS NULL AND "aiFallback" IS NULL RETURNING id`, [reportId, answer.fallback])
    : await updatedRows(this.db, `UPDATE claim_reports SET "aiVerdict" = $2, "aiKind" = $3, "aiSure" = $4, "aiSummary" = $5, "aiLanguage" = $6, "aiAt" = now()
      WHERE id = $1 AND "aiAt" IS NULL AND "aiFallback" IS NULL RETURNING id`, [reportId, answer.verdict, answer.kind, answer.sure, answer.summary, answer.language]);
+  if (saved.length && 'fallback' in answer) await countClaude(this.db, 'failed');
   if (saved.length) await this.afterClaude(reportId, 'fallback' in answer ? null : answer.verdict);
  }
  /**
@@ -296,9 +297,13 @@ export class ClaimBot {
  /** Questions nobody answered in 24 hours close (held photos forgotten), and reports nobody said the kind of stop asking. */
  async expire() {
   // Section 61: a Claude call cut off (the API stopped mid-call) is given up after CLAUDE_LOST_MINUTES; the keywords decide then.
-  const lost = await updatedRows<{ id: string }>(this.db, `UPDATE claim_reports SET "aiFallback" = 'LOST' WHERE "aiAskedAt" < now() - interval '${CLAUDE_LOST_MINUTES} minutes'
-   AND "aiAskedAt" > now() - interval '1 day' AND "aiAt" IS NULL AND "aiFallback" IS NULL RETURNING id`, []);
-  for (const { id } of lost) await this.afterClaude(id, null).catch(error => this.failed(error));
+  // Of any age (the API may have been down for days), so none stays "reading"; only one from the last day is asked about in the group.
+  const lost = await updatedRows<{ id: string; recent: boolean }>(this.db, `UPDATE claim_reports SET "aiFallback" = 'LOST' WHERE "aiAskedAt" < now() - interval '${CLAUDE_LOST_MINUTES} minutes'
+   AND "aiAt" IS NULL AND "aiFallback" IS NULL RETURNING id, "aiAskedAt" > now() - interval '1 day' AS recent`, []);
+  for (const { id, recent } of lost) {
+   await countClaude(this.db, 'failed').catch(error => this.failed(error));
+   if (recent) await this.afterClaude(id, null).catch(error => this.failed(error));
+  }
   // A keyword question whose possible claim the claims team handled meanwhile says so instead of "No answer".
   const questions = await updatedRows<{ id: string }>(this.db, `UPDATE claim_questions q SET answer = CASE WHEN q.kind = 'KEYWORD' AND NOT EXISTS(SELECT 1 FROM claim_reports r
    WHERE r.id = q."reportId" AND r.status = 'WAITING' AND r.possible) THEN 'HANDLED' ELSE 'EXPIRED' END, held = NULL, "answeredAt" = now() WHERE answer IS NULL AND "expiresAt" < now() RETURNING id`, []);

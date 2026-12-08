@@ -132,7 +132,7 @@ export function WhatClaudeReadDialog({ report, onClose }: { report: { aiSentText
 }
 
 /** Admin › Settings › Claude (ClaudeSettingsScreen, ClaudeNotConnectedScreen): only administrators change it. */
-export function ClaudeSettingsView({ settings, keywords }: { settings: ClaudeSettings; keywords: string[] | null }) {
+export function ClaudeSettingsView({ settings, keywords, keywordsOn = true }: { settings: ClaudeSettings; keywords: string[] | null; keywordsOn?: boolean }) {
   const router = useRouter(), toast = useToast();
   const [on, setOn] = useState(settings.on), [askOnly, setAskOnly] = useState(settings.askOnlyClaims), [limit, setLimit] = useState(String(settings.monthlyLimit));
   const [pending, setPending] = useState(false), [error, setError] = useState('');
@@ -164,7 +164,7 @@ export function ClaudeSettingsView({ settings, keywords }: { settings: ClaudeSet
           <Notice message={error} error /><PendingHint pending={pending} />
           <Button type="submit" disabled={pending || !changed}>{pending ? 'Saving…' : 'Save'}</Button>
         </form></CardBody></Card>
-      {keywords && <TryMessageCard keywords={() => keywords} claude={settings.on} />}
+      {keywords && <TryMessageCard keywords={() => keywords} claude={settings.on} keywordsOn={() => keywordsOn} />}
     </div>
   </div>;
 }

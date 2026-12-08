@@ -28,13 +28,16 @@ export class ClaimKeywordsClaude1793520000000 implements MigrationInterface {
    "monthlyLimit" integer NOT NULL DEFAULT 2000 CHECK ("monthlyLimit" BETWEEN 0 AND 100000), version integer NOT NULL DEFAULT 1,
    "updatedBy" uuid NULL, "updatedAt" timestamptz NOT NULL DEFAULT now())`);
   await q.query(`INSERT INTO claude_settings (id) VALUES (1)`);
+  // The month's use, kept apart from the reports: a possible claim merged into a report is deleted, but its Claude call still counts.
+  await q.query(`CREATE TABLE claude_usage (month date PRIMARY KEY, asked integer NOT NULL DEFAULT 0, failed integer NOT NULL DEFAULT 0)`);
  }
 
  async down(q: QueryRunner): Promise<void> {
   const [{ found }] = await q.query(`SELECT EXISTS(SELECT 1 FROM claim_reports WHERE "aiAskedAt" IS NOT NULL OR "foundKeyword" IS NOT NULL)
-   OR EXISTS(SELECT 1 FROM claude_settings WHERE version > 1)
+   OR EXISTS(SELECT 1 FROM claude_settings WHERE version > 1) OR EXISTS(SELECT 1 FROM claude_usage)
    OR EXISTS(SELECT 1 FROM claim_settings, unnest(keywords) AS word WHERE length(word) > 40 OR word LIKE '%*') AS found`);
   if (found) throw new Error('Refusing rollback: Claude or the keywords have recorded answers, an administrator changed the Claude settings, or a keyword uses * or is longer than 40 characters.');
+  await q.query(`DROP TABLE claude_usage`);
   await q.query(`DROP TABLE claude_settings`);
   await q.query(`ALTER TABLE claim_settings ALTER COLUMN keywords TYPE varchar(40)[]`);
   await q.query(`DROP INDEX "IDX_claim_reports_ai_month"`);

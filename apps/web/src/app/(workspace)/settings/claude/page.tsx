@@ -12,7 +12,7 @@ export default async function ClaudeSettingsPage() {
   if (response.status === 404 || response.status === 403) notFound();
   if (!response.ok) throw new Error('Unable to load the Claude settings');
   const settings = await readResponse<ClaudeSettings>(response, 'Claude settings', claudeSettingsSchema);
-  // Try a message checks against the saved keywords; left out when the groups can't be read.
-  const keywords = groups.ok ? (await readResponse<ClaimGroups>(groups, 'claim groups', claimGroupsSchema)).settings.keywords : null;
-  return <ClaudeSettingsView settings={settings} keywords={keywords} />;
+  // Try a message checks against the saved keywords and Look for keywords; left out when the groups can't be read.
+  const saved = groups.ok ? (await readResponse<ClaimGroups>(groups, 'claim groups', claimGroupsSchema)).settings : null;
+  return <ClaudeSettingsView settings={settings} keywords={saved?.keywords ?? null} keywordsOn={saved?.keywordsOn ?? true} />;
 }
