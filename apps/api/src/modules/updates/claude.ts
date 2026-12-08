@@ -99,12 +99,16 @@ export function readAnswer(text: string): ClaudeAnswer | null {
 type Q = Pick<EntityManager, 'query'>;
 /** The month (US Eastern) Claude's limit counts in. */
 const MONTH_START = `date_trunc('month', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York'`;
-export interface ClaudeState { on: boolean; askOnlyClaims: boolean; monthlyLimit: number; version: number; used: number; fellBack: number }
-/** The administrator's settings and this month's use. */
+export interface ClaudeState { on: boolean; askOnlyClaims: boolean; monthlyLimit: number; version: number; used: number }
+/** The administrator's settings and how many messages Claude was asked about this month (read for every flagged message; uses IDX_claim_reports_ai_month). */
 export async function claudeState(q: Q): Promise<ClaudeState> {
   const [row]: ClaudeState[] = await q.query(`SELECT s."on", s."askOnlyClaims", s."monthlyLimit", s.version,
-   (SELECT count(*)::int FROM claim_reports WHERE "aiAskedAt" >= ${MONTH_START}) AS used,
-   (SELECT count(*)::int FROM claim_reports WHERE "createdAt" >= ${MONTH_START} AND "aiFallback" IS NOT NULL) AS "fellBack"
+   (SELECT count(*)::int FROM claim_reports WHERE "aiAskedAt" >= ${MONTH_START}) AS used
    FROM claude_settings s WHERE s.id = 1`);
-  return row ?? { on: false, askOnlyClaims: true, monthlyLimit: 0, version: 0, used: 0, fellBack: 0 };
+  return row ?? { on: false, askOnlyClaims: true, monthlyLimit: 0, version: 0, used: 0 };
+}
+/** This month's messages Claude was asked about but couldn't answer (the keywords decided); the settings page only. Not ones the limit kept from Claude. */
+export async function claudeFellBack(q: Q): Promise<number> {
+  const [row]: { n: number }[] = await q.query(`SELECT count(*)::int AS n FROM claim_reports WHERE "aiAskedAt" >= ${MONTH_START} AND "aiFallback" IS NOT NULL`);
+  return row?.n ?? 0;
 }

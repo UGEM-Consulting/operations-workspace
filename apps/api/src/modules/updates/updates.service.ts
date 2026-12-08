@@ -99,7 +99,8 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   void this.db.query(`UPDATE telegram_poll_state SET "waiterId" = NULL, "waiterUntil" = NULL WHERE id = 1 AND "waiterId" = $1`, [this.waiterId]).catch(() => undefined);
   // The claims bot's queued messages go out first (up to 10 seconds), so a report saved just before a deploy still gets its
   // number in the group instead of waiting for its reservation to run out.
-  await Promise.race([Promise.all([this.botWork, this.bot.claudeIdle()]), new Promise(resolve => setTimeout(resolve, SHUTDOWN_BOT_MS).unref())]);
+  // Queued work first (it may start a Claude call), then the Claude calls it started.
+  await Promise.race([this.botWork.then(() => this.bot.claudeIdle()), new Promise(resolve => setTimeout(resolve, SHUTDOWN_BOT_MS).unref())]);
  }
  /**
   * Section 53: waits on Telegram (up to 25 seconds at a time) and reads the moment anything arrives, so a tap on a button is

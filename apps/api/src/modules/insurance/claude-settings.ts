@@ -4,9 +4,10 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Max, Max
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAUDE_MODEL, ClaudeClient, claudeState } from '../updates/claude';
+import { CLAUDE_MODEL, ClaudeClient, claudeFellBack, claudeState } from '../updates/claude';
 import { checkedKeywords, keywordMatch, maskText, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
-import { readCommand, hashtagClaim } from '../updates/claim-intake';
+import { hashtagClaim, hashtagReport, readCommand } from '../updates/claim-intake';
+import { TelegramClient } from '../updates/telegram.client';
 import { Role, type User } from '../users/user.entity';
 import { requireClaims } from './company-docs';
 
@@ -29,7 +30,7 @@ export class KeywordTryDto {
  */
 @Injectable()
 export class ClaudeSettingsService {
- constructor(private readonly db: DataSource, private readonly claude: ClaudeClient) {}
+ constructor(private readonly db: DataSource, private readonly claude: ClaudeClient, private readonly telegram: TelegramClient) {}
 
  private requireAdmin(user: User) { if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException(); }
 
@@ -37,7 +38,7 @@ export class ClaudeSettingsService {
  async get(user: User) {
   this.requireAdmin(user);
   const state = await claudeState(this.db);
-  return { ...state, connected: this.claude.connected, model: CLAUDE_MODEL };
+  return { ...state, fellBack: await claudeFellBack(this.db), connected: this.claude.connected, model: CLAUDE_MODEL };
  }
  async update(user: User, dto: ClaudeSettingsDto) {
   this.requireAdmin(user);
@@ -64,11 +65,13 @@ export class ClaudeSettingsService {
   const checked = checkedKeywords(dto.keywords);
   if ('problem' in checked) throw new BadRequestException(checked.problem);
   const text = dto.text.trim();
-  if (readCommand(text) || hashtagClaim(text)) return { outcome: 'REPORT' as const, keyword: null, word: null, claude: null };
+  // As the bot reads it: /claim (or /claim@ours), #claim, or a report number (#R-0031) is a report, never sent to Claude.
+  if (readCommand(text, this.telegram.botUsername) || hashtagClaim(text) || hashtagReport(text) !== null) return { outcome: 'REPORT' as const, keyword: null, word: null, claude: null };
   const found = keywordMatch(text, checked.keywords);
   if (!found) return { outcome: 'NONE' as const, keyword: null, word: null, claude: null };
   const state = await claudeState(this.db);
-  const claude = state.on && this.claude.connected ? await this.claude.judge(maskText(text)) : null;
+  // The month's limit applies here too: once it's reached, Claude isn't asked, as for the bot.
+  const claude = !state.on || !this.claude.connected ? null : state.used >= state.monthlyLimit ? { fallback: 'LIMIT' as const } : await this.claude.judge(maskText(text));
   return { outcome: 'POSSIBLE' as const, keyword: found.keyword, word: found.word, claude: claude && 'fallback' in claude ? { fallback: claude.fallback } : claude };
  }
 }

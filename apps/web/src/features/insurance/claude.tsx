@@ -113,12 +113,13 @@ export function SuggestedWordsDialog({ onAdd, onClose }: { onAdd: (words: string
 export const keywordLines = (area: RefObject<HTMLTextAreaElement | null>) => (area.current?.value ?? '').split('\n').map(line => line.trim()).filter(Boolean);
 
 /** What Claude read (ClaudeReadScreen): exactly the masked text sent, and the answer. */
-export function WhatClaudeReadDialog({ report, onClose }: { report: { aiSentText?: string | null; aiVerdict?: string | null; aiKind?: string | null; aiSure?: string | null; aiSummary?: string | null; aiLanguage?: string | null; aiAt?: string | null; aiFallback?: string | null; groupLine: string }; onClose: () => void }) {
+export function WhatClaudeReadDialog({ report, onClose }: { report: { aiSentText?: string | null; aiVerdict?: string | null; aiKind?: string | null; aiSure?: string | null; aiSummary?: string | null; aiLanguage?: string | null; aiAt?: string | null; aiAskedAt?: string | null; aiFallback?: string | null; groupLine: string }; onClose: () => void }) {
   const rows: [string, ReactNode][] = [
     ['Answer', report.aiVerdict ? claudeWords(report.aiVerdict, report.aiKind, report.aiSure).replace(/^./, letter => letter.toUpperCase()) : report.aiFallback ? 'None: keywords decided' : 'Not answered yet'],
     ...(report.aiSummary ? [['In English', report.aiSummary] as [string, ReactNode]] : []),
     ...(report.aiLanguage ? [['Language', report.aiLanguage] as [string, ReactNode]] : []),
-    ['Asked', report.aiAt ? <LocalTime iso={report.aiAt} /> : '—'],
+    // When the text was sent, whether Claude answered or not.
+    ['Asked', report.aiAskedAt ? <LocalTime iso={report.aiAskedAt} /> : report.aiAt ? <LocalTime iso={report.aiAt} /> : '—'],
   ];
   return <Dialog open onClose={onClose} title="What Claude read" description={report.groupLine} closeLabel="Close" protectChanges={false}>
     <div className="space-y-4">

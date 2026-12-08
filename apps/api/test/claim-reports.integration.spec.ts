@@ -48,6 +48,12 @@ describe('keywords in every form and masking (sections 60 and 61)', () => {
   it('masks phones, emails, VINs, plates and long numbers before Claude reads a message', () => {
     expect(maskText('Позвони +1 (202) 555-0188 или a.b@example.test, VIN 1HGCM82633A004352, номер 7ABC123, load 448812, I-80, Truck 112'))
       .toBe('Позвони [phone] или [email], VIN [vin], номер [plate], load [number], I-80, Truck 112');
+    // Seven digits with a separator are a phone; plates with a space, a dash or lowercase are plates; report numbers and roads stay.
+    expect(maskText('позвони 555-0142 или 867 5309')).toBe('позвони [phone] или [phone]');
+    expect(maskText('ABC-1234, ABC 1234, 01KG123ABC, abc1234')).toBe('[plate], [plate], [plate], [plate]');
+    expect(maskText('#R-0031 on I-80, Truck 2258, 3 boxes')).toBe('#R-0031 on I-80, Truck 2258, 3 boxes');
+    // A letter that grows when lowercased (İ) doesn't shift the word that's saved.
+    expect(keywordMatch('İstanbul авария', ['авари*'])?.word).toBe('авария');
   });
   it('reads only Claude answers in the agreed form', () => {
     expect(readAnswer(JSON.stringify({ verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: ' Wet  load. ', language: 'Russian' })))
@@ -219,6 +225,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     const tried = (text: string, keywords = ['кырсык*']) => agent.post('/api/claim-reports/keywords/try').set(headers).send({ text, keywords }).expect(200).then(res => res.body);
     expect(await tried('Жолдо кырсыкка учурадым')).toEqual({ outcome: 'POSSIBLE', keyword: 'кырсык*', word: 'кырсыкка', claude: null });
     expect(await tried('/claim кырсык')).toMatchObject({ outcome: 'REPORT' });
+    // As the bot reads them: a report number, and /claim addressed to this bot, are reports and never go to Claude.
+    expect(await tried('#R-0031 кырсык')).toMatchObject({ outcome: 'REPORT' });
+    expect(await tried('/claim@ugem_claims_bot кырсык')).toMatchObject({ outcome: 'REPORT' });
     expect(await tried('Когда зарплата?')).toMatchObject({ outcome: 'NONE' });
     await agent.post('/api/claim-reports/keywords/try').set(headers).send({ text: 'x', keywords: ['ab*'] }).expect(400);
   });
@@ -257,6 +266,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     post(driverGroup, { text: 'more damage (fictional)' }, riley); await read(); await app.get(ClaimBot).claudeIdle();
     expect(claudeAsked).toHaveLength(0);
     expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports WHERE "aiFallback" = 'LIMIT'`))[0].n).toBe(1);
+    // Try a message keeps to the limit too.
+    expect((await agent.post('/api/claim-reports/keywords/try').set(headers).send({ text: 'damage here', keywords: ['damage'] }).expect(200)).body.claude).toEqual({ fallback: 'LIMIT' });
+    expect(claudeAsked).toHaveLength(0);
     // A call cut off by a restart is given up after two minutes, and the keywords decide.
     await db.query(`UPDATE claude_settings SET "monthlyLimit" = 2000`);
     const [{ id: cut }] = await db.query(`UPDATE claim_reports SET "aiAt" = NULL, "aiVerdict" = NULL, "aiAskedAt" = now() - interval '3 minutes' WHERE id = $1 RETURNING id`, [first.id]).then(([rows]: [{ id: string }[]]) => rows);

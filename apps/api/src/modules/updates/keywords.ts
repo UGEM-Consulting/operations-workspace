@@ -26,10 +26,11 @@ function pattern(keyword: string): RegExp | null {
 
 /** The first keyword a text has, with the word as it was written ("авари*" and "аварию"), or null. */
 export function keywordMatch(text: string, keywords: readonly string[]): { keyword: string; word: string } | null {
-  const folded = fold(text);
+  // Folded one character at a time, keeping any character whose lowercase is longer (İ), so positions match the original.
+  const folded = [...text].map(ch => { const low = fold(ch); return low.length === ch.length ? low : ch; }).join('');
   for (const keyword of keywords) {
     const found = pattern(keyword)?.exec(folded);
-    // The fold keeps every character's position (ё → е, and lowercasing these scripts keeps lengths), so the written word is cut from the original.
+    // Every position matches the original, so the written word is cut from it.
     if (found) { const start = found.index + found[0].length - found[1].length; return { keyword, word: text.slice(start, start + found[1].length).slice(0, MAX_KEYWORD_LENGTH) }; }
   }
   return null;
@@ -59,8 +60,16 @@ export function maskText(text: string): string {
   return text
     .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu, '[email]')
     .replace(/\b[A-HJ-NPR-Z0-9]{17}\b/gi, value => /\d/.test(value) && /[a-z]/i.test(value) ? '[vin]' : value)
-    .replace(/(?:\+?\d[\d\s().-]{7,}\d)/g, value => value.replace(/\D/g, '').length >= 7 ? '[phone]' : value)
+    // A phone number: 7 or more digits, with any separators (555-0142, 867 5309, +1 (202) 555-0188).
+    .replace(/(?:\+?\d[\d\s().-]{5,}\d)/g, value => value.replace(/\D/g, '').length >= 7 ? '[phone]' : value)
     .replace(/\b\d{6,}\b/g, '[number]')
-    // A plate: 5 to 8 capital letters and digits together, with both in it (7ABC123, KT4521).
-    .replace(/(?<![\p{L}\p{N}])[A-ZА-Я0-9]{5,8}(?![\p{L}\p{N}])/gu, value => /\d/.test(value) && /[A-ZА-Я]/.test(value) ? '[plate]' : value);
+    // A plate in two parts, capitals and digits with one space or dash (ABC-1234, ABC 1234, 01 KG123).
+    .replace(/(?<![\p{L}\p{N}])[A-ZА-Я0-9]{1,4}[ -][A-ZА-Я0-9]{2,7}(?![\p{L}\p{N}])/gu, value => isPlate(value) ? '[plate]' : value)
+    // A plate written together, any capitals (7ABC123, KT4521, 01KG123ABC, abc1234).
+    .replace(/(?<![\p{L}\p{N}])[A-Za-zА-Яа-я0-9]{5,10}(?![\p{L}\p{N}])/gu, value => isPlate(value) ? '[plate]' : value);
+}
+/** Letters and digits that look like a plate: 5 to 10 of them, with a digit and at least two letters (so R-0031 and I-80 stay). */
+function isPlate(value: string) {
+  const compact = value.replace(/[ -]/g, '');
+  return compact.length >= 5 && compact.length <= 10 && /\d/.test(compact) && (compact.match(/[A-Za-zА-Яа-я]/g) ?? []).length >= 2;
 }
