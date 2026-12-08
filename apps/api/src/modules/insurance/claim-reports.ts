@@ -18,6 +18,7 @@ import { looksLikeSsn, NoSsn } from '../safety/pii';
 import { claimFileKey, LINK_SECONDS, reportPhotoKey, reportVideoKey, StorageService, type StoredType } from '../storage/storage.service';
 import { sha256 } from '../documents/images';
 import { reportNumber } from '../updates/claim-intake';
+import { checkedKeywords, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, TelegramClient, TelegramError } from '../updates/telegram.client';
 import { UpdatesService } from '../updates/updates.service';
 import { ClaimBot } from '../updates/claim-bot';
@@ -77,7 +78,8 @@ export class ClaimSettingsDto {
  /** The company's accident first steps; '' shows none. */
  @text() @IsOptional() @IsString() @MaxLength(400) @NoSsn() accidentSteps?: string;
  @IsOptional() @ValidateNested() @Type(() => PhotoListsDto) photoLists?: PhotoListsDto;
- @IsArray() @ArrayMaxSize(50) @IsString({ each: true }) @MaxLength(40, { each: true }) @Type(() => String) keywords!: string[];
+ // Section 60: up to 100, each up to 60 characters; one ending in * finds every ending (checked in the service).
+ @IsArray() @ArrayMaxSize(MAX_KEYWORDS) @IsString({ each: true }) @MaxLength(MAX_KEYWORD_LENGTH, { each: true }) @Type(() => String) keywords!: string[];
  @IsBoolean() keywordsOn!: boolean;
  @IsBoolean() autoDriverGroups!: boolean;
  @oneLine() @IsString() @MaxLength(80) @Matches(/<number>[\s\S]*<driver>|<driver>[\s\S]*<number>/, { message: 'The pattern needs both <number> and <driver>.' }) driverPattern!: string;
@@ -106,10 +108,12 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    r."claimId", c.number AS "claimNumber", r.reason, r."senderName", r."senderUsername", su."firstName" || ' ' || su."lastName" AS "senderStaff", sm."firstName" || ' ' || sm."lastName" AS "senderDispatcher", r."senderMemberId", r."driverName", r."truckNumber",
    r."createdAt", r."lastMessageAt", r.version, g.title AS "groupTitle", g.purpose AS "groupPurpose", m.name AS mc, du."firstName" || ' ' || du."lastName" AS "decidedBy", r."decidedAt",
    r.kind, r."kindBy", r.answer, r."answeredBy", r."firstStepsShown", r."receivedAt",
+   r."foundKeyword", r."foundWord", r."aiVerdict", r."aiKind", r."aiSure", r."aiSummary", r."aiLanguage", r."aiSentText", r."aiAt", r."aiFallback", r."aiAskedAt",
    (SELECT count(*)::int FROM claim_report_messages x WHERE x."reportId" = r.id AND x.via = 'BOT_REPLY') AS "byReply",
    (SELECT count(*)::int FROM claim_report_messages x WHERE x."reportId" = r.id AND x.via = 'BUTTON') AS "byButton"
    FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" LEFT JOIN claims c ON c.id = r."claimId" LEFT JOIN users su ON su.id = r."senderUserId" LEFT JOIN dispatch_members sm ON sm.id = r."senderMemberId"
-   LEFT JOIN mcs m ON m.id = r."mcId" LEFT JOIN users du ON du.id = r."decidedBy" WHERE ${where} ORDER BY r."lastMessageAt" DESC LIMIT 200`);
+   LEFT JOIN mcs m ON m.id = r."mcId" LEFT JOIN users du ON du.id = r."decidedBy" WHERE ${where}
+   ORDER BY ${tab === 'POSSIBLE' ? `r."aiVerdict" IS NOT DISTINCT FROM 'NOT', ` : ''}r."lastMessageAt" DESC LIMIT 200`);
   const ids = reports.map(report => report.id);
   const [messages, photos] = ids.length ? await Promise.all([
    this.db.query(`SELECT id, "reportId", text, "senderName", "sentAt" FROM claim_report_messages WHERE "reportId" = ANY($1) ORDER BY "sentAt"`, [ids]),
@@ -530,7 +534,9 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  }
  async updateSettings(user: User, dto: ClaimSettingsDto) {
   requireClaims(user);
-  const keywords = [...new Set(dto.keywords.map(word => word.trim().toLowerCase().replace(/\s+/g, ' ')).filter(Boolean))];
+  const checked = checkedKeywords(dto.keywords);
+  if ('problem' in checked) throw new BadRequestException(checked.problem);
+  const keywords = checked.keywords;
   const lists = dto.photoLists ? JSON.stringify(Object.fromEntries((['CARGO', 'AUTO_LIABILITY', 'OWN_EQUIPMENT'] as const).map(kind => [kind, dto.photoLists![kind].map(line => line.trim().replace(/\s+/g, ' ')).filter(Boolean)]))) : null;
   if (dto.photoLists && Object.values(dto.photoLists).flat().some(line => looksLikeSsn(line))) throw new BadRequestException('Remove what looks like an SSN from the photo lists.');
   const [before] = await this.db.query(`SELECT "pinText", "pinOn" FROM claim_settings WHERE id = 1`);

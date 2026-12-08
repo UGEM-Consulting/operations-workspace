@@ -1,0 +1,66 @@
+/**
+ * Keywords for claim reports (section 60, approved 2026-12-08) and the masking done before Claude reads a message (section 61).
+ * Pure functions: the bot, Try a message and the settings all use these, so there is one rule.
+ */
+
+/** At most this many keywords, each at most this long; `*` ends a keyword that finds every ending. */
+export const MAX_KEYWORDS = 100;
+export const MAX_KEYWORD_LENGTH = 60;
+/** Letters needed before `*`, so a line like `a*` can't make every message a possible claim. */
+const MIN_STEM = 3;
+
+/** Lowercase with ё read as е, so "Ёлка" and "елка" are the same word. */
+export const fold = (text: string) => text.toLowerCase().replace(/ё/g, 'е');
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A keyword as a pattern: whole words, any spacing, and `*` at its end for any ending. */
+function pattern(keyword: string): RegExp | null {
+  const folded = fold(keyword.trim());
+  if (!folded) return null;
+  const stem = folded.endsWith('*');
+  const words = (stem ? folded.slice(0, -1) : folded).trim();
+  if (!words) return null;
+  const body = escape(words).replace(/\s+/g, '\\s+') + (stem ? '[\\p{L}\\p{N}]*' : '');
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])(${body})(?=$|[^\\p{L}\\p{N}])`, 'u');
+}
+
+/** The first keyword a text has, with the word as it was written ("авари*" and "аварию"), or null. */
+export function keywordMatch(text: string, keywords: readonly string[]): { keyword: string; word: string } | null {
+  const folded = fold(text);
+  for (const keyword of keywords) {
+    const found = pattern(keyword)?.exec(folded);
+    // The fold keeps every character's position (ё → е, and lowercasing these scripts keeps lengths), so the written word is cut from the original.
+    if (found) { const start = found.index + found[0].length - found[1].length; return { keyword, word: text.slice(start, start + found[1].length).slice(0, MAX_KEYWORD_LENGTH) }; }
+  }
+  return null;
+}
+
+/** The keyword lines as saved: trimmed, lowercase, single spaces, no repeats; or why one can't be saved. */
+export function checkedKeywords(lines: readonly string[]): { keywords: string[] } | { problem: string } {
+  const keywords = [...new Set(lines.map(line => fold(line.trim()).replace(/\s+/g, ' ')).filter(Boolean))];
+  if (keywords.length > MAX_KEYWORDS) return { problem: `Keep it to ${MAX_KEYWORDS} keywords.` };
+  for (const keyword of keywords) {
+    if (keyword.length > MAX_KEYWORD_LENGTH) return { problem: `“${keyword.slice(0, 20)}…” is longer than ${MAX_KEYWORD_LENGTH} characters.` };
+    const star = keyword.indexOf('*');
+    if (star >= 0 && star !== keyword.length - 1) return { problem: `In “${keyword}”, * can only come at the end.` };
+    if (star >= 0) {
+      const last = keyword.slice(0, -1).trim().split(' ').pop() ?? '';
+      if ([...last].filter(ch => /\p{L}|\p{N}/u.test(ch)).length < MIN_STEM) return { problem: `In “${keyword}”, write at least ${MIN_STEM} letters before *.` };
+    }
+  }
+  return { keywords };
+}
+
+/**
+ * The text Claude may read (section 61): phone numbers, emails, VINs, plates and long numbers replaced, so none of them leave
+ * the workspace. Names can't be found reliably and are left; the settings say so.
+ */
+export function maskText(text: string): string {
+  return text
+    .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu, '[email]')
+    .replace(/\b[A-HJ-NPR-Z0-9]{17}\b/gi, value => /\d/.test(value) && /[a-z]/i.test(value) ? '[vin]' : value)
+    .replace(/(?:\+?\d[\d\s().-]{7,}\d)/g, value => value.replace(/\D/g, '').length >= 7 ? '[phone]' : value)
+    .replace(/\b\d{6,}\b/g, '[number]')
+    // A plate: 5 to 8 capital letters and digits together, with both in it (7ABC123, KT4521).
+    .replace(/(?<![\p{L}\p{N}])[A-ZА-Я0-9]{5,8}(?![\p{L}\p{N}])/gu, value => /\d/.test(value) && /[A-ZА-Я]/.test(value) ? '[plate]' : value);
+}

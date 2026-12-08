@@ -24,10 +24,39 @@ import { passingFailure, UpdatesService } from '../src/modules/updates/updates.s
 import { filesLine, reportMessage, startedLabel, statusLine } from '../src/modules/updates/claim-bot';
 import { TelegramClient } from '../src/modules/updates/telegram.client';
 import { ClaimReportsService } from '../src/modules/insurance/claim-reports';
+import { ClaimBot } from '../src/modules/updates/claim-bot';
+import { checkedKeywords, keywordMatch, maskText } from '../src/modules/updates/keywords';
+import { readAnswer } from '../src/modules/updates/claude';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { jpeg } from './documents.fixtures';
 import { PDFDocument } from 'pdf-lib';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+
+describe('keywords in every form and masking (sections 60 and 61)', () => {
+  it('finds every ending of a keyword with *, keeps whole words without it, and checks the list', () => {
+    const keywords = ['авари*', 'кырсык*', 'дтп', 'wet load', 'damage*'];
+    expect(keywordMatch('Попал в АВАРИЮ на трассе', keywords)).toEqual({ keyword: 'авари*', word: 'АВАРИЮ' });
+    expect(keywordMatch('Жолдо кырсыкка учурадым', keywords)).toEqual({ keyword: 'кырсык*', word: 'кырсыкка' });
+    expect(keywordMatch('the wet  load is here', keywords)).toEqual({ keyword: 'wet load', word: 'wet  load' });
+    expect(keywordMatch('undamaged and fine', keywords)).toBeNull(); // whole words: the * only adds endings
+    expect(keywordMatch('видел ДТП на трассе', keywords)?.word).toBe('ДТП');
+    expect(keywordMatch('Ёлка', ['елк*'])?.word).toBe('Ёлка'); // ё and е are the same letter
+    expect(checkedKeywords(['a*'])).toEqual({ problem: 'In “a*”, write at least 3 letters before *.' });
+    expect(checkedKeywords(['da*mage'])).toEqual({ problem: 'In “da*mage”, * can only come at the end.' });
+    expect(checkedKeywords([' Авари* ', 'авари*', 'Wet   Load'])).toEqual({ keywords: ['авари*', 'wet load'] });
+  });
+  it('masks phones, emails, VINs, plates and long numbers before Claude reads a message', () => {
+    expect(maskText('Позвони +1 (202) 555-0188 или a.b@example.test, VIN 1HGCM82633A004352, номер 7ABC123, load 448812, I-80, Truck 112'))
+      .toBe('Позвони [phone] или [email], VIN [vin], номер [plate], load [number], I-80, Truck 112');
+  });
+  it('reads only Claude answers in the agreed form', () => {
+    expect(readAnswer(JSON.stringify({ verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: ' Wet  load. ', language: 'Russian' })))
+      .toEqual({ verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'Wet load.', language: 'Russian' });
+    expect(readAnswer(JSON.stringify({ verdict: 'NOT', kind: 'CARGO', sure: 'LOW', summary: 'x', language: 'English' }))?.kind).toBeNull();
+    expect(readAnswer('{"verdict":"MAYBE"}')).toBeNull();
+    expect(readAnswer('not json')).toBeNull();
+  });
+});
 
 describe('reading claim reports from group messages', () => {
   it('reads commands, hashtags, keywords and driver group names', () => {
@@ -71,6 +100,9 @@ describe('reading claim reports from group messages', () => {
 integration('Claims from Telegram (disposable PostgreSQL)', () => {
   let app: INestApplication, db: DataSource, closeSessions: () => Promise<void>, telegram: Server, manager: User, agent: ReturnType<typeof request.agent>;
   let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>, nextUpdate = 900000, messageId = 1;
+  // Section 61: a local fake of the Claude API. Each test sets the answer; every request's message text is kept to check what was sent.
+  let claude: Server, claudeAnswer: object | number = { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'A load got wet.', language: 'Russian' };
+  const claudeAsked: { text: string; body: Record<string, unknown> }[] = [];
   const botToken = `12345678:${randomBytes(24).toString("base64url")}`, password = randomBytes(24).toString('base64url');
   const storage = mkdtempSync(join(tmpdir(), 'claim-reports-'));
   const updates: Record<string, unknown>[] = [], sent: { chat_id: string; text: string; thread?: number; message_id?: number; buttons?: { text: string; callback_data: string }[][]; replyTo?: number }[] = [];
@@ -131,10 +163,18 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       if (method === 'getFile') return reply(200, { ok: true, result: { file_id: input.file_id, file_path: `photos/${input.file_id}.jpg`, file_size: String(input.file_id).startsWith('doc-') ? pdfBytes.length : photoBytes.length } });
       reply(404, { ok: false }); }); });
     await new Promise<void>(resolve => telegram.listen(0, '127.0.0.1', resolve));
+    claude = createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
+      const input = JSON.parse(body || '{}'); claudeAsked.push({ text: input.messages?.[0]?.content, body: input });
+      res.writeHead(typeof claudeAnswer === 'number' ? claudeAnswer : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(typeof claudeAnswer === 'number' ? { type: 'error', error: { type: 'api_error', message: 'fake' } }
+        : { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [{ type: 'text', text: JSON.stringify(claudeAnswer) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } }));
+    }); });
+    await new Promise<void>(resolve => claude.listen(0, '127.0.0.1', resolve));
     env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
       WEB_ORIGIN: 'http://localhost:3000', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
       STORAGE_DRIVER: 'local', STORAGE_LOCAL_DIR: storage,
-      TELEGRAM_DELIVERY: 'bot', TELEGRAM_BOT_TOKEN: botToken, TELEGRAM_BOT_USERNAME: 'ugem_claims_bot', TELEGRAM_API_BASE: `http://127.0.0.1:${(telegram.address() as AddressInfo).port}` });
+      TELEGRAM_DELIVERY: 'bot', TELEGRAM_BOT_TOKEN: botToken, TELEGRAM_BOT_USERNAME: 'ugem_claims_bot', TELEGRAM_API_BASE: `http://127.0.0.1:${(telegram.address() as AddressInfo).port}`,
+      ANTHROPIC_API_KEY: 'test-key-for-the-fake-claude-api', ANTHROPIC_API_BASE: `http://127.0.0.1:${(claude.address() as AddressInfo).port}` });
     headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
@@ -148,6 +188,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await db.query(`UPDATE claim_settings SET keywords = ARRAY['damage','wet load']::varchar(40)[], "keywordsOn" = true, "autoDriverGroups" = true, "driverPattern" = 'Truck <number> · <driver>', version = 1,
       "askKeyword" = false, "askKind" = false, "askFollowUp" = false, "showStatus" = false, "pinOn" = false, "accidentSteps" = NULL`);
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
+    await db.query(`UPDATE claude_settings SET "on" = false, "askOnlyClaims" = true, "monthlyLimit" = 2000, version = 1`);
+    claudeAsked.length = 0; claudeAnswer = { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'A load got wet.', language: 'Russian' };
     updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); sendLimited.clear(); conflicts = 0;
     manager = await db.getRepository(User).save({ firstName: 'Dana', lastName: 'Claims', email: 'dana.claims@example.test', role: Role.INSURANCE_CLAIMS_MANAGER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
     const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, manager.id);
@@ -156,11 +198,83 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     if (login.body.mfa) expect((await completeMfa(agent, headers, db, manager.id, secret)).status).toBe(200);
   });
   afterAll(async () => {
-    if (closeSessions) await closeSessions(); if (app) await app.close(); telegram?.close();
+    if (closeSessions) await closeSessions(); if (app) await app.close(); telegram?.close(); claude?.close();
     if (db?.isInitialized) { await db.query('TRUNCATE users, claims, claim_chats, notification_deliveries, drivers, dispatch_members CASCADE');
       await db.query(`UPDATE claim_settings SET version = 1, "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true, "accidentSteps" = NULL,
-        "pinText" = DEFAULT, "photoLists" = DEFAULT`); await db.destroy(); }
+        "pinText" = DEFAULT, "photoLists" = DEFAULT`); await db.query(`UPDATE claude_settings SET "on" = false, version = 1`); await db.destroy(); }
     rmSync(storage, { recursive: true, force: true });
+  });
+
+  it('finds keywords in every form, says which word found a possible claim, and tries a message with the words in the form', async () => {
+    const [{ version }] = await db.query(`SELECT version FROM claim_settings`);
+    const settings = { version, keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>' };
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...settings, keywords: ['a*'] }).expect(400);
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...settings, keywords: ['авари*', 'кырсык*', 'damage*', 'wet load'] }).expect(200);
+    added(driverGroup);
+    post(driverGroup, { text: 'Попал в аварию на I-80 (fictional)' }); await read();
+    expect(await db.query(`SELECT possible, "foundKeyword", "foundWord", "aiAskedAt" FROM claim_reports`)).toEqual([{ possible: true, foundKeyword: 'авари*', foundWord: 'аварию', aiAskedAt: null }]);
+    expect(claudeAsked).toHaveLength(0); // Claude is off until an administrator turns it on
+    const list = (await agent.get('/api/claim-reports?tab=POSSIBLE').set(headers).expect(200)).body.items;
+    expect(list[0]).toMatchObject({ foundKeyword: 'авари*', foundWord: 'аварию', aiVerdict: null });
+    const tried = (text: string, keywords = ['кырсык*']) => agent.post('/api/claim-reports/keywords/try').set(headers).send({ text, keywords }).expect(200).then(res => res.body);
+    expect(await tried('Жолдо кырсыкка учурадым')).toEqual({ outcome: 'POSSIBLE', keyword: 'кырсык*', word: 'кырсыкка', claude: null });
+    expect(await tried('/claim кырсык')).toMatchObject({ outcome: 'REPORT' });
+    expect(await tried('Когда зарплата?')).toMatchObject({ outcome: 'NONE' });
+    await agent.post('/api/claim-reports/keywords/try').set(headers).send({ text: 'x', keywords: ['ab*'] }).expect(400);
+  });
+
+  it('asks Claude about the masked text of a flagged message, and asks in the group only when Claude thinks it is a claim', async () => {
+    // Only an administrator changes Claude's settings: the claims manager gets 404.
+    await agent.get('/api/claude-settings').set(headers).expect(403);
+    await agent.patch('/api/claude-settings').set(headers).send({ version: 1, on: true, askOnlyClaims: true, monthlyLimit: 2000 }).expect(403);
+    await db.query(`UPDATE claude_settings SET "on" = true`);
+    await helperOn({ askKind: false, askFollowUp: false, showStatus: false, pinOn: false });
+    expect((await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body.claude).toEqual({ on: true, connected: true, askOnlyClaims: true });
+    added(driverGroup);
+    const wet = post(driverGroup, { text: 'Load damage, wet boxes. Call me +1 202 555 0188 (fictional)' }, riley); await read();
+    await app.get(ClaimBot).claudeIdle();
+    // Only the masked text went to Claude: no sender, group or number.
+    expect(claudeAsked.map(asked => asked.text)).toEqual(['Load damage, wet boxes. Call me [phone] (fictional)']);
+    expect(JSON.stringify(claudeAsked[0].body)).not.toMatch(/Riley|Truck 112|Sam Rivera|202 555/);
+    expect(claudeAsked[0].body.model).toBe('claude-opus-5-5');
+    const [first] = await db.query(`SELECT id, "aiVerdict", "aiKind", "aiSure", "aiSummary", "aiSentText", "aiFallback" FROM claim_reports`);
+    expect(first).toMatchObject({ aiVerdict: 'CLAIM', aiKind: 'CARGO', aiSure: 'HIGH', aiSummary: 'A load got wet.', aiSentText: 'Load damage, wet boxes. Call me [phone] (fictional)', aiFallback: null });
+    expect(sent.filter(message => message.text === 'Is this a claim?').map(message => message.replyTo)).toEqual([wet.message_id]);
+    // Claude says it isn't a claim: kept, folded last, and the group isn't asked (and the 10-minute gap isn't the reason).
+    await db.query(`UPDATE claim_chats SET "lastQuestionAt" = NULL`); sent.length = 0;
+    claudeAnswer = { verdict: 'NOT', kind: 'NONE', sure: 'HIGH', summary: 'No damage today.', language: 'English' };
+    post(driverGroup, { text: 'No damage today, all good (fictional)' }, riley); await read(); await app.get(ClaimBot).claudeIdle();
+    expect(sent.filter(message => message.text === 'Is this a claim?')).toHaveLength(0);
+    const possible = (await agent.get('/api/claim-reports?tab=POSSIBLE').set(headers).expect(200)).body.items;
+    expect(possible.map((row: { aiVerdict: string }) => row.aiVerdict)).toEqual(['CLAIM', 'NOT']);
+    // Claude can't answer: the keywords decide, as before Claude, and the group is asked.
+    claudeAnswer = 500; sent.length = 0;
+    post(driverGroup, { text: 'damage on the trailer door (fictional)' }, riley); await read(); await app.get(ClaimBot).claudeIdle();
+    expect((await db.query(`SELECT "aiFallback" FROM claim_reports WHERE "aiFallback" IS NOT NULL`)).map((row: { aiFallback: string }) => row.aiFallback)).toEqual(['ERROR']);
+    expect(sent.filter(message => message.text === 'Is this a claim?')).toHaveLength(1);
+    // The month's limit reached: Claude isn't asked at all.
+    await db.query(`UPDATE claude_settings SET "monthlyLimit" = 3`); claudeAsked.length = 0; claudeAnswer = { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'x', language: 'English' };
+    post(driverGroup, { text: 'more damage (fictional)' }, riley); await read(); await app.get(ClaimBot).claudeIdle();
+    expect(claudeAsked).toHaveLength(0);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports WHERE "aiFallback" = 'LIMIT'`))[0].n).toBe(1);
+    // A call cut off by a restart is given up after two minutes, and the keywords decide.
+    await db.query(`UPDATE claude_settings SET "monthlyLimit" = 2000`);
+    const [{ id: cut }] = await db.query(`UPDATE claim_reports SET "aiAt" = NULL, "aiVerdict" = NULL, "aiAskedAt" = now() - interval '3 minutes' WHERE id = $1 RETURNING id`, [first.id]).then(([rows]: [{ id: string }[]]) => rows);
+    await app.get(ClaimBot).expire();
+    expect((await db.query(`SELECT "aiFallback" FROM claim_reports WHERE id = $1`, [cut]))[0].aiFallback).toBe('LOST');
+  });
+
+  it('lets only an administrator change Claude’s settings, and refuses turning it on without a key', async () => {
+    const admin = await db.getRepository(User).save({ firstName: 'Ada', lastName: 'Admin', email: 'ada.admin@example.test', role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
+    const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, admin.id);
+    const adminAgent = request.agent(app.getHttpServer());
+    const login = await adminAgent.post('/api/auth/login').set(headers).send({ email: admin.email, password }).expect(200);
+    if (login.body.mfa) expect((await completeMfa(adminAgent, headers, db, admin.id, secret)).status).toBe(200);
+    const before = (await adminAgent.get('/api/claude-settings').set(headers).expect(200)).body;
+    expect(before).toMatchObject({ on: false, askOnlyClaims: true, monthlyLimit: 2000, connected: true, model: 'claude-opus-5-5', used: 0 });
+    await adminAgent.patch('/api/claude-settings').set(headers).send({ version: before.version, on: true, askOnlyClaims: false, monthlyLimit: 500 }).expect(200);
+    await adminAgent.patch('/api/claude-settings').set(headers).send({ version: before.version, on: false, askOnlyClaims: false, monthlyLimit: 500 }).expect(409);
+    expect((await db.query(`SELECT "on", "askOnlyClaims", "monthlyLimit", "updatedBy" FROM claude_settings`))[0]).toEqual({ on: true, askOnlyClaims: false, monthlyLimit: 500, updatedBy: admin.id });
   });
 
   it('keeps only claim reports from groups turned on, dropping every other message at once', async () => {
@@ -387,10 +501,10 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Production on Dec 4, 2026: the new bot's token went live on the older version, so the stored position is the old bot's
     // and nothing says so. The migration leaves the bot unrecorded; the first check sees an unread update far below the
     // position and starts over, instead of skipping the new bot's messages.
-    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('ClaimMessageRetry1793500000000');
-    // ClaimVideos rolls back with no videos; ClaimHelper only with its settings as they started.
+    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('ClaimKeywordsClaude1793520000000');
+    // ClaimKeywordsClaude rolls back with nothing recorded; ClaimVideos with no videos; ClaimHelper only with its settings as they started.
     await db.query(`UPDATE claim_settings SET "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true`);
-    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
     expect(await db.query(`SELECT "botId" FROM telegram_poll_state`)).toEqual([{ botId: null }]);
     added(driverGroup); await read();
     await db.query(`UPDATE telegram_poll_state SET "botId" = NULL, "updateOffset" = $1`, [nextUpdate + 1_000_000]);
@@ -1258,8 +1372,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version + 1 }).expect(200);
     expect((await db.query(`SELECT "askKind", "askKeyword", "accidentSteps", "photoLists" FROM claim_settings`))[0])
       .toEqual({ askKind: true, askKeyword: false, accidentSteps: 'Call 911 first.', photoLists: { CARGO: ['The damage'], AUTO_LIABILITY: ['Plates'], OWN_EQUIPMENT: [] } });
-    // The migration's rollback refuses while a setting differs from how it started (ClaimMessageRetry and ClaimVideos, with no videos, go first).
-    await db.undoLastMigration(); await db.undoLastMigration();
+    // The migration's rollback refuses while a setting differs from how it started (ClaimKeywordsClaude, ClaimMessageRetry and ClaimVideos, with nothing recorded, go first).
+    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration();
     try { await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back'); } finally { await db.runMigrations(); }
   });
 });

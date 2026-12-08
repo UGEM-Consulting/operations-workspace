@@ -122,3 +122,18 @@ export function readAmount(typed: string): number | null {
   return /^\d+(\.\d+)?$|^\.\d+$/.test(value) ? Number(value) : NaN;
 }
 export const dollars = (value: number | null | undefined) => value === null || value === undefined ? '—' : `$${value.toLocaleString('en-US', { minimumFractionDigits: value % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+
+// Sections 60 and 61: Try a message, and Claude reading the messages the keywords flag.
+export type AiVerdict = 'CLAIM' | 'NOT' | 'UNSURE';
+export type AiKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT';
+export type AiSure = 'HIGH' | 'MEDIUM' | 'LOW';
+export type AiFallback = 'TIMEOUT' | 'ERROR' | 'REFUSED' | 'LIMIT' | 'LOST';
+/** What the groups answer says about Claude (section 61); an older API sends none and the card doesn't show. */
+export interface ClaudeState { on: boolean; connected: boolean; askOnlyClaims: boolean }
+/** POST claim-reports/keywords/try */
+export interface TryAnswer {
+  outcome: 'REPORT' | 'POSSIBLE' | 'NONE'; keyword: string | null; word: string | null;
+  claude: null | { fallback: string } | { verdict: AiVerdict; kind: AiKind | null; sure: AiSure; summary: string; language: string };
+}
+/** GET claude-settings (administrators only). */
+export interface ClaudeSettings { on: boolean; askOnlyClaims: boolean; monthlyLimit: number; version: number; used: number; fellBack: number; connected: boolean; model: string | null }

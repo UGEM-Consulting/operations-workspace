@@ -99,7 +99,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   void this.db.query(`UPDATE telegram_poll_state SET "waiterId" = NULL, "waiterUntil" = NULL WHERE id = 1 AND "waiterId" = $1`, [this.waiterId]).catch(() => undefined);
   // The claims bot's queued messages go out first (up to 10 seconds), so a report saved just before a deploy still gets its
   // number in the group instead of waiting for its reservation to run out.
-  await Promise.race([this.botWork, new Promise(resolve => setTimeout(resolve, SHUTDOWN_BOT_MS).unref())]);
+  await Promise.race([Promise.all([this.botWork, this.bot.claudeIdle()]), new Promise(resolve => setTimeout(resolve, SHUTDOWN_BOT_MS).unref())]);
  }
  /**
   * Section 53: waits on Telegram (up to 25 seconds at a time) and reads the moment anything arrives, so a tap on a button is
@@ -349,7 +349,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    if (reply) return [chatId, reply, topic];
    if (message.from?.is_bot && !!this.telegram.botUsername && message.from.username?.toLowerCase() === this.telegram.botUsername.toLowerCase()) return null;
    // Claims (section 50): a claim report is kept, or the message is dropped here and nothing about it is saved.
-   const intake = await claimIntake(em, message, this.telegram.botUsername);
+   const intake = await claimIntake(em, message, this.telegram.botUsername, this.bot.claudeConnected);
    if (intake.alertReportId) alerts.push(...await queueReportAlerts(em, intake.alertReportId, this.telegram.enabled));
    if (intake.work.length) work.push({ chatId, threadId: topic, work: intake.work });
    return null;

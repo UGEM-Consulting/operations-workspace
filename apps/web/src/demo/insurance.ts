@@ -1,6 +1,6 @@
 // Insurance answers (phase 4): claims with their payments, files and timeline, driver charges, policies, each MC's company
 // documents and the reports sent in drivers' Telegram groups. Every company, insurer and number here is made up.
-import type { ChargeList, ClaimDetail, ClaimKind, ClaimList, ClaimRow, ClaimStatus, CompanyDocsList, DocumentState, McDocumentKind, McDocumentSlot, McDocumentsDetail, Policy, PolicyKind, PolicyList } from '@/features/insurance/types';
+import type { ChargeList, ClaudeSettings, TryAnswer, ClaimDetail, ClaimKind, ClaimList, ClaimRow, ClaimStatus, CompanyDocsList, DocumentState, McDocumentKind, McDocumentSlot, McDocumentsDetail, Policy, PolicyKind, PolicyList } from '@/features/insurance/types';
 import type { ClaimGroups, ClaimReport, ReportList } from '@/features/insurance/reports';
 import { DRIVERS, MCS, at, day, fullName, midday, staffName, uid } from './world.ts';
 
@@ -102,19 +102,30 @@ const report = (n: number, how: ClaimReport['how'], status: ClaimReport['status'
     decidedBy: status === 'WAITING' ? null : CLAIMS_MANAGER, decidedAt: status === 'WAITING' ? null : at(0, -hours + 2),
     messages: texts.map((text, index) => ({ id: `${n}-m${index}`, text, senderName: fullName(person), sentAt: at(0, -hours + index * 0.2) })), photos: [uid(31, n * 10 + 1), uid(31, n * 10 + 2)], pdfs: [], videos: [], looksLike: null, ...extra };
 };
+/** What found a possible claim, and Claude's answer about it (section 61), with the masked text it read. */
+const claudeRead = (keyword: string, word: string, answer: Partial<ClaimReport>, sent: string): Partial<ClaimReport> => ({ foundKeyword: keyword, foundWord: word, aiVerdict: null, aiKind: null, aiSure: null,
+  aiSummary: null, aiLanguage: null, aiFallback: null, aiSentText: sent, aiAskedAt: at(0, -2), aiAt: answer.aiFallback ? null : at(0, -2), ...answer });
 const REPORTS: ClaimReport[] = [
   report(31, 'COMMAND', 'WAITING', 2, 3, ['/claim Rear bumper hit by a forklift at the dock in Dallas.', 'Photos attached. Receiver signed the damage note.'], { kind: 'OWN_EQUIPMENT', kindBy: 'Dana Whitfield' }),
-  report(32, 'KEYWORD', 'WAITING', 6, 20, ['The pallet shifted, some boxes look damaged, should I refuse?']),
+  report(32, 'KEYWORD', 'WAITING', 6, 20, ['The pallet shifted, some boxes look damaged, should I refuse?'], claudeRead('damage*', 'damaged', { aiVerdict: 'UNSURE', aiKind: 'CARGO', aiSure: 'LOW', aiLanguage: 'English',
+    aiSummary: 'The load shifted and some boxes may be damaged; the driver asks whether to refuse it.' }, 'The pallet shifted, some boxes look damaged, should I refuse?')),
+  // Sections 60 and 61: possible claims with what found them and what Claude answered (one it thinks isn't a claim, one it couldn't answer).
+  report(33, 'KEYWORD', 'WAITING', 4, 2, ['Попал в аварию на трассе, легковушка въехала в прицеп. Позвони 555-0142'], claudeRead('авари*', 'аварию', { aiVerdict: 'CLAIM', aiKind: 'AUTO_LIABILITY', aiSure: 'HIGH', aiLanguage: 'Russian',
+    aiSummary: 'Was in an accident on the highway; a car hit the trailer. Call [phone].' }, 'Попал в аварию на трассе, легковушка въехала в прицеп. Позвони [phone]')),
+  report(34, 'KEYWORD', 'WAITING', 7, 26, ['damaged pallet at the dock'], claudeRead('damage*', 'damaged', { aiFallback: 'TIMEOUT' }, 'damaged pallet at the dock')),
+  report(35, 'KEYWORD', 'WAITING', 1, 30, ['No damage, delivered clean'], claudeRead('damage*', 'damage', { aiVerdict: 'NOT', aiKind: null, aiSure: 'HIGH', aiLanguage: 'English',
+    aiSummary: 'The driver says there was no damage and the load was delivered.' }, 'No damage, delivered clean')),
   report(30, 'HASHTAG', 'CLAIMED', 1, 80, ['#claim cracked tiles on two pallets, receiver wrote it on the BOL.']),
   report(29, 'COMMAND', 'NOT_A_CLAIM', 3, 150, ['/claim small scratch on the door, just for the record.']),
 ];
 export function reports(tab: string): ReportList {
-  const waiting = REPORTS.filter(item => item.status === 'WAITING' && !item.possible), possible = REPORTS.filter(item => item.status === 'WAITING' && item.possible), done = REPORTS.filter(item => item.status !== 'WAITING');
+  const waiting = REPORTS.filter(item => item.status === 'WAITING' && !item.possible), possible = REPORTS.filter(item => item.status === 'WAITING' && item.possible).sort((a, b) => Number(a.aiVerdict === 'NOT') - Number(b.aiVerdict === 'NOT')), done = REPORTS.filter(item => item.status !== 'WAITING');
   return { counts: { waiting: waiting.length, possible: possible.length, done: done.length }, telegramEnabled: true, items: tab === 'POSSIBLE' ? possible : tab === 'DONE' ? done : waiting };
 }
 export const reportStart = (id: string) => { const found = REPORTS.find(item => item.id === id); return found ? { reportId: found.id, driverName: found.driverName, truckNumber: found.truckNumber, mcId: NORTHWIND.id, description: found.messages[0]?.text?.replace(/^\/claim\s*/, '') ?? '', kind: found.kind ?? null } : null; };
 export const claimGroups = (): ClaimGroups => ({ telegramEnabled: true, botUsername: 'ugem_demo_bot', mcs: MCS.map(mc => ({ id: mc.id, name: mc.name })),
-  settings: { keywords: ['damaged', 'accident', 'cracked', 'refuse'], keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>', version: 2 },
+  claude: { on: true, connected: true, askOnlyClaims: true },
+  settings: { keywords: ['damage*', 'accident', 'cracked', 'refuse', 'авари*', 'дтп'], keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>', version: 2 },
   chats: DRIVERS.filter(driver => driver.truck).slice(0, 6).map((driver, index) => ({ id: uid(32, index + 1), title: `Truck ${driver.truck} · ${fullName(driver)}`, enabled: true, purpose: 'DRIVER' as const, driverName: fullName(driver), truckNumber: driver.truck,
     mcId: NORTHWIND.id, mc: NORTHWIND.name, autoEnabled: true, confirmedAt: index === 5 ? null : midday(-30 + index), addedAt: midday(-40 + index), leftAt: null, version: 1, reports: REPORTS.filter(item => item.driverName === fullName(driver)).length, pinState: 'PINNED' as const })) });
 /** For the sidebar: reports waiting, claims with no change in 30 days, and expiring or expired COIs and policies. */
@@ -122,3 +133,19 @@ export const insuranceCounts = () => ({ claims: CLAIMS.map(row).filter(item => i
   companydocs: companyDocs().items.flatMap(item => item.documents).filter(slot => slot.kind === 'COI' && (slot.state === 'EXPIRED' || slot.state === 'EXPIRING')).length,
   policies: POLICIES.filter(entry => entry.state !== 'OK').length });
 export const importOptions = () => ({ mcs: MCS.map(mc => ({ id: mc.id, name: mc.name, archived: false })) });
+
+/** Admin › Settings › Claude (section 61): on, with this month's use. */
+export const claudeSettings = (): ClaudeSettings => ({ on: true, askOnlyClaims: true, monthlyLimit: 2000, version: 3, used: 143, fellBack: 2, connected: true, model: 'Claude Opus 5.5' });
+/** POST claim-reports/keywords/try: the keywords as the API reads them (* finds every ending), and a made-up answer from Claude. */
+export function tryKeywords(body: Record<string, unknown>): TryAnswer {
+  const text = typeof body.text === 'string' ? body.text : '', keywords = Array.isArray(body.keywords) ? body.keywords.filter((word): word is string => typeof word === 'string') : [];
+  if (/^\s*\/claim/i.test(text) || /#claim/i.test(text)) return { outcome: 'REPORT', keyword: null, word: null, claude: null };
+  const words: string[] = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  for (const keyword of keywords) {
+    const wanted = keyword.toLowerCase(), prefix = wanted.endsWith('*') ? wanted.slice(0, -1) : null;
+    const word = words.find(item => prefix ? item.startsWith(prefix) : item === wanted);
+    if (word) return { outcome: 'POSSIBLE', keyword, word, claude: words.includes('no') || words.includes('без') ? { verdict: 'NOT', kind: null, sure: 'MEDIUM', summary: 'Says there was no damage.', language: 'Demo' }
+      : { verdict: 'CLAIM', kind: 'CARGO', sure: 'MEDIUM', summary: 'Something was damaged (a made-up answer: the demo doesn’t ask Claude).', language: 'Demo' } };
+  }
+  return { outcome: 'NONE', keyword: null, word: null, claude: null };
+}

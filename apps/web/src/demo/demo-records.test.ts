@@ -7,7 +7,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
   itTasksSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
-  companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema } from '../lib/api-schemas.ts';
+  companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import { demoResponse } from './router.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
@@ -128,9 +128,15 @@ describe('live demo records', () => {
       valid(companyDocsListSchema, docs, `company documents as ${role}`);
       assert.ok(docs.items.length > 0);
       for (const mc of docs.items) valid(mcDocumentsSchema, await read(`company-documents/mcs/${mc.id}`, role), `company documents of MC ${mc.id} as ${role}`);
-      for (const path of ['claims/import/options', 'claim-reports/groups']) await read(path, role);
+      await read('claims/import/options', role);
+      valid(claimGroupsSchema, await read('claim-reports/groups', role), `groups and keywords as ${role}`);
     }
     for (const role of ['DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'IT_SPECIALIST']) assert.equal((await demoResponse('GET', 'claims', role)).status, 403, role);
+    // Section 61: Claude's settings (administrators only) and Try a message.
+    valid(claudeSettingsSchema, await read('claude-settings'), 'Claude settings');
+    assert.equal((await demoResponse('GET', 'claude-settings', 'INSURANCE_CLAIMS_MANAGER')).status, 403);
+    const tried = await (await demoResponse('POST', 'claim-reports/keywords/try', 'INSURANCE_CLAIMS_MANAGER', JSON.stringify({ text: 'Попал в аварию', keywords: ['авари*'] }))).json() as { outcome: string; word: string };
+    assert.equal(tried.outcome, 'POSSIBLE'); assert.equal(tried.word, 'аварию');
   });
   it('answers 404 for what it doesn’t know, and saves nothing on a write', async () => {
     assert.equal((await demoResponse('GET', 'insurance/nothing-here', 'SYSTEM_ADMIN')).status, 404);

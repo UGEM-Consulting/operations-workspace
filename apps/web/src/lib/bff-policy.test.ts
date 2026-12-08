@@ -276,6 +276,10 @@ describe('view-only access through the BFF (section 39)', () => {
 describe('the claims helper through the BFF (section 53)', () => {
   it('lets the claims manager change a report’s kind and pin a group’s how-to again, and nothing else under them', () => {
     assert.equal(allowedEndpoint('PATCH', `claim-reports/${ID}/kind`), true);
+    assert.equal(allowedEndpoint('POST', 'claim-reports/keywords/try'), true);
+    assert.equal(allowedEndpoint('GET', 'claim-reports/keywords/try'), false);
+    assert.equal(allowedEndpoint('PATCH', 'claude-settings'), true);
+    assert.equal(allowedEndpoint('POST', 'claude-settings'), false);
     assert.equal(allowedEndpoint('POST', `claim-reports/groups/${ID}/pin`), true);
     assert.equal(allowedEndpoint('POST', `claim-reports/${ID}/kind`), false);
     assert.equal(allowedEndpoint('PATCH', `claim-reports/groups/${ID}/pin`), false);
