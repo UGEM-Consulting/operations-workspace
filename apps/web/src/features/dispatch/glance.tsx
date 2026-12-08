@@ -31,14 +31,15 @@ export function PositionChip({ row }: { row: Pick<MemberRow, 'position' | 'suppo
 
 /** Name, position chip, who a support helps, and the name they used before. Links to their page (base: Dispatch's, or the view-only one). */
 export function NameCell({ row, children, base = '/dispatch/dispatchers', phoneTags }: { row: MemberRow; children?: ReactNode; base?: string;
-  /** Phones: the status (and its flags) on the position's line; who a support helps then moves to the next line (section 58). */
+  /** Phones: the status (and its flags) on the position's line. Passed at all (even false, for no status), it also moves who a
+      support helps to the caller's next line, so a phone card says it once (section 58). */
   phoneTags?: ReactNode }) {
   const name = fullName(row);
   return <span className="flex min-w-0 items-start gap-2.5">
     <Avatar name={name} size="sm" />
     <span className="grid min-w-0 gap-0.5">
       <Link href={`${base}/${row.id}`} className="truncate text-sm font-medium text-foreground hover:underline focus-visible:outline-2">{name}</Link>
-      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1"><PositionChip row={row} />{row.position === 'SUPPORT' && <span className={cn('text-[13px] leading-[18px] text-muted-foreground', phoneTags && 'max-sm:hidden')}>for {assists(row)}</span>}
+      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1"><PositionChip row={row} />{row.position === 'SUPPORT' && <span className={cn('text-[13px] leading-[18px] text-muted-foreground', phoneTags !== undefined && 'max-sm:hidden')}>for {assists(row)}</span>}
         {phoneTags && <span className="contents sm:hidden">{phoneTags}</span>}</span>
       {row.otherName && <span className="text-[13px] leading-[18px] text-muted-foreground">Was {row.otherName}</span>}
       {children}

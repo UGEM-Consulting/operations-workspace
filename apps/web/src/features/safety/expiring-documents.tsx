@@ -135,7 +135,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
         ]} />
     </Card>}
     <Card id="documents" className="scroll-mt-20">
-      <FilterBar path="/safety/expiring" filters={filters} defaults={defaults} statusKey="view" wideSearch searchLabel="Search driver or unit" statuses={[{ key: 'mine', label: 'My drivers', count: tabCount(mine, true) }, { key: 'all', label: 'All', count: tabCount(data.items, false) }]}>
+      <FilterBar path="/safety/expiring" filters={filters} defaults={defaults} statusKey="view" searchLabel="Search driver or unit" statuses={[{ key: 'mine', label: 'My drivers', count: tabCount(mine, true) }, { key: 'all', label: 'All', count: tabCount(data.items, false) }]}>
         {due && !barFiltered && <Link href={dueHref(due)} className="inline-flex min-h-(--control) items-center gap-1 rounded-sm px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"><X aria-hidden="true" className="size-4" />Clear</Link>}
       </FilterBar>
       <Table<ExpiringItem> caption="Documents that have expired or expire soon" className="border-t border-border" rows={shown} rowKey={item => item.documentId}

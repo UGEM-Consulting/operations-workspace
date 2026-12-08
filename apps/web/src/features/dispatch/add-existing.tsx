@@ -227,10 +227,10 @@ export function AddExisting({ options }: { options: ExistingOptions }) {
  */
 export function AddDispatcherActions() {
   const router = useRouter(), toast = useToast();
-  // The lists the form picks from load when it opens, so a failure here never hides Upload a file (and most visits never ask).
+  // The lists the form picks from load each time it opens, so a failure never hides Upload a file, most visits never ask, and
+  // a team added or an MC archived meanwhile shows when it opens again.
   const [options, setOptions] = useState<ExistingOptions | null>(null), [opening, setOpening] = useState(false), [one, setOne] = useState(false);
   async function openOne() {
-    if (options) { setOne(true); return; }
     setOpening(true);
     try { setOptions(existingOptionsSchema.parse(await readApi('dispatch/existing/options')) as unknown as ExistingOptions); setOne(true); }
     catch (failure) { toast({ tone: 'danger', title: 'Couldn’t open the form', description: errorMessage(failure, 'Reload the page and try again.') }); }
@@ -244,7 +244,7 @@ export function AddDispatcherActions() {
     <DropdownMenu className="sm:hidden" triggerIcon={Plus} triggerLabel="Add" align="end" items={[
       { label: 'Add one person', icon: UserPlus, disabled: opening, onSelect: () => void openOne() },
       { label: 'Upload a file', icon: Upload, onSelect: () => router.push('/dispatch/dispatchers/add') }]} />
-    {one && options && <AddOne options={options} onClose={() => setOne(false)} onAdded={(id, left) => { toast({ title: 'Dispatcher added', description: left ? 'Added as Left. Nobody was messaged.' : 'They’re Active now. Nobody was messaged.' }); router.push(`/dispatch/dispatchers/${id}`); }} />}
+    {one && options && <AddOne options={options} onClose={() => { setOne(false); setOptions(null); }} onAdded={(id, left) => { toast({ title: 'Dispatcher added', description: left ? 'Added as Left. Nobody was messaged.' : 'They’re Active now. Nobody was messaged.' }); router.push(`/dispatch/dispatchers/${id}`); }} />}
   </>;
 }
 

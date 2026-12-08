@@ -16,11 +16,11 @@ export interface SortOption { value: string; label: string }
  * so the server renders the filtered list and links can be shared. Sort values are "field:direction"; without sortOptions
  * there is no sort menu.
  */
-export function FilterBar({ path, filters, statuses, statusKey = 'status', searchLabel, sortOptions, defaults, wideSearch = false, suggest, phoneSelect = false, children }: {
+export function FilterBar({ path, filters, statuses, statusKey = 'status', searchLabel, sortOptions, defaults, wideSearch, suggest, phoneSelect = false, children }: {
   path: string; filters: Record<string, string>; statuses: (TabItem & { key: string })[]; statusKey?: string; searchLabel: string;
   sortOptions?: SortOption[]; defaults: Record<string, string>;
-  /** A wider search box, for a longer hint such as "Search name, email or phone" (DispatchersFiltersScreen): the box sizes to its hint, 288 to 360px (section 58); 'widest' makes it at least 352px (section 59). true is kept for older callers and means the default. */
-  wideSearch?: boolean | 'widest';
+  /** Every search box sizes to its hint, 288 to 360px (section 58); 'widest' makes it at least 352px (Safety Drivers, section 59). */
+  wideSearch?: 'widest';
   /** Below 640px the tabs become one Show select with each count, so none is hidden off the side (sections 57 to 59). */
   phoneSelect?: boolean;
   /** More controls after the search box (a select or a box, as on Units). */

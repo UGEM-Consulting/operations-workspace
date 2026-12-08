@@ -135,7 +135,7 @@ export default async function DispatchersPage({ searchParams }: { searchParams: 
       action={paperwork && <AddDispatcherActions />} />
     {passed.map(member => <Alert key={member.id} tone="danger" title={`${fullName(member)}’s last day has passed`}><p>{toReassign(member.driversToReassign ?? 0, member.supportsToReassign ?? 0)} still assigned, so the record stays Leaving until they’re reassigned. IT’s removal of their access doesn’t wait for this.</p></Alert>)}
     <Card>
-      <FilterBar path="/dispatch/dispatchers" filters={filters} defaults={MEMBER_DEFAULTS} searchLabel="Search name, email or phone" wideSearch phoneSelect suggest="dispatchers" statuses={[
+      <FilterBar path="/dispatch/dispatchers" filters={filters} defaults={MEMBER_DEFAULTS} searchLabel="Search name, email or phone" phoneSelect suggest="dispatchers" statuses={[
         { key: 'ONBOARDING', label: 'Onboarding', count: data.counts.onboarding ?? 0 },
         { key: 'ACTIVE', label: 'Active', count: data.counts.active },
         { key: 'ON_LEAVE', label: 'On leave', count: data.counts.onLeave ?? 0 },
