@@ -68,7 +68,7 @@ function StateBadge({ slot }: { slot: McDocumentSlot }) {
 /** What the document says beyond its kind: a COI's expiration and insurer, an NOA's factoring company, else when it was added. */
 function details(doc: McDocument) {
   return doc.kind === 'COI' ? <>{doc.expiresOn ? <ExpiryWords expiresOn={doc.expiresOn} /> : 'No expiration recorded'} · {doc.insurer}</> : doc.kind === 'NOA' ? <>Factoring: {doc.factoringCompany}</>
-    : <>Added <LocalTime iso={doc.createdAt} format="date" /></>;
+    : <>{doc.pageCount} {doc.pageCount === 1 ? 'page' : 'pages'}</>;
 }
 /** What a packet would leave out or send expired, named before downloading (section 50 part 2). */
 function packetWarning(slots: McDocumentSlot[]) {
@@ -117,8 +117,7 @@ export function McDocumentsView({ data, base }: { data: McDocumentsDetail; base:
         <CardBody className="space-y-3">
           {slot.current ? <div className="space-y-1 text-sm">
             <p>{details(slot.current)}</p>
-            <p className="text-[13px] text-muted-foreground">Added <LocalTime iso={slot.current.createdAt} format="date" />{slot.current.uploadedBy ? ` by ${slot.current.uploadedBy}` : ''}
-              {(slot.kind === 'MC_CERTIFICATE' || slot.kind === 'W9') && <> · {slot.current.pageCount} {slot.current.pageCount === 1 ? 'page' : 'pages'}</>}</p>
+            <p className="text-[13px] text-muted-foreground">Added <LocalTime iso={slot.current.createdAt} format="date" />{slot.current.uploadedBy ? ` by ${slot.current.uploadedBy}` : ''}</p>
           </div> : <p className="text-sm text-muted-foreground">Not on file yet.</p>}
           <div className="flex flex-wrap gap-2">
             {slot.current && <ViewDocumentButton variant="outline" documents={[{ url: fileUrl(slot.current.id), title: `${documentNames[slot.kind]} · ${data.mc.name}` }]}>View</ViewDocumentButton>}
@@ -127,7 +126,7 @@ export function McDocumentsView({ data, base }: { data: McDocumentsDetail; base:
           </div>
           {!!slot.earlier?.length && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">Earlier versions ({slot.earlier.length})</summary>
             <ul className="mt-2 space-y-1">{slot.earlier.map(doc => <li key={doc.id} className="flex flex-wrap items-center gap-2">
-              <span>{details(doc)} · replaced {doc.replacedAt ? <LocalTime iso={doc.replacedAt} format="date" /> : null}</span>
+              <span>Added <LocalTime iso={doc.createdAt} format="date" /> · {details(doc)} · replaced {doc.replacedAt ? <LocalTime iso={doc.replacedAt} format="date" /> : null}</span>
               <ViewDocumentButton size="sm" documents={[{ url: fileUrl(doc.id), title: `${documentNames[slot.kind]} (earlier) · ${data.mc.name}` }]}>View</ViewDocumentButton>
             </li>)}</ul></details>}
         </CardBody>
