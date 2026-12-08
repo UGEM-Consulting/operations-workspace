@@ -75,7 +75,7 @@ export function TryMessageCard({ keywords, claude, keywordsOn }: { keywords: () 
   const why = !answer ? '' : answer.outcome === 'POSSIBLE' && answer.keyword ? `Finds ${answer.keyword}${answer.word && answer.word !== answer.keyword ? ` in “${answer.word}”` : ''}.`
     : answer.outcome === 'REPORT' ? (/^\/claim/i.test(answer.tried) ? '/claim always starts a report.' : /#claim/i.test(answer.tried) ? '#claim always starts a report.' : 'It adds to a report.') : answer.off ? 'Look for keywords is off: the bot keeps only /claim, #claim and replies to it.' : 'No keyword.';
   const judged = answer?.claude && 'verdict' in answer.claude ? answer.claude : null;
-  return <Card><CardHeader title="Try a message" description={claude ? 'Checks a message with the keywords and, when Claude is on, asks Claude too. Nothing is kept. Tries are sent to Anthropic like the bot’s messages but don’t count toward the month’s limit.' : 'Checks a message against the keywords above, saved or not. Nothing is kept or sent.'} />
+  return <Card><CardHeader title="Try a message" description={claude ? 'Checks a message with the keywords and, when Claude is on, asks Claude too. Nothing is kept. Tries are sent to Anthropic like the bot’s messages and count toward the month’s limit.' : 'Checks a message against the keywords above, saved or not. Nothing is kept or sent.'} />
     <CardBody className="space-y-3">
       <Textarea label="Message" rows={3} maxLength={4000} value={text} onChange={event => setText(event.target.value)} placeholder="Попал в аварию на трассе" />
       <Button type="button" variant="outline" disabled={pending || !text.trim()} onClick={() => void tryIt()}>{pending ? 'Trying…' : 'Try'}</Button>

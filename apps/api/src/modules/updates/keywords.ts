@@ -21,13 +21,15 @@ function pattern(keyword: string): RegExp | null {
   const words = (stem ? folded.slice(0, -1) : folded).trim();
   if (!words) return null;
   const body = escape(words).replace(/\s+/g, '\\s+') + (stem ? '[\\p{L}\\p{N}]*' : '');
-  return new RegExp(`(?:^|[^\\p{L}\\p{N}])(${body})(?=$|[^\\p{L}\\p{N}])`, 'u');
+  // Case-insensitive too: a letter kept in its original case because its lowercase is longer (İ) still matches.
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])(${body})(?=$|[^\\p{L}\\p{N}])`, 'iu');
 }
 
 /** The first keyword a text has, with the word as it was written ("авари*" and "аварию"), or null. */
 export function keywordMatch(text: string, keywords: readonly string[]): { keyword: string; word: string } | null {
-  // Folded one character at a time, keeping any character whose lowercase is longer (İ), so positions match the original.
-  const folded = [...text].map(ch => { const low = fold(ch); return low.length === ch.length ? low : ch; }).join('');
+  // Folded one character at a time; a letter whose lowercase is longer (İ → i̇) keeps only its first part (i), so every position
+  // matches the original and the keyword still finds it.
+  const folded = [...text].map(ch => fold(ch).slice(0, ch.length)).join('');
   for (const keyword of keywords) {
     const found = pattern(keyword)?.exec(folded);
     // Every position matches the original, so the written word is cut from it.
@@ -60,6 +62,10 @@ export function maskText(text: string): string {
   return text
     .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu, '[email]')
     .replace(/\b[A-HJ-NPR-Z0-9]{17}\b/gi, value => /\d/.test(value) && /[a-z]/i.test(value) ? '[vin]' : value)
+    // An SSN (123-45-6789, 123 45 6789), never sent or kept, as everywhere in the workspace (NoSsn).
+    .replace(/(?<!\d)\d{3}[ -]\d{2}[ -]\d{4}(?!\d)/g, '[ssn]')
+    // A licence or ID number: one or two letters and 6 or more digits (D1234567, the California style).
+    .replace(/(?<![\p{L}\p{N}])[A-Za-z]{1,2}\d{6,}(?![\p{L}\p{N}])/gu, '[id]')
     // A phone number in one of its real shapes, on one line (PHONE); dates and amounts don't have these shapes.
     .replace(PHONE, '[phone]')
     .replace(/\b\d{6,}\b/g, '[number]')

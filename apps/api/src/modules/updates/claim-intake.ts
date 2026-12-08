@@ -1,5 +1,5 @@
 import type { EntityManager } from 'typeorm';
-import { claudeState, countClaude } from './claude';
+import { claudeState } from './claude';
 import { keywordMatch, maskText } from './keywords';
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, type CallbackQuery, type TelegramMessage, type TelegramVideo } from './telegram.client';
 
@@ -321,7 +321,6 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
   const state = await claudeState(em);
   if (state.on && state.used < state.monthlyLimit && text) {
    await em.query(`UPDATE claim_reports SET "aiSentText" = $2, "aiAskedAt" = now() WHERE id = $1`, [report.id, maskText(text).slice(0, 4000)]);
-   await countClaude(em, 'asked');
    return withPin({ work: [{ kind: 'claude', reportId: report.id }], alertReportId: null });
   }
   if (state.on && text) await em.query(`UPDATE claim_reports SET "aiFallback" = 'LIMIT' WHERE id = $1`, [report.id]);

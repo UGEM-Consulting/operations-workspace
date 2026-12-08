@@ -64,6 +64,11 @@ describe('keywords in every form and masking (sections 60 and 61)', () => {
     expect(maskText('900 123-45-67 и 123-45-67')).toBe('[phone] и [phone]');
     expect(maskText('Unit 2258 555-0142')).toBe('Unit 2258 [phone]');
     expect(maskText('звони 555-0142 08.12')).toBe('звони [phone] 08.12');
+    // An SSN and a licence or ID number never leave the workspace either.
+    expect(maskText('SSN 123-45-6789 и 123 45 6789')).toBe('SSN [ssn] и [ssn]');
+    expect(maskText('licence D1234567 and CA1234567')).toBe('licence [id] and [id]');
+    // A keyword still finds a word with a letter whose lowercase is longer (İ).
+    expect(keywordMatch('İSTANBUL yolu', ['istanbul'])?.word).toBe('İSTANBUL');
     expect(maskText('#R-0031 on I-80, Truck 2258, 3 boxes')).toBe('#R-0031 on I-80, Truck 2258, 3 boxes');
     // A letter that grows when lowercased (İ) doesn't shift the word that's saved.
     expect(keywordMatch('İstanbul авария', ['авари*'])?.word).toBe('авария');
@@ -295,6 +300,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect(claudeAsked).toHaveLength(0);
     // A call cut off by a restart is given up after two minutes, and the keywords decide.
     await db.query(`UPDATE claude_settings SET "monthlyLimit" = 2000`);
+    // A try is sent to Claude like the bot's messages, so it counts toward the month too.
+    await agent.post('/api/claim-reports/keywords/try').set(headers).send({ text: 'damage here (fictional)', keywords: ['damage'] }).expect(200);
+    expect((await db.query(`SELECT asked FROM claude_usage`))[0].asked).toBe(4);
     const [{ id: cut }] = await db.query(`UPDATE claim_reports SET "aiAt" = NULL, "aiVerdict" = NULL, "aiAskedAt" = now() - interval '3 minutes' WHERE id = $1 RETURNING id`, [first.id]).then(([rows]: [{ id: string }[]]) => rows);
     await app.get(ClaimBot).expire();
     expect((await db.query(`SELECT "aiFallback" FROM claim_reports WHERE id = $1`, [cut]))[0].aiFallback).toBe('LOST');

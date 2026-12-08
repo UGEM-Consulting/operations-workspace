@@ -88,15 +88,17 @@ export class ClaimBot {
   this.judging.add(job);
  }
  private async judgeReport(reportId: string) {
-  const [row]: { aiSentText: string }[] = await this.db.query(`SELECT "aiSentText" FROM claim_reports WHERE id = $1 AND "aiAt" IS NULL AND "aiFallback" IS NULL AND "aiSentText" IS NOT NULL`, [reportId]);
+  const [row]: { aiSentText: string; aiAskedAt: Date }[] = await this.db.query(`SELECT "aiSentText", "aiAskedAt" FROM claim_reports WHERE id = $1 AND "aiAt" IS NULL AND "aiFallback" IS NULL AND "aiSentText" IS NOT NULL`, [reportId]);
   if (!row) return;
+  // Counted as asked when the call starts, in the month the message came in; a call cut off before this was never sent.
+  await countClaude(this.db, 'asked', row.aiAskedAt);
   const answer = this.claude ? await this.claude.judge(row.aiSentText) : { fallback: 'ERROR' as const };
   // Only the first to finish records it (a lost call is taken over by expire), and only it goes on to the group.
   const saved = 'fallback' in answer
    ? await updatedRows(this.db, `UPDATE claim_reports SET "aiFallback" = $2 WHERE id = $1 AND "aiAt" IS NULL AND "aiFallback" IS NULL RETURNING id`, [reportId, answer.fallback])
    : await updatedRows(this.db, `UPDATE claim_reports SET "aiVerdict" = $2, "aiKind" = $3, "aiSure" = $4, "aiSummary" = $5, "aiLanguage" = $6, "aiAt" = now()
      WHERE id = $1 AND "aiAt" IS NULL AND "aiFallback" IS NULL RETURNING id`, [reportId, answer.verdict, answer.kind, answer.sure, answer.summary, answer.language]);
-  if (saved.length && 'fallback' in answer) await countClaude(this.db, 'failed');
+  if (saved.length && 'fallback' in answer) await countClaude(this.db, 'failed', row.aiAskedAt);
   if (saved.length) await this.afterClaude(reportId, 'fallback' in answer ? null : answer.verdict);
  }
  /**
@@ -105,6 +107,10 @@ export class ClaimBot {
   */
  private async afterClaude(reportId: string, verdict: ClaudeVerdict | null) {
   const questionId = await this.db.transaction(async em => {
+   // The group's row is locked before the report, the order a Telegram check takes them in, so the two never deadlock.
+   const [{ chatId } = { chatId: null }]: { chatId: string | null }[] = await em.query(`SELECT "chatId" FROM claim_reports WHERE id = $1`, [reportId]);
+   if (!chatId) return null;
+   await em.query(`SELECT 1 FROM claim_chats WHERE id = $1 FOR UPDATE`, [chatId]);
    const [report]: { chatId: string; replyTo: string | null; threadId: string | null; mediaGroupId: string | null }[] = await em.query(`SELECT r."chatId", r."botReplyTo" AS "replyTo", r."botThreadId" AS "threadId",
     (SELECT m."mediaGroupId" FROM claim_report_messages m WHERE m."reportId" = r.id ORDER BY m."sentAt" LIMIT 1) AS "mediaGroupId"
     FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" WHERE r.id = $1 AND r.status = 'WAITING' AND r.possible AND g.enabled AND g."leftAt" IS NULL FOR UPDATE OF r`, [reportId]);
@@ -301,7 +307,6 @@ export class ClaimBot {
   const lost = await updatedRows<{ id: string; recent: boolean }>(this.db, `UPDATE claim_reports SET "aiFallback" = 'LOST' WHERE "aiAskedAt" < now() - interval '${CLAUDE_LOST_MINUTES} minutes'
    AND "aiAt" IS NULL AND "aiFallback" IS NULL RETURNING id, "aiAskedAt" > now() - interval '1 day' AS recent`, []);
   for (const { id, recent } of lost) {
-   await countClaude(this.db, 'failed').catch(error => this.failed(error));
    if (recent) await this.afterClaude(id, null).catch(error => this.failed(error));
   }
   // A keyword question whose possible claim the claims team handled meanwhile says so instead of "No answer".

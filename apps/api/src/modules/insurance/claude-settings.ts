@@ -4,7 +4,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Max, Max
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAUDE_MODEL, ClaudeClient, claudeFellBack, claudeState } from '../updates/claude';
+import { CLAUDE_MODEL, ClaudeClient, claudeFellBack, claudeState, countClaude } from '../updates/claude';
 import { checkedKeywords, keywordMatch, maskText, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
 import { hashtagClaim, hashtagReport, readCommand } from '../updates/claim-intake';
 import { TelegramClient } from '../updates/telegram.client';
@@ -73,7 +73,12 @@ export class ClaudeSettingsService {
   if (!found) return { outcome: 'NONE' as const, keyword: null, word: null, claude: null };
   const state = await claudeState(this.db);
   // The month's limit applies here too: once it's reached, Claude isn't asked, as for the bot.
-  const claude = !state.on || !this.claude.connected ? null : state.used >= state.monthlyLimit ? { fallback: 'LIMIT' as const } : await this.claude.judge(maskText(text));
+  if (!state.on || !this.claude.connected) return { outcome: 'POSSIBLE' as const, keyword: found.keyword, word: found.word, claude: null };
+  if (state.used >= state.monthlyLimit) return { outcome: 'POSSIBLE' as const, keyword: found.keyword, word: found.word, claude: { fallback: 'LIMIT' as const } };
+  // A try is sent like the bot's messages, so it counts toward the month's use and cost too.
+  await countClaude(this.db, 'asked');
+  const claude = await this.claude.judge(maskText(text));
+  if ('fallback' in claude) await countClaude(this.db, 'failed');
   return { outcome: 'POSSIBLE' as const, keyword: found.keyword, word: found.word, claude: claude && 'fallback' in claude ? { fallback: claude.fallback } : claude };
  }
 }
