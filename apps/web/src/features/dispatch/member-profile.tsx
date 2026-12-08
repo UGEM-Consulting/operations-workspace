@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { cn } from '@/lib/utils';
 import { phoneLabel } from '@/lib/phone';
 import { MemberPhotosCard } from './member-photos';
 import { PromoteDialog } from './promote';
@@ -245,6 +246,9 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   const keptFor = `kept for ${removal?.handedOverTo ?? 'the person staying'}`;
   const emailNow = removal?.emailHandedOver ? keptFor : removal?.tasks.find(task => task.key === 'GOOGLE_WORKSPACE')?.status === 'COMPLETED'
     ? `${removal.emailDone ? doneWord(removal.emailDone).toLowerCase() : 'suspended'}${removal.emailAfter === 'FORWARD' ? ` and forwarded to ${removal.forwardTo ?? 'the manager'} for 30 days` : ''}` : null;
+  // The right column's first part (leave and IT alerts, Still to fill in, Now, Accounts); nothing at all for someone who left
+  // with no Accounts card, so it leaves no gap above the tabs.
+  const railTop = !gone || !!card || !!itOpen;
   return <div className="space-y-6">
     <PageCrumb label={name} />
     <div className="flex flex-wrap items-start gap-4">
@@ -279,8 +283,39 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
     {member.status === 'LEFT' && (removal && removalOpen ? <Alert tone="warning" title={`IT is removing access: ${removal.done} of ${removal.total} done`}>
       <p>{emailNow ? `Company email ${emailNow}. ` : ''}The record and its history are kept; it can’t be moved or edited.</p></Alert>
       : existing?.addedAsLeft && !removal ? <AddedAsLeftAlert member={member} /> : <Alert tone="info" title="This dispatcher has left"><p>{removal?.completedAt ? <>IT removed their access <LocalTime iso={removal.completedAt} format="date" />. </> : null}The record and its history are kept. It can’t be moved or edited.</p></Alert>)}
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
-      <div className="min-w-0">
+    {/* One column below 1280px with Now and Accounts first, then the tabs, then the rest of the right column; from 1280px the
+        first and last sit on the right (DispatcherProfileOrderScreen, DispatcherProfileOrderPhoneScreen, section 58). They come
+        first in the page too, so keyboard and screen readers meet them in the order they are shown. */}
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:grid-rows-[auto_1fr] xl:items-start">
+      {railTop && <div className="min-w-0 space-y-6 xl:col-start-2 xl:row-start-1">
+        {open && <LeaveItCard member={member} leave={leave} restore={member.restore ?? null} />}
+        {itOpen && <Alert tone="info" title={`IT setup: ${itOpen.done} of ${itOpen.total} done`}><p>{askedFor(itOpen.items)}, asked <LocalTime iso={itOpen.createdAt} format="date" />{itOpen.requestedBy ? ` by ${itOpen.requestedBy}` : ''}.</p></Alert>}
+        {open && existing && (noMc || !startKnown) && <Card><CardHeader title="Still to fill in" />
+          <CardBody className="space-y-3"><DescriptionList layout="rows" items={[...(noMc ? [{ label: 'MC and team', value: null, emptyLabel: 'No MC yet' }] : []), ...(!startKnown ? [{ label: 'Started', value: null, emptyLabel: 'Not recorded' }] : [])]} />
+            <p className="text-[13px] leading-5 text-muted-foreground">Add {noMc && !startKnown ? 'these' : 'this'} when you know {noMc && !startKnown ? 'them' : 'it'}. Paperwork links, contact details and leaving don’t wait.</p>
+            {!startKnown && <Button variant="outline" className="w-full" onClick={() => start('startDate')}><Calendar aria-hidden="true" className="size-4" />Add start date</Button>}</CardBody></Card>}
+        {gone ? null : support ? <Card>
+          <CardHeader title="Now" />
+          <CardBody><DescriptionList layout="rows" items={[
+            { label: 'Position', value: called },
+            { label: 'Assists', value: supportOf?.wholeTeam ? `Everyone on ${supportOf.wholeTeam}` : supportOf ? <Link href={`/dispatch/dispatchers/${supportOf.dispatcherId}`} className="text-primary underline-offset-4 hover:underline">{supportOf.dispatcher}</Link> : null, emptyLabel: 'No dispatcher' },
+            { label: 'MC', value: supportOf ? supportOf.mc ?? 'No MC yet' : null, emptyLabel: '—' },
+            { label: 'Team', value: supportOf ? supportOf.team ?? (underMc(supportOf.mc) ? 'Independent (no team)' : null) : null, emptyLabel: '—' },
+            { label: 'Since', value: supportOf ? (supportOf.id === undated ? 'Not recorded' : <LocalTime iso={supportOf.startedAt} format="date" />) : null, emptyLabel: '—' }]} /></CardBody>
+        </Card> : <Card>
+          <CardHeader title="Now" actions={open && <Button variant="ghost" size="sm" onClick={() => start('title')}>Change job title</Button>} />
+          <CardBody><DescriptionList layout="rows" items={[
+            { label: 'MC', value: current?.mc ? `${current.mc}${current.mcNumber ? ` · MC ${current.mcNumber}` : ''}` : null, emptyLabel: 'No MC yet' },
+            { label: 'Team', value: current?.mc ? current.team ?? 'Independent (no team)' : null, emptyLabel: '—' },
+            { label: 'Job title', value: member.jobTitle?.name, emptyLabel: 'Not set' },
+            { label: 'Since', value: current ? (current.id === undated ? 'Not recorded' : <LocalTime iso={current.startedAt} format="date" />) : null, emptyLabel: '—' },
+            // Which team they lead; when they started leading isn't recorded.
+            ...(member.leadOf ? [{ label: 'Team lead', value: `Yes, of ${member.leadOf.name}` }] : [])]} /></CardBody>
+        </Card>}
+        {/* One Accounts card for everyone (section 47); an older API sends no accountsCard and the cards below show instead. */}
+        {card && (existing ? <ExistingAccountsCard member={member} open={open} admin={admin} lines={card} editing={leftDialog === 'record'} onEditing={value => setLeftDialog(value ? 'record' : null)} /> : <AccountsCard member={member} data={card} />)}
+      </div>}
+      <div className="min-w-0 xl:col-start-1 xl:row-span-2 xl:row-start-1">
         <Tabs label="Dispatcher sections" defaultValue="overview" items={[{ key: 'overview', label: 'Overview' }, { key: 'files', label: 'Photos and documents', shortLabel: 'Files', count: (member.photo ? 1 : 0) + (member.idPhoto ? 1 : 0) + (member.documents?.length ?? 0) }, { key: 'history', label: 'History' }]}
           panels={{
             overview: <div className="space-y-6">
@@ -377,38 +412,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
             </div>,
           }} />
       </div>
-      {/* Below 1280px the page is one column: Now and Accounts come first, right under the header, then the tabs, then the rest
-          of this column (DispatcherProfileOrderPhoneScreen, section 58). From 1280px it is the sticky column on the right. */}
-      <div className="min-w-0 max-xl:contents xl:sticky xl:top-20 xl:space-y-6">
-        <div className="min-w-0 space-y-6 max-xl:-order-1">
-        {open && <LeaveItCard member={member} leave={leave} restore={member.restore ?? null} />}
-        {itOpen && <Alert tone="info" title={`IT setup: ${itOpen.done} of ${itOpen.total} done`}><p>{askedFor(itOpen.items)}, asked <LocalTime iso={itOpen.createdAt} format="date" />{itOpen.requestedBy ? ` by ${itOpen.requestedBy}` : ''}.</p></Alert>}
-        {open && existing && (noMc || !startKnown) && <Card><CardHeader title="Still to fill in" />
-          <CardBody className="space-y-3"><DescriptionList layout="rows" items={[...(noMc ? [{ label: 'MC and team', value: null, emptyLabel: 'No MC yet' }] : []), ...(!startKnown ? [{ label: 'Started', value: null, emptyLabel: 'Not recorded' }] : [])]} />
-            <p className="text-[13px] leading-5 text-muted-foreground">Add {noMc && !startKnown ? 'these' : 'this'} when you know {noMc && !startKnown ? 'them' : 'it'}. Paperwork links, contact details and leaving don’t wait.</p>
-            {!startKnown && <Button variant="outline" className="w-full" onClick={() => start('startDate')}><Calendar aria-hidden="true" className="size-4" />Add start date</Button>}</CardBody></Card>}
-        {gone ? null : support ? <Card>
-          <CardHeader title="Now" />
-          <CardBody><DescriptionList layout="rows" items={[
-            { label: 'Position', value: called },
-            { label: 'Assists', value: supportOf?.wholeTeam ? `Everyone on ${supportOf.wholeTeam}` : supportOf ? <Link href={`/dispatch/dispatchers/${supportOf.dispatcherId}`} className="text-primary underline-offset-4 hover:underline">{supportOf.dispatcher}</Link> : null, emptyLabel: 'No dispatcher' },
-            { label: 'MC', value: supportOf ? supportOf.mc ?? 'No MC yet' : null, emptyLabel: '—' },
-            { label: 'Team', value: supportOf ? supportOf.team ?? (underMc(supportOf.mc) ? 'Independent (no team)' : null) : null, emptyLabel: '—' },
-            { label: 'Since', value: supportOf ? (supportOf.id === undated ? 'Not recorded' : <LocalTime iso={supportOf.startedAt} format="date" />) : null, emptyLabel: '—' }]} /></CardBody>
-        </Card> : <Card>
-          <CardHeader title="Now" actions={open && <Button variant="ghost" size="sm" onClick={() => start('title')}>Change job title</Button>} />
-          <CardBody><DescriptionList layout="rows" items={[
-            { label: 'MC', value: current?.mc ? `${current.mc}${current.mcNumber ? ` · MC ${current.mcNumber}` : ''}` : null, emptyLabel: 'No MC yet' },
-            { label: 'Team', value: current?.mc ? current.team ?? 'Independent (no team)' : null, emptyLabel: '—' },
-            { label: 'Job title', value: member.jobTitle?.name, emptyLabel: 'Not set' },
-            { label: 'Since', value: current ? (current.id === undated ? 'Not recorded' : <LocalTime iso={current.startedAt} format="date" />) : null, emptyLabel: '—' },
-            // Which team they lead; when they started leading isn't recorded.
-            ...(member.leadOf ? [{ label: 'Team lead', value: `Yes, of ${member.leadOf.name}` }] : [])]} /></CardBody>
-        </Card>}
-        {/* One Accounts card for everyone (section 47); an older API sends no accountsCard and the cards below show instead. */}
-        {card && (existing ? <ExistingAccountsCard member={member} open={open} admin={admin} lines={card} editing={leftDialog === 'record'} onEditing={value => setLeftDialog(value ? 'record' : null)} /> : <AccountsCard member={member} data={card} />)}
-        </div>
-        <div className="min-w-0 space-y-6">
+      <div className={cn('min-w-0 space-y-6 xl:sticky xl:top-20 xl:col-start-2', railTop ? 'xl:row-start-2' : 'xl:row-start-1')}>
         {!support && !!member.supports?.length && <Card>
           <CardHeader title="Supports and updaters" description="Who assists this dispatcher." />
           <ul className="mt-3 divide-y divide-border border-t border-border">{member.supports.map(row => <li key={row.id} className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
@@ -457,7 +461,6 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
         <p className="text-xs leading-5 text-muted-foreground">Dispatch managers, GMs and administrators see this record. {member.signIn?.status === 'ACTIVE'
           ? `As a team lead, ${member.firstName} signs in to see their team only, never this record.`
           : 'Dispatchers don’t have accounts and never see the workspace.'}</p>
-        </div>
       </div>
     </div>
     {bringing === 'undo' && <UndoLeavingDialog member={member} onClose={() => setBringing(null)} />}

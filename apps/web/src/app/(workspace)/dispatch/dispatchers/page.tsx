@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { apiRequest, requirePage } from '@/lib/auth';
-import { existingOptionsSchema, memberListSchema, paperworkSchema, readResponse } from '@/lib/api-schemas';
+import { memberListSchema, paperworkSchema, readResponse } from '@/lib/api-schemas';
 import { MEMBER_DEFAULTS, middayIso, dayLabel } from '@/lib/navigation';
 import { Alert } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
@@ -14,7 +14,7 @@ import { PageHeader } from '@/components/workspace-ui';
 import { ListFilter, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PaperworkTable } from '@/features/dispatch/paperwork';
-import { AddDispatcherActions, type ExistingOptions } from '@/features/dispatch/add-existing';
+import { AddDispatcherActions } from '@/features/dispatch/add-existing';
 import { MemberFilters, PageSizeSelect } from '@/features/dispatch/member-list';
 import { FILTER_KEYS, membersHref } from '@/features/dispatch/member-filters';
 import { describeView, matchedRange } from '@/features/dispatch/member-view';
@@ -70,16 +70,13 @@ export default async function DispatchersPage({ searchParams }: { searchParams: 
   // Paperwork has its own table; the counts still come from the list.
   // The list, the Paperwork tab (an older API has none) and, whatever the filters, whose last day has passed while someone is
   // still assigned to them: three independent requests, made together.
-  const [response, paperworkResponse, leavingResponse, optionsResponse] = await Promise.all([
+  const [response, paperworkResponse, leavingResponse] = await Promise.all([
     apiRequest(`dispatch/members?${listQuery(filters, paperworkNow ? { status: 'ACTIVE', page: '1', pageSize: '20' } : {})}`),
     apiRequest('dispatch/paperwork'),
-    apiRequest(`dispatch/members?${listQuery({ status: 'LEAVING', page: '1', pageSize: '100' })}`),
-    // The lists Add one person picks from, so its form opens straight away over the list (section 58).
-    apiRequest('dispatch/existing/options')]);
+    apiRequest(`dispatch/members?${listQuery({ status: 'LEAVING', page: '1', pageSize: '100' })}`)]);
   if (!response.ok) throw new Error('Unable to load dispatchers');
   const data = await readResponse<MemberList>(response, 'dispatchers', memberListSchema);
   const paperwork = paperworkResponse.ok ? await readResponse<PaperworkList>(paperworkResponse, 'paperwork', paperworkSchema) : null;
-  const addOptions = paperwork && optionsResponse.ok ? await readResponse<ExistingOptions>(optionsResponse, 'lists', existingOptionsSchema) : null;
   const passed = leavingResponse.ok ? (await readResponse<MemberList>(leavingResponse, 'leaving dispatchers', memberListSchema)).items.filter(member => member.lastDayPassed) : [];
   const status = filters.status, items = data.items, total = data.total ?? items.length, pageSize = data.pageSize ?? Number(filters.pageSize), page = data.page ?? 1;
   const options = data.options ?? { mcs: [], teams: [], leads: [], jobTitles: [] };
@@ -96,7 +93,9 @@ export default async function DispatchersPage({ searchParams }: { searchParams: 
   const glance = !['LEAVING', 'ON_LEAVE', 'MISSING'].includes(status);
   const teamText = (member: Row) => member.team ?? (underMc(member.mc) ? 'Independent' : '');
   // Phones: where they work and how many drivers, or who a support helps (DispatchersPhoneShowScreen).
-  const phoneWhere = (member: Row) => (member.position === 'SUPPORT' ? (member.wholeTeam ? [`for the whole ${member.wholeTeam} team`] : [`for ${assists(member)}`, teamText(member)]) : [member.mc, teamText(member), driversText(member)]).filter(Boolean).join(' · ');
+  // On a phone the name's line leaves out who a support helps, so every tab's next line says it (the review of section 58).
+  const helps = (member: Row) => member.wholeTeam ? [`for the whole ${member.wholeTeam} team`] : [`for ${assists(member)}`];
+  const phoneWhere = (member: Row) => (member.position === 'SUPPORT' ? (member.wholeTeam ? helps(member) : [...helps(member), teamText(member)]) : [member.mc, teamText(member), driversText(member)]).filter(Boolean).join(' · ');
   const name: Column<Row> = { key: 'name', label: 'Name', primary: true, sort: sortBy('name'), cell: member => <NameCell row={member}
     phoneTags={(glance || exceptional(member)) && <>{statusBadge(member)}{glance && statusFlags(member)}</>}>
     {member.matched && <span className="truncate text-xs text-muted-foreground">{member.matched.label} <Matched value={member.matched.value} search={filters.search} /></span>}
@@ -104,7 +103,7 @@ export default async function DispatchersPage({ searchParams }: { searchParams: 
         Telegram (GlancePhoneScreen, DispatchersPhoneShowScreen); helpers and load boards are on their page. */}
     <span className="grid justify-items-start gap-1 sm:hidden">
       {glance ? <PhoneDetails row={member} facts={false} where={phoneWhere(member)} />
-        : <span className="text-[13px] text-muted-foreground">{[member.position === 'SUPPORT' ? '' : member.team, driversText(member)].filter(Boolean).join(' · ')}</span>}
+        : <span className="text-[13px] text-muted-foreground">{(member.position === 'SUPPORT' ? helps(member) : [member.team, driversText(member)]).filter(Boolean).join(' · ')}</span>}
     </span>
   </NameCell> };
   const team = (member: Row) => member.team ?? <span className="text-muted-foreground">{teamText(member) || '—'}</span>;
@@ -133,7 +132,7 @@ export default async function DispatchersPage({ searchParams }: { searchParams: 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   return <div className="space-y-6">
     <PageHeader title="Dispatchers" description="Everyone on a dispatch team, with their supports and updaters."
-      action={addOptions && <AddDispatcherActions options={addOptions} />} />
+      action={paperwork && <AddDispatcherActions />} />
     {passed.map(member => <Alert key={member.id} tone="danger" title={`${fullName(member)}’s last day has passed`}><p>{toReassign(member.driversToReassign ?? 0, member.supportsToReassign ?? 0)} still assigned, so the record stays Leaving until they’re reassigned. IT’s removal of their access doesn’t wait for this.</p></Alert>)}
     <Card>
       <FilterBar path="/dispatch/dispatchers" filters={filters} defaults={MEMBER_DEFAULTS} searchLabel="Search name, email or phone" wideSearch phoneSelect suggest="dispatchers" statuses={[

@@ -15,7 +15,8 @@ import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
-import { errorMessage, mutate } from '@/lib/client-api';
+import { errorMessage, mutate, readApi } from '@/lib/client-api';
+import { existingOptionsSchema } from '@/lib/api-schemas';
 import { existingCsv, MAX_ROWS, readExistingFile, TEMPLATE, type ExistingRow, type SharedAction } from './existing-csv';
 import { PreviousOwnerWarning, type PreviousOwnerItem, useAccountOwners } from './shared-accounts';
 import { supportName } from './types';
@@ -224,18 +225,26 @@ export function AddExisting({ options }: { options: ExistingOptions }) {
  * Dispatchers' two ways in (DispatchersAddChoiceScreen, section 58): Add one person opens the form over the list and then
  * their page; Upload a file goes to the import page. On a phone they are one Add button with a menu.
  */
-export function AddDispatcherActions({ options }: { options: ExistingOptions }) {
+export function AddDispatcherActions() {
   const router = useRouter(), toast = useToast();
-  const [one, setOne] = useState(false);
+  // The lists the form picks from load when it opens, so a failure here never hides Upload a file (and most visits never ask).
+  const [options, setOptions] = useState<ExistingOptions | null>(null), [opening, setOpening] = useState(false), [one, setOne] = useState(false);
+  async function openOne() {
+    if (options) { setOne(true); return; }
+    setOpening(true);
+    try { setOptions(existingOptionsSchema.parse(await readApi('dispatch/existing/options')) as unknown as ExistingOptions); setOne(true); }
+    catch (failure) { toast({ tone: 'danger', title: 'Couldn’t open the form', description: errorMessage(failure, 'Reload the page and try again.') }); }
+    finally { setOpening(false); }
+  }
   return <>
     <div className="flex gap-2 max-sm:hidden">
       <Button asChild variant="outline"><Link href="/dispatch/dispatchers/add"><Upload aria-hidden="true" className="size-4" />Upload a file</Link></Button>
-      <Button onClick={() => setOne(true)}><Plus aria-hidden="true" className="size-4" />Add one person</Button>
+      <Button disabled={opening} onClick={() => void openOne()}><Plus aria-hidden="true" className="size-4" />{opening ? 'Opening…' : 'Add one person'}</Button>
     </div>
     <DropdownMenu className="sm:hidden" triggerIcon={Plus} triggerLabel="Add" align="end" items={[
-      { label: 'Add one person', icon: UserPlus, onSelect: () => setOne(true) },
+      { label: 'Add one person', icon: UserPlus, disabled: opening, onSelect: () => void openOne() },
       { label: 'Upload a file', icon: Upload, onSelect: () => router.push('/dispatch/dispatchers/add') }]} />
-    {one && <AddOne options={options} onClose={() => setOne(false)} onAdded={(id, left) => { toast({ title: 'Dispatcher added', description: left ? 'Added as Left. Nobody was messaged.' : 'They’re Active now. Nobody was messaged.' }); router.push(`/dispatch/dispatchers/${id}`); }} />}
+    {one && options && <AddOne options={options} onClose={() => setOne(false)} onAdded={(id, left) => { toast({ title: 'Dispatcher added', description: left ? 'Added as Left. Nobody was messaged.' : 'They’re Active now. Nobody was messaged.' }); router.push(`/dispatch/dispatchers/${id}`); }} />}
   </>;
 }
 
