@@ -50,6 +50,8 @@ const employerActions: Record<string, string> = { 'from-application': 'added fro
 const results: Record<string, string> = { PASS: 'passed', CONCERN: 'concern' };
 const otherKinds: Record<string, string> = { DRUG: 'drug', ALCOHOL: 'alcohol', ACCIDENT: 'accident', VIOLATION: 'violation', INSPECTION: 'inspection', LEASE: 'lease', INSURANCE: 'insurance', REGISTRATION: 'registration' };
 const outcomes: Record<string, string> = { QUALIFIED: 'qualified', NOT_QUALIFIED: 'not qualified' };
+// A long email wraps before the @ (a narrow column broke it mid-word, "…ugemconsulting.c / om"), not inside a name.
+const emailLabel = (email: string | null) => { const at = email?.lastIndexOf('@') ?? -1; return email && at > 0 ? <>{email.slice(0, at)}<wbr />{email.slice(at)}</> : email; };
 const kindLabel = (kind: string) => documentLabels[kind as DocumentKind] ?? consentLabels[kind] ?? otherKinds[kind] ?? 'other';
 const who = (person: SafetyPerson | null) => person ? `${person.name}${person.active ? '' : ' (inactive)'}` : null;
 function eventMeta(row: DriverEventRow) {
@@ -227,7 +229,7 @@ export function DriverProfileView({ driver, people, screener, decider, owns, las
           <CardHeader title="Details" />
           <CardBody><DescriptionList items={[
             { label: 'First name', value: driver.firstName }, { label: 'Last name', value: driver.lastName },
-            { label: 'Phone', value: phoneLabel(driver.phone) }, { label: 'Email', value: driver.email },
+            { label: 'Phone', value: phoneLabel(driver.phone) }, { label: 'Email', value: emailLabel(driver.email) },
             { label: 'Driver type', value: driverTypes[driver.driverType] }, { label: 'License', value: license(driver), emptyLabel: 'Not known yet' },
             { label: 'Years driving', value: driver.experienceYears === null ? null : String(driver.experienceYears), emptyLabel: 'Not known yet' },
             { label: 'Where they came from', value: driver.source },
@@ -256,7 +258,7 @@ export function DriverProfileView({ driver, people, screener, decider, owns, las
           : <p className="text-sm text-muted-foreground">Waiting for Dispatch to assign an MC and a dispatcher.</p>}</CardBody>
       </Card>}
         <Card><CardHeader title="Contact" /><CardBody><DescriptionList layout="rows" items={[{ label: 'Phone', value: driver.phone ? <a className="underline-offset-4 hover:underline" href={`tel:${driver.phone}`}>{phoneLabel(driver.phone)}</a> : null, emptyLabel: 'Not recorded' },
-          { label: 'Email', value: driver.email, emptyLabel: 'Not recorded' }]} /></CardBody></Card>
+          { label: 'Email', value: emailLabel(driver.email), emptyLabel: 'Not recorded' }]} /></CardBody></Card>
       </div>
       <div className="order-3 min-w-0 space-y-6 xl:order-none xl:col-start-2 xl:row-start-2">
       {(clearing || driver.status === 'SCREENING' || driver.status === 'AWAITING_DECISION') && <LicenseRulesCard driver={driver} />}
