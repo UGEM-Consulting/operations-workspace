@@ -157,18 +157,24 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  /** A report photo, fetched from Telegram when the manager opens it. */
  async photo(user: User, reportId: string, photoId: string): Promise<FileResult> {
   requireClaims(user);
-  await onboardingLimit(this.db, `claim-report-photo:${user.id}`, 120, 900);
   const [photo] = await this.db.query(`SELECT "fileId", "contentType", "keptAt" FROM claim_report_photos WHERE id = $1 AND "reportId" = $2 AND "contentType" NOT LIKE 'video/%'`, [photoId, reportId]) as { fileId: string; contentType: string; keptAt: Date | null }[];
   if (!photo) throw new NotFoundException();
   const pdf = photo.contentType === 'application/pdf';
   if (!pdf && this.storage.enabled) {
    // Section 57: kept the first time (best effort), so the page's previews and later views read storage, not Telegram.
-   if (photo.keptAt) { const kept = await this.storage.get(reportPhotoKey({ id: photoId })).catch(() => null); if (kept) return { body: kept, type: 'image/jpeg', filename: 'photo.jpg' }; }
+   // A kept photo is read from storage under its own, higher limit, so a page of previews never uses up the Telegram fetches.
+   if (photo.keptAt) {
+    await onboardingLimit(this.db, `claim-report-photo-kept:${user.id}`, 2000, 900);
+    const kept = await this.storage.get(reportPhotoKey({ id: photoId })).catch(() => null);
+    if (kept) return { body: kept, type: 'image/jpeg', filename: 'photo.jpg' };
+   }
+   await onboardingLimit(this.db, `claim-report-photo:${user.id}`, 120, 900);
    const { body } = await this.download(photo.fileId);
    await this.storage.put(reportPhotoKey({ id: photoId }), body, 'image/jpeg', { replaceUnrecorded: true })
     .then(() => this.db.query(`UPDATE claim_report_photos SET "keptAt" = now() WHERE id = $1`, [photoId])).catch(() => undefined);
    return { body, type: 'image/jpeg', filename: 'photo.jpg' };
   }
+  await onboardingLimit(this.db, `claim-report-photo:${user.id}`, 120, 900);
   return { body: (await this.download(photo.fileId, pdf)).body, type: pdf ? 'application/pdf' : 'image/jpeg', filename: pdf ? 'report.pdf' : 'photo.jpg' };
  }
  /**
@@ -478,8 +484,8 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   if (dto.mcId && !(await this.db.query(`SELECT 1 FROM mcs WHERE id = $1`, [dto.mcId])).length) throw new BadRequestException('Choose an MC from the list.');
   const [row] = await updatedRows(this.db, `UPDATE claim_chats SET enabled = $3, purpose = $4, "driverName" = $5, "truckNumber" = $6, "mcId" = CASE WHEN $9 THEN "mcId" ELSE $7 END,
    "confirmedAt" = CASE WHEN $3 AND $4::varchar IS NOT NULL THEN now() ELSE "confirmedAt" END, "confirmedBy" = CASE WHEN $3 AND $4::varchar IS NOT NULL THEN $8::uuid ELSE "confirmedBy" END,
-   "driverId" = CASE WHEN $4::varchar = 'DRIVER' AND $10::uuid IS NOT NULL THEN $10::uuid WHEN $4::varchar = 'DRIVER' AND regexp_replace(lower(btrim("driverName")), '\\s+', ' ', 'g') = regexp_replace(lower(btrim($5::varchar)), '\\s+', ' ', 'g') THEN "driverId" ELSE NULL END, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 RETURNING id, version`,
-   [id, dto.version, dto.enabled, purpose, driver ? dto.driverName : null, driver ? dto.truckNumber || null : null, dto.mcId ?? null, user.id, dto.mcId === undefined, driver ? dto.driverId ?? null : null]);
+   "driverId" = CASE WHEN $4::varchar = 'DRIVER' AND $10::uuid IS NOT NULL THEN $10::uuid WHEN $4::varchar = 'DRIVER' AND NOT $11 AND regexp_replace(lower(btrim("driverName")), '\\s+', ' ', 'g') = regexp_replace(lower(btrim($5::varchar)), '\\s+', ' ', 'g') THEN "driverId" ELSE NULL END, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 RETURNING id, version`,
+   [id, dto.version, dto.enabled, purpose, driver ? dto.driverName : null, driver ? dto.truckNumber || null : null, dto.mcId ?? null, user.id, dto.mcId === undefined, driver ? dto.driverId ?? null : null, dto.driverId === null]);
   if (!row) throw new ConflictException('This group changed since you opened it. Reload the page and try again.');
   // A group turned on gets the pinned how-to once (section 53), after the change is saved.
   if (dto.enabled) void this.bot.pinChat(id).catch(() => undefined);
@@ -490,10 +496,12 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   requireClaims(user);
   const text = q.trim().slice(0, 60);
   if (text.length < 2) return { items: [] };
+  // Typed % and _ are letters here, not wildcards.
+  const like = text.toLowerCase().replace(/[\\%_]/g, sign => '\\' + sign);
   const items = await this.db.query(`SELECT d.id, d."firstName" || ' ' || d."lastName" AS name, d.status, x.truck FROM drivers d
    LEFT JOIN LATERAL (SELECT COALESCE(t.unit, a.truck) AS truck FROM driver_assignments a LEFT JOIN driver_trucks t ON t.id = a."unitId" WHERE a."driverId" = d.id AND a."endedAt" IS NULL LIMIT 1) x ON true
-   WHERE d.status IN ('APPROVED','CLEARED') AND (lower(d."firstName" || ' ' || d."lastName") LIKE '%' || lower($1) || '%' OR lower(COALESCE(x.truck, '')) = lower($1))
-   ORDER BY lower(d."firstName" || ' ' || d."lastName") LIMIT 10`, [text]);
+   WHERE d.status IN ('APPROVED','CLEARED') AND (lower(d."firstName" || ' ' || d."lastName") LIKE '%' || $2 || '%' OR lower(COALESCE(x.truck, '')) = lower($1))
+   ORDER BY lower(d."firstName" || ' ' || d."lastName") LIMIT 10`, [text, like]);
   return { items };
  }
  /** Pin again (section 53): posts the how-to if it was never posted, and asks Telegram to pin it. */

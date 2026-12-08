@@ -7,7 +7,9 @@ export function videoLength(seconds: number) {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 /** "Dec 10" for a picked day (YYYY-MM-DD), the same wherever it is read. */
-export const shortDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+// A picked day (no time), as dayLabel(day, false) in lib/navigation words it (kept here so node tests needn't resolve @/): the
+// same in every time zone, so server and browser agree; LocalTime is for moments, not calendar days.
+export const shortDay = (day: string) => new Date(`${day.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 /**
  * When a document or policy ends, in words: "Expires today", "Expires tomorrow", "Expires in 5 days" within two weeks,
  * else "Expires Dec 10"; "Expired Dec 1" once it has. Without today (the server's first render) it is always the date.

@@ -1026,6 +1026,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Telegram no longer knows the file: the kept copy still answers.
     await db.query(`UPDATE claim_report_photos SET "fileId" = 'gone-for-good'`);
     expect((await agent.get(`/api/claim-reports/${report.id}/photos/${shot.id}`).set(headers).expect(200)).headers['content-type']).toBe('image/jpeg');
+    // Kept previews don't use up the Telegram fetches: 130 reads pass the 120 limit.
+    for (let n = 0; n < 130; n++) await agent.get(`/api/claim-reports/${report.id}/photos/${shot.id}`).set(headers).expect(200);
   });
 
   it('links a driver’s group to Safety’s driver picked from the list, and keeps typing for one Safety hasn’t added', async () => {
@@ -1043,6 +1045,13 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await agent.patch(`/api/claim-reports/groups/${chat.id}`).set(headers).send({ version: now.version, enabled: true, purpose: 'DRIVER', driverId: lead.id }).expect(400);
     await agent.patch(`/api/claim-reports/groups/${chat.id}`).set(headers).send({ version: now.version, enabled: true, purpose: 'DRIVER', driverName: 'Kai Lund', driverId: null }).expect(200);
     expect((await db.query(`SELECT "driverName", "driverId" FROM claim_chats`))[0]).toEqual({ driverName: 'Kai Lund', driverId: null });
+    // Typing the same name again after picking still unlinks; % and _ are searched as letters.
+    const [again] = await db.query(`SELECT version FROM claim_chats`);
+    const linked = (await agent.patch(`/api/claim-reports/groups/${chat.id}`).set(headers).send({ version: again.version, enabled: true, purpose: 'DRIVER', driverId: driver.id }).expect(200)).body;
+    await agent.patch(`/api/claim-reports/groups/${chat.id}`).set(headers).send({ version: linked.version, enabled: true, purpose: 'DRIVER', driverName: 'Sam Rivera', driverId: null }).expect(200);
+    expect((await db.query(`SELECT "driverName", "driverId" FROM claim_chats`))[0]).toEqual({ driverName: 'Sam Rivera', driverId: null });
+    expect((await agent.get('/api/claim-reports/drivers?q=%25%25').set(headers).expect(200)).body.items).toEqual([]);
+    expect((await agent.get('/api/claim-reports/drivers?q=__').set(headers).expect(200)).body.items).toEqual([]);
   });
 
   it('turns a keyword message #claim replies to into the report too', async () => {
@@ -1105,6 +1114,22 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await app.get(ClaimReportsService, { strict: false }).sweepClaimVideos();
     expect(await db.query(`SELECT "contentType", count(*)::int AS n FROM claim_files WHERE "claimId" = $1 GROUP BY "contentType" ORDER BY "contentType"`, [claim.id]))
       .toEqual([{ contentType: 'image/jpeg', n: 20 }, { contentType: 'video/mp4', n: 1 }]);
+  });
+
+  it('counts every photo of an album sent to the bot’s message as added that way, and never adds a message to its own report twice', async () => {
+    await helperOn({ askKind: false, showStatus: true });
+    added(driverGroup);
+    const first = post(driverGroup, { caption: '/claim forklift scrape (fictional)', photo: photo('ra0') }); await read();
+    const [report] = await db.query(`SELECT id, number, "botMessageId" FROM claim_reports`);
+    for (const unique of ['ra1', 'ra2', 'ra3']) post(driverGroup, { photo: photo(unique), media_group_id: 'album-bot', reply_to_message: { message_id: Number(report.botMessageId), chat: driverGroup, from: bot } }, riley);
+    await read();
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_messages WHERE "reportId" = $1 AND via = 'BOT_REPLY'`, [report.id]))[0].n).toBe(3);
+    // #R-… replied to the report's own first message adds only the new words: the first message keeps who sent it.
+    const label = `R-${String(report.number).padStart(4, '0')}`;
+    const [before] = await db.query(`SELECT "senderTelegramId" FROM claim_report_messages WHERE "telegramMessageId" = $1`, [first.message_id]);
+    post(driverGroup, { text: `#${label} same one`, reply_to_message: { ...first, chat: driverGroup } }, riley); await read();
+    expect((await db.query(`SELECT "senderTelegramId" FROM claim_report_messages WHERE "telegramMessageId" = $1`, [first.message_id]))[0]).toEqual(before);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_messages WHERE "reportId" = $1`, [report.id]))[0].n).toBe(5);
   });
 
   it('treats a reply to the bot’s Added to and follow-up messages like a reply to the report’s message', async () => {

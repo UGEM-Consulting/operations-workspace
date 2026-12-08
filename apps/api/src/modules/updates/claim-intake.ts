@@ -199,9 +199,10 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
  const withPin = (result: IntakeResult): IntakeResult => pinWork.length ? { ...result, work: [...pinWork, ...result.work] } : result;
  // A photo of an album whose first message started or joined a report follows it (before anything else, so an album sent as a
  // reply to the bot gets one answer, not one per photo).
- const album = !command && !tagged && reference === null && message.media_group_id
-  ? (await em.query(`SELECT m."reportId" FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId" WHERE m."mediaGroupId" = $1 AND r."chatId" = $2 AND r.status = 'WAITING' LIMIT 1`,
-   [message.media_group_id, chat.id]) as { reportId: string }[])[0]?.reportId ?? null : null;
+ const albumRow = !command && !tagged && reference === null && message.media_group_id
+  ? (await em.query(`SELECT m."reportId", m.via FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId" WHERE m."mediaGroupId" = $1 AND r."chatId" = $2 AND r.status = 'WAITING' ORDER BY m."sentAt", m."telegramMessageId" LIMIT 1`,
+   [message.media_group_id, chat.id]) as { reportId: string; via: 'BOT_REPLY' | 'BUTTON' | null }[])[0] ?? null : null;
+ const album = albumRow?.reportId ?? null;
  // A reply to the bot's own report message adds to that report (section 53): no number to remember.
  const toBotMessage = !album && !command && !tagged && reference === null && chat.enabled && message.reply_to_message?.from?.is_bot && !!botUsername && message.reply_to_message.from.username?.toLowerCase() === botUsername.toLowerCase();
  const toBot = toBotMessage ? await repliedReport(em, chat.id, message.reply_to_message?.message_id ?? 0) : null;
@@ -221,7 +222,8 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
  }
  if (!chat.enabled) return command || tagged ? reply('This group isn’t set up for claim reports, so nothing was saved. Ask your dispatcher to send it from your truck group.') : none;
  if (album) {
-  await addMessage(em, album, message);
+  // The rest of an album sent as a reply to the bot counts as added that way too, like its first item.
+  await addMessage(em, album, message, albumRow?.via === 'BOT_REPLY' ? 'BOT_REPLY' : null);
   // A question about the album's first photo now counts this one too.
   const [question]: { id: string }[] = await em.query(`SELECT id FROM claim_questions WHERE "chatId" = $1 AND kind = 'KEYWORD' AND "reportId" = $2 AND answer IS NULL`, [chat.id, album]);
   return withPin({ work: [...(question ? [{ kind: 'question' as const, questionId: question.id }] : []), ...(settings.showStatus ? [{ kind: 'report' as const, reportId: album, editOnly: true }] : [])], alertReportId: null });
@@ -234,7 +236,9 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
   const source = command && message.reply_to_message ? message.reply_to_message : command ? { ...message, text: command.rest, caption: undefined } : message;
   // /claim R-… replied to a message that's in another live report keeps it there (only their own words join this one).
   if (!(command && repliedMessage(message) && await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id) !== null)) await addMessage(em, report.id, { ...source, chat: message.chat }, null, message.from?.id);
-  if (!command && repliedMessage(message) && await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id) === null) await addMessage(em, report.id, { ...message.reply_to_message!, chat: message.chat }, null, message.from?.id);
+  // A replied message already in this report isn't added again (that would only move its version and who added it).
+  if (!command && repliedMessage(message) && await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id) === null
+   && !(await em.query(`SELECT 1 FROM claim_report_messages WHERE "reportId" = $1 AND "telegramMessageId" = $2`, [report.id, message.reply_to_message!.message_id])).length) await addMessage(em, report.id, { ...message.reply_to_message!, chat: message.chat }, null, message.from?.id);
   if (command && message.reply_to_message) await addOwnPart(em, report.id, message, command.rest);
   return { work: await added(em, settings, report.id, reference, message.message_id), alertReportId: null };
  }

@@ -330,27 +330,29 @@ function HelperFields({ settings }: { settings: HelperSettings }) {
 interface SafetyDriver { id: string; name: string; status: string; truck: string | null }
 /** Section 57: Safety's approved and cleared drivers, searched by name or truck (GET claim-reports/drivers). */
 function DriverPicker({ picked, onPick }: { picked: SafetyDriver | null; onPick: (driver: SafetyDriver | null) => void }) {
-  const [query, setQuery] = useState(''), [found, setFound] = useState<SafetyDriver[]>([]), [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const [query, setQuery] = useState(''), [found, setFound] = useState<SafetyDriver[]>([]), [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle'), [answered, setAnswered] = useState('');
   useEffect(() => {
     if (query.trim().length < 2) return;
     let live = true;
     const timer = setTimeout(() => {
       setState('loading');
-      readApi<{ items: SafetyDriver[] }>(`claim-reports/drivers?q=${encodeURIComponent(query.trim())}`).then(answer => { if (live) { setFound(answer.items); setState('idle'); } }, () => { if (live) setState('failed'); });
+      readApi<{ items: SafetyDriver[] }>(`claim-reports/drivers?q=${encodeURIComponent(query.trim())}`).then(answer => { if (live) { setFound(answer.items); setAnswered(query.trim()); setState('idle'); } }, () => { if (live) setState('failed'); });
     }, 250);
     return () => { live = false; clearTimeout(timer); };
   }, [query]);
   const short = query.trim().length < 2;
+  // Until this query's answer arrives (the 250 ms wait included) it's searching, never "no match".
+  const waiting = !short && state !== 'failed' && answered !== query.trim();
   if (picked) return <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
     <span><span className="font-medium">{picked.name}</span><span className="block text-[13px] text-muted-foreground">Linked to Safety{picked.truck ? ` · Truck ${picked.truck}` : ''}</span></span>
     <Button type="button" size="sm" variant="ghost" onClick={() => onPick(null)}>Change</Button></div>;
   return <div className="space-y-2">
     <Input label="Driver" width="full" value={query} onChange={event => setQuery(event.target.value)} placeholder="Name or truck" hint="From Safety’s approved and cleared drivers. Reports from this group start with this driver, truck and MC." />
-    {!short && state === 'loading' && <p role="status" className="text-[13px] text-muted-foreground">Searching…</p>}
+    {waiting && <p role="status" className="text-[13px] text-muted-foreground">Searching…</p>}
     {!short && state === 'failed' && <p role="alert" className="text-[13px] text-destructive">Safety’s drivers couldn’t be searched just now.</p>}
     {!short && !!found.length && <ul className="divide-y divide-border rounded-md border border-border">{found.map(driver => <li key={driver.id}>
       <button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-accent" onClick={() => onPick(driver)}>{driver.name}<span className="block text-[13px] text-muted-foreground">{[driver.truck ? `Truck ${driver.truck}` : null, driver.status === 'CLEARED' ? 'Cleared' : 'Approved'].filter(Boolean).join(' · ')}</span></button></li>)}</ul>}
-    {!short && state === 'idle' && !found.length && <p className="text-[13px] text-muted-foreground">No driver in Safety matches. Type the name instead.</p>}
+    {!short && !waiting && state === 'idle' && !found.length && <p className="text-[13px] text-muted-foreground">No driver in Safety matches. Type the name instead.</p>}
   </div>;
 }
 function GroupDialog({ chat, mcs, onClose }: { chat: ClaimGroups['chats'][number]; mcs: ClaimGroups['mcs']; onClose: () => void }) {
