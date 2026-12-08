@@ -614,7 +614,10 @@ export class DispatchService {
   }
   await this.event(em, actor, 'MEMBER_LEFT', { memberId: id }, { leadCleared, reasonGiven: true, itRemoval, signInOff });
   // Their seat requests stop (section 48): IT's removal ends every seat they hold.
-  await em.query(`UPDATE load_board_seat_requests SET status = 'CANCELLED', "doneBy" = $2, "doneAt" = now(), version = version + 1, "updatedAt" = now() WHERE "memberId" = $1 AND status IN ('ASKED','WAITING')`, [id, actor.id]);
+  // Each one cancelled gets its History entry (SEAT_REQUEST_CANCELLED with leaving), naming the request, never a sign-in.
+  const cancelled: { id: string }[] = await em.query(`WITH done AS (UPDATE load_board_seat_requests SET status = 'CANCELLED', "doneBy" = $2, "doneAt" = now(), version = version + 1, "updatedAt" = now()
+   WHERE "memberId" = $1 AND status IN ('ASKED','WAITING') RETURNING id) SELECT id FROM done`, [id, actor.id]);
+  for (const request of cancelled) await this.event(em, actor, 'SEAT_REQUEST_CANCELLED', { memberId: id }, { requestId: request.id, leaving: true });
   // Leaving turns the account off with them, so a request still waiting for IT is cancelled.
   await syncSignIns(em, [id], actor.id);
  }

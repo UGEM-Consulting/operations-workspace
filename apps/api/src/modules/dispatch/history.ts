@@ -29,6 +29,15 @@ function easternDayEnd(day: string) {
 const sortKey = (entry: HistoryEntry) => entry.dateOnly ? easternDayEnd(entry.at.slice(0, 10)) : entry.at;
 type Q = Pick<EntityManager, 'query'>;
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+/** A load board account as History names it: its name and provider, since a DAT and a Truckstop account may share a name. */
+const board = (name: string | null, provider: string | null) => name ? `${name} (${provider === 'TRUCKSTOP' ? 'Truckstop' : 'DAT'})` : null;
+/** A seat request's outcome with what it asked: a seat on an account, a seat moved from one to another, or a seat ended. */
+function seatAsk(title: string, row: Row) {
+ const to = board(row.requestTo, row.requestToProvider), from = board(row.requestFrom, row.requestFromProvider);
+ const what = row.requestKind === 'ADD' ? (to ? `a seat on ${to}` : null) : row.requestKind === 'MOVE' ? (from && to ? `moving the seat on ${from} to ${to}` : to ? `moving a seat to ${to}` : null)
+  : row.requestKind === 'END' ? (from ? `ending the seat on ${from}` : null) : null;
+ return what ? `${title}: ${what}` : title;
+}
 
 // Who did it, as staff read it: their name, with (IT) or (team lead) when that's who it was.
 const actor = (u: string) => `CASE WHEN ${u}.id IS NULL THEN NULL ELSE ${u}."firstName" || ' ' || ${u}."lastName" || CASE ${u}.role WHEN 'IT_SPECIALIST' THEN ' (IT)' WHEN 'TEAM_LEAD' THEN ' (team lead)' ELSE '' END END`;
@@ -88,7 +97,8 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
   q(`SELECT a.id, a."startedAt", a."endedAt", a.reason, m.name AS mc, t.name AS team, ${actor('u')} AS by FROM member_assignments a LEFT JOIN mcs m ON m.id = a."mcId" LEFT JOIN teams t ON t.id = a."teamId" LEFT JOIN users u ON u.id = a."actorId"
    WHERE a."memberId" = $1 ORDER BY a."startedAt", a."createdAt"`),
   q(`SELECT e.id, e.event, e.metadata, e."createdAt", ${actor('u')} AS by, t.name AS team, jt.name AS "jobTitle", ${person('o')} AS owner, ${person('p')} AS "previousOwner", ${person('x')} AS "toPerson",
-    coalesce(cm.name, ca."companyName") AS company, la.name AS "seatAccount", ra.name AS "requestAccount"
+    coalesce(cm.name, ca."companyName") AS company, la.name AS "seatAccount",
+    sr.kind AS "requestKind", ta.name AS "requestTo", ta.provider AS "requestToProvider", fa.name AS "requestFrom", fa.provider AS "requestFromProvider"
    FROM dispatch_events e LEFT JOIN users u ON u.id = e."actorId" LEFT JOIN teams t ON t.id = e."teamId"
    LEFT JOIN job_titles jt ON jt.id::text = e.metadata->>'to' AND e.event = 'MEMBER_UPDATED'
    LEFT JOIN dispatch_members o ON o.id::text = e.metadata->>'ownerId' LEFT JOIN dispatch_members p ON p.id::text = e.metadata->>'previousOwnerId'
@@ -96,7 +106,7 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
    LEFT JOIN member_company_accounts ca ON ca.id::text = e.metadata->>'accountId' LEFT JOIN mcs cm ON cm.id = ca."mcId"
    LEFT JOIN member_load_board_seats ls ON ls.id::text = e.metadata->>'seatId' LEFT JOIN load_board_accounts la ON la.id = ls."accountId"
    LEFT JOIN load_board_seat_requests sr ON sr.id::text = e.metadata->>'requestId' LEFT JOIN member_load_board_seats rs ON rs.id = sr."seatId"
-   LEFT JOIN load_board_accounts ra ON ra.id = coalesce(sr."accountId", rs."accountId")
+   LEFT JOIN load_board_accounts fa ON fa.id = rs."accountId" LEFT JOIN load_board_accounts ta ON ta.id = sr."accountId"
    WHERE e."memberId" = $1 ORDER BY e."createdAt"`),
   // Who they helped, as a support or updater (kept after a promotion).
   q(`SELECT l.id, l."startedAt", l."endedAt", l.reason, ${person('d')} AS dispatcher, t.name AS team, ${actor('u')} AS by FROM member_support_links l LEFT JOIN dispatch_members d ON d.id = l."dispatcherId"
@@ -366,16 +376,17 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
     break;
    }
    // Load board seat requests (section 48): what was asked and how it went; the seat itself shows from its own row. Events since
-   // the Dispatch review name their request, so the title names its account (never a sign-in); older ones read as before.
+   // the Dispatch review name their request, so the title says which account and provider (a DAT and a Truckstop account may
+   // share a name), and a move names both ends; never a sign-in. Older events read as before.
    case 'SEAT_REQUESTED': {
-    const on = row.requestAccount ? ` on ${row.requestAccount}` : '';
-    add(id, at, 'ACCOUNTS', 'layers', m.kind === 'ADD' ? (m.source === 'LEAD' ? `Team lead asked for a load board seat${on}` : m.source === 'REHIRE' ? `Load board seat${on} asked for again` : `Load board seat${on} asked of IT`)
-     : m.kind === 'MOVE' ? `Load board seat to move${row.requestAccount ? ` to ${row.requestAccount}` : ''}, with the move` : 'Load board seat to end, with the move', row.by); break;
+    const to = board(row.requestTo, row.requestToProvider), from = board(row.requestFrom, row.requestFromProvider);
+    add(id, at, 'ACCOUNTS', 'layers', m.kind === 'ADD' ? (m.source === 'LEAD' ? `Team lead asked for a load board seat${to ? ` on ${to}` : ''}` : m.source === 'REHIRE' ? `Load board seat${to ? ` on ${to}` : ''} asked for again` : `Load board seat${to ? ` on ${to}` : ''} asked of IT`)
+     : m.kind === 'MOVE' ? `Load board seat to move${from ? ` from ${from}` : ''}${to ? ` to ${to}` : ''}, with the move` : `Load board seat${from ? ` on ${from}` : ''} to end, with the move`, row.by); break;
    }
-   case 'SEAT_REQUEST_SENT': add(id, at, 'ACCOUNTS', 'layers', row.requestAccount ? `Seat request on ${row.requestAccount} sent to IT` : 'Seat request sent to IT', row.by); break;
-   case 'SEAT_REQUEST_DECLINED': add(id, at, 'ACCOUNTS', 'layers', row.requestAccount ? `Seat request on ${row.requestAccount} declined` : 'Seat request declined', row.by); break;
-   case 'SEAT_REQUEST_CANCELLED': add(id, at, 'ACCOUNTS', 'layers', row.requestAccount ? `Seat request on ${row.requestAccount} cancelled` : 'Seat request cancelled', row.by); break;
-   case 'SEAT_REQUEST_CANT': add(id, at, 'IT', 'layers', row.requestAccount ? `IT couldn’t do a seat request on ${row.requestAccount}` : 'IT couldn’t do a seat request', row.by); break;
+   case 'SEAT_REQUEST_SENT': add(id, at, 'ACCOUNTS', 'layers', seatAsk('Seat request sent to IT', row), row.by); break;
+   case 'SEAT_REQUEST_DECLINED': add(id, at, 'ACCOUNTS', 'layers', seatAsk('Seat request declined', row), row.by); break;
+   case 'SEAT_REQUEST_CANCELLED': add(id, at, 'ACCOUNTS', 'layers', seatAsk(m.leaving ? 'Seat request cancelled when they left' : 'Seat request cancelled', row), row.by); break;
+   case 'SEAT_REQUEST_CANT': add(id, at, 'IT', 'layers', seatAsk('IT couldn’t do a seat request', row), row.by); break;
    case 'COMPANY_ACCOUNT_CHANGED': {
     // Closing is told by the account (and IT's request); this says what else changed.
     if (m.closeAsked || m.byIt) break;

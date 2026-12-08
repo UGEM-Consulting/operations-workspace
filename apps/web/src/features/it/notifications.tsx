@@ -17,8 +17,10 @@ export function NoticeIcon({warning}:{warning?:boolean}){
  return warning?<span className="grid size-8 shrink-0 place-items-center rounded-full bg-warning-background text-warning"><CircleAlert aria-hidden="true" className="size-4"/><span className="sr-only">Couldn’t be done</span></span>
   :<span className="grid size-8 shrink-0 place-items-center rounded-full bg-success-background text-success"><CircleCheck aria-hidden="true" className="size-4"/></span>;
 }
-/** The dashboard shows the latest few, so the cards under it stay near the top; Show all opens the rest in place. */
+/** The dashboard shows every unread update and the latest few read ones, so the cards under it stay near the top and nothing
+ * waiting to be read is hidden; Show all opens the rest in place. */
 const SHOWN=5;
+const shown=(items:Notifications['items'],all:boolean)=>all?items:items.filter((item,index)=>!item.readAt||index<SHOWN);
 /** The manager's IT completion updates on the dashboard; the bell's "See all" lands here. */
 export function ManagerNotifications({initial}:{initial:Notifications}){
  const toast=useToast();
@@ -34,7 +36,7 @@ export function ManagerNotifications({initial}:{initial:Notifications}){
  return <Card id="updates" className="scroll-mt-20">
   <CardHeader title={<span className="flex items-center gap-2">Updates{data.unread>0&&<span className="rounded-full bg-brand-subtle px-2 text-xs font-semibold leading-5 text-brand-subtle-foreground tabular-nums">{data.unread}<span className="sr-only"> unread</span></span>}</span>}
    actions={<div className="flex flex-wrap items-center gap-1">{data.unread>0&&!readAllMissing&&<Button variant="ghost" size="sm" disabled={!!pending} onClick={()=>void readAll()}><CheckCheck aria-hidden="true" className="size-4"/>{pending==='all'?'Marking…':'Mark all as read'}</Button>}<Button variant="ghost" size="sm" disabled={!!pending} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending==='refresh'?'Refreshing…':'Refresh'}</Button></div>}/>
-  {data.items.length?<><ul className="mt-3 divide-y divide-border border-t border-border">{(all?data.items:data.items.slice(0,SHOWN)).map(item=>({item,view:notificationView(item)})).map(({item,view})=><li key={item.id} className="flex items-start gap-3 px-4 py-3 sm:px-5">
+  {data.items.length?<><ul className="mt-3 divide-y divide-border border-t border-border">{shown(data.items,all).map(item=>({item,view:notificationView(item)})).map(({item,view})=><li key={item.id} className="flex items-start gap-3 px-4 py-3 sm:px-5">
    <NoticeIcon warning={view.warning}/>
    <div className="min-w-0 flex-1">
     <p className={cn('text-sm',!item.readAt&&'font-medium')}>{view.title}</p>
@@ -44,6 +46,6 @@ export function ManagerNotifications({initial}:{initial:Notifications}){
      {!item.readAt&&<button type="button" disabled={!!pending} onClick={()=>void read(item.id)} className="text-primary underline-offset-4 hover:underline disabled:opacity-50">{pending===item.id?'Updating…':'Mark as read'}<span className="sr-only">: {item.displayName??'dispatcher'}</span></button>}</div>
    </div>
    {!item.readAt&&<span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary"><span className="sr-only">Unread</span></span>}
-  </li>)}</ul>{data.items.length>SHOWN&&<div className="border-t border-border px-4 py-2.5 sm:px-5"><Button variant="ghost" size="sm" onClick={()=>setAll(!all)}>{all?"Show fewer":`Show all ${data.items.length}`}</Button></div>}</>:<EmptyState compact icon={Bell} title="You are all caught up" description="Completion updates from IT appear here."/>}
+  </li>)}</ul>{(all||shown(data.items,false).length<data.items.length)&&<div className="border-t border-border px-4 py-2.5 sm:px-5"><Button variant="ghost" size="sm" onClick={()=>setAll(!all)}>{all?"Show fewer":`Show all ${data.items.length}`}</Button></div>}</>:<EmptyState compact icon={Bell} title="You are all caught up" description="Completion updates from IT appear here."/>}
  </Card>;
 }

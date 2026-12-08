@@ -69,7 +69,9 @@ export function AccountLines({ member, data }: { member: MemberProfile; data: Ac
     : sources.length ? `IT changes accounts it set up, and removes them when ${member.firstName} leaves.` : null;
   const items = signInItems(member);
   return <CardBody className="space-y-4">
-    {support && nothing && !data.setup ? <p className="text-[13px] leading-5 text-muted-foreground">Most supports work with their dispatcher’s accounts.{member.itSetup && !gone ? ' If they need their own, use More actions › Ask IT to set up.' : ''}</p>
+    {support && nothing && !data.setup ? <><p className="text-[13px] leading-5 text-muted-foreground">Most supports work with their dispatcher’s accounts.{member.itSetup && !gone ? ' If they need their own, use More actions › Ask IT to set up.' : ''}</p>
+      {/* Their own accounts may be none, while a manager recorded something IT set up: the note still says who changes what. */}
+      {foot && <p className="text-xs leading-4 text-muted-foreground">{foot}</p>}</>
       : <div className="grid gap-4"><Line label="Company email" line={data.email} kind="email" member={member} empty={support ? 'None of their own' : empty} /><Line label="RingCentral number" line={data.number} kind="number" member={member} empty={empty} />
         {/* Under the email and number it is about, never under the team lead sign-in below (Dispatch review). */}
         {foot && <p className="-mt-2 text-xs leading-4 text-muted-foreground">{foot}</p>}</div>}

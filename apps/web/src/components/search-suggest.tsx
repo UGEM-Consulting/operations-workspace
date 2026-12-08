@@ -77,8 +77,9 @@ function Key({ children }: { children: ReactNode }) {
  * The search box with its dropdown. source picks what it searches; onSubmit is Enter on the box (or See all), as before.
  * On phones the box opens a full-screen search (SearchPhoneScreen) with the same rows.
  */
-export function SearchSuggest({ source, label, value, onChange, onSubmit, filterHref, className, shortcut = false, autoFocus = false, iconOnPhone = false }: {
+export function SearchSuggest({ source, label, value, onChange, onSubmit, onClear, filterHref, className, shortcut = false, autoFocus = false, iconOnPhone = false }: {
   source: Source; label: string; value: string; onChange: (value: string) => void; onSubmit?: (value: string) => void;
+  /** After the × empties the box: a list filtered by this search shows everyone again. */ onClear?: () => void;
   filterHref?: (changes: Record<string, string>) => string; className?: string; shortcut?: boolean; autoFocus?: boolean;
   /** In the top bar a phone shows a search button, which opens the full-screen search. */ iconOnPhone?: boolean;
 }) {
@@ -151,7 +152,7 @@ export function SearchSuggest({ source, label, value, onChange, onSubmit, filter
         aria-expanded={open && !phone && (items.length > 0 || nothing || short)} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
         onChange={event => { onChange(event.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={() => { if (!phone) setTimeout(() => setOpen(false), 0); }} onKeyDown={keyDown}
         className={cn(inputClass, 'mt-0 w-full pl-8', value ? 'pr-9' : shortcut && 'pr-14')} />
-      {value && <ClearSearch onClear={() => { onChange(''); input.current?.focus(); }} />}
+      {value && <ClearSearch onClear={() => { onChange(''); onClear?.(); input.current?.focus(); }} />}
       {shortcut && !value && <span aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 max-sm:hidden"><Key>Ctrl</Key> <Key>K</Key></span>}
     </form>}
     {open && !phone && (items.length > 0 || nothing || short) && <div className={cn('absolute top-[calc(100%+6px)] z-40 w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg', iconOnPhone ? 'right-0 w-[min(520px,calc(100vw-32px))]' : 'left-0')}>
@@ -165,7 +166,7 @@ export function SearchSuggest({ source, label, value, onChange, onSubmit, filter
         <Button variant="ghost" size="icon" aria-label="Back" onClick={() => setOpen(false)}><ArrowLeft aria-hidden="true" className="size-5" /></Button>
         <div className="relative min-w-0 flex-1"><input ref={phoneInput} type="search" role="combobox" aria-label={label} placeholder={label} value={value} maxLength={100} autoComplete="off" aria-expanded aria-controls={`${id}-list`}
           onChange={event => onChange(event.target.value)} onKeyDown={keyDown} className={cn(inputClass, 'mt-0 w-full', value && 'pr-9')} />
-          {value && <ClearSearch onClear={() => { onChange(''); phoneInput.current?.focus(); }} />}</div>
+          {value && <ClearSearch onClear={() => { onChange(''); onClear?.(); phoneInput.current?.focus(); }} />}</div>
       </div>
       <div className="overflow-y-auto">{list(true)}
         {seeAll && <div className="px-3.5 py-3"><Button variant="outline" className="w-full" onClick={submit}>See all {answer!.total} {answer!.total === 1 ? 'person' : 'people'}</Button></div>}</div>

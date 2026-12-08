@@ -35,6 +35,7 @@ describe('picked days', () => {
   });
   it('keeps any other time a timestamp, shown in the viewer’s zone', () => {
     assert.equal(pickedDay(new Date('2024-03-04T12:00:01Z')), false);
+    assert.equal(pickedDay(new Date('2024-03-04T12:00:00.437Z')), false);
     assert.equal(pickedDay(new Date('2024-03-04T17:42:10Z')), false);
   });
 });
