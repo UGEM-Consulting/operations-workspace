@@ -1,5 +1,5 @@
 import { apiRequest, requirePage } from '@/lib/auth';
-import { readResponse } from '@/lib/api-schemas';
+import { policyListSchema, readResponse } from '@/lib/api-schemas';
 import { PoliciesView } from '@/features/insurance/policies';
 import type { PolicyList } from '@/features/insurance/types';
 export const metadata = { title: 'Policies' };
@@ -9,5 +9,5 @@ export default async function PoliciesPage({ searchParams }: { searchParams: Pro
   const archived = (await searchParams).archived === '1';
   const response = await apiRequest(`insurance/policies${archived ? '?archived=1' : ''}`);
   if (!response.ok) throw new Error('Unable to load policies');
-  return <PoliciesView data={await readResponse<PolicyList>(response, 'policies')} archived={archived} />;
+  return <PoliciesView data={await readResponse<PolicyList>(response, 'policies', policyListSchema)} archived={archived} />;
 }

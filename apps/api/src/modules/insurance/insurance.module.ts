@@ -18,6 +18,7 @@ const FileResponse = () => applyDecorators(Header('Cache-Control', 'no-store, pr
 const send = (file: FileResult, download = false) => new StreamableFile(file.body, { type: file.type, length: file.body.length, disposition: `${download ? 'attachment' : 'inline'}; filename="${file.filename}"` });
 
 class ArchivedQuery { @IsOptional() @IsIn(['1']) archived?: string; }
+class DriverSearchQuery { @IsOptional() @IsString() @MaxLength(60) q?: string; }
 class ClaimsQuery {
  @IsOptional() @IsIn(['ALL', 'ACTIVE', 'STALE', 'OPEN', 'FILED', 'SETTLED', 'CLOSED', 'DISMISSED']) status?: string;
  @IsOptional() @IsIn(CLAIM_KINDS) kind?: string;
@@ -100,10 +101,13 @@ class ClaimReportsController {
  @Get() list(@Req() req: AuthRequest, @Query() query: ReportsQuery) { return this.reports.list(req.currentUser, query.tab ?? 'WAITING'); }
  @Post('refresh') @HttpCode(200) refresh(@Req() req: AuthRequest) { return this.reports.refresh(req.currentUser); }
  @Get('groups') groups(@Req() req: AuthRequest) { return this.reports.chats(req.currentUser); }
+ // Section 57: Safety's drivers for a driver's group.
+ @Get('drivers') drivers(@Req() req: AuthRequest, @Query() query: DriverSearchQuery) { return this.reports.driverOptions(req.currentUser, query.q ?? ''); }
  @Patch('groups/:id') group(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimChatDto) { return this.reports.updateChat(req.currentUser, id, dto); }
  @Patch('settings') settings(@Req() req: AuthRequest, @Body() dto: ClaimSettingsDto) { return this.reports.updateSettings(req.currentUser, dto); }
  @Get(':id/start') start(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.reports.start(req.currentUser, id); }
  @Get(':id/photos/:photoId') @FileResponse() async photo(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('photoId', ParseUUIDPipe) photoId: string) { return send(await this.reports.photo(req.currentUser, id, photoId)); }
+ @Get(':id/photos/:photoId/preview') @FileResponse() async preview(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('photoId', ParseUUIDPipe) photoId: string) { return send(await this.reports.photo(req.currentUser, id, photoId, true)); }
  // Section 54: a link that plays or downloads a report's video (fetched from Telegram the first time), and the file itself for local storage.
  @Post(':id/videos/:videoId/link') @HttpCode(200) videoLink(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('videoId', ParseUUIDPipe) videoId: string) { return this.reports.videoLink(req.currentUser, id, videoId, false); }
  @Post(':id/videos/:videoId/download-link') @HttpCode(200) videoDownloadLink(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('videoId', ParseUUIDPipe) videoId: string) { return this.reports.videoLink(req.currentUser, id, videoId, true); }

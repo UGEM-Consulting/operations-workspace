@@ -10,7 +10,7 @@ const FILE_ROUTES = [`applicant/photos/${PHOTO}`, `applicant/documents/${ID}/(fi
   `view/dispatch/members/${ID}/documents/${ID}/signed`, `view/dispatch/members/${ID}/paper-scans/${ID}/file`, `view/safety/drivers/${ID}/documents/${ID}/file`,
   `view/safety/drivers/${ID}/consents/${ID}/signed`, `view/safety/units/${ID}/files/${ID}/file`,
   // Section 50: company documents (each open or download recorded), the carrier packet, policy declarations and claim files.
-  `company-documents/${ID}/(file|download)`, `company-documents/mcs/${ID}/packet`, `insurance/policies/${ID}/file`, `claims/${ID}/files/${ID}`, `claim-reports/${ID}/photos/${ID}`,
+  `company-documents/${ID}/(file|download)`, `company-documents/mcs/${ID}/packet`, `insurance/policies/${ID}/file`, `claims/${ID}/files/${ID}`, `claim-reports/${ID}/photos/${ID}`, `claim-reports/${ID}/photos/${ID}/preview`,
   // Section 54: a report's video, served by the API only with local storage (development); hosted, a video plays from a storage link.
   `claim-reports/${ID}/videos/${ID}/file`];
 /** Files that may be videos (section 54): only these pass through with a video type. */
@@ -130,6 +130,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && (path === 'insurance/policies' || match(`insurance/policies/${ID}/(archive|restore|file)`, path))) || (method === 'PATCH' && match(`insurance/policies/${ID}`, path)) ||
     (method === 'POST' && (path === 'claims' || path === 'claims/import/check' || path === 'claims/import/add' || path === 'claims/import/charges/check' || path === 'claims/import/charges/add' ||
       match(`claims/${ID}/(status|notes|payments|payments/${ID}/remove|charge|evidence|link|files|files/${ID}/remove)`, path))) || (method === 'PATCH' && match(`claims/${ID}`, path)) ||
+    // Section 57: Safety's drivers for a driver's group (names, statuses and trucks only).
+    (method === 'GET' && path === 'claim-reports/drivers') ||
     (method === 'POST' && (path === 'claim-reports/refresh' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/pin`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
     // Section 54: a link that plays or downloads a video for a few minutes (JSON; the video itself comes from private storage). A
     // POST, since the first one fetches the video from Telegram and stores it.
@@ -141,7 +143,7 @@ const LIST_QUERY = ['page', 'pageSize', 'status', 'search', 'sort', 'direction']
 export function forwardedQuery(path: string): string[] {
   if (path === 'onboarding/review-queue' || path === 'it/onboarding') return LIST_QUERY;
   // Keeping records: the hold dialog's name search (section 34).
-  if (path === 'retention/people' || path === 'dispatch/members/suggest' || path === 'search') return ['q'];
+  if (path === 'retention/people' || path === 'dispatch/members/suggest' || path === 'search' || path === 'claim-reports/drivers') return ['q'];
   if (path === 'dispatch/members') return [...LIST_QUERY, 'mcId', 'teamId', 'leadId', 'jobTitleId', 'position', 'source', 'drivers', 'only', 'loadBoardAccountId'];
   return [];
 }

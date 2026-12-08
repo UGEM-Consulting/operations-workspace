@@ -7,10 +7,12 @@ import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Field, RadioGroup, Select } from '@/components/ui/field';
+import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
+import { PageCrumb } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { parseRows } from '@/features/dispatch/existing-csv';
 import { errorMessage, mutate } from '@/lib/client-api';
@@ -18,6 +20,7 @@ import { claimKinds, dollars, payers, type ClaimKind } from './types';
 import { CHARGE_COLUMNS, CLAIM_COLUMNS, matchColumns } from './columns';
 
 const MAX_ROWS = 1000;
+const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 type Row = Record<string, string> & { row: number };
 interface Checked {
   row: number; kind: ClaimKind; mc: string | null; occurredOn: string | null; driverName: string | null; truckNumber: string | null; broker: string | null; brokerContact: string | null;
@@ -68,10 +71,13 @@ export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string; arc
   }
   const ready = (checked ?? []).filter(row => !row.problems.length && !row.already);
   return <div className="space-y-6">
+    <PageCrumb label="Add from a spreadsheet" />
     <PageHeader title="Add claims from a spreadsheet" description="Once, to bring in today’s records. Save each tab as CSV and add it with the MC and kind it holds." />
     <Card><CardHeader title="1. The tab" /><CardBody className="space-y-4">
       <RadioGroup name="kind" label="Kind of claims in this tab" value={kind} onChange={value => { setKind(value as ClaimKind); setChecked(null); }} options={(Object.keys(claimKinds) as ClaimKind[]).map(value => ({ value, label: claimKinds[value] }))} />
-      <Select label="MC" width="md" value={mc} onChange={event => { setMc(event.target.value); setChecked(null); }} placeholder={hasMc ? 'Read it from the MC column' : 'Choose the MC'} options={mcs.map(item => ({ value: item.id, label: item.archived ? `${item.name} (archived)` : item.name }))} hint="Each tab is usually one MC." />
+      <Select label="MC" width="md" value={mc} onChange={event => { setMc(event.target.value); setChecked(null); }} placeholder={hasMc ? 'Use the MC column' : 'Choose the MC'} options={mcs.map(item => ({ value: item.id, label: item.archived ? `${item.name} (archived)` : item.name }))}
+        hint={hasMc ? 'The file has an MC column, so each row’s MC is read from it. Choosing an MC here replaces the column for every row.' : 'Each tab is usually one MC.'} />
+      {hasMc && mc && <Alert tone="warning" title="The MC column is ignored"><p>Every row is added under {mcs.find(item => item.id === mc)?.name}, whatever its MC column says. Choose Use the MC column to read each row’s MC instead.</p></Alert>}
       <Field id="claims-csv" label="The tab, saved as CSV" hint="Its first row names the columns: Date, Driver (“Sam 112” is read as driver Sam, truck 112, unless there is a Truck column), Broker, Load, What happened, Amount, and who paid (Insurance, Driver, Rate cut, Company)."><input id="claims-csv" type="file" accept=".csv,text/csv"
         onChange={event => void read(event.target.files?.[0])} className="block w-full text-sm file:mr-3 file:min-h-9 file:cursor-pointer file:rounded-sm file:border file:border-input file:bg-card file:px-3 file:text-sm file:font-medium file:shadow-xs hover:file:bg-accent" /></Field>
       <Alert tone="info"><p>Fines, such as for wrong company signs, aren’t claims: leave those rows out. Never SSNs or bank details.</p></Alert>
@@ -83,7 +89,7 @@ export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string; arc
         actions={<Button onClick={() => void add()} disabled={!ready.length || pending}>{`Add ${ready.length} ${ready.length === 1 ? 'claim' : 'claims'}`}</Button>} />
       <Table caption="Rows to add" className="mt-3 border-t border-border" rows={checked} rowKey={row => String(row.row)} columns={[
         { key: 'row', label: 'Row', cell: row => row.row },
-        { key: 'claim', label: 'Claim', primary: true, cell: row => <>{row.description}<span className="block text-[13px] text-muted-foreground">{[row.occurredOn, row.mc].filter(Boolean).join(' · ')}</span></> },
+        { key: 'claim', label: 'Claim', primary: true, cell: row => <>{row.description}<span className="block text-[13px] text-muted-foreground">{row.occurredOn ? day(row.occurredOn) : null}{row.occurredOn && row.mc ? ' · ' : ''}{row.mc}</span></> },
         { key: 'driver', label: 'Driver and truck', cell: row => [row.driverName, row.truckNumber ? `Truck ${row.truckNumber}` : null].filter(Boolean).join(' · ') || '—' },
         { key: 'broker', label: 'Broker', hideBelow: 'lg', cell: row => <>{row.broker ?? '—'}{row.brokerContact ? <span className="block text-[13px] text-muted-foreground">{row.brokerContact}</span> : null}</> },
         { key: 'paid', label: 'Paid', hideBelow: 'md', cell: row => row.payments.map(payment => `${payers[payment.payer]} ${dollars(payment.amount)}`).join(', ') || '—' },

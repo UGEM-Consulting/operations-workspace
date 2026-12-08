@@ -19,6 +19,8 @@ export interface TelegramMessage {
  document?: { file_id: string; file_unique_id: string; mime_type?: string; file_name?: string; file_size?: number };
  /** A video, and a round video message (section 54); a video sent as a file is a document of a video type. */
  video?: TelegramVideo; video_note?: TelegramVideo;
+ /** A GIF: Telegram also fills document with an MP4 of it. Never kept as a video. */
+ animation?: TelegramVideo;
  reply_to_message?: Omit<TelegramMessage, 'reply_to_message'>;
  /** A service message: someone pinned a message (section 53 notices the bot's own pin). */
  pinned_message?: { message_id?: number };
@@ -44,7 +46,8 @@ export interface OutMessage { text: string; html?: boolean; keyboard?: CallbackB
 export const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** A failure reduced to a safe code. Bot tokens appear in request URLs, so raw errors are never logged or returned. */
 export class TelegramError extends Error {
- constructor(readonly code: string) { super(code); }
+ /** retryAfter: the seconds Telegram asks to wait after a rate limit (its parameters.retry_after), when it says. */
+ constructor(readonly code: string, readonly retryAfter?: number) { super(code); }
 }
 const REQUEST_TIMEOUT_MS = 10000;
 /** How long a waiting read asks Telegram to hold the request open when nothing is new (section 53: taps answered at once). */
@@ -82,12 +85,13 @@ export class TelegramClient {
   // 409 on getUpdates: another read for this bot is open (a waiting read and a check at the same moment). An edit that changes
   // nothing is NOT_MODIFIED, which callers treat as done; a message someone deleted is NOT_FOUND.
   const description = String((data as { description?: unknown } | null)?.description ?? '');
+  const retryAfter = Number((data as { parameters?: { retry_after?: unknown } } | null)?.parameters?.retry_after) || undefined;
   throw new TelegramError(response.status === 403 ? 'FORBIDDEN' : response.status === 429 ? 'RATE_LIMITED' : response.status === 409 ? 'CONFLICT' : response.status >= 500 ? 'SERVER'
    : /message is not modified/i.test(description) ? 'NOT_MODIFIED'
    // A file larger than a bot may fetch (section 54): Telegram refuses getFile with "file is too big".
    : method === 'getFile' && /file is too big/i.test(description) ? 'TOO_LARGE'
    // Only the claims bot's edits and pins read a deleted message apart; everything else (an announcement taken back) keeps REJECTED.
-   : ['editMessageText', 'pinChatMessage'].includes(method) && /message (to \w+ )?not found/i.test(description) ? 'NOT_FOUND' : 'REJECTED');
+   : ['editMessageText', 'pinChatMessage'].includes(method) && /message (to \w+ )?not found/i.test(description) ? 'NOT_FOUND' : 'REJECTED', retryAfter);
  }
  getUpdates(offset: number, limit: number) { return this.call<TelegramUpdate[]>('getUpdates', { offset, timeout: 0, limit, allowed_updates: UPDATE_KINDS }); }
  /**

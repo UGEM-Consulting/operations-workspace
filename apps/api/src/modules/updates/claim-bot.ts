@@ -78,16 +78,35 @@ export class ClaimBot {
  constructor(private readonly db: DataSource, private readonly telegram: TelegramClient) {}
 
  /** Does an update's work in its group (chatId is Telegram's), in order. Never throws. */
- async run(chatId: string, threadId: number | undefined, work: BotWork[]) {
+ async run(chatId: string, threadId: number | undefined, work: BotWork[], edited = new Set<string>()) {
   for (const item of work) {
    try {
-    if (item.kind === 'reply') await this.telegram.send(chatId, { text: item.text, threadId, replyTo: item.replyTo });
-    else if (item.kind === 'react') await this.telegram.react(chatId, item.messageId).catch(() => this.telegram.send(chatId, { text: item.fallback, threadId }));
-    else if (item.kind === 'report') await this.showReport(item.reportId, { threadId, replyTo: item.replyTo, editOnly: item.editOnly });
+    if (item.kind === 'reply') {
+     if (item.once && this.once.has(item.once)) continue;
+     await this.telegram.send(chatId, { text: item.text, threadId, replyTo: item.replyTo });
+     if (item.once) this.remember(item.once);
+    }
+    else if (item.kind === 'react') await this.telegram.react(chatId, item.messageId).catch(async error => {
+     const rejected = error instanceof TelegramError && error.code === 'REJECTED';
+     if (!rejected) this.failed(error);
+     if (rejected || item.noReportMessage) await this.telegram.send(chatId, { text: item.fallback, threadId }).catch(failure => this.failed(failure));
+    });
+    else if (item.kind === 'report') {
+     if (item.editOnly && edited.has(item.reportId)) continue;
+     await this.showReport(item.reportId, { threadId, replyTo: item.replyTo, editOnly: item.editOnly });
+     if (item.editOnly) edited.add(item.reportId);
+    }
     else if (item.kind === 'question') await this.showQuestion(item.questionId);
-    else await this.pinChat(item.chatId);
+    else await this.pinChat(item.chatId, item.again === true);
    } catch (error) { this.failed(error); }
   }
+ }
+ /** Answers sent once per album (an album's items arrive as separate updates), for 10 minutes in this instance. */
+ private readonly once = new Map<string, number>();
+ private remember(key: string) {
+  const now = Date.now();
+  for (const [old, at] of this.once) if (now - at > 600_000) this.once.delete(old);
+  this.once.set(key, now);
  }
  /** Brings reports' messages up to date after the claims manager changed them (Received, a claim, not a claim, the kind). */
  refresh(reportIds: string[]) {
@@ -122,14 +141,21 @@ export class ClaimBot {
   const existing = Number(report.botMessageId ?? 0);
   if (existing > 0) { await this.edit(report.chat, existing, message); return; }
   if (options.editOnly) return;
-  const [reserved] = await updatedRows(this.db, `UPDATE claim_reports SET "botMessageId" = ${RESERVED}, "botThreadId" = $2 WHERE id = $1 AND ${free('"botMessageId"')} RETURNING id`, [reportId, options.threadId ?? null]);
+  const [reserved] = await updatedRows(this.db, `UPDATE claim_reports SET "botMessageId" = ${RESERVED}, "botThreadId" = $2, "botReplyTo" = COALESCE($3, "botReplyTo") WHERE id = $1 AND ${free('"botMessageId"')} RETURNING id`,
+   [reportId, options.threadId ?? null, options.replyTo ?? null]);
   if (!reserved) return;
   try {
    const sent = await this.telegram.send(report.chat, { ...message, threadId: options.threadId, replyTo: options.replyTo });
-   await this.db.query(`UPDATE claim_reports SET "botMessageId" = $2 WHERE id = $1 AND "botMessageId" < 0`, [reportId, sent.message_id ?? null]);
+   await this.db.query(`UPDATE claim_reports SET "botMessageId" = $2, "botSendFailedAt" = NULL, "botRetryAt" = NULL WHERE id = $1 AND "botMessageId" < 0`, [reportId, sent.message_id ?? 0]);
    // Changed meanwhile (a tap can't come before the message exists, but the manager may have opened it): bring it up to date.
    if (sent.message_id) await this.showReport(reportId, { editOnly: true });
-  } catch (error) { await this.db.query(`UPDATE claim_reports SET "botMessageId" = NULL WHERE id = $1 AND "botMessageId" < 0`, [reportId]); throw error; }
+  } catch (error) {
+   const retry = error instanceof TelegramError && (error.code === 'RATE_LIMITED' || error.code === 'SERVER');
+   const wait = Math.max(60, Math.min(error instanceof TelegramError ? error.retryAfter ?? 0 : 0, 3600));
+   await this.db.query(`UPDATE claim_reports SET "botMessageId" = $2, "botSendFailedAt" = CASE WHEN $3::boolean THEN COALESCE("botSendFailedAt", now()) END,
+    "botRetryAt" = CASE WHEN $3::boolean THEN now() + make_interval(secs => $4) END WHERE id = $1 AND "botMessageId" < 0`, [reportId, retry ? null : 0, retry, wait]);
+   throw error;
+  }
  }
 
  /** Sends a question, or changes it once it was answered or its photos were counted again. */
@@ -139,7 +165,13 @@ export class ClaimBot {
   if (!question) return;
   const existing = Number(question.botMessageId ?? 0);
   // A keyword question answered New claim became the report's own message, which showReport keeps.
-  if (question.kind === 'KEYWORD' && question.answer === 'NEW') return;
+  if (question.kind === 'KEYWORD' && question.answer === 'NEW') {
+   // Its message became the report's own (a tap, or /claim replied to the keyword message): showReport keeps it. One that was still
+   // being sent then is a message of its own: it says where the report is, with no buttons left.
+   const [report]: { number: number; botMessageId: string | null }[] = existing > 0 ? await this.db.query(`SELECT number, "botMessageId" FROM claim_reports WHERE id = $1`, [question.reportId]) : [];
+   if (report && Number(report.botMessageId) !== existing) await this.edit(question.chatId, existing, { text: `Saved for the claims team as report ${reportNumber(report.number)}.` });
+   return;
+  }
   if (question.kind === 'FOLLOW_UP' && question.answer && question.answer !== 'ADD') { if (existing > 0) await this.telegram.deleteMessage(question.chatId, String(existing)).catch(() => undefined); return; }
   const message = await this.questionMessage(question);
   if (existing > 0) { await this.edit(question.chatId, existing, message); return; }
@@ -232,5 +264,14 @@ export class ClaimBot {
    AND COALESCE("answeredAt", "createdAt") < now() - interval '24 hours' RETURNING id`, []);
   for (const { id } of questions) await this.showQuestion(id).catch(error => this.failed(error));
   for (const { id } of reports) await this.showReport(id, { editOnly: true }).catch(error => this.failed(error));
+  // Waiting reports of the last hour (not possible claims) with no message of the bot's, a minute after they were saved (so the
+  // first send isn't raced), as a reply to the message that started them. Reports from before section 53 are older than that.
+  // Only a report whose send failed without posting anything (botSendFailedAt: a rate limit or Telegram's server error; a refusal
+  // or a lost answer is 0, never sent again), within an hour of the first failure and from botRetryAt (a minute after each failed
+  // try, or what Telegram asked for), in groups still on for claims that the bot is in, replying where the first try did, in its topic.
+  const unsent: { id: string; replyTo: string | null; threadId: string | null }[] = await this.db.query(`SELECT r.id, r."botThreadId" AS "threadId", r."botReplyTo" AS "replyTo"
+   FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" WHERE g.enabled AND g."leftAt" IS NULL AND r.status = 'WAITING' AND NOT r.possible
+   AND r."botMessageId" IS NULL AND r."botSendFailedAt" > now() - interval '1 hour' AND r."botRetryAt" <= now() ORDER BY r."botRetryAt" LIMIT 10`);
+  for (const row of unsent) await this.showReport(row.id, { replyTo: row.replyTo ? Number(row.replyTo) : undefined, threadId: row.threadId ? Number(row.threadId) : undefined }).catch(error => this.failed(error));
  }
 }
