@@ -87,6 +87,8 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [mcId, setMcId] = useState(member.current?.mcId ?? '');
+  // The team picked in Move, or null while it's still the one they're in (the lead warning waits for a real change).
+  const [teamPick, setTeamPick] = useState<string | null>(null);
   // A move's company accounts (section 33): kept by default.
   const [moveAccounts, setMoveAccounts] = useState<'KEEP' | 'NEW'>('KEEP');
   // A move's load board seats (section 48): what happens to each seat on the current MC's accounts.
@@ -118,7 +120,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   const nowMc = supportOf?.mc ?? null;
   const targetMc = assisting === 'TEAM' ? teams.find(team => team.id === target)?.mc.name ?? null : dispatchers.find(option => option.id === target)?.mc ?? null;
   const assistMc = support && nowMc && targetMc && targetMc !== nowMc ? targetMc : null;
-  function start(next: Action) { setAction(next); setError(''); setNewName(noNewName); setTarget(''); setMcId(member.current?.mcId ?? ''); setLastDay(next === 'lastDay' && member.notice ? member.notice.lastDay : today()); }
+  function start(next: Action) { setAction(next); setError(''); setNewName(noNewName); setTarget(''); setTeamPick(null); setMcId(member.current?.mcId ?? ''); setLastDay(next === 'lastDay' && member.notice ? member.notice.lastDay : today()); }
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || !action) return;
@@ -192,10 +194,10 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   // One main button, the next thing this record needs; everything else waits in More actions, with what ends things last.
   // A link that was sent and still works is replaced from the Paperwork card, which says who sent it (section 46).
   const catchUp = useCatchUpLink(member), needsLink = !!existing && !existing.acceptedAt && !!existing.personalEmail && !existing.catchUp?.started && !liveLink(existing.catchUp);
-  const actions: Record<'lastDay' | 'reassign' | 'place' | 'link' | 'move' | 'return', { label: string; icon: LucideIcon; onClick: () => void; outline?: boolean }> = {
+  const actions: Record<'lastDay' | 'reassign' | 'place' | 'link' | 'move' | 'return', { label: string; short?: string; icon: LucideIcon; onClick: () => void; outline?: boolean }> = {
     return: { label: 'Record return', icon: UserCheck, onClick: () => setLeaveAction('return') },
     lastDay: { label: 'Change last day', icon: Calendar, outline: true, onClick: () => start('lastDay') }, reassign: { label: 'Change who they assist', icon: Route, onClick: () => start('reassign') },
-    place: { label: 'Set MC and team', icon: Route, onClick: () => start('place') }, link: { label: catchUp.label, icon: Link2, onClick: catchUp.create }, move: { label: current && !current.mc ? 'Set MC and team' : 'Move to another MC or team', icon: Route, onClick: () => start('move') } };
+    place: { label: 'Set MC and team', icon: Route, onClick: () => start('place') }, link: { label: catchUp.label, icon: Link2, onClick: catchUp.create }, move: { label: current && !current.mc ? 'Set MC and team' : 'Move to another MC or team', short: current && !current.mc ? undefined : 'Move', icon: Route, onClick: () => start('move') } };
   // Someone away has one next step: their return. A dispatcher on leave isn't moved until then.
   const mainKey = onNotice ? 'lastDay' : away ? 'return' : support ? 'reassign' : noMc ? 'place' : needsLink ? 'link' : 'move', main = actions[mainKey];
   const others = [...(needsLink ? ['link' as const] : []), ...(support ? ['reassign' as const] : noMc ? ['place' as const] : !onNotice && !away ? ['move' as const] : [])].filter(key => key !== mainKey);
@@ -256,7 +258,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
           ...(support ? [] : [member.leadOf ? `Team lead of ${member.leadOf.name}` : addedLeft ? lastWorked(member) : member.jobTitle?.name ?? 'Dispatcher']),
           notice ? <>Last day <LastDay day={notice.lastDay} /></> : leave ? <>Away {shortDay(leave.firstDay)} to <Day day={leave.backOn} /></> : rehired ? rehiredMeta(member)[0] : existing ? (startKnown ? <>Started <LocalTime iso={member.joinedAt} format="date" /></> : 'Start date not recorded') : <>Approved <LocalTime iso={member.joinedAt} format="date" /></>]}
         action={open ? <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
-          <Button className="max-sm:flex-1" variant={main.outline ? 'outline' : 'default'} disabled={catchUp.busy && mainKey === 'link'} onClick={main.onClick}><main.icon aria-hidden="true" className="size-4" />{main.label}</Button>
+          <Button className="max-sm:flex-1" variant={main.outline ? 'outline' : 'default'} disabled={catchUp.busy && mainKey === 'link'} onClick={main.onClick}><main.icon aria-hidden="true" className="size-4" />{/* A phone shows the short label, so the button and More actions fit on one line. */}{main.short ? <><span className="sm:hidden">{main.short}</span><span className="max-sm:hidden">{main.label}</span></> : main.label}</Button>
           {more.length > 0 && <DropdownMenu label="More actions" triggerIcon={Ellipsis} align="end" items={more} />}
           {catchUp.result}</div> : leftActions} /></div>
     </div>
@@ -449,7 +451,9 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
             {member.canOpenApplication && member.applicationId && <Link href={`/onboarding/applications/${member.applicationId}`} className="inline-block text-primary underline-offset-4 hover:underline">Open onboarding record</Link>}
           </CardBody>
         </Card>}
-        <p className="text-xs leading-5 text-muted-foreground">Dispatch managers, GMs and administrators see this record. Dispatchers don’t have accounts and never see the workspace.</p>
+        <p className="text-xs leading-5 text-muted-foreground">Dispatch managers, GMs and administrators see this record. {member.signIn?.status === 'ACTIVE'
+          ? `As a team lead, ${member.firstName} signs in to see their team only, never this record.`
+          : 'Dispatchers don’t have accounts and never see the workspace.'}</p>
       </div>
     </div>
     {bringing === 'undo' && <UndoLeavingDialog member={member} onClose={() => setBringing(null)} />}
@@ -488,12 +492,12 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
           {assistMc && <NewNameQuestion optional value={newName} onChange={setNewName} oldName={name} mc={assistMc} fromMc={nowMc} />}
         </>}
         {action === 'move' && <>
-          <Select label="MC" name="mcId" required placeholder="Choose an MC" value={mcId} onChange={event => { setMcId(event.target.value); setSeatChoice({}); }} width="full"
+          <Select label="MC" name="mcId" required placeholder="Choose an MC" value={mcId} onChange={event => { setMcId(event.target.value); setSeatChoice({}); setTeamPick(null); }} width="full"
             options={mcs.filter(mc => !mc.archived && !mc.accountsOnly).map(mc => ({ value: mc.id, label: mc.name }))} />
-          <Select key={mcId} label="Team" name="teamId" required disabled={!mcId} defaultValue={current?.mcId === mcId ? (current?.teamId && teamChoices.some(team => team.id === current.teamId) ? current.teamId : current?.teamId ? '' : INDEPENDENT) : ''} placeholder={mcId ? 'Choose a team' : 'Choose an MC first'} width="full"
+          <Select key={mcId} label="Team" name="teamId" required disabled={!mcId} onChange={event => setTeamPick(event.target.value)} defaultValue={current?.mcId === mcId ? (current?.teamId && teamChoices.some(team => team.id === current.teamId) ? current.teamId : current?.teamId ? '' : INDEPENDENT) : ''} placeholder={mcId ? 'Choose a team' : 'Choose an MC first'} width="full"
             options={mcId ? [{ value: INDEPENDENT, label: 'Independent (no team)' }, ...teamChoices.map(team => ({ value: team.id, label: team.lead ? `${team.name} · ${team.lead.name}` : team.name }))] : []}
             hint={mcId ? 'Independent: works for this MC, not in a team.' : undefined} />
-          {member.leadOf && <p className="rounded-md bg-warning-background px-3 py-2 text-sm text-warning">{name} leads {member.leadOf.name}. Moving to another team ends that.</p>}
+          {member.leadOf && (mcId !== current?.mcId || (teamPick !== null && teamPick !== current?.teamId)) && <p className="rounded-md bg-warning-background px-3 py-2 text-sm text-warning">{name} leads {member.leadOf.name}. Moving to another team ends that.</p>}
           <Input label="Starts on" name="startedAt" type="date" required defaultValue={today()} max={today()} width="sm" />
           <Textarea label="Reason" name="reason" required maxLength={500} rows={3} hint="For the history, such as Lakeside needed more dispatchers." />
           {moveMc && <NewNameQuestion value={newName} onChange={setNewName} oldName={name} mc={moveMc} fromMc={current?.mc ?? null} />}

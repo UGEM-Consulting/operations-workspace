@@ -41,6 +41,13 @@ export const TEAM_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search:
 export const MEMBER_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '', mcId: '', teamId: '', leadId: '', position: '', jobTitleId: '', source: '', drivers: '', loadBoardAccountId: '', sort: '', direction: '', page: '1', pageSize: '20' };
 /** A date picked in a form as a moment that shows as the same calendar day everywhere. */
 export const middayIso = (day: string) => `${day}T12:00:00Z`;
+/**
+ * Whether a stored time is a picked day: days picked in forms are kept at midday UTC, and each later move or departure on
+ * the same day starts one millisecond after the last, so anything in the first second after midday counts. Midday UTC is
+ * the same date in every US time zone, so it shows as that date, with no time. A real event in that very second also shows
+ * as its date only, which is that same day for US viewers.
+ */
+export const pickedDay = (date: Date) => date.getUTCHours() === 12 && date.getUTCMinutes() === 0 && date.getUTCSeconds() === 0;
 /** A picked day (YYYY-MM-DD, or an ISO time stored at its midday) as Nov 27, 2026, or Nov 27 with year false: read in UTC, so no viewer's time zone shows the next day. */
 export const dayLabel = (day: string, year = true) => new Date(middayIso(day.slice(0, 10))).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' });
 export const IT_TASK_DEFAULTS: Record<string, string> = { view: 'open', search: '' };

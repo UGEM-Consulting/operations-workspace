@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/status-badge';
 import { PageHeader } from '@/components/workspace-ui';
 import { NotAvailable, viewRead, ViewOnlyMark } from '@/features/view/ui';
 import { dayLabel } from '@/lib/navigation';
+import { phoneLabel } from '@/lib/phone';
 export const metadata = { title: 'Drivers · view only' };
 
 interface ViewDriver { id: string; firstName: string; lastName: string; phone: string; driverType: string; licenseType: string | null; clearedAt: string | null; onHold: boolean; gettingReady?: boolean;
@@ -36,7 +37,7 @@ export default async function ViewDispatchDriversPage({ searchParams }: { search
       <Table caption="Drivers" className="border-t border-border" rows={rows} rowKey={driver => driver.id} columns={[
         { key: 'name', label: 'Driver', primary: true, cell: driver => <span className="grid justify-items-start gap-1"><span className="font-medium">{driver.firstName} {driver.lastName}</span>
           <span className="text-[13px] text-muted-foreground">{[TYPE[driver.driverType] ?? driver.driverType, driver.licenseType ? LICENSE[driver.licenseType] : null].filter(Boolean).join(' · ')}</span></span> },
-        { key: 'phone', label: 'Phone', nowrap: true, cell: driver => <a href={`tel:${driver.phone.replace(/[^\d+]/g, '')}`} className="hover:underline">{driver.phone}</a> },
+        { key: 'phone', label: 'Phone', nowrap: true, cell: driver => <a href={`tel:${driver.phone.replace(/[^\d+]/g, '')}`} className="hover:underline">{phoneLabel(driver.phone)}</a> },
         { key: 'where', label: 'MC and dispatcher', cell: driver => driver.assignment ? <span className="grid gap-0.5"><span>{driver.assignment.dispatcher}</span><span className="text-[13px] text-muted-foreground">{[driver.assignment.mc, driver.assignment.team].filter(Boolean).join(' · ')}</span>
           {driver.assignment.covering && <span className="text-xs text-muted-foreground">Covering for {driver.assignment.covering.for} until {dayLabel(driver.assignment.covering.until, false)}</span>}</span>
           : <span className="text-muted-foreground">Not assigned</span> },

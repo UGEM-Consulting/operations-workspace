@@ -111,6 +111,11 @@ integration('Load boards connected (disposable PostgreSQL)', () => {
     const asks = (await agents.lead.get('/api/team/load-board-requests').set(headers).expect(200)).body;
     expect(asks.map((row: Row) => [row.status, row.decisionNote])).toEqual([['DECLINED', 'Use the shared seat.'], ['CANT', 'Lakeside has no free seat.']]);
     expect(JSON.stringify(asks)).not.toContain('@');
+    // History names the account each request was about, never the sign-in (Dispatch review, item 10).
+    const history = (await profile(sky)).timeline.entries as { title: string; body: string | null }[];
+    expect(history.map(entry => entry.title)).toEqual(expect.arrayContaining(['Team lead asked for a load board seat on Lakeside DAT', 'Seat request sent to IT: a seat on Lakeside DAT',
+      'IT couldn’t do a seat request: a seat on Lakeside DAT', 'Seat request declined: a seat on Lakeside DAT']));
+    expect(JSON.stringify(history)).not.toContain('sky@example.test');
     await db.query(`UPDATE member_assignments SET "teamId" = NULL WHERE "memberId" = $1`, [sky]);
     await agents.lead.post('/api/team/load-board-requests').set(headers).send({ memberId: sky, accountId: dat, note: 'Again.' }).expect(404);
   });
@@ -124,6 +129,8 @@ integration('Load boards connected (disposable PostgreSQL)', () => {
     const [move] = await db.query(`SELECT * FROM load_board_seat_requests WHERE "memberId" = $1`, [riley]);
     expect(move).toMatchObject({ kind: 'MOVE', source: 'MOVE', status: 'WAITING', seatId: seat, accountId: lk, signInEmail: 'riley@example.test' });
     await agents.it.post(`/api/load-board-requests/${move.id}/done`).set(headers).send({ version: 1 }).expect(201);
+    // History names both ends of a move, with each provider.
+    expect((await profile(riley)).timeline.entries.map((entry: Row) => entry.title)).toContain('Load board seat to move from Northwind DAT to Lakeside DAT, with the move');
     expect((await seatsOf(riley)).map((row: Row) => [row.account, row.status, row.endedHow])).toEqual([['Northwind DAT', 'ENDED', 'MOVED'], ['Lakeside DAT', 'ACTIVE', null]]);
     // Leave: completing Business software suspends their open seats; the return's restore resumes only those.
     const before = await profile(riley);
@@ -142,7 +149,7 @@ integration('Load boards connected (disposable PostgreSQL)', () => {
 
   it('keeps seat requests to what IT can do, and gives leave-suspended seats back when a leaving is undone', async () => {
     const riley = await addOne('Riley');
-    const nw = await account('Northwind DAT', northwind), lk = await account('Lakeside DAT', lakeside), other = await account('Other DAT', northwind);
+    const nw = await account('Northwind DAT', northwind), lk = await account('Lakeside DAT', lakeside), other = await account('Spare seats', northwind);
     const seat = (await agents.it.post('/api/load-board-seats').set(headers).send({ memberId: riley, accountId: nw, signInEmail: 'riley@example.test', startedOn: '2025-02-01' }).expect(201)).body.id;
     // A move to Lakeside can't send the seat to another Northwind account.
     const first = await profile(riley);
@@ -166,6 +173,11 @@ integration('Load boards connected (disposable PostgreSQL)', () => {
     const away = await profile(riley);
     await agents.manager.post(`/api/dispatch/members/${riley}/leave`).set(headers).send({ version: away.version, leftAt: usDay('latest'), reason: 'Moving away.' }).expect(201);
     expect((await db.query(`SELECT status FROM load_board_seat_requests WHERE id = $1`, [waiting.id]))[0].status).toBe('CANCELLED');
+    // Each request leaving cancelled has its History entry, listed below Left (newest first) though written with it.
+    const leftTitles: string[] = (await profile(riley)).timeline.entries.map((entry: Row) => entry.title);
+    expect(leftTitles.indexOf('Left')).toBeGreaterThanOrEqual(0);
+    expect(leftTitles.indexOf('Left')).toBeLessThan(leftTitles.findIndex(title => title.startsWith('Seat request cancelled when they left')));
+    expect(leftTitles).toEqual(expect.arrayContaining(['Seat request cancelled when they left: a seat on Spare seats (DAT)', 'Seat request cancelled when they left: a seat on Lakeside DAT']));
     const gone = await profile(riley);
     await agents.manager.post(`/api/dispatch/members/${riley}/undo-leaving`).set(headers).send({ version: gone.version, reason: 'A mistake.' }).expect(201);
     expect((await seatsOf(riley)).map((row: Row) => [row.status, row.suspendedByLeaveId])).toEqual([['ACTIVE', null], ['ACTIVE', null]]);

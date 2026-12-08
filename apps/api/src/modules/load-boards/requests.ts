@@ -79,7 +79,7 @@ export class SeatRequestsService {
    await this.newSeatAccount(em, dto.memberId, dto.accountId);
    const request = await em.getRepository(LoadBoardSeatRequest).save({ memberId: dto.memberId, kind: 'ADD', accountId: dto.accountId, signInEmail: dto.signInEmail, note: dto.note || null,
     source: 'MANAGER', status: 'WAITING', askedBy: user.id, sentBy: user.id, sentAt: new Date() });
-   await this.event(em, user, dto.memberId, 'SEAT_REQUESTED', { kind: 'ADD', source: 'MANAGER' });
+   await this.event(em, user, dto.memberId, 'SEAT_REQUESTED', { kind: 'ADD', source: 'MANAGER', requestId: request.id });
    return { id: request.id, ids: await this.alerts.queueSeatWaiting(em, request) };
   });
   this.alerts.dispatch(ids); return this.get(id);
@@ -92,7 +92,7 @@ export class SeatRequestsService {
    if (!await this.inLeadScope(em, user.id, member.id)) throw new NotFoundException('This person isn’t in a team you lead.');
    await this.newSeatAccount(em, member.id, dto.accountId);
    const request = await em.getRepository(LoadBoardSeatRequest).save({ memberId: member.id, kind: 'ADD', accountId: dto.accountId, signInEmail: null, note: dto.note, source: 'LEAD', status: 'ASKED', askedBy: user.id });
-   await this.event(em, user, member.id, 'SEAT_REQUESTED', { kind: 'ADD', source: 'LEAD' });
+   await this.event(em, user, member.id, 'SEAT_REQUESTED', { kind: 'ADD', source: 'LEAD', requestId: request.id });
    return { id: request.id, ids: await this.alerts.queueSeatAsked(em, request, await this.managersOf(em, member)) };
   });
   this.alerts.dispatch(ids);
@@ -107,7 +107,7 @@ export class SeatRequestsService {
    await this.member(em, request.memberId);
    await this.newSeatAccount(em, request.memberId, request.accountId!);
    Object.assign(request, { status: 'WAITING', signInEmail: dto.signInEmail, sentBy: user.id, sentAt: new Date(), version: request.version + 1 }); await em.save(request);
-   await this.event(em, user, request.memberId, 'SEAT_REQUEST_SENT', {});
+   await this.event(em, user, request.memberId, 'SEAT_REQUEST_SENT', { requestId: request.id });
    return this.alerts.queueSeatWaiting(em, request);
   });
   this.alerts.dispatch(ids); return this.get(id);
@@ -118,7 +118,7 @@ export class SeatRequestsService {
   await this.write(async em => {
    const request = await this.lock(em, id, dto.version, ['ASKED'], 'pessimistic_read');
    Object.assign(request, { status: 'DECLINED', decisionNote: dto.note, doneBy: user.id, doneAt: new Date(), version: request.version + 1 }); await em.save(request);
-   await this.event(em, user, request.memberId, 'SEAT_REQUEST_DECLINED', {});
+   await this.event(em, user, request.memberId, 'SEAT_REQUEST_DECLINED', { requestId: request.id });
   });
   return this.get(id);
  }
@@ -128,7 +128,7 @@ export class SeatRequestsService {
   await this.write(async em => {
    const request = await this.lock(em, id, dto.version, ['ASKED', 'WAITING'], 'pessimistic_read');
    Object.assign(request, { status: 'CANCELLED', doneBy: user.id, doneAt: new Date(), version: request.version + 1 }); await em.save(request);
-   await this.event(em, user, request.memberId, 'SEAT_REQUEST_CANCELLED', {});
+   await this.event(em, user, request.memberId, 'SEAT_REQUEST_CANCELLED', { requestId: request.id });
   });
   return this.get(id);
  }
@@ -171,7 +171,7 @@ export class SeatRequestsService {
   await this.write(async em => {
    const request = await this.lock(em, id, dto.version, ['WAITING'], 'pessimistic_read');
    Object.assign(request, { status: 'CANT', decisionNote: dto.note, doneBy: user.id, doneAt: new Date(), version: request.version + 1 }); await em.save(request);
-   await this.event(em, user, request.memberId, 'SEAT_REQUEST_CANT', {});
+   await this.event(em, user, request.memberId, 'SEAT_REQUEST_CANT', { requestId: request.id });
    await this.notify(em, request);
   });
   return this.get(id);
@@ -276,7 +276,7 @@ export async function askSeatChanges(em: EntityManager, alerts: NotificationsSer
  for (const change of changes) {
   const request = await em.getRepository(LoadBoardSeatRequest).save({ memberId, kind: change.kind, accountId: change.accountId ?? null, seatId: change.seatId ?? null, signInEmail: change.signInEmail ?? null,
    note: null, source, status: 'WAITING', askedBy: user.id, sentBy: user.id, sentAt: new Date() });
-  await em.getRepository(DispatchEvent).save({ memberId, teamId: null, event: 'SEAT_REQUESTED' as DispatchEvent['event'], actorId: user.id, metadata: { kind: change.kind, source } });
+  await em.getRepository(DispatchEvent).save({ memberId, teamId: null, event: 'SEAT_REQUESTED' as DispatchEvent['event'], actorId: user.id, metadata: { kind: change.kind, source, requestId: request.id } });
   ids.push(...await alerts.queueSeatWaiting(em, request));
  }
  return ids;

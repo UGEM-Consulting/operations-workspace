@@ -130,3 +130,13 @@ export async function linkGroup(em: EntityManager, db: DataSource, chat: { id: n
   return code.purpose === 'TEAM' ? 'Linked. This team’s group is now part of UGEM Workspace.' : `Linked. This group gets UGEM Workspace alerts for ${PURPOSE_NAMES[code.purpose]}: what’s waiting, never who it’s about.`;
 }
 
+
+/**
+ * Whether a load board seat alert still applies when it is sent: LB_SEAT_ASKED while the team lead's ask waits for a manager,
+ * LB_SEAT_WAITING while IT has it. Leaving cancels open requests, and a request may be decided or done before its alert goes.
+ */
+export async function seatRequestOpen(db: Pick<EntityManager, 'query'>, kind: 'LB_SEAT_WAITING' | 'LB_SEAT_ASKED', requestId: string | null) {
+  if (!requestId) return false;
+  const rows: unknown[] = await db.query(`SELECT 1 FROM load_board_seat_requests WHERE id = $1 AND status = $2`, [requestId, kind === 'LB_SEAT_WAITING' ? 'WAITING' : 'ASKED']);
+  return rows.length > 0;
+}

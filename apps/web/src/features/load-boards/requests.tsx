@@ -68,7 +68,7 @@ export function SeatRequestList({ requests }: { requests: SeatRequest[] }) {
     <ul className="space-y-3">{shown.map(request => <li key={request.id} className="grid gap-1">
       <div className="flex flex-wrap items-center gap-2 text-sm"><span className="font-medium">{requestTitle(request)}</span><RequestBadge status={request.status} /></div>
       <p className="text-[13px] leading-5 text-muted-foreground">
-        {request.status === 'DECLINED' ? 'Declined' : 'IT couldn’t'}{request.doneBy ? ` by ${request.doneBy}` : ''}{request.decisionNote ? `: “${request.decisionNote}”` : ''}
+        {request.status === 'DECLINED' ? (request.doneBy ? `${request.doneBy} declined it` : 'Declined') : `${request.doneBy ?? 'IT'} couldn’t do it`}{request.decisionNote ? `: “${request.decisionNote}”` : ''}
       </p>
     </li>)}</ul>
   </div>;

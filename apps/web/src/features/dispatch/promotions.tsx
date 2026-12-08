@@ -56,7 +56,7 @@ export function Promotions({ items, filters, mcs, teams, jobTitles }: { items: P
     finally { setPending(false); }
   }
   return <div className="space-y-6">
-    <PageHeader title="Promotions" description="Team leads’ requests for a support or updater to become a dispatcher. Approving starts their IT setup." />
+    <PageHeader title="Promotions" description="Supports and updaters becoming dispatchers: team leads’ requests, and promotions managers make from a person’s page (More actions › Promote). Approving starts their IT setup." />
     <Card>
       <FilterBar path="/dispatch/promotions" filters={filters} defaults={PROMOTION_DEFAULTS} searchLabel="Search name, dispatcher or team" statuses={[
         { key: 'PENDING', label: 'Waiting', count: searched.filter(row => row.status === 'PENDING').length },
@@ -72,7 +72,7 @@ export function Promotions({ items, filters, mcs, teams, jobTitles }: { items: P
           <Button size="sm" onClick={() => open(row, 'APPROVE')}>Approve<span className="sr-only"> {row.support}</span></Button>
           <Button size="sm" variant="ghost" className="text-danger" onClick={() => open(row, 'DECLINE')}>Decline<span className="sr-only"> {row.support}</span></Button></span>
           : row.itRequestId ? <span className="text-[13px] text-muted-foreground">IT setup started</span> : null },
-      ]} empty={<EmptyState compact title={filters.status === 'PENDING' && !filters.search ? 'No requests waiting' : 'Nothing matches these filters'} description="Team leads send requests from their My team page." />} />
+      ]} empty={<EmptyState compact title={filters.status === 'PENDING' && !filters.search ? 'No requests waiting' : 'Nothing matches these filters'} description="Team leads send requests from their My team page; managers promote from a person’s page with More actions › Promote." />} />
     </Card>
     {deciding && <Dialog open onClose={() => setDeciding(null)} busy={pending} tone={deciding.decision === 'DECLINE' ? 'danger' : undefined}
       title={deciding.decision === 'APPROVE' ? `Make ${deciding.row.support} a dispatcher` : `Decline the request for ${deciding.row.support}?`}

@@ -3,9 +3,10 @@ import * as Popover from '@radix-ui/react-popover';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Bell, CircleCheck } from 'lucide-react';
+import { Bell } from 'lucide-react';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { notificationView, type Notifications } from '@/features/it/types';
+import { NoticeIcon } from '@/features/it/notifications';
 import { cn } from '@/lib/utils';
 import { Button } from './ui/button';
 import { EmptyState, Skeleton } from './ui/feedback';
@@ -65,7 +66,7 @@ export function NotificationBell({ unread: initialUnread, allHref = '/dashboard#
             : !data ? <div className="space-y-4 p-4" role="status" aria-label="Loading notifications">{[0, 1, 2].map(index => <div key={index} className="flex gap-3"><Skeleton className="size-8 rounded-full" /><Skeleton lines={2} className="flex-1" /></div>)}</div>
             : data.items.length ? <ul className="divide-y divide-border">{data.items.map(item => <li key={item.id}>
               <button type="button" onClick={() => void openItem(item)} className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none">
-                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-success-background text-success"><CircleCheck aria-hidden="true" className="size-4" /></span>
+                <NoticeIcon warning={notificationView(item).warning} />
                 <span className="grid min-w-0 flex-1">
                   <span className={cn('text-sm', !item.readAt && 'font-medium')}>{notificationView(item).title}</span>
                   <span className="truncate text-[13px] leading-5 text-muted-foreground">{notificationView(item).text}</span>
