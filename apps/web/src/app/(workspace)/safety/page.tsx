@@ -1,5 +1,5 @@
 import { apiRequest, requirePage } from '@/lib/auth';
-import { driverListSchema, dueReviewsSchema, expiringSchema, readResponse } from '@/lib/api-schemas';
+import { driverListSchema, dueReviewsSchema, expiringSchema, notificationsSchema, readResponse } from '@/lib/api-schemas';
 import { SafetyHome } from '@/features/safety/safety-home';
 import type { DueList, ExpiringList } from '@/features/safety/expiring-documents';
 import type { DriverRow } from '@/features/safety/types';
@@ -13,6 +13,8 @@ export default async function SafetyHomePage() {
   const [list, expiringList, dueList] = await Promise.all([readResponse<{ items: DriverRow[] }>(drivers, 'drivers', driverListSchema),
     readResponse<ExpiringList>(expiring, 'expiring documents', expiringSchema), readResponse<DueList>(due, 'due reviews', dueReviewsSchema)]);
   // An older API answers 403 for Safety roles: the page shows no Updates then.
-  const updates = notices.ok ? await notices.json().catch(() => null) as Notifications | null : null;
+  // A malformed answer leaves Updates out rather than failing the page.
+  const parsed = notices.ok ? notificationsSchema.safeParse(await notices.json().catch(() => null)) : null;
+  const updates = parsed?.success ? parsed.data as Notifications : null;
   return <SafetyHome role={user.role} meId={user.id} drivers={list.items} expiring={expiringList} due={dueList} updates={updates} />;
 }

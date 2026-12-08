@@ -173,7 +173,7 @@ export function RoadReadyCard({ driver, ready, contracts, canWork, opened, onOpe
 }
 
 const changeTitle = (change: GroupChange) => change.reason === 'TRUCK_CHANGED' ? `Truck changed${change.unit ? ` from unit ${change.unit}` : ''}${change.newUnit ? ` to unit ${change.newUnit}` : ''}`
-  : change.reason === 'DISPATCHER_CHANGED' ? `Dispatcher changed${change.remove ? ` from ${change.remove}` : ''}${change.add ? ` to ${change.add}` : ''}${change.unit ? ` · unit ${change.unit}` : ''}`
+  : change.reason === 'DISPATCHER_CHANGED' ? `Dispatcher changed${change.remove ? ` from ${change.remove}` : ''}${change.add ? ` to ${change.add}` : ''}${change.newUnit ? `, and truck${change.unit ? ` from unit ${change.unit}` : ''} to unit ${change.newUnit}` : change.unit ? ` · unit ${change.unit}` : ''}`
   : `${reasons[change.reason]}${change.unit ? ` · unit ${change.unit}` : ''}`;
 const groupTitle = (groups: GroupNet[]) => groups.length === 1 && groups[0].unit ? `Update the Telegram group for unit ${groups[0].unit}` : groups.length ? 'Update the trucks’ Telegram groups' : 'Telegram group changes';
 const whoWords = { driver: 'the driver', dispatcher: 'dispatcher' } as const;
@@ -184,7 +184,7 @@ function NetChanges({ net }: { net: { ids: string[]; groups: GroupNet[] } }) {
   return <div className="space-y-3">{net.groups.map(group => <div key={group.unit ?? 'none'} className="space-y-1">
     {net.groups.length > 1 && <p className="font-medium">{group.unit ? `Unit ${group.unit}` : 'Their truck'}</p>}
     <ul className="space-y-1">
-      {group.add.map(person => <li key={`a${person.name}`} className="flex items-start gap-2"><UserPlus aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />Add {person.name}{person.who === 'dispatcher' ? ', their dispatcher now' : ''}</li>)}
+      {group.add.map(person => <li key={`a${person.name}`} className="flex items-start gap-2"><UserPlus aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />Add {person.name}{person.who === 'dispatcher' ? ', their dispatcher now' : ` (${whoWords.driver})`}</li>)}
       {group.remove.map(person => <li key={`r${person.name}`} className="flex items-start gap-2"><UserMinus aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger" />Remove {person.name}{person.who === 'dispatcher' ? ', who no longer dispatches them' : person.who === 'driver' ? ` (${whoWords.driver})` : ''}</li>)}
     </ul></div>)}</div>;
 }

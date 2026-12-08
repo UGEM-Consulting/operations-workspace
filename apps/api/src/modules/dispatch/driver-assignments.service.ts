@@ -137,7 +137,7 @@ export class DriverAssignmentsService {
    // none) with their dispatcher (none before the first assignment); a new dispatcher or truck asks for an update.
    const groupUnit = current?.unitId ?? await pickedUnitId(em, id), groupMember = current?.memberId ?? null;
    if (groupMember !== member.id || groupUnit !== unitId) await askGroupChange(em, id, { reason: groupMember !== member.id ? 'DISPATCHER_CHANGED' : 'TRUCK_CHANGED',
-    unitId: groupUnit, removeMemberId: groupMember !== member.id ? groupMember : null, addMemberId: groupMember !== member.id ? member.id : null, newUnitId: groupUnit !== unitId ? unitId : null });
+    unitId: groupUnit, removeMemberId: groupMember !== member.id ? groupMember : null, addMemberId: groupMember !== member.id ? member.id : null, newUnitId: groupUnit !== unitId ? unitId : null }, { actorId: user.id });
    await assignments.save({ driverId: id, mcId: mc.id, memberId: member.id, truck, unitId, trailerId, startedAt, reason: dto.reason || null, actorId: user.id });
    await em.getRepository(Driver).update(id, { version: driver.version + 1 });
    // What changed, as flags, so Activity can say "Changed dispatcher" or "Changed truck" (never names or numbers).

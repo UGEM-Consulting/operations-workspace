@@ -21,6 +21,12 @@ describe('net Telegram group changes', () => {
     assert.deepEqual(result.ids, ['a']);
     assert.deepEqual(result.groups, [{ unit: '9101', add: [{ name: 'Riley Santos', who: 'dispatcher' }], remove: [{ name: 'Blake Chen', who: 'dispatcher' }] }]);
   });
+  it('moves the driver and adds the new dispatcher to the new truck when one save changes both', () => {
+    const result = netGroupChanges([change('a', 4, { unit: '9101', newUnit: '9102', remove: 'Blake Chen', add: 'Riley Santos' })], 'Quinn Roadready');
+    assert.deepEqual(result.groups, [
+      { unit: '9101', add: [], remove: [{ name: 'Blake Chen', who: 'dispatcher' }, { name: 'Quinn Roadready', who: 'driver' }] },
+      { unit: '9102', add: [{ name: 'Riley Santos', who: 'dispatcher' }, { name: 'Quinn Roadready', who: 'driver' }], remove: [] }]);
+  });
   it('removes the driver and their dispatcher when the driver left', () => {
     const result = netGroupChanges([change('a', 3, { reason: 'DRIVER_LEFT', remove: 'Riley Santos' })], 'Quinn Roadready');
     assert.deepEqual(result.groups[0].remove.map(person => person.name), ['Riley Santos', 'Quinn Roadready']);

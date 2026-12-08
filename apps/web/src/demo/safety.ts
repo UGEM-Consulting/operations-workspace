@@ -38,7 +38,7 @@ function row(driver: Driver): DriverRow {
   return { id: driver.id, firstName: driver.firstName, lastName: driver.lastName, phone: driver.phone, email: driver.email, driverType: driver.driverType, licenseType: driver.licenseType, licenseState: driver.licenseState,
     status: driver.status, version: 4, createdAt: midday(driver.created), closedAt: driver.closed !== undefined ? midday(driver.closed) : null, safetyLead: driver.existing ? null : JESSE, owner: driver.owner ?? null,
     existing: driver.existing ? { addedAt: midday(driver.created), paperDone: 6, paperOpen: 1, paperTotal: 8, paperOnly: 3, toCheck: 1, reviewed: false, linkSentAt: null, catchUpSentAt: at(-6) } : null,
-    readySummary: driver.ready !== undefined ? { done: driver.ready, total: 8, next: driver.ready < 8 ? READY_KEYS[driver.ready] : null, unit: driver.truck ?? 'T-1104', groupChanges: driver.ready === 8 ? 3 : 0 } : undefined };
+    readySummary: driver.ready !== undefined ? { done: driver.ready, total: 8, next: driver.ready < 8 ? READY_KEYS[driver.ready] : null, unit: driver.truck ?? 'T-1104' } : undefined, groupChanges: driver.ready === 8 ? 3 : 0 };
 }
 export const driverList = () => ({ items: SAFETY_DRIVERS.map(row) });
 

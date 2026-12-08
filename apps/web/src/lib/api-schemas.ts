@@ -29,6 +29,9 @@ export const identitySchema = z.looseObject({
   landingPage: text.startsWith('/'),
 });
 /** GET /workspace/counts: sidebar counts and unread notifications (null when the role has none). */
+// GET notifications: the bell's list (IT and, since section 59, Safety notices). Unknown kinds keep the neutral wording.
+export const notificationsSchema = z.looseObject({ unread: z.number().int().nonnegative(), items: z.array(z.looseObject({ id: text, kind: text.optional(), requestId: nullableText.optional(),
+  applicationId: nullableText.optional(), memberId: nullableText.optional(), driverId: nullableText.optional(), displayName: nullableText.optional(), createdAt: text, readAt: nullableText })) });
 export const workspaceCountsSchema = z.looseObject({ navigation: z.record(z.string(), z.number().int().nonnegative()), unreadNotifications: z.number().int().nonnegative().nullable() });
 
 /** GET /auth/mfa (account security). */

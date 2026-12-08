@@ -1,12 +1,13 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 // Section 59 (approved Dec 8, 2026): Safety roles get the bell. portal_notifications."driverId" names the driver a Safety notice
-// is about, for four kinds: DRIVER_APPLICATION_SENT (to the driver's Safety lead), DRIVER_RENEWAL_SENT (a renewal scan to check),
-// ACKNOWLEDGEMENT_SIGNED (the driver or the truck owner signed) and DRIVER_DISPATCH_CHANGED (Dispatch changed their dispatcher or
-// truck: the truck's Telegram group needs updating); the last three to the driver's Safety Manager, else every Safety Director.
+// is about, for five kinds: DRIVER_APPLICATION_SENT (to the driver's Safety lead), DRIVER_RENEWAL_SENT (a renewal scan to check),
+// ACKNOWLEDGEMENT_SIGNED (the driver or the truck owner signed), DRIVER_DISPATCH_CHANGED (Dispatch changed their dispatcher or
+// truck: the truck's Telegram group needs updating) and DRIVER_LEFT_GROUP (the driver left: remove them from it); all but the first
+// to the driver's Safety Manager, else every Safety Director, never to whoever did it.
 // The notice holds the kind and the driver only. Additive: an older API never reads these rows (its list joins only IT records).
 // Its rollback refuses while any Safety notice exists.
 const PORTAL_KINDS = `'IT_ONBOARDING_COMPLETED','IT_REMOVAL_COMPLETED','IT_SUSPEND_COMPLETED','IT_RESTORE_COMPLETED','IT_ACCOUNT_COMPLETED','IT_SEAT_DONE'`;
-const SAFETY_KINDS = `'DRIVER_APPLICATION_SENT','DRIVER_RENEWAL_SENT','ACKNOWLEDGEMENT_SIGNED','DRIVER_DISPATCH_CHANGED'`;
+const SAFETY_KINDS = `'DRIVER_APPLICATION_SENT','DRIVER_RENEWAL_SENT','ACKNOWLEDGEMENT_SIGNED','DRIVER_DISPATCH_CHANGED','DRIVER_LEFT_GROUP'`;
 export class SafetyNotices1793510000000 implements MigrationInterface {
  name = 'SafetyNotices1793510000000';
 

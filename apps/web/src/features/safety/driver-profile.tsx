@@ -252,7 +252,7 @@ export function DriverProfileView({ driver, people, screener, decider, owns }: {
         <CardHeader title="Dispatch" />
         <CardBody>{assignment ? <DescriptionList layout="rows" items={[{ label: 'MC', value: assignment.mc }, { label: 'Dispatcher', value: `${assignment.dispatcher}${assignment.team ? ` · ${assignment.team}` : ''}` },
           { label: 'Truck', value: assignment.truck, emptyLabel: 'No truck yet' },
-          ...(assignment.trailer !== undefined ? [{ label: 'Trailer', value: assignment.trailer, emptyLabel: 'No trailer' }] : []), { label: 'Since', value: <LocalTime iso={assignment.startedAt} format="date" /> }]} />
+          ...(assignment.trailer ? [{ label: 'Trailer', value: assignment.trailer }] : []), { label: 'Since', value: <LocalTime iso={assignment.startedAt} format="date" /> }]} />
           : <p className="text-sm text-muted-foreground">Waiting for Dispatch to assign an MC and a dispatcher.</p>}</CardBody>
       </Card>}
         <Card><CardHeader title="Contact" /><CardBody><DescriptionList layout="rows" items={[{ label: 'Phone', value: driver.phone ? <a className="underline-offset-4 hover:underline" href={`tel:${driver.phone}`}>{phoneLabel(driver.phone)}</a> : null, emptyLabel: 'Not recorded' },

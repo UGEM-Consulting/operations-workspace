@@ -86,12 +86,10 @@ async function inputs(em: EntityManager, driverIds: string[]): Promise<Map<strin
 }
 /** For lists (Getting ready, Dispatch): how many steps are done and the next one, for drivers with Ready for the road. */
 export async function readySummaries(em: EntityManager, driverIds: string[]) {
- const today = usDay('latest'), result = new Map<string, { done: number; total: number; next: ReadyStep | null; unit: string | null; groupChanges: number }>();
- // Open Telegram group changes per driver, for the Safety home's Group changes to do (section 59).
- const open = new Map((await em.query(`SELECT "driverId", count(*)::int AS n FROM telegram_group_changes WHERE "driverId" = ANY($1::uuid[]) AND "doneAt" IS NULL GROUP BY "driverId"`, [driverIds]) as { driverId: string; n: number }[]).map(row => [row.driverId, row.n]));
+ const today = usDay('latest'), result = new Map<string, { done: number; total: number; next: ReadyStep | null; unit: string | null }>();
  for (const [driverId, input] of await inputs(em, driverIds)) {
   const list = steps(input, today);
-  result.set(driverId, { done: list.filter(done).length, total: list.length, next: list.find(step => !done(step))?.key ?? null, unit: input.unit?.number ?? null, groupChanges: open.get(driverId) ?? 0 });
+  result.set(driverId, { done: list.filter(done).length, total: list.length, next: list.find(step => !done(step))?.key ?? null, unit: input.unit?.number ?? null });
  }
  return result;
 }
@@ -102,14 +100,16 @@ export async function readySummaries(em: EntityManager, driverIds: string[]) {
  * Called in the transaction that makes the change.
  */
 export async function askGroupChange(em: EntityManager, driverId: string, change: { reason: 'DISPATCHER_CHANGED' | 'TRUCK_CHANGED' | 'DRIVER_LEFT'; unitId: string | null;
- removeMemberId?: string | null; addMemberId?: string | null; newUnitId?: string | null }) {
+ removeMemberId?: string | null; addMemberId?: string | null; newUnitId?: string | null },
+ options: { actorId?: string | null; notify?: boolean } = {}) {
  const [made] = await em.query(`SELECT 1 FROM driver_road_ready_steps WHERE "driverId" = $1 AND key = 'TELEGRAM_GROUP' AND status = 'COMPLETED'`, [driverId]) as unknown[];
  if (!made) return;
  await em.query(`INSERT INTO telegram_group_changes ("driverId", "unitId", reason, "removeMemberId", "addMemberId", "newUnitId") VALUES ($1, $2, $3, $4, $5, $6)`,
   [driverId, change.unitId, change.reason, change.removeMemberId ?? null, change.addMemberId ?? null, change.newUnitId ?? null]);
  await askGroupChangeAlert(em, driverId);
- // Safety's bell (section 59): Dispatch changed their dispatcher or truck (Safety marks a driver as left itself).
- if (change.reason !== 'DRIVER_LEFT') await notifySafety(em, driverId, 'DRIVER_DISPATCH_CHANGED');
+ // Safety's bell (section 59): Dispatch changed their dispatcher or truck, or the driver left (not to whoever marked them as
+ // left). A leave cover's moves (notify false) ask for the group change without a notice: Dispatch didn't make them.
+ if (options.notify !== false) await notifySafety(em, driverId, change.reason === 'DRIVER_LEFT' ? 'DRIVER_LEFT_GROUP' : 'DRIVER_DISPATCH_CHANGED', options.actorId ?? null);
 }
 /**
  * The alert for it (section 34): to the driver's Safety Manager (every Safety Director when they have none) and/or Safety's

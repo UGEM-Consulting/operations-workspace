@@ -35,7 +35,9 @@ export function Drivers({ items, filters, people, canAdd, canAddExisting, curren
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const query = filters.search.toLowerCase();
-  const searched = items.filter(row => `${name(row)} ${row.phone} ${row.email ?? ''} ${row.safetyLead?.name ?? ''} ${row.owner?.name ?? ''}`.toLowerCase().includes(query));
+  // Phones show as (202) 555-0123, so a search with 3 or more digits also matches the phone's digits (without a leading US 1).
+  const digits = query.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''), phoneMatch = (phone: string) => digits.length >= 3 && phone.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '').includes(digits);
+  const searched = items.filter(row => `${name(row)} ${row.phone} ${row.email ?? ''} ${row.safetyLead?.name ?? ''} ${row.owner?.name ?? ''}`.toLowerCase().includes(query) || phoneMatch(row.phone));
   const open = (row: DriverRow) => !CLOSED.includes(row.status);
   // DECISION: waiting for the Safety manager (a decision, or a pre-adverse notice's waiting period).
   const deciding = (row: DriverRow) => DECIDING.includes(row.status);

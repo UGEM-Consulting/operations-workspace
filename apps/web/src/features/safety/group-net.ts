@@ -21,9 +21,11 @@ export function netGroupChanges(changes: GroupChangeLike[], driverName: string):
     people.set(name, { count: now.count + by, who });
   };
   for (const change of open) {
-    if (change.reason === 'DISPATCHER_CHANGED') { bump(change.unit, change.remove, -1, 'dispatcher'); bump(change.unit, change.add, 1, 'dispatcher'); }
-    else if (change.reason === 'TRUCK_CHANGED') { if (change.unit) bump(change.unit, driverName, -1, 'driver'); if (change.newUnit) bump(change.newUnit, driverName, 1, 'driver'); }
-    else { bump(change.unit, change.remove, -1, 'dispatcher'); bump(change.unit, driverName, -1, 'driver'); }
+    // One save can change the dispatcher and the truck together: the new dispatcher joins the new truck's group, and the
+    // driver moves from the old truck's group to the new one.
+    if (change.reason === 'DISPATCHER_CHANGED') { bump(change.unit, change.remove, -1, 'dispatcher'); bump(change.newUnit ?? change.unit, change.add, 1, 'dispatcher'); }
+    if (change.reason !== 'DRIVER_LEFT' && change.newUnit) { if (change.unit) bump(change.unit, driverName, -1, 'driver'); bump(change.newUnit, driverName, 1, 'driver'); }
+    if (change.reason === 'DRIVER_LEFT') { bump(change.unit, change.remove, -1, 'dispatcher'); bump(change.unit, driverName, -1, 'driver'); }
   }
   return { ids: open.map(change => change.id), groups: order.map(key => {
     const people = [...groups.get(key)!.entries()];

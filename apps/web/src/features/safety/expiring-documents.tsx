@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Send } from 'lucide-react';
+import { Send, X } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -125,7 +125,9 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
         ]} />
     </Card>}
     <Card>
-      <FilterBar path="/safety/expiring" filters={filters} defaults={EXPIRING_DEFAULTS} statusKey="view" wideSearch searchLabel="Search driver or unit" statuses={[{ key: 'mine', label: 'My drivers', count: mine.length }, { key: 'all', label: 'All', count: data.items.length }]} />
+      <FilterBar path="/safety/expiring" filters={filters} defaults={EXPIRING_DEFAULTS} statusKey="view" wideSearch searchLabel="Search driver or unit" statuses={[{ key: 'mine', label: 'My drivers', count: mine.filter(item => inWindow(due, item.expired, item.expiresOn, soon)).length }, { key: 'all', label: 'All', count: data.items.filter(item => inWindow(due, item.expired, item.expiresOn, soon)).length }]}>
+        {due && !filters.search && <Link href={dueHref(due)} className="inline-flex min-h-(--control) items-center gap-1 rounded-sm px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"><X aria-hidden="true" className="size-4" />Clear</Link>}
+      </FilterBar>
       <Table<ExpiringItem> caption="Documents that have expired or expire soon" className="border-t border-border" rows={shown} rowKey={item => item.documentId}
         empty={empty}
         columns={[
