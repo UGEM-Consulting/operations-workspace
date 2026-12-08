@@ -1016,6 +1016,35 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect((await db.query(`SELECT count(*)::int AS n FROM claim_report_photos WHERE "reportId" = $1`, [second.id]))[0].n).toBe(1);
   });
 
+  it('keeps a report’s photo the first time it’s opened, and serves later previews from storage', async () => {
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim dented door (fictional)', photo: photo('pv1') }); await read();
+    const [report] = await db.query(`SELECT id FROM claim_reports`);
+    const [shot] = await db.query(`SELECT id FROM claim_report_photos`);
+    await agent.get(`/api/claim-reports/${report.id}/photos/${shot.id}`).set(headers).expect(200);
+    expect((await db.query(`SELECT "keptAt" IS NOT NULL AS kept FROM claim_report_photos`))[0].kept).toBe(true);
+    // Telegram no longer knows the file: the kept copy still answers.
+    await db.query(`UPDATE claim_report_photos SET "fileId" = 'gone-for-good'`);
+    expect((await agent.get(`/api/claim-reports/${report.id}/photos/${shot.id}`).set(headers).expect(200)).headers['content-type']).toBe('image/jpeg');
+  });
+
+  it('links a driver’s group to Safety’s driver picked from the list, and keeps typing for one Safety hasn’t added', async () => {
+    const [driver] = await db.query(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", email, "driverType", status, "clearedAt") VALUES ('Sam', 'Rivera', '202 555 0177', '2025550177', 'sam.r2@example.test', 'COMPANY', 'CLEARED', now()) RETURNING id`);
+    await db.query(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", email, "driverType", status) VALUES ('Sam', 'Lead', '202 555 0176', '2025550176', 'sam.l2@example.test', 'COMPANY', 'LEAD')`);
+    added(driverGroup); await read();
+    const found = (await agent.get('/api/claim-reports/drivers?q=sam').set(headers).expect(200)).body.items;
+    expect(found.map((row: { name: string }) => row.name)).toEqual(['Sam Rivera']);
+    const [chat] = await db.query(`SELECT id, version FROM claim_chats`);
+    await agent.patch(`/api/claim-reports/groups/${chat.id}`).set(headers).send({ version: chat.version, enabled: true, purpose: 'DRIVER', driverId: driver.id, truckNumber: '112' }).expect(200);
+    expect((await db.query(`SELECT "driverName", "driverId", "truckNumber" FROM claim_chats`))[0]).toEqual({ driverName: 'Sam Rivera', driverId: driver.id, truckNumber: '112' });
+    // A driver who isn't approved or cleared can't be picked; a typed name unlinks.
+    const [lead] = await db.query(`SELECT id FROM drivers WHERE status = 'LEAD'`);
+    const [now] = await db.query(`SELECT version FROM claim_chats`);
+    await agent.patch(`/api/claim-reports/groups/${chat.id}`).set(headers).send({ version: now.version, enabled: true, purpose: 'DRIVER', driverId: lead.id }).expect(400);
+    await agent.patch(`/api/claim-reports/groups/${chat.id}`).set(headers).send({ version: now.version, enabled: true, purpose: 'DRIVER', driverName: 'Kai Lund', driverId: null }).expect(200);
+    expect((await db.query(`SELECT "driverName", "driverId" FROM claim_chats`))[0]).toEqual({ driverName: 'Kai Lund', driverId: null });
+  });
+
   it('turns a keyword message #claim replies to into the report too', async () => {
     await helperOn({ askKind: false, askFollowUp: false, showStatus: false });
     added(driverGroup);

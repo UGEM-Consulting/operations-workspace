@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Clock, FileSpreadsheet, Plus } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -18,7 +18,8 @@ import { useToast } from '@/components/ui/toast';
 import { PageCrumb, useLeaveGuard } from '@/components/shell-context';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
-import { CLAIM_DEFAULTS, chargeDecisions, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, policiesForClaim, policyName, readAmount, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
+import { queueHref } from '@/lib/navigation';
+import { CLAIM_DEFAULTS, chargeDecisions, chargeWords, claimEvidence, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, evidenceNames, policiesForClaim, policyName, readAmount, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
 
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 function Section({ value }: { value: 'claims' | 'charges' }) {
@@ -32,27 +33,39 @@ export const driverAndTruck = (claim: Pick<ClaimRow, 'driverName' | 'truckNumber
 
 /** Claims (section 50: ClaimsListScreen): open ones first, flagged when nothing changed for 30 days. */
 export function ClaimsListView({ data, filters }: { data: ClaimList; filters: Record<string, string> }) {
-  const c = data.counts;
+  const c = data.counts, router = useRouter();
+  const statuses = [
+    { key: 'ACTIVE', label: 'Open and filed', count: (c.OPEN ?? 0) + (c.FILED ?? 0) }, { key: 'STALE', label: 'No change in 30 days', count: c.STALE },
+    { key: 'SETTLED', label: 'Settled', count: c.SETTLED }, { key: 'CLOSED', label: 'Closed', count: c.CLOSED }, { key: 'DISMISSED', label: 'Dismissed', count: c.DISMISSED }, { key: 'ALL', label: 'All', count: c.ALL }];
   return <div className="space-y-6">
     <PageHeader title="Claims" description="Cargo, auto liability and our own trucks and trailers: what happened, what it needs, who paid and whether the driver is charged."
       action={<div className="flex flex-wrap gap-2"><Button asChild variant="outline"><Link href="/insurance/claims/import"><FileSpreadsheet aria-hidden="true" className="size-4" />Add from a spreadsheet</Link></Button>
         <Button asChild><Link href="/insurance/claims/new"><Plus aria-hidden="true" className="size-4" />New claim</Link></Button></div>} />
     <Section value="claims" />
     <Card>
-      <FilterBar path="/insurance/claims" filters={filters} defaults={CLAIM_DEFAULTS} searchLabel="Search claims" statuses={[
-        { key: 'ACTIVE', label: 'Open and filed', count: (c.OPEN ?? 0) + (c.FILED ?? 0) }, { key: 'STALE', label: 'No change in 30 days', count: c.STALE },
-        { key: 'SETTLED', label: 'Settled', count: c.SETTLED }, { key: 'CLOSED', label: 'Closed', count: c.CLOSED }, { key: 'DISMISSED', label: 'Dismissed', count: c.DISMISSED }, { key: 'ALL', label: 'All', count: c.ALL }]} />
+      {/* Below 640px the status tabs become one Show select (ClaimsListPhoneSelectScreen), so no status is hidden off the side. */}
+      <div className="px-4 pt-4 sm:hidden">
+        <Select label="Show" width="full" value={filters.status} onChange={event => router.push(queueHref('/insurance/claims', filters, { status: event.target.value }))}
+          options={statuses.map(status => ({ value: status.key, label: `${status.label} (${status.count ?? 0})` }))} />
+      </div>
+      <div className="max-sm:[&_nav]:hidden">
+        <FilterBar path="/insurance/claims" filters={filters} defaults={CLAIM_DEFAULTS} searchLabel="Search claims" statuses={statuses} />
+      </div>
       <Table caption="Claims" className="border-t border-border" rows={data.items} rowKey={claim => claim.id} columns={[
-        // The Claim column is capped (its description is cut short) so the other columns keep to one line.
+        // The Claim column is capped (its description is cut short) so the other columns keep to one line. On a phone the
+        // card is this cell with the status beside it: the driver, truck and MC, then when it happened and the charge.
         { key: 'claim', label: 'Claim', primary: true, cell: claim => <Link href={`/insurance/claims/${claim.id}`} className="block max-w-xs hover:underline"><span className="font-medium">{claimLabel(claim.number)}</span> · {claimKinds[claim.kind]}
-          <span className="block truncate text-[13px] text-muted-foreground">{claim.description}</span></Link> },
-        { key: 'when', label: 'When', nowrap: true, hideBelow: 'md', cell: claim => claim.occurredOn ? day(claim.occurredOn) : <span className="text-muted-foreground">Not recorded</span> },
-        { key: 'driver', label: 'Driver and truck', nowrap: true, cell: claim => <>{driverAndTruck(claim)}{claim.mc ? <span className="block text-[13px] text-muted-foreground">{claim.mc}</span> : null}</> },
-        { key: 'amount', label: 'Claimed', nowrap: true, hideBelow: 'lg', cell: claim => dollars(claim.amountClaimed) },
-        { key: 'charge', label: 'Driver', nowrap: true, hideBelow: 'lg', cell: claim => claim.chargeDecision === 'CHARGE' ? `Charged ${dollars(claim.chargeAmount)}` : chargeDecisions[claim.chargeDecision] },
-        { key: 'status', label: 'Status', nowrap: true, cell: claim => <><StatusChip claim={claim} />
-          {/* The When column is hidden below 768px, so the date shows here. */}
-          {claim.occurredOn && <span className="block text-[13px] text-muted-foreground md:hidden">{day(claim.occurredOn)}</span>}</> },
+          <span className="block truncate text-[13px] text-muted-foreground max-sm:hidden">{claim.description}</span>
+          <span className="block text-[13px] font-normal text-muted-foreground sm:hidden">{[driverAndTruck(claim), claim.mc].filter(Boolean).join(' · ')}</span>
+          <span className="block text-[13px] font-normal text-muted-foreground sm:hidden">{claim.occurredOn ? <>Happened {day(claim.occurredOn)}</> : 'Date not recorded'} · {chargeWords(claim)}</span></Link> },
+        { key: 'when', label: 'When', nowrap: true, hideBelow: 'md', stacked: false, cell: claim => claim.occurredOn ? day(claim.occurredOn) : <span className="text-muted-foreground">Not recorded</span> },
+        { key: 'driver', label: 'Driver and truck', nowrap: true, stacked: false, cell: claim => <>{driverAndTruck(claim)}{claim.mc ? <span className="block text-[13px] text-muted-foreground">{claim.mc}</span> : null}</> },
+        { key: 'amount', label: 'Claimed', nowrap: true, hideBelow: 'lg', stacked: false, cell: claim => dollars(claim.amountClaimed) },
+        { key: 'charge', label: 'Driver', nowrap: true, hideBelow: 'lg', stacked: false, cell: claim => claim.chargeDecision === 'CHARGE' ? `Charged ${dollars(claim.chargeAmount)}` : chargeDecisions[claim.chargeDecision] },
+        // action: on a phone the status sits top right, beside the claim number.
+        { key: 'status', label: 'Status', nowrap: true, action: true, cell: claim => <><StatusChip claim={claim} />
+          {/* The When column is hidden from 640 to 768px, so the date shows here (on a phone it is in the card). */}
+          {claim.occurredOn && <span className="hidden text-[13px] text-muted-foreground sm:block md:hidden">{day(claim.occurredOn)}</span>}</> },
       ]} empty={<EmptyState compact title="No claims here" description="Start one with New claim, from a report in From Telegram, or bring in the spreadsheet once." />} />
     </Card>
   </div>;
@@ -93,11 +106,16 @@ export function ChargesView({ data, undecidedOnly = false }: { data: ChargeList;
 }
 
 type Options = { mcs: { id: string; name: string }[]; policies: ClaimDetail['policies'] };
+/** What Edit details tells the page while it is open, for the save bar (ClaimEditModeScreen): how many fields changed and whether it is saving. */
+export interface EditState { changes: number; pending: boolean }
+const TEXT_FIELDS = ['occurredOn', 'location', 'description', 'driverName', 'truckNumber', 'dispatcherName', 'loadNumber', 'broker', 'brokerContact', 'amountClaimed'] as const;
 /**
  * New claim and Edit details (ClaimNewScreen). The driver and truck are typed, separately, until Safety adds them; a report
- * from Telegram starts it with what the report says.
+ * from Telegram starts it with what the report says. With onEditState the page draws Save and Cancel in its save bar instead.
  */
-export function ClaimForm({ claim, options, start, onDone }: { claim?: ClaimRow; options: Options; start?: Partial<ClaimRow> & { reportId?: string }; onDone?: () => void }) {
+export function ClaimForm({ claim, options, start, onDone, onEditState }: {
+  claim?: ClaimRow; options: Options; start?: Partial<ClaimRow> & { reportId?: string }; onDone?: () => void; onEditState?: (state: EditState) => void;
+}) {
   const router = useRouter(), toast = useToast();
   const initial = { ...start, ...claim };
   const [kind, setKind] = useState<ClaimKind>(initial.kind ?? 'CARGO'), [mcId, setMcId] = useState(initial.mcId ?? '');
@@ -113,7 +131,22 @@ export function ClaimForm({ claim, options, start, onDone }: { claim?: ClaimRow;
   const mcRequired = !claim || !!claim.mcId;
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [errors, setErrors] = useState<Record<string, string>>({});
   // Edit details with unsaved changes asks before the page is left: beforeunload for the browser, the shell's guard for its own links.
-  const [dirty, setDirty] = useState(false), guarding = !!claim && dirty && !pending;
+  // Changes are counted against what the claim had, so changing a field back counts as no change.
+  const [textChanges, setTextChanges] = useState(0);
+  function countText(element: HTMLFormElement) {
+    const form = new FormData(element);
+    return TEXT_FIELDS.filter(name => {
+      const now = String(form.get(name) ?? '').trim(), was = initial[name];
+      if (name === 'amountClaimed') { const amount = readAmount(now); return Number.isNaN(amount) || amount !== (was ?? null); }
+      return now !== String(was ?? '').trim();
+    }).length;
+  }
+  const changes = textChanges + Number(kind !== (initial.kind ?? 'CARGO')) + Number(mcId !== (initial.mcId ?? '')) + Number(policyId !== (initial.policyId ?? ''));
+  useEffect(() => { onEditState?.({ changes, pending }); }, [changes, pending, onEditState]);
+  // A refusal (a filed claim can't change to a kind whose items aren't on file) shows on the form, brought into view, since Save is in the bar below.
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (error && onEditState) notice.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [error, onEditState]);
+  const guarding = !!claim && changes > 0 && !pending;
   useLeaveGuard(guarding ? () => window.confirm('Leave without saving your changes to this claim?') : null);
   useEffect(() => {
     if (!guarding) return;
@@ -149,10 +182,15 @@ export function ClaimForm({ claim, options, start, onDone }: { claim?: ClaimRow;
   }
   const policies = fits(kind, mcId);
   // noValidate: the form's own messages show on each field, instead of the browser's pop-up.
-  return <form id="claim-form" onSubmit={submit} onChange={() => setDirty(true)} noValidate className="space-y-6">
+  return <form id="claim-form" onSubmit={submit} onChange={event => setTextChanges(countText(event.currentTarget))} noValidate className="space-y-6">
     {/* Edit details can change the kind too; what the claim needs follows it. */}
     <RadioGroup name="kind" label="Kind" value={kind} onChange={value => choose(value as ClaimKind, mcId, 'kind')} cards
       options={(Object.keys(claimKinds) as ClaimKind[]).map(value => ({ value, label: claimKinds[value], description: claimKindHints[value] }))} />
+    {claim && kind !== claim.kind && <Alert tone="warning" title="Changing the kind changes what the claim needs">
+      <p>{claimKinds[kind]} needs:</p>
+      <ul className="list-disc pl-4">{(claimEvidence[kind] ?? []).map(item => <li key={item}>{evidenceNames[item]}</li>)}</ul>
+      <p>Files already added stay, tagged as they are; a policy of another kind is cleared.{claim.status === 'FILED' ? ' A filed claim can’t change to a kind whose items aren’t on file.' : ''}</p>
+    </Alert>}
     <div className="grid gap-4 sm:grid-cols-2">
       <Select name="mcId" label="MC" width="full" value={mcId} onChange={event => { choose(kind, event.target.value, 'mc'); setErrors(current => ({ ...current, mcId: '' })); }} placeholder="Choose an MC"
         optional={!mcRequired} error={errors.mcId} options={options.mcs.map(mc => ({ value: mc.id, label: mc.name }))} />
@@ -175,10 +213,10 @@ export function ClaimForm({ claim, options, start, onDone }: { claim?: ClaimRow;
           : policyCleared === 'kind' ? 'The policy chosen doesn’t fit this kind of claim, so it was cleared.' : 'Only this MC’s policies that fit the kind of claim are listed.'}
         options={policies.map(policy => ({ value: policy.id, label: `${policyName(policy)} · ${policy.insurer} · ${policy.policyNumber}` }))} />
     </div>
-    <Notice message={error} error /><PendingHint pending={pending} />
-    <div className="flex flex-wrap gap-2"><Button type="submit" disabled={pending}>{pending ? 'Saving…' : claim ? 'Save changes' : 'Start claim'}</Button>
+    <div ref={notice}><Notice message={error} error /></div><PendingHint pending={pending} />
+    {!onEditState && <div className="flex flex-wrap gap-2"><Button type="submit" disabled={pending}>{pending ? 'Saving…' : claim ? 'Save changes' : 'Start claim'}</Button>
       {claim && onDone && <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>}
-      {!claim && <Button asChild variant="ghost"><Link href={start?.reportId ? '/insurance/claims/reports' : '/insurance/claims'}>Cancel</Link></Button>}</div>
+      {!claim && <Button asChild variant="ghost"><Link href={start?.reportId ? '/insurance/claims/reports' : '/insurance/claims'}>Cancel</Link></Button>}</div>}
   </form>;
 }
 export function NewClaimView({ options, start, handled = false }: { options: Options; start?: Partial<ClaimRow> & { reportId?: string }; handled?: boolean }) {

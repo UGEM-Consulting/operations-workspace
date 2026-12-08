@@ -80,6 +80,13 @@ export const payers: Record<string, string> = withFallback({ INSURANCE: 'Insuran
 export const evidenceNames: Record<string, string> = withFallback({ PHOTOS: 'Photos', BOL: 'BOL or delivery receipt with the receiver’s notes', FORMAL_CLAIM: 'The formal claim with its amount',
   INVOICE: 'Invoice or value of the goods', OTHER_PARTY: 'The other party’s details', POLICE_REPORT: 'Police report, when there is one', REPAIR_QUOTE: 'Repair quote', OTHER: 'Other' }, key => readable(key));
 
+/** What each kind of claim needs before filing, as the API's EVIDENCE lists them (insurance.dto.ts); shown when Edit details changes the kind. */
+export const claimEvidence: Record<ClaimKind, readonly string[]> = { CARGO: ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE'], AUTO_LIABILITY: ['PHOTOS', 'OTHER_PARTY', 'POLICE_REPORT'],
+  OWN_EQUIPMENT: ['PHOTOS', 'REPAIR_QUOTE'] };
+/** The driver charge in a few words, for a claim's card on a phone: "charge not decided", "charged $500". */
+export const chargeWords = (claim: { chargeDecision: ChargeDecision; chargeAmount: number | null }) => claim.chargeDecision === 'CHARGE' ? `charged ${dollars(claim.chargeAmount)}`
+  : claim.chargeDecision === 'UNDECIDED' ? 'charge not decided' : chargeDecisions[claim.chargeDecision].toLowerCase();
+
 export interface ClaimRow {
   id: string; number: number; kind: ClaimKind; mcId: string | null; mc: string | null; occurredOn: string | null; location: string | null; description: string;
   driverName: string | null; truckNumber: string | null; driverId: string | null; unitId: string | null; dispatcherName: string | null; loadNumber: string | null;

@@ -14,7 +14,7 @@ const KEYS = [
  // Section 50: company documents per MC, policy declarations and claim files.
  `company-documents/mcs/${U}/(mc-certificate|w9|coi|noa)/${U}\\.pdf`, `insurance/policies/${U}/${U}\\.pdf`, `claims/${U}/(photos|files)/${U}\\.(jpg|pdf)`,
  // Section 54: videos of a claim, and of a claim report once someone played one (named by the report file's id, so it follows a move).
- `claims/${U}/videos/${U}\\.(mp4|mov)`, `claim-reports/videos/${U}\\.(mp4|mov)`,
+ `claims/${U}/videos/${U}\\.(mp4|mov)`, `claim-reports/videos/${U}\\.(mp4|mov)`, `claim-reports/photos/${U}\\.jpg`,
  // Layout 2.
  `applicants/${U}/(selfie|id-selfie)/${U}\\.jpg`, `applicants/${U}/signed/${S}-v\\d+\\.pdf`, `company-documents/(onboarding|driver-consents|notice-letters)/${S}/${U}\\.pdf`,
  `drivers/${U}/(documents|reports|owner-operator)/${S}/${U}\\.pdf`, `drivers/${U}/signed/${S}-v\\d+\\.pdf`, `members/${U}/paper/${S}/${U}\\.pdf`, `members/${U}/photos/(profile|id)/${U}\\.jpg`, `units/${U}/${S}/${U}\\.pdf`, `truck-owners/${U}/contracts/${S}/${U}\\.pdf`,
@@ -148,6 +148,8 @@ export const policyFileKey = (policy: { id: string; fileId: string }) => `insura
 /** claims/<claim>/(photos|files)/<file>.(jpg|pdf) (section 50) */
 export const claimFileKey = (file: { id: string; claimId: string; contentType: string }) => file.contentType === 'image/jpeg' ? `claims/${file.claimId}/photos/${file.id}.jpg`
  : file.contentType.startsWith('video/') ? `claims/${file.claimId}/videos/${file.id}.${videoExtension(file.contentType)}` : `claims/${file.claimId}/files/${file.id}.pdf`;
+/** claim-reports/photos/<report file>.jpg (section 57): a report's photo, kept the first time it was fetched (previews). */
+export const reportPhotoKey = (file: { id: string }) => `claim-reports/photos/${file.id}.jpg`;
 /** claim-reports/videos/<report file>.(mp4|mov) (section 54): a report's video, kept once someone played it. */
 export const reportVideoKey = (file: { id: string; contentType: string }) => `claim-reports/videos/${file.id}.${videoExtension(file.contentType)}`;
 export const ownerContractKey = (file: { id: string; kind: string; ownerId: string }) => `truck-owners/${file.ownerId}/contracts/${folder(file.kind)}/${file.id}.pdf`;

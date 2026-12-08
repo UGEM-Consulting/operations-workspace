@@ -130,6 +130,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && (path === 'insurance/policies' || match(`insurance/policies/${ID}/(archive|restore|file)`, path))) || (method === 'PATCH' && match(`insurance/policies/${ID}`, path)) ||
     (method === 'POST' && (path === 'claims' || path === 'claims/import/check' || path === 'claims/import/add' || path === 'claims/import/charges/check' || path === 'claims/import/charges/add' ||
       match(`claims/${ID}/(status|notes|payments|payments/${ID}/remove|charge|evidence|link|files|files/${ID}/remove)`, path))) || (method === 'PATCH' && match(`claims/${ID}`, path)) ||
+    // Section 57: Safety's drivers for a driver's group (names, statuses and trucks only).
+    (method === 'GET' && path === 'claim-reports/drivers') ||
     (method === 'POST' && (path === 'claim-reports/refresh' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/pin`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
     // Section 54: a link that plays or downloads a video for a few minutes (JSON; the video itself comes from private storage). A
     // POST, since the first one fetches the video from Telegram and stores it.
@@ -141,7 +143,7 @@ const LIST_QUERY = ['page', 'pageSize', 'status', 'search', 'sort', 'direction']
 export function forwardedQuery(path: string): string[] {
   if (path === 'onboarding/review-queue' || path === 'it/onboarding') return LIST_QUERY;
   // Keeping records: the hold dialog's name search (section 34).
-  if (path === 'retention/people' || path === 'dispatch/members/suggest' || path === 'search') return ['q'];
+  if (path === 'retention/people' || path === 'dispatch/members/suggest' || path === 'search' || path === 'claim-reports/drivers') return ['q'];
   if (path === 'dispatch/members') return [...LIST_QUERY, 'mcId', 'teamId', 'leadId', 'jobTitleId', 'position', 'source', 'drivers', 'only', 'loadBoardAccountId'];
   return [];
 }

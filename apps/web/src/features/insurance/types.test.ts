@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { chargeDecisions, claimKinds, claimStatuses, expiryWords, policiesForClaim, readAmount, videoLength, type PolicyKind } from './types.ts';
+import { chargeDecisions, chargeWords, claimEvidence, evidenceNames, claimKinds, claimStatuses, expiryWords, policiesForClaim, readAmount, videoLength, type PolicyKind } from './types.ts';
 
 describe('policiesForClaim', () => {
   const policy = (id: string, kind: PolicyKind, mcId = 'mc1') => ({ id, kind, mcId });
@@ -64,5 +64,16 @@ describe('claim labels (section 50)', () => {
   });
   it('still list only the known values', () => {
     assert.deepEqual(Object.keys(claimStatuses), ['OPEN', 'FILED', 'SETTLED', 'CLOSED', 'DISMISSED']);
+  });
+});
+
+describe('claimEvidence and chargeWords', () => {
+  it('names every item each kind needs', () => {
+    for (const items of Object.values(claimEvidence)) for (const item of items) assert.ok(item in evidenceNames, item);
+  });
+  it('words the driver charge for a phone card', () => {
+    assert.equal(chargeWords({ chargeDecision: 'CHARGE', chargeAmount: 500 }), 'charged $500');
+    assert.equal(chargeWords({ chargeDecision: 'UNDECIDED', chargeAmount: null }), 'charge not decided');
+    assert.equal(chargeWords({ chargeDecision: 'NO_CHARGE', chargeAmount: null }), 'not charged');
   });
 });

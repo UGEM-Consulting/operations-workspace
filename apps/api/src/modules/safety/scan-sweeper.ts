@@ -55,7 +55,7 @@ const SWEPT = [
  { prefix: 'company-documents/mcs/', rules: [{ pattern: new RegExp(`^company-documents/mcs/${U}/(?:mc-certificate|w9|coi|noa)/(${U})\\.pdf$`), kept: MC_DOCUMENTS }] },
  { prefix: 'insurance/policies/', rules: [{ pattern: new RegExp(`^insurance/policies/(${U})/${U}\\.pdf$`), kept: POLICIES }] },
  { prefix: 'claims/', rules: [{ pattern: new RegExp(`^claims/${U}/(?:photos|files|videos)/(${U})\\.(?:jpg|pdf|mp4|mov)$`), kept: CLAIM_FILES }] },
- { prefix: 'claim-reports/', rules: [{ pattern: new RegExp(`^claim-reports/videos/(${U})\\.(?:mp4|mov)$`), kept: REPORT_VIDEOS }] },
+ { prefix: 'claim-reports/', rules: [{ pattern: new RegExp(`^claim-reports/videos/(${U})\\.(?:mp4|mov)$`), kept: REPORT_VIDEOS }, { pattern: new RegExp(`^claim-reports/photos/(${U})\\.jpg$`), kept: REPORT_VIDEOS }] },
  { prefix: 'truck-owners/', rules: [{ pattern: new RegExp(`^truck-owners/${U}/contracts/${S}/(${U})\\.pdf$`), kept: OWNER_CONTRACTS }] },
 ] as const;
 

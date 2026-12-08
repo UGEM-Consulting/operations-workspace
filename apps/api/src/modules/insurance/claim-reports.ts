@@ -15,7 +15,7 @@ export interface ReportFile { id: string; sourceId: string; sha256: string; byte
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { oneLine, text } from '../safety/dto-helpers';
 import { looksLikeSsn, NoSsn } from '../safety/pii';
-import { claimFileKey, LINK_SECONDS, reportVideoKey, StorageService, type StoredType } from '../storage/storage.service';
+import { claimFileKey, LINK_SECONDS, reportPhotoKey, reportVideoKey, StorageService, type StoredType } from '../storage/storage.service';
 import { sha256 } from '../documents/images';
 import { reportNumber } from '../updates/claim-intake';
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, TelegramClient, TelegramError } from '../updates/telegram.client';
@@ -53,6 +53,8 @@ export class ClaimChatDto {
  @IsBoolean() enabled!: boolean;
  @IsOptional() @IsIn(['DRIVER', 'OTHER']) purpose?: 'DRIVER' | 'OTHER';
  @oneLine() @IsOptional() @IsString() @MaxLength(120) @NoSsn() driverName?: string;
+ /** Section 57: Safety's driver, picked instead of typed; the name (and the truck, when none is given) comes from Safety. */
+ @IsOptional() @ValidateIf((_o, v) => v !== null) @IsUUID() driverId?: string | null;
  @oneLine() @IsOptional() @IsString() @MaxLength(40) truckNumber?: string;
  @IsOptional() @ValidateIf((_o, v) => v !== null) @IsUUID() mcId?: string | null;
 }
@@ -156,9 +158,17 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  async photo(user: User, reportId: string, photoId: string): Promise<FileResult> {
   requireClaims(user);
   await onboardingLimit(this.db, `claim-report-photo:${user.id}`, 120, 900);
-  const [photo] = await this.db.query(`SELECT "fileId", "contentType" FROM claim_report_photos WHERE id = $1 AND "reportId" = $2 AND "contentType" NOT LIKE 'video/%'`, [photoId, reportId]) as { fileId: string; contentType: string }[];
+  const [photo] = await this.db.query(`SELECT "fileId", "contentType", "keptAt" FROM claim_report_photos WHERE id = $1 AND "reportId" = $2 AND "contentType" NOT LIKE 'video/%'`, [photoId, reportId]) as { fileId: string; contentType: string; keptAt: Date | null }[];
   if (!photo) throw new NotFoundException();
   const pdf = photo.contentType === 'application/pdf';
+  if (!pdf && this.storage.enabled) {
+   // Section 57: kept the first time (best effort), so the page's previews and later views read storage, not Telegram.
+   if (photo.keptAt) { const kept = await this.storage.get(reportPhotoKey({ id: photoId })).catch(() => null); if (kept) return { body: kept, type: 'image/jpeg', filename: 'photo.jpg' }; }
+   const { body } = await this.download(photo.fileId);
+   await this.storage.put(reportPhotoKey({ id: photoId }), body, 'image/jpeg', { replaceUnrecorded: true })
+    .then(() => this.db.query(`UPDATE claim_report_photos SET "keptAt" = now() WHERE id = $1`, [photoId])).catch(() => undefined);
+   return { body, type: 'image/jpeg', filename: 'photo.jpg' };
+  }
   return { body: (await this.download(photo.fileId, pdf)).body, type: pdf ? 'application/pdf' : 'image/jpeg', filename: pdf ? 'report.pdf' : 'photo.jpg' };
  }
  /**
@@ -440,7 +450,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  /** Groups the bot is in and the settings (ClaimTelegramSettingsScreen), as recorded; Check now and the 30-second timer read Telegram. */
  async chats(user: User) {
   requireClaims(user);
-  const chats = await this.db.query(`SELECT g.id, g.title, g.enabled, g.purpose, g."driverName", g."truckNumber", g."mcId", m.name AS mc, g."autoEnabled", g."confirmedAt", g."addedAt", g."leftAt", g.version,
+  const chats = await this.db.query(`SELECT g.id, g.title, g.enabled, g.purpose, g."driverName", g."driverId", g."truckNumber", g."mcId", m.name AS mc, g."autoEnabled", g."confirmedAt", g."addedAt", g."leftAt", g.version,
    CASE WHEN g."pinMessageId" > 0 THEN g."pinState" END AS "pinState",
    (SELECT count(*)::int FROM claim_reports r WHERE r."chatId" = g.id) AS reports FROM claim_chats g LEFT JOIN mcs m ON m.id = g."mcId"
    ORDER BY (g.enabled AND g.purpose = 'DRIVER' AND g."confirmedAt" IS NULL) DESC, g."leftAt" IS NOT NULL, lower(g.title)`);
@@ -454,17 +464,37 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   requireClaims(user);
   const purpose = dto.purpose ?? null;
   if (dto.enabled && !purpose) throw new BadRequestException('Say whether this group is for one driver or something else.');
+  // Picked from Safety (section 57): an approved or cleared driver; their name, and their truck when none is given, come from Safety.
+  if (purpose === 'DRIVER' && dto.driverId) {
+   const [picked]: { name: string; truck: string | null }[] = await this.db.query(`SELECT d."firstName" || ' ' || d."lastName" AS name,
+    (SELECT COALESCE(t.unit, a.truck) FROM driver_assignments a LEFT JOIN driver_trucks t ON t.id = a."unitId" WHERE a."driverId" = d.id AND a."endedAt" IS NULL LIMIT 1) AS truck
+    FROM drivers d WHERE d.id = $1 AND d.status IN ('APPROVED','CLEARED')`, [dto.driverId]);
+   if (!picked) throw new BadRequestException('Choose an approved or cleared driver from Safety.');
+   dto.driverName = picked.name.slice(0, 120);
+   if (!dto.truckNumber && picked.truck) dto.truckNumber = picked.truck.slice(0, 40);
+  }
   if (purpose === 'DRIVER' && !dto.driverName) throw new BadRequestException('Enter the driver.');
   const driver = purpose === 'DRIVER';
   if (dto.mcId && !(await this.db.query(`SELECT 1 FROM mcs WHERE id = $1`, [dto.mcId])).length) throw new BadRequestException('Choose an MC from the list.');
   const [row] = await updatedRows(this.db, `UPDATE claim_chats SET enabled = $3, purpose = $4, "driverName" = $5, "truckNumber" = $6, "mcId" = CASE WHEN $9 THEN "mcId" ELSE $7 END,
    "confirmedAt" = CASE WHEN $3 AND $4::varchar IS NOT NULL THEN now() ELSE "confirmedAt" END, "confirmedBy" = CASE WHEN $3 AND $4::varchar IS NOT NULL THEN $8::uuid ELSE "confirmedBy" END,
-   "driverId" = CASE WHEN $4::varchar = 'DRIVER' AND regexp_replace(lower(btrim("driverName")), '\\s+', ' ', 'g') = regexp_replace(lower(btrim($5::varchar)), '\\s+', ' ', 'g') THEN "driverId" ELSE NULL END, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 RETURNING id, version`,
-   [id, dto.version, dto.enabled, purpose, driver ? dto.driverName : null, driver ? dto.truckNumber || null : null, dto.mcId ?? null, user.id, dto.mcId === undefined]);
+   "driverId" = CASE WHEN $4::varchar = 'DRIVER' AND $10::uuid IS NOT NULL THEN $10::uuid WHEN $4::varchar = 'DRIVER' AND regexp_replace(lower(btrim("driverName")), '\\s+', ' ', 'g') = regexp_replace(lower(btrim($5::varchar)), '\\s+', ' ', 'g') THEN "driverId" ELSE NULL END, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 RETURNING id, version`,
+   [id, dto.version, dto.enabled, purpose, driver ? dto.driverName : null, driver ? dto.truckNumber || null : null, dto.mcId ?? null, user.id, dto.mcId === undefined, driver ? dto.driverId ?? null : null]);
   if (!row) throw new ConflictException('This group changed since you opened it. Reload the page and try again.');
   // A group turned on gets the pinned how-to once (section 53), after the change is saved.
   if (dto.enabled) void this.bot.pinChat(id).catch(() => undefined);
   return row;
+ }
+ /** Section 57: Safety's approved and cleared drivers matching a name or truck, for a driver's group. Names, statuses and trucks only. */
+ async driverOptions(user: User, q: string) {
+  requireClaims(user);
+  const text = q.trim().slice(0, 60);
+  if (text.length < 2) return { items: [] };
+  const items = await this.db.query(`SELECT d.id, d."firstName" || ' ' || d."lastName" AS name, d.status, x.truck FROM drivers d
+   LEFT JOIN LATERAL (SELECT COALESCE(t.unit, a.truck) AS truck FROM driver_assignments a LEFT JOIN driver_trucks t ON t.id = a."unitId" WHERE a."driverId" = d.id AND a."endedAt" IS NULL LIMIT 1) x ON true
+   WHERE d.status IN ('APPROVED','CLEARED') AND (lower(d."firstName" || ' ' || d."lastName") LIKE '%' || lower($1) || '%' OR lower(COALESCE(x.truck, '')) = lower($1))
+   ORDER BY lower(d."firstName" || ' ' || d."lastName") LIMIT 10`, [text]);
+  return { items };
  }
  /** Pin again (section 53): posts the how-to if it was never posted, and asks Telegram to pin it. */
  async pinAgain(user: User, id: string) {
