@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
-  managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
+  existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
   itTasksSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema } from '../lib/api-schemas.ts';
@@ -48,6 +48,7 @@ describe('live demo records', () => {
     valid(memberListSchema, await read('dispatch/members'), 'the whole list');
     for (const person of PEOPLE) valid(memberProfileSchema, await read(`dispatch/members/${person.id}`), `profile of ${person.firstName}`);
     valid(paperworkSchema, await read('dispatch/paperwork'), 'paperwork');
+    valid(existingOptionsSchema, await read('dispatch/existing/options'), 'add one person options');
     valid(promotionListSchema, await read('dispatch/promotions'), 'promotions');
     valid(dispatchDriverListSchema, await read('dispatch/drivers'), 'drivers');
     valid(dispatchDriverOptionsSchema, await read('dispatch/drivers/options'), 'driver options');

@@ -11,15 +11,16 @@ import { Pagination } from '@/components/ui/pagination';
 import { Table, type Column } from '@/components/ui/table';
 import { Badge } from '@/components/ui/status-badge';
 import { PageHeader } from '@/components/workspace-ui';
-import { ListFilter, Plus, Users } from 'lucide-react';
+import { ListFilter, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PaperworkTable } from '@/features/dispatch/paperwork';
+import { AddDispatcherActions } from '@/features/dispatch/add-existing';
 import { MemberFilters, PageSizeSelect } from '@/features/dispatch/member-list';
 import { FILTER_KEYS, membersHref } from '@/features/dispatch/member-filters';
 import { describeView, matchedRange } from '@/features/dispatch/member-view';
 import { ContactCell, HelpersCell, LoadBoardsCell, NameCell, PhoneDetails, statusFlags } from '@/features/dispatch/glance';
 import { ColumnsView } from '@/features/dispatch/glance-columns';
-import { fullName, underMc, memberBadge, supportName, toReassign, type MemberList, type MemberRow, type PaperworkList } from '@/features/dispatch/types';
+import { assists, fullName, underMc, memberBadge, supportName, toReassign, type MemberList, type MemberRow, type PaperworkList } from '@/features/dispatch/types';
 export const metadata = { title: 'Dispatchers' };
 type Row = MemberList['items'][number];
 const TABS = ['ONBOARDING', 'ACTIVE', 'ON_LEAVE', 'LEAVING', 'LEFT', 'PAPERWORK', 'MISSING', 'ALL'];
@@ -91,13 +92,18 @@ export default async function DispatchersPage({ searchParams }: { searchParams: 
   // The at-a-glance table (section 36) on Onboarding, Active, Left and All; Leaving, On leave and Missing details keep their own columns.
   const glance = !['LEAVING', 'ON_LEAVE', 'MISSING'].includes(status);
   const teamText = (member: Row) => member.team ?? (underMc(member.mc) ? 'Independent' : '');
-  const name: Column<Row> = { key: 'name', label: 'Name', primary: true, sort: sortBy('name'), cell: member => <NameCell row={member}>
+  // Phones: where they work and how many drivers, or who a support helps (DispatchersPhoneShowScreen).
+  // On a phone the name's line leaves out who a support helps, so every tab's next line says it (the review of section 58).
+  const helps = (member: Row) => member.wholeTeam ? [`for everyone on ${member.wholeTeam}`] : [`for ${assists(member)}`];
+  const phoneWhere = (member: Row) => (member.position === 'SUPPORT' ? (member.wholeTeam ? helps(member) : [...helps(member), teamText(member)]) : [member.mc, teamText(member), driversText(member)]).filter(Boolean).join(' · ');
+  const name: Column<Row> = { key: 'name', label: 'Name', primary: true, sort: sortBy('name'), cell: member => <NameCell row={member}
+    phoneTags={(glance || exceptional(member)) && <>{statusBadge(member)}{glance && statusFlags(member)}</>}>
     {member.matched && <span className="truncate text-xs text-muted-foreground">{member.matched.label} <Matched value={member.matched.value} search={filters.search} /></span>}
-    {/* Phones: a card with the status, where they work and, on the at-a-glance tabs, Call, Email and Telegram (GlancePhoneScreen). */}
+    {/* Phones: a card with the position and status on one line, where they work and, on the at-a-glance tabs, Call, Email and
+        Telegram (GlancePhoneScreen, DispatchersPhoneShowScreen); helpers and load boards are on their page. */}
     <span className="grid justify-items-start gap-1 sm:hidden">
-      {(glance || exceptional(member)) && <span className="flex flex-wrap gap-1">{statusBadge(member)}{glance && statusFlags(member)}</span>}
-      {glance ? <PhoneDetails row={member} where={[member.mc, teamText(member)].filter(Boolean).join(' · ')} />
-        : <span className="text-[13px] text-muted-foreground">{[member.position === 'SUPPORT' ? '' : member.team, driversText(member)].filter(Boolean).join(' · ')}</span>}
+      {glance ? <PhoneDetails row={member} facts={false} where={phoneWhere(member)} />
+        : <span className="text-[13px] text-muted-foreground">{(member.position === 'SUPPORT' ? helps(member) : [member.team, driversText(member)]).filter(Boolean).join(' · ')}</span>}
     </span>
   </NameCell> };
   const team = (member: Row) => member.team ?? <span className="text-muted-foreground">{teamText(member) || '—'}</span>;
@@ -126,10 +132,10 @@ export default async function DispatchersPage({ searchParams }: { searchParams: 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   return <div className="space-y-6">
     <PageHeader title="Dispatchers" description="Everyone on a dispatch team, with their supports and updaters."
-      action={paperwork && <Button asChild variant="outline"><Link href="/dispatch/dispatchers/add"><Plus aria-hidden="true" className="size-4" />Add existing dispatchers</Link></Button>} />
+      action={paperwork && <AddDispatcherActions />} />
     {passed.map(member => <Alert key={member.id} tone="danger" title={`${fullName(member)}’s last day has passed`}><p>{toReassign(member.driversToReassign ?? 0, member.supportsToReassign ?? 0)} still assigned, so the record stays Leaving until they’re reassigned. IT’s removal of their access doesn’t wait for this.</p></Alert>)}
     <Card>
-      <FilterBar path="/dispatch/dispatchers" filters={filters} defaults={MEMBER_DEFAULTS} searchLabel="Search name, email or phone" wideSearch suggest="dispatchers" statuses={[
+      <FilterBar path="/dispatch/dispatchers" filters={filters} defaults={MEMBER_DEFAULTS} searchLabel="Search name, email or phone" phoneSelect suggest="dispatchers" statuses={[
         { key: 'ONBOARDING', label: 'Onboarding', count: data.counts.onboarding ?? 0 },
         { key: 'ACTIVE', label: 'Active', count: data.counts.active },
         { key: 'ON_LEAVE', label: 'On leave', count: data.counts.onLeave ?? 0 },
@@ -146,7 +152,7 @@ export default async function DispatchersPage({ searchParams }: { searchParams: 
         <ColumnsView enabled={glance}><Table caption="Dispatchers, supports and updaters" className="border-t border-border" rows={items as MemberRow[]} rowKey={member => member.id} columns={columns}
           empty={filtered ? <EmptyState compact icon={ListFilter} title="Nothing matches these filters" description="Remove a filter or clear them all."
             action={<Button asChild variant="outline"><Link href={membersHref(filters, { search: '', ...Object.fromEntries(FILTER_KEYS.map(key => [key, ''])) })}>Clear filters</Link></Button>} />
-            : <EmptyState compact title={status === 'ACTIVE' ? 'No dispatchers yet' : 'Nobody here'} description="Approving an application adds the dispatcher here. Add existing dispatchers for people already working here." />}
+            : <EmptyState compact title={status === 'ACTIVE' ? 'No dispatchers yet' : 'Nobody here'} description="Approving an application adds the dispatcher here. Add one person or upload a file for people already working here." />}
           footer={total > 0 && <div className="flex flex-wrap items-center justify-between gap-3">
             {filters.search && <p className="basis-full text-[13px] text-muted-foreground">{total === 1 ? '1 person matches' : `${total} people match`} “{filters.search}”. A number or email someone used before they left still finds them.</p>}
             <Pagination label="Dispatchers pages" page={page} pageCount={pageCount} pageSize={pageSize} total={total} href={target => membersHref(filters, { page: String(target) })} />

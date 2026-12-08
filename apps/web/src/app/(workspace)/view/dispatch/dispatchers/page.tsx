@@ -50,7 +50,7 @@ export default async function ViewDispatchersPage({ searchParams }: { searchPara
   return <div className="space-y-6">
     <PageHeader title="Dispatchers" badge={<ViewOnlyMark />} description="Everyone in Dispatch: where they work, their drivers and how to reach them at work." />
     <Card>
-      <FilterBar path={BASE} filters={filters} defaults={DEFAULTS} searchLabel="Search name, work email or number" wideSearch statuses={[
+      <FilterBar path={BASE} filters={filters} defaults={DEFAULTS} searchLabel="Search name, work email or number" statuses={[
         { key: 'ONBOARDING', label: 'Onboarding', count: data.counts.onboarding }, { key: 'ACTIVE', label: 'Active', count: data.counts.active },
         { key: 'ON_LEAVE', label: 'On leave', count: data.counts.onLeave }, { key: 'LEAVING', label: 'Leaving', count: data.counts.leaving },
         { key: 'LEFT', label: 'Left', count: data.counts.left }, { key: 'ALL', label: 'All', count: data.counts.all }]} />

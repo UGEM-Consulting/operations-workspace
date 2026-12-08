@@ -4,6 +4,7 @@ import type { HistoryEntry, MemberTimeline } from '@/features/dispatch/history';
 import type { PromotionRow } from '@/features/dispatch/promotions';
 import type { DispatchDriverOptions, DispatchDriverRow } from '@/features/dispatch/drivers';
 import type { TeamView } from '@/features/dispatch/my-team';
+import type { ExistingOptions } from '@/features/dispatch/add-existing';
 import { DRIVERS, JOB_TITLES, MCS, PEOPLE, TEAMS, at, byId, day, fullName, leads, midday, onLeave, placeOf, staffName, uid, type Person } from './world.ts';
 
 const dispatcherDrivers = (item: Person) => DRIVERS.filter(driver => (driver.coveredBy ?? driver.dispatcherId) === item.id).length || (item.drivers ?? 0);
@@ -260,4 +261,12 @@ export function leadTeam(): TeamView {
     supports: PEOPLE.filter(item => item.position === 'SUPPORT' && dispatchers.some(other => other.id === item.assists?.dispatcherId)).map(item => ({ id: item.id, name: fullName(item), status: item.status, dispatcherId: item.assists?.dispatcherId ?? null,
       since: midday(item.joined), supportType: item.supportType, pending: null, hasApplication: !!item.applicationId, contacts: contacts(item) })),
     requests: [{ id: uid(10, 2), status: 'DECLINED', reason: 'Ready to take on two drivers of his own.', note: 'Let’s look again after the holidays, once he has three months with Jordan.', createdAt: at(-30), decidedAt: at(-28), support: 'Kai Morales' }] };
+}
+
+/** GET dispatch/existing/options: the lists Add one person picks from (section 58: it opens over Dispatchers). */
+export function existingOptions(): ExistingOptions {
+  return { mcs: MCS.map(mc => ({ id: mc.id, name: mc.name })), archivedMcs: [], accountsOnlyMcs: [], archivedTeams: [], loadBoardAccounts: [],
+    teams: TEAMS.map(team => ({ id: team.id, name: team.name, mcId: team.mc.id, lead: team.leadId ? fullName(byId(team.leadId)!) : null })),
+    jobTitles: JOB_TITLES.map(title => ({ id: title.id, name: title.name })),
+    dispatchers: PEOPLE.filter(item => item.position === 'DISPATCHER' && item.status !== 'LEFT').map(item => ({ id: item.id, name: fullName(item), mc: item.mc?.name ?? null })) };
 }
