@@ -79,7 +79,7 @@ export function ContactCell({ row }: { row: MemberRow }) {
 export function HelpersCell({ row, base = '/dispatch/dispatchers' }: { row: MemberRow; base?: string }) {
   if (!row.helpers?.length) return <span className="text-muted-foreground">—</span>;
   return <span className="grid gap-0.5 text-[13px] leading-[18px]">{row.helpers.map(helper => <span key={helper.id}>
-    <Link href={`${base}/${helper.id}`} className="text-foreground hover:underline">{helper.name}</Link>
+    <Link href={`${base}/${helper.id}`} className="whitespace-nowrap text-foreground hover:underline">{helper.name}</Link>
     <span className="text-muted-foreground"> · {supportName(helper).toLowerCase()}{helper.wholeTeam ? ', whole team' : ''}</span></span>)}</span>;
 }
 
@@ -102,7 +102,9 @@ export function statusFlags(row: MemberRow) {
   if (row.status === 'ONBOARDING') flags.push(<Flag key="it" icon={Clock3} label="IT setting up" />);
   // Paperwork only when someone has to act (section 44); not started stays on the Paperwork tab. An older API sends no state: as before.
   const paper = row.paperworkState;
-  if (paper) flags.push(<Flag key="paper" icon={FileWarning} tone={paper.state === 'SENT' ? 'neutral' : 'warning'} label={paper.state === 'REVIEW' ? 'Paperwork to review' : paper.state === 'TIME_ENDED' ? 'Paperwork time ended' : <>Paperwork link sent{paper.until && <> · until <LocalTime iso={paper.until} format="date" /></>}</>} />);
+  // The date sits under the flag, so the Status column stays as narrow as its badges (Dispatch review).
+  if (paper) flags.push(<Flag key="paper" icon={FileWarning} tone={paper.state === 'SENT' ? 'neutral' : 'warning'} label={paper.state === 'REVIEW' ? 'Paperwork to review' : paper.state === 'TIME_ENDED' ? 'Paperwork time ended' : 'Paperwork link sent'} />,
+    ...(paper.state === 'SENT' && paper.until ? [<span key="paper-until" className="-mt-0.5 pl-2 text-xs leading-4 text-muted-foreground">until <LocalTime iso={paper.until} format="monthDay" /></span>] : []));
   else if (paper === undefined && row.addedByHand && row.paperworkAccepted === false && row.status !== 'LEFT') flags.push(<Flag key="paper" icon={FileWarning} label="Paperwork waiting" />);
   if (missingDetails(row)) flags.push(<Flag key="missing" icon={CircleAlert} label="Missing details" />);
   if (row.status === 'LEFT' && row.accountsClosed) flags.push(<Flag key="closed" icon={ShieldCheck} label="Accounts closed" />);

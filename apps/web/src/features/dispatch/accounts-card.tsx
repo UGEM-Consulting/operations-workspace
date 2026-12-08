@@ -70,14 +70,15 @@ export function AccountLines({ member, data }: { member: MemberProfile; data: Ac
   const items = signInItems(member);
   return <CardBody className="space-y-4">
     {support && nothing && !data.setup ? <p className="text-[13px] leading-5 text-muted-foreground">Most supports work with their dispatcher’s accounts.{member.itSetup && !gone ? ' If they need their own, use More actions › Ask IT to set up.' : ''}</p>
-      : <div className="grid gap-4"><Line label="Company email" line={data.email} kind="email" member={member} empty={support ? 'None of their own' : empty} /><Line label="RingCentral number" line={data.number} kind="number" member={member} empty={empty} /></div>}
+      : <div className="grid gap-4"><Line label="Company email" line={data.email} kind="email" member={member} empty={support ? 'None of their own' : empty} /><Line label="RingCentral number" line={data.number} kind="number" member={member} empty={empty} />
+        {/* Under the email and number it is about, never under the team lead sign-in below (Dispatch review). */}
+        {foot && <p className="-mt-2 text-xs leading-4 text-muted-foreground">{foot}</p>}</div>}
     {items.length > 0 && <DescriptionList layout="rows" stacked items={items} />}
     {data.setup && <div className="grid gap-2 border-t border-border pt-4">
       <Progress label={SETUP_LABEL[data.setup.purpose] ?? 'IT setup'} value={data.setup.done} max={data.setup.total} />
       <p className="text-xs leading-4 text-muted-foreground">{data.setup.requestedBy ? <>Asked by {data.setup.requestedBy} on {day(data.setup.createdAt)}.</> : <>Asked on {day(data.setup.createdAt)}.</>}
         {member.status === 'ONBOARDING' ? ` ${member.firstName} becomes Active when IT finishes.` : ''}</p></div>}
     {accounts?.cancelledAt && !data.setup && <p className="text-[13px] leading-5 text-muted-foreground">IT setup was cancelled {day(accounts.cancelledAt)}: they left before it finished.</p>}
-    {foot && <p className="text-xs leading-4 text-muted-foreground">{foot}</p>}
     {member.canOpenApplication && member.applicationId && <Link href={`/onboarding/applications/${member.applicationId}`} className="inline-block text-sm text-primary underline-offset-4 hover:underline">Open onboarding record</Link>}
   </CardBody>;
 }

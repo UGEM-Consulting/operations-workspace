@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { activeNavigationItem, breadcrumbTrail, navigationSections } from './navigation.ts';
+import { activeNavigationItem, breadcrumbTrail, navigationSections, pickedDay } from './navigation.ts';
 
 const items = [
   { key: 'dashboard', href: '/dashboard', label: 'Dashboard', section: null },
@@ -25,5 +25,16 @@ describe('workspace navigation', () => {
   it('groups the sidebar by section in server order and leaves account items to the account menu', () => {
     assert.deepEqual(navigationSections(items).map(section => [section.label, section.items.map(item => item.key)]),
       [[null, ['dashboard']], ['Onboarding', ['onboarding', 'applications']], ['IT', ['it']]]);
+  });
+});
+
+describe('picked days', () => {
+  it('reads midday UTC, and a millisecond after it, as a day picked in a form', () => {
+    assert.equal(pickedDay(new Date('2024-03-04T12:00:00Z')), true);
+    assert.equal(pickedDay(new Date('2024-03-04T12:00:00.001Z')), true);
+  });
+  it('keeps any other time a timestamp, shown in the viewer’s zone', () => {
+    assert.equal(pickedDay(new Date('2024-03-04T12:00:01Z')), false);
+    assert.equal(pickedDay(new Date('2024-03-04T17:42:10Z')), false);
   });
 });

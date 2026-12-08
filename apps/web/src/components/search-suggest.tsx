@@ -1,7 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, FileText, Search, Truck, UserCheck, Users } from 'lucide-react';
+import { ArrowLeft, FileText, Search, Truck, UserCheck, Users, X } from 'lucide-react';
 import { readApi } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
 import { Avatar } from './ui/avatar';
@@ -150,7 +150,8 @@ export function SearchSuggest({ source, label, value, onChange, onSubmit, filter
       <input ref={input} type="search" role="combobox" aria-label={label} placeholder={label} value={value} maxLength={100} autoComplete="off" autoFocus={autoFocus}
         aria-expanded={open && !phone && (items.length > 0 || nothing || short)} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
         onChange={event => { onChange(event.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={() => { if (!phone) setTimeout(() => setOpen(false), 0); }} onKeyDown={keyDown}
-        className={cn(inputClass, 'mt-0 w-full pl-8', shortcut && 'pr-14')} />
+        className={cn(inputClass, 'mt-0 w-full pl-8', value ? 'pr-9' : shortcut && 'pr-14')} />
+      {value && <ClearSearch onClear={() => { onChange(''); input.current?.focus(); }} />}
       {shortcut && !value && <span aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 max-sm:hidden"><Key>Ctrl</Key> <Key>K</Key></span>}
     </form>}
     {open && !phone && (items.length > 0 || nothing || short) && <div className={cn('absolute top-[calc(100%+6px)] z-40 w-[min(560px,calc(100vw-32px))] overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg', iconOnPhone ? 'right-0 w-[min(520px,calc(100vw-32px))]' : 'left-0')}>
@@ -162,11 +163,21 @@ export function SearchSuggest({ source, label, value, onChange, onSubmit, filter
     {open && phone && <div role="dialog" aria-modal="true" aria-label={label} className="fixed inset-0 z-50 grid grid-rows-[auto_1fr] bg-background">
       <div className="flex items-center gap-2 border-b border-border px-4 py-3">
         <Button variant="ghost" size="icon" aria-label="Back" onClick={() => setOpen(false)}><ArrowLeft aria-hidden="true" className="size-5" /></Button>
-        <input ref={phoneInput} type="search" role="combobox" aria-label={label} placeholder={label} value={value} maxLength={100} autoComplete="off" aria-expanded aria-controls={`${id}-list`}
-          onChange={event => onChange(event.target.value)} onKeyDown={keyDown} className={cn(inputClass, 'mt-0 w-full')} />
+        <div className="relative min-w-0 flex-1"><input ref={phoneInput} type="search" role="combobox" aria-label={label} placeholder={label} value={value} maxLength={100} autoComplete="off" aria-expanded aria-controls={`${id}-list`}
+          onChange={event => onChange(event.target.value)} onKeyDown={keyDown} className={cn(inputClass, 'mt-0 w-full', value && 'pr-9')} />
+          {value && <ClearSearch onClear={() => { onChange(''); phoneInput.current?.focus(); }} />}</div>
       </div>
       <div className="overflow-y-auto">{list(true)}
         {seeAll && <div className="px-3.5 py-3"><Button variant="outline" className="w-full" onClick={submit}>See all {answer!.total} {answer!.total === 1 ? 'person' : 'people'}</Button></div>}</div>
     </div>}
   </div>;
+}
+
+/**
+ * Our own × for every search box, always at the same place on the right (the browser's own is hidden in globals.css, since
+ * it sat wherever the box's padding left it). It empties the box and puts the cursor back in it.
+ */
+export function ClearSearch({ onClear, label = 'Clear search' }: { onClear: () => void; label?: string }) {
+  return <button type="button" aria-label={label} onMouseDown={event => event.preventDefault()} onClick={onClear}
+    className="absolute right-1.5 top-1/2 inline-grid size-7 -translate-y-1/2 place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2"><X aria-hidden="true" className="size-4" /></button>;
 }

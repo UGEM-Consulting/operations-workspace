@@ -111,6 +111,11 @@ integration('Load boards connected (disposable PostgreSQL)', () => {
     const asks = (await agents.lead.get('/api/team/load-board-requests').set(headers).expect(200)).body;
     expect(asks.map((row: Row) => [row.status, row.decisionNote])).toEqual([['DECLINED', 'Use the shared seat.'], ['CANT', 'Lakeside has no free seat.']]);
     expect(JSON.stringify(asks)).not.toContain('@');
+    // History names the account each request was about, never the sign-in (Dispatch review, item 10).
+    const history = (await profile(sky)).timeline.entries as { title: string; body: string | null }[];
+    expect(history.map(entry => entry.title)).toEqual(expect.arrayContaining(['Team lead asked for a load board seat on Lakeside DAT', 'Seat request on Lakeside DAT sent to IT',
+      'IT couldn’t do a seat request on Lakeside DAT', 'Seat request on Lakeside DAT declined']));
+    expect(JSON.stringify(history)).not.toContain('sky@example.test');
     await db.query(`UPDATE member_assignments SET "teamId" = NULL WHERE "memberId" = $1`, [sky]);
     await agents.lead.post('/api/team/load-board-requests').set(headers).send({ memberId: sky, accountId: dat, note: 'Again.' }).expect(404);
   });

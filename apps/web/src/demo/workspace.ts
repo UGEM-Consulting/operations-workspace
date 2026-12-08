@@ -30,6 +30,9 @@ export function notifications(): Notifications {
     { id: uid(13, 1), kind: 'IT_COMPLETED', requestId: uid(14, 1), applicationId: uid(7, 9), memberId: uid(5, 9), displayName: 'Leo Novak', createdAt: at(0, -3), readAt: null },
     { id: uid(13, 2), kind: 'IT_SEAT_DONE', requestId: null, applicationId: null, memberId: uid(5, 1), displayName: 'Sam Rivera', createdAt: at(-1, -2), readAt: null, seat: { status: 'DONE', kind: 'ADD' } },
     { id: uid(13, 3), kind: 'IT_COMPLETED', requestId: uid(14, 2), applicationId: uid(7, 14), memberId: uid(5, 14), displayName: 'Ethan Brooks', createdAt: at(-6), readAt: at(-5) },
+    { id: uid(13, 4), kind: 'IT_SEAT_DONE', requestId: null, applicationId: null, memberId: uid(5, 9), displayName: 'Leo Novak', createdAt: at(-7), readAt: at(-7), seat: { status: 'CANT', kind: 'ADD' } },
+    { id: uid(13, 5), kind: 'IT_SUSPEND_COMPLETED', requestId: null, applicationId: null, memberId: uid(5, 1), displayName: 'Sam Rivera', createdAt: at(-9), readAt: at(-9) },
+    { id: uid(13, 6), kind: 'IT_ACCOUNT_COMPLETED', requestId: null, applicationId: null, memberId: uid(5, 14), displayName: 'Ethan Brooks', createdAt: at(-12), readAt: at(-11) },
   ] };
 }
 

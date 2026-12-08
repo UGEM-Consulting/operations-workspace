@@ -88,13 +88,15 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
   q(`SELECT a.id, a."startedAt", a."endedAt", a.reason, m.name AS mc, t.name AS team, ${actor('u')} AS by FROM member_assignments a LEFT JOIN mcs m ON m.id = a."mcId" LEFT JOIN teams t ON t.id = a."teamId" LEFT JOIN users u ON u.id = a."actorId"
    WHERE a."memberId" = $1 ORDER BY a."startedAt", a."createdAt"`),
   q(`SELECT e.id, e.event, e.metadata, e."createdAt", ${actor('u')} AS by, t.name AS team, jt.name AS "jobTitle", ${person('o')} AS owner, ${person('p')} AS "previousOwner", ${person('x')} AS "toPerson",
-    coalesce(cm.name, ca."companyName") AS company, la.name AS "seatAccount"
+    coalesce(cm.name, ca."companyName") AS company, la.name AS "seatAccount", ra.name AS "requestAccount"
    FROM dispatch_events e LEFT JOIN users u ON u.id = e."actorId" LEFT JOIN teams t ON t.id = e."teamId"
    LEFT JOIN job_titles jt ON jt.id::text = e.metadata->>'to' AND e.event = 'MEMBER_UPDATED'
    LEFT JOIN dispatch_members o ON o.id::text = e.metadata->>'ownerId' LEFT JOIN dispatch_members p ON p.id::text = e.metadata->>'previousOwnerId'
    LEFT JOIN dispatch_members x ON x.id::text = e.metadata->>'to' AND e.event IN ('ACCOUNT_MOVED','ACCOUNTS_HANDED_OVER')
    LEFT JOIN member_company_accounts ca ON ca.id::text = e.metadata->>'accountId' LEFT JOIN mcs cm ON cm.id = ca."mcId"
    LEFT JOIN member_load_board_seats ls ON ls.id::text = e.metadata->>'seatId' LEFT JOIN load_board_accounts la ON la.id = ls."accountId"
+   LEFT JOIN load_board_seat_requests sr ON sr.id::text = e.metadata->>'requestId' LEFT JOIN member_load_board_seats rs ON rs.id = sr."seatId"
+   LEFT JOIN load_board_accounts ra ON ra.id = coalesce(sr."accountId", rs."accountId")
    WHERE e."memberId" = $1 ORDER BY e."createdAt"`),
   // Who they helped, as a support or updater (kept after a promotion).
   q(`SELECT l.id, l."startedAt", l."endedAt", l.reason, ${person('d')} AS dispatcher, t.name AS team, ${actor('u')} AS by FROM member_support_links l LEFT JOIN dispatch_members d ON d.id = l."dispatcherId"
@@ -363,13 +365,17 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
     else if (m.action === 'RESUME') add(id, at, 'ACCOUNTS', 'layers', `Seat on ${on} resumed`, row.by);
     break;
    }
-   // Load board seat requests (section 48): what was asked and how it went; the seat itself shows from its own row.
-   case 'SEAT_REQUESTED': add(id, at, 'ACCOUNTS', 'layers', m.kind === 'ADD' ? (m.source === 'LEAD' ? 'Team lead asked for a load board seat' : m.source === 'REHIRE' ? 'Load board seat asked for again' : 'Load board seat asked of IT')
-    : m.kind === 'MOVE' ? 'Load board seat to move, with the move' : 'Load board seat to end, with the move', row.by); break;
-   case 'SEAT_REQUEST_SENT': add(id, at, 'ACCOUNTS', 'layers', 'Seat request sent to IT', row.by); break;
-   case 'SEAT_REQUEST_DECLINED': add(id, at, 'ACCOUNTS', 'layers', 'Seat request declined', row.by); break;
-   case 'SEAT_REQUEST_CANCELLED': add(id, at, 'ACCOUNTS', 'layers', 'Seat request cancelled', row.by); break;
-   case 'SEAT_REQUEST_CANT': add(id, at, 'IT', 'layers', 'IT couldn’t do a seat request', row.by); break;
+   // Load board seat requests (section 48): what was asked and how it went; the seat itself shows from its own row. Events since
+   // the Dispatch review name their request, so the title names its account (never a sign-in); older ones read as before.
+   case 'SEAT_REQUESTED': {
+    const on = row.requestAccount ? ` on ${row.requestAccount}` : '';
+    add(id, at, 'ACCOUNTS', 'layers', m.kind === 'ADD' ? (m.source === 'LEAD' ? `Team lead asked for a load board seat${on}` : m.source === 'REHIRE' ? `Load board seat${on} asked for again` : `Load board seat${on} asked of IT`)
+     : m.kind === 'MOVE' ? `Load board seat to move${row.requestAccount ? ` to ${row.requestAccount}` : ''}, with the move` : 'Load board seat to end, with the move', row.by); break;
+   }
+   case 'SEAT_REQUEST_SENT': add(id, at, 'ACCOUNTS', 'layers', row.requestAccount ? `Seat request on ${row.requestAccount} sent to IT` : 'Seat request sent to IT', row.by); break;
+   case 'SEAT_REQUEST_DECLINED': add(id, at, 'ACCOUNTS', 'layers', row.requestAccount ? `Seat request on ${row.requestAccount} declined` : 'Seat request declined', row.by); break;
+   case 'SEAT_REQUEST_CANCELLED': add(id, at, 'ACCOUNTS', 'layers', row.requestAccount ? `Seat request on ${row.requestAccount} cancelled` : 'Seat request cancelled', row.by); break;
+   case 'SEAT_REQUEST_CANT': add(id, at, 'IT', 'layers', row.requestAccount ? `IT couldn’t do a seat request on ${row.requestAccount}` : 'IT couldn’t do a seat request', row.by); break;
    case 'COMPANY_ACCOUNT_CHANGED': {
     // Closing is told by the account (and IT's request); this says what else changed.
     if (m.closeAsked || m.byIt) break;
