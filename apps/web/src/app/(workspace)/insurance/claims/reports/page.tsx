@@ -1,5 +1,5 @@
 import { apiRequest, requirePage } from '@/lib/auth';
-import { readResponse } from '@/lib/api-schemas';
+import { claimListSchema, claimReportListSchema, readResponse } from '@/lib/api-schemas';
 import { ReportsView, type ReportList } from '@/features/insurance/reports';
 import type { ClaimList } from '@/features/insurance/types';
 export const metadata = { title: 'From Telegram' };
@@ -9,5 +9,5 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const raw = (await searchParams).tab, tab = raw === 'POSSIBLE' || raw === 'DONE' ? raw : 'WAITING';
   const [reports, claims] = await Promise.all([apiRequest(`claim-reports?tab=${tab}`), apiRequest('claims?status=ACTIVE')]);
   if (!reports.ok || !claims.ok) throw new Error('Unable to load reports from Telegram');
-  return <ReportsView data={await readResponse<ReportList>(reports, 'claim reports')} tab={tab} openClaims={(await readResponse<ClaimList>(claims, 'claims')).items} />;
+  return <ReportsView data={await readResponse<ReportList>(reports, 'claim reports', claimReportListSchema)} tab={tab} openClaims={(await readResponse<ClaimList>(claims, 'claims', claimListSchema)).items} />;
 }

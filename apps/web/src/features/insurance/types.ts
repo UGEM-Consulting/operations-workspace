@@ -1,8 +1,27 @@
 // Section 50: insurance, claims and company documents, as the API sends them.
 /** "NEW_STATUS" as "New status": what a label map shows for a value a newer API sends that it doesn't know. */
 export const readable = (key: string) => (key.charAt(0) + key.slice(1).toLowerCase()).replace(/_/g, ' ');
-/** A video's length (section 54): 0:42, 12:05. */
-export const videoLength = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
+/** A video's length (section 54): 0:42, 12:05. Whole seconds are dropped, as the browser's player shows them, so the two agree. */
+export function videoLength(seconds: number) {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+/** "Dec 10" for a picked day (YYYY-MM-DD), the same wherever it is read. */
+// A picked day (no time), as dayLabel(day, false) in lib/navigation words it (kept here so node tests needn't resolve @/): the
+// same in every time zone, so server and browser agree; LocalTime is for moments, not calendar days.
+export const shortDay = (day: string) => new Date(`${day.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+/**
+ * When a document or policy ends, in words: "Expires today", "Expires tomorrow", "Expires in 5 days" within two weeks,
+ * else "Expires Dec 10"; "Expired Dec 1" once it has. Without today (the server's first render) it is always the date.
+ */
+export function expiryWords(expiresOn: string, today?: string | null) {
+  const left = today ? Math.round((Date.parse(`${expiresOn}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000) : null;
+  if (left !== null && left < 0) return `Expired ${shortDay(expiresOn)}`;
+  if (left === 0) return 'Expires today';
+  if (left === 1) return 'Expires tomorrow';
+  if (left !== null && left < 14) return `Expires in ${left} days`;
+  return `Expires ${shortDay(expiresOn)}`;
+}
 /** A file's size in whole megabytes, as Telegram counts them. */
 export const megabytes = (bytes: number) => `${Math.max(1, Math.round(bytes / 1_048_576))} MB`;
 /** A label map with a neutral fallback, so an unknown value never breaks a page (Object.keys still lists only the known ones). */
@@ -38,7 +57,17 @@ export interface Policy {
   limitAmount: number | null; deductible: number | null; hasFile: boolean; filePages: number | null; archivedAt: string | null; version: number; state: DocumentState;
 }
 export interface PolicyList { storageEnabled: boolean; mcs: { id: string; name: string; archived?: boolean }[]; items: Policy[] }
-export const policyName = (policy: Pick<Policy, 'kind' | 'otherKind'>) => policy.kind === 'OTHER' ? policy.otherKind ?? 'Other' : policyKinds[policy.kind];
+/** The policy kinds a claim of each kind is made under; an Other policy fits any claim. */
+const POLICY_FOR_CLAIM: Record<string, PolicyKind[]> = { CARGO: ['CARGO'], AUTO_LIABILITY: ['AUTO_LIABILITY'], OWN_EQUIPMENT: ['PHYSICAL_DAMAGE'] };
+/**
+ * The policies a claim can pick: its MC's (all while no MC is chosen) of a kind that fits the claim's kind (all for a kind
+ * this page doesn't know). The policy already on the claim (keepId) is always offered, so editing never hides it.
+ */
+export function policiesForClaim<T extends { id: string; kind: PolicyKind; mcId: string }>(policies: readonly T[], claimKind: string, mcId: string, keepId?: string | null): T[] {
+  const kinds = POLICY_FOR_CLAIM[claimKind];
+  return policies.filter(policy => policy.id === keepId || ((!mcId || policy.mcId === mcId) && (!kinds || policy.kind === 'OTHER' || kinds.includes(policy.kind))));
+}
+export const policyName =(policy: Pick<Policy, 'kind' | 'otherKind'>) => policy.kind === 'OTHER' ? policy.otherKind ?? 'Other' : policyKinds[policy.kind];
 
 export type ClaimKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT';
 export type ClaimStatus = 'OPEN' | 'FILED' | 'SETTLED' | 'CLOSED' | 'DISMISSED';
@@ -52,6 +81,13 @@ export const chargeDecisions: Record<ChargeDecision, string> = withFallback({ UN
 export const payers: Record<string, string> = withFallback({ INSURANCE: 'Insurance', DRIVER: 'Driver', BROKER: 'Broker off the rate', COMPANY: 'Company' }, key => readable(key));
 export const evidenceNames: Record<string, string> = withFallback({ PHOTOS: 'Photos', BOL: 'BOL or delivery receipt with the receiver’s notes', FORMAL_CLAIM: 'The formal claim with its amount',
   INVOICE: 'Invoice or value of the goods', OTHER_PARTY: 'The other party’s details', POLICE_REPORT: 'Police report, when there is one', REPAIR_QUOTE: 'Repair quote', OTHER: 'Other' }, key => readable(key));
+
+/** What each kind of claim needs before filing, as the API's EVIDENCE lists them (insurance.dto.ts); shown when Edit details changes the kind. */
+export const claimEvidence: Record<ClaimKind, readonly string[]> = { CARGO: ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE'], AUTO_LIABILITY: ['PHOTOS', 'OTHER_PARTY', 'POLICE_REPORT'],
+  OWN_EQUIPMENT: ['PHOTOS', 'REPAIR_QUOTE'] };
+/** The driver charge in a few words, for a claim's card on a phone: "charge not decided", "charged $500". */
+export const chargeWords = (claim: { chargeDecision: ChargeDecision; chargeAmount: number | null }) => claim.chargeDecision === 'CHARGE' ? `charged ${dollars(claim.chargeAmount)}`
+  : claim.chargeDecision === 'UNDECIDED' ? 'charge not decided' : chargeDecisions[claim.chargeDecision].toLowerCase();
 
 export interface ClaimRow {
   id: string; number: number; kind: ClaimKind; mcId: string | null; mc: string | null; occurredOn: string | null; location: string | null; description: string;
@@ -79,4 +115,10 @@ export interface ChargeList {
 /** The Claims list's filters with nothing chosen. Here, not in a 'use client' module, so the server page can read it. */
 export const CLAIM_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '' };
 export const claimLabel = (number: number) => `C-${String(number).padStart(4, '0')}`;
+/** An amount typed in a form: null when empty (no amount), NaN when it isn't a number ("12k"), so the form can say so. */
+export function readAmount(typed: string): number | null {
+  const value = typed.replace(/[$,\s]/g, '');
+  if (!value) return null;
+  return /^\d+(\.\d+)?$|^\.\d+$/.test(value) ? Number(value) : NaN;
+}
 export const dollars = (value: number | null | undefined) => value === null || value === undefined ? '—' : `$${value.toLocaleString('en-US', { minimumFractionDigits: value % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;

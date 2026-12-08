@@ -15,7 +15,7 @@ export interface ReportFile { id: string; sourceId: string; sha256: string; byte
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { oneLine, text } from '../safety/dto-helpers';
 import { looksLikeSsn, NoSsn } from '../safety/pii';
-import { claimFileKey, LINK_SECONDS, reportVideoKey, StorageService, type StoredType } from '../storage/storage.service';
+import { claimFileKey, LINK_SECONDS, reportPhotoKey, reportVideoKey, StorageService, type StoredType } from '../storage/storage.service';
 import { sha256 } from '../documents/images';
 import { reportNumber } from '../updates/claim-intake';
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, TelegramClient, TelegramError } from '../updates/telegram.client';
@@ -40,6 +40,8 @@ const FROM_TELEGRAM = new WeakSet<object>();
 type KeptVideo = { id: string; fileId: string; contentType: StoredType; notKept: string | null; keptAt: Date | null };
 /** Telegram says a video is larger than a bot may fetch: the only failure that marks a video too large. */
 class VideoTooLarge extends BadRequestException { constructor() { super('This video is too large for the bot to keep (over 20 MB).'); } }
+/** What Telegram sent isn't an MP4 or MOV file: it never will be, so the claim video job doesn't try it again. */
+class NotAVideo extends BadRequestException { constructor() { super('This file isn’t a video the workspace can play.'); } }
 const videoName = (contentType: string) => contentType === 'video/quicktime' ? 'video.mov' : 'video.mp4';
 export class NotAClaimDto {
  @IsInt() @Min(1) version!: number;
@@ -51,6 +53,8 @@ export class ClaimChatDto {
  @IsBoolean() enabled!: boolean;
  @IsOptional() @IsIn(['DRIVER', 'OTHER']) purpose?: 'DRIVER' | 'OTHER';
  @oneLine() @IsOptional() @IsString() @MaxLength(120) @NoSsn() driverName?: string;
+ /** Section 57: Safety's driver, picked instead of typed; the name (and the truck, when none is given) comes from Safety. */
+ @IsOptional() @ValidateIf((_o, v) => v !== null) @IsUUID() driverId?: string | null;
  @oneLine() @IsOptional() @IsString() @MaxLength(40) truckNumber?: string;
  @IsOptional() @ValidateIf((_o, v) => v !== null) @IsUUID() mcId?: string | null;
 }
@@ -150,13 +154,32 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  }
  private async number(id: string) { const [row] = await this.db.query(`SELECT number FROM claim_reports WHERE id = $1`, [id]); return row.number as number; }
 
- /** A report photo, fetched from Telegram when the manager opens it. */
- async photo(user: User, reportId: string, photoId: string): Promise<FileResult> {
+ /**
+  * A report photo, fetched from Telegram when the manager opens it. A preview (the From Telegram tiles) counts against its own limit,
+  * so a page of photos nobody opened yet never uses up the fetches for opening one.
+  */
+ async photo(user: User, reportId: string, photoId: string, preview = false): Promise<FileResult> {
   requireClaims(user);
-  await onboardingLimit(this.db, `claim-report-photo:${user.id}`, 120, 900);
-  const [photo] = await this.db.query(`SELECT "fileId", "contentType" FROM claim_report_photos WHERE id = $1 AND "reportId" = $2 AND "contentType" NOT LIKE 'video/%'`, [photoId, reportId]) as { fileId: string; contentType: string }[];
+  const [photo] = await this.db.query(`SELECT "fileId", "contentType", "keptAt" FROM claim_report_photos WHERE id = $1 AND "reportId" = $2 AND "contentType" NOT LIKE 'video/%'`, [photoId, reportId]) as { fileId: string; contentType: string; keptAt: Date | null }[];
   if (!photo) throw new NotFoundException();
   const pdf = photo.contentType === 'application/pdf';
+  if (!pdf && this.storage.enabled) {
+   // Section 57: kept the first time (best effort), so the page's previews and later views read storage, not Telegram.
+   // A kept photo is read from storage under its own, higher limit, so a page of previews never uses up the Telegram fetches.
+   if (photo.keptAt) {
+    await onboardingLimit(this.db, `claim-report-photo-kept:${user.id}`, 2000, 900);
+    const kept = await this.storage.get(reportPhotoKey({ id: photoId })).catch(() => null);
+    if (kept) return { body: kept, type: 'image/jpeg', filename: 'photo.jpg' };
+   }
+   await onboardingLimit(this.db, preview ? `claim-report-preview:${user.id}` : `claim-report-photo:${user.id}`, preview ? 1000 : 120, 900);
+   const { body } = await this.download(photo.fileId);
+   // Kept again over a copy that couldn't be read. keptAt is never cleared here: storage failing for a moment must not leave a stored
+   // file that no row keeps, which ScanSweeper would delete.
+   await this.storage.put(reportPhotoKey({ id: photoId }), body, 'image/jpeg', { replaceUnrecorded: true })
+    .then(() => this.db.query(`UPDATE claim_report_photos SET "keptAt" = now() WHERE id = $1`, [photoId])).catch(() => undefined);
+   return { body, type: 'image/jpeg', filename: 'photo.jpg' };
+  }
+  await onboardingLimit(this.db, `claim-report-photo:${user.id}`, 120, 900);
   return { body: (await this.download(photo.fileId, pdf)).body, type: pdf ? 'application/pdf' : 'image/jpeg', filename: pdf ? 'report.pdf' : 'photo.jpg' };
  }
  /**
@@ -195,7 +218,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   for (const until = Date.now() + (waitMs ?? 0); ;) {
    const video = await read();
    if (!video) throw new NotFoundException();
-   if (video.notKept) throw video.notKept === 'TOO_LARGE' ? new VideoTooLarge() : new ConflictException(video.notKept === 'TOO_MANY' ? 'This report already has 5 videos kept; this one wasn’t.' : 'Telegram wouldn’t send this video.');
+   if (video.notKept) throw video.notKept === 'TOO_LARGE' ? new VideoTooLarge() : new ConflictException(video.notKept === 'TOO_MANY' ? 'This report already has 5 videos kept; this one wasn’t.' : 'This video couldn’t be kept: it isn’t a video the workspace can play, or Telegram wouldn’t send it.');
    if (!this.storage.enabled) throw new ServiceUnavailableException('Videos can’t be kept here: file storage isn’t set up.');
    if (video.keptAt) return video;
    const [lease] = await updatedRows(this.db, `UPDATE claim_report_photos SET "fetchingAt" = now() WHERE id = $1 AND "keptAt" IS NULL AND "notKept" IS NULL
@@ -226,7 +249,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    return video;
   } catch (error) {
    // Only Telegram saying it's over its limit marks it too large; a passing failure, or one it won't send, can be tried again.
-   await this.db.query(`UPDATE claim_report_photos SET "fetchingAt" = NULL${error instanceof VideoTooLarge ? `, "notKept" = 'TOO_LARGE'` : ''} WHERE id = $1 AND "keptAt" IS NULL`, [video.id]);
+   await this.db.query(`UPDATE claim_report_photos SET "fetchingAt" = NULL${error instanceof VideoTooLarge ? `, "notKept" = 'TOO_LARGE'` : error instanceof NotAVideo ? `, "notKept" = 'FAILED'` : ''} WHERE id = $1 AND "keptAt" IS NULL`, [video.id]);
    throw error;
   }
  }
@@ -244,7 +267,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
      throw error;
     });
     // An MP4 or MOV file is a list of boxes; the first one's type is four printable letters (ftyp, moov, wide, free...).
-    if (!/^[a-z0-9 ]{4}$/i.test(body.subarray(4, 8).toString('latin1'))) throw new BadRequestException('Not a video.');
+    if (!/^[a-z0-9 ]{4}$/i.test(body.subarray(4, 8).toString('latin1'))) throw new NotAVideo();
     return body;
    }
    // A PDF must fit through the BFF (about 4.5 MB) to be opened; a larger one isn't fetched and counts as not kept.
@@ -255,7 +278,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   }
   catch (error) {
    // Telegram won't send it (too big, size unknown, or gone): no point trying again.
-   if (error instanceof VideoTooLarge) throw error;
+   if (error instanceof VideoTooLarge || error instanceof NotAVideo) throw error;
    if (error instanceof BadRequestException || (error instanceof TelegramError && ['TOO_LARGE', 'REJECTED', 'FORBIDDEN'].includes(error.code))) throw new BadRequestException('Telegram won’t send this file: it’s too large, unreadable or no longer there.');
    if (error instanceof TelegramError) throw new ServiceUnavailableException('The file couldn’t be fetched from Telegram. Try again in a minute.');
    throw error;
@@ -296,6 +319,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    await em.query(`UPDATE claim_report_photos SET "claimFileId" = $2 WHERE id = $1`, [photo.sourceId, photo.id]);
   }
   const [{ total }] = await em.query(`SELECT count(*)::int AS total FROM claim_report_photos WHERE "reportId" = $1`, [reportId]);
+  await em.query(`UPDATE claim_report_photos SET "fetchTries" = ${VIDEO_TRIES} WHERE "reportId" = $1 AND "contentType" LIKE 'video/%' AND "notKept" IS NOT NULL`, [reportId]);
   // Videos not copied now (not played yet, or kept while this claim was being saved) are the claim video job's (sweepClaimVideos).
   const [{ later }] = this.storage.enabled ? await em.query(`SELECT count(*)::int AS later FROM claim_report_photos WHERE "reportId" = $1 AND "contentType" LIKE 'video/%' AND "notKept" IS NULL AND "claimFileId" IS NULL`, [reportId]) : [{ later: 0 }];
   const videos = photos.filter(photo => photo.contentType.startsWith('video/')).length;
@@ -320,7 +344,9 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   const results: PromiseSettledResult<ReportFile>[] = [];
   const files = rows.filter(row => !row.contentType.startsWith('video/'));
   for (let at = 0; at < files.length; at += 4) results.push(...await Promise.allSettled(files.slice(at, at + 4).map(async row => {
-   const { body, pageCount } = await this.download(row.fileId, row.contentType === 'application/pdf'), id = randomUUID();
+   // A photo kept when someone opened it (section 57) is read from storage, not Telegram again; one that can't be read is fetched.
+   const kept = row.contentType === 'image/jpeg' && row.keptAt ? await this.storage.get(reportPhotoKey(row)).catch(() => null) : null;
+   const { body, pageCount } = kept ? { body: kept, pageCount: null } : await this.download(row.fileId, row.contentType === 'application/pdf'), id = randomUUID();
    await this.storage.put(claimFileKey({ id, claimId, contentType: row.contentType }), body, row.contentType);
    return { id, sourceId: row.id, sha256: sha256(body), byteSize: body.length, pageCount, contentType: row.contentType, fileName: row.fileName, durationSeconds: null };
   })));
@@ -355,6 +381,17 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   const rows: { id: string; reportId: string; claimId: string; number: number; decidedBy: string | null; durationSeconds: number | null; fetchTries: number }[] = await this.db.query(`SELECT p.id, p."reportId", r."claimId", r.number, r."decidedBy", p."durationSeconds", p."fetchTries"
    FROM claim_report_photos p JOIN claim_reports r ON r.id = p."reportId" WHERE p."contentType" LIKE 'video/%' AND p."notKept" IS NULL AND p."claimFileId" IS NULL
    AND p."fetchTries" < ${VIDEO_TRIES} AND r."claimId" IS NOT NULL AND r.status IN ('CLAIMED','ADDED') ORDER BY p."createdAt" LIMIT 10`);
+  // Videos found not kept after the claim took the report (someone played them meanwhile): the claim's timeline says so, once.
+  const noted: { id: string; claimId: string; number: number; decidedBy: string | null; notKept: string }[] = await this.db.query(`SELECT p.id, r."claimId", r.number, r."decidedBy", p."notKept"
+   FROM claim_report_photos p JOIN claim_reports r ON r.id = p."reportId" WHERE p."contentType" LIKE 'video/%' AND p."notKept" IN ('TOO_LARGE', 'FAILED') AND p."claimFileId" IS NULL
+   AND p."fetchTries" < ${VIDEO_TRIES} AND r."claimId" IS NOT NULL AND r.status IN ('CLAIMED','ADDED') LIMIT 10`);
+  for (const row of noted) {
+   await this.db.transaction(async em => {
+    const [claimed] = await updatedRows(em, `UPDATE claim_report_photos SET "fetchTries" = ${VIDEO_TRIES} WHERE id = $1 AND "fetchTries" < ${VIDEO_TRIES} RETURNING id`, [row.id]);
+    if (claimed) await claimEvent(em, row.decidedBy ? { id: row.decidedBy } : null, row.claimId, 'REPORT_VIDEO', null,
+     { report: reportNumber(row.number), kept: false, tooLarge: row.notKept === 'TOO_LARGE', reason: row.notKept === 'TOO_LARGE' ? 'TOO_LARGE' : 'NOT_VIDEO' });
+   }).catch(() => undefined);
+  }
   for (const row of rows) {
    const by = row.decidedBy ? { id: row.decidedBy } : null, label = reportNumber(row.number);
    let stored: { id: string; contentType: StoredType } | null = null;
@@ -378,12 +415,17 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    } catch (error) {
     if (stored) await this.storage.remove(claimFileKey({ ...stored, claimId: row.claimId }));
     if (error instanceof VideoBusy) continue;
-    const tooLarge = error instanceof VideoTooLarge, tries = tooLarge ? VIDEO_TRIES : row.fetchTries + 1;
-    const reason = tooLarge ? 'TOO_LARGE' : error && typeof error === 'object' && FROM_TELEGRAM.has(error) ? 'TELEGRAM' : 'STORAGE';
+    const permanent = error instanceof NotAVideo;
+    const tooLarge = error instanceof VideoTooLarge, tries = tooLarge || permanent ? VIDEO_TRIES : row.fetchTries + 1;
+    const reason = tooLarge ? 'TOO_LARGE' : permanent ? 'NOT_VIDEO' : error && typeof error === 'object' && FROM_TELEGRAM.has(error) ? 'TELEGRAM' : 'STORAGE';
     // Given up: no more runs (fetchTries), and one Telegram never sent is FAILED on the report too. A video kept on the report
     // that couldn't be copied (storage) stays there, playable.
-    await this.db.query(`UPDATE claim_report_photos SET "fetchTries" = $2${tries >= VIDEO_TRIES && reason === 'TELEGRAM' ? `, "notKept" = 'FAILED'` : ''} WHERE id = $1 AND ("notKept" IS NULL OR "notKept" = 'TOO_LARGE')`, [row.id, tries]).catch(() => undefined);
-    if (tries >= VIDEO_TRIES) await claimEvent(this.db.manager, by, row.claimId, 'REPORT_VIDEO', null, { report: label, kept: false, tooLarge, reason }).catch(() => undefined);
+    // The mark and the note together, and only by the run that took the row from below its last try: never noted twice.
+    await this.db.transaction(async em => {
+     const [marked] = await updatedRows(em, `UPDATE claim_report_photos SET "fetchTries" = $2${tries >= VIDEO_TRIES && (reason === 'TELEGRAM' || reason === 'NOT_VIDEO') ? `, "notKept" = 'FAILED'` : ''}
+      WHERE id = $1 AND "fetchTries" < ${VIDEO_TRIES} AND ("notKept" IS NULL OR "notKept" IN ('TOO_LARGE', 'FAILED')) RETURNING id`, [row.id, tries]);
+     if (marked && tries >= VIDEO_TRIES) await claimEvent(em, by, row.claimId, 'REPORT_VIDEO', null, { report: label, kept: false, tooLarge, reason });
+    }).catch(() => undefined);
    }
   }
  }
@@ -421,7 +463,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  /** Groups the bot is in and the settings (ClaimTelegramSettingsScreen), as recorded; Check now and the 30-second timer read Telegram. */
  async chats(user: User) {
   requireClaims(user);
-  const chats = await this.db.query(`SELECT g.id, g.title, g.enabled, g.purpose, g."driverName", g."truckNumber", g."mcId", m.name AS mc, g."autoEnabled", g."confirmedAt", g."addedAt", g."leftAt", g.version,
+  const chats = await this.db.query(`SELECT g.id, g.title, g.enabled, g.purpose, g."driverName", g."driverId", g."truckNumber", g."mcId", m.name AS mc, g."autoEnabled", g."confirmedAt", g."addedAt", g."leftAt", g.version,
    CASE WHEN g."pinMessageId" > 0 THEN g."pinState" END AS "pinState",
    (SELECT count(*)::int FROM claim_reports r WHERE r."chatId" = g.id) AS reports FROM claim_chats g LEFT JOIN mcs m ON m.id = g."mcId"
    ORDER BY (g.enabled AND g.purpose = 'DRIVER' AND g."confirmedAt" IS NULL) DESC, g."leftAt" IS NOT NULL, lower(g.title)`);
@@ -435,17 +477,41 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   requireClaims(user);
   const purpose = dto.purpose ?? null;
   if (dto.enabled && !purpose) throw new BadRequestException('Say whether this group is for one driver or something else.');
+  // Picked from Safety (section 57): an approved or cleared driver, or the one already linked; their name, and their truck when none is given, come from Safety.
+  if (purpose === 'DRIVER' && dto.driverId) {
+   const [picked]: { name: string; truck: string | null }[] = await this.db.query(`SELECT d."firstName" || ' ' || d."lastName" AS name,
+    (SELECT COALESCE(t.unit, a.truck) FROM driver_assignments a LEFT JOIN driver_trucks t ON t.id = a."unitId" WHERE a."driverId" = d.id AND a."endedAt" IS NULL LIMIT 1) AS truck
+    FROM drivers d WHERE d.id = $1 AND (d.status IN ('APPROVED','CLEARED')
+     -- The group's own driver stays linked whatever their status now (linked everywhere, or left since), so the group can still be saved.
+     OR d.id = (SELECT "driverId" FROM claim_chats WHERE id = $2))`, [dto.driverId, id]);
+   if (!picked) throw new BadRequestException('Choose an approved or cleared driver from Safety.');
+   dto.driverName = picked.name.slice(0, 120);
+   if (!dto.truckNumber && picked.truck) dto.truckNumber = picked.truck.slice(0, 40);
+  }
   if (purpose === 'DRIVER' && !dto.driverName) throw new BadRequestException('Enter the driver.');
   const driver = purpose === 'DRIVER';
   if (dto.mcId && !(await this.db.query(`SELECT 1 FROM mcs WHERE id = $1`, [dto.mcId])).length) throw new BadRequestException('Choose an MC from the list.');
   const [row] = await updatedRows(this.db, `UPDATE claim_chats SET enabled = $3, purpose = $4, "driverName" = $5, "truckNumber" = $6, "mcId" = CASE WHEN $9 THEN "mcId" ELSE $7 END,
    "confirmedAt" = CASE WHEN $3 AND $4::varchar IS NOT NULL THEN now() ELSE "confirmedAt" END, "confirmedBy" = CASE WHEN $3 AND $4::varchar IS NOT NULL THEN $8::uuid ELSE "confirmedBy" END,
-   "driverId" = CASE WHEN $4::varchar = 'DRIVER' AND regexp_replace(lower(btrim("driverName")), '\\s+', ' ', 'g') = regexp_replace(lower(btrim($5::varchar)), '\\s+', ' ', 'g') THEN "driverId" ELSE NULL END, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 RETURNING id, version`,
-   [id, dto.version, dto.enabled, purpose, driver ? dto.driverName : null, driver ? dto.truckNumber || null : null, dto.mcId ?? null, user.id, dto.mcId === undefined]);
+   "driverId" = CASE WHEN $4::varchar = 'DRIVER' AND $10::uuid IS NOT NULL THEN $10::uuid WHEN $4::varchar = 'DRIVER' AND NOT $11 AND regexp_replace(lower(btrim("driverName")), '\\s+', ' ', 'g') = regexp_replace(lower(btrim($5::varchar)), '\\s+', ' ', 'g') THEN "driverId" ELSE NULL END, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 RETURNING id, version`,
+   [id, dto.version, dto.enabled, purpose, driver ? dto.driverName : null, driver ? dto.truckNumber || null : null, dto.mcId ?? null, user.id, dto.mcId === undefined, driver ? dto.driverId ?? null : null, dto.driverId === null]);
   if (!row) throw new ConflictException('This group changed since you opened it. Reload the page and try again.');
   // A group turned on gets the pinned how-to once (section 53), after the change is saved.
   if (dto.enabled) void this.bot.pinChat(id).catch(() => undefined);
   return row;
+ }
+ /** Section 57: Safety's approved and cleared drivers matching a name or truck, for a driver's group. Names, statuses and trucks only. */
+ async driverOptions(user: User, q: string) {
+  requireClaims(user);
+  const text = q.trim().slice(0, 60);
+  if (text.length < 2) return { items: [] };
+  // Typed % and _ are letters here, not wildcards.
+  const like = text.toLowerCase().replace(/[\\%_]/g, sign => '\\' + sign);
+  const items = await this.db.query(`SELECT d.id, d."firstName" || ' ' || d."lastName" AS name, d.status, x.truck FROM drivers d
+   LEFT JOIN LATERAL (SELECT COALESCE(t.unit, a.truck) AS truck FROM driver_assignments a LEFT JOIN driver_trucks t ON t.id = a."unitId" WHERE a."driverId" = d.id AND a."endedAt" IS NULL LIMIT 1) x ON true
+   WHERE d.status IN ('APPROVED','CLEARED') AND (lower(d."firstName" || ' ' || d."lastName") LIKE '%' || $2 || '%' OR lower(COALESCE(x.truck, '')) = lower($1))
+   ORDER BY lower(d."firstName" || ' ' || d."lastName") LIMIT 10`, [text, like]);
+  return { items };
  }
  /** Pin again (section 53): posts the how-to if it was never posted, and asks Telegram to pin it. */
  async pinAgain(user: User, id: string) {

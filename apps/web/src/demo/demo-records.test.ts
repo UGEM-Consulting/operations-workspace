@@ -6,7 +6,8 @@ import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
   managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
   itTasksSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema,
-  consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema } from '../lib/api-schemas.ts';
+  consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
+  companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import { demoResponse } from './router.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
@@ -109,15 +110,25 @@ describe('live demo records', () => {
     for (const path of ['telegram/groups', 'users', 'settings/security', 'retention', 'retention/due', 'retention/runs']) assert.equal((await demoResponse('GET', path, 'SYSTEM_ADMIN')).status, 200, path);
     assert.equal((await demoResponse('GET', 'it/tasks', 'DISPATCHER_MANAGER')).status, 403);
   });
-  // Insurance pages read their answers without a zod schema; the records are typed with the pages' own types (typecheck).
-  it('answers every Insurance page for the claims roles only', async () => {
+  it('reads every Insurance answer with its page’s schema, for the claims roles only', async () => {
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER']) {
-      const list = await read('claims?status=ALL', role) as { items: { id: string }[]; counts: Record<string, number> };
+      for (const status of ['ACTIVE', 'STALE', 'OPEN', 'FILED', 'SETTLED', 'CLOSED', 'DISMISSED', 'ALL']) valid(claimListSchema, await read(`claims?status=${status}`, role), `claims ${status} as ${role}`);
+      const list = await read('claims?status=ALL', role) as { items: { id: string }[] };
       assert.ok(list.items.length >= 5);
-      for (const item of list.items) assert.equal((await read(`claims/${item.id}`, role) as { claim: { id: string } }).claim.id, item.id);
+      for (const item of list.items) {
+        const detail = await read(`claims/${item.id}`, role) as { claim: { id: string } };
+        valid(claimDetailSchema, detail, `claim ${item.id} as ${role}`);
+        assert.equal(detail.claim.id, item.id);
+      }
+      valid(chargeListSchema, await read('claims/charges', role), `driver charges as ${role}`);
+      for (const tab of ['WAITING', 'POSSIBLE', 'DONE']) valid(claimReportListSchema, await read(`claim-reports?tab=${tab}`, role), `From Telegram ${tab} as ${role}`);
+      for (const path of ['insurance/policies', 'insurance/policies?archived=1']) valid(policyListSchema, await read(path, role), `${path} as ${role}`);
+      // The view-only Company documents pages read the same two answers.
       const docs = await read('company-documents', role) as { items: { id: string }[] };
-      for (const mc of docs.items) await read(`company-documents/mcs/${mc.id}`, role);
-      for (const path of ['claims/charges', 'claims/import/options', 'insurance/policies', 'claim-reports?tab=WAITING', 'claim-reports?tab=DONE', 'claim-reports/groups']) await read(path, role);
+      valid(companyDocsListSchema, docs, `company documents as ${role}`);
+      assert.ok(docs.items.length > 0);
+      for (const mc of docs.items) valid(mcDocumentsSchema, await read(`company-documents/mcs/${mc.id}`, role), `company documents of MC ${mc.id} as ${role}`);
+      for (const path of ['claims/import/options', 'claim-reports/groups']) await read(path, role);
     }
     for (const role of ['DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'IT_SPECIALIST']) assert.equal((await demoResponse('GET', 'claims', role)).status, 403, role);
   });

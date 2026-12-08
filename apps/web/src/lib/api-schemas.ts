@@ -314,3 +314,39 @@ export const dispatchDriverOptionsSchema = z.looseObject({ mcs: z.array(z.looseO
 /** GET /safety/drivers/existing/options: what Add one existing driver picks from. */
 export const existingDriverOptionsSchema = z.looseObject({ staff: z.array(z.looseObject({ id: text, name: text })), units: z.array(z.looseObject({ id: text, number: text, kind: text, ownerOperator: z.boolean(), owner: text })),
   mcs: z.array(z.looseObject({ id: text, name: text, dispatchers: z.array(z.looseObject({ id: text, name: text, team: nullableText })) })) });
+
+// Section 50: insurance, claims and company documents. Only the fields the pages rely on are checked.
+const mcDocument = z.looseObject({ id: text, kind: text, createdAt: text, replacedAt: nullableText, pageCount: z.number() });
+const mcDocumentSlot = z.looseObject({ kind: text, state: text, current: mcDocument.nullable(), earlier: z.array(mcDocument).optional() });
+/** GET /company-documents: each MC with its four documents. */
+export const companyDocsListSchema = z.looseObject({ canChange: z.boolean(), storageEnabled: z.boolean(), expiringDays: z.number(),
+  items: z.array(z.looseObject({ id: text, name: text, mcNumber: nullableText, documents: z.array(mcDocumentSlot) })) });
+/** GET /company-documents/mcs/:id: one MC's documents and who opened what. */
+export const mcDocumentsSchema = z.looseObject({ mc: z.looseObject({ id: text, name: text, mcNumber: nullableText, dotNumber: nullableText, archivedAt: nullableText }),
+  canChange: z.boolean(), storageEnabled: z.boolean(), documents: z.array(mcDocumentSlot),
+  history: z.array(z.looseObject({ id: text, event: text, metadata: fields, createdAt: text, by: nullableText })) });
+/** GET /insurance/policies */
+export const policyListSchema = z.looseObject({ storageEnabled: z.boolean(), mcs: z.array(z.looseObject({ id: text, name: text })),
+  items: z.array(z.looseObject({ id: text, mcId: text, kind: text, insurer: text, policyNumber: text, effectiveOn: text, expiresOn: text, hasFile: z.boolean(), version: z.number(), state: text })) });
+const claimRow = z.looseObject({ id: text, number: z.number(), kind: text, mcId: nullableText, occurredOn: nullableText, description: text, status: text, chargeDecision: text,
+  version: z.number(), stale: z.boolean() });
+/** GET /claims */
+export const claimListSchema = z.looseObject({ items: z.array(claimRow), counts: z.record(z.string(), z.number()) });
+/** GET /claims/:id */
+export const claimDetailSchema = z.looseObject({
+  claim: claimRow.extend({ numberLabel: text }),
+  payments: z.array(z.looseObject({ id: text, payer: text, amount: z.number() })),
+  files: z.array(z.looseObject({ id: text, contentType: text, createdAt: text })),
+  events: z.array(z.looseObject({ id: text, event: text, metadata: fields, createdAt: text })),
+  policies: z.array(z.looseObject({ id: text, mcId: text })),
+  suggestions: z.looseObject({ drivers: z.array(z.looseObject({ id: text, name: text })), units: z.array(z.looseObject({ id: text, number: text })) }),
+  evidence: z.array(z.looseObject({ item: text, state: text, files: z.number() })),
+  storageEnabled: z.boolean(), mcs: z.array(z.looseObject({ id: text, name: text })),
+});
+/** GET /claims/charges */
+export const chargeListSchema = z.looseObject({ items: z.array(z.looseObject({ id: text, number: z.number(), kind: text, chargeDecision: text })),
+  year: text, chargedThisYear: z.number(), chargedCount: z.number(), undecided: z.number() });
+/** GET /claim-reports */
+export const claimReportListSchema = z.looseObject({ counts: z.looseObject({ waiting: z.number(), possible: z.number(), done: z.number() }), telegramEnabled: z.boolean(),
+  items: z.array(z.looseObject({ id: text, numberLabel: text, how: text, status: text, version: z.number(), lastMessageAt: text,
+    messages: z.array(z.looseObject({ id: text, text: nullableText })), photos: z.array(z.string()) })) });

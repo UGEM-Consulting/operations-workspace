@@ -29,11 +29,11 @@ export type ReportKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT' | 'OTHER';
  * a question sent or changed, a question's message removed, or the pinned how-to posted in a group just turned on.
  */
 export type BotWork =
- | { kind: 'reply'; text: string; replyTo?: number }
- | { kind: 'react'; messageId: number; fallback: string }
+ | { kind: 'reply'; text: string; replyTo?: number; once?: string }
+ | { kind: 'react'; messageId: number; fallback: string; noReportMessage?: boolean }
  | { kind: 'report'; reportId: string; replyTo?: number; editOnly?: boolean }
  | { kind: 'question'; questionId: string }
- | { kind: 'pin'; chatId: string };
+ | { kind: 'pin'; chatId: string; again?: boolean };
 /** What the poller does next: work in the group, and report ids that need the manager's alert. */
 export interface IntakeResult { work: BotWork[]; alertReportId: string | null }
 /** A keyword question and a kind question wait this long for a tap; held photos are forgotten then. */
@@ -106,10 +106,14 @@ export async function rememberChat(q: Q, chat: TelegramMessage['chat'], left = f
  * The bot added to a group (or removed): recorded. A group on for claims gets the pinned how-to when the bot joins (section 53);
  * removing the bot forgets the one it posted, so the page doesn't say Pinned and adding it back posts it again.
  */
-export async function chatMembership(q: Q, chat: TelegramMessage['chat'], left: boolean): Promise<BotWork[]> {
+export async function chatMembership(q: Q, chat: TelegramMessage['chat'], left: boolean, admin = false): Promise<BotWork[]> {
  const remembered = await rememberChat(q, chat, left);
  if (left) { await q.query(`UPDATE claim_chats SET "pinMessageId" = NULL, "pinState" = NULL, "pinFailedAt" = NULL WHERE id = $1 AND "pinMessageId" > 0`, [remembered.id]); return []; }
- return remembered.enabled && !(Number(remembered.pinMessageId ?? 0) > 0) ? [{ kind: 'pin', chatId: remembered.id }] : [];
+ if (!remembered.enabled) return [];
+ if (!(Number(remembered.pinMessageId ?? 0) > 0)) return [{ kind: 'pin', chatId: remembered.id }];
+ // Made an admin after posting the how-to it couldn't pin: pins it now, as the line it added asked (while pinning is on).
+ const [posted]: { pinState: string | null }[] = admin && (await readSettings(q)).pinOn ? await q.query(`SELECT "pinState" FROM claim_chats WHERE id = $1`, [remembered.id]) : [];
+ return posted?.pinState === 'POSTED' ? [{ kind: 'pin', chatId: remembered.id, again: true }] : [];
 }
 
 /** Telegram upgraded a group and gave it a new id: its record moves to the new id, or joins the record the new id already has. */
@@ -138,7 +142,7 @@ async function moveChat(q: Q, from: string, to: string) {
  * a word and forget what they held, and the how-to is posted again in the new group.
  */
 async function forgetMessages(q: Q, chatId: string) {
- await q.query(`UPDATE claim_reports SET "botMessageId" = NULL, "kindClosedAt" = COALESCE("kindClosedAt", now()) WHERE "chatId" = $1 AND "botMessageId" IS NOT NULL`, [chatId]);
+ await q.query(`UPDATE claim_reports SET "botMessageId" = 0, "botReplyTo" = NULL, "botSendFailedAt" = NULL, "botRetryAt" = NULL, "kindClosedAt" = COALESCE("kindClosedAt", now()) WHERE "chatId" = $1 AND "botMessageId" IS DISTINCT FROM 0 AND NOT (possible AND "botMessageId" IS NULL)`, [chatId]);
  await q.query(`UPDATE claim_questions SET answer = COALESCE(answer, 'EXPIRED'), "answeredAt" = COALESCE("answeredAt", now()), held = NULL, "botMessageId" = NULL WHERE "chatId" = $1`, [chatId]);
  await q.query(`UPDATE claim_chats SET "pinMessageId" = NULL, "pinState" = NULL, "pinFailedAt" = NULL WHERE id = $1`, [chatId]);
 }
@@ -156,7 +160,10 @@ async function counts(q: Q, reportId: string) {
 async function added(q: Q, settings: ClaimSettings, reportId: string, number: number, messageId: number | undefined): Promise<BotWork[]> {
  const { messages, files } = await counts(q, reportId);
  const fallback = `Added to ${reportNumber(number)} (${messages} ${messages === 1 ? 'message' : 'messages'}, ${files} ${files === 1 ? 'file' : 'files'}).`;
- return settings.showStatus && messageId ? [{ kind: 'react', messageId, fallback }, { kind: 'report', reportId, editOnly: true }] : [{ kind: 'reply', text: fallback }];
+ if (!(settings.showStatus && messageId)) return [{ kind: 'reply', text: fallback }];
+ // With no live report message to update, a 👍 that fails for any reason falls back to the words, so the sender always hears back.
+ const [{ live }]: { live: boolean }[] = await q.query(`SELECT COALESCE("botMessageId", 0) > 0 AS live FROM claim_reports WHERE id = $1`, [reportId]);
+ return [{ kind: 'react', messageId, fallback, ...(live ? {} : { noReportMessage: true }) }, { kind: 'report', reportId, editOnly: true }];
 }
 
 /** One group message: keep it as a report, add it to one, ask about it, or drop it. Runs inside the poller's transaction for that update. */
@@ -193,20 +200,23 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
  const pinWork: BotWork[] = chat.enabled && settings.pinOn && !(Number(chat.pinMessageId ?? 0) > 0)
   && !(chat.pinFailedAt && Date.now() - new Date(chat.pinFailedAt).getTime() < PIN_RETRY_HOURS * 3_600_000) ? [{ kind: 'pin', chatId: chat.id }] : [];
  const withPin = (result: IntakeResult): IntakeResult => pinWork.length ? { ...result, work: [...pinWork, ...result.work] } : result;
+ // A photo of an album whose first message started or joined a report follows it (before anything else, so an album sent as a
+ // reply to the bot gets one answer, not one per photo).
+ const albumRow = !command && !tagged && reference === null && message.media_group_id
+  ? (await em.query(`SELECT m."reportId", m.via FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId" WHERE m."mediaGroupId" = $1 AND r."chatId" = $2 AND r.status = 'WAITING' ORDER BY m."sentAt", m."telegramMessageId" LIMIT 1`,
+   [message.media_group_id, chat.id]) as { reportId: string; via: 'BOT_REPLY' | 'BUTTON' | null }[])[0] ?? null : null;
+ const album = albumRow?.reportId ?? null;
  // A reply to the bot's own report message adds to that report (section 53): no number to remember.
- const toBotMessage = !command && !tagged && reference === null && chat.enabled && message.reply_to_message?.from?.is_bot && !!botUsername && message.reply_to_message.from.username?.toLowerCase() === botUsername.toLowerCase();
+ const toBotMessage = !album && !command && !tagged && reference === null && chat.enabled && message.reply_to_message?.from?.is_bot && !!botUsername && message.reply_to_message.from.username?.toLowerCase() === botUsername.toLowerCase();
  const toBot = toBotMessage ? await repliedReport(em, chat.id, message.reply_to_message?.message_id ?? 0) : null;
  if (toBot) {
-  if (toBot.status !== 'WAITING') return reply(['CLAIMED', 'ADDED'].includes(toBot.status)
-   ? `${reportNumber(toBot.number)} is already with the claims team. Reply /claim to this message to send it as a new report.`
-   : `${reportNumber(toBot.number)} isn’t open any more. Reply /claim to this message to start a new report.`, message.message_id);
+  // An album sent to a closed report is answered once: its items arrive as separate updates, and the bot sends one answer per album.
+  if (toBot.status !== 'WAITING') return { work: [{ kind: 'reply', replyTo: message.message_id, once: message.media_group_id ? `album:${chat.id}:${message.media_group_id}` : undefined,
+   text: ['CLAIMED', 'ADDED'].includes(toBot.status) ? `${reportNumber(toBot.number)} is already with the claims team. Reply /claim to this message to send it as a new report.`
+    : `${reportNumber(toBot.number)} isn’t open any more. Reply /claim to this message to start a new report.` }], alertReportId: null };
   await addMessage(em, toBot.id, message, 'BOT_REPLY');
   return { work: await added(em, settings, toBot.id, toBot.number, message.message_id), alertReportId: null };
  }
- // A photo of an album whose first message started or joined a report follows it.
- const album = !command && !tagged && reference === null && message.media_group_id
-  ? (await em.query(`SELECT m."reportId" FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId" WHERE m."mediaGroupId" = $1 AND r."chatId" = $2 AND r.status = 'WAITING' LIMIT 1`,
-   [message.media_group_id, chat.id]) as { reportId: string }[])[0]?.reportId ?? null : null;
  const keyword = !command && !tagged && reference === null && !album && chat.enabled && settings.keywordsOn ? keywordIn(text, settings.keywords) : null;
  if (!command && !tagged && reference === null && !album && !keyword) {
   // Photos sent soon after a report by someone who started or added to it: asked about, held until someone answers (section 53).
@@ -215,26 +225,66 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
  }
  if (!chat.enabled) return command || tagged ? reply('This group isn’t set up for claim reports, so nothing was saved. Ask your dispatcher to send it from your truck group.') : none;
  if (album) {
-  await addMessage(em, album, message);
+  // The rest of an album sent as a reply to the bot counts as added that way too, like its first item.
+  await addMessage(em, album, message, albumRow?.via === 'BOT_REPLY' ? 'BOT_REPLY' : null);
   // A question about the album's first photo now counts this one too.
   const [question]: { id: string }[] = await em.query(`SELECT id FROM claim_questions WHERE "chatId" = $1 AND kind = 'KEYWORD' AND "reportId" = $2 AND answer IS NULL`, [chat.id, album]);
-  return withPin({ work: question ? [{ kind: 'question', questionId: question.id }] : [], alertReportId: null });
+  return withPin({ work: [...(question ? [{ kind: 'question' as const, questionId: question.id }] : []), ...(settings.showStatus ? [{ kind: 'report' as const, reportId: album, editOnly: true }] : [])], alertReportId: null });
  }
  // /claim R-0031 in a reply, or #R-0031: adds to an open report.
  if (reference !== null && (!command || message.reply_to_message || command.rest || hasFile(message))) {
   // Only a report from this group: numbers go up in order, so another group's report must never take these messages.
-  const [report]: { id: string; status: string }[] = await em.query(`SELECT id, status FROM claim_reports WHERE number = $1 AND "chatId" = $2 FOR UPDATE`, [reference, chat.id]);
+  const [report]: { id: string; status: string }[] = await em.query(`SELECT id, status FROM claim_reports WHERE number = $1 AND "chatId" = $2 AND NOT possible FOR UPDATE`, [reference, chat.id]);
   if (!report || report.status !== 'WAITING') return reply(`${reportNumber(reference)} isn’t open any more. Reply /claim to start a new report.`);
   const source = command && message.reply_to_message ? message.reply_to_message : command ? { ...message, text: command.rest, caption: undefined } : message;
-  await addMessage(em, report.id, { ...source, chat: message.chat }, null, message.from?.id);
+  // Replied to a message a possible claim holds (a keyword message): that possible claim joins this report, as Add to does, so
+  // the message never sits in two live reports; its open question closes as added here.
+  const [held]: { id: string }[] = repliedMessage(message) ? await em.query(`SELECT r.id FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId" WHERE r."chatId" = $1
+   AND m."telegramMessageId" = $2 AND r.possible AND r.status = 'WAITING' AND r.id <> $3 LIMIT 1 FOR UPDATE OF r`, [chat.id, message.reply_to_message!.message_id ?? 0, report.id]) : [];
+  const closed: BotWork[] = [];
+  if (held) {
+   const questions: { id: string }[] = await em.query(`UPDATE claim_questions SET answer = 'ADD', "answeredBy" = $2, "answeredAt" = now(), held = NULL, "addedTo" = $3 WHERE "reportId" = $1 AND kind = 'KEYWORD' AND answer IS NULL RETURNING id`,
+    [held.id, senderName(message.from), report.id]);
+   await mergePossible(em, held.id, report.id, null); // Moved by a reply, not a tap.
+   closed.push(...questions.map(question => ({ kind: 'question' as const, questionId: question.id })));
+  }
+  // /claim R-… replied to a message that's in another live report keeps it there (only their own words join this one).
+  if (!(held && command) && !(command && repliedMessage(message) && await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id) !== null)) await addMessage(em, report.id, { ...source, chat: message.chat }, null, message.from?.id);
+  // A replied message already in this report isn't added again (that would only move its version and who added it).
+  if (!command && repliedMessage(message) && await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id) === null
+   && !(await em.query(`SELECT 1 FROM claim_report_messages WHERE "reportId" = $1 AND "telegramMessageId" = $2`, [report.id, message.reply_to_message!.message_id])).length) await addMessage(em, report.id, { ...message.reply_to_message!, chat: message.chat }, null, message.from?.id);
   if (command && message.reply_to_message) await addOwnPart(em, report.id, message, command.rest);
-  return { work: await added(em, settings, report.id, reference, message.message_id), alertReportId: null };
+  return { work: [...closed, ...await added(em, settings, report.id, reference, message.message_id)], alertReportId: null };
  }
  // /claim R-0031 with nothing to add: how to add to that report, so nobody starts a second one.
  if (command && reference !== null) {
-  const [open]: { status: string }[] = await em.query(`SELECT status FROM claim_reports WHERE number = $1 AND "chatId" = $2`, [reference, chat.id]);
+  const [open]: { status: string }[] = await em.query(`SELECT status FROM claim_reports WHERE number = $1 AND "chatId" = $2 AND NOT possible`, [reference, chat.id]);
   if (open?.status !== 'WAITING') return reply(`${reportNumber(reference)} isn’t open any more. Reply /claim to start a new report.`);
   return reply(`To add to ${reportNumber(reference)}, reply /claim ${reportNumber(reference)} to the message or photo, or send #${reportNumber(reference)} with what to add.`);
+ }
+ if ((command || tagged) && message.reply_to_message && repliedMessage(message)) {
+  const [possible]: { id: string }[] = await em.query(`SELECT r.id FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId" WHERE r."chatId" = $1 AND m."telegramMessageId" = $2
+   AND r.possible AND r.status = 'WAITING' LIMIT 1 FOR UPDATE OF r`, [chat.id, message.reply_to_message.message_id ?? 0]);
+  if (possible) {
+   // Its open question (if the bot asked) becomes the report's message, as when someone taps New claim.
+   const [question]: { id: string; botMessageId: string | null; threadId: string | null }[] = await em.query(`SELECT id, "botMessageId", "threadId" FROM claim_questions WHERE kind = 'KEYWORD' AND "reportId" = $1 AND answer IS NULL FOR UPDATE`, [possible.id]);
+   const who = senderName(message.from);
+   await em.query(`UPDATE claim_reports SET possible = false, how = $5, answer = 'NEW', "answeredBy" = $2, "answeredAt" = now(), "botMessageId" = COALESCE($3, "botMessageId"), "botThreadId" = COALESCE($4, "botThreadId"),
+    version = version + 1 WHERE id = $1`, [possible.id, who, question && Number(question.botMessageId) > 0 ? question.botMessageId : null, question?.threadId ?? null, command ? 'REPLY' : 'HASHTAG']);
+   await em.query(`UPDATE claim_report_messages SET "senderTelegramId" = $3 WHERE "reportId" = $1 AND "telegramMessageId" = $2`, [possible.id, message.reply_to_message.message_id ?? 0, message.from?.id ?? null]);
+   if (question) await em.query(`UPDATE claim_questions SET answer = 'NEW', "answeredBy" = $2, "answeredAt" = now(), "addedTo" = $3 WHERE id = $1`, [question.id, who, possible.id]);
+   if (command) await addOwnPart(em, possible.id, message, command.rest); else await addMessage(em, possible.id, message);
+   return withPin({ work: [{ kind: 'report', reportId: possible.id, ...(helper(settings) ? { replyTo: message.message_id } : {}) }], alertReportId: possible.id });
+  }
+ }
+ if (command && repliedMessage(message)) {
+  const already = await onOtherReport(em, chat.id, message.reply_to_message!.message_id, null);
+  if (already !== null) {
+   // Only a waiting report takes more from a reply to its message; one already with the claims team takes nothing more here.
+   const [{ status }]: { status: string }[] = await em.query(`SELECT status FROM claim_reports WHERE number = $1 AND "chatId" = $2`, [already, chat.id]);
+   return reply(status === 'WAITING' ? `That message is already in ${reportNumber(already)}. To add to it, reply to the bot’s message for ${reportNumber(already)}.`
+    : `That message is already in ${reportNumber(already)}, which is with the claims team. Send anything new with /claim and what happened.`, message.message_id);
+  }
  }
  if (command) {
   const source = message.reply_to_message ? { ...message.reply_to_message, chat: message.chat } : { ...message, text: command.rest, caption: undefined };
@@ -245,6 +295,8 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
  }
  if (tagged) {
   const report = await newReport(em, chat, message, 'HASHTAG', false);
+  // #claim as a reply to someone's photo or message keeps that one too.
+  if (repliedMessage(message) && await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id) === null) await addMessage(em, report.id, { ...message.reply_to_message!, chat: message.chat }, null, message.from?.id);
   return withPin({ work: [{ kind: 'report', reportId: report.id, ...(helper(settings) ? { replyTo: message.message_id } : {}) }], alertReportId: report.id });
  }
  // A keyword: kept as a possible claim. Section 50 says nothing in the group; section 53 asks once, at most every 10 minutes per group.
@@ -259,6 +311,17 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
  return withPin({ work: [{ kind: 'question', questionId: question.id }], alertReportId: null });
 }
 
+/**
+ * The live report of this group a message is already on, if any: open, or taken into a claim (a photo belongs to one report, so
+ * one claim). One on a report marked not a claim is free to be reported again.
+ */
+async function onOtherReport(q: Q, chatId: string, messageId: number | undefined, reportId: string | null): Promise<number | null> {
+ const [found]: { number: number }[] = await q.query(`SELECT r.number FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId" WHERE r."chatId" = $1 AND m."telegramMessageId" = $2
+  AND r.id IS DISTINCT FROM $3::uuid AND r.status IN ('WAITING','CLAIMED','ADDED') AND NOT r.possible LIMIT 1`, [chatId, messageId ?? 0, reportId]);
+ return found?.number ?? null;
+}
+/** A real reply to someone's message (not a topic's first message, which Telegram puts on every message in a topic, nor the bot's). */
+const repliedMessage = (message: TelegramMessage) => !!message.reply_to_message && !message.reply_to_message.from?.is_bot;
 /** The most files one follow-up question holds; more from the same person are dropped like other messages. */
 const MAX_HELD = 20;
 /**
@@ -360,28 +423,34 @@ export async function claimTap(em: Q, tap: CallbackQuery): Promise<TapResult> {
  const targetId = question.choices[Number(asked[3])];
  const [target]: { id: string; number: number; status: string; chatId: string }[] = targetId ? await em.query(`SELECT id, number, status, "chatId" FROM claim_reports WHERE id = $1 FOR UPDATE`, [targetId]) : [];
  if (!target || target.status !== 'WAITING' || target.chatId !== question.chatId) return result(`${target ? reportNumber(target.number) : 'That report'} isn’t open any more.`, [again]);
- // The possible claim's messages and files join the report; the possible claim itself goes (nobody was told its number).
- await em.query(`DELETE FROM claim_report_photos p WHERE p."reportId" = $1 AND EXISTS(SELECT 1 FROM claim_report_photos t WHERE t."reportId" = $2 AND t."fileUniqueId" = p."fileUniqueId")`, [possible.id, target.id]);
- // A photo whose message the report already has moves onto that message first, so it isn't deleted with the possible claim.
- await em.query(`UPDATE claim_report_photos p SET "messageId" = t.id FROM claim_report_messages m, claim_report_messages t
-  WHERE p."reportId" = $1 AND m.id = p."messageId" AND t."reportId" = $2 AND t."telegramMessageId" = m."telegramMessageId"`, [possible.id, target.id]);
- await em.query(`UPDATE claim_report_messages m SET "reportId" = $2, via = 'BUTTON' WHERE m."reportId" = $1 AND NOT EXISTS(SELECT 1 FROM claim_report_messages t WHERE t."reportId" = $2 AND t."telegramMessageId" = m."telegramMessageId")`, [possible.id, target.id]);
- await em.query(`UPDATE claim_report_photos SET "reportId" = $2 WHERE "reportId" = $1`, [possible.id, target.id]);
- // The report still keeps at most 5 videos: ones past that are noted, as when sent to it.
- await em.query(`UPDATE claim_report_photos SET "notKept" = 'TOO_MANY' WHERE id IN (SELECT id FROM claim_report_photos WHERE "reportId" = $1 AND "contentType" LIKE 'video/%' AND "notKept" IS NULL
-  ORDER BY "keptAt" IS NULL, "createdAt" OFFSET ${MAX_REPORT_VIDEOS})`, [target.id]);
+ await mergePossible(em, possible.id, target.id);
  await close('ADD', target.id);
- await em.query(`DELETE FROM claim_reports WHERE id = $1`, [possible.id]);
  await em.query(`UPDATE claim_reports SET "lastMessageAt" = now(), version = version + 1 WHERE id = $1`, [target.id]);
  return result(null, [again, { kind: 'report', reportId: target.id, editOnly: true }]);
+}
+
+/** A possible claim's messages and files join a report, and the possible claim goes (nobody was told its number): one message, one live report. */
+async function mergePossible(em: Q, possibleId: string, targetId: string, via: 'BUTTON' | null = 'BUTTON') {
+ // The possible claim's messages and files join the report; the possible claim itself goes (nobody was told its number).
+ await em.query(`DELETE FROM claim_report_photos p WHERE p."reportId" = $1 AND EXISTS(SELECT 1 FROM claim_report_photos t WHERE t."reportId" = $2 AND t."fileUniqueId" = p."fileUniqueId")`, [possibleId, targetId]);
+ // A photo whose message the report already has moves onto that message first, so it isn't deleted with the possible claim.
+ await em.query(`UPDATE claim_report_photos p SET "messageId" = t.id FROM claim_report_messages m, claim_report_messages t
+  WHERE p."reportId" = $1 AND m.id = p."messageId" AND t."reportId" = $2 AND t."telegramMessageId" = m."telegramMessageId"`, [possibleId, targetId]);
+ await em.query(`UPDATE claim_report_messages m SET "reportId" = $2, via = $3 WHERE m."reportId" = $1 AND NOT EXISTS(SELECT 1 FROM claim_report_messages t WHERE t."reportId" = $2 AND t."telegramMessageId" = m."telegramMessageId")`, [possibleId, targetId, via]);
+ await em.query(`UPDATE claim_report_photos SET "reportId" = $2 WHERE "reportId" = $1`, [possibleId, targetId]);
+ // The report still keeps at most 5 videos: ones past that are noted, as when sent to it.
+ await em.query(`UPDATE claim_report_photos SET "notKept" = 'TOO_MANY' WHERE id IN (SELECT id FROM claim_report_photos WHERE "reportId" = $1 AND "contentType" LIKE 'video/%' AND "notKept" IS NULL
+  ORDER BY "keptAt" IS NULL, "createdAt" OFFSET ${MAX_REPORT_VIDEOS})`, [targetId]);
+ await em.query(`DELETE FROM claim_reports WHERE id = $1`, [possibleId]);
 }
 
 /** A PDF sent as a document; other kinds of file are dropped like any other message. */
 const pdfOf = (message: Pick<TelegramMessage, 'document'>) => message.document && (message.document.mime_type === 'application/pdf' || /\.pdf$/i.test(message.document.file_name ?? '')) ? message.document : null;
 /** A video (section 54): sent as a video, as a round video message, or as a file of a video type (MP4 or MOV). */
-export function videoOf(message: Pick<TelegramMessage, 'video' | 'video_note' | 'document'>): { file: TelegramVideo; contentType: 'video/mp4' | 'video/quicktime' } | null {
+export function videoOf(message: Pick<TelegramMessage, 'video' | 'video_note' | 'document' | 'animation'>): { file: TelegramVideo; contentType: 'video/mp4' | 'video/quicktime' } | null {
  const typeOf = (file: TelegramVideo) => file.mime_type === 'video/quicktime' || /\.mov$/i.test(file.file_name ?? '') ? 'video/quicktime' as const
   : file.mime_type === 'video/mp4' || /\.mp4$/i.test(file.file_name ?? '') ? 'video/mp4' as const : null;
+ if (message.animation) return null;
  if (message.video_note) return { file: message.video_note, contentType: 'video/mp4' };
  // Telegram's videos are MP4 unless they say otherwise; a file sent as a document is a video only by its type or name.
  if (message.video) return { file: message.video, contentType: typeOf(message.video) ?? 'video/mp4' };

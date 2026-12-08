@@ -227,12 +227,70 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     expect(await reminders.counts()).toEqual({ coi: 1, policies: 2 });
   });
 
+  it('never guesses the driver of a charge, matches #trucks, refuses future dates, and never charges twice after a hand change', async () => {
+    const make = async (driverName: string, occurredOn: string, truckNumber?: string) => (await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, occurredOn, description: 'Damage', driverName, truckNumber }).expect(201)).body;
+    await make('Sam Jones', '2026-11-01'); await make('Sam Lee', '2026-11-02');
+    const kai = await make('Kai Lund', '2026-11-03', '#112');
+    const rows = [{ row: 2, driver: 'Sam', amount: '100', date: '11/10/26' }, { row: 3, driver: 'Kai Lund', truck: '112', amount: '50', date: '11/10/26' }, { row: 4, driver: 'Sam Jones', amount: '70', date: '1/5/2099' }];
+    const check = (await agents.manager.post('/api/claims/import/charges/check').set(headers).send({ rows }).expect(200)).body;
+    expect(check.rows[0].problems).toEqual(['No claim names the driver exactly “Sam”. Claims name “Sam Jones”, “Sam Lee”: write the name as it is on the claim, or correct the claim.']);
+    expect(check.rows[1].claimId).toBe(kai.id);
+    expect(check.rows[2].problems).toEqual(['The date is in the future.']);
+    // The driver named exactly, but on another truck or before the claim happened: the row says which.
+    const off = (await agents.manager.post('/api/claims/import/charges/check').set(headers).send({ rows: [{ row: 5, driver: 'Kai Lund', truck: '7', amount: '50', date: '11/10/26' },
+      { row: 6, driver: 'Kai Lund', truck: '112', amount: '50', date: '10/01/26' }] }).expect(200)).body;
+    expect(off.rows[0].problems).toEqual(['Kai Lund’s claims are for another truck, not 7. Check the truck on this row or on the claim.']);
+    expect(off.rows[1].problems).toEqual(['Kai Lund’s claims happened after 2026-10-01. Check the date on this row or on the claim.']);
+    expect((await agents.manager.post('/api/claims/import/charges/add').set(headers).send({ rows, source: 'charges.csv' }).expect(201)).body.added).toBe(1);
+    // Set back to undecided by hand: the same sheet added again is "already added", not a second charge.
+    const [now] = await db.query(`SELECT version FROM claims WHERE id = $1`, [kai.id]);
+    await agents.manager.post(`/api/claims/${kai.id}/charge`).set(headers).send({ version: now.version, decision: 'UNDECIDED' }).expect(200);
+    const again = (await agents.manager.post('/api/claims/import/charges/check').set(headers).send({ rows, source: 'charges.csv' }).expect(200)).body;
+    expect(again.rows[1]).toMatchObject({ claimId: null, already: expect.stringMatching(/^C-/) });
+  });
+
+  it('decides whose charge it is over every claim, and takes a full name typed as the claim has it', async () => {
+    const make = async (driverName: string, occurredOn: string) => (await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, occurredOn, description: 'Damage', driverName }).expect(201)).body;
+    const jones = await make('Sam Jones', '2026-11-01'); await make('Sam Lee', '2026-11-02'); const sam = await make('Sam', '2026-11-03');
+    // Only the same name: "Sam Jones" is Jones's claim, " sam " is the claim that says Sam (capitals and spaces aside), "Sam Le" none (only "Sam" is near).
+    const rows = [{ row: 2, driver: 'Sam Jones', amount: '100', date: '11/10/26' }, { row: 3, driver: ' sam ', amount: '40', date: '11/10/26' }, { row: 4, driver: 'Sam Le', amount: '30', date: '11/10/26' }];
+    const check = (await agents.manager.post('/api/claims/import/charges/check').set(headers).send({ rows }).expect(200)).body;
+    expect(check.rows[0]).toMatchObject({ claimId: jones.id, problems: [] });
+    expect(check.rows[1]).toMatchObject({ claimId: sam.id, problems: [] });
+    expect(check.rows[2]).toMatchObject({ claimId: null, problems: ['No claim names the driver exactly “Sam Le”. Claims name “Sam”: write the name as it is on the claim, or correct the claim.'] });
+    // Charged "Sam Jones" from a sheet; a row for "Sam" with the same amount and date is a different charge, not "already added".
+    await agents.manager.post('/api/claims/import/charges/add').set(headers).send({ rows: [rows[0]], source: 'october.csv' }).expect(201);
+    const next = (await agents.manager.post('/api/claims/import/charges/check').set(headers).send({ rows: [{ row: 2, driver: 'Sam', amount: '100', date: '11/10/26' }], source: 'november.csv' }).expect(200)).body;
+    expect(next.rows[0]).toMatchObject({ already: null, claimId: sam.id });
+  });
+
+  it('keeps what filing needed while a claim is filed', async () => {
+    const claim = (await agents.manager.post('/api/claims').set(headers).send({ kind: 'OWN_EQUIPMENT', mcId, occurredOn: '2026-11-20', description: 'Mirror cracked (fictional)' }).expect(201)).body;
+    const version = async () => (await db.query(`SELECT version FROM claims WHERE id = $1`, [claim.id]))[0].version as number;
+    for (const item of ['PHOTOS', 'REPAIR_QUOTE']) await agents.manager.post(`/api/claims/${claim.id}/evidence`).set(headers).send({ version: await version(), item, notNeeded: true }).expect(200);
+    await agents.manager.post(`/api/claims/${claim.id}/status`).set(headers).send({ version: await version(), status: 'FILED', insurerClaimNumber: 'HM-1', adjuster: 'Lee Park' }).expect(200);
+    // Clearing the adjuster, or needing an item again with nothing on file, would undo the filing.
+    await agents.manager.patch(`/api/claims/${claim.id}`).set(headers).send({ version: await version(), adjuster: '' }).expect(400);
+    expect((await agents.manager.post(`/api/claims/${claim.id}/evidence`).set(headers).send({ version: await version(), item: 'PHOTOS', notNeeded: false }).expect(409)).body.missing).toEqual(['PHOTOS']);
+    expect((await db.query(`SELECT adjuster, "evidenceNotNeeded" FROM claims WHERE id = $1`, [claim.id]))[0]).toEqual({ adjuster: 'Lee Park', evidenceNotNeeded: ['PHOTOS', 'REPAIR_QUOTE'] });
+    // A claim filed before this rule that already lacks an item can still be edited otherwise.
+    await db.query(`UPDATE claims SET "evidenceNotNeeded" = ARRAY['PHOTOS'] WHERE id = $1`, [claim.id]);
+    await agents.manager.patch(`/api/claims/${claim.id}`).set(headers).send({ version: await version(), location: 'Joliet IL' }).expect(200);
+  });
+
+  it('never matches a claim that names the driver with less than the sheet', async () => {
+    await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, occurredOn: '2026-11-01', description: 'Damage', driverName: 'Sam' }).expect(201);
+    const rows = [{ row: 2, driver: 'Sam Jones', amount: '100', date: '11/10/26' }];
+    const check = (await agents.manager.post('/api/claims/import/charges/check').set(headers).send({ rows }).expect(200)).body;
+    expect(check.rows[0]).toMatchObject({ claimId: null, problems: ['No claim names the driver exactly “Sam Jones”. Claims name “Sam”: write the name as it is on the claim, or correct the claim.'] });
+  });
+
   it('matches the driver charge list to claims, leaving fines out', async () => {
     const make = async (driverName: string, occurredOn: string) => (await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, occurredOn, description: 'Damage', driverName }).expect(201)).body;
     const early = await make('Sam Rivera', '2026-10-01'), late = await make('Sam Rivera', '2026-11-01'), jo = await make('Jo Kim', '2026-11-03');
     const rows = [
       { row: 2, driver: 'Sam Rivera', amount: '$500', date: '11/10/26', note: 'Cargo claim' },
-      { row: 3, driver: 'Sam', amount: '250', date: '10/15/26' },
+      { row: 3, driver: 'sam  rivera', amount: '250', date: '10/15/26' },
       { row: 4, driver: 'Jo Kim', amount: '100', note: 'Fine for wrong sign' },
       { row: 5, driver: 'Kai Lee', amount: '75' },
       { row: 6, driver: 'Jo Kim', amount: 'lots' },
