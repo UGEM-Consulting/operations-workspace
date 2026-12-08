@@ -117,8 +117,8 @@ export function McDocumentsView({ data, base }: { data: McDocumentsDetail; base:
         <CardBody className="space-y-3">
           {slot.current ? <div className="space-y-1 text-sm">
             <p>{details(slot.current)}</p>
-            <p className="text-[13px] text-muted-foreground">{slot.kind === 'MC_CERTIFICATE' || slot.kind === 'W9' ? <>{slot.current.pageCount} {slot.current.pageCount === 1 ? 'page' : 'pages'}</>
-              : <>Added <LocalTime iso={slot.current.createdAt} format="date" /></>}{slot.current.uploadedBy ? ` by ${slot.current.uploadedBy}` : ''}</p>
+            <p className="text-[13px] text-muted-foreground">Added <LocalTime iso={slot.current.createdAt} format="date" />{slot.current.uploadedBy ? ` by ${slot.current.uploadedBy}` : ''}
+              {(slot.kind === 'MC_CERTIFICATE' || slot.kind === 'W9') && <> · {slot.current.pageCount} {slot.current.pageCount === 1 ? 'page' : 'pages'}</>}</p>
           </div> : <p className="text-sm text-muted-foreground">Not on file yet.</p>}
           <div className="flex flex-wrap gap-2">
             {slot.current && <ViewDocumentButton variant="outline" documents={[{ url: fileUrl(slot.current.id), title: `${documentNames[slot.kind]} · ${data.mc.name}` }]}>View</ViewDocumentButton>}

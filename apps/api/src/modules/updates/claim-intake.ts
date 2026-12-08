@@ -234,13 +234,24 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
   const [report]: { id: string; status: string }[] = await em.query(`SELECT id, status FROM claim_reports WHERE number = $1 AND "chatId" = $2 AND NOT possible FOR UPDATE`, [reference, chat.id]);
   if (!report || report.status !== 'WAITING') return reply(`${reportNumber(reference)} isn’t open any more. Reply /claim to start a new report.`);
   const source = command && message.reply_to_message ? message.reply_to_message : command ? { ...message, text: command.rest, caption: undefined } : message;
+  // Replied to a message a possible claim holds (a keyword message): that possible claim joins this report, as Add to does, so
+  // the message never sits in two live reports; its open question closes as added here.
+  const [held]: { id: string }[] = repliedMessage(message) ? await em.query(`SELECT r.id FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId" WHERE r."chatId" = $1
+   AND m."telegramMessageId" = $2 AND r.possible AND r.status = 'WAITING' AND r.id <> $3 LIMIT 1 FOR UPDATE OF r`, [chat.id, message.reply_to_message!.message_id ?? 0, report.id]) : [];
+  const closed: BotWork[] = [];
+  if (held) {
+   const questions: { id: string }[] = await em.query(`UPDATE claim_questions SET answer = 'ADD', "answeredBy" = $2, "answeredAt" = now(), held = NULL, "addedTo" = $3 WHERE "reportId" = $1 AND kind = 'KEYWORD' AND answer IS NULL RETURNING id`,
+    [held.id, senderName(message.from), report.id]);
+   await mergePossible(em, held.id, report.id);
+   closed.push(...questions.map(question => ({ kind: 'question' as const, questionId: question.id })));
+  }
   // /claim R-… replied to a message that's in another live report keeps it there (only their own words join this one).
-  if (!(command && repliedMessage(message) && await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id) !== null)) await addMessage(em, report.id, { ...source, chat: message.chat }, null, message.from?.id);
+  if (!(held && command) && !(command && repliedMessage(message) && await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id) !== null)) await addMessage(em, report.id, { ...source, chat: message.chat }, null, message.from?.id);
   // A replied message already in this report isn't added again (that would only move its version and who added it).
   if (!command && repliedMessage(message) && await onOtherReport(em, chat.id, message.reply_to_message!.message_id, report.id) === null
    && !(await em.query(`SELECT 1 FROM claim_report_messages WHERE "reportId" = $1 AND "telegramMessageId" = $2`, [report.id, message.reply_to_message!.message_id])).length) await addMessage(em, report.id, { ...message.reply_to_message!, chat: message.chat }, null, message.from?.id);
   if (command && message.reply_to_message) await addOwnPart(em, report.id, message, command.rest);
-  return { work: await added(em, settings, report.id, reference, message.message_id), alertReportId: null };
+  return { work: [...closed, ...await added(em, settings, report.id, reference, message.message_id)], alertReportId: null };
  }
  // /claim R-0031 with nothing to add: how to add to that report, so nobody starts a second one.
  if (command && reference !== null) {
@@ -404,20 +415,25 @@ export async function claimTap(em: Q, tap: CallbackQuery): Promise<TapResult> {
  const targetId = question.choices[Number(asked[3])];
  const [target]: { id: string; number: number; status: string; chatId: string }[] = targetId ? await em.query(`SELECT id, number, status, "chatId" FROM claim_reports WHERE id = $1 FOR UPDATE`, [targetId]) : [];
  if (!target || target.status !== 'WAITING' || target.chatId !== question.chatId) return result(`${target ? reportNumber(target.number) : 'That report'} isn’t open any more.`, [again]);
- // The possible claim's messages and files join the report; the possible claim itself goes (nobody was told its number).
- await em.query(`DELETE FROM claim_report_photos p WHERE p."reportId" = $1 AND EXISTS(SELECT 1 FROM claim_report_photos t WHERE t."reportId" = $2 AND t."fileUniqueId" = p."fileUniqueId")`, [possible.id, target.id]);
- // A photo whose message the report already has moves onto that message first, so it isn't deleted with the possible claim.
- await em.query(`UPDATE claim_report_photos p SET "messageId" = t.id FROM claim_report_messages m, claim_report_messages t
-  WHERE p."reportId" = $1 AND m.id = p."messageId" AND t."reportId" = $2 AND t."telegramMessageId" = m."telegramMessageId"`, [possible.id, target.id]);
- await em.query(`UPDATE claim_report_messages m SET "reportId" = $2, via = 'BUTTON' WHERE m."reportId" = $1 AND NOT EXISTS(SELECT 1 FROM claim_report_messages t WHERE t."reportId" = $2 AND t."telegramMessageId" = m."telegramMessageId")`, [possible.id, target.id]);
- await em.query(`UPDATE claim_report_photos SET "reportId" = $2 WHERE "reportId" = $1`, [possible.id, target.id]);
- // The report still keeps at most 5 videos: ones past that are noted, as when sent to it.
- await em.query(`UPDATE claim_report_photos SET "notKept" = 'TOO_MANY' WHERE id IN (SELECT id FROM claim_report_photos WHERE "reportId" = $1 AND "contentType" LIKE 'video/%' AND "notKept" IS NULL
-  ORDER BY "keptAt" IS NULL, "createdAt" OFFSET ${MAX_REPORT_VIDEOS})`, [target.id]);
+ await mergePossible(em, possible.id, target.id);
  await close('ADD', target.id);
- await em.query(`DELETE FROM claim_reports WHERE id = $1`, [possible.id]);
  await em.query(`UPDATE claim_reports SET "lastMessageAt" = now(), version = version + 1 WHERE id = $1`, [target.id]);
  return result(null, [again, { kind: 'report', reportId: target.id, editOnly: true }]);
+}
+
+/** A possible claim's messages and files join a report, and the possible claim goes (nobody was told its number): one message, one live report. */
+async function mergePossible(em: Q, possibleId: string, targetId: string) {
+ // The possible claim's messages and files join the report; the possible claim itself goes (nobody was told its number).
+ await em.query(`DELETE FROM claim_report_photos p WHERE p."reportId" = $1 AND EXISTS(SELECT 1 FROM claim_report_photos t WHERE t."reportId" = $2 AND t."fileUniqueId" = p."fileUniqueId")`, [possibleId, targetId]);
+ // A photo whose message the report already has moves onto that message first, so it isn't deleted with the possible claim.
+ await em.query(`UPDATE claim_report_photos p SET "messageId" = t.id FROM claim_report_messages m, claim_report_messages t
+  WHERE p."reportId" = $1 AND m.id = p."messageId" AND t."reportId" = $2 AND t."telegramMessageId" = m."telegramMessageId"`, [possibleId, targetId]);
+ await em.query(`UPDATE claim_report_messages m SET "reportId" = $2, via = 'BUTTON' WHERE m."reportId" = $1 AND NOT EXISTS(SELECT 1 FROM claim_report_messages t WHERE t."reportId" = $2 AND t."telegramMessageId" = m."telegramMessageId")`, [possibleId, targetId]);
+ await em.query(`UPDATE claim_report_photos SET "reportId" = $2 WHERE "reportId" = $1`, [possibleId, targetId]);
+ // The report still keeps at most 5 videos: ones past that are noted, as when sent to it.
+ await em.query(`UPDATE claim_report_photos SET "notKept" = 'TOO_MANY' WHERE id IN (SELECT id FROM claim_report_photos WHERE "reportId" = $1 AND "contentType" LIKE 'video/%' AND "notKept" IS NULL
+  ORDER BY "keptAt" IS NULL, "createdAt" OFFSET ${MAX_REPORT_VIDEOS})`, [targetId]);
+ await em.query(`DELETE FROM claim_reports WHERE id = $1`, [possibleId]);
 }
 
 /** A PDF sent as a document; other kinds of file are dropped like any other message. */

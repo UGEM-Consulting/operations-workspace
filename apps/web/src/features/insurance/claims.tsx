@@ -120,14 +120,14 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
   const initial = { ...start, ...claim };
   const [kind, setKind] = useState<ClaimKind>(initial.kind ?? 'CARGO'), [mcId, setMcId] = useState(initial.mcId ?? '');
   const [policyId, setPolicyId] = useState(initial.policyId ?? ''), [policyCleared, setPolicyCleared] = useState<'mc' | 'kind' | null>(null);
-  // The policies offered: the MC's, of a kind that fits the claim; the one already on the claim always stays.
-  const fits = (nextKind: string, nextMc: string) => policiesForClaim(options.policies, nextKind, nextMc, claim?.policyId);
+  // The policies offered: the MC’s, of a kind that fits the claim.
+  // The claim's own policy counts as fitting only while the MC and kind are still the claim's; otherwise it's checked like any other.
+  const ownPolicy = (nextKind: string, nextMc: string) => claim && nextKind === claim.kind && nextMc === (claim.mcId ?? '') ? claim.policyId : undefined;
+  const fits = (nextKind: string, nextMc: string) => policiesForClaim(options.policies, nextKind, nextMc, ownPolicy(nextKind, nextMc));
   // A policy chosen here that no longer fits the MC or the kind is cleared, and the form says why.
   function choose(nextKind: ClaimKind, nextMc: string, why: 'mc' | 'kind') {
     setKind(nextKind); setMcId(nextMc);
-    // The claim's own policy counts as fitting only while the MC and kind are still the claim's; otherwise it's checked like any other.
-    const keep = claim && nextKind === claim.kind && nextMc === (claim.mcId ?? '') ? claim.policyId : undefined;
-    if (policyId && !policiesForClaim(options.policies, nextKind, nextMc, keep).some(item => item.id === policyId)) { setPolicyId(''); setPolicyCleared(why); }
+    if (policyId && !fits(nextKind, nextMc).some(item => item.id === policyId)) { setPolicyId(''); setPolicyCleared(why); }
   }
   // MC is required for a new claim, and for one that has an MC (an imported claim may have none yet).
   const mcRequired = !claim || !!claim.mcId;

@@ -154,8 +154,11 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  }
  private async number(id: string) { const [row] = await this.db.query(`SELECT number FROM claim_reports WHERE id = $1`, [id]); return row.number as number; }
 
- /** A report photo, fetched from Telegram when the manager opens it. */
- async photo(user: User, reportId: string, photoId: string): Promise<FileResult> {
+ /**
+  * A report photo, fetched from Telegram when the manager opens it. A preview (the From Telegram tiles) counts against its own limit,
+  * so a page of photos nobody opened yet never uses up the fetches for opening one.
+  */
+ async photo(user: User, reportId: string, photoId: string, preview = false): Promise<FileResult> {
   requireClaims(user);
   const [photo] = await this.db.query(`SELECT "fileId", "contentType", "keptAt" FROM claim_report_photos WHERE id = $1 AND "reportId" = $2 AND "contentType" NOT LIKE 'video/%'`, [photoId, reportId]) as { fileId: string; contentType: string; keptAt: Date | null }[];
   if (!photo) throw new NotFoundException();
@@ -168,10 +171,12 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
     const kept = await this.storage.get(reportPhotoKey({ id: photoId })).catch(() => null);
     if (kept) return { body: kept, type: 'image/jpeg', filename: 'photo.jpg' };
    }
-   await onboardingLimit(this.db, `claim-report-photo:${user.id}`, 120, 900);
+   await onboardingLimit(this.db, preview ? `claim-report-preview:${user.id}` : `claim-report-photo:${user.id}`, preview ? 1000 : 120, 900);
    const { body } = await this.download(photo.fileId);
+   // Kept again over a copy that couldn't be read; one that can't be stored isn't marked kept, so the next view doesn't try storage first.
    await this.storage.put(reportPhotoKey({ id: photoId }), body, 'image/jpeg', { replaceUnrecorded: true })
-    .then(() => this.db.query(`UPDATE claim_report_photos SET "keptAt" = now() WHERE id = $1`, [photoId])).catch(() => undefined);
+    .then(() => this.db.query(`UPDATE claim_report_photos SET "keptAt" = now() WHERE id = $1`, [photoId]),
+     () => this.db.query(`UPDATE claim_report_photos SET "keptAt" = NULL WHERE id = $1`, [photoId])).catch(() => undefined);
    return { body, type: 'image/jpeg', filename: 'photo.jpg' };
   }
   await onboardingLimit(this.db, `claim-report-photo:${user.id}`, 120, 900);
@@ -470,11 +475,13 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   requireClaims(user);
   const purpose = dto.purpose ?? null;
   if (dto.enabled && !purpose) throw new BadRequestException('Say whether this group is for one driver or something else.');
-  // Picked from Safety (section 57): an approved or cleared driver; their name, and their truck when none is given, come from Safety.
+  // Picked from Safety (section 57): an approved or cleared driver, or the one already linked; their name, and their truck when none is given, come from Safety.
   if (purpose === 'DRIVER' && dto.driverId) {
    const [picked]: { name: string; truck: string | null }[] = await this.db.query(`SELECT d."firstName" || ' ' || d."lastName" AS name,
     (SELECT COALESCE(t.unit, a.truck) FROM driver_assignments a LEFT JOIN driver_trucks t ON t.id = a."unitId" WHERE a."driverId" = d.id AND a."endedAt" IS NULL LIMIT 1) AS truck
-    FROM drivers d WHERE d.id = $1 AND d.status IN ('APPROVED','CLEARED')`, [dto.driverId]);
+    FROM drivers d WHERE d.id = $1 AND (d.status IN ('APPROVED','CLEARED')
+     -- The group's own driver stays linked whatever their status now (linked everywhere, or left since), so the group can still be saved.
+     OR d.id = (SELECT "driverId" FROM claim_chats WHERE id = $2))`, [dto.driverId, id]);
    if (!picked) throw new BadRequestException('Choose an approved or cleared driver from Safety.');
    dto.driverName = picked.name.slice(0, 120);
    if (!dto.truckNumber && picked.truck) dto.truckNumber = picked.truck.slice(0, 40);

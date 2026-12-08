@@ -485,6 +485,24 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect(sent.at(-1)!.replyTo).toBe(messageId - 1);
   });
 
+  it('moves a possible claim into R-… when #R-… or /claim R-… is replied to its message, so one photo never sits in two reports', async () => {
+    await helperOn({ askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { text: '/claim pallets wet at delivery (fictional)' }); await read();
+    const [open] = await db.query(`SELECT id, number FROM claim_reports`);
+    const label = `R-${String(open.number).padStart(4, '0')}`;
+    const keyword = post(driverGroup, { photo: photo('mv1'), caption: 'Rear bumper damage after backing (fictional)' }, riley); await read();
+    expect(Number((await db.query(`SELECT count(*) FROM claim_reports WHERE possible`))[0].count)).toBe(1);
+    post(driverGroup, { text: `#${label}`, reply_to_message: { ...keyword, chat: driverGroup } }); await read();
+    expect(Number((await db.query(`SELECT count(*) FROM claim_reports WHERE possible`))[0].count)).toBe(0);
+    expect(await db.query(`SELECT "reportId" FROM claim_report_photos`)).toEqual([{ reportId: open.id }]);
+    expect((await db.query(`SELECT answer, "addedTo" FROM claim_questions WHERE kind = 'KEYWORD'`))[0]).toEqual({ answer: 'ADD', addedTo: open.id });
+    // The question in the group closes as added; tapping it changes nothing.
+    const [question] = await db.query(`SELECT id, "botMessageId" FROM claim_questions WHERE kind = 'KEYWORD'`);
+    tap(`q:${question.id}:n`, Number(question.botMessageId), driverGroup, riley); await read();
+    expect(Number((await db.query(`SELECT count(*) FROM claim_reports`))[0].count)).toBe(1);
+  });
+
   it('asks about a keyword message once, and New claim, Add to and Not a claim each do what they say', async () => {
     await helperOn({ askKind: false, askFollowUp: false, showStatus: false });
     added(driverGroup);
@@ -1026,6 +1044,12 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Telegram no longer knows the file: the kept copy still answers.
     await db.query(`UPDATE claim_report_photos SET "fileId" = 'gone-for-good'`);
     expect((await agent.get(`/api/claim-reports/${report.id}/photos/${shot.id}`).set(headers).expect(200)).headers['content-type']).toBe('image/jpeg');
+    // First previews of photos nobody opened have their own limit: 125 Telegram fetches through the preview route pass.
+    for (let n = 0; n < 125; n++) {
+      await db.query(`UPDATE claim_report_photos SET "keptAt" = NULL`);
+      await db.query(`UPDATE claim_report_photos SET "fileId" = $1`, [photo('pv1')[0].file_id]);
+      await agent.get(`/api/claim-reports/${report.id}/photos/${shot.id}/preview`).set(headers).expect(200);
+    }
     // Kept previews don't use up the Telegram fetches: 130 reads pass the 120 limit.
     for (let n = 0; n < 130; n++) await agent.get(`/api/claim-reports/${report.id}/photos/${shot.id}`).set(headers).expect(200);
   });
@@ -1045,6 +1069,12 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await agent.patch(`/api/claim-reports/groups/${chat.id}`).set(headers).send({ version: now.version, enabled: true, purpose: 'DRIVER', driverId: lead.id }).expect(400);
     await agent.patch(`/api/claim-reports/groups/${chat.id}`).set(headers).send({ version: now.version, enabled: true, purpose: 'DRIVER', driverName: 'Kai Lund', driverId: null }).expect(200);
     expect((await db.query(`SELECT "driverName", "driverId" FROM claim_chats`))[0]).toEqual({ driverName: 'Kai Lund', driverId: null });
+    // A group whose linked driver is no longer approved or cleared (left, or linked everywhere) still saves.
+    const [lead2] = await db.query(`SELECT id FROM drivers WHERE status = 'LEAD'`);
+    const [[v0]] = await db.query(`UPDATE claim_chats SET "driverId" = $1, "driverName" = 'Sam Lead', version = version + 1 RETURNING version`, [lead2.id]);
+    const saved = (await agent.patch(`/api/claim-reports/groups/${chat.id}`).set(headers).send({ version: v0.version, enabled: false, purpose: 'DRIVER', driverId: lead2.id }).expect(200)).body;
+    expect((await db.query(`SELECT "driverId", enabled FROM claim_chats`))[0]).toEqual({ driverId: lead2.id, enabled: false });
+    await db.query(`UPDATE claim_chats SET "driverId" = NULL, "driverName" = 'Kai Lund', version = $1`, [saved.version]);
     // Typing the same name again after picking still unlinks; % and _ are searched as letters.
     const [again] = await db.query(`SELECT version FROM claim_chats`);
     const linked = (await agent.patch(`/api/claim-reports/groups/${chat.id}`).set(headers).send({ version: again.version, enabled: true, purpose: 'DRIVER', driverId: driver.id }).expect(200)).body;

@@ -107,6 +107,7 @@ class ClaimReportsController {
  @Patch('settings') settings(@Req() req: AuthRequest, @Body() dto: ClaimSettingsDto) { return this.reports.updateSettings(req.currentUser, dto); }
  @Get(':id/start') start(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.reports.start(req.currentUser, id); }
  @Get(':id/photos/:photoId') @FileResponse() async photo(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('photoId', ParseUUIDPipe) photoId: string) { return send(await this.reports.photo(req.currentUser, id, photoId)); }
+ @Get(':id/photos/:photoId/preview') @FileResponse() async preview(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('photoId', ParseUUIDPipe) photoId: string) { return send(await this.reports.photo(req.currentUser, id, photoId, true)); }
  // Section 54: a link that plays or downloads a report's video (fetched from Telegram the first time), and the file itself for local storage.
  @Post(':id/videos/:videoId/link') @HttpCode(200) videoLink(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('videoId', ParseUUIDPipe) videoId: string) { return this.reports.videoLink(req.currentUser, id, videoId, false); }
  @Post(':id/videos/:videoId/download-link') @HttpCode(200) videoDownloadLink(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('videoId', ParseUUIDPipe) videoId: string) { return this.reports.videoLink(req.currentUser, id, videoId, true); }

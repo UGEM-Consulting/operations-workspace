@@ -10,7 +10,7 @@ const FILE_ROUTES = [`applicant/photos/${PHOTO}`, `applicant/documents/${ID}/(fi
   `view/dispatch/members/${ID}/documents/${ID}/signed`, `view/dispatch/members/${ID}/paper-scans/${ID}/file`, `view/safety/drivers/${ID}/documents/${ID}/file`,
   `view/safety/drivers/${ID}/consents/${ID}/signed`, `view/safety/units/${ID}/files/${ID}/file`,
   // Section 50: company documents (each open or download recorded), the carrier packet, policy declarations and claim files.
-  `company-documents/${ID}/(file|download)`, `company-documents/mcs/${ID}/packet`, `insurance/policies/${ID}/file`, `claims/${ID}/files/${ID}`, `claim-reports/${ID}/photos/${ID}`,
+  `company-documents/${ID}/(file|download)`, `company-documents/mcs/${ID}/packet`, `insurance/policies/${ID}/file`, `claims/${ID}/files/${ID}`, `claim-reports/${ID}/photos/${ID}`, `claim-reports/${ID}/photos/${ID}/preview`,
   // Section 54: a report's video, served by the API only with local storage (development); hosted, a video plays from a storage link.
   `claim-reports/${ID}/videos/${ID}/file`];
 /** Files that may be videos (section 54): only these pass through with a video type. */
