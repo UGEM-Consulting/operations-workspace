@@ -14,14 +14,14 @@ import { readApi } from '@/features/onboarding/types';
 import { Notifications, notificationView } from './types';
 /** A notice's icon: a check when IT did what was asked, a warning when it couldn't (a seat request IT couldn't do). */
 export function NoticeIcon({warning}:{warning?:boolean}){
- return warning?<span className="grid size-8 shrink-0 place-items-center rounded-full bg-warning-background text-warning"><CircleAlert aria-hidden="true" className="size-4"/><span className="sr-only">Couldn’t be done</span></span>
+ return warning?<span className="grid size-8 shrink-0 place-items-center rounded-full bg-warning-background text-warning"><CircleAlert aria-hidden="true" className="size-4"/></span>
   :<span className="grid size-8 shrink-0 place-items-center rounded-full bg-success-background text-success"><CircleCheck aria-hidden="true" className="size-4"/></span>;
 }
 /** The dashboard shows every unread update and the latest few read ones, so the cards under it stay near the top and nothing
  * waiting to be read is hidden; Show all opens the rest in place. */
 const SHOWN=5;
 // Which rows show is decided when the updates load (the dashboard, Refresh), so marking one as read never hides it.
-const firstShown=(items:Notifications['items'])=>new Set(items.filter((item,index)=>!item.readAt||index<SHOWN).map(item=>item.id));
+const firstShown=(items:Notifications['items'])=>new Set([...items.filter(item=>!item.readAt),...items.filter(item=>item.readAt).slice(0,SHOWN)].map(item=>item.id));
 /** The manager's IT completion updates on the dashboard; the bell's "See all" lands here. */
 export function ManagerNotifications({initial}:{initial:Notifications}){
  const toast=useToast();

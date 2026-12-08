@@ -8,7 +8,7 @@ import { DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { setupCompleteMessage, staffAlertMessage, type StaffAlertKind } from './notification-messages';
-import { alertTargets, queueGroupAlert } from './groups';
+import { alertTargets, queueGroupAlert, seatRequestOpen } from './groups';
 import { TelegramClient, TelegramError } from './telegram.client';
 import { ApplicantUpdateSettings, NotificationDelivery, type NotificationKind, StaffTelegramLink, StaffTelegramLinkToken, type UpdateChannel } from './updates.entity';
 import { DELIVERY_RETRY, UpdatesService } from './updates.service';
@@ -180,6 +180,8 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
       FROM insurance_reminders r WHERE r.id = $1`, [delivery.referenceId]) : [];
     // Renewed, archived or given a new date since it was queued: no longer due.
     if (delivery.kind === 'INSURANCE_EXPIRING' && !reminded?.current) return 'NO_LONGER_DUE';
+    // A seat request decided, cancelled (leaving cancels them) or done since it was queued: nobody needs the alert now.
+    if ((delivery.kind === 'LB_SEAT_WAITING' || delivery.kind === 'LB_SEAT_ASKED') && !await seatRequestOpen(this.db, delivery.kind, delivery.referenceId)) return 'NO_LONGER_DUE';
     const link = await this.db.getRepository(StaffTelegramLink).findOneBy({ userId: user.id });
     if (!link) return 'NOT_CONNECTED';
     const [asked]: { memberId: string }[] = delivery.kind === 'LB_SEAT_ASKED' ? await this.db.query(`SELECT "memberId" FROM load_board_seat_requests WHERE id = $1`, [delivery.referenceId]) : [];

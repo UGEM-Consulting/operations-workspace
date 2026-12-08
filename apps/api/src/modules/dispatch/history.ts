@@ -31,8 +31,15 @@ type Q = Pick<EntityManager, 'query'>;
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 /** A load board account as History names it: its name and provider, since a DAT and a Truckstop account may share a name. */
 const PROVIDERS: Record<string, string> = { DAT: 'DAT', TRUCKSTOP: 'Truckstop' };
-/** A provider this doesn't know (none recorded, or a new one) adds nothing rather than a wrong name. */
-const board = (name: string | null, provider: string | null) => name ? (provider && PROVIDERS[provider] ? `${name} (${PROVIDERS[provider]})` : name) : null;
+/**
+ * An account with its provider, unless its name already says it (Lakeside DAT stays Lakeside DAT). A provider this doesn't
+ * know (none recorded, or a new one) adds nothing rather than a wrong name.
+ */
+const board = (name: string | null, provider: string | null) => {
+ if (!name) return null;
+ const label = provider ? PROVIDERS[provider] : undefined;
+ return label && !name.toLowerCase().split(/[^a-z0-9]+/).includes(label.toLowerCase()) ? `${name} (${label})` : name;
+};
 /** A seat request's outcome with what it asked: a seat on an account, a seat moved from one to another, or a seat ended. */
 function seatAsk(title: string, row: Row) {
  const to = board(row.requestTo, row.requestToProvider), from = board(row.requestFrom, row.requestFromProvider);
@@ -107,7 +114,7 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
    LEFT JOIN dispatch_members x ON x.id::text = e.metadata->>'to' AND e.event IN ('ACCOUNT_MOVED','ACCOUNTS_HANDED_OVER')
    LEFT JOIN member_company_accounts ca ON ca.id::text = e.metadata->>'accountId' LEFT JOIN mcs cm ON cm.id = ca."mcId"
    LEFT JOIN member_load_board_seats ls ON ls.id::text = e.metadata->>'seatId' LEFT JOIN load_board_accounts la ON la.id = ls."accountId"
-   LEFT JOIN load_board_seat_requests sr ON sr.id::text = e.metadata->>'requestId' LEFT JOIN member_load_board_seats rs ON rs.id = sr."seatId"
+   LEFT JOIN load_board_seat_requests sr ON sr.id::text = e.metadata->>'requestId' AND e.event IN ('SEAT_REQUESTED','SEAT_REQUEST_SENT','SEAT_REQUEST_DECLINED','SEAT_REQUEST_CANCELLED','SEAT_REQUEST_CANT') LEFT JOIN member_load_board_seats rs ON rs.id = sr."seatId"
    LEFT JOIN load_board_accounts fa ON fa.id = rs."accountId" LEFT JOIN load_board_accounts ta ON ta.id = sr."accountId"
    WHERE e."memberId" = $1 ORDER BY e."createdAt"`),
   // Who they helped, as a support or updater (kept after a promotion).
