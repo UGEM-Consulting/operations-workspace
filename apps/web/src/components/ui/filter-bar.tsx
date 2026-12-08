@@ -19,7 +19,7 @@ export interface SortOption { value: string; label: string }
 export function FilterBar({ path, filters, statuses, statusKey = 'status', searchLabel, sortOptions, defaults, wideSearch, suggest, phoneSelect = false, children }: {
   path: string; filters: Record<string, string>; statuses: (TabItem & { key: string })[]; statusKey?: string; searchLabel: string;
   sortOptions?: SortOption[]; defaults: Record<string, string>;
-  /** Every search box sizes to its hint, 288 to 360px (section 58); 'widest' makes it at least 352px (Safety Drivers, section 59). */
+  /** Every search box sizes to its hint, 288 to 360px (section 58); 'widest' makes it at least 352px (Safety Drivers, section 59); 360px is every box's maximum. */
   wideSearch?: 'widest';
   /** Below 640px the tabs become one Show select with each count, so none is hidden off the side (sections 57 to 59). */
   phoneSelect?: boolean;
@@ -38,7 +38,7 @@ export function FilterBar({ path, filters, statuses, statusKey = 'status', searc
   // Clear undoes the search and the sort only: the tab and any other filters stay, each with its own way to remove it.
   const cleared = { search: '', ...('sort' in defaults ? { sort: defaults.sort } : {}), ...('direction' in defaults ? { direction: defaults.direction } : {}) };
   // The box is as wide as its hint, in characters of its own font (ch), so the hint never ends in … (section 58): at least 288px,
-  // or 352px for wideSearch 'widest', and at most 360px (Drivers' hint needs it). wideSearch is a minimum, never a cap.
+  // or 352px for wideSearch 'widest', and at most 360px for every box (Drivers' hint needs it; a longer hint is cut short).
   const hintWidth = { '--search-width': `clamp(${wideSearch === 'widest' ? '22rem' : '18rem'}, calc(${(searchLabel.length * 0.93).toFixed(1)}ch + 3rem), 22.5rem)` } as React.CSSProperties;
   const sortValue = `${filters.sort}:${filters.direction}`;
   // Clear undoes a search or a sort. The tab is where you are, not a filter: it stays, and a tab alone never shows Clear.

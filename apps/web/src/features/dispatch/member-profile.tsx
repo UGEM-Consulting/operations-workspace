@@ -1,6 +1,5 @@
 'use client';
 import Link from 'next/link';
-import { cn } from '@/lib/utils';
 import { phoneLabel } from '@/lib/phone';
 import { MemberPhotosCard } from './member-photos';
 import { PromoteDialog } from './promote';
@@ -261,8 +260,9 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
           ...(wasName ? [`Was ${wasName}`] : []),
           ...(support ? [] : [member.leadOf ? `Team lead of ${member.leadOf.name}` : addedLeft ? lastWorked(member) : member.jobTitle?.name ?? 'Dispatcher']),
           notice ? <>Last day <LastDay day={notice.lastDay} /></> : leave ? <>Away {shortDay(leave.firstDay)} to <Day day={leave.backOn} /></> : rehired ? rehiredMeta(member)[0] : existing ? (startKnown ? <>Started <LocalTime iso={member.joinedAt} format="date" /></> : 'Start date not recorded')
-            // Approved until IT finishes setting them up: they haven't started yet (the review of section 58).
-            : <>{member.status === 'ONBOARDING' ? 'Approved' : 'Started'} <LocalTime iso={member.joinedAt} format="date" /></>]}
+            // Someone who came through onboarding has no recorded start date, only their approval (the review of section 58):
+            // Started is only for people added by hand, whose start date a manager recorded.
+            : <>Approved <LocalTime iso={member.joinedAt} format="date" /></>]}
         action={open ? <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
           <Button className="max-sm:flex-1" variant={main.outline ? 'outline' : 'default'} disabled={catchUp.busy && mainKey === 'link'} onClick={main.onClick}><main.icon aria-hidden="true" className="size-4" />{/* A phone shows the short label, so the button and More actions fit on one line. */}{main.short ? <><span className="sm:hidden">{main.short}</span><span className="max-sm:hidden">{main.label}</span></> : main.label}</Button>
           {more.length > 0 && <DropdownMenu label="More actions" triggerIcon={Ellipsis} align="end" items={more} />}
@@ -285,11 +285,12 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
     {member.status === 'LEFT' && (removal && removalOpen ? <Alert tone="warning" title={`IT is removing access: ${removal.done} of ${removal.total} done`}>
       <p>{emailNow ? `Company email ${emailNow}. ` : ''}The record and its history are kept; it can’t be moved or edited.</p></Alert>
       : existing?.addedAsLeft && !removal ? <AddedAsLeftAlert member={member} /> : <Alert tone="info" title="This dispatcher has left"><p>{removal?.completedAt ? <>IT removed their access <LocalTime iso={removal.completedAt} format="date" />. </> : null}The record and its history are kept. It can’t be moved or edited.</p></Alert>)}
-    {/* One column below 1280px with Now and Accounts first, then the tabs, then the rest of the right column; from 1280px the
-        first and last sit on the right (DispatcherProfileOrderScreen, DispatcherProfileOrderPhoneScreen, section 58). They come
-        first in the page too, so keyboard and screen readers meet them in the order they are shown. */}
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:grid-rows-[auto_1fr] xl:items-start">
-      {railTop && <div className="min-w-0 space-y-6 xl:col-start-2 xl:row-start-1">
+    {/* One column below 1280px: Now and Accounts first, then the tabs, then the rest of the right column. From 1280px the whole
+        right column stays on screen beside the tabs (DispatcherProfileOrderScreen, DispatcherProfileOrderPhoneScreen, section 58).
+        The column comes first in the page, so keyboard and screen readers reach Now and Accounts before the tabs at every width. */}
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
+      <div className="min-w-0 max-xl:contents xl:sticky xl:top-20 xl:col-start-2 xl:row-start-1 xl:space-y-6">
+      {railTop && <div className="min-w-0 space-y-6">
         {open && <LeaveItCard member={member} leave={leave} restore={member.restore ?? null} />}
         {itOpen && <Alert tone="info" title={`IT setup: ${itOpen.done} of ${itOpen.total} done`}><p>{askedFor(itOpen.items)}, asked <LocalTime iso={itOpen.createdAt} format="date" />{itOpen.requestedBy ? ` by ${itOpen.requestedBy}` : ''}.</p></Alert>}
         {open && existing && (noMc || !startKnown) && <Card><CardHeader title="Still to fill in" />
@@ -317,7 +318,58 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
         {/* One Accounts card for everyone (section 47); an older API sends no accountsCard and the cards below show instead. */}
         {card && (existing ? <ExistingAccountsCard member={member} open={open} admin={admin} lines={card} editing={leftDialog === 'record'} onEditing={value => setLeftDialog(value ? 'record' : null)} /> : <AccountsCard member={member} data={card} />)}
       </div>}
-      <div className="min-w-0 xl:col-start-1 xl:row-span-2 xl:row-start-1">
+      <div className="min-w-0 space-y-6 max-xl:order-1">
+        {!support && !!member.supports?.length && <Card>
+          <CardHeader title="Supports and updaters" description="Who assists this dispatcher." />
+          <ul className="mt-3 divide-y divide-border border-t border-border">{member.supports.map(row => <li key={row.id} className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
+            <span className="min-w-0"><Link href={`/dispatch/dispatchers/${row.id}`} className="block text-sm font-medium text-primary underline-offset-4 hover:underline">{row.name}</Link><span className="text-[13px] text-muted-foreground">{supportName(row)}{row.onLeaveUntil ? <> · On leave until <Day day={row.onLeaveUntil} /></> : null}</span></span>
+            {row.sinceKnown !== false && <span className="shrink-0 text-[13px] text-muted-foreground">since <LocalTime iso={row.since} format="date" /></span>}</li>)}</ul>
+        </Card>}
+        {removal?.scheduled && <Card>
+          <CardHeader title="IT access" actions={<Badge label="Scheduled" tone="info" />} />
+          <CardBody className="text-sm"><DescriptionList layout="rows" items={[
+            { label: 'Company email', value: <>Working until <LastDay day={removal.dueOn} /></> }, { label: 'RingCentral', value: <>Working until <LastDay day={removal.dueOn} /></> },
+            { label: 'Email afterwards', value: removal.emailHandedOver ? `Kept for ${removal.handedOverTo ?? 'the person staying'}` : removal.emailAction ? emailAfterText(removal.emailAction, removal.emailAfter === 'FORWARD', removal.forwardTo) : removal.emailAfter === 'FORWARD' ? `Forward to ${removal.forwardTo ?? 'the manager'}, 30 days` : 'Suspend only' },
+            { label: 'Remove', value: <>End of <LastDay day={removal.dueOn} /></> }]} /></CardBody></Card>}
+        {notice && <Card><CardHeader title="On the last day" /><CardBody><p className="text-[13px] leading-5 text-muted-foreground">Once everyone is reassigned, the workspace marks {member.firstName} as left. A team lead sign-in ends then too. The workspace never messages the person leaving.</p></CardBody></Card>}
+        {removal && !removal.scheduled && <Card>
+          <CardHeader title="IT access" />
+          <CardBody className="space-y-4 text-sm">
+            <Progress label="Removal" value={removal.done} max={removal.total} />
+            <DescriptionList layout="rows" items={[
+              { label: 'Company email', value: emailNow ? emailNow[0].toUpperCase() + emailNow.slice(1) : removal.completedAt ? 'Removed' : 'Being removed' },
+              { label: 'RingCentral', value: removal.numberHandedOver ? `Kept for ${removal.handedOverTo ?? 'the person staying'}` : removal.tasks.find(task => task.key === 'RINGCENTRAL')?.status === 'COMPLETED' ? (removal.emailAction ? 'User disabled' : 'Removed') : 'Being removed' },
+              { label: removal.completedAt ? 'Removed' : 'Remove by', value: <LocalTime iso={removal.completedAt ?? `${removal.dueOn}T12:00:00Z`} format="date" /> }]} />
+          </CardBody>
+        </Card>}
+        {removalOpen && !removal?.scheduled && <Card><CardHeader title="When it’s done" /><CardBody><p className="text-[13px] leading-5 text-muted-foreground">You get a notification here when IT finishes. The workspace never messages the person who left.</p></CardBody></Card>}
+        {/* A support added by hand keeps the accounts a manager recorded beside anything IT set up for them. */}
+        {!card && existing && (!accounts || support) && <ExistingAccountsCard member={member} open={open} admin={admin} editing={leftDialog === 'record'} onEditing={value => setLeftDialog(value ? 'record' : null)} />}
+        {addedLeft && !removal && <Card><CardHeader title="IT access" /><CardBody><p className="text-[13px] leading-5 text-muted-foreground">{itNotAsked(canAskItToClose(member))}</p></CardBody></Card>}
+        {/* Accounts at other companies (section 33): an administrator adds and changes them here. */}
+        {member.companyAccounts && <CompanyAccountsCard memberId={member.id} accounts={member.companyAccounts} mcs={mcs} canChange={admin} canAsk={!gone} closingIds={(member.accountRequests ?? []).flatMap(item => item.kind === 'CLOSE' && item.accountId ? [item.accountId] : [])} />}
+        {member.accountRequests?.some(item => item.kind === 'MOVE') && <Alert tone="info" title={`IT is setting up their accounts at ${member.accountRequests.find(item => item.kind === 'MOVE')?.toMc ?? 'their new MC'}`}><p>Their record keeps the current accounts until IT finishes. You get a notice then.</p></Alert>}
+        {!card && (!existing || accounts) && <Card>
+          <CardHeader title={support ? 'Onboarding' : 'IT setup'} />
+          <CardBody className="space-y-3 text-sm">
+            {support ? (itOpen ? <><p>IT is setting up {askedFor(itOpen.items, true)}.</p>{progress}</>
+              : accounts ? <p>From IT setup{accounts.completedAt ? <>, finished <LocalTime iso={accounts.completedAt} format="date" /></> : ''}. IT removes these when {member.firstName} leaves.</p>
+              : <p className="text-muted-foreground">Most supports work with their dispatcher’s accounts.{itSetup && open ? ' If they need their own, use More actions › Ask IT to set up.' : ''}</p>)
+              : !accounts ? <p className="text-muted-foreground">No IT setup request for this dispatcher.</p>
+              : accounts.cancelledAt ? <p>Cancelled <LocalTime iso={accounts.cancelledAt} format="date" />: they left before setup finished.</p>
+              : accounts.completedAt ? <p>Setup complete <LocalTime iso={accounts.completedAt} format="date" />.</p>
+              : <><p>{restoring ? 'IT is restoring their access, since their leaving was undone.' : member.status === 'ONBOARDING' ? 'In progress. The dispatcher becomes Active when IT finishes.' : 'In progress.'}</p>{progress}</>}
+            {accounts && (extension || signIns.dat || signIns.truckstop || member.signIn) && <DescriptionList layout="rows" stacked items={[...(extension ? [{ label: 'Extension', value: extension, mono: true }] : []),
+              ...(signIns.dat ? [{ label: 'DAT sign-in', value: <SignIn email={signIns.dat} others={member.sharedSignIns?.dat} /> }] : []), ...(signIns.truckstop ? [{ label: 'Truckstop sign-in', value: <SignIn email={signIns.truckstop} others={member.sharedSignIns?.truckstop} /> }] : []), ...signInItems(member)]} />}
+            {member.canOpenApplication && member.applicationId && <Link href={`/onboarding/applications/${member.applicationId}`} className="inline-block text-primary underline-offset-4 hover:underline">Open onboarding record</Link>}
+          </CardBody>
+        </Card>}
+        <p className="text-xs leading-5 text-muted-foreground">Dispatch managers, GMs and administrators see this record. {member.signIn?.status === 'ACTIVE'
+          ? `As a team lead, ${member.firstName} signs in to see their team only, never this record.`
+          : 'Dispatchers don’t have accounts and never see the workspace.'}</p>
+      </div>
+      </div>
+      <div className="min-w-0 xl:col-start-1 xl:row-start-1">
         <Tabs label="Dispatcher sections" defaultValue="overview" items={[{ key: 'overview', label: 'Overview' }, { key: 'files', label: 'Photos and documents', shortLabel: 'Files', count: (member.photo ? 1 : 0) + (member.idPhoto ? 1 : 0) + (member.documents?.length ?? 0) }, { key: 'history', label: 'History' }]}
           panels={{
             overview: <div className="space-y-6">
@@ -413,56 +465,6 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
                   .sort((a, b) => b.at.localeCompare(a.at))} /></CardBody></Card>}
             </div>,
           }} />
-      </div>
-      <div className={cn('min-w-0 space-y-6 xl:sticky xl:top-20 xl:col-start-2', railTop ? 'xl:row-start-2' : 'xl:row-start-1')}>
-        {!support && !!member.supports?.length && <Card>
-          <CardHeader title="Supports and updaters" description="Who assists this dispatcher." />
-          <ul className="mt-3 divide-y divide-border border-t border-border">{member.supports.map(row => <li key={row.id} className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
-            <span className="min-w-0"><Link href={`/dispatch/dispatchers/${row.id}`} className="block text-sm font-medium text-primary underline-offset-4 hover:underline">{row.name}</Link><span className="text-[13px] text-muted-foreground">{supportName(row)}{row.onLeaveUntil ? <> · On leave until <Day day={row.onLeaveUntil} /></> : null}</span></span>
-            {row.sinceKnown !== false && <span className="shrink-0 text-[13px] text-muted-foreground">since <LocalTime iso={row.since} format="date" /></span>}</li>)}</ul>
-        </Card>}
-        {removal?.scheduled && <Card>
-          <CardHeader title="IT access" actions={<Badge label="Scheduled" tone="info" />} />
-          <CardBody className="text-sm"><DescriptionList layout="rows" items={[
-            { label: 'Company email', value: <>Working until <LastDay day={removal.dueOn} /></> }, { label: 'RingCentral', value: <>Working until <LastDay day={removal.dueOn} /></> },
-            { label: 'Email afterwards', value: removal.emailHandedOver ? `Kept for ${removal.handedOverTo ?? 'the person staying'}` : removal.emailAction ? emailAfterText(removal.emailAction, removal.emailAfter === 'FORWARD', removal.forwardTo) : removal.emailAfter === 'FORWARD' ? `Forward to ${removal.forwardTo ?? 'the manager'}, 30 days` : 'Suspend only' },
-            { label: 'Remove', value: <>End of <LastDay day={removal.dueOn} /></> }]} /></CardBody></Card>}
-        {notice && <Card><CardHeader title="On the last day" /><CardBody><p className="text-[13px] leading-5 text-muted-foreground">Once everyone is reassigned, the workspace marks {member.firstName} as left. A team lead sign-in ends then too. The workspace never messages the person leaving.</p></CardBody></Card>}
-        {removal && !removal.scheduled && <Card>
-          <CardHeader title="IT access" />
-          <CardBody className="space-y-4 text-sm">
-            <Progress label="Removal" value={removal.done} max={removal.total} />
-            <DescriptionList layout="rows" items={[
-              { label: 'Company email', value: emailNow ? emailNow[0].toUpperCase() + emailNow.slice(1) : removal.completedAt ? 'Removed' : 'Being removed' },
-              { label: 'RingCentral', value: removal.numberHandedOver ? `Kept for ${removal.handedOverTo ?? 'the person staying'}` : removal.tasks.find(task => task.key === 'RINGCENTRAL')?.status === 'COMPLETED' ? (removal.emailAction ? 'User disabled' : 'Removed') : 'Being removed' },
-              { label: removal.completedAt ? 'Removed' : 'Remove by', value: <LocalTime iso={removal.completedAt ?? `${removal.dueOn}T12:00:00Z`} format="date" /> }]} />
-          </CardBody>
-        </Card>}
-        {removalOpen && !removal?.scheduled && <Card><CardHeader title="When it’s done" /><CardBody><p className="text-[13px] leading-5 text-muted-foreground">You get a notification here when IT finishes. The workspace never messages the person who left.</p></CardBody></Card>}
-        {/* A support added by hand keeps the accounts a manager recorded beside anything IT set up for them. */}
-        {!card && existing && (!accounts || support) && <ExistingAccountsCard member={member} open={open} admin={admin} editing={leftDialog === 'record'} onEditing={value => setLeftDialog(value ? 'record' : null)} />}
-        {addedLeft && !removal && <Card><CardHeader title="IT access" /><CardBody><p className="text-[13px] leading-5 text-muted-foreground">{itNotAsked(canAskItToClose(member))}</p></CardBody></Card>}
-        {/* Accounts at other companies (section 33): an administrator adds and changes them here. */}
-        {member.companyAccounts && <CompanyAccountsCard memberId={member.id} accounts={member.companyAccounts} mcs={mcs} canChange={admin} canAsk={!gone} closingIds={(member.accountRequests ?? []).flatMap(item => item.kind === 'CLOSE' && item.accountId ? [item.accountId] : [])} />}
-        {member.accountRequests?.some(item => item.kind === 'MOVE') && <Alert tone="info" title={`IT is setting up their accounts at ${member.accountRequests.find(item => item.kind === 'MOVE')?.toMc ?? 'their new MC'}`}><p>Their record keeps the current accounts until IT finishes. You get a notice then.</p></Alert>}
-        {!card && (!existing || accounts) && <Card>
-          <CardHeader title={support ? 'Onboarding' : 'IT setup'} />
-          <CardBody className="space-y-3 text-sm">
-            {support ? (itOpen ? <><p>IT is setting up {askedFor(itOpen.items, true)}.</p>{progress}</>
-              : accounts ? <p>From IT setup{accounts.completedAt ? <>, finished <LocalTime iso={accounts.completedAt} format="date" /></> : ''}. IT removes these when {member.firstName} leaves.</p>
-              : <p className="text-muted-foreground">Most supports work with their dispatcher’s accounts.{itSetup && open ? ' If they need their own, use More actions › Ask IT to set up.' : ''}</p>)
-              : !accounts ? <p className="text-muted-foreground">No IT setup request for this dispatcher.</p>
-              : accounts.cancelledAt ? <p>Cancelled <LocalTime iso={accounts.cancelledAt} format="date" />: they left before setup finished.</p>
-              : accounts.completedAt ? <p>Setup complete <LocalTime iso={accounts.completedAt} format="date" />.</p>
-              : <><p>{restoring ? 'IT is restoring their access, since their leaving was undone.' : member.status === 'ONBOARDING' ? 'In progress. The dispatcher becomes Active when IT finishes.' : 'In progress.'}</p>{progress}</>}
-            {accounts && (extension || signIns.dat || signIns.truckstop || member.signIn) && <DescriptionList layout="rows" stacked items={[...(extension ? [{ label: 'Extension', value: extension, mono: true }] : []),
-              ...(signIns.dat ? [{ label: 'DAT sign-in', value: <SignIn email={signIns.dat} others={member.sharedSignIns?.dat} /> }] : []), ...(signIns.truckstop ? [{ label: 'Truckstop sign-in', value: <SignIn email={signIns.truckstop} others={member.sharedSignIns?.truckstop} /> }] : []), ...signInItems(member)]} />}
-            {member.canOpenApplication && member.applicationId && <Link href={`/onboarding/applications/${member.applicationId}`} className="inline-block text-primary underline-offset-4 hover:underline">Open onboarding record</Link>}
-          </CardBody>
-        </Card>}
-        <p className="text-xs leading-5 text-muted-foreground">Dispatch managers, GMs and administrators see this record. {member.signIn?.status === 'ACTIVE'
-          ? `As a team lead, ${member.firstName} signs in to see their team only, never this record.`
-          : 'Dispatchers don’t have accounts and never see the workspace.'}</p>
       </div>
     </div>
     {bringing === 'undo' && <UndoLeavingDialog member={member} onClose={() => setBringing(null)} />}

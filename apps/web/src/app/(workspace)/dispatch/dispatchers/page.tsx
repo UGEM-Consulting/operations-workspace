@@ -94,7 +94,7 @@ export default async function DispatchersPage({ searchParams }: { searchParams: 
   const teamText = (member: Row) => member.team ?? (underMc(member.mc) ? 'Independent' : '');
   // Phones: where they work and how many drivers, or who a support helps (DispatchersPhoneShowScreen).
   // On a phone the name's line leaves out who a support helps, so every tab's next line says it (the review of section 58).
-  const helps = (member: Row) => member.wholeTeam ? [`for the whole ${member.wholeTeam} team`] : [`for ${assists(member)}`];
+  const helps = (member: Row) => member.wholeTeam ? [`for everyone on ${member.wholeTeam}`] : [`for ${assists(member)}`];
   const phoneWhere = (member: Row) => (member.position === 'SUPPORT' ? (member.wholeTeam ? helps(member) : [...helps(member), teamText(member)]) : [member.mc, teamText(member), driversText(member)]).filter(Boolean).join(' · ');
   const name: Column<Row> = { key: 'name', label: 'Name', primary: true, sort: sortBy('name'), cell: member => <NameCell row={member}
     phoneTags={(glance || exceptional(member)) && <>{statusBadge(member)}{glance && statusFlags(member)}</>}>
