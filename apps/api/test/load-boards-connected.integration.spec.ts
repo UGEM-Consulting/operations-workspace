@@ -173,8 +173,11 @@ integration('Load boards connected (disposable PostgreSQL)', () => {
     const away = await profile(riley);
     await agents.manager.post(`/api/dispatch/members/${riley}/leave`).set(headers).send({ version: away.version, leftAt: usDay('latest'), reason: 'Moving away.' }).expect(201);
     expect((await db.query(`SELECT status FROM load_board_seat_requests WHERE id = $1`, [waiting.id]))[0].status).toBe('CANCELLED');
-    // Each request leaving cancelled has its History entry.
-    expect((await profile(riley)).timeline.entries.map((entry: Row) => entry.title)).toEqual(expect.arrayContaining(['Seat request cancelled when they left: a seat on Other DAT (DAT)', 'Seat request cancelled when they left: a seat on Lakeside DAT (DAT)']));
+    // Each request leaving cancelled has its History entry, listed below Left (newest first) though written with it.
+    const leftTitles: string[] = (await profile(riley)).timeline.entries.map((entry: Row) => entry.title);
+    expect(leftTitles.indexOf('Left')).toBeGreaterThanOrEqual(0);
+    expect(leftTitles.indexOf('Left')).toBeLessThan(leftTitles.findIndex(title => title.startsWith('Seat request cancelled when they left')));
+    expect(leftTitles).toEqual(expect.arrayContaining(['Seat request cancelled when they left: a seat on Other DAT (DAT)', 'Seat request cancelled when they left: a seat on Lakeside DAT (DAT)']));
     const gone = await profile(riley);
     await agents.manager.post(`/api/dispatch/members/${riley}/undo-leaving`).set(headers).send({ version: gone.version, reason: 'A mistake.' }).expect(201);
     expect((await seatsOf(riley)).map((row: Row) => [row.status, row.suspendedByLeaveId])).toEqual([['ACTIVE', null], ['ACTIVE', null]]);

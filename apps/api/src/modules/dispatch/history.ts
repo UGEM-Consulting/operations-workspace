@@ -30,7 +30,9 @@ const sortKey = (entry: HistoryEntry) => entry.dateOnly ? easternDayEnd(entry.at
 type Q = Pick<EntityManager, 'query'>;
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 /** A load board account as History names it: its name and provider, since a DAT and a Truckstop account may share a name. */
-const board = (name: string | null, provider: string | null) => name ? `${name} (${provider === 'TRUCKSTOP' ? 'Truckstop' : 'DAT'})` : null;
+const PROVIDERS: Record<string, string> = { DAT: 'DAT', TRUCKSTOP: 'Truckstop' };
+/** A provider this doesn't know (none recorded, or a new one) adds nothing rather than a wrong name. */
+const board = (name: string | null, provider: string | null) => name ? (provider && PROVIDERS[provider] ? `${name} (${PROVIDERS[provider]})` : name) : null;
 /** A seat request's outcome with what it asked: a seat on an account, a seat moved from one to another, or a seat ended. */
 function seatAsk(title: string, row: Row) {
  const to = board(row.requestTo, row.requestToProvider), from = board(row.requestFrom, row.requestFromProvider);
@@ -385,7 +387,9 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
    }
    case 'SEAT_REQUEST_SENT': add(id, at, 'ACCOUNTS', 'layers', seatAsk('Seat request sent to IT', row), row.by); break;
    case 'SEAT_REQUEST_DECLINED': add(id, at, 'ACCOUNTS', 'layers', seatAsk('Seat request declined', row), row.by); break;
-   case 'SEAT_REQUEST_CANCELLED': add(id, at, 'ACCOUNTS', 'layers', seatAsk(m.leaving ? 'Seat request cancelled when they left' : 'Seat request cancelled', row), row.by); break;
+   // Leaving cancels its seat requests in the MEMBER_LEFT transaction, so they share its time; a millisecond earlier keeps
+   // them below Left (newest first) instead of in whatever order the ids fall.
+   case 'SEAT_REQUEST_CANCELLED': add(id, m.leaving ? new Date(new Date(at).getTime() - 1) : at, 'ACCOUNTS', 'layers', seatAsk(m.leaving ? 'Seat request cancelled when they left' : 'Seat request cancelled', row), row.by); break;
    case 'SEAT_REQUEST_CANT': add(id, at, 'IT', 'layers', seatAsk('IT couldn’t do a seat request', row), row.by); break;
    case 'COMPANY_ACCOUNT_CHANGED': {
     // Closing is told by the account (and IT's request); this says what else changed.
