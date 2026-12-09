@@ -122,3 +122,39 @@ export function readAmount(typed: string): number | null {
   return /^\d+(\.\d+)?$|^\.\d+$/.test(value) ? Number(value) : NaN;
 }
 export const dollars = (value: number | null | undefined) => value === null || value === undefined ? '—' : `$${value.toLocaleString('en-US', { minimumFractionDigits: value % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+
+// Sections 60 and 61: Try a message, and Claude reading the messages the keywords flag.
+export type AiVerdict = 'CLAIM' | 'NOT' | 'UNSURE';
+export type AiKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT';
+export type AiSure = 'HIGH' | 'MEDIUM' | 'LOW';
+export type AiFallback = 'TIMEOUT' | 'ERROR' | 'REFUSED' | 'LIMIT' | 'LOST';
+/** What the groups answer says about Claude (section 61); an older API sends none and the card doesn't show. */
+export interface ClaudeState { on: boolean; connected: boolean; askOnlyClaims: boolean }
+/** POST claim-reports/keywords/try */
+export interface TryAnswer {
+  outcome: 'REPORT' | 'POSSIBLE' | 'NONE'; keyword: string | null; word: string | null;
+  claude: null | { fallback: string } | { verdict: AiVerdict; kind: AiKind | null; sure: AiSure; summary: string; language: string };
+}
+/** GET claude-settings (administrators only). */
+export interface ClaudeSettings { on: boolean; askOnlyClaims: boolean; monthlyLimit: number; version: number; used: number; fellBack: number; connected: boolean; model: string | null; costPerMessage: number | null }
+// Section 64: is Claude helping, and which keywords find real claims. Read only; an older API answers 404 and neither card shows.
+/** GET claude-settings/results?period= (administrators only): Claude's answers against what happened to each possible claim. */
+export interface ClaudeResults {
+  period: string;
+  matrix: { claimClaim: number; claimNot: number; notClaim: number; notNot: number; unsureClaim: number; unsureNot: number };
+  decided: number; agreed: number; missed: number; notAsked: number; waiting: number; keywordsDecided: number; asked: number; cost: number;
+  missedList: { id: string; text: string; sure: AiSure | null; claimId: string | null; claimNumber: number | null; claimKind: ClaimKind | null; reportNumber?: number | null; reportStatus?: string | null }[];
+}
+/** GET claim-reports/keyword-results: the last 90 days of possible claims, per keyword, in the keyword list's order. */
+export interface KeywordResults { days: number; items: { keyword: string; claims: number; nots: number; waiting: number; found: number; inList: boolean; mostlyNot: boolean }[] }
+/** The Period choices for Is Claude helping?: this month and the two before it by name (US Eastern, as the API counts), then the last 3 months. */
+export function claudePeriods(now = new Date()): { value: string; label: string }[] {
+  const [year, month] = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit' }).format(now).split('-').map(Number);
+  const months = [0, 1, 2].map(back => {
+    const date = new Date(Date.UTC(year, month - 1 - back, 15));
+    return { value: `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`, label: date.toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) };
+  });
+  return [...months, { value: 'last3', label: 'Last 3 months' }];
+}
+/** A period the API takes, or none (this month). */
+export const claudePeriod = (value: string | string[] | undefined) => typeof value === 'string' && /^(\d{4}-(0[1-9]|1[0-2])|last3)$/.test(value) ? value : undefined;

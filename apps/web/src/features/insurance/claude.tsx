@@ -1,0 +1,176 @@
+'use client';
+// Sections 60 and 61: keywords that find every ending, suggested words, Try a message, and Claude reading the messages the
+// keywords flag. What Claude answered only ever suggests: the keywords and the claims team still decide.
+import { useState, type ReactNode, type RefObject } from 'react';
+import { useRouter } from 'next/navigation';
+import { Alert, Notice } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card, CardBody, CardHeader } from '@/components/ui/card';
+import { Dialog } from '@/components/ui/dialog';
+import { Checkbox, Input, Textarea } from '@/components/ui/field';
+import { LocalTime } from '@/components/ui/local-time';
+import { PendingHint } from '@/components/ui/pending-hint';
+import { Badge } from '@/components/ui/status-badge';
+import { Switch } from '@/components/ui/switch';
+import { useToast } from '@/components/ui/toast';
+import { PageCrumb } from '@/components/shell-context';
+import { PageHeader } from '@/components/workspace-ui';
+import { errorMessage, mutate } from '@/lib/client-api';
+import { readable, withFallback, type ClaudeResults, type ClaudeSettings, type ClaudeState, type TryAnswer } from './types';
+import { ClaudeHelpingCards } from './claude-results';
+
+const KIND_WORDS: Record<string, string> = withFallback({ CARGO: 'Cargo', AUTO_LIABILITY: 'Accident', OWN_EQUIPMENT: 'Our truck' } as Record<string, string>, readable);
+const SURE_WORDS: Record<string, string> = withFallback({ HIGH: 'sure', MEDIUM: 'likely', LOW: 'not sure' } as Record<string, string>, key => readable(key).toLowerCase());
+/** Claude's answer in a few words: "a claim · Accident · sure", "unsure · Cargo", "not a claim". */
+export function claudeWords(verdict: string, kind?: string | null, sure?: string | null) {
+  if (verdict === 'NOT') return 'not a claim';
+  if (verdict === 'UNSURE') return ['unsure', kind && KIND_WORDS[kind]].filter(Boolean).join(' · ');
+  if (verdict === 'CLAIM') return ['a claim', kind && KIND_WORDS[kind], sure && SURE_WORDS[sure]].filter(Boolean).join(' · ');
+  return readable(verdict).toLowerCase();
+}
+/** A small pill for Claude's answer or what found a message; dashed when the keywords decided alone. */
+export function Chip({ children, dashed = false }: { children: ReactNode; dashed?: boolean }) {
+  return <span className={`inline-flex max-w-full items-center rounded-full px-2.5 py-0.5 text-xs leading-5 ${dashed ? 'border border-dashed border-border text-muted-foreground' : 'bg-muted text-foreground'}`}>{children}</span>;
+}
+
+/** What is sent to Anthropic, said the same on the claims manager's card and the administrator's page. */
+function WhatIsSent() {
+  return <div className="space-y-1.5 text-sm">
+    <p className="font-semibold">What is sent to Anthropic</p>
+    <ul className="list-disc space-y-1 pl-5">
+      <li>Only the text of messages the keywords flagged, with any caption.</li>
+      <li>Every number of 4 or more digits (phones, load and truck numbers, amounts) replaced with [number], words mixing letters and digits (plates, VINs, licence numbers) with [code], and emails with [email]. Dates, times and small numbers stay.</li>
+      <li>Never the sender, the group’s name, photos, PDFs, videos, or anything from the workspace’s records.</li>
+      <li>Names written in a message aren’t removed.</li>
+    </ul>
+  </div>;
+}
+
+/** Read only for the claims manager (ClaudeViewScreen): whether Claude is on and exactly what is sent. */
+export function ClaudeReadsCard({ claude }: { claude: ClaudeState }) {
+  return <Card><CardHeader title="Claude reads flagged messages" description={claude.on ? 'On · set by an administrator' : 'Off'} /><CardBody className="space-y-4">
+    <p className="text-sm">{claude.on ? 'Messages the keywords flag are also read by Claude, which suggests whether each is a claim.' : 'When it’s on, messages the keywords flag are also read by Claude, which suggests whether each is a claim.'} Only an administrator turns it on or off, in Admin › Settings.</p>
+    <WhatIsSent />
+    {claude.on && <p className="text-[13px] text-muted-foreground">{claude.askOnlyClaims ? 'In the group the bot asks “Is this a claim?” only when Claude thinks it’s one.' : 'In the group the bot asks “Is this a claim?” about every keyword message, whatever Claude thinks.'}</p>}
+  </CardBody></Card>;
+}
+
+const OUTCOMES: Record<TryAnswer['outcome'], [string, 'warning' | 'info' | 'neutral']> = withFallback({ POSSIBLE: ['Kept as a possible claim', 'warning'], REPORT: ['A report', 'info'], NONE: ['Not kept', 'neutral'] },
+  key => [readable(key), 'neutral']);
+/**
+ * Try a message (TryMessageScreen): checks a message against the keywords being edited (read from the form when it has them),
+ * saved or not, and asks Claude when it's on. Nothing is kept or sent to the group.
+ */
+export function TryMessageCard({ keywords, claude, keywordsOn }: { keywords: () => string[]; claude: boolean; keywordsOn?: () => boolean }) {
+  const [text, setText] = useState(''), [answer, setAnswer] = useState<(TryAnswer & { tried: string; off?: boolean }) | null>(null), [pending, setPending] = useState(false), [error, setError] = useState('');
+  async function tryIt() {
+    const message = text.trim();
+    if (!message || pending) return;
+    setPending(true); setError('');
+    const on = keywordsOn?.() ?? true;
+    try { setAnswer({ ...await mutate<TryAnswer>('claim-reports/keywords/try', 'POST', { text: message.slice(0, 4000), keywords: keywords(), keywordsOn: on }), tried: message, off: !on }); }
+    catch (failure) { setAnswer(null); setError(errorMessage(failure, 'The message couldn’t be checked. Try again.')); }
+    finally { setPending(false); }
+  }
+  const [label, tone] = answer ? OUTCOMES[answer.outcome] : ['', 'neutral' as const];
+  const why = !answer ? '' : answer.outcome === 'POSSIBLE' && answer.keyword ? `Finds ${answer.keyword}${answer.word && answer.word !== answer.keyword ? ` in “${answer.word}”` : ''}.`
+    : answer.outcome === 'REPORT' ? (/^\/claim/i.test(answer.tried) ? '/claim always starts a report.' : /#claim/i.test(answer.tried) ? '#claim always starts a report.' : 'It adds to a report.') : answer.off ? 'Look for keywords is off: the bot keeps only /claim, #claim and replies to it.' : 'No keyword.';
+  const judged = answer?.claude && 'verdict' in answer.claude ? answer.claude : null;
+  return <Card><CardHeader title="Try a message" description={claude ? 'Checks a message with the keywords and, when Claude is on, asks Claude too. Nothing is kept. Tries are sent to Anthropic like the bot’s messages and count toward the month’s limit.' : 'Checks a message against the keywords above, saved or not. Nothing is kept or sent.'} />
+    <CardBody className="space-y-3">
+      <Textarea label="Message" rows={3} maxLength={4000} value={text} onChange={event => setText(event.target.value)} placeholder="Попал в аварию на трассе" />
+      <Button type="button" variant="outline" disabled={pending || !text.trim()} onClick={() => void tryIt()}>{pending ? 'Trying…' : 'Try'}</Button>
+      <Notice message={error} error />
+      {answer && <div role="status" className="space-y-1.5">
+        <Badge label={label} tone={tone} />
+        <p className="text-[13px] text-muted-foreground">{why}</p>
+        {judged ? <><Chip>Claude: {claudeWords(judged.verdict, judged.kind, judged.sure)}</Chip>{judged.summary && <p className="text-sm italic text-muted-foreground">{judged.summary}</p>}</>
+          : answer.claude ? <Chip dashed>Claude couldn’t answer; keywords decided</Chip> : null}
+      </div>}
+    </CardBody></Card>;
+}
+
+/** Suggested keywords (SuggestWordsScreen); * finds every ending. */
+export const SUGGESTED_WORDS: { language: string; words: string[] }[] = [
+  { language: 'English', words: ['damage*', 'accident', 'crash*', 'dent*', 'wet', 'shortage', 'leak*', 'scratch*'] },
+  { language: 'Русский', words: ['авари*', 'дтп', 'повреж*', 'разбил*', 'помял*', 'царап*', 'мокр*', 'недостач*', 'протек*'] },
+  { language: 'Кыргызча', words: ['кырсык*', 'бузул*', 'сынды*', 'майрыл*', 'тырма*', 'нымда*', 'жетишпе*'] },
+];
+/** Adds the ticked languages' words to the keyword list being edited, each once; nothing is saved until Save settings. */
+export function SuggestedWordsDialog({ onAdd, onClose }: { onAdd: (words: string[]) => void; onClose: () => void }) {
+  const [ticked, setTicked] = useState(() => SUGGESTED_WORDS.map(() => true));
+  return <Dialog open onClose={onClose} size="lg" title="Add suggested words" protectChanges={false}
+    description="Common words for damage, accidents and shortages. They’re added to the keywords for you to check and change; nothing is saved until you save the settings."
+    actions={<Button type="button" disabled={!ticked.some(Boolean)} onClick={() => { onAdd(SUGGESTED_WORDS.filter((_, at) => ticked[at]).flatMap(group => group.words)); onClose(); }}>Add to keywords</Button>}>
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-3">{SUGGESTED_WORDS.map((group, at) => <div key={group.language} className="space-y-2">
+        <Checkbox label={group.language} checked={ticked[at]} onChange={event => setTicked(current => current.map((value, index) => index === at ? event.target.checked : value))} />
+        <ul className="flex flex-wrap gap-1.5" aria-label={`${group.language} words`}>{group.words.map(word => <li key={word} className="rounded-full border border-border px-2 py-0.5 font-mono text-xs">{word}</li>)}</ul>
+      </div>)}</div>
+      <Alert tone="info" title="Have someone who writes Kyrgyz check them"><p>Words already in the keywords aren’t added twice. Check that each word is how your drivers write, and try a few messages before saving.</p></Alert>
+    </div>
+  </Dialog>;
+}
+/** The keyword textarea's words, one per line. */
+export const keywordLines = (area: RefObject<HTMLTextAreaElement | null>) => (area.current?.value ?? '').split('\n').map(line => line.trim()).filter(Boolean);
+
+/** What Claude read (ClaudeReadScreen): exactly the masked text sent, and the answer. */
+export function WhatClaudeReadDialog({ report, onClose }: { report: { aiSentText?: string | null; aiVerdict?: string | null; aiKind?: string | null; aiSure?: string | null; aiSummary?: string | null; aiLanguage?: string | null; aiAt?: string | null; aiAskedAt?: string | null; aiFallback?: string | null; groupLine: string }; onClose: () => void }) {
+  const rows: [string, ReactNode][] = [
+    ['Answer', report.aiVerdict ? claudeWords(report.aiVerdict, report.aiKind, report.aiSure).replace(/^./, letter => letter.toUpperCase()) : report.aiFallback ? 'None: keywords decided' : 'Not answered yet'],
+    ...(report.aiSummary ? [['In English', report.aiSummary] as [string, ReactNode]] : []),
+    ...(report.aiLanguage ? [['Language', report.aiLanguage] as [string, ReactNode]] : []),
+    // When the text was sent, whether Claude answered or not.
+    ['Asked', report.aiAskedAt ? <LocalTime iso={report.aiAskedAt} /> : report.aiAt ? <LocalTime iso={report.aiAt} /> : '—'],
+  ];
+  return <Dialog open onClose={onClose} title="What Claude read" description={report.groupLine} closeLabel="Close" protectChanges={false}>
+    <div className="space-y-4">
+      <pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-[13px] leading-6">{report.aiSentText}</pre>
+      <dl className="divide-y divide-border text-sm">{rows.map(([term, value]) => <div key={term} className="grid grid-cols-[8rem_1fr] gap-3 py-2"><dt className="text-muted-foreground">{term}</dt><dd>{value}</dd></div>)}</dl>
+      <p className="text-[13px] text-muted-foreground">This is exactly what was sent: the message’s text with numbers masked. Nothing else about the message, the group or the driver went to Anthropic.</p>
+    </div>
+  </Dialog>;
+}
+
+/** Admin › Settings › Claude (ClaudeSettingsScreen, ClaudeNotConnectedScreen; section 64's ClaudeHelpingScreen above them): only administrators change it. */
+export function ClaudeSettingsView({ settings, keywords, keywordsOn = true, helping = null, periods = [] }: {
+  settings: ClaudeSettings; keywords: string[] | null; keywordsOn?: boolean; helping?: ClaudeResults | null; periods?: { value: string; label: string }[];
+}) {
+  const router = useRouter(), toast = useToast();
+  const [on, setOn] = useState(settings.on), [askOnly, setAskOnly] = useState(settings.askOnlyClaims), [limit, setLimit] = useState(String(settings.monthlyLimit));
+  const [pending, setPending] = useState(false), [error, setError] = useState('');
+  const limitNumber = Number(limit), limitValid = /^\d+$/.test(limit.trim()) && limitNumber <= 100_000;
+  const changed = on !== settings.on || askOnly !== settings.askOnlyClaims || limitNumber !== settings.monthlyLimit;
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (pending) return;
+    if (!limitValid) { setError('Write a whole number from 0 to 100,000.'); return; }
+    setPending(true); setError('');
+    try { await mutate('claude-settings', 'PATCH', { version: settings.version, on, askOnlyClaims: askOnly, monthlyLimit: limitNumber }); toast({ title: 'Claude settings saved' }); router.refresh(); }
+    catch (failure) { setError(errorMessage(failure, 'Unable to save the settings.')); }
+    finally { setPending(false); }
+  }
+  // The price per message comes from the API (one value); an older API sends none and no cost is shown.
+  const perMessage = settings.costPerMessage;
+  const cost = perMessage === null ? null : (settings.used * perMessage).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return <div className="space-y-6">
+    <PageCrumb label="Claude" />
+    <PageHeader title="Claude" description="What Claude reads for the claims bot. Only administrators change this." />
+    {helping && <ClaudeHelpingCards results={helping} periods={periods} />}
+    <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+      <Card><CardHeader title="Claude reads flagged messages" description={settings.connected ? `Connected · ${settings.model ?? 'Claude'} by Anthropic` : 'Not connected'} />
+        <CardBody><form onSubmit={save} className="space-y-5">
+          {!settings.connected && <Alert tone="info" title="Not connected"><p>An administrator adds the Claude API key to the server’s settings. Until then, keywords alone decide, as now.</p></Alert>}
+          <Switch id="claude-on" label="Ask Claude about messages the keywords flag" checked={on} disabled={!settings.connected && !on} onCheckedChange={setOn} />
+          <WhatIsSent />
+          <Switch id="claude-ask-only" label="Ask “Is this a claim?” in the group only when Claude thinks it’s one" checked={askOnly} onCheckedChange={setAskOnly} />
+          <Input label="Most messages a month" type="number" inputMode="numeric" min={0} max={100000} step={1} required value={limit} onChange={event => setLimit(event.target.value)}
+            hint={`After that, keywords alone decide until the 1st.${perMessage === null ? '' : ` About $${perMessage} a message.`}`} />
+          <p className="text-[13px] text-muted-foreground">This month: {settings.used.toLocaleString('en-US')} {settings.used === 1 ? 'message' : 'messages'} read{cost && <> · about {cost}</>} · {settings.fellBack.toLocaleString('en-US')} {settings.fellBack === 1 ? 'time' : 'times'} Claude couldn’t be reached (keywords decided)</p>
+          <Notice message={error} error /><PendingHint pending={pending} />
+          <Button type="submit" disabled={pending || !changed}>{pending ? 'Saving…' : 'Save'}</Button>
+        </form></CardBody></Card>
+      {keywords && <TryMessageCard keywords={() => keywords} claude={settings.on} keywordsOn={() => keywordsOn} />}
+    </div>
+  </div>;
+}

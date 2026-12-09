@@ -3,7 +3,8 @@ import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { Roles, STAFF } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
 import type { FileResult } from '../documents/documents.service';
-import { CLAIMS_ROLES } from '../users/user.entity';
+import { CLAIMS_ROLES, Role } from '../users/user.entity';
+import { ClaudeSettingsDto, ClaudeSettingsService, KeywordTryDto, ResultsQuery } from './claude-settings';
 import { ClaimsService } from './claims';
 import { ClaimsImportService } from './claims-import';
 import { CompanyDocsService } from './company-docs';
@@ -97,10 +98,15 @@ class ReportsQuery { @IsOptional() @IsIn(['WAITING', 'POSSIBLE', 'DONE']) tab?: 
 @Controller('claim-reports')
 @Roles(...CLAIMS_ROLES)
 class ClaimReportsController {
- constructor(private readonly reports: ClaimReportsService) {}
+ constructor(private readonly reports: ClaimReportsService, private readonly claude: ClaudeSettingsService) {}
  @Get() list(@Req() req: AuthRequest, @Query() query: ReportsQuery) { return this.reports.list(req.currentUser, query.tab ?? 'WAITING'); }
  @Post('refresh') @HttpCode(200) refresh(@Req() req: AuthRequest) { return this.reports.refresh(req.currentUser); }
- @Get('groups') groups(@Req() req: AuthRequest) { return this.reports.chats(req.currentUser); }
+ // Section 61: whether Claude reads flagged messages, read only for the claims roles.
+ @Get('groups') async groups(@Req() req: AuthRequest) { return { ...await this.reports.chats(req.currentUser), claude: await this.claude.status() }; }
+ // Section 60: what the bot would do with a message, with the words as they are in the form.
+ // Section 64: what each keyword found in the last 90 days.
+ @Get('keyword-results') keywordResults(@Req() req: AuthRequest) { return this.claude.keywordResults(req.currentUser); }
+ @Post('keywords/try') @HttpCode(200) tryMessage(@Req() req: AuthRequest, @Body() dto: KeywordTryDto) { return this.claude.tryMessage(req.currentUser, dto); }
  // Section 57: Safety's drivers for a driver's group.
  @Get('drivers') drivers(@Req() req: AuthRequest, @Query() query: DriverSearchQuery) { return this.reports.driverOptions(req.currentUser, query.q ?? ''); }
  @Patch('groups/:id') group(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimChatDto) { return this.reports.updateChat(req.currentUser, id, dto); }
@@ -116,9 +122,24 @@ class ClaimReportsController {
  @Post(':id/add') @HttpCode(200) add(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AddToClaimDto) { return this.reports.addToClaim(req.currentUser, id, dto); }
  // Section 53: the kind the group tapped, changed by the claims manager; and Pin again for a group's how-to.
  @Patch(':id/kind') kind(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReportKindDto) { return this.reports.setKind(req.currentUser, id, dto); }
+ // Section 65: Continue it, Not the same, and (after continuing) Not the same group?
+ @Post('groups/:id/continue') @HttpCode(200) continueGroup(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VersionDto) { return this.reports.continueGroup(req.currentUser, id, dto.version); }
+ @Post('groups/:id/not-same') @HttpCode(200) notSame(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VersionDto) { return this.reports.notSameGroup(req.currentUser, id, dto.version); }
+ @Post('groups/:id/separate') @HttpCode(200) separate(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VersionDto) { return this.reports.separate(req.currentUser, id, dto.version); }
  @Post('groups/:id/pin') @HttpCode(200) pin(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.reports.pinAgain(req.currentUser, id); }
 }
 
-@Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController], providers: [CompanyDocsService, PoliciesService, ClaimsService, ClaimsImportService, ClaimReportsService, InsuranceRemindersService],
+/** Section 61: Admin › Settings › Claude. Only administrators (the user's decision, 2026-12-08); the service checks again. */
+@Controller('claude-settings')
+@Roles(Role.SYSTEM_ADMIN)
+class ClaudeSettingsController {
+ constructor(private readonly claude: ClaudeSettingsService) {}
+ @Get() get(@Req() req: AuthRequest) { return this.claude.get(req.currentUser); }
+ // Section 64: is Claude helping?
+ @Get('results') results(@Req() req: AuthRequest, @Query() query: ResultsQuery) { return this.claude.results(req.currentUser, query.period); }
+ @Patch() update(@Req() req: AuthRequest, @Body() dto: ClaudeSettingsDto) { return this.claude.update(req.currentUser, dto); }
+}
+
+@Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController, ClaudeSettingsController], providers: [ClaudeSettingsService, CompanyDocsService, PoliciesService, ClaimsService, ClaimsImportService, ClaimReportsService, InsuranceRemindersService],
  exports: [ClaimsService, ClaimReportsService, InsuranceRemindersService] })
 export class InsuranceModule {}

@@ -1,4 +1,6 @@
 import type { EntityManager } from 'typeorm';
+import { claudeState, reserveClaude } from './claude';
+import { keywordMatch, maskText } from './keywords';
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, type CallbackQuery, type TelegramMessage, type TelegramVideo } from './telegram.client';
 import { CLAIMS_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
 
@@ -34,7 +36,9 @@ export type BotWork =
  | { kind: 'react'; messageId: number; fallback: string; noReportMessage?: boolean }
  | { kind: 'report'; reportId: string; replyTo?: number; editOnly?: boolean }
  | { kind: 'question'; questionId: string }
- | { kind: 'pin'; chatId: string; again?: boolean };
+ | { kind: 'pin'; chatId: string; again?: boolean }
+ // Section 61: a possible claim whose masked text waits for Claude; the keyword question (or none) follows Claude's answer.
+ | { kind: 'claude'; reportId: string };
 /** What the poller does next: work in the group, and report ids that need the manager's alert. */
 export interface IntakeResult { work: BotWork[]; alertReportId: string | null }
 /** A keyword question and a kind question wait this long for a tap; held photos are forgotten then. */
@@ -73,13 +77,9 @@ export function readDriverGroup(title: string | null | undefined, pattern: strin
  const mcName = found[3]?.trim();
  return { truckNumber: truckNumber.slice(0, 40), driverName: driverName.trim().slice(0, 120), ...(mcName ? { mcName: mcName.slice(0, 120) } : {}) };
 }
-/** Whole words, any capitals: "damage" matches "Damage" but not "undamaged". */
+/** Whole words, any capitals: "damage" matches "Damage" but not "undamaged"; "авари*" matches every ending (section 60, keywords.ts). */
 export function keywordIn(text: string, keywords: string[]): string | null {
- for (const keyword of keywords) {
-  const words = keyword.trim().toLowerCase();
-  if (words && new RegExp(`(^|[^\\p{L}\\p{N}])${words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}($|[^\\p{L}\\p{N}])`, 'iu').test(text)) return keyword;
- }
- return null;
+ return keywordMatch(text, keywords)?.keyword ?? null;
 }
 /** /claim (or /claim@bot) at the very start, with an optional report number written in full (R-0031 or #R-0031, as the bot's replies give it: "R12" may be a truck) and the rest of the text. */
 /** /claim@name counts only when the name is the workspace's bot: a /claim for another bot in the group is ignored. */
@@ -106,9 +106,44 @@ export async function rememberChat(q: Q, chat: TelegramMessage['chat'], left = f
   AND regexp_replace(lower(name), '[^a-z0-9]', '', 'g') = regexp_replace(lower($1::varchar), '[^a-z0-9]', '', 'g') LIMIT 2`, [driver.mcName]) : [];
  const [created]: Chat[] = await q.query(`INSERT INTO claim_chats ("chatId", title, enabled, purpose, "driverName", "truckNumber", "autoEnabled", "leftAt", "mcId")
   VALUES ($1, $2, $3, $4, $5, $6, $3, CASE WHEN $7::boolean THEN now() ELSE NULL END, $8::uuid)
-  ON CONFLICT ("chatId") DO UPDATE SET title = COALESCE(EXCLUDED.title, claim_chats.title) RETURNING id, enabled, purpose, "driverName", "truckNumber", "mcId", "lastQuestionAt", "pinMessageId", "pinFailedAt"`,
+  ON CONFLICT ("chatId") DO UPDATE SET title = COALESCE(EXCLUDED.title, claim_chats.title) RETURNING id, enabled, purpose, "driverName", "truckNumber", "mcId", "lastQuestionAt", "pinMessageId", "pinFailedAt", (xmax = 0) AS inserted`,
   [chatId, title, !!driver, driver ? 'DRIVER' : null, driver?.driverName ?? null, driver?.truckNumber ?? null, left, mcs.length === 1 ? mcs[0].id : null]);
- return { ...created, created: true };
+ const { inserted, ...row } = created as Chat & { inserted: boolean };
+ // Section 65: the same group coming back under a new id is only marked as looking like the one the bot left; the claims manager decides.
+ if (inserted && !left && title) await suggestEarlier(q, row.id, title);
+ return { ...row, created: true };
+}
+/** A title compared ignoring capitals and spaces. */
+const SAME_TITLE = (column: string) => `lower(regexp_replace(btrim(${column}), '\\s+', ' ', 'g'))`;
+/**
+ * Section 65 (approved 2026-12-09; after review the claims manager confirms, the user's decision that day, since anyone can name a
+ * group like a left one): a group the bot doesn't know is marked as looking like the one group the bot left in the last 90 days
+ * with the same name (ignoring capitals and spaces), when no group the bot is in has that name and nothing continues it yet. It
+ * starts as a new group; nothing moves until Continue it (continueEarlier). No match, or more than one, and nothing is suggested.
+ */
+async function suggestEarlier(q: Q, newId: string, title: string) {
+ const earlier: { id: string }[] = await q.query(`SELECT o.id FROM claim_chats o WHERE o.id <> $1 AND o."leftAt" IS NOT NULL AND o."leftAt" > now() - interval '90 days'
+  AND ${SAME_TITLE('o.title')} = ${SAME_TITLE('$2::varchar')} AND NOT EXISTS(SELECT 1 FROM claim_chats c WHERE c."continuesFromId" = o.id)
+  -- Not the old record of a group Telegram upgraded (turned off, its reports moved to the new id): nothing to continue there.
+  AND (o.enabled OR EXISTS(SELECT 1 FROM claim_reports r WHERE r."chatId" = o.id))
+  AND NOT EXISTS(SELECT 1 FROM claim_chats c WHERE c.id <> $1 AND c."leftAt" IS NULL AND ${SAME_TITLE('c.title')} = ${SAME_TITLE('$2::varchar')}) LIMIT 2`, [newId, title]);
+ if (earlier.length === 1) await q.query(`UPDATE claim_chats SET "looksLikeId" = $2 WHERE id = $1`, [newId, earlier[0].id]);
+}
+/**
+ * Continue it: the new group takes over the earlier one's driver, truck, MC, Safety link and whether it's on for claims, and its
+ * reports move here (the bot's messages in the old chat forgotten). The caller has locked both rows and checked the suggestion.
+ */
+export async function continueEarlier(q: Q, newId: string, earlierId: string): Promise<{ id: string; version: number; enabled: boolean }> {
+ const [row]: { id: string; version: number; enabled: boolean }[] = await q.query(`UPDATE claim_chats n SET enabled = o.enabled, purpose = o.purpose, "driverName" = o."driverName", "driverId" = o."driverId", "truckNumber" = o."truckNumber",
+  "mcId" = o."mcId", "autoEnabled" = o."autoEnabled", "confirmedAt" = o."confirmedAt", "confirmedBy" = o."confirmedBy", "continuesFromId" = o.id, "continuedAt" = now(), "looksLikeId" = NULL,
+  version = n.version + 1, "updatedAt" = now() FROM claim_chats o WHERE n.id = $1 AND o.id = $2 RETURNING n.id, n.version, n.enabled`, [newId, earlierId]).then(result => result[0]);
+ // The bot's messages in the old chat mean nothing in the new one: forgotten (versions bumped, questions closed) as on an upgrade.
+ await forgetMessages(q, earlierId);
+ await q.query(`UPDATE claim_reports SET "chatId" = $1, "movedFromChatId" = $2, version = version + 1 WHERE "chatId" = $2`, [newId, earlierId]);
+ // The earlier record is turned off, so adding the bot back to that group never makes a second live group for the same driver;
+ // Not the same group? turns it on again as it was (the new group copied its setting).
+ await q.query(`UPDATE claim_chats SET enabled = false, version = version + 1, "updatedAt" = now() WHERE id = $1`, [earlierId]);
+ return row;
 }
 /**
  * The bot added to a group (or removed): recorded. A group on for claims gets the pinned how-to when the bot joins (section 53);
@@ -149,9 +184,14 @@ async function moveChat(q: Q, from: string, to: string) {
  * keep everything but the bot's message (replies to it can't be told apart, and nothing is edited), open questions close without
  * a word and forget what they held, and the how-to is posted again in the new group.
  */
-async function forgetMessages(q: Q, chatId: string) {
- await q.query(`UPDATE claim_reports SET "botMessageId" = 0, "botReplyTo" = NULL, "botSendFailedAt" = NULL, "botRetryAt" = NULL, "kindClosedAt" = COALESCE("kindClosedAt", now()) WHERE "chatId" = $1 AND "botMessageId" IS DISTINCT FROM 0 AND NOT (possible AND "botMessageId" IS NULL)`, [chatId]);
- await q.query(`UPDATE claim_questions SET answer = COALESCE(answer, 'EXPIRED'), "answeredAt" = COALESCE("answeredAt", now()), held = NULL, "botMessageId" = NULL WHERE "chatId" = $1`, [chatId]);
+export async function forgetMessages(q: Q, chatId: string, movedFrom?: string) {
+ // With movedFrom (section 65, Not the same group?), only the reports that came from that earlier group, which go back to it.
+ const only = movedFrom ? ` AND "movedFromChatId" = $2` : '', args = movedFrom ? [chatId, movedFrom] : [chatId];
+ await q.query(`UPDATE claim_reports SET version = version + 1, "botMessageId" = 0, "botReplyTo" = NULL, "botSendFailedAt" = NULL, "botRetryAt" = NULL, "kindClosedAt" = COALESCE("kindClosedAt", now()) WHERE "chatId" = $1 AND "botMessageId" IS DISTINCT FROM 0 AND NOT (possible AND "botMessageId" IS NULL)${only}`, args);
+ // A possible claim waiting for Claude (section 61) forgets the old group's message too, so its question is never sent there.
+ await q.query(`UPDATE claim_reports SET version = version + 1, "botReplyTo" = NULL, "botThreadId" = NULL WHERE "chatId" = $1 AND possible AND "botReplyTo" IS NOT NULL${only}`, args);
+ await q.query(`UPDATE claim_questions SET answer = COALESCE(answer, 'EXPIRED'), "answeredAt" = COALESCE("answeredAt", now()), held = NULL, "botMessageId" = NULL WHERE "chatId" = $1${movedFrom ? ` AND "reportId" IN (SELECT id FROM claim_reports WHERE "chatId" = $1 AND "movedFromChatId" = $2)` : ''}`, args);
+ if (movedFrom) return;
  await q.query(`UPDATE claim_chats SET "pinMessageId" = NULL, "pinState" = NULL, "pinFailedAt" = NULL WHERE id = $1`, [chatId]);
 }
 
@@ -175,8 +215,9 @@ async function added(q: Q, settings: ClaimSettings, reportId: string, number: nu
 }
 
 /** One group message: keep it as a report, add it to one, ask about it, or drop it. Runs inside the poller's transaction for that update. */
-export async function claimIntake(em: Q, message: TelegramMessage, botUsername: string | null = null): Promise<IntakeResult> {
- const result = await intake(em, message, botUsername);
+/** claude: whether the Claude API key is set (section 61); the administrator's switch and the month's limit are read here. */
+export async function claimIntake(em: Q, message: TelegramMessage, botUsername: string | null = null, claude = false): Promise<IntakeResult> {
+ const result = await intake(em, message, botUsername, claude);
  const replies: BotWork[] = [];
  for (const sent of [message, message.reply_to_message]) {
   const video = sent ? videoOf(sent) : null;
@@ -188,7 +229,7 @@ export async function claimIntake(em: Q, message: TelegramMessage, botUsername: 
  }
  return replies.length ? { ...result, work: [...result.work, ...replies] } : result;
 }
-async function intake(em: Q, message: TelegramMessage, botUsername: string | null): Promise<IntakeResult> {
+async function intake(em: Q, message: TelegramMessage, botUsername: string | null, claude: boolean): Promise<IntakeResult> {
  const none: IntakeResult = { work: [], alertReportId: null };
  const reply = (text: string, replyTo?: number): IntakeResult => ({ work: [{ kind: 'reply', text, replyTo }], alertReportId: null });
  if (message.migrate_to_chat_id) { await moveChat(em, String(message.chat.id), String(message.migrate_to_chat_id)); return none; }
@@ -225,7 +266,8 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
   await addMessage(em, toBot.id, message, 'BOT_REPLY');
   return { work: await added(em, settings, toBot.id, toBot.number, message.message_id), alertReportId: null };
  }
- const keyword = !command && !tagged && reference === null && !album && chat.enabled && settings.keywordsOn ? keywordIn(text, settings.keywords) : null;
+ const found = !command && !tagged && reference === null && !album && chat.enabled && settings.keywordsOn ? keywordMatch(text, settings.keywords) : null;
+ const keyword = found?.keyword ?? null;
  if (!command && !tagged && reference === null && !album && !keyword) {
   // Photos sent soon after a report by someone who started or added to it: asked about, held until someone answers (section 53).
   if (chat.enabled && settings.askFollowUp && hasFile(message)) { const asked = await followUp(em, chat, message); if (asked) return withPin({ work: [asked], alertReportId: null }); }
@@ -309,14 +351,39 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
  }
  // A keyword: kept as a possible claim. Section 50 says nothing in the group; section 53 asks once, at most every 10 minutes per group.
  const report = await newReport(em, chat, message, 'KEYWORD', true);
- const quiet = !settings.askKeyword || !message.message_id || (chat.lastQuestionAt && Date.now() - new Date(chat.lastQuestionAt).getTime() < QUESTION_GAP_MINUTES * 60_000);
- if (quiet) return withPin(none);
- const choices: { id: string }[] = await em.query(`SELECT id FROM claim_reports WHERE "chatId" = $1 AND status = 'WAITING' AND NOT possible AND id <> $2 ORDER BY "createdAt" DESC LIMIT ${ADD_CHOICES}`, [chat.id, report.id]);
+ const threadId = message.is_topic_message ? message.message_thread_id ?? null : null;
+ // Which keyword found it, and the word as written (section 60), for the claims manager.
+ await em.query(`UPDATE claim_reports SET "foundKeyword" = $2, "foundWord" = $3, "botReplyTo" = $4, "botThreadId" = $5 WHERE id = $1`,
+  [report.id, found!.keyword.slice(0, 60), found!.word.slice(0, 60), message.message_id ?? null, threadId]);
+ // Section 61: with Claude on and the month's limit not reached, Claude reads the masked text first; the question waits for its answer.
+ if (claude) {
+  const state = await claudeState(em);
+  // Each message reserves its use of the month's limit here, in this transaction, so a read with many flagged messages can't pass it.
+  if (state.on && text && await reserveClaude(em, state.monthlyLimit)) {
+   await em.query(`UPDATE claim_reports SET "aiSentText" = $2, "aiAskedAt" = now() WHERE id = $1`, [report.id, maskText(text).slice(0, 4000)]);
+   return withPin({ work: [{ kind: 'claude', reportId: report.id }], alertReportId: null });
+  }
+  if (state.on && text) await em.query(`UPDATE claim_reports SET "aiFallback" = 'LIMIT' WHERE id = $1`, [report.id]);
+ }
+ if (!settings.askKeyword || !message.message_id) return withPin(none);
+ const questionId = await askKeyword(em, chat.id, report.id, message.message_id, threadId, message.media_group_id ?? null);
+ return withPin({ work: questionId ? [{ kind: 'question', questionId }] : [], alertReportId: null });
+}
+
+/**
+ * Asks "Is this a claim?" about a possible claim, at most once every QUESTION_GAP_MINUTES per group; the question's id, or null
+ * when the group was asked too recently. The keyword branch calls it at once; with Claude on, the Claude worker calls it after
+ * Claude's answer (section 61), so the chat row is locked first and read again.
+ */
+export async function askKeyword(em: Q, chatId: string, reportId: string, replyTo: number, threadId: number | string | null, mediaGroupId: string | null): Promise<string | null> {
+ const [chat]: { lastQuestionAt: Date | null }[] = await em.query(`SELECT "lastQuestionAt" FROM claim_chats WHERE id = $1 FOR UPDATE`, [chatId]);
+ if (!chat || (chat.lastQuestionAt && Date.now() - new Date(chat.lastQuestionAt).getTime() < QUESTION_GAP_MINUTES * 60_000)) return null;
+ const choices: { id: string }[] = await em.query(`SELECT id FROM claim_reports WHERE "chatId" = $1 AND status = 'WAITING' AND NOT possible AND id <> $2 ORDER BY "createdAt" DESC LIMIT ${ADD_CHOICES}`, [chatId, reportId]);
  const [question]: { id: string }[] = await em.query(`INSERT INTO claim_questions (kind, "chatId", "reportId", "threadId", "replyTo", choices, "mediaGroupId", "expiresAt")
   VALUES ('KEYWORD', $1, $2, $3, $4, $5::uuid[], $6, now() + interval '${QUESTION_HOURS} hours') RETURNING id`,
-  [chat.id, report.id, message.is_topic_message ? message.message_thread_id ?? null : null, message.message_id, choices.map(row => row.id), message.media_group_id ?? null]);
- await em.query(`UPDATE claim_chats SET "lastQuestionAt" = now() WHERE id = $1`, [chat.id]);
- return withPin({ work: [{ kind: 'question', questionId: question.id }], alertReportId: null });
+  [chatId, reportId, threadId, replyTo, choices.map(row => row.id), mediaGroupId]);
+ await em.query(`UPDATE claim_chats SET "lastQuestionAt" = now() WHERE id = $1`, [chatId]);
+ return question.id;
 }
 
 /**
@@ -439,6 +506,9 @@ export async function claimTap(em: Q, tap: CallbackQuery): Promise<TapResult> {
 
 /** A possible claim's messages and files join a report, and the possible claim goes (nobody was told its number): one message, one live report. */
 async function mergePossible(em: Q, possibleId: string, targetId: string, via: 'BUTTON' | null = 'BUTTON') {
+ // Section 64: its result (a claim: it joined a report) is kept before it goes, so the keyword and Claude numbers still count it.
+ await em.query(`INSERT INTO claim_keyword_merges ("foundAt", keyword, "aiVerdict", "aiFallback") SELECT "createdAt", "foundKeyword", "aiVerdict", "aiFallback"
+  FROM claim_reports WHERE id = $1 AND "foundKeyword" IS NOT NULL`, [possibleId]);
  // The possible claim's messages and files join the report; the possible claim itself goes (nobody was told its number).
  await em.query(`DELETE FROM claim_report_photos p WHERE p."reportId" = $1 AND EXISTS(SELECT 1 FROM claim_report_photos t WHERE t."reportId" = $2 AND t."fileUniqueId" = p."fileUniqueId")`, [possibleId, targetId]);
  // A photo whose message the report already has moves onto that message first, so it isn't deleted with the possible claim.

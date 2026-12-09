@@ -21,6 +21,7 @@
     "demo:retire-database": "node dist/database/retire-demo-database.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@google-cloud/storage": "^7.22.0",
     "@nestjs/common": "^11.1.0",
     "@nestjs/config": "^4.0.2",
