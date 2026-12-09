@@ -29,7 +29,7 @@ Asked for by the user on Dec 9: add the bot to groups so anyone who needs help c
    - **Nothing for IT** ("@Morgan thanks!", "ok 👍", a greeting, IT mentioned while talking about something else): nothing is kept and the bot says nothing.
 3. How it decides, in English, Russian and Kyrgyz:
    - First, fixed rules with no Claude: thanks and short acknowledgements (thanks, спасибо, рахмат, ok, 👍) are Nothing; problem words from the help word lists (not working, не работает, иштебей, locked, пароль, can't sign in…) are Needs help.
-   - Anything the rules can't decide goes to Claude (optional, needs your approval: masked text only, as section 61; counted in the IT and admin limit on Settings › Claude), which answers Needs help, Request or Nothing.
+   - Anything the rules can't decide goes to Claude (approved by the user Dec 9: masked text only, as section 61, never the sender, group or other messages; counted in the IT and admin limit on Settings › Claude, with its own switch there), which answers Needs help, Request or Nothing.
    - Without Claude, or if Claude doesn't answer, an unclear mention becomes an ordinary ticket, so nothing is lost.
 4. A wrong guess is easy to fix: on the ticket, IT can mark it Urgent or Not urgent, or Close as nothing for IT. The ticket says how it was sorted (Rules or Claude).
 5. One ticket per conversation: more mentions from the same person in the same group within 30 minutes join the open ticket. A mention by another IT person, or by the bot, opens nothing. The kept message goes through the password, code and SSN checks.
@@ -49,4 +49,4 @@ Asked for by the user on Dec 9: add the bot to groups so anyone who needs help c
 2. Deploy note: an older API still running while the new one starts drops /it and button taps, as for claims; deploy at a quiet time.
 3. Staff tickets are always answered in English (above). If drivers are allowed later, whether the bot answers them in their language, as section 66 does for claims, is a separate decision.
 
-**Decisions for the user:** whether Claude may sort unclear mentions (suggested: yes, masked text only; without it unclear mentions become ordinary tickets); the command name; the optional English line for IT (Claude); where answers go in team groups; who may open private tickets; which groups (suggested: department and team groups on, drivers' claims groups off) and whether drivers may use it later; the 1-year keeping rule.
+**Decided Dec 9:** Claude may sort unclear mentions, from masked text only. **Decisions for the user:** the command name; the optional English line for IT (Claude); where answers go in team groups; who may open private tickets; which groups (suggested: department and team groups on, drivers' claims groups off) and whether drivers may use it later; the 1-year keeping rule.
