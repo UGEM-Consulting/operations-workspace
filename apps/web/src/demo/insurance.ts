@@ -126,8 +126,18 @@ export const reportStart = (id: string) => { const found = REPORTS.find(item => 
 export const claimGroups = (): ClaimGroups => ({ telegramEnabled: true, botUsername: 'ugem_demo_bot', mcs: MCS.map(mc => ({ id: mc.id, name: mc.name })),
   claude: { on: true, connected: true, askOnlyClaims: true },
   settings: { keywords: ['damage*', 'accident', 'cracked', 'refuse', 'авари*', 'дтп'], keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>', version: 2 },
-  chats: DRIVERS.filter(driver => driver.truck).slice(0, 6).map((driver, index) => ({ id: uid(32, index + 1), title: `Truck ${driver.truck} · ${fullName(driver)}`, enabled: true, purpose: 'DRIVER' as const, driverName: fullName(driver), truckNumber: driver.truck,
-    mcId: NORTHWIND.id, mc: NORTHWIND.name, autoEnabled: true, confirmedAt: index === 5 ? null : midday(-30 + index), addedAt: midday(-40 + index), leftAt: null, version: 1, reports: REPORTS.filter(item => item.driverName === fullName(driver)).length, pinState: 'PINNED' as const })) });
+  chats: [...DRIVERS.filter(driver => driver.truck).slice(0, 6).map((driver, index) => ({ id: uid(32, index + 1), title: `Truck ${driver.truck} · ${fullName(driver)}`, enabled: true, purpose: 'DRIVER' as const, driverName: fullName(driver), truckNumber: driver.truck,
+    mcId: NORTHWIND.id, mc: NORTHWIND.name, autoEnabled: true, confirmedAt: index === 5 ? null : midday(-30 + index), addedAt: midday(-40 + index), leftAt: null, version: 1, reports: REPORTS.filter(item => item.driverName === fullName(driver)).length, pinState: 'PINNED' as const,
+    // Section 65: the first group came back yesterday and continues the earlier one with its name.
+    ...(index === 0 ? { continuedAt: midday(-1), earlierLeftAt: midday(-2) } : index === 1 ? { looksLikeLeftAt: midday(-3) } : {}) })),
+    ...LEFT_GROUPS()] });
+/** Section 65: groups the bot left, folded at the end of Groups and keywords. Fictional. */
+const LEFT_GROUPS = (): ClaimGroups['chats'] => [
+  { id: uid(32, 41), title: 'Truck 61 · Kai Lund', enabled: true, purpose: 'DRIVER', driverName: 'Kai Lund', truckNumber: '61', mcId: NORTHWIND.id, mc: NORTHWIND.name, autoEnabled: true,
+    confirmedAt: midday(-60), addedAt: midday(-70), leftAt: midday(-9), version: 3, reports: 2, pinState: null },
+  { id: uid(32, 42), title: 'Weekend chat', enabled: false, purpose: 'OTHER', driverName: null, truckNumber: null, mcId: null, mc: null, autoEnabled: false,
+    confirmedAt: null, addedAt: midday(-90), leftAt: midday(-37), version: 1, reports: 0, pinState: null },
+];
 /** For the sidebar: reports waiting, claims with no change in 30 days, and expiring or expired COIs and policies. */
 export const insuranceCounts = () => ({ claims: CLAIMS.map(row).filter(item => item.stale).length, claimreports: REPORTS.filter(item => item.status === 'WAITING').length,
   companydocs: companyDocs().items.flatMap(item => item.documents).filter(slot => slot.kind === 'COI' && (slot.state === 'EXPIRED' || slot.state === 'EXPIRING')).length,
@@ -135,7 +145,7 @@ export const insuranceCounts = () => ({ claims: CLAIMS.map(row).filter(item => i
 export const importOptions = () => ({ mcs: MCS.map(mc => ({ id: mc.id, name: mc.name, archived: false })) });
 
 /** Admin › Settings › Claude (section 61): on, with this month's use. */
-export const claudeSettings = (): ClaudeSettings => ({ on: true, askOnlyClaims: true, monthlyLimit: 2000, version: 3, used: 143, fellBack: 2, connected: true, model: 'Claude Opus 5.5' });
+export const claudeSettings = (): ClaudeSettings => ({ on: true, askOnlyClaims: true, monthlyLimit: 2000, version: 3, used: 143, fellBack: 2, connected: true, model: 'Claude Opus 5.5', costPerMessage: 0.005 });
 /** POST claim-reports/keywords/try: the keywords as the API reads them (* finds every ending), and a made-up answer from Claude. */
 export function tryKeywords(body: Record<string, unknown>): TryAnswer {
   const text = typeof body.text === 'string' ? body.text : '', keywords = Array.isArray(body.keywords) ? body.keywords.filter((word): word is string => typeof word === 'string') : [];
@@ -161,7 +171,7 @@ export function claudeResults(period: string | null): ClaudeResults {
     missedList: [
       { id: uid(36, 1), text: 'Сегодня без повреждений снаружи, внутри 2 коробки мокрые', sure: 'MEDIUM', claimId: uid(27, 1), claimNumber: 1, claimKind: 'CARGO' },
       { id: uid(36, 2), text: 'Жолдо бир аз кырсык болду, баары жакшы', sure: 'LOW', claimId: uid(27, 2), claimNumber: 2, claimKind: 'AUTO_LIABILITY' },
-      ...(last3 ? [{ id: uid(36, 3), text: 'Small dent on the trailer door, will send photos at [number]', sure: 'HIGH' as const, claimId: null, claimNumber: null, claimKind: null }] : []),
+      ...(last3 ? [{ id: uid(36, 3), text: 'Small dent on the trailer door, will send photos at [number]', sure: 'HIGH' as const, claimId: null, claimNumber: null, claimKind: null, reportNumber: 41, reportStatus: 'WAITING' }] : []),
     ] };
 }
 /** GET claim-reports/keyword-results (section 64): the demo's keywords in their list's order, then one removed since. */

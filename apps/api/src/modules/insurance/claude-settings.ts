@@ -4,8 +4,8 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches,
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAUDE_MODEL, ClaudeClient, claudeFellBack, claudeState, countClaude } from '../updates/claude';
-import { checkedKeywords, keywordMatch, maskText, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
+import { CLAUDE_COST_PER_MESSAGE, CLAUDE_MODEL, ClaudeClient, claudeFellBack, claudeState, countClaude, reserveClaude } from '../updates/claude';
+import { checkedKeywords, keywordKey, keywordMatch, maskText, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
 import { hashtagClaim, hashtagReport, readCommand } from '../updates/claim-intake';
 import { TelegramClient } from '../updates/telegram.client';
 import { Role, type User } from '../users/user.entity';
@@ -43,7 +43,7 @@ export class ClaudeSettingsService {
  async get(user: User) {
   this.requireAdmin(user);
   const state = await claudeState(this.db);
-  return { ...state, fellBack: await claudeFellBack(this.db), connected: this.claude.connected, model: CLAUDE_MODEL };
+  return { ...state, fellBack: await claudeFellBack(this.db), connected: this.claude.connected, model: CLAUDE_MODEL, costPerMessage: CLAUDE_COST_PER_MESSAGE };
  }
  async update(user: User, dto: ClaudeSettingsDto) {
   this.requireAdmin(user);
@@ -78,9 +78,8 @@ export class ClaudeSettingsService {
   const state = await claudeState(this.db);
   // The month's limit applies here too: once it's reached, Claude isn't asked, as for the bot.
   if (!state.on || !this.claude.connected) return { outcome: 'POSSIBLE' as const, keyword: found.keyword, word: found.word, claude: null };
-  if (state.used >= state.monthlyLimit) return { outcome: 'POSSIBLE' as const, keyword: found.keyword, word: found.word, claude: { fallback: 'LIMIT' as const } };
-  // A try is sent like the bot's messages, so it counts toward the month's use and cost too.
-  await countClaude(this.db, 'asked');
+  // A try is sent like the bot's messages, so it reserves a use of the month's limit too.
+  if (!(await reserveClaude(this.db, state.monthlyLimit))) return { outcome: 'POSSIBLE' as const, keyword: found.keyword, word: found.word, claude: { fallback: 'LIMIT' as const } };
   const claude = await this.claude.judge(maskText(text));
   if ('fallback' in claude) await countClaude(this.db, 'failed');
   return { outcome: 'POSSIBLE' as const, keyword: found.keyword, word: found.word, claude: claude && 'fallback' in claude ? { fallback: claude.fallback } : claude };
@@ -106,16 +105,26 @@ export class ClaudeSettingsService {
   const decided = Object.values(matrix).reduce((sum, n) => sum + n, 0);
   const [{ asked }]: { asked: number }[] = await this.db.query(`SELECT COALESCE(sum(asked), 0)::int AS asked FROM claude_usage
    WHERE month >= ($1::timestamptz AT TIME ZONE 'America/New_York')::date AND month < ($2::timestamptz AT TIME ZONE 'America/New_York')::date`, [from, until]);
-  // The claims Claude missed: it said not a claim, and it was one. Shown with the masked text Claude read and the claim it became.
-  const missed = await this.db.query(`SELECT r.id, r."aiSentText" AS text, r."aiSure" AS sure, c.id AS "claimId", c.number AS "claimNumber", c.kind AS "claimKind"
+  // The claims Claude missed: it said not a claim, and it was one (the same rows the table counts). Shown with the masked text Claude
+  // read and what it became: a claim, a report (its number and status), or, for one joined to a report, only that it joined one.
+  const missed = await this.db.query(`SELECT * FROM (SELECT r.id, r."createdAt" AS at, r."aiSentText" AS text, r."aiSure" AS sure, c.id AS "claimId", c.number AS "claimNumber", c.kind AS "claimKind",
+    r.number AS "reportNumber", r.status AS "reportStatus", false AS joined
    FROM claim_reports r LEFT JOIN claims c ON c.id = r."claimId" WHERE r."createdAt" >= $1 AND r."createdAt" < $2 AND r."foundKeyword" IS NOT NULL AND r."aiVerdict" = 'NOT'
-   AND r.status <> 'NOT_A_CLAIM' AND NOT (r.possible AND r.status = 'WAITING') ORDER BY r."createdAt" DESC LIMIT 50`, [from, until]);
+   AND r."aiFallback" IS NULL AND r.status <> 'NOT_A_CLAIM' AND NOT (r.possible AND r.status = 'WAITING')
+   UNION ALL SELECT m.id, m."foundAt", NULL, NULL, NULL, NULL, NULL, NULL, NULL, true FROM claim_keyword_merges m
+   WHERE m."foundAt" >= $1 AND m."foundAt" < $2 AND m."aiVerdict" = 'NOT' AND m."aiFallback" IS NULL) x ORDER BY at DESC LIMIT 50`, [from, until]);
+  // Not asked about: Claude said not a claim or unsure and the group really got no question (with "ask only when Claude thinks it's a
+  // claim" off it is asked). Ones joined to a report are left out, since whether they were asked isn't kept.
+  const [{ notAsked }]: { notAsked: number }[] = await this.db.query(`SELECT count(*)::int AS "notAsked" FROM claim_reports r WHERE r."createdAt" >= $1 AND r."createdAt" < $2
+   AND r."foundKeyword" IS NOT NULL AND r."aiVerdict" IN ('NOT', 'UNSURE') AND r."aiFallback" IS NULL
+   AND NOT EXISTS(SELECT 1 FROM claim_questions q WHERE q."reportId" = r.id AND q.kind = 'KEYWORD')`, [from, until]);
   return {
    period: label, matrix, decided, agreed: matrix.claimClaim + matrix.notNot,
-   missed: matrix.notClaim, notAsked: rows.filter(row => (row.verdict === 'NOT' || row.verdict === 'UNSURE') && !row.fallback).reduce((sum, row) => sum + row.n, 0),
+   missed: matrix.notClaim, notAsked,
    waiting: rows.filter(row => row.outcome === 'WAITING' && !row.fallback && row.verdict).reduce((sum, row) => sum + row.n, 0),
    keywordsDecided: rows.filter(row => row.fallback).reduce((sum, row) => sum + row.n, 0),
-   asked, cost: Math.round(asked * 0.5) / 100, missedList: missed,
+   asked, cost: Math.round(asked * CLAUDE_COST_PER_MESSAGE * 100) / 100, costPerMessage: CLAUDE_COST_PER_MESSAGE,
+   missedList: missed.map((row: { at?: Date }) => { delete row.at; return row; }),
   };
  }
 
@@ -130,11 +139,17 @@ export class ClaudeSettingsService {
    count(*) FILTER (WHERE outcome = 'CLAIM')::int AS claims, count(*) FILTER (WHERE outcome = 'NOT')::int AS nots, count(*) FILTER (WHERE outcome = 'WAITING')::int AS waiting
    FROM (${OUTCOMES}) r WHERE at >= now() - interval '90 days' GROUP BY keyword`);
   const [{ keywords }]: { keywords: string[] }[] = await this.db.query(`SELECT keywords FROM claim_settings WHERE id = 1`);
-  const order = new Map(keywords.map((keyword, at) => [keyword, at]));
-  return { days: 90, items: rows.map(row => {
+  // Compared as keywordKey reads them, so a keyword re-saved in a new form (İ) and its earlier finds are one row.
+  const order = new Map(keywords.map((keyword, at) => [keywordKey(keyword), at]));
+  const merged = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
+   const key = keywordKey(row.keyword), seen = merged.get(key);
+   if (seen) { seen.claims += row.claims; seen.nots += row.nots; seen.waiting += row.waiting; } else merged.set(key, { ...row, keyword: keywords[order.get(key) ?? -1] ?? row.keyword });
+  }
+  return { days: 90, items: [...merged.values()].map(row => {
    const decided = row.claims + row.nots;
-   return { ...row, found: decided + row.waiting, inList: order.has(row.keyword), mostlyNot: decided >= MOSTLY_NOT_MIN && row.nots / decided >= MOSTLY_NOT_SHARE };
-  }).sort((a, b) => (order.get(a.keyword) ?? 1e6) - (order.get(b.keyword) ?? 1e6) || b.found - a.found) };
+   return { ...row, found: decided + row.waiting, inList: order.has(keywordKey(row.keyword)), mostlyNot: decided >= MOSTLY_NOT_MIN && row.nots / decided >= MOSTLY_NOT_SHARE };
+  }).sort((a, b) => (order.get(keywordKey(a.keyword)) ?? 1e6) - (order.get(keywordKey(b.keyword)) ?? 1e6) || b.found - a.found) };
  }
 }
 

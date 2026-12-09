@@ -139,6 +139,8 @@ function written(path: string, body: Record<string, unknown>) {
   if (path === 'onboarding/invitations') return json({ id: uid(11, 900), url: 'http://localhost:3100/apply#demo-link-nothing-was-created', expiresAt: at(7), createdAt: at(0), status: 'PENDING', email: null, expectedEmail: body.expectedEmail ?? null }, 201);
   if (path.startsWith('auth/') || path === 'notifications/read-all') return json({ ok: true, marked: 0 });
   if (path === 'claim-reports/keywords/try') return json(tryKeywords(body));
+  const separated = match('claim-reports/groups/:id/separate', path) ?? match('claim-reports/groups/:id/continue', path) ?? match('claim-reports/groups/:id/not-same', path);
+  if (separated) return json({ id: separated[0], version: typeof body.version === 'number' ? body.version + 1 : 1 });
   const version = typeof body.version === 'number' ? body.version + 1 : 1;
   return json({ ...body, id: typeof body.id === 'string' ? body.id : uid(99, Date.now() % 1e8), version, demo: true, createdAt: at(0), updatedAt: at(0) }, 201);
 }

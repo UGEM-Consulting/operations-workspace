@@ -112,6 +112,18 @@ export async function claudeFellBack(q: Q): Promise<number> {
   const [row]: { n: number }[] = await q.query(`SELECT failed AS n FROM claude_usage WHERE month = ${MONTH_KEY}`);
   return row?.n ?? 0;
 }
+/** About what one message costs to read (US dollars): the one value, sent to the page with the settings and results. */
+export const CLAUDE_COST_PER_MESSAGE = 0.005;
+/**
+ * Reserves one use of this month's limit, in the caller's transaction: counted as asked only while under the limit (the month's row is
+ * locked, so messages read together can't all pass at once). False once the limit is reached.
+ */
+export async function reserveClaude(q: Q, limit: number): Promise<boolean> {
+  if (limit <= 0) return false;
+  const rows: { asked: number }[] = await q.query(`INSERT INTO claude_usage (month, asked) VALUES (${MONTH_KEY}, 1) ON CONFLICT (month) DO UPDATE SET asked = claude_usage.asked + 1
+   WHERE claude_usage.asked < $1 RETURNING asked`, [limit]);
+  return rows.length > 0;
+}
 /** Counts a message sent to Claude, or one it couldn't answer, in the month it was asked (US Eastern; this month when not given). */
 export async function countClaude(q: Q, what: 'asked' | 'failed', askedAt?: Date | string | null): Promise<void> {
   const month = askedAt ? `date_trunc('month', $1::timestamptz AT TIME ZONE 'America/New_York')::date` : MONTH_KEY;

@@ -38,7 +38,7 @@ export function ClaudeHelpingCards({ results, periods }: { results: ClaudeResult
           <StatTile label="Agreed" value={results.decided ? `${Math.round(results.agreed / results.decided * 100)}%` : '—'}
             detail={results.decided ? `${results.agreed.toLocaleString('en-US')} of ${results.decided.toLocaleString('en-US')} decided` : 'Nothing decided yet'} />
           <StatTile label="Claims Claude missed" value={results.missed.toLocaleString('en-US')} detail="Said not a claim; they were claims" tone={results.missed > 0 ? 'warning' : undefined} />
-          <StatTile label="Not asked about in the group" value={results.notAsked.toLocaleString('en-US')} detail="Claude said not a claim or unsure, so the group wasn’t asked" />
+          <StatTile label="No question in the group" value={results.notAsked.toLocaleString('en-US')} detail="Claude said not a claim or unsure, and the group wasn’t asked, for any reason (that setting, the 10-minute gap, questions or the group off, or already settled)" />
           <StatTile label="Cost" value={cost} detail={count(results.asked, 'message read', 'messages read')} />
         </div>
         <div className="overflow-x-auto rounded-md border border-border">
@@ -62,9 +62,10 @@ export function ClaudeHelpingCards({ results, periods }: { results: ClaudeResult
     {results.missedList.length > 0 && <Card>
       <CardHeader title="Claims Claude missed" description="Claude said not a claim, and the claims manager started or added them to a claim. Worth a look before deciding about Claude." />
       <Table caption="Claims Claude missed" className="mt-3 border-t border-border" rows={results.missedList} rowKey={row => row.id} columns={[
-        { key: 'message', label: 'Message', primary: true, cell: row => <span className="[overflow-wrap:anywhere]">{row.text}</span> },
+        { key: 'message', label: 'Message', primary: true, cell: row => row.text ? <span className="[overflow-wrap:anywhere]">{row.text}</span> : <span className="text-muted-foreground">Joined a report; the message isn’t kept</span> },
         { key: 'claude', label: 'Claude', cell: row => ['Not a claim', row.sure && SURE_WORDS[row.sure]].filter(Boolean).join(' · ') },
-        { key: 'became', label: 'Became', cell: row => row.claimNumber !== null ? [claimLabel(row.claimNumber), row.claimKind && KIND_WORDS[row.claimKind]].filter(Boolean).join(' · ') : 'Joined a report' },
+        { key: 'became', label: 'Became', cell: row => row.claimNumber !== null ? [claimLabel(row.claimNumber), row.claimKind && KIND_WORDS[row.claimKind]].filter(Boolean).join(' · ')
+          : row.reportNumber ? `Report R-${String(row.reportNumber).padStart(4, '0')} · ${row.reportStatus === 'WAITING' ? 'still waiting' : 'handled'}` : 'Joined a report' },
         { key: 'open', label: 'Open', srOnly: true, align: 'right', cell: row => row.claimId ? <Button asChild size="sm" variant="outline"><Link href={`/insurance/claims/${row.claimId}`}>Open</Link></Button> : null },
       ]} />
     </Card>}

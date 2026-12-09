@@ -72,7 +72,9 @@ export function inGroup(report: Pick<ClaimReport, 'kind' | 'kindBy' | 'answer' |
 export interface ReportList { counts: { waiting: number; possible: number; done: number }; telegramEnabled: boolean; items: ClaimReport[] }
 export interface ClaimGroups {
   chats: { id: string; title: string | null; enabled: boolean; purpose: 'DRIVER' | 'OTHER' | null; driverName: string | null; driverId?: string | null; truckNumber: string | null; mcId: string | null; mc: string | null;
-    autoEnabled: boolean; confirmedAt: string | null; addedAt: string; leftAt: string | null; version: number; reports: number; pinState?: 'PINNED' | 'POSTED' | null }[];
+    autoEnabled: boolean; confirmedAt: string | null; addedAt: string; leftAt: string | null; version: number; reports: number; pinState?: 'PINNED' | 'POSTED' | null;
+    /** Section 65: for 7 days after this group continued an earlier one with the same name, and when the bot left that one. An older API sends neither. */
+    continuedAt?: string | null; earlierLeftAt?: string | null; looksLikeLeftAt?: string | null }[];
   settings: { keywords: string[]; keywordsOn: boolean; autoDriverGroups: boolean; driverPattern: string; version: number } & Partial<HelperSettings>;
   mcs: { id: string; name: string }[]; telegramEnabled: boolean; botUsername: string | null;
   /** Section 61: whether an administrator turned Claude on; an older API sends none. */
@@ -241,6 +243,9 @@ export function GroupsView({ data, keywordResults = null }: { data: ClaimGroups;
   const [editing, setEditing] = useState<ClaimGroups['chats'][number] | null>(null);
   const [pending, setPending] = useState(false), [error, setError] = useState('');
   const waiting = data.chats.filter(chat => chat.enabled && chat.purpose === 'DRIVER' && !chat.confirmedAt && !chat.leftAt);
+  // Section 65: the table lists the groups the bot is in; the ones it left are folded at the end, closed at first.
+  const inGroups = data.chats.filter(chat => !chat.leftAt), leftGroups = data.chats.filter(chat => chat.leftAt);
+  const [showLeft, setShowLeft] = useState(false), [separating, setSeparating] = useState<ClaimGroups['chats'][number] | null>(null);
   // Section 53: shown only when the API sends the helper's settings.
   const helper = data.settings.askKind !== undefined ? data.settings as ClaimGroups['settings'] & HelperSettings : null;
   // Posted where the bot can't pin yet; one not posted yet is posted by itself when anything is said there next.
@@ -254,6 +259,17 @@ export function GroupsView({ data, keywordResults = null }: { data: ClaimGroups;
       toast({ title: result.pinState === 'PINNED' ? 'Pinned' : 'Posted, not pinned', description: result.pinState === 'PINNED' ? undefined : 'The bot isn’t an admin allowed to pin there yet.' }); router.refresh();
     } catch (failure) { setError(errorMessage(failure, 'Unable to pin the message.')); }
     finally { setPinning(null); }
+  }
+  // Section 65: a group that looks like one the bot left continues it only when the claims manager says so.
+  const [deciding, setDeciding] = useState<string | null>(null);
+  async function decide(chat: ClaimGroups['chats'][number], choice: 'continue' | 'not-same') {
+    if (deciding) return;
+    setDeciding(chat.id + choice); setError('');
+    try {
+      await mutate(`claim-reports/groups/${chat.id}/${choice}`, 'POST', { version: chat.version });
+      toast({ title: choice === 'continue' ? 'Continues the earlier group' : 'Kept as a new group' }); router.refresh();
+    } catch (failure) { setError(errorMessage(failure, choice === 'continue' ? 'Unable to continue the earlier group.' : 'Unable to save that.')); }
+    finally { setDeciding(null); }
   }
   const lines = (form: FormData, name: string) => String(form.get(name) ?? '').split('\n').map(line => line.trim()).filter(Boolean);
   // Section 57: which cards have unsaved changes; the save bar shows while there are any, and leaving asks first.
@@ -315,8 +331,17 @@ export function GroupsView({ data, keywordResults = null }: { data: ClaimGroups;
     {/* Section 57: the groups across the page, the settings in cards below, and one save bar while anything changed. */}
     <Card>
       <CardHeader title="Groups the bot is in" description={`One group per driver. Reports from a driver’s group start with that driver and truck. A group shows here once someone adds ${data.botUsername ? `@${data.botUsername}` : 'the bot'}.`} />
-      <Table caption="Telegram groups for claims" className="mt-3 border-t border-border" rows={data.chats} rowKey={chat => chat.id} columns={[
-        { key: 'group', label: 'Group', primary: true, cell: chat => <>{chat.title ?? 'Untitled group'}<span className="block text-[13px] text-muted-foreground">{chat.leftAt ? 'The bot was removed' : `${chat.reports} ${chat.reports === 1 ? 'report' : 'reports'}`}</span></> },
+      <Table caption="Telegram groups for claims" className="mt-3 border-t border-border" rows={inGroups} rowKey={chat => chat.id} columns={[
+        { key: 'group', label: 'Group', primary: true, cell: chat => <>{chat.title ?? 'Untitled group'}<span className="block text-[13px] text-muted-foreground">{reportCount(chat.reports)}</span>
+          {/* Section 65: for 7 days after it took over an earlier group with the same name. */}
+          {chat.continuedAt && <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium leading-5 text-foreground">Continues the earlier group{chat.earlierLeftAt && <> · left <LocalTime iso={chat.earlierLeftAt} format="day" /></>}</span>
+            <Button size="sm" variant="link" onClick={() => setSeparating(chat)}>Not the same group?</Button></span>}
+          {/* Looks like a group the bot left (same name): nothing moves until the claims manager says Continue it. */}
+          {chat.looksLikeLeftAt && <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium leading-5 text-foreground">Looks like the earlier group · left <LocalTime iso={chat.looksLikeLeftAt} format="day" /></span>
+            <Button size="sm" variant="outline" disabled={!!deciding} onClick={() => void decide(chat, 'continue')}>{deciding === chat.id + 'continue' ? 'Continuing…' : 'Continue it'}</Button>
+            <Button size="sm" variant="ghost" disabled={!!deciding} onClick={() => void decide(chat, 'not-same')}>Not the same</Button></span>}</> },
         { key: 'who', label: 'Driver and truck', cell: chat => chat.purpose === 'DRIVER' ? <>{chat.driverName}<span className="block text-[13px] text-muted-foreground">{[chat.truckNumber ? `Truck ${chat.truckNumber}` : null, chat.mc, chat.driverId === undefined ? null : chat.driverId ? null : 'not linked to Safety yet', chat.confirmedAt ? null : 'from the group name, not confirmed'].filter(Boolean).join(' · ')}</span></>
           : chat.purpose === 'OTHER' ? <span className="text-muted-foreground">Not a driver’s group</span> : <span className="text-muted-foreground">—</span> },
         { key: 'on', label: 'Claim reports', cell: chat => chat.enabled ? <Badge label="On" tone="success" /> : <Badge label="Off" /> },
@@ -325,7 +350,22 @@ export function GroupsView({ data, keywordResults = null }: { data: ClaimGroups;
             {chat.pinState !== 'PINNED' && <Button size="sm" variant="outline" disabled={!!pinning} onClick={() => void pinAgain(chat.id)}>{pinning === chat.id ? 'Pinning…' : 'Pin again'}</Button>}</div> }] : []),
         { key: 'actions', label: 'Actions', srOnly: true, align: 'right', cell: chat => <Button size="sm" variant={chat.enabled && chat.purpose === 'DRIVER' && !chat.confirmedAt ? 'default' : 'outline'} onClick={() => setEditing(chat)}>
           {chat.enabled && chat.purpose === 'DRIVER' && !chat.confirmedAt ? 'Confirm' : 'Edit'}</Button> },
-      ]} empty={<EmptyState compact title="No groups yet" description="Add the bot to a truck or team group; it shows here." />} />
+      ]} empty={<EmptyState compact title={leftGroups.length ? 'The bot isn’t in any group now' : 'No groups yet'} description="Add the bot to a truck or team group; it shows here." />} />
+      {/* Section 65: groups the bot left, folded at the end. Nothing is deleted; adding the bot back brings a group back above. */}
+      {!!leftGroups.length && <>
+        <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/50 px-4 py-3 text-sm font-medium sm:px-5">
+          <span>Groups the bot left ({leftGroups.length})</span>
+          <Button size="sm" variant="ghost" aria-expanded={showLeft} aria-controls="groups-the-bot-left" onClick={() => setShowLeft(value => !value)}>{showLeft ? 'Hide' : 'Show'}</Button>
+        </div>
+        {showLeft && <div id="groups-the-bot-left"><Table caption="Groups the bot left" className="border-t border-border" rows={leftGroups} rowKey={chat => chat.id} columns={[
+          { key: 'group', label: 'Group', primary: true, cell: chat => <>{chat.title ?? 'Untitled group'}<span className="block text-[13px] text-muted-foreground">{reportCount(chat.reports)}</span></> },
+          { key: 'who', label: 'Driver and truck', cell: chat => chat.purpose === 'DRIVER' ? [chat.driverName, chat.truckNumber ? `Truck ${chat.truckNumber}` : null, chat.mc].filter(Boolean).join(' · ')
+            : <span className="text-muted-foreground">{chat.purpose === 'OTHER' ? 'Not a driver’s group' : '—'}</span> },
+          { key: 'left', label: 'Left', cell: chat => <LocalTime iso={chat.leftAt} format="date" /> },
+          // Still editable (the user's decision 2026-12-09), so a wrong driver, truck or MC is fixed before a returning group takes it over.
+          { key: 'actions', label: 'Actions', srOnly: true, align: 'right', cell: chat => <Button size="sm" variant="outline" onClick={() => setEditing(chat)}>Edit</Button> },
+        ]} /></div>}
+      </>}
     </Card>
     <form ref={formRef} onSubmit={saveSettings} onInput={changed} onChange={changed} className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
@@ -351,6 +391,7 @@ export function GroupsView({ data, keywordResults = null }: { data: ClaimGroups;
       </div>}
     </form>
     {editing && <GroupDialog chat={editing} mcs={data.mcs} onClose={() => setEditing(null)} />}
+    {separating && <SeparateDialog chat={separating} onClose={() => setSeparating(null)} />}
     {suggesting && <SuggestedWordsDialog onAdd={addWords} onClose={() => setSuggesting(false)} />}
   </div>;
 }
@@ -411,6 +452,33 @@ function DriverPicker({ picked, onPick }: { picked: SafetyDriver | null; onPick:
     {!short && !waiting && state === 'idle' && !found.length && <p className="text-[13px] text-muted-foreground">No driver in Safety matches. Type the name instead.</p>}
   </div>;
 }
+const reportCount = (count: number) => count ? `${count} ${count === 1 ? 'report' : 'reports'}` : 'No reports';
+
+/** Section 65 (GroupNotSameScreen): a group that continued an earlier one with the same name is separated from it again. */
+function SeparateDialog({ chat, onClose }: { chat: ClaimGroups['chats'][number]; onClose: () => void }) {
+  const router = useRouter(), toast = useToast();
+  const [pending, setPending] = useState(false), [error, setError] = useState('');
+  async function separate() {
+    if (pending) return;
+    setPending(true); setError('');
+    try { await mutate(`claim-reports/groups/${chat.id}/separate`, 'POST', { version: chat.version }); toast({ title: 'Separated from the earlier group' }); onClose(); router.refresh(); }
+    catch (failure) { setError(errorMessage(failure, 'Unable to separate the groups.')); }
+    finally { setPending(false); }
+  }
+  return <Dialog open onClose={onClose} busy={pending} tone="danger" title="Not the same group?" description={chat.title ?? 'Untitled group'} closeLabel="Keep it"
+    actions={<Button variant="destructive" onClick={() => void separate()} disabled={pending}>{pending ? 'Separating…' : 'Separate them'}</Button>}>
+    <div className="space-y-3">
+      <p>This group took over the earlier group with the same name, which the bot left{chat.earlierLeftAt ? <> on <LocalTime iso={chat.earlierLeftAt} format="day" /></> : null}. Separating them:</p>
+      <ul className="list-disc space-y-1 pl-5 text-sm">
+        <li>moves the reports from before back to the earlier group, with anything added to them here since;</li>
+        <li>clears this group’s driver, truck and MC and turns it off for claims, so you can set it up as a new group;</li>
+        <li>keeps reports started here since it came back.</li>
+      </ul>
+      <Notice message={error} error />
+    </div>
+  </Dialog>;
+}
+
 function GroupDialog({ chat, mcs, onClose }: { chat: ClaimGroups['chats'][number]; mcs: ClaimGroups['mcs']; onClose: () => void }) {
   const router = useRouter(), toast = useToast();
   const [purpose, setPurpose] = useState<'DRIVER' | 'OTHER'>(chat.purpose ?? 'DRIVER'), [enabled, setEnabled] = useState(chat.enabled || !chat.purpose);

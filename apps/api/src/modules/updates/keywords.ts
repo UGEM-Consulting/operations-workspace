@@ -12,10 +12,15 @@ const MIN_STEM = 3;
 /** Lowercase with ё read as е, so "Ёлка" and "елка" are the same word. */
 export const fold = (text: string) => text.toLowerCase().replace(/ё/g, 'е');
 
+/** Folded one character at a time; a letter whose lowercase is longer (İ → i̇) keeps only its first part (i), so positions match the original. Keywords and messages use the same fold. */
+export const foldEach = (text: string) => [...text].map(ch => fold(ch).slice(0, ch.length)).join('');
+/** A keyword as compared: folded, with an i followed by a combining dot (how one with İ was saved before foldEach) read as i. */
+export const keywordKey = (keyword: string) => foldEach(keyword.trim()).replace(/i\u0307/g, 'i');
+
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A keyword as a pattern: whole words, any spacing, and `*` at its end for any ending. */
 function pattern(keyword: string): RegExp | null {
-  const folded = fold(keyword.trim());
+  const folded = keywordKey(keyword);
   if (!folded) return null;
   const stem = folded.endsWith('*');
   const words = (stem ? folded.slice(0, -1) : folded).trim();
@@ -27,9 +32,7 @@ function pattern(keyword: string): RegExp | null {
 
 /** The first keyword a text has, with the word as it was written ("авари*" and "аварию"), or null. */
 export function keywordMatch(text: string, keywords: readonly string[]): { keyword: string; word: string } | null {
-  // Folded one character at a time; a letter whose lowercase is longer (İ → i̇) keeps only its first part (i), so every position
-  // matches the original and the keyword still finds it.
-  const folded = [...text].map(ch => fold(ch).slice(0, ch.length)).join('');
+  const folded = foldEach(text);
   for (const keyword of keywords) {
     const found = pattern(keyword)?.exec(folded);
     // Every position matches the original, so the written word is cut from it.
@@ -40,7 +43,7 @@ export function keywordMatch(text: string, keywords: readonly string[]): { keywo
 
 /** The keyword lines as saved: trimmed, lowercase, single spaces, no repeats; or why one can't be saved. */
 export function checkedKeywords(lines: readonly string[]): { keywords: string[] } | { problem: string } {
-  const keywords = [...new Set(lines.map(line => fold(line.trim()).replace(/\s+/g, ' ')).filter(Boolean))];
+  const keywords = [...new Set(lines.map(line => foldEach(line.trim()).replace(/\s+/g, ' ')).filter(Boolean))];
   if (keywords.length > MAX_KEYWORDS) return { problem: `Keep it to ${MAX_KEYWORDS} keywords.` };
   for (const keyword of keywords) {
     if (keyword.length > MAX_KEYWORD_LENGTH) return { problem: `“${keyword.slice(0, 20)}…” is longer than ${MAX_KEYWORD_LENGTH} characters.` };
@@ -73,13 +76,16 @@ export function maskText(text: string): string {
   const keep = (value: string) => `${kept.push(value) - 1}`;
   return text
     .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu, '[email]')
-    // Dates and times are set aside first, so the number rule below leaves them as written.
+    // Dates and times are set aside first, so the number rule below leaves them as written; a range of two (8/12-8/15) too.
+    .replace(/(?<![\p{L}\p{N}.:/-])((?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}(?:[./](?:\d{4}|\d{2}))?|\d{1,2}:\d{2}))(\s*[-–—]\s*)((?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}(?:[./](?:\d{4}|\d{2}))?|\d{1,2}:\d{2}))(?![\p{L}\p{N}]|[.:/-]\d)/gu,
+      (value, from: string, _dash: string, to: string) => isDateOrTime(from) && isDateOrTime(to) ? keep(value) : value)
     .replace(/(?<![\p{L}\p{N}.:/-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}(?:[./](?:\d{4}|\d{2}))?|\d{1,2}:\d{2})(?![\p{L}\p{N}]|[.:/-]\d)/gu,
       value => isDateOrTime(value) ? keep(value) : value)
     // A word mixing letters and digits (plates, VINs, licence and ID numbers), except a short amount with its unit.
     .replace(/[\p{L}\p{N}]*(?:\p{L}\p{N}|\p{N}\p{L})[\p{L}\p{N}]*/gu, value => /^\d{1,3}\p{L}+$/u.test(value) ? value : '[code]')
     // A run of digits with 4 or more of them, on one line.
-    .replace(/\+?\(?\d(?:[\d()]|[ .,-](?=\(?\d))*\)?/g, value => (value.match(/\d/g) ?? []).length >= 4 ? '[number]' : value)
+    // Separators: any kind of space (never a line break), dots, commas, underscores, slashes and every kind of dash; digits of any script.
+    .replace(/\+?\(?\p{Nd}(?:[\p{Nd}()]|[\p{Zs}\t.,_/\p{Pd}](?=\(?\p{Nd}))*\)?/gu, value => (value.match(/\p{Nd}/gu) ?? []).length >= 4 ? '[number]' : value)
     .replace(/(\d+)/gu, (_match, at: string) => kept[Number(at)]);
 }
 /** A real date or time: day 1–31 and month 1–12 either way round, or hours 0–23 and minutes 0–59. */

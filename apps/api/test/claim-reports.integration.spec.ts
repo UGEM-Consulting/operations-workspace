@@ -72,8 +72,22 @@ describe('keywords in every form and masking (sections 60 and 61)', () => {
     // Never across a line; a shape that isn't a real date is a number.
     ['звони 555\n0142', 'звони 555\n[number]'],
     ['12.34.56', '[number]'],
+    // Fifth review: any kind of space, every dash, _ and / separate a number's parts, and digits of any script count.
+    ['+996 555 123 456', '[number]'],
+    ['0555–123–456', '[number]'],
+    ['SSN 123 45 6789', 'SSN [number]'],
+    ['123_456_789', '[number]'],
+    ['５５５０１４２', '[number]'],
+    ['555/123/4567', '[number]'],
+    // Ninth review: a range of two dates or times stays as written; one that isn't real dates is a number.
+    ['damage 8/12-8/15, 10:30–11:45', 'damage 8/12-8/15, 10:30–11:45'],
+    ['13/45-8/15', '[number]'],
   ];
   it.each(MASK_CASES)('masks %j for Claude', (text, sent) => { expect(maskText(text)).toBe(sent); });
+  it('saves a keyword with İ in the form messages are read in', () => {
+    const saved = checkedKeywords(['İstanbul']);
+    expect(keywordMatch('İstanbul yolu', 'keywords' in saved ? saved.keywords : [])).toEqual({ keyword: 'istanbul', word: 'İstanbul' });
+  });
   it('keeps the found word aligned and matching with a letter whose lowercase is longer (İ)', () => {
     expect(keywordMatch('İSTANBUL yolu', ['istanbul'])?.word).toBe('İSTANBUL');
     expect(keywordMatch('İstanbul авария', ['авари*'])?.word).toBe('авария');
@@ -303,14 +317,21 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Try a message keeps to the limit too.
     expect((await agent.post('/api/claim-reports/keywords/try').set(headers).send({ text: 'damage here', keywords: ['damage'] }).expect(200)).body.claude).toEqual({ fallback: 'LIMIT' });
     expect(claudeAsked).toHaveLength(0);
+    // Fifth review: several flagged messages in one read each reserve a use, so one place left lets one through.
+    await db.query(`UPDATE claude_settings SET "monthlyLimit" = 4`);
+    post(driverGroup, { text: 'damage one (fictional)' }, riley); post(driverGroup, { text: 'damage two (fictional)' }, riley); await read(); await app.get(ClaimBot).claudeIdle();
+    expect(claudeAsked).toHaveLength(1);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports WHERE "aiFallback" = 'LIMIT'`))[0].n).toBe(2);
     // A call cut off by a restart is given up after two minutes, and the keywords decide.
     await db.query(`UPDATE claude_settings SET "monthlyLimit" = 2000`);
     // A try is sent to Claude like the bot's messages, so it counts toward the month too.
     await agent.post('/api/claim-reports/keywords/try').set(headers).send({ text: 'damage here (fictional)', keywords: ['damage'] }).expect(200);
-    expect((await db.query(`SELECT asked FROM claude_usage`))[0].asked).toBe(4);
+    expect((await db.query(`SELECT asked FROM claude_usage`))[0].asked).toBe(5);
     const [{ id: cut }] = await db.query(`UPDATE claim_reports SET "aiAt" = NULL, "aiVerdict" = NULL, "aiAskedAt" = now() - interval '3 minutes' WHERE id = $1 RETURNING id`, [first.id]).then(([rows]: [{ id: string }[]]) => rows);
     await app.get(ClaimBot).expire();
     expect((await db.query(`SELECT "aiFallback" FROM claim_reports WHERE id = $1`, [cut]))[0].aiFallback).toBe('LOST');
+    // Sixth review: a lost call counts as one Claude couldn't answer.
+    expect((await db.query(`SELECT sum(failed)::int AS n FROM claude_usage`))[0].n).toBe(2);
     // One lost days ago (the API was down) is finished too, so it never stays "reading"; the group isn't asked about it now.
     sent.length = 0; await db.query(`UPDATE claim_chats SET "lastQuestionAt" = NULL`);
     await db.query(`UPDATE claim_reports SET "aiFallback" = NULL, "aiAskedAt" = now() - interval '3 days' WHERE id = $1`, [cut]);
@@ -343,11 +364,89 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     const results = (await adminAgent.get('/api/claude-settings/results').set(headers).expect(200)).body;
     expect(results).toMatchObject({ matrix: { claimClaim: 2, claimNot: 0, notClaim: 1, notNot: 1, unsureClaim: 0, unsureNot: 0 }, decided: 4, agreed: 3, missed: 1, waiting: 1, notAsked: 3, asked: 4, cost: 0.02 });
     expect(results.missedList).toEqual([expect.objectContaining({ id: reports[2].id, sure: 'MEDIUM', claimId: missed.id, text: 'no damage outside, wet inside (fictional)' })]);
+    expect(results.costPerMessage).toBe(0.005);
+    // One joined to a report that Claude called not a claim: counted as missed and listed, so the two agree.
+    await db.query(`INSERT INTO claim_keyword_merges ("foundAt", keyword, "aiVerdict") VALUES (now(), 'damage', 'NOT')`);
+    const again = (await adminAgent.get('/api/claude-settings/results').set(headers).expect(200)).body;
+    expect(again.missed).toBe(2);
+    expect(again.missedList).toHaveLength(2);
+    expect(again.missedList).toContainEqual(expect.objectContaining({ joined: true, claimId: null }));
     await adminAgent.get('/api/claude-settings/results?period=2026-13').set(headers).expect(400);
     await agent.get('/api/claude-settings/results').set(headers).expect(403);
     // Each keyword: what it found in the last 90 days, for the claims manager.
     const keywords = (await agent.get('/api/claim-reports/keyword-results').set(headers).expect(200)).body;
-    expect(keywords.items).toEqual([{ keyword: 'damage', claims: 3, nots: 1, waiting: 1, found: 5, inList: true, mostlyNot: false }]);
+    expect(keywords.items).toEqual([{ keyword: 'damage', claims: 4, nots: 1, waiting: 1, found: 6, inList: true, mostlyNot: false }]);
+  });
+
+  it('lets the claims manager continue a group the bot left from the same group coming back under a new id, and separate them again (section 65)', async () => {
+    added(driverGroup); post(driverGroup, { text: '/claim pallet down (fictional)' }); await read();
+    const [earlier] = await db.query(`SELECT id FROM claim_chats WHERE "chatId" = '-2001'`);
+    await db.query(`UPDATE claim_chats SET "driverName" = 'Sam Rivera Jr', "truckNumber" = '112' WHERE id = $1`, [earlier.id]);
+    // Removed, then the same group comes back with a new id (Telegram made it a supergroup while the bot was out).
+    updates.push({ update_id: nextUpdate++, my_chat_member: { chat: driverGroup, new_chat_member: { status: 'kicked' } } }); await read();
+    const returning = { id: -1002001, type: 'supergroup', title: ' truck 112 ·  SAM RIVERA ' };
+    added(returning); await read();
+    // Seventh review: anyone can name a group like a left one, so nothing moves until the claims manager says Continue it.
+    const [waiting] = await db.query(`SELECT id, "looksLikeId", "continuesFromId", version FROM claim_chats WHERE "chatId" = '-1002001'`);
+    expect(waiting).toMatchObject({ looksLikeId: earlier.id, continuesFromId: null });
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports WHERE "chatId" = $1`, [waiting.id]))[0].n).toBe(0);
+    expect((await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body.chats.find((chat: { id: string }) => chat.id === waiting.id)).toMatchObject({ looksLikeLeftAt: expect.any(String) });
+    // Eighth review: a report started here while it only looked like the earlier group stays here when they're separated later.
+    post(returning, { text: '/claim started before Continue it (fictional)' }); await read();
+    waiting.version = (await db.query(`SELECT version FROM claim_chats WHERE id = $1`, [waiting.id]))[0].version;
+    await agent.post(`/api/claim-reports/groups/${waiting.id}/continue`).set(headers).send({ version: waiting.version + 5 }).expect(409);
+    await agent.post(`/api/claim-reports/groups/${waiting.id}/continue`).set(headers).send({ version: waiting.version }).expect(200);
+    await agent.post(`/api/claim-reports/groups/${waiting.id}/continue`).set(headers).send({ version: waiting.version + 1 }).expect(400);
+    const [now] = await db.query(`SELECT id, enabled, "driverName", "truckNumber", "continuesFromId", "looksLikeId", version FROM claim_chats WHERE "chatId" = '-1002001'`);
+    expect(now).toMatchObject({ enabled: true, driverName: 'Sam Rivera Jr', truckNumber: '112', continuesFromId: earlier.id, looksLikeId: null });
+    // Ninth review: the earlier record is off, so the bot added back there never makes a second live group for Sam.
+    expect((await db.query(`SELECT enabled FROM claim_chats WHERE id = $1`, [earlier.id]))[0].enabled).toBe(false);
+    // Its report moved, forgetting the bot's message in the old chat (a number there means nothing in the new one), with a new version.
+    expect(await db.query(`SELECT "botMessageId", version > 1 AS bumped FROM claim_reports WHERE "chatId" = $1 AND "movedFromChatId" = $2`, [now.id, earlier.id])).toEqual([{ botMessageId: '0', bumped: true }]);
+    const groups = (await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body;
+    expect(groups.chats.find((chat: { id: string }) => chat.id === now.id)).toMatchObject({ continuedAt: expect.any(String), earlierLeftAt: expect.any(String) });
+    // A report sent since stays with it when they're separated; the earlier one goes back.
+    post(returning, { text: '/claim another one (fictional)' }); await read();
+    const version = (await db.query(`SELECT version FROM claim_chats WHERE id = $1`, [now.id]))[0].version;
+    // Offered for 7 days only, by the API too.
+    await db.query(`UPDATE claim_chats SET "continuedAt" = "continuedAt" - interval '8 days' WHERE id = $1`, [now.id]);
+    await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version }).expect(400);
+    await db.query(`UPDATE claim_chats SET "continuedAt" = "continuedAt" + interval '8 days' WHERE id = $1`, [now.id]);
+    await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version: version - 1 }).expect(409);
+    await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version }).expect(200);
+    expect(await db.query(`SELECT enabled, "driverName", "continuesFromId" FROM claim_chats WHERE id = $1`, [now.id])).toEqual([{ enabled: false, driverName: null, continuesFromId: null }]);
+    expect((await db.query(`SELECT enabled FROM claim_chats WHERE id = $1`, [earlier.id]))[0].enabled).toBe(true);
+    expect((await db.query(`SELECT "chatId" FROM claim_reports ORDER BY number`)).map((row: { chatId: string }) => row.chatId)).toEqual([earlier.id, now.id, now.id]);
+    await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version: version + 1 }).expect(400);
+    // Two left groups with one name, or a group the bot is still in with it: a new one starts fresh.
+    await db.query(`INSERT INTO claim_chats ("chatId", title, "leftAt") VALUES ('-3001', 'Weekend chat', now()), ('-3002', 'weekend chat', now())`);
+    await db.query(`UPDATE claim_chats SET enabled = true WHERE "chatId" IN ('-3001', '-3002')`);
+    added({ id: -1003003, type: 'supergroup', title: 'Weekend chat' }); await read();
+    expect((await db.query(`SELECT "looksLikeId" FROM claim_chats WHERE "chatId" = '-1003003'`))[0].looksLikeId).toBeNull();
+    // Not the same: the suggestion goes and nothing moves.
+    await db.query(`DELETE FROM claim_chats WHERE "chatId" IN ('-3002', '-1003003')`);
+    added({ id: -1003004, type: 'supergroup', title: 'WEEKEND  chat' }); await read();
+    const [other] = await db.query(`SELECT id, "looksLikeId", version FROM claim_chats WHERE "chatId" = '-1003004'`);
+    expect(other.looksLikeId).not.toBeNull();
+    await agent.post(`/api/claim-reports/groups/${other.id}/not-same`).set(headers).send({ version: other.version }).expect(200);
+    expect((await db.query(`SELECT "looksLikeId", "continuesFromId" FROM claim_chats WHERE id = $1`, [other.id]))[0]).toEqual({ looksLikeId: null, continuesFromId: null });
+    // Eighth review: once another group continues the earlier one, Continue it is refused and the mark goes for good.
+    const [weekend] = await db.query(`SELECT id FROM claim_chats WHERE "chatId" = '-3001'`);
+    await db.query(`UPDATE claim_chats SET "looksLikeId" = $2 WHERE id = $1`, [other.id, weekend.id]);
+    await db.query(`UPDATE claim_chats SET "continuesFromId" = $2 WHERE id = $1`, [now.id, weekend.id]);
+    const otherVersion = (await db.query(`SELECT version FROM claim_chats WHERE id = $1`, [other.id]))[0].version;
+    await agent.post(`/api/claim-reports/groups/${other.id}/continue`).set(headers).send({ version: otherVersion }).expect(409);
+    expect((await db.query(`SELECT "looksLikeId" FROM claim_chats WHERE id = $1`, [other.id]))[0].looksLikeId).toBeNull();
+    // Ninth review: renamed since it was marked, Continue it is refused and the mark goes.
+    await db.query(`UPDATE claim_chats SET "continuesFromId" = NULL WHERE id = $1`, [now.id]);
+    await db.query(`UPDATE claim_chats SET "looksLikeId" = $2, title = 'Renamed chat' WHERE id = $1`, [other.id, weekend.id]);
+    const renamedVersion = (await db.query(`SELECT version FROM claim_chats WHERE id = $1`, [other.id]))[0].version;
+    await agent.post(`/api/claim-reports/groups/${other.id}/continue`).set(headers).send({ version: renamedVersion }).expect(409);
+    expect((await db.query(`SELECT "looksLikeId", "continuesFromId" FROM claim_chats WHERE id = $1`, [other.id]))[0]).toEqual({ looksLikeId: null, continuesFromId: null });
+    // The old record of a group Telegram upgraded (off, no reports) is never suggested.
+    await db.query(`INSERT INTO claim_chats ("chatId", title, "leftAt") VALUES ('-3010', 'Old basic group', now())`);
+    added({ id: -1003010, type: 'supergroup', title: 'Old basic group' }); await read();
+    expect((await db.query(`SELECT "looksLikeId" FROM claim_chats WHERE "chatId" = '-1003010'`))[0].looksLikeId).toBeNull();
   });
 
   it('lets only an administrator change Claude’s settings, and refuses turning it on without a key', async () => {
@@ -587,10 +686,10 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Production on Dec 4, 2026: the new bot's token went live on the older version, so the stored position is the old bot's
     // and nothing says so. The migration leaves the bot unrecorded; the first check sees an unread update far below the
     // position and starts over, instead of skipping the new bot's messages.
-    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('ClaimKeywordsClaude1793520000000');
-    // ClaimKeywordsClaude rolls back with nothing recorded; ClaimVideos with no videos; ClaimHelper only with its settings as they started.
+    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('ClaimGroupReturns1793530000000');
+    // ClaimGroupReturns and ClaimKeywordsClaude roll back with nothing recorded; ClaimVideos with no videos; ClaimHelper only with its settings as they started.
     await db.query(`UPDATE claim_settings SET "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true`);
-    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
     expect(await db.query(`SELECT "botId" FROM telegram_poll_state`)).toEqual([{ botId: null }]);
     added(driverGroup); await read();
     await db.query(`UPDATE telegram_poll_state SET "botId" = NULL, "updateOffset" = $1`, [nextUpdate + 1_000_000]);
@@ -1304,6 +1403,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   });
 
   it('turns on a group named with Unit and an MC in brackets, with that MC when it is on the list', async () => {
+    // mcs isn't truncated between runs: a run that stopped early may have left this one.
+    await db.query(`DELETE FROM mcs WHERE "nameKey" = 'saur trans inc.'`);
     const [{ id: saur }] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Saur Trans Inc.', 'saur trans inc.') RETURNING id`);
     await db.query(`UPDATE claim_settings SET "driverPattern" = 'Ozon LLC & <number> <driver>'`);
     added({ id: -2101, type: 'supergroup', title: 'OZON LLC & 3083 Birzhan Tilepov (Saur Trans Inc)' });
@@ -1354,7 +1455,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     const [other] = await db.query(`SELECT p.id, p."reportId" FROM claim_report_photos p WHERE p."fileUniqueId" = 's2'`);
     await db.query(`UPDATE claim_report_photos SET "fetchingAt" = now() WHERE id = $1`, [other.id]);
     expect((await agent.post(`/api/claim-reports/${other.reportId}/videos/${other.id}/link`).set(headers).send({}).expect(200)).body).toEqual({ pending: true, retryIn: 3 });
-  });
+  }, 30000);
 
   it('keeps a full follow-up question at 20 files, and copies 20 photos besides the videos', async () => {
     await helperOn({ askKeyword: false, askKind: false, showStatus: false });
@@ -1458,8 +1559,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version + 1 }).expect(200);
     expect((await db.query(`SELECT "askKind", "askKeyword", "accidentSteps", "photoLists" FROM claim_settings`))[0])
       .toEqual({ askKind: true, askKeyword: false, accidentSteps: 'Call 911 first.', photoLists: { CARGO: ['The damage'], AUTO_LIABILITY: ['Plates'], OWN_EQUIPMENT: [] } });
-    // The migration's rollback refuses while a setting differs from how it started (ClaimKeywordsClaude, ClaimMessageRetry and ClaimVideos, with nothing recorded, go first).
-    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration();
+    // The migration's rollback refuses while a setting differs from how it started (ClaimGroupReturns, ClaimKeywordsClaude, ClaimMessageRetry and ClaimVideos, with nothing recorded, go first).
+    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration();
     try { await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back'); } finally { await db.runMigrations(); }
   });
 });

@@ -284,6 +284,13 @@ describe('the claims helper through the BFF (section 53)', () => {
     assert.equal(allowedEndpoint('POST', `claim-reports/${ID}/kind`), false);
     assert.equal(allowedEndpoint('PATCH', `claim-reports/groups/${ID}/pin`), false);
     assert.equal(allowedEndpoint('POST', 'claim-reports/groups/not-an-id/pin'), false);
+    // Section 65: Not the same group? separates a group from the earlier one it continued.
+    assert.equal(allowedEndpoint('POST', `claim-reports/groups/${ID}/separate`), true);
+    assert.equal(allowedEndpoint('GET', `claim-reports/groups/${ID}/separate`), false);
+    assert.equal(allowedEndpoint('POST', `claim-reports/groups/${ID}/continue`), true);
+    assert.equal(allowedEndpoint('POST', `claim-reports/groups/${ID}/not-same`), true);
+    assert.equal(allowedEndpoint('PATCH', `claim-reports/groups/${ID}/separate`), false);
+    assert.equal(allowedEndpoint('POST', 'claim-reports/groups/not-an-id/separate'), false);
   });
 });
 

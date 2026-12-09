@@ -17,7 +17,7 @@ import { oneLine, text } from '../safety/dto-helpers';
 import { looksLikeSsn, NoSsn } from '../safety/pii';
 import { claimFileKey, LINK_SECONDS, reportPhotoKey, reportVideoKey, StorageService, type StoredType } from '../storage/storage.service';
 import { sha256 } from '../documents/images';
-import { reportNumber } from '../updates/claim-intake';
+import { continueEarlier, forgetMessages, reportNumber } from '../updates/claim-intake';
 import { checkedKeywords, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, TelegramClient, TelegramError } from '../updates/telegram.client';
 import { UpdatesService } from '../updates/updates.service';
@@ -468,8 +468,12 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  async chats(user: User) {
   requireClaims(user);
   const chats = await this.db.query(`SELECT g.id, g.title, g.enabled, g.purpose, g."driverName", g."driverId", g."truckNumber", g."mcId", m.name AS mc, g."autoEnabled", g."confirmedAt", g."addedAt", g."leftAt", g.version,
+   -- Section 65: a group continuing one the bot left shows it for 7 days, with Not the same group?
+   CASE WHEN g."continuedAt" > now() - interval '7 days' THEN g."continuedAt" END AS "continuedAt", CASE WHEN g."continuedAt" > now() - interval '7 days' THEN e."leftAt" END AS "earlierLeftAt",
+   -- Looks like a group the bot left (same name): Continue it or Not the same, the claims manager's choice.
+   CASE WHEN g."leftAt" IS NULL AND l."leftAt" IS NOT NULL THEN l."leftAt" END AS "looksLikeLeftAt",
    CASE WHEN g."pinMessageId" > 0 THEN g."pinState" END AS "pinState",
-   (SELECT count(*)::int FROM claim_reports r WHERE r."chatId" = g.id) AS reports FROM claim_chats g LEFT JOIN mcs m ON m.id = g."mcId"
+   (SELECT count(*)::int FROM claim_reports r WHERE r."chatId" = g.id) AS reports FROM claim_chats g LEFT JOIN mcs m ON m.id = g."mcId" LEFT JOIN claim_chats e ON e.id = g."continuesFromId" LEFT JOIN claim_chats l ON l.id = g."looksLikeId"
    ORDER BY (g.enabled AND g.purpose = 'DRIVER' AND g."confirmedAt" IS NULL) DESC, g."leftAt" IS NOT NULL, lower(g.title)`);
   const [settings] = await this.db.query(`SELECT keywords, "keywordsOn", "autoDriverGroups", "driverPattern", "askKeyword", "askKind", "askFollowUp", "showStatus", "pinOn", "pinText", "accidentSteps", "photoLists", version
    FROM claim_settings WHERE id = 1`);
@@ -503,6 +507,70 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   // A group turned on gets the pinned how-to once (section 53), after the change is saved.
   if (dto.enabled) void this.bot.pinChat(id).catch(() => undefined);
   return row;
+ }
+ /**
+  * Section 65, Continue it: a group marked as looking like one the bot left takes it over (claimIntake's continueEarlier), once the
+  * claims manager says so; refused when the earlier group came back or another group continues it meanwhile. Not the same clears it.
+  */
+ async continueGroup(user: User, id: string, version: number) {
+  requireClaims(user);
+  const row = await this.db.transaction(async em => {
+   const [chat]: { looksLikeId: string | null; leftAt: Date | null; version: number }[] = await em.query(`SELECT "looksLikeId", "leftAt", version FROM claim_chats WHERE id = $1 FOR UPDATE`, [id]);
+   if (chat?.looksLikeId) await em.query(`SELECT 1 FROM claim_chats WHERE id = $1 FOR UPDATE`, [chat.looksLikeId]);
+   if (!chat) throw new NotFoundException();
+   if (chat.version !== version) throw new ConflictException('This group changed since you opened it. Reload the page and try again.');
+   if (!chat.looksLikeId || chat.leftAt) throw new BadRequestException('This group isn’t waiting to continue an earlier one.');
+   // Read after the earlier group's lock (a new statement sees a continue that committed while waiting for it).
+   // Still true: left within 90 days and named like this group now (it may have been renamed since it was marked).
+   const [earlier]: { ok: boolean }[] = await em.query(`SELECT o."leftAt" IS NOT NULL AND o."leftAt" > now() - interval '90 days'
+    AND lower(regexp_replace(btrim(o.title), '\\s+', ' ', 'g')) = lower(regexp_replace(btrim(n.title), '\\s+', ' ', 'g'))
+    AND NOT EXISTS(SELECT 1 FROM claim_chats c WHERE c."continuesFromId" = o.id) AS ok FROM claim_chats o, claim_chats n WHERE o.id = $1 AND n.id = $2`, [chat.looksLikeId, id]);
+   if (!earlier?.ok) return null;
+   return continueEarlier(em, id, chat.looksLikeId);
+  }).catch((error: unknown) => {
+   // Two groups continuing the same earlier one at once: the second is told to reload, as for any stale change.
+   if ((error as { code?: string }).code === '23505') throw new ConflictException('The earlier group can’t be continued any more. Reload the page.');
+   throw error;
+  });
+  if (!row) {
+   // The earlier group came back or another group continues it: the mark goes (outside the refused change), so the chip doesn't stay.
+   await this.db.query(`UPDATE claim_chats SET "looksLikeId" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1 AND "looksLikeId" IS NOT NULL`, [id]);
+   throw new ConflictException('The earlier group can’t be continued any more. Reload the page.');
+  }
+  // On for claims now: the how-to is posted and pinned, as when a group is turned on (a failure only leaves it for Pin again).
+  if (row.enabled && this.telegram.enabled) await this.bot.pinChat(id).catch(() => undefined);
+  return { id: row.id, version: row.version };
+ }
+ async notSameGroup(user: User, id: string, version: number) {
+  requireClaims(user);
+  const [row] = await this.db.query(`UPDATE claim_chats SET "looksLikeId" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 AND "looksLikeId" IS NOT NULL RETURNING id, version`, [id, version]);
+  if (!row) throw new ConflictException('This group changed since you opened it. Reload the page and try again.');
+  return row;
+ }
+ /**
+  * Section 65: Not the same group? A group that continued one the bot left is separated again: the reports that came from the
+  * earlier group go back to it (claim_reports.movedFromChatId), and this one's driver, truck and MC are cleared and it's turned off, to be set up anew.
+  */
+ async separate(user: User, id: string, version: number) {
+  requireClaims(user);
+  return this.db.transaction(async em => {
+   const [chat]: { continuesFromId: string | null; continuedAt: Date | null; version: number; recent: boolean }[] = await em.query(`SELECT "continuesFromId", "continuedAt", version,
+    "continuedAt" > now() - interval '7 days' AS recent FROM claim_chats WHERE id = $1 FOR UPDATE`, [id]);
+   if (!chat) throw new NotFoundException();
+   if (chat.version !== version) throw new ConflictException('This group changed since you opened it. Reload the page and try again.');
+   if (!chat.continuesFromId || !chat.continuedAt) throw new BadRequestException('This group doesn’t continue an earlier one.');
+   // Offered for 7 days, as the page shows it; after that the two are one group.
+   if (!chat.recent) throw new BadRequestException('It’s more than 7 days since this group continued the earlier one, so they can’t be separated now.');
+   // Only the reports that came from the earlier group go back (never ones started here, even before Continue it). The bot's messages
+   // on them are in this chat, not the earlier one the bot left: forgotten, as on an upgrade.
+   await forgetMessages(em, id, chat.continuesFromId);
+   await em.query(`UPDATE claim_reports SET "chatId" = $2, "movedFromChatId" = NULL, version = version + 1 WHERE "chatId" = $1 AND "movedFromChatId" = $2`, [id, chat.continuesFromId]);
+   // The earlier record, turned off when this one continued it, is on for claims again as it was (this group copied that setting).
+   await em.query(`UPDATE claim_chats o SET enabled = n.enabled, version = o.version + 1, "updatedAt" = now() FROM claim_chats n WHERE o.id = $1 AND n.id = $2`, [chat.continuesFromId, id]);
+   const [row] = await em.query(`UPDATE claim_chats SET enabled = false, purpose = NULL, "driverName" = NULL, "driverId" = NULL, "truckNumber" = NULL, "mcId" = NULL, "autoEnabled" = false,
+    "confirmedAt" = NULL, "confirmedBy" = NULL, "continuesFromId" = NULL, "continuedAt" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1 RETURNING id, version`, [id]);
+   return row;
+  });
  }
  /** Section 57: Safety's approved and cleared drivers matching a name or truck, for a driver's group. Names, statuses and trucks only. */
  async driverOptions(user: User, q: string) {

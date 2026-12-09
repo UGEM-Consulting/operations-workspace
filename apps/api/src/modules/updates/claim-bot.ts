@@ -90,8 +90,6 @@ export class ClaimBot {
  private async judgeReport(reportId: string) {
   const [row]: { aiSentText: string; aiAskedAt: Date }[] = await this.db.query(`SELECT "aiSentText", "aiAskedAt" FROM claim_reports WHERE id = $1 AND "aiAt" IS NULL AND "aiFallback" IS NULL AND "aiSentText" IS NOT NULL`, [reportId]);
   if (!row) return;
-  // Counted as asked when the call starts, in the month the message came in; a call cut off before this was never sent.
-  await countClaude(this.db, 'asked', row.aiAskedAt);
   const answer = this.claude ? await this.claude.judge(row.aiSentText) : { fallback: 'ERROR' as const };
   // Only the first to finish records it (a lost call is taken over by expire), and only it goes on to the group.
   const saved = 'fallback' in answer
@@ -304,9 +302,11 @@ export class ClaimBot {
  async expire() {
   // Section 61: a Claude call cut off (the API stopped mid-call) is given up after CLAUDE_LOST_MINUTES; the keywords decide then.
   // Of any age (the API may have been down for days), so none stays "reading"; only one from the last day is asked about in the group.
-  const lost = await updatedRows<{ id: string; recent: boolean }>(this.db, `UPDATE claim_reports SET "aiFallback" = 'LOST' WHERE "aiAskedAt" < now() - interval '${CLAUDE_LOST_MINUTES} minutes'
-   AND "aiAt" IS NULL AND "aiFallback" IS NULL RETURNING id, "aiAskedAt" > now() - interval '1 day' AS recent`, []);
-  for (const { id, recent } of lost) {
+  const lost = await updatedRows<{ id: string; recent: boolean; askedAt: Date }>(this.db, `UPDATE claim_reports SET "aiFallback" = 'LOST' WHERE "aiAskedAt" < now() - interval '${CLAUDE_LOST_MINUTES} minutes'
+   AND "aiAt" IS NULL AND "aiFallback" IS NULL RETURNING id, "aiAskedAt" > now() - interval '1 day' AS recent, "aiAskedAt" AS "askedAt"`, []);
+  for (const { id, recent, askedAt } of lost) {
+   // A lost call counts as one Claude couldn't answer, in the month it was asked, as a failed one does.
+   await countClaude(this.db, 'failed', askedAt).catch(error => this.failed(error));
    if (recent) await this.afterClaude(id, null).catch(error => this.failed(error));
   }
   // A keyword question whose possible claim the claims team handled meanwhile says so instead of "No answer".

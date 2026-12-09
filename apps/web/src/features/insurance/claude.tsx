@@ -150,7 +150,9 @@ export function ClaudeSettingsView({ settings, keywords, keywordsOn = true, help
     catch (failure) { setError(errorMessage(failure, 'Unable to save the settings.')); }
     finally { setPending(false); }
   }
-  const cost = (settings.used * 0.005).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // The price per message comes from the API (one value); an older API sends none and no cost is shown.
+  const perMessage = settings.costPerMessage;
+  const cost = perMessage === null ? null : (settings.used * perMessage).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return <div className="space-y-6">
     <PageCrumb label="Claude" />
     <PageHeader title="Claude" description="What Claude reads for the claims bot. Only administrators change this." />
@@ -163,8 +165,8 @@ export function ClaudeSettingsView({ settings, keywords, keywordsOn = true, help
           <WhatIsSent />
           <Switch id="claude-ask-only" label="Ask “Is this a claim?” in the group only when Claude thinks it’s one" checked={askOnly} onCheckedChange={setAskOnly} />
           <Input label="Most messages a month" type="number" inputMode="numeric" min={0} max={100000} step={1} required value={limit} onChange={event => setLimit(event.target.value)}
-            hint="After that, keywords alone decide until the 1st. About $0.005 a message." />
-          <p className="text-[13px] text-muted-foreground">This month: {settings.used.toLocaleString('en-US')} {settings.used === 1 ? 'message' : 'messages'} read · about {cost} · {settings.fellBack.toLocaleString('en-US')} {settings.fellBack === 1 ? 'time' : 'times'} Claude couldn’t be reached (keywords decided)</p>
+            hint={`After that, keywords alone decide until the 1st.${perMessage === null ? '' : ` About $${perMessage} a message.`}`} />
+          <p className="text-[13px] text-muted-foreground">This month: {settings.used.toLocaleString('en-US')} {settings.used === 1 ? 'message' : 'messages'} read{cost && <> · about {cost}</>} · {settings.fellBack.toLocaleString('en-US')} {settings.fellBack === 1 ? 'time' : 'times'} Claude couldn’t be reached (keywords decided)</p>
           <Notice message={error} error /><PendingHint pending={pending} />
           <Button type="submit" disabled={pending || !changed}>{pending ? 'Saving…' : 'Save'}</Button>
         </form></CardBody></Card>

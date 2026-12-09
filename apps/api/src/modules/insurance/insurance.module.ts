@@ -122,6 +122,10 @@ class ClaimReportsController {
  @Post(':id/add') @HttpCode(200) add(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AddToClaimDto) { return this.reports.addToClaim(req.currentUser, id, dto); }
  // Section 53: the kind the group tapped, changed by the claims manager; and Pin again for a group's how-to.
  @Patch(':id/kind') kind(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReportKindDto) { return this.reports.setKind(req.currentUser, id, dto); }
+ // Section 65: Continue it, Not the same, and (after continuing) Not the same group?
+ @Post('groups/:id/continue') @HttpCode(200) continueGroup(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VersionDto) { return this.reports.continueGroup(req.currentUser, id, dto.version); }
+ @Post('groups/:id/not-same') @HttpCode(200) notSame(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VersionDto) { return this.reports.notSameGroup(req.currentUser, id, dto.version); }
+ @Post('groups/:id/separate') @HttpCode(200) separate(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VersionDto) { return this.reports.separate(req.currentUser, id, dto.version); }
  @Post('groups/:id/pin') @HttpCode(200) pin(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.reports.pinAgain(req.currentUser, id); }
 }
 

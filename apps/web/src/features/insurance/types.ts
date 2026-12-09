@@ -136,14 +136,14 @@ export interface TryAnswer {
   claude: null | { fallback: string } | { verdict: AiVerdict; kind: AiKind | null; sure: AiSure; summary: string; language: string };
 }
 /** GET claude-settings (administrators only). */
-export interface ClaudeSettings { on: boolean; askOnlyClaims: boolean; monthlyLimit: number; version: number; used: number; fellBack: number; connected: boolean; model: string | null }
+export interface ClaudeSettings { on: boolean; askOnlyClaims: boolean; monthlyLimit: number; version: number; used: number; fellBack: number; connected: boolean; model: string | null; costPerMessage: number | null }
 // Section 64: is Claude helping, and which keywords find real claims. Read only; an older API answers 404 and neither card shows.
 /** GET claude-settings/results?period= (administrators only): Claude's answers against what happened to each possible claim. */
 export interface ClaudeResults {
   period: string;
   matrix: { claimClaim: number; claimNot: number; notClaim: number; notNot: number; unsureClaim: number; unsureNot: number };
   decided: number; agreed: number; missed: number; notAsked: number; waiting: number; keywordsDecided: number; asked: number; cost: number;
-  missedList: { id: string; text: string; sure: AiSure | null; claimId: string | null; claimNumber: number | null; claimKind: ClaimKind | null }[];
+  missedList: { id: string; text: string; sure: AiSure | null; claimId: string | null; claimNumber: number | null; claimKind: ClaimKind | null; reportNumber?: number | null; reportStatus?: string | null }[];
 }
 /** GET claim-reports/keyword-results: the last 90 days of possible claims, per keyword, in the keyword list's order. */
 export interface KeywordResults { days: number; items: { keyword: string; claims: number; nots: number; waiting: number; found: number; inList: boolean; mostlyNot: boolean }[] }

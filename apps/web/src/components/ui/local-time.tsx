@@ -5,6 +5,8 @@ const subscribe = () => () => {};
 const formats = {
   datetime: { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' },
   date: { year: 'numeric', month: 'short', day: 'numeric' },
+  /** A short day without the year, as in “left Dec 8”, for dates that are recent by their nature. */
+  day: { month: 'short', day: 'numeric' },
   time: { hour: 'numeric', minute: '2-digit' },
 } satisfies Record<string, Intl.DateTimeFormatOptions>;
 
@@ -16,8 +18,10 @@ export function LocalTime({ iso, format = 'datetime', fallback = '—', classNam
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
   const date = iso ? new Date(iso) : null;
   if (!date || Number.isNaN(date.getTime())) return <span className={className}>{fallback}</span>;
-  const options: Intl.DateTimeFormatOptions = mounted ? formats[format] : { ...formats[format], timeZone: 'UTC', ...(format === 'date' ? {} : { timeZoneName: 'short' }) };
-  const text = new Intl.DateTimeFormat(mounted ? undefined : 'en-US', options).format(date);
-  const full = mounted && format === 'date' ? new Intl.DateTimeFormat(undefined, formats.datetime).format(date) : undefined;
+  const options: Intl.DateTimeFormatOptions = mounted ? formats[format] : { ...formats[format], timeZone: 'UTC', ...(format === 'date' || format === 'day' ? {} : { timeZoneName: 'short' }) };
+  // A short day shows its year once it isn't this year ("left Dec 8, 2026" read in February).
+  const withYear = format === 'day' && date.getFullYear() !== new Date().getFullYear() ? { ...options, year: 'numeric' as const } : options;
+  const text = new Intl.DateTimeFormat(mounted ? undefined : 'en-US', withYear).format(date);
+  const full = mounted && (format === 'date' || format === 'day') ? new Intl.DateTimeFormat(undefined, formats.datetime).format(date) : undefined;
   return <time dateTime={date.toISOString()} title={full} className={className}>{text}</time>;
 }
