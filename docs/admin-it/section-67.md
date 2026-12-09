@@ -36,7 +36,7 @@ One person does all IT work and is the only administrator. The alert gaps were f
 
 **6. Cover when IT is away** (CoverWhenAwayScreen; under Settings › IT)
 1. Shows what was built Dec 9: IT's alerts reach every IT specialist, else every administrator; removals past their day remind IT each business morning; every GM gets a daily count once a removal is a full day overdue.
-2. Suggested, needs the user's decision: an emergency administrator account, never used day to day, its password sealed and its own authenticator kept with it; the page shows when it last signed in and each sign-in alerts you. Today you are the only administrator: if you are away or lose your authenticator and recovery codes, nobody can manage staff accounts, unlock anyone or change settings.
+2. Decided by the user Dec 9: an emergency administrator account, never used day to day, its password sealed and its own authenticator kept with it; the page shows when it last signed in and each sign-in alerts you. Today you are the only administrator: if you are away or lose your authenticator and recovery codes, nobody can manage staff accounts, unlock anyone or change settings. The user creates it themselves in Staff accounts (an ordinary administrator, with an authenticator and recovery codes kept sealed with the password); what is built is the Emergency administrator card (last sign-in) and an alert to the other administrator on each of its sign-ins.
 3. Optional, needs the user's decision: a backup for IT, one staff member who may work IT checklists (and gets IT's alerts) while switched on, and sees the checked IT guides (section 68). Staff accounts and passwords stay with administrators.
 4. The alert fixes this relies on are on branch claude/admin-it-ce52f9, not merged yet.
 
