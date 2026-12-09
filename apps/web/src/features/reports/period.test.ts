@@ -26,6 +26,13 @@ describe('Reports periods', () => {
     const none = readPeriod({ period: 'custom', from: '2026-09-01', to: '2027-01-30', compare: 'none' }, today);
     assert.deepEqual([none.to, none.compareFrom], [today, null]);
     assert.equal(readPeriod({ period: 'custom', from: 'nonsense', to: '2026-11-30' }, today).preset, 'quarter');
+    assert.equal(readPeriod({ period: 'custom', from: '2026-02-01', to: '2026-02-31' }, today).preset, 'quarter');
+    // Longer than 3 years, or before 2020: This quarter. Early 2020 compares with days in 2019, which the API takes.
+    assert.equal(readPeriod({ period: 'custom', from: '2021-01-01', to: '2026-11-30' }, today).preset, 'quarter');
+    assert.equal(readPeriod({ period: 'custom', from: '2019-06-01', to: '2019-12-31' }, today).preset, 'quarter');
+    assert.equal(readPeriod({ period: 'custom', from: '2020-01-01', to: '2020-03-31' }, today).compareFrom, '2019-10-02');
+    // Three years from early 2020 compared with the days before would start in 2017's first days or earlier: no comparison.
+    assert.equal(readPeriod({ period: 'custom', from: '2020-01-01', to: '2022-12-31' }, today).compareFrom, null);
     assert.equal(reportsHref('it', none), '/reports?tab=it&period=custom&from=2026-09-01&to=2026-12-08&compare=none');
   });
   it('words dates and the first week from the period’s first day', () => {

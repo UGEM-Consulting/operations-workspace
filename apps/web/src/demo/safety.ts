@@ -37,6 +37,8 @@ const seesResults = (driver: Driver, role: string, userId: string) => ['SYSTEM_A
 function row(driver: Driver): DriverRow {
   return { id: driver.id, firstName: driver.firstName, lastName: driver.lastName, phone: driver.phone, email: driver.email, driverType: driver.driverType, licenseType: driver.licenseType, licenseState: driver.licenseState,
     status: driver.status, version: 4, createdAt: midday(driver.created), closedAt: driver.closed !== undefined ? midday(driver.closed) : null, safetyLead: driver.existing ? null : JESSE, owner: driver.owner ?? null,
+    // Section 62's filters: cleared, and on this step since (a fictional few days after they were added).
+    clearedAt: driver.cleared !== undefined ? midday(driver.cleared) : null, stepSince: midday(driver.cleared ?? driver.created + 2),
     existing: driver.existing ? { addedAt: midday(driver.created), paperDone: 6, paperOpen: 1, paperTotal: 8, paperOnly: 3, toCheck: 1, reviewed: false, linkSentAt: null, catchUpSentAt: at(-6) } : null,
     readySummary: driver.ready !== undefined ? { done: driver.ready, total: 8, next: driver.ready < 8 ? READY_KEYS[driver.ready] : null, unit: driver.truck ?? 'T-1104' } : undefined, groupChanges: driver.ready === 8 ? 3 : 0 };
 }

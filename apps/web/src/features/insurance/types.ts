@@ -113,7 +113,9 @@ export interface ChargeList {
   year: string; chargedThisYear: number; chargedCount: number; undecided: number;
 }
 /** The Claims list's filters with nothing chosen. Here, not in a 'use client' module, so the server page can read it. */
-export const CLAIM_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '' };
+// happened, age, mcId and kind come from Reports (section 62).
+export const CLAIM_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '', happened: '', age: '', mcId: '', kind: '' };
+export const CLAIM_AGE_WORDS: Record<string, string> = { UNDER_30_DAYS: 'under 30 days ago', '30_TO_60_DAYS': '30 to 60 days ago', '60_TO_90_DAYS': '60 to 90 days ago', OVER_90_DAYS: 'over 90 days ago' };
 export const claimLabel = (number: number) => `C-${String(number).padStart(4, '0')}`;
 /** An amount typed in a form: null when empty (no amount), NaN when it isn't a number ("12k"), so the form can say so. */
 export function readAmount(typed: string): number | null {

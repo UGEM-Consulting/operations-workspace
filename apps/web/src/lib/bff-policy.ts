@@ -144,7 +144,7 @@ export function forwardedQuery(path: string): string[] {
   if (path === 'onboarding/review-queue' || path === 'it/onboarding') return LIST_QUERY;
   // Keeping records: the hold dialog's name search (section 34).
   if (path === 'retention/people' || path === 'dispatch/members/suggest' || path === 'search' || path === 'claim-reports/drivers') return ['q'];
-  if (path === 'dispatch/members') return [...LIST_QUERY, 'mcId', 'teamId', 'leadId', 'jobTitleId', 'position', 'source', 'drivers', 'only', 'loadBoardAccountId'];
+  if (path === 'dispatch/members') return [...LIST_QUERY, 'mcId', 'teamId', 'leadId', 'jobTitleId', 'position', 'source', 'drivers', 'only', 'loadBoardAccountId', 'joined', 'joinedHow', 'left', 'leftDecision', 'leftCategory', 'starting'];
   return [];
 }
 export function isFileEndpoint(path: string): boolean { return FILE_ROUTES.some(pattern => match(pattern, path)); }

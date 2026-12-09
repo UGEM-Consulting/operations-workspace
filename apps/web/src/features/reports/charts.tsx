@@ -15,7 +15,8 @@ import { cn } from '@/lib/utils';
 export const SERIES = { blue: 'var(--chart-2)', orange: 'var(--chart-1)', aqua: 'var(--chart-3)', yellow: 'var(--chart-4)', magenta: 'var(--chart-5)' };
 export type Cell = string | number | null | { text: string; href?: string };
 export interface TableData { columns: { label: string; align?: 'right' }[]; rows: Cell[][] }
-export interface Series { name: string; color: string; values: number[] }
+/** A value may be null where there was nothing to measure (a week with no decisions): no mark, and — on hover. */
+export interface Series { name: string; color: string; values: (number | null)[] }
 
 const number = (value: number) => value.toLocaleString('en-US');
 export const formatValue = (value: number | null | undefined, format?: 'days' | 'money' | 'pct') => value === null || value === undefined ? '—'
@@ -81,7 +82,7 @@ export function Columns({ labels, series, stacked = false, format, height = 180,
   // Long labels (weeks) every other column past 8; a number over the last column only for one series or a stack.
   const step = every > 1 ? every : labels.length > 8 && labels.some(label => label.length > 3) ? 2 : 1, shown = series.length > 1 && !stacked && valueLabel === 'last' ? 'none' : valueLabel;
   const [hover, setHover] = useState(-1);
-  const sum = (index: number, sign: 1 | -1) => series.reduce((total, s) => { const v = s.values[index] * sign; return stacked ? total + (v > 0 ? v : 0) : Math.max(total, v > 0 ? v : 0); }, 0);
+  const sum = (index: number, sign: 1 | -1) => series.reduce((total, s) => { const v = (s.values[index] ?? 0) * sign; return stacked ? total + (v > 0 ? v : 0) : Math.max(total, v > 0 ? v : 0); }, 0);
   const top = fixedTop ?? nice(Math.max(1, ...labels.map((_, index) => sum(index, 1)))), low = Math.max(0, ...labels.map((_, index) => sum(index, -1))), bottom = low ? nice(low) : 0;
   const span = top + bottom, y = (value: number) => (top - value) / span * height, px = (value: number) => Math.abs(value) / span * height;
   const ticks = bottom ? [top, 0, -bottom] : (top / 2) % 1 ? [top, 0] : [top, top / 2, 0];
@@ -92,16 +93,16 @@ export function Columns({ labels, series, stacked = false, format, height = 180,
       <div className="relative flex" style={{ height }}>
         {ticks.map(tick => <i key={`g${tick}`} className={cn('absolute inset-x-0 h-0 border-t', tick === 0 ? 'border-muted-foreground/50' : 'border-border')} style={{ top: y(tick) }} />)}
         {labels.map((label, index) => {
-          const up = sum(index, 1), down = sum(index, -1), total = series.reduce((t, s) => t + s.values[index], 0);
-          const showValue = shown === 'all' || (shown === 'last' && index === labels.length - 1);
+          const up = sum(index, 1), down = sum(index, -1), total = series.reduce((t, s) => t + (s.values[index] ?? 0), 0);
+          const showValue = (shown === 'all' || (shown === 'last' && index === labels.length - 1)) && series.some(s => s.values[index] !== null);
           return <div key={label + index} className={cn('relative min-w-0 flex-1', hover === index && 'bg-muted')} onMouseEnter={() => setHover(index)} onMouseLeave={() => setHover(-1)} onClick={() => setHover(hover === index ? -1 : index)}>
             {stacked ? <>
               {up > 0 && <div className="absolute left-1/2 flex w-[min(24px,62%)] -translate-x-1/2 flex-col-reverse gap-0.5 overflow-hidden rounded-t" style={{ top: y(up), height: px(up) }}>
-                {series.filter(s => s.values[index] > 0).map(s => <span key={s.name} className="block min-h-0.5" style={{ flex: `${s.values[index]} 0 0`, background: s.color }} />)}</div>}
+                {series.filter(s => (s.values[index] ?? 0) > 0).map(s => <span key={s.name} className="block min-h-0.5" style={{ flex: `${s.values[index] ?? 0} 0 0`, background: s.color }} />)}</div>}
               {down > 0 && <div className="absolute left-1/2 flex w-[min(24px,62%)] -translate-x-1/2 flex-col gap-0.5 overflow-hidden rounded-b" style={{ top: y(0), height: px(down) }}>
-                {series.filter(s => s.values[index] < 0).map(s => <span key={s.name} className="block min-h-0.5" style={{ flex: `${-s.values[index]} 0 0`, background: s.color }} />)}</div>}
+                {series.filter(s => (s.values[index] ?? 0) < 0).map(s => <span key={s.name} className="block min-h-0.5" style={{ flex: `${-(s.values[index] ?? 0)} 0 0`, background: s.color }} />)}</div>}
             </> : <div className="absolute inset-x-0 top-0 flex items-end justify-center gap-0.5" style={{ height: y(0) }}>
-              {series.map(s => <span key={s.name} className="block w-[min(16px,34%)] rounded-t" style={{ height: px(Math.max(0, s.values[index])), background: s.color }} />)}</div>}
+              {series.map(s => <span key={s.name} className="block w-[min(16px,34%)] rounded-t" style={{ height: px(Math.max(0, s.values[index] ?? 0)), background: s.color }} />)}</div>}
             {showValue && <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap text-xs font-semibold leading-4 tabular-nums" style={{ top: y(up) - 20 }}>{net ? `${total > 0 ? '+' : ''}${formatValue(total)}` : formatValue(up, format)}</span>}
             {hover === index && <Tip title={label} hint={hints?.[index] ?? undefined} className={cn('top-1.5', index >= labels.length / 2 ? 'right-[calc(50%+18px)]' : 'left-[calc(50%+18px)]')}
               rows={[...series.map(s => ({ name: s.name, value: formatValue(s.values[index], format), color: s.color })), ...(net ? [{ name: 'Net change', value: `${total > 0 ? '+' : ''}${formatValue(total)}` }] : stacked && series.length > 1 ? [{ name: 'Total', value: formatValue(up, format) }] : [])]} />}
@@ -159,8 +160,11 @@ export function StatusSplit({ parts }: { parts: { label: string; value: number; 
 
 /** A CSV of counts only: the period and filters first, then the table. Formula-like cells are escaped. */
 function csv(title: string, context: string[][], table: TableData) {
-  const quote = (value: string) => { const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value; return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe; };
-  const lines = [['Report', title], ...context, [], table.columns.map(column => column.label), ...table.rows.map(row => row.map(cellText))];
+  // A plain signed number (−3, +5) stays a number; anything else starting like a formula is escaped.
+  const quote = (value: string) => { const safe = /^[=+\-@\t\r]/.test(value) && !/^[+-]?\d+(\.\d+)?%?$/.test(value) ? `'${value}` : value; return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe; };
+  // Numbers go in plain (1234, not 1,234), so a spreadsheet adds them up.
+  const plain = (cell: Cell) => typeof cell === 'number' ? String(cell) : cell !== null && typeof cell === 'object' && /^[+-−]?[d,]+(.d+)?$/.test(cell.text) ? cell.text.replace(/,/g, '').replace('−', '-') : cellText(cell);
+  const lines = [['Report', title], ...context, [], table.columns.map(column => column.label), ...table.rows.map(row => row.map(plain))];
   return lines.map(line => line.map(value => quote(String(value))).join(',')).join('\r\n');
 }
 function download(name: string, text: string) {

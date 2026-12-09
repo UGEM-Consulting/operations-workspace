@@ -33,12 +33,13 @@ export function navigationSections(items: readonly NavigationItem[]) {
 /** A queue URL from the current filters plus changes; any change goes back to page 1. Usable on server and client. */
 // URL filter defaults for lists filtered in the browser. They live here, not in the 'use client' list components, so server
 // pages can read them (a server import from a client module gets a reference, not the object).
-export const INVITATION_DEFAULTS: Record<string, string> = { status: 'ALL', search: '' };
+// created: invitations made between two days, from Reports (section 62).
+export const INVITATION_DEFAULTS: Record<string, string> = { status: 'ALL', search: '', created: '' };
 export const USER_DEFAULTS: Record<string, string> = { status: 'ALL', search: '' };
 export const LIST_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '' };
 export const TEAM_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '' };
 // Dispatch › Dispatchers: the tab, search, filters, column sort and page, all in the URL.
-export const MEMBER_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '', mcId: '', teamId: '', leadId: '', position: '', jobTitleId: '', source: '', drivers: '', loadBoardAccountId: '', sort: '', direction: '', page: '1', pageSize: '20' };
+export const MEMBER_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '', mcId: '', teamId: '', leadId: '', position: '', jobTitleId: '', source: '', drivers: '', loadBoardAccountId: '', joined: '', joinedHow: '', left: '', leftDecision: '', leftCategory: '', starting: '', sort: '', direction: '', page: '1', pageSize: '20' };
 /** A date picked in a form as a moment that shows as the same calendar day everywhere. */
 export const middayIso = (day: string) => `${day}T12:00:00Z`;
 /**
@@ -50,8 +51,10 @@ export const middayIso = (day: string) => `${day}T12:00:00Z`;
 export const pickedDay = (date: Date) => date.getUTCHours() === 12 && date.getUTCMinutes() === 0 && date.getUTCSeconds() === 0;
 /** A picked day (YYYY-MM-DD, or an ISO time stored at its midday) as Nov 27, 2026, or Nov 27 with year false: read in UTC, so no viewer's time zone shows the next day. */
 export const dayLabel = (day: string, year = true) => new Date(middayIso(day.slice(0, 10))).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' });
-export const IT_TASK_DEFAULTS: Record<string, string> = { view: 'open', search: '' };
-export const DRIVER_DEFAULTS: Record<string, string> = { status: 'OPEN', search: '' };
+// finished, kind and late come from Reports (section 62).
+export const IT_TASK_DEFAULTS: Record<string, string> = { view: 'open', search: '', finished: '', kind: '', late: '' };
+// over (14: at this step over 14 days) and cleared (between two days) come from Reports (section 62).
+export const DRIVER_DEFAULTS: Record<string, string> = { status: 'OPEN', search: '', over: '', cleared: '' };
 export const PROMOTION_DEFAULTS: Record<string, string> = { status: 'PENDING', search: '' };
 export const DISPATCH_DRIVER_DEFAULTS: Record<string, string> = { status: 'READY', search: '' };
 export function queueHref(path: string, filters: Record<string, string>, changes: Record<string, string>) {

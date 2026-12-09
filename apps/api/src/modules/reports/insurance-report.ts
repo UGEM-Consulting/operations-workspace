@@ -7,24 +7,26 @@ import { addDays, dayInRange, daysFrom, easternDay, inRange, median, pair, type 
  * open on an earlier day means opened by then and not yet settled, closed or dismissed (claim_events STATUS).
  */
 interface ClaimRow { id: string; kind: string; mcId: string | null; occurredOn: string | null; createdAt: Date; status: string; amountClaimed: string | null;
- chargeDecision: string; chargeAmount: string | null; chargeDecidedAt: Date | null; driverKey: string | null; lastChangeAt: Date; closedAt: Date | null; settledAt: Date | null }
+ chargeDecision: string; chargeAmount: string | null; chargeDecidedAt: Date | null; driverKey: string | null; lastChangeAt: Date; settledAt: Date | null }
+interface StatusRow { claimId: string; at: Date; to: string; from?: string | null }
 interface PaymentRow { claimId: string; payer: string; amount: string }
 interface ExpiryRow { what: 'COI' | 'POLICY'; expiresOn: string }
-export interface InsuranceData { claims: ClaimRow[]; payments: PaymentRow[]; expiries: ExpiryRow[]; mcs: { id: string; name: string }[] }
+export interface InsuranceData { claims: ClaimRow[]; statuses: StatusRow[]; payments: PaymentRow[]; expiries: ExpiryRow[]; mcs: { id: string; name: string }[] }
 
 export async function loadInsurance(db: DataSource): Promise<InsuranceData> {
- const [claims, payments, expiries, mcs] = await Promise.all([
+ const [claims, statuses, payments, expiries, mcs] = await Promise.all([
   db.query(`SELECT c.id, c.kind, c."mcId", c."occurredOn"::text AS "occurredOn", c."createdAt", c.status, c."amountClaimed", c."chargeDecision", c."chargeAmount", c."chargeDecidedAt", c."lastChangeAt",
-    COALESCE(c."driverId"::text, NULLIF(lower(regexp_replace(btrim(c."driverName"), '\\s+', '', 'g')), '')) AS "driverKey",
-    (SELECT max(e."createdAt") FROM claim_events e WHERE e."claimId" = c.id AND e.event = 'STATUS' AND e.metadata->>'to' IN ('SETTLED','CLOSED','DISMISSED')) AS "closedAt",
+    -- The driver's name (as typed, else from their Safety record), so a linked and an unlinked claim of one driver meet.
+    NULLIF(lower(regexp_replace(btrim(COALESCE(c."driverName", (SELECT x."firstName" || ' ' || x."lastName" FROM drivers x WHERE x.id = c."driverId"))), '\\s+', '', 'g')), '') AS "driverKey",
     (SELECT min(e."createdAt") FROM claim_events e WHERE e."claimId" = c.id AND e.event = 'STATUS' AND e.metadata->>'to' = 'SETTLED') AS "settledAt"
    FROM claims c`),
+  db.query(`SELECT "claimId", "createdAt" AS at, metadata->>'to' AS to, metadata->>'from' AS "from" FROM claim_events WHERE event = 'STATUS' ORDER BY "createdAt"`),
   db.query(`SELECT "claimId", payer, amount FROM claim_payments WHERE "removedAt" IS NULL`),
   db.query(`SELECT 'COI' AS what, d."expiresOn"::text AS "expiresOn" FROM mc_documents d JOIN mcs m ON m.id = d."mcId" AND m."archivedAt" IS NULL WHERE d.kind = 'COI' AND d."replacedAt" IS NULL AND d."expiresOn" IS NOT NULL
    UNION ALL SELECT 'POLICY', p."expiresOn"::text FROM insurance_policies p JOIN mcs m ON m.id = p."mcId" AND m."archivedAt" IS NULL WHERE p."archivedAt" IS NULL`),
   db.query(`SELECT id, name FROM mcs`),
  ]);
- return { claims, payments, expiries, mcs };
+ return { claims, statuses, payments, expiries, mcs };
 }
 
 const PAYERS = ['INSURANCE', 'DRIVER', 'BROKER', 'COMPANY'] as const;
@@ -35,7 +37,17 @@ const money = (value: string | number | null) => Math.round(Number(value ?? 0) *
 export function insuranceReport(data: InsuranceData, r: Range, compare: Range | null) {
  const now = new Date(), today = easternDay(now);
  const dayOf = (c: ClaimRow) => c.occurredOn ?? easternDay(c.createdAt);
- const openAt = (at: Date) => data.claims.filter(c => c.createdAt < at && (!c.closedAt || c.closedAt >= at)).length;
+ // Open on a day: opened by then, and its latest status change before then (if any) left it Open or Filed.
+ const history = new Map<string, StatusRow[]>();
+ for (const s of data.statuses) { const list = history.get(s.claimId); if (list) list.push(s); else history.set(s.claimId, [s]); }
+ const openAt = (at: Date) => data.claims.filter(c => {
+  if (c.createdAt >= at) return false;
+  // Before its first status change a claim had that change's from (one brought in from the spreadsheet as Settled, then reopened,
+  // was closed before); with no history it has always had its status now.
+  const changes = history.get(c.id) ?? [], last = changes.filter(s => s.at < at).at(-1);
+  if (last) return OPEN.includes(last.to);
+  return OPEN.includes(changes[0]?.from ?? c.status);
+ }).length;
  const open = data.claims.filter(c => OPEN.includes(c.status));
  const stale = (c: ClaimRow) => daysFrom(c.lastChangeAt, now) >= STALE_DAYS;
  const ages = AGES.map(([band]) => ({ band, count: 0, stale: 0 }));

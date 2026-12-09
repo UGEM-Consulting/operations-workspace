@@ -51,7 +51,7 @@ describe('who sees which tab', () => {
 });
 
 const member = (id: string, extra: Partial<DispatchData['members'][number]> = {}): DispatchData['members'][number] => ({ id, position: 'DISPATCHER', supportType: 'SUPPORT', status: 'ACTIVE',
- joinedAt: at('2025-01-10'), leftAt: null, startKnown: true, setupDone: null, mcId: 'mc1', teamId: 'team1', leftDecision: null, leftCategory: null, ...extra });
+ joinedAt: at('2025-01-10'), leftAt: null, startKnown: true, leftKnown: true, setupDone: null, mcId: 'mc1', teamId: 'team1', leftDecision: null, leftCategory: null, ...extra });
 const empty = (): DispatchData => ({ members: [], returns: [], decisions: [], invitations: [], approvals: [], promotions: [], setups: [], drivers: [], leaves: [], links: [], mcs: [{ id: 'mc1', name: 'Northwind Freight' }], teams: [{ id: 'team1', name: 'North' }, { id: 'team2', name: 'South' }] });
 
 describe('Onboarding and Dispatch', () => {
@@ -72,7 +72,8 @@ describe('Onboarding and Dispatch', () => {
   const data = empty();
   data.invitations.push({ createdAt: at('2026-10-05'), consumedAt: at('2026-10-06'), submittedAt: at('2026-10-08'), approved: true },
    { createdAt: at('2026-10-05'), consumedAt: null, submittedAt: null, approved: false });
-  data.approvals.push({ at: at('2026-10-10'), memberId: null }, { at: at('2026-10-11'), memberId: null });
+  // One approval of an invitation from before the period, one of the period's own, and one after the period ended (not counted).
+  data.approvals.push({ at: at('2026-10-10'), memberId: null, invitedAt: at('2026-10-05') }, { at: at('2026-10-11'), memberId: null, invitedAt: at('2026-09-20') }, { at: at('2027-01-05'), memberId: null, invitedAt: at('2026-09-01') });
   data.decisions.push({ type: 'APPROVE', at: at('2026-10-10'), sent: at('2026-10-08'), cameBack: false }, { type: 'REQUEST_CHANGES', at: at('2026-10-12'), sent: at('2026-10-09'), cameBack: true });
   const report = dispatchReport(data, r, null, { teamIds: null });
   if (report.scope !== 'ALL') throw new Error('scope');
@@ -83,13 +84,76 @@ describe('Onboarding and Dispatch', () => {
  it('gives a team lead their teams only, without hiring numbers, leaving reasons or time worked', () => {
   const data = empty();
   data.members.push(member('a'), member('b', { teamId: 'team2' }), member('s', { position: 'SUPPORT', teamId: null, mcId: null }));
-  data.links.push({ supportId: 's', dispatcherId: 'a', teamId: null, endedAt: null });
+  // An older link to another team ended; the open one counts.
+  data.links.push({ supportId: 's', dispatcherId: 'a', teamId: null, startedAt: at('2026-01-01'), endedAt: null }, { supportId: 's', dispatcherId: null, teamId: 'team2', startedAt: at('2025-01-01'), endedAt: at('2025-12-31') });
   const report = dispatchReport(data, r, null, { teamIds: ['team1'] });
   expect(report.scope).toBe('TEAMS');
   expect(report.people.working.value).toBe(2);
   expect(report.people).not.toHaveProperty('reasons');
   expect(report.people).not.toHaveProperty('tenure');
   expect(report).not.toHaveProperty('hiring');
+  for (const key of ['hires', 'rehires', 'promotions']) { expect(report.people).not.toHaveProperty(key); expect(report.people.monthly[0]).not.toHaveProperty(key); }
+ });
+ it('keeps a support working while IT adds their dispatcher setup after a promotion', () => {
+  const data = empty();
+  data.members.push(member('p', { status: 'ONBOARDING', joinedAt: at('2025-03-01'), setupDone: null }));
+  data.promotions.push({ memberId: 'p', decidedAt: at('2026-12-01'), completedAt: null, open: true, firstTask: null });
+  const report = dispatchReport(data, r, compare, { teamIds: null });
+  expect(report.people.working).toEqual({ value: 1, previous: 1 });
+  expect(starting(data)).toMatchObject({ total: 1, promoted: 1 });
+ });
+ it('never dates a leaving or a start by the day someone was added from a file', () => {
+  const data = empty();
+  // Added as Left with no last day: no leaving in any period, and not working. Added with no start date: working from before the records.
+  data.members.push(member('gone', { status: 'LEFT', leftAt: at('2026-11-02'), leftKnown: false, leftCategory: 'JOB', leftDecision: 'THEM' }), member('old', { joinedAt: at('2026-11-02'), startKnown: false }));
+  const report = dispatchReport(data, r, compare, { teamIds: null });
+  if (report.scope !== 'ALL') throw new Error('scope');
+  expect(report.people.left.value).toBe(0);
+  expect(report.people.working).toEqual({ value: 1, previous: 1 });
+ });
+ it('leaves a rehired person’s earlier leaving Not categorised', () => {
+  const data = empty();
+  data.members.push(member('back', { status: 'LEFT', joinedAt: at('2026-11-01'), leftAt: at('2026-11-20'), leftCategory: 'PAY', leftDecision: 'THEM' }));
+  data.returns.push({ memberId: 'back', kind: 'REHIRE', leftAt: at('2026-10-10'), leftKnown: true, previousJoinedAt: at('2025-01-01'), previousStartKnown: true, firstDay: '2026-11-01', createdAt: at('2026-10-25'), setupDone: null, setupOpen: false });
+  const report = dispatchReport(data, r, null, { teamIds: null });
+  if (report.scope !== 'ALL') throw new Error('scope');
+  expect(report.people.left.value).toBe(2);
+  expect(report.people.reasons).toEqual([{ decision: 'THEM', category: 'PAY', count: 1 }]);
+  expect(report.people.notCategorised).toBe(1);
+ });
+ it('counts a rehire with a checklist only when IT finished it, and Starting work from the latest return', () => {
+  const data = empty();
+  data.members.push(member('r', { status: 'ONBOARDING' }));
+  data.returns.push({ memberId: 'r', kind: 'REHIRE', leftAt: at('2025-05-01'), leftKnown: true, previousJoinedAt: at('2024-01-01'), previousStartKnown: true, firstDay: '2026-10-10', createdAt: at('2026-10-01'), setupDone: null, setupOpen: true, hasSetup: true },
+   { memberId: 'r', kind: 'UNDO', leftAt: at('2026-11-01'), leftKnown: true, previousJoinedAt: at('2026-10-10'), previousStartKnown: true, firstDay: null, createdAt: at('2026-11-05'), setupDone: null, setupOpen: false, hasSetup: false });
+  const report = dispatchReport(data, r, null, { teamIds: null });
+  if (report.scope !== 'ALL') throw new Error('scope');
+  expect(report.hiring.toWorkingKinds.find(row => row.kind === 'REHIRED')?.people).toBe(0);
+  expect(starting(data)).toMatchObject({ newHires: 1, firstDayAhead: 0 });
+ });
+ it('keeps the reason of a leaving before a rehire, and starts the new stay when IT finished the rehire checklist', () => {
+  const data = empty();
+  data.members.push(member('back', { joinedAt: at('2026-10-05') }));
+  data.returns.push({ memberId: 'back', kind: 'REHIRE', leftAt: at('2026-10-02'), leftKnown: true, previousJoinedAt: at('2025-01-01'), previousStartKnown: true, firstDay: '2026-10-05', createdAt: at('2026-10-03'),
+   setupDone: at('2026-11-20'), setupOpen: false, hasSetup: true, leftDecision: 'THEM', leftCategory: 'JOB' });
+  const report = dispatchReport(data, r, null, { teamIds: null });
+  if (report.scope !== 'ALL') throw new Error('scope');
+  expect(report.people.reasons).toEqual([{ decision: 'THEM', category: 'JOB', count: 1 }]);
+  // Not working between the first day back and IT finishing the checklist.
+  const weeks = report.people.monthly, week = (day: string) => weeks.find(row => row.key <= day && day < new Date(Date.parse(`${row.key}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10))!;
+  expect(week('2026-11-02').dispatchers).toBe(0);
+  expect(week('2026-12-07').dispatchers).toBe(1);
+ });
+ it('credits an earlier leaving to the MC they left', () => {
+  const data = empty();
+  data.mcs.push({ id: 'mc2', name: 'Lakeside Carriers' });
+  data.members.push(member('m', { mcId: 'mc2', joinedAt: at('2026-11-15') }));
+  data.periods = [{ memberId: 'm', mcId: 'mc1', startedAt: at('2025-01-01'), endedAt: at('2026-10-20') }, { memberId: 'm', mcId: 'mc2', startedAt: at('2026-11-15'), endedAt: null }];
+  data.returns.push({ memberId: 'm', kind: 'REHIRE', leftAt: at('2026-10-20'), leftKnown: true, previousJoinedAt: at('2025-01-01'), previousStartKnown: true, firstDay: '2026-11-15', createdAt: at('2026-11-10'), setupDone: null, setupOpen: false, hasSetup: false });
+  const report = dispatchReport(data, r, null, { teamIds: null });
+  if (report.scope !== 'ALL') throw new Error('scope');
+  expect(report.people.mcs?.find(row => row.name === 'Northwind Freight')?.left).toBe(1);
+  expect(report.people.mcs?.find(row => row.name === 'Lakeside Carriers')?.left ?? 0).toBe(0);
  });
  it('shows turnover only from 10 people working', () => {
   const data = empty();
@@ -104,14 +168,18 @@ describe('Onboarding and Dispatch', () => {
 describe('leaving reasons from a file', () => {
  it('reads the words on the page, ignoring capitals and apostrophes, and reports anything else', () => {
   expect(readLeaving('They chose to leave', 'Didn’t suit the role')).toEqual({ decision: 'THEM', category: 'ROLE', problems: [] });
-  expect(readLeaving('', 'not known')).toEqual({ decision: null, category: 'UNKNOWN', problems: [] });
+  expect(readLeaving('', '')).toEqual({ decision: null, category: null, problems: [] });
+  // Both or neither: a category alone would lose its decision.
+  expect(readLeaving('', 'not known').problems).toEqual(['Fill in both left_decision and left_category, or leave both empty.']);
   expect(readLeaving('maybe', '').problems).toHaveLength(1);
+  // Words that are names of object properties are no choice either.
+  expect(readLeaving('constructor', 'toString')).toMatchObject({ decision: null, category: null, problems: [expect.any(String), expect.any(String)] });
  });
 });
 
 describe('Safety', () => {
  const driver = (id: string, extra: Partial<SafetyData['drivers'][number]> = {}): SafetyData['drivers'][number] => ({ id, status: 'CLEARED', createdAt: at('2026-09-01'), clearedAt: at('2026-10-20'),
-  safetyLeadId: 'lead', ownerId: 'owner', fromPaper: false, approvedAt: at('2026-10-01'), sentAt: at('2026-09-25'), stepSince: at('2026-10-20'), onHold: false, waiting: null, ...extra });
+  safetyLeadId: 'lead', ownerId: 'owner', fromPaper: false, approvedAt: at('2026-10-01'), sentAt: at('2026-09-25'), stepSince: at('2026-10-20'), onHold: false, onHoldWithoutTests: false, waiting: null, ...extra });
  const data = (): SafetyData => ({ drivers: [driver('a'), driver('b', { ownerId: 'other' }), driver('p', { fromPaper: true })],
   documents: [{ driverId: 'a', kind: 'LICENSE', expiresOn: addDays(today, 400) }, { driverId: 'a', kind: 'MEDICAL_CARD', expiresOn: addDays(today, 10) }, { driverId: 'b', kind: 'LICENSE', expiresOn: addDays(today, -1) }],
   incidents: [], tests: [{ driverId: 'a', testedOn: '2026-10-05', result: 'NEGATIVE' }, { driverId: 'b', testedOn: '2026-10-06', result: 'NOT_NEGATIVE' }] });
@@ -120,6 +188,11 @@ describe('Safety', () => {
   const report = safetyReport(data(), r, null, { kind: 'ALL' }, [], true);
   expect(report.cleared.value).toBe(2);
   expect(report.documents).toMatchObject({ upToDate: 1, expiring: 1, expired: 1, share: 33.3 });
+ });
+ it('counts a hold from a failed test only for people who may see results', () => {
+  const held = data(); held.drivers[0].onHold = true; held.drivers[0].onHoldWithoutTests = false;
+  expect(safetyReport(held, r, null, { kind: 'ALL' }, [], true).onHold).toBe(1);
+  expect(safetyReport(held, r, null, { kind: 'LEAD', userId: 'lead' }, [], false).onHold).toBe(0);
  });
  it('shows a Safety Manager their own drivers’ test totals, and a Safety lead none', () => {
   const own = safetyReport(data(), r, null, { kind: 'OWN', userId: 'owner' }, [], true);
@@ -142,13 +215,23 @@ describe('IT', () => {
 describe('Insurance', () => {
  it('sets who paid against what was claimed, for claims that happened in the period', () => {
   const claim = (id: string, extra: Partial<InsuranceData['claims'][number]> = {}): InsuranceData['claims'][number] => ({ id, kind: 'CARGO', mcId: 'mc1', occurredOn: '2026-10-05', createdAt: at('2026-10-06'), status: 'OPEN',
-   amountClaimed: '1000.00', chargeDecision: 'UNDECIDED', chargeAmount: null, chargeDecidedAt: null, driverKey: 'sam', lastChangeAt: new Date(), closedAt: null, settledAt: null, ...extra });
-  const data: InsuranceData = { mcs: [{ id: 'mc1', name: 'Northwind Freight' }], expiries: [], claims: [claim('a'), claim('b', { occurredOn: '2026-11-01' }), claim('old', { occurredOn: '2026-01-01' })],
+   amountClaimed: '1000.00', chargeDecision: 'UNDECIDED', chargeAmount: null, chargeDecidedAt: null, driverKey: 'sam', lastChangeAt: new Date(), settledAt: null, ...extra });
+  const data: InsuranceData = { mcs: [{ id: 'mc1', name: 'Northwind Freight' }], expiries: [], statuses: [], claims: [claim('a'), claim('b', { occurredOn: '2026-11-01' }), claim('old', { occurredOn: '2026-01-01' })],
    payments: [{ claimId: 'a', payer: 'INSURANCE', amount: '600' }, { claimId: 'a', payer: 'DRIVER', amount: '100' }, { claimId: 'old', payer: 'INSURANCE', amount: '900' }] };
   const report = insuranceReport(data, range('2026-10-01', '2026-12-08'), null);
   expect(report.totals).toEqual({ claimed: 2000, paid: 700 });
   expect(report.byMc[0]).toMatchObject({ name: 'Northwind Freight', claimed: 2000, total: 700, paid: { INSURANCE: 600, DRIVER: 100, BROKER: 0, COMPANY: 0 } });
   expect(report.open.value).toBe(3);
   expect(report.repeatDrivers).toBe(1);
+  // Settled, reopened and settled again: open between, on the day the period before ended.
+  const reopened: InsuranceData = { ...data, claims: [claim('x', { createdAt: at('2026-01-05'), status: 'SETTLED' })],
+   statuses: [{ claimId: 'x', at: at('2026-03-01'), to: 'SETTLED' }, { claimId: 'x', at: at('2026-05-01'), to: 'OPEN' }, { claimId: 'x', at: at('2026-11-01'), to: 'SETTLED' }] };
+  expect(insuranceReport(reopened, range('2026-10-01', '2026-12-08'), range('2026-07-01', '2026-09-08')).open).toEqual({ value: 0, previous: 1 });
+  // Brought in from the spreadsheet already settled, with no status history: never open.
+  const imported: InsuranceData = { ...data, statuses: [], claims: [claim('y', { createdAt: at('2026-01-05'), status: 'SETTLED' })] };
+  expect(insuranceReport(imported, range('2026-10-01', '2026-12-08'), range('2026-07-01', '2026-09-08')).open).toEqual({ value: 0, previous: 0 });
+  // Brought in settled, then reopened in November: closed before that, open since.
+  const reopenedImport: InsuranceData = { ...data, claims: [claim('z', { createdAt: at('2026-01-05'), status: 'OPEN' })], statuses: [{ claimId: 'z', at: at('2026-11-01'), to: 'OPEN', from: 'SETTLED' }] };
+  expect(insuranceReport(reopenedImport, range('2026-10-01', '2026-12-08'), range('2026-07-01', '2026-09-08')).open).toEqual({ value: 1, previous: 0 });
  });
 });

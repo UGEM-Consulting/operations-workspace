@@ -9,8 +9,9 @@ export interface Period { preset: Preset; from: string; to: string; compareFrom:
 
 const easternFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
 export const easternToday = (now = new Date()) => easternFormat.format(now);
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const valid = (value: unknown): value is string => typeof value === 'string' && DAY.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00Z`));
+const DAY = /^\d{4}-\d{2}-\d{2}$/, LONGEST_DAYS = 3 * 366 + 1;
+// A real day only: Feb 31 doesn't come back as itself, so it falls back to This quarter.
+const valid = (value: unknown): value is string => typeof value === 'string' && DAY.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00Z`)) && new Date(`${value}T12:00:00Z`).toISOString().slice(0, 10) === value;
 export function addDays(day: string, days: number) {
  const at = new Date(`${day}T12:00:00Z`); at.setUTCDate(at.getUTCDate() + days);
  return at.toISOString().slice(0, 10);
@@ -35,9 +36,12 @@ export function readPeriod(query: Record<string, string | string[] | undefined>,
  const get = (key: string) => typeof query[key] === 'string' ? query[key] as string : undefined;
  const compare: CompareWith = get('compare') === 'year' ? 'year' : get('compare') === 'none' ? 'none' : 'before';
  const from = get('from'), to = get('to');
- if (get('period') === 'custom' && valid(from) && valid(to) && from <= to && from >= '2020-01-01') {
+ // Custom dates the API takes: from 2020, never after today, up to 3 years; anything else opens This quarter.
+ if (get('period') === 'custom' && valid(from) && valid(to) && from <= to && from >= '2020-01-01' && from <= today && daysBetween(from, to > today ? today : to) + 1 <= LONGEST_DAYS) {
   const end = to > today ? today : to, length = daysBetween(from, end) + 1;
   const [compareFrom, compareTo] = compare === 'none' ? [null, null] : compare === 'year' ? [monthsBack(from, 12), monthsBack(end, 12)] : [addDays(from, -length), addDays(from, -1)];
+  // Comparisons reach back to 2017 at most; one that would start earlier is left out, so the report still loads.
+  if (compareFrom && compareFrom < '2017-01-01') return { preset: 'custom', from, to: end, compareFrom: null, compareTo: null, compare: 'none' };
   return { preset: 'custom', from, to: end, compareFrom, compareTo, compare };
  }
  const preset = (['month', 'quarter', 'year'] as const).find(key => key === get('period')) ?? 'quarter';

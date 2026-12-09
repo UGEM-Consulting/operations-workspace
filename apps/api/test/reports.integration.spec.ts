@@ -17,6 +17,7 @@ import { ItModule } from '../src/modules/it/it.module';
 import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { SafetyModule } from '../src/modules/safety/safety.module';
 import { ReportsModule } from '../src/modules/reports/reports.module';
+import { InsuranceModule } from '../src/modules/insurance/insurance.module';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'gm' | 'manager' | 'it' | 'claims' | 'lead' | 'viewer';
@@ -38,7 +39,7 @@ integration('Reports and leaving reasons (section 62, disposable PostgreSQL)', (
     headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
-    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, OnboardingModule, ItModule, DispatchModule, SafetyModule, ReportsModule] }).compile();
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, OnboardingModule, ItModule, DispatchModule, SafetyModule, ReportsModule, InsuranceModule] }).compile();
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 180000);
   beforeEach(async () => {
@@ -68,6 +69,11 @@ integration('Reports and leaving reasons (section 62, disposable PostgreSQL)', (
     expect(await profile(riley)).toMatchObject({ leftDecision: 'COMPANY', leftCategory: 'ROLE' });
     const events = await db.query(`SELECT metadata FROM dispatch_events WHERE event = 'LEAVING_REASON_SET'`);
     expect(events).toEqual([{ metadata: { decision: true, category: true, onNotice: false } }]);
+    // Undo leaving keeps the reason with that leaving, on the return record, before the record is cleared.
+    const undoVersion = (await profile(riley)).version;
+    await agents.manager.post(`/api/dispatch/members/${riley}/undo-leaving`).set(headers).send({ version: undoVersion, reason: 'Marked by mistake.' }).expect(201);
+    expect(await db.query(`SELECT "leftDecision", "leftCategory" FROM member_returns WHERE "memberId" = $1`, [riley])).toEqual([{ leftDecision: 'COMPANY', leftCategory: 'ROLE' }]);
+    expect(await profile(riley)).toMatchObject({ leftDecision: null, leftCategory: null });
     // Someone still working isn't leaving: nothing to set.
     const sam = await addOne('Sam');
     const samVersion = (await profile(sam)).version;
@@ -75,8 +81,18 @@ integration('Reports and leaving reasons (section 62, disposable PostgreSQL)', (
     // A file's Left row names them in words; a word that isn't a choice is a problem on its row.
     const check = await agents.manager.post('/api/dispatch/existing/check').set(headers).send({ rows: [{ row: 2, firstName: 'Jo', lastName: 'Fictional', mc: 'Northwind Freight', jobTitle: 'Dispatcher', status: 'Left', leftOn: '2025-06-01', leftDecision: 'perhaps' }] }).expect(201);
     expect(JSON.stringify(check.body)).toContain('Left decision should be');
+    // A word that names an object property is no choice: a problem on its row, never a failed add.
+    const odd = await agents.manager.post('/api/dispatch/existing/check').set(headers).send({ rows: [{ row: 2, firstName: 'Jo', lastName: 'Fictional', mc: 'Northwind Freight', jobTitle: 'Dispatcher', status: 'Left', leftOn: '2025-06-01', leftCategory: 'constructor' }] }).expect(201);
+    expect(JSON.stringify(odd.body)).toContain('Left category should be');
     const jo = await addOne('Jo', { status: 'Left', leftOn: '2025-06-01', leftDecision: 'The company ended it', leftCategory: 'Didn’t suit the role' });
     expect(await profile(jo)).toMatchObject({ leftDecision: 'COMPANY', leftCategory: 'ROLE' });
+    // Someone who left with no reason: a later file row can fill the reason alone, with no last day to fill.
+    const kim = await addOne('Kim', { status: 'Left', leftOn: '2025-05-01' });
+    const fillRow = { row: 2, firstName: 'Kim', lastName: 'Fictional', mc: 'Northwind Freight', jobTitle: 'Dispatcher', status: 'Left', leftOn: '2025-05-01', leftDecision: 'They chose to leave', leftCategory: 'Pay or schedule' };
+    const fillCheck = await agents.manager.post('/api/dispatch/existing/check').set(headers).send({ rows: [fillRow] }).expect(201);
+    expect(fillCheck.body.rows[0].match).toMatchObject({ options: expect.arrayContaining(['FILL']), fills: ['leaving decision and reason'] });
+    await agents.manager.post('/api/dispatch/existing/add').set(headers).send({ rows: [{ ...fillRow, alreadyAction: 'FILL' }] }).expect(201);
+    expect(await profile(kim)).toMatchObject({ leftDecision: 'THEM', leftCategory: 'PAY' });
   });
 
   it('answers each tab to the roles that have it, counts only, and refuses the rest', async () => {
@@ -116,6 +132,32 @@ integration('Reports and leaving reasons (section 62, disposable PostgreSQL)', (
     await agents.it.get('/api/reports/it?from=2026-12-08&to=2026-01-01').set(headers).expect(400);
     await agents.it.get('/api/reports/it?from=2026-01-01&to=2026-02-01&compareFrom=2025-01-01').set(headers).expect(400);
     await agents.it.get('/api/reports/it?from=2019-01-01&to=2019-02-01').set(headers).expect(400);
+    const tomorrow = new Date(Date.now() + 36 * 3_600_000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    await agents.it.get(`/api/reports/it?from=2026-01-01&to=${tomorrow}`).set(headers).expect(400);
+    // Early 2020 compares with days in 2019.
+    await agents.it.get('/api/reports/it?from=2020-01-01&to=2020-03-31&compareFrom=2019-10-02&compareTo=2019-12-31').set(headers).expect(200);
+
+    // The lists Reports open (section 62) count what the report counted.
+    const members = async (query: string) => (await agents.manager.get(`/api/dispatch/members?status=ALL&${query}`).set(headers).expect(200)).body.items.map((row: { id: string }) => row.id);
+    expect(await members('left=2026-11-01..2026-11-30')).toEqual([riley]);
+    expect(await members('left=2026-11-01..2026-11-30&leftCategory=MOVED&leftDecision=THEM')).toEqual([riley]);
+    expect(await members('left=2026-11-01..2026-11-30&leftCategory=PAY')).toEqual([]);
+    expect(await members('left=2026-12-01..2026-12-08')).toEqual([]);
+    expect(await members('leftCategory=NONE')).toEqual([]);
+    expect(await members('joined=2026-01-01..2026-12-08')).toEqual([]);
+    await agents.manager.get('/api/dispatch/members?status=ALL&left=2026-11-01').set(headers).expect(400);
+    expect((await agents.manager.get('/api/dispatch/members?status=ONBOARDING&starting=NEW_HIRE').set(headers).expect(200)).body.items).toEqual([]);
+    // Safety's list carries when each driver was cleared and reached their step; IT finished between two days; claims that happened.
+    const drivers = (await agents.gm.get('/api/safety/drivers').set(headers).expect(200)).body.items;
+    expect(drivers.find((row: { id: string }) => row.id === driver)).toMatchObject({ clearedAt: expect.any(String), stepSince: expect.any(String) });
+    expect((await agents.it.get('/api/it/tasks?view=all&finished=2026-01-01..2026-12-08&kind=REMOVAL&late=1').set(headers).expect(200)).body.total).toBe(0);
+    const claims = async (query: string) => (await agents.claims.get(`/api/claims?status=ALL&${query}`).set(headers).expect(200)).body.items.length;
+    expect(await claims('happened=2026-10-01..2026-10-31')).toBe(1);
+    expect(await claims('happened=2026-11-01..2026-11-30')).toBe(0);
+    expect(await claims('age=UNDER_30_DAYS')).toBe(1);
+    expect(await claims('age=OVER_90_DAYS')).toBe(0);
+    expect((await agents.gm.get('/api/onboarding/invitations?created=2026-01-01..2026-12-08').set(headers).expect(200)).body).toEqual([]);
+    expect((await agents.gm.get('/api/onboarding/review-queue?status=ALL&decision=APPROVE&decided=2026-01-01..2026-12-08').set(headers).expect(200)).body.total).toBe(0);
   });
 
   it('refuses a rollback while leaving reasons are recorded', async () => {
@@ -123,7 +165,7 @@ integration('Reports and leaving reasons (section 62, disposable PostgreSQL)', (
     const rileyVersion = (await profile(riley)).version;
     await agents.manager.post(`/api/dispatch/members/${riley}/leave`).set(headers).send({ version: rileyVersion, leftAt: '2026-11-20', reason: 'Moved away.', leftDecision: 'THEM', leftCategory: 'MOVED' }).expect(201);
     const runner = db.createQueryRunner();
-    const { LeavingReasons1793520000000: Migration } = await import('../src/database/migrations/1793520000000-LeavingReasons');
+    const { LeavingReasons1793540000000: Migration } = await import('../src/database/migrations/1793540000000-LeavingReasons');
     await expect(new Migration().down(runner)).rejects.toThrow('Refusing to roll back');
     await runner.release();
   });

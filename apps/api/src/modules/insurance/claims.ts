@@ -17,6 +17,9 @@ type Q = Pick<EntityManager, 'query'>;
 /** A claim with no change for this many days is flagged in the list (section 50 part 4). */
 export const STALE_DAYS = 30;
 const OPEN_STATUSES = ['OPEN', 'FILED'];
+/** Open claims by days since they were opened, as Reports › Insurance bands them (section 62): [from, before), before null for none. */
+export const AGE_DAYS: Record<string, [number, number | null]> = { UNDER_30_DAYS: [0, 30], '30_TO_60_DAYS': [30, 60], '60_TO_90_DAYS': [60, 90], OVER_90_DAYS: [90, null] };
+export const CLAIM_AGES = Object.keys(AGE_DAYS);
 export const claimNumber = (n: number) => `C-${String(n).padStart(4, '0')}`;
 const DETAIL_FIELDS = ['kind', 'mcId', 'occurredOn', 'location', 'description', 'driverName', 'truckNumber', 'dispatcherName', 'loadNumber', 'broker', 'brokerContact',
  'amountClaimed', 'policyId', 'insurerClaimNumber', 'adjuster'] as const;
@@ -45,12 +48,15 @@ export function evidenceFor(kind: ClaimKind, files: { item: string | null; conte
 export class ClaimsService {
  constructor(private readonly db: DataSource, private readonly storage: StorageService, private readonly reports: ClaimReportsService) {}
 
- async list(user: User, query: { status?: string; kind?: string; mcId?: string; search?: string }) {
+ async list(user: User, query: { status?: string; kind?: string; mcId?: string; search?: string; happened?: string; age?: string }) {
   requireClaims(user);
   const where: string[] = [], params: unknown[] = [];
   const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace('$?', `$${params.length}`)); };
   if (query.kind) add('c.kind = $?', query.kind);
   if (query.mcId) add('c."mcId" = $?', query.mcId);
+  // As Reports › Insurance counts them (section 62).
+  if (query.happened) { const [from, to] = query.happened.split('..'); add(`coalesce(c."occurredOn", (c."createdAt" AT TIME ZONE 'America/New_York')::date) >= $?::date`, from); add(`coalesce(c."occurredOn", (c."createdAt" AT TIME ZONE 'America/New_York')::date) <= $?::date`, to); }
+  if (query.age) { const [low, high] = AGE_DAYS[query.age]; add(`extract(epoch FROM now() - c."createdAt") / 86400 >= $?`, low); if (high !== null) add(`extract(epoch FROM now() - c."createdAt") / 86400 < $?`, high); }
   if (query.search) add(`concat_ws(' ', 'C-' || lpad(c.number::text, 4, '0'), c."driverName", c."truckNumber", c.broker, c."loadNumber", c."insurerClaimNumber", c.description) ILIKE $?`, `%${query.search.replace(/[\\%_]/g, '\\$&')}%`);
   const filters = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const rows: { status: string; stale: boolean }[] = await this.db.query(`SELECT ${LIST_COLUMNS} FROM claims c LEFT JOIN mcs m ON m.id = c."mcId" ${filters}

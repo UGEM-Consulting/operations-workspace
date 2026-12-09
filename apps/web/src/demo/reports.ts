@@ -28,10 +28,12 @@ export function dispatchReport(query: URLSearchParams, role: string): DispatchRe
   const monthly = keys.map((key, i) => ({ key, dispatchers: Math.round((52 + i * (unit === 'month' ? 1 : 0.2)) * scale), supports: Math.round((13 + i * 0.25) * scale), updaters: Math.round((5 + (i > 4 ? 1 : 0)) * scale),
     hires: lead ? (i % 4 === 1 ? 1 : 0) : wave(i, unit === 'month' ? 4 : 1.4, 1.5), rehires: lead ? 0 : i % 5 === 2 ? 1 : 0, promotions: lead ? (i === 2 ? 1 : 0) : i % 4 === 3 ? 1 : 0, left: lead ? (i === keys.length - 2 ? 1 : 0) : wave(i + 3, unit === 'month' ? 2 : 0.6, 1) }));
   const sum = (key: 'hires' | 'rehires' | 'promotions' | 'left') => monthly.reduce((total, row) => total + row[key], 0);
+  // A team lead gets no hiring numbers (section 62).
+  const rows = lead ? monthly.map(({ key, dispatchers, supports, updaters, left }) => ({ key, dispatchers, supports, updaters, left })) : monthly;
   const last = monthly[monthly.length - 1], working = last.dispatchers + last.supports + last.updaters, average = Math.round((working - 3 * scale) * 10) / 10;
   const left = sum('left'), turnover = average >= 10 ? Math.round(left / average * 1000) / 10 : null;
-  const people: DispatchReport['people'] = { hires: pair(sum('hires'), sum('hires') - 3, c), rehires: pair(sum('rehires'), 1, c), promotions: pair(sum('promotions'), 1, c), left: pair(left, Math.max(0, left - 1), c),
-    turnover: pair(turnover, turnover === null ? null : Math.round((turnover - 1.2) * 10) / 10, c), averageWorking: average, working: pair(working, working - Math.round(5 * scale), c), unit, monthly,
+  const people: DispatchReport['people'] = { ...(lead ? {} : { hires: pair(sum('hires'), sum('hires') - 3, c), rehires: pair(sum('rehires'), 1, c), promotions: pair(sum('promotions'), 1, c) }), left: pair(left, Math.max(0, left - 1), c),
+    turnover: pair(turnover, turnover === null ? null : Math.round((turnover - 1.2) * 10) / 10, c), averageWorking: average, working: pair(working, working - Math.round(5 * scale), c), unit, monthly: rows,
     ...(lead ? {} : { tenure: [{ band: 'UNDER_30_DAYS', count: 5 }, { band: '1_TO_3_MONTHS', count: 7 }, { band: '3_TO_6_MONTHS', count: 5 }, { band: '6_TO_12_MONTHS', count: 3 }, { band: '1_TO_2_YEARS', count: 2 }, { band: 'OVER_2_YEARS', count: 1 }],
       unknownStart: 3, reasons: [{ decision: 'THEM', category: 'JOB', count: 3 }, { decision: 'THEM', category: 'PAY', count: 2 }, { decision: 'COMPANY', category: 'ROLE', count: 2 }, { decision: 'THEM', category: 'PERSONAL', count: 1 }, { decision: 'UNKNOWN', category: 'UNKNOWN', count: 1 }],
       notCategorised: Math.max(0, left - 9),
@@ -48,7 +50,7 @@ export function dispatchReport(query: URLSearchParams, role: string): DispatchRe
     awayNow: lead ? 1 : 3, nextBack: '2026-12-14', leaveMedian: 8, leaves: [{ band: 'UP_TO_A_WEEK', count: lead ? 1 : 4 }, { band: '1_TO_2_WEEKS', count: lead ? 0 : 2 }, { band: '2_TO_4_WEEKS', count: lead ? 0 : 1 }, { band: 'OVER_4_WEEKS', count: lead ? 0 : 1 }] };
   if (lead) return { period: p, scope: 'TEAMS', people, drivers: driversPart };
   const weekly = keys.map((key, i) => ({ key, medianDays: Math.round((3.4 - i * 0.12 + (i % 3) * 0.2) * 10) / 10, decisions: wave(i, unit === 'month' ? 8 : 2.4, 1.3) }));
-  const approved = people.hires.value, total = weekly.reduce((sum, row) => sum + row.decisions, 0), changes = Math.round(total * 0.29), rejected = Math.max(0, Math.round(total * 0.12));
+  const approved = sum('hires'), total = weekly.reduce((sum, row) => sum + row.decisions, 0), changes = Math.round(total * 0.29), rejected = Math.max(0, Math.round(total * 0.12));
   return { period: p, scope: 'ALL', people, drivers: driversPart, starting: { total: 11, newHires: 6, rehires: 3, promoted: 1, firstDayAhead: 1 },
     hiring: { approved: pair(approved, approved - 3, c), decisionDays: pair(2.4, 3.2, c), changesShare: pair(total ? Math.round(changes / total * 1000) / 10 : null, 25, c), toWorking: pair(3, 4, c), unit,
       funnel: { created: approved + 22, claimed: approved + 15, sent: approved + 10, approved: Math.max(0, approved - 3), fromEarlier: Math.min(3, approved) },

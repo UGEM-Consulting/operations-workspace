@@ -11,12 +11,12 @@ import { CLAIMS_ROLES, Role, type User } from '../users/user.entity';
 import { dispatchReport, loadDispatch, starting } from './dispatch-report';
 import { insuranceReport, loadInsurance } from './insurance-report';
 import { itReport, loadIt } from './it-report';
-import { addDays, daysBetween, easternDay, range, type Range } from './period';
+import { daysBetween, easternDay, range, type Range } from './period';
 import { loadSafety, safetyReport, type SafetyScope } from './safety-report';
 
 /**
  * Section 62 (approved by the user Dec 9, 2026): Reports, one tab per department, counts and totals only. Each person sees the
- * tabs their role allows (reportTabs, copied to the web's lib/report-tabs.ts and demo/access.ts): the GM and administrators
+ * tabs their role allows (reportTabs, copied to the web's features/reports/types.ts and demo/access.ts): the GM and administrators
  * every tab and the Overview; dispatch managers Onboarding and Dispatch, a team lead only the teams they lead; Safety roles
  * Safety (scoped by role); IT specialists IT; the claims roles Insurance. View only accounts get none. The service decides
  * scope from PostgreSQL on every request; nothing here lists people.
@@ -42,19 +42,21 @@ export class ReportQueryDto {
  @IsOptional() @Matches(DAY) @IsDateString({ strict: true }) compareFrom?: string;
  @IsOptional() @Matches(DAY) @IsDateString({ strict: true }) compareTo?: string;
 }
-const EARLIEST = '2020-01-01', LONGEST_DAYS = 3 * 366 + 1;
+const OVERVIEW_SECONDS = 60;
+const EARLIEST = '2020-01-01', COMPARE_EARLIEST = '2017-01-01', LONGEST_DAYS = 3 * 366 + 1;
 function periods(query: ReportQueryDto): { r: Range; compare: Range | null } {
  const today = easternDay(new Date());
- const check = (from: string, to: string) => {
+ // A comparison may reach 3 years further back, so custom dates in early 2020 still compare with the days before them.
+ const check = (from: string, to: string, earliest = EARLIEST) => {
   if (from > to) throw new BadRequestException('The first day must be before the last day.');
-  if (from < EARLIEST) throw new BadRequestException('Reports start from 2020.');
-  if (to > addDays(today, 1)) throw new BadRequestException('The last day can’t be in the future.');
+  if (from < earliest) throw new BadRequestException(earliest === EARLIEST ? 'Reports start from 2020.' : 'Comparisons start from 2017.');
+  if (to > today) throw new BadRequestException('The last day can’t be in the future.');
   if (daysBetween(from, to) + 1 > LONGEST_DAYS) throw new BadRequestException('A period can be up to 3 years.');
  };
  check(query.from, query.to);
  if (!!query.compareFrom !== !!query.compareTo) throw new BadRequestException('Choose both days to compare with, or neither.');
- if (query.compareFrom && query.compareTo) check(query.compareFrom, query.compareTo);
- const to = query.to > today ? today : query.to;
+ if (query.compareFrom && query.compareTo) check(query.compareFrom, query.compareTo, COMPARE_EARLIEST);
+ const to = query.to;
  return { r: range(query.from, to), compare: query.compareFrom && query.compareTo ? range(query.compareFrom, query.compareTo) : null };
 }
 
@@ -92,13 +94,29 @@ export class ReportsService {
   const { r, compare } = periods(query);
   return { period: { from: r.from, to: r.to, compareFrom: compare?.from ?? null, compareTo: compare?.to ?? null }, ...insuranceReport(await loadInsurance(this.db), r, compare) };
  }
- /** The Overview (and the GM's home row): the top numbers of each department, computed by the same functions as the tabs. */
+ /**
+  * The Overview (and the GM's home row): the top numbers of each department, computed by the same functions as the tabs. Only the
+  * GM and administrators read it, and they see the same numbers, so one answer per period is kept for a minute: the home page
+  * doesn't read every table again on each visit.
+  */
+ private overviews = new Map<string, { until: number; value: Promise<unknown> }>();
  async overview(user: User, query: ReportQueryDto) {
   this.allowed(user, 'overview');
+  const key = [query.from, query.to, query.compareFrom ?? '', query.compareTo ?? ''].join('|'), now = Date.now();
+  for (const [stale, entry] of this.overviews) if (entry.until <= now) this.overviews.delete(stale);
+  const kept = this.overviews.get(key);
+  if (kept) return kept.value;
+  const value = this.computeOverview(user, query);
+  this.overviews.set(key, { until: now + OVERVIEW_SECONDS * 1000, value });
+  value.catch(() => this.overviews.delete(key));
+  return value;
+ }
+ private async computeOverview(user: User, query: ReportQueryDto) {
   const { r, compare } = periods(query);
   const [dispatchData, safetyData, itData, insuranceData, due] = await Promise.all([loadDispatch(this.db), loadSafety(this.db), loadIt(this.db), loadInsurance(this.db), this.annual.due()]);
   const dispatch = dispatchReport(dispatchData, r, compare, { teamIds: null }) as Extract<ReturnType<typeof dispatchReport>, { scope: 'ALL' }>;
-  const safety = safetyReport(safetyData, r, compare, { kind: 'ALL' }, due.items, false);
+  // The Overview is the GM's and administrators', who see results (CLEARERS); it shows no test totals, only holds.
+  const safety = safetyReport(safetyData, r, compare, { kind: 'ALL' }, due.items, CLEARERS.includes(user.role));
   const it = itReport(itData, r, compare), insurance = insuranceReport(insuranceData, r, compare);
   return {
    period: { from: r.from, to: r.to, compareFrom: compare?.from ?? null, compareTo: compare?.to ?? null },

@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm';
-import { onHoldSql } from '../safety/holds';
+import { onHoldSql, onHoldWithoutTestsSql } from '../safety/holds';
 import { addDays, buckets, dayInRange, daysFrom, easternDay, inRange, median, pair, share, type Range } from './period';
 
 /**
@@ -11,13 +11,15 @@ import { addDays, buckets, dayInRange, daysFrom, easternDay, inRange, median, pa
  */
 export type SafetyScope = { kind: 'ALL' } | { kind: 'OWN'; userId: string } | { kind: 'LEAD'; userId: string };
 interface DriverRow { id: string; status: string; createdAt: Date; clearedAt: Date | null; safetyLeadId: string | null; ownerId: string | null; fromPaper: boolean;
- approvedAt: Date | null; sentAt: Date | null; stepSince: Date; onHold: boolean; waiting: string | null }
+ approvedAt: Date | null; sentAt: Date | null; stepSince: Date; onHold: boolean; onHoldWithoutTests: boolean; waiting: string | null }
 interface DocumentRow { driverId: string; kind: string; expiresOn: string }
 interface IncidentRow { driverId: string; kind: string; occurredOn: string; preventable: string | null; outOfService: boolean | null }
 interface TestRow { driverId: string; testedOn: string; result: string }
 export interface SafetyData { drivers: DriverRow[]; documents: DocumentRow[]; incidents: IncidentRow[]; tests: TestRow[] }
 
 // When each step began: the newest event that moves a driver to their current step, else when they were added.
+/** When a driver reached the step they're at: the latest event that moved them, else when they were added. Safety › Drivers reads it too. */
+export const stepSinceSql = (d: string) => `COALESCE((SELECT max(e."createdAt") FROM driver_events e WHERE e."driverId" = ${d}.id AND e.event IN (${STEP_EVENTS})), ${d}."createdAt")`;
 const STEP_EVENTS = `'CREATED','REOPENED','LINK_SENT','APPLICATION_SUBMITTED','CORRECTIONS_REQUESTED','SENT_FOR_DECISION','MORE_INFO_REQUESTED','APPROVED','PRE_ADVERSE_RECORDED','CLEARED'`;
 // What clearance most often waits on, for the hover on the clearance step: the first item started and not done, in checklist order.
 // The drug test and Clearinghouse are left out: a blocked one could tell someone who may not see results how a test came out.
@@ -29,8 +31,8 @@ export async function loadSafety(db: DataSource): Promise<SafetyData> {
     EXISTS(SELECT 1 FROM existing_driver_records x WHERE x."driverId" = d.id) AS "fromPaper",
     (SELECT min(r."createdAt") FROM driver_reviews r WHERE r."driverId" = d.id AND r."newStatus" = 'APPROVED') AS "approvedAt",
     (SELECT min(e."createdAt") FROM driver_events e WHERE e."driverId" = d.id AND e.event = 'SENT_FOR_DECISION') AS "sentAt",
-    COALESCE((SELECT max(e."createdAt") FROM driver_events e WHERE e."driverId" = d.id AND e.event IN (${STEP_EVENTS})), d."createdAt") AS "stepSince",
-    (d.status = 'CLEARED' AND ${onHoldSql('d')}) AS "onHold",
+    ${stepSinceSql('d')} AS "stepSince",
+    (d.status = 'CLEARED' AND ${onHoldSql('d')}) AS "onHold", (d.status = 'CLEARED' AND ${onHoldWithoutTestsSql('d')}) AS "onHoldWithoutTests",
     CASE WHEN d.status = 'APPROVED' THEN (SELECT k.key FROM unnest(ARRAY[${CLEARANCE_ORDER}]) WITH ORDINALITY k(key, n)
      WHERE EXISTS(SELECT 1 FROM driver_clearance_items c WHERE c."driverId" = d.id AND c.key = k.key AND c.status IN ('IN_PROGRESS','BLOCKED')) ORDER BY k.n LIMIT 1) END AS waiting
    FROM drivers d LEFT JOIN driver_owners w ON w."driverId" = d.id AND w."endedAt" IS NULL`),
@@ -90,7 +92,8 @@ export function safetyReport(data: SafetyData, r: Range, compare: Range | null, 
   pipeline, monthly,
   documents: { ...totals, total: totals.upToDate + totals.expiring + totals.expired, share: share(totals.upToDate, totals.upToDate + totals.expiring + totals.expired), byKind },
   reviewsOverdue: reviewsDue.filter(x => ids.has(x.driverId) && x.dueOn < today).length,
-  onHold: drivers.filter(d => d.onHold).length,
+  // Someone who may not see test results counts holds without a failed or refused test, so a hold never reveals one (49 CFR 40.321).
+  onHold: drivers.filter(d => seesTests ? d.onHold : d.onHoldWithoutTests).length,
   incidents: incidentMonths,
   // Totals only, and only for those who may see results; null shows as Restricted.
   tests: seesTests ? { recorded: tests.length, negative: tests.filter(x => x.result === 'NEGATIVE').length, notNegative: tests.filter(x => x.result === 'NOT_NEGATIVE').length,

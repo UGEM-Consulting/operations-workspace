@@ -91,7 +91,7 @@ export interface AlreadyMatch { id: string; name: string; status: string; why: s
  account?: { mcId: string; mc: string; adds: string[] } }
 export interface RowResult { row: number; name: string; position: 'DISPATCHER' | 'SUPPORT'; supportType: SupportType; status: RowStatus; problems: string[]; sameName: boolean;
  mcId: string | null; teamId: string | null; jobTitleId: string | null; supportsMemberId: string | null; supportsTeamId: string | null; supportsRow: number | null; startedOn: string | null; noMc: boolean; mcFromTeam: boolean; sharesSignIn: boolean;
- left: boolean; leftOn: string | null; hasAccounts: boolean; askIt: boolean; otherNames: string[]; otherNameMcs: (string | null)[]; match: AlreadyMatch | null; fill: boolean; previousMemberId: string | null;
+ left: boolean; leftOn: string | null; leftDecision: DispatchMember['leftDecision']; leftCategory: DispatchMember['leftCategory']; hasAccounts: boolean; askIt: boolean; otherNames: string[]; otherNameMcs: (string | null)[]; match: AlreadyMatch | null; fill: boolean; previousMemberId: string | null;
  // Section 44: a company email or number in the row that was someone's who left, and what to do about it.
  previous: { field: 'companyEmail' | 'ringCentralNumber'; name: string; until: string | null }[] | null; previousAction: 'WITHOUT' | 'CONFIRMED' | null;
  // The load board account each sign-in is on (section 33); null puts it on "account not recorded".
@@ -108,7 +108,7 @@ export interface SharedMatch { owners: { id: string; name: string; fields: ('com
 export interface Choice { field: 'mc' | 'team' | 'jobTitle' | 'datAccount' | 'truckstopAccount'; text: string; mc?: string; forSupports?: boolean; rows: number[] }
 
 /** A member as the check sees them: current or left, added by hand or not, and whether a later record already came back from them. */
-interface KnownMember { id: string; name: string; position: string; status: string; mc: string | null; placed: boolean; leaving: boolean; handAdded: boolean; returned: boolean; leftOn: string | null }
+interface KnownMember { id: string; name: string; position: string; status: string; mc: string | null; placed: boolean; leaving: boolean; handAdded: boolean; returned: boolean; leftOn: string | null; hasLeavingReason?: boolean }
 /** What a manager recorded for someone added by hand, to fill only what's missing. */
 interface KnownRecord { memberId: string; companyEmail: string | null; ringCentralNumber: string | null; ringCentralExtension: string | null; personalEmail: string | null; personalPhone: string | null;
  telegram: string | null; datEmail: string | null; truckstopEmail: string | null; legalFirstName: string | null; legalLastName: string | null; leftDateKnown: boolean; otherNames: string[];
@@ -146,7 +146,7 @@ const splitNames = (value?: string) => [...new Set(text(value).split(';').map(it
 const accountFields = ['companyEmail', 'ringCentralNumber', 'ringCentralExtension', 'personalEmail', 'personalPhone', 'telegram', 'datEmail', 'truckstopEmail'] as const;
 // The company accounts IT's removal lists, so filling one in reaches an open removal.
 const REMOVAL_FIELDS: string[] = ['companyEmail', 'ringCentralNumber', 'ringCentralExtension', 'datEmail', 'truckstopEmail'];
-const FIELD_LABELS: Record<string, string> = { companyEmail: 'company email', ringCentralNumber: 'RingCentral number', ringCentralExtension: 'extension', personalEmail: 'personal email', personalPhone: 'personal phone', telegram: 'Telegram', datEmail: 'DAT sign-in', truckstopEmail: 'Truckstop sign-in', legalName: 'legal name', lastDay: 'last day', leftReason: 'reason for leaving' };
+const FIELD_LABELS: Record<string, string> = { companyEmail: 'company email', ringCentralNumber: 'RingCentral number', ringCentralExtension: 'extension', personalEmail: 'personal email', personalPhone: 'personal phone', telegram: 'Telegram', datEmail: 'DAT sign-in', truckstopEmail: 'Truckstop sign-in', legalName: 'legal name', lastDay: 'last day', leftReason: 'reason for leaving', leavingReason: 'leaving decision and reason' };
 /**
  * People already working here (designed and approved 2026-11-02). Rows come from a CSV the browser reads, or from the
  * one-person form: nothing is kept but the records, each row is checked again when it is added, and the file never reaches
@@ -201,7 +201,7 @@ export class ExistingDispatchersService {
   // Everyone, current or left. For someone who left, their MC is where they last worked.
   const members: KnownMember[] = await em.query(`SELECT d.id, d."firstName" || ' ' || d."lastName" AS name, d.position, d.status, m.name AS mc, a.id IS NOT NULL AND a."endedAt" IS NULL AS placed,
     EXISTS (SELECT 1 FROM member_notices n WHERE n."memberId" = d.id AND n."cancelledAt" IS NULL AND n."finishedAt" IS NULL) AS leaving, e."memberId" IS NOT NULL AS "handAdded",
-    EXISTS (SELECT 1 FROM dispatch_members x WHERE x."previousMemberId" = d.id) AS returned,
+    EXISTS (SELECT 1 FROM dispatch_members x WHERE x."previousMemberId" = d.id) AS returned, (d."leftDecision" IS NOT NULL OR d."leftCategory" IS NOT NULL) AS "hasLeavingReason",
     CASE WHEN d.status = 'LEFT' AND coalesce(e."leftDateKnown", true) THEN to_char(d."leftAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD') END AS "leftOn"
    FROM dispatch_members d LEFT JOIN existing_member_records e ON e."memberId" = d.id
    LEFT JOIN LATERAL (SELECT * FROM member_assignments x WHERE x."memberId" = d.id AND (x."endedAt" IS NULL OR d.status = 'LEFT') ORDER BY x."startedAt" DESC, x."createdAt" DESC LIMIT 1) a ON true
@@ -484,6 +484,8 @@ export class ExistingDispatchersService {
       if (record.earliestLeftOn && leftOn < record.earliestLeftOn) problems.push(`The last day can’t be before ${person.name} started, or before their last MC and team began.`);
       else match.fills.push('lastDay');
      }
+     // A leaving reason fills an empty one on its own, with or without a last day (section 62).
+     if (person.status === 'LEFT' && !person.hasLeavingReason && leaving.decision && leaving.category) match.fills.push('leavingReason');
      // A row with a problem fills in nothing, so a value the check refused never reaches the record.
      if (!match.fills.length || problems.length) match.options = match.options.filter(option => option !== 'FILL');
     }
@@ -546,7 +548,7 @@ export class ExistingDispatchersService {
    // What is left to close once a "without" choice took its value off, so Ask IT never asks about nothing.
    const accountsLeft = left && !!((company && !dropped.includes('companyEmail')) || (number && !dropped.includes('ringCentralNumber')) || text(row.datEmail) || text(row.truckstopEmail));
    return { row: row.row, name, position, supportType, status: state, problems, sameName, mcId, teamId, jobTitleId, supportsMemberId: null, supportsTeamId, supportsRow: null, startedOn, noMc, mcFromTeam, sharesSignIn: false,
-    left, leftOn, hasAccounts: accountsLeft, askIt: accountsLeft && !!row.askIt, otherNames, otherNameMcs, match, fill: filling, previousMemberId, seatAccounts, account: adding, shared, sharedAction, previous, previousAction, dropped };
+    left, leftOn, leftDecision: left ? leaving.decision : null, leftCategory: left ? leaving.category : null, hasAccounts: accountsLeft, askIt: accountsLeft && !!row.askIt, otherNames, otherNameMcs, match, fill: filling, previousMemberId, seatAccounts, account: adding, shared, sharedAction, previous, previousAction, dropped };
   });
   for (const result of results) if (result.status === 'READY' && result.problems.length) result.status = 'PROBLEM';
   for (const entry of choices.values()) for (const number of entry.rows) { const result = results.find(item => item.row === number)!; if (result.status === 'READY') result.status = 'CHOICE'; }
@@ -627,7 +629,7 @@ export class ExistingDispatchersService {
     }
     const [first, ...rest] = result.name.split(' ');
     const member = await em.getRepository(DispatchMember).save({ applicationId: null, firstName: text(row.firstName) || first, lastName: text(row.lastName) || rest.join(' '), position: result.position, supportType: result.supportType,
-     status: result.left ? 'LEFT' : 'ACTIVE', jobTitleId: result.jobTitleId, joinedAt: startedAt, leftAt, leftReason: result.left ? text(row.leftReason) || null : null, leftDecision: result.left ? readLeaving(text(row.leftDecision), text(row.leftCategory)).decision : null, leftCategory: result.left ? readLeaving(text(row.leftDecision), text(row.leftCategory)).category : null, previousMemberId: result.previousMemberId });
+     status: result.left ? 'LEFT' : 'ACTIVE', jobTitleId: result.jobTitleId, joinedAt: startedAt, leftAt, leftReason: result.left ? text(row.leftReason) || null : null, leftDecision: result.leftDecision, leftCategory: result.leftCategory, previousMemberId: result.previousMemberId });
     if (result.position === 'DISPATCHER') { if (hasPeriod) await em.getRepository(MemberAssignment).save({ memberId: member.id, mcId: result.mcId, teamId: result.teamId, startedAt, endedAt: leftAt, reason: 'Added as an existing dispatcher.', actorId: user.id }); }
     else if (!result.left) {
      const dispatcherId = result.supportsTeamId ? null : result.supportsMemberId ?? added.get(result.supportsRow!) ?? null;
@@ -689,9 +691,9 @@ export class ExistingDispatchersService {
    if (await placeLeftDay(em, member, record, result.leftOn)) throw new ConflictException('A record changed while this was being added. Check the rows again.');
    fields.push('lastDay');
    if (!member.leftReason && text(row.leftReason)) { member.leftReason = text(row.leftReason); fields.push('leftReason'); }
-   const leaving = readLeaving(text(row.leftDecision), text(row.leftCategory));
-   if (!member.leftDecision && !member.leftCategory && (leaving.decision || leaving.category)) { member.leftDecision = leaving.decision; member.leftCategory = leaving.category; fields.push('leavingReason'); }
   }
+  // A leaving reason fills an empty one for someone who left, whether or not the row also fills their last day (section 62).
+  if (match.fills.includes('leavingReason') && member.status === 'LEFT' && !member.leftDecision && !member.leftCategory && result.leftDecision && result.leftCategory) { member.leftDecision = result.leftDecision; member.leftCategory = result.leftCategory; fields.push('leavingReason'); }
   const have = new Set((await em.getRepository(MemberOtherName).findBy({ memberId: member.id })).map(item => item.name.toLowerCase()));
   const newNames = result.otherNames.filter(item => !have.has(item.toLowerCase()) && listNameKey(item) !== listNameKey(`${member.firstName} ${member.lastName}`));
   await saveOtherNames(em, member.id, newNames.map(name => ({ name, mcId: null })), user.id);

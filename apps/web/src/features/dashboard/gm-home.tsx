@@ -44,7 +44,8 @@ export async function GmHome() {
       ...(dispatch ? [{ label: 'Leaving', value: dispatch.leaving, detail: dispatch.nextLastDay ? `next last day ${dayLabel(dispatch.nextLastDay, false)}` : undefined, href: '/dispatch/dispatchers?status=LEAVING' },
         { label: 'Promotions to decide', value: dispatch.promotions, href: '/dispatch/promotions' }] : [])]} />,
     counts && nav.expiring !== undefined && <Panel key="safety" title="Safety" href="/safety/drivers" link="Open Safety" rows={[
-      ...(nav.drivers !== undefined ? [{ label: 'Drivers waiting for a decision', value: nav.drivers, href: '/safety/drivers?status=WAITING' }] : []),
+      // The same count as the Waiting for a decision step on Reports › Safety (section 62).
+      ...(overview ? [{ label: 'Drivers waiting for a decision', value: overview.safety.decisions, href: '/safety/drivers?status=DECISION' }] : []),
       { label: 'Expired or expiring documents', value: nav.expiring, href: '/safety/expiring' },
       ...(overview ? [{ label: 'Drivers on hold', value: overview.safety.onHold }] : [])]} />,
   ].filter(Boolean);

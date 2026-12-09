@@ -16,6 +16,7 @@ import { useToast } from '@/components/ui/toast';
 import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { DRIVER_DEFAULTS } from '@/lib/navigation';
+import { FilterChips, inDayRange, listHref, rangeLabel, readRange } from '@/features/reports/list-filter';
 import { DriverForm, driverBody } from './driver-form';
 import { CLOSED, DECIDING, driverBadge, driverTypes, existingMissing, license, type DriverRow, type SafetyPeople } from './types';
 import { phoneLabel } from '@/lib/phone';
@@ -38,10 +39,16 @@ export function Drivers({ items, filters: given, people, canAdd, canAddExisting,
   const [adding, setAdding] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  // The time the page opened, for days at a step (section 62); read once, not on every render.
+  const [now] = useState(() => Date.now());
   const query = filters.search.toLowerCase();
   // Phones show as (202) 555-0123, so a search with 3 or more digits also matches the phone's digits (without a leading US 1).
   const digits = query.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''), phoneMatch = (phone: string) => digits.length >= 3 && phone.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '').includes(digits);
-  const searched = items.filter(row => `${name(row)} ${row.phone} ${row.email ?? ''} ${row.safetyLead?.name ?? ''} ${row.owner?.name ?? ''}`.toLowerCase().includes(query) || phoneMatch(row.phone));
+  // From Reports (section 62): at their step over 14 days, as the report's Where drivers are now counts them, and cleared between
+  // two days, leaving out drivers added from a paper file, as the report does. The tabs count only those.
+  const over = filters.over === '14', cleared = readRange(filters.cleared);
+  const reported = (row: DriverRow) => (!over || (!!row.stepSince && (now - Date.parse(row.stepSince)) / 86_400_000 > 14)) && (!cleared || (!row.existing && inDayRange(row.clearedAt, cleared)));
+  const searched = items.filter(row => reported(row) && (`${name(row)} ${row.phone} ${row.email ?? ''} ${row.safetyLead?.name ?? ''} ${row.owner?.name ?? ''}`.toLowerCase().includes(query) || phoneMatch(row.phone)));
   const open = (row: DriverRow) => !CLOSED.includes(row.status);
   // DECISION: waiting for the Safety manager (a decision, or a pre-adverse notice's waiting period).
   const deciding = (row: DriverRow) => DECIDING.includes(row.status);
@@ -51,7 +58,8 @@ export function Drivers({ items, filters: given, people, canAdd, canAddExisting,
   const gettingReady = (row: DriverRow) => row.status === 'CLEARED' && !!row.readySummary && row.readySummary.done < row.readySummary.total;
   const visible = searched.filter(row => filters.status === 'ALL' || (filters.status === 'OPEN' ? open(row) : filters.status === 'CLOSED' ? !open(row) : filters.status === 'WAITING' ? waiting(row)
     : filters.status === 'DECISION' ? deciding(row) : filters.status === 'MISSING' ? missing(row) : filters.status === 'READY' ? gettingReady(row) : row.status === filters.status));
-  const filtered = filters.search !== '' || filters.status !== DRIVER_DEFAULTS.status;
+  const filtered = filters.search !== '' || filters.status !== DRIVER_DEFAULTS.status || over || !!cleared;
+  const without = (key: string) => listHref('/safety/drivers', Object.entries({ ...filters, [key]: '' }).filter(([field, value]) => value !== '' && DRIVER_DEFAULTS[field] !== value));
   async function add(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
@@ -78,6 +86,7 @@ export function Drivers({ items, filters: given, people, canAdd, canAddExisting,
         ...(items.some(row => row.existing) ? [{ key: 'MISSING', label: 'Missing details', count: searched.filter(missing).length }] : []),
         { key: 'CLOSED', label: 'Closed', count: searched.filter(row => !open(row)).length },
         { key: 'ALL', label: 'All', count: searched.length }]} />
+      <FilterChips chips={[...(over ? [{ label: 'At this step', value: 'over 14 days', removeHref: without('over') }] : []), ...(cleared ? [{ label: 'Cleared', value: rangeLabel(cleared), removeHref: without('cleared') }] : [])]} />
       {filters.status === 'READY' ? <Table caption="Drivers getting ready for the road" className="border-t border-border" rows={visible} rowKey={row => row.id} columns={[
         { key: 'name', label: 'Driver', primary: true, cell: row => <Link href={`/safety/drivers/${row.id}`} className="block rounded-sm hover:underline focus-visible:outline-2"><Person name={name(row)} secondary={driverTypes[row.driverType]} /></Link> },
         { key: 'unit', label: 'Unit', hideBelow: 'md', cell: row => row.readySummary!.unit ?? <span className="text-muted-foreground">None yet</span> },

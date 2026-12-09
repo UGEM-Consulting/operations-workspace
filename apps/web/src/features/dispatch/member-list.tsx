@@ -10,6 +10,7 @@ import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { MEMBER_DEFAULTS } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { FILTER_KEYS, membersHref, type FilterKey } from './member-filters';
+import { CATEGORY_LABELS, DECISION_LABELS } from './leaving-words.ts';
 import { archived, chipValue, DRIVERS, FILTER_LABELS as LABELS, POSITIONS, SOURCES } from './member-view.ts';
 import { ColumnsMenu } from './glance-columns';
 import { membersCsv, type ExportRow } from './members-csv';
@@ -114,7 +115,10 @@ function FiltersDialog({ all, filters, options, onClose, onApply }: { all: boole
       <RadioGroup name="member-drivers" label="Drivers" value={draft.drivers} onChange={drivers => set({ drivers })} options={DRIVERS} />
       {/* Everyone on one DAT or Truckstop account (DispatchersLoadBoardFilterScreen). */}
       {!!options.loadBoardAccounts?.length && <Select label="Load board account" value={draft.loadBoardAccountId} onChange={event => set({ loadBoardAccountId: event.target.value })} options={[{ value: '', label: 'All accounts' }, ...options.loadBoardAccounts.map(account => ({ value: account.id, label: `${archived(account)} · ${account.provider === 'TRUCKSTOP' ? 'Truckstop' : account.provider}` }))]} />}
-      <div><Button variant="ghost" size="sm" onClick={() => setDraft(Object.fromEntries(FILTER_KEYS.map(key => [key, all || key === 'source' || key === 'drivers' || key === 'loadBoardAccountId' ? '' : draft[key]])) as Record<FilterKey, string>)}>Clear all filters</Button></div>
+      {/* A leaving's decision and reason (section 62): on the Left tab, and for anyone whose earlier leaving had one. */}
+      <Select label="Whose decision it was to leave" value={draft.leftDecision} onChange={event => set({ leftDecision: event.target.value })} options={[{ value: '', label: 'Any' }, ...Object.entries(DECISION_LABELS).map(([value, label]) => ({ value, label }))]} />
+      <Select label="Leaving reason" value={draft.leftCategory} onChange={event => set({ leftCategory: event.target.value })} options={[{ value: '', label: 'Any' }, ...Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label })), { value: 'NONE', label: 'Not categorised' }]} />
+      <div><Button variant="ghost" size="sm" onClick={() => setDraft(Object.fromEntries(FILTER_KEYS.map(key => [key, all || ['source', 'drivers', 'loadBoardAccountId', 'leftDecision', 'leftCategory'].includes(key) ? '' : draft[key]])) as Record<FilterKey, string>)}>Clear all filters</Button></div>
     </div>
   </Dialog>;
 }

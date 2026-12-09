@@ -10,6 +10,7 @@ import { FilterBar } from '@/components/ui/filter-bar';
 import { LocalTime } from '@/components/ui/local-time';
 import { itTasksSchema, readResponse } from '@/lib/api-schemas';
 import { IT_TASK_DEFAULTS, middayIso, queueHref } from '@/lib/navigation';
+import { FilterChips, rangeLabel, readRange } from '@/features/reports/list-filter';
 import { Person } from '@/components/ui/avatar';
 import { Badge, StatusBadge } from '@/components/ui/status-badge';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
@@ -38,7 +39,8 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  const signInButton=(task:ItTasks['items'][number])=>readsItOnly(identity.user.role)?<span className="text-muted-foreground">Waiting for IT</span>:<SignInTaskButton task={signInTask(task)}/>;
  const filters=Object.fromEntries(Object.entries({...IT_TASK_DEFAULTS,page:'1'}).map(([key,value])=>[key,typeof params[key]==='string'?params[key].slice(0,100):value]));
  if(!VIEWS.includes(filters.view))filters.view=IT_TASK_DEFAULTS.view;
- const query=new URLSearchParams({...filters,pageSize:'20',signIns:'1',leave:'1',accounts:'1',seats:'1'});let response=await apiRequest(`it/tasks?${query}`);
+ filters.finished=readRange(filters.finished);if(!['','SETUP','REMOVAL'].includes(filters.kind))filters.kind='';if(filters.late!=='1')filters.late='';
+ const query=new URLSearchParams({...Object.fromEntries(Object.entries(filters).filter(([,value])=>value!=='')),pageSize:'20',signIns:'1',leave:'1',accounts:'1',seats:'1'});let response=await apiRequest(`it/tasks?${query}`);
  // An older API refuses signIns or leave, so the page asks again without them (no Sign-ins or Leave rows) until the API is updated.
  if(response.status===400){query.delete('signIns');query.delete('leave');query.delete('accounts');query.delete('seats');if(['signin','leave','accounts','seats'].includes(filters.view))query.set('view',IT_TASK_DEFAULTS.view);const older=await apiRequest(`it/tasks?${query}`);if(older.ok){response=older;filters.view=query.get('view')??IT_TASK_DEFAULTS.view;}}
  // A read-only reader (the GM) gets neutral wording and the View only note the checklists show.
@@ -46,7 +48,10 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  const header=<><PageHeader title="IT tasks" description={readOnly?'Accounts IT sets up, suspends, restores and removes. These checklists track IT’s work; they don’t change accounts.':'Accounts to set up, suspend, restore and remove. This checklist tracks your work; it doesn’t change accounts for you.'} />{readOnly&&<ItReadOnlyNote list/>}</>;
  if(response.status===400)return <div className="space-y-6">{header}<Alert tone="warning" title="These filters cannot be used" action={<Button asChild variant="outline" size="sm"><Link href="/it/tasks">Reset filters</Link></Button>}><p>Check the search length and page number.</p></Alert></div>;
  if(!response.ok)throw new Error('Unable to load IT tasks');const data=await readResponse<ItTasks>(response,'IT tasks',itTasksSchema);
- const {stats}=data,filtered=filters.search!==''||filters.view!==IT_TASK_DEFAULTS.view;
+ const {stats}=data,filtered=filters.search!==''||filters.view!==IT_TASK_DEFAULTS.view||!!filters.finished||!!filters.kind||!!filters.late;
+ const without=(...keys:string[])=>`/it/tasks?${new URLSearchParams(Object.entries({...filters,page:'1',...Object.fromEntries(keys.map(key=>[key,'']))}).filter(([key,value])=>value!==''&&IT_TASK_DEFAULTS[key]!==value&&!(key==='page'&&value==='1')))}`;
+ const chips=[...(filters.finished?[{label:filters.kind==='SETUP'?'Setups finished':filters.kind==='REMOVAL'?'Removals finished':'Finished',value:rangeLabel(filters.finished),removeHref:without('finished','kind')}]:filters.kind?[{label:'Checklist',value:filters.kind==='SETUP'?'Setups':'Removals',removeHref:without('kind')}]:[]),
+  ...(filters.late?[{label:'Removals',value:'finished after their day',removeHref:without('late')}]:[])];
  const href=(view:string)=>queueHref('/it/tasks',filters,{view});
  return <div className="space-y-6">{header}
  <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -59,6 +64,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   <FilterBar path="/it/tasks" filters={filters} defaults={IT_TASK_DEFAULTS} statusKey="view" searchLabel="Search name, email or MC" statuses={[
    {key:'open',label:'Open',count:stats.open},{key:'setup',label:'Setup',count:stats.setup},{key:'signin',label:'Sign-ins',count:stats.signIns??0},...(stats.leave!==undefined?[{key:'leave',label:'Leave',count:stats.leave}]:[]),...(stats.accounts!==undefined?[{key:'accounts',label:'Accounts',count:stats.accounts as number}]:[]),...(stats.seats!==undefined?[{key:'seats',label:'Load board seats',count:stats.seats as number}]:[]),{key:'removal',label:'Removal',count:stats.removal},{key:'scheduled',label:'Scheduled',count:stats.scheduled},
    {key:'finished',label:'Finished',count:stats.finished},{key:'all',label:'All',count:stats.all}]}/>
+  <FilterChips chips={chips}/>
   <Table caption="IT tasks" className="border-t border-border" rows={data.items} rowKey={task=>`${task.kind}-${task.id}`} columns={[
    {key:'person',label:'Person',primary:true,cell:task=>task.kind==='SIGN_IN'?<div className="space-y-2"><Person name={task.name??'Dispatcher'} secondary={task.signIn==='TURN_OFF'?'No longer a team lead':task.signIn==='TURN_ON'?`Team lead again${task.team?`, ${task.team}`:''}`:`New team lead${task.team?`, ${task.team}`:''}`}/>
     {/* Phones hide the Progress column, so the step's button sits under the name there. */}

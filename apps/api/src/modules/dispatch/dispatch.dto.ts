@@ -6,6 +6,7 @@ import { EXTENSION } from './account-details';
 import { LEAVING_CATEGORIES, LEAVING_DECISIONS, SUPPORT_TYPES, type LeavingCategory, type LeavingDecision, type SupportType } from './dispatch.entity';
 import { EMAIL_ACTIONS, SUPPORT_IT_ITEM_KEYS, type EmailAction, type SupportItItem } from '../it/it.entity';
 import { ScanUploadDto } from '../safety/scan.dto';
+import { DAY_RANGE } from '../reports/period';
 const name = () => Transform(({ value }: { value: unknown }) => typeof value === 'string' ? listName(value) : value);
 const text = () => Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value);
 const present = (_object: unknown, value: unknown) => value !== undefined;
@@ -133,6 +134,14 @@ export class MemberFilters {
  @IsOptional() @IsIn(['ONBOARDED', 'ADDED']) source?: 'ONBOARDED' | 'ADDED';
  @IsOptional() @IsIn(['WITH', 'WITHOUT']) drivers?: 'WITH' | 'WITHOUT';
  @IsOptional() @IsUUID() loadBoardAccountId?: string;
+ // Section 62, opened from Reports: who joined or left between two US Eastern days ("2026-10-01..2026-12-31", both included), how they
+ // joined, a leaving's decision and reason (NONE: not categorised), and why someone on Onboarding isn't working yet.
+ @IsOptional() @Matches(DAY_RANGE) joined?: string;
+ @IsOptional() @IsIn(['HIRED', 'REHIRED', 'PROMOTED']) joinedHow?: 'HIRED' | 'REHIRED' | 'PROMOTED';
+ @IsOptional() @Matches(DAY_RANGE) left?: string;
+ @IsOptional() @IsIn([...LEAVING_DECISIONS]) leftDecision?: string;
+ @IsOptional() @IsIn([...LEAVING_CATEGORIES, 'NONE']) leftCategory?: string;
+ @IsOptional() @IsIn(['NEW_HIRE', 'REHIRE', 'PROMOTION', 'FIRST_DAY_AHEAD']) starting?: 'NEW_HIRE' | 'REHIRE' | 'PROMOTION' | 'FIRST_DAY_AHEAD';
 }
 /** The view on screen: the tab, filters and sort. ARCHIVED is an older web's name for everyone, read as ALL. */
 export class MemberViewDto extends MemberFilters {

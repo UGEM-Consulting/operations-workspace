@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/status-badge';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Person } from '@/components/ui/avatar';
 import { FilterBar } from '@/components/ui/filter-bar';
+import { FilterChips, inDayRange, listHref, rangeLabel } from '@/features/reports/list-filter';
 import { PageHeader } from '@/components/workspace-ui';
 import { useLeaveGuard } from '@/components/shell-context';
 import { EmptyState } from '@/components/ui/feedback';
@@ -82,8 +83,10 @@ export function Invitations({initial,filters,options=null,dispatchers=null,manag
   setRevoking(null);toast({title:'Invitation revoked',description:'Its link can no longer be used.'});await refreshRows();}catch(error){setRevokeError(errorMessage(error,'Unable to revoke invitation.'));}finally{setPending(null);}}
  const search=filters.search.toLowerCase();
  const matches=(row:Invitation)=>`${row.sent?.name??''} ${row.email??''} ${row.expectedEmail??''} ${row.mcName??''} ${row.teamLead??''} ${row.applicationReference??''}`.toLowerCase().includes(search);
- const searched=rows.filter(matches),visible=searched.filter(row=>filters.status==='ALL'||row.status===filters.status);
- const filtered=filters.search!==''||filters.status!=='ALL';
+ // Made between two days, from Reports (section 62): the tabs count only those.
+ const created=filters.created??'';
+ const searched=rows.filter(row=>matches(row)&&inDayRange(row.createdAt,created)),visible=searched.filter(row=>filters.status==='ALL'||row.status===filters.status);
+ const filtered=filters.search!==''||filters.status!=='ALL'||created!=='';
  return <div className="space-y-6">
   <PageHeader title="Invitations" description="Create a private link for each applicant. Links aren’t emailed: send them yourself."
    action={<div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!!pending} onClick={()=>url&&!copied?setLinkOpen(true):setOptionsOpen(true)}><SlidersHorizontal aria-hidden="true" className="size-4"/>Create with options</Button>
@@ -94,6 +97,7 @@ export function Invitations({initial,filters,options=null,dispatchers=null,manag
   <Card>
    <FilterBar path={PATH} filters={filters} defaults={INVITATION_DEFAULTS} searchLabel="Search name, email, MC or reference" statuses={[
     ...STATUSES.map(([key,label])=>({key,label,count:searched.filter(row=>row.status===key).length})),{key:'ALL',label:'All',count:searched.length}]}/>
+   <FilterChips chips={created?[{label:'Created',value:rangeLabel(created),removeHref:listHref(PATH,Object.entries({...filters,created:''}).filter(([key,value])=>value!==''&&INVITATION_DEFAULTS[key]!==value))}]:[]}/>
    <Table caption="Invitations in your scope" className="border-t border-border" rows={visible} rowKey={row=>row.id} columns={[
     {key:'applicant',label:'Applicant',primary:true,cell:row=>row.consumedAt&&row.email?<div><Person name={row.sent?.name??row.email} secondary={row.sent?.name?row.email:'Verified email'} avatar={false}/>{row.alreadyHere&&<AlreadyHereTag match={row.alreadyHere}/>}</div>
      :<Person name={row.status==='PENDING'?'Not opened yet':'Not claimed yet'} secondary={row.expectedEmail?`For ${row.expectedEmail}`:'Anyone with the link'} avatar={false}/>},

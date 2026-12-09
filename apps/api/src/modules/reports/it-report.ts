@@ -22,7 +22,8 @@ export async function loadIt(db: DataSource): Promise<ItData> {
   db.query(`SELECT 'ACCOUNT' AS kind, "createdAt" AS asked, "completedAt", ("cancelledAt" IS NOT NULL) AS cancelled FROM it_account_requests`),
   db.query(`SELECT 'SEAT' AS kind, COALESCE("sentAt", "createdAt") AS asked, CASE WHEN status = 'DONE' THEN "doneAt" END AS "completedAt", (status IN ('CANCELLED','DECLINED')) AS cancelled
    FROM load_board_seat_requests WHERE status <> 'ASKED'`),
-  db.query(`SELECT "dueOn"::text AS "dueOn", "removeNowAt", "completedAt", ("cancelledAt" IS NOT NULL) AS cancelled FROM it_removal_requests`),
+  // A removal IT finished stays finished when a rehire or Undo leaving later reverses it (reversedAt also sets cancelledAt).
+  db.query(`SELECT "dueOn"::text AS "dueOn", "removeNowAt", "completedAt", ("cancelledAt" IS NOT NULL AND NOT ("completedAt" IS NOT NULL AND "reversedAt" IS NOT NULL)) AS cancelled FROM it_removal_requests`),
   // Blocked now: tasks of checklists still open.
   db.query(`SELECT count(DISTINCT x."requestId")::int AS checklists, count(*)::int AS tasks FROM (
     SELECT t."requestId" FROM it_onboarding_tasks t JOIN it_onboarding_requests r ON r.id = t."requestId" WHERE t.status = 'BLOCKED' AND r."completedAt" IS NULL AND r."cancelledAt" IS NULL

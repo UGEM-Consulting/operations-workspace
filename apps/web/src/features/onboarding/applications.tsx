@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { FilterBar } from '@/components/ui/filter-bar';
+import { FilterChips, rangeLabel } from '@/features/reports/list-filter';
 import { queueHref } from '@/lib/navigation';
 import { Table } from '@/components/ui/table';
 import { Pagination } from '@/components/ui/pagination';
@@ -15,12 +16,15 @@ import { StatusBadge } from '@/components/ui/status-badge';
 type ApplicationRow=ApplicationList['items'][number];
 const PATH='/onboarding/applications';
 /** The review inbox by default: applications waiting for a decision, oldest submission first. */
-export const QUEUE_DEFAULTS:Record<string,string>={page:'1',pageSize:'20',status:'AWAITING_REVIEW',search:'',sort:'submittedAt',direction:'ASC'};
+// decision and decided come from Reports (section 62): applications with that decision made between two days.
+export const QUEUE_DEFAULTS:Record<string,string>={page:'1',pageSize:'20',status:'AWAITING_REVIEW',search:'',sort:'submittedAt',direction:'ASC',decision:'',decided:''};
+const DECISIONS:Record<string,string>={APPROVE:'Approved',REQUEST_CHANGES:'Changes requested',REJECT:'Rejected'};
 const SORTS=[{value:'submittedAt:ASC',label:'Oldest submitted first'},{value:'submittedAt:DESC',label:'Newest submitted first'},{value:'updatedAt:DESC',label:'Recently updated'},{value:'name:ASC',label:'Last name A–Z'}];
 
 export function Applications({data,summary,filters}:{data:ApplicationList;summary:ReviewSummary|null;filters:Record<string,string>}) {
  const pageLink=(page:number)=>`${PATH}?${new URLSearchParams({...filters,page:String(page)})}`;
- const filtered=filters.search!==''||filters.status!==QUEUE_DEFAULTS.status;
+ const filtered=filters.search!==''||filters.status!==QUEUE_DEFAULTS.status||!!filters.decided||!!filters.decision;
+ const without=(changes:Record<string,string>)=>`${PATH}?${new URLSearchParams(Object.entries({...filters,page:'1',...changes}).filter(([,value])=>value!==''))}`;
  const name=(row:ApplicationRow)=>`${row.fields.firstName??''} ${row.fields.lastName??''}`.trim()||'Applicant';
  // Header sorting: the active column toggles direction; another column starts in its natural order.
  const sortBy=(field:string,natural:'ASC'|'DESC')=>({href:queueHref(PATH,filters,{sort:field,direction:filters.sort===field?(filters.direction==='ASC'?'DESC':'ASC'):natural}),
@@ -33,6 +37,7 @@ export function Applications({data,summary,filters}:{data:ApplicationList;summar
    <FilterBar path={PATH} filters={filters} defaults={QUEUE_DEFAULTS} searchLabel="Search name, email, MC or reference" sortOptions={SORTS} statuses={[
     {key:'AWAITING_REVIEW',label:'Awaiting review',count:count(summary?.awaitingReview)},{key:'CHANGES_REQUESTED',label:'Changes requested',count:count(summary?.changesRequested)},
     {key:'APPROVED',label:'Approved',count:count(summary?.approved)},{key:'REJECTED',label:'Rejected',count:count(summary?.rejected)},{key:'ALL',label:'All'}]}/>
+   <FilterChips chips={filters.decision||filters.decided?[{label:filters.decision?`${DECISIONS[filters.decision]??'Decided'}`:'Decided',value:filters.decided?rangeLabel(filters.decided):'Any day',removeHref:without({decision:'',decided:''})}]:[]}/>
    <Table caption="Dispatcher applications in your authorized scope" className="border-t border-border" rows={data.items} rowKey={row=>row.id} columns={[
     {key:'applicant',label:'Applicant',primary:true,sort:sortBy('name','ASC'),cell:row=>row.submittedAt?<Person name={name(row)} secondary={row.email}/>:<Person name={row.email||'Unclaimed invitation'} secondary="Awaiting submission" avatar={false}/>},
     {key:'employment',label:'Employment',hideBelow:'lg',cell:row=><><p>{row.mcName||'Not provided'}</p><p className="text-[13px] text-muted-foreground">Team lead: {row.teamLead||'Not provided'}</p></>},

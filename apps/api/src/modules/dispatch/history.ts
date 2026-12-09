@@ -375,7 +375,7 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
    case 'NAMES_CHANGED': add(id, at, 'DETAILS', 'pen-line', 'Names changed', row.by); break;
    case 'LEFT_DAY_RECORDED': add(id, at, 'AWAY', 'calendar', 'Last day added', row.by, m.reasonChanged ? 'With the reason they left.' : null); break;
    // Section 62: whose decision it was or the main reason, set or changed later (never the values here).
-   case 'LEAVING_REASON_SET': add(id, at, 'AWAY', 'pencil', 'Leaving reason recorded', row.by, m.decision && m.category ? 'Whose decision it was and the main reason.' : m.decision ? 'Whose decision it was.' : 'The main reason.'); break;
+   case 'LEAVING_REASON_SET': add(id, at, 'AWAY', 'pen-line', 'Leaving reason recorded', row.by, m.decision && m.category ? 'Whose decision it was and the main reason.' : m.decision ? 'Whose decision it was.' : 'The main reason.'); break;
    case 'CLOSE_ACCOUNTS_ASKED': add(id, at, 'IT', 'monitor', 'IT asked to close their accounts', row.by, m.forward ? 'Email forwarded for 30 days.' : null); break;
    case 'CATCH_UP_LINK_CREATED': add(id, at, 'DETAILS', 'link', 'Catch-up link sent', row.by); break;
    case 'PAPERWORK_ACCEPTED': add(id, at, 'DETAILS', 'file-text', 'Paperwork accepted', row.by); break;

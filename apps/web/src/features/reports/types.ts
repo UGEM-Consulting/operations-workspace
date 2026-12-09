@@ -4,8 +4,9 @@ export interface ReportPeriod { from: string; to: string; compareFrom: string | 
 export interface Starting { total: number; newHires: number; rehires: number; promoted: number; firstDayAhead: number }
 
 export interface DispatchPeople {
-  hires: Pair<number>; rehires: Pair<number>; promotions: Pair<number>; left: Pair<number>; turnover: Pair; averageWorking: number; working: Pair<number>; unit: 'week' | 'month';
-  monthly: { key: string; dispatchers: number; supports: number; updaters: number; hires: number; rehires: number; promotions: number; left: number }[];
+  // Left out of a team lead's report (section 62).
+  hires?: Pair<number>; rehires?: Pair<number>; promotions?: Pair<number>; left: Pair<number>; turnover: Pair; averageWorking: number; working: Pair<number>; unit: 'week' | 'month';
+  monthly: { key: string; dispatchers: number; supports: number; updaters: number; hires?: number; rehires?: number; promotions?: number; left: number }[];
   tenure?: { band: string; count: number }[]; unknownStart?: number; reasons?: { decision: string | null; category: string; count: number }[]; notCategorised?: number;
   mcs?: { mcId: string | null; name: string; working: number; joined: number; left: number; turnover: number | null }[];
 }

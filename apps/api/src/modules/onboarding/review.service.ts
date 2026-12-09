@@ -69,6 +69,10 @@ export class ReviewService {
   // An invitation nobody has claimed yet (including revoked and expired ones) belongs to Invitations, not to All. One claimed
   // (email verified) is an application in progress even before its first save.
   else query.andWhere(`(a.status <> 'INVITED' OR i."consumedAt" IS NOT NULL)`);
+  if (input.decision || input.decided) {
+   const [from, to] = input.decided?.split('..') ?? [];
+   query.andWhere(`EXISTS (SELECT 1 FROM application_reviews r WHERE r."applicationId" = a.id${input.decision ? ' AND r."decisionType" = :decision' : ''}${from ? ` AND (r."createdAt" AT TIME ZONE 'America/New_York')::date BETWEEN :decidedFrom AND :decidedTo` : ''})`, { decision: input.decision, decidedFrom: from, decidedTo: to });
+  }
   if (input.search) {
    const search = '%' + input.search.replace(/[\\%_]/g, '\\$&') + '%';
    query.andWhere(`(concat(${submittedFields}->>'firstName',' ',${submittedFields}->>'lastName') ILIKE :search OR i.email ILIKE :search OR (COALESCE(i."mcName",${submittedFields}->>'mcName')) ILIKE :search OR (COALESCE(i."teamLead",${submittedFields}->>'teamLead')) ILIKE :search OR CAST(a.id AS text) ILIKE :search)`,{search});

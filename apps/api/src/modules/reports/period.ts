@@ -1,6 +1,6 @@
 /**
  * Section 62: periods for Reports. A period is a range of US Eastern days, both included; its end is the start of the day
- * after its last day. A chart over time splits it into weeks (up to 62 days) or months.
+ * after its last day. A chart over time splits it into weeks (up to 93 days, a quarter) or months.
  */
 export interface Range { from: string; to: string; start: Date; end: Date }
 export interface Bucket { key: string; from: string; to: string; end: Date }
@@ -69,3 +69,5 @@ export const share = (part: number, whole: number) => whole ? Math.round(part / 
 export const RATE_MINIMUM = 10;
 export interface Pair<T = number | null> { value: T; previous: T | null }
 export const pair = <T>(value: T, previous: T | null | undefined): Pair<T> => ({ value, previous: previous === undefined ? null : previous });
+/** Two US Eastern days as Reports send them ("2026-10-01..2026-12-31"), both included. */
+export const DAY_RANGE = /^(19|20)\d{2}-\d{2}-\d{2}\.\.(19|20)\d{2}-\d{2}-\d{2}$/;

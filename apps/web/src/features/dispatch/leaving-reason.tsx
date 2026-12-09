@@ -5,14 +5,15 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { RadioGroup, Select } from '@/components/ui/field';
 import { errorMessage, mutate } from '@/lib/client-api';
+import { CATEGORY_LABELS, DECISION_LABELS } from './leaving-words.ts';
+
+export { CATEGORY_LABELS, DECISION_LABELS };
 
 /**
  * Section 62 (ReportsLeavingReasonScreen): whose decision leaving was and the main reason, for Reports, beside the free-text
  * reason. Both start with nothing chosen and are required, so a reason is never recorded by default; Not known is there for
  * anyone who doesn't know. An older API doesn't send leftDecision, and the page then asks neither.
  */
-export const DECISION_LABELS: Record<string, string> = { THEM: 'They chose to leave', COMPANY: 'The company ended it', UNKNOWN: 'Not known' };
-export const CATEGORY_LABELS: Record<string, string> = { JOB: 'Another job', PAY: 'Pay or schedule', PERSONAL: 'Personal or family', MOVED: 'Moving away', ROLE: 'Didn’t suit the role', OTHER: 'Something else', UNKNOWN: 'Not known' };
 /** "They chose to leave · Another job", or null when neither was chosen. */
 export function leavingReasonText(decision?: string | null, category?: string | null) {
   const parts = [decision ? DECISION_LABELS[decision] : null, category ? CATEGORY_LABELS[category] : null].filter(Boolean);

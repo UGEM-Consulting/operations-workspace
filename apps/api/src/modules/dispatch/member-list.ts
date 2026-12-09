@@ -55,6 +55,23 @@ const SORTS: Record<MemberListQueryDto['sort'] & string, string> = {
  since: 'CASE WHEN b."sinceKnown" THEN b.since END', status: `CASE WHEN b."lastDay" IS NOT NULL THEN 2 WHEN b.leave IS NOT NULL THEN 1 WHEN b.status = 'ONBOARDING' THEN 0 WHEN b.status = 'LEFT' THEN 4 ELSE 3 END`,
 };
 export const EXPORT_LIMIT = 2000;
+/**
+ * Section 62, as Reports › Dispatch counts them. Joinings of the row b: an approval of their application (never catch-up paperwork),
+ * a rehire, a promotion. Leavings: their last day now (when recorded) and the last days before each rehire, each with its own
+ * decision and reason. Starting work: why someone on Onboarding isn't working yet (starting() in reports/dispatch-report.ts).
+ */
+const JOININGS_SQL = `SELECT r."createdAt" AS at, 'HIRED' AS how FROM application_reviews r JOIN invitations i ON i.id = (SELECT a."invitationId" FROM dispatcher_applications a WHERE a.id = r."applicationId")
+   WHERE r."applicationId" = b."applicationId" AND r."decisionType" = 'APPROVE' AND i."catchUpMemberId" IS NULL
+  UNION ALL SELECT x."createdAt", 'REHIRED' FROM member_returns x WHERE x."memberId" = b.id AND x.kind = 'REHIRE'
+  UNION ALL SELECT p."decidedAt", 'PROMOTED' FROM promotion_requests p WHERE p."supportId" = b.id AND p.status = 'APPROVED' AND p."decidedAt" IS NOT NULL`;
+const LEAVINGS_SQL = `SELECT d2."leftAt" AS at, d2."leftDecision" AS decision, d2."leftCategory" AS category FROM dispatch_members d2 LEFT JOIN existing_member_records e2 ON e2."memberId" = d2.id
+   WHERE d2.id = b.id AND d2.status = 'LEFT' AND d2."leftAt" IS NOT NULL AND coalesce(e2."leftDateKnown", true)
+  UNION ALL SELECT x."leftAt", x."leftDecision", x."leftCategory" FROM member_returns x WHERE x."memberId" = b.id AND x.kind = 'REHIRE' AND x."leftKnown" AND x."leftAt" IS NOT NULL`;
+const STARTING_SQL = `CASE WHEN EXISTS (SELECT 1 FROM promotion_requests p JOIN it_onboarding_requests s ON s.id = p."itRequestId" WHERE p."supportId" = b.id AND p.status = 'APPROVED'
+   AND s."completedAt" IS NULL AND s."cancelledAt" IS NULL) THEN 'PROMOTION'
+  ELSE (SELECT CASE WHEN x."memberId" IS NULL OR x.kind <> 'REHIRE' THEN 'NEW_HIRE' WHEN s.id IS NOT NULL AND s."completedAt" IS NULL AND s."cancelledAt" IS NULL THEN 'REHIRE' ELSE 'FIRST_DAY_AHEAD' END
+   FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT * FROM member_returns y WHERE y."memberId" = b.id ORDER BY y."createdAt" DESC LIMIT 1) x ON true
+   LEFT JOIN it_onboarding_requests s ON s.id = x."setupRequestId") END`;
 
 /**
  * A person's IT setups, as companyEmailSql reads them: by application, and support setups by member, as two sides so each
@@ -162,6 +179,21 @@ export class MemberListService {
   // Everyone holding an open seat on one load board account (section 33).
   if (query.loadBoardAccountId) where.push(`EXISTS (SELECT 1 FROM member_load_board_seats s WHERE s."memberId" = b.id AND s.status <> 'ENDED' AND s."accountId" = ${add(query.loadBoardAccountId)})`);
   if (query.drivers) where.push(query.drivers === 'WITH' ? 'b.drivers > 0' : `b.position = 'DISPATCHER' AND b.drivers = 0`);
+  // Section 62: the same joinings, leavings and Starting work as Reports › Dispatch count.
+  const days = (range: string) => { const [from, to] = range.split('..'); return `BETWEEN ${add(from)}::date AND ${add(to)}::date`; };
+  if (query.joined || query.joinedHow) {
+   const hows = query.joinedHow ? [query.joinedHow] : ['HIRED', 'REHIRED'];
+   where.push(`EXISTS (SELECT 1 FROM (${JOININGS_SQL}) j WHERE j.how = ANY(${add(hows)}::text[])${query.joined ? ` AND (j.at AT TIME ZONE 'America/New_York')::date ${days(query.joined)}` : ''})`);
+  }
+  if (query.left || query.leftDecision || query.leftCategory) {
+   const conditions = [
+    ...(query.left ? [`(l.at AT TIME ZONE 'America/New_York')::date ${days(query.left)}`] : []),
+    ...(query.leftDecision ? [`l.decision = ${add(query.leftDecision)}`] : []),
+    ...(query.leftCategory === 'NONE' ? ['l.category IS NULL'] : query.leftCategory ? [`l.category = ${add(query.leftCategory)}`] : []),
+   ];
+   where.push(`EXISTS (SELECT 1 FROM (${LEAVINGS_SQL}) l WHERE ${conditions.join(' AND ')})`);
+  }
+  if (query.starting) where.push(`b.status = 'ONBOARDING' AND (${STARTING_SQL}) = ${add(query.starting)}`);
   let matched = 'NULL::json';
   if (query.search) {
    const { text, digits } = searchTerms(query.search), like = add(`%${escapeLike(text)}%`);
@@ -308,7 +340,7 @@ export class MemberListService {
   const rows = await this.db.query(`${base}SELECT b.id, b."firstName", b."lastName", b.position, b."supportType", b.mc, b.team, b."teamLead", b."jobTitle", b.since, b."sinceKnown", b.status, b."lastDay", b.leave,
     b."wholeTeam", b.dispatcher, b."companyEmail", ${WORK_CONTACTS}
    FROM b WHERE ${where} AND ${TAB_SQL[tab]} ORDER BY ${this.order(query, tab)}`, params);
-  const used = (['search', 'mcId', 'teamId', 'leadId', 'jobTitleId', 'position', 'source', 'drivers', 'loadBoardAccountId'] as const).filter(key => query[key]);
+  const used = (['search', 'mcId', 'teamId', 'leadId', 'jobTitleId', 'position', 'source', 'drivers', 'loadBoardAccountId', 'joined', 'joinedHow', 'left', 'leftDecision', 'leftCategory', 'starting'] as const).filter(key => query[key]);
   await this.db.getRepository(DispatchEvent).save({ memberId: null, teamId: null, event: 'MEMBERS_EXPORTED', actorId: user.id, metadata: { count: rows.length, tab, filters: used } });
   return { items: rows, total };
  }

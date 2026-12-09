@@ -360,7 +360,7 @@ const reportPair = z.looseObject({ value: z.number().nullable(), previous: z.num
 const reportPeriod = z.looseObject({ from: text, to: text, compareFrom: nullableText, compareTo: nullableText });
 const starting = z.looseObject({ total: z.number(), newHires: z.number(), rehires: z.number(), promoted: z.number(), firstDayAhead: z.number() });
 export const dispatchReportSchema = z.looseObject({ period: reportPeriod, scope: z.enum(['ALL', 'TEAMS']),
-  people: z.looseObject({ hires: reportPair, left: reportPair, working: reportPair, turnover: reportPair, unit: z.enum(['week', 'month']), monthly: z.array(z.looseObject({ key: text })) }),
+  people: z.looseObject({ hires: reportPair.optional(), left: reportPair, working: reportPair, turnover: reportPair, unit: z.enum(['week', 'month']), monthly: z.array(z.looseObject({ key: text })) }),
   drivers: z.looseObject({ histogram: z.array(z.looseObject({ drivers: text, count: z.number() })), teams: z.array(z.looseObject({ name: text })), leaves: z.array(z.looseObject({ band: text, count: z.number() })) }),
   hiring: z.looseObject({ approved: reportPair, funnel: z.looseObject({ created: z.number() }), weekly: z.array(z.looseObject({ key: text })), toWorkingKinds: z.array(z.looseObject({ kind: text })) }).optional(),
   starting: starting.optional() });

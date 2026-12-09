@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { DAY_RANGE } from '../reports/period';
 import { INTERNATIONAL_PHONE_PATTERN } from '../onboarding/application-requirements';
 import { EMAIL_DONE, EmailDone, NUMBER_OUTCOMES, NumberOutcome, RINGCENTRAL_OFF, RingCentralOff, REQUEST_STATUSES, RequestStatus, TASK_STATUSES, TaskStatus } from './it.entity';
 const trim=()=>Transform(({value}:{value:unknown})=>typeof value==='string'?value.trim():value);
@@ -66,4 +67,9 @@ export class ItTasksDto {
  @IsOptional() @IsIn(['1']) accounts?:'1';
  // Load board seat requests (section 48); an older page sends none and never sees them.
  @IsOptional() @IsIn(['1']) seats?:'1';
+ // From Reports (section 62): checklists finished between two US Eastern days (sign-ins aren't checklists), of one kind, and
+ // removals finished after their day (the day access had to be removed now, else the last day).
+ @IsOptional() @Matches(DAY_RANGE) finished?:string;
+ @IsOptional() @IsIn(['SETUP','REMOVAL']) kind?:'SETUP'|'REMOVAL';
+ @IsOptional() @IsIn(['1']) late?:'1';
 }

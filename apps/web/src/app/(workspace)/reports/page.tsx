@@ -47,7 +47,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   return <div className="space-y-6">
     {header}{tabLinks}{bar}
     {tab === 'overview' ? <OverviewView data={data as OverviewReport} links={{ dispatch: href('dispatch'), safety: href('safety'), it: href('it'), insurance: href('insurance') }} />
-      : tab === 'dispatch' ? <DispatchView data={data as DispatchReport} part={(data as DispatchReport).scope === 'TEAMS' ? 'people' : part} partLinks={partLinks} />
+      : tab === 'dispatch' ? <DispatchView data={data as DispatchReport} part={(data as DispatchReport).scope === 'TEAMS' ? 'people' : part} partLinks={partLinks} everyRecord={user.role === 'SYSTEM_ADMIN' || user.role === 'GENERAL_MANAGER'} />
       : tab === 'safety' ? <SafetyView data={data as SafetyReport} /> : tab === 'it' ? <ItView data={data as ItReport} /> : <InsuranceView data={data as InsuranceReport} />}
   </div>;
 }
