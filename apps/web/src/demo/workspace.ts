@@ -17,7 +17,7 @@ export function workspaceCounts(role: string, userId: string) {
     navigation.dispatchdrivers = DRIVERS.filter(driver => !driver.dispatcherId && !driver.onHold).length;
   }
   if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST'].includes(role)) navigation.it = openItWork();
-  if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER'].includes(role)) navigation.drivers = deciding();
+  if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD'].includes(role)) navigation.drivers = deciding(role, userId);
   if (['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_STAFF'].includes(role)) {
     // As the API adds it up: documents, renewal scans whose document isn't listed, unit dates, yearly reviews, test follow-ups and open incidents.
     const due = expiring(), reviews = dueList(role, userId), unlisted = (due.scans ?? []).filter(scan => !due.items.some(item => item.driverId === scan.driverId && item.kind === scan.kind)).length;

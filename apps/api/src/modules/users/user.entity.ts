@@ -12,6 +12,18 @@ export enum Role { SYSTEM_ADMIN = 'SYSTEM_ADMIN', DISPATCHER_MANAGER = 'DISPATCH
 /** Who works claims, policies and company documents (section 50): the manager, the GM and administrators. */
 export const CLAIMS_ROLES = [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.INSURANCE_CLAIMS_MANAGER];
 export const everyRecord = (role: Role) => role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER;
+/**
+ * Safety's leaders for alerts (section 51): the Safety Director and the GM get the Monday summary and, for a driver or unit
+ * with no Safety Manager of their own, the daily reminders, truck group changes and Safety's bell notices.
+ */
+export const SAFETY_LEADERS = [Role.SAFETY_MANAGER, Role.GENERAL_MANAGER];
+export const SAFETY_LEADERS_SQL = `('SAFETY_MANAGER','GENERAL_MANAGER')`;
+/**
+ * Claims alerts go to every active claims manager or, while there is none, to every active GM (whose work it is then), as a
+ * WHERE condition on users u. Checked when the alert is queued and again when it is sent.
+ */
+export const CLAIMS_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND (u.role::text = 'INSURANCE_CLAIMS_MANAGER' OR (u.role::text = 'GENERAL_MANAGER'
+ AND NOT EXISTS(SELECT 1 FROM users c WHERE c.role::text = 'INSURANCE_CLAIMS_MANAGER' AND c.status = 'ACTIVE')))`;
 export enum UserStatus { ACTIVE = 'ACTIVE', INACTIVE = 'INACTIVE' }
 @Entity('users')
 @Index('users_email_lower_unique', { synchronize: false })

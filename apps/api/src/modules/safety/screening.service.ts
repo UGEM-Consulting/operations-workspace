@@ -6,7 +6,7 @@ import type { FileResult } from '../documents/documents.service';
 import { decodePdf, sha256 } from '../documents/images';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { CURRENT_LAYOUT, driverReportKey, StorageService } from '../storage/storage.service';
-import { Role, User } from '../users/user.entity';
+import { User } from '../users/user.entity';
 import { DECIDERS, driverEvent, lockOpenDriver, requireScreener, writeDriver } from './driver-records';
 import { Driver, DriverApplication, DriverPreviousEmployer, DriverEventType, DriverLink, DriverReport, DriverReview, DriverReviewAction, DriverScreeningCheck, DriverStatus, earliestFinalRejection,
  SCREENING_CHECKS, type ScreeningCheckKey } from './safety.entity';
@@ -14,6 +14,7 @@ import { SafetyService } from './safety.service';
 import { authorizationSigned } from './consent-rules';
 import { addDays, screeningGaps, usDay } from './screening-rules';
 import { regulatedEmployers } from './history-rules';
+import { waitingDriverIds } from './waiting';
 import { Decision, DecisionDto, RequestCorrectionsDto, ScreeningCheckDto, SendForDecisionDto, UploadMvrDto } from './screening.dto';
 
 /** Each decision: the statuses it applies to, the status it leads to, and what is recorded. */
@@ -201,19 +202,11 @@ export class ScreeningService {
  /**
   * Drivers waiting for the signed-in person, for the sidebar: for the Safety manager and administrators, decisions,
   * pre-adverse notices whose waiting period is over (the final notice is due) and approved drivers with a failed clearance
-  * result; for a Safety lead, the drivers in screening they lead. Other roles get null (no count).
+  * result; for a Safety lead, the drivers in screening they lead. Other roles get null (no count). waitingDriverIds is the
+  * one rule, shared with Safety › Drivers' Waiting for you tab.
   */
  async waitingCount(user: User): Promise<number | null> {
-  if (DECIDERS.includes(user.role)) {
-   const rows: { status: DriverStatus; notice: string | null }[] = await this.db.query(`SELECT d.status, (SELECT to_char(r."noticeSentOn", 'YYYY-MM-DD') FROM driver_reviews r
-    WHERE r."driverId" = d.id AND r.action = 'PRE_ADVERSE' ORDER BY r."createdAt" DESC LIMIT 1) AS notice FROM drivers d WHERE d.status IN ('AWAITING_DECISION','PRE_ADVERSE')
-     OR (d.status = 'APPROVED' AND EXISTS(SELECT 1 FROM driver_clearance_items c WHERE c."driverId" = d.id AND c.status = 'BLOCKED' AND c.result IS NOT NULL))`);
-   const today = usDay('earliest');
-   return rows.filter(row => row.status !== 'PRE_ADVERSE' || (row.notice !== null && earliestFinalRejection(row.notice) <= today)).length;
-  }
-  if (user.role !== Role.SAFETY_LEAD) return null;
-  const [row] = await this.db.query(`SELECT count(*) AS n FROM drivers WHERE status = 'SCREENING' AND "safetyLeadId" = $1`, [user.id]);
-  return Number(row.n);
+  return (await waitingDriverIds(this.db, user))?.length ?? null;
  }
 
  private async inScreening(em: EntityManager, id: string, version: number) {

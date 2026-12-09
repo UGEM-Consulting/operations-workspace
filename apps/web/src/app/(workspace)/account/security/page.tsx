@@ -20,5 +20,5 @@ export default async function AccountSecurityPage({ searchParams }: { searchPara
   const telegram = telegramResponse?.ok ? await readResponse<StaffTelegram>(telegramResponse, 'Telegram alerts', staffTelegramSchema) : null;
   const telegramFailed = !!telegramResponse && !telegramResponse.ok && telegramResponse.status !== 404;
   return <div className="space-y-6"><PageHeader eyebrow="Your account" title="Account security" description="How you sign in to the workspace, and your saved signature for approvals." />
-    <div className="grid max-w-3xl gap-6"><PasswordSettings account={identity.user.email} /><AccountSecurity status={status} newAuthenticator={(await searchParams)['new-authenticator'] === '1'} devices={<TrustedDevices />} />{telegram && <TelegramAlerts initial={telegram} />}{telegramFailed && <TelegramAlertsUnavailable />}{signature && <SavedSignatureSettings initial={signature.saved} />}</div></div>;
+    <div className="grid max-w-3xl gap-6"><PasswordSettings account={identity.user.email} /><AccountSecurity status={status} newAuthenticator={(await searchParams)['new-authenticator'] === '1'} devices={<TrustedDevices />} />{telegram && <TelegramAlerts initial={telegram} role={identity.user.role} />}{telegramFailed && <TelegramAlertsUnavailable />}{signature && <SavedSignatureSettings initial={signature.saved} />}</div></div>;
 }

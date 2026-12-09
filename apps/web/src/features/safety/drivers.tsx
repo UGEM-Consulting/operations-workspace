@@ -28,8 +28,12 @@ const readyWords: Record<string, string> = { UNIT: 'Unit', ACKNOWLEDGEMENT: 'Dri
  * Safety › Drivers: every driver Safety is onboarding or has onboarded, newest first. Safety leads, managers and
  * administrators add leads here; the status shows how far each driver is.
  */
-export function Drivers({ items, filters, people, canAdd, canAddExisting, currentUserId }: { items: DriverRow[]; filters: Record<string, string>; people: SafetyPeople; canAdd: boolean; canAddExisting: boolean; currentUserId: string }) {
+export function Drivers({ items, filters: given, people, canAdd, canAddExisting, currentUserId }: { items: DriverRow[]; filters: Record<string, string>; people: SafetyPeople; canAdd: boolean; canAddExisting: boolean; currentUserId: string }) {
   const router = useRouter();
+  // WAITING: exactly what the sidebar's Drivers count counts for this person (the API marks them), so a counted driver can always be found.
+  // A link to it from someone with no count (or from an older API) opens the default tab instead.
+  const counted = items.some(row => row.waiting !== undefined), waiting = (row: DriverRow) => !!row.waiting;
+  const filters = given.status === 'WAITING' && !counted ? { ...given, status: DRIVER_DEFAULTS.status } : given;
   const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [pending, setPending] = useState(false);
@@ -45,7 +49,7 @@ export function Drivers({ items, filters, people, canAdd, canAddExisting, curren
   const missing = (row: DriverRow) => open(row) && !!row.existing && !!existingMissing(row.existing);
   // READY: cleared drivers with Ready for the road steps left (RoadReadyListScreen).
   const gettingReady = (row: DriverRow) => row.status === 'CLEARED' && !!row.readySummary && row.readySummary.done < row.readySummary.total;
-  const visible = searched.filter(row => filters.status === 'ALL' || (filters.status === 'OPEN' ? open(row) : filters.status === 'CLOSED' ? !open(row)
+  const visible = searched.filter(row => filters.status === 'ALL' || (filters.status === 'OPEN' ? open(row) : filters.status === 'CLOSED' ? !open(row) : filters.status === 'WAITING' ? waiting(row)
     : filters.status === 'DECISION' ? deciding(row) : filters.status === 'MISSING' ? missing(row) : filters.status === 'READY' ? gettingReady(row) : row.status === filters.status));
   const filtered = filters.search !== '' || filters.status !== DRIVER_DEFAULTS.status;
   async function add(event: React.FormEvent<HTMLFormElement>) {
@@ -65,6 +69,7 @@ export function Drivers({ items, filters, people, canAdd, canAddExisting, curren
         {canAdd && <Button onClick={() => { setAdding(true); setError(''); }}><Plus aria-hidden="true" className="size-4" />Add driver lead</Button>}</div>} />
     <Card>
       <FilterBar path="/safety/drivers" filters={filters} defaults={DRIVER_DEFAULTS} wideSearch="widest" phoneSelect searchLabel="Search name, phone, email or Safety person" statuses={[
+        ...(counted ? [{ key: 'WAITING', label: 'Waiting for you', count: searched.filter(waiting).length }] : []),
         { key: 'OPEN', label: 'Open', count: searched.filter(open).length },
         { key: 'LEAD', label: 'Leads', count: searched.filter(row => row.status === 'LEAD').length },
         { key: 'SCREENING', label: 'Screening', count: searched.filter(row => row.status === 'SCREENING').length },
@@ -96,7 +101,8 @@ export function Drivers({ items, filters, people, canAdd, canAddExisting, curren
         { key: 'owner', label: 'Safety Manager', hideBelow: 'xl', cell: row => row.owner?.name ?? <span className="text-muted-foreground">None yet</span> },
         { key: 'added', label: 'Added', nowrap: true, muted: true, hideBelow: 'md', cell: row => <LocalTime iso={row.createdAt} format="date" /> },
         { key: 'status', label: 'Status', cell: row => <Badge {...driverBadge(row.status)} /> },
-      ]} empty={filtered ? <EmptyState compact title="Nothing matches these filters" description="Try another status or search." />
+      ]} empty={filters.status === 'WAITING' && !filters.search ? <EmptyState compact title="Nothing waiting for you" description="Drivers show here when they need your decision or your screening." />
+        : filtered ? <EmptyState compact title="Nothing matches these filters" description="Try another status or search." />
         : <EmptyState compact title="No drivers yet" description={canAdd ? 'Add a lead when a driver gets in touch.' : 'Safety leads add drivers when they get in touch.'} />}
         footer={<p className="text-[13px] text-muted-foreground">{visible.length} of {items.length} driver records.</p>} />}
     </Card>
