@@ -145,8 +145,12 @@ integration('Telegram groups (disposable PostgreSQL)', () => {
   it('falls back to people when a group-only alert has no group, and stops a group the bot was removed from', async () => {
     await agents.admin.patch('/api/telegram/routes/IT_LEAVE').set(headers).send({ sendTo: 'GROUP' }).expect(200);
     expect(await alertTargets(db.manager, 'IT_LEAVE_SUSPEND')).toEqual({ people: true, groupId: null });
-    // Team lead sign-ins never went to people, so with no group they reach no one, as before.
-    expect(await alertTargets(db.manager, 'IT_SIGN_IN_WAITING')).toEqual({ people: false, groupId: null });
+    // Team lead sign-ins go to IT's group, and to IT people while it isn't linked (the user's decision 2026-12-09).
+    expect(await alertTargets(db.manager, 'IT_SIGN_IN_WAITING')).toEqual({ people: true, groupId: null });
+    const { queueItAlert } = await import('../src/modules/updates/groups');
+    const [{ id: signIn }] = await db.query(`SELECT gen_random_uuid() AS id`);
+    await db.transaction(em => queueItAlert(em, 'IT_SIGN_IN_WAITING', signIn));
+    expect(await db.query(`SELECT kind, "recipientId" FROM notification_deliveries WHERE "referenceId" = $1`, [signIn])).toEqual([{ kind: 'IT_SIGN_IN_WAITING', recipientId: users.it.id }]);
     const linked = await link('IT', itGroup);
     expect(await alertTargets(db.manager, 'IT_LEAVE_SUSPEND')).toEqual({ people: false, groupId: linked.linked.id });
     // A test message, then the bot is removed: the group is marked and nothing more waits for it.

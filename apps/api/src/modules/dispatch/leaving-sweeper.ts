@@ -24,9 +24,11 @@ export class LeavingSweeper implements OnApplicationBootstrap, BeforeApplication
  // Leave (section 35) starts and ends on the same timer, after the last-day job.
  async run() {
   const leaving = await this.dispatch.sweepLeaving().catch(() => ({ alerted: 0, left: 0, failed: 1 }));
+  // Removals past their day: a count each business morning (once a day, whichever instance gets there first).
+  const overdue = await this.dispatch.sweepOverdue().then(() => 0, () => 1);
   const leave = await this.leaves.sweep().catch(() => ({ started: 0, returned: 0, failed: 1 }));
   // Someone rehired with nothing asked of IT becomes Active on their first day back (section 41).
   const rehired = await this.bringBack.sweep().catch(() => -1);
-  return { ...leaving, ...leave, rehired: Math.max(rehired, 0), failed: leaving.failed + leave.failed + (rehired < 0 ? 1 : 0) };
+  return { ...leaving, ...leave, rehired: Math.max(rehired, 0), failed: leaving.failed + overdue + leave.failed + (rehired < 0 ? 1 : 0) };
  }
 }

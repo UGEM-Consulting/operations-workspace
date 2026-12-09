@@ -1,3 +1,4 @@
+import { queueItAlert } from '../updates/groups';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, IsNull } from 'typeorm';
@@ -68,6 +69,9 @@ async function openRequest(em: EntityManager, actorId: string, input: Pick<ItAcc
  const request = await em.getRepository(ItAccountRequest).save({ ...input, managerId: actorId });
  await em.getRepository(ItAccountTask).save(ACCOUNT_TASKS.filter(task => keys.includes(task.key)).map(task => ({ requestId: request.id, key: task.key, status: 'PENDING' as const, notes: '' })));
  await em.getRepository(ItAccountActivity).save({ requestId: request.id, actorId, event: 'ACCOUNT_REQUEST_CREATED', metadata: { kind: input.kind } });
+ // The user's decision 2026-12-09: IT people and IT's group are told something is waiting (no names). Written into the
+ // outboxes inside whichever transaction asks (a close, a move, a rehire); the sweepers send them.
+ await queueItAlert(em, 'IT_ACCOUNT_WAITING', request.id);
  return request;
 }
 

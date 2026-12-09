@@ -385,7 +385,8 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
       await act(agents.manager, riley.memberId, 'on-leave/return', {});
       const [restore] = await db.query(`SELECT id, kind FROM it_leave_requests WHERE kind = 'RESTORE'`);
       expect((await db.query(`SELECT key FROM it_leave_tasks WHERE "requestId" = $1 ORDER BY key`, [restore.id])).map((row: { key: string }) => row.key)).toEqual(['GOOGLE_WORKSPACE', 'RINGCENTRAL']);
-      expect(await alerts()).toEqual(['IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE']);
+      // The team lead's sign-in to turn back on reaches IT people too, since IT's group isn't linked here (2026-12-09).
+      expect(await alerts()).toEqual(['IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE', 'IT_SIGN_IN_WAITING']);
       expect(await db.query(`SELECT kind FROM team_lead_sign_ins WHERE "memberId" = $1 AND "doneAt" IS NULL AND "cancelledAt" IS NULL`, [riley.memberId])).toEqual([{ kind: 'TURN_ON' }]);
       expect((await db.query(`SELECT metadata FROM dispatch_events WHERE event = 'LEAVE_ENDED'`))[0].metadata).toEqual({ how: 'RETURNED', itRestore: true });
     });
