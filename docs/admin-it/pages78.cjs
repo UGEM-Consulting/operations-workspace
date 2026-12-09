@@ -48,8 +48,8 @@ const ASK = SCREEN([
     NOTE('2. /it on its own', 'The bot’s question opens a reply box in their app (Telegram’s reply prompt), and says Reply to this message, so the answer is a reply the bot reads. A message that isn’t a reply is never read.')),
   EACH(CHAT('Dispatch managers', [
     MSG('Casey Morgan', TXT('/it still locked, my password is Summer2026! if that helps'), '11:40'),
-    MSG(BOT, `${BOLD('Don’t send passwords in Telegram. ', 'H-0014 is open and IT can’t see what you wrote. Change that password now; IT will call you.')}`, '11:40')]),
-    NOTE('3. A password or SSN in a message', 'Everything people send is checked with the same password-or-code and SSN checks used elsewhere. When one is found, the text is hidden on the ticket (IT sees “hidden: looked like a password”), and the bot tells them not to send passwords. IT never asks for one in Telegram.')),
+    MSG(BOT, `${BOLD('Don’t send passwords in Telegram. ', 'I deleted your message. H-0014 is open; change that password now. IT will call you.')}`, '11:40')]),
+    NOTE('3. A password or SSN in a message', 'Everything people send is checked with the same password-or-code and SSN checks used elsewhere. When one is found, the bot deletes the message from the group (where it has the right to; otherwise it asks a group admin to), the text is never stored, only a note that a message was hidden, and the bot tells them to change the password. IT never asks for one in Telegram.')),
 ]);
 
 // 2. Answers: privately in team groups, in the chat elsewhere -------------------------------------------------------------------
@@ -58,11 +58,11 @@ const REPLY = SCREEN([
     MSG('Riley Santos', TXT('/it RingCentral app says account locked'), '9:20'),
     MSG(BOT, `${BOLD('H-0015 opened. ', 'IT will answer you privately.')}, ${FOOT('Waiting for IT')}`, '9:20', { buttons: [['Open a private chat with the bot', true]] }),
     MSG(BOT, `${BOLD('H-0015 · Done ✅')}`, '9:41', { edited: true })]),
-    NOTE('4. Team groups: the answer goes privately (your decision)', 'Team groups get only announcements today, and everyone there (drivers too) would see IT’s answers. Suggested: in a team group the bot posts only the ticket number and its status; IT’s answers go to the person in a private chat. The bot can only write to someone who started a chat with it, so the message has Open a private chat with the bot (a start link for this ticket); until they press it the answer waits on the ticket. Department groups (Dispatch managers, Safety) keep answers in the group.')),
+    NOTE('4. Team groups: the answer goes privately (your decision)', 'Team groups get only announcements today, and everyone there (drivers too) would see IT’s answers. Suggested: in a team group the bot posts only the ticket number and its status; IT’s answers go to the person in a private chat. The bot can only write to someone who started a chat with it, so the message has Open a private chat with the bot: a one-time start link stored only as a hash, like the Telegram connect links, that works only for the asker’s Telegram account (anyone else who presses it is told it isn’t theirs). Until they press it the answer waits on the ticket. Department groups (Dispatch managers, Safety) keep answers in the group.')),
   EACH(CHAT('UGEM Workspace (private)', [
     MSG(BOT, `${BOLD('H-0015 · IT')}, ${TXT('I unlocked your RingCentral user. Sign out of the app and sign in again. Did that fix it?')}`, '9:31', { buttons: [['✅ Fixed'], ['Still broken']] }),
     MSG('Riley Santos', TXT('yes works'), '9:33'),
-    MSG(BOT, `${FOOT('Thanks. H-0015 is done. Reply here within 3 days if it comes back.')}`, '9:41')]),
+    MSG(BOT, `${FOOT('Thanks. H-0015 is done. Reply here within 3 business days if it comes back.')}`, '9:41')]),
     NOTE('5. Fixed, Still broken, and quiet tickets', 'Only the person who asked and IT can press Fixed or Still broken, or reopen; anyone else gets a short notice and nothing changes. Answers are signed “IT”, not the IT person’s name. A ticket Waiting for you with no answer for 3 business days closes by itself, and the bot says so.')),
   EACH(CHAT('UGEM Workspace (private)', [
     MSG('jw_truck', TXT('/it hi need help with my eld'), '18:02'),
@@ -84,7 +84,7 @@ const LANGS = SCREEN([
 
 // 3. IT's list ----------------------------------------------------------------------------------------------------------------
 const ROW = (id, who, from, kind, status, due) => `{ t: '${id}', p: h(U.Person, { name: '${esc(who)}', secondary: '${esc(from)}' }), k: '${esc(kind)}', s: ${status}, d: ${due} }`;
-const HELP_LIST = shell('it', crumbs('IT', 'Help requests'), `h(U.PageHeader, { title: 'Help requests', description: 'Tickets people opened with /it in Telegram. Answer here; the bot sends your answer as the group’s setting says.' }),
+const HELP_LIST = shell('it', crumbs('IT', 'IT tasks', 'Help'), `h(U.PageHeader, { title: 'IT tasks · Help', description: 'Tickets people opened with /it, or by mentioning IT, in Telegram: one view in IT tasks, also counted in Needs you. Answer here; the bot sends your answer as the group’s setting says.' }),
   h('div', { className: 'tiles4' },
     h(U.StatCard, { label: 'Waiting for IT', value: 3, hint: 'Oldest 2 hours', tone: 'warning', href: '#' }),
     h(U.StatCard, { label: 'Overdue', value: 1, hint: 'Past 4 business hours', tone: 'danger', href: '#' }),
@@ -97,11 +97,11 @@ const HELP_LIST = shell('it', crumbs('IT', 'Help requests'), `h(U.PageHeader, { 
         ROW('H-0014', 'Casey Morgan', 'Dispatch managers · staff, connected Telegram', 'Sign-in or password', BADGE('warning', 'Waiting for IT'), BADGE('danger', 'Overdue 1 hour')),
         ROW('H-0015', 'Riley Santos', 'Blue team · answered privately · linked by IT', 'RingCentral', BADGE('info', 'IT is working on it'), `h('span', null, 'Today 1:20 PM')`),
         ROW('H-0013', 'Avery Quinn', 'Dispatch managers · staff, connected Telegram', 'Computer or phone', BADGE('warning', 'Waiting for IT'), `h('span', null, 'Today 2:03 PM')`),
-        ROW('H-0011', 'Taylor Brooks', 'Private chat · username match only', 'Email', BADGE('neutral', 'Waiting for them'), `h('span', null, '—')`)].join(', ')}] })),
+        ROW('H-0011', 'Lee Carter', 'Private chat · staff, connected Telegram', 'Email', BADGE('neutral', 'Waiting for them'), `h('span', null, '—')`)].join(', ')}] })),
   ${NOTE('Who asked, and how sure', 'A sender is matched by their Telegram account number, never by username alone: Staff, connected Telegram (sure), Linked by IT (sure), Username match only (not sure: someone can take a username), Not matched. Only staff and people IT linked can open private tickets.')}`);
 
 // 4. One ticket --------------------------------------------------------------------------------------------------------------
-const TICKET = shell('it', crumbs('IT', 'Help requests', 'H-0014'), `h(U.PageHeader, { title: 'H-0014 · Still locked out', badge: ${BADGE('warning', 'Waiting for IT')},
+const TICKET = shell('it', crumbs('IT', 'IT tasks', 'H-0014'), `h(U.PageHeader, { title: 'H-0014 · Still locked out', badge: ${BADGE('warning', 'Waiting for IT')},
     actions: [h(U.Button, { key: 'd', icon: 'circle-check' }, 'Mark done'), h(U.DropdownMenu, { key: 'm', triggerIcon: 'ellipsis', label: 'More actions', align: 'end', items: [{ label: 'Change what it’s about', icon: 'pen-line' }, { label: 'Link to an IT task', icon: 'monitor' }, { label: 'Tell them to ask their manager', icon: 'users' }, { separator: true }, { label: 'Close as not IT’s', icon: 'circle-x' }] })] }),
   h(U.Alert, { tone: 'warning', title: 'Check who it is before you reset anything' }, 'A ticket never leads straight to a password reset, an unlock or a two-step reset. Call Casey on the number in their record, or ask in person, first.'),
   h('div', { className: 'two' },
@@ -121,7 +121,7 @@ const TICKET = shell('it', crumbs('IT', 'Help requests', 'H-0014'), `h(U.PageHea
       h(U.Card, { title: 'Who' }, h(U.Person, { name: 'Casey Morgan', secondary: 'Dispatch manager' }), h('div', { style: { marginTop: 8 } }, ${BADGE('success', 'Staff, connected Telegram')}), h(U.Button, { size: 'sm', variant: 'ghost', iconRight: 'arrow-right' }, 'Open in Staff accounts')),
       h(U.Card, { title: 'Ticket' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Asked', value: 'Today 11:40 AM in Dispatch managers' }, { label: 'About', value: 'Sign-in or password' }, { label: 'Due', value: 'Today 3:40 PM (4 business hours)' }, { label: 'Kept until', value: '1 year after it closes' }] })))),
   ${NOTE('Link, don’t create', 'Link to an IT task joins the ticket to an existing setup, removal, account or seat request. A new seat or account still comes from the person’s manager: Tell them to ask their manager sends that answer and closes the ticket.')}`);
-const TICKET_PHONE = shell('it', crumbs('Help requests'), `h(U.PageHeader, { title: 'H-0014', badge: ${BADGE('warning', 'Waiting for IT')}, actions: h(U.Button, { size: 'sm', icon: 'circle-check' }, 'Mark done') }),
+const TICKET_PHONE = shell('it', crumbs('IT tasks', 'Help'), `h(U.PageHeader, { title: 'H-0014', badge: ${BADGE('warning', 'Waiting for IT')}, actions: h(U.Button, { size: 'sm', icon: 'circle-check' }, 'Mark done') }),
   h(U.Card, { title: 'Casey Morgan · Dispatch managers' }, h('p', { className: 'small', style: { margin: 0 } }, 'Hidden: looked like a password.'), h('div', { style: { maxWidth: 160, marginTop: 8 } }, h(U.PhotoCard, { label: 'Screenshot' }))),
   h(U.Textarea, { label: 'Message', rows: 3, value: '' }),
   h(U.RadioGroup, { label: 'Where', value: 'tg', options: [{ value: 'tg', label: 'Send in Telegram' }, { value: 'note', label: 'Internal note' }] }),
@@ -142,7 +142,20 @@ const GROUPS = shell('telegram', crumbs('Admin', 'Telegram', 'Help requests'), `
     h(U.Card, { title: 'Languages' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'People may write in', value: 'English, Russian, Kyrgyz' }, { label: 'The bot answers in', value: 'English, always' }, { label: 'English line for IT', value: 'Off (Claude; your decision)' }] }))),
   ${DECIDE('Your decisions', 'The command (/it or /ticket); answers in team groups (suggested: privately, with only the number and status in the group, since team groups get announcements only today); who may open private tickets (suggested: people the workspace knows); which groups (suggested: department and team groups on, drivers’ claims groups off) and whether drivers may use it later (then in their language, as section 66).')}`);
 
-const TRANSLATED = shell('it', crumbs('IT', 'Help requests', 'H-0016'), `h(U.PageHeader, { title: 'H-0016 · Can’t sign in to email', badge: ${BADGE('warning', 'Waiting for IT')} }),
+// 2c. Mentions of IT -------------------------------------------------------------------------------------------------------
+const MENTIONS = SCREEN([
+  EACH(CHAT('Dispatch managers', [
+    MSG('Casey Morgan', TXT('@morgan_it email won’t open since this morning'), '9:05'),
+    MSG(BOT, `${BOLD('IT has been notified (H-0018).')}`, '9:05'),
+    MSG('Avery Quinn', TXT('@morgan_it thanks for yesterday 👍'), '9:20'),
+    MSG('Casey Morgan', `${QUOTE('Morgan Ellis', 'Done, try again now')}, ${TXT('works now')}`, '9:31')]),
+    NOTE('Only an explicit @mention counts', 'A message that @mentions an IT person by the Telegram account they connected is read to see what it needs; a reply to an IT person’s message doesn’t count (people answer you all day). Casey’s first message needs help: an urgent ticket, H-0018. Avery’s thanks needs nothing: nothing is kept, the bot says nothing. Casey’s reply to Morgan is never read. This widens “only messages to the bot” to messages that mention IT, in groups with help on, which is why it is drawn here.')),
+  EACH(CHAT('UGEM Workspace (private, to Morgan)', [
+    MSG(BOT, `${BOLD('Urgent: someone needs IT help. ')}, ${TXT('H-0018 · Dispatch managers')}`, '9:05', { buttons: [['Open ticket', true]] }),
+    MSG(BOT, `${BOLD('Waiting since last night (outside business hours): ')}, ${TXT('2 tickets from mentions, 1 urgent')}`, 'Thu 8:00', { buttons: [['Open IT tasks', true]] })]),
+    NOTE('Alerts, and outside business hours', 'Telegram already notifies you when you’re @mentioned, so the bot’s alert adds the ticket link and that it was judged urgent. A mention outside business hours (Monday to Friday, 8 AM to 6 PM Eastern) still opens its ticket, but the alert waits for 8 AM and comes as one morning message.')),
+]);
+const TRANSLATED = shell('it', crumbs('IT', 'IT tasks', 'H-0016'), `h(U.PageHeader, { title: 'H-0016 · Can’t sign in to email', badge: ${BADGE('warning', 'Waiting for IT')} }),
   h('div', { className: 'two' },
     h(U.Card, { title: 'Conversation' },
       h(U.Timeline, { items: [
@@ -150,14 +163,15 @@ const TRANSLATED = shell('it', crumbs('IT', 'Help requests', 'H-0016'), `h(U.Pag
         { title: 'English (Claude, from the masked text)', body: 'I can’t get into my email, it says wrong password.', time: '9:14 AM' }] }),
       h('p', { className: 'small muted', style: { margin: 0 } }, 'Your answer goes to Telegram in English.')),
     h(U.Card, { title: 'Ticket' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Written in', value: 'Russian' }, { label: 'About', value: 'Sign-in or password (suggested from their words, confirmed by them)' }, { label: 'English line', value: 'Claude · counts toward Translations' }] }))),
-  ${NOTE('English line (optional, needs your approval)', 'A ticket message in Russian or Kyrgyz can get an English line under it for IT, as section 66 does for claims: Claude translates the masked text (numbers and emails masked; a message hidden as a password is never sent). It shares the translations limit on Settings › Claude and its switch. Without it, IT reads the original.')}`);
+  ${NOTE('English line (optional, needs your approval)', 'A ticket message in Russian or Kyrgyz can get an English line under it for IT, as section 66 does for claims: Claude translates the masked text (numbers and emails masked; a message hidden as a password is never sent). It counts under the IT and admin limit on Settings › Claude, with its own switch, and needs your written approval like sections 61 and 66. Without it, IT reads the original.')}`);
 
 module.exports = [
   page('TgHelpAskScreen', 1440, 1250, 'In a group: /it with the problem opens a ticket; /it alone asks for a reply; a password in a message is hidden and the bot warns', ASK),
   page('TgHelpReplyScreen', 1440, 1250, 'Answers: privately for team groups (your decision), Fixed or Still broken for the asker only, quiet tickets close, unknown people are sent to their manager', REPLY),
   page('TgHelpLanguagesScreen', 1440, 900, 'People write in Russian or Kyrgyz; the bot understands the topic from their words and answers in English', LANGS),
+  page('TgHelpMentionScreen', 1440, 1000, 'An explicit @mention of IT: help needed opens an urgent ticket, thanks opens nothing, replies aren’t read; alerts wait for the morning outside business hours', MENTIONS),
   page('HelpTicketTranslatedScreen', 1440, 800, 'A Russian ticket with an optional English line for IT (Claude, masked text)', TRANSLATED),
-  page('HelpRequestsScreen', 1440, 1050, 'IT’s list of help requests, with how sure each sender match is', HELP_LIST),
+  page('HelpRequestsScreen', 1440, 1050, 'The Help view in IT tasks: tickets with how sure each sender match is', HELP_LIST),
   page('HelpTicketScreen', 1440, 1250, 'One ticket: check who it is first, the conversation with a screenshot, Send or Send and wait for them, link to an IT task', TICKET),
   page('HelpTicketPhoneScreen', 390, 900, 'Answering a ticket from a phone: Mark done, the note choice and the screenshot', TICKET_PHONE),
   page('HelpGroupsSettingsScreen', 1440, 1050, 'Admin › Telegram: /it per group, where answers go, private chats and limits, the answer target', GROUPS),

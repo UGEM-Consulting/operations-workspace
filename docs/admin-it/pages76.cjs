@@ -42,7 +42,7 @@ const URGENT = [
   ['w', 'monitor', 'Setup due today: Alex Kim starts tomorrow', 'Approved Dec 3 · 2 of 7 steps · target 3 business days', 'Open setup'],
   ['w', 'pause', 'Blocked: RingCentral for Drew Park', 'Waiting on RingCentral support since Dec 6', 'Open setup'],
   ['w', 'send', '2 Telegram messages failed', 'Telegram groups · IT group lost Dec 8 (bot removed)', 'Open System health'],
-  ['i', 'key-round', '3 staff without two-step verification', 'Two-step is required only for administrators now', 'Open Security']];
+  ['i', 'key-round', '1 person required to use two-step hasn’t set it up', 'Avery Quinn · GM · required, signs in without it until set up', 'Open Security']];
 const HOME_DESK = shell('home', crumbs('Home'), `h(U.PageHeader, { title: 'Good morning, Morgan', description: 'Everything waiting for IT and administration, most urgent first.' }),
   h('div', { className: 'tiles4' },
     h(U.StatCard, { label: 'Overdue', value: 1, hint: 'Removal past its day', tone: 'danger', href: '#' }),
@@ -122,14 +122,14 @@ const HEALTH_DESK = shell('health', crumbs('Admin', 'System health'), `h(U.PageH
   ${NOTE('Try again', 'It never sends from the page: it puts the row back in its outbox as waiting, once, so the usual claim and 5-try rules apply and the recipient is checked again when it goes. Offered for staff alerts, applicant decision updates and setup complete. Never for announcements (one may have landed), Safety reminders (a new reminder makes a new renewal link that replaces the driver’s), or a group the bot was removed from; the button says what to do instead.')},
   ${NOTE('Administrators only', 'The database version, migration and storage show only on this page. The public health endpoint keeps saying only that the API is up, with no versions or other details (AGENTS.md).')},
   ${NOTE('New recording needed', 'Job last-run times and the last successful Telegram read are only logged today. Each job would write its last run (time, finished or failed, counts only) to one small table, and the Telegram reader its last successful read. The database version and migration are read live. Retry is a new administrator-only route per outbox, with metadata-only events.')}`);
-const RETRY = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Try the decision update again?', description: 'It goes back to its outbox as waiting, once. The outbox sends it within 2 minutes with the usual rules.', open: true, footer: [h(U.Button, { key: 'c', variant: 'outline' }, 'Cancel'), h(U.Button, { key: 's', icon: 'rotate-ccw' }, 'Try again')] },
-  h(U.DescriptionList, { layout: 'rows', items: [{ label: 'What', value: 'Applicant decision update · Changes requested' }, { label: 'To', value: 'The applicant’s verified email' }, { label: 'Why it failed', value: 'The mail server refused it 5 times' }, { label: 'Recipient checked again', value: 'When it is sent' }] }),
-  h(U.Alert, { tone: 'info', title: 'Only once' }, 'If it fails again, it stays here and can’t be tried again. Nothing is sent from this page.')))`;
+const RETRY = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Try the decision update again?', description: 'It can be put back once. It then gets its normal 5 tries, and the recipient is checked again when it goes.', open: true, footer: [h(U.Button, { key: 'c', variant: 'outline' }, 'Cancel'), h(U.Button, { key: 's', icon: 'rotate-ccw' }, 'Try again')] },
+  h(U.DescriptionList, { layout: 'rows', items: [{ label: 'What', value: 'Applicant decision update · Changes requested' }, { label: 'To', value: 'The applicant’s verified email' }, { label: 'Why it failed', value: 'The mail server refused it 5 times' }, { label: 'Still true?', value: 'Yes: the application still waits for changes (offered only then, and within 7 days)' }] }),
+  h(U.Alert, { tone: 'info', title: 'Put back once' }, 'If its 5 tries fail again, it stays here and can’t be put back again. Nothing is sent from this page.')))`;
 const HEALTH_PHONE = shell('health', crumbs('System health'), `h(U.PageHeader, { title: 'System health' }),
   h('div', { className: 'tiles2' }, h(U.StatCard, { label: 'Not delivered', value: 2, tone: 'danger', href: '#' }), h(U.StatCard, { label: 'Telegram read', value: '1 min', tone: 'success' })),
   h(U.Card, { title: 'Not delivered', flush: true }, ${TABLE('Not delivered', [['k', 'What'], ['x', 'Action', ", align: 'right'"]], [
     ROW({ k: `h(U.Person, { name: 'IT setup waiting', secondary: 'IT group · bot removed' })`, x: BTN('Link') }),
-    ROW({ k: `h(U.Person, { name: 'Safety reminder', secondary: 'Driver email · refused' })`, x: BTN('Retry') })])})`);
+    ROW({ k: `h(U.Person, { name: 'Safety reminder', secondary: 'Driver email · refused' })`, x: BTN('Check') })])})`);
 
 // 4. Security -------------------------------------------------------------------------------------------------------------------
 const SEC_DESK = shell('security', crumbs('Admin', 'Security'), `h(U.PageHeader, { title: 'Security', description: 'Sign-ins, two-step verification and trusted devices for every staff account.' }),
@@ -174,37 +174,39 @@ const REG_DESK = shell('register', crumbs('IT', 'Accounts register'), `h(U.PageH
   h('div', { className: 'tiles4' },
     h(U.StatCard, { label: 'Company emails', value: 41, hint: '1 with no owner', tone: 'neutral' }),
     h(U.StatCard, { label: 'RingCentral numbers', value: 38, hint: '1 for someone who left', tone: 'warning' }),
-    h(U.StatCard, { label: 'DAT seats', value: '17 of 18', hint: 'Used of paid · 1 free', tone: 'success' }),
-    h(U.StatCard, { label: 'Truckstop seats', value: '12 of 10', hint: '2 more used than paid', tone: 'danger' })),
+    h(U.StatCard, { label: 'DAT sign-ins', value: '17 of 18', hint: 'Used of paid · 1 free', tone: 'success' }),
+    h(U.StatCard, { label: 'Truckstop sign-ins', value: '11 of 10', hint: '1 more than paid · 12 people, 2 share one', tone: 'danger' })),
   h(U.Card, { flush: true },
     h(U.FilterBar, { statuses: [{ key: 'a', label: 'All', count: 108 }, { key: 'f', label: 'Needs a look', count: 3 }, { key: 'e', label: 'Emails', count: 41 }, { key: 'n', label: 'Numbers', count: 38 }, { key: 's', label: 'Seats', count: 29 }], status: 'f', searchLabel: 'Search email, number or person', query: '' }),
     ${TABLE('Accounts that need a look', [['a', 'Account'], ['k', 'Kind'], ['h', 'Holder'], ['f', 'Flag'], ['x', 'Actions', ", srOnly: true, align: 'right'"]], [
       ROW({ a: '(469) 555-0181 ext 204', k: 'RingCentral number', h: 'Taylor Brooks · left Dec 7', f: BADGE('danger', 'Open for someone who left'), x: BTN('Open removal') }),
       ROW({ a: 'Northwind DAT · taylor.brooks@example.test', k: 'Load board seat', h: 'Taylor Brooks · left Dec 7', f: BADGE('danger', 'Open for someone who left'), x: BTN('Open removal') }),
-      ROW({ a: 'dispatch.desk@example.test', k: 'Company email', h: 'Nobody recorded', f: BADGE('warning', 'No owner'), x: BTN('Record holder') })])}),
-  h(U.Card, { title: 'Paid seats', description: 'Typed in by IT from each provider’s invoice; used seats are counted from the records.', actions: ${BTN('Edit paid seats')} },
-    h(U.DescriptionList, { layout: 'rows', items: [{ label: 'DAT · Northwind DAT', value: '11 paid · 11 used' }, { label: 'DAT · Lakeside DAT', value: '7 paid · 6 used' }, { label: 'Truckstop · Northwind Truckstop', value: '10 paid · 12 used' }] })),
+      ROW({ a: 'dispatch.desk@example.test', k: 'Company email', h: 'Nobody recorded', f: BADGE('warning', 'No owner'), x: BTN('Record holder or company mailbox') })])}),
+  h(U.Card, { title: 'Paid seats', description: 'Typed in by IT from each provider’s invoice. Used is counted by sign-in, as providers bill: people sharing one sign-in count once.', actions: ${BTN('Edit paid seats')} },
+    h(U.DescriptionList, { layout: 'rows', items: [{ label: 'DAT · Northwind DAT', value: '11 paid · 11 used' }, { label: 'DAT · Lakeside DAT', value: '7 paid · 6 used' }, { label: 'Truckstop · Northwind Truckstop', value: '10 paid · 11 sign-ins used (12 people)' }] })),
   ${NOTE('Who can open it', 'IT and administrators only, because it lists load board sign-ins, and a sign-in can be someone’s personal email. Dispatch managers and the GM keep what they see today on each dispatcher’s page, with sign-ins hidden.')},
-  ${NOTE('Where it comes from', 'Read live from what is recorded (setups, managers’ records, accounts at other companies, shared accounts and seats); nothing is copied. Flags: still open for someone who left, no owner, and more seats used than paid. Paid seats are one new number per load board account, typed by IT; never prices or invoices.')}`);
+  ${NOTE('Where it comes from', 'Read live from what is recorded (setups, managers’ records, accounts at other companies, shared accounts and seats); nothing is copied. Flags: still open for someone who left, no owner (a shared mailbox can be recorded as Company mailbox, no person, and stops being flagged), and more sign-ins used than paid. Export leaves out load board sign-ins, as the Dispatchers export does. Paid seats are one new number per load board account, typed by IT; never prices or invoices.')}`);
 const PAID = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Paid seats', description: 'How many seats each account pays for, from the provider’s invoice.', open: true, footer: [h(U.Button, { key: 'c', variant: 'outline' }, 'Cancel'), h(U.Button, { key: 's' }, 'Save')] },
   h(U.Input, { label: 'Northwind DAT', type: 'number', value: '11' }), h(U.Input, { label: 'Lakeside DAT', type: 'number', value: '7' }), h(U.Input, { label: 'Northwind Truckstop', type: 'number', value: '10', hint: '12 used now' })))`;
 const REG_PHONE = shell('register', crumbs('Accounts register'), `h(U.PageHeader, { title: 'Accounts register' }),
-  h('div', { className: 'tiles2' }, h(U.StatCard, { label: 'Needs a look', value: 3, tone: 'warning' }), h(U.StatCard, { label: 'Truckstop seats', value: '12 of 10', tone: 'danger' })),
+  h('div', { className: 'tiles2' }, h(U.StatCard, { label: 'Needs a look', value: 3, tone: 'warning' }), h(U.StatCard, { label: 'Truckstop sign-ins', value: '11 of 10', tone: 'danger' })),
   h(U.Card, { flush: true }, ${TABLE('Needs a look', [['a', 'Account'], ['f', 'Flag']], [
     ROW({ a: `h(U.Person, { name: '(469) 555-0181', secondary: 'Taylor Brooks · left' })`, f: BADGE('danger', 'Left') }),
     ROW({ a: `h(U.Person, { name: 'dispatch.desk@…', secondary: 'Company email' })`, f: BADGE('warning', 'No owner') })])})`);
 
 // 6. Cover when away -------------------------------------------------------------------------------------------------------------
-const COVER = shell('telegram', crumbs('Admin', 'Telegram'), `h(U.PageHeader, { title: 'Cover when IT is away', description: 'Who hears about IT work that waits, and who may do it.' }),
+const COVER = shell('settings', crumbs('Admin', 'Settings', 'IT'), `h(U.PageHeader, { title: 'Cover when IT is away', description: 'Who hears about IT work that waits, and who may do it.' }),
   h('div', { className: 'half' },
     h(U.Card, { title: 'Built Dec 9: who IT’s alerts reach' },
       h(U.DescriptionList, { layout: 'rows', items: [{ label: 'IT’s alerts', value: 'Every IT specialist, else every administrator' }, { label: 'Removals past their day', value: 'IT, each business morning (a count)' },
         { label: 'A full day overdue', value: 'Every GM, each business morning (a count)' }, { label: 'Company account requests', value: 'IT and IT’s group' }] })),
     h(U.TelegramPreview, { chat: 'UGEM Workspace', messages: [{ title: 'To the GM, 8:05 AM', text: '1 removal of a leaving person’s access is more than a day overdue in UGEM Workspace. The oldest was due Dec 7. IT may be away: check with them, or ask an administrator to cover.', time: '8:05 AM', button: 'Open IT tasks' }] })),
   ${DECIDE('A backup for IT (optional)', 'Choose one staff member who may work IT checklists while IT is away: setups, removals, leave, account requests and seats. They get IT’s alerts too while switched on, and everything they do is recorded as theirs. Today the GM reads IT tasks only.')},
+  ${DECIDE('An emergency administrator (suggested)', 'You are the only administrator: if you are away or lose your authenticator and recovery codes, nobody can manage staff accounts, unlock anyone or change settings. A second administrator account, never used day to day: its password sealed (printed, in a safe or with the owner), its own authenticator kept with it. This page shows when it last signed in, and every sign-in alerts you.')},
+  h(U.Card, { title: 'Emergency administrator' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Account', value: 'emergency.admin@example.test' }, { label: 'Last signed in', value: 'Never' }, { label: 'Kept by', value: 'The owner, sealed' }] })),
   h(U.Card, { title: 'Backup for IT' },
     h('div', { className: 'stack' }, h(U.Select, { label: 'Who', value: 'gm', options: [{ value: 'gm', label: 'Avery Quinn · General manager' }, { value: 'dm', label: 'Casey Morgan · Dispatch manager' }] }),
-      h(U.Switch, { label: 'They may work IT checklists now', description: 'Turn it off when IT is back. Changing a password or a staff account stays with administrators.', checked: false }))),
+      h(U.Switch, { label: 'They may work IT checklists now', description: 'Turn it off when IT is back. Changing a password or a staff account stays with administrators. They see the checked IT guides (section 68).', checked: false }))),
   ${NOTE('The minimum, already built', 'IT’s alerts reach the administrator while there is no IT specialist; overdue removals remind IT each business morning and the GM once one is a full day overdue. The backup choice above is new and waits for your decision.')}`);
 
 // 7. Settings grouped ------------------------------------------------------------------------------------------------------------
