@@ -55,50 +55,38 @@ export function checkedKeywords(lines: readonly string[]): { keywords: string[] 
 }
 
 /**
- * The text Claude may read (section 61): phone numbers, emails, VINs, plates and long numbers replaced, so none of them leave
- * the workspace. Names can't be found reliably and are left; the settings say so.
+ * The text Claude may read (section 61). Reversed after four reviews (the user agreed 2026-12-09): instead of recognising each
+ * kind of personal number (and missing some), every number is masked except a few safe shapes, which is all Claude needs to tell
+ * a claim from chatter:
+ * - emails become [email];
+ * - a run of digits with 4 or more of them, with any spaces, dots, dashes, brackets or + between (phones, SSNs, load and truck
+ *   numbers, amounts), becomes [number];
+ * - a word mixing letters and digits becomes [code] (plates, VINs, licence and ID numbers), unless it is a short amount with
+ *   its unit (100kg, 200км, 3паллеты: at most 3 digits, then only letters);
+ * - kept as written: numbers of 1 to 3 digits (2 pallets, I-80, 10 минут), dates (08.12.2026, 08/12, 2026-12-08) and times (10:30).
+ * Runs never cross a line break. Names can't be found reliably and are left; the settings say so. MASK_CASES in the tests is the
+ * table every change here must pass.
  */
 export function maskText(text: string): string {
+  const kept: string[] = [];
+  // A kept date or time waits behind a private-use mark (never typed by people), then comes back as written.
+  const keep = (value: string) => `${kept.push(value) - 1}`;
   return text
     .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu, '[email]')
-    .replace(/\b[A-HJ-NPR-Z0-9]{17}\b/gi, value => /\d/.test(value) && /[a-z]/i.test(value) ? '[vin]' : value)
-    // An SSN (123-45-6789, 123 45 6789), never sent or kept, as everywhere in the workspace (NoSsn).
-    .replace(/(?<!\d)\d{3}[ -]\d{2}[ -]\d{4}(?!\d)/g, '[ssn]')
-    // A licence or ID number: one or two letters and 6 or more digits (D1234567, the California style).
-    .replace(/(?<![\p{L}\p{N}])[A-Za-z]{1,2}\d{6,}(?![\p{L}\p{N}])/gu, '[id]')
-    // A phone number in one of its real shapes, on one line (PHONE); dates and amounts don't have these shapes.
-    .replace(PHONE, '[phone]')
-    .replace(/\b\d{6,}\b/g, '[number]')
-    // A plate in two parts with a dash, any capitals (ABC-1234, abc-1234), or a space, capitals (ABC 1234, 01 KG123).
-    .replace(/(?<![\p{L}\p{N}])[A-Za-z0-9]{1,4}-[A-Za-z0-9]{2,7}(?![\p{L}\p{N}])/gu, value => isPlate(value) ? '[plate]' : value)
-    .replace(/(?<![\p{L}\p{N}])[A-Z0-9]{1,4} [A-Z0-9]{2,7}(?![\p{L}\p{N}])/gu, value => isPlate(value) ? '[plate]' : value)
-    // A plate written together, any capitals (7ABC123, KT4521, 01KG123ABC, abc1234).
-    .replace(/(?<![\p{L}\p{N}])[A-Za-z0-9]{5,10}(?![\p{L}\p{N}])/gu, value => isPlate(value) ? '[plate]' : value);
+    // Dates and times are set aside first, so the number rule below leaves them as written.
+    .replace(/(?<![\p{L}\p{N}.:/-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}(?:[./](?:\d{4}|\d{2}))?|\d{1,2}:\d{2})(?![\p{L}\p{N}]|[.:/-]\d)/gu,
+      value => isDateOrTime(value) ? keep(value) : value)
+    // A word mixing letters and digits (plates, VINs, licence and ID numbers), except a short amount with its unit.
+    .replace(/[\p{L}\p{N}]*(?:\p{L}\p{N}|\p{N}\p{L})[\p{L}\p{N}]*/gu, value => /^\d{1,3}\p{L}+$/u.test(value) ? value : '[code]')
+    // A run of digits with 4 or more of them, on one line.
+    .replace(/\+?\(?\d(?:[\d()]|[ .,-](?=\(?\d))*\)?/g, value => (value.match(/\d/g) ?? []).length >= 4 ? '[number]' : value)
+    .replace(/(\d+)/gu, (_match, at: string) => kept[Number(at)]);
 }
-/**
- * Latin letters and digits that look like a plate: 5 to 10 of them, at least 3 digits and 2 letters, and not an amount with its
- * unit (100kg, 200lbs). Cyrillic is never a plate here (US and Kyrgyz plates use Latin letters), so words like ДТП and 200км stay.
- */
-function isPlate(value: string) {
-  const compact = value.replace(/[ -]/g, '');
-  if (compact.length < 5 || compact.length > 10 || /^\d+[A-Za-z]+$/.test(compact)) return false;
-  return (compact.match(/\d/g) ?? []).length >= 3 && (compact.match(/[A-Za-z]/g) ?? []).length >= 2;
+/** A real date or time: day 1–31 and month 1–12 either way round, or hours 0–23 and minutes 0–59. */
+function isDateOrTime(value: string) {
+  if (value.includes(':')) { const [h, m] = value.split(':').map(Number); return h <= 23 && m <= 59; }
+  const parts = value.split(/[./-]/).map(Number);
+  if (value.length === 10 && value[4] === '-') return parts[1] >= 1 && parts[1] <= 12 && parts[2] >= 1 && parts[2] <= 31;
+  const [a, b] = parts;
+  return a >= 1 && b >= 1 && ((a <= 31 && b <= 12) || (a <= 12 && b <= 31));
 }
-/**
- * The phone shapes drivers here write, matched directly so a number next to another ("Unit 2258 555-0142") is still found:
- * international (+7 900 123-45-67, +996 555 123 456, +1 (202) 555-0188); Russian and Kazakh with 8 (8 900 123-45-67,
- * 8 (700) 123-45-67); Kyrgyz with 0 (0555 12 34 56, 0700 123 456); without the prefix (900 123-45-67); local 123-45-67;
- * US (202 555 0188, (202) 555-0188, 1-202-555-0188, 555-0142, 867 5309). A separator is one space, dot or dash, never a line
- * break. Dates (08.12.2026, 2026-12-08) and amounts (1500 2000) have none of these shapes.
- */
-const S = '[ .-]?';
-const PHONE = new RegExp(`(?<![\\d+])(?:${[
-  `\\+\\d{1,3}${S}\\(?\\d{2,4}\\)?(?:${S}\\d{2,4}){2,4}`,
-  `8${S}\\(?\\d{3}\\)?${S}\\d{3}${S}\\d{2}${S}\\d{2}`,
-  `0\\d{3}${S}\\d{2}${S}\\d{2}${S}\\d{2}`,
-  `0\\d{3}${S}\\d{3}${S}\\d{3}`,
-  `\\d{3}${S}\\d{3}${S}\\d{2}${S}\\d{2}`,
-  `(?:1${S})?\\(?\\d{3}\\)?${S}\\d{3}${S}\\d{4}`,
-  `\\d{3}-\\d{2}-\\d{2}`,
-  `\\d{3}[ .-]\\d{4}`,
-].join('|')})(?!\\d)`, 'g');

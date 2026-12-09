@@ -38,7 +38,7 @@ function WhatIsSent() {
     <p className="font-semibold">What is sent to Anthropic</p>
     <ul className="list-disc space-y-1 pl-5">
       <li>Only the text of messages the keywords flagged, with any caption.</li>
-      <li>Phone numbers, emails, plates, VINs and long numbers replaced with [phone], [email], [plate]…</li>
+      <li>Every number of 4 or more digits (phones, load and truck numbers, amounts) replaced with [number], words mixing letters and digits (plates, VINs, licence numbers) with [code], and emails with [email]. Dates, times and small numbers stay.</li>
       <li>Never the sender, the group’s name, photos, PDFs, videos, or anything from the workspace’s records.</li>
       <li>Names written in a message aren’t removed.</li>
     </ul>

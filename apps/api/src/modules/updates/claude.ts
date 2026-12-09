@@ -20,7 +20,7 @@ export type ClaudeKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT';
 export interface ClaudeAnswer { verdict: ClaudeVerdict; kind: ClaudeKind | null; sure: 'HIGH' | 'MEDIUM' | 'LOW'; summary: string; language: string }
 export type ClaudeFallback = 'TIMEOUT' | 'ERROR' | 'REFUSED' | 'LIMIT' | 'LOST';
 
-const SYSTEM = `You sort messages from truck drivers' Telegram groups for a trucking company's claims team. Messages may be in Russian, Kyrgyz, English, Russian typed in Latin letters, or a mix. Phone numbers, emails, plates, VINs and long numbers were replaced with [phone], [email], [plate], [vin] and [number] before you see the message.
+const SYSTEM = `You sort messages from truck drivers' Telegram groups for a trucking company's claims team. Messages may be in Russian, Kyrgyz, English, Russian typed in Latin letters, or a mix. Before you see the message, every number of 4 or more digits was replaced with [number], words mixing letters and digits (plates, VINs, IDs) with [code], and emails with [email]; dates, times and small numbers are as written.
 
 Decide whether the message reports new damage, loss or an accident that the claims team should look at now:
 - CLAIM: it does. Examples: a wet or crushed load, a shortage, a car hitting the truck, the truck hitting a dock gate, a broken mirror or cracked windshield on our truck.

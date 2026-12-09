@@ -111,7 +111,7 @@ const REPORTS: ClaimReport[] = [
     aiSummary: 'The load shifted and some boxes may be damaged; the driver asks whether to refuse it.' }, 'The pallet shifted, some boxes look damaged, should I refuse?')),
   // Sections 60 and 61: possible claims with what found them and what Claude answered (one it thinks isn't a claim, one it couldn't answer).
   report(33, 'KEYWORD', 'WAITING', 4, 2, ['Попал в аварию на трассе, легковушка въехала в прицеп. Позвони 555-0142'], claudeRead('авари*', 'аварию', { aiVerdict: 'CLAIM', aiKind: 'AUTO_LIABILITY', aiSure: 'HIGH', aiLanguage: 'Russian',
-    aiSummary: 'Was in an accident on the highway; a car hit the trailer. Call [phone].' }, 'Попал в аварию на трассе, легковушка въехала в прицеп. Позвони [phone]')),
+    aiSummary: 'Was in an accident on the highway; a car hit the trailer. Call [number].' }, 'Попал в аварию на трассе, легковушка въехала в прицеп. Позвони [number]')),
   report(34, 'KEYWORD', 'WAITING', 7, 26, ['damaged pallet at the dock'], claudeRead('damage*', 'damaged', { aiFallback: 'TIMEOUT' }, 'damaged pallet at the dock')),
   report(35, 'KEYWORD', 'WAITING', 1, 30, ['No damage, delivered clean'], claudeRead('damage*', 'damage', { aiVerdict: 'NOT', aiKind: null, aiSure: 'HIGH', aiLanguage: 'English',
     aiSummary: 'The driver says there was no damage and the load was delivered.' }, 'No damage, delivered clean')),

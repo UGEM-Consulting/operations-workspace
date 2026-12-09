@@ -45,32 +45,37 @@ describe('keywords in every form and masking (sections 60 and 61)', () => {
     expect(checkedKeywords(['da*mage'])).toEqual({ problem: 'In “da*mage”, * can only come at the end.' });
     expect(checkedKeywords([' Авари* ', 'авари*', 'Wet   Load'])).toEqual({ keywords: ['авари*', 'wet load'] });
   });
-  it('masks phones, emails, VINs, plates and long numbers before Claude reads a message', () => {
-    expect(maskText('Позвони +1 (202) 555-0188 или a.b@example.test, VIN 1HGCM82633A004352, номер 7ABC123, load 448812, I-80, Truck 112'))
-      .toBe('Позвони [phone] или [email], VIN [vin], номер [plate], load [number], I-80, Truck 112');
-    // Seven digits with a separator are a phone; plates with a space, a dash or lowercase are plates; report numbers and roads stay.
-    expect(maskText('позвони 555-0142 или 867 5309')).toBe('позвони [phone] или [phone]');
-    expect(maskText('ABC-1234, abc-1234, ABC 1234, 01KG123ABC, abc1234')).toBe('[plate], [plate], [plate], [plate], [plate]');
-    // Claim words, amounts with units, dates and plain amounts stay, so Claude can still tell what happened.
-    expect(maskText('ДТП 10 минут назад на трассе')).toBe('ДТП 10 минут назад на трассе');
-    expect(maskText('100kg, 200км, 3паллеты, 200lbs')).toBe('100kg, 200км, 3паллеты, 200lbs');
-    expect(maskText('08.12.2026 и 2026-12-08, сумма 1500 2000')).toBe('08.12.2026 и 2026-12-08, сумма 1500 2000');
-    expect(maskText('звони 555\n0142')).toBe('звони 555\n0142'); // never across lines
-    // The phone shapes drivers here write: Russian and Kazakh with 8, Kyrgyz with 0, international, local, and next to another number.
-    expect(maskText('авария, звони 8 900 123-45-67')).toBe('авария, звони [phone]');
-    expect(maskText('8 (700) 123-45-67')).toBe('[phone]');
-    expect(maskText('0555 12 34 56 и 0700 123 456')).toBe('[phone] и [phone]');
-    expect(maskText('+7 900 123-45-67, +996 555 123 456, +1 (202) 555-0188')).toBe('[phone], [phone], [phone]');
-    expect(maskText('900 123-45-67 и 123-45-67')).toBe('[phone] и [phone]');
-    expect(maskText('Unit 2258 555-0142')).toBe('Unit 2258 [phone]');
-    expect(maskText('звони 555-0142 08.12')).toBe('звони [phone] 08.12');
-    // An SSN and a licence or ID number never leave the workspace either.
-    expect(maskText('SSN 123-45-6789 и 123 45 6789')).toBe('SSN [ssn] и [ssn]');
-    expect(maskText('licence D1234567 and CA1234567')).toBe('licence [id] and [id]');
-    // A keyword still finds a word with a letter whose lowercase is longer (İ).
+  /**
+   * MASK_CASES: the table every change to maskText must pass (the user agreed 2026-12-09 to mask nearly every number). Each row is
+   * what a driver might write and exactly what Claude may read. Add a row for any new shape before changing the rule.
+   */
+  const MASK_CASES: [string, string][] = [
+    // Phones in every shape drivers here write, and beside another number.
+    ['авария, звони 8 900 123-45-67', 'авария, звони [number]'],
+    ['8 (700) 123-45-67', '[number]'],
+    ['0555 12 34 56 и 0700 123 456', '[number] и [number]'],
+    ['+7 900 123-45-67, +996 555 123 456, +1 (202) 555-0188', '[number], [number], [number]'],
+    ['123-45-67 и 555-0142, 867 5309', '[number] и [number], [number]'],
+    ['Unit 2258 555-0142', 'Unit [number]'],
+    // SSNs, licence and ID numbers, VINs, plates, emails, load numbers and larger amounts.
+    ['SSN 123-45-6789 и 123 45 6789', 'SSN [number] и [number]'],
+    ['licence D1234567 and CA1234567', 'licence [code] and [code]'],
+    ['VIN 1HGCM82633A004352', 'VIN [code]'],
+    ['7ABC123, 01KG123ABC, abc1234, KT4521', '[code], [code], [code], [code]'],
+    ['ABC-1234 and ABC 1234', 'ABC-[number] and ABC [number]'],
+    ['a.b@example.test', '[email]'],
+    ['load 448812, сумма 1500 2000, 12,345,678 и 2,500', 'load [number], сумма [number], [number] и [number]'],
+    // Kept as written: what Claude needs to tell a claim from chatter.
+    ['ДТП 10 минут назад на трассе', 'ДТП 10 минут назад на трассе'],
+    ['2 pallets, I-80, 100kg, 200км, 3паллеты, 200lbs', '2 pallets, I-80, 100kg, 200км, 3паллеты, 200lbs'],
+    ['08.12.2026, 08/12, 2026-12-08, в 10:30', '08.12.2026, 08/12, 2026-12-08, в 10:30'],
+    // Never across a line; a shape that isn't a real date is a number.
+    ['звони 555\n0142', 'звони 555\n[number]'],
+    ['12.34.56', '[number]'],
+  ];
+  it.each(MASK_CASES)('masks %j for Claude', (text, sent) => { expect(maskText(text)).toBe(sent); });
+  it('keeps the found word aligned and matching with a letter whose lowercase is longer (İ)', () => {
     expect(keywordMatch('İSTANBUL yolu', ['istanbul'])?.word).toBe('İSTANBUL');
-    expect(maskText('#R-0031 on I-80, Truck 2258, 3 boxes')).toBe('#R-0031 on I-80, Truck 2258, 3 boxes');
-    // A letter that grows when lowercased (İ) doesn't shift the word that's saved.
     expect(keywordMatch('İstanbul авария', ['авари*'])?.word).toBe('авария');
   });
   it('reads only Claude answers in the agreed form', () => {
@@ -269,11 +274,11 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     const wet = post(driverGroup, { text: 'Load damage, wet boxes. Call me +1 202 555 0188 (fictional)' }, riley); await read();
     await app.get(ClaimBot).claudeIdle();
     // Only the masked text went to Claude: no sender, group or number.
-    expect(claudeAsked.map(asked => asked.text)).toEqual(['Load damage, wet boxes. Call me [phone] (fictional)']);
+    expect(claudeAsked.map(asked => asked.text)).toEqual(['Load damage, wet boxes. Call me [number] (fictional)']);
     expect(JSON.stringify(claudeAsked[0].body)).not.toMatch(/Riley|Truck 112|Sam Rivera|202 555/);
     expect(claudeAsked[0].body.model).toBe('claude-opus-5-5');
     const [first] = await db.query(`SELECT id, "aiVerdict", "aiKind", "aiSure", "aiSummary", "aiSentText", "aiFallback" FROM claim_reports`);
-    expect(first).toMatchObject({ aiVerdict: 'CLAIM', aiKind: 'CARGO', aiSure: 'HIGH', aiSummary: 'A load got wet.', aiSentText: 'Load damage, wet boxes. Call me [phone] (fictional)', aiFallback: null });
+    expect(first).toMatchObject({ aiVerdict: 'CLAIM', aiKind: 'CARGO', aiSure: 'HIGH', aiSummary: 'A load got wet.', aiSentText: 'Load damage, wet boxes. Call me [number] (fictional)', aiFallback: null });
     expect(sent.filter(message => message.text === 'Is this a claim?').map(message => message.replyTo)).toEqual([wet.message_id]);
     // Claude says it isn't a claim: kept, folded last, and the group isn't asked (and the 10-minute gap isn't the reason).
     await db.query(`UPDATE claim_chats SET "lastQuestionAt" = NULL`); sent.length = 0;
