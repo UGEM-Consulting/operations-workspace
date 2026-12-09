@@ -1,5 +1,5 @@
 
-## 67. IT and admin for a one-person department — drawn Dec 9, 2026, revised after review Dec 9, waiting for approval
+## 67. IT and admin for a one-person department — drawn Dec 9, 2026, revised after review Dec 9, decisions made Dec 9 (the suggested defaults), waiting for approval to build
 
 One person does all IT work and is the only administrator. The alert gaps were fixed straight away (branch claude/admin-it-ce52f9, not merged): IT's alerts reach every IT specialist, else every administrator; company account requests alert IT; removals past their day are counted to IT each business morning and to every GM once one is a full day overdue; the IT sidebar count matches Open. These screens are the larger improvements, for approval before building.
 
@@ -10,7 +10,7 @@ One person does all IT work and is the only administrator. The alert gaps were f
 
 **2. Due dates on every IT task** (ItTasksDueScreen, ItTasksDuePhoneScreen)
 1. Every IT task gets a due date: removal, its last day (or the day access removal was asked for); setup, the day before the new hire's first day when recorded at approval, else 3 business days after approval; company account requests 3 business days; team lead sign-ins 1; load board seats 2; leave, the first day away or the day back. The targets are proposals for the user to confirm and live in Settings › IT targets.
-2. The due rule is the one Reports › IT already uses to decide on time, so both agree. Whether business days skip US holidays is the user's decision (today the overdue count doesn't know holidays).
+2. The due rule is the one Reports › IT already uses to decide on time, so both agree. Business days skip US federal holidays (decided Dec 9; the overdue count and IT targets both use the same list).
 3. Overdue from the day after (US Eastern): a red badge, first in the list, an Overdue tab and tile. A Why this date column says where each date comes from.
 4. Needs a new optional "first day" at approval; everything else is derived.
 
@@ -37,9 +37,11 @@ One person does all IT work and is the only administrator. The alert gaps were f
 **6. Cover when IT is away** (CoverWhenAwayScreen; under Settings › IT)
 1. Shows what was built Dec 9: IT's alerts reach every IT specialist, else every administrator; removals past their day remind IT each business morning; every GM gets a daily count once a removal is a full day overdue.
 2. Decided by the user Dec 9: an emergency administrator account, never used day to day, its password sealed and its own authenticator kept with it; the page shows when it last signed in and each sign-in alerts you. Today you are the only administrator: if you are away or lose your authenticator and recovery codes, nobody can manage staff accounts, unlock anyone or change settings. The user creates it themselves in Staff accounts (an ordinary administrator, with an authenticator and recovery codes kept sealed with the password); what is built is the Emergency administrator card (last sign-in), an alert to the other administrator on each of its sign-ins (a new Telegram message kind, added to AGENTS.md's list of allowed messages when built), and a mark on the account so everyday work skips it: it is never offered as a responsible manager, a hand-over target or an invitation's manager, and gets no bell notices or IT alerts.
-3. Optional, needs the user's decision: a backup for IT, one staff member who may work IT checklists (and gets IT's alerts) while switched on, and sees the checked IT guides (section 68). Staff accounts and passwords stay with administrators.
+3. Not now (decided Dec 9): a backup for IT, one staff member who may work IT checklists (and gets IT's alerts) while switched on, and sees the checked IT guides (section 68). Staff accounts and passwords stay with administrators.
 4. The alert fixes this relies on are on branch claude/admin-it-ce52f9, not merged yet.
 
 **7. Settings** (SettingsGroupedScreen, SettingsGroupedPhoneScreen)
 1. Grouped: Security (two-step policy), Messages (Telegram, Claude), IT (targets, new), Records (Keeping records), each saying what it changes.
-2. Recommendation for the user: require two-step verification for all staff in production (real personal data; email codes and trusted devices keep it light).
+2. Decided Dec 9: require two-step verification for all staff in production (the existing policy switch, ALL_STAFF) (real personal data; email codes and trusted devices keep it light).
+
+**Decided Dec 9 (the user chose the suggested defaults):** due-date targets as proposed (setup the day before a recorded first day, else 3 business days after approval; account requests 3; team lead sign-ins 1; load board seats 2); business days skip US federal holidays; an emergency administrator, yes; a backup for IT, not now (the GM escalation and the emergency administrator cover absences); two-step verification required for all staff in production.

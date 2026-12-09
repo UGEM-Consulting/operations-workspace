@@ -1,5 +1,5 @@
 
-## 69. IT help requests from Telegram — drawn Dec 9, 2026, revised after review Dec 9, waiting for approval
+## 69. IT help requests from Telegram — drawn Dec 9, 2026, revised after review Dec 9, decisions made Dec 9 (the suggested defaults), waiting for approval to build
 
 Asked for by the user on Dec 9: add the bot to groups so anyone who needs help can open a ticket. The bot already receives every message in its groups (privacy mode is off for claims, section 50, and that setting covers every group); help requests keep only messages addressed to the bot, and everything else is dropped before anything is saved, as claims intake does.
 
@@ -11,9 +11,9 @@ Asked for by the user on Dec 9: add the bot to groups so anyone who needs help c
 
 **2. Answers** (TgHelpReplyScreen)
 1. Department groups (Dispatch managers, Safety): IT's answer is posted in the group as a reply to the ticket, signed "IT" (not the IT person's name).
-2. Team groups (the user's decision): team groups get announcements only today, and everyone there sees IT's answers. Suggested: the bot posts only the ticket number and its status in the group, and IT's answers go to the person privately. The bot can only write to someone who started a chat with it, so the group message has Open a private chat with the bot: a one-time start link stored only as a hash, like the Telegram connect links, that works only for the asker's Telegram account (anyone else who presses it is told it isn't theirs). Until they press it the answer waits on the ticket.
+2. Team groups (decided Dec 9): team groups get announcements only today, and everyone there sees IT's answers. Suggested: the bot posts only the ticket number and its status in the group, and IT's answers go to the person privately. The bot can only write to someone who started a chat with it, so the group message has Open a private chat with the bot: a one-time start link stored only as a hash, like the Telegram connect links, that works only for the asker's Telegram account (anyone else who presses it is told it isn't theirs). Until they press it the answer waits on the ticket.
 3. Fixed and Still broken, and reopening, only for the person who asked and IT; anyone else gets a short notice. A ticket Waiting for them with no answer for 3 business days closes by itself and the bot says so; a reply within 3 business days of closing opens it again.
-4. Private chats (the user's decision): suggested only for people the workspace knows (staff who connected Telegram, or people IT linked); anyone else is told to ask their manager and nothing is kept. At most 5 tickets per person per hour.
+4. Private chats (decided Dec 9): only for people the workspace knows (staff who connected Telegram, or people IT linked); anyone else is told to ask their manager and nothing is kept. At most 5 tickets per person per hour.
 
 **2b. Russian and Kyrgyz** (TgHelpLanguagesScreen, HelpTicketTranslatedScreen; the user's request Dec 9)
 1. People may write their ticket in English, Russian or Kyrgyz, in Cyrillic or Latin letters. The bot, its buttons and IT's answers are always in English, the language dispatchers work in. Only the command itself (/it) is Latin, as Telegram requires.
@@ -49,4 +49,4 @@ Asked for by the user on Dec 9: add the bot to groups so anyone who needs help c
 3. If help is ever turned on in a driver's claims group, the pinned how-to there ("Nothing else in this chat is saved") must be reworded to mention /it.
 4. Staff tickets are always answered in English (above). If drivers are allowed later, whether the bot answers them in their language, as section 66 does for claims, is a separate decision.
 
-**Decided Dec 9:** Claude may sort unclear mentions, from masked text only. **Decisions for the user:** the command name; the optional English line for IT (Claude); where answers go in team groups; who may open private tickets; which groups (suggested: department and team groups on, drivers' claims groups off) and whether drivers may use it later; the 1-year keeping rule.
+**Decided Dec 9 (the user chose the suggested defaults):** Claude may sort unclear mentions, from masked text only; the command is /it; no English line for IT (IT reads the originals; it can be added later with its own approval); in team groups answers go privately, with only the number and status in the group; private tickets only for people the workspace knows; help on in department and team groups, off in drivers' claims groups, not for drivers for now; tickets and screenshots kept 1 year after they close.

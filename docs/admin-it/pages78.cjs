@@ -39,7 +39,7 @@ const ASK = SCREEN([
   EACH(CHAT('Dispatch managers', [
     MSG('Casey Morgan', TXT('/it DAT won’t load since this morning, “session expired”'), '9:14'),
     MSG(BOT, `${QUOTE('Casey Morgan', '/it DAT won’t load since this morning…')}, ${BOLD('Ticket H-0012 opened. ', 'What is it about?')}`, '9:14', { buttons: KINDS.map(([l], i) => [l, false, i === 2]) })]),
-    NOTE('1. /it with what’s wrong', 'In a group with help turned on, /it and the problem on one line opens a ticket (the command name is your decision: /it or /ticket; /help is suggested by Telegram in every chat and reaches every bot). Where other bots are in the group, only /it@ugem_workspace_bot counts, as /claim@name does. One tap says what it’s about.')),
+    NOTE('1. /it with what’s wrong', 'In a group with help turned on, /it and the problem on one line opens a ticket (the command is /it, decided Dec 9; /help is suggested by Telegram in every chat and reaches every bot). Where other bots are in the group, only /it@ugem_workspace_bot counts, as /claim@name does. One tap says what it’s about.')),
   EACH(CHAT('Dispatch managers', [
     MSG('Avery Quinn', TXT('/it'), '10:02'),
     MSG(BOT, `${BOLD('What’s wrong? ', 'Reply to this message with what happened and a screenshot if you have one.')}`, '10:02'),
@@ -58,7 +58,7 @@ const REPLY = SCREEN([
     MSG('Riley Santos', TXT('/it RingCentral app says account locked'), '9:20'),
     MSG(BOT, `${BOLD('H-0015 opened. ', 'IT will answer you privately.')}, ${FOOT('Waiting for IT')}`, '9:20', { buttons: [['Open a private chat with the bot', true]] }),
     MSG(BOT, `${BOLD('H-0015 · Done ✅')}`, '9:41', { edited: true })]),
-    NOTE('4. Team groups: the answer goes privately (your decision)', 'Team groups get only announcements today, and everyone there (drivers too) would see IT’s answers. Suggested: in a team group the bot posts only the ticket number and its status; IT’s answers go to the person in a private chat. The bot can only write to someone who started a chat with it, so the message has Open a private chat with the bot: a one-time start link stored only as a hash, like the Telegram connect links, that works only for the asker’s Telegram account (anyone else who presses it is told it isn’t theirs). Until they press it the answer waits on the ticket. Department groups (Dispatch managers, Safety) keep answers in the group.')),
+    NOTE('4. Team groups: the answer goes privately (decided Dec 9)', 'Team groups get only announcements today, and everyone there (drivers too) would see IT’s answers. In a team group the bot posts only the ticket number and its status; IT’s answers go to the person in a private chat. The bot can only write to someone who started a chat with it, so the message has Open a private chat with the bot: a one-time start link stored only as a hash, like the Telegram connect links, that works only for the asker’s Telegram account (anyone else who presses it is told it isn’t theirs). Until they press it the answer waits on the ticket. Department groups (Dispatch managers, Safety) keep answers in the group.')),
   EACH(CHAT('UGEM Workspace (private)', [
     MSG(BOT, `${BOLD('H-0015 · IT')}, ${TXT('I unlocked your RingCentral user. Sign out of the app and sign in again. Did that fix it?')}`, '9:31', { buttons: [['✅ Fixed'], ['Still broken']] }),
     MSG('Riley Santos', TXT('yes works'), '9:33'),
@@ -67,7 +67,7 @@ const REPLY = SCREEN([
   EACH(CHAT('UGEM Workspace (private)', [
     MSG('jw_truck', TXT('/it hi need help with my eld'), '18:02'),
     MSG(BOT, TXT('This help desk is for UGEM staff. Please ask your dispatcher or manager.'), '18:02')]),
-    NOTE('6. Private chats: people the workspace knows (your decision)', 'Suggested: a private /it opens a ticket only for a staff member who connected Telegram in Account security, or a dispatcher whose Telegram account IT linked. Anyone else is told to ask their manager and nothing is kept. At most 5 tickets per person per hour.')),
+    NOTE('6. Private chats: people the workspace knows (decided Dec 9)', 'A private /it opens a ticket only for a staff member who connected Telegram in Account security, or a dispatcher whose Telegram account IT linked. Anyone else is told to ask their manager and nothing is kept. At most 5 tickets per person per hour.')),
 ]);
 
 // 2b. Russian and Kyrgyz: understood, answered in English -------------------------------------------------------------------
@@ -140,8 +140,8 @@ const GROUPS = shell('telegram', crumbs('Admin', 'Telegram', 'Help requests'), `
     h(U.Card, { title: 'Answer within' }, h(U.Select, { label: 'Target', value: '4', options: [{ value: '1', label: '1 business hour' }, { value: '4', label: '4 business hours' }, { value: '8', label: '1 business day' }] }), h('p', { className: 'small muted' }, 'Business hours: Monday to Friday, 8 AM to 6 PM Eastern.')),
     h(U.Card, { title: 'Mentions of IT' }, h('div', { className: 'stack' }, h(U.Switch, { label: 'Read @mentions of IT in groups where /it is on', description: 'Only explicit @mentions; replies aren’t read. Follows each group’s /it switch.', checked: true }), h(U.Switch, { label: 'Let Claude sort unclear mentions', description: 'Masked text of that one message; approved Dec 9. Off: unclear mentions become ordinary tickets.', checked: true }))),
     h(U.Card, { title: 'Private chats and limits' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Private tickets', value: 'Staff who connected Telegram, and people IT linked' }, { label: 'Everyone else', value: 'Told to ask their manager; nothing kept' }, { label: 'Limit', value: '5 tickets per person per hour' }, { label: 'New ticket alert', value: 'IT people and IT’s group (IT_HELP_WAITING)' }] })),
-    h(U.Card, { title: 'Languages' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'People may write in', value: 'English, Russian, Kyrgyz' }, { label: 'The bot answers in', value: 'English, always' }, { label: 'English line for IT', value: 'Off (Claude; your decision)' }] }))),
-  ${DECIDE('Your decisions', 'Mentions follow each group’s /it switch (decided: Claude sorts unclear ones). The command (/it or /ticket); the English line for IT; answers in team groups (suggested: privately, with only the number and status in the group, since team groups get announcements only today); who may open private tickets (suggested: people the workspace knows); which groups (suggested: department and team groups on, drivers’ claims groups off) and whether drivers may use it later (then in their language, as section 66).')}`);
+    h(U.Card, { title: 'Languages' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'People may write in', value: 'English, Russian, Kyrgyz' }, { label: 'The bot answers in', value: 'English, always' }, { label: 'English line for IT', value: 'Not used (decided Dec 9); IT reads the originals' }] }))),
+  ${NOTE('Decided Dec 9', 'The command is /it. Mentions follow each group’s /it switch, and Claude sorts unclear ones from masked text. No English line for IT. In team groups answers go privately, with only the number and status in the group. Private tickets only for people the workspace knows. Help on in department and team groups, off in drivers’ claims groups, not for drivers for now. Tickets and screenshots kept 1 year after they close.')}`);
 
 // 2c. Mentions of IT -------------------------------------------------------------------------------------------------------
 const MENTIONS = SCREEN([
@@ -163,12 +163,12 @@ const TRANSLATED = shell('it', crumbs('IT', 'IT tasks', 'H-0016'), `h(U.PageHead
         { title: 'Casey Morgan in Dispatch managers · Russian', body: '/it не могу зайти в почту, пишет неверный пароль', time: '9:14 AM' },
         { title: 'English (Claude, from the masked text)', body: 'I can’t get into my email, it says wrong password.', time: '9:14 AM' }] }),
       h('p', { className: 'small muted', style: { margin: 0 } }, 'Your answer goes to Telegram in English.')),
-    h(U.Card, { title: 'Ticket' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Written in', value: 'Russian' }, { label: 'About', value: 'Sign-in or password (suggested from their words, confirmed by them)' }, { label: 'English line', value: 'Claude · counts under IT and admin' }] }))),
-  ${NOTE('English line (optional, needs your approval)', 'A ticket message in Russian or Kyrgyz can get an English line under it for IT, as section 66 does for claims: Claude translates the masked text (numbers and emails masked; a message hidden as a password is never sent). It counts under the IT and admin limit on Settings › Claude, with its own switch, and needs your written approval like sections 61 and 66. Without it, IT reads the original.')}`);
+    h(U.Card, { title: 'Ticket' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Written in', value: 'Russian' }, { label: 'About', value: 'Sign-in or password (suggested from their words, confirmed by them)' }, { label: 'English line', value: 'Not used (decided Dec 9)' }] }))),
+  ${NOTE('English line: not used (decided Dec 9)', 'Not built for now: IT reads the originals. If added later with its own approval, a ticket message in Russian or Kyrgyz would get an English line under it for IT, as section 66 does for claims: Claude translates the masked text (numbers and emails masked; a message hidden as a password is never sent). It counts under the IT and admin limit on Settings › Claude, with its own switch, and needs your written approval like sections 61 and 66. Without it, IT reads the original.')}`);
 
 module.exports = [
   page('TgHelpAskScreen', 1440, 1250, 'In a group: /it with the problem opens a ticket; /it alone asks for a reply; a password in a message is hidden and the bot warns', ASK),
-  page('TgHelpReplyScreen', 1440, 1250, 'Answers: privately for team groups (your decision), Fixed or Still broken for the asker only, quiet tickets close, unknown people are sent to their manager', REPLY),
+  page('TgHelpReplyScreen', 1440, 1250, 'Answers: privately for team groups, Fixed or Still broken for the asker only, quiet tickets close, unknown people are sent to their manager', REPLY),
   page('TgHelpLanguagesScreen', 1440, 900, 'People write in Russian or Kyrgyz; the bot understands the topic from their words and answers in English', LANGS),
   page('TgHelpMentionScreen', 1440, 1000, 'An explicit @mention of IT: help needed opens an urgent ticket, thanks opens nothing, replies aren’t read; alerts wait for the morning outside business hours', MENTIONS),
   page('HelpTicketTranslatedScreen', 1440, 800, 'A Russian ticket with an optional English line for IT (Claude, masked text)', TRANSLATED),

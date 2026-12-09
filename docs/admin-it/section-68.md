@@ -1,5 +1,5 @@
 
-## 68. Claude for IT and admin work — drawn Dec 9, 2026, revised after review Dec 9, waiting for approval
+## 68. Claude for IT and admin work — drawn Dec 9, 2026, revised after review Dec 9, decisions made Dec 9 (the suggested defaults), waiting for approval to build
 
 Asked for by the user on Dec 9: every way AI can help, "for my work for now", so IT and administration only. Today Claude is authorized only for the claims uses (sections 61 and 66); each use below needs the user's approval of exactly what is sent. Claude drafts and orders; a person decides and acts. Every answer is marked as drafted by Claude and has What Claude read. After review, three uses stay; the rest are done without Claude.
 
@@ -16,3 +16,5 @@ Asked for by the user on Dec 9: every way AI can help, "for my work for now", so
 **When built:** AGENTS.md's AI line ("no other AI use is authorized") gains each approved use with exactly what it sends: mention sorting now, and any of this section's uses the user turns on. Prices: keyword check $0.005, translation $0.002, draft $0.01 (the code's); the IT ones are estimates (plan about $0.02, note about $0.01, guide about $0.03), set from measured use once built. Never sent: names, passwords and codes, SSNs, test results, medical details, ID photos, personal emails and phones (masked in typed text), IPs, devices and application answers.
 
 **Dropped after review:** accounts suggestions (section 67's Accounts register already shows those flags, and sign-in activity isn't recorded), the security weekly (a counts summary on section 67's Security page, no Claude) and the weekly IT report (the GM sees these counts on Reports › IT; the user decided on Dec 9 against a weekly Telegram summary).
+
+**Decided Dec 9 (the user chose the suggested defaults):** all three uses are approved and each starts switched off: the morning plan is kept (sends rows as Person 1, 2…), Draft notes and vendor messages (sends the typed text, masked and numbered), and IT guides (sends the step and the manager's choice). What each sends is exactly as listed above and on Settings › Claude.
