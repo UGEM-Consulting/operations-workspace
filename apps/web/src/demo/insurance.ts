@@ -1,6 +1,6 @@
 // Insurance answers (phase 4): claims with their payments, files and timeline, driver charges, policies, each MC's company
 // documents and the reports sent in drivers' Telegram groups. Every company, insurer and number here is made up.
-import type { ChargeList, ClaimDetail, ClaimKind, ClaimList, ClaimRow, ClaimStatus, CompanyDocsList, DocumentState, McDocumentKind, McDocumentSlot, McDocumentsDetail, Policy, PolicyKind, PolicyList } from '@/features/insurance/types';
+import type { ChargeList, ClaudeResults, ClaudeSettings, KeywordResults, TryAnswer, ClaimDetail, ClaimKind, ClaimList, ClaimRow, ClaimStatus, CompanyDocsList, DocumentState, McDocumentKind, McDocumentSlot, McDocumentsDetail, Policy, PolicyKind, PolicyList } from '@/features/insurance/types';
 import type { ClaimGroups, ClaimReport, ReportList } from '@/features/insurance/reports';
 import { DRIVERS, MCS, at, day, fullName, midday, staffName, uid } from './world.ts';
 
@@ -102,23 +102,85 @@ const report = (n: number, how: ClaimReport['how'], status: ClaimReport['status'
     decidedBy: status === 'WAITING' ? null : CLAIMS_MANAGER, decidedAt: status === 'WAITING' ? null : at(0, -hours + 2),
     messages: texts.map((text, index) => ({ id: `${n}-m${index}`, text, senderName: fullName(person), sentAt: at(0, -hours + index * 0.2) })), photos: [uid(31, n * 10 + 1), uid(31, n * 10 + 2)], pdfs: [], videos: [], looksLike: null, ...extra };
 };
+/** What found a possible claim, and Claude's answer about it (section 61), with the masked text it read. */
+const claudeRead = (keyword: string, word: string, answer: Partial<ClaimReport>, sent: string): Partial<ClaimReport> => ({ foundKeyword: keyword, foundWord: word, aiVerdict: null, aiKind: null, aiSure: null,
+  aiSummary: null, aiLanguage: null, aiFallback: null, aiSentText: sent, aiAskedAt: at(0, -2), aiAt: answer.aiFallback ? null : at(0, -2), ...answer });
 const REPORTS: ClaimReport[] = [
   report(31, 'COMMAND', 'WAITING', 2, 3, ['/claim Rear bumper hit by a forklift at the dock in Dallas.', 'Photos attached. Receiver signed the damage note.'], { kind: 'OWN_EQUIPMENT', kindBy: 'Dana Whitfield' }),
-  report(32, 'KEYWORD', 'WAITING', 6, 20, ['The pallet shifted, some boxes look damaged, should I refuse?']),
+  report(32, 'KEYWORD', 'WAITING', 6, 20, ['The pallet shifted, some boxes look damaged, should I refuse?'], claudeRead('damage*', 'damaged', { aiVerdict: 'UNSURE', aiKind: 'CARGO', aiSure: 'LOW', aiLanguage: 'English',
+    aiSummary: 'The load shifted and some boxes may be damaged; the driver asks whether to refuse it.' }, 'The pallet shifted, some boxes look damaged, should I refuse?')),
+  // Sections 60 and 61: possible claims with what found them and what Claude answered (one it thinks isn't a claim, one it couldn't answer).
+  report(33, 'KEYWORD', 'WAITING', 4, 2, ['Попал в аварию на трассе, легковушка въехала в прицеп. Позвони 555-0142'], claudeRead('авари*', 'аварию', { aiVerdict: 'CLAIM', aiKind: 'AUTO_LIABILITY', aiSure: 'HIGH', aiLanguage: 'Russian',
+    aiSummary: 'Was in an accident on the highway; a car hit the trailer. Call [number].' }, 'Попал в аварию на трассе, легковушка въехала в прицеп. Позвони [number]')),
+  report(34, 'KEYWORD', 'WAITING', 7, 26, ['damaged pallet at the dock'], claudeRead('damage*', 'damaged', { aiFallback: 'TIMEOUT' }, 'damaged pallet at the dock')),
+  report(35, 'KEYWORD', 'WAITING', 1, 30, ['No damage, delivered clean'], claudeRead('damage*', 'damage', { aiVerdict: 'NOT', aiKind: null, aiSure: 'HIGH', aiLanguage: 'English',
+    aiSummary: 'The driver says there was no damage and the load was delivered.' }, 'No damage, delivered clean')),
   report(30, 'HASHTAG', 'CLAIMED', 1, 80, ['#claim cracked tiles on two pallets, receiver wrote it on the BOL.']),
   report(29, 'COMMAND', 'NOT_A_CLAIM', 3, 150, ['/claim small scratch on the door, just for the record.']),
 ];
 export function reports(tab: string): ReportList {
-  const waiting = REPORTS.filter(item => item.status === 'WAITING' && !item.possible), possible = REPORTS.filter(item => item.status === 'WAITING' && item.possible), done = REPORTS.filter(item => item.status !== 'WAITING');
+  const waiting = REPORTS.filter(item => item.status === 'WAITING' && !item.possible), possible = REPORTS.filter(item => item.status === 'WAITING' && item.possible).sort((a, b) => Number(a.aiVerdict === 'NOT') - Number(b.aiVerdict === 'NOT')), done = REPORTS.filter(item => item.status !== 'WAITING');
   return { counts: { waiting: waiting.length, possible: possible.length, done: done.length }, telegramEnabled: true, items: tab === 'POSSIBLE' ? possible : tab === 'DONE' ? done : waiting };
 }
 export const reportStart = (id: string) => { const found = REPORTS.find(item => item.id === id); return found ? { reportId: found.id, driverName: found.driverName, truckNumber: found.truckNumber, mcId: NORTHWIND.id, description: found.messages[0]?.text?.replace(/^\/claim\s*/, '') ?? '', kind: found.kind ?? null } : null; };
 export const claimGroups = (): ClaimGroups => ({ telegramEnabled: true, botUsername: 'ugem_demo_bot', mcs: MCS.map(mc => ({ id: mc.id, name: mc.name })),
-  settings: { keywords: ['damaged', 'accident', 'cracked', 'refuse'], keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>', version: 2 },
-  chats: DRIVERS.filter(driver => driver.truck).slice(0, 6).map((driver, index) => ({ id: uid(32, index + 1), title: `Truck ${driver.truck} · ${fullName(driver)}`, enabled: true, purpose: 'DRIVER' as const, driverName: fullName(driver), truckNumber: driver.truck,
-    mcId: NORTHWIND.id, mc: NORTHWIND.name, autoEnabled: true, confirmedAt: index === 5 ? null : midday(-30 + index), addedAt: midday(-40 + index), leftAt: null, version: 1, reports: REPORTS.filter(item => item.driverName === fullName(driver)).length, pinState: 'PINNED' as const })) });
+  claude: { on: true, connected: true, askOnlyClaims: true },
+  settings: { keywords: ['damage*', 'accident', 'cracked', 'refuse', 'авари*', 'дтп'], keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>', version: 2 },
+  chats: [...DRIVERS.filter(driver => driver.truck).slice(0, 6).map((driver, index) => ({ id: uid(32, index + 1), title: `Truck ${driver.truck} · ${fullName(driver)}`, enabled: true, purpose: 'DRIVER' as const, driverName: fullName(driver), truckNumber: driver.truck,
+    mcId: NORTHWIND.id, mc: NORTHWIND.name, autoEnabled: true, confirmedAt: index === 5 ? null : midday(-30 + index), addedAt: midday(-40 + index), leftAt: null, version: 1, reports: REPORTS.filter(item => item.driverName === fullName(driver)).length, pinState: 'PINNED' as const,
+    // Section 65: the first group came back yesterday and continues the earlier one with its name.
+    ...(index === 0 ? { continuedAt: midday(-1), earlierLeftAt: midday(-2) } : index === 1 ? { looksLikeLeftAt: midday(-3) } : {}) })),
+    ...LEFT_GROUPS()] });
+/** Section 65: groups the bot left, folded at the end of Groups and keywords. Fictional. */
+const LEFT_GROUPS = (): ClaimGroups['chats'] => [
+  { id: uid(32, 41), title: 'Truck 61 · Kai Lund', enabled: true, purpose: 'DRIVER', driverName: 'Kai Lund', truckNumber: '61', mcId: NORTHWIND.id, mc: NORTHWIND.name, autoEnabled: true,
+    confirmedAt: midday(-60), addedAt: midday(-70), leftAt: midday(-9), version: 3, reports: 2, pinState: null },
+  { id: uid(32, 42), title: 'Weekend chat', enabled: false, purpose: 'OTHER', driverName: null, truckNumber: null, mcId: null, mc: null, autoEnabled: false,
+    confirmedAt: null, addedAt: midday(-90), leftAt: midday(-37), version: 1, reports: 0, pinState: null },
+];
 /** For the sidebar: reports waiting, claims with no change in 30 days, and expiring or expired COIs and policies. */
 export const insuranceCounts = () => ({ claims: CLAIMS.map(row).filter(item => item.stale).length, claimreports: REPORTS.filter(item => item.status === 'WAITING').length,
   companydocs: companyDocs().items.flatMap(item => item.documents).filter(slot => slot.kind === 'COI' && (slot.state === 'EXPIRED' || slot.state === 'EXPIRING')).length,
   policies: POLICIES.filter(entry => entry.state !== 'OK').length });
 export const importOptions = () => ({ mcs: MCS.map(mc => ({ id: mc.id, name: mc.name, archived: false })) });
+
+/** Admin › Settings › Claude (section 61): on, with this month's use. */
+export const claudeSettings = (): ClaudeSettings => ({ on: true, askOnlyClaims: true, monthlyLimit: 2000, version: 3, used: 143, fellBack: 2, connected: true, model: 'Claude Opus 5.5', costPerMessage: 0.005 });
+/** POST claim-reports/keywords/try: the keywords as the API reads them (* finds every ending), and a made-up answer from Claude. */
+export function tryKeywords(body: Record<string, unknown>): TryAnswer {
+  const text = typeof body.text === 'string' ? body.text : '', keywords = Array.isArray(body.keywords) ? body.keywords.filter((word): word is string => typeof word === 'string') : [];
+  if (/^\s*\/claim/i.test(text) || /#claim/i.test(text)) return { outcome: 'REPORT', keyword: null, word: null, claude: null };
+  const words: string[] = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  for (const keyword of keywords) {
+    const wanted = keyword.toLowerCase(), prefix = wanted.endsWith('*') ? wanted.slice(0, -1) : null;
+    const word = words.find(item => prefix ? item.startsWith(prefix) : item === wanted);
+    if (word) return { outcome: 'POSSIBLE', keyword, word, claude: words.includes('no') || words.includes('без') ? { verdict: 'NOT', kind: null, sure: 'MEDIUM', summary: 'Says there was no damage.', language: 'Demo' }
+      : { verdict: 'CLAIM', kind: 'CARGO', sure: 'MEDIUM', summary: 'Something was damaged (a made-up answer: the demo doesn’t ask Claude).', language: 'Demo' } };
+  }
+  return { outcome: 'NONE', keyword: null, word: null, claude: null };
+}
+
+/** GET claude-settings/results?period= (section 64): made-up counts for the month asked, or three months' worth for last3. */
+export function claudeResults(period: string | null): ClaudeResults {
+  const last3 = period === 'last3', scale = (value: number) => last3 ? value * 3 - 2 : value;
+  const matrix = { claimClaim: scale(41), claimNot: scale(6), notClaim: 2, notNot: scale(65), unsureClaim: 2, unsureNot: 1 };
+  const decided = Object.values(matrix).reduce((sum, value) => sum + value, 0), agreed = matrix.claimClaim + matrix.notNot;
+  const thisMonth = day().slice(0, 7);
+  return { period: period && /^(\d{4}-\d{2}|last3)$/.test(period) ? period : thisMonth, matrix, decided, agreed, missed: matrix.notClaim, notAsked: matrix.notNot + matrix.notClaim + matrix.unsureClaim + matrix.unsureNot,
+    waiting: 3, keywordsDecided: scale(11), asked: scale(143), cost: scale(143) * 0.005,
+    missedList: [
+      { id: uid(36, 1), text: 'Сегодня без повреждений снаружи, внутри 2 коробки мокрые', sure: 'MEDIUM', claimId: uid(27, 1), claimNumber: 1, claimKind: 'CARGO' },
+      { id: uid(36, 2), text: 'Жолдо бир аз кырсык болду, баары жакшы', sure: 'LOW', claimId: uid(27, 2), claimNumber: 2, claimKind: 'AUTO_LIABILITY' },
+      ...(last3 ? [{ id: uid(36, 3), text: 'Small dent on the trailer door, will send photos at [number]', sure: 'HIGH' as const, claimId: null, claimNumber: null, claimKind: null, reportNumber: 41, reportStatus: 'WAITING' }] : []),
+    ] };
+}
+/** GET claim-reports/keyword-results (section 64): the demo's keywords in their list's order, then one removed since. */
+export const keywordResults = (): KeywordResults => ({ days: 90, items: [
+  { keyword: 'damage*', claims: 16, nots: 10, waiting: 1, found: 27, inList: true, mostlyNot: false },
+  { keyword: 'accident', claims: 9, nots: 2, waiting: 0, found: 11, inList: true, mostlyNot: false },
+  { keyword: 'cracked', claims: 1, nots: 0, waiting: 0, found: 1, inList: true, mostlyNot: false },
+  { keyword: 'refuse', claims: 2, nots: 14, waiting: 0, found: 16, inList: true, mostlyNot: true },
+  { keyword: 'авари*', claims: 29, nots: 4, waiting: 1, found: 34, inList: true, mostlyNot: false },
+  { keyword: 'дтп', claims: 1, nots: 1, waiting: 1, found: 3, inList: true, mostlyNot: false },
+  { keyword: 'hit', claims: 2, nots: 29, waiting: 0, found: 31, inList: false, mostlyNot: true },
+] });

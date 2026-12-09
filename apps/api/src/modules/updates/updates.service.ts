@@ -12,6 +12,7 @@ import { DECISION_STATUSES, type DecisionStatus, statusMessage } from './status-
 import { TelegramClient, TelegramError, type TelegramMessage } from './telegram.client';
 import { chatMembership, claimIntake, claimTap, queueReportAlerts, type BotWork } from './claim-intake';
 import { ClaimBot } from './claim-bot';
+import { CLAUDE_TIMEOUT_MS } from './claude';
 import { linkGroup } from './groups';
 import { ApplicantUpdateDelivery, ApplicantUpdateSettings, StaffTelegramLink, StaffTelegramLinkToken, TelegramLinkToken, TelegramPollState, type UpdateChannel } from './updates.entity';
 
@@ -100,6 +101,8 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   // The claims bot's queued messages go out first (up to 10 seconds), so a report saved just before a deploy still gets its
   // number in the group instead of waiting for its reservation to run out.
   await Promise.race([this.botWork, new Promise(resolve => setTimeout(resolve, SHUTDOWN_BOT_MS).unref())]);
+  // Then the Claude calls that work started, with their own wait (a call alone may take CLAUDE_TIMEOUT_MS), so an answer is recorded.
+  await Promise.race([this.bot.claudeIdle(), new Promise(resolve => setTimeout(resolve, CLAUDE_TIMEOUT_MS + 2_000).unref())]);
  }
  /**
   * Section 53: waits on Telegram (up to 25 seconds at a time) and reads the moment anything arrives, so a tap on a button is
@@ -349,7 +352,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    if (reply) return [chatId, reply, topic];
    if (message.from?.is_bot && !!this.telegram.botUsername && message.from.username?.toLowerCase() === this.telegram.botUsername.toLowerCase()) return null;
    // Claims (section 50): a claim report is kept, or the message is dropped here and nothing about it is saved.
-   const intake = await claimIntake(em, message, this.telegram.botUsername);
+   const intake = await claimIntake(em, message, this.telegram.botUsername, this.bot.claudeConnected);
    if (intake.alertReportId) alerts.push(...await queueReportAlerts(em, intake.alertReportId, this.telegram.enabled));
    if (intake.work.length) work.push({ chatId, threadId: topic, work: intake.work });
    return null;

@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
-import { kindCode, readSettings, reportNumber, videoOf, type BotWork, type ClaimSettings, type ReportKind } from './claim-intake';
+import { askKeyword, kindCode, readSettings, reportNumber, videoOf, type BotWork, type ClaimSettings, type ReportKind } from './claim-intake';
+import { CLAUDE_LOST_MINUTES, ClaudeClient, claudeState, countClaude, type ClaudeVerdict } from './claude';
 import { escapeHtml, TelegramClient, TelegramError, type CallbackButton, type OutMessage } from './telegram.client';
 
 /**
@@ -75,7 +76,48 @@ interface QuestionRow { id: string; kind: 'KEYWORD' | 'FOLLOW_UP'; answer: strin
 @Injectable()
 export class ClaimBot {
  private readonly logger = new Logger('ClaimBot');
- constructor(private readonly db: DataSource, private readonly telegram: TelegramClient) {}
+ constructor(private readonly db: DataSource, private readonly telegram: TelegramClient, @Optional() private readonly claude?: ClaudeClient) {}
+ /** Whether the Claude API key is set (section 61); the administrator's switch is read when a message comes in. */
+ get claudeConnected() { return this.claude?.connected === true; }
+ /** Claude calls under way in this instance, waited for at shutdown. */
+ private readonly judging = new Set<Promise<void>>();
+ claudeIdle() { return Promise.all([...this.judging]).then(() => undefined); }
+ /** Asks Claude about a possible claim without holding up the group's other work (up to CLAUDE_TIMEOUT_MS). */
+ private judge(reportId: string) {
+  const job: Promise<void> = this.judgeReport(reportId).catch(error => this.failed(error)).finally(() => { this.judging.delete(job); });
+  this.judging.add(job);
+ }
+ private async judgeReport(reportId: string) {
+  const [row]: { aiSentText: string; aiAskedAt: Date }[] = await this.db.query(`SELECT "aiSentText", "aiAskedAt" FROM claim_reports WHERE id = $1 AND "aiAt" IS NULL AND "aiFallback" IS NULL AND "aiSentText" IS NOT NULL`, [reportId]);
+  if (!row) return;
+  const answer = this.claude ? await this.claude.judge(row.aiSentText) : { fallback: 'ERROR' as const };
+  // Only the first to finish records it (a lost call is taken over by expire), and only it goes on to the group.
+  const saved = 'fallback' in answer
+   ? await updatedRows(this.db, `UPDATE claim_reports SET "aiFallback" = $2 WHERE id = $1 AND "aiAt" IS NULL AND "aiFallback" IS NULL RETURNING id`, [reportId, answer.fallback])
+   : await updatedRows(this.db, `UPDATE claim_reports SET "aiVerdict" = $2, "aiKind" = $3, "aiSure" = $4, "aiSummary" = $5, "aiLanguage" = $6, "aiAt" = now()
+     WHERE id = $1 AND "aiAt" IS NULL AND "aiFallback" IS NULL RETURNING id`, [reportId, answer.verdict, answer.kind, answer.sure, answer.summary, answer.language]);
+  if (saved.length && 'fallback' in answer) await countClaude(this.db, 'failed', row.aiAskedAt);
+  if (saved.length) await this.afterClaude(reportId, 'fallback' in answer ? null : answer.verdict);
+ }
+ /**
+  * After Claude's answer (or none: the keywords decide, as before Claude), the keyword question goes to the group: only for a
+  * claim when the administrator chose so, for any answer otherwise, and always when Claude couldn't answer.
+  */
+ private async afterClaude(reportId: string, verdict: ClaudeVerdict | null) {
+  const questionId = await this.db.transaction(async em => {
+   // The group's row is locked before the report, the order a Telegram check takes them in, so the two never deadlock.
+   const [{ chatId } = { chatId: null }]: { chatId: string | null }[] = await em.query(`SELECT "chatId" FROM claim_reports WHERE id = $1`, [reportId]);
+   if (!chatId) return null;
+   await em.query(`SELECT 1 FROM claim_chats WHERE id = $1 FOR UPDATE`, [chatId]);
+   const [report]: { chatId: string; replyTo: string | null; threadId: string | null; mediaGroupId: string | null }[] = await em.query(`SELECT r."chatId", r."botReplyTo" AS "replyTo", r."botThreadId" AS "threadId",
+    (SELECT m."mediaGroupId" FROM claim_report_messages m WHERE m."reportId" = r.id ORDER BY m."sentAt" LIMIT 1) AS "mediaGroupId"
+    FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" WHERE r.id = $1 AND r.status = 'WAITING' AND r.possible AND g.enabled AND g."leftAt" IS NULL FOR UPDATE OF r`, [reportId]);
+   if (!report?.replyTo || !(await readSettings(em)).askKeyword) return null;
+   if (verdict && verdict !== 'CLAIM' && (await claudeState(em)).askOnlyClaims) return null;
+   return askKeyword(em, report.chatId, reportId, Number(report.replyTo), report.threadId, report.mediaGroupId);
+  });
+  if (questionId) await this.showQuestion(questionId);
+ }
 
  /** Does an update's work in its group (chatId is Telegram's), in order. Never throws. */
  async run(chatId: string, threadId: number | undefined, work: BotWork[], edited = new Set<string>()) {
@@ -97,6 +139,7 @@ export class ClaimBot {
      if (item.editOnly) edited.add(item.reportId);
     }
     else if (item.kind === 'question') await this.showQuestion(item.questionId);
+    else if (item.kind === 'claude') this.judge(item.reportId);
     else await this.pinChat(item.chatId, item.again === true);
    } catch (error) { this.failed(error); }
   }
@@ -257,6 +300,15 @@ export class ClaimBot {
 
  /** Questions nobody answered in 24 hours close (held photos forgotten), and reports nobody said the kind of stop asking. */
  async expire() {
+  // Section 61: a Claude call cut off (the API stopped mid-call) is given up after CLAUDE_LOST_MINUTES; the keywords decide then.
+  // Of any age (the API may have been down for days), so none stays "reading"; only one from the last day is asked about in the group.
+  const lost = await updatedRows<{ id: string; recent: boolean; askedAt: Date }>(this.db, `UPDATE claim_reports SET "aiFallback" = 'LOST' WHERE "aiAskedAt" < now() - interval '${CLAUDE_LOST_MINUTES} minutes'
+   AND "aiAt" IS NULL AND "aiFallback" IS NULL RETURNING id, "aiAskedAt" > now() - interval '1 day' AS recent, "aiAskedAt" AS "askedAt"`, []);
+  for (const { id, recent, askedAt } of lost) {
+   // A lost call counts as one Claude couldn't answer, in the month it was asked, as a failed one does.
+   await countClaude(this.db, 'failed', askedAt).catch(error => this.failed(error));
+   if (recent) await this.afterClaude(id, null).catch(error => this.failed(error));
+  }
   // A keyword question whose possible claim the claims team handled meanwhile says so instead of "No answer".
   const questions = await updatedRows<{ id: string }>(this.db, `UPDATE claim_questions q SET answer = CASE WHEN q.kind = 'KEYWORD' AND NOT EXISTS(SELECT 1 FROM claim_reports r
    WHERE r.id = q."reportId" AND r.status = 'WAITING' AND r.possible) THEN 'HANDLED' ELSE 'EXPIRED' END, held = NULL, "answeredAt" = now() WHERE answer IS NULL AND "expiresAt" < now() RETURNING id`, []);

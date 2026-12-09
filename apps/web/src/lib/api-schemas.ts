@@ -353,4 +353,27 @@ export const chargeListSchema = z.looseObject({ items: z.array(z.looseObject({ i
 /** GET /claim-reports */
 export const claimReportListSchema = z.looseObject({ counts: z.looseObject({ waiting: z.number(), possible: z.number(), done: z.number() }), telegramEnabled: z.boolean(),
   items: z.array(z.looseObject({ id: text, numberLabel: text, how: text, status: text, version: z.number(), lastMessageAt: text,
-    messages: z.array(z.looseObject({ id: text, text: nullableText })), photos: z.array(z.string()) })) });
+    messages: z.array(z.looseObject({ id: text, text: nullableText })), photos: z.array(z.string()),
+    // Sections 60 and 61: what found a possible claim and what Claude answered; an older API sends none, and a bad value is dropped.
+    foundKeyword: nullableText.optional().catch(undefined), foundWord: nullableText.optional().catch(undefined), aiVerdict: nullableText.optional().catch(undefined),
+    aiKind: nullableText.optional().catch(undefined), aiSure: nullableText.optional().catch(undefined), aiSummary: nullableText.optional().catch(undefined),
+    aiLanguage: nullableText.optional().catch(undefined), aiSentText: nullableText.optional().catch(undefined), aiAskedAt: nullableText.optional().catch(undefined),
+    aiAt: nullableText.optional().catch(undefined), aiFallback: nullableText.optional().catch(undefined) })) });
+/** GET /claim-reports/groups: the settings and, from section 61, whether Claude is on (an older API sends none). */
+export const claimGroupsSchema = z.looseObject({ chats: z.array(z.looseObject({ id: text, enabled: z.boolean(), version: z.number(),
+  // Section 65: an older API sends none, and a bad value only drops the fold or the chip.
+  leftAt: nullableText.optional().catch(null), continuedAt: nullableText.optional().catch(null), earlierLeftAt: nullableText.optional().catch(null), looksLikeLeftAt: nullableText.optional().catch(null) })), telegramEnabled: z.boolean(),
+  settings: z.looseObject({ keywords: z.array(z.string()), keywordsOn: z.boolean(), version: z.number() }), mcs: z.array(z.looseObject({ id: text, name: text })),
+  claude: z.looseObject({ on: z.boolean(), connected: z.boolean(), askOnlyClaims: z.boolean() }).optional().catch(undefined) });
+/** GET /claude-settings (administrators; section 61). */
+export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClaims: z.boolean(), monthlyLimit: z.number(), version: z.number(), used: z.number(), fellBack: z.number(),
+  connected: z.boolean(), model: nullableText.catch(null), costPerMessage: z.number().nullable().catch(null) });
+/** GET /claude-settings/results (administrators; section 64). A value an older or newer API words differently is dropped. */
+export const claudeResultsSchema = z.looseObject({ period: text,
+  matrix: z.looseObject({ claimClaim: z.number(), claimNot: z.number(), notClaim: z.number(), notNot: z.number(), unsureClaim: z.number(), unsureNot: z.number() }),
+  decided: z.number(), agreed: z.number(), missed: z.number(), notAsked: z.number(), waiting: z.number().catch(0), keywordsDecided: z.number().catch(0), asked: z.number().catch(0), cost: z.number().catch(0),
+  missedList: z.array(z.looseObject({ id: text, text: z.string().catch(''), sure: nullableText.catch(null), claimId: nullableText.catch(null), claimNumber: z.number().nullable().catch(null), reportNumber: z.number().nullable().catch(null), reportStatus: nullableText.catch(null),
+    claimKind: nullableText.catch(null) })).catch([]) });
+/** GET /claim-reports/keyword-results (claims roles and administrators; section 64). */
+export const keywordResultsSchema = z.looseObject({ days: z.number().catch(90),
+  items: z.array(z.looseObject({ keyword: text, claims: z.number(), nots: z.number(), waiting: z.number().catch(0), found: z.number(), inList: z.boolean().catch(true), mostlyNot: z.boolean().catch(false) })) });
