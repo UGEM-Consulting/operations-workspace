@@ -202,6 +202,12 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
   it('turns the sign-ins recorded before it into seats when the migration runs', async () => {
     const riley = await addOne('Riley', { datEmail: 'riley.dat@example.test' }), gone = await addOne('Gone', { personalEmail: 'gone.home@example.test', truckstopEmail: 'gone.ts@example.test' });
     await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [gone]);
+    await db.undoLastMigration(); // LeavingReasons, with no leaving reasons here
+
+    await db.undoLastMigration(); // ClaimGroupReturns, with nothing recorded here
+
+    await db.undoLastMigration(); // ClaimKeywordsClaude, with nothing recorded here
+
     await db.undoLastMigration(); // SafetyNotices, with no Safety notices here
     await db.undoLastMigration(); // ClaimMessageRetry, with nothing here
     await db.undoLastMigration(); // ClaimVideos, with nothing here

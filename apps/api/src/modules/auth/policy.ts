@@ -35,6 +35,8 @@ const navigation = [
   { key: 'announcements', href: '/dispatch/announcements', label: 'Announcements', section: 'Dispatch', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER] },
   // Safety's home (section 59): what waits for the person today, by role. Administrators and the GM have the dashboard.
   { key: 'safetyhome', href: '/safety', label: 'Home', section: null, roles: [Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF] },
+  // Reports (section 62): each person's department tabs, counts only; never View only accounts.
+  { key: 'reports', href: '/reports', label: 'Reports', section: null, roles: [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER, Role.DISPATCHER_MANAGER, Role.TEAM_LEAD, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.IT_SPECIALIST, Role.INSURANCE_CLAIMS_MANAGER] },
   // Safety onboards drivers; every Safety role reads all driver records, and the service decides who changes what.
   { key: 'drivers', href: '/safety/drivers', label: 'Drivers', section: 'Safety', roles: [Role.SYSTEM_ADMIN, Role.SAFETY_MANAGER, Role.SAFETY_LEAD, Role.SAFETY_STAFF, Role.GENERAL_MANAGER] },
   // Units (section 34): trucks and trailers with their owners, dates and permits; owner-operators' trucks among them.

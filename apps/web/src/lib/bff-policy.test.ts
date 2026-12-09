@@ -241,6 +241,11 @@ describe('people who left and other names through the BFF', () => {
     }
     assert.equal(allowedEndpoint('POST', 'dispatch/members/not-an-id/names'), false);
   });
+  it('lets the dispatcher page set a leaving reason, and reads Reports on the server only (section 62)', () => {
+    assert.equal(allowedEndpoint('POST', 'dispatch/members/2c3c0529-044c-450f-901f-201b8d17aa00/leaving-reason'), true);
+    assert.equal(allowedEndpoint('GET', 'dispatch/members/2c3c0529-044c-450f-901f-201b8d17aa00/leaving-reason'), false);
+    assert.equal(allowedEndpoint('GET', 'reports/dispatch'), false);
+  });
 });
 
 describe('changing a name through the BFF (section 45)', () => {
@@ -255,7 +260,7 @@ describe('the Dispatchers list through the BFF', () => {
   it('reads the list with its filters, so the filter sheet can say how many match, and nothing else under it', () => {
     assert.equal(allowedEndpoint('GET', 'dispatch/members'), true);
     assert.equal(allowedEndpoint('POST', 'dispatch/members'), false);
-    assert.deepEqual(forwardedQuery('dispatch/members'), ['page', 'pageSize', 'status', 'search', 'sort', 'direction', 'mcId', 'teamId', 'leadId', 'jobTitleId', 'position', 'source', 'drivers', 'only', 'loadBoardAccountId']);
+    assert.deepEqual(forwardedQuery('dispatch/members'), ['page', 'pageSize', 'status', 'search', 'sort', 'direction', 'mcId', 'teamId', 'leadId', 'jobTitleId', 'position', 'source', 'drivers', 'only', 'loadBoardAccountId', 'joined', 'joinedHow', 'left', 'leftDecision', 'leftCategory', 'starting']);
     assert.deepEqual(forwardedQuery('onboarding/review-queue'), ['page', 'pageSize', 'status', 'search', 'sort', 'direction']);
     assert.deepEqual(forwardedQuery('dispatch/members/suggest'), ['q']);
     assert.deepEqual(forwardedQuery('search'), ['q']);

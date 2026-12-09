@@ -18,7 +18,7 @@ import { ReturningService } from './returning';
 class OnboardingController {
  constructor(private readonly service: OnboardingService, private readonly reviews: ReviewService, private readonly returning: ReturningService) {}
  @Post('invitations') create(@Req() req: AuthRequest, @Body() dto: CreateInvitationDto) { return this.service.create(req.currentUser,dto); }
- @Get('invitations') invitations(@Req() req: AuthRequest) { return this.service.invitations(req.currentUser); }
+ @Get('invitations') invitations(@Req() req: AuthRequest, @Query('created') created?: string) { return this.service.invitations(req.currentUser, created); }
  @Post('invitations/:id/revoke') revoke(@Req() req: AuthRequest,@Param('id',ParseUUIDPipe) id: string) { return this.service.revoke(req.currentUser,id); }
  @Get('applications') applications(@Req() req: AuthRequest) { return this.reviews.legacyList(req.currentUser); }
  @Get('summary') summary(@Req() req: AuthRequest) { return this.reviews.summary(req.currentUser); }

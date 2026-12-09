@@ -17,7 +17,8 @@ import { webOrigins } from '../../config/environment';
 import { Request } from 'express';
 // Standalone ts-node commands must load our express-session type augmentation too.
 import type {} from '../auth/session';
-import { DataSource, EntityManager, IsNull } from 'typeorm';
+import { Between, DataSource, EntityManager, IsNull } from 'typeorm';
+import { addDays, DAY_RANGE, easternStart } from '../reports/period';
 import { User, Role, everyRecord } from '../users/user.entity';
 import { canAccessAssignedApplication } from '../auth/policy';
 import { ApplicationReview, ApplicationSubmission, CORRECTION_FIELDS, DOCUMENT_ITEMS, UNDECIDED_STATUSES, ApplicationFields, ApplicantChallenge, ApplicationActivity, DispatcherApplication, Invitation, type RequestableItem } from './entities';
@@ -82,9 +83,12 @@ export class OnboardingService {
   // which browsers never send to servers, so it cannot reach hosting, CDN or APM request logs.
   return { id: invitation.id, url: `${webOrigins({ WEB_ORIGIN: this.config.getOrThrow<string>('WEB_ORIGIN') })[0]}/apply#${token}` };
  }
- async invitations(user: User) {
-  // Catch-up links live on the Dispatchers page, not here.
-  const rows = await this.db.getRepository(Invitation).find({ where: everyRecord(user.role) ? { catchUpMemberId: IsNull() } : { managerId: user.id, catchUpMemberId: IsNull() }, order: { createdAt: 'DESC' }, take: 200 });
+ async invitations(user: User, created?: string) {
+  // Catch-up links live on the Dispatchers page, not here. From Reports (section 62), the invitations made between two US Eastern
+  // days, all of them rather than the latest 200.
+  const [from, to] = created && DAY_RANGE.test(created) ? created.split('..') : [];
+  const made = from && to ? { createdAt: Between(easternStart(from), new Date(easternStart(addDays(to, 1)).getTime() - 1)) } : {};
+  const rows = await this.db.getRepository(Invitation).find({ where: everyRecord(user.role) ? { catchUpMemberId: IsNull(), ...made } : { managerId: user.id, catchUpMemberId: IsNull(), ...made }, order: { createdAt: 'DESC' }, take: made.createdAt ? 2000 : 200 });
   // A support invitation shows the dispatcher or whole team they will assist.
   const ids = [...new Set(rows.map(row => row.supportsMemberId).filter((id): id is string => !!id))];
   // Once someone is a member, what they're called is on their record: a change or a promotion never reaches the invitation.

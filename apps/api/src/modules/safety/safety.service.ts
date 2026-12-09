@@ -25,6 +25,7 @@ import { CLEARERS, clearanceGaps, hasActiveOwner } from './clearance.service';
 import { driverReminded, renewalScanWhere, sentScan } from './reminded';
 import { waitingDriverIds } from './waiting';
 import { personName } from './sql';
+import { stepSinceSql } from '../reports/safety-report';
 /** How long an application link works: until the driver submits, Safety cancels it, or this many days pass. */
 export const DRIVER_LINK_DAYS = 14;
 /** Scans are listed as expiring this many days before their expiration date. */
@@ -91,6 +92,8 @@ export class SafetyService {
     FROM driver_links k JOIN existing e ON e."driverId" = k."driverId" WHERE k.purpose = 'CATCH_UP' GROUP BY k."driverId")
    SELECT d.id, d."firstName", d."lastName", d.phone, d.email, d."driverType", d."licenseType", d."licenseState",
     d.status, d.version, d."createdAt", d."closedAt", ${person('l')} AS "safetyLead", ${person('o')} AS owner,
+    -- From Reports (section 62): when they were cleared, and when they reached the step they're at.
+    d."clearedAt", ${stepSinceSql('d')} AS "stepSince",
     -- Drivers added from a paper file (section 34): what their record still needs, for the Missing details tab. The paper
     -- drug test and Clearinghouse items count only for those who see results (results.ts): the Safety Director,
     -- administrators and the driver's own Safety Manager.

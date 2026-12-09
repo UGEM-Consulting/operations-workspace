@@ -377,3 +377,22 @@ export const claudeResultsSchema = z.looseObject({ period: text,
 /** GET /claim-reports/keyword-results (claims roles and administrators; section 64). */
 export const keywordResultsSchema = z.looseObject({ days: z.number().catch(90),
   items: z.array(z.looseObject({ keyword: text, claims: z.number(), nots: z.number(), waiting: z.number().catch(0), found: z.number(), inList: z.boolean().catch(true), mostlyNot: z.boolean().catch(false) })) });
+
+// Section 62: Reports. Counts and totals only; each tab checks the parts its page reads.
+const reportPair = z.looseObject({ value: z.number().nullable(), previous: z.number().nullable() });
+const reportPeriod = z.looseObject({ from: text, to: text, compareFrom: nullableText, compareTo: nullableText });
+const starting = z.looseObject({ total: z.number(), newHires: z.number(), rehires: z.number(), promoted: z.number(), firstDayAhead: z.number() });
+export const dispatchReportSchema = z.looseObject({ period: reportPeriod, scope: z.enum(['ALL', 'TEAMS']),
+  people: z.looseObject({ hires: reportPair.optional(), left: reportPair, working: reportPair, turnover: reportPair, unit: z.enum(['week', 'month']), monthly: z.array(z.looseObject({ key: text })) }),
+  drivers: z.looseObject({ histogram: z.array(z.looseObject({ drivers: text, count: z.number() })), teams: z.array(z.looseObject({ name: text })), leaves: z.array(z.looseObject({ band: text, count: z.number() })) }),
+  hiring: z.looseObject({ approved: reportPair, funnel: z.looseObject({ created: z.number() }), weekly: z.array(z.looseObject({ key: text })), toWorkingKinds: z.array(z.looseObject({ kind: text })) }).optional(),
+  starting: starting.optional() });
+export const safetyReportSchema = z.looseObject({ period: reportPeriod, scope: z.enum(['ALL', 'OWN', 'LEAD']), cleared: reportPair, clearDays: reportPair,
+  pipeline: z.array(z.looseObject({ step: text, count: z.number() })), monthly: z.array(z.looseObject({ key: text })), incidents: z.array(z.looseObject({ key: text })),
+  documents: z.looseObject({ upToDate: z.number(), byKind: z.array(z.looseObject({ kind: text })) }), tests: z.looseObject({ recorded: z.number() }).nullable(), lead: z.looseObject({ newLeads: reportPair }).nullable() });
+export const itReportSchema = z.looseObject({ period: reportPeriod, weekly: z.array(z.looseObject({ key: text })), days: z.array(z.looseObject({ kind: text })), finished: reportPair,
+  onTime: z.looseObject({ total: z.number() }), blocked: z.looseObject({ tasks: z.number() }) });
+export const insuranceReportSchema = z.looseObject({ period: reportPeriod, open: reportPair, ages: z.array(z.looseObject({ band: text })), byMc: z.array(z.looseObject({ total: z.number() })),
+  byKind: z.array(z.looseObject({ total: z.number() })), totals: z.looseObject({ claimed: z.number(), paid: z.number() }), charges: z.looseObject({ amount: z.number() }), expiring: z.looseObject({ coi: z.looseObject({ expiring: z.number() }) }) });
+export const overviewReportSchema = z.looseObject({ period: reportPeriod, starting, dispatch: z.looseObject({ approved: reportPair, working: reportPair }), safety: z.looseObject({ cleared: reportPair }),
+  it: z.looseObject({ finished: reportPair }), insurance: z.looseObject({ open: reportPair, totals: z.looseObject({ paid: z.number() }) }) });

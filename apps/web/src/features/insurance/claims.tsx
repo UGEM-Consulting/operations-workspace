@@ -19,7 +19,8 @@ import { PageCrumb, useLeaveGuard } from '@/components/shell-context';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { queueHref } from '@/lib/navigation';
-import { CLAIM_DEFAULTS, chargeDecisions, chargeWords, claimEvidence, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, evidenceNames, policiesForClaim, policyName, readAmount, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
+import { FilterChips, listHref, rangeLabel } from '@/features/reports/list-filter';
+import { CLAIM_AGE_WORDS, CLAIM_DEFAULTS, chargeDecisions, chargeWords, claimEvidence, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, evidenceNames, policiesForClaim, policyName, readAmount, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
 
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 function Section({ value }: { value: 'claims' | 'charges' }) {
@@ -34,6 +35,7 @@ export const driverAndTruck = (claim: Pick<ClaimRow, 'driverName' | 'truckNumber
 /** Claims (section 50: ClaimsListScreen): open ones first, flagged when nothing changed for 30 days. */
 export function ClaimsListView({ data, filters }: { data: ClaimList; filters: Record<string, string> }) {
   const c = data.counts, router = useRouter();
+  const without = (key: string) => listHref('/insurance/claims', Object.entries({ ...filters, [key]: '' }).filter(([field, value]) => value !== '' && CLAIM_DEFAULTS[field] !== value));
   const statuses = [
     { key: 'ACTIVE', label: 'Open and filed', count: (c.OPEN ?? 0) + (c.FILED ?? 0) }, { key: 'STALE', label: 'No change in 30 days', count: c.STALE },
     { key: 'SETTLED', label: 'Settled', count: c.SETTLED }, { key: 'CLOSED', label: 'Closed', count: c.CLOSED }, { key: 'DISMISSED', label: 'Dismissed', count: c.DISMISSED }, { key: 'ALL', label: 'All', count: c.ALL }];
@@ -51,6 +53,11 @@ export function ClaimsListView({ data, filters }: { data: ClaimList; filters: Re
       <div className="max-sm:[&_nav]:hidden">
         <FilterBar path="/insurance/claims" filters={filters} defaults={CLAIM_DEFAULTS} searchLabel="Search claims" statuses={statuses} />
       </div>
+      {/* Filters a report link sets (section 62), each with a way to remove it. */}
+      <FilterChips chips={[...(filters.happened ? [{ label: 'Happened', value: rangeLabel(filters.happened), removeHref: without('happened') }] : []),
+        ...(filters.age ? [{ label: 'Opened', value: CLAIM_AGE_WORDS[filters.age] ?? filters.age, removeHref: without('age') }] : []),
+        ...(filters.mcId ? [{ label: 'MC', value: data.mcs.find(mc => mc.id === filters.mcId)?.name ?? 'Not listed', removeHref: without('mcId') }] : []),
+        ...(filters.kind ? [{ label: 'Kind', value: claimKinds[filters.kind as ClaimKind] ?? filters.kind, removeHref: without('kind') }] : [])]} />
       <Table caption="Claims" className="border-t border-border" rows={data.items} rowKey={claim => claim.id} columns={[
         // The Claim column is capped (its description is cut short) so the other columns keep to one line. On a phone the
         // card is this cell with the status beside it: the driver, truck and MC, then when it happened and the charge.

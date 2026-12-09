@@ -5,7 +5,8 @@ import { CountersignatureDto } from '../documents/documents.dto';
 import { SUPPORT_TYPES, type SupportType } from '../dispatch/dispatch.entity';
 import { SUPPORT_IT_ITEM_KEYS, type SupportItItem } from '../it/it.entity';
 import { Type, Transform } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, Equals, IsBoolean, IsEmail, IsInt, IsObject, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsOptional, Equals, IsBoolean, IsEmail, IsInt, IsObject, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { DAY_RANGE } from '../reports/period';
 const optional = () => ValidateIf((_object: unknown, value: unknown) => value !== undefined);
 const trim = () => Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value);
 export class CreateInvitationDto {
@@ -92,6 +93,9 @@ export class ApplicationQueryDto {
  @trim() @IsString() @MaxLength(100) search = '';
  @IsIn(['updatedAt','submittedAt','name','status']) sort = 'updatedAt';
  @IsIn(['ASC','DESC']) direction: 'ASC' | 'DESC' = 'DESC';
+ // From Reports (section 62): applications with a decision of this kind made between two US Eastern days ("2026-10-01..2026-12-31").
+ @IsOptional() @IsIn(['APPROVE','REQUEST_CHANGES','REJECT']) decision?: 'APPROVE' | 'REQUEST_CHANGES' | 'REJECT';
+ @IsOptional() @Matches(DAY_RANGE) decided?: string;
 }
 /** How the applicant wants to hear about decisions; at least one channel. */
 export class UpdatePreferencesDto {

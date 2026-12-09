@@ -99,6 +99,8 @@ export interface MemberProfile { /** Load board seat requests (section 48); an o
   accounts: { companyEmail: string | null; workPhone: string | null; ringCentralExtension?: string | null; datEmail?: string | null; truckstopEmail?: string | null; completedAt: string | null; cancelledAt?: string | null; done?: number; total?: number } | null;
   // After they left (from an API with offboarding): why, who marked them, and IT's removal progress (never IT notes).
   leftReason?: string | null; leftBy?: string | null; signInOff?: boolean;
+  // Section 62: whose decision leaving was and the main reason (an older API sends neither).
+  leftDecision?: string | null; leftCategory?: string | null;
   // Coming back (section 41): each undone leaving and rehire, newest first, and for someone who left what's offered now. An older API sends neither.
   returns?: MemberReturn[]; bringBack?: { undoUntil: string | null; canUndo: boolean; canRehire: boolean; rehireWhy: string | null } | null;
   // Their workspace sign-in as a team lead: waiting for IT (to create, turn on or turn off), on or off; null with none.
@@ -106,7 +108,7 @@ export interface MemberProfile { /** Load board seat requests (section 48); an o
   removal?: { id: string; dueOn: string; scheduled?: boolean; removeNowAt?: string | null; removeNowReason?: string | null; completedAt: string | null; emailAfter: 'FORWARD' | 'SUSPEND'; forwardTo: string | null; numberOutcome: string | null; emailAction?: EmailAction; emailDone?: EmailDone | null;
     /** Handed over to someone staying (section 35): kept open for them. */ handedOverTo?: string | null; emailHandedOver?: boolean; numberHandedOver?: boolean; done: number; total: number; tasks: { key: string; status: string }[] } | null;
   // A notice period in progress, who still needs reassigning, and earlier notices that were cancelled or moved.
-  notice?: { id: string; lastDay: string; reason: string; createdAt: string; recordedBy: string | null; passed: boolean } | null;
+  notice?: { id: string; lastDay: string; reason: string; decision?: string | null; category?: string | null; createdAt: string; recordedBy: string | null; passed: boolean } | null;
   driversToReassign?: { id: string; name: string; truck: string | null }[];
   noticeHistory?: { id: string; lastDay: string; reason: string; recordedBy: string | null; createdAt: string; cancelledAt: string | null; cancelledBy: string | null; cancelReason: string | null; changes: { from: string; to: string; reason: string; at: string }[] }[];
   // From an API with full dispatcher details; absent on an older one.

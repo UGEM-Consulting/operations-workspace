@@ -11,6 +11,7 @@ import { loadBoardAccount, loadBoardAccounts, retention, retentionDue, retention
 import { charges, claim, claimGroups, claims, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
+import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
 interface Ask { role: string; userId: string; query: URLSearchParams; params: string[]; body: Record<string, unknown> }
 type Handler = (ask: Ask) => unknown;
@@ -86,6 +87,12 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['it/accounts/:id', IT, ({ params }) => accountRequest(params[0])],
   ['load-board-requests/:id', [...IT, 'DISPATCHER_MANAGER'], ({ params }) => seatRequest(params[0])],
   // Insurance (phase 4): the claims manager, the GM and administrators.
+  // Reports (section 62): each role's tabs, fictional counts that follow the period asked for.
+  ['reports/overview', ['SYSTEM_ADMIN', 'GENERAL_MANAGER'], ({ query }) => overviewReport(query)],
+  ['reports/dispatch', ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER', 'TEAM_LEAD'], ({ query, role }) => dispatchReport(query, role)],
+  ['reports/safety', ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'], ({ query, role }) => safetyReport(query, role)],
+  ['reports/it', ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST'], ({ query }) => itReport(query)],
+  ['reports/insurance', CLAIMS, ({ query }) => insuranceReport(query)],
   ['claims', CLAIMS, ({ query }) => claims(query)],
   ['claims/charges', CLAIMS, () => charges()],
   ['claims/import/options', CLAIMS, () => importOptions()],

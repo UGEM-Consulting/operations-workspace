@@ -1,11 +1,12 @@
 import { applyDecorators, Body, Controller, Get, Header, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, StreamableFile } from '@nestjs/common';
-import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { DAY_RANGE } from '../reports/period';
 import { Roles, STAFF } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
 import type { FileResult } from '../documents/documents.service';
 import { CLAIMS_ROLES, Role } from '../users/user.entity';
 import { ClaudeSettingsDto, ClaudeSettingsService, KeywordTryDto, ResultsQuery } from './claude-settings';
-import { ClaimsService } from './claims';
+import { CLAIM_AGES, ClaimsService } from './claims';
 import { ClaimsImportService } from './claims-import';
 import { CompanyDocsService } from './company-docs';
 import { ChargeDto, ChargeImportDto, CLAIM_KINDS, ClaimDto, ClaimFileDto, ClaimImportDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EvidenceDto, McDocumentDto, PolicyDto, PolicyFileDto, VersionDto } from './insurance.dto';
@@ -25,6 +26,10 @@ class ClaimsQuery {
  @IsOptional() @IsIn(CLAIM_KINDS) kind?: string;
  @IsOptional() @IsUUID() mcId?: string;
  @IsOptional() @IsString() @MaxLength(100) search?: string;
+ // From Reports (section 62): claims that happened between two US Eastern days (the day of the incident, else the day it was
+ // opened), and open claims by how many days since they were opened.
+ @IsOptional() @Matches(DAY_RANGE) happened?: string;
+ @IsOptional() @IsIn(CLAIM_AGES) age?: string;
 }
 
 /**

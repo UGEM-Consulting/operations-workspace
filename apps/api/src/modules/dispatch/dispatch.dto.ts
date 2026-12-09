@@ -3,9 +3,10 @@ import { ArrayMaxSize, ArrayMinSize, Equals, IsArray, IsBoolean, IsDateString, I
 import { INTERNATIONAL_PHONE_PATTERN } from '../onboarding/application-requirements';
 import { listName } from '../lists/lists.entity';
 import { EXTENSION } from './account-details';
-import { SUPPORT_TYPES, type SupportType } from './dispatch.entity';
+import { LEAVING_CATEGORIES, LEAVING_DECISIONS, SUPPORT_TYPES, type LeavingCategory, type LeavingDecision, type SupportType } from './dispatch.entity';
 import { EMAIL_ACTIONS, SUPPORT_IT_ITEM_KEYS, type EmailAction, type SupportItItem } from '../it/it.entity';
 import { ScanUploadDto } from '../safety/scan.dto';
+import { DAY_RANGE } from '../reports/period';
 const name = () => Transform(({ value }: { value: unknown }) => typeof value === 'string' ? listName(value) : value);
 const text = () => Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value);
 const present = (_object: unknown, value: unknown) => value !== undefined;
@@ -42,6 +43,9 @@ export class ExistingRowDto {
  @IsOptional() @IsString() @MaxLength(300) status?: string;
  @IsOptional() @IsString() @MaxLength(300) leftOn?: string;
  @IsOptional() @IsString() @MaxLength(1000) leftReason?: string;
+ // Section 62: whose decision it was and the main reason, in words (They chose to leave, Another job…); both optional.
+ @IsOptional() @IsString() @MaxLength(300) leftDecision?: string;
+ @IsOptional() @IsString() @MaxLength(300) leftCategory?: string;
  @IsOptional() @IsString() @MaxLength(300) legalFirstName?: string;
  @IsOptional() @IsString() @MaxLength(300) legalLastName?: string;
  @IsOptional() @IsString() @MaxLength(1500) otherNames?: string;
@@ -130,6 +134,14 @@ export class MemberFilters {
  @IsOptional() @IsIn(['ONBOARDED', 'ADDED']) source?: 'ONBOARDED' | 'ADDED';
  @IsOptional() @IsIn(['WITH', 'WITHOUT']) drivers?: 'WITH' | 'WITHOUT';
  @IsOptional() @IsUUID() loadBoardAccountId?: string;
+ // Section 62, opened from Reports: who joined or left between two US Eastern days ("2026-10-01..2026-12-31", both included), how they
+ // joined, a leaving's decision and reason (NONE: not categorised), and why someone on Onboarding isn't working yet.
+ @IsOptional() @Matches(DAY_RANGE) joined?: string;
+ @IsOptional() @IsIn(['HIRED', 'REHIRED', 'PROMOTED']) joinedHow?: 'HIRED' | 'REHIRED' | 'PROMOTED';
+ @IsOptional() @Matches(DAY_RANGE) left?: string;
+ @IsOptional() @IsIn([...LEAVING_DECISIONS]) leftDecision?: string;
+ @IsOptional() @IsIn([...LEAVING_CATEGORIES, 'NONE']) leftCategory?: string;
+ @IsOptional() @IsIn(['NEW_HIRE', 'REHIRE', 'PROMOTION', 'FIRST_DAY_AHEAD']) starting?: 'NEW_HIRE' | 'REHIRE' | 'PROMOTION' | 'FIRST_DAY_AHEAD';
 }
 /** The view on screen: the tab, filters and sort. ARCHIVED is an older web's name for everyone, read as ALL. */
 export class MemberViewDto extends MemberFilters {
@@ -243,6 +255,15 @@ export class LeaveMemberDto {
  @IsOptional() @IsIn(EMAIL_ACTIONS) emailAction?: EmailAction;
  // Someone using their company email or RingCentral number (section 35) who gets them when they leave. None closes them, as before.
  @IsOptional() @IsUUID() handOverTo?: string;
+ // Section 62: whose decision it was and the main reason. The page asks both; an older page sends neither (Not categorised).
+ @IsOptional() @IsIn(LEAVING_DECISIONS) leftDecision?: LeavingDecision;
+ @IsOptional() @IsIn(LEAVING_CATEGORIES) leftCategory?: LeavingCategory;
+}
+/** Section 62: the leaving reason set or changed later, for someone on notice or who left. */
+export class LeavingReasonDto {
+ @IsInt() @Min(1) version!: number;
+ @IsIn(LEAVING_DECISIONS) decision!: LeavingDecision;
+ @IsIn(LEAVING_CATEGORIES) category!: LeavingCategory;
 }
 export class UpdateMemberDto {
  @IsInt() @Min(1) version!: number;

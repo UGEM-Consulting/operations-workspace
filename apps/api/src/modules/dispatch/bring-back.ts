@@ -102,6 +102,8 @@ export class BringBackService {
    const member = await this.lockLeft(em, id, dto.version);
    await sameSetups(em, id, setups);
    const state = await this.state(em, member, true);
+   // Section 62: the leaving reason stays with the leaving, on the return record, before the record is cleared.
+   const leftWhy = [member.leftDecision ?? null, member.leftCategory ?? null];
    if (state.undoRefusal) throw new ConflictException(state.undoRefusal);
    const leftAt = member.leftAt!, removal = state.removal;
    const accounts = await this.accounts(em, member, removal);
@@ -121,7 +123,7 @@ export class BringBackService {
    // Every setup the leaving cancelled before it finished carries on.
    if (plan.revived.length) await em.query(`UPDATE it_onboarding_requests SET "cancelledAt" = NULL, version = version + 1, "updatedAt" = now() WHERE id = ANY($1)`, [plan.revived.map(row => row.id)]);
    const setupBack = plan.revived.length > 0;
-   member.status = plan.status; member.leftAt = null; member.leftReason = null; member.version += 1; await em.save(member);
+   member.status = plan.status; member.leftAt = null; member.leftReason = null; member.leftDecision = null; member.leftCategory = null; member.version += 1; await em.save(member);
    // A return checklist that carries on takes the restore tasks itself: there is one open return checklist per person.
    const openReturn = plan.revived.find(row => row.purpose === 'REHIRE' || row.purpose === 'RESTORE') ?? null;
    let setup: { id: string } | null = null;
@@ -132,8 +134,8 @@ export class BringBackService {
     alerts = await this.alerts.queueItSetupWaiting(em, created);
     setup = created;
    }
-   await em.query(`INSERT INTO member_returns ("memberId", kind, "leftAt", "leftReason", "previousJoinedAt", reason, "removalId", "setupRequestId", "actorId") VALUES ($1, 'UNDO', $2, $3, $4, $5, $6, $7, $8)`,
-    [id, leftAt, state.leftReason, member.joinedAt, dto.reason, removal?.id ?? null, setup?.id ?? null, user.id]);
+   await em.query(`INSERT INTO member_returns ("memberId", kind, "leftAt", "leftReason", "leftDecision", "leftCategory", "previousJoinedAt", reason, "removalId", "setupRequestId", "actorId") VALUES ($1, 'UNDO', $2, $3, $9, $10, $4, $5, $6, $7, $8)`,
+    [id, leftAt, state.leftReason, member.joinedAt, dto.reason, removal?.id ?? null, setup?.id ?? null, user.id, ...leftWhy]);
    // Seats that ended when they left and were ticked (section 48): IT gets a task to add each again.
    const seatAdds = (dto.seats ?? []).filter(item => item.action === 'ADD');
    if (seatAdds.length) alerts = [...alerts, ...await askSeatChanges(em, this.alerts, user, id, await seatChangesFor(em, id, seatAdds), 'REHIRE')];
@@ -166,6 +168,8 @@ export class BringBackService {
    const member = await this.lockLeft(em, id, dto.version);
    await sameSetups(em, id, setups);
    const state = await this.state(em, member, true);
+   // Section 62: the leaving reason stays with the leaving, on the return record, before the record is cleared.
+   const leftWhy = [member.leftDecision ?? null, member.leftCategory ?? null];
    if (state.rehireRefusal) throw new ConflictException(state.rehireRefusal);
    const leftAt = member.leftAt!, startedAt = new Date(`${firstDay}T12:00:00Z`);
    // The same rule the dialog's earliest day comes from.
@@ -206,7 +210,7 @@ export class BringBackService {
     .filter(key => keys.includes(key));
    const previousJoinedAt = member.joinedAt;
    const position = dto.position === 'DISPATCHER' ? 'DISPATCHER' as const : 'SUPPORT' as const;
-   Object.assign(member, { position, supportType: dto.position === 'UPDATER' ? 'UPDATER' : 'SUPPORT', jobTitleId: dispatcher ? dto.jobTitleId : null, joinedAt: startedAt, leftAt: null, leftReason: null,
+   Object.assign(member, { position, supportType: dto.position === 'UPDATER' ? 'UPDATER' : 'SUPPORT', jobTitleId: dispatcher ? dto.jobTitleId : null, joinedAt: startedAt, leftAt: null, leftReason: null, leftDecision: null, leftCategory: null,
     status: keys.length || firstDay > today ? 'ONBOARDING' : 'ACTIVE', version: member.version + 1 });
    await em.save(member);
    // Their first day back is known; the earlier stay keeps whether its dates were, on the return row.
@@ -229,8 +233,8 @@ export class BringBackService {
     returning: { kind: 'REHIRE', leftOn: state.leftKnown ? day(leftAt) : null, firstDay, emailWas: accounts.email?.was ?? null, emailDeletedOn: accounts.email?.deletedOn ?? null, by: `${user.firstName} ${user.lastName}`,
      notClosed: [...(dto.email === 'RESTORE' && accounts.email?.notClosed ? ['EMAIL' as const] : []), ...(dto.ringCentral === 'RESTORE' && accounts.ringCentral?.notClosed ? ['RINGCENTRAL' as const] : [])] } }) : null;
    if (setup) alerts = await this.alerts.queueItSetupWaiting(em, setup);
-   await em.query(`INSERT INTO member_returns ("memberId", kind, "leftAt", "leftKnown", "leftReason", "previousJoinedAt", "previousStartKnown", "firstDay", "removalId", "setupRequestId", "actorId") VALUES ($1, 'REHIRE', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-    [id, leftAt, state.leftKnown, state.leftReason, previousJoinedAt, record?.startDateKnown !== false, firstDay, removal?.id ?? null, setup?.id ?? null, user.id]);
+   await em.query(`INSERT INTO member_returns ("memberId", kind, "leftAt", "leftKnown", "leftReason", "leftDecision", "leftCategory", "previousJoinedAt", "previousStartKnown", "firstDay", "removalId", "setupRequestId", "actorId") VALUES ($1, 'REHIRE', $2, $3, $4, $11, $12, $5, $6, $7, $8, $9, $10)`,
+    [id, leftAt, state.leftKnown, state.leftReason, previousJoinedAt, record?.startDateKnown !== false, firstDay, removal?.id ?? null, setup?.id ?? null, user.id, ...leftWhy]);
    const seatAdds = (dto.seats ?? []).filter(item => item.action === 'ADD');
    if (seatAdds.length) alerts = [...alerts, ...await askSeatChanges(em, this.alerts, user, id, await seatChangesFor(em, id, seatAdds), 'REHIRE')];
    await resumeLeaveSeats(em, id, user.id);

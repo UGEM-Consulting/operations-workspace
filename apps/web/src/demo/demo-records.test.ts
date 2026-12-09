@@ -9,6 +9,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
+import { dispatchReportSchema, insuranceReportSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
 import { demoResponse } from './router.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
 
@@ -36,6 +37,18 @@ describe('live demo records', () => {
     assert.equal((await demoResponse('GET', 'access/dispatchers', 'DISPATCHER_MANAGER')).status, 200);
     assert.equal((await demoResponse('GET', 'access/dispatchers', 'IT_SPECIALIST')).status, 403);
     assert.equal((await demoResponse('GET', 'dispatch/members', 'TEAM_LEAD')).status, 403);
+  });
+  it('reads every Reports answer with its page’s schema, for the roles that have each tab (section 62)', async () => {
+    const period = '?from=2026-10-01&to=2026-12-08&compareFrom=2026-07-01&compareTo=2026-09-08', year = '?from=2026-01-01&to=2026-12-08';
+    for (const query of [period, year]) {
+      valid(overviewReportSchema, await read(`reports/overview${query}`, 'GENERAL_MANAGER'), 'overview');
+      for (const role of ['DISPATCHER_MANAGER', 'TEAM_LEAD']) valid(dispatchReportSchema, await read(`reports/dispatch${query}`, role), `dispatch as ${role}`);
+      for (const role of ['SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF']) valid(safetyReportSchema, await read(`reports/safety${query}`, role), `safety as ${role}`);
+      valid(itReportSchema, await read(`reports/it${query}`, 'IT_SPECIALIST'), 'IT');
+      valid(insuranceReportSchema, await read(`reports/insurance${query}`, 'INSURANCE_CLAIMS_MANAGER'), 'insurance');
+    }
+    assert.equal((await demoResponse('GET', `reports/safety${period}`, 'DISPATCHER_MANAGER')).status, 403);
+    assert.equal((await demoResponse('GET', `reports/dispatch${period}`, 'IT_SPECIALIST')).status, 403);
   });
   it('reads every Dispatch answer with its page’s schema', async () => {
     valid(teamListSchema, await read('dispatch/teams'), 'teams');

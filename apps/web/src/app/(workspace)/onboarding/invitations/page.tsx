@@ -1,6 +1,7 @@
 import { apiRequest, requirePage } from '@/lib/auth';
 import { choiceListSchema, invitationListSchema, memberListSchema, readResponse, teamListSchema } from '@/lib/api-schemas';
 import { Invitations } from '@/features/onboarding/invitations';
+import { readRange } from '@/features/reports/ranges';
 import { INVITATION_DEFAULTS } from '@/lib/navigation';
 import type { Invitation } from '@/features/onboarding/types';
 import type { EmploymentOptions } from '@/features/onboarding/employment-picker';
@@ -19,8 +20,9 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  const admin=identity.user.role==='SYSTEM_ADMIN';
  const params=await searchParams;
  const filters=Object.fromEntries(Object.entries(INVITATION_DEFAULTS).map(([key,value])=>[key,typeof params[key]==='string'?params[key].slice(0,100):value]));
+ filters.created=readRange(filters.created);
  // Supports can assist dispatchers who are onboarding or active (never left), so only those two statuses are fetched.
- const [response,onboarding,active,mcResponse,teamResponse,titleResponse]=await Promise.all([apiRequest('onboarding/invitations'),apiRequest('dispatch/members?status=ONBOARDING'),apiRequest('dispatch/members?status=ACTIVE'),
+ const [response,onboarding,active,mcResponse,teamResponse,titleResponse]=await Promise.all([apiRequest(`onboarding/invitations${filters.created?`?created=${filters.created}`:''}`),apiRequest('dispatch/members?status=ONBOARDING'),apiRequest('dispatch/members?status=ACTIVE'),
   apiRequest('lists/mcs?status=ACTIVE'),apiRequest('dispatch/teams?status=ACTIVE'),apiRequest('lists/job-titles?status=ACTIVE')]);
  const staff=admin?await apiRequest('users').then(result=>result.ok?result.json() as Promise<{id:string;firstName:string;lastName:string;role:string;status:string}[]>:null).catch(()=>null):null;
  const managers=Array.isArray(staff)?staff.filter(user=>user.status==='ACTIVE'&&['DISPATCHER_MANAGER','SYSTEM_ADMIN','GENERAL_MANAGER'].includes(user.role)&&user.id!==identity.user.id)

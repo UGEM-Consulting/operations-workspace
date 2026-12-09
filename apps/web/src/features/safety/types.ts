@@ -9,6 +9,8 @@ export type LicenseType = 'CDL_A' | 'CDL_B' | 'CDL_C' | 'DL';
 export interface SafetyPerson { id: string; name: string; active: boolean }
 export interface DriverRow { id: string; firstName: string; lastName: string; phone: string; email: string | null; driverType: DriverType; licenseType: LicenseType | null; licenseState: string | null;
   status: DriverStatus; version: number; createdAt: string; closedAt: string | null; safetyLead: SafetyPerson | null; owner: SafetyPerson | null;
+  // Section 62: when they were cleared and reached their step, for the filters Reports open. Absent from an older API.
+  clearedAt?: string | null; stepSince?: string;
   // Added from a paper file (section 34): what the record still needs. Absent from an older API.
   existing?: ExistingSummary | null;
   // Ready for the road (section 39): steps done and the next one, for a cleared driver who has it.
