@@ -21,6 +21,13 @@ Asked for by the user on Dec 9: add the bot to groups so anyone who needs help c
 3. The password-or-code check knows the words in all three languages (пароль, код, сыр сөз, сырсөз), as well as the SSN check.
 4. Optional, needs the user's approval: an English line under each Russian or Kyrgyz ticket message for IT, translated by Claude from the masked text as section 66 does for claims (a message hidden as a password is never sent). It shares the claims translations limit and switch on Settings › Claude. Without it, IT reads the original.
 
+**2c. When someone mentions IT** (the user's request Dec 9; no new screen)
+1. In a group with help turned on, a message that @mentions an IT person (by their Telegram account, which they connected in Account security; IT people as section 67 defines them), or replies to one of their messages, needs attention: it opens a ticket marked Mentioned, the same as /it, with that message as its first line.
+2. A Mentioned ticket is urgent: due within 1 business hour instead of the usual target, first in Help requests and in section 67's Needs you, and IT gets a personal Telegram alert at once (not combined with other alerts), naming no one, with a link to the ticket.
+3. One ticket per conversation: further mentions from the same person in the same group within 30 minutes join the open ticket instead of opening another. A mention by another IT person, or by the bot, opens nothing.
+4. Only the mentioning message is kept (with the password, code and SSN checks); everything else in the group is still dropped before anything is saved. Mentions in groups with help turned off are not read.
+5. The bot answers in the group, in English: "IT has been notified (H-0018)." It shows IT's answers as the group's setting says (privately for team groups).
+
 **3. IT's list** (HelpRequestsScreen): Help requests (and a Help view in IT tasks, the sidebar count and section 67's home): Open, Waiting for IT, Waiting for them, Done, due time. Senders are matched by Telegram account number, never by username alone; each ticket says how sure: Staff, connected Telegram; Linked by IT; Username match only (not sure); Not matched.
 
 **4. One ticket** (HelpTicketScreen, HelpTicketPhoneScreen)
@@ -36,4 +43,4 @@ Asked for by the user on Dec 9: add the bot to groups so anyone who needs help c
 2. Deploy note: an older API still running while the new one starts drops /it and button taps, as for claims; deploy at a quiet time.
 3. Staff tickets are always answered in English (above). If drivers are allowed later, whether the bot answers them in their language, as section 66 does for claims, is a separate decision.
 
-**Decisions for the user:** the command name; the optional English line for IT (Claude); where answers go in team groups; who may open private tickets; which groups (suggested: department and team groups on, drivers' claims groups off) and whether drivers may use it later; the 1-year keeping rule.
+**Decisions for the user:** whether a mention opens a ticket or only alerts IT (suggested: a ticket, so nothing is lost); the command name; the optional English line for IT (Claude); where answers go in team groups; who may open private tickets; which groups (suggested: department and team groups on, drivers' claims groups off) and whether drivers may use it later; the 1-year keeping rule.
