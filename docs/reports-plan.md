@@ -1,6 +1,6 @@
 # Reports and metrics: design plan (not built)
 
-Drawn in the Design System as section 62 (screens Reports*Screen, generator gen/pages71.cjs in the shared Design System scratchpad; preview at harness/index.html). Revised twice on Dec 9, 2026 after review, with the user's six decisions. Design only: nothing is built until the user approves it. Fictional numbers only.
+Drawn in the Design System as section 62 (screens Reports*Screen, generator gen/pages71.cjs in the shared Design System scratchpad; preview at harness/index.html). Revised on Dec 9, 2026 after review, with the user's six decisions. Design only: nothing is built until the user approves it. Fictional numbers only.
 
 ## Reports and metrics for every department — designed Dec 8, 2026, revised twice on Dec 9 after review, for approval (not built)
 
@@ -71,7 +71,7 @@ After the GM's staging review the user asked for metrics and agreed: every depar
 4. COIs and policies expiring within 30 days, and expired, counted the way the reminders count them. Source: mc_documents (current COI), insurance_policies.
 
 **9. Leaving reasons** (ReportsLeavingReasonScreen, ReportsLeavingReasonPhoneScreen) — needs new data
-1. Marking someone as leaving or as left asks "Whose decision was it?" (They chose to leave, The company ended it, Not known) and "Main reason" (Another job, Pay or schedule, Personal or family, Moving away, Didn't suit the role, Something else, Not known), beside the free-text details. The email choice that follows is the existing one, unchanged (Archive, Suspend or Delete, and forwarding for 30 days), on a phone too.
+1. Marking someone as leaving or as left asks "Whose decision was it?" (They chose to leave, The company ended it, Not known) and "Main reason" (Another job, Pay or schedule, Personal or family, Moving away, Didn't suit the role, Something else, Not known), beside the free-text details. Both start with nothing chosen and are required, so a reason is never recorded by default; Not known is there for anyone who doesn't know. The email choice that follows is the existing one, unchanged (Archive, Suspend or Delete, and forwarding for 30 days), on a phone too.
 2. A file's Left rows take two optional columns, left_decision and left_category. More actions › Leaving reason sets them later.
 3. New data: the decision and reason on dispatch_members and member_notices (two short columns each); events hold field names only.
 
