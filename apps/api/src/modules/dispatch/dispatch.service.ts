@@ -523,6 +523,8 @@ export class DispatchService {
   */
  async leave(user: User, id: string, dto: LeaveMemberDto) {
   checkEmailChoice(dto.emailAfter, dto.emailAction);
+  // Section 62: both or neither, as the page asks; half a reason would be counted as Not categorised and its decision lost.
+  if (!!dto.leftDecision !== !!dto.leftCategory) throw new BadRequestException('Choose whose decision it was and the main reason, or neither.');
   let alerts: string[] = [];
   const result = await this.write(async em => {
    // The newest setup is the one an unfinished request is cancelled from; accounts come from all of them, then what a manager recorded.

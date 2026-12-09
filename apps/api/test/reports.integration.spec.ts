@@ -67,6 +67,10 @@ integration('Reports and leaving reasons (section 62, disposable PostgreSQL)', (
     await agents.manager.post(`/api/dispatch/members/${riley}/leaving-reason`).set(headers).send({ version: page.version, decision: 'COMPANY', category: 'MAYBE' }).expect(400);
     await agents.manager.post(`/api/dispatch/members/${riley}/leaving-reason`).set(headers).send({ version: page.version, decision: 'COMPANY', category: 'ROLE' }).expect(201);
     expect(await profile(riley)).toMatchObject({ leftDecision: 'COMPANY', leftCategory: 'ROLE' });
+    // Half a reason is refused: both or neither, as the page asks.
+    const sam2 = await addOne('Morgan');
+    const morganVersion = (await profile(sam2)).version;
+    await agents.manager.post(`/api/dispatch/members/${sam2}/leave`).set(headers).send({ version: morganVersion, leftAt: '2026-11-20', reason: 'Left.', leftDecision: 'THEM' }).expect(400);
     const events = await db.query(`SELECT metadata FROM dispatch_events WHERE event = 'LEAVING_REASON_SET'`);
     expect(events).toEqual([{ metadata: { decision: true, category: true, onNotice: false } }]);
     // Undo leaving keeps the reason with that leaving, on the return record, before the record is cleared.
