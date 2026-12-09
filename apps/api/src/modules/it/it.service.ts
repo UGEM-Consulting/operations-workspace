@@ -145,7 +145,8 @@ export class ItService {
   // Report filters (section 62), inlined: every value passed DAY_RANGE or a fixed list in the DTO.
   const [from,to]=input.finished?.split('..')??[];
   const eastern=(column:string)=>`(${column} AT TIME ZONE 'America/New_York')::date`;
-  const reported=[...(from?[`kind <> 'SIGN_IN' AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} BETWEEN '${from}'::date AND '${to}'::date`]:[]),
+  // A seat request IT couldn't do (outcome CANT) has a finished date here but isn't a finished checklist in Reports.
+  const reported=[...(from?[`kind <> 'SIGN_IN' AND NOT (kind = 'SEAT' AND outcome IS DISTINCT FROM 'DONE') AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} BETWEEN '${from}'::date AND '${to}'::date`]:[]),
    ...(input.kind?[`kind = '${input.kind}'`]:[]),...(input.late?[`kind = 'REMOVAL' AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} > coalesce(${eastern('"removeNowAt"')}, "dueOn"::date)`]:[])];
   const where=`(${VIEW_SQL[input.view]}) AND ($1 = '' OR concat(name,' ',email,' ',mc) ILIKE $1)${reported.map(condition=>` AND (${condition})`).join('')}`;
   const [rows,[count],[stats]]=await Promise.all([
