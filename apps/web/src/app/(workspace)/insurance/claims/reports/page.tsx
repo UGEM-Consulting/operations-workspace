@@ -6,8 +6,10 @@ export const metadata = { title: 'From Telegram' };
 /** Claim reports from Telegram groups (section 50: ClaimInboxScreen). */
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requirePage('claimreports');
-  const raw = (await searchParams).tab, tab = raw === 'POSSIBLE' || raw === 'DONE' ? raw : 'WAITING';
-  const [reports, claims] = await Promise.all([apiRequest(`claim-reports?tab=${tab}`), apiRequest('claims?status=ACTIVE')]);
+  const query = await searchParams, raw = query.tab, tab = raw === 'POSSIBLE' || raw === 'DONE' ? raw : 'WAITING';
+  // Section 70: Done's Closed by Claude filter.
+  const closedByClaude = tab === 'DONE' && query.closed === 'claude';
+  const [reports, claims] = await Promise.all([apiRequest(`claim-reports?tab=${tab}${closedByClaude ? '&closed=claude' : ''}`), apiRequest('claims?status=ACTIVE')]);
   if (!reports.ok || !claims.ok) throw new Error('Unable to load reports from Telegram');
-  return <ReportsView data={await readResponse<ReportList>(reports, 'claim reports', claimReportListSchema)} tab={tab} openClaims={(await readResponse<ClaimList>(claims, 'claims', claimListSchema)).items} />;
+  return <ReportsView data={await readResponse<ReportList>(reports, 'claim reports', claimReportListSchema)} tab={tab} closedByClaude={closedByClaude} openClaims={(await readResponse<ClaimList>(claims, 'claims', claimListSchema)).items} />;
 }

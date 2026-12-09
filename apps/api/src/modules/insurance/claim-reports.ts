@@ -17,7 +17,9 @@ import { oneLine, text } from '../safety/dto-helpers';
 import { looksLikeSsn, NoSsn } from '../safety/pii';
 import { claimFileKey, LINK_SECONDS, reportPhotoKey, reportVideoKey, StorageService, type StoredType } from '../storage/storage.service';
 import { sha256 } from '../documents/images';
-import { continueEarlier, forgetMessages, reportNumber } from '../updates/claim-intake';
+import { continueEarlier, forgetMessages, hasAccidentSteps, readSettings, reportNumber } from '../updates/claim-intake';
+import { releaseDraft, reserveTranslate, translateState } from '../updates/claude';
+import { KYRGYZ_CHECKED, type ReportLang } from '../updates/language';
 import { checkedKeywords, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, TelegramClient, TelegramError } from '../updates/telegram.client';
 import { UpdatesService } from '../updates/updates.service';
@@ -65,6 +67,25 @@ export class PhotoListsDto {
  @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) @MaxLength(120, { each: true }) AUTO_LIABILITY!: string[];
  @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) @MaxLength(120, { each: true }) OWN_EQUIPMENT!: string[];
 }
+/** Section 66: what Draft with Claude may draft (never the accident first steps: safety instructions written by people). */
+export const DRAFTABLE = ['pinText', 'CARGO', 'AUTO_LIABILITY', 'OWN_EQUIPMENT'] as const;
+/** The claims manager's own words in one language. A box left out or empty uses English; unchecked: saved drafts nobody marked checked. */
+export class OneLanguageWordsDto {
+ @text() @IsOptional() @IsString() @MaxLength(600) @NoSsn() pinText?: string;
+ @text() @IsOptional() @IsString() @MaxLength(400) @NoSsn() accidentSteps?: string;
+ @IsOptional() @ValidateNested() @Type(() => PhotoListsDto) photoLists?: PhotoListsDto;
+ @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(DRAFTABLE, { each: true }) unchecked?: string[];
+}
+export class LanguageWordsDto {
+ @IsOptional() @ValidateNested() @Type(() => OneLanguageWordsDto) ru?: OneLanguageWordsDto;
+ @IsOptional() @ValidateNested() @Type(() => OneLanguageWordsDto) ky?: OneLanguageWordsDto;
+}
+export class DraftWordsDto {
+ @IsIn(['ru', 'ky']) language!: 'ru' | 'ky';
+ @IsIn(DRAFTABLE) field!: typeof DRAFTABLE[number];
+ /** The English as it is in the form now, saved or not; left out, the saved English is drafted from. */
+ @text() @IsOptional() @IsString() @MaxLength(1200) @NoSsn() english?: string;
+}
 export class ReportKindDto { @IsInt() @Min(1) version!: number; @IsIn(['CARGO', 'AUTO_LIABILITY', 'OWN_EQUIPMENT', 'OTHER']) kind!: 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT' | 'OTHER'; }
 export class ClaimSettingsDto {
  @IsInt() @Min(1) version!: number;
@@ -78,6 +99,8 @@ export class ClaimSettingsDto {
  /** The company's accident first steps; '' shows none. */
  @text() @IsOptional() @IsString() @MaxLength(400) @NoSsn() accidentSteps?: string;
  @IsOptional() @ValidateNested() @Type(() => PhotoListsDto) photoLists?: PhotoListsDto;
+ /** Section 66: the same words in Russian and Kyrgyz. Left out (an older page) keeps what is saved. */
+ @IsOptional() @ValidateNested() @Type(() => LanguageWordsDto) languageWords?: LanguageWordsDto;
  // Section 60: up to 100, each up to 60 characters; one ending in * finds every ending (checked in the service).
  @IsArray() @ArrayMaxSize(MAX_KEYWORDS) @IsString({ each: true }) @MaxLength(MAX_KEYWORD_LENGTH, { each: true }) @Type(() => String) keywords!: string[];
  @IsBoolean() keywordsOn!: boolean;
@@ -95,9 +118,10 @@ export class ClaimSettingsDto {
 export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplicationShutdown {
  constructor(private readonly db: DataSource, private readonly storage: StorageService, private readonly telegram: TelegramClient, private readonly updates: UpdatesService, readonly bot: ClaimBot) {}
 
- async list(user: User, tab: 'WAITING' | 'POSSIBLE' | 'DONE') {
+ async list(user: User, tab: 'WAITING' | 'POSSIBLE' | 'DONE', closedByClaude = false) {
   requireClaims(user);
-  const where = tab === 'DONE' ? `r.status <> 'WAITING'` : `r.status = 'WAITING' AND r.possible = ${tab === 'POSSIBLE'}`;
+  // Section 70: Done's Closed by Claude filter.
+  const where = tab === 'DONE' ? `r.status <> 'WAITING'${closedByClaude ? ` AND r."aiClosedAt" IS NOT NULL AND r."aiReopenedAt" IS NULL` : ''}` : `r.status = 'WAITING' AND r.possible = ${tab === 'POSSIBLE'}`;
   // Section 53: the first time the claims team sees a waiting report here, the bot's message in the group says Received.
   if (tab === 'WAITING') {
    const received = await updatedRows<{ id: string }>(this.db, `UPDATE claim_reports SET "receivedAt" = now() WHERE id IN (SELECT id FROM claim_reports WHERE status = 'WAITING' AND NOT possible AND "receivedAt" IS NULL
@@ -107,7 +131,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   const reports: { id: string; number: number; driverName: string | null; truckNumber: string | null; lastMessageAt: string }[] = await this.db.query(`SELECT r.id, r.number, r.how, r.possible, r.status,
    r."claimId", c.number AS "claimNumber", r.reason, r."senderName", r."senderUsername", su."firstName" || ' ' || su."lastName" AS "senderStaff", sm."firstName" || ' ' || sm."lastName" AS "senderDispatcher", r."senderMemberId", r."driverName", r."truckNumber",
    r."createdAt", r."lastMessageAt", r.version, g.title AS "groupTitle", g.purpose AS "groupPurpose", m.name AS mc, du."firstName" || ' ' || du."lastName" AS "decidedBy", r."decidedAt",
-   r.kind, r."kindBy", r.answer, r."answeredBy", r."firstStepsShown", r."receivedAt",
+   r.kind, r."kindBy", r.answer, r."answeredBy", r."firstStepsShown", r."receivedAt", r.language, r."aiClosedAt", r."aiReopenedAt",
    r."foundKeyword", r."foundWord", r."aiVerdict", r."aiKind", r."aiSure", r."aiSummary", r."aiLanguage", r."aiSentText", r."aiAt", r."aiFallback", r."aiAskedAt",
    (SELECT count(*)::int FROM claim_report_messages x WHERE x."reportId" = r.id AND x.via = 'BOT_REPLY') AS "byReply",
    (SELECT count(*)::int FROM claim_report_messages x WHERE x."reportId" = r.id AND x.via = 'BUTTON') AS "byButton"
@@ -116,7 +140,9 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    ORDER BY ${tab === 'POSSIBLE' ? `r."aiVerdict" IS NOT DISTINCT FROM 'NOT', ` : ''}r."lastMessageAt" DESC LIMIT 200`);
   const ids = reports.map(report => report.id);
   const [messages, photos] = ids.length ? await Promise.all([
-   this.db.query(`SELECT id, "reportId", text, "senderName", "sentAt" FROM claim_report_messages WHERE "reportId" = ANY($1) ORDER BY "sentAt"`, [ids]),
+   // Section 66: Claude's English under a message in Russian or Kyrgyz, what was sent for it, or why there is none (LIMIT, an error).
+   this.db.query(`SELECT id, "reportId", text, "senderName", "sentAt", english, "englishSent", CASE WHEN "englishFallback" IN ('ENGLISH','SUMMARY') THEN NULL ELSE "englishFallback" END AS "englishFallback",
+    ("englishSent" IS NOT NULL AND english IS NULL AND "englishFallback" IS NULL) AS translating FROM claim_report_messages WHERE "reportId" = ANY($1) ORDER BY "sentAt"`, [ids]),
    this.db.query(`SELECT p.id, p."reportId", p."contentType", p."fileName", p."durationSeconds", p."byteSize"::float AS "byteSize", p."notKept", m."senderName", m."sentAt"
     FROM claim_report_photos p LEFT JOIN claim_report_messages m ON m.id = p."messageId" WHERE p."reportId" = ANY($1) ORDER BY p."createdAt"`, [ids])]) : [[], []];
   // An open claim that looks like the same event: the same driver or truck, within two weeks of the report.
@@ -140,8 +166,12 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  }
  async counts() {
   const [row] = await this.db.query(`SELECT count(*) FILTER (WHERE status = 'WAITING' AND NOT possible)::int AS waiting, count(*) FILTER (WHERE status = 'WAITING' AND possible)::int AS possible,
-   count(*) FILTER (WHERE status <> 'WAITING')::int AS done FROM claim_reports`);
-  return row as { waiting: number; possible: number; done: number };
+   count(*) FILTER (WHERE status <> 'WAITING')::int AS done,
+   -- Section 70: closed by Claude (not reopened), and how many of them today (US Eastern).
+   count(*) FILTER (WHERE "aiClosedAt" IS NOT NULL AND "aiReopenedAt" IS NULL AND status <> 'WAITING')::int AS "claudeClosed",
+   count(*) FILTER (WHERE "aiClosedAt" >= (date_trunc('day', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York') AND "aiReopenedAt" IS NULL AND status <> 'WAITING')::int AS "claudeClosedToday"
+   FROM claim_reports`);
+  return row as { waiting: number; possible: number; done: number; claudeClosed: number; claudeClosedToday: number };
  }
  /** What New claim starts with for a report: the group's driver and truck, and the messages' text. */
  async start(user: User, id: string) {
@@ -297,13 +327,42 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   this.bot.refresh([id]);
   return { id };
  }
+ /**
+  * Section 70, Reopen: a possible claim Claude closed as clearly not a claim goes back under Possible claims as it was. The bot asks
+  * nothing in the group (it would come too late), and Claude never closes it again (aiReopenedAt).
+  */
+ async reopen(user: User, id: string, version: number) {
+  requireClaims(user);
+  return this.db.transaction(async em => {
+   // The group's row first, the lock every Telegram check holds while it saves a message of that group (rememberChat), so a /claim or
+   // #R-… reply saved at the same moment either comes before this check or waits for it. Then the report, then the check.
+   const [{ chatId } = { chatId: null }]: { chatId: string | null }[] = await em.query(`SELECT "chatId" FROM claim_reports WHERE id = $1`, [id]);
+   if (!chatId) throw new NotFoundException();
+   await em.query(`SELECT 1 FROM claim_chats WHERE id = $1 FOR UPDATE`, [chatId]);
+   const [locked]: { chatId: string }[] = await em.query(`SELECT "chatId" FROM claim_reports WHERE id = $1 FOR UPDATE`, [id]);
+   // Moved to another group meanwhile (Continue it, a Telegram upgrade): the lock above is on the wrong group, so nothing is changed.
+   if (!locked || locked.chatId !== chatId) throw new ConflictException('This report moved to another group since you opened it. Reload the page and try again.');
+   // One message, one live report: refused when any of its messages was since put in a report (a /claim or #R-… reply to it).
+   const [taken]: { number: number }[] = await em.query(`SELECT o.number FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId"
+    JOIN claim_report_messages om ON om."telegramMessageId" = m."telegramMessageId" JOIN claim_reports o ON o.id = om."reportId" AND o."chatId" = r."chatId"
+    WHERE r.id = $1 AND o.id <> r.id AND o.status IN ('WAITING','CLAIMED','ADDED') LIMIT 1`, [id]);
+   if (taken) throw new ConflictException(`Its message is already in ${reportNumber(taken.number)}, so it can’t be reopened. Look at ${reportNumber(taken.number)} instead.`);
+   const [row] = await updatedRows(em, `UPDATE claim_reports SET status = 'WAITING', reason = NULL, "decidedAt" = NULL, "aiReopenedAt" = now(), version = version + 1
+    WHERE id = $1 AND version = $2 AND status = 'NOT_A_CLAIM' AND "aiClosedAt" IS NOT NULL AND "aiReopenedAt" IS NULL AND "decidedBy" IS NULL RETURNING id, version`, [id, version]);
+   if (!row) throw new ConflictException('This report changed since you opened it, or Claude didn’t close it. Reload the page and try again.');
+   return row;
+  });
+ }
  /** The kind the group tapped, changed by the claims manager; the bot's message in the group follows. */
  async setKind(user: User, id: string, dto: ReportKindDto) {
   requireClaims(user);
-  // Said by the claims team now: their name, and Accident shows the company's first steps in the group when written.
+  // Said by the claims team now: their name, and Accident shows the company's first steps in the group when written in a language
+  // the report's message shows (section 66: hasAccidentSteps, as for a tap in the group).
+  const [{ language } = { language: null }]: { language: ReportLang | null }[] = await this.db.query(`SELECT language FROM claim_reports WHERE id = $1`, [id]);
+  const steps = dto.kind === 'AUTO_LIABILITY' && hasAccidentSteps(await readSettings(this.db), language);
   const [row] = await updatedRows(this.db, `UPDATE claim_reports SET kind = $3::varchar, "kindBy" = $4, "kindClosedAt" = COALESCE("kindClosedAt", now()),
-   "firstStepsShown" = $3::varchar = 'AUTO_LIABILITY' AND EXISTS(SELECT 1 FROM claim_settings WHERE btrim(COALESCE("accidentSteps", '')) <> ''), version = version + 1
-   WHERE id = $1 AND version = $2 AND status = 'WAITING' AND NOT possible RETURNING id, version`, [id, dto.version, dto.kind, `${user.firstName} ${user.lastName}`.slice(0, 160)]);
+   "firstStepsShown" = $5, version = version + 1
+   WHERE id = $1 AND version = $2 AND status = 'WAITING' AND NOT possible RETURNING id, version`, [id, dto.version, dto.kind, `${user.firstName} ${user.lastName}`.slice(0, 160), steps]);
   // Only a report still waiting has a kind to choose: not a possible claim (nobody said it's one) or one already handled.
   if (!row) throw new ConflictException('This report was handled or changed since you opened it. Reload the page and try again.');
   this.bot.refresh([id]);
@@ -473,10 +532,14 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    -- Looks like a group the bot left (same name): Continue it or Not the same, the claims manager's choice.
    CASE WHEN g."leftAt" IS NULL AND l."leftAt" IS NOT NULL THEN l."leftAt" END AS "looksLikeLeftAt",
    CASE WHEN g."pinMessageId" > 0 THEN g."pinState" END AS "pinState",
+   -- Section 66: the language learned from the driver (driver groups only), shown, never picked; never on Safety's pages.
+   CASE WHEN g.purpose = 'DRIVER' THEN g.language END AS language, CASE WHEN g.purpose = 'DRIVER' THEN g."languageAt" END AS "languageAt",
    (SELECT count(*)::int FROM claim_reports r WHERE r."chatId" = g.id) AS reports FROM claim_chats g LEFT JOIN mcs m ON m.id = g."mcId" LEFT JOIN claim_chats e ON e.id = g."continuesFromId" LEFT JOIN claim_chats l ON l.id = g."looksLikeId"
    ORDER BY (g.enabled AND g.purpose = 'DRIVER' AND g."confirmedAt" IS NULL) DESC, g."leftAt" IS NOT NULL, lower(g.title)`);
-  const [settings] = await this.db.query(`SELECT keywords, "keywordsOn", "autoDriverGroups", "driverPattern", "askKeyword", "askKind", "askFollowUp", "showStatus", "pinOn", "pinText", "accidentSteps", "photoLists", version
-   FROM claim_settings WHERE id = 1`);
+  const [settings] = await this.db.query(`SELECT keywords, "keywordsOn", "autoDriverGroups", "driverPattern", "askKeyword", "askKind", "askFollowUp", "showStatus", "pinOn", "pinText", "accidentSteps", "photoLists",
+   "languageWords", version FROM claim_settings WHERE id = 1`);
+  // Section 66: whether the bot's own Kyrgyz is checked (until then Kyrgyz groups get Russian).
+  if (settings) settings.kyrgyzChecked = KYRGYZ_CHECKED;
   const mcs = await this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL OR id IN (SELECT "mcId" FROM claim_chats WHERE "mcId" IS NOT NULL) ORDER BY lower(name)`);
   return { chats, settings, mcs, telegramEnabled: this.telegram.enabled, botUsername: this.telegram.botUsername };
  }
@@ -499,13 +562,24 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   if (purpose === 'DRIVER' && !dto.driverName) throw new BadRequestException('Enter the driver.');
   const driver = purpose === 'DRIVER';
   if (dto.mcId && !(await this.db.query(`SELECT 1 FROM mcs WHERE id = $1`, [dto.mcId])).length) throw new BadRequestException('Choose an MC from the list.');
+  // Section 66: a new driver for the group (another name, or another Safety driver picked) starts the language count over, in the same
+  // statement, so the bot reading the old driver's message at the same moment can't write the old count back. The language stays until they write. Linking a typed name to the same driver in Safety (no link before) isn't a new driver.
+  // A Safety driver picked: a new driver when another one was linked; on a first link, only when the typed name clearly isn't theirs
+  // (neither name starts with the other: "Timur K" and Safety's "Timur Kenesbayev" are the same driver). Otherwise the names are compared.
+  const was = `regexp_replace(lower(btrim(COALESCE("driverName", ''))), '\\s+', ' ', 'g')`, now = `regexp_replace(lower(btrim(COALESCE($5::varchar, ''))), '\\s+', ' ', 'g')`;
+  const newDriver = `(CASE WHEN $4::varchar = 'DRIVER' AND $10::uuid IS NOT NULL THEN ("driverId" IS NOT NULL AND $10::uuid <> "driverId")
+   OR ("driverId" IS NULL AND left(${now}, length(${was})) <> ${was} AND left(${was}, length(${now})) <> ${now}) ELSE ${was} <> ${now} END)`;
   const [row] = await updatedRows(this.db, `UPDATE claim_chats SET enabled = $3, purpose = $4, "driverName" = $5, "truckNumber" = $6, "mcId" = CASE WHEN $9 THEN "mcId" ELSE $7 END,
+   "languageMarks" = CASE WHEN ${newDriver} THEN '' ELSE "languageMarks" END, "languageUserId" = CASE WHEN ${newDriver} THEN NULL ELSE "languageUserId" END,
+   "languageUserFrom" = CASE WHEN ${newDriver} THEN NULL ELSE "languageUserFrom" END, "languageHadText" = CASE WHEN ${newDriver} THEN false ELSE "languageHadText" END,
    "confirmedAt" = CASE WHEN $3 AND $4::varchar IS NOT NULL THEN now() ELSE "confirmedAt" END, "confirmedBy" = CASE WHEN $3 AND $4::varchar IS NOT NULL THEN $8::uuid ELSE "confirmedBy" END,
    "driverId" = CASE WHEN $4::varchar = 'DRIVER' AND $10::uuid IS NOT NULL THEN $10::uuid WHEN $4::varchar = 'DRIVER' AND NOT $11 AND regexp_replace(lower(btrim("driverName")), '\\s+', ' ', 'g') = regexp_replace(lower(btrim($5::varchar)), '\\s+', ' ', 'g') THEN "driverId" ELSE NULL END, version = version + 1, "updatedAt" = now() WHERE id = $1 AND version = $2 RETURNING id, version`,
    [id, dto.version, dto.enabled, purpose, driver ? dto.driverName : null, driver ? dto.truckNumber || null : null, dto.mcId ?? null, user.id, dto.mcId === undefined, driver ? dto.driverId ?? null : null, dto.driverId === null]);
   if (!row) throw new ConflictException('This group changed since you opened it. Reload the page and try again.');
   // A group turned on gets the pinned how-to once (section 53), after the change is saved.
   if (dto.enabled) void this.bot.pinChat(id).catch(() => undefined);
+  // Section 66: a driver group's how-to is in its language and any other group's in English, so a change of purpose rewords it.
+  this.bot.rewordPins(id);
   return row;
  }
  /**
@@ -539,6 +613,8 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   }
   // On for claims now: the how-to is posted and pinned, as when a group is turned on (a failure only leaves it for Pin again).
   if (row.enabled && this.telegram.enabled) await this.bot.pinChat(id).catch(() => undefined);
+  // Section 66: the language it took over (or its purpose) changes the words of a how-to it already has.
+  this.bot.rewordPins(id);
   return { id: row.id, version: row.version };
  }
  async notSameGroup(user: User, id: string, version: number) {
@@ -553,7 +629,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   */
  async separate(user: User, id: string, version: number) {
   requireClaims(user);
-  return this.db.transaction(async em => {
+  const separated = await this.db.transaction(async em => {
    const [chat]: { continuesFromId: string | null; continuedAt: Date | null; version: number; recent: boolean }[] = await em.query(`SELECT "continuesFromId", "continuedAt", version,
     "continuedAt" > now() - interval '7 days' AS recent FROM claim_chats WHERE id = $1 FOR UPDATE`, [id]);
    if (!chat) throw new NotFoundException();
@@ -568,9 +644,15 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    // The earlier record, turned off when this one continued it, is on for claims again as it was (this group copied that setting).
    await em.query(`UPDATE claim_chats o SET enabled = n.enabled, version = o.version + 1, "updatedAt" = now() FROM claim_chats n WHERE o.id = $1 AND n.id = $2`, [chat.continuesFromId, id]);
    const [row] = await em.query(`UPDATE claim_chats SET enabled = false, purpose = NULL, "driverName" = NULL, "driverId" = NULL, "truckNumber" = NULL, "mcId" = NULL, "autoEnabled" = false,
-    "confirmedAt" = NULL, "confirmedBy" = NULL, "continuesFromId" = NULL, "continuedAt" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1 RETURNING id, version`, [id]);
+    "confirmedAt" = NULL, "confirmedBy" = NULL, "continuesFromId" = NULL, "continuedAt" = NULL,
+    -- Section 66: the language copied from the earlier group (and whose messages it counted) goes too; this group learns its own.
+    language = NULL, "languageMarks" = '', "languageUserId" = NULL, "languageUserFrom" = NULL, "languageHadText" = false, "languageAt" = NULL,
+    version = version + 1, "updatedAt" = now() WHERE id = $1 RETURNING id, version`, [id]);
    return row;
   });
+  // Section 66: its language was cleared, so a how-to it still has goes back to English with Russian.
+  this.bot.rewordPins(id);
+  return separated;
  }
  /** Section 57: Safety's approved and cleared drivers matching a name or truck, for a driver's group. Names, statuses and trucks only. */
  async driverOptions(user: User, q: string) {
@@ -607,7 +689,23 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   const keywords = checked.keywords;
   const lists = dto.photoLists ? JSON.stringify(Object.fromEntries((['CARGO', 'AUTO_LIABILITY', 'OWN_EQUIPMENT'] as const).map(kind => [kind, dto.photoLists![kind].map(line => line.trim().replace(/\s+/g, ' ')).filter(Boolean)]))) : null;
   if (dto.photoLists && Object.values(dto.photoLists).flat().some(line => looksLikeSsn(line))) throw new BadRequestException('Remove what looks like an SSN from the photo lists.');
-  const [before] = await this.db.query(`SELECT "pinText", "pinOn" FROM claim_settings WHERE id = 1`);
+  const [before] = await this.db.query(`SELECT "pinText", "pinOn", "languageWords" FROM claim_settings WHERE id = 1`);
+  // Section 66: the Russian and Kyrgyz words, tidied as the English ones are; empty boxes are left out (English is used there).
+  const tidy = (lines: string[]) => lines.map(line => line.trim().replace(/\s+/g, ' ')).filter(Boolean);
+  const words = dto.languageWords ? Object.fromEntries((['ru', 'ky'] as const).flatMap(lang => {
+   const own = dto.languageWords![lang];
+   if (!own) return [];
+   const lists = own.photoLists ? Object.fromEntries((['CARGO', 'AUTO_LIABILITY', 'OWN_EQUIPMENT'] as const).map(kind => [kind, tidy(own.photoLists![kind])]).filter(([, lines]) => lines.length)) : {};
+   if (Object.values(lists).flat().some(line => looksLikeSsn(line as string))) throw new BadRequestException('Remove what looks like an SSN from the photo lists.');
+   const entry = { ...(own.pinText?.trim() ? { pinText: own.pinText.trim() } : {}), ...(own.accidentSteps?.trim() ? { accidentSteps: own.accidentSteps.trim() } : {}),
+    ...(Object.keys(lists).length ? { photoLists: lists } : {}) };
+   // Only a draft still in its box stays marked not checked.
+   const unchecked = [...new Set(own.unchecked ?? [])].filter(field => field === 'pinText' ? !!entry.pinText : !!(lists as Record<string, string[]>)[field]);
+   // A language sent with every box empty is removed; a language left out keeps what's saved (merged below).
+   return [[lang, { ...entry, ...(unchecked.length ? { unchecked } : {}) }]];
+  })) : null;
+  // Merged with what's saved: languages sent replace theirs, empty ones are dropped (so a save that changed nothing here stores {}).
+  const mergedWords = words ? Object.fromEntries(Object.entries({ ...(before?.languageWords ?? {}), ...words }).filter(([, entry]) => Object.keys(entry as object).length)) : null;
   // An empty pinned message is needed only while pinning is on; with it off, the words saved stay for when it's turned on again.
   let pinText = dto.pinText === undefined ? null : dto.pinText.trim();
   if (pinText === '' && (dto.pinOn ?? before?.pinOn)) throw new BadRequestException('Write the pinned message, or turn pinning off.');
@@ -615,12 +713,39 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   const [row] = await updatedRows(this.db, `UPDATE claim_settings SET keywords = $2, "keywordsOn" = $3, "autoDriverGroups" = $4, "driverPattern" = $5, "updatedBy" = $6,
    "askKeyword" = COALESCE($7, "askKeyword"), "askKind" = COALESCE($8, "askKind"), "askFollowUp" = COALESCE($9, "askFollowUp"), "showStatus" = COALESCE($10, "showStatus"), "pinOn" = COALESCE($11, "pinOn"),
    "pinText" = COALESCE($12, "pinText"), "accidentSteps" = CASE WHEN $13::boolean THEN NULLIF($14, '') ELSE "accidentSteps" END, "photoLists" = COALESCE($15::jsonb, "photoLists"),
-   version = version + 1, "updatedAt" = now() WHERE id = 1 AND version = $1 RETURNING version`, [dto.version, keywords, dto.keywordsOn, dto.autoDriverGroups, dto.driverPattern, user.id,
-   dto.askKeyword ?? null, dto.askKind ?? null, dto.askFollowUp ?? null, dto.showStatus ?? null, dto.pinOn ?? null, pinText, dto.accidentSteps !== undefined, dto.accidentSteps?.trim() ?? null, lists]);
+   "languageWords" = COALESCE($16::jsonb, "languageWords"), version = version + 1, "updatedAt" = now() WHERE id = 1 AND version = $1 RETURNING version`, [dto.version, keywords, dto.keywordsOn, dto.autoDriverGroups, dto.driverPattern, user.id,
+   dto.askKeyword ?? null, dto.askKind ?? null, dto.askFollowUp ?? null, dto.showStatus ?? null, dto.pinOn ?? null, pinText, dto.accidentSteps !== undefined, dto.accidentSteps?.trim() ?? null, lists,
+   mergedWords ? JSON.stringify(mergedWords) : null]);
   if (!row) throw new ConflictException('The settings changed since you opened them. Reload the page and try again.');
-  // New words for the pinned message reach every group where the bot posted it.
+  // New words for the pinned message reach the groups whose how-to uses them: English changes reach every group (English is the
+  // fallback everywhere); Russian ones, Russian groups and those still in English with Russian; Kyrgyz ones, Kyrgyz groups once checked.
+  const pinOf = (all: Record<string, { pinText?: string }> | null | undefined, lang: string) => all?.[lang]?.pinText ?? '';
+  const changed = (lang: 'ru' | 'ky') => !!words && lang in words && pinOf(words, lang) !== pinOf(before?.languageWords, lang);
   if (pinText !== null && pinText !== before?.pinText) this.bot.rewordPins();
+  else if (changed('ru') || changed('ky')) this.bot.rewordPins(undefined, [...(changed('ru') ? ['ru', 'en+ru'] as const : []), ...(changed('ky') && KYRGYZ_CHECKED ? ['ky'] as const : [])]);
   return row;
+ }
+ /**
+  * Section 66, Draft with Claude: the claims manager's English words for one box (the pinned message or a photo list, never the
+  * accident first steps) in Russian or Kyrgyz, as a draft the page puts in the box. Nothing is saved here; once someone saves it, it
+  * shows as Drafted by Claude · not checked until marked checked. Company text only. Counts toward the translations limit.
+  */
+ async draftWords(user: User, dto: DraftWordsDto) {
+  requireClaims(user);
+  await onboardingLimit(this.db, `claim-draft:${user.id}`, 30, 900);
+  const state = await translateState(this.db);
+  if (!state.on || !this.bot.claudeConnected) throw new BadRequestException('Translations and drafts are turned off. An administrator turns them on at Settings › Claude.');
+  const settings = await readSettings(this.db);
+  const english = dto.english?.trim() || (dto.field === 'pinText' ? settings.pinText.trim() : (settings.photoLists[dto.field] ?? []).join('\n').trim());
+  if (!english) throw new BadRequestException('Write the English first; the draft is made from it.');
+  if (!(await reserveTranslate(this.db, state.limit, 'drafted'))) throw new ConflictException('This month’s limit for translations and drafts is reached. It starts again on the 1st.');
+  const answer = await this.bot.draft(english, dto.language);
+  if ('fallback' in answer) { await releaseDraft(this.db); throw new ServiceUnavailableException('Claude couldn’t draft it just now. Try again in a minute.'); }
+  // Kept to what the box takes (600 characters; 8 lines of 120 for a list); shortened says it was cut, so the page asks for a check.
+  const lines = answer.text.split('\n').map(line => line.replace(/^[•\-*]\s*/, '').trim()).filter(Boolean);
+  const shortened = dto.field === 'pinText' ? answer.text.length > 600 : lines.length > 8 || lines.some(line => line.length > 120);
+  const text = dto.field === 'pinText' ? answer.text.slice(0, 600) : lines.slice(0, 8).map(line => line.slice(0, 120)).join('\n');
+  return { text, shortened };
  }
  /** Reads new group messages now (the bot also reads them every 30 seconds). */
  async refresh(user: User) {

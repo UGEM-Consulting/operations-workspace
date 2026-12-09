@@ -1,6 +1,7 @@
 import type { EntityManager } from 'typeorm';
 import { claudeState, reserveClaude } from './claude';
 import { keywordMatch, maskText } from './keywords';
+import { addMark, appLanguage, groupLanguage, textLanguage, writeIn, type Lang, type ReportLang } from './language';
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, type CallbackQuery, type TelegramMessage, type TelegramVideo } from './telegram.client';
 import { CLAIMS_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
 
@@ -24,7 +25,10 @@ export interface ClaimSettings {
  keywords: string[]; keywordsOn: boolean; autoDriverGroups: boolean; driverPattern: string;
  askKeyword: boolean; askKind: boolean; askFollowUp: boolean; showStatus: boolean; pinOn: boolean; pinText: string; accidentSteps: string | null;
  photoLists: Partial<Record<ReportKind, string[]>>;
+ /** Section 66: the claims manager's own words in Russian and Kyrgyz; a box left empty uses English. unchecked: Claude's drafts nobody marked checked. */
+ languageWords: Partial<Record<'ru' | 'ky', LanguageWords>>;
 }
+export interface LanguageWords { pinText?: string; accidentSteps?: string; photoLists?: Partial<Record<ReportKind, string[]>>; unchecked?: string[] }
 export type ReportKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT' | 'OTHER';
 /**
  * What the bot does in the group once the update is saved: a plain reply (section 50's words), a 👍 on a message added to a
@@ -37,6 +41,8 @@ export type BotWork =
  | { kind: 'report'; reportId: string; replyTo?: number; editOnly?: boolean }
  | { kind: 'question'; questionId: string }
  | { kind: 'pin'; chatId: string; again?: boolean }
+ // Section 66: the group's language changed, so its pinned how-to is edited into it.
+ | { kind: 'pinWords'; chatId: string }
  // Section 61: a possible claim whose masked text waits for Claude; the keyword question (or none) follows Claude's answer.
  | { kind: 'claude'; reportId: string };
 /** What the poller does next: work in the group, and report ids that need the manager's alert. */
@@ -53,9 +59,17 @@ export const FOLLOW_UP_MINUTES = 30;
 const ADD_CHOICES = 2;
 /** What the settings row starts with (the migrations' defaults), used if it is ever missing. */
 export const DEFAULT_SETTINGS: ClaimSettings = { keywords: ['damage', 'damaged', 'accident', 'crash', 'wet load', 'shortage', 'missing', 'hit', 'dent'], keywordsOn: true, autoDriverGroups: true,
- driverPattern: 'Truck <number> · <driver>', askKeyword: false, askKind: false, askFollowUp: false, showStatus: false, pinOn: false, pinText: '', accidentSteps: null, photoLists: {} };
+ driverPattern: 'Truck <number> · <driver>', askKeyword: false, askKind: false, askFollowUp: false, showStatus: false, pinOn: false, pinText: '', accidentSteps: null, photoLists: {}, languageWords: {} };
+/** Whether the company wrote accident first steps in any language (section 66: Russian or Kyrgyz steps show even with no English). */
+export function hasAccidentSteps(settings: Pick<ClaimSettings, 'accidentSteps' | 'languageWords'>, lang: ReportLang | null = 'en'): boolean {
+ // Only steps the report's message will show: its own language (Russian or Kyrgyz falls back to English), or either half of English
+ // with Russian. A report is never written in Kyrgyz until the bot's Kyrgyz is checked (writeIn), so unchecked Kyrgyz never counts.
+ const english = !!settings.accidentSteps?.trim(), own = (l: 'ru' | 'ky') => !!settings.languageWords?.[l]?.accidentSteps?.trim();
+ const l = lang ?? 'en';
+ return l === 'en' ? english : l === 'en+ru' ? english || own('ru') : english || own(l);
+}
 export async function readSettings(q: Q): Promise<ClaimSettings> {
- const [row]: ClaimSettings[] = await q.query(`SELECT keywords, "keywordsOn", "autoDriverGroups", "driverPattern", "askKeyword", "askKind", "askFollowUp", "showStatus", "pinOn", "pinText", "accidentSteps", "photoLists"
+ const [row]: ClaimSettings[] = await q.query(`SELECT keywords, "keywordsOn", "autoDriverGroups", "driverPattern", "askKeyword", "askKind", "askFollowUp", "showStatus", "pinOn", "pinText", "accidentSteps", "photoLists", "languageWords"
   FROM claim_settings WHERE id = 1`);
  return row ?? DEFAULT_SETTINGS;
 }
@@ -113,6 +127,9 @@ export async function rememberChat(q: Q, chat: TelegramMessage['chat'], left = f
  if (inserted && !left && title) await suggestEarlier(q, row.id, title);
  return { ...row, created: true };
 }
+/** Section 66: a group's learned language and what it was learned from, carried to the record that continues it (an upgrade, Continue it). */
+const COPY_LANGUAGE = `language = o.language, "languageMarks" = o."languageMarks", "languageUserId" = o."languageUserId", "languageUserFrom" = o."languageUserFrom",
+ "languageHadText" = o."languageHadText", "languageAt" = o."languageAt",`;
 /** A title compared ignoring capitals and spaces. */
 const SAME_TITLE = (column: string) => `lower(regexp_replace(btrim(${column}), '\\s+', ' ', 'g'))`;
 /**
@@ -137,6 +154,8 @@ export async function continueEarlier(q: Q, newId: string, earlierId: string): P
  const [row]: { id: string; version: number; enabled: boolean }[] = await q.query(`UPDATE claim_chats n SET enabled = o.enabled, purpose = o.purpose, "driverName" = o."driverName", "driverId" = o."driverId", "truckNumber" = o."truckNumber",
   "mcId" = o."mcId", "autoEnabled" = o."autoEnabled", "confirmedAt" = o."confirmedAt", "confirmedBy" = o."confirmedBy", "continuesFromId" = o.id, "continuedAt" = now(), "looksLikeId" = NULL,
   version = n.version + 1, "updatedAt" = now() FROM claim_chats o WHERE n.id = $1 AND o.id = $2 RETURNING n.id, n.version, n.enabled`, [newId, earlierId]).then(result => result[0]);
+ // The earlier group's language comes along only when it learned one and this group learned none (never an empty language over a learned one).
+ await q.query(`UPDATE claim_chats n SET ${COPY_LANGUAGE} "updatedAt" = now() FROM claim_chats o WHERE n.id = $1 AND o.id = $2 AND o.language IS NOT NULL AND n.language IS NULL`, [newId, earlierId]);
  // The bot's messages in the old chat mean nothing in the new one: forgotten (versions bumped, questions closed) as on an upgrade.
  await forgetMessages(q, earlierId);
  await q.query(`UPDATE claim_reports SET "chatId" = $1, "movedFromChatId" = $2, version = version + 1 WHERE "chatId" = $2`, [newId, earlierId]);
@@ -160,13 +179,13 @@ export async function chatMembership(q: Q, chat: TelegramMessage['chat'], left: 
 }
 
 /** Telegram upgraded a group and gave it a new id: its record moves to the new id, or joins the record the new id already has. */
-async function moveChat(q: Q, from: string, to: string) {
+async function moveChat(q: Q, from: string, to: string): Promise<BotWork[]> {
  const [old]: { id: string; leftAt: string | null; confirmedAt: Date | null }[] = await q.query(`SELECT id, "leftAt", "confirmedAt" FROM claim_chats WHERE "chatId" = $1 FOR UPDATE`, [from]);
  // Telegram sends the upgrade twice (in the old group and the new one): an old record already marked left was moved by the
  // first, and copying it again would turn the group off.
- if (!old || old.leftAt) return;
+ if (!old || old.leftAt) return [];
  const [taken]: { id: string; confirmedAt: Date | null }[] = await q.query(`SELECT id, "confirmedAt" FROM claim_chats WHERE "chatId" = $1 FOR UPDATE`, [to]);
- if (!taken) { await q.query(`UPDATE claim_chats SET "chatId" = $2, "updatedAt" = now() WHERE id = $1`, [old.id, to]); await forgetMessages(q, old.id); return; }
+ if (!taken) { await q.query(`UPDATE claim_chats SET "chatId" = $2, "updatedAt" = now() WHERE id = $1`, [old.id, to]); await forgetMessages(q, old.id); return []; }
  // The new id already has a record (a message there arrived first, or the manager set it up meanwhile): it keeps whichever
  // settings were confirmed most recently, takes every report, and the old record is marked left. Nothing is deleted.
  // Only the old group's bot messages mean nothing now: the new group's own (a report sent there first) still work.
@@ -174,10 +193,16 @@ async function moveChat(q: Q, from: string, to: string) {
  const newerThere = !!taken.confirmedAt && (!old.confirmedAt || new Date(taken.confirmedAt) > new Date(old.confirmedAt));
  if (!newerThere) await q.query(`UPDATE claim_chats n SET enabled = o.enabled, purpose = o.purpose, "driverName" = o."driverName", "truckNumber" = o."truckNumber", "mcId" = o."mcId", "driverId" = o."driverId",
   "autoEnabled" = o."autoEnabled", "confirmedAt" = o."confirmedAt", "confirmedBy" = o."confirmedBy", version = n.version + 1, "updatedAt" = now() FROM claim_chats o WHERE n.id = $1 AND o.id = $2`, [taken.id, old.id]);
+ // The learned language goes with the group (section 66): when the old record's settings win, only if it learned one (never its empty
+ // language over one the new group learned); when the new record's win, only if it learned none itself.
+ await q.query(`UPDATE claim_chats n SET ${COPY_LANGUAGE} "updatedAt" = now() FROM claim_chats o WHERE n.id = $1 AND o.id = $2 AND o.language IS NOT NULL${newerThere ? ' AND n.language IS NULL' : ''}`, [taken.id, old.id]);
  // Its reports and questions go with it, so #R-0031 and the rest of an album still find them in the group's new id.
  await q.query(`UPDATE claim_reports SET "chatId" = $1, version = version + 1 WHERE "chatId" = $2`, [taken.id, old.id]);
  await q.query(`UPDATE claim_questions SET "chatId" = $1 WHERE "chatId" = $2`, [taken.id, old.id]);
  await q.query(`UPDATE claim_chats SET "leftAt" = now(), enabled = false, version = version + 1, "updatedAt" = now() WHERE id = $1`, [old.id]);
+ // Section 66: the language copied in changes the words of a how-to the new group already has (rewordPins finds none if there is none).
+ const [copied]: { language: string | null }[] = await q.query(`SELECT language FROM claim_chats WHERE id = $1`, [taken.id]);
+ return copied?.language ? [{ kind: 'pinWords', chatId: taken.id }] : [];
 }
 /**
  * After an upgrade the bot's messages belong to the old group, so their numbers mean nothing in the new one (section 53): reports
@@ -217,7 +242,13 @@ async function added(q: Q, settings: ClaimSettings, reportId: string, number: nu
 /** One group message: keep it as a report, add it to one, ask about it, or drop it. Runs inside the poller's transaction for that update. */
 /** claude: whether the Claude API key is set (section 61); the administrator's switch and the month's limit are read here. */
 export async function claimIntake(em: Q, message: TelegramMessage, botUsername: string | null = null, claude = false): Promise<IntakeResult> {
- const result = await intake(em, message, botUsername, claude);
+ // Section 66: every message from the group's driver counts toward its language first (only a letter is kept; the message itself
+ // isn't), so a report this message starts is written in it. Not for Telegram's upgrade messages, which move the group.
+ const remembered = message.migrate_to_chat_id || message.migrate_from_chat_id ? null : await rememberChat(em, message.chat);
+ // Locked (FOR UPDATE) while its count is worked out, so a driver change saved at the same moment is never overwritten.
+ const languageWork = remembered ? await learnLanguage(em, remembered.id, message, !!readCommand((message.text ?? message.caption ?? '').trim(), botUsername)) : [];
+ const found = await intake(em, message, botUsername, claude, remembered);
+ const result = languageWork.length ? { ...found, work: [...languageWork, ...found.work] } : found;
  const replies: BotWork[] = [];
  for (const sent of [message, message.reply_to_message]) {
   const video = sent ? videoOf(sent) : null;
@@ -229,11 +260,11 @@ export async function claimIntake(em: Q, message: TelegramMessage, botUsername: 
  }
  return replies.length ? { ...result, work: [...result.work, ...replies] } : result;
 }
-async function intake(em: Q, message: TelegramMessage, botUsername: string | null, claude: boolean): Promise<IntakeResult> {
+async function intake(em: Q, message: TelegramMessage, botUsername: string | null, claude: boolean, remembered: Chat | null): Promise<IntakeResult> {
  const none: IntakeResult = { work: [], alertReportId: null };
  const reply = (text: string, replyTo?: number): IntakeResult => ({ work: [{ kind: 'reply', text, replyTo }], alertReportId: null });
- if (message.migrate_to_chat_id) { await moveChat(em, String(message.chat.id), String(message.migrate_to_chat_id)); return none; }
- if (message.migrate_from_chat_id) { await moveChat(em, String(message.migrate_from_chat_id), String(message.chat.id)); return none; }
+ if (message.migrate_to_chat_id) return { work: await moveChat(em, String(message.chat.id), String(message.migrate_to_chat_id)), alertReportId: null };
+ if (message.migrate_from_chat_id) return { work: await moveChat(em, String(message.migrate_from_chat_id), String(message.chat.id)), alertReportId: null };
  // In a group with topics Telegram marks every message in a topic as a reply to the topic's first message: that isn't a
  // reply anyone made, so only a reply to another message counts as replying /claim to it.
  const topicRoot = message.reply_to_message && message.is_topic_message
@@ -241,7 +272,7 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
  message = topicRoot ? { ...message, reply_to_message: undefined } : message;
  const text = (message.text ?? message.caption ?? '').trim();
  const command = readCommand(text, botUsername), tagged = hashtagClaim(text), reference = command?.report ?? hashtagReport(text);
- const chat = await rememberChat(em, message.chat);
+ const chat = remembered ?? await rememberChat(em, message.chat); // Recorded once per message, by claimIntake.
  const settings = await readSettings(em);
  // The pinned how-to reaches a group turned on that has none yet, whenever anything is said there: one turned on by itself, by the
  // claims manager, before this version, or before pinning was turned on. ClaimBot posts it once (a send under way is reserved).
@@ -360,7 +391,7 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
   const state = await claudeState(em);
   // Each message reserves its use of the month's limit here, in this transaction, so a read with many flagged messages can't pass it.
   if (state.on && text && await reserveClaude(em, state.monthlyLimit)) {
-   await em.query(`UPDATE claim_reports SET "aiSentText" = $2, "aiAskedAt" = now() WHERE id = $1`, [report.id, maskText(text).slice(0, 4000)]);
+   await em.query(`UPDATE claim_reports SET "aiSentText" = $2, "aiAskedAt" = now() WHERE id = $1`, [report.id, await claudeContext(em, message, text)]);
    return withPin({ work: [{ kind: 'claude', reportId: report.id }], alertReportId: null });
   }
   if (state.on && text) await em.query(`UPDATE claim_reports SET "aiFallback" = 'LIMIT' WHERE id = $1`, [report.id]);
@@ -370,6 +401,26 @@ async function intake(em: Q, message: TelegramMessage, botUsername: string | nul
  return withPin({ work: questionId ? [{ kind: 'question', questionId }] : [], alertReportId: null });
 }
 
+/** Section 70: the line that starts the message itself in what Claude reads, after its context. */
+export const CLAUDE_MESSAGE_LINE = 'Message:\n';
+/** Try a message (section 60): the same frame the bot sends, with neutral context, so a try answers as the bot would. */
+export const TRY_FRAME = `Sent by: the driver, or someone the bot doesn’t know\nForwarded: no\nIt replies to: (nothing)\n${CLAUDE_MESSAGE_LINE}`;
+/**
+ * Section 70 (approved 2026-12-09): what Claude reads about a flagged message, all masked: who sent it by role only (staff, a dispatcher
+ * the bot recognises, or the driver or someone it doesn't know; never a name), whether it was forwarded, the one message it replies to,
+ * and the message. Never the rest of the chat. What Claude read shows exactly this.
+ */
+export async function claudeContext(q: Q, message: TelegramMessage, text: string): Promise<string> {
+ const from = message.from;
+ const [staff] = from?.id ? await q.query(`SELECT 1 FROM staff_telegram_links WHERE "chatId" = $1`, [String(from.id)]) : [];
+ const role = staff ? 'staff' : (await senderMember(q, from?.username)) ? 'a dispatcher, support or updater' : 'the driver, or someone the bot doesn’t know';
+ const forwarded = !!(message.forward_origin || message.forward_date || message.forward_from || message.forward_from_chat);
+ // The message replied to is one line (so "Message:" only ever starts the message itself) and at most 1,000 characters.
+ const replied = repliedMessage(message) ? (message.reply_to_message?.text ?? message.reply_to_message?.caption ?? '').trim() : '';
+ const head = `Sent by: ${role}\nForwarded: ${forwarded ? 'yes' : 'no'}\nIt replies to: ${replied ? maskText(replied).replace(/\s+/g, ' ').slice(0, 1000) : '(nothing)'}\n${CLAUDE_MESSAGE_LINE}`;
+ // Only the message is cut to fit 4,000 characters, never the context.
+ return `${head}${maskText(text).slice(0, 4000 - head.length)}`;
+}
 /**
  * Asks "Is this a claim?" about a possible claim, at most once every QUESTION_GAP_MINUTES per group; the question's id, or null
  * when the group was asked too recently. The keyword branch calls it at once; with Claude on, the Claude worker calls it after
@@ -379,8 +430,8 @@ export async function askKeyword(em: Q, chatId: string, reportId: string, replyT
  const [chat]: { lastQuestionAt: Date | null }[] = await em.query(`SELECT "lastQuestionAt" FROM claim_chats WHERE id = $1 FOR UPDATE`, [chatId]);
  if (!chat || (chat.lastQuestionAt && Date.now() - new Date(chat.lastQuestionAt).getTime() < QUESTION_GAP_MINUTES * 60_000)) return null;
  const choices: { id: string }[] = await em.query(`SELECT id FROM claim_reports WHERE "chatId" = $1 AND status = 'WAITING' AND NOT possible AND id <> $2 ORDER BY "createdAt" DESC LIMIT ${ADD_CHOICES}`, [chatId, reportId]);
- const [question]: { id: string }[] = await em.query(`INSERT INTO claim_questions (kind, "chatId", "reportId", "threadId", "replyTo", choices, "mediaGroupId", "expiresAt")
-  VALUES ('KEYWORD', $1, $2, $3, $4, $5::uuid[], $6, now() + interval '${QUESTION_HOURS} hours') RETURNING id`,
+ const [question]: { id: string }[] = await em.query(`INSERT INTO claim_questions (kind, "chatId", "reportId", "threadId", "replyTo", choices, "mediaGroupId", "expiresAt", language)
+  VALUES ('KEYWORD', $1, $2, $3, $4, $5::uuid[], $6, now() + interval '${QUESTION_HOURS} hours', (SELECT language FROM claim_reports WHERE id = $2)) RETURNING id`,
   [chatId, reportId, threadId, replyTo, choices.map(row => row.id), mediaGroupId]);
  await em.query(`UPDATE claim_chats SET "lastQuestionAt" = now() WHERE id = $1`, [chatId]);
  return question.id;
@@ -433,8 +484,8 @@ async function followUp(q: Q, chat: Chat, message: TelegramMessage): Promise<Bot
  const [report]: { id: string }[] = await q.query(`SELECT r.id FROM claim_reports r WHERE r."chatId" = $1 AND r.status = 'WAITING' AND NOT r.possible AND EXISTS(SELECT 1 FROM claim_report_messages m
   WHERE m."reportId" = r.id AND m."senderTelegramId" = $2 AND m."createdAt" > now() - interval '${FOLLOW_UP_MINUTES} minutes') ORDER BY r."lastMessageAt" DESC LIMIT 1`, [chat.id, fromId]);
  if (!report) return null;
- const [question]: { id: string }[] = await q.query(`INSERT INTO claim_questions (kind, "chatId", "reportId", "threadId", "replyTo", "senderTelegramId", "mediaGroupId", held, "expiresAt")
-  VALUES ('FOLLOW_UP', $1, $2, $3, $4, $5, $6, $7::jsonb, now() + interval '${QUESTION_HOURS} hours') RETURNING id`,
+ const [question]: { id: string }[] = await q.query(`INSERT INTO claim_questions (kind, "chatId", "reportId", "threadId", "replyTo", "senderTelegramId", "mediaGroupId", held, "expiresAt", language)
+  VALUES ('FOLLOW_UP', $1, $2, $3, $4, $5, $6, $7::jsonb, now() + interval '${QUESTION_HOURS} hours', (SELECT language FROM claim_reports WHERE id = $2)) RETURNING id`,
   [chat.id, report.id, message.is_topic_message ? message.message_thread_id ?? null : null, message.message_id, fromId, message.media_group_id ?? null, JSON.stringify([held])]);
  return { kind: 'question', questionId: question.id };
 }
@@ -449,7 +500,7 @@ export async function claimTap(em: Q, tap: CallbackQuery): Promise<TapResult> {
  if (!chatId || !messageId) return result(null);
  const kind = /^k:([0-9a-f-]{36}):([CATO])$/.exec(tap.data ?? '');
  if (kind) {
-  const [report]: { id: string; kind: string | null; kindClosedAt: Date | null; status: string }[] = await em.query(`SELECT r.id, r.kind, r."kindClosedAt", r.status FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId"
+  const [report]: { id: string; kind: string | null; kindClosedAt: Date | null; status: string; language: ReportLang | null }[] = await em.query(`SELECT r.id, r.kind, r."kindClosedAt", r.status, r.language FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId"
    WHERE r.id = $1 AND g."chatId" = $2 AND r."botMessageId" = $3 FOR UPDATE OF r`, [kind[1], chatId, messageId]);
   if (!report) return result('This question has closed.');
   if (report.kind) return result('Someone already answered.');
@@ -457,7 +508,7 @@ export async function claimTap(em: Q, tap: CallbackQuery): Promise<TapResult> {
   if (report.kindClosedAt || report.status !== 'WAITING') return result('This question has closed.');
   const chosen = KIND_CODES[kind[2]], settings = await readSettings(em);
   await em.query(`UPDATE claim_reports SET kind = $2, "kindBy" = $3, "firstStepsShown" = $4, version = version + 1 WHERE id = $1`,
-   [report.id, chosen, who, chosen === 'AUTO_LIABILITY' && !!settings.accidentSteps?.trim()]);
+   [report.id, chosen, who, chosen === 'AUTO_LIABILITY' && hasAccidentSteps(settings, report.language)]);
   return result(null, [{ kind: 'report', reportId: report.id }]);
  }
  const asked = /^q:([0-9a-f-]{36}):(n|x|a(\d))$/.exec(tap.data ?? '');
@@ -509,6 +560,9 @@ async function mergePossible(em: Q, possibleId: string, targetId: string, via: '
  // Section 64: its result (a claim: it joined a report) is kept before it goes, so the keyword and Claude numbers still count it.
  await em.query(`INSERT INTO claim_keyword_merges ("foundAt", keyword, "aiVerdict", "aiFallback") SELECT "createdAt", "foundKeyword", "aiVerdict", "aiFallback"
   FROM claim_reports WHERE id = $1 AND "foundKeyword" IS NOT NULL`, [possibleId]);
+ // Section 66: Claude already read the possible claim's text (its summary): its messages aren't sent again to be translated in the report.
+ await em.query(`UPDATE claim_report_messages m SET "englishAskedAt" = now(), "englishFallback" = 'SUMMARY' FROM claim_reports r
+  WHERE r.id = $1 AND m."reportId" = r.id AND r."aiSentText" IS NOT NULL AND m."englishAskedAt" IS NULL`, [possibleId]);
  // The possible claim's messages and files join the report; the possible claim itself goes (nobody was told its number).
  await em.query(`DELETE FROM claim_report_photos p WHERE p."reportId" = $1 AND EXISTS(SELECT 1 FROM claim_report_photos t WHERE t."reportId" = $2 AND t."fileUniqueId" = p."fileUniqueId")`, [possibleId, targetId]);
  // A photo whose message the report already has moves onto that message first, so it isn't deleted with the possible claim.
@@ -556,14 +610,63 @@ async function senderMember(q: Q, username: string | undefined): Promise<string 
  return rows.length === 1 ? rows[0].id : null;
 }
 
+/**
+ * Section 66: one message's mark toward its group's language, when it's from the person being counted, and the group's language
+ * worked out again. Only driver groups turned on for claims have a language. Who is counted: the Safety driver linked to the group,
+ * when they connected Safety reminders (driver_telegram_links: their Telegram account); otherwise the first person the bot doesn't
+ * recognise (connected staff, a dispatcher, support or updater it knows by Telegram username, or a bot), by /claim or by writing first,
+ * who stays counted until the group's driver changes; a /claim from anyone else never takes the count over. Only the letter is kept.
+ */
+async function learnLanguage(q: Q, chatId: string, message: TelegramMessage, claim: boolean): Promise<BotWork[]> {
+ const from = message.from;
+ if (!from?.id || from.is_bot) return [];
+ const [row]: { enabled: boolean; purpose: string | null; driverId: string | null; language: Lang | null; marks: string; userId: string | null; userFrom: string | null; hadText: boolean; pin: string | null }[] = await q.query(`SELECT enabled,
+  purpose, "driverId", language, "languageMarks" AS marks, "languageUserId" AS "userId", "languageUserFrom" AS "userFrom", "languageHadText" AS "hadText", "pinMessageId" AS pin FROM claim_chats WHERE id = $1 FOR UPDATE`, [chatId]);
+ if (!row?.enabled || row.purpose !== 'DRIVER') return [];
+ const sender = String(from.id);
+ let { marks, userId, userFrom, hadText } = row;
+ const counting = (id: string, source: string) => { if (userId !== id) { marks = ''; hadText = false; } userId = id; userFrom = source; };
+ const [linked]: { chatId: string }[] = row.driverId ? await q.query(`SELECT "chatId" FROM driver_telegram_links WHERE "driverId" = $1`, [row.driverId]) : [];
+ if (linked) counting(String(linked.chatId), 'LINK');
+ else {
+  // The linked driver disconnected, or the group's driver changed: whoever comes next is found again.
+  if (userFrom === 'LINK') { userId = null; userFrom = null; marks = ''; hadText = false; }
+  const staff: unknown[] = await q.query(`SELECT 1 FROM staff_telegram_links WHERE "chatId" = $1`, [sender]);
+  const known = staff.length > 0 || !!(await senderMember(q, from.username));
+  // The first person the bot doesn't recognise, by /claim or by writing first, is counted from then on; a /claim from anyone else
+  // (a Safety manager or dispatcher the bot can't recognise, replying /claim to the driver's photo) never takes the count over. Only a
+  // change of the group's driver, or a Safety link, finds the driver again.
+  if (!known && !userId) counting(sender, claim ? 'CLAIM' : 'FIRST');
+  else if (!known && claim && userId === sender && userFrom === 'FIRST') userFrom = 'CLAIM';
+ }
+ if (userId === sender) {
+  const read = textLanguage(message.text ?? message.caption ?? '');
+  if (read) { marks = addMark(marks, read); hadText = true; }
+  // A photo with no caption, or only /claim: Telegram's app language, only until the driver has written text.
+  else if (!hadText) { const app = appLanguage(from.language_code); if (app) marks = addMark(marks, app); }
+ }
+ const language = marks ? groupLanguage(marks) : row.language;
+ const changed = language !== row.language;
+ if (!changed && marks === row.marks && userId === row.userId && userFrom === row.userFrom && hadText === row.hadText) return [];
+ await q.query(`UPDATE claim_chats SET "languageMarks" = $2, "languageUserId" = $3, "languageUserFrom" = $4, "languageHadText" = $5, language = $6,
+  "languageAt" = CASE WHEN $7::boolean THEN now() ELSE "languageAt" END WHERE id = $1`, [chatId, marks, userId, userFrom, hadText, language, changed && !!language]);
+ return changed && Number(row.pin ?? 0) > 0 ? [{ kind: 'pinWords', chatId }] : [];
+}
+/** The language a new report in this group is written in, and keeps: the group's (driver groups only); English elsewhere. */
+async function reportLanguage(q: Q, chatId: string): Promise<ReportLang> {
+ const [row]: { purpose: string | null; language: Lang | null }[] = await q.query(`SELECT purpose, language FROM claim_chats WHERE id = $1`, [chatId]);
+ return row?.purpose === 'DRIVER' ? writeIn(row.language) : 'en';
+}
+
 async function newReport(q: Q, chat: Chat, message: TelegramMessage, how: 'COMMAND' | 'REPLY' | 'HASHTAG' | 'KEYWORD', possible: boolean, addedBy?: number) {
  const from = message.from;
  const [staff]: { userId: string }[] = from?.id ? await q.query(`SELECT "userId" FROM staff_telegram_links WHERE "chatId" = $1`, [String(from.id)]) : [];
  const member = staff ? null : await senderMember(q, from?.username);
  const driver = chat.purpose === 'DRIVER';
- const [report]: { id: string; number: number }[] = await q.query(`INSERT INTO claim_reports ("chatId", how, possible, "senderName", "senderUsername", "senderUserId", "driverName", "truckNumber", "mcId", "senderMemberId")
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, number`, [chat.id, how, possible, senderName(from), from?.username?.slice(0, 40) ?? null, staff?.userId ?? null,
-  driver ? chat.driverName : null, driver ? chat.truckNumber : null, chat.mcId, member]);
+ const language = await reportLanguage(q, chat.id);
+ const [report]: { id: string; number: number }[] = await q.query(`INSERT INTO claim_reports ("chatId", how, possible, "senderName", "senderUsername", "senderUserId", "driverName", "truckNumber", "mcId", "senderMemberId", language)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, number`, [chat.id, how, possible, senderName(from), from?.username?.slice(0, 40) ?? null, staff?.userId ?? null,
+  driver ? chat.driverName : null, driver ? chat.truckNumber : null, chat.mcId, member, language]);
  await addMessage(q, report.id, message, null, addedBy);
  return report;
 }

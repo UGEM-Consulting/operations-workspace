@@ -106,6 +106,11 @@ const report = (n: number, how: ClaimReport['how'], status: ClaimReport['status'
 const claudeRead = (keyword: string, word: string, answer: Partial<ClaimReport>, sent: string): Partial<ClaimReport> => ({ foundKeyword: keyword, foundWord: word, aiVerdict: null, aiKind: null, aiSure: null,
   aiSummary: null, aiLanguage: null, aiFallback: null, aiSentText: sent, aiAskedAt: at(0, -2), aiAt: answer.aiFallback ? null : at(0, -2), ...answer });
 const REPORTS: ClaimReport[] = [
+  // Section 66: a driver who writes Russian; the bot answered in Russian and Claude's English is under each message.
+  report(36, 'COMMAND', 'WAITING', 4, 1, [], { kind: 'CARGO', kindBy: 'Arman Seitov', language: 'ru', messages: [
+    { id: '36-m0', text: 'груз повредили на выгрузке, 2 паллеты раздавлены', senderName: 'Arman Seitov', sentAt: at(0, -1), english: 'Cargo damaged at unloading, 2 pallets crushed.', englishSent: 'груз повредили на выгрузке, 2 паллеты раздавлены' },
+    { id: '36-m1', text: 'вот BOL, получатель написал damaged', senderName: 'Arman Seitov', sentAt: at(0, -0.8), english: 'Here is the BOL, the receiver wrote “damaged”.', englishSent: 'вот BOL, получатель написал damaged' },
+    { id: '36-m2', text: 'Seal number is on the second photo', senderName: 'Riley Santos', sentAt: at(0, -0.6) }] }),
   report(31, 'COMMAND', 'WAITING', 2, 3, ['/claim Rear bumper hit by a forklift at the dock in Dallas.', 'Photos attached. Receiver signed the damage note.'], { kind: 'OWN_EQUIPMENT', kindBy: 'Dana Whitfield' }),
   report(32, 'KEYWORD', 'WAITING', 6, 20, ['The pallet shifted, some boxes look damaged, should I refuse?'], claudeRead('damage*', 'damaged', { aiVerdict: 'UNSURE', aiKind: 'CARGO', aiSure: 'LOW', aiLanguage: 'English',
     aiSummary: 'The load shifted and some boxes may be damaged; the driver asks whether to refuse it.' }, 'The pallet shifted, some boxes look damaged, should I refuse?')),
@@ -117,19 +122,34 @@ const REPORTS: ClaimReport[] = [
     aiSummary: 'The driver says there was no damage and the load was delivered.' }, 'No damage, delivered clean')),
   report(30, 'HASHTAG', 'CLAIMED', 1, 80, ['#claim cracked tiles on two pallets, receiver wrote it on the BOL.']),
   report(29, 'COMMAND', 'NOT_A_CLAIM', 3, 150, ['/claim small scratch on the door, just for the record.']),
+  // Section 70: a company notice a keyword caught, closed by Claude as clearly not a claim.
+  report(37, 'KEYWORD', 'NOT_A_CLAIM', 4, 4, ['🚨 ATTENTION DRIVERS! The insurer raised the deductible for accident liability claims: $2,500 → $5,000 from January 1. Drive safely.'],
+    { ...claudeRead('accident', 'accident', { aiVerdict: 'NOT', aiKind: null, aiSure: 'HIGH', aiLanguage: 'English', aiSummary: 'A company announcement: the accident deductible goes up from January 1. Not a report of damage.' },
+      'Sent by: staff\nForwarded: yes\nIt replies to: (nothing)\nMessage:\n🚨 ATTENTION DRIVERS! The insurer raised the deductible for accident liability claims: $[number] → $[number] from January 1. Drive safely.'),
+      reason: 'Claude: clearly not a claim.', decidedBy: null, aiClosedAt: at(0, -4), aiReopenedAt: null }),
 ];
-export function reports(tab: string): ReportList {
+export function reports(tab: string, closedByClaude = false): ReportList {
   const waiting = REPORTS.filter(item => item.status === 'WAITING' && !item.possible), possible = REPORTS.filter(item => item.status === 'WAITING' && item.possible).sort((a, b) => Number(a.aiVerdict === 'NOT') - Number(b.aiVerdict === 'NOT')), done = REPORTS.filter(item => item.status !== 'WAITING');
-  return { counts: { waiting: waiting.length, possible: possible.length, done: done.length }, telegramEnabled: true, items: tab === 'POSSIBLE' ? possible : tab === 'DONE' ? done : waiting };
+  const closed = done.filter(item => item.aiClosedAt && !item.aiReopenedAt);
+  return { counts: { waiting: waiting.length, possible: possible.length, done: done.length, claudeClosed: closed.length, claudeClosedToday: closed.length }, telegramEnabled: true,
+    items: tab === 'POSSIBLE' ? possible : tab === 'DONE' ? (closedByClaude ? closed : done) : waiting };
 }
 export const reportStart = (id: string) => { const found = REPORTS.find(item => item.id === id); return found ? { reportId: found.id, driverName: found.driverName, truckNumber: found.truckNumber, mcId: NORTHWIND.id, description: found.messages[0]?.text?.replace(/^\/claim\s*/, '') ?? '', kind: found.kind ?? null } : null; };
 export const claimGroups = (): ClaimGroups => ({ telegramEnabled: true, botUsername: 'ugem_demo_bot', mcs: MCS.map(mc => ({ id: mc.id, name: mc.name })),
-  claude: { on: true, connected: true, askOnlyClaims: true },
-  settings: { keywords: ['damage*', 'accident', 'cracked', 'refuse', 'авари*', 'дтп'], keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>', version: 2 },
+  claude: { on: true, connected: true, askOnlyClaims: true, translateOn: true },
+  settings: { keywords: ['damage*', 'accident', 'cracked', 'refuse', 'авари*', 'дтп'], keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>', version: 2,
+    // Section 53's helper and section 66's words in Russian and Kyrgyz (a Kyrgyz list drafted by Claude, not checked yet).
+    askKeyword: true, askKind: true, askFollowUp: true, showStatus: true, pinOn: true, accidentSteps: 'If anyone is hurt, call 911 first. Stay at the scene. Don’t argue about who was at fault. Call your dispatcher.',
+    pinText: '📸 Damage, accident or a claim?\nWrite /claim and what happened, with photos in the same message. The bot answers with a report number like R-0012.\nTo add more later, reply to the bot’s message.\nNothing else in this chat is saved.',
+    photoLists: { CARGO: ['The damage, close up and from further away', 'The BOL with the receiver’s notes', 'The seal and its number'], AUTO_LIABILITY: ['Every vehicle, from all sides', 'License plates'], OWN_EQUIPMENT: [] },
+    languageWords: { ru: { pinText: '📸 Повреждение, авария или страховой случай?\nНапишите /claim и что случилось, с фото в том же сообщении.', photoLists: { CARGO: ['Повреждение крупно и издалека', 'BOL с отметками получателя', 'Пломба и её номер'] } },
+      ky: { photoLists: { CARGO: ['Зыян, жакындан жана алыстан', 'Алуучунун белгилери бар BOL', 'Пломба жана анын номери'] }, unchecked: ['CARGO'] } }, kyrgyzChecked: false },
   chats: [...DRIVERS.filter(driver => driver.truck).slice(0, 6).map((driver, index) => ({ id: uid(32, index + 1), title: `Truck ${driver.truck} · ${fullName(driver)}`, enabled: true, purpose: 'DRIVER' as const, driverName: fullName(driver), truckNumber: driver.truck,
     mcId: NORTHWIND.id, mc: NORTHWIND.name, autoEnabled: true, confirmedAt: index === 5 ? null : midday(-30 + index), addedAt: midday(-40 + index), leftAt: null, version: 1, reports: REPORTS.filter(item => item.driverName === fullName(driver)).length, pinState: 'PINNED' as const,
     // Section 65: the first group came back yesterday and continues the earlier one with its name.
-    ...(index === 0 ? { continuedAt: midday(-1), earlierLeftAt: midday(-2) } : index === 1 ? { looksLikeLeftAt: midday(-3) } : {}) })),
+    ...(index === 0 ? { continuedAt: midday(-1), earlierLeftAt: midday(-2) } : index === 1 ? { looksLikeLeftAt: midday(-3) } : {}),
+    // Section 66: the language learned from each driver (one not known yet).
+    language: (['ru', 'ky', 'en', 'ru', null, 'ru'] as const)[index], languageAt: index === 4 ? null : midday(-7 + index) })),
     ...LEFT_GROUPS()] });
 /** Section 65: groups the bot left, folded at the end of Groups and keywords. Fictional. */
 const LEFT_GROUPS = (): ClaimGroups['chats'] => [
@@ -145,7 +165,8 @@ export const insuranceCounts = () => ({ claims: CLAIMS.map(row).filter(item => i
 export const importOptions = () => ({ mcs: MCS.map(mc => ({ id: mc.id, name: mc.name, archived: false })) });
 
 /** Admin › Settings › Claude (section 61): on, with this month's use. */
-export const claudeSettings = (): ClaudeSettings => ({ on: true, askOnlyClaims: true, monthlyLimit: 2000, version: 3, used: 143, fellBack: 2, connected: true, model: 'Claude Opus 5.5', costPerMessage: 0.005 });
+export const claudeSettings = (): ClaudeSettings => ({ on: true, askOnlyClaims: true, monthlyLimit: 2000, version: 3, used: 143, fellBack: 2, connected: true, model: 'Claude Opus 5.5', costPerMessage: 0.005,
+  translate: { on: true, limit: 3000, version: 1, translated: 1286, drafted: 4, costPerTranslation: 0.002, costPerDraft: 0.01 } });
 /** POST claim-reports/keywords/try: the keywords as the API reads them (* finds every ending), and a made-up answer from Claude. */
 export function tryKeywords(body: Record<string, unknown>): TryAnswer {
   const text = typeof body.text === 'string' ? body.text : '', keywords = Array.isArray(body.keywords) ? body.keywords.filter((word): word is string => typeof word === 'string') : [];

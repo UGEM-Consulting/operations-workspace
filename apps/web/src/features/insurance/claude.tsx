@@ -16,7 +16,7 @@ import { useToast } from '@/components/ui/toast';
 import { PageCrumb } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
-import { readable, withFallback, type ClaudeResults, type ClaudeSettings, type ClaudeState, type TryAnswer } from './types';
+import { readable, withFallback, type ClaudeResults, type ClaudeSettings, type ClaudeState, type TranslateSettings, type TryAnswer } from './types';
 import { ClaudeHelpingCards } from './claude-results';
 
 const KIND_WORDS: Record<string, string> = withFallback({ CARGO: 'Cargo', AUTO_LIABILITY: 'Accident', OWN_EQUIPMENT: 'Our truck' } as Record<string, string>, readable);
@@ -115,7 +115,17 @@ export function SuggestedWordsDialog({ onAdd, onClose }: { onAdd: (words: string
 export const keywordLines = (area: RefObject<HTMLTextAreaElement | null>) => (area.current?.value ?? '').split('\n').map(line => line.trim()).filter(Boolean);
 
 /** What Claude read (ClaudeReadScreen): exactly the masked text sent, and the answer. */
-export function WhatClaudeReadDialog({ report, onClose }: { report: { aiSentText?: string | null; aiVerdict?: string | null; aiKind?: string | null; aiSure?: string | null; aiSummary?: string | null; aiLanguage?: string | null; aiAt?: string | null; aiAskedAt?: string | null; aiFallback?: string | null; groupLine: string }; onClose: () => void }) {
+export function WhatClaudeReadDialog({ report, onClose }: { report: { aiSentText?: string | null; aiVerdict?: string | null; aiKind?: string | null; aiSure?: string | null; aiSummary?: string | null; aiLanguage?: string | null; aiAt?: string | null; aiAskedAt?: string | null; aiFallback?: string | null; groupLine: string;
+  /** Section 66: what was sent to be translated into English, message by message. */
+  translated?: string[] }; onClose: () => void }) {
+  const translated = report.translated ?? [];
+  if (!report.aiSentText) return <Dialog open onClose={onClose} title="What Claude read" description={report.groupLine} closeLabel="Close" protectChanges={false}>
+    <div className="space-y-4">
+      <p className="text-sm">Sent to be translated into English:</p>
+      {translated.map((text, at) => <pre key={at} className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-[13px] leading-6">{text}</pre>)}
+      <p className="text-[13px] text-muted-foreground">This is exactly what was sent: each message’s text with numbers masked. Nothing else about the messages, the group or the driver went to Anthropic.</p>
+    </div>
+  </Dialog>;
   const rows: [string, ReactNode][] = [
     ['Answer', report.aiVerdict ? claudeWords(report.aiVerdict, report.aiKind, report.aiSure).replace(/^./, letter => letter.toUpperCase()) : report.aiFallback ? 'None: keywords decided' : 'Not answered yet'],
     ...(report.aiSummary ? [['In English', report.aiSummary] as [string, ReactNode]] : []),
@@ -127,6 +137,8 @@ export function WhatClaudeReadDialog({ report, onClose }: { report: { aiSentText
     <div className="space-y-4">
       <pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-[13px] leading-6">{report.aiSentText}</pre>
       <dl className="divide-y divide-border text-sm">{rows.map(([term, value]) => <div key={term} className="grid grid-cols-[8rem_1fr] gap-3 py-2"><dt className="text-muted-foreground">{term}</dt><dd>{value}</dd></div>)}</dl>
+      {!!translated.length && <><p className="text-sm">Also sent to be translated into English:</p>
+        {translated.map((text, at) => <pre key={at} className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-[13px] leading-6">{text}</pre>)}</>}
       <p className="text-[13px] text-muted-foreground">This is exactly what was sent: the message’s text with numbers masked. Nothing else about the message, the group or the driver went to Anthropic.</p>
     </div>
   </Dialog>;
@@ -171,6 +183,40 @@ export function ClaudeSettingsView({ settings, keywords, keywordsOn = true, help
           <Button type="submit" disabled={pending || !changed}>{pending ? 'Saving…' : 'Save'}</Button>
         </form></CardBody></Card>
       {keywords && <TryMessageCard keywords={() => keywords} claude={settings.on} keywordsOn={() => keywordsOn} />}
+      {settings.translate && <TranslateCard settings={settings} translate={settings.translate} />}
     </div>
   </div>;
+}
+const dollars = (value: number) => value.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/**
+ * Section 66 (ClaudeTranslationLimitScreen): English for drivers' report messages on From Telegram, and Draft with Claude on Groups and
+ * keywords, under one switch and their own monthly limit, so they never use up the keyword checks. Only administrators change it.
+ */
+function TranslateCard({ settings, translate }: { settings: ClaudeSettings; translate: TranslateSettings }) {
+  const router = useRouter(), toast = useToast();
+  const [on, setOn] = useState(translate.on), [limit, setLimit] = useState(String(translate.limit)), [pending, setPending] = useState(false), [error, setError] = useState('');
+  const limitNumber = Number(limit), limitValid = /^\d+$/.test(limit.trim()) && limitNumber <= 100_000;
+  const changed = on !== translate.on || limitNumber !== translate.limit, used = translate.translated + translate.drafted;
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (pending) return;
+    if (!limitValid) { setError('Write a whole number from 0 to 100,000.'); return; }
+    setPending(true); setError('');
+    // Saved apart, with their own version, so the keyword card's save never goes stale because of this one.
+    try { await mutate('claude-settings/translate', 'PATCH', { version: translate.version, on, limit: limitNumber });
+      toast({ title: 'Translation settings saved' }); router.refresh(); }
+    catch (failure) { setError(errorMessage(failure, 'Unable to save the settings.')); }
+    finally { setPending(false); }
+  }
+  const cost = translate.translated * translate.costPerTranslation + translate.drafted * translate.costPerDraft;
+  return <Card><CardHeader title="Translations and drafts" description="Their own monthly limit, apart from keyword checks." />
+    <CardBody><form onSubmit={save} className="space-y-5">
+      <Switch id="claude-translate" label="Translations and drafts" checked={on} disabled={!settings.connected && !on} onCheckedChange={setOn} />
+      <p className="text-[13px] text-muted-foreground">English for drivers’ report messages that aren’t in English, on From Telegram (masked first, as for keywords), and Draft with Claude for the claims manager’s Russian and Kyrgyz words on Groups and keywords. Claude never writes anything in a group.</p>
+      <Input label="Translations and drafts a month" type="number" inputMode="numeric" min={0} max={100000} step={1} required value={limit} onChange={event => setLimit(event.target.value)}
+        hint={`After that, From Telegram says a message isn’t translated, and Draft with Claude waits, until the 1st. About $${translate.costPerTranslation} a translation and $${translate.costPerDraft} a draft.`} />
+      <p className="text-[13px] text-muted-foreground">This month: {translate.translated.toLocaleString('en-US')} {translate.translated === 1 ? 'translation' : 'translations'} and {translate.drafted.toLocaleString('en-US')} {translate.drafted === 1 ? 'draft' : 'drafts'} ({used.toLocaleString('en-US')} of {translate.limit.toLocaleString('en-US')}) · about {dollars(cost)}</p>
+      <Notice message={error} error /><PendingHint pending={pending} />
+      <Button type="submit" disabled={pending || !changed}>{pending ? 'Saving…' : 'Save'}</Button>
+    </form></CardBody></Card>;
 }

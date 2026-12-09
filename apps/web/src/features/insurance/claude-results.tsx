@@ -41,6 +41,8 @@ export function ClaudeHelpingCards({ results, periods }: { results: ClaudeResult
           <StatTile label="No question in the group" value={results.notAsked.toLocaleString('en-US')} detail="Claude said not a claim or unsure, and the group wasn’t asked, for any reason (that setting, the 10-minute gap, questions or the group off, or already settled)" />
           <StatTile label="Cost" value={cost} detail={count(results.asked, 'message read', 'messages read')} />
         </div>
+        {/* Section 70: closed by Claude itself (not in the table, since no person decided them), and how many were reopened. */}
+        {results.closedByClaude !== undefined && <p className="text-[13px] text-muted-foreground">Claude closed {count(results.closedByClaude, 'possible claim', 'possible claims')} itself as clearly not claims; {count(results.reopened ?? 0, 'was', 'were')} reopened by the claims manager. Neither is in the table below.</p>}
         <div className="overflow-x-auto rounded-md border border-border">
           <table className="w-full min-w-[34rem] border-collapse text-sm">
             <caption className="sr-only">What Claude said and what each possible claim turned out to be</caption>

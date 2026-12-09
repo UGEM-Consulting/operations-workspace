@@ -1,8 +1,10 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
-import { askKeyword, kindCode, readSettings, reportNumber, videoOf, type BotWork, type ClaimSettings, type ReportKind } from './claim-intake';
-import { CLAUDE_LOST_MINUTES, ClaudeClient, claudeState, countClaude, type ClaudeVerdict } from './claude';
+import { askKeyword, CLAUDE_MESSAGE_LINE, kindCode, readSettings, reportNumber, videoOf, type BotWork, type ClaimSettings, type ReportKind } from './claim-intake';
+import { CLAUDE_LOST_MINUTES, ClaudeClient, claudeState, countClaude, reserveTranslate, TRANSLATE_LOST_MINUTES, translateState, type ClaudeVerdict } from './claude';
+import { maskText } from './keywords';
+import { button, heldWords, reportOr, say, sayEach, savedWhat, textLanguage, writeIn, type Lang, type ReportLang } from './language';
 import { escapeHtml, TelegramClient, TelegramError, type CallbackButton, type OutMessage } from './telegram.client';
 
 /**
@@ -26,41 +28,81 @@ export const KIND_WORDS: Record<ReportKind, { button: string; title: string }> =
 export interface ReportState {
  id: string; number: number; how: string; status: string; kind: ReportKind | null; kindClosedAt: Date | null; firstStepsShown: boolean; receivedAt: Date | null;
  claimNumber: number | null; photos: number; pdfs: number; videos?: number; tooLarge?: number; tooMany?: number;
+ /** Section 66: the language the report was written in, which it keeps (null: before section 66, English). */
+ language?: ReportLang | null;
 }
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
-export function filesLine(photos: number, pdfs: number, videos = 0, tooLarge = 0, tooMany = 0) {
+/** File counts in each language; English with Russian counts in English. */
+const FILE_WORDS: Record<'ru' | 'ky', { photo: string; video: string; pdf: string; large: string; more: string }> = {
+ ru: { photo: 'фото', video: 'видео', pdf: 'PDF', large: 'слишком больших', more: 'ещё не сохранено' },
+ ky: { photo: 'сүрөт', video: 'видео', pdf: 'PDF', large: 'өтө чоң', more: 'дагы сакталган жок' },
+};
+export function filesLine(photos: number, pdfs: number, videos = 0, tooLarge = 0, tooMany = 0, lang: ReportLang = 'en') {
+ if (lang === 'ru' || lang === 'ky') {
+  const w = FILE_WORDS[lang];
+  return [photos ? `${photos} ${w.photo}` : null, videos ? `${videos} ${w.video}` : null, pdfs ? `${pdfs} ${w.pdf}` : null,
+   tooLarge ? `${tooLarge} ${w.large}` : null, tooMany ? `${tooMany} ${w.more}` : null].filter(Boolean).join(' · ');
+ }
  const parts = [photos ? plural(photos, 'photo') : null, videos ? plural(videos, 'video') : null, pdfs ? plural(pdfs, 'PDF') : null].filter(Boolean);
  // With videos (section 54) the counts are a list, and videos not kept are counted too: too large, or past the 5 a report keeps.
  if (!videos && !tooLarge && !tooMany) return parts.join(' and ');
  return [...parts, tooLarge ? `${tooLarge} too large` : null, tooMany ? `${tooMany} more not kept` : null].filter(Boolean).join(' · ');
 }
-/** The last line of the report's message: where the report is, never what it is about (section 53 screen 5). */
-export function statusLine(report: ReportState) {
- if (report.status === 'CLAIMED' && report.claimNumber) return `📁 Claim ${claimNumber(report.claimNumber)} opened`;
- if (report.status === 'ADDED' && report.claimNumber) return `📁 Added to claim ${claimNumber(report.claimNumber)}`;
- if (report.status === 'NOT_A_CLAIM') return '☑️ Looked at: not a claim';
- const files = filesLine(report.photos, report.pdfs, report.videos, report.tooLarge, report.tooMany);
- return `${report.receivedAt ? '✅ Received by the claims team' : '⏳ Waiting for the claims team'}${files ? ` · ${files}` : ''}`;
+/** The last line of the report's message: where the report is, never what it is about (section 53 screen 5), in the report's language. */
+export function statusLine(report: ReportState, lang: ReportLang = report.language ?? 'en') {
+ if (report.status === 'CLAIMED' && report.claimNumber) return button(lang, 'claimOpened', { c: claimNumber(report.claimNumber) });
+ if (report.status === 'ADDED' && report.claimNumber) return button(lang, 'claimAdded', { c: claimNumber(report.claimNumber) });
+ if (report.status === 'NOT_A_CLAIM') return button(lang, 'notAClaim');
+ const files = filesLine(report.photos, report.pdfs, report.videos, report.tooLarge, report.tooMany, lang);
+ return `${button(lang, report.receivedAt ? 'received' : 'waiting')}${files ? ` · ${files}` : ''}`;
 }
-const kindKeyboard = (reportId: string): CallbackButton[][] => {
- const button = (kind: ReportKind) => ({ text: KIND_WORDS[kind].button, callback_data: `k:${reportId}:${kindCode(kind)}` });
- return [[button('CARGO'), button('AUTO_LIABILITY')], [button('OWN_EQUIPMENT'), button('OTHER')]];
+const kindKeyboard = (reportId: string, lang: ReportLang): CallbackButton[][] => {
+ const key = (kind: ReportKind) => ({ text: button(lang, kind), callback_data: `k:${reportId}:${kindCode(kind)}` });
+ return [[key('CARGO'), key('AUTO_LIABILITY')], [key('OWN_EQUIPMENT'), key('OTHER')]];
 };
-/** The report's own message, as it should read now. With the helper's switches off it is section 50's reply, word for word. */
-export function reportMessage(report: ReportState, settings: Pick<ClaimSettings, 'askKind' | 'showStatus' | 'photoLists' | 'accidentSteps'>): OutMessage {
- const n = reportNumber(report.number);
+const KIND_EMOJI: Record<Exclude<ReportKind, 'OTHER'>, string> = { CARGO: '📦', AUTO_LIABILITY: '🚨', OWN_EQUIPMENT: '🔧' };
+const noEmoji = (text: string) => text.replace(/^\p{Extended_Pictographic}️?\s*/u, '');
+type Words = Pick<ClaimSettings, 'photoLists' | 'accidentSteps' | 'languageWords'>;
+/**
+ * The claims manager's words in one language: Russian and Kyrgyz from their own boxes. fallback: an empty box uses English (a
+ * report in one language); without it an empty box gives nothing (the Russian half of English with Russian, never English twice).
+ */
+function managerWords(settings: Words, lang: Lang, fallback: boolean) {
+ const own = lang === 'en' ? null : settings.languageWords?.[lang] ?? {};
+ const listOf = (kind: ReportKind) => {
+  const mine = (own ? own.photoLists?.[kind] ?? [] : settings.photoLists[kind] ?? []).map(line => line.trim()).filter(Boolean);
+  return mine.length || !own || !fallback ? mine : (settings.photoLists[kind] ?? []).map(line => line.trim()).filter(Boolean);
+ };
+ const steps = own ? own.accidentSteps?.trim() || (fallback ? settings.accidentSteps?.trim() ?? '' : '') : settings.accidentSteps?.trim() ?? '';
+ return { listOf, steps };
+}
+/** The pinned how-to for a group: in its language, English with Russian while it isn't known (English alone when the Russian box is empty). */
+export function pinTextFor(settings: Pick<ClaimSettings, 'pinText' | 'languageWords'>, learned: Lang | null | undefined): string {
+ const lang = writeIn(learned), english = settings.pinText.trim();
+ if (lang === 'en') return english;
+ if (lang === 'en+ru') { const russian = settings.languageWords?.ru?.pinText?.trim(); return russian ? `${english}\n\n${russian}` : english; }
+ return settings.languageWords?.[lang]?.pinText?.trim() || english;
+}
+/** The report's own message, as it should read now, in the report's language. With the helper's switches off it is section 50's reply, word for word. */
+export function reportMessage(report: ReportState, settings: Pick<ClaimSettings, 'askKind' | 'showStatus' | 'photoLists' | 'accidentSteps'> & Partial<Pick<ClaimSettings, 'languageWords'>>): OutMessage {
+ const n = reportNumber(report.number), lang: ReportLang = report.language ?? 'en', langs: Lang[] = lang === 'en+ru' ? ['en', 'ru'] : [lang];
  if (!settings.askKind && !settings.showStatus) return { text: report.how === 'HASHTAG' ? `Saved for the claims team as report ${n}.`
   : `Saved for the claims team as report ${n}. To add more, reply /claim ${n} to a message, or start one with #${n}.` };
- const foot = settings.showStatus ? `\n\n${escapeHtml(statusLine(report))}` : '';
+ const foot = settings.showStatus ? `\n\n${escapeHtml(statusLine(report, lang))}` : '';
  // Still asking what happened: one tap, nothing to type.
- if (settings.askKind && !report.kind && !report.kindClosedAt && report.status === 'WAITING') return { html: true, text: `<b>Saved as ${n}.</b> What happened?`, keyboard: kindKeyboard(report.id) };
- if (!report.kind || report.kind === 'OTHER') return { html: true, text: `<b>${n} saved.</b>\nReply to this message to add photos or details.${foot}` };
- const list = (settings.photoLists[report.kind] ?? []).map(line => line.trim()).filter(Boolean);
- const steps = report.kind === 'AUTO_LIABILITY' && report.firstStepsShown ? settings.accidentSteps?.trim() : '';
- const intro = report.kind === 'CARGO' ? 'Photos that help a cargo claim:' : steps ? 'When it’s safe, photos that help:' : 'Photos that help:';
- const body = [`<b>${escapeHtml(KIND_WORDS[report.kind].title.replace('{n}', n))}</b>`, steps ? escapeHtml(steps) : null,
-  list.length ? `${intro}\n${list.map(line => `• ${escapeHtml(line)}`).join('\n')}` : null,
-  list.length ? 'Reply to this message to add them.' : 'Reply to this message to add photos or details.'].filter(Boolean).join('\n\n');
+ if (settings.askKind && !report.kind && !report.kindClosedAt && report.status === 'WAITING')
+  return { html: true, text: savedWhat(lang, n).map(part => `<b>${escapeHtml(part.bold)}</b> ${escapeHtml(part.rest)}`).join('\n'), keyboard: kindKeyboard(report.id, lang) };
+ if (!report.kind || report.kind === 'OTHER') return { html: true, text: `${langs.map(l => `<b>${escapeHtml(say(l, 'saved', { n }))}</b>\n${escapeHtml(say(l, 'replyToAdd'))}`).join('\n\n')}${foot}` };
+ const kind = report.kind;
+ const words: Words = { photoLists: settings.photoLists, accidentSteps: settings.accidentSteps, languageWords: settings.languageWords ?? {} };
+ const body = langs.map(l => {
+  const mine = managerWords(words, l, lang !== 'en+ru'), list = mine.listOf(kind);
+  const steps = kind === 'AUTO_LIABILITY' && report.firstStepsShown ? mine.steps : '';
+  const intro = say(l, kind === 'CARGO' ? 'photosHelpCargo' : steps ? 'photosWhenSafe' : 'photosHelp');
+  return [`<b>${escapeHtml(`${KIND_EMOJI[kind]} ${n} · ${noEmoji(say(l, kind))}`)}</b>`, steps ? escapeHtml(steps) : null,
+   list.length ? `${escapeHtml(intro)}\n${list.map(line => `• ${escapeHtml(line)}`).join('\n')}` : null,
+   escapeHtml(say(l, list.length ? 'replyToAddThem' : 'replyToAdd'))].filter(Boolean).join('\n\n');
+ }).join('\n\n');
  return { html: true, text: `${body}${foot}` };
 }
 
@@ -70,7 +112,7 @@ const EASTERN_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_Yo
 /** When an open report started, for its Add to button: the time today (US Eastern), else the day. */
 export const startedLabel = (at: Date, now = new Date()) => EASTERN_DAY.format(at) === EASTERN_DAY.format(now) ? `${SHORT_TIME.format(at)} ET` : SHORT_DAY.format(at);
 
-interface QuestionRow { id: string; kind: 'KEYWORD' | 'FOLLOW_UP'; answer: string | null; botMessageId: string | null; replyTo: string; threadId: string | null; held: { photo?: unknown[]; document?: { mime_type?: string }; video?: unknown; video_note?: unknown }[] | null;
+interface QuestionRow { id: string; kind: 'KEYWORD' | 'FOLLOW_UP'; language: ReportLang | null; answer: string | null; botMessageId: string | null; replyTo: string; threadId: string | null; held: { photo?: unknown[]; document?: { mime_type?: string }; video?: unknown; video_note?: unknown }[] | null;
  choices: string[]; reportId: string | null; addedTo: string | null; chatId: string }
 
 @Injectable()
@@ -82,6 +124,84 @@ export class ClaimBot {
  /** Claude calls under way in this instance, waited for at shutdown. */
  private readonly judging = new Set<Promise<void>>();
  claudeIdle() { return Promise.all([...this.judging]).then(() => undefined); }
+ /** Section 66: translations under way, waited for at shutdown up to their own (longer) timeout. */
+ translateIdle() { return Promise.all([...this.translating]).then(() => undefined); }
+ /** Section 66: translations under way in this instance (one batch at a time), waited for at shutdown. */
+ private readonly translating = new Set<Promise<void>>();
+ /** English for report messages in Russian or Kyrgyz, while the administrator has translations on; after each read (expire). */
+ private stopping = false;
+ /** At shutdown: the batch under way starts no new translation. */
+ stopTranslating() { this.stopping = true; }
+ translateDue() {
+  // Runs without the Claude key too, so messages waiting say so (Waiting for Claude) instead of nothing.
+  if (this.translating.size || this.stopping) return;
+  const job: Promise<void> = this.translateBatch().catch(error => this.failed(error)).finally(() => { this.translating.delete(job); });
+  this.translating.add(job);
+ }
+ private async translateBatch() {
+  const state = await translateState(this.db);
+  // Turned off: messages waiting for a translation no longer say the limit was reached (they say nothing, as with translations off).
+  // Every query here reads only untried messages of the last few days (IDX_claim_report_messages_untranslated), however many pile up.
+  if (!state.on) { await this.db.query(`UPDATE claim_report_messages SET "englishFallback" = NULL WHERE "englishAskedAt" IS NULL AND text IS NOT NULL
+   AND "createdAt" > now() - interval '2 days' AND "englishFallback" IN ('LIMIT','NO_CLAUDE')`); return; }
+  // Messages that came in after translations were turned on and waited a day untried (a busy day, the API down, the limit reached) say
+  // so, instead of nothing. Ones from before, or from while translations were off, say nothing.
+  const aged: { id: string; text: string }[] = state.since ? await this.db.query(`SELECT m.id, m.text FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId"
+   WHERE m.text IS NOT NULL AND m."englishAskedAt" IS NULL AND NOT r.possible AND r.status IN ('WAITING','CLAIMED','ADDED') AND m."createdAt" <= now() - interval '1 day' AND m."createdAt" > now() - interval '3 days'
+   AND m."createdAt" >= $1 LIMIT 100`, [state.since]) : [];
+  for (const row of aged) {
+   const lang = textLanguage(row.text);
+   await this.db.query(`UPDATE claim_report_messages SET "englishAskedAt" = now(), "englishFallback" = $2 WHERE id = $1 AND "englishAskedAt" IS NULL`, [row.id, lang === 'ru' || lang === 'ky' ? 'TOO_OLD' : 'ENGLISH']);
+  }
+  // Messages kept in a report in the last day, ones not yet refused for the limit first; possible claims have Claude's summary instead.
+  const rows: { id: string; text: string; aiSentText: string | null }[] = await this.db.query(`SELECT m.id, m.text, r."aiSentText" FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId"
+   WHERE m.text IS NOT NULL AND m."englishAskedAt" IS NULL AND NOT r.possible AND m."createdAt" > now() - interval '1 day'
+   -- Only reports still open or taken into a claim: ones marked not a claim don't use up the limit.
+   AND r.status IN ('WAITING','CLAIMED','ADDED')
+   -- Only messages kept since translations were turned on: ones from while they were off are never sent to Anthropic.
+   AND ($1::timestamptz IS NULL OR m."createdAt" >= $1)
+   ORDER BY m."englishFallback" IS NOT DISTINCT FROM 'LIMIT', m."createdAt" LIMIT 10`, [state.since]);
+  for (const row of rows) {
+   if (this.stopping) return;
+   const lang = textLanguage(row.text), masked = maskText(row.text).slice(0, 4000);
+   // English (Russian typed in Latin letters too) isn't sent; text Claude already read as a possible claim keeps its summary.
+   // The message part of what Claude read as a possible claim (after "Message:", which nothing before it can hold); one cut to fit is a start of this one.
+   const read = row.aiSentText ? (row.aiSentText.includes(CLAUDE_MESSAGE_LINE) ? row.aiSentText.slice(row.aiSentText.indexOf(CLAUDE_MESSAGE_LINE) + CLAUDE_MESSAGE_LINE.length) : row.aiSentText) : '';
+   const skip = lang !== 'ru' && lang !== 'ky' ? 'ENGLISH' : read && (masked === read || masked.startsWith(read)) ? 'SUMMARY' : null;
+   if (skip) { await this.db.query(`UPDATE claim_report_messages SET "englishAskedAt" = now(), "englishFallback" = $2 WHERE id = $1 AND "englishAskedAt" IS NULL`, [row.id, skip]); continue; }
+   // The text is recorded as sent only once the limit allows it and Claude is connected, so What Claude read never lists one it didn't get.
+   // One refused for the limit or with Claude disconnected stays unclaimed, only marked, so a later batch (a raised limit, a new month,
+   // Claude back) tries again while it's within the day.
+   const go = await this.db.transaction(async em => {
+    const [free] = await em.query(`SELECT id FROM claim_report_messages WHERE id = $1 AND "englishAskedAt" IS NULL FOR UPDATE SKIP LOCKED`, [row.id]);
+    if (!free) return false;
+    if (!this.claude?.connected) { await em.query(`UPDATE claim_report_messages SET "englishFallback" = 'NO_CLAUDE' WHERE id = $1`, [row.id]); return false; }
+    // The limit is reached: every message waiting now says so, newer ones too, and the batch stops (a later one tries again).
+    if (!(await reserveTranslate(em, state.limit, 'translated'))) {
+     const waiting: { id: string; text: string }[] = await em.query(`SELECT m.id, m.text FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId" WHERE NOT r.possible
+      AND m."englishAskedAt" IS NULL AND m.text IS NOT NULL AND m."createdAt" > now() - interval '1 day' AND ($1::timestamptz IS NULL OR m."createdAt" >= $1) AND m."englishFallback" IS NULL
+      AND r.status IN ('WAITING','CLAIMED','ADDED') LIMIT 200`, [state.since]);
+     for (const other of waiting) {
+      const otherLang = textLanguage(other.text);
+      // Only Russian and Kyrgyz ones wait for a translation; English ones are simply not sent.
+      if (otherLang === 'ru' || otherLang === 'ky') await em.query(`UPDATE claim_report_messages SET "englishFallback" = 'LIMIT' WHERE id = $1`, [other.id]);
+      else await em.query(`UPDATE claim_report_messages SET "englishAskedAt" = now(), "englishFallback" = 'ENGLISH' WHERE id = $1`, [other.id]);
+     }
+     return 'LIMIT';
+    }
+    await em.query(`UPDATE claim_report_messages SET "englishAskedAt" = now(), "englishSent" = $2, "englishFallback" = NULL WHERE id = $1`, [row.id, masked]);
+    return true;
+   });
+   if (go === 'LIMIT') return;
+   if (!go || !this.claude) continue;
+   const answer = await this.claude.translate(masked);
+   // Only while it still waits: an answer arriving after the message was given up as LOST changes nothing.
+   await this.db.query(`UPDATE claim_report_messages SET english = $2, "englishFallback" = $3, "englishAt" = now() WHERE id = $1 AND english IS NULL AND "englishFallback" IS NULL`,
+    [row.id, 'text' in answer ? answer.text : null, 'fallback' in answer ? answer.fallback : null]);
+  }
+ }
+ /** Section 66: Claude's draft of the claims manager's English words in Russian or Kyrgyz (the caller reserved it). */
+ draft(english: string, language: 'ru' | 'ky') { return this.claude ? this.claude.draft(english, language) : Promise.resolve({ fallback: 'ERROR' as const }); }
  /** Asks Claude about a possible claim without holding up the group's other work (up to CLAUDE_TIMEOUT_MS). */
  private judge(reportId: string) {
   const job: Promise<void> = this.judgeReport(reportId).catch(error => this.failed(error)).finally(() => { this.judging.delete(job); });
@@ -97,18 +217,25 @@ export class ClaimBot {
    : await updatedRows(this.db, `UPDATE claim_reports SET "aiVerdict" = $2, "aiKind" = $3, "aiSure" = $4, "aiSummary" = $5, "aiLanguage" = $6, "aiAt" = now()
      WHERE id = $1 AND "aiAt" IS NULL AND "aiFallback" IS NULL RETURNING id`, [reportId, answer.verdict, answer.kind, answer.sure, answer.summary, answer.language]);
   if (saved.length && 'fallback' in answer) await countClaude(this.db, 'failed', row.aiAskedAt);
-  if (saved.length) await this.afterClaude(reportId, 'fallback' in answer ? null : answer.verdict);
+  if (saved.length) await this.afterClaude(reportId, 'fallback' in answer ? null : answer.verdict, 'fallback' in answer ? null : answer.sure);
  }
  /**
   * After Claude's answer (or none: the keywords decide, as before Claude), the keyword question goes to the group: only for a
   * claim when the administrator chose so, for any answer otherwise, and always when Claude couldn't answer.
   */
- private async afterClaude(reportId: string, verdict: ClaudeVerdict | null) {
+ private async afterClaude(reportId: string, verdict: ClaudeVerdict | null, sure: string | null = null) {
   const questionId = await this.db.transaction(async em => {
    // The group's row is locked before the report, the order a Telegram check takes them in, so the two never deadlock.
    const [{ chatId } = { chatId: null }]: { chatId: string | null }[] = await em.query(`SELECT "chatId" FROM claim_reports WHERE id = $1`, [reportId]);
    if (!chatId) return null;
    await em.query(`SELECT 1 FROM claim_chats WHERE id = $1 FOR UPDATE`, [chatId]);
+   // Section 70: not a claim and highly sure closes it at once (Done, Not a claim (Claude)): no question, nobody recorded as deciding it.
+   // One the claims manager reopened is never closed again.
+   if (verdict === 'NOT' && sure === 'HIGH') {
+    const closed = await updatedRows(em, `UPDATE claim_reports SET status = 'NOT_A_CLAIM', reason = 'Claude: clearly not a claim.', "decidedAt" = now(), "aiClosedAt" = now(), version = version + 1
+     WHERE id = $1 AND status = 'WAITING' AND possible AND "aiReopenedAt" IS NULL RETURNING id`, [reportId]);
+    if (closed.length) return null;
+   }
    const [report]: { chatId: string; replyTo: string | null; threadId: string | null; mediaGroupId: string | null }[] = await em.query(`SELECT r."chatId", r."botReplyTo" AS "replyTo", r."botThreadId" AS "threadId",
     (SELECT m."mediaGroupId" FROM claim_report_messages m WHERE m."reportId" = r.id ORDER BY m."sentAt" LIMIT 1) AS "mediaGroupId"
     FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" WHERE r.id = $1 AND r.status = 'WAITING' AND r.possible AND g.enabled AND g."leftAt" IS NULL FOR UPDATE OF r`, [reportId]);
@@ -140,6 +267,7 @@ export class ClaimBot {
     }
     else if (item.kind === 'question') await this.showQuestion(item.questionId);
     else if (item.kind === 'claude') this.judge(item.reportId);
+    else if (item.kind === 'pinWords') this.rewordPins(item.chatId);
     else await this.pinChat(item.chatId, item.again === true);
    } catch (error) { this.failed(error); }
   }
@@ -172,7 +300,7 @@ export class ClaimBot {
  /** Sends the report's message (replying to the message that started it), or changes the one it has. */
  async showReport(reportId: string, options: { threadId?: number; replyTo?: number; editOnly?: boolean } = {}) {
   const [report]: (ReportState & { botMessageId: string | null; botThreadId: string | null; chat: string })[] = await this.db.query(`SELECT r.id, r.number, r.how, r.status, r.kind, r."kindClosedAt", r."firstStepsShown",
-   r."receivedAt", c.number AS "claimNumber", r."botMessageId", r."botThreadId", g."chatId" AS chat,
+   r."receivedAt", r.language, c.number AS "claimNumber", r."botMessageId", r."botThreadId", g."chatId" AS chat,
    (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."contentType" = 'image/jpeg') AS photos,
    (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."contentType" LIKE 'video/%' AND p."notKept" IS NULL) AS videos,
    (SELECT count(*)::int FROM claim_report_photos p WHERE p."reportId" = r.id AND p."notKept" = 'TOO_LARGE') AS "tooLarge",
@@ -203,7 +331,7 @@ export class ClaimBot {
 
  /** Sends a question, or changes it once it was answered or its photos were counted again. */
  async showQuestion(questionId: string) {
-  const [question]: QuestionRow[] = await this.db.query(`SELECT q.id, q.kind, q.answer, q."botMessageId", q."replyTo", q."threadId", q.held, q.choices, q."reportId", q."addedTo", g."chatId" AS "chatId"
+  const [question]: QuestionRow[] = await this.db.query(`SELECT q.id, q.kind, q.language, q.answer, q."botMessageId", q."replyTo", q."threadId", q.held, q.choices, q."reportId", q."addedTo", g."chatId" AS "chatId"
    FROM claim_questions q JOIN claim_chats g ON g.id = q."chatId" WHERE q.id = $1`, [questionId]);
   if (!question) return;
   const existing = Number(question.botMessageId ?? 0);
@@ -212,7 +340,7 @@ export class ClaimBot {
    // Its message became the report's own (a tap, or /claim replied to the keyword message): showReport keeps it. One that was still
    // being sent then is a message of its own: it says where the report is, with no buttons left.
    const [report]: { number: number; botMessageId: string | null }[] = existing > 0 ? await this.db.query(`SELECT number, "botMessageId" FROM claim_reports WHERE id = $1`, [question.reportId]) : [];
-   if (report && Number(report.botMessageId) !== existing) await this.edit(question.chatId, existing, { text: `Saved for the claims team as report ${reportNumber(report.number)}.` });
+   if (report && Number(report.botMessageId) !== existing) await this.edit(question.chatId, existing, { text: say(question.language ?? 'en', 'savedAsReport', { n: reportNumber(report.number) }) });
    return;
   }
   if (question.kind === 'FOLLOW_UP' && question.answer && question.answer !== 'ADD') { if (existing > 0) await this.telegram.deleteMessage(question.chatId, String(existing)).catch(() => undefined); return; }
@@ -230,23 +358,25 @@ export class ClaimBot {
  }
  private async questionMessage(question: QuestionRow): Promise<OutMessage> {
   const numberOf = async (id: string | null) => id ? ((await this.db.query(`SELECT number FROM claim_reports WHERE id = $1`, [id]))[0]?.number as number | undefined) : undefined;
+  // Section 66: in the language the question was written in (that of its report; English before section 66).
+  const lang: ReportLang = question.language ?? 'en', langs: Lang[] = lang === 'en+ru' ? ['en', 'ru'] : [lang];
   if (question.kind === 'FOLLOW_UP') {
-   const target = await numberOf(question.addedTo ?? question.reportId), n = target ? reportNumber(target) : 'the report';
-   if (question.answer === 'ADD') return { text: `Added to ${n}.` };
+   const target = await numberOf(question.addedTo ?? question.reportId), n = reportOr(target ? reportNumber(target) : null);
+   if (question.answer === 'ADD') return { text: sayEach(lang, 'addedTo', n) };
    const held = question.held ?? [], videos = held.filter(item => videoOf(item as Parameters<typeof videoOf>[0])).length;
    const photos = held.filter(item => item.photo?.length).length, pdfs = held.length - photos - videos;
-   const what = held.length === 1 ? `this ${photos ? 'photo' : videos ? 'video' : 'PDF'}` : `these ${pdfs || (photos && videos) ? plural(held.length, 'file') : videos ? plural(videos, 'video') : plural(photos, 'photo')}`;
-   return { text: `Add ${what} to ${n}?`, keyboard: [[{ text: `Add to ${n}`, callback_data: `q:${question.id}:a0` }, { text: 'No', callback_data: `q:${question.id}:x` }]] };
+   const text = langs.map(l => say(l, 'addThese', { what: heldWords(l, { photos, videos, pdfs }), n: n(l).n })).join('\n');
+   return { text: text.charAt(0).toUpperCase() + text.slice(1), keyboard: [[{ text: sayEach(lang, 'addTo', n, ' · '), callback_data: `q:${question.id}:a0` }, { text: button(lang, 'no'), callback_data: `q:${question.id}:x` }]] };
   }
-  if (question.answer === 'ADD') { const target = await numberOf(question.addedTo); return { text: `Added to ${target ? reportNumber(target) : 'the report'}.` }; }
-  if (question.answer === 'NOT_A_CLAIM') return { text: 'OK, not a claim.' };
-  if (question.answer === 'EXPIRED') return { text: 'No answer, so the claims team will look at it.' };
-  if (question.answer === 'HANDLED') return { text: 'The claims team already looked at this.' };
+  if (question.answer === 'ADD') { const target = await numberOf(question.addedTo); return { text: sayEach(lang, 'addedTo', reportOr(target ? reportNumber(target) : null)) }; }
+  if (question.answer === 'NOT_A_CLAIM') return { text: say(lang, 'okNotClaim') };
+  if (question.answer === 'EXPIRED') return { text: say(lang, 'noAnswer') };
+  if (question.answer === 'HANDLED') return { text: say(lang, 'handled') };
   // Open reports in this group that can still be added to, by number and when they started: never what they are about.
   const open: { id: string; number: number; createdAt: Date }[] = question.choices.length ? await this.db.query(`SELECT id, number, "createdAt" FROM claim_reports WHERE id = ANY($1) AND status = 'WAITING' AND NOT possible`, [question.choices]) : [];
   const adds = question.choices.flatMap((id, index) => { const report = open.find(row => row.id === id);
-   return report ? [[{ text: `Add to ${reportNumber(report.number)} · ${startedLabel(new Date(report.createdAt))}`, callback_data: `q:${question.id}:a${index}` }]] : []; });
-  return { text: 'Is this a claim?', keyboard: [[{ text: 'New claim', callback_data: `q:${question.id}:n` }, { text: 'Not a claim', callback_data: `q:${question.id}:x` }], ...adds] };
+   return report ? [[{ text: `${button(lang, 'addTo', { n: reportNumber(report.number) })} · ${startedLabel(new Date(report.createdAt))}`, callback_data: `q:${question.id}:a${index}` }]] : []; });
+  return { text: say(lang, 'isClaim'), keyboard: [[{ text: button(lang, 'newClaim'), callback_data: `q:${question.id}:n` }, { text: button(lang, 'notClaimButton'), callback_data: `q:${question.id}:x` }], ...adds] };
  }
  private async edit(chatId: string, messageId: number, message: OutMessage) {
   await this.telegram.edit(chatId, messageId, message).catch((error: unknown) => { if (!(error instanceof TelegramError && error.code === 'NOT_MODIFIED')) throw error; });
@@ -258,7 +388,8 @@ export class ClaimBot {
   * One someone deleted in the group is posted again, by Pin again or when anything is said there next.
   */
  async pinChat(chatId: string, again = false): Promise<'PINNED' | 'POSTED' | null> {
-  const [chat]: { chatId: string; enabled: boolean; leftAt: Date | null; pinMessageId: string | null; pinState: 'PINNED' | 'POSTED' | null }[] = await this.db.query(`SELECT "chatId", enabled, "leftAt", "pinMessageId", "pinState" FROM claim_chats WHERE id = $1`, [chatId]);
+  const [chat]: { chatId: string; enabled: boolean; leftAt: Date | null; pinMessageId: string | null; pinState: 'PINNED' | 'POSTED' | null; language: Lang | null; purpose: string | null }[] = await this.db.query(`SELECT "chatId", enabled, "leftAt", "pinMessageId", "pinState",
+   language, purpose FROM claim_chats WHERE id = $1`, [chatId]);
   if (!chat || !this.telegram.enabled) return null;
   const settings = await readSettings(this.db);
   let messageId = Math.max(0, Number(chat.pinMessageId ?? 0));
@@ -268,7 +399,7 @@ export class ClaimBot {
    if (!settings.pinText.trim()) return chat.pinState;
    const [reserved] = await updatedRows(this.db, `UPDATE claim_chats SET "pinMessageId" = ${RESERVED} WHERE id = $1 AND ${free('"pinMessageId"')} RETURNING id`, [chatId]);
    if (!reserved) return chat.pinState; // Being posted right now.
-   try { messageId = (await this.telegram.send(chat.chatId, { text: settings.pinText })).message_id ?? 0; }
+   try { messageId = (await this.telegram.send(chat.chatId, { text: this.pinWords(settings, chat) })).message_id ?? 0; }
    catch (error) { await this.db.query(`UPDATE claim_chats SET "pinMessageId" = NULL, "pinFailedAt" = now() WHERE id = $1 AND "pinMessageId" < 0`, [chatId]); throw error; }
    await this.db.query(`UPDATE claim_chats SET "pinMessageId" = $2, "pinState" = 'POSTED', "pinFailedAt" = NULL WHERE id = $1`, [chatId, messageId || null]);
    posted = true;
@@ -284,13 +415,24 @@ export class ClaimBot {
   if (!pinned && posted) await this.telegram.send(chat.chatId, { text: `To pin this for everyone, a group admin can make ${this.telegram.botUsername ? `@${this.telegram.botUsername}` : 'the bot'} an admin with Pin messages allowed, or pin it by hand.` }).catch(() => undefined);
   return pinned ? 'PINNED' : 'POSTED';
  }
- /** The pinned message's new words, in every group where the bot posted it. */
- rewordPins() {
-  if (!this.telegram.enabled) return;
+ /** The how-to's words for a group: a driver group's in its language (section 66), English elsewhere. */
+ private pinWords(settings: ClaimSettings, chat: { language: Lang | null; purpose: string | null }) {
+  return chat.purpose === 'DRIVER' ? pinTextFor(settings, chat.language) : settings.pinText.trim();
+ }
+ /**
+  * The pinned message's new words, in every group where the bot posted it. chatId: only that group, whose language changed. writes:
+  * only groups whose how-to is written in one of these (a Russian change reaches Russian groups and those still in English with
+  * Russian; a Kyrgyz one none until the bot's Kyrgyz is checked), so a change never sends Telegram an edit that changes nothing.
+  */
+ rewordPins(chatId?: string, writes?: ReportLang[]) {
+  if (!this.telegram.enabled || writes?.length === 0) return;
   void (async () => {
    const settings = await readSettings(this.db);
-   const chats: { chatId: string; pinMessageId: string }[] = await this.db.query(`SELECT "chatId", "pinMessageId" FROM claim_chats WHERE "pinMessageId" > 0 AND "leftAt" IS NULL`);
-   for (const chat of chats) await this.edit(chat.chatId, Number(chat.pinMessageId), { text: settings.pinText }).catch(async error => {
+   if (!settings.pinText.trim()) return;
+   const all: { chatId: string; pinMessageId: string; language: Lang | null; purpose: string | null }[] = await this.db.query(`SELECT "chatId", "pinMessageId", language, purpose FROM claim_chats
+    WHERE "pinMessageId" > 0 AND "leftAt" IS NULL AND ($1::uuid IS NULL OR id = $1)`, [chatId ?? null]);
+   const chats = writes ? all.filter(chat => writes.includes(chat.purpose === 'DRIVER' ? writeIn(chat.language) : 'en')) : all;
+   for (const chat of chats) await this.edit(chat.chatId, Number(chat.pinMessageId), { text: this.pinWords(settings, chat) }).catch(async error => {
     // Deleted in the group: forgotten, so it's posted again with the new words when anything is said there next.
     if (error instanceof TelegramError && error.code === 'NOT_FOUND') await this.db.query(`UPDATE claim_chats SET "pinMessageId" = NULL, "pinState" = NULL WHERE "chatId" = $1 AND "pinMessageId" = $2`, [chat.chatId, chat.pinMessageId]);
     else this.failed(error);
@@ -300,6 +442,8 @@ export class ClaimBot {
 
  /** Questions nobody answered in 24 hours close (held photos forgotten), and reports nobody said the kind of stop asking. */
  async expire() {
+  // Section 66: translations start first, so a failing cleanup below never holds them up (they run in the background).
+  this.translateDue();
   // Section 61: a Claude call cut off (the API stopped mid-call) is given up after CLAUDE_LOST_MINUTES; the keywords decide then.
   // Of any age (the API may have been down for days), so none stays "reading"; only one from the last day is asked about in the group.
   const lost = await updatedRows<{ id: string; recent: boolean; askedAt: Date }>(this.db, `UPDATE claim_reports SET "aiFallback" = 'LOST' WHERE "aiAskedAt" < now() - interval '${CLAUDE_LOST_MINUTES} minutes'
@@ -325,5 +469,9 @@ export class ClaimBot {
    FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" WHERE g.enabled AND g."leftAt" IS NULL AND r.status = 'WAITING' AND NOT r.possible
    AND r."botMessageId" IS NULL AND r."botSendFailedAt" > now() - interval '1 hour' AND r."botRetryAt" <= now() ORDER BY r."botRetryAt" LIMIT 10`);
   for (const row of unsent) await this.showReport(row.id, { replyTo: row.replyTo ? Number(row.replyTo) : undefined, threadId: row.threadId ? Number(row.threadId) : undefined }).catch(error => this.failed(error));
+  // Section 66: a translation sent to Claude that never got an answer (the API stopped mid-call, or saving the answer failed) is given
+  // up after TRANSLATE_LOST_MINUTES, so From Telegram never says Translating for good. Its use of the limit stays spent.
+  await this.db.query(`UPDATE claim_report_messages SET "englishFallback" = 'LOST' WHERE "englishSent" IS NOT NULL AND english IS NULL AND "englishFallback" IS NULL
+   AND "englishAskedAt" < now() - interval '${TRANSLATE_LOST_MINUTES} minutes' AND "englishAskedAt" > now() - interval '30 days'`).catch(error => this.failed(error));
  }
 }

@@ -5,14 +5,14 @@ import { Roles, STAFF } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
 import type { FileResult } from '../documents/documents.service';
 import { CLAIMS_ROLES, Role } from '../users/user.entity';
-import { ClaudeSettingsDto, ClaudeSettingsService, KeywordTryDto, ResultsQuery } from './claude-settings';
+import { ClaudeSettingsDto, ClaudeSettingsService, KeywordTryDto, ResultsQuery, TranslateSettingsDto } from './claude-settings';
 import { CLAIM_AGES, ClaimsService } from './claims';
 import { ClaimsImportService } from './claims-import';
 import { CompanyDocsService } from './company-docs';
 import { ChargeDto, ChargeImportDto, CLAIM_KINDS, ClaimDto, ClaimFileDto, ClaimImportDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EvidenceDto, McDocumentDto, PolicyDto, PolicyFileDto, VersionDto } from './insurance.dto';
 import { PoliciesService } from './policies';
 import { InsuranceRemindersService } from './reminders';
-import { AddToClaimDto, ClaimChatDto, ClaimReportsService, ClaimSettingsDto, NotAClaimDto, ReportKindDto } from './claim-reports';
+import { AddToClaimDto, ClaimChatDto, ClaimReportsService, ClaimSettingsDto, DraftWordsDto, NotAClaimDto, ReportKindDto } from './claim-reports';
 import { UpdatesModule } from '../updates/updates.module';
 import { StorageModule } from '../storage/storage.module';
 
@@ -98,13 +98,13 @@ class ClaimsController {
  }
 }
 
-class ReportsQuery { @IsOptional() @IsIn(['WAITING', 'POSSIBLE', 'DONE']) tab?: 'WAITING' | 'POSSIBLE' | 'DONE'; }
+class ReportsQuery { @IsOptional() @IsIn(['WAITING', 'POSSIBLE', 'DONE']) tab?: 'WAITING' | 'POSSIBLE' | 'DONE'; /** Section 70: Done's Closed by Claude filter. */ @IsOptional() @IsIn(['claude']) closed?: 'claude'; }
 /** Claims from Telegram (section 50 part 5): reports waiting, possible claims and done; the groups and keywords. */
 @Controller('claim-reports')
 @Roles(...CLAIMS_ROLES)
 class ClaimReportsController {
  constructor(private readonly reports: ClaimReportsService, private readonly claude: ClaudeSettingsService) {}
- @Get() list(@Req() req: AuthRequest, @Query() query: ReportsQuery) { return this.reports.list(req.currentUser, query.tab ?? 'WAITING'); }
+ @Get() list(@Req() req: AuthRequest, @Query() query: ReportsQuery) { return this.reports.list(req.currentUser, query.tab ?? 'WAITING', query.closed === 'claude'); }
  @Post('refresh') @HttpCode(200) refresh(@Req() req: AuthRequest) { return this.reports.refresh(req.currentUser); }
  // Section 61: whether Claude reads flagged messages, read only for the claims roles.
  @Get('groups') async groups(@Req() req: AuthRequest) { return { ...await this.reports.chats(req.currentUser), claude: await this.claude.status() }; }
@@ -116,6 +116,8 @@ class ClaimReportsController {
  @Get('drivers') drivers(@Req() req: AuthRequest, @Query() query: DriverSearchQuery) { return this.reports.driverOptions(req.currentUser, query.q ?? ''); }
  @Patch('groups/:id') group(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimChatDto) { return this.reports.updateChat(req.currentUser, id, dto); }
  @Patch('settings') settings(@Req() req: AuthRequest, @Body() dto: ClaimSettingsDto) { return this.reports.updateSettings(req.currentUser, dto); }
+ // Section 66: Draft with Claude for the claims manager's Russian or Kyrgyz words (nothing saved here).
+ @Post('settings/draft') @HttpCode(200) draft(@Req() req: AuthRequest, @Body() dto: DraftWordsDto) { return this.reports.draftWords(req.currentUser, dto); }
  @Get(':id/start') start(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.reports.start(req.currentUser, id); }
  @Get(':id/photos/:photoId') @FileResponse() async photo(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('photoId', ParseUUIDPipe) photoId: string) { return send(await this.reports.photo(req.currentUser, id, photoId)); }
  @Get(':id/photos/:photoId/preview') @FileResponse() async preview(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('photoId', ParseUUIDPipe) photoId: string) { return send(await this.reports.photo(req.currentUser, id, photoId, true)); }
@@ -124,6 +126,8 @@ class ClaimReportsController {
  @Post(':id/videos/:videoId/download-link') @HttpCode(200) videoDownloadLink(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('videoId', ParseUUIDPipe) videoId: string) { return this.reports.videoLink(req.currentUser, id, videoId, true); }
  @Get(':id/videos/:videoId/file') @FileResponse() async videoFile(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('videoId', ParseUUIDPipe) videoId: string) { return send(await this.reports.videoFile(req.currentUser, id, videoId)); }
  @Post(':id/not-a-claim') @HttpCode(200) notAClaim(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NotAClaimDto) { return this.reports.notAClaim(req.currentUser, id, dto); }
+ // Section 70: a possible claim Claude closed goes back under Possible claims.
+ @Post(':id/reopen') @HttpCode(200) reopen(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VersionDto) { return this.reports.reopen(req.currentUser, id, dto.version); }
  @Post(':id/add') @HttpCode(200) add(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AddToClaimDto) { return this.reports.addToClaim(req.currentUser, id, dto); }
  // Section 53: the kind the group tapped, changed by the claims manager; and Pin again for a group's how-to.
  @Patch(':id/kind') kind(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReportKindDto) { return this.reports.setKind(req.currentUser, id, dto); }
@@ -143,6 +147,8 @@ class ClaudeSettingsController {
  // Section 64: is Claude helping?
  @Get('results') results(@Req() req: AuthRequest, @Query() query: ResultsQuery) { return this.claude.results(req.currentUser, query.period); }
  @Patch() update(@Req() req: AuthRequest, @Body() dto: ClaudeSettingsDto) { return this.claude.update(req.currentUser, dto); }
+ // Section 66: Translations and drafts, saved apart with their own version.
+ @Patch('translate') updateTranslate(@Req() req: AuthRequest, @Body() dto: TranslateSettingsDto) { return this.claude.updateTranslate(req.currentUser, dto); }
 }
 
 @Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController, ClaudeSettingsController], providers: [ClaudeSettingsService, CompanyDocsService, PoliciesService, ClaimsService, ClaimsImportService, ClaimReportsService, InsuranceRemindersService],

@@ -12,7 +12,7 @@ import { DECISION_STATUSES, type DecisionStatus, statusMessage } from './status-
 import { TelegramClient, TelegramError, type TelegramMessage } from './telegram.client';
 import { chatMembership, claimIntake, claimTap, queueReportAlerts, type BotWork } from './claim-intake';
 import { ClaimBot } from './claim-bot';
-import { CLAUDE_TIMEOUT_MS } from './claude';
+import { CLAUDE_TIMEOUT_MS, TRANSLATE_TIMEOUT_MS } from './claude';
 import { linkGroup } from './groups';
 import { ApplicantUpdateDelivery, ApplicantUpdateSettings, StaffTelegramLink, StaffTelegramLinkToken, TelegramLinkToken, TelegramPollState, type UpdateChannel } from './updates.entity';
 
@@ -102,7 +102,13 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   // number in the group instead of waiting for its reservation to run out.
   await Promise.race([this.botWork, new Promise(resolve => setTimeout(resolve, SHUTDOWN_BOT_MS).unref())]);
   // Then the Claude calls that work started, with their own wait (a call alone may take CLAUDE_TIMEOUT_MS), so an answer is recorded.
-  await Promise.race([this.bot.claudeIdle(), new Promise(resolve => setTimeout(resolve, CLAUDE_TIMEOUT_MS + 2_000).unref())]);
+  // A batch of translations stops starting new ones (section 66); one cut off is given up by the next instance's sweep.
+  this.bot.stopTranslating();
+  // Both waits run together: a translation under way may take up to TRANSLATE_TIMEOUT_MS, so it gets its own, longer wait.
+  await Promise.all([
+   Promise.race([this.bot.claudeIdle(), new Promise(resolve => setTimeout(resolve, CLAUDE_TIMEOUT_MS + 2_000).unref())]),
+   Promise.race([this.bot.translateIdle(), new Promise(resolve => setTimeout(resolve, TRANSLATE_TIMEOUT_MS + 2_000).unref())]),
+  ]);
  }
  /**
   * Section 53: waits on Telegram (up to 25 seconds at a time) and reads the moment anything arrives, so a tap on a button is
