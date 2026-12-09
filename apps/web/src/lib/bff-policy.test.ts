@@ -282,10 +282,21 @@ describe('view-only access through the BFF (section 39)', () => {
 describe('the claims helper through the BFF (section 53)', () => {
   it('lets the claims manager change a report’s kind and pin a group’s how-to again, and nothing else under them', () => {
     assert.equal(allowedEndpoint('PATCH', `claim-reports/${ID}/kind`), true);
+    assert.equal(allowedEndpoint('POST', 'claim-reports/keywords/try'), true);
+    assert.equal(allowedEndpoint('GET', 'claim-reports/keywords/try'), false);
+    assert.equal(allowedEndpoint('PATCH', 'claude-settings'), true);
+    assert.equal(allowedEndpoint('POST', 'claude-settings'), false);
     assert.equal(allowedEndpoint('POST', `claim-reports/groups/${ID}/pin`), true);
     assert.equal(allowedEndpoint('POST', `claim-reports/${ID}/kind`), false);
     assert.equal(allowedEndpoint('PATCH', `claim-reports/groups/${ID}/pin`), false);
     assert.equal(allowedEndpoint('POST', 'claim-reports/groups/not-an-id/pin'), false);
+    // Section 65: Not the same group? separates a group from the earlier one it continued.
+    assert.equal(allowedEndpoint('POST', `claim-reports/groups/${ID}/separate`), true);
+    assert.equal(allowedEndpoint('GET', `claim-reports/groups/${ID}/separate`), false);
+    assert.equal(allowedEndpoint('POST', `claim-reports/groups/${ID}/continue`), true);
+    assert.equal(allowedEndpoint('POST', `claim-reports/groups/${ID}/not-same`), true);
+    assert.equal(allowedEndpoint('PATCH', `claim-reports/groups/${ID}/separate`), false);
+    assert.equal(allowedEndpoint('POST', 'claim-reports/groups/not-an-id/separate'), false);
   });
 });
 

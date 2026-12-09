@@ -132,7 +132,9 @@ export function allowedEndpoint(method: string, path: string): boolean {
       match(`claims/${ID}/(status|notes|payments|payments/${ID}/remove|charge|evidence|link|files|files/${ID}/remove)`, path))) || (method === 'PATCH' && match(`claims/${ID}`, path)) ||
     // Section 57: Safety's drivers for a driver's group (names, statuses and trucks only).
     (method === 'GET' && path === 'claim-reports/drivers') ||
-    (method === 'POST' && (path === 'claim-reports/refresh' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/pin`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
+    // Sections 60 and 61: Try a message (nothing kept), and an administrator's Claude settings.
+    (method === 'POST' && path === 'claim-reports/keywords/try') || ((method === 'GET' || method === 'PATCH') && path === 'claude-settings') ||
+    (method === 'POST' && (path === 'claim-reports/refresh' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/(pin|separate|continue|not-same)`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
     // Section 54: a link that plays or downloads a video for a few minutes (JSON; the video itself comes from private storage). A
     // POST, since the first one fetches the video from Telegram and stores it.
     (method === 'POST' && (match(`claim-reports/${ID}/videos/${ID}/(link|download-link)`, path) || match(`claims/${ID}/files/${ID}/(link|download-link)`, path))) ||
@@ -157,6 +159,8 @@ export function bodyLimit(path: string): number {
   if (match(`company-documents/mcs/${ID}`, path) || match(`insurance/policies/${ID}/file`, path) || match(`claims/${ID}/files`, path)) return 4_400_000;
   // Signature images (applicant signing, NDA countersignature during approval, a saved staff signature).
   if (match(`applicant/documents/${ID}/sign`, path) || match(`driver/consents/${ID}/sign`, path) || path === 'driver/contract/sign' || match(`onboarding/applications/${ID}/reviews`, path) || path === 'staff/signature') return 400_000;
+  // Try a message (section 60): up to 4,000 characters and 100 keywords, Cyrillic taking two bytes a letter.
+  if (path === 'claim-reports/keywords/try') return 64_000;
   return 16384;
 }
 export function validMutation(headers: Headers, origins: string[]): boolean {

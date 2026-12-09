@@ -51,6 +51,8 @@ integration('Managed lists (disposable PostgreSQL)', () => {
 
   it('starts the lists from manager-confirmed assignments, one entry per name however it was typed, without Independent', async () => {
     await db.undoLastMigration(); // LeavingReasons, with no leaving reasons here
+    await db.undoLastMigration(); // ClaimGroupReturns, with nothing recorded here
+    await db.undoLastMigration(); // ClaimKeywordsClaude, with nothing recorded here
 
     await db.undoLastMigration(); // SafetyNotices, with no Safety notices here
     await db.undoLastMigration(); // ClaimMessageRetry, with nothing here
@@ -180,6 +182,8 @@ integration('Managed lists (disposable PostgreSQL)', () => {
   it('refuses to roll back once someone has changed a list, so manual entries are never lost', async () => {
     await agents.manager.post('/api/lists/mcs').set(headers).send({ name: 'Kept Carrier', mcNumber: '765432' }).expect(201);
     await db.undoLastMigration(); // LeavingReasons, with no leaving reasons here
+    await db.undoLastMigration(); // ClaimGroupReturns, with nothing recorded here
+    await db.undoLastMigration(); // ClaimKeywordsClaude, with nothing recorded here
 
     await db.undoLastMigration(); // SafetyNotices, with no Safety notices here
     await db.undoLastMigration(); // ClaimMessageRetry, with nothing here

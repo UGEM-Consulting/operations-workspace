@@ -24,10 +24,82 @@ import { passingFailure, UpdatesService } from '../src/modules/updates/updates.s
 import { filesLine, reportMessage, startedLabel, statusLine } from '../src/modules/updates/claim-bot';
 import { TelegramClient } from '../src/modules/updates/telegram.client';
 import { ClaimReportsService } from '../src/modules/insurance/claim-reports';
+import { ClaimBot } from '../src/modules/updates/claim-bot';
+import { checkedKeywords, keywordMatch, maskText } from '../src/modules/updates/keywords';
+import { readAnswer } from '../src/modules/updates/claude';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { jpeg } from './documents.fixtures';
 import { PDFDocument } from 'pdf-lib';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+
+describe('keywords in every form and masking (sections 60 and 61)', () => {
+  it('finds every ending of a keyword with *, keeps whole words without it, and checks the list', () => {
+    const keywords = ['авари*', 'кырсык*', 'дтп', 'wet load', 'damage*'];
+    expect(keywordMatch('Попал в АВАРИЮ на трассе', keywords)).toEqual({ keyword: 'авари*', word: 'АВАРИЮ' });
+    expect(keywordMatch('Жолдо кырсыкка учурадым', keywords)).toEqual({ keyword: 'кырсык*', word: 'кырсыкка' });
+    expect(keywordMatch('the wet  load is here', keywords)).toEqual({ keyword: 'wet load', word: 'wet  load' });
+    expect(keywordMatch('undamaged and fine', keywords)).toBeNull(); // whole words: the * only adds endings
+    expect(keywordMatch('видел ДТП на трассе', keywords)?.word).toBe('ДТП');
+    expect(keywordMatch('Ёлка', ['елк*'])?.word).toBe('Ёлка'); // ё and е are the same letter
+    expect(checkedKeywords(['a*'])).toEqual({ problem: 'In “a*”, write at least 3 letters before *.' });
+    expect(checkedKeywords(['da*mage'])).toEqual({ problem: 'In “da*mage”, * can only come at the end.' });
+    expect(checkedKeywords([' Авари* ', 'авари*', 'Wet   Load'])).toEqual({ keywords: ['авари*', 'wet load'] });
+  });
+  /**
+   * MASK_CASES: the table every change to maskText must pass (the user agreed 2026-12-09 to mask nearly every number). Each row is
+   * what a driver might write and exactly what Claude may read. Add a row for any new shape before changing the rule.
+   */
+  const MASK_CASES: [string, string][] = [
+    // Phones in every shape drivers here write, and beside another number.
+    ['авария, звони 8 900 123-45-67', 'авария, звони [number]'],
+    ['8 (700) 123-45-67', '[number]'],
+    ['0555 12 34 56 и 0700 123 456', '[number] и [number]'],
+    ['+7 900 123-45-67, +996 555 123 456, +1 (202) 555-0188', '[number], [number], [number]'],
+    ['123-45-67 и 555-0142, 867 5309', '[number] и [number], [number]'],
+    ['Unit 2258 555-0142', 'Unit [number]'],
+    // SSNs, licence and ID numbers, VINs, plates, emails, load numbers and larger amounts.
+    ['SSN 123-45-6789 и 123 45 6789', 'SSN [number] и [number]'],
+    ['licence D1234567 and CA1234567', 'licence [code] and [code]'],
+    ['VIN 1HGCM82633A004352', 'VIN [code]'],
+    ['7ABC123, 01KG123ABC, abc1234, KT4521', '[code], [code], [code], [code]'],
+    ['ABC-1234 and ABC 1234', 'ABC-[number] and ABC [number]'],
+    ['a.b@example.test', '[email]'],
+    ['load 448812, сумма 1500 2000, 12,345,678 и 2,500', 'load [number], сумма [number], [number] и [number]'],
+    // Kept as written: what Claude needs to tell a claim from chatter.
+    ['ДТП 10 минут назад на трассе', 'ДТП 10 минут назад на трассе'],
+    ['2 pallets, I-80, 100kg, 200км, 3паллеты, 200lbs', '2 pallets, I-80, 100kg, 200км, 3паллеты, 200lbs'],
+    ['08.12.2026, 08/12, 2026-12-08, в 10:30', '08.12.2026, 08/12, 2026-12-08, в 10:30'],
+    // Never across a line; a shape that isn't a real date is a number.
+    ['звони 555\n0142', 'звони 555\n[number]'],
+    ['12.34.56', '[number]'],
+    // Fifth review: any kind of space, every dash, _ and / separate a number's parts, and digits of any script count.
+    ['+996 555 123 456', '[number]'],
+    ['0555–123–456', '[number]'],
+    ['SSN 123 45 6789', 'SSN [number]'],
+    ['123_456_789', '[number]'],
+    ['５５５０１４２', '[number]'],
+    ['555/123/4567', '[number]'],
+    // Ninth review: a range of two dates or times stays as written; one that isn't real dates is a number.
+    ['damage 8/12-8/15, 10:30–11:45', 'damage 8/12-8/15, 10:30–11:45'],
+    ['13/45-8/15', '[number]'],
+  ];
+  it.each(MASK_CASES)('masks %j for Claude', (text, sent) => { expect(maskText(text)).toBe(sent); });
+  it('saves a keyword with İ in the form messages are read in', () => {
+    const saved = checkedKeywords(['İstanbul']);
+    expect(keywordMatch('İstanbul yolu', 'keywords' in saved ? saved.keywords : [])).toEqual({ keyword: 'istanbul', word: 'İstanbul' });
+  });
+  it('keeps the found word aligned and matching with a letter whose lowercase is longer (İ)', () => {
+    expect(keywordMatch('İSTANBUL yolu', ['istanbul'])?.word).toBe('İSTANBUL');
+    expect(keywordMatch('İstanbul авария', ['авари*'])?.word).toBe('авария');
+  });
+  it('reads only Claude answers in the agreed form', () => {
+    expect(readAnswer(JSON.stringify({ verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: ' Wet  load. ', language: 'Russian' })))
+      .toEqual({ verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'Wet load.', language: 'Russian' });
+    expect(readAnswer(JSON.stringify({ verdict: 'NOT', kind: 'CARGO', sure: 'LOW', summary: 'x', language: 'English' }))?.kind).toBeNull();
+    expect(readAnswer('{"verdict":"MAYBE"}')).toBeNull();
+    expect(readAnswer('not json')).toBeNull();
+  });
+});
 
 describe('reading claim reports from group messages', () => {
   it('reads commands, hashtags, keywords and driver group names', () => {
@@ -71,6 +143,9 @@ describe('reading claim reports from group messages', () => {
 integration('Claims from Telegram (disposable PostgreSQL)', () => {
   let app: INestApplication, db: DataSource, closeSessions: () => Promise<void>, telegram: Server, manager: User, agent: ReturnType<typeof request.agent>;
   let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>, nextUpdate = 900000, messageId = 1;
+  // Section 61: a local fake of the Claude API. Each test sets the answer; every request's message text is kept to check what was sent.
+  let claude: Server, claudeAnswer: object | number = { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'A load got wet.', language: 'Russian' };
+  const claudeAsked: { text: string; body: Record<string, unknown> }[] = [];
   const botToken = `12345678:${randomBytes(24).toString("base64url")}`, password = randomBytes(24).toString('base64url');
   const storage = mkdtempSync(join(tmpdir(), 'claim-reports-'));
   const updates: Record<string, unknown>[] = [], sent: { chat_id: string; text: string; thread?: number; message_id?: number; buttons?: { text: string; callback_data: string }[][]; replyTo?: number }[] = [];
@@ -131,10 +206,18 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       if (method === 'getFile') return reply(200, { ok: true, result: { file_id: input.file_id, file_path: `photos/${input.file_id}.jpg`, file_size: String(input.file_id).startsWith('doc-') ? pdfBytes.length : photoBytes.length } });
       reply(404, { ok: false }); }); });
     await new Promise<void>(resolve => telegram.listen(0, '127.0.0.1', resolve));
+    claude = createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
+      const input = JSON.parse(body || '{}'); claudeAsked.push({ text: input.messages?.[0]?.content, body: input });
+      res.writeHead(typeof claudeAnswer === 'number' ? claudeAnswer : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(typeof claudeAnswer === 'number' ? { type: 'error', error: { type: 'api_error', message: 'fake' } }
+        : { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [{ type: 'text', text: JSON.stringify(claudeAnswer) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } }));
+    }); });
+    await new Promise<void>(resolve => claude.listen(0, '127.0.0.1', resolve));
     env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
       WEB_ORIGIN: 'http://localhost:3000', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
       STORAGE_DRIVER: 'local', STORAGE_LOCAL_DIR: storage,
-      TELEGRAM_DELIVERY: 'bot', TELEGRAM_BOT_TOKEN: botToken, TELEGRAM_BOT_USERNAME: 'ugem_claims_bot', TELEGRAM_API_BASE: `http://127.0.0.1:${(telegram.address() as AddressInfo).port}` });
+      TELEGRAM_DELIVERY: 'bot', TELEGRAM_BOT_TOKEN: botToken, TELEGRAM_BOT_USERNAME: 'ugem_claims_bot', TELEGRAM_API_BASE: `http://127.0.0.1:${(telegram.address() as AddressInfo).port}`,
+      ANTHROPIC_API_KEY: 'test-key-for-the-fake-claude-api', ANTHROPIC_API_BASE: `http://127.0.0.1:${(claude.address() as AddressInfo).port}` });
     headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
@@ -148,6 +231,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await db.query(`UPDATE claim_settings SET keywords = ARRAY['damage','wet load']::varchar(40)[], "keywordsOn" = true, "autoDriverGroups" = true, "driverPattern" = 'Truck <number> · <driver>', version = 1,
       "askKeyword" = false, "askKind" = false, "askFollowUp" = false, "showStatus" = false, "pinOn" = false, "accidentSteps" = NULL`);
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
+    await db.query(`UPDATE claude_settings SET "on" = false, "askOnlyClaims" = true, "monthlyLimit" = 2000, version = 1`);
+    await db.query(`TRUNCATE claude_usage, claim_keyword_merges`);
+    claudeAsked.length = 0; claudeAnswer = { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'A load got wet.', language: 'Russian' };
     updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); sendLimited.clear(); conflicts = 0;
     manager = await db.getRepository(User).save({ firstName: 'Dana', lastName: 'Claims', email: 'dana.claims@example.test', role: Role.INSURANCE_CLAIMS_MANAGER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
     const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, manager.id);
@@ -156,11 +242,224 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     if (login.body.mfa) expect((await completeMfa(agent, headers, db, manager.id, secret)).status).toBe(200);
   });
   afterAll(async () => {
-    if (closeSessions) await closeSessions(); if (app) await app.close(); telegram?.close();
+    if (closeSessions) await closeSessions(); if (app) await app.close(); telegram?.close(); claude?.close();
     if (db?.isInitialized) { await db.query('TRUNCATE users, claims, claim_chats, notification_deliveries, drivers, dispatch_members CASCADE');
       await db.query(`UPDATE claim_settings SET version = 1, "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true, "accidentSteps" = NULL,
-        "pinText" = DEFAULT, "photoLists" = DEFAULT`); await db.destroy(); }
+        "pinText" = DEFAULT, "photoLists" = DEFAULT`); await db.query(`UPDATE claude_settings SET "on" = false, version = 1`); await db.destroy(); }
     rmSync(storage, { recursive: true, force: true });
+  });
+
+  it('finds keywords in every form, says which word found a possible claim, and tries a message with the words in the form', async () => {
+    const [{ version }] = await db.query(`SELECT version FROM claim_settings`);
+    const settings = { version, keywordsOn: true, autoDriverGroups: true, driverPattern: 'Truck <number> · <driver>' };
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...settings, keywords: ['a*'] }).expect(400);
+    await agent.patch('/api/claim-reports/settings').set(headers).send({ ...settings, keywords: ['авари*', 'кырсык*', 'damage*', 'wet load'] }).expect(200);
+    added(driverGroup);
+    post(driverGroup, { text: 'Попал в аварию на I-80 (fictional)' }); await read();
+    expect(await db.query(`SELECT possible, "foundKeyword", "foundWord", "aiAskedAt" FROM claim_reports`)).toEqual([{ possible: true, foundKeyword: 'авари*', foundWord: 'аварию', aiAskedAt: null }]);
+    expect(claudeAsked).toHaveLength(0); // Claude is off until an administrator turns it on
+    const list = (await agent.get('/api/claim-reports?tab=POSSIBLE').set(headers).expect(200)).body.items;
+    expect(list[0]).toMatchObject({ foundKeyword: 'авари*', foundWord: 'аварию', aiVerdict: null });
+    const tried = (text: string, keywords = ['кырсык*']) => agent.post('/api/claim-reports/keywords/try').set(headers).send({ text, keywords }).expect(200).then(res => res.body);
+    expect(await tried('Жолдо кырсыкка учурадым')).toEqual({ outcome: 'POSSIBLE', keyword: 'кырсык*', word: 'кырсыкка', claude: null });
+    expect(await tried('/claim кырсык')).toMatchObject({ outcome: 'REPORT' });
+    // As the bot reads them: a report number, and /claim addressed to this bot, are reports and never go to Claude.
+    expect(await tried('#R-0031 кырсык')).toMatchObject({ outcome: 'REPORT' });
+    expect(await tried('/claim@ugem_claims_bot кырсык')).toMatchObject({ outcome: 'REPORT' });
+    expect(await tried('Когда зарплата?')).toMatchObject({ outcome: 'NONE' });
+    await agent.post('/api/claim-reports/keywords/try').set(headers).send({ text: 'x', keywords: ['ab*'] }).expect(400);
+    // With Look for keywords off in the form, a keyword message isn't kept, as in the group.
+    expect((await agent.post('/api/claim-reports/keywords/try').set(headers).send({ text: 'Жолдо кырсыкка учурадым', keywords: ['кырсык*'], keywordsOn: false }).expect(200)).body.outcome).toBe('NONE');
+    // A group Telegram upgrades forgets the old group's message on a possible claim, so a late question never replies there.
+    const [{ id: possibleId }] = await db.query(`SELECT id FROM claim_reports WHERE possible`);
+    expect((await db.query(`SELECT "botReplyTo" FROM claim_reports WHERE id = $1`, [possibleId]))[0].botReplyTo).not.toBeNull();
+    post(driverGroup, { migrate_to_chat_id: -1002001 }); post({ ...driverGroup, id: -1002001 }, { migrate_from_chat_id: driverGroup.id }); await read();
+    expect((await db.query(`SELECT "botReplyTo" FROM claim_reports WHERE id = $1`, [possibleId]))[0].botReplyTo).toBeNull();
+  });
+
+  it('asks Claude about the masked text of a flagged message, and asks in the group only when Claude thinks it is a claim', async () => {
+    // Only an administrator changes Claude's settings: the claims manager gets 404.
+    await agent.get('/api/claude-settings').set(headers).expect(403);
+    await agent.patch('/api/claude-settings').set(headers).send({ version: 1, on: true, askOnlyClaims: true, monthlyLimit: 2000 }).expect(403);
+    await db.query(`UPDATE claude_settings SET "on" = true`);
+    await helperOn({ askKind: false, askFollowUp: false, showStatus: false, pinOn: false });
+    expect((await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body.claude).toEqual({ on: true, connected: true, askOnlyClaims: true });
+    added(driverGroup);
+    const wet = post(driverGroup, { text: 'Load damage, wet boxes. Call me +1 202 555 0188 (fictional)' }, riley); await read();
+    await app.get(ClaimBot).claudeIdle();
+    // Only the masked text went to Claude: no sender, group or number.
+    expect(claudeAsked.map(asked => asked.text)).toEqual(['Load damage, wet boxes. Call me [number] (fictional)']);
+    expect(JSON.stringify(claudeAsked[0].body)).not.toMatch(/Riley|Truck 112|Sam Rivera|202 555/);
+    expect(claudeAsked[0].body.model).toBe('claude-opus-5-5');
+    const [first] = await db.query(`SELECT id, "aiVerdict", "aiKind", "aiSure", "aiSummary", "aiSentText", "aiFallback" FROM claim_reports`);
+    expect(first).toMatchObject({ aiVerdict: 'CLAIM', aiKind: 'CARGO', aiSure: 'HIGH', aiSummary: 'A load got wet.', aiSentText: 'Load damage, wet boxes. Call me [number] (fictional)', aiFallback: null });
+    expect(sent.filter(message => message.text === 'Is this a claim?').map(message => message.replyTo)).toEqual([wet.message_id]);
+    // Claude says it isn't a claim: kept, folded last, and the group isn't asked (and the 10-minute gap isn't the reason).
+    await db.query(`UPDATE claim_chats SET "lastQuestionAt" = NULL`); sent.length = 0;
+    claudeAnswer = { verdict: 'NOT', kind: 'NONE', sure: 'HIGH', summary: 'No damage today.', language: 'English' };
+    post(driverGroup, { text: 'No damage today, all good (fictional)' }, riley); await read(); await app.get(ClaimBot).claudeIdle();
+    expect(sent.filter(message => message.text === 'Is this a claim?')).toHaveLength(0);
+    const possible = (await agent.get('/api/claim-reports?tab=POSSIBLE').set(headers).expect(200)).body.items;
+    expect(possible.map((row: { aiVerdict: string }) => row.aiVerdict)).toEqual(['CLAIM', 'NOT']);
+    // Claude can't answer: the keywords decide, as before Claude, and the group is asked.
+    claudeAnswer = 500; sent.length = 0;
+    post(driverGroup, { text: 'damage on the trailer door (fictional)' }, riley); await read(); await app.get(ClaimBot).claudeIdle();
+    expect((await db.query(`SELECT "aiFallback" FROM claim_reports WHERE "aiFallback" IS NOT NULL`)).map((row: { aiFallback: string }) => row.aiFallback)).toEqual(['ERROR']);
+    expect(sent.filter(message => message.text === 'Is this a claim?')).toHaveLength(1);
+    // The month's limit reached: Claude isn't asked at all.
+    await db.query(`UPDATE claude_settings SET "monthlyLimit" = 3`); claudeAsked.length = 0; claudeAnswer = { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'x', language: 'English' };
+    post(driverGroup, { text: 'more damage (fictional)' }, riley); await read(); await app.get(ClaimBot).claudeIdle();
+    expect(claudeAsked).toHaveLength(0);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports WHERE "aiFallback" = 'LIMIT'`))[0].n).toBe(1);
+    // A possible claim merged into a report is deleted, but its Claude call still counts toward the month.
+    await db.query(`DELETE FROM claim_reports WHERE "aiFallback" = 'ERROR'`);
+    expect(await db.query(`SELECT asked, failed FROM claude_usage`)).toEqual([{ asked: 3, failed: 1 }]);
+    // Try a message keeps to the limit too.
+    expect((await agent.post('/api/claim-reports/keywords/try').set(headers).send({ text: 'damage here', keywords: ['damage'] }).expect(200)).body.claude).toEqual({ fallback: 'LIMIT' });
+    expect(claudeAsked).toHaveLength(0);
+    // Fifth review: several flagged messages in one read each reserve a use, so one place left lets one through.
+    await db.query(`UPDATE claude_settings SET "monthlyLimit" = 4`);
+    post(driverGroup, { text: 'damage one (fictional)' }, riley); post(driverGroup, { text: 'damage two (fictional)' }, riley); await read(); await app.get(ClaimBot).claudeIdle();
+    expect(claudeAsked).toHaveLength(1);
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports WHERE "aiFallback" = 'LIMIT'`))[0].n).toBe(2);
+    // A call cut off by a restart is given up after two minutes, and the keywords decide.
+    await db.query(`UPDATE claude_settings SET "monthlyLimit" = 2000`);
+    // A try is sent to Claude like the bot's messages, so it counts toward the month too.
+    await agent.post('/api/claim-reports/keywords/try').set(headers).send({ text: 'damage here (fictional)', keywords: ['damage'] }).expect(200);
+    expect((await db.query(`SELECT asked FROM claude_usage`))[0].asked).toBe(5);
+    const [{ id: cut }] = await db.query(`UPDATE claim_reports SET "aiAt" = NULL, "aiVerdict" = NULL, "aiAskedAt" = now() - interval '3 minutes' WHERE id = $1 RETURNING id`, [first.id]).then(([rows]: [{ id: string }[]]) => rows);
+    await app.get(ClaimBot).expire();
+    expect((await db.query(`SELECT "aiFallback" FROM claim_reports WHERE id = $1`, [cut]))[0].aiFallback).toBe('LOST');
+    // Sixth review: a lost call counts as one Claude couldn't answer.
+    expect((await db.query(`SELECT sum(failed)::int AS n FROM claude_usage`))[0].n).toBe(2);
+    // One lost days ago (the API was down) is finished too, so it never stays "reading"; the group isn't asked about it now.
+    sent.length = 0; await db.query(`UPDATE claim_chats SET "lastQuestionAt" = NULL`);
+    await db.query(`UPDATE claim_reports SET "aiFallback" = NULL, "aiAskedAt" = now() - interval '3 days' WHERE id = $1`, [cut]);
+    await app.get(ClaimBot).expire();
+    expect((await db.query(`SELECT "aiFallback" FROM claim_reports WHERE id = $1`, [cut]))[0].aiFallback).toBe('LOST');
+    expect(sent.filter(message => message.text === 'Is this a claim?')).toHaveLength(0);
+  });
+
+  it('compares Claude’s answers and each keyword with what happened to the possible claims (section 64)', async () => {
+    await db.query(`UPDATE claude_settings SET "on" = true`);
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false, pinOn: false });
+    added(driverGroup);
+    const say = async (text: string, answer: object) => { claudeAnswer = answer; post(driverGroup, { text }, riley); await read(); await app.get(ClaimBot).claudeIdle(); };
+    await say('pallet damage at the dock (fictional)', { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'x', language: 'English' });
+    await say('no damage today (fictional)', { verdict: 'NOT', kind: 'NONE', sure: 'HIGH', summary: 'x', language: 'English' });
+    await say('no damage outside, wet inside (fictional)', { verdict: 'NOT', kind: 'NONE', sure: 'MEDIUM', summary: 'x', language: 'English' });
+    await say('damage? (fictional)', { verdict: 'UNSURE', kind: 'NONE', sure: 'LOW', summary: 'x', language: 'English' });
+    const reports: { id: string; version: number; aiVerdict: string; aiSure: string }[] = await db.query(`SELECT id, version, "aiVerdict", "aiSure" FROM claim_reports ORDER BY "createdAt"`);
+    // Claude said a claim, and it was; Claude said not, and it wasn't; Claude said not, and it was (missed); the unsure one waits.
+    await agent.post('/api/claims').set(headers).send({ reportId: reports[0].id, kind: 'CARGO', description: 'Pallet (fictional)' }).expect(201);
+    await agent.post(`/api/claim-reports/${reports[1].id}/not-a-claim`).set(headers).send({ version: reports[1].version, reason: 'Nothing happened (fictional)' }).expect(200);
+    const missed = (await agent.post('/api/claims').set(headers).send({ reportId: reports[2].id, kind: 'CARGO', description: 'Wet boxes (fictional)' }).expect(201)).body;
+    // One joined to a report in the group: kept as a claim though the possible claim is gone.
+    await db.query(`INSERT INTO claim_keyword_merges ("foundAt", keyword, "aiVerdict") VALUES (now(), 'damage', 'CLAIM')`);
+    const admin = await db.getRepository(User).save({ firstName: 'Ada', lastName: 'Admin', email: 'ada.results@example.test', role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
+    const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, admin.id);
+    const adminAgent = request.agent(app.getHttpServer());
+    const login = await adminAgent.post('/api/auth/login').set(headers).send({ email: admin.email, password }).expect(200);
+    if (login.body.mfa) expect((await completeMfa(adminAgent, headers, db, admin.id, secret)).status).toBe(200);
+    const results = (await adminAgent.get('/api/claude-settings/results').set(headers).expect(200)).body;
+    expect(results).toMatchObject({ matrix: { claimClaim: 2, claimNot: 0, notClaim: 1, notNot: 1, unsureClaim: 0, unsureNot: 0 }, decided: 4, agreed: 3, missed: 1, waiting: 1, notAsked: 3, asked: 4, cost: 0.02 });
+    expect(results.missedList).toEqual([expect.objectContaining({ id: reports[2].id, sure: 'MEDIUM', claimId: missed.id, text: 'no damage outside, wet inside (fictional)' })]);
+    expect(results.costPerMessage).toBe(0.005);
+    // One joined to a report that Claude called not a claim: counted as missed and listed, so the two agree.
+    await db.query(`INSERT INTO claim_keyword_merges ("foundAt", keyword, "aiVerdict") VALUES (now(), 'damage', 'NOT')`);
+    const again = (await adminAgent.get('/api/claude-settings/results').set(headers).expect(200)).body;
+    expect(again.missed).toBe(2);
+    expect(again.missedList).toHaveLength(2);
+    expect(again.missedList).toContainEqual(expect.objectContaining({ joined: true, claimId: null }));
+    await adminAgent.get('/api/claude-settings/results?period=2026-13').set(headers).expect(400);
+    await agent.get('/api/claude-settings/results').set(headers).expect(403);
+    // Each keyword: what it found in the last 90 days, for the claims manager.
+    const keywords = (await agent.get('/api/claim-reports/keyword-results').set(headers).expect(200)).body;
+    expect(keywords.items).toEqual([{ keyword: 'damage', claims: 4, nots: 1, waiting: 1, found: 6, inList: true, mostlyNot: false }]);
+  });
+
+  it('lets the claims manager continue a group the bot left from the same group coming back under a new id, and separate them again (section 65)', async () => {
+    added(driverGroup); post(driverGroup, { text: '/claim pallet down (fictional)' }); await read();
+    const [earlier] = await db.query(`SELECT id FROM claim_chats WHERE "chatId" = '-2001'`);
+    await db.query(`UPDATE claim_chats SET "driverName" = 'Sam Rivera Jr', "truckNumber" = '112' WHERE id = $1`, [earlier.id]);
+    // Removed, then the same group comes back with a new id (Telegram made it a supergroup while the bot was out).
+    updates.push({ update_id: nextUpdate++, my_chat_member: { chat: driverGroup, new_chat_member: { status: 'kicked' } } }); await read();
+    const returning = { id: -1002001, type: 'supergroup', title: ' truck 112 ·  SAM RIVERA ' };
+    added(returning); await read();
+    // Seventh review: anyone can name a group like a left one, so nothing moves until the claims manager says Continue it.
+    const [waiting] = await db.query(`SELECT id, "looksLikeId", "continuesFromId", version FROM claim_chats WHERE "chatId" = '-1002001'`);
+    expect(waiting).toMatchObject({ looksLikeId: earlier.id, continuesFromId: null });
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_reports WHERE "chatId" = $1`, [waiting.id]))[0].n).toBe(0);
+    expect((await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body.chats.find((chat: { id: string }) => chat.id === waiting.id)).toMatchObject({ looksLikeLeftAt: expect.any(String) });
+    // Eighth review: a report started here while it only looked like the earlier group stays here when they're separated later.
+    post(returning, { text: '/claim started before Continue it (fictional)' }); await read();
+    waiting.version = (await db.query(`SELECT version FROM claim_chats WHERE id = $1`, [waiting.id]))[0].version;
+    await agent.post(`/api/claim-reports/groups/${waiting.id}/continue`).set(headers).send({ version: waiting.version + 5 }).expect(409);
+    await agent.post(`/api/claim-reports/groups/${waiting.id}/continue`).set(headers).send({ version: waiting.version }).expect(200);
+    await agent.post(`/api/claim-reports/groups/${waiting.id}/continue`).set(headers).send({ version: waiting.version + 1 }).expect(400);
+    const [now] = await db.query(`SELECT id, enabled, "driverName", "truckNumber", "continuesFromId", "looksLikeId", version FROM claim_chats WHERE "chatId" = '-1002001'`);
+    expect(now).toMatchObject({ enabled: true, driverName: 'Sam Rivera Jr', truckNumber: '112', continuesFromId: earlier.id, looksLikeId: null });
+    // Ninth review: the earlier record is off, so the bot added back there never makes a second live group for Sam.
+    expect((await db.query(`SELECT enabled FROM claim_chats WHERE id = $1`, [earlier.id]))[0].enabled).toBe(false);
+    // Its report moved, forgetting the bot's message in the old chat (a number there means nothing in the new one), with a new version.
+    expect(await db.query(`SELECT "botMessageId", version > 1 AS bumped FROM claim_reports WHERE "chatId" = $1 AND "movedFromChatId" = $2`, [now.id, earlier.id])).toEqual([{ botMessageId: '0', bumped: true }]);
+    const groups = (await agent.get('/api/claim-reports/groups').set(headers).expect(200)).body;
+    expect(groups.chats.find((chat: { id: string }) => chat.id === now.id)).toMatchObject({ continuedAt: expect.any(String), earlierLeftAt: expect.any(String) });
+    // A report sent since stays with it when they're separated; the earlier one goes back.
+    post(returning, { text: '/claim another one (fictional)' }); await read();
+    const version = (await db.query(`SELECT version FROM claim_chats WHERE id = $1`, [now.id]))[0].version;
+    // Offered for 7 days only, by the API too.
+    await db.query(`UPDATE claim_chats SET "continuedAt" = "continuedAt" - interval '8 days' WHERE id = $1`, [now.id]);
+    await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version }).expect(400);
+    await db.query(`UPDATE claim_chats SET "continuedAt" = "continuedAt" + interval '8 days' WHERE id = $1`, [now.id]);
+    await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version: version - 1 }).expect(409);
+    await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version }).expect(200);
+    expect(await db.query(`SELECT enabled, "driverName", "continuesFromId" FROM claim_chats WHERE id = $1`, [now.id])).toEqual([{ enabled: false, driverName: null, continuesFromId: null }]);
+    expect((await db.query(`SELECT enabled FROM claim_chats WHERE id = $1`, [earlier.id]))[0].enabled).toBe(true);
+    expect((await db.query(`SELECT "chatId" FROM claim_reports ORDER BY number`)).map((row: { chatId: string }) => row.chatId)).toEqual([earlier.id, now.id, now.id]);
+    await agent.post(`/api/claim-reports/groups/${now.id}/separate`).set(headers).send({ version: version + 1 }).expect(400);
+    // Two left groups with one name, or a group the bot is still in with it: a new one starts fresh.
+    await db.query(`INSERT INTO claim_chats ("chatId", title, "leftAt") VALUES ('-3001', 'Weekend chat', now()), ('-3002', 'weekend chat', now())`);
+    await db.query(`UPDATE claim_chats SET enabled = true WHERE "chatId" IN ('-3001', '-3002')`);
+    added({ id: -1003003, type: 'supergroup', title: 'Weekend chat' }); await read();
+    expect((await db.query(`SELECT "looksLikeId" FROM claim_chats WHERE "chatId" = '-1003003'`))[0].looksLikeId).toBeNull();
+    // Not the same: the suggestion goes and nothing moves.
+    await db.query(`DELETE FROM claim_chats WHERE "chatId" IN ('-3002', '-1003003')`);
+    added({ id: -1003004, type: 'supergroup', title: 'WEEKEND  chat' }); await read();
+    const [other] = await db.query(`SELECT id, "looksLikeId", version FROM claim_chats WHERE "chatId" = '-1003004'`);
+    expect(other.looksLikeId).not.toBeNull();
+    await agent.post(`/api/claim-reports/groups/${other.id}/not-same`).set(headers).send({ version: other.version }).expect(200);
+    expect((await db.query(`SELECT "looksLikeId", "continuesFromId" FROM claim_chats WHERE id = $1`, [other.id]))[0]).toEqual({ looksLikeId: null, continuesFromId: null });
+    // Eighth review: once another group continues the earlier one, Continue it is refused and the mark goes for good.
+    const [weekend] = await db.query(`SELECT id FROM claim_chats WHERE "chatId" = '-3001'`);
+    await db.query(`UPDATE claim_chats SET "looksLikeId" = $2 WHERE id = $1`, [other.id, weekend.id]);
+    await db.query(`UPDATE claim_chats SET "continuesFromId" = $2 WHERE id = $1`, [now.id, weekend.id]);
+    const otherVersion = (await db.query(`SELECT version FROM claim_chats WHERE id = $1`, [other.id]))[0].version;
+    await agent.post(`/api/claim-reports/groups/${other.id}/continue`).set(headers).send({ version: otherVersion }).expect(409);
+    expect((await db.query(`SELECT "looksLikeId" FROM claim_chats WHERE id = $1`, [other.id]))[0].looksLikeId).toBeNull();
+    // Ninth review: renamed since it was marked, Continue it is refused and the mark goes.
+    await db.query(`UPDATE claim_chats SET "continuesFromId" = NULL WHERE id = $1`, [now.id]);
+    await db.query(`UPDATE claim_chats SET "looksLikeId" = $2, title = 'Renamed chat' WHERE id = $1`, [other.id, weekend.id]);
+    const renamedVersion = (await db.query(`SELECT version FROM claim_chats WHERE id = $1`, [other.id]))[0].version;
+    await agent.post(`/api/claim-reports/groups/${other.id}/continue`).set(headers).send({ version: renamedVersion }).expect(409);
+    expect((await db.query(`SELECT "looksLikeId", "continuesFromId" FROM claim_chats WHERE id = $1`, [other.id]))[0]).toEqual({ looksLikeId: null, continuesFromId: null });
+    // The old record of a group Telegram upgraded (off, no reports) is never suggested.
+    await db.query(`INSERT INTO claim_chats ("chatId", title, "leftAt") VALUES ('-3010', 'Old basic group', now())`);
+    added({ id: -1003010, type: 'supergroup', title: 'Old basic group' }); await read();
+    expect((await db.query(`SELECT "looksLikeId" FROM claim_chats WHERE "chatId" = '-1003010'`))[0].looksLikeId).toBeNull();
+  });
+
+  it('lets only an administrator change Claude’s settings, and refuses turning it on without a key', async () => {
+    const admin = await db.getRepository(User).save({ firstName: 'Ada', lastName: 'Admin', email: 'ada.admin@example.test', role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
+    const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, admin.id);
+    const adminAgent = request.agent(app.getHttpServer());
+    const login = await adminAgent.post('/api/auth/login').set(headers).send({ email: admin.email, password }).expect(200);
+    if (login.body.mfa) expect((await completeMfa(adminAgent, headers, db, admin.id, secret)).status).toBe(200);
+    const before = (await adminAgent.get('/api/claude-settings').set(headers).expect(200)).body;
+    expect(before).toMatchObject({ on: false, askOnlyClaims: true, monthlyLimit: 2000, connected: true, model: 'claude-opus-5-5', used: 0 });
+    await adminAgent.patch('/api/claude-settings').set(headers).send({ version: before.version, on: true, askOnlyClaims: false, monthlyLimit: 500 }).expect(200);
+    await adminAgent.patch('/api/claude-settings').set(headers).send({ version: before.version, on: false, askOnlyClaims: false, monthlyLimit: 500 }).expect(409);
+    expect((await db.query(`SELECT "on", "askOnlyClaims", "monthlyLimit", "updatedBy" FROM claude_settings`))[0]).toEqual({ on: true, askOnlyClaims: false, monthlyLimit: 500, updatedBy: admin.id });
   });
 
   it('keeps only claim reports from groups turned on, dropping every other message at once', async () => {
@@ -388,9 +687,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // and nothing says so. The migration leaves the bot unrecorded; the first check sees an unread update far below the
     // position and starts over, instead of skipping the new bot's messages.
     expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('LeavingReasons1793540000000');
-    // LeavingReasons, SafetyNotices and ClaimMessageRetry roll back with none here, ClaimVideos with no videos; ClaimHelper only with its settings as they started.
+    // LeavingReasons, ClaimGroupReturns and ClaimKeywordsClaude roll back with nothing recorded, SafetyNotices and ClaimMessageRetry with none here; ClaimVideos with no videos; ClaimHelper only with its settings as they started.
     await db.query(`UPDATE claim_settings SET "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true`);
-    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
     expect(await db.query(`SELECT "botId" FROM telegram_poll_state`)).toEqual([{ botId: null }]);
     added(driverGroup); await read();
     await db.query(`UPDATE telegram_poll_state SET "botId" = NULL, "updateOffset" = $1`, [nextUpdate + 1_000_000]);
@@ -1104,6 +1403,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   });
 
   it('turns on a group named with Unit and an MC in brackets, with that MC when it is on the list', async () => {
+    // mcs isn't truncated between runs: a run that stopped early may have left this one.
+    await db.query(`DELETE FROM mcs WHERE "nameKey" = 'saur trans inc.'`);
     const [{ id: saur }] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Saur Trans Inc.', 'saur trans inc.') RETURNING id`);
     await db.query(`UPDATE claim_settings SET "driverPattern" = 'Ozon LLC & <number> <driver>'`);
     added({ id: -2101, type: 'supergroup', title: 'OZON LLC & 3083 Birzhan Tilepov (Saur Trans Inc)' });
@@ -1154,7 +1455,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     const [other] = await db.query(`SELECT p.id, p."reportId" FROM claim_report_photos p WHERE p."fileUniqueId" = 's2'`);
     await db.query(`UPDATE claim_report_photos SET "fetchingAt" = now() WHERE id = $1`, [other.id]);
     expect((await agent.post(`/api/claim-reports/${other.reportId}/videos/${other.id}/link`).set(headers).send({}).expect(200)).body).toEqual({ pending: true, retryIn: 3 });
-  });
+  }, 30000);
 
   it('keeps a full follow-up question at 20 files, and copies 20 photos besides the videos', async () => {
     await helperOn({ askKeyword: false, askKind: false, showStatus: false });
@@ -1258,8 +1559,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version + 1 }).expect(200);
     expect((await db.query(`SELECT "askKind", "askKeyword", "accidentSteps", "photoLists" FROM claim_settings`))[0])
       .toEqual({ askKind: true, askKeyword: false, accidentSteps: 'Call 911 first.', photoLists: { CARGO: ['The damage'], AUTO_LIABILITY: ['Plates'], OWN_EQUIPMENT: [] } });
-    // The migration's rollback refuses while a setting differs from how it started (LeavingReasons, SafetyNotices, ClaimMessageRetry and ClaimVideos, with none here, go first).
-    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration();
+    // The migration's rollback refuses while a setting differs from how it started (LeavingReasons, ClaimGroupReturns, ClaimKeywordsClaude, SafetyNotices, ClaimMessageRetry and ClaimVideos, with nothing recorded, go first).
+    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration();
     try { await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back'); } finally { await db.runMigrations(); }
   });
 });

@@ -224,6 +224,8 @@ integration('Onboarding photos, documents and e-signatures (disposable PostgreSQ
    ApplicantUpdates1792730000000:'TRUNCATE applicant_update_deliveries,applicant_update_settings,telegram_link_tokens',StaffMfa1792720000000:'TRUNCATE staff_mfa,staff_mfa_recovery_codes,staff_security_events'};
   expect(await latestMigration()).toBe('LeavingReasons1793540000000');
   await db.undoLastMigration(); // LeavingReasons, with no leaving reasons here
+  await db.undoLastMigration(); // ClaimGroupReturns, with nothing recorded here
+  await db.undoLastMigration(); // ClaimKeywordsClaude, with nothing recorded here
 
   await db.undoLastMigration(); // SafetyNotices, with no Safety notices here
   await db.undoLastMigration(); // ClaimMessageRetry, with nothing here

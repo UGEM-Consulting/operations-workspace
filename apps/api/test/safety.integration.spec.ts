@@ -2260,6 +2260,8 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     // Ready for the road (or an acknowledgement, an owner's contract, a group change or their events) keeps RoadReady.
     await db.query(`INSERT INTO driver_road_ready ("driverId") VALUES ($1)`, [id]);
     await db.undoLastMigration(); // LeavingReasons, with no leaving reasons here
+    await db.undoLastMigration(); // ClaimGroupReturns, with nothing recorded here
+    await db.undoLastMigration(); // ClaimKeywordsClaude, with nothing recorded here
 
     await db.undoLastMigration(); // SafetyNotices, with no Safety notices here
     await db.undoLastMigration(); // ClaimMessageRetry, with nothing here

@@ -462,6 +462,10 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await leave(taylor.memberId);
     await db.undoLastMigration(); // LeavingReasons, with no leaving reasons here
 
+    await db.undoLastMigration(); // ClaimGroupReturns, with nothing recorded here
+
+    await db.undoLastMigration(); // ClaimKeywordsClaude, with nothing recorded here
+
     await db.undoLastMigration(); // SafetyNotices, with no Safety notices here
     await db.undoLastMigration(); // ClaimMessageRetry, with nothing here
     await db.undoLastMigration(); // ClaimVideos, with nothing here
