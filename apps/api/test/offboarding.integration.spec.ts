@@ -460,6 +460,8 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
   it('refuses to roll back while offboarding or hand-over history exists', async () => {
     const taylor = await dispatcher('Taylor');
     await leave(taylor.memberId);
+    await db.undoLastMigration(); // LeavingReasons, with no leaving reasons here
+
     await db.undoLastMigration(); // SafetyNotices, with no Safety notices here
     await db.undoLastMigration(); // ClaimMessageRetry, with nothing here
     await db.undoLastMigration(); // ClaimVideos, with nothing here

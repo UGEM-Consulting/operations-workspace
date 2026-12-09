@@ -11,8 +11,8 @@ import { DataSource, EntityManager, IsNull, MoreThanOrEqual, QueryFailedError } 
 import type { User } from '../users/user.entity';
 import { JobTitle, listNameKey, Mc } from '../lists/lists.entity';
 import { everyRecord } from '../users/user.entity';
-import { AddContactDto, ChangeLastDayDto, CreateTeamDto, LeaveMemberDto, NoticeActionDto, MoveMemberDto, PlaceMemberDto, ReassignSupportDto, StartDateDto, SupportTypeDto, UpdateMemberDto, UpdateTeamDto, validPhone } from './dispatch.dto';
-import { DispatchEvent, DispatchEventType, DispatchMember, ExistingMemberRecord, MemberAssignment, MemberContact, MemberNotice, MemberStartDateChange, MemberSupportLink, NO_MC, positionLabel, PromotionRequest, Team } from './dispatch.entity';
+import { AddContactDto, ChangeLastDayDto, CreateTeamDto, LeaveMemberDto, LeavingReasonDto, NoticeActionDto, MoveMemberDto, PlaceMemberDto, ReassignSupportDto, StartDateDto, SupportTypeDto, UpdateMemberDto, UpdateTeamDto, validPhone } from './dispatch.dto';
+import { DispatchEvent, DispatchEventType, DispatchMember, type LeavingCategory, type LeavingDecision, ExistingMemberRecord, MemberAssignment, MemberContact, MemberNotice, MemberStartDateChange, MemberSupportLink, NO_MC, positionLabel, PromotionRequest, Team } from './dispatch.entity';
 import { ApplicationActivity, Invitation } from '../onboarding/entities';
 import { sharedSignIns } from './account-details';
 import { lastDaySql, lockCatchUpLinks, lockTeam, memberPlace, onLeave, onLeaveUntilSql, onNotice, paperworkTimeEnded, supportedDispatcher, supportedTeam } from './create-member';
@@ -235,7 +235,7 @@ export class DispatchService {
    FROM it_removal_requests r LEFT JOIN users f ON f.id = r."forwardTo" LEFT JOIN it_removal_tasks t ON t."requestId" = r.id WHERE r."memberId" = $1 AND r."cancelledAt" IS NULL GROUP BY r.id, f.id`, [id]);
   const removal = removalRow ? { ...removalRow, scheduled: removalScheduled(removalRow, usDay('latest')) } : null;
   // The notice, the drivers with them (who must be reassigned before they leave), and earlier notices that were cancelled or moved.
-  const notices: (MemberNotice & { recorder: string | null; canceller: string | null })[] = await this.db.query(`SELECT n.id, n."lastDay"::text AS "lastDay", n.reason, n.changes, n."createdAt", n."cancelledAt", n."cancelReason", n."finishedAt",
+  const notices: (MemberNotice & { recorder: string | null; canceller: string | null })[] = await this.db.query(`SELECT n.id, n."lastDay"::text AS "lastDay", n.reason, n.decision, n.category, n.changes, n."createdAt", n."cancelledAt", n."cancelReason", n."finishedAt",
     r."firstName" || ' ' || r."lastName" AS recorder, CASE WHEN c.id IS NULL THEN NULL ELSE c."firstName" || ' ' || c."lastName" END AS canceller
    FROM member_notices n JOIN users r ON r.id = n."recordedBy" LEFT JOIN users c ON c.id = n."cancelledBy" WHERE n."memberId" = $1 ORDER BY n."createdAt" DESC`, [id]);
   // Leave (section 35): the open leave with IT's suspend checklist, the latest restore, and earlier leaves. Never IT notes.
@@ -251,7 +251,7 @@ export class DispatchService {
   const leave = openLeave ? { ...openLeave, started: !!openLeave.startedAt, suspend: leaveIt.find(row => row.leaveId === openLeave.id && row.kind === 'SUSPEND' && !row.cancelledAt) ?? null, ...covers } : null;
   const restore = !openLeave && lastLeave ? leaveIt.find(row => row.leaveId === lastLeave.id && row.kind === 'RESTORE') ?? null : null;
   const openNotice = notices.find(row => !row.cancelledAt && !row.finishedAt);
-  const notice = openNotice ? { id: openNotice.id, lastDay: openNotice.lastDay, reason: openNotice.reason, createdAt: openNotice.createdAt, recordedBy: openNotice.recorder, passed: openNotice.lastDay < usDay('earliest') } : null;
+  const notice = openNotice ? { id: openNotice.id, lastDay: openNotice.lastDay, reason: openNotice.reason, decision: openNotice.decision, category: openNotice.category, createdAt: openNotice.createdAt, recordedBy: openNotice.recorder, passed: openNotice.lastDay < usDay('earliest') } : null;
   const driversToReassign = member.status !== 'LEFT' ? await this.db.query(`SELECT d.id, d."firstName" || ' ' || d."lastName" AS name, a.truck FROM driver_assignments a JOIN drivers d ON d.id = a."driverId"
    WHERE a."memberId" = $1 AND a."endedAt" IS NULL ORDER BY lower(d."firstName")`, [id]) : [];
   // Who marked them as left; why is kept on the record.
@@ -325,7 +325,7 @@ export class DispatchService {
     mcName: fields.mcName ?? null, teamLead: fields.teamLead ?? null, jobTitle: fields.jobTitle ?? null, submittedAt: application.submittedAt } : null,
    corrections, correctedFields: correctedFields(corrections), previousRecord: previousRecord ?? null, laterRecord: laterRecord ?? null,
    leave, restore, leaveHistory: leaves.filter(row => row.endedAt),
-   otherNames, existing, documents, photo: !!photo[0]?.present, idPhoto: !!photo[0]?.idPresent, handPhotos: application ? null : await photoSummary(this.db, id), contacts, removal, leftReason: member.leftReason, leftBy: left?.by ?? null, notice, driversToReassign, signInOff: account?.status === UserStatus.INACTIVE, signIn,
+   otherNames, existing, documents, photo: !!photo[0]?.present, idPhoto: !!photo[0]?.idPresent, handPhotos: application ? null : await photoSummary(this.db, id), contacts, removal, leftReason: member.leftReason, leftDecision: member.leftDecision, leftCategory: member.leftCategory, leftBy: left?.by ?? null, notice, driversToReassign, signInOff: account?.status === UserStatus.INACTIVE, signIn,
    noticeHistory: notices.filter(row => row.cancelledAt || row.changes.length).map(row => ({ id: row.id, lastDay: row.lastDay, reason: row.reason, recordedBy: row.recorder, createdAt: row.createdAt, cancelledAt: row.cancelledAt, cancelledBy: row.canceller, cancelReason: row.cancelReason, changes: row.changes.map(({ from, to, reason, at }) => ({ from, to, reason, at })) })) };
  }
 
@@ -550,7 +550,7 @@ export class DispatchService {
    if (lastDay > today) {
     if (lastDay > addDays(today, NOTICE_MAX_DAYS)) throw new BadRequestException(`The last day can be up to ${NOTICE_MAX_DAYS} days ahead.`);
     if (setups.some(item => !item.completedAt)) throw new BadRequestException(`${member.position === 'SUPPORT' ? 'IT is still setting things up for them' : 'This dispatcher is still in IT setup'}, so their last day can’t be in the future. Choose today to cancel the setup.`);
-    await em.getRepository(MemberNotice).save({ memberId: id, lastDay, reason: dto.reason, recordedBy: user.id, changes: [] });
+    await em.getRepository(MemberNotice).save({ memberId: id, lastDay, reason: dto.reason, decision: dto.leftDecision ?? null, category: dto.leftCategory ?? null, recordedBy: user.id, changes: [] });
     member.version += 1; await em.save(member);
     if (removes) alerts = await createRemoval(em, this.alerts, { setup, taskKeys: await taskKeys(), accounts, position: positionLabel(member), memberId: id, name, dueOn: lastDay, scheduled: true, suspendedOnLeave, emailAfter: dto.emailAfter ?? 'SUSPEND', emailAction: dto.emailAction, actorId: user.id, handOverToId: dto.handOverTo ?? null, ...place });
     await this.event(em, user, 'NOTICE_RECORDED', { memberId: id }, { itRemoval: removes });
@@ -565,7 +565,7 @@ export class DispatchService {
    // The removal cancels the newest unfinished setup; any other unfinished one leaves the queue with it.
    for (const other of setups.slice(1).filter(item => !item.completedAt)) { other.cancelledAt = new Date(); other.version += 1; await em.save(other); }
    if (removes) alerts = await createRemoval(em, this.alerts, { setup, taskKeys: await taskKeys(), accounts, position: positionLabel(member), memberId: id, name, dueOn: leftAt.toISOString().slice(0, 10), scheduled: false, suspendedOnLeave, emailAfter: dto.emailAfter ?? 'SUSPEND', emailAction: dto.emailAction, actorId: user.id, handOverToId: dto.handOverTo ?? null, ...place });
-   await this.finishLeaving(em, user, member, leftAt, dto.reason, removes, dto.handOverTo ?? null);
+   await this.finishLeaving(em, user, member, leftAt, { reason: dto.reason, decision: dto.leftDecision ?? null, category: dto.leftCategory ?? null }, removes, dto.handOverTo ?? null);
    return { id, version: member.version };
   });
   this.alerts.dispatch(alerts);
@@ -582,8 +582,30 @@ export class DispatchService {
   if (supports) throw new ConflictException('This dispatcher still has supports or updaters. Reassign them to another dispatcher first.');
   if (drivers) throw new ConflictException('This dispatcher still has drivers. Reassign their drivers to another dispatcher first.');
  }
+ /**
+  * Section 62: whose decision leaving was and the main reason, set or changed later: on the open notice for someone leaving
+  * (it moves to the member on the last day), else on the record of someone who left. The event says which changed, never the values.
+  */
+ async setLeavingReason(user: User, id: string, dto: LeavingReasonDto) {
+  return this.write(async em => {
+   // Unlike other changes, this one is for someone who left too.
+   const member = await em.getRepository(DispatchMember).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+   if (!member) throw new NotFoundException('This dispatcher record no longer exists.');
+   if (member.version !== dto.version) throw new ConflictException(STALE);
+   const notice = member.status === 'LEFT' ? null : await em.getRepository(MemberNotice).findOne({ where: { memberId: id, cancelledAt: IsNull(), finishedAt: IsNull() }, lock: { mode: 'pessimistic_write' } });
+   if (member.status !== 'LEFT' && !notice) throw new ConflictException('They aren’t leaving. Reload the page.');
+   const before = notice ? { decision: notice.decision, category: notice.category } : { decision: member.leftDecision, category: member.leftCategory };
+   const decision = before.decision !== dto.decision, category = before.category !== dto.category;
+   if (!decision && !category) return { id, version: member.version };
+   if (notice) { notice.decision = dto.decision; notice.category = dto.category; await em.save(notice); }
+   else { member.leftDecision = dto.decision; member.leftCategory = dto.category; }
+   member.version += 1; await em.save(member);
+   await this.event(em, user, 'LEAVING_REASON_SET', { memberId: id }, { decision, category, onNotice: !!notice });
+   return { id, version: member.version };
+  });
+ }
  /** Ends their place in the team and marks the record as left: the same for leaving now and at the end of a notice. */
- private async finishLeaving(em: EntityManager, actor: Pick<User, 'id'>, member: DispatchMember, date: Date, reason: string, itRemoval: boolean, handOverTo?: string | null) {
+ private async finishLeaving(em: EntityManager, actor: Pick<User, 'id'>, member: DispatchMember, date: Date, why: { reason: string; decision: LeavingDecision | null; category: LeavingCategory | null }, itRemoval: boolean, handOverTo?: string | null) {
   const id = member.id;
   let leftAt = date;
   const current = await em.getRepository(MemberAssignment).findOneBy({ memberId: id, endedAt: IsNull() });
@@ -601,7 +623,7 @@ export class DispatchService {
    await em.save(pending);
    await this.event(em, actor, 'PROMOTION_CANCELLED', { memberId: id }, { requestId: pending.id, memberLeft: true });
   }
-  member.status = 'LEFT'; member.leftAt = leftAt; member.leftReason = reason; member.version += 1; await em.save(member);
+  member.status = 'LEFT'; member.leftAt = leftAt; member.leftReason = why.reason; member.leftDecision = why.decision; member.leftCategory = why.category; member.version += 1; await em.save(member);
   const signInOff = await this.endTeamLeadAccount(em, actor, member);
   // Shared emails and numbers (section 35): what they used of others' ends, and theirs go to whoever was chosen at notice, or end.
   const chosen = handOverTo !== undefined ? handOverTo : (await em.getRepository(ItRemovalRequest).findOneBy({ memberId: id, cancelledAt: IsNull() }))?.profile.shared?.handOverToId ?? null;
@@ -750,7 +772,7 @@ export class DispatchService {
   const earliest = Math.max(placed?.startedAt.getTime() ?? 0, link?.startedAt.getTime() ?? 0) + 1;
   const leftAt = new Date(Math.max(Date.parse(`${notice.lastDay}T12:00:00Z`), earliest));
   const removal = await em.getRepository(ItRemovalRequest).existsBy({ memberId, cancelledAt: IsNull() });
-  await this.finishLeaving(em, actor, member, leftAt, notice.reason, removal);
+  await this.finishLeaving(em, actor, member, leftAt, { reason: notice.reason, decision: notice.decision, category: notice.category }, removal);
   return true;
  }
  /** A team lead who leaves can't sign in any more: the account is made inactive and every session ends (metadata-only event). */

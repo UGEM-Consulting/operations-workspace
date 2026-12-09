@@ -71,7 +71,7 @@ const previousOwnerNote = (m: Record<string, unknown>) => {
 // Field names on recorded-details changes and corrections.
 const FIELD_WORDS: Record<string, string> = { companyEmail: 'company email', ringCentralNumber: 'RingCentral number', ringCentralExtension: 'extension', personalEmail: 'personal email', personalPhone: 'personal phone',
  personalPhoneNumber: 'personal phone', telegram: 'Telegram', datEmail: 'DAT sign-in', truckstopEmail: 'Truckstop sign-in', NDA: 'paper NDA date', SOP: 'paper SOP date', legalName: 'legal name', lastDay: 'last day',
- leftReason: 'reason for leaving', otherNames: 'other names', companyAccount: 'an account at another company', seats: 'load board seats', sharedEmail: 'shared company email', sharedNumber: 'shared RingCentral number',
+ leftReason: 'reason for leaving', leavingReason: 'leaving reason', otherNames: 'other names', companyAccount: 'an account at another company', seats: 'load board seats', sharedEmail: 'shared company email', sharedNumber: 'shared RingCentral number',
  legalFirstName: 'legal first name', legalLastName: 'legal last name', preferredAmericanFirstName: 'American first name', preferredAmericanLastName: 'American last name', firstName: 'first name', lastName: 'last name',
  nameUsed: 'name used there', note: 'note', position: 'position there' };
 const NAME_WITH: Record<string, string> = { MOVE: ', with the move to another MC', REHIRE: ', with the rehire', REASSIGN: ', with the change of who they assist' };
@@ -374,6 +374,8 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
    }
    case 'NAMES_CHANGED': add(id, at, 'DETAILS', 'pen-line', 'Names changed', row.by); break;
    case 'LEFT_DAY_RECORDED': add(id, at, 'AWAY', 'calendar', 'Last day added', row.by, m.reasonChanged ? 'With the reason they left.' : null); break;
+   // Section 62: whose decision it was or the main reason, set or changed later (never the values here).
+   case 'LEAVING_REASON_SET': add(id, at, 'AWAY', 'pencil', 'Leaving reason recorded', row.by, m.decision && m.category ? 'Whose decision it was and the main reason.' : m.decision ? 'Whose decision it was.' : 'The main reason.'); break;
    case 'CLOSE_ACCOUNTS_ASKED': add(id, at, 'IT', 'monitor', 'IT asked to close their accounts', row.by, m.forward ? 'Email forwarded for 30 days.' : null); break;
    case 'CATCH_UP_LINK_CREATED': add(id, at, 'DETAILS', 'link', 'Catch-up link sent', row.by); break;
    case 'PAPERWORK_ACCEPTED': add(id, at, 'DETAILS', 'file-text', 'Paperwork accepted', row.by); break;

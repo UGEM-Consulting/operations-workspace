@@ -1,8 +1,8 @@
-# Reports and metrics: design plan (not built)
+# Reports and metrics: design plan
 
-Approved by the user on Dec 9, 2026. Drawn in the Design System as section 62 (screens Reports*Screen, generator gen/pages71.cjs in the shared Design System scratchpad; preview at harness/index.html). Revised on Dec 9, 2026 after review, with the user's six decisions. Not built yet. Fictional numbers only.
+Approved by the user on Dec 9, 2026 and built on branch claude/reports-design-82fbac. Drawn in the Design System as section 62 (screens Reports*Screen, generator gen/pages71.cjs in the shared Design System scratchpad; preview at harness/index.html). Fictional numbers only in the drawings.
 
-## Reports and metrics for every department — designed Dec 8, 2026, revised twice on Dec 9 after review, for approval (not built)
+## Reports and metrics for every department — designed Dec 8, 2026, revised after review, approved by the user Dec 9, 2026, built Dec 9, 2026 (claude/reports-design-82fbac)
 
 After the GM's staging review the user asked for metrics and agreed: every department gets them, each sees its own, the GM and administrators see all. One Reports page (/reports) with a tab per department; each person sees only the tabs their role allows. Counts and totals only: no names in a chart, a tooltip or a CSV. Screens: ReportsOverviewScreen, ReportsGmHomeScreen, ReportsHiringScreen, ReportsPeopleScreen, ReportsDriversLeaveScreen, ReportsTeamLeadScreen, ReportsSafetyScreen, ReportsSafetyManagerScreen, ReportsSafetyLeadScreen, ReportsItScreen, ReportsInsuranceScreen, ReportsTableViewScreen, ReportsCustomDatesScreen, ReportsStatesScreen, ReportsLeavingReasonScreen, ReportsOverviewPhoneScreen, ReportsGmHomePhoneScreen, ReportsHiringPhoneScreen, ReportsSafetyPhoneScreen, ReportsInsurancePhoneScreen, ReportsLeavingReasonPhoneScreen.
 
@@ -80,3 +80,10 @@ After the GM's staging review the user asked for metrics and agreed: every depar
 **11. States** (ReportsStatesScreen): loading, nothing in the period, an older API (Reports aren't available yet; other pages work), one part failed (Try again; the rest still loads), too few for a rate, Restricted, and no Reports for view only.
 
 **Not included:** rankings of people, the weekly Telegram summary, money other than claims (no finance department yet).
+
+**As built** (Dec 9, 2026)
+- Weekly columns cover up to 93 days, so This quarter shows weeks (the drawings showed weeks too); longer periods show months. The first week is labelled with the period's first day.
+- The new list filters listed in part 3 aren't built yet: those numbers are plain text for now, and counts whose list already has the filter link to it (dispatchers by status, MC, team or no drivers; applications by status; Safety drivers by step; Expiring documents; IT tasks by view; claims open, with no change in 30 days).
+- On a phone the department tabs are a Report select and the period buttons wrap; the charts keep hover as a tap.
+- The Leaving reason dialog is in More actions for someone on notice or who left; the dispatcher page shows the reason above the details.
+- The GM's home shows Blocked tasks as its own line under Waiting on IT.

@@ -20,6 +20,7 @@ import { refreshRemovalAccounts } from '../company-accounts/accounts';
 import { addCompanyAccount } from '../company-accounts/company-accounts.service';
 import { LoadBoardSeat, type Provider } from '../load-boards/load-boards.entity';
 import { lockCatchUpLinks, lockTeam, memberPlace, paperworkTimeEnded, supportedDispatcher } from './create-member';
+import { readLeaving } from './leaving-reasons';
 import { DispatchEvent, DispatchMember, ExistingMemberRecord, MemberAssignment, MemberNotice, MemberOtherName, MemberPaperDocument, MemberSharedAccount, MemberSupportLink, NO_MC, Position, positionLabel, type SharedKind, SupportType, Team } from './dispatch.entity';
 import { AccountOwnersDto, CloseAccountsDto, ExistingRowDto, LeftDayDto, MemberNamesDto, type SharedAction, UpdateExistingDto } from './dispatch.dto';
 import { accountOwners, formerOwners, formerOwnersOf, previousOwnerConflict, shareAccount, sharedKey, stopSharing, type FormerOwner } from './shared-accounts';
@@ -298,6 +299,9 @@ export class ExistingDispatchersService {
    else if (leftOn && startedOn && leftOn < startedOn) problems.push('The last day can’t be before they started.');
    else if (leftOn && leftOn < '1980-01-01') problems.push(`Last day “${leftText}” is too long ago.`);
    if (reason.length > 500) problems.push('The reason can be up to 500 characters.');
+   const leaving = readLeaving(text(row.leftDecision), text(row.leftCategory));
+   if (!left && (text(row.leftDecision) || text(row.leftCategory))) problems.push('A leaving reason is only for someone who left. Set their status to Left, or leave these empty.');
+   else problems.push(...leaving.problems);
    for (const [label, value] of [['NDA', text(row.ndaSignedOn)], ['SOP', text(row.sopSignedOn)]] as const) {
     if (!value) continue;
     const date = fileDate(value);
@@ -623,7 +627,7 @@ export class ExistingDispatchersService {
     }
     const [first, ...rest] = result.name.split(' ');
     const member = await em.getRepository(DispatchMember).save({ applicationId: null, firstName: text(row.firstName) || first, lastName: text(row.lastName) || rest.join(' '), position: result.position, supportType: result.supportType,
-     status: result.left ? 'LEFT' : 'ACTIVE', jobTitleId: result.jobTitleId, joinedAt: startedAt, leftAt, leftReason: result.left ? text(row.leftReason) || null : null, previousMemberId: result.previousMemberId });
+     status: result.left ? 'LEFT' : 'ACTIVE', jobTitleId: result.jobTitleId, joinedAt: startedAt, leftAt, leftReason: result.left ? text(row.leftReason) || null : null, leftDecision: result.left ? readLeaving(text(row.leftDecision), text(row.leftCategory)).decision : null, leftCategory: result.left ? readLeaving(text(row.leftDecision), text(row.leftCategory)).category : null, previousMemberId: result.previousMemberId });
     if (result.position === 'DISPATCHER') { if (hasPeriod) await em.getRepository(MemberAssignment).save({ memberId: member.id, mcId: result.mcId, teamId: result.teamId, startedAt, endedAt: leftAt, reason: 'Added as an existing dispatcher.', actorId: user.id }); }
     else if (!result.left) {
      const dispatcherId = result.supportsTeamId ? null : result.supportsMemberId ?? added.get(result.supportsRow!) ?? null;
@@ -685,6 +689,8 @@ export class ExistingDispatchersService {
    if (await placeLeftDay(em, member, record, result.leftOn)) throw new ConflictException('A record changed while this was being added. Check the rows again.');
    fields.push('lastDay');
    if (!member.leftReason && text(row.leftReason)) { member.leftReason = text(row.leftReason); fields.push('leftReason'); }
+   const leaving = readLeaving(text(row.leftDecision), text(row.leftCategory));
+   if (!member.leftDecision && !member.leftCategory && (leaving.decision || leaving.category)) { member.leftDecision = leaving.decision; member.leftCategory = leaving.category; fields.push('leavingReason'); }
   }
   const have = new Set((await em.getRepository(MemberOtherName).findBy({ memberId: member.id })).map(item => item.name.toLowerCase()));
   const newNames = result.otherNames.filter(item => !have.has(item.toLowerCase()) && listNameKey(item) !== listNameKey(`${member.firstName} ${member.lastName}`));

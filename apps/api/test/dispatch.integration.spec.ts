@@ -58,6 +58,8 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
   afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, mcs, job_titles, dispatch_events CASCADE'); await db.destroy(); } });
 
   it('turns approved applications into members, teams per MC and team lead, and finds the lead by name', async () => {
+    await db.undoLastMigration(); // LeavingReasons, with no leaving reasons here
+
     await db.undoLastMigration(); // SafetyNotices, with no Safety notices here
     await db.undoLastMigration(); // ClaimMessageRetry, with nothing here
     await db.undoLastMigration(); // ClaimVideos, with nothing here
@@ -138,7 +140,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     const long = 'X'.repeat(120);
     await approved(['Zed', 'North'], { mcName: 'Northwind Freight', teamLead: long, jobTitle: 'Dispatcher' });
     await approved(['Zed', 'Lake'], { mcName: 'Lakeside Carriers', teamLead: long, jobTitle: 'Dispatcher' });
-    await db.runMigrations(); expect(await latest()).toBe('SafetyNotices1793510000000');
+    await db.runMigrations(); expect(await latest()).toBe('LeavingReasons1793520000000');
 
     const list = await members();
     expect(list.map(item => [`${item.firstName} ${item.lastName}`, item.mc, item.team, item.lead, item.jobTitle])).toEqual([
@@ -156,7 +158,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     // Automatic rows write no events, so the backfill can still be rolled back and rebuilt.
     expect(await db.query('SELECT count(*)::integer AS n FROM dispatch_events')).toEqual([{ n: 0 }]);
   }
-  it('keeps the schema after the backfill test', async () => { expect(await latest()).toBe('SafetyNotices1793510000000'); });
+  it('keeps the schema after the backfill test', async () => { expect(await latest()).toBe('LeavingReasons1793520000000'); });
 
   it('places a newly approved dispatcher by the confirmed assignment, inside the approval transaction', async () => {
     const northwind = await mc('Northwind Freight');
@@ -395,6 +397,8 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     await db.query(`UPDATE dispatch_members SET status = 'ONBOARDING' WHERE id = $1`, [avery.id]);
     // Choosing the leads above recorded team lead history, which CompleteHistory's rollback keeps; this test is about an older state.
     await db.query(`DELETE FROM dispatch_events WHERE event IN ('TEAM_LEAD_SET','TEAM_LEAD_CLEARED')`);
+    await db.undoLastMigration(); // LeavingReasons, with no leaving reasons here
+
     await db.undoLastMigration(); // SafetyNotices, with no Safety notices here
     await db.undoLastMigration(); // ClaimMessageRetry, with nothing here
     await db.undoLastMigration(); // ClaimVideos, with nothing here
@@ -474,6 +478,8 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     await agents.it.get('/api/dispatch/teams').set(headers).expect(403);
     await agents.manager.post('/api/dispatch/teams').set(headers).send({ name: 'Orphan', mcId: '00000000-0000-4000-8000-000000000000' }).expect(400);
     await agents.manager.post('/api/dispatch/teams').set(headers).send({ name: 'Kept team', mcId: await mc('Kept Carrier') }).expect(201);
+    await db.undoLastMigration(); // LeavingReasons, with no leaving reasons here
+
     await db.undoLastMigration(); // SafetyNotices, with no Safety notices here
     await db.undoLastMigration(); // ClaimMessageRetry, with nothing here
     await db.undoLastMigration(); // ClaimVideos, with nothing here

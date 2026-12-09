@@ -121,7 +121,7 @@ export class BringBackService {
    // Every setup the leaving cancelled before it finished carries on.
    if (plan.revived.length) await em.query(`UPDATE it_onboarding_requests SET "cancelledAt" = NULL, version = version + 1, "updatedAt" = now() WHERE id = ANY($1)`, [plan.revived.map(row => row.id)]);
    const setupBack = plan.revived.length > 0;
-   member.status = plan.status; member.leftAt = null; member.leftReason = null; member.version += 1; await em.save(member);
+   member.status = plan.status; member.leftAt = null; member.leftReason = null; member.leftDecision = null; member.leftCategory = null; member.version += 1; await em.save(member);
    // A return checklist that carries on takes the restore tasks itself: there is one open return checklist per person.
    const openReturn = plan.revived.find(row => row.purpose === 'REHIRE' || row.purpose === 'RESTORE') ?? null;
    let setup: { id: string } | null = null;
@@ -206,7 +206,7 @@ export class BringBackService {
     .filter(key => keys.includes(key));
    const previousJoinedAt = member.joinedAt;
    const position = dto.position === 'DISPATCHER' ? 'DISPATCHER' as const : 'SUPPORT' as const;
-   Object.assign(member, { position, supportType: dto.position === 'UPDATER' ? 'UPDATER' : 'SUPPORT', jobTitleId: dispatcher ? dto.jobTitleId : null, joinedAt: startedAt, leftAt: null, leftReason: null,
+   Object.assign(member, { position, supportType: dto.position === 'UPDATER' ? 'UPDATER' : 'SUPPORT', jobTitleId: dispatcher ? dto.jobTitleId : null, joinedAt: startedAt, leftAt: null, leftReason: null, leftDecision: null, leftCategory: null,
     status: keys.length || firstDay > today ? 'ONBOARDING' : 'ACTIVE', version: member.version + 1 });
    await em.save(member);
    // Their first day back is known; the earlier stay keeps whether its dates were, on the return row.

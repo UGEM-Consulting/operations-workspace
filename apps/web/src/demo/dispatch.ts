@@ -162,7 +162,9 @@ export function memberProfile(id: string): MemberProfile | null {
       catchUp: item.paperwork ? { expiresAt: at(11), opened: item.paperwork === 'REVIEW', started: item.paperwork === 'REVIEW', status: item.paperwork === 'REVIEW' ? 'SUBMITTED' : 'INVITED', signed: [], applicationId: null, reference: null,
         canReview: item.paperwork === 'REVIEW', sentAt: at(-3), sentBy: staffName('manager'), startedAt: item.paperwork === 'REVIEW' ? at(-2) : null, accessUntil: at(11), submittedAt: item.paperwork === 'REVIEW' ? at(-1) : null, canReplace: true, withEmail: item.personalEmail } : null } : null,
     leftReason: item.leftReason ?? null, leftBy: item.left !== undefined ? manager : null,
-    notice: item.lastDay !== undefined ? { id: `${item.id}-notice`, lastDay: day(item.lastDay), reason: 'Moving out of state.', createdAt: at(-5), recordedBy: manager, passed: item.lastDay < 0 } : null,
+    // Section 62: the leaving reason (fictional).
+    leftDecision: item.left !== undefined ? 'THEM' : null, leftCategory: item.left !== undefined ? 'JOB' : null,
+    notice: item.lastDay !== undefined ? { id: `${item.id}-notice`, lastDay: day(item.lastDay), reason: 'Moving out of state.', decision: 'THEM', category: 'MOVED', createdAt: at(-5), recordedBy: manager, passed: item.lastDay < 0 } : null,
     driversToReassign: item.lastDay !== undefined ? DRIVERS.filter(driver => driver.dispatcherId === item.id).map(driver => ({ id: driver.id, name: fullName(driver), truck: driver.truck })) : [],
     noticeHistory: [],
     removal: item.lastDay !== undefined ? { id: `${item.id}-removal`, dueOn: day(item.lastDay), scheduled: true, removeNowAt: null, completedAt: null, emailAfter: 'FORWARD', forwardTo: manager, numberOutcome: null, emailAction: 'ARCHIVE', done: 0, total: 6, tasks: [] }

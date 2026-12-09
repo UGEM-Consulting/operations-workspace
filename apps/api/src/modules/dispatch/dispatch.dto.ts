@@ -3,7 +3,7 @@ import { ArrayMaxSize, ArrayMinSize, Equals, IsArray, IsBoolean, IsDateString, I
 import { INTERNATIONAL_PHONE_PATTERN } from '../onboarding/application-requirements';
 import { listName } from '../lists/lists.entity';
 import { EXTENSION } from './account-details';
-import { SUPPORT_TYPES, type SupportType } from './dispatch.entity';
+import { LEAVING_CATEGORIES, LEAVING_DECISIONS, SUPPORT_TYPES, type LeavingCategory, type LeavingDecision, type SupportType } from './dispatch.entity';
 import { EMAIL_ACTIONS, SUPPORT_IT_ITEM_KEYS, type EmailAction, type SupportItItem } from '../it/it.entity';
 import { ScanUploadDto } from '../safety/scan.dto';
 const name = () => Transform(({ value }: { value: unknown }) => typeof value === 'string' ? listName(value) : value);
@@ -42,6 +42,9 @@ export class ExistingRowDto {
  @IsOptional() @IsString() @MaxLength(300) status?: string;
  @IsOptional() @IsString() @MaxLength(300) leftOn?: string;
  @IsOptional() @IsString() @MaxLength(1000) leftReason?: string;
+ // Section 62: whose decision it was and the main reason, in words (They chose to leave, Another job…); both optional.
+ @IsOptional() @IsString() @MaxLength(300) leftDecision?: string;
+ @IsOptional() @IsString() @MaxLength(300) leftCategory?: string;
  @IsOptional() @IsString() @MaxLength(300) legalFirstName?: string;
  @IsOptional() @IsString() @MaxLength(300) legalLastName?: string;
  @IsOptional() @IsString() @MaxLength(1500) otherNames?: string;
@@ -243,6 +246,15 @@ export class LeaveMemberDto {
  @IsOptional() @IsIn(EMAIL_ACTIONS) emailAction?: EmailAction;
  // Someone using their company email or RingCentral number (section 35) who gets them when they leave. None closes them, as before.
  @IsOptional() @IsUUID() handOverTo?: string;
+ // Section 62: whose decision it was and the main reason. The page asks both; an older page sends neither (Not categorised).
+ @IsOptional() @IsIn(LEAVING_DECISIONS) leftDecision?: LeavingDecision;
+ @IsOptional() @IsIn(LEAVING_CATEGORIES) leftCategory?: LeavingCategory;
+}
+/** Section 62: the leaving reason set or changed later, for someone on notice or who left. */
+export class LeavingReasonDto {
+ @IsInt() @Min(1) version!: number;
+ @IsIn(LEAVING_DECISIONS) decision!: LeavingDecision;
+ @IsIn(LEAVING_CATEGORIES) category!: LeavingCategory;
 }
 export class UpdateMemberDto {
  @IsInt() @Min(1) version!: number;

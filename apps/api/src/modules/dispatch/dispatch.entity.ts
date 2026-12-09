@@ -19,7 +19,14 @@ export const DISPATCH_EVENTS = ['MEMBER_MOVED', 'MEMBER_LEFT', 'MEMBER_UPDATED',
  // Section 41: someone who left is back, their leaving undone or rehired on the same record (flags only).
  'LEAVING_UNDONE', 'REHIRED',
  // Section 48: load board seat requests (action and source flags only, never a sign-in).
- 'SEAT_REQUESTED', 'SEAT_REQUEST_SENT', 'SEAT_REQUEST_DECLINED', 'SEAT_REQUEST_CANCELLED', 'SEAT_REQUEST_CANT'] as const;
+ 'SEAT_REQUESTED', 'SEAT_REQUEST_SENT', 'SEAT_REQUEST_DECLINED', 'SEAT_REQUEST_CANCELLED', 'SEAT_REQUEST_CANT',
+ // Section 62: a leaving reason set or changed later (which of the two changed, and whether they were on notice; never the values).
+ 'LEAVING_REASON_SET'] as const;
+/** Whose decision leaving was and the main reason (section 62), for Reports; the free text stays in leftReason. */
+export const LEAVING_DECISIONS = ['THEM', 'COMPANY', 'UNKNOWN'] as const;
+export const LEAVING_CATEGORIES = ['JOB', 'PAY', 'PERSONAL', 'MOVED', 'ROLE', 'OTHER', 'UNKNOWN'] as const;
+export type LeavingDecision = typeof LEAVING_DECISIONS[number];
+export type LeavingCategory = typeof LEAVING_CATEGORIES[number];
 /** ONBOARDING from approval until IT completes setup; ACTIVE after that; LEFT is kept for history. */
 export type MemberStatus = 'ONBOARDING' | 'ACTIVE' | 'LEFT';
 export type DispatchEventType = typeof DISPATCH_EVENTS[number];
@@ -41,6 +48,8 @@ export class DispatchMember {
  @Column('timestamptz', { nullable: true }) leftAt!: Date | null;
  // Why they left, as given when they were marked as left (staff text; never health or other private details).
  @Column('text', { nullable: true }) leftReason!: string | null;
+ @Column('varchar', { length: 8, nullable: true }) leftDecision!: LeavingDecision | null;
+ @Column('varchar', { length: 8, nullable: true }) leftCategory!: LeavingCategory | null;
  @Column('integer', { default: 1 }) version!: number;
  // Someone who left and came back (section 37): the record they left, kept as history. At most one later record each.
  @Column('uuid', { nullable: true }) previousMemberId!: string | null;
@@ -215,6 +224,9 @@ export class MemberNotice {
  @Column('uuid') memberId!: string;
  @Column('date') lastDay!: string;
  @Column('text') reason!: string;
+ // Section 62: chosen with the notice and copied to the member on the last day.
+ @Column('varchar', { length: 8, nullable: true }) decision!: LeavingDecision | null;
+ @Column('varchar', { length: 8, nullable: true }) category!: LeavingCategory | null;
  @Column('uuid') recordedBy!: string;
  // Each change of the last day: from, to, why, who and when.
  @Column('jsonb', { default: [] }) changes!: { from: string; to: string; reason: string; by: string; at: string }[];

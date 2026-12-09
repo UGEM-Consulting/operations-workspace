@@ -241,6 +241,11 @@ describe('people who left and other names through the BFF', () => {
     }
     assert.equal(allowedEndpoint('POST', 'dispatch/members/not-an-id/names'), false);
   });
+  it('lets the dispatcher page set a leaving reason, and reads Reports on the server only (section 62)', () => {
+    assert.equal(allowedEndpoint('POST', 'dispatch/members/2c3c0529-044c-450f-901f-201b8d17aa00/leaving-reason'), true);
+    assert.equal(allowedEndpoint('GET', 'dispatch/members/2c3c0529-044c-450f-901f-201b8d17aa00/leaving-reason'), false);
+    assert.equal(allowedEndpoint('GET', 'reports/dispatch'), false);
+  });
 });
 
 describe('changing a name through the BFF (section 45)', () => {

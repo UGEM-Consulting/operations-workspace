@@ -21,6 +21,7 @@ const NAVIGATION: { key: string; href: string; label: string; section: string | 
   { key: 'dispatchdrivers', href: '/dispatch/drivers', label: 'Drivers', section: 'Dispatch', roles: [ADMIN, DM, GM] },
   { key: 'announcements', href: '/dispatch/announcements', label: 'Announcements', section: 'Dispatch', roles: [ADMIN, DM, GM] },
   { key: 'safetyhome', href: '/safety', label: 'Home', section: null, roles: [SD, SL, SM] },
+  { key: 'reports', href: '/reports', label: 'Reports', section: null, roles: [ADMIN, GM, DM, TL, SD, SL, SM, IT, CLAIMS] },
   { key: 'drivers', href: '/safety/drivers', label: 'Drivers', section: 'Safety', roles: SAFETY },
   { key: 'units', href: '/safety/units', label: 'Units', section: 'Safety', roles: SAFETY },
   { key: 'expiring', href: '/safety/expiring', label: 'Expiring documents', section: 'Safety', roles: SAFETY },
