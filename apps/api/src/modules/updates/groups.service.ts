@@ -1,4 +1,3 @@
-import { overdueRemovals } from './overdue';
 import { randomInt } from 'node:crypto';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -138,15 +137,8 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
     const kinds = [...new Set(rows.map(row => row.kind))], lines: string[] = [];
     for (const kind of kinds) {
       const count = rows.filter(row => row.kind === kind).length;
-      if (kind === 'IT_REMOVAL_OVERDUE') {
-        // The count when it is sent (the user's decision 2026-12-09); nothing left overdue leaves the line out.
-        const overdue = await overdueRemovals(this.db, 0);
-        if (overdue.count) lines.push(`${overdue.count === 1 ? '1 removal is' : `${overdue.count} removals are`} past their day.`);
-        continue;
-      }
       lines.push(kind === 'SAFETY_WEEKLY' && this.messages.has(kind) ? await this.messages.get(kind)!() : groupLine(kind, count));
     }
-    if (!lines.length) return null;
     const button = groupButton(rows[0].kind);
     return { text: `UGEM Workspace\n\n${lines.join('\n')}`, html: false, keyboard: [[{ text: button.text, url: `${this.origin()}${button.path}` }]] };
   }

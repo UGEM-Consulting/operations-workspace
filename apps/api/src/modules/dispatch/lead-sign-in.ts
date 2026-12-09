@@ -1,5 +1,5 @@
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
-import { queueItAlert } from '../updates/groups';
+import { queueGroupOnly } from '../updates/groups';
 import type { EntityManager } from 'typeorm';
 import { revokeUserSessions } from '../auth/revoke';
 import { SecurityEventType, StaffSecurityEvent } from '../auth/mfa.entity';
@@ -68,8 +68,7 @@ export async function syncSignIns(em: EntityManager, memberIds: (string | null |
   if (open) await em.query(`UPDATE team_lead_sign_ins SET "cancelledAt" = now() WHERE id = $1 AND "doneAt" IS NULL AND "cancelledAt" IS NULL`, [open.id]);
   if (wanted && ask) {
    const added = await em.getRepository(TeamLeadSignIn).insert({ memberId, kind: wanted, createdBy: actorId });
-   // IT's group and, while it isn't linked, IT people (an IT specialist, else an administrator).
-   await queueItAlert(em, 'IT_SIGN_IN_WAITING', added.identifiers[0].id as string);
+   await queueGroupOnly(em, 'IT_SIGN_IN_WAITING', added.identifiers[0]?.id ?? null);
   }
  }
 }

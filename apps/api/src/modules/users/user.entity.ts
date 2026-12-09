@@ -24,15 +24,6 @@ export const SAFETY_LEADERS_SQL = `('SAFETY_MANAGER','GENERAL_MANAGER')`;
  */
 export const CLAIMS_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND (u.role::text = 'INSURANCE_CLAIMS_MANAGER' OR (u.role::text = 'GENERAL_MANAGER'
  AND NOT EXISTS(SELECT 1 FROM users c WHERE c.role::text = 'INSURANCE_CLAIMS_MANAGER' AND c.status = 'ACTIVE')))`;
-/**
- * IT people (the user's decision 2026-12-09, after one person turned out to be IT and the only administrator): IT's alerts go
- * to every active IT specialist or, while there is none, to every active administrator, who does IT's work then. A WHERE
- * condition on users u, checked when an alert is queued and again when it is sent.
- */
-export const IT_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND (u.role::text = 'IT_SPECIALIST' OR (u.role::text = 'SYSTEM_ADMIN'
- AND NOT EXISTS(SELECT 1 FROM users i WHERE i.role::text = 'IT_SPECIALIST' AND i.status = 'ACTIVE')))`;
-/** Overdue IT removals are escalated to every active GM (the user's agreement 2026-12-09, as cover while IT is away). */
-export const GM_ESCALATION_SQL = `u.status = 'ACTIVE' AND u.role::text = 'GENERAL_MANAGER'`;
 export enum UserStatus { ACTIVE = 'ACTIVE', INACTIVE = 'INACTIVE' }
 @Entity('users')
 @Index('users_email_lower_unique', { synchronize: false })

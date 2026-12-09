@@ -74,8 +74,6 @@ integration('IT requests about company accounts (disposable PostgreSQL)', () => 
     expect((await close(409)).body.message).toMatch(/still signs in to YouPro DAT/);
     await agents.it.post(`/api/load-board-seats/${seat.id}`).set(headers).send({ version: 1, action: 'END', on: usDay('latest') }).expect(201);
     const { id } = (await close(201)).body;
-    // The user's decision 2026-12-09: IT people are told (no Telegram connected here, so recorded as skipped), naming no one.
-    expect(await db.query(`SELECT kind, "recipientId", "referenceId", status FROM notification_deliveries WHERE kind = 'IT_ACCOUNT_WAITING'`)).toEqual([{ kind: 'IT_ACCOUNT_WAITING', recipientId: users.it.id, referenceId: id, status: 'SKIPPED' }]);
     await close(409);
     const page = await detail(id);
     expect(page.request).toMatchObject({ kind: 'CLOSE', emailAfter: 'FORWARD', emailAction: 'ARCHIVE', emailDone: null, note: 'Not used since the move.', profile: { fromMc: 'YouPro', close: [{ label: 'Company email', value: 'ryan@example.test' }] } });

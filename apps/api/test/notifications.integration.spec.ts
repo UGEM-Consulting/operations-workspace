@@ -91,7 +91,7 @@ integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
 
   it('connects a staff member’s Telegram once per link and alerts the assigned manager when an application is submitted', async () => {
     expect((await agents.manager.get('/api/staff/telegram').set(headers).expect(200)).body).toEqual({ available: true, connected: false, username: null, alerts: ['REVIEW_WAITING', 'LB_SEAT_ASKED'] });
-    expect((await agents.it.get('/api/staff/telegram').set(headers).expect(200)).body.alerts).toEqual(['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE']);
+    expect((await agents.it.get('/api/staff/telegram').set(headers).expect(200)).body.alerts).toEqual(['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'LB_SEAT_WAITING']);
     expect(await connectStaff('manager', 901)).toMatchObject({ connected: true, username: 'fictional_901' });
     expect(messages).toEqual([{ chat_id: '901', text: expect.stringMatching(/^Connected\. You will get UGEM Workspace alerts here/) }]);
     messages.length = 0;
@@ -115,28 +115,6 @@ integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
       { kind: 'IT_SETUP_WAITING', recipientId: users.it2.id, applicationId: null, channel: 'TELEGRAM', status: 'SKIPPED', failureCode: 'NOT_CONNECTED' }]));
     // The manager never connected Telegram, so the review alert was skipped, not sent.
     expect((await deliveries()).find((row: { kind: string }) => row.kind === 'REVIEW_WAITING')).toMatchObject({ status: 'SKIPPED', failureCode: 'NOT_CONNECTED' });
-  });
-
-  it('sends IT’s alerts to the administrator while there is no IT specialist, and stops once there is one', async () => {
-    // The user's decision 2026-12-09: one person is IT and the only administrator.
-    const admin = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Admin', email: 'notify.admin@example.test', role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
-    await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", "linkedAt") VALUES ($1, '906', now())`, [admin.id]);
-    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE role = 'IT_SPECIALIST'`);
-    const { id } = await submitted('notify.noit@example.test');
-    messages.length = 0;
-    await approve(id); await settle();
-    const [request] = await db.query(`SELECT id FROM it_onboarding_requests WHERE "applicationId" = $1`, [id]);
-    expect(messages).toEqual([{ chat_id: '906', text: `A new IT setup checklist is waiting in UGEM Workspace.
-
-http://localhost:3000/it/tasks/${request.id}` }]);
-    expect((await deliveries()).filter((row: { kind: string }) => row.kind === 'IT_SETUP_WAITING')).toEqual([{ kind: 'IT_SETUP_WAITING', recipientId: admin.id, applicationId: null, channel: 'TELEGRAM', status: 'SENT', failureCode: null }]);
-    // Checked again when sent: with an IT specialist back, an alert still waiting for the administrator is skipped.
-    await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [users.it.id]);
-    messages.length = 0;
-    await db.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "createdAt") VALUES ('IT_SETUP_WAITING', $1, $2, 'TELEGRAM', 'PENDING', now() - interval '1 hour')`, [admin.id, request.id]);
-    app.get((await import('../src/modules/updates/notifications.service')).NotificationsService).sweep(); await settle();
-    expect(messages).toHaveLength(0);
-    expect(await db.query(`SELECT status, "failureCode" FROM notification_deliveries WHERE "createdAt" < now() - interval '30 minutes'`)).toEqual([{ status: 'SKIPPED', failureCode: 'NOT_RECIPIENT' }]);
   });
 
   it('tells the new hire their accounts are ready, on their chosen channels, when IT completes setup', async () => {

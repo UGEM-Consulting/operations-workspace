@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { IT_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
 
 /**
  * Telegram groups (section 34: TelegramGroupsScreen, TelegramLinkGroupScreen, TelegramGroupMessageScreen,
@@ -16,36 +15,28 @@ export type SendTo = 'PEOPLE' | 'GROUP' | 'BOTH';
 export const SEND_TO = ['PEOPLE', 'GROUP', 'BOTH'] as const;
 /** What a group can be told about. People alerts keep their own kinds in notification_deliveries. */
 export type GroupAlertKind = 'IT_SETUP_WAITING' | 'IT_REMOVAL_WAITING' | 'IT_REMOVAL_SCHEDULED' | 'IT_REMOVAL_DUE' | 'IT_REMOVAL_NOW' | 'IT_LEAVE_SUSPEND' | 'IT_LEAVE_RESTORE'
-  | 'IT_SIGN_IN_WAITING' | 'REVIEW_WAITING' | 'TRUCK_GROUP_CHANGE' | 'SAFETY_WEEKLY' | 'LB_SEAT_WAITING' | 'LB_SEAT_ASKED' | OnboardingKind
-  // The user's decision 2026-12-09: company account requests, and the daily count of removals past their day (and its escalation to the GM, people only).
-  | 'IT_ACCOUNT_WAITING' | 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM';
+  | 'IT_SIGN_IN_WAITING' | 'REVIEW_WAITING' | 'TRUCK_GROUP_CHANGE' | 'SAFETY_WEEKLY' | 'LB_SEAT_WAITING' | 'LB_SEAT_ASKED' | OnboardingKind;
 /** The onboarding and offboarding group's updates (section 48), each naming the person at send time. */
 export const ONBOARDING_KINDS = ['ONB_REVIEW', 'ONB_APPROVED', 'ONB_SETUP_DONE', 'ONB_LEAVING', 'ONB_LAST_DAY', 'ONB_REMOVED'] as const;
 export type OnboardingKind = typeof ONBOARDING_KINDS[number];
 
 interface Route { alert: string; label: string; kinds: GroupAlertKind[]; group: Exclude<GroupPurpose, 'TEAM'>; people: string | null; default: SendTo; choices: readonly SendTo[] }
-/** Who IT's people alerts go to (IT_ALERT_RECIPIENTS_SQL in users/user.entity.ts). */
-export const IT_PEOPLE = 'Every IT specialist, else every administrator';
 /**
- * Where each alert goes. Daily Safety reminders name drivers, so they stay with people; team lead sign-ins go to IT's group,
- * and to IT people only while that group isn't linked or was lost.
+ * Where each alert goes. Daily Safety reminders name drivers, so they stay with people; team lead sign-ins were never sent
+ * to people, so they go to IT's group only.
  */
 export const ALERT_ROUTES: readonly Route[] = [
-  { alert: 'IT_SETUP', label: 'New hire waiting for IT setup', kinds: ['IT_SETUP_WAITING'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
-  { alert: 'IT_REMOVAL', label: 'Someone left or is leaving: remove access', kinds: ['IT_REMOVAL_WAITING', 'IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_DUE', 'IT_REMOVAL_NOW'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
-  { alert: 'IT_LEAVE', label: 'Someone goes on leave or comes back', kinds: ['IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE'], group: 'IT', people: IT_PEOPLE, default: 'GROUP', choices: SEND_TO },
+  { alert: 'IT_SETUP', label: 'New hire waiting for IT setup', kinds: ['IT_SETUP_WAITING'], group: 'IT', people: 'Every IT specialist', default: 'BOTH', choices: SEND_TO },
+  { alert: 'IT_REMOVAL', label: 'Someone left or is leaving: remove access', kinds: ['IT_REMOVAL_WAITING', 'IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_DUE', 'IT_REMOVAL_NOW'], group: 'IT', people: 'Every IT specialist', default: 'BOTH', choices: SEND_TO },
+  { alert: 'IT_LEAVE', label: 'Someone goes on leave or comes back', kinds: ['IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE'], group: 'IT', people: 'Every IT specialist', default: 'GROUP', choices: SEND_TO },
   { alert: 'REVIEW', label: 'Application waiting for review', kinds: ['REVIEW_WAITING'], group: 'DISPATCH_MANAGERS', people: 'Their manager', default: 'PEOPLE', choices: SEND_TO },
-  { alert: 'IT_SIGN_IN', label: 'Team lead sign-in to create or turn off', kinds: ['IT_SIGN_IN_WAITING'], group: 'IT', people: IT_PEOPLE, default: 'GROUP', choices: ['GROUP'] },
+  { alert: 'IT_SIGN_IN', label: 'Team lead sign-in to create or turn off', kinds: ['IT_SIGN_IN_WAITING'], group: 'IT', people: null, default: 'GROUP', choices: ['GROUP'] },
   { alert: 'SAFETY_DAILY', label: 'Safety reminders (daily)', kinds: [], group: 'SAFETY', people: 'The driver’s Safety Manager, else the Safety Director and the GM', default: 'PEOPLE', choices: ['PEOPLE'] },
   { alert: 'SAFETY_WEEKLY', label: 'Safety weekly summary', kinds: ['SAFETY_WEEKLY'], group: 'SAFETY', people: 'The Safety Director and the GM', default: 'BOTH', choices: SEND_TO },
   { alert: 'TRUCK_GROUP', label: 'A truck’s Telegram group needs a change', kinds: ['TRUCK_GROUP_CHANGE'], group: 'SAFETY', people: 'The driver’s Safety Manager, else the Safety Director and the GM', default: 'PEOPLE', choices: SEND_TO },
   // Section 48: load board seats, and the onboarding and offboarding group.
-  { alert: 'IT_SEAT', label: 'Load board seat to add, move or end', kinds: ['LB_SEAT_WAITING'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
+  { alert: 'IT_SEAT', label: 'Load board seat to add, move or end', kinds: ['LB_SEAT_WAITING'], group: 'IT', people: 'Every IT specialist', default: 'BOTH', choices: SEND_TO },
   { alert: 'SEAT_ASK', label: 'A team lead asks for a load board seat', kinds: ['LB_SEAT_ASKED'], group: 'DISPATCH_MANAGERS', people: 'Their dispatch manager', default: 'PEOPLE', choices: SEND_TO },
-  // The user's decision 2026-12-09: company account requests to IT, and removals still open after their day.
-  { alert: 'IT_ACCOUNT', label: 'Company account to close, or a move’s new accounts', kinds: ['IT_ACCOUNT_WAITING'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
-  { alert: 'IT_OVERDUE', label: 'Removals past their day (each business morning)', kinds: ['IT_REMOVAL_OVERDUE'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
-  { alert: 'IT_OVERDUE_GM', label: 'Removals a full day overdue (each business morning)', kinds: ['IT_OVERDUE_TO_GM'], group: 'IT', people: 'Every GM', default: 'PEOPLE', choices: ['PEOPLE'] },
   { alert: 'ONBOARDING', label: 'Onboarding and offboarding updates', kinds: [...ONBOARDING_KINDS], group: 'ONBOARDING', people: null, default: 'GROUP', choices: ['GROUP'] },
 ];
 export const routeOf = (kind: GroupAlertKind) => ALERT_ROUTES.find(route => route.kinds.includes(kind))!;
@@ -62,9 +53,8 @@ export async function sendToFor(em: Pick<EntityManager, 'query'>, alert: string)
   return row && route.choices.includes(row.sendTo) ? row.sendTo : route.default;
 }
 /**
- * Who gets one alert: people, the group, or both. Group only with no group linked (or one the bot lost) falls back to people,
- * so an alert never reaches nobody; IT's group-only team lead sign-ins fall back to IT people. Only the onboarding and
- * offboarding updates, which name people, have nobody else to go to.
+ * Who gets one alert: people, the group, or both. Group only with no group linked falls back to people, so an alert never
+ * reaches nobody (an alert that never went to people, like team lead sign-ins, then reaches no one, as before).
  */
 export async function alertTargets(em: Pick<EntityManager, 'query'>, kind: GroupAlertKind) {
   const route = routeOf(kind), sendTo = await sendToFor(em, route.alert), groupId = sendTo === 'PEOPLE' ? null : await groupFor(em, route.group);
@@ -74,29 +64,10 @@ export async function alertTargets(em: Pick<EntityManager, 'query'>, kind: Group
 export async function queueGroupAlert(em: Pick<EntityManager, 'query'>, groupId: string, kind: GroupAlertKind, referenceId: string | null) {
   await em.query(`INSERT INTO telegram_group_deliveries ("groupId", kind, "referenceId", status) VALUES ($1, $2, $3, 'PENDING')`, [groupId, kind, referenceId]);
 }
-/** For an alert that only ever goes to a group (onboarding updates): queued when the route and a linked group allow it. */
+/** For an alert that only ever goes to a group (team lead sign-ins): queued when the route and a linked group allow it. */
 export async function queueGroupOnly(em: Pick<EntityManager, 'query'>, kind: GroupAlertKind, referenceId: string | null) {
   const { groupId } = await alertTargets(em, kind);
   if (groupId) await queueGroupAlert(em, groupId, kind, referenceId);
-}
-
-/**
- * IT people (IT_ALERT_RECIPIENTS_SQL): every active IT specialist, else every active administrator, with whether each connected
- * Telegram. Read inside the causing transaction.
- */
-export async function itPeople(em: Pick<EntityManager, 'query'>): Promise<{ id: string; linked: boolean }[]> {
-  return em.query(`SELECT u.id, EXISTS(SELECT 1 FROM staff_telegram_links l WHERE l."userId" = u.id) AS linked FROM users u WHERE ${IT_ALERT_RECIPIENTS_SQL} ORDER BY u."createdAt", u.id`);
-}
-/**
- * For an IT alert queued inside another service's transaction (team lead sign-ins): the route's group and/or IT people,
- * written straight into the outboxes. The sweepers send them (the people rows within about ten minutes), as for truck group changes.
- */
-export async function queueItAlert(em: Pick<EntityManager, 'query'>, kind: GroupAlertKind, referenceId: string) {
-  const targets = await alertTargets(em, kind);
-  if (targets.groupId) await queueGroupAlert(em, targets.groupId, kind, referenceId);
-  if (!targets.people) return;
-  for (const person of await itPeople(em)) await em.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "failureCode") VALUES ($1, $2, $3, 'TELEGRAM', $4, $5)`,
-    [kind, person.id, referenceId, person.linked ? 'PENDING' : 'SKIPPED', person.linked ? null : 'NOT_CONNECTED']);
 }
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -115,10 +86,6 @@ export function groupLine(kind: GroupAlertKind, count: number): string {
     case 'TRUCK_GROUP_CHANGE': return `${plural(count, 'truck Telegram group')} ${count === 1 ? 'needs' : 'need'} a change.`;
     case 'SAFETY_WEEKLY': return 'Safety weekly summary.';
     case 'LB_SEAT_WAITING': return `${plural(count, 'load board seat')} to add, move or end.`;
-    case 'IT_ACCOUNT_WAITING': return `${plural(count, 'company account request')} waiting.`;
-    // Built at send time with the current count (TelegramGroupsService.message); these are its fallback.
-    case 'IT_REMOVAL_OVERDUE': return 'Removals are past their day.';
-    case 'IT_OVERDUE_TO_GM': return 'Removals are a full day overdue.';
     case 'LB_SEAT_ASKED': return `${plural(count, 'load board seat request')} from team leads.`;
     // Named at send time by the group sender; these are its fallback when the person can no longer be read.
     case 'ONB_REVIEW': return `${plural(count, 'application')} sent for review.`;
@@ -132,8 +99,6 @@ export function groupLine(kind: GroupAlertKind, count: number): string {
 /** Where a group's button opens, by the first kind in the message. */
 export function groupButton(kind: GroupAlertKind): { text: string; path: string } {
   if (kind === 'LB_SEAT_WAITING') return { text: 'Open IT tasks', path: '/it/tasks?view=seats' };
-  if (kind === 'IT_ACCOUNT_WAITING') return { text: 'Open IT tasks', path: '/it/tasks?view=accounts' };
-  if (kind === 'IT_REMOVAL_OVERDUE' || kind === 'IT_OVERDUE_TO_GM') return { text: 'Open IT tasks', path: '/it/tasks?view=removal' };
   if (kind === 'LB_SEAT_ASKED' || kind.startsWith('ONB_')) return { text: 'Open dispatchers', path: '/dispatch/dispatchers' };
   if (kind.startsWith('IT_')) return { text: 'Open IT tasks', path: '/it/tasks' };
   if (kind === 'REVIEW_WAITING') return { text: 'Open applications', path: '/onboarding/applications' };
