@@ -33,6 +33,25 @@ const STAFF_ALERTS = {
   CLAIM_REPORT: 'A claim report came in from Telegram in UGEM Workspace.',
   // COI and policy reminders (section 50): 30 and 7 days before and on the day; names no company or insurer.
   INSURANCE_EXPIRING: 'A COI or insurance policy expires soon, or has expired, in UGEM Workspace.',
+  // IT people (the user's decision 2026-12-09): names no one, like the other IT alerts.
+  IT_SIGN_IN_WAITING: 'A team lead sign-in is waiting to be created or turned off in UGEM Workspace.',
+  IT_ACCOUNT_WAITING: 'A company account is waiting to be closed, or a move’s new accounts to be set up, in UGEM Workspace.',
+  // Counted when sent (overdueMessage); these are never sent as they are.
+  IT_REMOVAL_OVERDUE: 'Removals are past their day in UGEM Workspace.',
+  IT_OVERDUE_TO_GM: 'Removals are a full day overdue in UGEM Workspace.',
 };
 export type StaffAlertKind = keyof typeof STAFF_ALERTS;
+/**
+ * The business-morning count of removals still open after their day (to IT people), or a full day overdue (to the GM, cover
+ * while IT is away). How many, and since when; never who.
+ */
+export function overdueMessage(kind: 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM', overdue: { count: number; oldest: string | null }, url: string) {
+  const many = overdue.count === 1 ? '1 removal of a leaving person’s access is' : `${overdue.count} removals of leaving people’s access are`;
+  const since = overdue.oldest ? ` The oldest was due ${new Date(`${overdue.oldest}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}.` : '';
+  const text = kind === 'IT_REMOVAL_OVERDUE' ? `${many} past their day in UGEM Workspace.${since}`
+    : `${many} more than a day overdue in UGEM Workspace.${since} IT may be away: check with them, or ask an administrator to cover.`;
+  return `${text}
+
+${url}`;
+}
 export function staffAlertMessage(kind: StaffAlertKind, url: string) { return `${STAFF_ALERTS[kind]}\n\n${url}`; }

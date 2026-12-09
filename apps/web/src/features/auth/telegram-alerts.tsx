@@ -11,7 +11,10 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import type { StaffAlert } from '@/lib/api-schemas';
 export interface StaffTelegram { available: boolean; connected: boolean; username: string | null; alerts: StaffAlert[] }
 const alertText: Record<StaffAlert, string> = { REVIEW_WAITING: 'an application assigned to you is waiting for review', IT_SETUP_WAITING: 'a new IT setup checklist is waiting',
-  IT_REMOVAL_WAITING: 'a dispatcher has left and their accounts are waiting to be removed', LB_SEAT_WAITING: 'a load board seat is waiting to be added, moved or ended', LB_SEAT_ASKED: 'a team lead asks for a load board seat', CLAIM_REPORT: 'a claim report comes in from Telegram', INSURANCE_EXPIRING: 'a COI or insurance policy is 30 or 7 days from expiring, or expires', SAFETY_REMINDER: 'your drivers’ documents or yearly reviews come due',
+  IT_REMOVAL_WAITING: 'a dispatcher has left and their accounts are waiting to be removed', IT_LEAVE: 'someone goes on leave or comes back and their accounts are to be suspended or restored',
+  IT_ACCOUNT_WAITING: 'a company account is waiting to be closed, or a move’s new accounts to be set up', IT_SIGN_IN_WAITING: 'a team lead sign-in is waiting and IT’s Telegram group isn’t linked',
+  IT_REMOVAL_OVERDUE: 'removals are still open after their day (each business morning)', IT_OVERDUE_TO_GM: 'removals are more than a day overdue (each business morning), as cover while IT is away',
+  LB_SEAT_WAITING: 'a load board seat is waiting to be added, moved or ended', LB_SEAT_ASKED: 'a team lead asks for a load board seat', CLAIM_REPORT: 'a claim report comes in from Telegram', INSURANCE_EXPIRING: 'a COI or insurance policy is 30 or 7 days from expiring, or expires', SAFETY_REMINDER: 'your drivers’ documents or yearly reviews come due',
   SAFETY_WEEKLY: 'it’s Monday, with the week’s Safety summary' };
 type Pending = 'link' | 'check' | 'disconnect' | null;
 // The connect link works once, for 30 minutes; after that it is dropped from the page.
@@ -48,9 +51,11 @@ export function TelegramAlerts({ initial, role }: { initial: StaffTelegram; role
   // a Safety Manager about their own drivers. Only Safety staff may get reminders by email: a GM gets them by Telegram only.
   const leader = data.alerts.includes('SAFETY_WEEKLY'), byEmail = role !== 'GENERAL_MANAGER';
   const text = (alert: StaffAlert) => alert === 'SAFETY_REMINDER' && leader ? 'documents or yearly reviews come due for drivers and units with no Safety Manager' : alertText[alert];
+  // An administrator gets IT's alerts while the workspace has no IT specialist (2026-12-09), so they're told why.
+  const itCover = role === 'SYSTEM_ADMIN' && data.alerts.includes('IT_SETUP_WAITING');
   const what = data.alerts.length ? `when ${data.alerts.map(text).join(', or when ')}` : 'about work waiting for you';
   return <Card>
-    <CardHeader title="Telegram alerts" description={`A Telegram message ${what}. Alerts link to the workspace and never include personal details${safety ? '; Safety reminders name drivers by first name and last initial only' : ''}.${safety && !data.connected ? (byEmail ? ' Until you connect, Safety reminders come by email.' : ' Safety reminders come only by Telegram, so connect to get them.') : ''}`}
+    <CardHeader title="Telegram alerts" description={`A Telegram message ${what}. Alerts link to the workspace and never include personal details${safety ? '; Safety reminders name drivers by first name and last initial only' : ''}.${safety && !data.connected ? (byEmail ? ' Until you connect, Safety reminders come by email.' : ' Safety reminders come only by Telegram, so connect to get them.') : ''}${itCover ? ' IT’s alerts come to you while the workspace has no IT specialist.' : ''}`}
       actions={<Badge label={data.connected ? 'Connected' : 'Off'} tone={data.connected ? 'success' : 'neutral'} />} />
     <CardBody className="space-y-4">
       {!data.available ? <p className="text-sm text-muted-foreground">Telegram alerts are not switched on for this workspace yet.</p>

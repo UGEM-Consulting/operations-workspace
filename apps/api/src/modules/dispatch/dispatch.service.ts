@@ -1,3 +1,4 @@
+import { businessMorning, overdueRemovals } from '../updates/overdue';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { photoSummary } from '../documents/member-photos';
 import { askForMoveAccounts } from '../company-accounts/account-requests';
@@ -757,6 +758,23 @@ export class DispatchService {
   } finally { await runner.release(); }
   if (counts.failed) this.logger.warn(`Last-day job: ${counts.failed} failed`);
   return counts;
+ }
+ /**
+  * Removals still open after their day (the user's decision 2026-12-09): once each US Eastern business morning (from 8 AM),
+  * whichever instance first records the day in it_overdue_runs queues one count for IT people (and IT's group), and one for
+  * every active GM once any is a full day overdue. IT_REMOVAL_DUE still says once when the day comes.
+  */
+ async sweepOverdue(now = new Date()) {
+  if (!businessMorning(now)) return { queued: false };
+  const ids = await this.db.transaction(async em => {
+   const overdue = await overdueRemovals(em, 0, now), escalated = await overdueRemovals(em, 1, now);
+   // Nothing overdue records nothing: the next run (ten minutes on) looks again, and the day's count goes once something is.
+   if (!overdue.count) return null;
+   const [run]: { id: string }[] = await em.query(`INSERT INTO it_overdue_runs (day, overdue, escalated) VALUES ($1, $2, $3) ON CONFLICT (day) DO NOTHING RETURNING id`, [usDay('latest', now), overdue.count, escalated.count]);
+   return run ? this.alerts.queueOverdue(em, run.id, overdue.count, escalated.count) : null;
+  });
+  if (ids) this.alerts.dispatch(ids);
+  return { queued: !!ids };
  }
  private async endNotice(em: EntityManager, memberId: string) {
   await lockSetupRequests(em, memberId);
