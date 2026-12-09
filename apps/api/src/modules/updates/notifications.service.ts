@@ -74,10 +74,6 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   async queueSeatWaiting(em: EntityManager, request: { id: string }) {
     return this.routed(em, 'LB_SEAT_WAITING', await this.itPeopleIds(em), request.id);
   }
-  /** A company account to close, or a move's new accounts (the user's decision 2026-12-09): IT people and IT's group. */
-  async queueAccountWaiting(em: EntityManager, request: { id: string }) {
-    return this.routed(em, 'IT_ACCOUNT_WAITING', await this.itPeopleIds(em), request.id);
-  }
   /**
    * The business-morning count of removals past their day (it/overdue): IT people and IT's group, and every active GM once any
    * is a full day overdue. Each points to the day's run; the message counts what is overdue when it is sent.

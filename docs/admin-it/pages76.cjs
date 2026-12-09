@@ -93,7 +93,7 @@ const TASKS_PHONE = shell('it', crumbs('IT tasks'), `h(U.PageHeader, { title: 'I
     ROW({ p: `h(U.Person, { name: 'Drew Park', secondary: 'Setup · Blocked' })`, d: DUE('Dec 11') })])})`);
 
 // 3. System health ------------------------------------------------------------------------------------------------------------------
-const HEALTH_DESK = shell('health', crumbs('Admin', 'System health'), `h(U.PageHeader, { title: 'System health', description: 'What the workspace sends and runs by itself. Only administrators see this page.' }),
+const HEALTH_DESK = shell('health', crumbs('Admin', 'System health'), `h(U.PageHeader, { title: 'System health', description: 'What the workspace sends and runs by itself. Only administrators see this page; the public health check stays as it is.' }),
   h('div', { className: 'tiles4' },
     h(U.StatCard, { label: 'Not delivered', value: 2, hint: 'Failed in the last 7 days', tone: 'danger', href: '#' }),
     h(U.StatCard, { label: 'Stuck', value: 0, hint: 'Sending for over 10 minutes', tone: 'success' }),
@@ -102,7 +102,8 @@ const HEALTH_DESK = shell('health', crumbs('Admin', 'System health'), `h(U.PageH
   h(U.Card, { title: 'Messages not delivered', description: 'Every outbox: staff alerts, applicant updates, Telegram groups, Safety reminders and announcements. Never the text or address, which aren’t kept.', flush: true },
     ${TABLE('Messages not delivered', [['k', 'What'], ['o', 'Outbox'], ['to', 'To'], ['r', 'Why'], ['w', 'When'], ['x', 'Actions', ", srOnly: true, align: 'right'"]], [
       ROW({ k: 'IT setup waiting', o: 'Telegram groups', to: 'IT group', r: 'Bot removed from the group', w: 'Dec 8, 4:10 PM', x: BTN('Link the group again') }),
-      ROW({ k: 'Safety reminder', o: 'Safety reminders', to: 'Marta Kowalski (driver)', r: 'Email refused after 5 tries', w: 'Dec 7, 8:05 AM', x: BTN('Try again') }),
+      ROW({ k: 'Decision update', o: 'Applicant updates', to: 'Applicant (email)', r: 'Mail server refused after 5 tries', w: 'Dec 7, 3:12 PM', x: BTN('Try again') }),
+      ROW({ k: 'Safety reminder', o: 'Safety reminders', to: 'Marta Kowalski (driver)', r: 'Email refused after 5 tries', w: 'Dec 7, 8:05 AM', x: BTN('Check the driver’s email') }),
       ROW({ k: 'Announcement', o: 'Announcements', to: 'Blue team group', r: 'Not confirmed by Telegram', w: 'Dec 6, 2:31 PM', x: BTN('Check the group') })])}),
   h('div', { className: 'half' },
     h(U.Card, { title: 'Background jobs', description: 'When each last ran.', flush: true },
@@ -118,11 +119,12 @@ const HEALTH_DESK = shell('health', crumbs('Admin', 'System health'), `h(U.PageH
     h(U.Card, { title: 'Workspace', description: 'Nothing secret: versions and whether things are set up.' },
       h(U.DescriptionList, { layout: 'rows', items: [{ label: 'File storage', value: 'Google Cloud Storage · private bucket' }, { label: 'Database', value: 'PostgreSQL 17.2 · migration ItPeopleAlerts1793560000000' },
         { label: 'Email', value: 'Google Workspace (SMTP) · last sent 12 min ago' }, { label: 'Telegram bot', value: '@ugem_workspace_bot · privacy mode off' }, { label: 'Claude', value: 'Connected · 143 of 2,000 this month' }, { label: 'API version', value: 'main · Dec 9, 2026' }] }))),
-  ${NOTE('Try again', 'Offered only where sending twice can’t harm: an email or a staff alert that failed and was never delivered goes back to the outbox once. An announcement that may have landed, or a group the bot was removed from, is never re-sent; the button says what to do instead.')},
+  ${NOTE('Try again', 'It never sends from the page: it puts the row back in its outbox as waiting, once, so the usual claim and 5-try rules apply and the recipient is checked again when it goes. Offered for staff alerts, applicant decision updates and setup complete. Never for announcements (one may have landed), Safety reminders (a new reminder makes a new renewal link that replaces the driver’s), or a group the bot was removed from; the button says what to do instead.')},
+  ${NOTE('Administrators only', 'The database version, migration and storage show only on this page. The public health endpoint keeps saying only that the API is up, with no versions or other details (AGENTS.md).')},
   ${NOTE('New recording needed', 'Job last-run times and the last successful Telegram read are only logged today. Each job would write its last run (time, finished or failed, counts only) to one small table, and the Telegram reader its last successful read. The database version and migration are read live. Retry is a new administrator-only route per outbox, with metadata-only events.')}`);
-const RETRY = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Try the Safety reminder again?', description: 'It goes back to the outbox once and is sent within 2 minutes.', open: true, footer: [h(U.Button, { key: 'c', variant: 'outline' }, 'Cancel'), h(U.Button, { key: 's', icon: 'rotate-ccw' }, 'Try again')] },
-  h(U.DescriptionList, { layout: 'rows', items: [{ label: 'What', value: 'Safety reminder · medical card expires Dec 20' }, { label: 'To', value: 'Marta Kowalski (driver) · email' }, { label: 'Why it failed', value: 'The mail server refused it 5 times' }, { label: 'Recipient checked again', value: 'When it is sent' }] }),
-  h(U.Alert, { tone: 'info', title: 'Only once' }, 'If it fails again, it stays here. Check the driver’s email on their page.')))`;
+const RETRY = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Try the decision update again?', description: 'It goes back to its outbox as waiting, once. The outbox sends it within 2 minutes with the usual rules.', open: true, footer: [h(U.Button, { key: 'c', variant: 'outline' }, 'Cancel'), h(U.Button, { key: 's', icon: 'rotate-ccw' }, 'Try again')] },
+  h(U.DescriptionList, { layout: 'rows', items: [{ label: 'What', value: 'Applicant decision update · Changes requested' }, { label: 'To', value: 'The applicant’s verified email' }, { label: 'Why it failed', value: 'The mail server refused it 5 times' }, { label: 'Recipient checked again', value: 'When it is sent' }] }),
+  h(U.Alert, { tone: 'info', title: 'Only once' }, 'If it fails again, it stays here and can’t be tried again. Nothing is sent from this page.')))`;
 const HEALTH_PHONE = shell('health', crumbs('System health'), `h(U.PageHeader, { title: 'System health' }),
   h('div', { className: 'tiles2' }, h(U.StatCard, { label: 'Not delivered', value: 2, tone: 'danger', href: '#' }), h(U.StatCard, { label: 'Telegram read', value: '1 min', tone: 'success' })),
   h(U.Card, { title: 'Not delivered', flush: true }, ${TABLE('Not delivered', [['k', 'What'], ['x', 'Action', ", align: 'right'"]], [
@@ -131,7 +133,7 @@ const HEALTH_PHONE = shell('health', crumbs('System health'), `h(U.PageHeader, {
 
 // 4. Security -------------------------------------------------------------------------------------------------------------------
 const SEC_DESK = shell('security', crumbs('Admin', 'Security'), `h(U.PageHeader, { title: 'Security', description: 'Sign-ins, two-step verification and trusted devices for every staff account.' }),
-  h(U.Alert, { tone: 'danger', title: 'Casey Morgan is locked out after 5 wrong codes', actions: h(U.Button, { size: 'sm', variant: 'outline', icon: 'lock' }, 'Unlock') }, 'The lock ends at 10:42 AM. Unlock only after checking with them that it was them.'),
+  h(U.Alert, { tone: 'danger', title: 'Casey Morgan is locked out after 5 wrong codes', actions: h(U.Button, { size: 'sm', variant: 'outline', icon: 'lock' }, 'Unlock') }, 'The lock ends at 10:42 AM. Unlock only after checking with them that it was them. You can’t unlock your own account.'),
   h(U.Tabs, { value: 'p', items: [{ key: 'p', label: 'People', count: 14 }, { key: 'e', label: 'Events' }, { key: 'l', label: 'Lockouts', count: 1 }] }),
   h(U.Card, { flush: true },
     h(U.FilterBar, { searchLabel: 'Search name or email', query: '', sort: [{ value: 'last', label: 'Last sign-in' }, { value: 'name', label: 'Name' }] }),
@@ -146,10 +148,12 @@ const SEC_DESK = shell('security', crumbs('Admin', 'Security'), `h(U.PageHeader,
       ROW({ w: 'Today 8:02 AM', e: 'Trusted device used', p: 'Avery Quinn', b: '—' }),
       ROW({ w: 'Yesterday', e: 'Password set by an administrator', p: 'Lee Carter', b: 'Morgan Ellis' }),
       ROW({ w: 'Dec 7', e: 'New authenticator', p: 'Morgan Ellis', b: 'Morgan Ellis' })])}),
-  ${NOTE('What it shows', 'Each person’s two-step method, their trusted devices with Forget, the last time they signed in, and the security history already recorded but never shown. Unlock clears a lockout early and records who did it; it never shows or resets codes. Last sign-in needs one new column written at sign-in.')}`);
+  ${NOTE('What it shows', 'Each person’s two-step method, their trusted devices with Forget, the last time they signed in, and the security history already recorded but never shown. Last sign-in needs one new column written at sign-in.')},
+  ${NOTE('Unlock (new)', 'Today a lockout ends only by waiting or by a full two-step reset. Unlock clears the lock early after a confirmation, rechecks under the user-administration lock that the actor is an active administrator, writes a security event naming who unlocked whom, and is never offered for your own account. It never shows or resets codes. As the only administrator, if you are locked out nobody can unlock you: your recovery codes are your way back in, so keep them safe.')}`);
 const UNLOCK = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Unlock Casey Morgan?', description: 'They can try their code again at once. The wrong tries stay in the history.', open: true, footer: [h(U.Button, { key: 'c', variant: 'outline' }, 'Cancel'), h(U.Button, { key: 's', icon: 'lock' }, 'Unlock')] },
   h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Locked', value: 'Today 9:58 AM · 5 wrong codes' }, { label: 'Lock ends by itself', value: '10:42 AM' }, { label: 'Two-step', value: 'Email codes' }] }),
-  h(U.Checkbox, { checked: false, label: 'I checked with Casey that these tries were theirs' })))`;
+  h(U.Checkbox, { checked: false, label: 'I checked with Casey that these tries were theirs' }),
+  h('p', { className: 'small muted', style: { margin: 0 } }, 'Recorded as unlocked by you. Not offered for your own account.')))`;
 const STAFF_DESK = shell('users', crumbs('Admin', 'Staff accounts'), `h(U.PageHeader, { title: 'Staff accounts', description: 'Everyone who signs in to the workspace.', actions: h(U.Button, { icon: 'user-plus' }, 'Add staff account') }),
   h(U.Card, { flush: true },
     h(U.FilterBar, { statuses: [{ key: 'a', label: 'Active', count: 14 }, { key: 'i', label: 'Inactive', count: 3 }], status: 'a', searchLabel: 'Search name or email', query: 'mor' }),
@@ -165,7 +169,7 @@ const SEC_PHONE = shell('security', crumbs('Security'), `h(U.PageHeader, { title
     ROW({ n: `h(U.Person, { name: 'Sloane Safety', secondary: 'Last sign-in Dec 8' })`, m: BADGE('warning', 'Off') })])})`);
 
 // 5. Accounts register ----------------------------------------------------------------------------------------------------------
-const REG_DESK = shell('register', crumbs('IT', 'Accounts register'), `h(U.PageHeader, { title: 'Accounts register', description: 'Every company email, RingCentral number and load board seat, with who holds it.', actions: h(U.Button, { variant: 'outline', icon: 'download' }, 'Export') }),
+const REG_DESK = shell('register', crumbs('IT', 'Accounts register'), `h(U.PageHeader, { title: 'Accounts register', description: 'Every company email, RingCentral number and load board seat, with who holds it. IT and administrators only.', actions: h(U.Button, { variant: 'outline', icon: 'download' }, 'Export') }),
   h(U.Alert, { tone: 'warning', title: '2 accounts are still open for people who left', actions: h(U.Button, { size: 'sm', variant: 'outline' }, 'Show them') }, 'Taylor Brooks’s RingCentral number and one DAT seat. Their removals are open.'),
   h('div', { className: 'tiles4' },
     h(U.StatCard, { label: 'Company emails', value: 41, hint: '1 with no owner', tone: 'neutral' }),
@@ -180,6 +184,7 @@ const REG_DESK = shell('register', crumbs('IT', 'Accounts register'), `h(U.PageH
       ROW({ a: 'dispatch.desk@example.test', k: 'Company email', h: 'Nobody recorded', f: BADGE('warning', 'No owner'), x: BTN('Record holder') })])}),
   h(U.Card, { title: 'Paid seats', description: 'Typed in by IT from each provider’s invoice; used seats are counted from the records.', actions: ${BTN('Edit paid seats')} },
     h(U.DescriptionList, { layout: 'rows', items: [{ label: 'DAT · Northwind DAT', value: '11 paid · 11 used' }, { label: 'DAT · Lakeside DAT', value: '7 paid · 6 used' }, { label: 'Truckstop · Northwind Truckstop', value: '10 paid · 12 used' }] })),
+  ${NOTE('Who can open it', 'IT and administrators only, because it lists load board sign-ins, and a sign-in can be someone’s personal email. Dispatch managers and the GM keep what they see today on each dispatcher’s page, with sign-ins hidden.')},
   ${NOTE('Where it comes from', 'Read live from what is recorded (setups, managers’ records, accounts at other companies, shared accounts and seats); nothing is copied. Flags: still open for someone who left, no owner, and more seats used than paid. Paid seats are one new number per load board account, typed by IT; never prices or invoices.')}`);
 const PAID = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Paid seats', description: 'How many seats each account pays for, from the provider’s invoice.', open: true, footer: [h(U.Button, { key: 'c', variant: 'outline' }, 'Cancel'), h(U.Button, { key: 's' }, 'Save')] },
   h(U.Input, { label: 'Northwind DAT', type: 'number', value: '11' }), h(U.Input, { label: 'Lakeside DAT', type: 'number', value: '7' }), h(U.Input, { label: 'Northwind Truckstop', type: 'number', value: '10', hint: '12 used now' })))`;
