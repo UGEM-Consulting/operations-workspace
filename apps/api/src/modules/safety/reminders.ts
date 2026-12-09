@@ -141,6 +141,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   // The active Safety Managers, Safety Directors and GMs, read once; a driver's contact counts only while they are active.
   const people: { id: string; role: string }[] = await em.query(`SELECT id, role::text AS role FROM users WHERE status = 'ACTIVE' AND (role::text = 'SAFETY_STAFF' OR role::text IN ${SAFETY_LEADERS_SQL})`);
   const activeStaff = new Set(people.filter(row => row.role === Role.SAFETY_STAFF).map(row => row.id)), managers = people.filter(row => row.role !== Role.SAFETY_STAFF).map(row => row.id);
+  const gms = new Set(people.filter(row => row.role === Role.GENERAL_MANAGER).map(row => row.id));
   const contacts: { driverId: string; ownerId: string }[] = await em.query(`SELECT "driverId", "ownerId" FROM driver_owners WHERE "endedAt" IS NULL`);
   const linked = await this.staffOnTelegram(em);
   const owners = new Map(contacts.filter(row => activeStaff.has(row.ownerId)).map(row => [row.driverId, row.ownerId]));
@@ -159,7 +160,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
    for (const { subject, step } of items) added += (await this.reminder(em, subject, 'STAFF', step, { batchId: batch.id, recipientId })) ? 1 : 0;
    // This person was already told about every step reached: nothing new to say.
    if (!added) { await em.query('DELETE FROM safety_reminder_batches WHERE id = $1', [batch.id]); continue; }
-   ids.push(...await this.delivery(em, { batchId: batch.id }, this.staffChannel(linked.has(recipientId))));
+   ids.push(...await this.delivery(em, { batchId: batch.id }, this.staffChannel(linked.has(recipientId), !gms.has(recipientId))));
   }
   return ids;
  }
@@ -186,7 +187,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   if (!targets.people) return ids;
   for (const manager of await em.getRepository(User).findBy({ role: In(SAFETY_LEADERS), status: UserStatus.ACTIVE })) {
    const [batch]: { id: string }[] = await em.query(`INSERT INTO safety_reminder_batches ("recipientId", kind, day) VALUES ($1, 'WEEKLY', $2) ON CONFLICT DO NOTHING RETURNING id`, [manager.id, today]);
-   if (batch) ids.push(...await this.delivery(em, { batchId: batch.id }, this.staffChannel(linked.has(manager.id))));
+   if (batch) ids.push(...await this.delivery(em, { batchId: batch.id }, this.staffChannel(linked.has(manager.id), manager.role !== Role.GENERAL_MANAGER)));
   }
   return ids;
  }
@@ -200,9 +201,13 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
  private async staffOnTelegram(em: EntityManager) {
   return new Set((await em.query('SELECT "userId" FROM staff_telegram_links') as { userId: string }[]).map(row => row.userId));
  }
- /** Staff: Telegram once connected, otherwise their work email. */
- private staffChannel(linked: boolean): [Channel, string | null] {
+ /**
+  * Staff: Telegram once connected, otherwise their work email. Email is authorized for Safety staff only (AGENTS.md,
+  * Production email delivery), so a GM (mayEmail false) gets Telegram or nothing: SKIPPED NOT_CONNECTED until they connect.
+  */
+ private staffChannel(linked: boolean, mayEmail = true): [Channel, string | null] {
   if (linked && this.telegram.enabled) return ['TELEGRAM', null];
+  if (!mayEmail) return ['TELEGRAM', this.telegram.enabled ? 'NOT_CONNECTED' : 'DISABLED'];
   return ['EMAIL', this.email.enabled ? null : 'DISABLED'];
  }
  /** Drivers: Telegram once connected, otherwise email. The renewal link is bound to their email, so they need one either way. */
@@ -332,7 +337,8 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
    message = staffReminderMessage(lines, today, url);
   }
   const [link]: { chatId: string }[] = channel === 'TELEGRAM' ? await this.db.query('SELECT "chatId" FROM staff_telegram_links WHERE "userId" = $1', [user.id]) : [];
-  return this.deliverMessage(channel, link?.chatId ?? null, user.email, message);
+  // Never an email to a GM, not even when their chat is gone (staffChannel).
+  return this.deliverMessage(channel, link?.chatId ?? null, user.role === Role.GENERAL_MANAGER ? null : user.email, message);
  }
  /** The Monday counts, from the same lists Safety sees. */
  private async weeklyCounts(today: string) {

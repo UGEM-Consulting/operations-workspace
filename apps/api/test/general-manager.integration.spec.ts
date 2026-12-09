@@ -103,6 +103,12 @@ integration('The GM role (disposable PostgreSQL)', () => {
     expect(items.filter(item => item.waiting).map(item => item.id)).toEqual([id]);
     expect(items.find(item => item.id === lead)!.waiting).toBe(false);
     expect((await gmAgent.get('/api/workspace/counts').set(headers).expect(200)).body.navigation.drivers).toBe(1);
+    // Past the list's newest 1000, a waiting driver is still listed.
+    await db.query(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", "driverType", status, "createdAt") SELECT 'Lead', 'No. ' || n, '+1 469 600 ' || lpad(n::text, 4, '0'),
+      '469600' || lpad(n::text, 4, '0'), 'COMPANY', 'LEAD', now() + n * interval '1 second' FROM generate_series(1, 1000) n`);
+    const many = (await gmAgent.get('/api/safety/drivers').set(headers).expect(200)).body.items as { id: string; waiting?: boolean }[];
+    expect(many).toHaveLength(1001);
+    expect(many.filter(item => item.waiting).map(item => item.id)).toEqual([id]);
   });
 
   it('adds a driver lead with the Safety lead it picks, and none when it picks nobody', async () => {
@@ -124,8 +130,13 @@ integration('The GM role (disposable PostgreSQL)', () => {
       return ((await db.query(`SELECT "recipientId" FROM notification_deliveries WHERE kind = 'CLAIM_REPORT'`)) as { recipientId: string }[]).map(row => row.recipientId);
     };
     expect(await recipients()).toEqual([gm.id]);
+    await signIn();
+    const listed = async () => (await gmAgent.get('/api/staff/telegram').set(headers).expect(200)).body.alerts as string[];
+    expect(await listed()).toEqual(expect.arrayContaining(['CLAIM_REPORT', 'INSURANCE_EXPIRING']));
     const claims = await db.getRepository(User).save({ firstName: 'Dana', lastName: 'Claims', email: 'dana.claims@example.test', role: Role.INSURANCE_CLAIMS_MANAGER, status: UserStatus.ACTIVE, passwordHash: null });
     expect(await recipients()).toEqual([claims.id]);
+    // Account security lists them for a GM only while there is no claims manager.
+    expect(await listed()).not.toContain('CLAIM_REPORT');
     await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [claims.id]);
     await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [gm.id]);
     expect(await recipients()).toEqual([]);

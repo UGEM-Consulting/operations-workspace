@@ -72,6 +72,8 @@ export class SafetyService {
  constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly pii: PiiService, private readonly storage: StorageService) {}
 
  async drivers(viewer: User, status: 'OPEN' | 'CLOSED' | 'ALL' = 'ALL') {
+  // Waiting for you (the sidebar's Drivers count, waiting.ts): only for someone who has that count, so the tab lists exactly what it counts.
+  const waiting = await waitingDriverIds(this.db, viewer);
   const sees = `($2::boolean OR x."ownerId" = $3::uuid)`;
   // Each existing driver's counts are grouped once per table (one pass each) and joined, rather than read per row.
   const restricted = `p.key IN (${RESULT_ITEMS.map(key => `'${key}'`).join(',')})`;
@@ -106,11 +108,13 @@ export class SafetyService {
    LEFT JOIN paper pa ON pa."driverId" = d.id LEFT JOIN "paperOnly" po ON po."driverId" = d.id LEFT JOIN "toCheck" tc ON tc."driverId" = d.id
    LEFT JOIN reviewed rv ON rv."driverId" = d.id LEFT JOIN links lk ON lk."driverId" = d.id
    WHERE ($1 = 'ALL' OR ($1 = 'CLOSED') = (d.status IN ('REJECTED','WITHDRAWN','LEFT')))
-   ORDER BY d."createdAt" DESC LIMIT 1000`, [status, ...resultViewer(viewer)]);
+    -- The newest 1000, plus every driver waiting for this person however old, so Waiting for you lists all the sidebar counts.
+    AND (d.id = ANY($4::uuid[]) OR d.id IN (SELECT n.id FROM drivers n WHERE ($1 = 'ALL' OR ($1 = 'CLOSED') = (n.status IN ('REJECTED','WITHDRAWN','LEFT')))
+     ORDER BY n."createdAt" DESC LIMIT 1000))
+   ORDER BY d."createdAt" DESC`, [status, ...resultViewer(viewer), waiting ?? []]);
   // Ready for the road (section 39): steps done and the next one, for the Getting ready tab.
   const ready = await readySummaries(this.db.manager, items.filter(item => item.status === 'CLEARED').map(item => item.id as string));
-  // Waiting for you (the sidebar's Drivers count, waiting.ts): only for someone who has that count, so the tab lists exactly what it counts.
-  const waiting = await waitingDriverIds(this.db, viewer), waitingSet = new Set(waiting ?? []);
+  const waitingSet = new Set(waiting ?? []);
   // How many paper file items apply, from the license and type (an existing driver has no application).
   return { items: items.map(({ seesResults, ...item }) => ({ ...item, ...(item.existing ? { existing: { ...item.existing as object,
     paperTotal: paperKeys(item as { driverType: string; licenseType: string | null }).filter(key => seesResults || !RESULT_ITEMS.includes(key)).length } } : {}),

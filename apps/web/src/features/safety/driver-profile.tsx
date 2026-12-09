@@ -40,10 +40,12 @@ import { RemindersCard } from './reminders-card';
 import { CatchUpCard, CatchUpLinkDialog, PaperFileCard } from './paper-file';
 import { GroupChangeAlert, readyMain, RoadReadyCard } from './road-ready';
 import { driverEventActor, driverEventTitle } from './driver-events';
-import { CLEARANCE_ITEMS, CLOSED, consentLabels, DECIDING, documentLabels, driverBadge, driverTypes, fieldLabels, license, OWNABLE, screeningChecks, testReasons, WITHDRAWABLE, type DocumentKind, type DriverEventRow, type DriverProfile,
+import { CLEARANCE_ITEMS, CLOSED, consentLabels, DECIDING, documentLabels, driverBadge, driverTypes, fieldLabels, license, OWNABLE, screeningChecks, testReasons, WITHDRAWABLE, type DocumentKind, type DriverEventRow, type DriverProfile, type DriverStatus,
   type RenewalKind, type RenewalScan, type SafetyPeople, type SafetyPerson } from './types';
 import { phoneLabel } from '@/lib/phone';
 
+// Where a Safety lead still matters: until the driver is sent for a decision.
+const SCREENED: DriverStatus[] = ['LEAD', 'APPLYING', 'SCREENING'];
 type Action = 'edit' | 'withdraw' | 'reopen' | 'owner' | 'left' | 'telegram' | 'catchup' | 'ready';
 const eventTitle = driverEventTitle;
 const employerActions: Record<string, string> = { 'from-application': 'added from the application', added: 'added', requested: 'asked', answered: 'answered', 'good-faith': 'good-faith effort recorded', updated: 'dates changed', removed: 'removed', archived: 'archived' };
@@ -271,8 +273,8 @@ export function DriverProfileView({ driver, people, screener, decider, owns, las
           <DescriptionList layout="rows" items={[{ label: 'Safety lead', value: who(driver.safetyLead), emptyLabel: 'Not set' },
             { label: 'Safety Manager', value: owner ? <>{who(owner.owner) ?? 'A former account'}<span className="block text-[13px] font-normal text-muted-foreground">Since <LocalTime iso={owner.startedAt} format="date" /></span></> : null,
               emptyLabel: OWNABLE.includes(driver.status) ? 'None yet' : 'Assigned after approval' }]} />
-          {/* A lead added by someone who isn't a Safety lead (the GM, an administrator) starts with nobody screening them. */}
-          {screener && !driver.safetyLead && WITHDRAWABLE.includes(driver.status) && <div className="space-y-2">
+          {/* A lead added by someone who isn't a Safety lead (the GM, an administrator) starts with nobody screening them; it matters until screening ends. */}
+          {screener && !driver.safetyLead && SCREENED.includes(driver.status) && <div className="space-y-2">
             <p className="text-[13px] text-muted-foreground">Nobody screens this driver yet. Choose a Safety lead.</p>
             <Button variant="outline" className="w-full" disabled={!people.leads.length} onClick={() => start('edit')}><UserCheck aria-hidden="true" className="size-4" />Choose Safety lead</Button>
           </div>}

@@ -6,7 +6,7 @@ import { webOrigins } from '../../config/environment';
 import { EmailService } from '../email/email.service';
 import { DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAIMS_ALERT_ROLES, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
+import { CLAIMS_ALERT_RECIPIENTS_SQL, CLAIMS_ALERT_ROLES, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
 import { setupCompleteMessage, staffAlertMessage, type StaffAlertKind } from './notification-messages';
 import { alertTargets, queueGroupAlert, seatRequestOpen } from './groups';
 import { TelegramClient, TelegramError } from './telegram.client';
@@ -92,7 +92,9 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   // Staff Telegram connection (Account security): the same bot and polling as applicant updates.
   async telegramView(user: User) {
     const link = await this.db.getRepository(StaffTelegramLink).findOneBy({ userId: user.id });
-    return { available: this.telegram.enabled, connected: !!link, username: link?.username ?? null, alerts: alertsFor(user.role) };
+    // Claims alerts reach a GM only while there is no active claims manager, so the page lists them only then.
+    const [{ claims }]: { claims: boolean }[] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND ${CLAIMS_ALERT_RECIPIENTS_SQL}) AS claims`, [user.id]);
+    return { available: this.telegram.enabled, connected: !!link, username: link?.username ?? null, alerts: alertsFor(user.role, claims) };
   }
   async telegramConnectLink(user: User) {
     if (!this.telegram.enabled) throw new BadRequestException('Telegram alerts are not available yet.');
@@ -192,10 +194,10 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   }
 }
 /** Which alerts a role receives, for the Account security description. */
-function alertsFor(role: Role): string[] {
+function alertsFor(role: Role, claimsRecipient: boolean): string[] {
   return [...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['REVIEW_WAITING'] : []), ...(role === Role.IT_SPECIALIST ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'LB_SEAT_WAITING'] : []), ...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['LB_SEAT_ASKED'] : []),
-    // Claims alerts: the claims manager's, and the GM's while there is no claims manager (CLAIMS_ALERT_RECIPIENTS_SQL).
-    ...(CLAIMS_ALERT_ROLES.includes(role) ? ['CLAIM_REPORT', 'INSURANCE_EXPIRING'] : []),
+    // Claims alerts: the claims manager's, and the GM's while there is no claims manager (CLAIMS_ALERT_RECIPIENTS_SQL, read by the caller).
+    ...(claimsRecipient ? ['CLAIM_REPORT', 'INSURANCE_EXPIRING'] : []),
     // Safety reminders (safety/reminders.ts): the Safety contact's morning message, and the Safety Director's and GM's (for drivers and units with no contact) plus the Monday summary.
     ...(role === Role.SAFETY_STAFF ? ['SAFETY_REMINDER'] : []), ...(SAFETY_LEADERS.includes(role) ? ['SAFETY_REMINDER', 'SAFETY_WEEKLY'] : [])];
 }

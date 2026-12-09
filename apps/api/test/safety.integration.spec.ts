@@ -2206,14 +2206,21 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
 
   it('gives the Safety Director and the GM what has no Safety Manager, and the Monday summary, once each', async () => {
     const gm = await db.getRepository(User).save({ firstName: 'Reese', lastName: 'Taylor', email: 'reese.taylor@example.test', role: Role.GENERAL_MANAGER, status: UserStatus.ACTIVE, passwordHash: null });
+    const offline = await db.getRepository(User).save({ firstName: 'Morgan', lastName: 'Hale', email: 'morgan.hale@example.test', role: Role.GENERAL_MANAGER, status: UserStatus.ACTIVE, passwordHash: null });
+    await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId") VALUES ($1, '7009')`, [gm.id]);
     const { id } = await clearedExpiringIn(-2);
     await db.query(`UPDATE driver_owners SET "endedAt" = now() WHERE "driverId" = $1`, [id]);
     const reminders = app.get(ReminderService);
     let monday = usDay('latest');
     while (new Date(`${monday}T12:00:00Z`).getUTCDay() !== 1) monday = addDays(monday, 1);
     await reminders.deliver(await reminders.run(at(monday, 17)));
-    for (const person of [users.manager, gm]) for (const subject of ['Documents to renew', 'Safety this week'])
-      expect(mails.filter(mail => mail.to === person.email && mail.subject === subject)).toHaveLength(1);
+    // The Safety Director (not on Telegram) by email, as before.
+    for (const subject of ['Documents to renew', 'Safety this week']) expect(mails.filter(mail => mail.to === users.manager.email && mail.subject === subject)).toHaveLength(1);
+    // A GM only by Telegram, never email: the connected one gets both messages there, the other nothing (not connected).
+    expect(mails.filter(mail => mail.to === gm.email || mail.to === offline.email)).toEqual([]);
+    expect(telegramSent.filter(message => message.chat_id === '7009')).toHaveLength(2);
+    expect(await db.query(`SELECT d.channel, d.status, d."failureCode" FROM safety_reminder_deliveries d JOIN safety_reminder_batches b ON b.id = d."batchId" WHERE b."recipientId" = $1`, [offline.id]))
+      .toEqual([{ channel: 'TELEGRAM', status: 'SKIPPED', failureCode: 'NOT_CONNECTED' }, { channel: 'TELEGRAM', status: 'SKIPPED', failureCode: 'NOT_CONNECTED' }]);
     // The driver's former Safety Manager and the Safety lead get neither.
     expect(mails.filter(mail => mail.to === users.staff.email || mail.to === users.lead.email)).toEqual([]);
     // A truck's Telegram group change and Safety's bell go the same way while the driver has no Safety Manager.
@@ -2221,7 +2228,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     await db.query(`INSERT INTO driver_road_ready_steps ("driverId", key, status, "updatedAt") VALUES ($1, 'TELEGRAM_GROUP', 'COMPLETED', now())`, [id]);
     await db.transaction(em => askGroupChange(em, id, { reason: 'DRIVER_LEFT', unitId: null }));
     const recipients = async (sql: string) => ((await db.query(sql, [id])) as { recipientId: string }[]).map(row => row.recipientId).sort();
-    const leaders = [users.manager.id, gm.id].sort();
+    const leaders = [users.manager.id, gm.id, offline.id].sort();
     expect(await recipients(`SELECT "recipientId" FROM notification_deliveries WHERE kind = 'TRUCK_GROUP_CHANGE' AND "referenceId" = $1`)).toEqual(leaders);
     expect(await recipients(`SELECT "recipientId" FROM portal_notifications WHERE kind = 'DRIVER_LEFT_GROUP' AND "driverId" = $1`)).toEqual(leaders);
   });
