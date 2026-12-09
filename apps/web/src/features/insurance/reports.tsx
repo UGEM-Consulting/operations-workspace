@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Image as ImageIcon, Play, Plus, RefreshCw, Settings, VideoOff } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -20,7 +20,8 @@ import { PageHeader } from '@/components/workspace-ui';
 import { PhotoButton, type ViewablePhoto } from '@/features/documents/photo-modal';
 import { ViewDocumentButton } from '@/features/documents/document-modal';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
-import { claimKinds, claimLabel, megabytes, readable, videoLength, withFallback, type AiFallback, type AiKind, type AiSure, type AiVerdict, type ClaimKind, type ClaimRow, type ClaudeState } from './types';
+import { claimKinds, claimLabel, megabytes, readable, videoLength, withFallback, type AiFallback, type AiKind, type AiSure, type AiVerdict, type ClaimKind, type ClaimRow, type ClaudeState, type KeywordResults } from './types';
+import { KeywordResultsCard } from './claude-results';
 import { Chip, ClaudeReadsCard, SuggestedWordsDialog, TryMessageCard, WhatClaudeReadDialog, claudeWords, keywordLines } from './claude';
 
 export interface ClaimReport {
@@ -235,7 +236,7 @@ function DismissDialog({ report, onClose }: { report: ClaimReport; onClose: () =
 }
 
 /** Groups and keywords (ClaimTelegramSettingsScreen, ClaimGroupSetupScreen): whose group each is, new driver groups, the keyword list. */
-export function GroupsView({ data }: { data: ClaimGroups }) {
+export function GroupsView({ data, keywordResults = null }: { data: ClaimGroups; keywordResults?: KeywordResults | null }) {
   const router = useRouter(), toast = useToast();
   const [editing, setEditing] = useState<ClaimGroups['chats'][number] | null>(null);
   const [pending, setPending] = useState(false), [error, setError] = useState('');
@@ -301,6 +302,10 @@ export function GroupsView({ data }: { data: ClaimGroups }) {
     } catch (failure) { setError(errorMessage(failure, 'Unable to save the settings.')); }
     finally { setPending(false); }
   }
+  const driverGroups = <Card data-card="New driver groups"><CardHeader title="New driver groups" /><CardBody className="space-y-4">
+    <Checkbox name="autoDriverGroups" label="Turn on new driver groups by themselves" defaultChecked={data.settings.autoDriverGroups} description="They wait for you to confirm the driver and truck. Other new groups stay off." />
+    <Input name="driverPattern" label="A driver group’s name looks like" width="full" required defaultValue={data.settings.driverPattern} hint="Use <number> for the truck and <driver> for the driver. Unit, Truck or # before the number is fine, and an MC in brackets at the end, like (Saur Trans Inc), sets the group’s MC when it’s on the list." />
+  </CardBody></Card>;
   return <div className="space-y-6">
     <PageCrumb label="Groups and keywords" />
     <PageHeader title="Groups and keywords" description="Where the bot looks for claim reports, whose group each one is, and the words that make a message a possible claim." />
@@ -331,13 +336,13 @@ export function GroupsView({ data }: { data: ClaimGroups }) {
           <Button type="button" variant="outline" size="sm" onClick={() => setSuggesting(true)}>Add suggested words</Button>
           <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-muted-foreground"><li>Always on: /claim at the start of a message or photo caption</li><li>A reply of /claim, or /claim R-0031 to add to a report</li><li>#claim anywhere in a message, and #R-0031 to add to one</li>{helper && <li>A reply to the bot’s report message adds to that report</li>}</ul>
         </CardBody></Card>
+        {/* Section 64: beside Keywords from 1024px, below it on a phone. */}
+        {keywordResults && <KeywordResultsCard results={keywordResults} />}
         <TryMessageCard keywords={() => keywordLines(keywordsRef)} claude={!!data.claude?.on} keywordsOn={() => (formRef.current?.elements.namedItem('keywordsOn') as HTMLInputElement | null)?.checked ?? true} />
         {data.claude && <ClaudeReadsCard claude={data.claude} />}
-        {helper && <HelperFields settings={helper} />}
-        <Card data-card="New driver groups"><CardHeader title="New driver groups" /><CardBody className="space-y-4">
-          <Checkbox name="autoDriverGroups" label="Turn on new driver groups by themselves" defaultChecked={data.settings.autoDriverGroups} description="They wait for you to confirm the driver and truck. Other new groups stay off." />
-          <Input name="driverPattern" label="A driver group’s name looks like" width="full" required defaultValue={data.settings.driverPattern} hint="Use <number> for the truck and <driver> for the driver. Unit, Truck or # before the number is fine, and an MC in brackets at the end, like (Saur Trans Inc), sets the group’s MC when it’s on the list." />
-        </CardBody></Card>
+        {/* Half-width cards go in pairs: New driver groups fills the place beside What the bot does when the full-width
+            Photos that help would otherwise leave it empty. */}
+        {helper ? <HelperFields settings={helper} beforePhotos={!!keywordResults === !!data.claude ? driverGroups : null} afterAll={!!keywordResults === !!data.claude ? null : driverGroups} /> : driverGroups}
       </div>
       <Notice message={error} error /><PendingHint pending={pending} />
       {dirty.length > 0 && <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3 shadow-md sm:px-5">
@@ -350,7 +355,7 @@ export function GroupsView({ data }: { data: ClaimGroups }) {
   </div>;
 }
 /** Section 53: what the bot asks and says in the groups, the photos that help for each kind, the accident first steps and the pinned how-to (section 57: as cards). */
-function HelperFields({ settings }: { settings: HelperSettings }) {
+function HelperFields({ settings, beforePhotos, afterAll }: { settings: HelperSettings; beforePhotos: ReactNode; afterAll: ReactNode }) {
   return <>
     <Card data-card="What the bot does"><CardHeader title="What the bot does in the groups" /><CardBody className="space-y-4">
       <Checkbox name="askKeyword" label="Ask “Is this a claim?” about a keyword message" defaultChecked={settings.askKeyword} description="With New claim, Add to an open report and Not a claim. At most once every 10 minutes in a group." />
@@ -358,6 +363,7 @@ function HelperFields({ settings }: { settings: HelperSettings }) {
       <Checkbox name="askFollowUp" label="Ask about photos sent soon after a report" defaultChecked={settings.askFollowUp} description="Only for whoever started or added to it, within 30 minutes." />
       <Checkbox name="showStatus" label="Show where a report is on the bot’s message" defaultChecked={settings.showStatus} description="Waiting, Received, Claim opened, Not a claim. Additions get a 👍 instead of a message." />
     </CardBody></Card>
+    {beforePhotos}
     <Card data-card="Photos that help" className="lg:col-span-2"><CardHeader title="Photos that help" description="Shown after someone taps what happened. Keep each list short: four or five lines." /><CardBody>
       <div className="grid gap-4 md:grid-cols-3">
         <Textarea name="listCargo" label="📦 Cargo" rows={5} defaultValue={(settings.photoLists.CARGO ?? []).join('\n')} />
@@ -374,6 +380,7 @@ function HelperFields({ settings }: { settings: HelperSettings }) {
       <Textarea name="pinText" label="Message" rows={6} maxLength={600} defaultValue={settings.pinText}
         hint="Posted and pinned by the bot in each group when it’s turned on for claims. Changing it changes the message in every group where the bot posted it." />
     </CardBody></Card>
+    {afterAll}
   </>;
 }
 interface SafetyDriver { id: string; name: string; status: string; truck: string | null }

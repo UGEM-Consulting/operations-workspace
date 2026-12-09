@@ -137,3 +137,24 @@ export interface TryAnswer {
 }
 /** GET claude-settings (administrators only). */
 export interface ClaudeSettings { on: boolean; askOnlyClaims: boolean; monthlyLimit: number; version: number; used: number; fellBack: number; connected: boolean; model: string | null }
+// Section 64: is Claude helping, and which keywords find real claims. Read only; an older API answers 404 and neither card shows.
+/** GET claude-settings/results?period= (administrators only): Claude's answers against what happened to each possible claim. */
+export interface ClaudeResults {
+  period: string;
+  matrix: { claimClaim: number; claimNot: number; notClaim: number; notNot: number; unsureClaim: number; unsureNot: number };
+  decided: number; agreed: number; missed: number; notAsked: number; waiting: number; keywordsDecided: number; asked: number; cost: number;
+  missedList: { id: string; text: string; sure: AiSure | null; claimId: string | null; claimNumber: number | null; claimKind: ClaimKind | null }[];
+}
+/** GET claim-reports/keyword-results: the last 90 days of possible claims, per keyword, in the keyword list's order. */
+export interface KeywordResults { days: number; items: { keyword: string; claims: number; nots: number; waiting: number; found: number; inList: boolean; mostlyNot: boolean }[] }
+/** The Period choices for Is Claude helping?: this month and the two before it by name (US Eastern, as the API counts), then the last 3 months. */
+export function claudePeriods(now = new Date()): { value: string; label: string }[] {
+  const [year, month] = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit' }).format(now).split('-').map(Number);
+  const months = [0, 1, 2].map(back => {
+    const date = new Date(Date.UTC(year, month - 1 - back, 15));
+    return { value: `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`, label: date.toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) };
+  });
+  return [...months, { value: 'last3', label: 'Last 3 months' }];
+}
+/** A period the API takes, or none (this month). */
+export const claudePeriod = (value: string | string[] | undefined) => typeof value === 'string' && /^(\d{4}-(0[1-9]|1[0-2])|last3)$/.test(value) ? value : undefined;

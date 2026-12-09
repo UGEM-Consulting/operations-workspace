@@ -466,6 +466,9 @@ export async function claimTap(em: Q, tap: CallbackQuery): Promise<TapResult> {
 
 /** A possible claim's messages and files join a report, and the possible claim goes (nobody was told its number): one message, one live report. */
 async function mergePossible(em: Q, possibleId: string, targetId: string, via: 'BUTTON' | null = 'BUTTON') {
+ // Section 64: its result (a claim: it joined a report) is kept before it goes, so the keyword and Claude numbers still count it.
+ await em.query(`INSERT INTO claim_keyword_merges ("foundAt", keyword, "aiVerdict", "aiFallback") SELECT "createdAt", "foundKeyword", "aiVerdict", "aiFallback"
+  FROM claim_reports WHERE id = $1 AND "foundKeyword" IS NOT NULL`, [possibleId]);
  // The possible claim's messages and files join the report; the possible claim itself goes (nobody was told its number).
  await em.query(`DELETE FROM claim_report_photos p WHERE p."reportId" = $1 AND EXISTS(SELECT 1 FROM claim_report_photos t WHERE t."reportId" = $2 AND t."fileUniqueId" = p."fileUniqueId")`, [possibleId, targetId]);
  // A photo whose message the report already has moves onto that message first, so it isn't deleted with the possible claim.

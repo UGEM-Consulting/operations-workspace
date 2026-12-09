@@ -8,7 +8,7 @@ import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboard
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
 import { accountRequest, itDetail, itQueue, itTasks, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
 import { loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, telegramGroups, users } from './admin.ts';
-import { charges, claim, claimGroups, claims, claudeSettings, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
+import { charges, claim, claimGroups, claims, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 
@@ -95,12 +95,14 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['company-documents/mcs/:id', CLAIMS, ({ params }) => mcDocuments(params[0])],
   ['claim-reports', CLAIMS, ({ query }) => reports(query.get('tab') ?? 'WAITING')],
   ['claim-reports/groups', CLAIMS, () => claimGroups()],
+  ['claim-reports/keyword-results', CLAIMS, () => keywordResults()],
   ['claim-reports/:id/start', CLAIMS, ({ params }) => reportStart(params[0])],
   ['claim-reports/:id/photos/:id', CLAIMS, () => placeholderPhoto('Photo from Telegram')],
   // Admin (phase 3).
   ['telegram/groups', ['SYSTEM_ADMIN', 'GENERAL_MANAGER'], () => telegramGroups()],
   ['users', ['SYSTEM_ADMIN'], () => users()],
   ['claude-settings', ['SYSTEM_ADMIN'], () => claudeSettings()],
+  ['claude-settings/results', ['SYSTEM_ADMIN'], ({ query }) => claudeResults(query.get('period'))],
   ['settings/security', ['SYSTEM_ADMIN'], () => securitySettings()],
   ['retention', ['SYSTEM_ADMIN'], () => retention()],
   ['retention/due', ['SYSTEM_ADMIN'], () => retentionDue()],

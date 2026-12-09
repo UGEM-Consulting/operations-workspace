@@ -218,7 +218,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       "askKeyword" = false, "askKind" = false, "askFollowUp" = false, "showStatus" = false, "pinOn" = false, "accidentSteps" = NULL`);
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
     await db.query(`UPDATE claude_settings SET "on" = false, "askOnlyClaims" = true, "monthlyLimit" = 2000, version = 1`);
-    await db.query(`TRUNCATE claude_usage`);
+    await db.query(`TRUNCATE claude_usage, claim_keyword_merges`);
     claudeAsked.length = 0; claudeAnswer = { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'A load got wet.', language: 'Russian' };
     updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); sendLimited.clear(); conflicts = 0;
     manager = await db.getRepository(User).save({ firstName: 'Dana', lastName: 'Claims', email: 'dana.claims@example.test', role: Role.INSURANCE_CLAIMS_MANAGER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
@@ -317,6 +317,37 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await app.get(ClaimBot).expire();
     expect((await db.query(`SELECT "aiFallback" FROM claim_reports WHERE id = $1`, [cut]))[0].aiFallback).toBe('LOST');
     expect(sent.filter(message => message.text === 'Is this a claim?')).toHaveLength(0);
+  });
+
+  it('compares Claude’s answers and each keyword with what happened to the possible claims (section 64)', async () => {
+    await db.query(`UPDATE claude_settings SET "on" = true`);
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false, pinOn: false });
+    added(driverGroup);
+    const say = async (text: string, answer: object) => { claudeAnswer = answer; post(driverGroup, { text }, riley); await read(); await app.get(ClaimBot).claudeIdle(); };
+    await say('pallet damage at the dock (fictional)', { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'x', language: 'English' });
+    await say('no damage today (fictional)', { verdict: 'NOT', kind: 'NONE', sure: 'HIGH', summary: 'x', language: 'English' });
+    await say('no damage outside, wet inside (fictional)', { verdict: 'NOT', kind: 'NONE', sure: 'MEDIUM', summary: 'x', language: 'English' });
+    await say('damage? (fictional)', { verdict: 'UNSURE', kind: 'NONE', sure: 'LOW', summary: 'x', language: 'English' });
+    const reports: { id: string; version: number; aiVerdict: string; aiSure: string }[] = await db.query(`SELECT id, version, "aiVerdict", "aiSure" FROM claim_reports ORDER BY "createdAt"`);
+    // Claude said a claim, and it was; Claude said not, and it wasn't; Claude said not, and it was (missed); the unsure one waits.
+    await agent.post('/api/claims').set(headers).send({ reportId: reports[0].id, kind: 'CARGO', description: 'Pallet (fictional)' }).expect(201);
+    await agent.post(`/api/claim-reports/${reports[1].id}/not-a-claim`).set(headers).send({ version: reports[1].version, reason: 'Nothing happened (fictional)' }).expect(200);
+    const missed = (await agent.post('/api/claims').set(headers).send({ reportId: reports[2].id, kind: 'CARGO', description: 'Wet boxes (fictional)' }).expect(201)).body;
+    // One joined to a report in the group: kept as a claim though the possible claim is gone.
+    await db.query(`INSERT INTO claim_keyword_merges ("foundAt", keyword, "aiVerdict") VALUES (now(), 'damage', 'CLAIM')`);
+    const admin = await db.getRepository(User).save({ firstName: 'Ada', lastName: 'Admin', email: 'ada.results@example.test', role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
+    const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, admin.id);
+    const adminAgent = request.agent(app.getHttpServer());
+    const login = await adminAgent.post('/api/auth/login').set(headers).send({ email: admin.email, password }).expect(200);
+    if (login.body.mfa) expect((await completeMfa(adminAgent, headers, db, admin.id, secret)).status).toBe(200);
+    const results = (await adminAgent.get('/api/claude-settings/results').set(headers).expect(200)).body;
+    expect(results).toMatchObject({ matrix: { claimClaim: 2, claimNot: 0, notClaim: 1, notNot: 1, unsureClaim: 0, unsureNot: 0 }, decided: 4, agreed: 3, missed: 1, waiting: 1, notAsked: 3, asked: 4, cost: 0.02 });
+    expect(results.missedList).toEqual([expect.objectContaining({ id: reports[2].id, sure: 'MEDIUM', claimId: missed.id, text: 'no damage outside, wet inside (fictional)' })]);
+    await adminAgent.get('/api/claude-settings/results?period=2026-13').set(headers).expect(400);
+    await agent.get('/api/claude-settings/results').set(headers).expect(403);
+    // Each keyword: what it found in the last 90 days, for the claims manager.
+    const keywords = (await agent.get('/api/claim-reports/keyword-results').set(headers).expect(200)).body;
+    expect(keywords.items).toEqual([{ keyword: 'damage', claims: 3, nots: 1, waiting: 1, found: 5, inList: true, mostlyNot: false }]);
   });
 
   it('lets only an administrator change Claude’s settings, and refuses turning it on without a key', async () => {

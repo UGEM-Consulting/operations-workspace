@@ -4,7 +4,7 @@ import { Roles, STAFF } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
 import type { FileResult } from '../documents/documents.service';
 import { CLAIMS_ROLES, Role } from '../users/user.entity';
-import { ClaudeSettingsDto, ClaudeSettingsService, KeywordTryDto } from './claude-settings';
+import { ClaudeSettingsDto, ClaudeSettingsService, KeywordTryDto, ResultsQuery } from './claude-settings';
 import { ClaimsService } from './claims';
 import { ClaimsImportService } from './claims-import';
 import { CompanyDocsService } from './company-docs';
@@ -104,6 +104,8 @@ class ClaimReportsController {
  // Section 61: whether Claude reads flagged messages, read only for the claims roles.
  @Get('groups') async groups(@Req() req: AuthRequest) { return { ...await this.reports.chats(req.currentUser), claude: await this.claude.status() }; }
  // Section 60: what the bot would do with a message, with the words as they are in the form.
+ // Section 64: what each keyword found in the last 90 days.
+ @Get('keyword-results') keywordResults(@Req() req: AuthRequest) { return this.claude.keywordResults(req.currentUser); }
  @Post('keywords/try') @HttpCode(200) tryMessage(@Req() req: AuthRequest, @Body() dto: KeywordTryDto) { return this.claude.tryMessage(req.currentUser, dto); }
  // Section 57: Safety's drivers for a driver's group.
  @Get('drivers') drivers(@Req() req: AuthRequest, @Query() query: DriverSearchQuery) { return this.reports.driverOptions(req.currentUser, query.q ?? ''); }
@@ -129,6 +131,8 @@ class ClaimReportsController {
 class ClaudeSettingsController {
  constructor(private readonly claude: ClaudeSettingsService) {}
  @Get() get(@Req() req: AuthRequest) { return this.claude.get(req.currentUser); }
+ // Section 64: is Claude helping?
+ @Get('results') results(@Req() req: AuthRequest, @Query() query: ResultsQuery) { return this.claude.results(req.currentUser, query.period); }
  @Patch() update(@Req() req: AuthRequest, @Body() dto: ClaudeSettingsDto) { return this.claude.update(req.currentUser, dto); }
 }
 

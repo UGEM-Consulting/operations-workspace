@@ -16,6 +16,11 @@ const statDots = { neutral: 'bg-muted-foreground', info: 'bg-info', success: 'bg
 export function StatCard({ label, value, detail, href, tone }: { label: string; value: number; detail: React.ReactNode; href: string; tone?: keyof typeof statDots }) {
   return <Link href={href} className="group rounded-lg border bg-card p-5 shadow-xs transition-colors hover:border-border-strong"><p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">{tone && <span aria-hidden="true" className={`size-1.5 rounded-full ${statDots[tone]}`} />}{label}</p><div className="mt-4 flex items-end justify-between gap-3"><span className="text-[28px] font-semibold leading-9 tracking-tight tabular-nums">{value}</span><ArrowUpRight aria-hidden="true" className="size-4 text-primary" /></div><p className="mt-3 text-xs text-muted-foreground">{detail}</p></Link>;
 }
+/** A StatCard that opens nothing: a figure with what it means. */
+export function StatTile({ label, value, detail, tone }: { label: string; value: React.ReactNode; detail?: React.ReactNode; tone?: keyof typeof statDots }) {
+  return <div className="rounded-lg border bg-card p-5 shadow-xs"><p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">{tone && <span aria-hidden="true" className={`size-1.5 rounded-full ${statDots[tone]}`} />}{label}</p>
+    <p className="mt-4 text-[28px] font-semibold leading-9 tracking-tight tabular-nums">{value}</p>{detail && <p className="mt-3 text-xs text-muted-foreground">{detail}</p>}</div>;
+}
 /** Page header, a row of cards and a table-shaped block: the layout most workspace pages load into. */
 export function PageLoading({ label, header = true }: { label: string; header?: boolean }) {
   return <Loading label={label} className="space-y-6">

@@ -32,13 +32,19 @@ export class ClaimKeywordsClaude1793520000000 implements MigrationInterface {
   await q.query(`INSERT INTO claude_settings (id) VALUES (1)`);
   // The month's use, kept apart from the reports: a possible claim merged into a report is deleted, but its Claude call still counts.
   await q.query(`CREATE TABLE claude_usage (month date PRIMARY KEY, asked integer NOT NULL DEFAULT 0, failed integer NOT NULL DEFAULT 0)`);
+  // Section 64: a possible claim joined to a report is deleted, so its result is kept here first (a claim, since it joined one):
+  // when it was found, the keyword and Claude's answer. No names, no message text.
+  await q.query(`CREATE TABLE claim_keyword_merges (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "foundAt" timestamptz NOT NULL, "mergedAt" timestamptz NOT NULL DEFAULT now(),
+   keyword varchar(60) NOT NULL, "aiVerdict" varchar(8) NULL, "aiFallback" varchar(10) NULL)`);
+  await q.query(`CREATE INDEX "IDX_claim_keyword_merges_found" ON claim_keyword_merges ("foundAt")`);
  }
 
  async down(q: QueryRunner): Promise<void> {
   const [{ found }] = await q.query(`SELECT EXISTS(SELECT 1 FROM claim_reports WHERE "aiAskedAt" IS NOT NULL OR "foundKeyword" IS NOT NULL)
-   OR EXISTS(SELECT 1 FROM claude_settings WHERE version > 1) OR EXISTS(SELECT 1 FROM claude_usage)
+   OR EXISTS(SELECT 1 FROM claude_settings WHERE version > 1) OR EXISTS(SELECT 1 FROM claude_usage) OR EXISTS(SELECT 1 FROM claim_keyword_merges)
    OR EXISTS(SELECT 1 FROM claim_settings, unnest(keywords) AS word WHERE length(word) > 40 OR word LIKE '%*') AS found`);
   if (found) throw new Error('Refusing rollback: Claude or the keywords have recorded answers, an administrator changed the Claude settings, or a keyword uses * or is longer than 40 characters.');
+  await q.query(`DROP TABLE claim_keyword_merges`);
   await q.query(`DROP TABLE claude_usage`);
   await q.query(`DROP TABLE claude_settings`);
   await q.query(`ALTER TABLE claim_settings ALTER COLUMN keywords TYPE varchar(40)[]`);

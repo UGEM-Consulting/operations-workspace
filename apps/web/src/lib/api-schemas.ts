@@ -362,3 +362,12 @@ export const claimGroupsSchema = z.looseObject({ chats: z.array(z.looseObject({ 
 /** GET /claude-settings (administrators; section 61). */
 export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClaims: z.boolean(), monthlyLimit: z.number(), version: z.number(), used: z.number(), fellBack: z.number(),
   connected: z.boolean(), model: nullableText.catch(null) });
+/** GET /claude-settings/results (administrators; section 64). A value an older or newer API words differently is dropped. */
+export const claudeResultsSchema = z.looseObject({ period: text,
+  matrix: z.looseObject({ claimClaim: z.number(), claimNot: z.number(), notClaim: z.number(), notNot: z.number(), unsureClaim: z.number(), unsureNot: z.number() }),
+  decided: z.number(), agreed: z.number(), missed: z.number(), notAsked: z.number(), waiting: z.number().catch(0), keywordsDecided: z.number().catch(0), asked: z.number().catch(0), cost: z.number().catch(0),
+  missedList: z.array(z.looseObject({ id: text, text: z.string().catch(''), sure: nullableText.catch(null), claimId: nullableText.catch(null), claimNumber: z.number().nullable().catch(null),
+    claimKind: nullableText.catch(null) })).catch([]) });
+/** GET /claim-reports/keyword-results (claims roles and administrators; section 64). */
+export const keywordResultsSchema = z.looseObject({ days: z.number().catch(90),
+  items: z.array(z.looseObject({ keyword: text, claims: z.number(), nots: z.number(), waiting: z.number().catch(0), found: z.number(), inList: z.boolean().catch(true), mostlyNot: z.boolean().catch(false) })) });

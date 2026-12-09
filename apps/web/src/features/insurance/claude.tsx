@@ -16,7 +16,8 @@ import { useToast } from '@/components/ui/toast';
 import { PageCrumb } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
-import { readable, withFallback, type ClaudeSettings, type ClaudeState, type TryAnswer } from './types';
+import { readable, withFallback, type ClaudeResults, type ClaudeSettings, type ClaudeState, type TryAnswer } from './types';
+import { ClaudeHelpingCards } from './claude-results';
 
 const KIND_WORDS: Record<string, string> = withFallback({ CARGO: 'Cargo', AUTO_LIABILITY: 'Accident', OWN_EQUIPMENT: 'Our truck' } as Record<string, string>, readable);
 const SURE_WORDS: Record<string, string> = withFallback({ HIGH: 'sure', MEDIUM: 'likely', LOW: 'not sure' } as Record<string, string>, key => readable(key).toLowerCase());
@@ -131,8 +132,10 @@ export function WhatClaudeReadDialog({ report, onClose }: { report: { aiSentText
   </Dialog>;
 }
 
-/** Admin › Settings › Claude (ClaudeSettingsScreen, ClaudeNotConnectedScreen): only administrators change it. */
-export function ClaudeSettingsView({ settings, keywords, keywordsOn = true }: { settings: ClaudeSettings; keywords: string[] | null; keywordsOn?: boolean }) {
+/** Admin › Settings › Claude (ClaudeSettingsScreen, ClaudeNotConnectedScreen; section 64's ClaudeHelpingScreen above them): only administrators change it. */
+export function ClaudeSettingsView({ settings, keywords, keywordsOn = true, helping = null, periods = [] }: {
+  settings: ClaudeSettings; keywords: string[] | null; keywordsOn?: boolean; helping?: ClaudeResults | null; periods?: { value: string; label: string }[];
+}) {
   const router = useRouter(), toast = useToast();
   const [on, setOn] = useState(settings.on), [askOnly, setAskOnly] = useState(settings.askOnlyClaims), [limit, setLimit] = useState(String(settings.monthlyLimit));
   const [pending, setPending] = useState(false), [error, setError] = useState('');
@@ -151,6 +154,7 @@ export function ClaudeSettingsView({ settings, keywords, keywordsOn = true }: { 
   return <div className="space-y-6">
     <PageCrumb label="Claude" />
     <PageHeader title="Claude" description="What Claude reads for the claims bot. Only administrators change this." />
+    {helping && <ClaudeHelpingCards results={helping} periods={periods} />}
     <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
       <Card><CardHeader title="Claude reads flagged messages" description={settings.connected ? `Connected · ${settings.model ?? 'Claude'} by Anthropic` : 'Not connected'} />
         <CardBody><form onSubmit={save} className="space-y-5">

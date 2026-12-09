@@ -1,6 +1,6 @@
 // Insurance answers (phase 4): claims with their payments, files and timeline, driver charges, policies, each MC's company
 // documents and the reports sent in drivers' Telegram groups. Every company, insurer and number here is made up.
-import type { ChargeList, ClaudeSettings, TryAnswer, ClaimDetail, ClaimKind, ClaimList, ClaimRow, ClaimStatus, CompanyDocsList, DocumentState, McDocumentKind, McDocumentSlot, McDocumentsDetail, Policy, PolicyKind, PolicyList } from '@/features/insurance/types';
+import type { ChargeList, ClaudeResults, ClaudeSettings, KeywordResults, TryAnswer, ClaimDetail, ClaimKind, ClaimList, ClaimRow, ClaimStatus, CompanyDocsList, DocumentState, McDocumentKind, McDocumentSlot, McDocumentsDetail, Policy, PolicyKind, PolicyList } from '@/features/insurance/types';
 import type { ClaimGroups, ClaimReport, ReportList } from '@/features/insurance/reports';
 import { DRIVERS, MCS, at, day, fullName, midday, staffName, uid } from './world.ts';
 
@@ -149,3 +149,28 @@ export function tryKeywords(body: Record<string, unknown>): TryAnswer {
   }
   return { outcome: 'NONE', keyword: null, word: null, claude: null };
 }
+
+/** GET claude-settings/results?period= (section 64): made-up counts for the month asked, or three months' worth for last3. */
+export function claudeResults(period: string | null): ClaudeResults {
+  const last3 = period === 'last3', scale = (value: number) => last3 ? value * 3 - 2 : value;
+  const matrix = { claimClaim: scale(41), claimNot: scale(6), notClaim: 2, notNot: scale(65), unsureClaim: 2, unsureNot: 1 };
+  const decided = Object.values(matrix).reduce((sum, value) => sum + value, 0), agreed = matrix.claimClaim + matrix.notNot;
+  const thisMonth = day().slice(0, 7);
+  return { period: period && /^(\d{4}-\d{2}|last3)$/.test(period) ? period : thisMonth, matrix, decided, agreed, missed: matrix.notClaim, notAsked: matrix.notNot + matrix.notClaim + matrix.unsureClaim + matrix.unsureNot,
+    waiting: 3, keywordsDecided: scale(11), asked: scale(143), cost: scale(143) * 0.005,
+    missedList: [
+      { id: uid(36, 1), text: 'Сегодня без повреждений снаружи, внутри 2 коробки мокрые', sure: 'MEDIUM', claimId: uid(27, 1), claimNumber: 1, claimKind: 'CARGO' },
+      { id: uid(36, 2), text: 'Жолдо бир аз кырсык болду, баары жакшы', sure: 'LOW', claimId: uid(27, 2), claimNumber: 2, claimKind: 'AUTO_LIABILITY' },
+      ...(last3 ? [{ id: uid(36, 3), text: 'Small dent on the trailer door, will send photos at [number]', sure: 'HIGH' as const, claimId: null, claimNumber: null, claimKind: null }] : []),
+    ] };
+}
+/** GET claim-reports/keyword-results (section 64): the demo's keywords in their list's order, then one removed since. */
+export const keywordResults = (): KeywordResults => ({ days: 90, items: [
+  { keyword: 'damage*', claims: 16, nots: 10, waiting: 1, found: 27, inList: true, mostlyNot: false },
+  { keyword: 'accident', claims: 9, nots: 2, waiting: 0, found: 11, inList: true, mostlyNot: false },
+  { keyword: 'cracked', claims: 1, nots: 0, waiting: 0, found: 1, inList: true, mostlyNot: false },
+  { keyword: 'refuse', claims: 2, nots: 14, waiting: 0, found: 16, inList: true, mostlyNot: true },
+  { keyword: 'авари*', claims: 29, nots: 4, waiting: 1, found: 34, inList: true, mostlyNot: false },
+  { keyword: 'дтп', claims: 1, nots: 1, waiting: 1, found: 3, inList: true, mostlyNot: false },
+  { keyword: 'hit', claims: 2, nots: 29, waiting: 0, found: 31, inList: false, mostlyNot: true },
+] });
