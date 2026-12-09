@@ -96,9 +96,11 @@ const SETTINGS = shell('settings', crumbs('Admin', 'Settings', 'Claude'), `h(U.P
       ROW('Claims (section 66)', 'Draft with Claude', 'The English words of the claims manager’s boxes', 'Low', '$0.01', true),
       ROW('IT and admin', 'Morning plan', 'Needs you rows as Person 1, 2…: kinds, dates, steps, codes', 'Low', 'about $0.02 (estimate)', false),
       ROW('IT and admin', 'Draft notes and vendor messages', 'What you typed, numbers and emails masked', 'Medium', 'about $0.01 (estimate)', false),
-      ROW('IT and admin', 'Draft IT guides', 'The step and the manager’s choice', 'Low', 'about $0.03 (estimate)', false)].join(', ')}] })),
+      ROW('IT and admin', 'Draft IT guides', 'The step and the manager’s choice', 'Low', 'about $0.03 (estimate)', false),
+      ROW('IT and admin (section 69)', 'Sort unclear mentions of IT', 'The masked text of the one message that mentions IT', 'Medium', '$0.005', true),
+      ROW('IT and admin (section 69)', 'English line on Help tickets', 'Masked text of Russian or Kyrgyz ticket messages', 'Medium', '$0.002', false)].join(', ')}] })),
   h(U.Card, { title: 'Monthly limits', description: 'Three limits, so one area can’t use up another’s.' },
-    h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Claims keyword checks', value: '143 of 2,000 · about $0.72' }, { label: 'Translations and drafts (claims)', value: '310 of 3,000 · about $0.65' }, { label: 'IT and admin', value: '0 of 200 · new' }] })),
+    h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Claims keyword checks', value: '143 of 2,000 · about $0.72' }, { label: 'Translations and drafts (claims)', value: '310 of 3,000 · about $0.65' }, { label: 'IT and admin', value: '0 of 200 · new; set after a week of real counts (mention sorting adds to it)' }] })),
   ${NOTE('Never sent to Claude', 'Names (the morning plan sends Person 1, 2…), passwords and codes, SSNs, test results, medical details, ID photos, personal emails and phone numbers (masked in typed text), IP addresses, devices and application answers. Each use reads only what its row says; AGENTS.md lists the same.')},
   ${NOTE('Costs', 'Claims prices are the ones in the code today. The IT and admin ones are estimates from the length of what each sends, to be set from measured use once built.')}`);
 

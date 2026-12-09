@@ -49,7 +49,7 @@ const ASK = SCREEN([
   EACH(CHAT('Dispatch managers', [
     MSG('Casey Morgan', TXT('/it still locked, my password is Summer2026! if that helps'), '11:40'),
     MSG(BOT, `${BOLD('Don’t send passwords in Telegram. ', 'I deleted your message. H-0014 is open; change that password now. IT will call you.')}`, '11:40')]),
-    NOTE('3. A password or SSN in a message', 'Everything people send is checked with the same password-or-code and SSN checks used elsewhere. When one is found, the bot deletes the message from the group (where it has the right to; otherwise it asks a group admin to), the text is never stored, only a note that a message was hidden, and the bot tells them to change the password. IT never asks for one in Telegram.')),
+    NOTE('3. A password or SSN in a message', 'Everything people send is checked with the same password-or-code and SSN checks used elsewhere. When one is found, a clear password (password, пароль or сыр сөз next to one) is deleted from the group; weaker words like code or код only hide it on the ticket. The text is never stored, only a note that it was hidden. Where the bot can’t delete, it never points at the message in the group: it tells the sender privately if they started a chat with it, and tells IT on the ticket. IT never asks for one in Telegram.')),
 ]);
 
 // 2. Answers: privately in team groups, in the chat elsewhere -------------------------------------------------------------------
@@ -138,9 +138,10 @@ const GROUPS = shell('telegram', crumbs('Admin', 'Telegram', 'Help requests'), `
         { g: 'UGEM IT', k: 'IT’s group', a: '—', o: h(U.Badge, { tone: 'neutral' }, 'Alerts only') }] })),
   h('div', { className: 'half' },
     h(U.Card, { title: 'Answer within' }, h(U.Select, { label: 'Target', value: '4', options: [{ value: '1', label: '1 business hour' }, { value: '4', label: '4 business hours' }, { value: '8', label: '1 business day' }] }), h('p', { className: 'small muted' }, 'Business hours: Monday to Friday, 8 AM to 6 PM Eastern.')),
+    h(U.Card, { title: 'Mentions of IT' }, h('div', { className: 'stack' }, h(U.Switch, { label: 'Read @mentions of IT in groups where /it is on', description: 'Only explicit @mentions; replies aren’t read. Follows each group’s /it switch.', checked: true }), h(U.Switch, { label: 'Let Claude sort unclear mentions', description: 'Masked text of that one message; approved Dec 9. Off: unclear mentions become ordinary tickets.', checked: true }))),
     h(U.Card, { title: 'Private chats and limits' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Private tickets', value: 'Staff who connected Telegram, and people IT linked' }, { label: 'Everyone else', value: 'Told to ask their manager; nothing kept' }, { label: 'Limit', value: '5 tickets per person per hour' }, { label: 'New ticket alert', value: 'IT people and IT’s group (IT_HELP_WAITING)' }] })),
     h(U.Card, { title: 'Languages' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'People may write in', value: 'English, Russian, Kyrgyz' }, { label: 'The bot answers in', value: 'English, always' }, { label: 'English line for IT', value: 'Off (Claude; your decision)' }] }))),
-  ${DECIDE('Your decisions', 'The command (/it or /ticket); answers in team groups (suggested: privately, with only the number and status in the group, since team groups get announcements only today); who may open private tickets (suggested: people the workspace knows); which groups (suggested: department and team groups on, drivers’ claims groups off) and whether drivers may use it later (then in their language, as section 66).')}`);
+  ${DECIDE('Your decisions', 'Mentions follow each group’s /it switch (decided: Claude sorts unclear ones). The command (/it or /ticket); the English line for IT; answers in team groups (suggested: privately, with only the number and status in the group, since team groups get announcements only today); who may open private tickets (suggested: people the workspace knows); which groups (suggested: department and team groups on, drivers’ claims groups off) and whether drivers may use it later (then in their language, as section 66).')}`);
 
 // 2c. Mentions of IT -------------------------------------------------------------------------------------------------------
 const MENTIONS = SCREEN([
@@ -162,7 +163,7 @@ const TRANSLATED = shell('it', crumbs('IT', 'IT tasks', 'H-0016'), `h(U.PageHead
         { title: 'Casey Morgan in Dispatch managers · Russian', body: '/it не могу зайти в почту, пишет неверный пароль', time: '9:14 AM' },
         { title: 'English (Claude, from the masked text)', body: 'I can’t get into my email, it says wrong password.', time: '9:14 AM' }] }),
       h('p', { className: 'small muted', style: { margin: 0 } }, 'Your answer goes to Telegram in English.')),
-    h(U.Card, { title: 'Ticket' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Written in', value: 'Russian' }, { label: 'About', value: 'Sign-in or password (suggested from their words, confirmed by them)' }, { label: 'English line', value: 'Claude · counts toward Translations' }] }))),
+    h(U.Card, { title: 'Ticket' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Written in', value: 'Russian' }, { label: 'About', value: 'Sign-in or password (suggested from their words, confirmed by them)' }, { label: 'English line', value: 'Claude · counts under IT and admin' }] }))),
   ${NOTE('English line (optional, needs your approval)', 'A ticket message in Russian or Kyrgyz can get an English line under it for IT, as section 66 does for claims: Claude translates the masked text (numbers and emails masked; a message hidden as a password is never sent). It counts under the IT and admin limit on Settings › Claude, with its own switch, and needs your written approval like sections 61 and 66. Without it, IT reads the original.')}`);
 
 module.exports = [
