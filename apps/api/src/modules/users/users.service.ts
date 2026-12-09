@@ -135,6 +135,20 @@ export class UsersService {
         const grants = checkedGrants(user.role, dto.viewAccess ?? (user.role === Role.SYSTEM_ADMIN ? [] : await viewGrants(manager, user)));
         const viewed = dto.viewAccess !== undefined || changed.includes('role') ? await saveGrants(manager, id, actor.id, grants) : null;
         if (viewed) await this.audit(manager, id, actor.id, SecurityEventType.USER_VIEW_ACCESS_CHANGED, viewed);
+        // Section 67: the emergency administrator. Another administrator marks it; it must stay an active administrator with no
+        // open records, since it is never responsible for anything. Recorded with the field name only.
+        if (dto.emergency !== undefined && dto.emergency !== user.emergency) {
+          if (id === actor.id) throw new BadRequestException('Another administrator marks the emergency account.');
+          if (dto.emergency && (user.role !== Role.SYSTEM_ADMIN || user.status !== UserStatus.ACTIVE)) throw new BadRequestException('Only an active administrator can be the emergency account.');
+          if (dto.emergency && (await openRecords(manager, id)).counts.total) throw new ConflictException('Hand over their open records first: the emergency account is never responsible for anything.');
+          await manager.getRepository(User).update(id, { emergency: dto.emergency }); user.emergency = dto.emergency;
+          await this.audit(manager, id, actor.id, SecurityEventType.USER_EMERGENCY_CHANGED, { fields: ['emergency'], emergency: dto.emergency });
+        }
+        // An account that stops being an active administrator is no longer the emergency account.
+        if (user.emergency && (user.role !== Role.SYSTEM_ADMIN || user.status !== UserStatus.ACTIVE)) {
+          await manager.getRepository(User).update(id, { emergency: false }); user.emergency = false;
+          await this.audit(manager, id, actor.id, SecurityEventType.USER_EMERGENCY_CHANGED, { fields: ['emergency'], emergency: false });
+        }
         // Waiting sign-in requests this change answered (an account turned on or off, a new link) are cancelled, once the account
         // is saved so they're checked against what it is now. None are asked for here: the administrator changed it on purpose.
         await syncSignIns(manager, [link.before, link.after], actor.id, false);

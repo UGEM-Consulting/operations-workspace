@@ -246,7 +246,7 @@ export class SeatRequestsService {
   if (own) return [own.id];
   // Dispatch managers and GMs (section 51), else administrators.
   const managers = await em.getRepository(User).findBy({ role: In([Role.DISPATCHER_MANAGER, Role.GENERAL_MANAGER]), status: UserStatus.ACTIVE });
-  return (managers.length ? managers : await em.getRepository(User).findBy({ role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE })).map(user => user.id);
+  return (managers.length ? managers : await em.getRepository(User).findBy({ role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE, emergency: false })).map(user => user.id);
  }
  /** The manager who sent it to IT learns how it went; a team lead sees it on My team. */
  private async notify(em: EntityManager, request: LoadBoardSeatRequest) {

@@ -21,6 +21,7 @@ import { ItService } from '../src/modules/it/it.service';
 import { ReviewService } from '../src/modules/onboarding/review.service';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { attemptKey, lockKey } from '../src/modules/auth/attempts';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'other' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -252,6 +253,65 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await db.query(`UPDATE it_removal_requests SET "cancelledAt" = now()`);
     expect(await dispatch.sweepOverdue(new Date('2026-12-15T14:00:00Z'))).toEqual({ queued: false });
     await db.query('DELETE FROM it_overdue_runs');
+  });
+
+  it('gives every open IT task a due day, lists overdue work first and in Needs you (section 67)', async () => {
+    const older = await dispatcher('Older', { setupDone: false }), newer = await dispatcher('Newer', { setupDone: false });
+    // Approved ten days ago: due 3 business days later, so overdue now.
+    await db.query(`UPDATE it_onboarding_requests SET "createdAt" = now() - interval '10 days' WHERE id = $1`, [older.setupId]);
+    const overdue = (await agents.it.get('/api/it/tasks?view=overdue').set(headers).expect(200)).body;
+    expect(overdue.items.map((row: { id: string; overdue: boolean }) => [row.id, row.overdue])).toEqual([[older.setupId, true]]);
+    expect(overdue.items[0].overdueDays).toBeGreaterThan(0);
+    expect(overdue.stats).toMatchObject({ overdue: 1 });
+    const open = (await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body;
+    expect(open.items.map((row: { id: string }) => row.id)).toEqual([older.setupId, newer.setupId]);
+    expect(open.items[1]).toMatchObject({ overdue: false, dueDay: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+    // Needs you: IT sees tasks only; an administrator also sees messages per outbox.
+    const it = (await agents.it.get('/api/it/tasks/needs-you').set(headers).expect(200)).body;
+    expect(it).toMatchObject({ tasks: [expect.objectContaining({ id: older.setupId, overdue: true })], messages: null });
+    const admin = (await agents.admin.get('/api/it/tasks/needs-you').set(headers).expect(200)).body;
+    expect(admin.messages.map((box: { outbox: string }) => box.outbox)).toEqual(['STAFF', 'APPLICANT', 'GROUPS', 'SAFETY', 'ANNOUNCEMENTS']);
+    await agents.manager.get('/api/it/tasks/needs-you').set(headers).expect(403);
+  });
+
+  it('keeps the emergency administrator out of everyday work and alerts the other administrators when it signs in (section 67)', async () => {
+    const spare = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Spare', email: 'offboarding.spare@example.test', role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
+    // Only another administrator marks it, never your own account, and only an active administrator.
+    await agents.admin.patch(`/api/users/${users.admin.id}`).set(headers).send({ emergency: true }).expect(400);
+    await agents.admin.patch(`/api/users/${users.manager.id}`).set(headers).send({ emergency: true }).expect(400);
+    expect((await agents.admin.patch(`/api/users/${spare.id}`).set(headers).send({ emergency: true }).expect(200)).body).toMatchObject({ emergency: true });
+    expect(await db.query(`SELECT type, metadata FROM staff_security_events WHERE "userId" = $1 AND type = 'USER_EMERGENCY_CHANGED'`, [spare.id])).toEqual([{ type: 'USER_EMERGENCY_CHANGED', metadata: { fields: ['emergency'], emergency: true } }]);
+    // Never made responsible for an application.
+    const casey = await dispatcher('Casey', { status: 'SUBMITTED' });
+    expect((await agents.admin.post(`/api/onboarding/applications/${casey.applicationId}/manager`).set(headers).send({ managerId: spare.id }).expect(400)).body.message).toMatch(/emergency administrator/);
+    // No IT alerts as an administrator while there is no IT specialist: the other administrator gets them.
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [users.it.id]);
+    const { itPeople } = await import('../src/modules/updates/groups');
+    expect((await itPeople(db.manager)).map(person => person.id)).toEqual([users.admin.id]);
+    // Its sign-in alerts the other administrator (no Telegram here, so recorded as skipped).
+    const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, spare.id);
+    const agent = request.agent(app.getHttpServer());
+    await agent.post('/api/auth/login').set(headers).send({ email: spare.email, password }).expect(200);
+    expect((await completeMfa(agent, headers, db, spare.id, secret)).status).toBe(200);
+    expect(await db.query(`SELECT "recipientId", "referenceId" FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`)).toEqual([{ recipientId: users.admin.id, referenceId: spare.id }]);
+    // Unmarked when it stops being an administrator.
+    await agents.admin.patch(`/api/users/${spare.id}`).set(headers).send({ role: Role.DISPATCHER_MANAGER }).expect(200);
+    expect((await db.getRepository(User).findOneByOrFail({ id: spare.id })).emergency).toBe(false);
+    await db.query('DELETE FROM notification_deliveries'); await db.query(`DELETE FROM staff_security_events WHERE type = 'USER_EMERGENCY_CHANGED'`);
+  });
+
+  it('lets an administrator unlock someone locked out by wrong codes, keeping the lock count, never their own (section 67)', async () => {
+    const lock = (id: string) => lockKey(db, attemptKey('mfa-lock', id), 900);
+    await lock(users.manager.id); await lock(users.admin.id);
+    const security = (await agents.admin.get('/api/security').set(headers).expect(200)).body;
+    expect(security.people.find((person: { id: string }) => person.id === users.manager.id)).toMatchObject({ lockedUntil: expect.any(String) });
+    await agents.admin.post(`/api/users/${users.manager.id}/mfa/unlock`).set(headers).send({}).expect(400);
+    await agents.admin.post(`/api/users/${users.admin.id}/mfa/unlock`).set(headers).send({ confirmed: true }).expect(400);
+    await agents.admin.post(`/api/users/${users.manager.id}/mfa/unlock`).set(headers).send({ confirmed: true }).expect(200);
+    await agents.admin.post(`/api/users/${users.manager.id}/mfa/unlock`).set(headers).send({ confirmed: true }).expect(409);
+    expect(await db.query(`SELECT type, "actorId" FROM staff_security_events WHERE "userId" = $1 AND type = 'MFA_UNLOCKED'`, [users.manager.id])).toEqual([{ type: 'MFA_UNLOCKED', actorId: users.admin.id }]);
+    await agents.manager.get('/api/security').set(headers).expect(403);
+    await db.query(`DELETE FROM staff_security_events WHERE type = 'MFA_UNLOCKED'`); await db.query('DELETE FROM login_attempts');
   });
 
   it('hands an application to another manager: theirs from then on, with the note on the history', async () => {
@@ -514,6 +574,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
   it('refuses to roll back while offboarding or hand-over history exists', async () => {
     const taylor = await dispatcher('Taylor');
     await leave(taylor.memberId);
+    await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked
     await db.query(`DELETE FROM notification_deliveries WHERE kind IN ('IT_SIGN_IN_WAITING','IT_ACCOUNT_WAITING','IT_REMOVAL_OVERDUE','IT_OVERDUE_TO_GM'); DELETE FROM it_overdue_runs`); await db.undoLastMigration(); // ItPeopleAlerts, with its alerts removed
     await db.undoLastMigration(); // LeavingReasons, with no leaving reasons here
 

@@ -1,3 +1,4 @@
+import { removalDueDay } from '../it/due';
 import type { DataSource } from 'typeorm';
 import { buckets, daysFrom, easternDay, easternStart, inRange, median, pair, share, type Range } from './period';
 
@@ -37,8 +38,8 @@ export async function loadIt(db: DataSource): Promise<ItData> {
 
 export const IT_KINDS = ['DISPATCHER_SETUP', 'SUPPORT_SETUP', 'REHIRE_RESTORE', 'LEAVE_SUSPEND', 'LEAVE_RESTORE', 'ACCOUNT', 'SEAT'];
 const SETUPS = ['DISPATCHER_SETUP', 'SUPPORT_SETUP', 'REHIRE_RESTORE'];
-/** The day a removal had to be done by: the day a manager asked to remove access now, else the last day. */
-const dueDay = (x: RemovalRow) => x.removeNowAt ? easternDay(x.removeNowAt) : x.dueOn;
+/** The day a removal had to be done by: the one rule in it/due.ts, shared with IT tasks and Needs you. */
+const dueDay = (x: RemovalRow) => removalDueDay(x, easternDay);
 
 export function itReport(data: ItData, r: Range, compare: Range | null) {
  const now = new Date(), today = easternDay(now);

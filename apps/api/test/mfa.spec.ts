@@ -86,14 +86,14 @@ describe('MFA policy and configuration', () => {
   });
   it('refuses to start the production API without the encryption key', () => {
     const config = (values: Record<string, string>) => ({ get: (key: string) => values[key] }) as never;
-    expect(() => new MfaService({} as never, config({ NODE_ENV: 'production' }), {} as never)).toThrow('MFA_ENCRYPTION_KEY');
-    expect(() => new MfaService({} as never, config({ NODE_ENV: 'production', MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64') }), {} as never)).not.toThrow();
-    expect(() => new MfaService({} as never, config({ NODE_ENV: 'development' }), {} as never)).not.toThrow();
+    expect(() => new MfaService({} as never, config({ NODE_ENV: 'production' }), {} as never, {} as never)).toThrow('MFA_ENCRYPTION_KEY');
+    expect(() => new MfaService({} as never, config({ NODE_ENV: 'production', MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64') }), {} as never, {} as never)).not.toThrow();
+    expect(() => new MfaService({} as never, config({ NODE_ENV: 'development' }), {} as never, {} as never)).not.toThrow();
   });
 });
 
 describe('MFA enrolment and pending-step checks in the service', () => {
-  const service = new MfaService({} as never, ({ get: () => undefined }) as never, {} as never);
+  const service = new MfaService({} as never, ({ get: () => undefined }) as never, {} as never, {} as never);
   const user = { id: 'user-a', authVersion: 3 };
   const pending = (overrides: Record<string, unknown>) => ({ userId: 'user-a', authVersion: 3, stage: 'enrol', expiresAt: Date.now() + 60_000, ...overrides });
   const req = (session: Record<string, unknown>) => ({ session, currentUser: user }) as never;

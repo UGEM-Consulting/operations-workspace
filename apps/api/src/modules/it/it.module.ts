@@ -22,6 +22,8 @@ class ItController {
 class ItTasksController {
  constructor(private readonly service:ItService){}
  @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST,Role.GENERAL_MANAGER) @Get() list(@Req() req:AuthRequest,@Query() input:ItTasksDto){return this.service.tasks(req.currentUser,input);}
+ // Section 67: what needs IT now, for the home page (IT and administrators).
+ @Get('needs-you') needsYou(@Req() req:AuthRequest){return this.service.needsYou(req.currentUser);}
 }
 @Controller('it/removals')
 @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST)

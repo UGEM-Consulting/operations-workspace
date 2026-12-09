@@ -13,6 +13,8 @@ export const RESPONSIBLE_ROLES = [Role.DISPATCHER_MANAGER, Role.SYSTEM_ADMIN, Ro
 export async function responsibleManager(em: EntityManager, id: string) {
  const user = await em.getRepository(User).findOne({ where: { id }, lock: { mode: 'pessimistic_read' } });
  if (!user || user.status !== UserStatus.ACTIVE || !RESPONSIBLE_ROLES.includes(user.role)) throw new BadRequestException('Choose an active dispatch manager, GM or administrator.');
+ // The emergency administrator is never used day to day (section 67), so it is never made responsible for anything.
+ if (user.emergency) throw new BadRequestException('The emergency administrator can’t be made responsible. Choose another manager.');
  return user;
 }
 

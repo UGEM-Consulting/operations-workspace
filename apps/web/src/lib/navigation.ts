@@ -35,7 +35,7 @@ export function navigationSections(items: readonly NavigationItem[]) {
 // pages can read them (a server import from a client module gets a reference, not the object).
 // created: invitations made between two days, from Reports (section 62).
 export const INVITATION_DEFAULTS: Record<string, string> = { status: 'ALL', search: '', created: '' };
-export const USER_DEFAULTS: Record<string, string> = { status: 'ALL', search: '' };
+export const USER_DEFAULTS: Record<string, string> = { status: 'ALL', search: '', role: 'ALL' };
 export const LIST_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '' };
 export const TEAM_DEFAULTS: Record<string, string> = { status: 'ACTIVE', search: '' };
 // Dispatch › Dispatchers: the tab, search, filters, column sort and page, all in the URL.

@@ -33,6 +33,7 @@ const NAVIGATION: { key: string; href: string; label: string; section: string | 
   { key: 'it', href: '/it/tasks', label: 'IT tasks', section: 'IT', roles: [ADMIN, IT, GM] },
   { key: 'lists', href: '/lists', label: 'Lists', section: 'Admin', roles: [ADMIN, DM, IT, GM] },
   { key: 'users', href: '/staff-accounts', label: 'Staff accounts', section: 'Admin', roles: [ADMIN] },
+  { key: 'staffsecurity', href: '/staff-security', label: 'Security', section: 'Admin', roles: [ADMIN] },
   { key: 'telegram', href: '/telegram', label: 'Telegram', section: 'Admin', roles: [ADMIN, GM] },
   { key: 'retention', href: '/retention', label: 'Keeping records', section: 'Admin', roles: [ADMIN] },
   { key: 'settings', href: '/settings', label: 'Settings', section: 'Admin', roles: [ADMIN] },

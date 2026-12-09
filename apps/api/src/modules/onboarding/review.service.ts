@@ -108,7 +108,7 @@ export class ReviewService {
   const managerChanges=await this.db.query(`SELECT c.id, c.reason, c.note, c."createdAt", f."firstName" || ' ' || f."lastName" AS "from", t."firstName" || ' ' || t."lastName" AS "to",
     a."firstName" || ' ' || a."lastName" AS "by" FROM application_manager_changes c JOIN users f ON f.id = c."fromUserId" JOIN users t ON t.id = c."toUserId" JOIN users a ON a.id = c."actorId"
    WHERE c."applicationId" = $1 ORDER BY c."createdAt"`,[id]);
-  const managerOptions=await this.db.query(`SELECT id, "firstName", "lastName", role FROM users WHERE status = 'ACTIVE' AND role = ANY($1) AND id <> $2 ORDER BY lower("firstName"), lower("lastName")`,[RESPONSIBLE_ROLES,application.assignedManagerId]);
+  const managerOptions=await this.db.query(`SELECT id, "firstName", "lastName", role FROM users WHERE status = 'ACTIVE' AND role = ANY($1) AND NOT emergency AND id <> $2 ORDER BY lower("firstName"), lower("lastName")`,[RESPONSIBLE_ROLES,application.assignedManagerId]);
   const itTasks=itRequest?await this.db.getRepository(ItOnboardingTask).findBy({requestId:itRequest.id}):[];
   // Photos as of the last submission; signatures are final acts and visible once made.
   const documents=await documentStatus(this.db.manager,id,this.storage.enabled,application.submittedAt);

@@ -1,6 +1,7 @@
 // IT answers (phase 3): IT tasks (setups, removals, leave, account and seat requests) for the people in world.ts.
 import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, RemovalDetail, TaskOutcome, TaskStatus } from '@/features/it/types';
 import type { AccountRequestDetail } from '@/features/it/accounts';
+import type { NeedsYou } from '@/lib/api-schemas';
 import type { SeatRequestDetail } from '@/features/it/seat-request';
 import { at, byId, day, fullName, midday, placeOf, staffName, uid, type Person } from './world.ts';
 
@@ -122,18 +123,30 @@ export function itTasks(query: URLSearchParams): ItTasks {
     { kind: 'CLOSE_ACCOUNT', id: ACCOUNT_ID, name: account.request.profile.displayName, email: null, mc: 'Cedar Line Carriers', status: 'BLOCKED', done: 1, total: 3, dueOn: null, scheduled: false, updatedAt: at(-1), completedAt: null, memberId: account.request.memberId },
     { kind: 'SEAT', id: SEAT_ID, signIn: 'ADD', name: seat.person!.name, email: seat.request.signInEmail, mc: 'Northwind Freight', status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1), outcome: 'WAITING', completedAt: null, memberId: seat.request.memberId },
   ];
-  const all = [...setups, ...removals, ...others], open = (row: Row) => !row.completedAt && !row.scheduled;
+  // Section 67: each open task's due day; the first open one is two days overdue so the badge and tile show.
+  const firstOpen = [...setups, ...removals, ...others].find(row => !row.completedAt && !row.scheduled);
+  const all = [...setups, ...removals, ...others].map((row, index) => row.completedAt || row.scheduled ? row
+    : { ...row, dueDay: row === firstOpen ? day(-2) : day(index % 3), overdue: row === firstOpen, overdueDays: row === firstOpen ? 2 : null }), open = (row: Row) => !row.completedAt && !row.scheduled;
   const view = query.get('view') ?? 'open', search = (query.get('search') ?? '').trim().toLowerCase();
   const inView: Record<string, (row: Row) => boolean> = { open, setup: row => row.kind === 'SETUP' && !row.completedAt, removal: row => row.kind === 'REMOVAL' && !row.completedAt, scheduled: row => row.scheduled,
     signin: row => row.kind === 'SIGN_IN', leave: row => (row.kind === 'SUSPEND' || row.kind === 'RESTORE') && !row.completedAt, accounts: row => (row.kind === 'CLOSE_ACCOUNT' || row.kind === 'MOVE_ACCOUNTS') && !row.completedAt,
-    seats: row => row.kind === 'SEAT' && !row.completedAt, finished: row => !!row.completedAt, all: () => true };
+    seats: row => row.kind === 'SEAT' && !row.completedAt, finished: row => !!row.completedAt, all: () => true, overdue: row => !!row.overdue };
   const items = all.filter(inView[view] ?? open).filter(row => !search || [row.name ?? '', row.email ?? '', row.mc ?? ''].some(value => value.toLowerCase().includes(search)));
   return { items, total: items.length, page: 1, pageCount: 1, pageSize: 20,
     stats: { open: all.filter(open).length, setup: all.filter(inView.setup).length, removal: all.filter(inView.removal).length, scheduled: all.filter(inView.scheduled).length, nextScheduled: day(9), finished: all.filter(inView.finished).length, all: all.length,
       removalsDue: 0, setupsWaiting: all.filter(row => row.kind === 'SETUP' && row.status === 'PENDING').length, blocked: all.filter(row => row.status === 'BLOCKED').length, finishedThisMonth: 1, signIns: 0, leave: all.filter(inView.leave).length,
-      accounts: all.filter(inView.accounts).length, seats: all.filter(inView.seats).length } };
+      accounts: all.filter(inView.accounts).length, seats: all.filter(inView.seats).length,
+      overdue: all.filter(inView.overdue).length, dueToday: all.filter(row => row.dueDay === day(0)).length, oldestOverdue: day(-2) } };
 }
 /** The sidebar's IT count: open work, as the API counts it. */
 export const openItWork = () => itTasks(new URLSearchParams({ view: 'open' })).stats.open;
 /** Whose setup this is, for its profile photo. */
 export const setupPerson = (id: string) => SETUPS.find(entry => entry.id === id)?.person;
+
+/** GET it/tasks/needs-you (section 67): the open tasks with a day, most urgent first; messages for administrators. */
+export function needsYou(role: string): NeedsYou {
+  const rows = itTasks(new URLSearchParams({ view: 'open' })).items.filter(row => !row.completedAt).slice(0, 3);
+  const tasks = rows.map((row, index) => ({ kind: row.kind, id: row.id, name: row.name ?? null, purpose: row.purpose ?? null, status: row.status,
+    dueDay: day(index === 0 ? -2 : 0), overdue: index === 0, overdueDays: index === 0 ? 2 : null }));
+  return { tasks, messages: role === 'SYSTEM_ADMIN' ? [{ outbox: 'GROUPS', failed: 1, stuck: 0 }, { outbox: 'STAFF', failed: 0, stuck: 0 }] : null };
+}

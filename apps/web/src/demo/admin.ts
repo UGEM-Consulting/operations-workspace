@@ -5,6 +5,7 @@ import type { AccountList, AccountPage } from '@/features/load-boards/accounts';
 import type { SeatPerson } from '@/features/load-boards/seats';
 import type { TelegramData } from '@/features/telegram/groups';
 import type { DueList, RetentionOverview, RetentionRun } from '@/features/retention/retention';
+import type { StaffSecurity } from '@/lib/api-schemas';
 import { LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { MCS, PEOPLE, STAFF, TEAMS, at, day, fullName, midday, placeOf, staffName, uid } from './world.ts';
 
@@ -55,7 +56,7 @@ export function users(): (StaffUser & { memberId: string | null; mustChangePassw
     { id: uid(3, 11), firstName: 'Lee', lastName: 'Carter', email: 'lee.carter@example.test', role: 'VIEWER' },
   ];
   return [...Object.values(STAFF), ...extra].map(user => ({ ...user, status: user.id === uid(3, 11) ? 'INACTIVE' : 'ACTIVE', mfaEnabled: true, mfaMethod: user.role === 'SYSTEM_ADMIN' ? 'TOTP' as const : 'EMAIL' as const,
-    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [] }));
+    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: false, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [] }));
 }
 export const securitySettings = () => ({ mfaRequiredFor: 'ADMINS' });
 
@@ -72,3 +73,15 @@ export const retentionDue = (): DueList => ({ total: 3, page: 1, pageSize: 20, d
   { kind: 'DRIVER_APPLICATIONS', subject: 'DRIVER', id: uid(24, 3), name: 'Kim Larsen', detail: 'Rejected', what: 'The driver record, application and scans', basis: 'Rejected', basisOn: day(-728), dueOn: day(2), holdId: uid(25, 1), heldUntil: day(120), holdReason: 'Asked for in a claim; keep until it is settled.' },
 ] });
 export const retentionRuns = (): { items: RetentionRun[] } => ({ items: [] });
+
+/** GET security (section 67): fictional people with their second step, one locked out, and a short history. */
+export function staffSecurity(): StaffSecurity {
+  const people = users().map((user, index) => ({ id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role: user.role, status: user.status, emergency: false,
+    lastLoginAt: index === 1 ? null : at(-(index % 4)), method: user.mfaEnabled ? user.mfaMethod ?? null : null, devices: user.mfaMethod === 'EMAIL' ? 1 : 0, required: user.role === 'SYSTEM_ADMIN',
+    lockedUntil: index === 2 ? new Date(Date.now() + 40 * 60_000).toISOString() : null }));
+  const named = (n: number) => `${people[n].firstName} ${people[n].lastName}`;
+  return { policy: 'ADMINS', people, events: [
+    { id: uid(30, 1), type: 'MFA_LOCKED_OUT', createdAt: at(0, -1), account: named(2), actor: null },
+    { id: uid(30, 2), type: 'TRUSTED_DEVICE_USED', createdAt: at(-1), account: named(3), actor: named(3) },
+    { id: uid(30, 3), type: 'USER_PASSWORD_SET', createdAt: at(-2), account: named(4), actor: named(0) }] };
+}

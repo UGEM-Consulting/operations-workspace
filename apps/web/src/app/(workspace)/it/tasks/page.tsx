@@ -18,8 +18,15 @@ import type { ItTasks } from '@/features/it/types';
 import { SignInTaskButton } from '@/features/it/sign-in-task';
 import { ItReadOnlyNote, readsItOnly } from '@/features/it/read-only';
 import { waitingLabel } from '@/features/it/waiting';
+/** Section 67: when an unfinished task is due, overdue ones in red (it/due.ts in the API decides the day). */
+function DueCell({task}:{task:ItTasks['items'][number]}){
+ const due=<LocalTime iso={middayIso(task.dueDay!)} format="date"/>;
+ return <div className="space-y-1">{task.overdue?<Badge label={`Overdue ${task.overdueDays??1} day${task.overdueDays===1?'':'s'}`} tone="danger"/>:null}
+  <div>{task.overdue?<>Was due {due}</>:<>Due {due}</>}</div>
+  {(task.kind==='SETUP'||ACCOUNT_KINDS.includes(task.kind))&&typeof task.waitingDays==='number'?<div className="text-xs" title="Since IT was asked">{waitingLabel(task.waitingDays)}</div>:null}</div>;
+}
 export const metadata={title:'IT tasks'};
-const VIEWS=['open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'];
+const VIEWS=['overdue','open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'];
 // Company accounts (section 33): closing one at another company, or a move's new accounts.
 const ACCOUNT_KINDS:readonly string[]=['CLOSE_ACCOUNT','MOVE_ACCOUNTS'];
 // Leave (section 35): suspending accounts while someone is away, and restoring them.
@@ -56,14 +63,20 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  const href=(view:string)=>queueHref('/it/tasks',filters,{view});
  return <div className="space-y-6">{header}
  <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-  <StatCard label="Removals due" value={stats.removalsDue} detail={stats.removalsDue?'Due today or earlier':'Nothing due'} href={href('removal')} tone="danger"/>
-  <StatCard label="Scheduled removals" value={stats.scheduled} detail={stats.nextScheduled?<>Next: <LocalTime iso={middayIso(stats.nextScheduled)} format="date"/></>:'None coming up'} href={href('scheduled')} tone="info"/>
-  <StatCard label="Setups waiting" value={stats.setupsWaiting} detail="Not started yet" href={href('setup')} tone="neutral"/>
+  {/* Section 67: due dates on every task. An older API sends no overdue count, and the earlier tiles show. */}
+  {typeof stats.overdue==='number'?<>
+   <StatCard label="Overdue" value={stats.overdue} detail={stats.oldestOverdue?<>Oldest due <LocalTime iso={middayIso(stats.oldestOverdue)} format="date"/></>:'Nothing overdue'} href={href('overdue')} tone="danger"/>
+   <StatCard label="Due today" value={stats.dueToday??0} detail="Due by the end of today" href={href('open')} tone="warning"/>
+  </>:<>
+   <StatCard label="Removals due" value={stats.removalsDue} detail={stats.removalsDue?'Due today or earlier':'Nothing due'} href={href('removal')} tone="danger"/>
+   <StatCard label="Setups waiting" value={stats.setupsWaiting} detail="Not started yet" href={href('setup')} tone="neutral"/>
+  </>}
   <StatCard label="Blocked" value={stats.blocked} detail="Waiting on someone else" href={href('open')} tone="warning"/>
+  <StatCard label="Scheduled removals" value={stats.scheduled} detail={stats.nextScheduled?<>Next: <LocalTime iso={middayIso(stats.nextScheduled)} format="date"/></>:'None coming up'} href={href('scheduled')} tone="info"/>
  </div>
  <Card>
   <FilterBar path="/it/tasks" filters={filters} defaults={IT_TASK_DEFAULTS} statusKey="view" searchLabel="Search name, email or MC" statuses={[
-   {key:'open',label:'Open',count:stats.open},{key:'setup',label:'Setup',count:stats.setup},{key:'signin',label:'Sign-ins',count:stats.signIns??0},...(stats.leave!==undefined?[{key:'leave',label:'Leave',count:stats.leave}]:[]),...(stats.accounts!==undefined?[{key:'accounts',label:'Accounts',count:stats.accounts as number}]:[]),...(stats.seats!==undefined?[{key:'seats',label:'Load board seats',count:stats.seats as number}]:[]),{key:'removal',label:'Removal',count:stats.removal},{key:'scheduled',label:'Scheduled',count:stats.scheduled},
+   ...(typeof stats.overdue==='number'?[{key:'overdue',label:'Overdue',count:stats.overdue}]:[]),{key:'open',label:'Open',count:stats.open},{key:'setup',label:'Setup',count:stats.setup},{key:'signin',label:'Sign-ins',count:stats.signIns??0},...(stats.leave!==undefined?[{key:'leave',label:'Leave',count:stats.leave}]:[]),...(stats.accounts!==undefined?[{key:'accounts',label:'Accounts',count:stats.accounts as number}]:[]),...(stats.seats!==undefined?[{key:'seats',label:'Load board seats',count:stats.seats as number}]:[]),{key:'removal',label:'Removal',count:stats.removal},{key:'scheduled',label:'Scheduled',count:stats.scheduled},
    {key:'finished',label:'Finished',count:stats.finished},{key:'all',label:'All',count:stats.all}]}/>
   <FilterChips chips={chips}/>
   <Table caption="IT tasks" className="border-t border-border" rows={data.items} rowKey={task=>`${task.kind}-${task.id}`} columns={[
@@ -75,7 +88,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
    {key:'mc',label:'MC',hideBelow:'lg',cell:task=>task.mc??<span className="text-muted-foreground">Independent</span>},
    {key:'progress',label:'Progress',hideBelow:'md',cell:task=>task.kind==='SIGN_IN'?(task.completedAt?<span className="text-muted-foreground">Done</span>:signInButton(task)):task.kind==='SEAT'?null:<Progress compact className="w-40" label={`${taskName(task.kind)} for ${task.name??'dispatcher'}`} value={task.done} max={task.total}/>},
    {key:'status',label:'Status',cell:task=>task.scheduled?<Badge label="Scheduled" tone="info"/>:<StatusBadge status={task.status}/>},
-   {key:'when',label:'Due or updated',nowrap:true,muted:true,cell:task=>task.kind==='REMOVAL'&&!task.completedAt&&task.dueOn?<>{task.scheduled?'Remove':'Due'} <LocalTime iso={middayIso(task.dueOn)} format="date"/></>:LEAVE_KINDS.includes(task.kind)&&!task.completedAt&&task.dueOn?<>{task.kind==='SUSPEND'?'From':'Due'} <LocalTime iso={middayIso(task.dueOn)} format="date"/></>:task.completedAt?<>{task.kind==='SEAT'&&task.outcome==='CANT'?'Couldn’t do':'Finished'} <LocalTime iso={task.completedAt} format="date"/></>:task.kind==='SEAT'?<>Asked <LocalTime iso={task.createdAt??task.updatedAt} format="date"/>{task.assists?` by ${task.assists}`:''}</>:task.kind==='SIGN_IN'?<>Asked <LocalTime iso={task.updatedAt} format="date"/></>:(task.kind==='SETUP'||ACCOUNT_KINDS.includes(task.kind))&&typeof task.waitingDays==='number'?<span title="Since IT was asked">{waitingLabel(task.waitingDays)}</span>:<>Updated <LocalTime iso={task.updatedAt} format="date"/></>},
+   {key:'when',label:'Due or updated',nowrap:true,muted:true,cell:task=>!task.completedAt&&task.dueDay&&!task.scheduled?<DueCell task={task}/>:task.kind==='REMOVAL'&&!task.completedAt&&task.dueOn?<>{task.scheduled?'Remove':'Due'} <LocalTime iso={middayIso(task.dueOn)} format="date"/></>:LEAVE_KINDS.includes(task.kind)&&!task.completedAt&&task.dueOn?<>{task.kind==='SUSPEND'?'From':'Due'} <LocalTime iso={middayIso(task.dueOn)} format="date"/></>:task.completedAt?<>{task.kind==='SEAT'&&task.outcome==='CANT'?'Couldn’t do':'Finished'} <LocalTime iso={task.completedAt} format="date"/></>:task.kind==='SEAT'?<>Asked <LocalTime iso={task.createdAt??task.updatedAt} format="date"/>{task.assists?` by ${task.assists}`:''}</>:task.kind==='SIGN_IN'?<>Asked <LocalTime iso={task.updatedAt} format="date"/></>:(task.kind==='SETUP'||ACCOUNT_KINDS.includes(task.kind))&&typeof task.waitingDays==='number'?<span title="Since IT was asked">{waitingLabel(task.waitingDays)}</span>:<>Updated <LocalTime iso={task.updatedAt} format="date"/></>},
   ]} empty={<EmptyState compact title={filtered?'Nothing matches these filters':'Nothing waiting for IT'} description={filtered?'Try another view or search.':'Approvals add setups, new team leads add sign-ins, leave adds suspends and restores, and dispatchers who leave add removals here.'}/>}
   footer={data.total>0&&<Pagination label="IT task pages" page={data.page} pageCount={data.pageCount} pageSize={data.pageSize} total={data.total} href={page=>queueHref('/it/tasks',filters,{page:String(page)})}/>}/>
  </Card>

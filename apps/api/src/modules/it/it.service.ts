@@ -1,3 +1,4 @@
+import { BUSINESS_DAYS, businessDaySql, holidaysAround } from './due';
 import { sharedSignIns } from '../dispatch/account-details';
 import { ItAccountRequest } from '../company-accounts/account-requests.entity';
 import { photoPresence } from '../documents/member-photos';
@@ -64,12 +65,18 @@ const SEAT_ROWS=`SELECT 'SEAT', q.id, d."firstName" || ' ' || d."lastName", NULL
  FROM load_board_seat_requests q JOIN dispatch_members d ON d.id = q."memberId" JOIN users u ON u.id = coalesce(q."sentBy", q."askedBy") LEFT JOIN load_board_accounts a ON a.id = q."accountId" LEFT JOIN mcs m ON m.id = a."mcId"
  LEFT JOIN member_load_board_seats s ON s.id = q."seatId" LEFT JOIN load_board_accounts sa ON sa.id = s."accountId" LEFT JOIN mcs sm ON sm.id = sa."mcId"
  WHERE q.status IN ('WAITING','DONE','CANT')`;
-const taskRows=(signIns:boolean,leave:boolean,accounts=false,seats=false)=>[SETUP_AND_REMOVAL_ROWS,...(signIns?[SIGN_IN_ROWS]:[]),...(leave?[LEAVE_ROWS]:[]),...(accounts?[ACCOUNT_ROWS]:[]),...(seats?[SEAT_ROWS]:[])].join(' UNION ALL ');
+const unionRows=(signIns:boolean,leave:boolean,accounts=false,seats=false)=>[SETUP_AND_REMOVAL_ROWS,...(signIns?[SIGN_IN_ROWS]:[]),...(leave?[LEAVE_ROWS]:[]),...(accounts?[ACCOUNT_ROWS]:[]),...(seats?[SEAT_ROWS]:[])].join(' UNION ALL ');
+// Every unfinished task's due day (it/due.ts, decided Dec 9, 2026): removals and leave by their day, the rest in business days from when IT was asked.
+const dueSql=(holidays:string)=>`CASE WHEN "completedAt" IS NOT NULL THEN NULL WHEN kind IN ('REMOVAL','SUSPEND','RESTORE') THEN "dueOn"::date
+  WHEN kind = 'SETUP' THEN ${businessDaySql('"createdAt"',String(BUSINESS_DAYS.SETUP),holidays)} WHEN kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') THEN ${businessDaySql('"createdAt"',String(BUSINESS_DAYS.CLOSE_ACCOUNT),holidays)}
+  WHEN kind = 'SIGN_IN' THEN ${businessDaySql('"createdAt"',String(BUSINESS_DAYS.SIGN_IN),holidays)} WHEN kind = 'SEAT' THEN ${businessDaySql('"createdAt"',String(BUSINESS_DAYS.SEAT),holidays)} END`;
+/** The task rows with their due day (dueDay), for a WITH: holidays is the parameter holding holidaysAround(today). */
+const taskRows=(signIns:boolean,leave:boolean,accounts:boolean,seats:boolean,holidays:string)=>`SELECT u.*, (${dueSql(holidays)})::text AS "dueDay" FROM (${unionRows(signIns,leave,accounts,seats)}) u`;
 // Not due yet: the Eastern date (the given parameter) hasn't reached the last day and nobody asked to remove access now.
 const scheduledSql=(today:string)=>`(kind = 'REMOVAL' AND "completedAt" IS NULL AND "removeNowAt" IS NULL AND "dueOn"::date > ${today}::date)`;
 const SCHEDULED=scheduledSql('$2');
 // Open is what IT can work now: scheduled removals (not due yet) have their own view, and the sidebar counts the same (openCount).
-const VIEW_SQL:Record<ItTasksDto['view'],string>={open:`status <> 'COMPLETED' AND NOT ${SCHEDULED}`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,seats:`kind = 'SEAT' AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED'`,all:'true'};
+const VIEW_SQL:Record<ItTasksDto['view'],string>={overdue:`"dueDay"::date < $2::date`,open:`status <> 'COMPLETED' AND NOT ${SCHEDULED}`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,seats:`kind = 'SEAT' AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED'`,all:'true'};
 /**
  * IT access requires the approved application and the APPROVE review a new dispatcher's request was created from. A
  * setup that names the person (a support's, or someone coming back) needs their dispatcher record, and returns their approved application when they came through onboarding
@@ -143,7 +150,7 @@ export class ItService {
   this.allowRead(user);
   const search=input.search?'%'+input.search.replace(/[\\%_]/g,'\\$&')+'%':'';
   const today=usDay('latest');
-  const taskSql=taskRows(input.signIns==='1',input.leave==='1',input.accounts==='1',input.seats==='1');
+  const flags=[input.signIns==='1',input.leave==='1',input.accounts==='1',input.seats==='1'] as const,holidays=holidaysAround(today);
   // Report filters (section 62), inlined: every value passed DAY_RANGE or a fixed list in the DTO.
   const [from,to]=input.finished?.split('..')??[];
   const eastern=(column:string)=>`(${column} AT TIME ZONE 'America/New_York')::date`;
@@ -153,17 +160,18 @@ export class ItService {
   const where=`(${VIEW_SQL[input.view]}) AND ($1 = '' OR concat(name,' ',email,' ',mc) ILIKE $1)${reported.map(condition=>` AND (${condition})`).join('')}`;
   const [rows,[count],[stats]]=await Promise.all([
    // waitingDays: whole US Eastern days an unfinished task has waited since IT was asked (shown on setups and account requests).
-   this.db.query(`WITH rows AS (${taskSql}) SELECT *, ${SCHEDULED} AS scheduled,
+   this.db.query(`WITH rows AS (${taskRows(...flags,'$5::text[]')}) SELECT *, ${SCHEDULED} AS scheduled, ("dueDay"::date < $2::date) AS overdue, CASE WHEN "dueDay"::date < $2::date THEN $2::date - "dueDay"::date END AS "overdueDays",
      CASE WHEN "completedAt" IS NULL THEN ((now() AT TIME ZONE 'America/New_York')::date - ("createdAt" AT TIME ZONE 'America/New_York')::date) END AS "waitingDays" FROM rows WHERE ${where}
-    ORDER BY (kind = 'REMOVAL' AND "completedAt" IS NULL AND NOT ${SCHEDULED}) DESC, ${SCHEDULED} ASC, "dueOn" ASC NULLS LAST, CASE WHEN "completedAt" IS NULL THEN "createdAt" END ASC NULLS LAST, "updatedAt" DESC, id LIMIT $3 OFFSET $4`,[search,today,input.pageSize,(input.page-1)*input.pageSize]),
-   this.db.query(`WITH rows AS (${taskSql}) SELECT count(*)::integer AS total FROM rows WHERE ${where} AND $2::date IS NOT NULL`,[search,today]),
-   this.db.query(`WITH rows AS (${taskSql}) SELECT
+    ORDER BY ${SCHEDULED} ASC, "dueDay" ASC NULLS LAST, CASE WHEN "completedAt" IS NULL THEN "createdAt" END ASC NULLS LAST, "updatedAt" DESC, id LIMIT $3 OFFSET $4`,[search,today,input.pageSize,(input.page-1)*input.pageSize,holidays]),
+   this.db.query(`WITH rows AS (${taskRows(...flags,'$3::text[]')}) SELECT count(*)::integer AS total FROM rows WHERE ${where} AND $2::date IS NOT NULL`,[search,today,holidays]),
+   this.db.query(`WITH rows AS (${taskRows(...flags,'$2::text[]')}) SELECT
+     count(*) FILTER (WHERE "dueDay"::date < $1::date)::integer AS overdue, count(*) FILTER (WHERE "dueDay"::date = $1::date)::integer AS "dueToday", min("dueDay") FILTER (WHERE "dueDay"::date < $1::date) AS "oldestOverdue",
      count(*) FILTER (WHERE status <> 'COMPLETED' AND NOT ${scheduledSql('$1')})::integer AS open, count(*) FILTER (WHERE kind = 'SETUP' AND status <> 'COMPLETED')::integer AS setup,
      count(*) FILTER (WHERE kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${scheduledSql('$1')})::integer AS removal, count(*) FILTER (WHERE ${scheduledSql('$1')})::integer AS scheduled, min("dueOn") FILTER (WHERE ${scheduledSql('$1')}) AS "nextScheduled",
      count(*) FILTER (WHERE status = 'COMPLETED')::integer AS finished, count(*)::integer AS "all",
      count(*) FILTER (WHERE kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${scheduledSql('$1')})::integer AS "removalsDue",
      count(*) FILTER (WHERE kind = 'SETUP' AND status = 'PENDING')::integer AS "setupsWaiting", count(*) FILTER (WHERE status = 'BLOCKED')::integer AS blocked, count(*) FILTER (WHERE kind = 'SIGN_IN' AND status <> 'COMPLETED')::integer AS "signIns", count(*) FILTER (WHERE kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED')::integer AS leave, count(*) FILTER (WHERE kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED')::integer AS accounts, count(*) FILTER (WHERE kind = 'SEAT' AND status <> 'COMPLETED')::integer AS seats,
-     count(*) FILTER (WHERE status = 'COMPLETED' AND "completedAt" >= date_trunc('month', now()))::integer AS "finishedThisMonth" FROM rows`,[today]),
+     count(*) FILTER (WHERE status = 'COMPLETED' AND "completedAt" >= date_trunc('month', now()))::integer AS "finishedThisMonth" FROM rows`,[today,holidays]),
   ]);
   return {items:rows,total:count.total,page:input.page,pageSize:input.pageSize,pageCount:Math.ceil(count.total/input.pageSize),stats};
  }
@@ -281,6 +289,23 @@ export class ItService {
   });
   this.alerts.dispatch(notices);
   return result;
+ }
+  /**
+  * Section 67's Needs you: IT work overdue or due today and blocked tasks (IT and administrators), most urgent first, and for
+  * administrators the messages that failed in the last 7 days or are stuck sending, per outbox (counts only, never addresses).
+  */
+ async needsYou(user:User){
+  this.allowIt(user);
+  const today=usDay('latest'),holidays=holidaysAround(today);
+  const tasks=await this.db.query(`WITH rows AS (${taskRows(true,true,true,true,'$2::text[]')}) SELECT kind, id, name, purpose, status, "dueDay", ("dueDay"::date < $1::date) AS overdue,
+    CASE WHEN "dueDay"::date < $1::date THEN $1::date - "dueDay"::date END AS "overdueDays" FROM rows
+    WHERE "completedAt" IS NULL AND NOT ${scheduledSql('$1')} AND ("dueDay"::date <= $1::date OR status = 'BLOCKED') ORDER BY "dueDay" ASC NULLS LAST, id LIMIT 30`,[today,holidays]);
+  if(user.role!==Role.SYSTEM_ADMIN)return {tasks,messages:null};
+  const outbox=(table:string,label:string)=>`SELECT '${label}' AS outbox, count(*) FILTER (WHERE status = 'FAILED' AND "createdAt" > now() - interval '7 days')::integer AS failed,
+    count(*) FILTER (WHERE status = 'SENDING' AND "claimedAt" < now() - interval '10 minutes')::integer AS stuck FROM ${table}`;
+  const messages=await this.db.query([outbox('notification_deliveries','STAFF'),outbox('applicant_update_deliveries','APPLICANT'),outbox('telegram_group_deliveries','GROUPS'),
+   outbox('safety_reminder_deliveries','SAFETY'),outbox('team_announcement_deliveries','ANNOUNCEMENTS')].join(' UNION ALL '));
+  return {tasks,messages};
  }
   /**
   * Open work waiting for IT (the sidebar count): the same as IT tasks' Open view, so scheduled removals that aren't due yet
