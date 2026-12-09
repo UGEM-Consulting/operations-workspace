@@ -6,7 +6,7 @@ import { webOrigins } from '../../config/environment';
 import { EmailService } from '../email/email.service';
 import { DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAIMS_ALERT_RECIPIENTS_SQL, CLAIMS_ALERT_ROLES, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
+import { CLAIMS_ALERT_RECIPIENTS_SQL, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
 import { setupCompleteMessage, staffAlertMessage, type StaffAlertKind } from './notification-messages';
 import { alertTargets, queueGroupAlert, seatRequestOpen } from './groups';
 import { TelegramClient, TelegramError } from './telegram.client';
@@ -174,9 +174,12 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     }
     const user = await this.db.getRepository(User).findOneBy({ id: delivery.recipientId! });
     if (!user || user.status !== UserStatus.ACTIVE) return 'INACTIVE';
-    // A claims alert only while they're still the claims manager or the GM standing in for one (CLAIMS_ALERT_ROLES; their role
-    // may have changed since it was queued). A GM queued while there was no claims manager still gets it if one was added since.
-    if ((delivery.kind === 'CLAIM_REPORT' || delivery.kind === 'INSURANCE_EXPIRING') && !CLAIMS_ALERT_ROLES.includes(user.role)) return 'NOT_RECIPIENT';
+    // A claims alert only while they're still a recipient by the rule it was queued with (CLAIMS_ALERT_RECIPIENTS_SQL): the
+    // claims manager, or a GM while there is no active claims manager. Their role, or who manages claims, may have changed.
+    if (delivery.kind === 'CLAIM_REPORT' || delivery.kind === 'INSURANCE_EXPIRING') {
+      const [{ recipient }]: { recipient: boolean }[] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND ${CLAIMS_ALERT_RECIPIENTS_SQL}) AS recipient`, [user.id]);
+      if (!recipient) return 'NOT_RECIPIENT';
+    }
     const [reminded]: { kind: string; current: boolean }[] = delivery.kind === 'INSURANCE_EXPIRING' ? await this.db.query(`SELECT r.kind, CASE WHEN r.kind = 'COI'
       THEN EXISTS(SELECT 1 FROM mc_documents d JOIN mcs m ON m.id = d."mcId" AND m."archivedAt" IS NULL WHERE d."mcId" = r."recordId" AND d.kind = 'COI' AND d."replacedAt" IS NULL AND d."expiresOn" = r."expiresOn")
       ELSE EXISTS(SELECT 1 FROM insurance_policies p JOIN mcs m ON m.id = p."mcId" AND m."archivedAt" IS NULL WHERE p.id = r."recordId" AND p."archivedAt" IS NULL AND p."expiresOn" = r."expiresOn") END AS current

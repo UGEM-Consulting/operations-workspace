@@ -32,13 +32,16 @@ function ListCard({ id, title, rows, href, link, empty }: { id?: string; title: 
  */
 export function SafetyHome({ role, meId, drivers, expiring, due, updates }: { role: string; meId: string; drivers: DriverRow[]; expiring: ExpiringList; due: DueList; updates: Notifications | null }) {
   const own = role === 'SAFETY_STAFF', lead = role === 'SAFETY_LEAD';
-  const mine = (row: DriverRow) => !own || row.owner?.id === meId;
+  const mine = (row: DriverRow) => !own || row.owner?.id === meId, counted = drivers.some(row => row.waiting !== undefined);
   // First tile: what waits on this role's decision or work.
   const first: { title: string; tile: string; hint: string; rows: Row[]; href: string } = lead
     ? { title: 'Screening', tile: 'In screening', hint: 'Drivers you screen', href: '/safety/drivers?status=SCREENING',
       rows: drivers.filter(row => row.status === 'SCREENING' && row.safetyLead?.id === meId).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row), detail: <>Added <LocalTime iso={row.createdAt} format="date" /></> })) }
     : own ? { title: 'Clearance to finish', tile: 'Clearance to finish', hint: 'Approved, not cleared yet', href: '/safety/drivers?status=OPEN',
       rows: drivers.filter(row => row.status === 'APPROVED' && mine(row)).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row), detail: 'Approved' })) }
+    // The drivers the sidebar counts (Waiting for you); an older API marks none, so the tile lists decisions and the pre-adverse wait as before.
+    : counted ? { title: 'Decisions waiting', tile: 'Decisions waiting', hint: 'Sent for decision, final notice due or a failed result', href: '/safety/drivers?status=WAITING',
+      rows: drivers.filter(row => row.waiting).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row), detail: row.status === 'PRE_ADVERSE' ? 'Final notice due' : row.status === 'APPROVED' ? 'Failed result' : 'Sent for decision' })) }
     : { title: 'Decisions waiting', tile: 'Decisions waiting', hint: 'Sent for decision or in the pre-adverse wait', href: '/safety/drivers?status=DECISION',
       rows: drivers.filter(row => row.status === 'AWAITING_DECISION' || row.status === 'PRE_ADVERSE').map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row), detail: row.status === 'PRE_ADVERSE' ? 'Pre-adverse wait' : 'Sent for decision' })) };
   const docs = expiring.items.filter(item => !own || item.owner?.id === meId), units = (expiring.units?.items ?? []).filter(item => !own || item.responsibleId === meId);

@@ -20,6 +20,7 @@ import { ListsModule } from '../src/modules/lists/lists.module';
 import { DocumentsModule } from '../src/modules/documents/documents.module';
 import { WorkspaceModule } from '../src/modules/workspace/workspace.module';
 import { queueReportAlerts } from '../src/modules/updates/claim-intake';
+import { NotificationsService } from '../src/modules/updates/notifications.service';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 type Agent = ReturnType<typeof request.agent>;
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -137,6 +138,13 @@ integration('The GM role (disposable PostgreSQL)', () => {
     expect(await recipients()).toEqual([claims.id]);
     // Account security lists them for a GM only while there is no claims manager.
     expect(await listed()).not.toContain('CLAIM_REPORT');
+    // When sent, an alert queued for the GM is checked by the same rule: with a claims manager now, it's not theirs any more.
+    const notifications = app.get(NotificationsService, { strict: false }) as unknown as { send(delivery: object): Promise<true | string> };
+    const delivery = { kind: 'CLAIM_REPORT', recipientId: gm.id, referenceId: randomUUID(), channel: 'TELEGRAM', applicationId: null };
+    expect(await notifications.send(delivery)).toBe('NOT_RECIPIENT');
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [claims.id]);
+    expect(await notifications.send(delivery)).toBe('NOT_CONNECTED');
+    await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [claims.id]);
     await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [claims.id]);
     await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [gm.id]);
     expect(await recipients()).toEqual([]);

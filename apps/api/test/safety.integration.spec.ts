@@ -2216,11 +2216,15 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     await reminders.deliver(await reminders.run(at(monday, 17)));
     // The Safety Director (not on Telegram) by email, as before.
     for (const subject of ['Documents to renew', 'Safety this week']) expect(mails.filter(mail => mail.to === users.manager.email && mail.subject === subject)).toHaveLength(1);
-    // A GM only by Telegram, never email: the connected one gets both messages there, the other nothing (not connected).
+    // A GM only by Telegram, never email: the connected one gets both messages there. The other can't be reached, so nothing
+    // is recorded for them: they get the step once they connect.
     expect(mails.filter(mail => mail.to === gm.email || mail.to === offline.email)).toEqual([]);
     expect(telegramSent.filter(message => message.chat_id === '7009')).toHaveLength(2);
-    expect(await db.query(`SELECT d.channel, d.status, d."failureCode" FROM safety_reminder_deliveries d JOIN safety_reminder_batches b ON b.id = d."batchId" WHERE b."recipientId" = $1`, [offline.id]))
-      .toEqual([{ channel: 'TELEGRAM', status: 'SKIPPED', failureCode: 'NOT_CONNECTED' }, { channel: 'TELEGRAM', status: 'SKIPPED', failureCode: 'NOT_CONNECTED' }]);
+    expect(await db.query(`SELECT id FROM safety_reminder_batches WHERE "recipientId" = $1`, [offline.id])).toEqual([]);
+    expect(await db.query(`SELECT id FROM safety_reminders WHERE "recipientId" = $1`, [offline.id])).toEqual([]);
+    await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId") VALUES ($1, '7010')`, [offline.id]);
+    await reminders.deliver(await reminders.run(at(addDays(monday, 1), 17)));
+    expect(telegramSent.filter(message => message.chat_id === '7010')).toHaveLength(1);
     // The driver's former Safety Manager and the Safety lead get neither.
     expect(mails.filter(mail => mail.to === users.staff.email || mail.to === users.lead.email)).toEqual([]);
     // A truck's Telegram group change and Safety's bell go the same way while the driver has no Safety Manager.
@@ -2231,6 +2235,22 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     const leaders = [users.manager.id, gm.id, offline.id].sort();
     expect(await recipients(`SELECT "recipientId" FROM notification_deliveries WHERE kind = 'TRUCK_GROUP_CHANGE' AND "referenceId" = $1`)).toEqual(leaders);
     expect(await recipients(`SELECT "recipientId" FROM portal_notifications WHERE kind = 'DRIVER_LEFT_GROUP' AND "driverId" = $1`)).toEqual(leaders);
+  });
+
+  it('releases a morning message that could not reach its Safety Manager, so the Safety Director is told the next day', async () => {
+    await clearedExpiringIn(20);
+    await quietManager();
+    const reminders = app.get(ReminderService), day = usDay('latest');
+    const ids = await reminders.run(at(day, 17));
+    // Made GM before their email went out: a GM is never emailed, so nothing reaches them and the steps are released.
+    await db.query(`UPDATE users SET role = 'GENERAL_MANAGER' WHERE id = $1`, [users.staff.id]);
+    await reminders.deliver(ids);
+    expect(mails.filter(mail => mail.to === users.staff.email && mail.subject === 'Documents to renew')).toEqual([]);
+    expect(await db.query(`SELECT id FROM safety_reminders WHERE audience = 'STAFF'`)).toEqual([]);
+    // The next morning the driver has no Safety Manager: the Safety Director gets the step.
+    await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [users.manager.id]);
+    await reminders.deliver(await reminders.run(at(addDays(day, 1), 17)));
+    expect(mails.filter(mail => mail.to === users.manager.email && mail.subject === 'Documents to renew')).toHaveLength(1);
   });
 
   it('keeps the migrations from discarding driver documents, applications, driver records or Safety accounts', async () => {

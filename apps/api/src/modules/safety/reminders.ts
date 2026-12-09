@@ -37,6 +37,8 @@ const PERMANENT_FAILURES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE', 'FORBIDDEN
 const NOTHING_TO_SEND = new Set(['RENEWED', 'CHANGED', 'WAITING', 'CLOSED']);
 // Telegram failures after which the same message goes by email instead: the chat is gone or the bot was blocked.
 const TELEGRAM_GONE = new Set(['NOT_CONNECTED', 'FORBIDDEN']);
+/** Final outcomes that never reached the staff member: their morning message's steps are released (sendStaff). */
+const UNREACHED = new Set(['INACTIVE', 'NO_ADDRESS', 'NOT_CONNECTED', 'FORBIDDEN']);
 const DRIVER_LINK_MS = 7 * 86400_000, OWN_LINK_MS = 30 * 60_000;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -140,10 +142,13 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
  private async queueStaff(em: EntityManager, subjects: Subject[], today: string) {
   // The active Safety Managers, Safety Directors and GMs, read once; a driver's contact counts only while they are active.
   const people: { id: string; role: string }[] = await em.query(`SELECT id, role::text AS role FROM users WHERE status = 'ACTIVE' AND (role::text = 'SAFETY_STAFF' OR role::text IN ${SAFETY_LEADERS_SQL})`);
-  const activeStaff = new Set(people.filter(row => row.role === Role.SAFETY_STAFF).map(row => row.id)), managers = people.filter(row => row.role !== Role.SAFETY_STAFF).map(row => row.id);
   const gms = new Set(people.filter(row => row.role === Role.GENERAL_MANAGER).map(row => row.id));
   const contacts: { driverId: string; ownerId: string }[] = await em.query(`SELECT "driverId", "ownerId" FROM driver_owners WHERE "endedAt" IS NULL`);
   const linked = await this.staffOnTelegram(em);
+  // A GM is reached by Telegram only: one who can't be is left out, so no step is recorded for them (as insurance reminders
+  // record nothing while nobody can be told) and they get it once they connect.
+  const activeStaff = new Set(people.filter(row => row.role === Role.SAFETY_STAFF).map(row => row.id));
+  const managers = people.filter(row => row.role !== Role.SAFETY_STAFF && this.reachable(row.id, gms.has(row.id), linked)).map(row => row.id);
   const owners = new Map(contacts.filter(row => activeStaff.has(row.ownerId)).map(row => [row.driverId, row.ownerId]));
   const byRecipient = new Map<string, { subject: Subject; step: number }[]>();
   for (const subject of subjects) {
@@ -186,6 +191,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   if (targets.groupId) await queueGroupAlert(em, targets.groupId, 'SAFETY_WEEKLY', null);
   if (!targets.people) return ids;
   for (const manager of await em.getRepository(User).findBy({ role: In(SAFETY_LEADERS), status: UserStatus.ACTIVE })) {
+   if (!this.reachable(manager.id, manager.role === Role.GENERAL_MANAGER, linked)) continue;
    const [batch]: { id: string }[] = await em.query(`INSERT INTO safety_reminder_batches ("recipientId", kind, day) VALUES ($1, 'WEEKLY', $2) ON CONFLICT DO NOTHING RETURNING id`, [manager.id, today]);
    if (batch) ids.push(...await this.delivery(em, { batchId: batch.id }, this.staffChannel(linked.has(manager.id), manager.role !== Role.GENERAL_MANAGER)));
   }
@@ -198,6 +204,8 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
    ON CONFLICT DO NOTHING RETURNING id`, [subject.driverId, audience, subject.subject, subject.subjectId, subject.kind, subject.dueOn, step, staff?.batchId ?? null, staff?.recipientId ?? null]);
   return row?.id ?? null;
  }
+ /** Whether a reminder can reach this person now: a GM only by Telegram, anyone else by Telegram or email. */
+ private reachable(id: string, gm: boolean, linked: Set<string>) { return !gm || (linked.has(id) && this.telegram.enabled); }
  private async staffOnTelegram(em: EntityManager) {
   return new Set((await em.query('SELECT "userId" FROM staff_telegram_links') as { userId: string }[]).map(row => row.userId));
  }
@@ -311,6 +319,14 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   * the run drops out (a retry never lists it).
   */
  private async sendStaff(batchId: string, channel: Channel): Promise<Outcome> {
+  const outcome = await this.sendStaffOnce(batchId, channel);
+  // Couldn't reach them (left, changed role, a GM with no email allowed, or their chat is gone): a morning message's steps
+  // are released, so the next run records them again for whoever should be told then (the Safety Director, if the driver's
+  // Safety Manager became GM), and this person gets them again once they can be reached.
+  if (UNREACHED.has(outcome.result as string)) await this.db.query(`DELETE FROM safety_reminders r USING safety_reminder_batches b WHERE r."batchId" = b.id AND b.id = $1 AND b.kind = 'DAILY'`, [batchId]);
+  return outcome;
+ }
+ private async sendStaffOnce(batchId: string, channel: Channel): Promise<Outcome> {
   const [batch]: { recipientId: string; kind: 'DAILY' | 'WEEKLY'; day: string }[] = await this.db.query(`SELECT "recipientId", kind, to_char(day, 'YYYY-MM-DD') AS day FROM safety_reminder_batches WHERE id = $1`, [batchId]);
   const user = await this.db.getRepository(User).findOneBy({ id: batch.recipientId });
   if (!user || user.status !== UserStatus.ACTIVE || ![Role.SAFETY_STAFF, ...SAFETY_LEADERS].includes(user.role)) return { result: 'INACTIVE', channel };
