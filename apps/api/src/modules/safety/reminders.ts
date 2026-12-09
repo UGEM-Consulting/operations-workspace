@@ -4,13 +4,13 @@ import { TelegramGroupsService } from '../updates/groups.service';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, ForbiddenException, Injectable, Logger, OnApplicationBootstrap, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { EmailService } from '../email/email.service';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { UpdatesService } from '../updates/updates.service';
-import { Role, User, UserStatus } from '../users/user.entity';
+import { Role, SAFETY_LEADERS, SAFETY_LEADERS_SQL, User, UserStatus } from '../users/user.entity';
 import { AnnualReviewService } from './annual-review.service';
 import { driverEvent, lockOpenDriver, mayEmail, ownsDriver, SCREENERS, sessionLink, writeDriver } from './driver-records';
 import { onHoldSql } from './holds';
@@ -37,6 +37,8 @@ const PERMANENT_FAILURES = new Set(['EAUTH', 'EENVELOPE', 'EMESSAGE', 'FORBIDDEN
 const NOTHING_TO_SEND = new Set(['RENEWED', 'CHANGED', 'WAITING', 'CLOSED']);
 // Telegram failures after which the same message goes by email instead: the chat is gone or the bot was blocked.
 const TELEGRAM_GONE = new Set(['NOT_CONNECTED', 'FORBIDDEN']);
+/** Final outcomes that never reached the staff member: their morning message's steps are released (sendStaff). */
+const UNREACHED = new Set(['INACTIVE', 'NO_ADDRESS', 'NOT_CONNECTED', 'FORBIDDEN']);
 const DRIVER_LINK_MS = 7 * 86400_000, OWN_LINK_MS = 30 * 60_000;
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -50,9 +52,9 @@ interface Subject { subject: 'DOCUMENT' | 'OWNER_DOCUMENT' | 'ANNUAL_REVIEW' | '
 /**
  * Expiration reminders (designed as the Reminders and E-Verify group, approved 2026-11-09). Once a US Eastern day, from
  * 8 AM, the first API instance to get there records every step reached by approved and cleared drivers' checked
- * documents, owner-operator truck documents and yearly reviews: the Safety contact (or, with none, the Safety manager)
+ * documents, owner-operator truck documents and yearly reviews: the Safety contact (or, with none, the Safety Director and GM)
  * gets one message for all of theirs, by Telegram or else email; drivers get their license and medical card reminders with
- * a fresh renewal link (or a pointer to the one Safety sent); on Mondays the Safety manager gets a summary of counts. The
+ * a fresh renewal link (or a pointer to the one Safety sent); on Mondays the Safety Director and GM get a summary of counts. The
  * outbox holds no text or addresses, recipients are resolved at send time, and what changed in the meantime (a document
  * renewed or corrected, a scan sent) is not reminded about.
  */
@@ -122,7 +124,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   const reviews = (await this.annual.due()).items.filter(item => item.dueOn <= last).map(item => ({ subject: 'ANNUAL_REVIEW' as const, subjectId: item.driverId, driverId: item.driverId,
    kind: 'ANNUAL_REVIEW', dueOn: item.dueOn, email: null, telegram: false, waiting: false }));
   // Unit dates (section 34): the registration, the yearly inspection and a permit outside the year-end batch, from the same
-  // list Expiring documents shows. Staff only; the unit's responsible Safety Manager (or, with none, the Safety Director).
+  // list Expiring documents shows. Staff only; the unit's responsible Safety Manager (or, with none, the Safety Director and GM).
   // Permits of one unit that end the same day are one reminder (the step is recorded per unit and date), and its line
   // names every permit due then, so a second permit is never dropped as a repeat.
   const permitDays = new Set<string>();
@@ -136,13 +138,17 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   return [...documents, ...reviews, ...units];
  }
 
- /** One morning message per Safety contact (or each Safety manager, for drivers with none), with every step reached. */
+ /** One morning message per Safety contact (or each Safety Director and GM, for drivers and units with none), with every step reached. */
  private async queueStaff(em: EntityManager, subjects: Subject[], today: string) {
-  // The active Safety Managers and Safety Directors, read once; a driver's contact counts only while they are active.
-  const people: { id: string; role: string }[] = await em.query(`SELECT id, role::text AS role FROM users WHERE status = 'ACTIVE' AND role::text IN ('SAFETY_STAFF','SAFETY_MANAGER')`);
-  const activeStaff = new Set(people.filter(row => row.role === Role.SAFETY_STAFF).map(row => row.id)), managers = people.filter(row => row.role === Role.SAFETY_MANAGER).map(row => row.id);
+  // The active Safety Managers, Safety Directors and GMs, read once; a driver's contact counts only while they are active.
+  const people: { id: string; role: string }[] = await em.query(`SELECT id, role::text AS role FROM users WHERE status = 'ACTIVE' AND (role::text = 'SAFETY_STAFF' OR role::text IN ${SAFETY_LEADERS_SQL})`);
+  const gms = new Set(people.filter(row => row.role === Role.GENERAL_MANAGER).map(row => row.id));
   const contacts: { driverId: string; ownerId: string }[] = await em.query(`SELECT "driverId", "ownerId" FROM driver_owners WHERE "endedAt" IS NULL`);
   const linked = await this.staffOnTelegram(em);
+  // A GM is reached by Telegram only: one who can't be is left out, so no step is recorded for them (as insurance reminders
+  // record nothing while nobody can be told) and they get it once they connect.
+  const activeStaff = new Set(people.filter(row => row.role === Role.SAFETY_STAFF).map(row => row.id));
+  const managers = people.filter(row => row.role !== Role.SAFETY_STAFF && this.reachable(row.id, gms.has(row.id), linked)).map(row => row.id);
   const owners = new Map(contacts.filter(row => activeStaff.has(row.ownerId)).map(row => [row.driverId, row.ownerId]));
   const byRecipient = new Map<string, { subject: Subject; step: number }[]>();
   for (const subject of subjects) {
@@ -159,7 +165,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
    for (const { subject, step } of items) added += (await this.reminder(em, subject, 'STAFF', step, { batchId: batch.id, recipientId })) ? 1 : 0;
    // This person was already told about every step reached: nothing new to say.
    if (!added) { await em.query('DELETE FROM safety_reminder_batches WHERE id = $1', [batch.id]); continue; }
-   ids.push(...await this.delivery(em, { batchId: batch.id }, this.staffChannel(linked.has(recipientId))));
+   ids.push(...await this.delivery(em, { batchId: batch.id }, this.staffChannel(linked.has(recipientId), !gms.has(recipientId))));
   }
   return ids;
  }
@@ -177,16 +183,17 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   return ids;
  }
 
- /** Mondays: every active Safety manager gets the week's counts. */
+ /** Mondays: every active Safety Director and GM gets the week's counts. */
  private async queueWeekly(em: EntityManager, today: string) {
   const ids: string[] = [], linked = await this.staffOnTelegram(em);
   // People, Safety's group or both, as Admin › Telegram says; the run day is recorded once, so the group gets it once.
   const targets = await alertTargets(em, 'SAFETY_WEEKLY');
   if (targets.groupId) await queueGroupAlert(em, targets.groupId, 'SAFETY_WEEKLY', null);
   if (!targets.people) return ids;
-  for (const manager of await em.getRepository(User).findBy({ role: Role.SAFETY_MANAGER, status: UserStatus.ACTIVE })) {
+  for (const manager of await em.getRepository(User).findBy({ role: In(SAFETY_LEADERS), status: UserStatus.ACTIVE })) {
+   if (!this.reachable(manager.id, manager.role === Role.GENERAL_MANAGER, linked)) continue;
    const [batch]: { id: string }[] = await em.query(`INSERT INTO safety_reminder_batches ("recipientId", kind, day) VALUES ($1, 'WEEKLY', $2) ON CONFLICT DO NOTHING RETURNING id`, [manager.id, today]);
-   if (batch) ids.push(...await this.delivery(em, { batchId: batch.id }, this.staffChannel(linked.has(manager.id))));
+   if (batch) ids.push(...await this.delivery(em, { batchId: batch.id }, this.staffChannel(linked.has(manager.id), manager.role !== Role.GENERAL_MANAGER)));
   }
   return ids;
  }
@@ -197,12 +204,18 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
    ON CONFLICT DO NOTHING RETURNING id`, [subject.driverId, audience, subject.subject, subject.subjectId, subject.kind, subject.dueOn, step, staff?.batchId ?? null, staff?.recipientId ?? null]);
   return row?.id ?? null;
  }
+ /** Whether a reminder can reach this person now: a GM only by Telegram, anyone else by Telegram or email. */
+ private reachable(id: string, gm: boolean, linked: Set<string>) { return !gm || (linked.has(id) && this.telegram.enabled); }
  private async staffOnTelegram(em: EntityManager) {
   return new Set((await em.query('SELECT "userId" FROM staff_telegram_links') as { userId: string }[]).map(row => row.userId));
  }
- /** Staff: Telegram once connected, otherwise their work email. */
- private staffChannel(linked: boolean): [Channel, string | null] {
+ /**
+  * Staff: Telegram once connected, otherwise their work email. Email is authorized for Safety staff only (AGENTS.md,
+  * Production email delivery), so a GM (mayEmail false) gets Telegram or nothing: SKIPPED NOT_CONNECTED until they connect.
+  */
+ private staffChannel(linked: boolean, mayEmail = true): [Channel, string | null] {
   if (linked && this.telegram.enabled) return ['TELEGRAM', null];
+  if (!mayEmail) return ['TELEGRAM', this.telegram.enabled ? 'NOT_CONNECTED' : 'DISABLED'];
   return ['EMAIL', this.email.enabled ? null : 'DISABLED'];
  }
  /** Drivers: Telegram once connected, otherwise email. The renewal link is bound to their email, so they need one either way. */
@@ -301,14 +314,22 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
  }
 
  /**
-  * A Safety contact's morning message or the Safety manager's Monday summary, to whoever the batch names, if still active.
+  * A Safety contact's morning message or the Safety Director's or GM's Monday summary, to whoever the batch names, if still active.
   * The morning message lists only what is still due: a document renewed or corrected, or a yearly review recorded, since
   * the run drops out (a retry never lists it).
   */
  private async sendStaff(batchId: string, channel: Channel): Promise<Outcome> {
+  const outcome = await this.sendStaffOnce(batchId, channel);
+  // Couldn't reach them (left, changed role, a GM with no email allowed, or their chat is gone): a morning message's steps
+  // are released, so the next run records them again for whoever should be told then (the Safety Director, if the driver's
+  // Safety Manager became GM), and this person gets them again once they can be reached.
+  if (UNREACHED.has(outcome.result as string)) await this.db.query(`DELETE FROM safety_reminders r USING safety_reminder_batches b WHERE r."batchId" = b.id AND b.id = $1 AND b.kind = 'DAILY'`, [batchId]);
+  return outcome;
+ }
+ private async sendStaffOnce(batchId: string, channel: Channel): Promise<Outcome> {
   const [batch]: { recipientId: string; kind: 'DAILY' | 'WEEKLY'; day: string }[] = await this.db.query(`SELECT "recipientId", kind, to_char(day, 'YYYY-MM-DD') AS day FROM safety_reminder_batches WHERE id = $1`, [batchId]);
   const user = await this.db.getRepository(User).findOneBy({ id: batch.recipientId });
-  if (!user || user.status !== UserStatus.ACTIVE || ![Role.SAFETY_STAFF, Role.SAFETY_MANAGER].includes(user.role)) return { result: 'INACTIVE', channel };
+  if (!user || user.status !== UserStatus.ACTIVE || ![Role.SAFETY_STAFF, ...SAFETY_LEADERS].includes(user.role)) return { result: 'INACTIVE', channel };
   const url = `${this.origin()}/safety/expiring`, today = usDay('latest');
   let message: Message;
   if (batch.kind === 'WEEKLY') message = weeklySummaryMessage(await this.weeklyCounts(today), url);
@@ -332,7 +353,8 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
    message = staffReminderMessage(lines, today, url);
   }
   const [link]: { chatId: string }[] = channel === 'TELEGRAM' ? await this.db.query('SELECT "chatId" FROM staff_telegram_links WHERE "userId" = $1', [user.id]) : [];
-  return this.deliverMessage(channel, link?.chatId ?? null, user.email, message);
+  // Never an email to a GM, not even when their chat is gone (staffChannel).
+  return this.deliverMessage(channel, link?.chatId ?? null, user.role === Role.GENERAL_MANAGER ? null : user.email, message);
  }
  /** The Monday counts, from the same lists Safety sees. */
  private async weeklyCounts(today: string) {

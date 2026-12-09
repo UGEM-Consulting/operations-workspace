@@ -14,7 +14,7 @@ const QUINN = person(STAFF.safetyManager.id, fullName(STAFF.safetyManager)), DEV
 export const safetyPeople = (): SafetyPeople => ({ leads: [{ ...JESSE, role: 'SAFETY_LEAD' }, { ...MORGAN, role: 'SAFETY_MANAGER' }], staff: [{ ...QUINN, role: 'SAFETY_STAFF' }, { ...DEVON, role: 'SAFETY_STAFF' }] });
 
 interface Driver { id: string; firstName: string; lastName: string; phone: string; email: string; driverType: DriverType; licenseType: LicenseType; licenseState: string; status: DriverStatus;
-  created: number; owner?: SafetyPerson; cleared?: number; closed?: number; reason?: string; dispatcherId?: string | null; truck?: string | null; existing?: boolean; ready?: number; onHold?: 'DOCUMENT' | 'TEST' }
+  created: number; owner?: SafetyPerson; cleared?: number; closed?: number; reason?: string; dispatcherId?: string | null; truck?: string | null; existing?: boolean; ready?: number; onHold?: 'DOCUMENT' | 'TEST'; failedResult?: boolean }
 const fromWorld = (n: number, owner: SafetyPerson, extra: Partial<Driver> = {}): Driver => {
   const driver = DRIVERS[n - 1];
   return { id: driver.id, firstName: driver.firstName, lastName: driver.lastName, phone: driver.phone, email: `${driver.firstName.toLowerCase()}.${driver.lastName[0].toLowerCase()}@example.test`, driverType: driver.driverType as DriverType,
@@ -40,7 +40,8 @@ function row(driver: Driver): DriverRow {
     existing: driver.existing ? { addedAt: midday(driver.created), paperDone: 6, paperOpen: 1, paperTotal: 8, paperOnly: 3, toCheck: 1, reviewed: false, linkSentAt: null, catchUpSentAt: at(-6) } : null,
     readySummary: driver.ready !== undefined ? { done: driver.ready, total: 8, next: driver.ready < 8 ? READY_KEYS[driver.ready] : null, unit: driver.truck ?? 'T-1104' } : undefined, groupChanges: driver.ready === 8 ? 3 : 0 };
 }
-export const driverList = () => ({ items: SAFETY_DRIVERS.map(row) });
+/** GET safety/drivers: for someone with the sidebar's Drivers count, each row says whether it counts (Waiting for you), by waitingFor. */
+export const driverList = (role: string, userId: string) => ({ items: SAFETY_DRIVERS.map(driver => ({ ...row(driver), ...(DECIDERS.includes(role) || role === 'SAFETY_LEAD' ? { waiting: waitingFor(driver, role, userId) } : {}) })) });
 
 const passed = ['CLEARED', 'APPROVED', 'LEFT'];
 /** GET safety/drivers/:id as this role sees it. */
@@ -208,5 +209,16 @@ export function consents(role: string): ConsentList {
 export const existingDriverOptions = (): ExistingDriverOptions => ({ staff: [QUINN, DEVON].map(({ id, name }) => ({ id, name })),
   units: UNITS.filter(entry => entry.kind !== 'TRAILER').map(entry => ({ id: entry.id, number: entry.number, kind: entry.kind, ownerOperator: entry.ownerKind === 'DRIVER', owner: entry.owner ?? 'UGEM fleet' })),
   mcs: MCS.map(mc => ({ id: mc.id, name: mc.name, dispatchers: PEOPLE.filter(item => item.position === 'DISPATCHER' && item.status === 'ACTIVE' && item.mc?.id === mc.id).map(item => ({ id: item.id, name: fullName(item), team: item.team?.name ?? null })) })) });
-/** Drivers waiting for the Safety Director, for the sidebar. */
-export const deciding = () => SAFETY_DRIVERS.filter(driver => ['AWAITING_DECISION', 'PRE_ADVERSE'].includes(driver.status)).length;
+const DECIDERS = ['SYSTEM_ADMIN', 'SAFETY_MANAGER', 'GENERAL_MANAGER'];
+/** The demo's pre-adverse driver may get the final notice from day(4) (finalRejectionFrom), so their wait isn't over yet. */
+const PRE_ADVERSE_WAIT_OVER = false;
+/**
+ * The API's waitingDriverIds (safety/waiting.ts): for deciders, drivers awaiting a decision, pre-adverse drivers whose wait is
+ * over and approved drivers with a failed clearance result; for a Safety lead, the drivers they lead in screening.
+ */
+function waitingFor(driver: Driver, role: string, userId: string) {
+  if (DECIDERS.includes(role)) return driver.status === 'AWAITING_DECISION' || (driver.status === 'PRE_ADVERSE' && PRE_ADVERSE_WAIT_OVER) || (driver.status === 'APPROVED' && !!driver.failedResult);
+  return role === 'SAFETY_LEAD' && driver.status === 'SCREENING' && !driver.existing && JESSE.id === userId;
+}
+/** The sidebar's Drivers count: the same drivers. */
+export const deciding = (role: string, userId: string) => SAFETY_DRIVERS.filter(driver => waitingFor(driver, role, userId)).length;

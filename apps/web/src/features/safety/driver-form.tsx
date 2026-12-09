@@ -35,7 +35,8 @@ export function DriverForm({ id, driver, leads, defaultLeadId, onSubmit, error }
     </div>
     <Input label="Where they came from" name="source" optional defaultValue={driver?.source ?? ''} maxLength={100} autoComplete="off" width="full" hint="For example a referral, job board or social media." />
     {leads && <Select label="Safety lead" name="safetyLeadId" defaultValue={driver ? driver.safetyLead?.id ?? '' : defaultLeadId ?? ''} placeholder="No Safety lead yet" width="full"
-      options={leads.map(lead => ({ value: lead.id, label: lead.role === 'SAFETY_MANAGER' ? `${lead.name} (Safety Director)` : lead.name }))} hint="Who screens this driver." />}
+      options={leads.map(lead => ({ value: lead.id, label: lead.role === 'SAFETY_MANAGER' ? `${lead.name} (Safety Director)` : lead.name }))}
+      hint={!driver && !defaultLeadId ? 'Who screens this driver. You aren’t a Safety lead, so choose one, or leave it and choose later.' : 'Who screens this driver.'} />}
     <Textarea label="Notes" name="notes" optional defaultValue={driver?.notes ?? ''} maxLength={2000} rows={3} hint="Only what helps the next call. Never SSNs, medical or drug test details." />
     <Notice message={error} error />
   </form>;

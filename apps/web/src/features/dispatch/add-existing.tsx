@@ -2,19 +2,21 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
-import { ArrowLeft, Download, Plus, Upload, X } from 'lucide-react';
+import { ArrowLeft, Download, Plus, Upload, UserPlus, X } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Person } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { DescriptionList } from '@/components/ui/description-list';
 import { Dialog } from '@/components/ui/dialog';
+import { DropdownMenu } from '@/components/ui/dropdown-menu';
 import { Checkbox, Input, RadioGroup, Select, Textarea } from '@/components/ui/field';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
-import { errorMessage, mutate } from '@/lib/client-api';
+import { errorMessage, mutate, readApi } from '@/lib/client-api';
+import { existingOptionsSchema } from '@/lib/api-schemas';
 import { existingCsv, MAX_ROWS, readExistingFile, TEMPLATE, type ExistingRow, type SharedAction } from './existing-csv';
 import { PreviousOwnerWarning, type PreviousOwnerItem, useAccountOwners } from './shared-accounts';
 import { supportName } from './types';
@@ -65,9 +67,9 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 /** Dispatch › Dispatchers › Add existing dispatchers. The browser reads the file; only its rows go to the API, which checks them and keeps only the records. */
 export function AddExisting({ options }: { options: ExistingOptions }) {
-  const router = useRouter(), toast = useToast(), input = useRef<HTMLInputElement>(null);
+  const router = useRouter(), input = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState(''), [rows, setRows] = useState<ExistingRow[]>([]), [checked, setChecked] = useState<Checked | null>(null), [done, setDone] = useState<Added | null>(null);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [adding, setAdding] = useState(false), [one, setOne] = useState(false);
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [adding, setAdding] = useState(false);
   const [chosen, setChosen] = useState<Record<number, Match>>({});
   async function check(next: ExistingRow[]) {
     setBusy(true); setError('');
@@ -196,7 +198,6 @@ export function AddExisting({ options }: { options: ExistingOptions }) {
   </div>;
 
   return <div className="space-y-6">
-    <div className="flex justify-end"><Button variant="outline" onClick={() => setOne(true)}><Plus aria-hidden="true" className="size-4" />Add one person</Button></div>
     <Steps current={0} />
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
       <Card><CardHeader title="Upload your list" description="For people already working here, or who worked here before. Add MCs and teams first, in Admin › Lists and Dispatch › Teams. Nothing is saved until you confirm on the last step, and the file itself is never kept." />
@@ -217,8 +218,34 @@ export function AddExisting({ options }: { options: ExistingOptions }) {
           { label: 'NDA and SOP', value: 'The date signed on paper. Leave it empty and they sign in the workspace' }]} />
         <p className="text-[13px] text-muted-foreground">No SSNs, ID numbers, birth dates or pay.</p></CardBody></Card>
     </div>
-    {one && <AddOne options={options} onClose={() => setOne(false)} onAdded={(id, left) => { toast({ title: 'Dispatcher added', description: left ? 'Added as Left. Nobody was messaged.' : 'They’re Active now. Nobody was messaged.' }); router.push(`/dispatch/dispatchers/${id}`); }} />}
   </div>;
+}
+
+/**
+ * Dispatchers' two ways in (DispatchersAddChoiceScreen, section 58): Add one person opens the form over the list and then
+ * their page; Upload a file goes to the import page. On a phone they are one Add button with a menu.
+ */
+export function AddDispatcherActions() {
+  const router = useRouter(), toast = useToast();
+  // The lists the form picks from load each time it opens, so a failure never hides Upload a file, most visits never ask, and
+  // a team added or an MC archived meanwhile shows when it opens again.
+  const [options, setOptions] = useState<ExistingOptions | null>(null), [opening, setOpening] = useState(false), [one, setOne] = useState(false);
+  async function openOne() {
+    setOpening(true);
+    try { setOptions(existingOptionsSchema.parse(await readApi('dispatch/existing/options')) as unknown as ExistingOptions); setOne(true); }
+    catch (failure) { toast({ tone: 'danger', title: 'Couldn’t open the form', description: errorMessage(failure, 'Reload the page and try again.') }); }
+    finally { setOpening(false); }
+  }
+  return <>
+    <div className="flex gap-2 max-sm:hidden">
+      <Button asChild variant="outline"><Link href="/dispatch/dispatchers/add"><Upload aria-hidden="true" className="size-4" />Upload a file</Link></Button>
+      <Button disabled={opening} onClick={() => void openOne()}><Plus aria-hidden="true" className="size-4" />{opening ? 'Opening…' : 'Add one person'}</Button>
+    </div>
+    <DropdownMenu className="sm:hidden" triggerIcon={Plus} triggerLabel="Add" align="end" items={[
+      { label: 'Add one person', icon: UserPlus, disabled: opening, onSelect: () => void openOne() },
+      { label: 'Upload a file', icon: Upload, onSelect: () => router.push('/dispatch/dispatchers/add') }]} />
+    {one && options && <AddOne options={options} onClose={() => { setOne(false); setOptions(null); }} onAdded={(id, left) => { toast({ title: 'Dispatcher added', description: left ? 'Added as Left. Nobody was messaged.' : 'They’re Active now. Nobody was messaged.' }); router.push(`/dispatch/dispatchers/${id}`); }} />}
+  </>;
 }
 
 /**
@@ -282,7 +309,7 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
   const paper = [{ value: 'PAPER', label: 'Signed on paper' }, { value: 'SIGN', label: 'Sign in the workspace' }];
   const usedAt = [{ value: '', label: 'Not known' }, ...allMcs.map(item => ({ value: item.id, label: mcLabel(item) }))];
   const change = (index: number, value: Partial<{ name: string; mcId: string }>) => setNames(list => list.map((item, at) => at === index ? { ...item, ...value } : item));
-  return <Dialog open onClose={onClose} busy={busy} size="lg" title="Add one existing dispatcher" description={left ? 'Added as Left: nobody is messaged, they get no sign-in, and IT isn’t asked to do anything.' : 'They become Active straight away. Nobody is messaged, and IT isn’t asked to set anything up.'}
+  return <Dialog open onClose={onClose} busy={busy} size="lg" title="Add one person" description={left ? 'Added as Left: nobody is messaged, they get no sign-in, and IT isn’t asked to do anything.' : 'They become Active straight away. Nobody is messaged, and IT isn’t asked to set anything up.'}
     actions={<Button form="add-existing" type="submit" disabled={busy}><Plus aria-hidden="true" className="size-4" />{busy ? 'Adding…' : left ? 'Add as Left' : 'Add dispatcher'}</Button>}>
     <form id="add-existing" onSubmit={submit} className="space-y-5"><fieldset disabled={busy} className="min-w-0 space-y-5">
       <div className="grid gap-4 sm:grid-cols-2"><Input name="firstName" label="First name" hint="As they use it at work." required maxLength={100} width="full" onChange={typing('firstName')} /><Input name="lastName" label="Last name" hint="As they use it at work." required maxLength={100} width="full" onChange={typing('lastName')} /></div>

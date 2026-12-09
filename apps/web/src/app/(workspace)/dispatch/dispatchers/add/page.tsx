@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/workspace-ui';
 import { PageCrumb } from '@/components/shell-context';
 import { AddExisting, type ExistingOptions } from '@/features/dispatch/add-existing';
 export const metadata = { title: 'Add existing dispatchers' };
-/** Dispatch › Dispatchers › Add existing dispatchers: people already working here, from a CSV or one at a time. */
+/** Dispatch › Dispatchers › Add existing dispatchers: people already working here, from a CSV (one person is added from Dispatchers itself, section 58). */
 export default async function AddExistingPage() {
   await requirePage('dispatchers');
   const response = await apiRequest('dispatch/existing/options');

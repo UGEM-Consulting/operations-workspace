@@ -1,5 +1,6 @@
 import type { EntityManager } from 'typeorm';
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, type CallbackQuery, type TelegramMessage, type TelegramVideo } from './telegram.client';
+import { CLAIMS_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
 
 /**
  * Claims from Telegram (Design System section 50 part 5, approved 2026-12-03). The bot reads every message in the groups it
@@ -531,10 +532,13 @@ async function addMessage(q: Q, reportId: string, message: TelegramMessage, via:
  await q.query(`UPDATE claim_reports SET "lastMessageAt" = now(), version = version + 1 WHERE id = $1`, [reportId]);
 }
 
-/** The manager's alert for a report from /claim or #claim: Telegram, or recorded as not connected (the page shows it). */
+/**
+ * The manager's alert for a report from /claim or #claim: Telegram, or recorded as not connected (the page shows it). To every
+ * active claims manager or, while there is none, every active GM (CLAIMS_ALERT_RECIPIENTS_SQL).
+ */
 export async function queueReportAlerts(q: Q, reportId: string, telegramEnabled: boolean): Promise<string[]> {
  const managers: { id: string; linked: boolean }[] = await q.query(`SELECT u.id, EXISTS(SELECT 1 FROM staff_telegram_links l WHERE l."userId" = u.id) AS linked
-  FROM users u WHERE u.role::text = 'INSURANCE_CLAIMS_MANAGER' AND u.status = 'ACTIVE'`);
+  FROM users u WHERE ${CLAIMS_ALERT_RECIPIENTS_SQL}`);
  const ids: string[] = [];
  for (const manager of managers) {
   const skipped = !telegramEnabled ? 'DISABLED' : manager.linked ? null : 'NOT_CONNECTED';

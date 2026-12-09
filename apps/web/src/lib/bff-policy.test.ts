@@ -168,7 +168,8 @@ describe('offboarding and manager hand-over through the BFF', () => {
     assert.equal(allowedEndpoint('GET', `applicant/documents/${ID}/acknowledge`), false);
     // People already working here.
     for (const path of ['dispatch/existing/check', 'dispatch/existing/add', 'dispatch/paperwork/links']) { assert.equal(allowedEndpoint('POST', path), true, path); assert.equal(allowedEndpoint('DELETE', path), false, path); }
-    for (const path of ['dispatch/existing/options', 'dispatch/paperwork']) assert.equal(allowedEndpoint('GET', path), false, path);
+    // The add options became a browser read in section 58 (tested below); the paperwork list stays server-only.
+    assert.equal(allowedEndpoint('GET', 'dispatch/paperwork'), false);
     assert.equal(allowedEndpoint('PATCH', `dispatch/members/${ID}/existing`), true);
     for (const action of ['place', 'start-date', 'support-type']) { assert.equal(allowedEndpoint('POST', `dispatch/members/${ID}/${action}`), true, action); assert.equal(allowedEndpoint('GET', `dispatch/members/${ID}/${action}`), false, action); }
     assert.equal(allowedEndpoint('POST', `dispatch/members/${ID}/more-time`), true);
@@ -295,5 +296,13 @@ describe('videos in claims through the BFF (section 54)', () => {
     assert.equal(isVideoEndpoint(`claim-reports/${ID}/videos/${ID}/file`), true);
     assert.equal(isVideoEndpoint(`claims/${ID}/files/${ID}`), true);
     assert.equal(isVideoEndpoint(`company-documents/${ID}/file`), false);
+  });
+});
+
+describe('Add one person from Dispatchers through the BFF', () => {
+  it('lets the browser read the lists the form picks from when it opens (section 58), and nothing else there', () => {
+    assert.equal(allowedEndpoint('GET', 'dispatch/existing/options'), true);
+    assert.equal(allowedEndpoint('POST', 'dispatch/existing/options'), false);
+    assert.equal(allowedEndpoint('GET', 'dispatch/existing/check'), false);
   });
 });

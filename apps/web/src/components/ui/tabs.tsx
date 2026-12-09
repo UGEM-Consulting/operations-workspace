@@ -4,7 +4,8 @@ import * as RadixTabs from '@radix-ui/react-tabs';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
-export interface TabItem { key: string; label: string; count?: number; href?: string }
+/** shortLabel replaces the label below 640px, so every tab fits on a phone (section 58: Files for "Photos and documents"). */
+export interface TabItem { key: string; label: string; shortLabel?: string; count?: number; href?: string }
 const underlineList = 'flex gap-5 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--border)] [scrollbar-width:none]';
 // The active tab has a 2px primary bar; links mark it with data-active, Radix triggers with data-state.
 const underlineTab = "relative inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap px-0.5 text-sm font-medium text-muted-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-t-xs after:content-[''] hover:text-foreground data-[active=true]:text-foreground data-[active=true]:after:bg-primary data-[state=active]:text-foreground data-[state=active]:after:bg-primary";
@@ -24,7 +25,7 @@ export function Tabs({ items, value, defaultValue, onValueChange, label, panels,
   return <RadixTabs.Root value={value} defaultValue={defaultValue ?? items[0]?.key} onValueChange={onValueChange} className={className}>
     <RadixTabs.List aria-label={label} className={underlineList}>
       {items.map(item => <RadixTabs.Trigger key={item.key} value={item.key} className={cn(underlineTab, 'cursor-pointer')}>
-        {item.label}<Count value={item.count} active={false} segmented={false} />
+        {item.shortLabel ? <><span className="sm:hidden">{item.shortLabel}</span><span className="max-sm:hidden">{item.label}</span></> : item.label}<Count value={item.count} active={false} segmented={false} />
       </RadixTabs.Trigger>)}
     </RadixTabs.List>
     {items.map(item => <RadixTabs.Content key={item.key} value={item.key} forceMount={keepMounted || undefined} className="mt-5 rounded-xs data-[state=inactive]:hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">{panels[item.key]}</RadixTabs.Content>)}

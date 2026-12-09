@@ -3,7 +3,7 @@
 // doesn't know answers 404, so its page shows the usual empty or older-API state. Only bundled with DEMO_MODE=1 on a
 // development server: every other build replaces this file with disabled.ts (next.config.ts).
 import { demoRole, identityFor } from './access.ts';
-import { dispatchDrivers, dispatchSummary, driverOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
+import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
 import { accountRequest, itDetail, itQueue, itTasks, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
@@ -47,6 +47,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['dispatch/members/suggest', MANAGERS, ({ query }) => memberSuggest(query.get('q') ?? '')],
   ['dispatch/members/:id', MANAGERS, ({ params }) => memberProfile(params[0])],
   ['dispatch/paperwork', MANAGERS, () => paperwork()],
+  ['dispatch/existing/options', MANAGERS, () => existingOptions()],
   ['dispatch/promotions', MANAGERS, () => promotions()],
   ['dispatch/drivers', MANAGERS, () => dispatchDrivers()],
   ['dispatch/drivers/options', MANAGERS, () => driverOptions()],
@@ -64,7 +65,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['member-photos/:id/:id', null, ({ params }) => portrait(params[0])],
   // Safety (phase 2): every Safety role and administrators read; results follow the driver's Safety Manager rule.
   ['safety/people', SAFETY, () => safetyPeople()],
-  ['safety/drivers', SAFETY, () => driverList()],
+  ['safety/drivers', SAFETY, ({ role, userId }) => driverList(role, userId)],
   ['safety/drivers/existing/options', SAFETY, () => existingDriverOptions()],
   ['safety/drivers/:id', SAFETY, ({ params, role, userId }) => driverProfile(params[0], role, userId)],
   ['safety/expiring', SAFETY, () => expiring()],

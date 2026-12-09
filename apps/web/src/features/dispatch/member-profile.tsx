@@ -245,6 +245,9 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   const keptFor = `kept for ${removal?.handedOverTo ?? 'the person staying'}`;
   const emailNow = removal?.emailHandedOver ? keptFor : removal?.tasks.find(task => task.key === 'GOOGLE_WORKSPACE')?.status === 'COMPLETED'
     ? `${removal.emailDone ? doneWord(removal.emailDone).toLowerCase() : 'suspended'}${removal.emailAfter === 'FORWARD' ? ` and forwarded to ${removal.forwardTo ?? 'the manager'} for 30 days` : ''}` : null;
+  // The right column's first part (leave and IT alerts, Still to fill in, Now, Accounts); nothing at all for someone who left
+  // with no Accounts card, so it leaves no gap above the tabs.
+  const railTop = !gone || !!card || !!itOpen;
   return <div className="space-y-6">
     <PageCrumb label={name} />
     <div className="flex flex-wrap items-start gap-4">
@@ -252,11 +255,14 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
         <PrivateImage src={selfieUrl(member.id)} alt={`Profile photo of ${name}`} className="size-24 rounded-lg border object-cover sm:size-28" /></PhotoButton> : <Avatar name={name} size="lg" />}
       <div className="min-w-0 flex-1"><PageHeader title={name} badge={<span className="flex flex-wrap gap-2">{!away && <Badge label={badge.label} tone={badge.tone} />}{leave && <Badge {...leaveBadge(leave)} />}{existing && <Badge label="Added by hand" tone="neutral" />}{notice && <Badge label={notice.passed ? 'Last day passed' : `Leaving ${new Date(middayIso(notice.lastDay)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`} tone={notice.passed ? 'danger' : 'warning'} />}</span>}
         meta={[support ? (supportOf ? <>{called} for {assists(supportOf)} · {supportOf.wholeTeam ? supportOf.mc : where(supportOf)}</> : leftMeta ? leftMeta : 'No dispatcher')
-          : current ? (current.id === undated || !current.mc ? where(current) : <>{where(current)} since <LocalTime iso={current.startedAt} format="date" /></>) : leftMeta ? leftMeta : noMc ? 'No MC yet' : 'No MC or team',
+          : current ? where(current) : leftMeta ? leftMeta : noMc ? 'No MC yet' : 'No MC or team',
           ...(rehired && !notice && !leave ? rehiredMeta(member).slice(1) : []),
           ...(wasName ? [`Was ${wasName}`] : []),
           ...(support ? [] : [member.leadOf ? `Team lead of ${member.leadOf.name}` : addedLeft ? lastWorked(member) : member.jobTitle?.name ?? 'Dispatcher']),
-          notice ? <>Last day <LastDay day={notice.lastDay} /></> : leave ? <>Away {shortDay(leave.firstDay)} to <Day day={leave.backOn} /></> : rehired ? rehiredMeta(member)[0] : existing ? (startKnown ? <>Started <LocalTime iso={member.joinedAt} format="date" /></> : 'Start date not recorded') : <>Approved <LocalTime iso={member.joinedAt} format="date" /></>]}
+          notice ? <>Last day <LastDay day={notice.lastDay} /></> : leave ? <>Away {shortDay(leave.firstDay)} to <Day day={leave.backOn} /></> : rehired ? rehiredMeta(member)[0] : existing ? (startKnown ? <>Started <LocalTime iso={member.joinedAt} format="date" /></> : 'Start date not recorded')
+            // Someone who came through onboarding has no recorded start date, only their approval (the review of section 58):
+            // Started is only for people added by hand, whose start date a manager recorded.
+            : <>Approved <LocalTime iso={member.joinedAt} format="date" /></>]}
         action={open ? <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
           <Button className="max-sm:flex-1" variant={main.outline ? 'outline' : 'default'} disabled={catchUp.busy && mainKey === 'link'} onClick={main.onClick}><main.icon aria-hidden="true" className="size-4" />{/* A phone shows the short label, so the button and More actions fit on one line. */}{main.short ? <><span className="sm:hidden">{main.short}</span><span className="max-sm:hidden">{main.label}</span></> : main.label}</Button>
           {more.length > 0 && <DropdownMenu label="More actions" triggerIcon={Ellipsis} align="end" items={more} />}
@@ -279,107 +285,12 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
     {member.status === 'LEFT' && (removal && removalOpen ? <Alert tone="warning" title={`IT is removing access: ${removal.done} of ${removal.total} done`}>
       <p>{emailNow ? `Company email ${emailNow}. ` : ''}The record and its history are kept; it can’t be moved or edited.</p></Alert>
       : existing?.addedAsLeft && !removal ? <AddedAsLeftAlert member={member} /> : <Alert tone="info" title="This dispatcher has left"><p>{removal?.completedAt ? <>IT removed their access <LocalTime iso={removal.completedAt} format="date" />. </> : null}The record and its history are kept. It can’t be moved or edited.</p></Alert>)}
+    {/* One column below 1280px: Now and Accounts first, then the tabs, then the rest of the right column. From 1280px the whole
+        right column stays on screen beside the tabs (DispatcherProfileOrderScreen, DispatcherProfileOrderPhoneScreen, section 58).
+        The column comes first in the page, so keyboard and screen readers reach Now and Accounts before the tabs at every width. */}
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
-      <div className="min-w-0">
-        <Tabs label="Dispatcher sections" defaultValue="overview" items={[{ key: 'overview', label: 'Overview' }, { key: 'files', label: 'Photos and documents', count: (member.photo ? 1 : 0) + (member.idPhoto ? 1 : 0) + (member.documents?.length ?? 0) }, { key: 'history', label: 'History' }]}
-          panels={{
-            overview: <div className="space-y-6">
-            {leave && <LeaveCard leave={leave} />}
-            {leave && <CoveredDriversCard member={member} leave={leave} />}
-            {leave && <WorkingWithCard member={member} />}
-            {notice && anyoneLeft && <Card><CardHeader title="Still to reassign" description="Move each one to another dispatcher before the last day." />
-              <ul className="mt-3 divide-y divide-border border-t border-border">
-                {drivers.map(driver => <li key={driver.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"><span className="min-w-0"><span className="block text-sm font-medium">{driver.name}</span><span className="text-[13px] text-muted-foreground">Driver{driver.truck ? ` · truck ${driver.truck}` : ''}</span></span>
-                  <Button asChild size="sm" variant="outline"><Link href="/dispatch/drivers?status=ASSIGNED">Change dispatcher<span className="sr-only"> for {driver.name}</span></Link></Button></li>)}
-                {supportsLeft.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"><span className="min-w-0"><span className="block text-sm font-medium">{row.name}</span><span className="text-[13px] text-muted-foreground">{supportName(row)}</span></span>
-                  <Button asChild size="sm" variant="outline"><Link href={`/dispatch/dispatchers/${row.id}`}>Reassign<span className="sr-only"> {row.name}</span></Link></Button></li>)}
-              </ul></Card>}
-            {notice && <Card><CardHeader title="Why they’re leaving" /><CardBody className="space-y-1"><p className="whitespace-pre-wrap text-sm">{notice.reason}</p>
-              <p className="text-[13px] text-muted-foreground">Notice recorded{notice.recordedBy ? ` by ${notice.recordedBy}` : ''} on <LocalTime iso={notice.createdAt} format="date" />.</p>
-              {removal?.removeNowAt && <p className="pt-2 text-sm"><span className="font-medium">Access removal requested <LocalTime iso={removal.removeNowAt} format="date" />:</span> {removal.removeNowReason}</p>}</CardBody></Card>}
-            {member.status === 'LEFT' && member.leftReason && <Card><CardHeader title="Why they left" />
-              <CardBody className="space-y-1"><p className="whitespace-pre-wrap text-sm">{member.leftReason}</p>
-                {existing?.addedAsLeft ? <p className="text-[13px] text-muted-foreground">From {existing.sourceName ? 'the file' : 'their record'}, added by {existing.addedBy} on <LocalTime iso={existing.createdAt} format="date" />.</p>
-                  : (member.leftBy || member.leftAt) && <p className="text-[13px] text-muted-foreground">Marked as left{member.leftBy ? ` by ${member.leftBy}` : ''}{member.leftAt ? <> on <LocalTime iso={member.leftAt} format="date" /></> : null}.</p>}</CardBody></Card>}
-            {/* Load boards (section 33): an administrator adds and changes seats here; IT does it from each account's page. */}
-            {member.loadBoardSeats && <LoadBoardsCard memberId={member.id} name={name} seats={member.loadBoardSeats} seatEmails={member.seatEmails} accounts={loadBoardAccounts} canChange={admin} left={gone} requests={member.seatRequests} canRequest={!admin} canDecide
-              companyEmails={cardCompanyEmails} />}
-            <NamesCard member={member} onEdit={() => setLeftDialog('names')} onChangeName={open ? () => setNaming(true) : undefined} />
-            {gone && mcHistory}
-            {/* Someone added as Left never had paperwork to do here. */}
-            {existing && !addedLeft && <ExistingPaperworkCard member={member} />}
-            {details && <Card>
-              <CardHeader title="Personal details" description={<>From the approved application{details.submittedAt ? <>, last submitted <LocalTime iso={details.submittedAt} format="date" /></> : null}.</>} />
-              <CardBody><DescriptionList items={[
-                // Legal and American name as one row each (CorrectedProfileScreen), with who corrected either part.
-                ...([['Legal name', 'legalFirstName', 'legalLastName'], ['American name', 'preferredAmericanFirstName', 'preferredAmericanLastName']] as const).map(([label, first, last]) =>
-                  ({ label, value: (details[first] || details[last]) && <>{[details[first], details[last]].filter(Boolean).join(' ')}<Corrected member={member} field={member.correctedFields?.[first] ? first : last} /></> })),
-                { label: 'Telegram', value: details.telegram ? <>@{details.telegram.replace(/^@/, '')}<Corrected member={member} field="telegram" /></> : null },
-                ...(support || existing ? [] : [{ label: 'Employment on the application', value: [details.jobTitle, details.mcName, details.teamLead].filter(Boolean).join(' · ') || null }])]} /></CardBody>
-            </Card>}
-                <Card>
-              <CardHeader title="Contacts" description={card ? 'Personal contacts and any added by staff. Company accounts are in Accounts.' : 'Every way to reach this dispatcher.'} actions={open && <Button size="sm" variant="outline" onClick={() => start('contact')}><Plus aria-hidden="true" className="size-4" />Add email or phone</Button>} />
-              <ul className="mt-3 divide-y divide-border border-t border-border">
-                {!card && accounts?.companyEmail && <ContactRow icon={Mail} value={accounts.companyEmail} source={`Company email (IT)${alsoUsed(usersOf(member, 'EMAIL', accounts.companyEmail))}`} />}
-                {!card && accounts?.workPhone && <ContactRow icon={Phone} value={accounts.workPhone} source={`Work phone, RingCentral (IT)${alsoUsed(usersOf(member, 'RINGCENTRAL', accounts.workPhone))}`} />}
-                {existing?.personalEmail && existing.personalEmail !== details?.personalEmail && <ContactRow icon={Mail} value={existing.personalEmail} source="Personal email (recorded by a manager)" />}
-                {existing?.personalPhone && existing.personalPhone !== details?.personalPhoneNumber && <ContactRow icon={Phone} value={existing.personalPhone} source="Personal phone (recorded by a manager)" />}
-                {telegram && <ContactRow icon={Send} value={`@${telegram}`} source="Telegram (recorded by a manager)" />}
-                {details?.personalEmail && <ContactRow icon={Mail} value={details.personalEmail} source={correctedSource('personalEmail', 'Personal email')} />}
-                {details?.personalPhoneNumber && <ContactRow icon={Phone} value={details.personalPhoneNumber} source={correctedSource('personalPhoneNumber', 'Personal phone')} />}
-                {(member.contacts ?? []).map(contact => <ContactRow key={contact.id} icon={contact.kind === 'EMAIL' ? Mail : Phone} value={contact.value}
-                  source={`${contact.label ?? (contact.kind === 'EMAIL' ? 'Email' : 'Phone')} · added${contact.addedBy ? ` by ${contact.addedBy}` : ''}`}
-                  action={open && <Button size="sm" variant="ghost" className="text-danger" disabled={!!pending} onClick={() => setRemoving({ id: contact.id, value: contact.value })}>Remove<span className="sr-only"> {contact.value}</span></Button>} />)}
-                {(card || (!accounts?.companyEmail && !accounts?.workPhone)) && !details?.personalEmail && !details?.personalPhoneNumber && !existing?.personalEmail && !existing?.personalPhone && !telegram && !member.contacts?.length &&
-                  <li className="px-4 py-4 text-sm text-muted-foreground sm:px-5">No contacts yet.</li>}
-              </ul>
-            </Card>
-                </div>,
-            files: <div className="space-y-6">
-              <MemberPhotosCard member={member} name={name} photos={photos} profileUrl={selfieUrl(member.id)} idUrl={idSelfieUrl(member.id)} admin={admin} />
-            {member.documents && member.documents.length > 0 && <Card>
-              <CardHeader title="Signed documents" />
-              <ul className="mt-3 divide-y divide-border border-t border-border">{member.documents.map(doc => <li key={doc.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
-                <span className="flex min-w-0 items-center gap-3"><FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0"><span className="block text-sm font-medium">{doc.title}</span>
-                  <span className="text-[13px] text-muted-foreground">Version {doc.version} · signed <LocalTime iso={doc.signedAt} format="date" /></span></span></span>
-                <ViewDocumentButton documents={member.documents!.map(item => ({ url: `/api/backend/dispatch/members/${member.id}/documents/${item.id}/signed`, title: `${item.title} · ${member.firstName} ${member.lastName}`, meta: `Signed copy · version ${item.version}` }))} index={member.documents!.indexOf(doc)}>Open signed copy<span className="sr-only"> of {doc.title}</span></ViewDocumentButton>
-              </li>)}</ul>
-            </Card>}
-                  {!member.photo && !member.idPhoto && !member.documents?.length && <p className="text-sm text-muted-foreground">No photos or signed documents.</p>}
-            </div>,
-            // One timeline of every change (section 38), with MC and team beside it; an older API sends no timeline and gets the earlier cards.
-            history: member.timeline ? <div className="grid gap-6 min-[1800px]:grid-cols-[minmax(0,1fr)_320px] min-[1800px]:items-start">
-              <HistoryTimeline timeline={member.timeline} />
-              {/* Beside the timeline only where the page's own rail leaves room; under it otherwise, as on a phone. */}
-              {!gone && mcHistory ? <div className="min-w-0">{mcHistory}</div> : null}
-            </div> : <div className="space-y-6">
-            <LeaveHistory leaves={member.leaveHistory ?? []} />
-            {!!member.noticeHistory?.length && <Card><CardHeader title="Notices" description="Last days that changed, and notices that were cancelled." />
-              <CardBody><Timeline items={member.noticeHistory.flatMap(row => [
-                ...(row.cancelledAt ? [{ id: `${row.id}-cancelled`, title: `Notice cancelled${row.cancelledBy ? ` by ${row.cancelledBy}` : ''}`, meta: <LocalTime iso={row.cancelledAt} />, body: row.cancelReason ?? undefined }] : []),
-                ...[...row.changes].reverse().map((change, index) => ({ id: `${row.id}-${index}`, title: <>Last day changed to <LastDay day={change.to} /></>, meta: <>From <LastDay day={change.from} /> · <LocalTime iso={change.at} /></>, body: change.reason })),
-                { id: row.id, title: `Notice recorded${row.recordedBy ? ` by ${row.recordedBy}` : ''}`, meta: <LocalTime iso={row.createdAt} />, body: row.reason }])} /></CardBody></Card>}
-            {!!existing?.startDateChanges?.length && <Card><CardHeader title="Start date" description="Dates added or corrected after they were recorded." />
-              <CardBody><Timeline items={existing.startDateChanges.map(row => ({ id: row.id, title: <>{row.previousOn ? 'Corrected' : 'Added'}: <LastDay day={row.startedOn} /></>, meta: <>{row.previousOn ? <>Was <LastDay day={row.previousOn} /> · </> : null}{row.changedBy} · <LocalTime iso={row.createdAt} format="date" /></>, body: row.reason ?? undefined }))} /></CardBody></Card>}
-            {!!member.supportTypeChanges?.length && <Card><CardHeader title="Position" description="Changes between Support and Updater." />
-              <CardBody><Timeline items={member.supportTypeChanges.map(row => ({ id: row.id, title: `Changed to ${supportName({ supportType: row.to })}`, meta: <>{row.changedBy ? `${row.changedBy} · ` : ''}<LocalTime iso={row.createdAt} format="date" /></> }))} /></CardBody></Card>}
-            {support && <Card>
-              <CardHeader title="Who they assist" description="Every change is recorded, never overwritten." />
-              <CardBody><Timeline items={(member.supportHistory ?? []).map(row => ({ id: row.id, tone: row.endedAt ? 'neutral' as const : 'success' as const, icon: <Users aria-hidden="true" />,
-                title: row.wholeTeam ? `${row.wholeTeam}, everyone on it` : `${row.dispatcher}${row.dispatcherStatus === 'LEFT' ? ' (left)' : ''}`,
-                meta: <>{when(row)} – {row.endedAt ? <LocalTime iso={row.endedAt} format="date" /> : 'today'}{row.changedBy ? ` · by ${row.changedBy}` : ''}</>, body: row.reason ?? undefined }))} /></CardBody>
-            </Card>}
-            {!gone && mcHistory}
-                  {/* One timeline, newest first: onboarding from the invitation to IT setup, each correction (CorrectionHistoryScreen)
-                      and, for someone added by hand, their paper scans and when they were added (PaperScanProfileScreen). */}
-                  {(!!member.activity?.length || !!member.corrections?.length || !!existing || !!member.recordChanges?.length) && <Card><CardHeader title="History" description={member.corrections?.length ? 'Onboarding and corrections. The application keeps what was sent.' : member.activity?.length && !existing ? 'From the invitation to IT setup.' : undefined} />
-                <CardBody><Timeline items={[...correctionItems(member.corrections ?? []), ...(existing ? paperScanItems(existing) : []),
-                  ...recordChangeItems(member.recordChanges ?? []).map(({ by, ...item }) => ({ ...item, meta: <>{by ? `${by} · ` : ''}<LocalTime iso={item.at} format="date" /></> })), ...(member.activity ?? []).map(item => ({ id: item.id, at: item.createdAt, title: statusLabel(item.event), meta: <LocalTime iso={item.createdAt} /> }))]
-                  .sort((a, b) => b.at.localeCompare(a.at))} /></CardBody></Card>}
-            </div>,
-          }} />
-      </div>
-      <div className="min-w-0 space-y-6 xl:sticky xl:top-20">
+      <div className="min-w-0 max-xl:contents xl:sticky xl:top-20 xl:col-start-2 xl:row-start-1 xl:space-y-6">
+      {railTop && <div className="min-w-0 space-y-6">
         {open && <LeaveItCard member={member} leave={leave} restore={member.restore ?? null} />}
         {itOpen && <Alert tone="info" title={`IT setup: ${itOpen.done} of ${itOpen.total} done`}><p>{askedFor(itOpen.items)}, asked <LocalTime iso={itOpen.createdAt} format="date" />{itOpen.requestedBy ? ` by ${itOpen.requestedBy}` : ''}.</p></Alert>}
         {open && existing && (noMc || !startKnown) && <Card><CardHeader title="Still to fill in" />
@@ -406,6 +317,8 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
         </Card>}
         {/* One Accounts card for everyone (section 47); an older API sends no accountsCard and the cards below show instead. */}
         {card && (existing ? <ExistingAccountsCard member={member} open={open} admin={admin} lines={card} editing={leftDialog === 'record'} onEditing={value => setLeftDialog(value ? 'record' : null)} /> : <AccountsCard member={member} data={card} />)}
+      </div>}
+      <div className="min-w-0 space-y-6 max-xl:order-1">
         {!support && !!member.supports?.length && <Card>
           <CardHeader title="Supports and updaters" description="Who assists this dispatcher." />
           <ul className="mt-3 divide-y divide-border border-t border-border">{member.supports.map(row => <li key={row.id} className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
@@ -454,6 +367,104 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
         <p className="text-xs leading-5 text-muted-foreground">Dispatch managers, GMs and administrators see this record. {member.signIn?.status === 'ACTIVE'
           ? `As a team lead, ${member.firstName} signs in to see their team only, never this record.`
           : 'Dispatchers don’t have accounts and never see the workspace.'}</p>
+      </div>
+      </div>
+      <div className="min-w-0 xl:col-start-1 xl:row-start-1">
+        <Tabs label="Dispatcher sections" defaultValue="overview" items={[{ key: 'overview', label: 'Overview' }, { key: 'files', label: 'Photos and documents', shortLabel: 'Files', count: (member.photo ? 1 : 0) + (member.idPhoto ? 1 : 0) + (member.documents?.length ?? 0) }, { key: 'history', label: 'History' }]}
+          panels={{
+            overview: <div className="space-y-6">
+            {leave && <LeaveCard leave={leave} />}
+            {leave && <CoveredDriversCard member={member} leave={leave} />}
+            {leave && <WorkingWithCard member={member} />}
+            {notice && anyoneLeft && <Card><CardHeader title="Still to reassign" description="Move each one to another dispatcher before the last day." />
+              <ul className="mt-3 divide-y divide-border border-t border-border">
+                {drivers.map(driver => <li key={driver.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"><span className="min-w-0"><span className="block text-sm font-medium">{driver.name}</span><span className="text-[13px] text-muted-foreground">Driver{driver.truck ? ` · truck ${driver.truck}` : ''}</span></span>
+                  <Button asChild size="sm" variant="outline"><Link href="/dispatch/drivers?status=ASSIGNED">Change dispatcher<span className="sr-only"> for {driver.name}</span></Link></Button></li>)}
+                {supportsLeft.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"><span className="min-w-0"><span className="block text-sm font-medium">{row.name}</span><span className="text-[13px] text-muted-foreground">{supportName(row)}</span></span>
+                  <Button asChild size="sm" variant="outline"><Link href={`/dispatch/dispatchers/${row.id}`}>Reassign<span className="sr-only"> {row.name}</span></Link></Button></li>)}
+              </ul></Card>}
+            {notice && <Card><CardHeader title="Why they’re leaving" /><CardBody className="space-y-1"><p className="whitespace-pre-wrap text-sm">{notice.reason}</p>
+              <p className="text-[13px] text-muted-foreground">Notice recorded{notice.recordedBy ? ` by ${notice.recordedBy}` : ''} on <LocalTime iso={notice.createdAt} format="date" />.</p>
+              {removal?.removeNowAt && <p className="pt-2 text-sm"><span className="font-medium">Access removal requested <LocalTime iso={removal.removeNowAt} format="date" />:</span> {removal.removeNowReason}</p>}</CardBody></Card>}
+            {member.status === 'LEFT' && member.leftReason && <Card><CardHeader title="Why they left" />
+              <CardBody className="space-y-1"><p className="whitespace-pre-wrap text-sm">{member.leftReason}</p>
+                {existing?.addedAsLeft ? <p className="text-[13px] text-muted-foreground">From {existing.sourceName ? 'the file' : 'their record'}, added by {existing.addedBy} on <LocalTime iso={existing.createdAt} format="date" />.</p>
+                  : (member.leftBy || member.leftAt) && <p className="text-[13px] text-muted-foreground">Marked as left{member.leftBy ? ` by ${member.leftBy}` : ''}{member.leftAt ? <> on <LocalTime iso={member.leftAt} format="date" /></> : null}.</p>}</CardBody></Card>}
+            {/* Overview in the order it's used (DispatcherProfileOrderScreen, section 58): how to reach them, paperwork while any is
+                outstanding, names, load boards, then MC and team history. */}
+            {details && <Card>
+              <CardHeader title="Personal details" description={<>From the approved application{details.submittedAt ? <>, last submitted <LocalTime iso={details.submittedAt} format="date" /></> : null}.</>} />
+              <CardBody><DescriptionList items={[
+                // Legal and American name as one row each (CorrectedProfileScreen), with who corrected either part.
+                ...([['Legal name', 'legalFirstName', 'legalLastName'], ['American name', 'preferredAmericanFirstName', 'preferredAmericanLastName']] as const).map(([label, first, last]) =>
+                  ({ label, value: (details[first] || details[last]) && <>{[details[first], details[last]].filter(Boolean).join(' ')}<Corrected member={member} field={member.correctedFields?.[first] ? first : last} /></> })),
+                { label: 'Telegram', value: details.telegram ? <>@{details.telegram.replace(/^@/, '')}<Corrected member={member} field="telegram" /></> : null },
+                ...(support || existing ? [] : [{ label: 'Employment on the application', value: [details.jobTitle, details.mcName, details.teamLead].filter(Boolean).join(' · ') || null }])]} /></CardBody>
+            </Card>}
+                <Card>
+              <CardHeader title="Contacts" description={card ? 'Personal contacts and any added by staff. Company accounts are in Accounts.' : 'Every way to reach this dispatcher.'} actions={open && <Button size="sm" variant="outline" onClick={() => start('contact')}><Plus aria-hidden="true" className="size-4" />Add email or phone</Button>} />
+              <ul className="mt-3 divide-y divide-border border-t border-border">
+                {!card && accounts?.companyEmail && <ContactRow icon={Mail} value={accounts.companyEmail} source={`Company email (IT)${alsoUsed(usersOf(member, 'EMAIL', accounts.companyEmail))}`} />}
+                {!card && accounts?.workPhone && <ContactRow icon={Phone} value={accounts.workPhone} source={`Work phone, RingCentral (IT)${alsoUsed(usersOf(member, 'RINGCENTRAL', accounts.workPhone))}`} />}
+                {existing?.personalEmail && existing.personalEmail !== details?.personalEmail && <ContactRow icon={Mail} value={existing.personalEmail} source="Personal email (recorded by a manager)" />}
+                {existing?.personalPhone && existing.personalPhone !== details?.personalPhoneNumber && <ContactRow icon={Phone} value={existing.personalPhone} source="Personal phone (recorded by a manager)" />}
+                {telegram && <ContactRow icon={Send} value={`@${telegram}`} source="Telegram (recorded by a manager)" />}
+                {details?.personalEmail && <ContactRow icon={Mail} value={details.personalEmail} source={correctedSource('personalEmail', 'Personal email')} />}
+                {details?.personalPhoneNumber && <ContactRow icon={Phone} value={details.personalPhoneNumber} source={correctedSource('personalPhoneNumber', 'Personal phone')} />}
+                {(member.contacts ?? []).map(contact => <ContactRow key={contact.id} icon={contact.kind === 'EMAIL' ? Mail : Phone} value={contact.value}
+                  source={`${contact.label ?? (contact.kind === 'EMAIL' ? 'Email' : 'Phone')} · added${contact.addedBy ? ` by ${contact.addedBy}` : ''}`}
+                  action={open && <Button size="sm" variant="ghost" className="text-danger" disabled={!!pending} onClick={() => setRemoving({ id: contact.id, value: contact.value })}>Remove<span className="sr-only"> {contact.value}</span></Button>} />)}
+                {(card || (!accounts?.companyEmail && !accounts?.workPhone)) && !details?.personalEmail && !details?.personalPhoneNumber && !existing?.personalEmail && !existing?.personalPhone && !telegram && !member.contacts?.length &&
+                  <li className="px-4 py-4 text-sm text-muted-foreground sm:px-5">No contacts yet.</li>}
+              </ul>
+            </Card>
+            {/* Someone added as Left never had paperwork to do here. */}
+            {existing && !addedLeft && !existing.acceptedAt && <ExistingPaperworkCard member={member} />}
+            <NamesCard member={member} onEdit={() => setLeftDialog('names')} onChangeName={open ? () => setNaming(true) : undefined} />
+            {/* Load boards (section 33): an administrator adds and changes seats here; IT does it from each account's page. */}
+            {member.loadBoardSeats && <LoadBoardsCard memberId={member.id} name={name} seats={member.loadBoardSeats} seatEmails={member.seatEmails} accounts={loadBoardAccounts} canChange={admin} left={gone} requests={member.seatRequests} canRequest={!admin} canDecide
+              companyEmails={cardCompanyEmails} />}
+            {existing && !addedLeft && existing.acceptedAt && <ExistingPaperworkCard member={member} />}
+            {mcHistory}
+                </div>,
+            files: <div className="space-y-6">
+              <MemberPhotosCard member={member} name={name} photos={photos} profileUrl={selfieUrl(member.id)} idUrl={idSelfieUrl(member.id)} admin={admin} />
+            {member.documents && member.documents.length > 0 && <Card>
+              <CardHeader title="Signed documents" />
+              <ul className="mt-3 divide-y divide-border border-t border-border">{member.documents.map(doc => <li key={doc.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+                <span className="flex min-w-0 items-center gap-3"><FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0"><span className="block text-sm font-medium">{doc.title}</span>
+                  <span className="text-[13px] text-muted-foreground">Version {doc.version} · signed <LocalTime iso={doc.signedAt} format="date" /></span></span></span>
+                <ViewDocumentButton documents={member.documents!.map(item => ({ url: `/api/backend/dispatch/members/${member.id}/documents/${item.id}/signed`, title: `${item.title} · ${member.firstName} ${member.lastName}`, meta: `Signed copy · version ${item.version}` }))} index={member.documents!.indexOf(doc)}>Open signed copy<span className="sr-only"> of {doc.title}</span></ViewDocumentButton>
+              </li>)}</ul>
+            </Card>}
+                  {!member.photo && !member.idPhoto && !member.documents?.length && <p className="text-sm text-muted-foreground">No photos or signed documents.</p>}
+            </div>,
+            // One timeline of every change (section 38; MC and team history is on Overview since section 58); an older API sends no timeline and gets the earlier cards.
+            history: member.timeline ? <HistoryTimeline timeline={member.timeline} /> : <div className="space-y-6">
+            <LeaveHistory leaves={member.leaveHistory ?? []} />
+            {!!member.noticeHistory?.length && <Card><CardHeader title="Notices" description="Last days that changed, and notices that were cancelled." />
+              <CardBody><Timeline items={member.noticeHistory.flatMap(row => [
+                ...(row.cancelledAt ? [{ id: `${row.id}-cancelled`, title: `Notice cancelled${row.cancelledBy ? ` by ${row.cancelledBy}` : ''}`, meta: <LocalTime iso={row.cancelledAt} />, body: row.cancelReason ?? undefined }] : []),
+                ...[...row.changes].reverse().map((change, index) => ({ id: `${row.id}-${index}`, title: <>Last day changed to <LastDay day={change.to} /></>, meta: <>From <LastDay day={change.from} /> · <LocalTime iso={change.at} /></>, body: change.reason })),
+                { id: row.id, title: `Notice recorded${row.recordedBy ? ` by ${row.recordedBy}` : ''}`, meta: <LocalTime iso={row.createdAt} />, body: row.reason }])} /></CardBody></Card>}
+            {!!existing?.startDateChanges?.length && <Card><CardHeader title="Start date" description="Dates added or corrected after they were recorded." />
+              <CardBody><Timeline items={existing.startDateChanges.map(row => ({ id: row.id, title: <>{row.previousOn ? 'Corrected' : 'Added'}: <LastDay day={row.startedOn} /></>, meta: <>{row.previousOn ? <>Was <LastDay day={row.previousOn} /> · </> : null}{row.changedBy} · <LocalTime iso={row.createdAt} format="date" /></>, body: row.reason ?? undefined }))} /></CardBody></Card>}
+            {!!member.supportTypeChanges?.length && <Card><CardHeader title="Position" description="Changes between Support and Updater." />
+              <CardBody><Timeline items={member.supportTypeChanges.map(row => ({ id: row.id, title: `Changed to ${supportName({ supportType: row.to })}`, meta: <>{row.changedBy ? `${row.changedBy} · ` : ''}<LocalTime iso={row.createdAt} format="date" /></> }))} /></CardBody></Card>}
+            {support && <Card>
+              <CardHeader title="Who they assist" description="Every change is recorded, never overwritten." />
+              <CardBody><Timeline items={(member.supportHistory ?? []).map(row => ({ id: row.id, tone: row.endedAt ? 'neutral' as const : 'success' as const, icon: <Users aria-hidden="true" />,
+                title: row.wholeTeam ? `${row.wholeTeam}, everyone on it` : `${row.dispatcher}${row.dispatcherStatus === 'LEFT' ? ' (left)' : ''}`,
+                meta: <>{when(row)} – {row.endedAt ? <LocalTime iso={row.endedAt} format="date" /> : 'today'}{row.changedBy ? ` · by ${row.changedBy}` : ''}</>, body: row.reason ?? undefined }))} /></CardBody>
+            </Card>}
+                  {/* One timeline, newest first: onboarding from the invitation to IT setup, each correction (CorrectionHistoryScreen)
+                      and, for someone added by hand, their paper scans and when they were added (PaperScanProfileScreen). */}
+                  {(!!member.activity?.length || !!member.corrections?.length || !!existing || !!member.recordChanges?.length) && <Card><CardHeader title="History" description={member.corrections?.length ? 'Onboarding and corrections. The application keeps what was sent.' : member.activity?.length && !existing ? 'From the invitation to IT setup.' : undefined} />
+                <CardBody><Timeline items={[...correctionItems(member.corrections ?? []), ...(existing ? paperScanItems(existing) : []),
+                  ...recordChangeItems(member.recordChanges ?? []).map(({ by, ...item }) => ({ ...item, meta: <>{by ? `${by} · ` : ''}<LocalTime iso={item.at} format="date" /></> })), ...(member.activity ?? []).map(item => ({ id: item.id, at: item.createdAt, title: statusLabel(item.event), meta: <LocalTime iso={item.createdAt} /> }))]
+                  .sort((a, b) => b.at.localeCompare(a.at))} /></CardBody></Card>}
+            </div>,
+          }} />
       </div>
     </div>
     {bringing === 'undo' && <UndoLeavingDialog member={member} onClose={() => setBringing(null)} />}

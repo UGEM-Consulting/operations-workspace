@@ -175,6 +175,7 @@ const renewalRow = z.looseObject({ kind: z.enum(['LICENSE', 'MEDICAL_CARD']), ch
 const driverRow = z.looseObject({ id: text, firstName: text, lastName: text, phone: text, email: nullableText, driverType: text, status: text, version: z.number(), createdAt: text,
   closedAt: nullableText, safetyLead: safetyPerson, owner: safetyPerson,
   readySummary: z.looseObject({ done: z.number(), total: z.number(), next: nullableText, unit: nullableText }).optional().catch(undefined),
+  waiting: z.boolean().optional().catch(undefined),
   existing: z.looseObject({ addedAt: text, paperDone: z.number(), paperOpen: z.number(), paperTotal: z.number(), paperOnly: z.number(), toCheck: z.number(), reviewed: z.boolean(), linkSentAt: nullableText, catchUpSentAt: nullableText }).nullable().optional().catch(undefined) });
 /** GET /safety/people: who can be a driver's Safety lead or owner. */
 export const safetyPeopleSchema = z.looseObject({ leads: z.array(z.looseObject({ id: text, name: text, role: text })), staff: z.array(z.looseObject({ id: text, name: text, role: text })) });

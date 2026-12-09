@@ -16,11 +16,11 @@ export interface SortOption { value: string; label: string }
  * so the server renders the filtered list and links can be shared. Sort values are "field:direction"; without sortOptions
  * there is no sort menu.
  */
-export function FilterBar({ path, filters, statuses, statusKey = 'status', searchLabel, sortOptions, defaults, wideSearch = false, suggest, phoneSelect = false, children }: {
+export function FilterBar({ path, filters, statuses, statusKey = 'status', searchLabel, sortOptions, defaults, wideSearch, suggest, phoneSelect = false, children }: {
   path: string; filters: Record<string, string>; statuses: (TabItem & { key: string })[]; statusKey?: string; searchLabel: string;
   sortOptions?: SortOption[]; defaults: Record<string, string>;
-  /** A wider search box, for a longer hint such as "Search name, email or phone" (DispatchersFiltersScreen): true is 288px, 'widest' 352px (section 59). */
-  wideSearch?: boolean | 'widest';
+  /** Every search box sizes to its hint, 288 to 360px (section 58); 'widest' makes it at least 352px (Safety Drivers, section 59); 360px is every box's maximum. */
+  wideSearch?: 'widest';
   /** Below 640px the tabs become one Show select with each count, so none is hidden off the side (sections 57 to 59). */
   phoneSelect?: boolean;
   /** More controls after the search box (a select or a box, as on Units). */
@@ -37,6 +37,9 @@ export function FilterBar({ path, filters, statuses, statusKey = 'status', searc
   const clearSearch = () => { setQuery(''); if (filters.search) router.push(queueHref(path, filters, { search: '' })); };
   // Clear undoes the search and the sort only: the tab and any other filters stay, each with its own way to remove it.
   const cleared = { search: '', ...('sort' in defaults ? { sort: defaults.sort } : {}), ...('direction' in defaults ? { direction: defaults.direction } : {}) };
+  // The box is as wide as its hint, in characters of its own font (ch), so the hint never ends in … (section 58): at least 288px,
+  // or 352px for wideSearch 'widest', and at most 360px for every box (Drivers' hint needs it; a longer hint is cut short).
+  const hintWidth = { '--search-width': `clamp(${wideSearch === 'widest' ? '22rem' : '18rem'}, calc(${(searchLabel.length * 0.93).toFixed(1)}ch + 3rem), 22.5rem)` } as React.CSSProperties;
   const sortValue = `${filters.sort}:${filters.direction}`;
   // Clear undoes a search or a sort. The tab is where you are, not a filter: it stays, and a tab alone never shows Clear.
   const filtered = (filters.search ?? '') !== '' || filters.sort !== defaults.sort || filters.direction !== defaults.direction;
@@ -48,9 +51,9 @@ export function FilterBar({ path, filters, statuses, statusKey = 'status', searc
       </select></label>}
     <TabLinks className={cn('min-w-0 self-start', phoneSelect && 'max-sm:hidden')} variant="segmented" label="Status" value={filters[statusKey]} items={statuses.map(status => ({ ...status, href: queueHref(path, filters, { [statusKey]: status.key }) }))} />
     <div className="flex flex-wrap items-center gap-2 2xl:shrink-0 2xl:flex-nowrap">
-      {suggest ? <SearchSuggest source={suggest} label={searchLabel} value={query} onChange={setQuery} onClear={clearSearch} className={cn('min-w-0 basis-full sm:basis-auto sm:flex-none', wideSearch === 'widest' ? 'sm:w-[22rem]' : wideSearch ? 'sm:w-72' : 'sm:w-56')}
+      {suggest ? <SearchSuggest source={suggest} label={searchLabel} value={query} onChange={setQuery} onClear={clearSearch} className={cn('min-w-0 basis-full sm:basis-auto sm:flex-none', 'sm:w-(--search-width) sm:text-sm')} style={hintWidth}
         onSubmit={search => router.push(queueHref(path, filters, { search }))} filterHref={changes => queueHref(path, filters, changes)} />
-      : <form role="search" className={cn('relative min-w-0 basis-full sm:basis-auto sm:flex-none', wideSearch === 'widest' ? 'sm:w-[22rem]' : wideSearch ? 'sm:w-72' : 'sm:w-56')} onSubmit={event => { event.preventDefault(); router.push(queueHref(path, filters, { search: query.trim() })); }}>
+      : <form role="search" className={cn('relative min-w-0 basis-full sm:basis-auto sm:flex-none', 'sm:w-(--search-width) sm:text-sm')} style={hintWidth} onSubmit={event => { event.preventDefault(); router.push(queueHref(path, filters, { search: query.trim() })); }}>
         <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <input type="search" aria-label={searchLabel} placeholder={searchLabel} value={query} maxLength={100} onChange={event => setQuery(event.target.value)} className={cn(inputClass, 'mt-0 w-full pl-8', query && 'pr-9')} />
         {query && <ClearSearch onClear={clearSearch} />}

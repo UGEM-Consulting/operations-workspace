@@ -77,10 +77,10 @@ function Key({ children }: { children: ReactNode }) {
  * The search box with its dropdown. source picks what it searches; onSubmit is Enter on the box (or See all), as before.
  * On phones the box opens a full-screen search (SearchPhoneScreen) with the same rows.
  */
-export function SearchSuggest({ source, label, value, onChange, onSubmit, onClear, filterHref, className, shortcut = false, autoFocus = false, iconOnPhone = false }: {
+export function SearchSuggest({ source, label, value, onChange, onSubmit, onClear, filterHref, className, style, shortcut = false, autoFocus = false, iconOnPhone = false }: {
   source: Source; label: string; value: string; onChange: (value: string) => void; onSubmit?: (value: string) => void;
   /** After the × empties the box: a list filtered by this search shows everyone again. */ onClear?: () => void;
-  filterHref?: (changes: Record<string, string>) => string; className?: string; shortcut?: boolean; autoFocus?: boolean;
+  filterHref?: (changes: Record<string, string>) => string; className?: string; style?: React.CSSProperties; shortcut?: boolean; autoFocus?: boolean;
   /** In the top bar a phone shows a search button, which opens the full-screen search. */ iconOnPhone?: boolean;
 }) {
   const router = useRouter(), id = useId(), input = useRef<HTMLInputElement>(null), phoneInput = useRef<HTMLInputElement>(null);
@@ -144,7 +144,7 @@ export function SearchSuggest({ source, label, value, onChange, onSubmit, onClea
   </div>;
   const seeAll = source === 'dispatchers' && onSubmit && items.length > 0 && answer?.total !== null;
 
-  return <div className={cn('relative', className)}>
+  return <div className={cn('relative', className)} style={style}>
     {iconOnPhone && phone ? <Button variant="ghost" size="icon" aria-label={label} onClick={() => setOpen(true)}><Search aria-hidden="true" className="size-5" /></Button>
     : <form role="search" onSubmit={event => { event.preventDefault(); submit(); }}>
       <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />

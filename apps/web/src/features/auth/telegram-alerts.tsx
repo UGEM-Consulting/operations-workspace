@@ -18,7 +18,7 @@ type Pending = 'link' | 'check' | 'disconnect' | null;
 const LINK_MS = 30 * 60_000;
 
 /** The staff member's own Telegram connection for workspace alerts, through the company bot. */
-export function TelegramAlerts({ initial }: { initial: StaffTelegram }) {
+export function TelegramAlerts({ initial, role }: { initial: StaffTelegram; role: string }) {
   const toast = useToast();
   const [data, setData] = useState(initial);
   const [link, setLink] = useState<string | null>(null);
@@ -44,9 +44,13 @@ export function TelegramAlerts({ initial }: { initial: StaffTelegram }) {
   }
   const connect = () => void run('link', async () => { setLink((await mutate<{ url: string }>('staff/telegram/connect', 'POST')).url); return null; }, () => 'Your connect link is ready. It works once, for 30 minutes.');
   const safety = data.alerts.includes('SAFETY_REMINDER');
-  const what = data.alerts.length ? `when ${data.alerts.map(alert => alertText[alert]).join(', or when ')}` : 'about work waiting for you';
+  // The Safety Director and the GM (who also get the Monday summary) are reminded about drivers and units with no Safety Manager;
+  // a Safety Manager about their own drivers. Only Safety staff may get reminders by email: a GM gets them by Telegram only.
+  const leader = data.alerts.includes('SAFETY_WEEKLY'), byEmail = role !== 'GENERAL_MANAGER';
+  const text = (alert: StaffAlert) => alert === 'SAFETY_REMINDER' && leader ? 'documents or yearly reviews come due for drivers and units with no Safety Manager' : alertText[alert];
+  const what = data.alerts.length ? `when ${data.alerts.map(text).join(', or when ')}` : 'about work waiting for you';
   return <Card>
-    <CardHeader title="Telegram alerts" description={`A Telegram message ${what}. Alerts link to the workspace and never include personal details${safety ? '; Safety reminders name drivers by first name and last initial only' : ''}.${safety && !data.connected ? ' Until you connect, Safety reminders come by email.' : ''}`}
+    <CardHeader title="Telegram alerts" description={`A Telegram message ${what}. Alerts link to the workspace and never include personal details${safety ? '; Safety reminders name drivers by first name and last initial only' : ''}.${safety && !data.connected ? (byEmail ? ' Until you connect, Safety reminders come by email.' : ' Safety reminders come only by Telegram, so connect to get them.') : ''}`}
       actions={<Badge label={data.connected ? 'Connected' : 'Off'} tone={data.connected ? 'success' : 'neutral'} />} />
     <CardBody className="space-y-4">
       {!data.available ? <p className="text-sm text-muted-foreground">Telegram alerts are not switched on for this workspace yet.</p>
