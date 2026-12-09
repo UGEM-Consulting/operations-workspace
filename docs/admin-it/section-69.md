@@ -15,6 +15,12 @@ Asked for by the user on Dec 9: add the bot to groups so anyone who needs help c
 3. Fixed and Still broken, and reopening, only for the person who asked and IT; anyone else gets a short notice. A ticket Waiting for them with no answer for 3 business days closes by itself and the bot says so; a reply within 3 days of closing opens it again.
 4. Private chats (the user's decision): suggested only for people the workspace knows (staff who connected Telegram, or people IT linked); anyone else is told to ask their manager and nothing is kept. At most 5 tickets per person per hour.
 
+**2b. Russian and Kyrgyz** (TgHelpLanguagesScreen, HelpTicketTranslatedScreen; the user's request Dec 9)
+1. People may write their ticket in English, Russian or Kyrgyz, in Cyrillic or Latin letters. The bot, its buttons and IT's answers are always in English, the language dispatchers work in. Only the command itself (/it) is Latin, as Telegram requires.
+2. The bot reads the words itself, with no Claude: fixed word lists in the three languages (почта, пароль, кирүү, иштебей, сыр сөз, RingCentral, DAT…) suggest what the ticket is about by marking that button; the person still taps to confirm. The ticket shows the language it was written in.
+3. The password-or-code check knows the words in all three languages (пароль, код, сыр сөз, сырсөз), as well as the SSN check.
+4. Optional, needs the user's approval: an English line under each Russian or Kyrgyz ticket message for IT, translated by Claude from the masked text as section 66 does for claims (a message hidden as a password is never sent). It shares the claims translations limit and switch on Settings › Claude. Without it, IT reads the original.
+
 **3. IT's list** (HelpRequestsScreen): Help requests (and a Help view in IT tasks, the sidebar count and section 67's home): Open, Waiting for IT, Waiting for them, Done, due time. Senders are matched by Telegram account number, never by username alone; each ticket says how sure: Staff, connected Telegram; Linked by IT; Username match only (not sure); Not matched.
 
 **4. One ticket** (HelpTicketScreen, HelpTicketPhoneScreen)
@@ -28,6 +34,6 @@ Asked for by the user on Dec 9: add the bot to groups so anyone who needs help c
 **6. Keeping and deploying**
 1. Tickets and their screenshots hold personal details: suggested kept 1 year after they close, then deleted by the keeping-records job (a new rule in Keeping records, listed before it deletes anything).
 2. Deploy note: an older API still running while the new one starts drops /it and button taps, as for claims; deploy at a quiet time.
-3. If drivers are allowed later, the bot answers in the driver's language, as section 66 does for claims.
+3. Staff tickets are always answered in English (above). If drivers are allowed later, whether the bot answers them in their language, as section 66 does for claims, is a separate decision.
 
-**Decisions for the user:** the command name; where answers go in team groups; who may open private tickets; which groups (suggested: department and team groups on, drivers' claims groups off) and whether drivers may use it later; the 1-year keeping rule.
+**Decisions for the user:** the command name; the optional English line for IT (Claude); where answers go in team groups; who may open private tickets; which groups (suggested: department and team groups on, drivers' claims groups off) and whether drivers may use it later; the 1-year keeping rule.
