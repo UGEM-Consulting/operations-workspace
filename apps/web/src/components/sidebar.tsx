@@ -62,8 +62,10 @@ export function Sidebar({ identity, counts, drawer = false, collapsed = false, o
         {section.label && <p className={cn('px-3 pb-1.5 pt-1 text-[11px] font-semibold uppercase leading-4 tracking-[.08em] text-sidebar-muted', railHide)}>{section.label}</p>}
         <ul className="grid gap-0.5">{section.items.map(({ key, href, label }) => {
           const Icon = icons[key] ?? LayoutDashboard, active = activeHref === href, count = counts[key] ?? 0;
+          // Safety › Drivers' count opens the drivers it counts (Waiting for you).
+          const target = key === 'drivers' && count > 0 ? `${href}?status=WAITING` : href;
           return <li key={key}><Tooltip label={count ? `${label} (${count})` : label} side="right" disabled={!railNow}>
-            <Link href={href} aria-current={active ? 'page' : undefined} onClick={event => { guarded(href)(event); if (!event.defaultPrevented) onNavigate?.(); }}
+            <Link href={target} aria-current={active ? 'page' : undefined} onClick={event => { guarded(target)(event); if (!event.defaultPrevented) onNavigate?.(); }}
               className={cn('relative flex items-center gap-3 rounded-sm px-3 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-hover hover:text-sidebar-active-foreground focus-visible:outline-sidebar-accent',
                 drawer ? 'min-h-11' : 'h-9', active && 'bg-sidebar-active font-medium text-sidebar-active-foreground', railCenter)}>
               <Icon aria-hidden="true" className={cn('size-[18px] shrink-0', active && 'text-sidebar-accent')} />

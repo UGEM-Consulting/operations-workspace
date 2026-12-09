@@ -15,7 +15,7 @@ import { Badge, StatusBadge } from '@/components/ui/status-badge';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import type { ItTasks } from '@/features/it/types';
 import { SignInTaskButton } from '@/features/it/sign-in-task';
-import { readsItOnly } from '@/features/it/read-only';
+import { ItReadOnlyNote, readsItOnly } from '@/features/it/read-only';
 export const metadata={title:'IT tasks'};
 const VIEWS=['open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'];
 // Company accounts (section 33): closing one at another company, or a move's new accounts.
@@ -41,7 +41,9 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  const query=new URLSearchParams({...filters,pageSize:'20',signIns:'1',leave:'1',accounts:'1',seats:'1'});let response=await apiRequest(`it/tasks?${query}`);
  // An older API refuses signIns or leave, so the page asks again without them (no Sign-ins or Leave rows) until the API is updated.
  if(response.status===400){query.delete('signIns');query.delete('leave');query.delete('accounts');query.delete('seats');if(['signin','leave','accounts','seats'].includes(filters.view))query.set('view',IT_TASK_DEFAULTS.view);const older=await apiRequest(`it/tasks?${query}`);if(older.ok){response=older;filters.view=query.get('view')??IT_TASK_DEFAULTS.view;}}
- const header=<PageHeader title="IT tasks" description="Accounts to set up, suspend, restore and remove. This checklist tracks your work; it doesn’t change accounts for you." />;
+ // A read-only reader (the GM) gets neutral wording and the View only note the checklists show.
+ const readOnly=readsItOnly(identity.user.role);
+ const header=<><PageHeader title="IT tasks" description={readOnly?'Accounts IT sets up, suspends, restores and removes. These checklists track IT’s work; they don’t change accounts.':'Accounts to set up, suspend, restore and remove. This checklist tracks your work; it doesn’t change accounts for you.'} />{readOnly&&<ItReadOnlyNote list/>}</>;
  if(response.status===400)return <div className="space-y-6">{header}<Alert tone="warning" title="These filters cannot be used" action={<Button asChild variant="outline" size="sm"><Link href="/it/tasks">Reset filters</Link></Button>}><p>Check the search length and page number.</p></Alert></div>;
  if(!response.ok)throw new Error('Unable to load IT tasks');const data=await readResponse<ItTasks>(response,'IT tasks',itTasksSchema);
  const {stats}=data,filtered=filters.search!==''||filters.view!==IT_TASK_DEFAULTS.view;

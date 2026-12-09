@@ -32,6 +32,7 @@ import { addMonths } from '../src/modules/safety/history-rules';
 import { PDFDocument } from 'pdf-lib';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { ReminderService } from '../src/modules/safety/reminders';
+import { askGroupChange } from '../src/modules/safety/road-ready';
 import { UpdatesService } from '../src/modules/updates/updates.service';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'lead' | 'staff' | 'staff2' | 'dispatch';
@@ -2201,6 +2202,55 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     const summary = mails.find(mail => mail.to === users.manager.email && mail.subject === 'Safety this week')!;
     expect(summary.text).toContain('Expired: 1 document, 1 driver on hold.');
     expect(summary.text).not.toMatch(/Jordan|Wheeler/);
+  });
+
+  it('gives the Safety Director and the GM what has no Safety Manager, and the Monday summary, once each', async () => {
+    const gm = await db.getRepository(User).save({ firstName: 'Reese', lastName: 'Taylor', email: 'reese.taylor@example.test', role: Role.GENERAL_MANAGER, status: UserStatus.ACTIVE, passwordHash: null });
+    const offline = await db.getRepository(User).save({ firstName: 'Morgan', lastName: 'Hale', email: 'morgan.hale@example.test', role: Role.GENERAL_MANAGER, status: UserStatus.ACTIVE, passwordHash: null });
+    await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId") VALUES ($1, '7009')`, [gm.id]);
+    const { id } = await clearedExpiringIn(-2);
+    await db.query(`UPDATE driver_owners SET "endedAt" = now() WHERE "driverId" = $1`, [id]);
+    const reminders = app.get(ReminderService);
+    let monday = usDay('latest');
+    while (new Date(`${monday}T12:00:00Z`).getUTCDay() !== 1) monday = addDays(monday, 1);
+    await reminders.deliver(await reminders.run(at(monday, 17)));
+    // The Safety Director (not on Telegram) by email, as before.
+    for (const subject of ['Documents to renew', 'Safety this week']) expect(mails.filter(mail => mail.to === users.manager.email && mail.subject === subject)).toHaveLength(1);
+    // A GM only by Telegram, never email: the connected one gets both messages there. The other can't be reached, so nothing
+    // is recorded for them: they get the step once they connect.
+    expect(mails.filter(mail => mail.to === gm.email || mail.to === offline.email)).toEqual([]);
+    expect(telegramSent.filter(message => message.chat_id === '7009')).toHaveLength(2);
+    expect(await db.query(`SELECT id FROM safety_reminder_batches WHERE "recipientId" = $1`, [offline.id])).toEqual([]);
+    expect(await db.query(`SELECT id FROM safety_reminders WHERE "recipientId" = $1`, [offline.id])).toEqual([]);
+    await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId") VALUES ($1, '7010')`, [offline.id]);
+    await reminders.deliver(await reminders.run(at(addDays(monday, 1), 17)));
+    expect(telegramSent.filter(message => message.chat_id === '7010')).toHaveLength(1);
+    // The driver's former Safety Manager and the Safety lead get neither.
+    expect(mails.filter(mail => mail.to === users.staff.email || mail.to === users.lead.email)).toEqual([]);
+    // A truck's Telegram group change and Safety's bell go the same way while the driver has no Safety Manager.
+    await db.query(`INSERT INTO driver_road_ready ("driverId") VALUES ($1)`, [id]);
+    await db.query(`INSERT INTO driver_road_ready_steps ("driverId", key, status, "updatedAt") VALUES ($1, 'TELEGRAM_GROUP', 'COMPLETED', now())`, [id]);
+    await db.transaction(em => askGroupChange(em, id, { reason: 'DRIVER_LEFT', unitId: null }));
+    const recipients = async (sql: string) => ((await db.query(sql, [id])) as { recipientId: string }[]).map(row => row.recipientId).sort();
+    const leaders = [users.manager.id, gm.id, offline.id].sort();
+    expect(await recipients(`SELECT "recipientId" FROM notification_deliveries WHERE kind = 'TRUCK_GROUP_CHANGE' AND "referenceId" = $1`)).toEqual(leaders);
+    expect(await recipients(`SELECT "recipientId" FROM portal_notifications WHERE kind = 'DRIVER_LEFT_GROUP' AND "driverId" = $1`)).toEqual(leaders);
+  });
+
+  it('releases a morning message that could not reach its Safety Manager, so the Safety Director is told the next day', async () => {
+    await clearedExpiringIn(20);
+    await quietManager();
+    const reminders = app.get(ReminderService), day = usDay('latest');
+    const ids = await reminders.run(at(day, 17));
+    // Made GM before their email went out: a GM is never emailed, so nothing reaches them and the steps are released.
+    await db.query(`UPDATE users SET role = 'GENERAL_MANAGER' WHERE id = $1`, [users.staff.id]);
+    await reminders.deliver(ids);
+    expect(mails.filter(mail => mail.to === users.staff.email && mail.subject === 'Documents to renew')).toEqual([]);
+    expect(await db.query(`SELECT id FROM safety_reminders WHERE audience = 'STAFF'`)).toEqual([]);
+    // The next morning the driver has no Safety Manager: the Safety Director gets the step.
+    await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [users.manager.id]);
+    await reminders.deliver(await reminders.run(at(addDays(day, 1), 17)));
+    expect(mails.filter(mail => mail.to === users.manager.email && mail.subject === 'Documents to renew')).toHaveLength(1);
   });
 
   it('keeps the migrations from discarding driver documents, applications, driver records or Safety accounts', async () => {

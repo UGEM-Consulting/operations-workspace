@@ -17,7 +17,9 @@ export interface DriverRow { id: string; firstName: string; lastName: string; ph
   // Open Telegram group changes, also for a driver who left (section 59); absent from an older API.
   groupChanges?: number;
   // A driver who left: their last Safety Manager (section 59); absent from an older API.
-  lastOwnerId?: string | null }
+  lastOwnerId?: string | null;
+  // Counted by the sidebar's Drivers count for whoever asked (deciders and Safety leads only; absent for others and from an older API).
+  waiting?: boolean }
 export interface ExistingSummary { addedAt: string; paperDone: number; paperOpen: number; paperTotal: number; paperOnly: number; toCheck: number; reviewed: boolean; linkSentAt: string | null; catchUpSentAt: string | null }
 /** What an existing driver's record still needs, with the one next step (ExistingDriversMissingScreen). Null when nothing is missing. */
 export function existingMissing(summary: ExistingSummary) {

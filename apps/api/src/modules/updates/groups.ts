@@ -31,9 +31,9 @@ export const ALERT_ROUTES: readonly Route[] = [
   { alert: 'IT_LEAVE', label: 'Someone goes on leave or comes back', kinds: ['IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE'], group: 'IT', people: 'Every IT specialist', default: 'GROUP', choices: SEND_TO },
   { alert: 'REVIEW', label: 'Application waiting for review', kinds: ['REVIEW_WAITING'], group: 'DISPATCH_MANAGERS', people: 'Their manager', default: 'PEOPLE', choices: SEND_TO },
   { alert: 'IT_SIGN_IN', label: 'Team lead sign-in to create or turn off', kinds: ['IT_SIGN_IN_WAITING'], group: 'IT', people: null, default: 'GROUP', choices: ['GROUP'] },
-  { alert: 'SAFETY_DAILY', label: 'Safety reminders (daily)', kinds: [], group: 'SAFETY', people: 'The driver’s Safety Manager', default: 'PEOPLE', choices: ['PEOPLE'] },
-  { alert: 'SAFETY_WEEKLY', label: 'Safety weekly summary', kinds: ['SAFETY_WEEKLY'], group: 'SAFETY', people: 'The Safety Director', default: 'BOTH', choices: SEND_TO },
-  { alert: 'TRUCK_GROUP', label: 'A truck’s Telegram group needs a change', kinds: ['TRUCK_GROUP_CHANGE'], group: 'SAFETY', people: 'The driver’s Safety Manager', default: 'PEOPLE', choices: SEND_TO },
+  { alert: 'SAFETY_DAILY', label: 'Safety reminders (daily)', kinds: [], group: 'SAFETY', people: 'The driver’s Safety Manager, else the Safety Director and the GM', default: 'PEOPLE', choices: ['PEOPLE'] },
+  { alert: 'SAFETY_WEEKLY', label: 'Safety weekly summary', kinds: ['SAFETY_WEEKLY'], group: 'SAFETY', people: 'The Safety Director and the GM', default: 'BOTH', choices: SEND_TO },
+  { alert: 'TRUCK_GROUP', label: 'A truck’s Telegram group needs a change', kinds: ['TRUCK_GROUP_CHANGE'], group: 'SAFETY', people: 'The driver’s Safety Manager, else the Safety Director and the GM', default: 'PEOPLE', choices: SEND_TO },
   // Section 48: load board seats, and the onboarding and offboarding group.
   { alert: 'IT_SEAT', label: 'Load board seat to add, move or end', kinds: ['LB_SEAT_WAITING'], group: 'IT', people: 'Every IT specialist', default: 'BOTH', choices: SEND_TO },
   { alert: 'SEAT_ASK', label: 'A team lead asks for a load board seat', kinds: ['LB_SEAT_ASKED'], group: 'DISPATCH_MANAGERS', people: 'Their dispatch manager', default: 'PEOPLE', choices: SEND_TO },
