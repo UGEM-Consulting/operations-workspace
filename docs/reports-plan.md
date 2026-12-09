@@ -1,6 +1,6 @@
 # Reports and metrics: design plan (not built)
 
-Drawn in the Design System as section 62 (screens Reports*Screen, generator gen/pages71.cjs in the shared Design System scratchpad; preview at harness/index.html). Revised on Dec 9, 2026 after review, with the user's six decisions. Design only: nothing is built until the user approves it. Fictional numbers only.
+Approved by the user on Dec 9, 2026. Drawn in the Design System as section 62 (screens Reports*Screen, generator gen/pages71.cjs in the shared Design System scratchpad; preview at harness/index.html). Revised on Dec 9, 2026 after review, with the user's six decisions. Not built yet. Fictional numbers only.
 
 ## Reports and metrics for every department — designed Dec 8, 2026, revised twice on Dec 9 after review, for approval (not built)
 
