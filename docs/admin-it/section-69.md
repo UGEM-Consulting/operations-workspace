@@ -1,21 +1,33 @@
 
-## 69. IT help requests from Telegram — drawn Dec 9, 2026, waiting for approval
+## 69. IT help requests from Telegram — drawn Dec 9, 2026, revised after review Dec 9, waiting for approval
 
-Asked for by the user on Dec 9: add the bot to groups so anyone who needs help can open a ticket. Today the bot reads every message only in claims groups (section 50); here it keeps only messages addressed to it.
+Asked for by the user on Dec 9: add the bot to groups so anyone who needs help can open a ticket. The bot already receives every message in its groups (privacy mode is off for claims, section 50, and that setting covers every group); help requests keep only messages addressed to the bot, and everything else is dropped before anything is saved, as claims intake does.
 
 **1. Asking** (TgHelpAskScreen)
-1. In a group with help turned on, anyone writes /help with what's wrong (or /help alone and the bot asks). The bot replies with a ticket number (H-0012) and buttons for what it's about: Email, RingCentral, Load board, Computer or phone, Sign-in or password, Something else.
-2. A reply to the bot's ticket message (text, screenshot or PDF) is added to the ticket; the bot answers with a 👍. The ticket message's last line shows where it is: Waiting for IT, IT is working on it, Waiting for you, Done.
-3. Only /help, replies to the bot's ticket messages and its buttons are read. Everything else said in the group is never read or kept (works with Telegram's privacy mode on).
+1. In a group with help turned on, /it with what's wrong opens a ticket (H-0012) and the bot asks what it's about (Email, RingCentral, Load board, Computer or phone, Sign-in or password, Something else). The command is the user's decision (/it or /ticket; /help is suggested by Telegram in every chat and reaches every bot). Where other bots are in the group, only /it@ugem_workspace_bot counts.
+2. /it alone: the bot asks "What's wrong? Reply to this message…" with Telegram's reply prompt, so the answer is a reply the bot reads. In a private chat, after a kind is picked, the next message counts as the ticket. Anything that isn't a reply to the bot is never read.
+3. Replies to the bot's ticket message add text, screenshots or PDFs. Every message is checked with the password-or-code and SSN checks used elsewhere; one that looks like either is hidden on the ticket and the bot tells them not to send passwords in Telegram and to change it.
+4. In a claims group with help on, /it always wins: it never becomes a possible claim.
 
-**2. IT's answer in the same chat, and private chats** (TgHelpReplyScreen)
-1. IT's Reply in Telegram is posted by the bot as a reply to the ticket, where it was asked, with Fixed and Still broken buttons. Fixed closes it; a reply within 3 days opens it again.
-2. Anyone can also write /help to the bot privately (a password reset, a lost phone); the ticket stays in that private chat.
+**2. Answers** (TgHelpReplyScreen)
+1. Department groups (Dispatch managers, Safety): IT's answer is posted in the group as a reply to the ticket, signed "IT" (not the IT person's name).
+2. Team groups (the user's decision): team groups get announcements only today, and everyone there sees IT's answers. Suggested: the bot posts only the ticket number and its status in the group, and IT's answers go to the person privately. The bot can only write to someone who started a chat with it, so the group message has Open a private chat with the bot (a start link for the ticket); until they press it the answer waits on the ticket.
+3. Fixed and Still broken, and reopening, only for the person who asked and IT; anyone else gets a short notice. A ticket Waiting for them with no answer for 3 business days closes by itself and the bot says so; a reply within 3 days of closing opens it again.
+4. Private chats (the user's decision): suggested only for people the workspace knows (staff who connected Telegram, or people IT linked); anyone else is told to ask their manager and nothing is kept. At most 5 tickets per person per hour.
 
-**3. IT's list** (HelpRequestsScreen): Help requests (and a Help view in IT tasks, the sidebar count and the Admin and IT home of section 67): Open, Waiting for IT, Waiting for them, Done; due time; tiles for waiting, overdue, waiting for them and done this week. The sender is matched to a staff member who connected Telegram or a dispatcher whose Telegram username is recorded; unmatched senders show as the Telegram user and can be linked once.
+**3. IT's list** (HelpRequestsScreen): Help requests (and a Help view in IT tasks, the sidebar count and section 67's home): Open, Waiting for IT, Waiting for them, Done, due time. Senders are matched by Telegram account number, never by username alone; each ticket says how sure: Staff, connected Telegram; Linked by IT; Username match only (not sure); Not matched.
 
-**4. One ticket** (HelpTicketScreen, HelpTicketPhoneScreen): the conversation through the bot, Reply in Telegram or Internal note (never sent), Mark done, Change what it's about, Make it an IT task, Close as not IT's. A reply that looks like a password or code is stopped with a warning; passwords never go in Telegram.
+**4. One ticket** (HelpTicketScreen, HelpTicketPhoneScreen)
+1. A ticket never leads straight to a password reset, an unlock or a two-step reset: the page says to check who it is by phone (the number on their record) or in person first.
+2. The conversation with screenshots as thumbnails opening the usual photo viewer; Send (stays with IT) and Send and wait for them (asks them; closes by itself after 3 business days), or Internal note (never sent). A reply that looks like a password or code is stopped.
+3. Link to an IT task joins the ticket to an existing setup, removal, account or seat request; new seats or accounts still come from the manager (Tell them to ask their manager answers and closes it). Close as not IT's.
+4. On a phone: Mark done, the message with Send in Telegram or Internal note, and the screenshot.
 
-**5. Turning it on** (HelpGroupsSettingsScreen; administrators): /help on or off per group the bot is in, an answer target (suggested 4 business hours, Monday to Friday 8 AM to 6 PM Eastern) and alerts: a new ticket goes to IT people and IT's group (a new kind, IT_HELP_WAITING, no names); overdue tickets join the morning overdue count.
+**5. Turning it on** (HelpGroupsSettingsScreen; administrators): /it per group, where answers go per kind of group, an answer target (suggested 4 business hours, Monday to Friday 8 AM to 6 PM Eastern), private chats and the per-person limit, and the alert: a new ticket goes to IT people and IT's group (a new kind, IT_HELP_WAITING, no names); overdue tickets join the morning overdue count.
 
-**Decisions for the user:** which groups (suggested: team and department groups on, drivers' claims groups off), the answer target, and whether drivers may use it. With section 68, Claude could later suggest a first answer or a step-by-step fix for a ticket (only if that use is approved).
+**6. Keeping and deploying**
+1. Tickets and their screenshots hold personal details: suggested kept 1 year after they close, then deleted by the keeping-records job (a new rule in Keeping records, listed before it deletes anything).
+2. Deploy note: an older API still running while the new one starts drops /it and button taps, as for claims; deploy at a quiet time.
+3. If drivers are allowed later, the bot answers in the driver's language, as section 66 does for claims.
+
+**Decisions for the user:** the command name; where answers go in team groups; who may open private tickets; which groups (suggested: department and team groups on, drivers' claims groups off) and whether drivers may use it later; the 1-year keeping rule.
