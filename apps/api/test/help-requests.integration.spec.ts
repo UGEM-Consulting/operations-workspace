@@ -263,6 +263,12 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     say({ id: 900, type: 'private' }, '/it my laptop won’t start', from(900, 'fictional_it'));
     await read();
     expect(await ticket()).toMatchObject({ chatKind: 'PRIVATE', matchedBy: 'STAFF', askerUserId: users.it.id, suggestedKind: 'DEVICE', privateChatId: '900' });
+    // Someone who left (account turned off, Telegram still connected) is no longer staff here.
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [users.it.id]);
+    say({ id: 900, type: 'private' }, '/it still me', from(900, 'fictional_it'));
+    await read();
+    expect(lastBot({ id: 900 }).text).toContain('Ask your manager');
+    await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [users.it.id]);
     await db.query(`UPDATE help_settings SET "perHour" = 1`);
     say({ id: 900, type: 'private' }, '/it another one', from(900, 'fictional_it'));
     await read();
@@ -299,6 +305,13 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     await read();
     expect(await ticket()).toMatchObject({ status: 'WAITING_IT' });
     expect(await db.query(`SELECT kind FROM notification_deliveries`)).toEqual([{ kind: 'IT_HELP_WAITING' }]);
+    // A thank-you while IT waits keeps it where it is.
+    await agents.it.post(`/api/it/help/${urgent.id}/reply`).set(headers).send({ version: (await ticket()).version, text: 'Is it fixed now?', mode: 'WAIT' }).expect(200);
+    await db.query(`DELETE FROM notification_deliveries`);
+    say(dispatch, 'thanks @fictional_it, works now');
+    await read();
+    expect(await ticket()).toMatchObject({ status: 'WAITING_THEM' });
+    expect(await db.query(`SELECT count(*)::integer AS n FROM notification_deliveries`)).toEqual([{ n: 0 }]);
     // IT mentioning IT opens nothing; someone else's unclear mention is an ordinary ticket (Claude isn't connected here).
     say(dispatch, '@fictional_it see above', from(900, 'fictional_it'));
     say(dispatch, '@fictional_it about tomorrow', from(79));
@@ -322,11 +335,21 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     expect(settings.settings).toMatchObject({ answerHours: 4, privateOn: true, version: 1 });
     await agents.it.get('/api/settings/help').set(headers).expect(403);
     const group = settings.groups.find((row: { purpose: string }) => row.purpose === 'DISPATCH_MANAGERS');
+    // A ticket already open there keeps taking replies after /it is turned off; only new ones need it on.
+    await db.query(`ALTER SEQUENCE help_tickets_number_seq RESTART WITH 12345`);
+    say(dispatch, '/it scanner offline');
+    await read();
+    const opened = lastBot(dispatch);
     await agents.admin.post(`/api/settings/help/groups/${group.id}`).set(headers).send({ helpOn: false }).expect(200);
     say(dispatch, '/it something');
     await read();
     expect(lastBot(dispatch).text).toContain('aren’t turned on in this group');
-    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 0 }]);
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 1 }]);
+    replyTo(dispatch, opened.message_id!, 'it is the one on the left');
+    await read();
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_messages WHERE author = 'ASKER'`)).toEqual([{ n: 2 }]);
+    // Five-digit numbers show whole, and search finds them.
+    expect((await agents.it.get('/api/it/tasks?view=help&help=1&search=H-12345').set(headers).expect(200)).body.items).toEqual([expect.objectContaining({ team: 'H-12345' })]);
     await agents.admin.patch('/api/settings/help').set(headers).send({ version: 1, answerHours: 6, privateOn: false, perHour: 3, mentionsOn: true, claudeSorts: false }).expect(200);
     await agents.admin.patch('/api/settings/help').set(headers).send({ version: 1, answerHours: 6, privateOn: false, perHour: 3, mentionsOn: true, claudeSorts: false }).expect(409);
   });

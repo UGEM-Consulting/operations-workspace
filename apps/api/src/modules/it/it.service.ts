@@ -71,7 +71,7 @@ const SEAT_ROWS=`SELECT 'SEAT', q.id, d."firstName" || ' ' || d."lastName", NULL
 const HELP_ROWS=`SELECT 'HELP', h.id, coalesce(h."askerName", '@' || h."askerUsername", 'Someone in Telegram'), NULL, NULL,
   CASE WHEN h.status IN ('DONE','CLOSED') THEN 'COMPLETED' WHEN h.status = 'WAITING_THEM' THEN 'IN_PROGRESS' ELSE 'PENDING' END,
   CASE WHEN h.status IN ('DONE','CLOSED') THEN 1 ELSE 0 END, 1, NULL, NULL::timestamptz, h."createdAt", h."updatedAt", h."closedAt", h.kind, h."askerMemberId",
-  'H-' || lpad(h.number::text, 4, '0'), CASE WHEN h.urgent THEN 'URGENT' END, h."chatKind", h.status
+  'H-' || CASE WHEN h.number < 10000 THEN lpad(h.number::text, 4, '0') ELSE h.number::text END, CASE WHEN h.urgent THEN 'URGENT' END, h."chatKind", h.status
  FROM help_tickets h WHERE h.status <> 'ASKING'`;
 const unionRows=(signIns:boolean,leave:boolean,accounts=false,seats=false,help=false)=>[SETUP_AND_REMOVAL_ROWS,...(signIns?[SIGN_IN_ROWS]:[]),...(leave?[LEAVE_ROWS]:[]),...(accounts?[ACCOUNT_ROWS]:[]),...(seats?[SEAT_ROWS]:[]),...(help?[HELP_ROWS]:[])].join(' UNION ALL ');
 // Every unfinished task's due day (it/due.ts, decided Dec 9, 2026): removals and leave by their day, the rest in business days from when IT was asked.

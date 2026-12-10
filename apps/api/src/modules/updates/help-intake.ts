@@ -53,7 +53,8 @@ export function ticketText(ticket: Pick<Ticket, 'number' | 'kind' | 'chatKind' |
 
 /** Who asked, matched by their Telegram account number, never by username alone. */
 async function matchAsker(q: Q, from: NonNullable<TelegramMessage['from']>) {
-  const [staff] = await q.query(`SELECT "userId" FROM staff_telegram_links WHERE "chatId" = $1`, [String(from.id)]);
+  // Only an active account counts: someone who left may still have Telegram connected.
+  const [staff] = await q.query(`SELECT l."userId" FROM staff_telegram_links l JOIN users u ON u.id = l."userId" WHERE l."chatId" = $1 AND u.status = 'ACTIVE'`, [String(from.id)]);
   if (staff) return { askerUserId: staff.userId as string, askerMemberId: null, matchedBy: 'STAFF' };
   const username = from.username?.toLowerCase();
   if (username) {
@@ -153,7 +154,8 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
   let group: Group | null = null;
   if (!isPrivate) {
     [group] = await q.query(`SELECT id, purpose FROM telegram_groups WHERE "chatId" = $1 AND "unlinkedAt" IS NULL AND "lostAt" IS NULL AND "helpOn"`, [chatId]);
-    if (!group) return command ? done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id, text: 'IT help requests aren’t turned on in this group. Ask IT or your manager.' }]) : NONE;
+    // Replies to tickets already open here still count after /it is turned off; only new requests need it on.
+    if (!group && command) return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id, text: 'IT help requests aren’t turned on in this group. Ask IT or your manager.' }]);
   }
   // A reply to one of the bot's help messages in this chat.
   if (toBot && !command) {
@@ -193,7 +195,7 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
   // /it: in a private chat only for someone the workspace knows.
   const set = await settings(q);
   if (isPrivate) {
-    const [known] = await q.query(`SELECT 1 FROM staff_telegram_links WHERE "chatId" = $1`, [String(message.from.id)]);
+    const [known] = await q.query(`SELECT 1 FROM staff_telegram_links l JOIN users u ON u.id = l."userId" WHERE l."chatId" = $1 AND u.status = 'ACTIVE'`, [String(message.from.id)]);
     if (!set.privateOn || !known) return done([{ op: 'send', chatId, text: 'Ask your manager, or ask in your team’s group with /it. Nothing was saved.' }]);
   }
   const [{ recent }] = await q.query(`SELECT count(*)::integer AS recent FROM help_tickets WHERE "askerTelegramId" = $1 AND "createdAt" > now() - interval '1 hour'`, [message.from.id]);
@@ -294,7 +296,7 @@ async function mentionIntake(q: Q, message: TelegramMessage, text: string, teleg
   if (from.username && /^[A-Za-z0-9_]{5,32}$/.test(from.username))
     await q.query(`UPDATE staff_telegram_links SET username = $2 WHERE "chatId" = $1 AND username IS DISTINCT FROM $2`, [String(from.id), from.username]);
   const handles = [...text.matchAll(/@([A-Za-z0-9_]{5,32})/g)].map(found => found[1].toLowerCase());
-  const accounts = (message.entities ?? []).filter(entity => entity.type === 'text_mention' && entity.user?.id).map(entity => String(entity.user!.id));
+  const accounts = [...(message.entities ?? []), ...(message.caption_entities ?? [])].filter(entity => entity.type === 'text_mention' && entity.user?.id).map(entity => String(entity.user!.id));
   if (!handles.length && !accounts.length) return NONE;
   const chatId = String(message.chat.id);
   const [group]: Group[] = await q.query(`SELECT id, purpose FROM telegram_groups WHERE "chatId" = $1 AND "unlinkedAt" IS NULL AND "lostAt" IS NULL AND "helpOn"`, [chatId]);
@@ -310,7 +312,8 @@ async function mentionIntake(q: Q, message: TelegramMessage, text: string, teleg
   if (recent) {
     const reacted = [...(message.message_id ? [{ op: 'react', chatId, messageId: message.message_id } as HelpAction] : []), ...await keep(q, recent, message, 'ASKER', text)];
     // An answer while IT waited for them: back to IT, due again, and IT is told (as a reply would).
-    if (recent.status !== 'WAITING_THEM') return { ...done(reacted), also: true };
+    // A thank-you ("thanks, works now") keeps the ticket where it is.
+    if (recent.status !== 'WAITING_THEM' || mentionRules(text) === 'NOTHING') return { ...done(reacted), also: true };
     await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "waitingSince" = NULL, "dueAt" = $2, version = version + 1 WHERE id = $1`, [recent.id, addBusinessHours(new Date(), set.answerHours)]);
     return { ...done(reacted, await queueHelpAlert(q, 'IT_HELP_WAITING', recent.id, telegramEnabled)), also: true };
   }
@@ -322,8 +325,9 @@ async function mentionIntake(q: Q, message: TelegramMessage, text: string, teleg
   const ticket = await open(q, message, group.purpose === 'TEAM' ? 'TEAM' : 'DEPARTMENT', group.id, text, 'ASKING');
   await q.query(`UPDATE help_tickets SET mentioned = true WHERE id = $1`, [ticket.id]);
   const kept = await keep(q, ticket, message, 'ASKER', text);
-  if (verdict === null && claudeConnected && set.claudeSorts && await reserveHelpSort(q, set.claudeLimit))
-    return { ...done([{ op: 'sort', ticketId: ticket.id, text: secretIn(text) === 'PASSWORD' ? '' : maskText(text.replace(/@[A-Za-z0-9_]+/g, ' ').trim()) }, ...kept]), also: true };
+  // A message with a password is never sent to Claude, so it spends no sorting.
+  if (verdict === null && secretIn(text) !== 'PASSWORD' && claudeConnected && set.claudeSorts && await reserveHelpSort(q, set.claudeLimit))
+    return { ...done([{ op: 'sort', ticketId: ticket.id, text: maskText(text.replace(/@[A-Za-z0-9_]+/g, ' ').trim()) }, ...kept]), also: true };
   const decided = await decideMention(q, ticket.id, verdict ?? 'REQUEST', 'RULES', telegramEnabled);
   return { ...done([...decided.actions, ...kept], decided.alerts), also: true };
 }

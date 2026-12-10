@@ -18,7 +18,12 @@ const STEP = 5 * 60_000;
 export function addBusinessHours(start: Date, hours: number): Date {
   let left = hours * 60 * 60_000, at = start.getTime();
   // Into the first working step, so a request asked at 7:58 counts from 8:00.
-  while (!inBusinessHours(new Date(at))) at += STEP;
+  if (!inBusinessHours(new Date(at))) {
+    while (!inBusinessHours(new Date(at))) at += STEP;
+    // Back to the opening minute itself (8:00, not 8:03): the steps from the asking time rarely land on it.
+    const opened = eastern(new Date(at));
+    if (opened.hour === OPEN_HOUR) at -= opened.minute * 60_000 + (at % 60_000);
+  }
   while (left > 0) { if (inBusinessHours(new Date(at))) left -= STEP; at += STEP; }
   return new Date(at);
 }

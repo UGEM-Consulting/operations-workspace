@@ -100,7 +100,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
           <CardHeader title="Who asked" />
           <CardBody>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-              <dt className="text-muted-foreground">Name</dt><dd>{who}{ticket.askerMemberId && <> · <Link className="underline underline-offset-4" href={`/dispatch/dispatchers/${ticket.askerMemberId}`}>Their page</Link></>}</dd>
+              <dt className="text-muted-foreground">Name</dt><dd>{who}{ticket.askerMemberId && data.canOpenMember && <> · <Link className="underline underline-offset-4" href={`/dispatch/dispatchers/${ticket.askerMemberId}`}>Their page</Link></>}</dd>
               <dt className="text-muted-foreground">Telegram</dt><dd>{ticket.askerUsername ? `@${ticket.askerUsername}` : 'No username'}</dd>
               <dt className="text-muted-foreground">Matched</dt><dd>{MATCH[ticket.matchedBy] ?? 'Not matched'}</dd>
               {ticket.language && <><dt className="text-muted-foreground">Written in</dt><dd>{LANGUAGE[ticket.language] ?? ticket.language}</dd></>}
@@ -115,7 +115,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
           <CardHeader title="Sort and close" />
           <CardBody className="space-y-4">
             <Select id="help-kind" label="What it’s about" width="full" value={ticket.kind ?? ''} placeholder="Not chosen" options={Object.entries(KIND).map(([value, label]) => ({ value, label }))}
-              onChange={event => void act('kind', { kind: event.currentTarget.value }, 'Saved')} disabled={!!pending} />
+              onChange={event => { const kind = event.currentTarget.value; if (kind) void act('kind', { kind }, 'Saved'); }} disabled={!!pending} />
             <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => void act('urgent', { urgent: !ticket.urgent }, ticket.urgent ? 'Marked not urgent' : 'Marked urgent')}>
               {ticket.urgent ? 'Mark not urgent' : 'Mark urgent'}</Button>
             <div className="grid gap-2">

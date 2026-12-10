@@ -9,6 +9,7 @@ import type { AuthRequest } from '../auth/session';
 import { cleanJpeg } from '../documents/images';
 import { inspectPdf } from '../documents/certificate';
 import { trackJob } from '../health/job-runs';
+import { onboardingLimit } from '../onboarding/rate-limit';
 import { NoSsn } from '../safety/pii';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { HelpBot } from '../updates/help-bot';
@@ -74,11 +75,15 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       FROM help_messages m LEFT JOIN users u ON u.id = m."userId" LEFT JOIN help_files f ON f."messageId" = m.id WHERE m."ticketId" = $1 GROUP BY m.id, u.id ORDER BY m."createdAt"`, [id]);
     // Never the Telegram account number or chat ids: names, usernames and how sure the match is only.
     const shown = Object.fromEntries(Object.entries(ticket).filter(([key]) => !['askerTelegramId', 'privateChatId', 'chatId'].includes(key)));
-    return { ticket: { ...shown, number: ticketNumber(ticket.number), numberValue: ticket.number, privateChat: !!ticket.privateChatId }, messages, canWrite: WRITERS.includes(user.role) };
+    return { ticket: { ...shown, number: ticketNumber(ticket.number), numberValue: ticket.number, privateChat: !!ticket.privateChatId }, messages, canWrite: WRITERS.includes(user.role),
+      // Dispatcher pages are for dispatch managers, administrators and the GM, not IT specialists.
+      canOpenMember: user.role === Role.SYSTEM_ADMIN || user.role === Role.GENERAL_MANAGER };
   }
   /** A screenshot or PDF from the conversation, fetched from Telegram each time (nothing is kept beyond its reference). */
   async file(user: User, id: string, fileId: string, res: Response) {
     this.allow(user, READERS);
+    // Each open fetches from Telegram again: 60 per 15 minutes per person, as other file views, so the bot is never rate-limited.
+    await onboardingLimit(this.db, 'help-file:' + user.id, 60, 900);
     const [file] = await this.db.query(`SELECT f."fileId", f."contentType", f."byteSize" FROM help_files f JOIN help_tickets h ON h.id = f."ticketId" WHERE f.id = $1 AND f."ticketId" = $2`, [fileId, id]);
     if (!file) throw new NotFoundException();
     if (!this.telegram.enabled) throw new ServiceUnavailableException('The Telegram bot isn’t set up here.');

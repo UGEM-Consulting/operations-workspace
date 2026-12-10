@@ -462,7 +462,7 @@ export const helpTicketSchema = z.looseObject({
     closedAt: nullableText, closedHow: nullableText, closedByName: nullableText, linkedKind: nullableText, linkedId: nullableText, version: z.number(), createdAt: text, privateChat: z.boolean() }),
   messages: z.array(z.looseObject({ id: text, author: text, text: nullableText, hidden: nullableText, delivery: nullableText, createdAt: text, byName: nullableText,
     files: z.array(z.looseObject({ id: text, contentType: text, fileName: nullableText })) })),
-  canWrite: z.boolean() });
+  canWrite: z.boolean(), canOpenMember: z.boolean().optional().catch(undefined) });
 export type HelpTicket = z.infer<typeof helpTicketSchema>;
 
 /** GET settings/help (section 69): help request settings and each linked group's switch. Administrators. */

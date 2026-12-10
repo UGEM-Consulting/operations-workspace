@@ -48,6 +48,7 @@ const PASSWORD_WORD = /(password|passcode|passwd|parol|пароль|парол|�
 const ERROR_CODE = /(error|err|ошибк|ката)\S*\s+(code|kod|код)|(code|kod|код)\s+(of\s+)?(error|ошибк)/iu;
 const CODE_WORD =/(^|[^\p{L}])(code|kod|pin|код|пин)([^\p{L}]|$)/iu;
 const ERROR_WORD = /^(error|err|errors|ошибк\S*|ката\S*|code|код\S*)$/iu;
+const PASSWORD_IS = /^(is|was|now|new|это|был|теперь|новый|-|—|:)$/iu;
 /**
  * Something that looks like a password, after the password word: a word of 4 or more characters mixing letters with digits or
  * symbols, or 4 or more digits. Never an email or @username, a web address, a name_with_underscores, a hex error (0x80070005),
@@ -60,7 +61,9 @@ function secretLike(rest: string) {
   const words = phrase.split(/\s+/).filter(Boolean).slice(0, 4).map(word => word.replace(/^[("'«“]+|[)"'»”.,;:!?]+$/g, '')).filter(Boolean);
   return words.some((word, index) => {
     if (word.length < 4 || word.includes('@') || /^(https?:|www\.)/i.test(word) || /^0x[0-9a-f]+$/i.test(word) || (index > 0 && ERROR_WORD.test(words[index - 1]))) return false;
-    if (/^\d+$/.test(word)) return true;
+    // Digits alone count only straight after the password word or after "is" ("password 483920", "password is 483920"), never
+    // a number further on ("my password doesn't work for 4521").
+    if (/^\d+$/.test(word)) return index === 0 || (index === 1 && PASSWORD_IS.test(words[0]));
     if (/^[\p{L}_.-]+$/u.test(word)) return false;
     return /\p{L}/u.test(word) && /[\d!#$%^&*+=?~]/.test(word);
   });
@@ -89,7 +92,7 @@ export function secretIn(text: string): 'PASSWORD' | 'CODE' | null {
  */
 const NOTHING_WORDS = new Set(['thanks', 'thank', 'you', 'thx', 'ty', 'tnx', 'ok', 'okay', 'k', 'kk', 'got', 'it', 'great', 'cool', 'nice', 'perfect', 'hi', 'hello', 'hey', 'good', 'morning',
   'спасибо', 'спс', 'благодарю', 'ок', 'окей', 'хорошо', 'понял', 'поняла', 'принял', 'отлично', 'супер', 'привет', 'здравствуйте', 'доброе', 'утро', 'салам', 'рахмат', 'чоң', 'макул', 'жакшы',
-  'ыракмат', 'түшүндүм']);
+  'ыракмат', 'түшүндүм', 'works', 'working', "it's", 'now', 'fixed', 'all', 'done', 'again', 'работает', 'заработало', 'всё', 'все', 'теперь', 'уже', 'иштеди', 'иштейт', 'болду']);
 const BROKEN = ['not working', 'doesn\'t work', 'doesnt work', 'isn\'t working', 'isnt working', 'won\'t', 'wont', 'can\'t', 'cant', 'cannot', 'can not', 'unable', 'broken', 'is down',
   'error', 'crash', 'stuck', 'locked out', 'not loading', 'не работает', 'не работают', 'не открывается', 'не открываются', 'не могу', 'не получается', 'ошибка', 'ошибку', 'сломал',
   'не грузит', 'не заходит', 'не входит', 'зависает', 'завис', 'иштебей', 'иштебейт', 'болбой', 'ачылбай', 'кире албай', 'кирбей'];

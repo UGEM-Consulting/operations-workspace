@@ -30,6 +30,7 @@ export interface TelegramMessage {
  is_topic_message?: boolean; message_thread_id?: number;
  /** Mentions in the text (section 69): a text_mention names someone with no username by their account. */
  entities?: { type: string; offset: number; length: number; user?: { id: number } }[];
+ caption_entities?: { type: string; offset: number; length: number; user?: { id: number } }[];
  /** The service message that opened a topic. */
  forum_topic_created?: { name?: string };
 }

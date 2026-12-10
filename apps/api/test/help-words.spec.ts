@@ -83,3 +83,19 @@ describe('second review cases (section 69)', () => {
     expect(suggestKind('сломалась мышь')).toBe('DEVICE');
   });
 });
+
+describe('third review cases (section 69)', () => {
+  it('counts digits only straight after the password word, and reads thank-yous', () => {
+    expect(secretIn('my password doesn’t work for 4521')).toBeNull();
+    expect(secretIn('password: 483920')).toBe('PASSWORD');
+    expect(secretIn('my new password is 483920')).toBe('PASSWORD');
+    expect(mentionRules('thanks @it_person, works now')).toBe('NOTHING');
+    expect(mentionRules('спасибо, всё заработало')).toBe('NOTHING');
+    expect(mentionRules('@it_person not working again')).toBe('NEEDS_HELP');
+  });
+  it('starts off-hours requests at 8:00 exactly', () => {
+    // Saturday 2026-12-12 10:03 Eastern: the next opening is Monday 8:00, so one hour later is 9:00.
+    expect(addBusinessHours(new Date('2026-12-12T15:03:00Z'), 1).toISOString()).toBe('2026-12-14T14:00:00.000Z');
+    expect(addBusinessHours(new Date('2026-12-12T15:03:00Z'), 0).toISOString()).toBe('2026-12-14T13:00:00.000Z');
+  });
+});
