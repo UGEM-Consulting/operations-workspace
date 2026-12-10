@@ -8,6 +8,11 @@ Drawn Dec 10, 2026 after the user asked for the claims roles to add a video to a
 2. Add a video asks what it shows (the same list as Add, optional) and a name (optional), then one MP4 or MOV, up to 250 MB, chosen or dropped. Once chosen it shows the file's name, size and length (read by the browser), with Change.
 3. Size and type are checked in the browser before anything is sent, and again by the API.
 
+**1b. Rate confirmation in What it shows** (ClaimFileRateConScreen)
+1. What it shows offers Rate confirmation, after the items the claim's kind needs, for every kind of claim, in Add (photos and PDFs) and Add video. The added file's row and its timeline entry say Rate confirmation.
+2. It is an option, not one of the things a claim needs before filing, so What it needs doesn't list it (a decision for the user: say if a cargo claim should need one).
+3. Built as a new item RATE_CONFIRMATION in EVIDENCE_ITEMS (insurance.dto.ts), its words in evidenceNames and EVIDENCE_WORDS, and the Add dialog offering it beside the kind's items. No migration: claim_files.item is text checked by the DTO.
+
 **2. Uploading** (ClaimVideoUploadingScreen, ClaimVideoInCardScreen)
 1. Upload shows progress in MB and time left, with Cancel upload. When the last piece is in, the dialog says it is checking the video and adding it.
 2. Closing the window keeps the upload going as a row at the top of the card (with its progress and Cancel) while you stay on this claim; Add video waits until it ends. Other changes to the claim are allowed meanwhile.
@@ -41,5 +46,5 @@ Drawn Dec 10, 2026 after the user asked for the claims roles to add a video to a
 5. Playing and downloading reuse section 54's signed links and limits.
 6. Staging has its own bucket and works as production once that bucket has its CORS rule. Development has no bucket: pieces go through the BFF to an API route in 4 MB pieces, allowed only with local storage, like today's local video route.
 7. CORS: yes, each bucket needs a rule allowing PUT from its own web address (production and staging separately), exposing Range; playing needs none. The user sets it with gcloud storage buckets update gs://<bucket> --cors-file=cors.json; the workspace never changes bucket settings.
-8. Decisions: 250 MB a video; 10 added per claim (Telegram videos apart); 20 started per person per hour and 3 at once; one video at a time; the claims roles only. Not part of this: making videos smaller or converting other formats, videos elsewhere, uploads that go on after the page is closed.
+8. Decisions: Rate confirmation optional, not required; 250 MB a video; 10 added per claim (Telegram videos apart); 20 started per person per hour and 3 at once; one video at a time; the claims roles only. Not part of this: making videos smaller or converting other formats, videos elsewhere, uploads that go on after the page is closed.
 9. AGENTS.md's upload list adds videos the claims roles add to a claim (MP4 or MOV, up to 250 MB), once approved.

@@ -19,6 +19,7 @@ const STYLE = base.style
   + '.phonefull__body{padding:16px;display:grid;gap:16px;align-content:start}.phonefull__foot{display:grid;gap:8px;padding:12px 16px;border-top:1px solid var(--border)}.phonefull__foot .uo-btn{width:100%;justify-content:center}'
   + '.uo-card{position:relative}.sheetmenu{position:absolute;right:var(--space-4);top:56px;width:250px;z-index:2;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--card);box-shadow:var(--shadow-lg);padding:4px}.sheetmenu div{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:6px;font:500 14px/20px var(--font-sans)}.sheetmenu div small{display:block;font:400 12px/16px var(--font-sans);color:var(--muted-foreground)}.sheetmenu div.on{background:var(--accent)}'
   + '.decide{display:grid;gap:var(--space-3)}.decide ol{margin:0;padding-left:20px;display:grid;gap:var(--space-3);font:400 14px/20px var(--font-sans)}.decide li b{font-weight:600}'
+  + '.whatlist{margin-top:4px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--card);box-shadow:var(--shadow-lg);padding:4px}.whatlist div{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:6px;font:400 14px/20px var(--font-sans)}.whatlist div.on{background:var(--accent);font-weight:500}'
   + 'pre.cors{margin:0;padding:12px;border-radius:var(--radius-md);background:var(--muted);font:400 12px/18px var(--font-mono, monospace);overflow:auto}';
 const G = 'Adding a video to a claim';
 const page = (name, width, height, subtitle, body) => ({ name, group: G, width, height, subtitle, body, style: STYLE, pre: PRE });
@@ -57,7 +58,7 @@ const CARD = CLAIM([
 ]);
 
 // 2. Choosing the video -------------------------------------------------------------------------------------------------------------
-const WHAT = `h(U.Select, { label: 'What it shows', optional: true, width: 'full', placeholder: 'Something else', value: 'PHOTOS_DELIVERY', options: [{ value: 'PHOTOS_DELIVERY', label: 'Photos at delivery' }, { value: 'BOL', label: 'BOL or delivery receipt with the receiver’s notes' }, { value: 'INVOICE', label: 'Invoice or value of the goods' }] })`;
+const WHAT = `h(U.Select, { label: 'What it shows', optional: true, width: 'full', placeholder: 'Something else', value: 'PHOTOS_DELIVERY', options: [{ value: 'PHOTOS_DELIVERY', label: 'Photos at delivery' }, { value: 'BOL', label: 'BOL or delivery receipt with the receiver’s notes' }, { value: 'INVOICE', label: 'Invoice or value of the goods' }, { value: 'RATE_CONFIRMATION', label: 'Rate confirmation' }] })`;
 const NAME = value => `h(U.Input, { label: 'Name', optional: true, width: 'full', value: '${esc(value || '')}', hint: 'For example: Unloading at the dock.' })`;
 const DROP = `h('div', { className: 'drop' }, h(U.Icon, { name: 'upload' }), h('p', null, h('b', null, 'Choose a video'), ' or drop it here'), h('p', { className: 'muted' }, 'MP4 or MOV, up to 250 MB. On a phone, a video from the camera roll or a new one from the camera.'), h(U.Button, { size: 'sm', variant: 'outline' }, 'Choose video'))`;
 const CHOSEN = (name, meta, { bad, change = true } = {}) => `h('div', { className: 'chosen${bad ? ' chosen--bad' : ''}' }, h('div', { className: 'vid${bad ? ' bad' : ''}' }, ${bad ? "h(U.Icon, { name: 'video-off' })" : "h('span', { className: 'vid__len' }, '1:24'), h('span', { className: 'vid__play' }, h(U.Icon, { name: 'play' }))"}),
@@ -70,6 +71,20 @@ const CHOOSE = BG(DLG('Add a video', [WHAT, NAME(''), DROP,
 const READY = BG(DLG('Add a video', [WHAT, NAME('Unloading at the dock'), CHOSEN('IMG_5210.MOV', '184 MB · 1:24 · MOV'),
   `h('p', { className: 'dnote' }, 'Keep this page open until it’s added. On a phone, keep the screen on.')`],
   "h(U.Button, { icon: 'upload' }, 'Upload')"));
+
+// 2b. Rate confirmation in What it shows (for Add and Add video) -----------------------------------------------------------
+const OPTIONS = ['Something else', 'Photos at delivery', 'BOL or delivery receipt with the receiver’s notes', 'The formal claim with its amount', 'Invoice or value of the goods', 'Rate confirmation'];
+const LIST_OPEN = `h('div', { className: 'whatlist', role: 'listbox', 'aria-label': 'What it shows' }, ${OPTIONS.map(o => o === 'Rate confirmation'
+  ? `h('div', { role: 'option', className: 'on', 'aria-selected': 'true' }, '${esc(o)}', h(U.Badge, { tone: 'info' }, 'New'))`
+  : `h('div', { role: 'option' }, '${esc(o)}')`).join(', ')})`;
+const RATECON = `h('div', { className: 'states', style: { padding: 24 } },
+  h('div', null, h('h3', null, 'What it shows: the list, with Rate confirmation'), h(U.Dialog, { title: 'Add photos or files', description: 'C-0022 · Cargo · Northwind Freight', actions: h(U.Button, null, 'Add') }, h('div', { className: 'dstack' },
+    h(U.Field, { label: 'What it shows', optional: true, htmlFor: 'what-open' }, h('div', { className: 'uo-select-wrap' }, h('div', { id: 'what-open', className: 'uo-input uo-select uo-input--md', style: { display: 'flex', alignItems: 'center' } }, 'Rate confirmation'), h(U.Icon, { name: 'chevron-down', className: 'uo-select-wrap__icon' })), ${LIST_OPEN}),
+    h(U.Input, { label: 'Name', optional: true, width: 'full', value: 'Rate con, load 448172' }),
+    h(U.Field, { label: 'Photos or PDFs', hint: 'Up to 10 at a time. Each PDF up to 3 MB.', htmlFor: 'f' }, h('div', { className: 'chosen', style: { gridTemplateColumns: '28px minmax(0,1fr)' } }, h(U.Icon, { name: 'file-text' }), h('div', null, h('b', null, 'RateCon_448172.pdf'), h('span', { className: 'm' }, '2 pages · 180 KB'))))))),
+  h('div', null, h('h3', null, 'Added: the row and the timeline'), h(U.Card, { title: 'Photos and files', actions: ${ADD_BUTTONS}, flush: true }, h('ul', { className: 'flist' }, ${ROW('f', 'Rate con, load 448172', 'Rate confirmation · Added by Dana Brooks · Dec 10, 2026', 'new')}, ${BASE_ROWS.slice(0, 2).join(', ')})),
+    h(U.Card, { title: 'Timeline' }, h(U.Timeline, { items: [${T('File added · Rate confirmation', 'Dana Brooks · Dec 10, 2026, 10:51')}] })),
+    h('p', { className: 'small muted' }, 'Offered for every kind of claim, in Add (photos and PDFs) and Add video. It isn’t one of the things a claim needs before filing, so What it needs doesn’t list it.')))`;
 
 // 3. Uploading, then checking ---------------------------------------------------------------------------------------------------
 const PROG = (value, label, valueLabel) => `h(U.Progress, { label: '${esc(label)}', value: ${value}, max: 100, valueLabel: '${esc(valueLabel)}' })`;
@@ -177,6 +192,7 @@ const RULES = `h('div', { className: 'stack', style: { padding: 24 } },
     h('li', null, h('b', null, 'Count: 10 added here per claim. '), 'Telegram videos don’t count (they have their own 5 per report).'),
     h('li', null, h('b', null, 'Rate: 20 videos started per person per hour, 3 uploading at once. '), 'Opening and downloading keep section 54’s limits.'),
     h('li', null, h('b', null, 'One video at a time. '), 'Add takes up to 10 photos or PDFs together; videos are large, so one each, with its own progress.'),
+    h('li', null, h('b', null, 'Rate confirmation: an option, not required. '), 'Offered in What it shows for every kind of claim, for files and videos. Say if a cargo claim should need one before filing.'),
     h('li', null, h('b', null, 'Who: the claims manager, the GM and administrators, '), 'as for the claim’s other files. Removing an added video works as for photos: it comes off the claim and the file is kept.'))))
   , h(U.Alert, { tone: 'neutral', title: 'Not part of this' }, h('ul', { className: 'bullets' }, h('li', null, 'Making videos smaller or converting other formats (AVI, MKV, WebM).'), h('li', null, 'Videos on From Telegram’s reports or anywhere else in the workspace.'), h('li', null, 'Uploads that go on after the page is closed.'))))`;
 
@@ -194,5 +210,6 @@ module.exports = [
   page('ClaimVideoUploadPhoneScreen', 390, 760, 'On a phone: full-screen progress, keep the screen on', PHONE_UP),
   page('ClaimVideoStoppedPhoneScreen', 390, 760, 'On a phone: stopped when the screen locked, Try again goes on', PHONE_STOPPED),
   page('ClaimVideoAddedPhoneViewerScreen', 390, 700, 'On a phone: an added video fills the screen', PHONE_VIEWER),
+  page('ClaimFileRateConScreen', 1300, 900, 'What it shows gets Rate confirmation, for Add and Add video, on every kind of claim', RATECON),
   page('ClaimVideoUploadRulesScreen', 1100, 1600, 'How it works (upload straight to storage, the check, clean-up, CORS) and the limits to decide', RULES),
 ];
