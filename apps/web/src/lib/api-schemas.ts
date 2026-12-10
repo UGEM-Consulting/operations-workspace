@@ -416,3 +416,14 @@ export const needsYouSchema = z.looseObject({
   tasks: z.array(z.looseObject({ kind: text, id: text, name: nullableText, purpose: nullableText.optional(), status: text, dueDay: nullableText, overdue: z.boolean().nullable(), overdueDays: z.number().nullable() })),
   messages: z.array(z.looseObject({ outbox: text, failed: z.number(), stuck: z.number() })).nullable() });
 export type NeedsYou = z.infer<typeof needsYouSchema>;
+
+/** GET system-health (section 67 part 2): undelivered messages, background jobs and what is set up. Administrators only. */
+export const systemHealthSchema = z.looseObject({
+  messages: z.array(z.looseObject({ outbox: text, id: text, kind: text, to: text, channel: text, status: text, failureCode: nullableText, attempts: z.number(),
+    createdAt: text, claimedAt: nullableText, retriedAt: nullableText, canRetry: z.boolean() })),
+  counts: z.looseObject({ failed: z.number(), stuck: z.number() }),
+  jobs: z.array(z.looseObject({ job: text, lastRunAt: nullableText, lastOkAt: nullableText, lastFailedAt: nullableText, failureCode: nullableText })),
+  setup: z.looseObject({ storage: text, email: z.boolean(), telegram: z.boolean(), claude: z.boolean() }),
+  database: z.looseObject({ version: text, migration: nullableText }),
+  claude: z.looseObject({ on: z.boolean(), asked: z.number(), monthlyLimit: z.number() }).nullable() });
+export type SystemHealth = z.infer<typeof systemHealthSchema>;

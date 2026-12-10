@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { recordRun, trackJob } from '../health/job-runs';
 import { alertTargets, queueGroupAlert } from '../updates/groups';
 import { TelegramGroupsService } from '../updates/groups.service';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, ForbiddenException, Injectable, Logger, OnApplicationBootstrap, UnauthorizedException } from '@nestjs/common';
@@ -68,8 +69,9 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
  onApplicationBootstrap() {
   // Safety's group gets the week's counts only, built when it's sent (section 34); daily reminders naming drivers stay with people.
   this.groups.registerMessage('SAFETY_WEEKLY', async () => weeklySummaryMessage(await this.weeklyCounts(usDay('latest')), '').telegram.trim());
-  const first = setTimeout(() => void this.tick(), FIRST_AFTER_MS); first.unref();
-  const every = setInterval(() => void this.tick(), EVERY_MS); every.unref();
+  const tick = () => void trackJob(this.db, 'SAFETY_REMINDERS', () => this.tick()).catch(() => undefined);
+  const first = setTimeout(tick, FIRST_AFTER_MS); first.unref();
+  const every = setInterval(tick, EVERY_MS); every.unref();
   this.timers = [first, every];
  }
  beforeApplicationShutdown() { for (const timer of this.timers) clearTimeout(timer); this.timers = []; }

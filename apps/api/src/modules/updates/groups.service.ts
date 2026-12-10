@@ -1,4 +1,5 @@
 import { overdueRemovals } from './overdue';
+import { recordRun, trackJob } from '../health/job-runs';
 import { randomInt } from 'node:crypto';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -26,7 +27,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
   constructor(private readonly db: DataSource, private readonly telegram: TelegramClient, private readonly updates: UpdatesService, private readonly config: ConfigService) {}
   onApplicationBootstrap() {
     if (this.timer) clearInterval(this.timer);
-    this.timer = setInterval(() => void this.send(), SEND_EVERY_MS);
+    this.timer = setInterval(() => void trackJob(this.db, 'TELEGRAM_GROUPS', () => this.send()).catch(() => undefined), SEND_EVERY_MS);
     this.timer.unref();
   }
   beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); this.timer = null; }

@@ -1,4 +1,5 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
+import { recordRun, trackJob } from '../health/job-runs';
 import { DataSource } from 'typeorm';
 import { addDays, usDay } from '../safety/screening-rules';
 import { StorageService } from '../storage/storage.service';
@@ -24,8 +25,9 @@ export class RetentionService implements OnApplicationBootstrap, BeforeApplicati
   private timers: NodeJS.Timeout[] = [];
   constructor(private readonly db: DataSource, private readonly storage: StorageService) {}
   onApplicationBootstrap() {
-    const first = setTimeout(() => void this.tick(), FIRST_AFTER_MS); first.unref();
-    const every = setInterval(() => void this.tick(), CHECK_EVERY_MS); every.unref();
+    const tick = () => void trackJob(this.db, 'RETENTION', () => this.tick()).catch(() => undefined);
+    const first = setTimeout(tick, FIRST_AFTER_MS); first.unref();
+    const every = setInterval(tick, CHECK_EVERY_MS); every.unref();
     this.timers = [first, every];
   }
   beforeApplicationShutdown() { for (const timer of this.timers) clearTimeout(timer); this.timers = []; }

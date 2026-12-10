@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { recordRun, trackJob } from '../health/job-runs';
 import { Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { StorageService } from './storage.service';
@@ -31,8 +32,9 @@ export class SignedCopyArchive {
  start() {
   if (!this.storage.enabled) return;
   this.stop();
-  void this.run();
-  this.timer = setInterval(() => void this.run(), EVERY_MS);
+  const run = () => void trackJob(this.db, 'SIGNED_COPIES', () => this.run()).catch(() => undefined);
+  run();
+  this.timer = setInterval(run, EVERY_MS);
   this.timer.unref();
  }
  stop() { if (this.timer) clearInterval(this.timer); this.timer = null; }

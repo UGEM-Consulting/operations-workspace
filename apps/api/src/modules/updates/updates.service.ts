@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { recordRun, trackJob } from '../health/job-runs';
 import { updatedRows } from '../../common/changed-rows';
 import { BadRequestException, BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
@@ -297,6 +298,8 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   }
   if (failure !== this.lastPollFailure) { if (failure) this.logger.warn(`Telegram update check failed: ${failure}`); else this.logger.log('Telegram update checks work again'); }
   this.lastPollFailure = failure;
+  // System health (section 67 part 2): when Telegram was last read, and why it last failed (a safe code).
+  await recordRun(this.db, 'TELEGRAM_READ', failure ? { code: failure } : undefined);
   // Only the claims manager's Check now (wait) hears that group messages couldn't be saved; a connect or link check isn't about them.
   if (failure === 'NOT_SAVED' && wait) throw new ServiceUnavailableException('Some Telegram messages couldn’t be saved. They’ll be tried again in a minute.');
   if (failure === 'NOT_SAVED' || failure === 'FAILED') throw new ServiceUnavailableException('Telegram messages couldn’t be checked just now. Try again in a minute.');
@@ -425,7 +428,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  sweep() {
   if (this.sweeping || (!this.email.enabled && !this.telegram.enabled)) return;
   this.sweeping = true;
-  this.email.runInBackground(() => this.deliver(null).finally(() => { this.sweeping = false; }));
+  this.email.runInBackground(() => trackJob(this.db, 'APPLICANT_UPDATES', () => this.deliver(null)).finally(() => { this.sweeping = false; }));
  }
  /**
   * Claims rows by moving them to SENDING in one statement (FOR UPDATE SKIP LOCKED), so concurrent dispatches, sweeps

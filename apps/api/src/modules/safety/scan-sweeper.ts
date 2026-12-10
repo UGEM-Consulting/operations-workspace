@@ -1,4 +1,5 @@
 import { BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { recordRun, trackJob } from '../health/job-runs';
 import { DataSource } from 'typeorm';
 import { StorageService } from '../storage/storage.service';
 
@@ -77,8 +78,9 @@ export class ScanSweeper implements OnApplicationBootstrap, BeforeApplicationShu
  onApplicationBootstrap() {
   if (!this.storage.enabled) return;
   if (this.timer) clearInterval(this.timer);
-  void this.sweep();
-  this.timer = setInterval(() => void this.sweep(), SWEEP_MS);
+  const sweep = () => void trackJob(this.db, 'SCAN_SWEEPER', () => this.sweep()).catch(() => undefined);
+  sweep();
+  this.timer = setInterval(sweep, SWEEP_MS);
   this.timer.unref();
  }
  beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); this.timer = null; }

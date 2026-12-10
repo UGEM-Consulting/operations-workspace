@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { recordRun, trackJob } from '../health/job-runs';
 import { BadRequestException, BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
@@ -99,7 +100,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   sweep() {
     if (this.sweeping || (!this.email.enabled && !this.telegram.enabled)) return;
     this.sweeping = true;
-    this.email.runInBackground(() => this.deliver(null).finally(() => { this.sweeping = false; }));
+    this.email.runInBackground(() => trackJob(this.db, 'STAFF_ALERTS', () => this.deliver(null)).finally(() => { this.sweeping = false; }));
   }
 
   // Staff Telegram connection (Account security): the same bot and polling as applicant updates.

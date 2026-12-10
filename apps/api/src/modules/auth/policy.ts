@@ -56,6 +56,7 @@ const navigation = [
   { key: 'users', href: '/staff-accounts', label: 'Staff accounts', section: 'Admin', roles: [Role.SYSTEM_ADMIN] },
   // Sign-ins, two-step verification, lockouts and the security history (section 67).
   { key: 'staffsecurity', href: '/staff-security', label: 'Security', section: 'Admin', roles: [Role.SYSTEM_ADMIN] },
+  { key: 'systemhealth', href: '/system-health', label: 'System health', section: 'Admin', roles: [Role.SYSTEM_ADMIN] },
   // Telegram groups and where each alert goes (section 34).
   { key: 'telegram', href: '/telegram', label: 'Telegram', section: 'Admin', roles: [Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER] },
   // How long records are kept, what is due and the log (section 34).

@@ -1,4 +1,6 @@
+import { DataSource } from 'typeorm';
 import { BeforeApplicationShutdown, Injectable, OnApplicationBootstrap } from '@nestjs/common';
+import { recordRun, trackJob } from '../health/job-runs';
 import { DispatchService } from './dispatch.service';
 import { LeaveService } from './leave.service';
 import { BringBackService } from './bring-back';
@@ -13,10 +15,11 @@ const EVERY_MS = 10 * 60_000, FIRST_AFTER_MS = 60_000;
 @Injectable()
 export class LeavingSweeper implements OnApplicationBootstrap, BeforeApplicationShutdown {
  private timers: NodeJS.Timeout[] = [];
- constructor(private readonly dispatch: DispatchService, private readonly leaves: LeaveService, private readonly bringBack: BringBackService) {}
+ constructor(private readonly db: DataSource, private readonly dispatch: DispatchService, private readonly leaves: LeaveService, private readonly bringBack: BringBackService) {}
  onApplicationBootstrap() {
-  const first = setTimeout(() => void this.run(), FIRST_AFTER_MS); first.unref();
-  const every = setInterval(() => void this.run(), EVERY_MS); every.unref();
+  const run = () => void trackJob(this.db, 'LEAVING', () => this.run()).catch(() => undefined);
+  const first = setTimeout(run, FIRST_AFTER_MS); first.unref();
+  const every = setInterval(run, EVERY_MS); every.unref();
   this.timers = [first, every];
  }
  beforeApplicationShutdown() { for (const timer of this.timers) clearTimeout(timer); this.timers = []; }

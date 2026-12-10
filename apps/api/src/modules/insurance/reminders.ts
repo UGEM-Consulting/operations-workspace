@@ -1,4 +1,5 @@
 import { BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { recordRun, trackJob } from '../health/job-runs';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { usDay } from '../safety/screening-rules';
@@ -26,7 +27,7 @@ export class InsuranceRemindersService implements OnApplicationBootstrap, Before
  constructor(private readonly db: DataSource, private readonly notifications: NotificationsService, private readonly telegram: TelegramClient, private readonly config: ConfigService) {}
  onApplicationBootstrap() {
   if (this.config.get('NODE_ENV') === 'test') return;
-  const tick = () => void this.run().catch(error => this.logger.warn(`Insurance reminders failed: ${(error as { code?: string })?.code ?? 'FAILED'}`));
+  const tick = () => void trackJob(this.db, 'INSURANCE_REMINDERS', () => this.run()).catch(error => this.logger.warn(`Insurance reminders failed: ${(error as { code?: string })?.code ?? 'FAILED'}`));
   this.timer = setInterval(tick, CHECK_MS);
   this.timer.unref();
   setTimeout(tick, 60_000).unref();

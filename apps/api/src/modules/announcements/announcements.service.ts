@@ -1,4 +1,5 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
+import { recordRun, trackJob } from '../health/job-runs';
 import { DataSource, EntityManager } from 'typeorm';
 import { ledTeams } from '../dispatch/create-member';
 import { onboardingLimit } from '../onboarding/rate-limit';
@@ -44,7 +45,7 @@ export class AnnouncementsService implements OnApplicationBootstrap, BeforeAppli
   constructor(private readonly db: DataSource, private readonly telegram: TelegramClient) {}
   onApplicationBootstrap() {
     if (this.timer) clearInterval(this.timer);
-    this.timer = setInterval(() => void this.sweep(), SWEEP_EVERY_MS);
+    this.timer = setInterval(() => void trackJob(this.db, 'ANNOUNCEMENTS', () => this.sweep()).catch(() => undefined), SWEEP_EVERY_MS);
     this.timer.unref();
   }
   async beforeApplicationShutdown() {
