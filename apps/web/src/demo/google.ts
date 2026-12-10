@@ -1,9 +1,9 @@
 // Section 71 part 2 in the live demo: what a fictional Google Workspace (northwind.example.test) says. Worked out from each
-// demo checklist's own tasks, so a step's line agrees with its status; one removal shows a step that doesn't match Google.
+// demo checklist's own tasks, so a step's line agrees with its status; one open setup shows a step that doesn't match Google.
 import type { GoogleCheck, GoogleCompare, GoogleLine, GoogleSettings } from '../features/google/types.ts';
-import { itDetail, leaveDetail, removalDetail, REMOVALS } from './it.ts';
+import { itDetail, leaveDetail, removalDetail } from './it.ts';
 import { accountsRegister } from './admin.ts';
-import { at } from './world.ts';
+import { at, uid } from './world.ts';
 
 const DOMAIN = 'northwind.example.test';
 const line = (status: string | undefined, state: GoogleLine['state'], expected: GoogleLine['expected']): GoogleLine | undefined =>
@@ -20,14 +20,14 @@ export function googleCheck(kind: string, id: string): GoogleCheck | null {
   const workspace = status('GOOGLE_WORKSPACE'), group = status('DISPATCH_GROUP');
   if (kind === 'setup') {
     const state = workspace === 'COMPLETED' ? 'ACTIVE' as const : 'NOT_FOUND' as const;
-    return { ...base, email, otherDomain: false, member: state === 'ACTIVE' ? group === 'COMPLETED' : null,
+    // This open setup's Dispatch group step was marked Completed, but Google doesn't have them in the group yet.
+    const notAdded = id === uid(14, 6);
+    return { ...base, email, otherDomain: false, member: state === 'ACTIVE' ? group === 'COMPLETED' && !notAdded : null,
       user: state === 'ACTIVE' ? { primaryEmail: email, orgUnitPath: '/Dispatch', lastLoginDay: null, state } : null,
-      lines: { GOOGLE_WORKSPACE: line(workspace, state, 'ACTIVE'), ...(state === 'ACTIVE' ? { DISPATCH_GROUP: line(group, group === 'COMPLETED' ? 'MEMBER' : 'NOT_MEMBER', 'MEMBER') } : {}) } };
+      lines: { GOOGLE_WORKSPACE: line(workspace, state, 'ACTIVE'), ...(state === 'ACTIVE' ? { DISPATCH_GROUP: line(group, group === 'COMPLETED' && !notAdded ? 'MEMBER' : 'NOT_MEMBER', 'MEMBER') } : {}) } };
   }
   if (kind === 'removal') {
-    // The first removal's Google step was marked Completed by hand, but the account is still active in Google.
-    const stillActive = id === REMOVALS[1].id;
-    const state = workspace === 'COMPLETED' && !stillActive ? 'SUSPENDED' as const : 'ACTIVE' as const;
+    const state = workspace === 'COMPLETED' ? 'SUSPENDED' as const : 'ACTIVE' as const;
     return { ...base, email, otherDomain: false, member: group === 'COMPLETED' ? false : true,
       user: { primaryEmail: email, orgUnitPath: state === 'ACTIVE' ? '/Dispatch' : '/Leavers', lastLoginDay: at(-3).slice(0, 10), state },
       lines: { GOOGLE_WORKSPACE: line(workspace, state, 'SUSPENDED'), DISPATCH_GROUP: line(group, group === 'COMPLETED' ? 'NOT_MEMBER' : 'MEMBER', 'NOT_MEMBER') } };
@@ -51,6 +51,7 @@ export function googleCompare(): GoogleCompare {
   }
   rows.push({ kind: 'NOT_IN_GOOGLE', email: `jamie.foxx@${DOMAIN}`, here: { name: 'Jamie Fox', status: 'ACTIVE' }, google: { state: 'NOT_FOUND', orgUnitPath: null, lastLoginDay: null, member: null }, known: null },
     { kind: 'HELD_SUSPENDED', email: `casey.ward@${DOMAIN}`, here: { name: 'Casey Ward', status: 'ACTIVE' }, google: { state: 'SUSPENDED', orgUnitPath: '/Dispatch', lastLoginDay: at(-2).slice(0, 10), member: true }, known: null },
+    { kind: 'GROUP_MISSING', email: `dana.reed@${DOMAIN}`, here: { name: 'Dana Reed', status: 'ACTIVE' }, google: { state: 'ACTIVE', orgUnitPath: '/Dispatch', lastLoginDay: at(-1).slice(0, 10), member: false }, known: null },
     { kind: 'NOBODY_HERE', email: `old.temp@${DOMAIN}`, here: null, google: { state: 'SUSPENDED', orgUnitPath: '/', lastLoginDay: '2025-03-04', member: false }, known: null },
     { kind: 'GROUP_EXTRA', email: `printer@${DOMAIN}`, here: null, google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: null, member: true },
       known: { note: 'The office printer sends scans to the group.', by: 'Morgan Ellis', at: at(-20) } });

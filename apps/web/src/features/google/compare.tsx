@@ -24,7 +24,7 @@ import { failureWords, type CompareKind, type CompareRow, type GoogleCompare } f
  * record changes.
  */
 const KIND: Record<string, [string, StatusTone]> = {
-  LEFT_ACTIVE: ['Left, still active', 'danger'], STAFF_SUSPENDED: ['Staff, suspended or archived in Google', 'warning'], HELD_SUSPENDED: ['Working here, suspended or archived in Google', 'warning'], NOT_IN_GOOGLE: ['Not in Google', 'warning'],
+  LEFT_ACTIVE: ['Left, still active', 'danger'], STAFF_SUSPENDED: ['Staff sign-in, suspended', 'warning'], HELD_SUSPENDED: ['Suspended, still working', 'warning'], NOT_IN_GOOGLE: ['Not in Google', 'warning'],
   NOBODY_HERE: ['Nobody here', 'warning'], GROUP_MISSING: ['Not in Dispatch group', 'info'], GROUP_EXTRA: ['In group, shouldn’t be', 'info'],
   MATCHING: ['Matches', 'success'], OTHER_DOMAIN: ['Another company', 'neutral'],
 };
@@ -41,6 +41,8 @@ const googleSays = (row: CompareRow): ReactNode => {
   // The day as a picked day (midday UTC), so the server and the browser show the same date.
   return <>{parts.join(' · ')}{row.google.lastLoginDay && <> · signed in <LocalTime iso={`${row.google.lastLoginDay}T12:00:00.000Z`} format="date"/></>}</>;
 };
+/** An email that may wrap only after its dots and the @ (a hidden break opportunity), never in the middle of a word. */
+const wrapEmail = (email: string) => email.split(/(?<=[.@])/).map((part, index) => <span key={index} className="whitespace-nowrap">{part}<wbr/></span>);
 const hereWords = (row: CompareRow) => row.here ? `${row.here.name} · ${STATUS[row.here.status] ?? 'Recorded'}` : 'No record here';
 
 export function GoogleComparePage({ data }: { data: GoogleCompare }) {
@@ -84,7 +86,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
   const table = (rows: CompareRow[], caption: string) => <Table caption={caption} rows={rows.filter(match)} rowKey={row => `${row.kind}:${row.email}`} className="border-t border-border"
     empty={<p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>} columns={[
       { key: 'what', label: 'What', cell: row => <Badge label={KIND[row.kind]?.[0] ?? 'Difference'} tone={KIND[row.kind]?.[1] ?? 'neutral'}/> },
-      { key: 'email', label: 'Email', primary: true, cell: row => <span className="break-all">{row.email}</span> },
+      { key: 'email', label: 'Email', primary: true, cell: row => <span className="[overflow-wrap:anywhere]">{wrapEmail(row.email)}</span> },
       { key: 'here', label: 'Here', cell: row => <span className="flex flex-col">{hereWords(row)}{row.known && <span className="text-xs text-muted-foreground">Known: {row.known.note}{row.known.by ? ` · ${row.known.by}` : ''}, <LocalTime iso={row.known.at} format="date"/></span>}</span> },
       { key: 'google', label: 'Google says', cell: row => googleSays(row) },
       { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: row => action(row) },
@@ -94,7 +96,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     ['Left, still active in Google', count('LEFT_ACTIVE'), 'Their removal may need another look', 'danger'],
     ['Recorded, not in Google', count('NOT_IN_GOOGLE'), 'A typo, or deleted in Google', 'warning'],
     ['In Google, nobody here', count('NOBODY_HERE'), 'Or a company mailbox to record', 'warning'],
-    ['Suspended or archived in Google, still here', count('STAFF_SUSPENDED', 'HELD_SUSPENDED'), 'Staff sign-ins and people working here', 'warning'],
+    ['Suspended in Google, still here', count('STAFF_SUSPENDED', 'HELD_SUSPENDED'), 'Staff sign-ins and people working here', 'warning'],
     ...(data.hasGroup ? [['Dispatch group differs', count('GROUP_MISSING', 'GROUP_EXTRA'), 'Missing, or shouldn’t be there', 'info'] as [string, number, string, StatusTone]] : []),
   ];
   return <div className="space-y-6">
