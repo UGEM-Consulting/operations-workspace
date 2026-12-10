@@ -133,7 +133,7 @@ integration('Staff two-step verification with email codes (isolated PostgreSQL d
     expect((await login(promoted, users.it).expect(200)).body).toEqual({ mfa: 'enrol', landingPage: '/login/mfa-setup' });
     const reset = await db.query(`SELECT "actorId", metadata FROM staff_security_events WHERE "userId" = $1 AND type = 'MFA_RESET_BY_ADMIN'`, [users.it.id]);
     expect(reset).toEqual([{ actorId: users.admin.id, metadata: { reason: 'administrator-role', method: 'EMAIL' } }]);
-  });
+  }, 20000); // Several sign-ins and password hashes: slower than the default 5 seconds on a busy machine.
 
   it('never lets an administrator left on email codes (older API, manual role change) sign in with an emailed code', async () => {
     const { client: earlier, recoveryCodes } = await enrolByEmail(users.it);

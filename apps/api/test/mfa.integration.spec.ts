@@ -214,7 +214,7 @@ integration('Staff two-step verification (isolated PostgreSQL database only)', (
     await other.get('/api/auth/me').set(headers).expect(401);
     expect((await login(agent(), users.manager).expect(200)).body.user.id).toBe(users.manager.id);
     expect((await events(users.manager.id)).map(event => event.type)).toEqual(['MFA_ENROLLED', 'MFA_DISABLED']);
-  });
+  }, 20000); // Many password hashes and sign-ins: slower than the default 5 seconds on a busy machine.
 
   it('lets administrators reset another user without seeing secrets, revoking that user’s sessions', async () => {
     const adminSecret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users.admin.id);

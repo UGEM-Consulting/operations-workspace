@@ -36,6 +36,8 @@ const STAFF_ALERTS = {
   // IT people (the user's decision 2026-12-09): names no one, like the other IT alerts.
   IT_SIGN_IN_WAITING: 'A team lead sign-in is waiting to be created or turned off in UGEM Workspace.',
   IT_ACCOUNT_WAITING: 'A company account is waiting to be closed, or a move’s new accounts to be set up, in UGEM Workspace.',
+  // Section 67 (decided Dec 9, 2026): to every other active administrator, each time the emergency account signs in.
+  EMERGENCY_SIGN_IN: 'The emergency administrator account just signed in to UGEM Workspace. If you didn’t expect that, check Security now.',
   // Counted when sent (overdueMessage); these are never sent as they are.
   IT_REMOVAL_OVERDUE: 'Removals are past their day in UGEM Workspace.',
   IT_OVERDUE_TO_GM: 'Removals are a full day overdue in UGEM Workspace.',

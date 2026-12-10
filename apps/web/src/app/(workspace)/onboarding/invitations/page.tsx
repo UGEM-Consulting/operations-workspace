@@ -24,8 +24,8 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  // Supports can assist dispatchers who are onboarding or active (never left), so only those two statuses are fetched.
  const [response,onboarding,active,mcResponse,teamResponse,titleResponse]=await Promise.all([apiRequest(`onboarding/invitations${filters.created?`?created=${filters.created}`:''}`),apiRequest('dispatch/members?status=ONBOARDING'),apiRequest('dispatch/members?status=ACTIVE'),
   apiRequest('lists/mcs?status=ACTIVE'),apiRequest('dispatch/teams?status=ACTIVE'),apiRequest('lists/job-titles?status=ACTIVE')]);
- const staff=admin?await apiRequest('users').then(result=>result.ok?result.json() as Promise<{id:string;firstName:string;lastName:string;role:string;status:string}[]>:null).catch(()=>null):null;
- const managers=Array.isArray(staff)?staff.filter(user=>user.status==='ACTIVE'&&['DISPATCHER_MANAGER','SYSTEM_ADMIN','GENERAL_MANAGER'].includes(user.role)&&user.id!==identity.user.id)
+ const staff=admin?await apiRequest('users').then(result=>result.ok?result.json() as Promise<{id:string;firstName:string;lastName:string;role:string;status:string;emergency?:boolean}[]>:null).catch(()=>null):null;
+ const managers=Array.isArray(staff)?staff.filter(user=>user.status==='ACTIVE'&&['DISPATCHER_MANAGER','SYSTEM_ADMIN','GENERAL_MANAGER'].includes(user.role)&&user.id!==identity.user.id&&!user.emergency)
   .map(user=>({id:user.id,name:`${user.firstName} ${user.lastName}`.trim()})).sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'})):null;
  if(!response.ok)throw new Error('Unable to load invitations');
  const [mcs,teams,titles,onboardingList,activeList]=await Promise.all([optional<{items:Choice[]}>(mcResponse,'MCs',choiceListSchema),optional<TeamList>(teamResponse,'teams',teamListSchema),

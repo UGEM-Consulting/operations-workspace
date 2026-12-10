@@ -1,4 +1,5 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
+import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
 import { DataSource, EntityManager } from 'typeorm';
 import { ledTeams } from '../dispatch/create-member';
 import { onboardingLimit } from '../onboarding/rate-limit';
@@ -44,7 +45,7 @@ export class AnnouncementsService implements OnApplicationBootstrap, BeforeAppli
   constructor(private readonly db: DataSource, private readonly telegram: TelegramClient) {}
   onApplicationBootstrap() {
     if (this.timer) clearInterval(this.timer);
-    this.timer = setInterval(() => void this.sweep(), SWEEP_EVERY_MS);
+    this.timer = setInterval(() => void trackJob(this.db, 'ANNOUNCEMENTS', () => this.sweep()).catch(() => undefined), SWEEP_EVERY_MS);
     this.timer.unref();
   }
   async beforeApplicationShutdown() {
@@ -53,7 +54,7 @@ export class AnnouncementsService implements OnApplicationBootstrap, BeforeAppli
     await Promise.allSettled([...this.running]);
   }
   private track(work: () => Promise<void>) {
-    const run: Promise<void> = work().catch(() => this.logger.warn('Team announcements: the run failed')).finally(() => this.running.delete(run));
+    const run: Promise<void> = work().catch(error => { noteJobFailure(error); this.logger.warn('Team announcements: the run failed'); }).finally(() => this.running.delete(run));
     this.running.add(run);
     return run;
   }
@@ -157,7 +158,7 @@ export class AnnouncementsService implements OnApplicationBootstrap, BeforeAppli
 
   /** The timer: waiting sends, deletes to try again, and claims nobody finished. One run at a time on each instance. */
   async sweep() {
-    if (this.sweeping || !this.telegram.enabled) return;
+    if (this.sweeping || !this.telegram.enabled) { skipJobRun(); return; }
     this.sweeping = true;
     try {
       await this.track(async () => {

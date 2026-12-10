@@ -69,7 +69,9 @@ export class StaffTelegramLinkToken {
 export const NOTIFICATION_KINDS = ['SETUP_COMPLETE', 'REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_DUE', 'IT_REMOVAL_NOW', 'IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE', 'TRUCK_GROUP_CHANGE', 'LB_SEAT_WAITING', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING',
   // IT people and overdue removals (the user's decision 2026-12-09): a team lead sign-in by person when IT's group isn't linked, a
   // company account request, the daily count of removals past their day, and its daily count to the GM.
-  'IT_SIGN_IN_WAITING', 'IT_ACCOUNT_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_OVERDUE_TO_GM'] as const;
+  'IT_SIGN_IN_WAITING', 'IT_ACCOUNT_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_OVERDUE_TO_GM',
+  // Section 67: the emergency administrator signed in (to every other active administrator).
+  'EMERGENCY_SIGN_IN'] as const;
 export type NotificationKind = typeof NOTIFICATION_KINDS[number];
 /**
  * Outbox for notifications other than applicant decisions: written in the transaction that causes them, sent after it

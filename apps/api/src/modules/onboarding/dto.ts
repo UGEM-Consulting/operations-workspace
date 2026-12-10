@@ -84,6 +84,8 @@ export class ReviewDto {
  // Already here (section 37): approving someone whose phone matches a person here now needs differentPerson; one who left
  // and is coming back names that record, which the new one links to. The web sends these only when the detail listed matches.
  @optional() @IsBoolean() differentPerson?: boolean;
+ // Section 67 part 2: a new dispatcher's first day (US Eastern, YYYY-MM-DD), so IT setup is due the day before.
+ @optional() @Matches(/^\d{4}-\d{2}-\d{2}$/) firstDay?: string;
  @optional() @IsUUID() returningMemberId?: string;
 }
 export class ApplicationQueryDto {

@@ -6,8 +6,8 @@ import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
-import { accountRequest, itDetail, itQueue, itTasks, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
-import { loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, telegramGroups, users } from './admin.ts';
+import { accountRequest, itDetail, itQueue, itTasks, needsYou, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
+import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
 import { charges, claim, claimGroups, claims, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
@@ -79,6 +79,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['safety/consents', SAFETY, ({ role }) => consents(role)],
   // IT (phase 3): IT specialists and administrators work these; the GM reads them.
   ['it/onboarding', IT, ({ query }) => itQueue(query.get('status') ?? '')],
+  ['it/tasks/needs-you', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => needsYou(role)],
   ['it/tasks', IT, ({ query }) => itTasks(query)],
   ['it/onboarding/:id', IT, ({ params }) => itDetail(params[0])],
   ['it/onboarding/:id/photo', IT, ({ params }) => portrait(setupPerson(params[0]) ?? params[0])],
@@ -112,6 +113,11 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['claude-settings', ['SYSTEM_ADMIN'], () => claudeSettings()],
   ['claude-settings/results', ['SYSTEM_ADMIN'], ({ query }) => claudeResults(query.get('period'))],
   ['settings/security', ['SYSTEM_ADMIN'], () => securitySettings()],
+  ['security', ['SYSTEM_ADMIN'], () => staffSecurity()],
+  ['system-health', ['SYSTEM_ADMIN'], () => systemHealth()],
+  ['accounts-register', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], () => accountsRegister()],
+  ['settings/it-targets', ['SYSTEM_ADMIN', 'IT_SPECIALIST', 'GENERAL_MANAGER'], () => itTargets()],
+  ['settings/it-cover', ['SYSTEM_ADMIN'], () => itCover()],
   ['retention', ['SYSTEM_ADMIN'], () => retention()],
   ['retention/due', ['SYSTEM_ADMIN'], () => retentionDue()],
   ['retention/runs', ['SYSTEM_ADMIN'], () => retentionRuns()],

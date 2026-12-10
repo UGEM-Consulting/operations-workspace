@@ -1,4 +1,5 @@
 import { overdueRemovals } from './overdue';
+import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
 import { randomInt } from 'node:crypto';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -6,7 +7,7 @@ import { DataSource } from 'typeorm';
 import { webOrigins } from '../../config/environment';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import type { User } from '../users/user.entity';
-import { ALERT_ROUTES, codeHash, groupButton, groupLine, ONBOARDING_KINDS, PURPOSE_NAMES, seatRequestOpen, type GroupAlertKind, type GroupPurpose, type SendTo } from './groups';
+import { ALERT_ROUTES, codeHash, groupButton, groupLine, itRequestOpen, ONBOARDING_KINDS, PURPOSE_NAMES, seatRequestOpen, type GroupAlertKind, type GroupPurpose, type SendTo } from './groups';
 import { onboardingMessage, type GroupMessage } from './onboarding-group';
 import { TELEGRAM_FINAL, TelegramClient, TelegramError } from './telegram.client';
 import { DELIVERY_RETRY, UpdatesService } from './updates.service';
@@ -26,7 +27,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
   constructor(private readonly db: DataSource, private readonly telegram: TelegramClient, private readonly updates: UpdatesService, private readonly config: ConfigService) {}
   onApplicationBootstrap() {
     if (this.timer) clearInterval(this.timer);
-    this.timer = setInterval(() => void this.send(), SEND_EVERY_MS);
+    this.timer = setInterval(() => void trackJob(this.db, 'TELEGRAM_GROUPS', () => this.send()).catch(() => undefined), SEND_EVERY_MS);
     this.timer.unref();
   }
   beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); this.timer = null; }
@@ -94,7 +95,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
    * group. Same rules as the other outboxes: claimed atomically, at most five attempts, no text stored.
    */
   async send() {
-    if (this.sending || !this.telegram.enabled) return;
+    if (this.sending || !this.telegram.enabled) { skipJobRun(); return; }
     this.sending = true;
     try {
       const [rows]: [Claimed[], number] = await this.db.query(`WITH due AS (SELECT id FROM telegram_group_deliveries
@@ -108,7 +109,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
         const queued = claimed.filter(row => row.groupId === groupId);
         // Seat alerts whose request is no longer open (decided, cancelled or done since) are skipped, not counted.
         const closed: typeof queued = [];
-        for (const row of queued) if ((row.kind === 'LB_SEAT_WAITING' || row.kind === 'LB_SEAT_ASKED') && !await seatRequestOpen(this.db, row.kind, row.referenceId)) closed.push(row);
+        for (const row of queued) if ((row.kind === 'LB_SEAT_WAITING' || row.kind === 'LB_SEAT_ASKED') ? !await seatRequestOpen(this.db, row.kind, row.referenceId) : !await itRequestOpen(this.db, row.kind, row.referenceId)) closed.push(row);
         for (const row of closed) await this.db.query(`UPDATE telegram_group_deliveries SET status = 'SKIPPED', "failureCode" = 'NO_LONGER_DUE' WHERE id = $1 AND status = 'SENDING' AND attempts = $2`, [row.id, row.attempts]);
         const mine = queued.filter(row => !closed.includes(row));
         if (!mine.length) continue;
@@ -125,7 +126,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
         for (const row of mine) await this.db.query(`UPDATE telegram_group_deliveries SET status = $2::varchar, "failureCode" = $3, "sentAt" = CASE WHEN $2::varchar = 'SENT' THEN now() ELSE NULL END WHERE id = $1 AND status = 'SENDING' AND attempts = $4`,
           [row.id, result === true ? 'SENT' : final || row.attempts >= DELIVERY_RETRY.maxAttempts ? 'FAILED' : 'PENDING', result === true ? null : result.slice(0, 32), row.attempts]);
       }
-    } catch { this.logger.warn('Telegram group alerts: the run failed'); }
+    } catch (error) { noteJobFailure(error); this.logger.warn('Telegram group alerts: the run failed'); }
     finally { this.sending = false; }
   }
   /**
@@ -135,19 +136,23 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
    */
   private async message(rows: Claimed[]): Promise<GroupMessage | null> {
     if (rows.every(row => (ONBOARDING_KINDS as readonly string[]).includes(row.kind))) return onboardingMessage(this.db, rows, this.origin());
+    // The button follows the first kind whose line is kept (a dropped overdue line never chooses it).
     const kinds = [...new Set(rows.map(row => row.kind))], lines: string[] = [];
+    let first: GroupAlertKind | null = null;
     for (const kind of kinds) {
       const count = rows.filter(row => row.kind === kind).length;
       if (kind === 'IT_REMOVAL_OVERDUE') {
         // The count when it is sent (the user's decision 2026-12-09); nothing left overdue leaves the line out.
         const overdue = await overdueRemovals(this.db, 0);
+        if (overdue.count) first ??= kind;
         if (overdue.count) lines.push(`${overdue.count === 1 ? '1 removal is' : `${overdue.count} removals are`} past their day.`);
         continue;
       }
+      first ??= kind;
       lines.push(kind === 'SAFETY_WEEKLY' && this.messages.has(kind) ? await this.messages.get(kind)!() : groupLine(kind, count));
     }
     if (!lines.length) return null;
-    const button = groupButton(rows[0].kind);
+    const button = groupButton(first ?? rows[0].kind);
     return { text: `UGEM Workspace\n\n${lines.join('\n')}`, html: false, keyboard: [[{ text: button.text, url: `${this.origin()}${button.path}` }]] };
   }
   /** Sends to a group; a bot that was removed marks the group as lost, so nothing more waits for it. */

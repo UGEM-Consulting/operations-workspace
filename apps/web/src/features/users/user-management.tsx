@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Alert, Notice } from '@/components/ui/alert';
-import { Input, Select } from '@/components/ui/field';
+import { Input, Select, Checkbox } from '@/components/ui/field';
+import { LocalTime } from '@/components/ui/local-time';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { Table } from '@/components/ui/table';
 import { EmptyState } from '@/components/ui/feedback';
@@ -16,7 +17,7 @@ import { useToast } from '@/components/ui/toast';
 import { Badge, roleLabel, StatusBadge } from '@/components/ui/status-badge';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { readApi } from '@/features/onboarding/types';
-import { USER_DEFAULTS } from '@/lib/navigation';
+import { USER_DEFAULTS, queueHref } from '@/lib/navigation';
 import type { StaffUser } from '@/lib/auth';
 import { PageHeader } from '@/components/workspace-ui';
 import { PasswordReadyDialog, type ReadyPassword } from './password-ready-dialog';
@@ -27,7 +28,8 @@ const roles = ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER', 'IT_SPEC
 const RESPONSIBLE = ['DISPATCHER_MANAGER', 'SYSTEM_ADMIN', 'GENERAL_MANAGER'];
 interface OpenRecords { invitations: number; applications: number; changes: number; itSetup: number; removals?: number; leave?: number; total: number }
 // viewAccess: the departments they may also read (section 39); an older API sends none.
-type ManagedUser = StaffUser & { mustChangePassword?: boolean; memberId?: string | null; viewAccess?: ViewGrant[] };
+// emergency: the emergency administrator (section 67), never used day to day; an older API sends none.
+type ManagedUser = StaffUser & { mustChangePassword?: boolean; memberId?: string | null; viewAccess?: ViewGrant[]; emergency?: boolean; lastLoginAt?: string | null };
 /** A dispatcher record a team lead account can link to; what the account sees follows the team it leads. */
 export interface LeadChoice { id: string; name: string; team: string | null; companyEmail?: string | null }
 /**
@@ -46,8 +48,11 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
   const [resetError, setResetError] = useState('');
   const [ready, setReady] = useState<ReadyPassword | null>(null);
   const searched = users.filter(user => `${user.firstName} ${user.lastName} ${user.email}`.toLowerCase().includes(filters.search.toLowerCase()));
-  const visible = searched.filter(user => filters.status === 'ALL' || user.status === filters.status);
-  const filtered = filters.search !== '' || filters.status !== 'ALL';
+  // Section 67: a role filter beside the search.
+  const byRole = (filters.role ?? 'ALL') === 'ALL' ? searched : searched.filter(user => user.role === filters.role);
+  const visible = byRole.filter(user => filters.status === 'ALL' || user.status === filters.status);
+  const filtered = filters.search !== '' || filters.status !== 'ALL' || (filters.role ?? 'ALL') !== 'ALL';
+  const roleOptions = [...new Set(users.map(user => user.role))];
   const [role, setRole] = useState('DISPATCHER_MANAGER');
   const [leadId, setLeadId] = useState('');
   const [status, setStatus] = useState('ACTIVE');
@@ -69,7 +74,10 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
     setRecords('loading');
     try { setRecords(await readApi<OpenRecords>(`users/${id}/open-records`)); } catch { setRecords('failed'); }
   }
-  const takers = users.filter(user => user.status === 'ACTIVE' && RESPONSIBLE.includes(user.role) && user.id !== editing?.id);
+  const takers = users.filter(user => user.status === 'ACTIVE' && RESPONSIBLE.includes(user.role) && user.id !== editing?.id && !user.emergency);
+  // Section 67: another administrator marks the emergency account (shown only when the API knows it).
+  const emergencyKnown = users.some(user => user.emergency !== undefined);
+  const offerEmergency = emergencyKnown && !!editing && editing.id !== currentUserId && role === 'SYSTEM_ADMIN' && status === 'ACTIVE';
   const takerOptions = takers.map(user => ({ value: user.id, label: `${user.firstName} ${user.lastName} · ${roleLabel(user.role)}${user.id === currentUserId ? ' (you)' : ''}` }));
   const leadEmail = leads.find(lead => lead.id === leadId)?.companyEmail;
   // The email fills in from the record only when the account becomes a team lead or moves to another record; editing a
@@ -81,6 +89,8 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
     if (pending) return;
     const data: Record<string, FormDataEntryValue> = Object.fromEntries(new FormData(event.currentTarget));
     if (!data.handOverTo) delete data.handOverTo;
+    const emergencyChoice = offerEmergency ? { emergency: data.emergency === 'on' } : {};
+    delete data.emergency;
     const grants = chosenGrants(role, views);
     if (role === 'VIEWER' && !grants.length) { setError('Choose at least one department they can view.'); return; }
     if (emailFromRecord && !leadEmail) { setError('Record their company email on their dispatcher record first. A team lead signs in with it.'); return; }
@@ -88,7 +98,7 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
     try {
       // Name-only edits keep sessions; email, role and status changes end them.
       // View-only departments go only to an API that knows them, so an older one still takes other edits.
-      const body = viewsKnown || grants.length ? { ...data, viewAccess: grants } : data;
+      const body = { ...(viewsKnown || grants.length ? { ...data, viewAccess: grants } : data), ...emergencyChoice };
       const result = await mutate<{ sessionsRevoked?: boolean; generatedPassword?: string }>(editing ? `users/${editing.id}` : 'users', editing ? 'PATCH' : 'POST', body);
       // A revoked own session: discard the authenticated router cache.
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
@@ -126,14 +136,20 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
       <FilterBar path={page ? '/staff-accounts' : '/settings'} filters={filters} defaults={USER_DEFAULTS} searchLabel="Search name or email" statuses={[
         { key: 'ACTIVE', label: 'Active', count: searched.filter(user => user.status === 'ACTIVE').length },
         { key: 'INACTIVE', label: 'Inactive', count: searched.filter(user => user.status === 'INACTIVE').length },
-        { key: 'ALL', label: 'All', count: searched.length }]} />
+        { key: 'ALL', label: 'All', count: searched.length }]}>
+        <label className="sr-only" htmlFor="staff-role">Role</label>
+        <select id="staff-role" value={filters.role ?? 'ALL'} className="h-(--control) rounded-md border border-input bg-background px-2 text-sm" onChange={event => router.push(queueHref(page ? '/staff-accounts' : '/settings', filters, { role: event.target.value }))}>
+          <option value="ALL">Every role</option>{roleOptions.map(role => <option key={role} value={role}>{roleLabel(role)}</option>)}
+        </select>
+      </FilterBar>
       <Table caption="Internal staff accounts" rows={visible} rowKey={user => user.id} className="border-t border-border"
         rowClassName={user => highlight === user.email.toLowerCase() ? 'bg-success-background/50' : undefined} columns={[
           { key: 'person', label: 'Name', primary: true, cell: user => <Person name={`${user.firstName} ${user.lastName}`} secondary={user.email} /> },
-          { key: 'role', label: 'Role', cell: user => user.role === 'TEAM_LEAD' && linked(user) ? <>{roleLabel(user.role)}<span className="block text-[13px] text-muted-foreground">{linked(user)!.team ?? 'No team led'}</span></> : roleLabel(user.role) },
+          { key: 'role', label: 'Role', cell: user => user.role === 'TEAM_LEAD' && linked(user) ? <>{roleLabel(user.role)}<span className="block text-[13px] text-muted-foreground">{linked(user)!.team ?? 'No team led'}</span></> : user.emergency ? <>{roleLabel(user.role)}<span className="block text-[13px] text-muted-foreground">Emergency account</span></> : roleLabel(user.role) },
           ...(viewsKnown ? [{ key: 'views', label: 'Also views', cell: (user: ManagedUser) => user.viewAccess?.length
             ? <span className="inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-md border border-dashed border-border px-2 text-xs font-medium text-muted-foreground"><Eye aria-hidden="true" className="size-3.5" />{viewLabel(user.viewAccess)}</span>
             : <span className="text-muted-foreground">—</span> }] : []),
+          { key: 'last', label: 'Last sign-in', hideBelow: 'md', nowrap: true, muted: true, cell: user => user.lastLoginAt ? <LocalTime iso={user.lastLoginAt} format="date" /> : 'Never' },
           { key: 'status', label: 'Status', cell: user => <span className="flex flex-wrap gap-1.5"><StatusBadge status={user.status} />{user.mustChangePassword && <Badge label="Password change pending" tone="warning" />}</span> },
           { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: user => <Button variant="outline" size="sm" onClick={() => edit(user)}>Edit<span className="sr-only"> {user.email}</span></Button> },
         ]} empty={<EmptyState compact title={filtered ? 'No matching accounts' : 'No staff accounts'} description={filtered ? 'Try another status, name or email.' : undefined} />}
@@ -146,6 +162,7 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
           hint={leadEmail ? 'A team lead signs in with their company email, from their dispatcher record.' : 'Record their company email on their dispatcher record first. A team lead signs in with it.'} />
           : <Input key="email" label="Email" name="email" type="email" defaultValue={editing?.email} required maxLength={254} width="full" />}
         <div className="grid gap-4 sm:grid-cols-2"><Select label="Role" name="role" value={role} onChange={event => void change({ role: event.target.value })} width="full" options={roles.map(role => ({ value: role, label: roleLabel(role) }))} /><Select label="Status" name="status" value={status} onChange={event => void change({ status: event.target.value })} width="full" options={[{ value: 'ACTIVE', label: 'Active' }, { value: 'INACTIVE', label: 'Inactive' }]} /></div>
+        {offerEmergency && <Checkbox name="emergency" defaultChecked={!!editing?.emergency} label="Emergency administrator" description="Never used day to day: never offered as a manager, gets no IT alerts, and each of its sign-ins alerts the other administrators. Keep its password and authenticator sealed." />}
         {losesAccess && records === 'loading' && <p role="status" className="text-sm text-muted-foreground">Checking their open invitations and applications…</p>}
         {losesAccess && records === 'failed' && <>
           <Alert tone="warning"><p>Their open records couldn’t be checked. If they may have any, choose who takes them over.</p></Alert>

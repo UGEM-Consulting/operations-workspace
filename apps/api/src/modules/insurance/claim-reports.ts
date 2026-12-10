@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { trackJob } from '../health/job-runs';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, OnApplicationBootstrap, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
@@ -434,7 +435,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   return this.videoRun;
  }
  /** Starts the job now without waiting for it. */
- kickClaimVideos() { void this.sweepClaimVideos().catch(() => undefined); }
+ kickClaimVideos() { void trackJob(this.db, 'CLAIM_VIDEOS', () => this.sweepClaimVideos()).catch(() => undefined); }
  private videoRun: Promise<void> | null = null;
  /** First fetches a page stopped waiting for. */
  private readonly fetching = new Set<Promise<unknown>>();

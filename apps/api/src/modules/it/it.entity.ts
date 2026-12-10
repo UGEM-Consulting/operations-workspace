@@ -92,6 +92,8 @@ export class ItOnboardingRequest {
  @Column('timestamptz',{nullable:true}) completedAt!:Date|null;
  // Set when the dispatcher left before setup finished: the request leaves the queue and their removal takes over.
  @Column('timestamptz',{nullable:true}) cancelledAt!:Date|null;
+ // A new dispatcher's first day recorded at approval (section 67 part 2): their setup is due the day before.
+ @Column('date',{nullable:true}) firstDay!:string|null;
 }
 @Entity('it_onboarding_tasks')
 export class ItOnboardingTask {

@@ -16,6 +16,7 @@ import { hashPassword } from '../src/modules/auth/password';
 import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { OnboardingModule } from '../src/modules/onboarding/onboarding.module';
 import { ItModule } from '../src/modules/it/it.module';
+import { SystemHealthModule, SystemHealthService } from '../src/modules/health/system-health';
 import { EmailService } from '../src/modules/email/email.service';
 import { Notifications1792800000000 } from '../src/database/migrations/1792800000000-Notifications';
 type Agent = ReturnType<typeof request.agent>;
@@ -72,7 +73,7 @@ integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
     headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
-    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, OnboardingModule, ItModule] })
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, OnboardingModule, ItModule, SystemHealthModule] })
       .overrideProvider(EmailService).useValue(email).compile();
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
@@ -115,6 +116,16 @@ integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
       { kind: 'IT_SETUP_WAITING', recipientId: users.it2.id, applicationId: null, channel: 'TELEGRAM', status: 'SKIPPED', failureCode: 'NOT_CONNECTED' }]));
     // The manager never connected Telegram, so the review alert was skipped, not sent.
     expect((await deliveries()).find((row: { kind: string }) => row.kind === 'REVIEW_WAITING')).toMatchObject({ status: 'SKIPPED', failureCode: 'NOT_CONNECTED' });
+    // Section 67 part 2: System health's Try again sends a failed alert at once, through the usual sender, once.
+    await db.query(`UPDATE notification_deliveries SET status = 'FAILED', "failureCode" = 'MAX_ATTEMPTS', attempts = 5 WHERE kind = 'IT_SETUP_WAITING' AND "recipientId" = $1`, [users.it.id]);
+    const [failed] = await db.query(`SELECT id FROM notification_deliveries WHERE kind = 'IT_SETUP_WAITING' AND "recipientId" = $1`, [users.it.id]);
+    messages.length = 0;
+    const health = app.get(SystemHealthService);
+    await health.retry({ id: users.manager.id }, { outbox: 'STAFF', id: failed.id }); await settle();
+    expect(messages).toEqual([{ chat_id: '902', text: expect.stringContaining('A new IT setup checklist is waiting') }]);
+    expect(await db.query(`SELECT status, attempts, "retriedBy" FROM notification_deliveries WHERE id = $1`, [failed.id])).toEqual([{ status: 'SENT', attempts: 1, retriedBy: users.manager.id }]);
+    await db.query(`UPDATE notification_deliveries SET status = 'FAILED' WHERE id = $1`, [failed.id]);
+    await expect(health.retry({ id: users.manager.id }, { outbox: 'STAFF', id: failed.id })).rejects.toThrow('can’t be tried again');
   });
 
   it('sends IT’s alerts to the administrator while there is no IT specialist, and stops once there is one', async () => {

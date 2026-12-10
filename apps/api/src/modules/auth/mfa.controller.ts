@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Req } from '@nestjs/common';
 import { Role } from '../users/user.entity';
-import { MfaChallengeDto, MfaCodeDto, MfaVerifyDto, MfaEnrolmentDto, MfaPolicyDto, MfaReplacementConfirmDto, MfaReplacementDto } from './mfa.dto';
+import { ConfirmedDto, MfaChallengeDto, MfaCodeDto, MfaVerifyDto, MfaEnrolmentDto, MfaPolicyDto, MfaReplacementConfirmDto, MfaReplacementDto } from './mfa.dto';
 import { MfaService } from './mfa.service';
 import { AllowPendingMfa, Roles, STAFF } from './policy';
 import { DataSource } from 'typeorm';
@@ -47,6 +47,13 @@ export class MfaController {
   forget(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthRequest) { return forgetDevices(this.db, req.currentUser, req, id); }
   @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/mfa/reset') @HttpCode(200)
   reset(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthRequest) { return this.mfa.adminReset(req.currentUser, id); }
+  // Section 67: the Security page (administrators): people, lockouts, devices and the security history; Unlock; Forget devices.
+  @Roles(Role.SYSTEM_ADMIN) @Get('security')
+  security() { return this.mfa.securityOverview(); }
+  @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/mfa/unlock') @HttpCode(200)
+  unlock(@Param('id', ParseUUIDPipe) id: string, @Body() _input: ConfirmedDto, @Req() req: AuthRequest) { return this.mfa.adminUnlock(req.currentUser, id); }
+  @Roles(Role.SYSTEM_ADMIN) @Post('users/:id/devices/forget-all') @HttpCode(200)
+  forgetFor(@Param('id', ParseUUIDPipe) id: string, @Body() _input: ConfirmedDto, @Req() req: AuthRequest) { return this.mfa.adminForgetDevices(req.currentUser, id); }
   @Roles(Role.SYSTEM_ADMIN) @Get('settings/security')
   policy() { return this.mfa.policy(); }
   @Roles(Role.SYSTEM_ADMIN) @Patch('settings/security')

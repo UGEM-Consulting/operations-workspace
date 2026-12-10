@@ -86,14 +86,14 @@ describe('MFA policy and configuration', () => {
   });
   it('refuses to start the production API without the encryption key', () => {
     const config = (values: Record<string, string>) => ({ get: (key: string) => values[key] }) as never;
-    expect(() => new MfaService({} as never, config({ NODE_ENV: 'production' }), {} as never)).toThrow('MFA_ENCRYPTION_KEY');
-    expect(() => new MfaService({} as never, config({ NODE_ENV: 'production', MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64') }), {} as never)).not.toThrow();
-    expect(() => new MfaService({} as never, config({ NODE_ENV: 'development' }), {} as never)).not.toThrow();
+    expect(() => new MfaService({} as never, config({ NODE_ENV: 'production' }), {} as never, {} as never)).toThrow('MFA_ENCRYPTION_KEY');
+    expect(() => new MfaService({} as never, config({ NODE_ENV: 'production', MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64') }), {} as never, {} as never)).not.toThrow();
+    expect(() => new MfaService({} as never, config({ NODE_ENV: 'development' }), {} as never, {} as never)).not.toThrow();
   });
 });
 
 describe('MFA enrolment and pending-step checks in the service', () => {
-  const service = new MfaService({} as never, ({ get: () => undefined }) as never, {} as never);
+  const service = new MfaService({} as never, ({ get: () => undefined }) as never, {} as never, {} as never);
   const user = { id: 'user-a', authVersion: 3 };
   const pending = (overrides: Record<string, unknown>) => ({ userId: 'user-a', authVersion: 3, stage: 'enrol', expiresAt: Date.now() + 60_000, ...overrides });
   const req = (session: Record<string, unknown>) => ({ session, currentUser: user }) as never;
@@ -141,5 +141,29 @@ describe('trusted device labels', () => {
     expect(deviceLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 CriOS/130.0 Mobile/15E148 Safari/604.1')).toBe('Chrome on iPad');
     expect(deviceLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.5 Safari/605.1.15')).toBe('Safari on Mac');
     expect(deviceLabel(undefined)).toBe('A browser');
+  });
+});
+
+// Section 67: the emergency administrator's sign-in is recorded and alerted; changes made inside a session it already has are not sign-ins.
+describe('emergency administrator sign-ins', () => {
+  const setUp = () => {
+    const insert = jest.fn(async () => undefined), get = jest.fn(() => { throw new Error('no notifications here'); });
+    const db = { getRepository: () => ({ update: async () => undefined }), manager: { insert }, query: async () => [], transaction: async () => [] };
+    const service = new MfaService(db as never, ({ get: () => undefined, getOrThrow: () => 3600 }) as never, {} as never, ({ get }) as never);
+    const establish = (session: Record<string, unknown>) => (service as unknown as { establish: (req: unknown, user: unknown, mfa: string) => Promise<unknown> })
+      .establish({ session: { ...session, regenerate: (done: (error?: Error) => void) => done(), save: (done: (error?: Error) => void) => done() } }, { id: 'emergency', authVersion: 1, role: 'SYSTEM_ADMIN', emergency: true }, 'verified');
+    return { insert, get, establish };
+  };
+  it('records and alerts a sign-in from a pending step', async () => {
+    const { insert, get, establish } = setUp();
+    await establish({ mfaPending: { userId: 'emergency' } });
+    expect(insert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: 'emergency', type: 'EMERGENCY_SIGN_IN' }));
+    expect(get).toHaveBeenCalled();
+  });
+  it('does nothing for a change made inside a full session', async () => {
+    const { insert, get, establish } = setUp();
+    await establish({ userId: 'emergency' });
+    expect(insert).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
   });
 });

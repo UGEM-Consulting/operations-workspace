@@ -29,8 +29,10 @@ export const CLAIMS_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND (u.role::tex
  * to every active IT specialist or, while there is none, to every active administrator, who does IT's work then. A WHERE
  * condition on users u, checked when an alert is queued and again when it is sent.
  */
-export const IT_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND (u.role::text = 'IT_SPECIALIST' OR (u.role::text = 'SYSTEM_ADMIN'
+export const IT_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND (u.role::text = 'IT_SPECIALIST' OR (u.role::text = 'SYSTEM_ADMIN' AND NOT u.emergency
  AND NOT EXISTS(SELECT 1 FROM users i WHERE i.role::text = 'IT_SPECIALIST' AND i.status = 'ACTIVE')))`;
+/** Who is told when the emergency administrator signs in: every other active administrator. */
+export const EMERGENCY_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND u.role::text = 'SYSTEM_ADMIN' AND NOT u.emergency`;
 /** Overdue IT removals are escalated to every active GM (the user's agreement 2026-12-09, as cover while IT is away). */
 export const GM_ESCALATION_SQL = `u.status = 'ACTIVE' AND u.role::text = 'GENERAL_MANAGER'`;
 export enum UserStatus { ACTIVE = 'ACTIVE', INACTIVE = 'INACTIVE' }
@@ -50,7 +52,9 @@ export class User {
   @CreateDateColumn({ type: 'timestamptz' }) createdAt!: Date;
   @UpdateDateColumn({ type: 'timestamptz' }) updatedAt!: Date;
   @Column({ type: 'timestamptz', nullable: true }) lastLoginAt!: Date | null;
+  /** The emergency administrator (section 67): never used day to day, skipped by pickers and alerts, its sign-ins alert the others. */
+  @Column({ type: 'boolean', default: false }) emergency!: boolean;
 }
 export function publicUser(user: User) {
-  return { id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role: user.role, status: user.status, createdAt: user.createdAt, updatedAt: user.updatedAt, lastLoginAt: user.lastLoginAt };
+  return { id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role: user.role, status: user.status, createdAt: user.createdAt, updatedAt: user.updatedAt, lastLoginAt: user.lastLoginAt, emergency: user.emergency };
 }

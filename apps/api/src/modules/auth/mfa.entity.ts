@@ -34,6 +34,8 @@ export enum SecurityEventType {
   USER_CREATED = 'USER_CREATED', USER_ROLE_CHANGED = 'USER_ROLE_CHANGED', USER_STATUS_CHANGED = 'USER_STATUS_CHANGED',
   USER_EMAIL_CHANGED = 'USER_EMAIL_CHANGED', USER_NAME_CHANGED = 'USER_NAME_CHANGED', USER_PASSWORD_SET = 'USER_PASSWORD_SET',
   PASSWORD_CHANGED = 'PASSWORD_CHANGED',
+  // Section 67: marked or unmarked as the emergency administrator; a lock cleared early by an administrator.
+  USER_EMERGENCY_CHANGED = 'USER_EMERGENCY_CHANGED', MFA_UNLOCKED = 'MFA_UNLOCKED', EMERGENCY_SIGN_IN = 'EMERGENCY_SIGN_IN',
   // Saved countersigning signature: saved or replaced, deleted by its owner, or cleared by an account change.
   STAFF_SIGNATURE_SAVED = 'STAFF_SIGNATURE_SAVED', STAFF_SIGNATURE_DELETED = 'STAFF_SIGNATURE_DELETED', STAFF_SIGNATURE_CLEARED = 'STAFF_SIGNATURE_CLEARED',
   // Devices that skip the sign-in code for 30 days: one trusted, or one or all forgotten (count only; replacedOther when this
