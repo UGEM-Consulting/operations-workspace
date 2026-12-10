@@ -15,6 +15,7 @@ import { Progress } from '@/components/ui/feedback';
 import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
+import { useLeaveWarning } from '@/components/shell-context';
 import { cn } from '@/lib/utils';
 import { ApiError, APPLICANT_SESSION_EXPIRED_EVENT, errorMessage, mutate, readApi } from '@/lib/client-api';
 import { applicantSessionExpiry, clearApplicantSession } from '@/lib/applicant-session';
@@ -92,7 +93,8 @@ function Form({ initial }: { initial: ApplicantRecord }) {
  const minutes=useSessionMinutes(verifiedAt);
  // Any applicant request (this form, photos, signatures, update choices) that finds the session gone opens re-verification.
  useEffect(()=>{const open=()=>setReverify(true);window.addEventListener(APPLICANT_SESSION_EXPIRED_EVENT,open);return()=>window.removeEventListener(APPLICANT_SESSION_EXPIRED_EVENT,open);},[]);
- useEffect(()=>{if(!isDirty)return;const warn=(event:BeforeUnloadEvent)=>event.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[isDirty]);
+ // Closing, reloading, Back and Forward ask while something is unsaved.
+ useLeaveWarning(isDirty,'Leave without saving? Your unsaved application changes will be lost.');
  function goTo(index:number){focusHeading.current=true;setStep(index);}
  function showValidationErrors(issues: {path: readonly PropertyKey[]; message: string}[]) {
   const feedback=applicationValidationFeedback(issues);

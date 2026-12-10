@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, TriangleAlert, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
+import { guardBack } from '../back-guard';
 
 // sm for confirmations, md for forms, lg for document review and signing. Under 640px every dialog is a full-height sheet.
 const sizes = { sm: 'sm:max-w-[440px]', md: 'sm:max-w-[560px]', lg: 'sm:max-w-[720px]' };
@@ -34,8 +35,11 @@ export function Dialog({ open, onClose, title, description, size = 'md', tone, b
     if (!open || !dirty || !protectChanges) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [open, dirty, protectChanges]);
+    // Back and Forward show the same question in the dialog; Discard changes closes it and the page stays.
+    // While it saves, Back simply waits, as Cancel does.
+    const stopBack = guardBack(() => { if (!busy) setDiscard(true); return false; });
+    return () => { window.removeEventListener('beforeunload', warn); stopBack(); };
+  }, [open, dirty, protectChanges, busy]);
   function close() {
     if (busy) return;
     if (dirty && protectChanges) { setDiscard(true); return; }

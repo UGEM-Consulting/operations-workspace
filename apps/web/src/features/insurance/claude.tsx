@@ -13,7 +13,7 @@ import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/toast';
-import { PageCrumb } from '@/components/shell-context';
+import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { readable, withFallback, type ClaudeResults, type ClaudeSettings, type ClaudeState, type TranslateSettings, type TryAnswer } from './types';
@@ -156,6 +156,7 @@ export function ClaudeSettingsView({ settings, keywords, keywordsOn = true, help
   const [pending, setPending] = useState(false), [error, setError] = useState('');
   const limitNumber = Number(limit), limitValid = /^\d+$/.test(limit.trim()) && limitNumber <= 100_000;
   const changed = on !== settings.on || askOnly !== settings.askOnlyClaims || limitNumber !== settings.monthlyLimit;
+  useUnsavedChanges(changed && !pending, 'Leave without saving the Claude settings?');
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (pending) return;
@@ -200,6 +201,7 @@ function TranslateCard({ settings, translate }: { settings: ClaudeSettings; tran
   const [on, setOn] = useState(translate.on), [limit, setLimit] = useState(String(translate.limit)), [pending, setPending] = useState(false), [error, setError] = useState('');
   const limitNumber = Number(limit), limitValid = /^\d+$/.test(limit.trim()) && limitNumber <= 100_000;
   const changed = on !== translate.on || limitNumber !== translate.limit, used = translate.translated + translate.drafted;
+  useUnsavedChanges(changed && !pending, 'Leave without saving the translation settings?');
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (pending) return;

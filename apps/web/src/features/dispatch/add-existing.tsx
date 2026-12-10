@@ -15,6 +15,7 @@ import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
+import { useUnsavedChanges } from '@/components/shell-context';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { existingOptionsSchema } from '@/lib/api-schemas';
 import { existingCsv, MAX_ROWS, readExistingFile, TEMPLATE, type ExistingRow, type SharedAction } from './existing-csv';
@@ -71,6 +72,8 @@ export function AddExisting({ options }: { options: ExistingOptions }) {
   const [fileName, setFileName] = useState(''), [rows, setRows] = useState<ExistingRow[]>([]), [checked, setChecked] = useState<Checked | null>(null), [done, setDone] = useState<Added | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [adding, setAdding] = useState(false);
   const [chosen, setChosen] = useState<Record<number, Match>>({});
+  // Rows checked and choices made are lost on leaving, until they're added.
+  useUnsavedChanges(!!checked && !done, 'Leave without adding the checked rows? Nothing has been saved yet.');
   async function check(next: ExistingRow[]) {
     setBusy(true); setError('');
     try { setChecked(await mutate<Checked>('dispatch/existing/check', 'POST', { rows: next })); setRows(next); }

@@ -35,7 +35,7 @@ export function Sidebar({ identity, counts, drawer = false, collapsed = false, o
   const pathname = usePathname();
   const router = useRouter();
   const toast = useToast();
-  const { guard } = useShell();
+  const { mayLeave } = useShell();
   const guarded = useGuardedLink();
   const { signOut, pending, error } = useSignOut();
   const isWide = useWide();
@@ -49,7 +49,7 @@ export function Sidebar({ identity, counts, drawer = false, collapsed = false, o
   const railOnly = drawer ? 'hidden' : collapsed ? '' : 'xl:hidden';
   const railCenter = drawer ? '' : collapsed ? 'justify-center px-0' : 'max-xl:justify-center max-xl:px-0';
   function openSecurity() {
-    if (!security || (guard.current && !guard.current(security.href))) return;
+    if (!security || !mayLeave(security.href)) return;
     onNavigate?.(); router.push(security.href);
   }
   return <div className="flex min-h-full flex-1 flex-col">
