@@ -20,7 +20,7 @@ import { useGuardedLink, useShell } from './shell-context';
  */
 export function NotificationBell({ unread: initialUnread, allHref = '/dashboard#updates' }: { unread: number; allHref?: string }) {
   const router = useRouter();
-  const { guard } = useShell();
+  const { mayLeave } = useShell();
   const guarded = useGuardedLink();
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<Notifications | null>(null);
@@ -36,7 +36,7 @@ export function NotificationBell({ unread: initialUnread, allHref = '/dashboard#
   async function openItem(item: Notifications['items'][number]) {
     const href = notificationView(item).href;
     if (!href) return;
-    if (guard.current && !guard.current(href)) return;
+    if (!mayLeave(href)) return;
     setOpen(false);
     // Reading is best effort: the application opens even if marking it read fails.
     if (!item.readAt) {

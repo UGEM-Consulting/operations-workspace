@@ -17,6 +17,7 @@ import { DriverContract, type DriverContractView } from './driver-contract';
 import { historyMissing, type DriverHistory } from './history-rules';
 import { HistoryEditor, historySection, HistorySections, type HistoryEditing } from './history-section';
 import { DriverTelegram } from './driver-telegram';
+import { useLeaveWarning } from '@/components/shell-context';
 
 export interface DriverApplicationView { email: string; expiresAt: string; status: 'DRAFT' | 'SUBMITTED'; fields: Record<string, string>; version: number; ssnLast4: string | null; submittedAt: string | null; ssnAvailable: boolean;
   // From an API with document scanning; absent on an older one.
@@ -191,6 +192,13 @@ function DriverForm({ view, focusHeading, onSaved, onEnded }: { view: DriverAppl
   const required = requiredDocuments({ licenseClass, ...dot }), kinds: DocumentKind[] = [...DOCUMENT_KINDS, ...(required.includes('RETURN_TO_DUTY') ? ['RETURN_TO_DUTY' as const] : [])];
   // Pages each scanner holds unsaved, and whether one is uploading.
   const [drafts, setDrafts] = useState<Partial<Record<DocumentKind, ScanDraft>>>({});
+  // Answers typed since the last save, an open entry form someone typed in, or pages taken but not saved: leaving asks first.
+  const [typed, setTyped] = useState(false), [entryTyped, setEntryTyped] = useState(false);
+  // Counts typing, so a save only clears what it sent: anything typed while it ran is still unsaved.
+  const edits = useRef(0);
+  const unsaved = typed || entryTyped || Object.values(drafts).some(draft => draft?.pages);
+  // Still on while a save runs: if it fails after they left, the answers would be gone.
+  useLeaveWarning(unsaved && view.status !== 'SUBMITTED', 'Leave without saving? Your unsaved answers will be lost.');
   const [scanErrors, setScanErrors] = useState<Partial<Record<DocumentKind, string>>>({});
   const onDraft = useCallback((kind: DocumentKind, draft: ScanDraft) => setDrafts(previous =>
     previous[kind]?.pages === draft.pages && previous[kind]?.busy === draft.busy ? previous : { ...previous, [kind]: draft }), []);
@@ -206,7 +214,7 @@ function DriverForm({ view, focusHeading, onSaved, onEnded }: { view: DriverAppl
   const scrollBack = useRef(0);
   function edit(next: HistoryEditing | null) {
     if (next) scrollBack.current = window.scrollY;
-    setEditing(next); setEditorError('');
+    setEditing(next); setEditorError(''); setEntryTyped(false);
     requestAnimationFrame(() => window.scrollTo(0, next ? 0 : scrollBack.current));
   }
   if (view.status === 'SUBMITTED') return <Card className="space-y-4 p-6 sm:p-8">
@@ -264,12 +272,13 @@ function DriverForm({ view, focusHeading, onSaved, onEnded }: { view: DriverAppl
       }
     }
     setPending(submit ? 'submit' : 'save'); setFailed(false); setMessage('');
+    const sentEdits = edits.current;
     try {
       const saved = await mutate<DriverApplicationView>(submit ? 'driver/application/submit' : 'driver/application', submit ? 'POST' : 'PATCH', { version: view.version, fields, ...(ssn ? { ssn } : {}),
         ...(historyEnabled ? { history: sentHistory } : {}) });
       const ssnInput = form.current?.querySelector<HTMLInputElement>('[name="ssn"]');
       if (ssnInput) ssnInput.value = '';
-      onSaved(saved); setErrors({}); setHistoryErrors([]);
+      onSaved(saved); setErrors({}); setHistoryErrors([]); if (edits.current === sentEdits) setTyped(false);
       if (!submit) setMessage(unsaved.length ? `Answers saved. The pages you took for ${names(unsaved)} aren’t saved yet: select Save under each one.`
         : 'Saved. You can come back to this link until you submit.');
       return true;
@@ -298,9 +307,14 @@ function DriverForm({ view, focusHeading, onSaved, onEnded }: { view: DriverAppl
   const currentAddress = [value('addressLine1'), value('city'), [value('state'), value('zip')].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const field = (key: string) => ({ name: key, defaultValue: value(key), error: errors[key], width: 'full' as const });
   const uploading = Object.values(drafts).some(draft => draft?.busy);
-  return <>{editing && <HistoryEditor key={`${editing.kind}-${editing.id ?? 'new'}`} editing={editing} history={history} now={now} busy={pending === 'save'} error={editorError}
-    onSave={next => void saveEntry(next)} onCancel={() => edit(null)} />}
-  <form ref={form} hidden={!!editing} onSubmit={event => { event.preventDefault(); void save(true); }} className="space-y-6" noValidate>
+  // Signing forms open in a portal and scanners save themselves (pages and a work authorization's type), so only typed answers on this form count.
+  const noteTyping = (event: React.FormEvent) => {
+    const target = event.target as HTMLInputElement;
+    if (form.current?.contains(target) && target.type !== 'file' && !target.closest('[data-scanner]')) { edits.current++; setTyped(true); }
+  };
+  return <>{editing && <div onChange={() => setEntryTyped(true)}><HistoryEditor key={`${editing.kind}-${editing.id ?? 'new'}`} editing={editing} history={history} now={now} busy={pending === 'save'} error={editorError}
+    onSave={next => void saveEntry(next)} onCancel={() => edit(null)} /></div>}
+  <form ref={form} hidden={!!editing} onChange={noteTyping} onSubmit={event => { event.preventDefault(); void save(true); }} className="space-y-6" noValidate>
     <div><h1 ref={heading} tabIndex={-1} className="text-2xl font-normal outline-none">Your driver application</h1>
       <p className="mt-1 text-sm text-muted-foreground">Signed in as {view.email}. Answers save when you select Save; the link works until <LocalTime iso={view.expiresAt} format="date" />.</p></div>
     {view.correction && <Alert tone="warning" title="Safety asked you to correct your application">

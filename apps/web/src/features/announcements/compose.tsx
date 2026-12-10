@@ -8,7 +8,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Checkbox, RadioGroup, Select, Textarea } from '@/components/ui/field';
 import { PendingHint } from '@/components/ui/pending-hint';
-import { useLeaveGuard } from '@/components/shell-context';
+import { useUnsavedChanges } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { RULES, TelegramPreview, type AnnouncementDetail, type AnnouncementOptions } from './shared';
@@ -30,7 +30,7 @@ export function ComposeAnnouncement({ options, base, lead, presetTeam }: { optio
   const chosen = mode === 'all' ? linked.map(team => team.id) : mode === 'mc' ? linked.filter(team => team.mcId === mcId).map(team => team.id) : picked;
   const chosenTeams = linked.filter(team => chosen.includes(team.id));
   const trimmed = text.trim(), tooLong = trimmed.length > options.maxLength;
-  useLeaveGuard(trimmed && !busy ? () => window.confirm('Leave without sending this announcement?') : null);
+  useUnsavedChanges(!!trimmed && !busy, 'Leave without sending this announcement?');
 
   async function send() {
     setError('');

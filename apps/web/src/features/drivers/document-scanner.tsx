@@ -74,7 +74,7 @@ export function DocumentScanner({ kind, view, required, error, onSaved, onEnded,
       setFailed(true); setMessage(error instanceof PhotoError ? error.message : errorMessage(error, 'The scan wasn’t saved. Try again.'));
     } finally { setBusy(false); }
   }
-  return <section id={scannerId(kind)} tabIndex={-1} aria-labelledby={title}
+  return <section id={scannerId(kind)} data-scanner tabIndex={-1} aria-labelledby={title}
     className={cn('space-y-3 rounded-lg border p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring', shownError ? 'border-danger-border' : 'border-border')}>
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0"><h3 id={title} className="font-medium">{documentLabels[kind]}{!required && <span className="font-normal text-muted-foreground"> (optional)</span>}</h3>

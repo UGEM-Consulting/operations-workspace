@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/status-badge';
 import { TabLinks } from '@/components/ui/tabs';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
-import { PageCrumb, useLeaveGuard } from '@/components/shell-context';
+import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { queueHref } from '@/lib/navigation';
@@ -155,14 +155,9 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
   // A refusal (a filed claim can't change to a kind whose items aren't on file) shows on the form, brought into view, since Save is in the bar below.
   const notice = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error && onEditState) notice.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [error, onEditState]);
-  const guarding = !!claim && changes > 0 && !pending;
-  useLeaveGuard(guarding ? () => window.confirm('Leave without saving your changes to this claim?') : null);
-  useEffect(() => {
-    if (!guarding) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [guarding]);
+  // New claim asks too, until it is started (saved stays true while the page moves to the new claim).
+  const [saved, setSaved] = useState(false);
+  useUnsavedChanges(changes > 0 && !pending && !saved, claim ? 'Leave without saving your changes to this claim?' : 'Leave without starting this claim? What you entered isn’t saved.');
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
@@ -184,7 +179,7 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
       if (claim) { await mutate(`claims/${claim.id}`, 'PATCH', { ...body, version: claim.version }); toast({ title: 'Claim saved' }); onDone?.(); router.refresh(); }
       else {
         const made = await mutate<{ id: string; number: string }>('claims', 'POST', { ...body, ...(start?.reportId ? { reportId: start.reportId } : {}) });
-        toast({ title: `Claim ${made.number} started` }); router.push(`/insurance/claims/${made.id}`);
+        setSaved(true); toast({ title: `Claim ${made.number} started` }); router.push(`/insurance/claims/${made.id}`);
       }
     } catch (failure) { setError(errorMessage(failure, 'Unable to save. Your entries have been kept.')); }
     finally { setPending(false); }
