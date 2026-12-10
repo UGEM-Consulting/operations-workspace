@@ -99,10 +99,12 @@ export class AccountsRegisterService {
     const valueKey = keyOf(dto.kind, dto.value);
     if (!valueKey || (dto.kind === 'EMAIL' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valueKey)) || (dto.kind === 'NUMBER' && !/^\d{7,15}$/.test(valueKey)))
       throw new BadRequestException(dto.kind === 'EMAIL' ? 'Enter a company email.' : 'Enter a RingCentral number.');
-    // ON CONFLICT, so two saves at once give the same friendly answer instead of a database error.
+    // ON CONFLICT, so two saves at once never meet a database error.
     const [created] = await this.db.query(`INSERT INTO company_mailboxes (kind, "valueKey", note, "createdBy") VALUES ($1, $2, $3, $4) ON CONFLICT (kind, "valueKey") DO NOTHING RETURNING id`, [dto.kind, valueKey, dto.note?.trim() || null, user.id]);
-    if (!created) throw new ConflictException('This is already recorded as a company mailbox.');
-    return { id: created.id };
+    if (created) return { id: created.id };
+    // Already recorded (a second save, or one sent again after a slow answer): the same answer, so the page simply shows it saved.
+    const [found] = await this.db.query(`SELECT id FROM company_mailboxes WHERE kind = $1 AND "valueKey" = $2`, [dto.kind, valueKey]);
+    return { id: found.id, already: true };
   }
   async removeMailbox(id: string) {
     const [found] = await this.db.query(`SELECT id FROM company_mailboxes WHERE id = $1`, [id]);

@@ -381,7 +381,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(row).toMatchObject({ kind: 'EMAIL', state: 'LEFT_OPEN', holders: [expect.objectContaining({ memberId: gone.memberId, status: 'LEFT', sources: ['IT'] })] });
     await agents.manager.get('/api/accounts-register').set(headers).expect(403);
     const { body: box } = await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: ' Gone.Desk@example.test ', note: 'Dispatch desk' }).expect(201);
-    await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: 'gone.desk@example.test' }).expect(409);
+    expect((await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: 'gone.desk@example.test' }).expect(201)).body).toEqual({ id: box.id, already: true });
     expect((await agents.it.get('/api/accounts-register').set(headers).expect(200)).body.accounts.find((account: { value: string }) => account.value === 'gone.desk@example.test'))
       .toMatchObject({ state: 'MAILBOX', mailbox: { id: box.id, note: 'Dispatch desk' } });
     await agents.it.post(`/api/accounts-register/mailboxes/${box.id}/remove`).set(headers).send({}).expect(200);
