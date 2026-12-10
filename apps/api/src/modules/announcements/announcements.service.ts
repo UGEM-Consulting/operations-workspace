@@ -1,5 +1,5 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
-import { recordRun, trackJob } from '../health/job-runs';
+import { trackJob } from '../health/job-runs';
 import { DataSource, EntityManager } from 'typeorm';
 import { ledTeams } from '../dispatch/create-member';
 import { onboardingLimit } from '../onboarding/rate-limit';

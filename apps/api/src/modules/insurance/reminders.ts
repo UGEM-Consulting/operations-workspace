@@ -1,5 +1,5 @@
 import { BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { recordRun, trackJob } from '../health/job-runs';
+import { trackJob } from '../health/job-runs';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { usDay } from '../safety/screening-rules';

@@ -1,6 +1,6 @@
 import { DataSource } from 'typeorm';
 import { BeforeApplicationShutdown, Injectable, OnApplicationBootstrap } from '@nestjs/common';
-import { recordRun, trackJob } from '../health/job-runs';
+import { trackJob } from '../health/job-runs';
 import { DispatchService } from './dispatch.service';
 import { LeaveService } from './leave.service';
 import { BringBackService } from './bring-back';

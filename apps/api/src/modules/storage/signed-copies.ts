@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { recordRun, trackJob } from '../health/job-runs';
+import { trackJob } from '../health/job-runs';
 import { Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { StorageService } from './storage.service';

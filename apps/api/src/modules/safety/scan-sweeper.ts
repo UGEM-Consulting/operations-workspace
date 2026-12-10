@@ -1,5 +1,5 @@
 import { BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { recordRun, trackJob } from '../health/job-runs';
+import { trackJob } from '../health/job-runs';
 import { DataSource } from 'typeorm';
 import { StorageService } from '../storage/storage.service';
 

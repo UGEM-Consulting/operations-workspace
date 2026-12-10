@@ -1,5 +1,5 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
-import { recordRun, trackJob } from '../health/job-runs';
+import { trackJob } from '../health/job-runs';
 import { DataSource } from 'typeorm';
 import { addDays, usDay } from '../safety/screening-rules';
 import { StorageService } from '../storage/storage.service';

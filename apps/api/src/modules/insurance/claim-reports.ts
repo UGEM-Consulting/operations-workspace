@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { recordRun, trackJob } from '../health/job-runs';
+import { trackJob } from '../health/job-runs';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, OnApplicationBootstrap, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
