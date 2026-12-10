@@ -25,12 +25,13 @@ export const SAFETY_LEADERS_SQL = `('SAFETY_MANAGER','GENERAL_MANAGER')`;
 export const CLAIMS_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND (u.role::text = 'INSURANCE_CLAIMS_MANAGER' OR (u.role::text = 'GENERAL_MANAGER'
  AND NOT EXISTS(SELECT 1 FROM users c WHERE c.role::text = 'INSURANCE_CLAIMS_MANAGER' AND c.status = 'ACTIVE')))`;
 /**
- * IT people (the user's decision 2026-12-09, after one person turned out to be IT and the only administrator): IT's alerts go
- * to every active IT specialist or, while there is none, to every active administrator, who does IT's work then. A WHERE
- * condition on users u, checked when an alert is queued and again when it is sent.
+ * IT people (the user's decisions 2026-12-09 and 2026-12-10, after one person turned out to be IT and the only administrator,
+ * and staging showed alerts reaching nobody): IT's alerts go to every active IT specialist and, while no active IT specialist
+ * has connected Telegram, to every active everyday administrator too, so they reach someone who can act. A WHERE condition
+ * on users u, checked when an alert is queued and again when it is sent.
  */
 export const IT_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND (u.role::text = 'IT_SPECIALIST' OR (u.role::text = 'SYSTEM_ADMIN' AND NOT u.emergency
- AND NOT EXISTS(SELECT 1 FROM users i WHERE i.role::text = 'IT_SPECIALIST' AND i.status = 'ACTIVE')))`;
+ AND NOT EXISTS(SELECT 1 FROM users i JOIN staff_telegram_links l ON l."userId" = i.id WHERE i.role::text = 'IT_SPECIALIST' AND i.status = 'ACTIVE')))`;
 /** Who is told when the emergency administrator signs in: every other active administrator. */
 export const EMERGENCY_ALERT_RECIPIENTS_SQL = `u.status = 'ACTIVE' AND u.role::text = 'SYSTEM_ADMIN' AND NOT u.emergency`;
 /** Overdue IT removals are escalated to every active GM (the user's agreement 2026-12-09, as cover while IT is away). */

@@ -1,9 +1,9 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog } from '@/components/ui/dialog';
 import { LocalTime } from '@/components/ui/local-time';
-import { useLeaveGuard } from '@/components/shell-context';
+import { useUnsavedChanges } from '@/components/shell-context';
 
 const WARNING = 'Leave without copying the driver’s link? It can’t be shown again.';
 
@@ -16,14 +16,7 @@ export function OneTimeLinkDialog({ link, email, title, description, onClose, ch
   link: { url: string; expiresAt: string }; email: string | null; title: string; description: string; onClose: () => void; children?: React.ReactNode; footer?: React.ReactNode;
 }) {
   const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (copied) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [copied]);
-  const leaveGuard = useCallback(() => window.confirm(WARNING), []);
-  useLeaveGuard(copied ? null : leaveGuard);
+  useUnsavedChanges(!copied, WARNING);
   const close = () => { if (copied || window.confirm(WARNING)) onClose(); };
   return <Dialog open onClose={close} title={title} description={description} closeLabel="Done" protectChanges={false}>
     <div className="space-y-3">

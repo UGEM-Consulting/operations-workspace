@@ -56,7 +56,7 @@ export function ItCoverCard({ cover }: { cover: ItCover }) {
   return <Card>
     <CardHeader title="Cover when IT is away" description="What keeps IT’s work moving when the IT person is away or unreachable." />
     <CardBody className="space-y-4 text-sm">
-      <div><p className="font-medium">IT’s alerts go to</p><p className="text-muted-foreground">{cover.itSpecialists ? 'Every IT specialist.' : 'Every administrator, since there is no IT specialist.'} Alerts reach only people who connected Telegram in Account security.</p>
+      <div><p className="font-medium">IT’s alerts go to</p><p className="text-muted-foreground">{!cover.itSpecialists ? 'Every administrator, since there is no IT specialist.' : cover.itConnected === 0 ? 'Every IT specialist, and every administrator too, since no IT specialist has connected Telegram yet.' : 'Every IT specialist; administrators too whenever no IT specialist is on Telegram.'} Alerts reach only people who connected Telegram in Account security.</p>
         <p className="mt-1">{names(cover.itPeople)}</p></div>
       <div><p className="font-medium">Overdue removals</p><p className="text-muted-foreground">IT gets a reminder each business morning; once a removal is a full day overdue, every general manager gets a daily count.</p>
         <p className="mt-1">{names(cover.gms)}</p></div>

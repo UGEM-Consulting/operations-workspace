@@ -15,6 +15,7 @@ import { Progress } from '@/components/ui/feedback';
 import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { useToast } from '@/components/ui/toast';
+import { useLeaveWarning } from '@/components/shell-context';
 import { cn } from '@/lib/utils';
 import { ApiError, APPLICANT_SESSION_EXPIRED_EVENT, errorMessage, mutate, readApi } from '@/lib/client-api';
 import { applicantSessionExpiry, clearApplicantSession } from '@/lib/applicant-session';
@@ -92,7 +93,8 @@ function Form({ initial }: { initial: ApplicantRecord }) {
  const minutes=useSessionMinutes(verifiedAt);
  // Any applicant request (this form, photos, signatures, update choices) that finds the session gone opens re-verification.
  useEffect(()=>{const open=()=>setReverify(true);window.addEventListener(APPLICANT_SESSION_EXPIRED_EVENT,open);return()=>window.removeEventListener(APPLICANT_SESSION_EXPIRED_EVENT,open);},[]);
- useEffect(()=>{if(!isDirty)return;const warn=(event:BeforeUnloadEvent)=>event.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[isDirty]);
+ // Closing, reloading, Back and Forward ask while something is unsaved.
+ useLeaveWarning(isDirty,'Leave without saving? Your unsaved application changes will be lost.');
  function goTo(index:number){focusHeading.current=true;setStep(index);}
  function showValidationErrors(issues: {path: readonly PropertyKey[]; message: string}[]) {
   const feedback=applicationValidationFeedback(issues);
@@ -210,7 +212,7 @@ function Form({ initial }: { initial: ApplicantRecord }) {
  {message&&<Alert tone={failed?(conflict?'warning':'danger'):'success'} role={failed?'alert':'status'} action={conflict?<Button type="button" size="sm" variant="outline" onClick={()=>void reloadLatest()}>Reload latest</Button>:undefined}><p>{message}</p>{conflict&&<p className="text-[13px] text-muted-foreground">Reload latest replaces your unsaved entries with the saved version.</p>}</Alert>}
  <p role="status" className="text-sm text-muted-foreground">{busy?'Saving your information…':isDirty?'You have unsaved changes.':'No unsaved changes.'}</p><PendingHint pending={busy}/>
  <div className="flex flex-wrap justify-between gap-3"><div className="flex gap-2">{step>0&&<Button type="button" variant="outline" onClick={()=>goTo(step-1)}>Back</Button>}<Button type="button" variant="outline" disabled={busy} onClick={()=>void handleSubmit(values=>save(values,false),invalidForm)()}>{record.correction?'Save corrections':'Save draft'}</Button></div>{step<reviewStep?<Button key="continue" type="button" disabled={busy} onClick={continueStep}>Continue</Button>:<Button key="submit" type="submit" disabled={busy}>{catchUp?(record.correction?'Send corrections':'Send paperwork'):record.correction?'Resubmit application':'Submit application'}</Button>}</div></Card></fieldset></form>
- <p className="text-sm text-muted-foreground">Save your draft before closing this page. <Link href="/apply/resume" onClick={event=>{if(isDirty||busy){event.preventDefault();if(!busy)setLeaving(true);}}} className="underline">Returning applicant access</Link></p>
+ <p className="text-sm text-muted-foreground">Save your draft before closing this page. <Link href="/apply/resume" data-own-leave-check onClick={event=>{if(isDirty||busy){event.preventDefault();if(!busy)setLeaving(true);}}} className="underline">Returning applicant access</Link></p>
  {leaving&&<Dialog open title="Leave without saving?" description="Your unsaved application changes will be lost. Save your draft before returning later." onClose={()=>setLeaving(false)} protectChanges={false} closeLabel="Keep editing" actions={<Button variant="destructive" onClick={()=>router.push('/apply/resume')}>Leave without saving</Button>}><p className="text-sm">Your previously saved draft will still be available.</p></Dialog>}
  {reverifyDialog}</div>;
 }

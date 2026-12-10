@@ -82,6 +82,8 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: key, email: `leave.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
+      // The IT specialist is on Telegram, as normally; otherwise administrators would get IT's alerts too (the user's decision 2026-12-10).
+      if (key === 'it') await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", "linkedAt") VALUES ($1, '7001', now())`, [users[key].id]);
       agents[key] = request.agent(app.getHttpServer());
       const secret = key === 'admin' ? await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users[key].id) : null;
       const signedIn = await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password });

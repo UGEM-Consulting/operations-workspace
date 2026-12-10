@@ -114,19 +114,20 @@ integration('Telegram groups (disposable PostgreSQL)', () => {
     await link('IT', itGroup);
     messages.length = 0;
     const [{ id: requestOne }] = await db.query(`SELECT gen_random_uuid() AS id`), [{ id: requestTwo }] = await db.query(`SELECT gen_random_uuid() AS id`);
-    // Both: the IT specialists and the group; the specialist never connected, so their row is skipped.
+    // Both: IT people and the group. The specialist never connected, so the administrator gets it too (the user's decision
+    // 2026-12-10); neither is on Telegram here, so both rows are skipped.
     const { NotificationsService } = await import('../src/modules/updates/notifications.service');
     const notifications = app.get(NotificationsService);
     await db.transaction(em => notifications.queueItSetupWaiting(em, { id: requestOne }));
     await db.transaction(em => notifications.queueItRemoval(em, { id: requestTwo }, 'IT_REMOVAL_WAITING'));
-    expect((await db.query(`SELECT kind, status FROM notification_deliveries ORDER BY kind`))).toEqual([{ kind: 'IT_REMOVAL_WAITING', status: 'SKIPPED' }, { kind: 'IT_SETUP_WAITING', status: 'SKIPPED' }]);
+    expect((await db.query(`SELECT kind, status FROM notification_deliveries ORDER BY kind`))).toEqual([{ kind: 'IT_REMOVAL_WAITING', status: 'SKIPPED' }, { kind: 'IT_REMOVAL_WAITING', status: 'SKIPPED' }, { kind: 'IT_SETUP_WAITING', status: 'SKIPPED' }, { kind: 'IT_SETUP_WAITING', status: 'SKIPPED' }]);
     await sendGroups();
     expect(messages).toEqual([{ chat_id: '-1001', text: 'UGEM Workspace\n\n1 IT setup checklist waiting.\nSomeone has left: accounts to remove.', button: 'http://localhost:3000/it/tasks' }]);
     expect(await db.query(`SELECT status FROM telegram_group_deliveries`)).toEqual([{ status: 'SENT' }, { status: 'SENT' }]);
     // Group only: no person rows at all.
     await agents.admin.patch('/api/telegram/routes/IT_SETUP').set(headers).send({ sendTo: 'GROUP' }).expect(200);
     await db.transaction(em => notifications.queueItSetupWaiting(em, { id: requestTwo }));
-    expect((await db.query(`SELECT count(*)::integer AS n FROM notification_deliveries WHERE kind = 'IT_SETUP_WAITING'`))[0].n).toBe(1);
+    expect((await db.query(`SELECT count(*)::integer AS n FROM notification_deliveries WHERE kind = 'IT_SETUP_WAITING'`))[0].n).toBe(2); // the first one's two rows (IT and the administrator); none added
     // Some alerts allow only one way: daily Safety reminders stay with people, sign-ins go to IT's group.
     await agents.admin.patch('/api/telegram/routes/SAFETY_DAILY').set(headers).send({ sendTo: 'GROUP' }).expect(400);
     await agents.admin.patch('/api/telegram/routes/IT_SIGN_IN').set(headers).send({ sendTo: 'PEOPLE' }).expect(400);
@@ -156,7 +157,8 @@ integration('Telegram groups (disposable PostgreSQL)', () => {
     const { queueItAlert } = await import('../src/modules/updates/groups');
     const [{ id: signIn }] = await db.query(`SELECT gen_random_uuid() AS id`);
     await db.transaction(em => queueItAlert(em, 'IT_SIGN_IN_WAITING', signIn));
-    expect(await db.query(`SELECT kind, "recipientId" FROM notification_deliveries WHERE "referenceId" = $1`, [signIn])).toEqual([{ kind: 'IT_SIGN_IN_WAITING', recipientId: users.it.id }]);
+    expect((await db.query(`SELECT "recipientId" FROM notification_deliveries WHERE "referenceId" = $1 AND kind = 'IT_SIGN_IN_WAITING'`, [signIn])).map((row: { recipientId: string }) => row.recipientId).sort())
+      .toEqual([users.admin.id, users.it.id].sort()); // nobody on Telegram here, so the administrator too
     const linked = await link('IT', itGroup);
     expect(await alertTargets(db.manager, 'IT_LEAVE_SUSPEND')).toEqual({ people: false, groupId: linked.linked.id });
     // A test message, then the bot is removed: the group is marked and nothing more waits for it.

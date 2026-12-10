@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/status-badge';
 import { TabLinks, Tabs } from '@/components/ui/tabs';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
-import { PageCrumb, useLeaveGuard } from '@/components/shell-context';
+import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { PhotoButton, type ViewablePhoto } from '@/features/documents/photo-modal';
 import { ViewDocumentButton } from '@/features/documents/document-modal';
@@ -315,13 +315,7 @@ export function GroupsView({ data, keywordResults = null }: { data: ClaimGroups;
   // Section 66: Undo also puts back the language tabs' marks (a draft's "not checked"), by drawing them afresh from what's saved.
   const [undone, setUndone] = useState(0);
   function undo() { formRef.current?.reset(); setDirty([]); setError(''); setUndone(count => count + 1); }
-  useLeaveGuard(dirty.length ? () => window.confirm('Leave without saving your settings?') : null);
-  useEffect(() => {
-    if (!dirty.length) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty.length]);
+  useUnsavedChanges(dirty.length > 0, 'Leave without saving your settings?');
   async function saveSettings(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;

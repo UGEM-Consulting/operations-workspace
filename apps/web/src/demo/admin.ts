@@ -37,11 +37,11 @@ export function telegramGroups(): TelegramData {
       ...TEAMS.filter(team => team.telegram).map((team, index) => group(5 + index, team.telegram!, 'TEAM', team))],
     routes: [
       { alert: 'REVIEW_WAITING', label: 'An application is waiting for review', people: 'Its manager', group: 'Dispatch managers', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'PEOPLE', groupLinked: true },
-      { alert: 'IT_SETUP_WAITING', label: 'IT setup is waiting', people: 'Every IT specialist, else every administrator', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'GROUP', groupLinked: true },
-      { alert: 'IT_REMOVAL_WAITING', label: 'Someone left: remove their access', people: 'Every IT specialist, else every administrator', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'BOTH', groupLinked: true },
-      { alert: 'IT_SIGN_IN_WAITING', label: 'A team lead needs a sign-in', people: 'Every IT specialist, else every administrator', group: 'IT', choices: ['GROUP'], sendTo: 'GROUP', groupLinked: true },
-      { alert: 'IT_ACCOUNT', label: 'Company account to close, or a move’s new accounts', people: 'Every IT specialist, else every administrator', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'BOTH', groupLinked: true },
-      { alert: 'IT_OVERDUE', label: 'Removals past their day (each business morning)', people: 'Every IT specialist, else every administrator', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'BOTH', groupLinked: true },
+      { alert: 'IT_SETUP_WAITING', label: 'IT setup is waiting', people: 'Every IT specialist, and every administrator while none is on Telegram', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'GROUP', groupLinked: true },
+      { alert: 'IT_REMOVAL_WAITING', label: 'Someone left: remove their access', people: 'Every IT specialist, and every administrator while none is on Telegram', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'BOTH', groupLinked: true },
+      { alert: 'IT_SIGN_IN_WAITING', label: 'A team lead needs a sign-in', people: 'Every IT specialist, and every administrator while none is on Telegram', group: 'IT', choices: ['GROUP'], sendTo: 'GROUP', groupLinked: true },
+      { alert: 'IT_ACCOUNT', label: 'Company account to close, or a move’s new accounts', people: 'Every IT specialist, and every administrator while none is on Telegram', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'BOTH', groupLinked: true },
+      { alert: 'IT_OVERDUE', label: 'Removals past their day (each business morning)', people: 'Every IT specialist, and every administrator while none is on Telegram', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'BOTH', groupLinked: true },
       { alert: 'IT_OVERDUE_GM', label: 'Removals a full day overdue (each business morning)', people: 'Every GM', group: 'IT', choices: ['PEOPLE'], sendTo: 'PEOPLE', groupLinked: true },
       { alert: 'SAFETY_WEEKLY', label: 'Safety’s weekly summary', people: 'The Safety Director and the GM', group: 'Safety', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'PEOPLE', groupLinked: true },
       { alert: 'ONBOARDING_UPDATES', label: 'Onboarding and offboarding updates', people: null, group: 'Onboarding and offboarding', choices: ['GROUP'], sendTo: 'GROUP', groupLinked: true },
@@ -121,5 +121,5 @@ export const itTargets = (): ItTargets => ({ setupDays: 3, accountDays: 3, signI
 export function itCover(): ItCover {
   const staff = users();
   const pick = (role: string) => staff.filter(user => user.role === role).map(user => ({ id: user.id, name: `${user.firstName} ${user.lastName}`, role: user.role, telegram: true }));
-  return { itPeople: pick('IT_SPECIALIST'), itSpecialists: pick('IT_SPECIALIST').length, gms: pick('GENERAL_MANAGER'), emergency: [] };
+  return { itPeople: pick('IT_SPECIALIST'), itSpecialists: pick('IT_SPECIALIST').length, itConnected: pick('IT_SPECIALIST').length, gms: pick('GENERAL_MANAGER'), emergency: [] };
 }
