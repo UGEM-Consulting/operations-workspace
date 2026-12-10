@@ -17,7 +17,7 @@ export class LeavingSweeper implements OnApplicationBootstrap, BeforeApplication
  private timers: NodeJS.Timeout[] = [];
  constructor(private readonly db: DataSource, private readonly dispatch: DispatchService, private readonly leaves: LeaveService, private readonly bringBack: BringBackService) {}
  onApplicationBootstrap() {
-  const run = () => void trackJob(this.db, 'LEAVING', () => this.run(), result => result.failed > 0).catch(() => undefined);
+  const run = () => void trackJob(this.db, 'LEAVING', () => this.run(), { failed: result => result.failed > 0 }).catch(() => undefined);
   const first = setTimeout(run, FIRST_AFTER_MS); first.unref();
   const every = setInterval(run, EVERY_MS); every.unref();
   this.timers = [first, every];

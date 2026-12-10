@@ -88,7 +88,7 @@ export function staffSecurity(): StaffSecurity {
 
 // Section 67 part 2: System health, the Accounts register and the IT settings, from the fictional world.
 export function systemHealth(): SystemHealth {
-  const jobs = ['TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING', 'SAFETY_REMINDERS', 'INSURANCE_REMINDERS', 'RETENTION', 'SIGNED_COPIES', 'SCAN_SWEEPER', 'CLAIM_VIDEOS'];
+  const jobs = ['TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING', 'SAFETY_REMINDERS', 'INSURANCE_REMINDERS', 'RETENTION', 'SIGNED_COPIES_APPLICANTS', 'SIGNED_COPIES_DRIVERS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS'];
   return {
     messages: [
       { outbox: 'STAFF', id: uid(31, 1), kind: 'IT_SETUP_WAITING', to: 'IT_SPECIALIST', channel: 'TELEGRAM', status: 'FAILED', failureCode: 'FORBIDDEN', attempts: 1, createdAt: at(-1, -3), claimedAt: at(-1, -3), retriedAt: null, canRetry: true },

@@ -303,6 +303,9 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     // It reads anything but never takes on work: an invitation would make it responsible.
     await agent.get('/api/it/tasks').set(headers).expect(200);
     expect((await agent.post('/api/onboarding/invitations').set(headers).send({}).expect(403)).body.message).toMatch(/emergency administrator/);
+    // Reads sent as POSTs still pass (here a lookup of who owns an email), and its alert list leaves out work it never gets.
+    expect((await agent.post('/api/dispatch/existing/account-owners').set(headers).send({})).status).not.toBe(403);
+    expect((await agent.get('/api/staff/telegram').set(headers).expect(200)).body.alerts).toEqual(expect.not.arrayContaining(['REVIEW_WAITING', 'LB_SEAT_ASKED', 'EMERGENCY_SIGN_IN']));
     // It may manage staff accounts, but never leave no everyday administrator.
     await agent.patch(`/api/users/${users.admin.id}`).set(headers).send({ emergency: true }).expect(409);
     // Nor turn off or demote the last everyday administrator: the emergency account doesn't count as one.
@@ -401,6 +404,10 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const again = (await agents.admin.get('/api/security').set(headers).expect(200)).body;
     expect(again.people.find((person: { id: string }) => person.id === viewer.id)).toMatchObject({ required: true, method: null });
     expect(again.people.find((person: { id: string }) => person.id === users.manager.id)).toMatchObject({ required: false });
+    // A device trusted before their last security change no longer skips the code, so it isn't counted.
+    await db.query(`INSERT INTO staff_trusted_devices ("userId", "tokenHash", "authVersion", label, "expiresAt") SELECT id, repeat('a', 64), "authVersion" - 1, 'Old browser', now() + interval '10 days' FROM users WHERE id = $1`, [users.manager.id]);
+    expect((await agents.admin.get('/api/security').set(headers).expect(200)).body.people.find((person: { id: string }) => person.id === users.manager.id)).toMatchObject({ devices: 0 });
+    await db.query('DELETE FROM staff_trusted_devices');
     await db.query(`DELETE FROM staff_security_events WHERE type = 'MFA_UNLOCKED'`); await db.query('DELETE FROM login_attempts');
   });
 
@@ -664,6 +671,10 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
   it('refuses to roll back while offboarding or hand-over history exists', async () => {
     const taylor = await dispatcher('Taylor');
     await leave(taylor.memberId);
+    // A changed IT target refuses by its value, even in a row whose version says otherwise (a re-created row starts at 0).
+    await db.query(`UPDATE it_targets SET "setupDays" = 5, version = 1, "updatedAt" = NULL`);
+    await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+    await db.query(`UPDATE it_targets SET "setupDays" = 3`);
     await db.undoLastMigration(); // AdminItPart2, with nothing recorded
     await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked
     await db.query(`DELETE FROM notification_deliveries WHERE kind IN ('IT_SIGN_IN_WAITING','IT_ACCOUNT_WAITING','IT_REMOVAL_OVERDUE','IT_OVERDUE_TO_GM'); DELETE FROM it_overdue_runs`); await db.undoLastMigration(); // ItPeopleAlerts, with its alerts removed

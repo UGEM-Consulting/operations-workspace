@@ -9,7 +9,7 @@ import { DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { CLAIMS_ALERT_RECIPIENTS_SQL, EMERGENCY_ALERT_RECIPIENTS_SQL, GM_ESCALATION_SQL, IT_ALERT_RECIPIENTS_SQL, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
 import { overdueMessage, setupCompleteMessage, staffAlertMessage, type StaffAlertKind } from './notification-messages';
-import { alertTargets, itPeople, queueGroupAlert, seatRequestOpen } from './groups';
+import { alertTargets, itPeople, queueGroupAlert, itRequestOpen, seatRequestOpen } from './groups';
 import { overdueRemovals } from './overdue';
 import { TelegramClient, TelegramError } from './telegram.client';
 import { ApplicantUpdateSettings, NotificationDelivery, type NotificationKind, StaffTelegramLink, StaffTelegramLinkToken, type UpdateChannel } from './updates.entity';
@@ -211,11 +211,8 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     const overdue = delivery.kind === 'IT_REMOVAL_OVERDUE' || delivery.kind === 'IT_OVERDUE_TO_GM' ? await overdueRemovals(this.db, delivery.kind === 'IT_OVERDUE_TO_GM' ? 1 : 0) : null;
     if (overdue && !overdue.count) return 'NO_LONGER_DUE';
     // A sign-in or account request done or cancelled since it was queued: nobody needs the alert now.
-    if (delivery.kind === 'IT_SIGN_IN_WAITING' || delivery.kind === 'IT_ACCOUNT_WAITING') {
-      const [open] = await this.db.query(delivery.kind === 'IT_SIGN_IN_WAITING' ? `SELECT 1 FROM team_lead_sign_ins WHERE id = $1 AND "doneAt" IS NULL AND "cancelledAt" IS NULL`
-        : `SELECT 1 FROM it_account_requests WHERE id = $1 AND "completedAt" IS NULL AND "cancelledAt" IS NULL`, [delivery.referenceId]);
-      if (!open) return 'NO_LONGER_DUE';
-    }
+    // The same rule the group sender uses (itRequestOpen in groups.ts), so the two never disagree.
+    if (!await itRequestOpen(this.db, delivery.kind, delivery.referenceId)) return 'NO_LONGER_DUE';
     // Renewed, archived or given a new date since it was queued: no longer due.
     if (delivery.kind === 'INSURANCE_EXPIRING' && !reminded?.current) return 'NO_LONGER_DUE';
     // A seat request decided, cancelled (leaving cancels them) or done since it was queued: nobody needs the alert now.
@@ -236,9 +233,11 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
 const IT_KINDS = new Set<string>(['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_DUE', 'IT_REMOVAL_NOW', 'IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE', 'LB_SEAT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_ACCOUNT_WAITING', 'IT_REMOVAL_OVERDUE']);
 /** Which alerts a role receives, for the Account security description. itRecipient: IT people now (an administrator only while there is no IT specialist). */
 export function alertsFor(role: Role, claimsRecipient: boolean, itRecipient = role === Role.IT_SPECIALIST, emergency = false): string[] {
-  return [...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['REVIEW_WAITING'] : []),
+  // The emergency administrator is never responsible for anything (section 67), so it gets neither review nor seat-ask alerts.
+  const responsible = !emergency && (role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER);
+  return [...(responsible ? ['REVIEW_WAITING'] : []),
     ...(itRecipient ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE'] : []),
-    ...(role === Role.GENERAL_MANAGER ? ['IT_OVERDUE_TO_GM'] : []), ...(role === Role.SYSTEM_ADMIN && !emergency ? ['EMERGENCY_SIGN_IN'] : []), ...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['LB_SEAT_ASKED'] : []),
+    ...(role === Role.GENERAL_MANAGER ? ['IT_OVERDUE_TO_GM'] : []), ...(role === Role.SYSTEM_ADMIN && !emergency ? ['EMERGENCY_SIGN_IN'] : []), ...(responsible ? ['LB_SEAT_ASKED'] : []),
     // Claims alerts: the claims manager's, and the GM's while there is no claims manager (CLAIMS_ALERT_RECIPIENTS_SQL, read by the caller).
     ...(claimsRecipient ? ['CLAIM_REPORT', 'INSURANCE_EXPIRING'] : []),
     // Safety reminders (safety/reminders.ts): the Safety contact's morning message, and the Safety Director's and GM's (for drivers and units with no contact) plus the Monday summary.

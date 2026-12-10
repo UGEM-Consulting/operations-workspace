@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { noteJobFailure, trackJob } from '../health/job-runs';
+import { noteJobFailure, skipJobRun, trackJob, type JobName } from '../health/job-runs';
 import { Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { StorageService } from './storage.service';
@@ -25,14 +25,16 @@ export const copyPair = (owner: CopyOwner) => 'applicationId' in owner ? `${owne
 export class SignedCopyArchive {
  private readonly logger: Logger;
  private timer: NodeJS.Timeout | null = null;
+ // Each archive is its own job on System health, so one failing is never hidden by the other working.
+ private readonly job: JobName;
  private running = false;
  constructor(name: string, private readonly db: DataSource, private readonly storage: StorageService, private readonly lock: number,
-  private readonly missing: (waiting: string[]) => Promise<MissingCopy[]>, private readonly render: (copy: MissingCopy) => Promise<Buffer>) { this.logger = new Logger(name); }
+  private readonly missing: (waiting: string[]) => Promise<MissingCopy[]>, private readonly render: (copy: MissingCopy) => Promise<Buffer>) { this.logger = new Logger(name); this.job = name === 'DriverSignedCopies' ? 'SIGNED_COPIES_DRIVERS' : 'SIGNED_COPIES_APPLICANTS'; }
  private readonly retries = new Map<string, { failures: number; retryAt: number }>();
  start() {
   if (!this.storage.enabled) return;
   this.stop();
-  const run = () => void trackJob(this.db, 'SIGNED_COPIES', () => this.run()).catch(() => undefined);
+  const run = () => void trackJob(this.db, this.job, () => this.run()).catch(() => undefined);
   run();
   this.timer = setInterval(run, EVERY_MS);
   this.timer.unref();
@@ -40,14 +42,14 @@ export class SignedCopyArchive {
  stop() { if (this.timer) clearInterval(this.timer); this.timer = null; }
  /** Saves the copies not saved yet and returns how many it saved. `now` lets tests move past a retry wait. */
  async run(now = Date.now()): Promise<number> {
-  if (this.running || !this.storage.enabled) return 0;
+  if (this.running || !this.storage.enabled) { skipJobRun(); return 0; }
   this.running = true;
   let saved = 0, failed = 0;
   const runner = this.db.createQueryRunner();
   try {
    await runner.connect();
    const [{ locked }] = await runner.query('SELECT pg_try_advisory_lock($1) AS locked', [this.lock]);
-   if (!locked) return 0;
+   if (!locked) { skipJobRun(); return 0; }
    try {
     const waiting = [...this.retries].filter(([, retry]) => retry.retryAt > now).map(([pair]) => pair);
     for (const copy of await this.missing(waiting)) {
@@ -67,7 +69,7 @@ export class SignedCopyArchive {
      }
     }
    } finally { await runner.query('SELECT pg_advisory_unlock($1)', [this.lock]); }
-  } catch (error) { noteJobFailure('SIGNED_COPIES', error); this.logger.error('Saving signed copies failed; it runs again later'); }
+  } catch (error) { noteJobFailure(error); this.logger.error('Saving signed copies failed; it runs again later'); }
   finally { await runner.release(); this.running = false; }
   // Counts only: keys name people.
   if (saved) this.logger.log(`Saved ${saved} signed copies`);

@@ -53,11 +53,11 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
     </Card>
     <div className="grid gap-6 lg:grid-cols-2">
       <Card>
-        <CardHeader title="Background jobs" description="When each last ran on any server, and when it last worked." />
+        <CardHeader title="Background jobs" description="When each last ran on any server. A run with nothing to do doesn’t change whether it’s working." />
         <Table caption="Background jobs" rows={data.jobs} rowKey={job => job.job} className="mt-3 border-t border-border" columns={[
           { key: 'job', label: 'Job', primary: true, cell: job => <span className="flex flex-col"><span>{JOB[job.job]?.label ?? job.job}</span><span className="text-xs text-muted-foreground">{JOB[job.job]?.every}</span></span> },
           { key: 'last', label: 'Last run', nowrap: true, muted: true, cell: job => job.lastRunAt ? <LocalTime iso={job.lastRunAt} format="datetime" /> : 'Not yet recorded' },
-          { key: 'state', label: 'State', cell: job => !job.lastRunAt ? <Badge label="Not recorded" tone="neutral" /> : failingJobs.includes(job)
+          { key: 'state', label: 'State', cell: job => !job.lastRunAt ? <Badge label="Not recorded" tone="neutral" /> : !job.lastOkAt && !job.lastFailedAt ? <Badge label="Nothing to do yet" tone="neutral" /> : failingJobs.includes(job)
             ? <span className="flex flex-col"><Badge label="Failing" tone="danger" /><span className="text-xs text-muted-foreground">{word(WHY, job.failureCode)}</span></span> : <Badge label="Working" tone="success" /> },
         ]} />
       </Card>

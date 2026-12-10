@@ -1,5 +1,5 @@
 import { BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { noteJobFailure, trackJob } from '../health/job-runs';
+import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
 import { DataSource } from 'typeorm';
 import { StorageService } from '../storage/storage.service';
 
@@ -87,7 +87,7 @@ export class ScanSweeper implements OnApplicationBootstrap, BeforeApplicationShu
 
  /** Returns how many leftover files it removed. `now` lets tests age the files instead of waiting. */
  async sweep(now = Date.now()): Promise<number> {
-  if (this.sweeping || !this.storage.enabled) return 0;
+  if (this.sweeping || !this.storage.enabled) { skipJobRun(); return 0; }
   this.sweeping = true;
   let removed = 0;
   try {
@@ -105,7 +105,7 @@ export class ScanSweeper implements OnApplicationBootstrap, BeforeApplicationShu
    }
    // A count only: keys name drivers.
    if (removed) this.logger.log(`Removed ${removed} leftover scan files`);
-  } catch (error) { noteJobFailure('SCAN_SWEEPER', error); this.logger.error('Scan sweep failed; it runs again later'); }
+  } catch (error) { noteJobFailure(error); this.logger.error('Scan sweep failed; it runs again later'); }
   finally { this.sweeping = false; }
   return removed;
  }

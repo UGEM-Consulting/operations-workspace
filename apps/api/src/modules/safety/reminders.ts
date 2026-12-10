@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { noteJobFailure, trackJob } from '../health/job-runs';
+import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
 import { alertTargets, queueGroupAlert } from '../updates/groups';
 import { TelegramGroupsService } from '../updates/groups.service';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, ForbiddenException, Injectable, Logger, OnApplicationBootstrap, UnauthorizedException } from '@nestjs/common';
@@ -80,11 +80,11 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
 
  /** Never throws: the next tick tries again. A failed run never keeps the retries of earlier messages from going out. */
  async tick(now = new Date()) {
-  if (this.running) return;
+  if (this.running) { skipJobRun(); return; }
   this.running = true;
   let ids: string[] = [];
-  try { ids = await this.run(now); } catch (error) { noteJobFailure('SAFETY_REMINDERS', error); this.logger.warn('Reminder run failed'); }
-  try { await this.deliver(ids.length ? ids : null); } catch (error) { noteJobFailure('SAFETY_REMINDERS', error); this.logger.warn('Reminder delivery failed'); }
+  try { ids = await this.run(now); } catch (error) { noteJobFailure(error); this.logger.warn('Reminder run failed'); }
+  try { await this.deliver(ids.length ? ids : null); } catch (error) { noteJobFailure(error); this.logger.warn('Reminder delivery failed'); }
   finally { this.running = false; }
  }
 
@@ -99,7 +99,7 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   const today = usDay('latest', now);
   return this.db.transaction(async em => {
    const [{ locked }] = await em.query('SELECT pg_try_advisory_xact_lock($1) AS locked', [RUN_LOCK]);
-   if (!locked) return [];
+   if (!locked) { skipJobRun(); return []; }
    const [started]: { day: string }[] = await em.query(`INSERT INTO safety_reminder_runs (day) VALUES ($1) ON CONFLICT DO NOTHING RETURNING day`, [today]);
    if (!started) return [];
    const subjects = await this.subjects(em, today);

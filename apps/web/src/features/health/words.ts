@@ -10,7 +10,8 @@ export const JOB: Record<string, { label: string; every: string }> = {
   SAFETY_REMINDERS: { label: 'Safety reminders', every: 'Every 10 minutes' },
   INSURANCE_REMINDERS: { label: 'Insurance reminders', every: 'Every hour' },
   RETENTION: { label: 'Keeping records', every: 'Every hour' },
-  SIGNED_COPIES: { label: 'Saving signed copies', every: 'Every 2 minutes' },
+  SIGNED_COPIES_APPLICANTS: { label: 'Saving new hires’ signed copies', every: 'Every 2 minutes' },
+  SIGNED_COPIES_DRIVERS: { label: 'Saving drivers’ signed copies', every: 'Every 2 minutes' },
   SCAN_SWEEPER: { label: 'Clearing leftover files', every: 'Every 6 hours' },
   CLAIM_VIDEOS: { label: 'Keeping claim videos', every: 'Every minute' },
 };

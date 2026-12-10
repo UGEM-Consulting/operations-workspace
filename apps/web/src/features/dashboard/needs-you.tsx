@@ -14,7 +14,8 @@ type Row = { key: string; tone: 'danger' | 'warning' | 'info'; icon: typeof Lock
 
 async function read<T>(path: string, schema: Parameters<typeof readResponse>[2]): Promise<T | null> {
   const response = await apiRequest(path).catch(() => null);
-  return response?.ok ? readResponse<T>(response, path, schema) : null;
+  // A card is extra: an answer it can't read (a newer or older API) leaves it out instead of failing the home page.
+  return response?.ok ? readResponse<T>(response, path, schema).catch(() => null) : null;
 }
 
 /**
