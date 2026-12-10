@@ -1,6 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { DataSource } from 'typeorm';
-import type { HelpAction } from './help-intake';
+import { decideMention, type HelpAction } from './help-intake';
+import { ClaudeClient } from './claude';
 import { TelegramClient, TelegramError } from './telegram.client';
 
 /**
@@ -11,7 +13,14 @@ import { TelegramClient, TelegramError } from './telegram.client';
 @Injectable()
 export class HelpBot {
   private readonly logger = new Logger('HelpBot');
-  constructor(private readonly db: DataSource, private readonly telegram: TelegramClient) {}
+  constructor(private readonly db: DataSource, private readonly telegram: TelegramClient, @Optional() private readonly claude?: ClaudeClient, @Optional() private readonly moduleRef?: ModuleRef) {}
+  get claudeConnected() { return !!this.claude?.connected; }
+  /** IT's alerts queued by the bot's own decisions, sent after they commit (NotificationsService sends them; its sweeper retries). */
+  async dispatch(ids: string[]) {
+    if (!ids.length) return;
+    const { NotificationsService } = await import('./notifications.service');
+    this.moduleRef?.get(NotificationsService, { strict: false }).dispatch(ids);
+  }
   get enabled() { return this.telegram.enabled; }
   get botUsername() { return this.telegram.botUsername; }
   async run(actions: HelpAction[]) {
@@ -21,6 +30,14 @@ export class HelpBot {
     }
   }
   private async one(action: HelpAction) {
+    if (action.op === 'sort') {
+      // Claude sorts a mention the rules couldn't, from its masked text; without an answer it becomes an ordinary ticket.
+      const answer = this.claude && action.text ? await this.claude.sortHelp(action.text) : { fallback: 'ERROR' as const };
+      const decided = await this.db.transaction(em => decideMention(em, action.ticketId, 'verdict' in answer ? answer.verdict : 'REQUEST', 'verdict' in answer ? 'CLAUDE' : 'RULES', this.telegram.enabled));
+      await this.run(decided.actions);
+      await this.dispatch(decided.alerts);
+      return;
+    }
     if (action.op === 'react') { await this.telegram.react(action.chatId, action.messageId); return; }
     if (action.op === 'edit') { await this.telegram.edit(action.chatId, action.messageId, { text: action.text, keyboard: action.keyboard ?? [] }); return; }
     if (action.op === 'delete') {

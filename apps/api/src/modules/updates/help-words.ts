@@ -62,3 +62,25 @@ export function secretIn(text: string): 'PASSWORD' | 'CODE' | null {
   if (code && !ERROR_CODE.test(text) && /(^|[^\p{L}\p{N}])\d{4,8}([^\p{L}\p{N}]|$)/u.test(text)) return 'CODE';
   return null;
 }
+
+/**
+ * Section 69: sorts a message that @mentions an IT person, with fixed rules and no Claude. NOTHING for thanks, acknowledgements
+ * and greetings on their own; NEEDS_HELP when something is broken or someone is blocked; REQUEST when it asks IT for something;
+ * null when the rules can't tell (Claude, when it's on, decides; otherwise it becomes an ordinary ticket).
+ */
+const NOTHING_WORDS = new Set(['thanks', 'thank', 'you', 'thx', 'ty', 'tnx', 'ok', 'okay', 'k', 'kk', 'got', 'it', 'great', 'cool', 'nice', 'perfect', 'hi', 'hello', 'hey', 'good', 'morning',
+  'спасибо', 'спс', 'благодарю', 'ок', 'окей', 'хорошо', 'понял', 'поняла', 'принял', 'отлично', 'супер', 'привет', 'здравствуйте', 'доброе', 'утро', 'салам', 'рахмат', 'чоң', 'макул', 'жакшы',
+  'ыракмат', 'түшүндүм']);
+const BROKEN = ['not working', 'doesn\'t work', 'doesnt work', 'isn\'t working', 'isnt working', 'won\'t', 'wont', 'can\'t', 'cant', 'cannot', 'can not', 'unable', 'broken', 'is down',
+  'error', 'crash', 'stuck', 'locked out', 'not loading', 'не работает', 'не работают', 'не открывается', 'не открываются', 'не могу', 'не получается', 'ошибка', 'ошибку', 'сломал',
+  'не грузит', 'не заходит', 'не входит', 'зависает', 'завис', 'иштебей', 'иштебейт', 'болбой', 'ачылбай', 'кире албай', 'кирбей'];
+const ASKING = ['can you', 'could you', 'please', 'pls', 'plz', 'add ', 'need ', 'set up', 'setup', 'create', 'reset', 'change', 'нужно', 'нужен', 'нужна', 'добавь', 'добавьте', 'можешь',
+  'можете', 'пожалуйста', 'сделай', 'сделайте', 'поменяй', 'керек', 'кошуп', 'кошуңуз', 'жардам'];
+export function mentionRules(text: string): 'NOTHING' | 'NEEDS_HELP' | 'REQUEST' | null {
+  const folded = foldEach(text.replace(/@[A-Za-z0-9_]+/g, ' ')).replace(/’/g, '\'');
+  const words = folded.split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+  if (!words.length || (words.length <= 5 && words.every(word => NOTHING_WORDS.has(word)))) return 'NOTHING';
+  if (BROKEN.some(phrase => folded.includes(phrase))) return 'NEEDS_HELP';
+  if (ASKING.some(phrase => folded.includes(phrase))) return 'REQUEST';
+  return null;
+}

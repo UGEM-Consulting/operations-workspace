@@ -361,7 +361,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  private async handle(em: EntityManager, message: TelegramMessage | undefined, alerts: string[], work: GroupWork[] = [], help: HelpAction[] = []): Promise<Reply | null> {
   if (!message) return null;
   // IT help requests (section 69) first, so /it in a claims group never becomes a possible claim.
-  const asked = await helpIntake(em, message, this.telegram.botUsername, this.telegram.enabled);
+  const asked = await helpIntake(em, message, this.telegram.botUsername, this.telegram.enabled, this.helpBot.claudeConnected);
   if (asked.handled) { help.push(...asked.actions); alerts.push(...asked.alerts); return null; }
   const text = (message.text ?? '').trim(), chatId = String(message.chat.id);
   // A group (section 34): only an administrator's one-time /link code does anything there.

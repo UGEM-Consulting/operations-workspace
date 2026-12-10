@@ -20,6 +20,7 @@ const STATUS: Record<string, { label: string; tone: 'warning' | 'info' | 'succes
   WAITING_THEM: { label: 'Waiting for them', tone: 'info' }, DONE: { label: 'Done', tone: 'success' }, CLOSED: { label: 'Closed', tone: 'neutral' } };
 const CLOSED_HOW: Record<string, string> = { FIXED: 'Fixed', AUTO: 'Closed by itself: no answer for 3 business days', NOT_IT: 'Not IT’s', NOTHING: 'Nothing for IT', MANAGER: 'Told to ask their manager' };
 const MATCH: Record<string, string> = { STAFF: 'Staff, connected Telegram', LINKED: 'Linked by IT', USERNAME: 'Username match only (not sure)', NONE: 'Not matched' };
+const LINK_HREF: Record<string, (id: string) => string> = { SETUP: id => `/it/tasks/${id}`, REMOVAL: id => `/it/tasks/removals/${id}`, ACCOUNT: id => `/it/tasks/accounts/${id}`, SEAT: id => `/it/tasks/seats/${id}` };
 const LANGUAGE: Record<string, string> = { en: 'English', ru: 'Russian', ky: 'Kyrgyz' };
 
 /**
@@ -104,7 +105,9 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
               <dt className="text-muted-foreground">Matched</dt><dd>{MATCH[ticket.matchedBy] ?? 'Not matched'}</dd>
               {ticket.language && <><dt className="text-muted-foreground">Written in</dt><dd>{LANGUAGE[ticket.language] ?? ticket.language}</dd></>}
               {ticket.chatKind === 'TEAM' && <><dt className="text-muted-foreground">Private chat</dt><dd>{ticket.privateChat ? 'Open' : 'Not opened yet'}</dd></>}
+              {ticket.mentioned && <><dt className="text-muted-foreground">From</dt><dd>A mention of IT</dd></>}
               {ticket.sortedBy && <><dt className="text-muted-foreground">Sorted by</dt><dd>{ticket.sortedBy === 'CLAUDE' ? 'Claude' : 'Rules'}</dd></>}
+              {ticket.linkedKind && ticket.linkedId && <><dt className="text-muted-foreground">IT task</dt><dd><Link className="underline underline-offset-4" href={LINK_HREF[ticket.linkedKind]?.(ticket.linkedId) ?? '/it/tasks'}>Open the linked task</Link></dd></>}
             </dl>
           </CardBody>
         </Card>

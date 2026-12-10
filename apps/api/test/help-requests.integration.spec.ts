@@ -227,6 +227,39 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     expect(lastBot({ id: 900 }).text).toContain('No answer for 3 business days');
   });
 
+  it('reads @mentions of IT: thanks keep nothing, something broken is urgent, more within 30 minutes joins, unclear is ordinary without Claude', async () => {
+    say(dispatch, '@fictional_it thanks!');
+    say(dispatch, 'talking to @fictional_someone about loads');
+    await read();
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 0 }]);
+    const broken = say(dispatch, '@fictional_it my RingCentral is not working');
+    await read();
+    const urgent = await ticket();
+    expect(urgent).toMatchObject({ status: 'WAITING_IT', mentioned: true, urgent: true, sortedBy: 'RULES', askerMessageId: String(broken) });
+    // An urgent alert now in IT's hours, else one waits for 8 AM.
+    expect(urgent.alertedAt !== null || urgent.alertAt !== null).toBe(true);
+    expect(lastBot(dispatch).text).toBe('IT has been notified (H-0001).');
+    say(dispatch, '@fictional_it it says error 503');
+    await read();
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 1 }]);
+    expect((await db.query(`SELECT text FROM help_messages ORDER BY "createdAt"`)).map((row: { text: string }) => row.text)).toEqual(['@fictional_it my RingCentral is not working', '@fictional_it it says error 503']);
+    // IT mentioning IT opens nothing; someone else's unclear mention is an ordinary ticket (Claude isn't connected here).
+    say(dispatch, '@fictional_it see above', from(900, 'fictional_it'));
+    say(dispatch, '@fictional_it about tomorrow', from(79));
+    await read();
+    expect(await ticket(2)).toMatchObject({ status: 'WAITING_IT', mentioned: true, urgent: false, sortedBy: 'RULES' });
+    expect(lastBot(dispatch).text).toBe('Got it, H-0002.');
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 2 }]);
+    // Mentions off: nothing is read.
+    const settings = (await agents.admin.get('/api/settings/help').set(headers).expect(200)).body.settings;
+    expect(settings).toMatchObject({ claudeLimit: 300, claudeUsed: 0 });
+    await agents.admin.patch('/api/settings/help').set(headers).send({ version: settings.version, answerHours: 4, privateOn: true, perHour: 5, mentionsOn: false, claudeSorts: true, claudeLimit: 50 }).expect(200);
+    say(dispatch, '@fictional_it email is broken', from(80));
+    await read();
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 2 }]);
+    await db.query(`UPDATE help_settings SET "mentionsOn" = true, "claudeLimit" = 300, version = 1, "updatedBy" = NULL WHERE id = 1`);
+  });
+
   it('turns help off per group and keeps settings with administrators only', async () => {
     const settings = (await agents.admin.get('/api/settings/help').set(headers).expect(200)).body;
     expect(settings.settings).toMatchObject({ answerHours: 4, privateOn: true, version: 1 });

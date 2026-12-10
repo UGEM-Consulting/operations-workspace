@@ -467,6 +467,7 @@ export type HelpTicket = z.infer<typeof helpTicketSchema>;
 
 /** GET settings/help (section 69): help request settings and each linked group's switch. Administrators. */
 export const helpSettingsSchema = z.looseObject({
-  settings: z.looseObject({ answerHours: z.number(), privateOn: z.boolean(), perHour: z.number(), mentionsOn: z.boolean(), claudeSorts: z.boolean(), version: z.number(), updatedAt: nullableText }),
+  settings: z.looseObject({ answerHours: z.number(), privateOn: z.boolean(), perHour: z.number(), mentionsOn: z.boolean(), claudeSorts: z.boolean(), version: z.number(), updatedAt: nullableText,
+    claudeLimit: z.number().optional().catch(undefined), claudeUsed: z.number().optional().catch(undefined) }), claudeConnected: z.boolean().optional().catch(undefined),
   groups: z.array(z.looseObject({ id: text, purpose: text, title: nullableText, helpOn: z.boolean(), team: nullableText })) });
 export type HelpSettings = z.infer<typeof helpSettingsSchema>;

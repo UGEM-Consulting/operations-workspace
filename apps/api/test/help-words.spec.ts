@@ -1,4 +1,4 @@
-import { helpLanguage, secretIn, suggestKind } from '../src/modules/updates/help-words';
+import { helpLanguage, secretIn, suggestKind, mentionRules } from '../src/modules/updates/help-words';
 import { addBusinessHours, businessDaysPassed } from '../src/modules/updates/help-hours';
 
 // Section 69: the help bot's fixed word rules, in English, Russian and Kyrgyz, with no Claude.
@@ -42,4 +42,13 @@ describe('IT hours', () => {
     expect(businessDaysPassed(new Date('2026-12-10T15:00:00Z'), 3, new Date('2026-12-14T15:00:00Z'))).toBe(false);
     expect(businessDaysPassed(new Date('2026-12-10T15:00:00Z'), 3, new Date('2026-12-15T15:00:00Z'))).toBe(true);
   });
+});
+
+describe('mentionRules (section 69)', () => {
+  it.each([
+    ['@it_person thanks!', 'NOTHING'], ['спасибо, понял', 'NOTHING'], ['рахмат', 'NOTHING'], ['@it_person', 'NOTHING'],
+    ['@it_person DAT is not working', 'NEEDS_HELP'], ['почта не открывается', 'NEEDS_HELP'], ['телефон иштебей жатат', 'NEEDS_HELP'], ['I can’t log in', 'NEEDS_HELP'],
+    ['@it_person can you add a seat for Sam', 'REQUEST'], ['нужно добавить email', 'REQUEST'],
+    ['@it_person about tomorrow', null],
+  ])('%s → %s', (text, verdict) => expect(mentionRules(text)).toBe(verdict));
 });

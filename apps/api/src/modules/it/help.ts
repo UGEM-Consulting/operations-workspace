@@ -1,7 +1,7 @@
 import { BadRequestException, BeforeApplicationShutdown, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, OnApplicationBootstrap, Param,
   ParseUUIDPipe, Patch, Post, Req, Res, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { IsBoolean, IsIn, IsInt, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import type { Response } from 'express';
 import { DataSource, type EntityManager } from 'typeorm';
 import { Roles } from '../auth/policy';
@@ -13,7 +13,7 @@ import { NoSsn } from '../safety/pii';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { HelpBot } from '../updates/help-bot';
 import { businessDaysPassed } from '../updates/help-hours';
-import { privateLink, statusKeyboard, ticketNumber, ticketText, type HelpAction } from '../updates/help-intake';
+import { decideMention, privateLink, queueHelpAlert, statusKeyboard, ticketNumber, ticketText, type HelpAction } from '../updates/help-intake';
 import { HELP_KINDS, secretIn } from '../updates/help-words';
 import { TelegramClient } from '../updates/telegram.client';
 
@@ -39,6 +39,8 @@ export class HelpSettingsDto {
   @IsInt() @Min(1) @Max(50) perHour!: number;
   @IsBoolean() mentionsOn!: boolean;
   @IsBoolean() claudeSorts!: boolean;
+  // Claude's sortings a month (its own limit, apart from claims); omitted keeps it, for a page from before it.
+  @IsOptional() @IsInt() @Min(0) @Max(10000) claudeLimit?: number;
 }
 export class HelpGroupDto { @IsBoolean() helpOn!: boolean; }
 
@@ -175,16 +177,18 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
   /** Settings › IT: help requests (administrators). */
   async settings(user: User) {
     this.allow(user, [Role.SYSTEM_ADMIN]);
-    const [row] = await this.db.query(`SELECT "answerHours", "privateOn", "perHour", "mentionsOn", "claudeSorts", version, "updatedAt" FROM help_settings WHERE id = 1`);
+    const [row] = await this.db.query(`SELECT "answerHours", "privateOn", "perHour", "mentionsOn", "claudeSorts", "claudeLimit", version, "updatedAt",
+      coalesce((SELECT "helpSorted" FROM claude_usage WHERE month = date_trunc('month', now() AT TIME ZONE 'America/New_York')::date), 0)::integer AS "claudeUsed" FROM help_settings WHERE id = 1`);
     const groups = await this.db.query(`SELECT g.id, g.purpose, g.title, g."helpOn", t.name AS team FROM telegram_groups g LEFT JOIN teams t ON t.id = g."teamId"
       WHERE g."unlinkedAt" IS NULL ORDER BY g.purpose, lower(coalesce(t.name, g.title, ''))`);
-    return { settings: row ?? { answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, version: 0, updatedAt: null }, groups };
+    return { settings: row ?? { answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, claudeLimit: 300, claudeUsed: 0, version: 0, updatedAt: null }, groups,
+      claudeConnected: this.bot.claudeConnected };
   }
   async saveSettings(user: User, dto: HelpSettingsDto) {
     this.allow(user, [Role.SYSTEM_ADMIN]);
     await this.db.query(`INSERT INTO help_settings (id, version) VALUES (1, 0) ON CONFLICT (id) DO NOTHING`);
     const [rows] = await this.db.query(`UPDATE help_settings SET "answerHours" = $2, "privateOn" = $3, "perHour" = $4, "mentionsOn" = $5, "claudeSorts" = $6, version = version + 1,
-      "updatedBy" = $7, "updatedAt" = now() WHERE id = 1 AND version = $1 RETURNING version`, [dto.version, dto.answerHours, dto.privateOn, dto.perHour, dto.mentionsOn, dto.claudeSorts, user.id]);
+      "updatedBy" = $7, "updatedAt" = now(), "claudeLimit" = coalesce($8, "claudeLimit") WHERE id = 1 AND version = $1 RETURNING version`, [dto.version, dto.answerHours, dto.privateOn, dto.perHour, dto.mentionsOn, dto.claudeSorts, user.id, dto.claudeLimit ?? null]);
     if (!rows.length) throw new ConflictException('Someone changed these settings meanwhile. Reload and try again.');
     return this.settings(user);
   }
@@ -199,10 +203,22 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
    * business days opens it again), and /it questions nobody answered for a day are forgotten.
    */
   async sweep(now = new Date()) {
-    await this.db.query(`DELETE FROM help_tickets WHERE status = 'ASKING' AND "createdAt" < now() - interval '1 day'`);
+    const actions: HelpAction[] = [], alerts: string[] = [];
+    // A mention whose sorting by Claude was cut off (a restart mid-way) becomes an ordinary ticket, never lost.
+    const lost: { id: string }[] = await this.db.query(`SELECT id FROM help_tickets WHERE status = 'ASKING' AND mentioned AND "createdAt" < now() - interval '5 minutes'`);
+    for (const { id } of lost) {
+      const decided = await this.db.transaction(em => decideMention(em, id, 'REQUEST', 'RULES', this.telegram.enabled));
+      actions.push(...decided.actions); alerts.push(...decided.alerts);
+    }
+    // Urgent mentions from outside IT's hours: their alert comes at 8 AM with the morning's others.
+    const morning: { id: string }[] = await this.db.query(`SELECT id FROM help_tickets WHERE status = 'WAITING_IT' AND "alertAt" <= $1 AND "alertedAt" IS NULL`, [now]);
+    for (const { id } of morning) alerts.push(...await this.db.transaction(async em => {
+      const [rows] = await em.query(`UPDATE help_tickets SET "alertedAt" = now() WHERE id = $1 AND "alertedAt" IS NULL RETURNING id`, [id]);
+      return rows.length ? queueHelpAlert(em, 'IT_HELP_URGENT', id, this.telegram.enabled) : [];
+    }));
+    await this.db.query(`DELETE FROM help_tickets WHERE status = 'ASKING' AND NOT mentioned AND "createdAt" < now() - interval '1 day'`);
     const waiting: Ticket[] = await this.db.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt", "waitingSince"
       FROM help_tickets WHERE status = 'WAITING_THEM' AND "waitingSince" IS NOT NULL`);
-    const actions: HelpAction[] = [];
     for (const ticket of waiting as (Ticket & { waitingSince: Date })[]) {
       if (!businessDaysPassed(ticket.waitingSince, 3, now)) continue;
       const [rows] = await this.db.query(`UPDATE help_tickets SET status = 'DONE', "closedHow" = 'AUTO', "closedAt" = now(), "waitingSince" = NULL, version = version + 1, "updatedAt" = now()
@@ -213,6 +229,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
         text: `No answer for 3 business days, so ${ticketNumber(ticket.number)} is closed. Reply here to open it again.` });
     }
     await this.bot.run(actions);
+    await this.bot.dispatch(alerts);
     return actions.length;
   }
 }

@@ -2,8 +2,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { EntityManager } from 'typeorm';
 import { IT_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
 import { alertTargets, queueGroupAlert, type GroupAlertKind } from './groups';
-import { addBusinessHours, businessDaysPassed } from './help-hours';
-import { HELP_KINDS, KIND_LABEL, helpLanguage, secretIn, suggestKind, type HelpKind } from './help-words';
+import { addBusinessHours, businessDaysPassed, inBusinessHours } from './help-hours';
+import { reserveHelpSort } from './claude';
+import { maskText } from './keywords';
+import { HELP_KINDS, KIND_LABEL, helpLanguage, mentionRules, secretIn, suggestKind, type HelpKind } from './help-words';
 import type { TelegramMessage } from './telegram.client';
 
 /**
@@ -18,7 +20,9 @@ export type HelpAction =
   | { op: 'send'; chatId: string; threadId?: number; replyTo?: number; text: string; keyboard?: HelpKey[][]; forceReply?: boolean; record?: { ticketId: string } | { messageId: string } }
   | { op: 'edit'; chatId: string; messageId: number; text: string; keyboard?: HelpKey[][] }
   | { op: 'react'; chatId: string; messageId: number }
-  | { op: 'delete'; chatId: string; messageId: number; ticketId: string; privateChatId: string | null };
+  | { op: 'delete'; chatId: string; messageId: number; ticketId: string; privateChatId: string | null }
+  // Section 69: Claude sorts a mention the rules couldn't (masked text only); HelpBot decides it after the update commits.
+  | { op: 'sort'; ticketId: string; text: string };
 export interface HelpResult { handled: boolean; actions: HelpAction[]; alerts: string[] }
 const NONE: HelpResult = { handled: false, actions: [], alerts: [] };
 const done = (actions: HelpAction[], alerts: string[] = []): HelpResult => ({ handled: true, actions, alerts });
@@ -56,8 +60,8 @@ async function matchAsker(q: Q, from: NonNullable<TelegramMessage['from']>) {
   }
   return { askerUserId: null, askerMemberId: null, matchedBy: 'NONE' };
 }
-const settings = async (q: Q) => (await q.query(`SELECT "answerHours", "privateOn", "perHour", "mentionsOn", "claudeSorts" FROM help_settings WHERE id = 1`))[0]
-  ?? { answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true };
+const settings = async (q: Q) => (await q.query(`SELECT "answerHours", "privateOn", "perHour", "mentionsOn", "claudeSorts", "claudeLimit" FROM help_settings WHERE id = 1`))[0]
+  ?? { answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, claudeLimit: 300 };
 
 /** Queues IT's alert for a ticket: IT people (returned, to send at once after commit) and IT's group (its own sender). */
 export async function queueHelpAlert(q: Q, kind: 'IT_HELP_WAITING' | 'IT_HELP_URGENT', ticketId: string, telegramEnabled = true): Promise<string[]> {
@@ -133,7 +137,7 @@ async function waitForIt(q: Q, ticket: Ticket, message: TelegramMessage, text: s
  * A message in a group or a private chat. The group's help setting is read from its linked telegram_groups row: department
  * groups answer in the group, team groups privately; a group not linked, or with help off, never keeps anything.
  */
-export async function helpIntake(q: Q, message: TelegramMessage, botUsername: string | null, telegramEnabled = true): Promise<HelpResult> {
+export async function helpIntake(q: Q, message: TelegramMessage, botUsername: string | null, telegramEnabled = true, claudeConnected = false): Promise<HelpResult> {
   if (!message.from || message.from.is_bot) return NONE;
   const text = (message.text ?? message.caption ?? '').trim(), chatId = String(message.chat.id);
   const isPrivate = message.chat.type === 'private';
@@ -141,7 +145,7 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
   if (command?.[1] && command[1].toLowerCase() !== botUsername?.toLowerCase()) return NONE;
   const replied = message.reply_to_message;
   const toBot = !!replied?.from?.is_bot && !!botUsername && replied.from.username?.toLowerCase() === botUsername.toLowerCase();
-  if (!command && !toBot) return NONE;
+  if (!command && !toBot) return isPrivate ? NONE : mentionIntake(q, message, text, telegramEnabled, claudeConnected);
   let group: Group | null = null;
   if (!isPrivate) {
     [group] = await q.query(`SELECT id, purpose FROM telegram_groups WHERE "chatId" = $1 AND "unlinkedAt" IS NULL AND "lostAt" IS NULL AND "helpOn"`, [chatId]);
@@ -251,4 +255,61 @@ export async function privateLink(q: Q, ticketId: string, telegramUserId: string
   const token = randomBytes(24).toString('base64url');
   await q.query(`INSERT INTO help_private_links ("ticketId", "tokenHash", "telegramUserId", "expiresAt") VALUES ($1, $2, $3, now() + interval '7 days')`, [ticketId, hash(token), telegramUserId]);
   return `https://t.me/${botUsername}?start=h_${token}`;
+}
+
+/**
+ * Section 69: a message in a group with help on that @mentions one of IT's people (by the username they have, kept current from
+ * their own messages, or Telegram naming their account). Nothing else is read. Thanks and greetings keep nothing; something
+ * broken opens an urgent ticket; a request an ordinary one; what the rules can't tell goes to Claude (masked text only) when
+ * that's on, else becomes an ordinary ticket. More from the same person in the same group within 30 minutes joins their ticket;
+ * IT mentioning IT, and the bot, open nothing.
+ */
+async function mentionIntake(q: Q, message: TelegramMessage, text: string, telegramEnabled: boolean, claudeConnected: boolean): Promise<HelpResult> {
+  const from = message.from!;
+  // An IT person's current username, from their own messages, so a mention still matches after they change it.
+  if (from.username && /^[A-Za-z0-9_]{5,32}$/.test(from.username))
+    await q.query(`UPDATE staff_telegram_links SET username = $2 WHERE "chatId" = $1 AND username IS DISTINCT FROM $2`, [String(from.id), from.username]);
+  const handles = [...text.matchAll(/@([A-Za-z0-9_]{5,32})/g)].map(found => found[1].toLowerCase());
+  const accounts = (message.entities ?? []).filter(entity => entity.type === 'text_mention' && entity.user?.id).map(entity => String(entity.user!.id));
+  if (!handles.length && !accounts.length) return NONE;
+  const chatId = String(message.chat.id);
+  const [group]: Group[] = await q.query(`SELECT id, purpose FROM telegram_groups WHERE "chatId" = $1 AND "unlinkedAt" IS NULL AND "lostAt" IS NULL AND "helpOn"`, [chatId]);
+  if (!group) return NONE;
+  const set = await settings(q);
+  if (!set.mentionsOn) return NONE;
+  const it: { chatId: string; username: string | null }[] = await q.query(`SELECT l."chatId", lower(l.username) AS username FROM users u JOIN staff_telegram_links l ON l."userId" = u.id WHERE ${IT_ALERT_RECIPIENTS_SQL}`);
+  if (it.some(person => person.chatId === String(from.id))) return NONE;
+  if (!it.some(person => accounts.includes(person.chatId) || (!!person.username && handles.includes(person.username)))) return NONE;
+  const [recent]: Ticket[] = await q.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", "closedAt", "suggestedKind" FROM help_tickets
+    WHERE "chatId" = $1 AND "askerTelegramId" = $2 AND mentioned AND status IN ('ASKING','WAITING_IT','WAITING_THEM') AND "lastActivityAt" > now() - interval '30 minutes'
+    ORDER BY "createdAt" DESC LIMIT 1 FOR UPDATE`, [chatId, from.id]);
+  if (recent) return done([...(message.message_id ? [{ op: 'react', chatId, messageId: message.message_id } as HelpAction] : []), ...await keep(q, recent, message, 'ASKER', text)]);
+  const verdict = mentionRules(text);
+  if (verdict === 'NOTHING') return done([]);
+  const ticket = await open(q, message, group.purpose === 'TEAM' ? 'TEAM' : 'DEPARTMENT', group.id, text, 'ASKING');
+  await q.query(`UPDATE help_tickets SET mentioned = true WHERE id = $1`, [ticket.id]);
+  const kept = await keep(q, ticket, message, 'ASKER', text);
+  if (verdict === null && claudeConnected && set.claudeSorts && await reserveHelpSort(q, set.claudeLimit))
+    return done([{ op: 'sort', ticketId: ticket.id, text: secretIn(text) === 'PASSWORD' ? '' : maskText(text.replace(/@[A-Za-z0-9_]+/g, ' ').trim()) }, ...kept]);
+  const decided = await decideMention(q, ticket.id, verdict ?? 'REQUEST', 'RULES', telegramEnabled);
+  return done([...decided.actions, ...kept], decided.alerts);
+}
+/**
+ * Applies a mention's sorting: NOTHING forgets the ticket; NEEDS_HELP makes it urgent (due within 1 of IT's hours; IT is alerted
+ * now in IT's hours, else at 8 AM with the morning's others); REQUEST makes it ordinary (usual target, no alert). The bot says
+ * IT was told, or the number, as a reply to the message.
+ */
+export async function decideMention(q: Q, ticketId: string, verdict: 'NEEDS_HELP' | 'REQUEST' | 'NOTHING', sortedBy: 'RULES' | 'CLAUDE', telegramEnabled = true): Promise<HelpResult> {
+  const [ticket]: (Ticket & { askerMessageId: string | null })[] = await q.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", "closedAt",
+    "suggestedKind", "askerMessageId" FROM help_tickets WHERE id = $1 AND status = 'ASKING' FOR UPDATE`, [ticketId]);
+  if (!ticket) return done([]);
+  if (verdict === 'NOTHING') { await q.query(`DELETE FROM help_tickets WHERE id = $1`, [ticketId]); return done([]); }
+  const urgent = verdict === 'NEEDS_HELP', now = new Date(), set = await settings(q);
+  const working = inBusinessHours(now);
+  await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', urgent = $2, "sortedBy" = $3, "dueAt" = $4, "alertAt" = $5, version = version + 1, "updatedAt" = now() WHERE id = $1`,
+    [ticketId, urgent, sortedBy, addBusinessHours(now, urgent ? 1 : set.answerHours), urgent && !working ? addBusinessHours(now, 0) : null]);
+  const alerts = urgent && working ? await queueHelpAlert(q, 'IT_HELP_URGENT', ticketId, telegramEnabled) : [];
+  if (alerts.length || (urgent && working)) await q.query(`UPDATE help_tickets SET "alertedAt" = now() WHERE id = $1`, [ticketId]);
+  return done([{ op: 'send', chatId: ticket.chatId, threadId: ticket.threadId ?? undefined, replyTo: ticket.askerMessageId ? Number(ticket.askerMessageId) : undefined, record: { ticketId },
+    text: urgent ? `IT has been notified (${ticketNumber(ticket.number)}).` : `Got it, ${ticketNumber(ticket.number)}.` }], alerts);
 }

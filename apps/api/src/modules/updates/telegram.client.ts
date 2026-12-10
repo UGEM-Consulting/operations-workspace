@@ -28,6 +28,8 @@ export interface TelegramMessage {
  pinned_message?: { message_id?: number };
  /** In a group with topics, every message in a topic carries the topic (message_thread_id) and replies to its first message. */
  is_topic_message?: boolean; message_thread_id?: number;
+ /** Mentions in the text (section 69): a text_mention names someone with no username by their account. */
+ entities?: { type: string; offset: number; length: number; user?: { id: number } }[];
  /** The service message that opened a topic. */
  forum_topic_created?: { name?: string };
 }

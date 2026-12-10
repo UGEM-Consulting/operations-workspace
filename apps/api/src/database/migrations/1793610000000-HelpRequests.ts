@@ -14,7 +14,7 @@ export class HelpRequests1793610000000 implements MigrationInterface {
   await q.query(`CREATE TABLE help_settings (id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
    "answerHours" integer NOT NULL DEFAULT 4 CHECK ("answerHours" BETWEEN 1 AND 40), "privateOn" boolean NOT NULL DEFAULT true,
    "perHour" integer NOT NULL DEFAULT 5 CHECK ("perHour" BETWEEN 1 AND 50), "mentionsOn" boolean NOT NULL DEFAULT true,
-   "claudeSorts" boolean NOT NULL DEFAULT true, version integer NOT NULL DEFAULT 1, "updatedBy" uuid, "updatedAt" timestamptz)`);
+   "claudeSorts" boolean NOT NULL DEFAULT true, "claudeLimit" integer NOT NULL DEFAULT 300 CHECK ("claudeLimit" BETWEEN 0 AND 10000), version integer NOT NULL DEFAULT 1, "updatedBy" uuid, "updatedAt" timestamptz)`);
   await q.query(`INSERT INTO help_settings (id) VALUES (1)`);
   await q.query(`ALTER TABLE telegram_groups ADD COLUMN "helpOn" boolean NOT NULL DEFAULT true`);
   await q.query(`CREATE SEQUENCE help_tickets_number_seq`);
@@ -31,7 +31,7 @@ export class HelpRequests1793610000000 implements MigrationInterface {
    "matchedBy" varchar(10) NOT NULL DEFAULT 'NONE' CHECK ("matchedBy" IN ('STAFF','LINKED','USERNAME','NONE')),
    "askerMessageId" bigint, "botMessageId" bigint, "privateChatId" varchar(32),
    "dueAt" timestamptz, "waitingSince" timestamptz, "closedAt" timestamptz, "closedBy" uuid REFERENCES users(id) ON DELETE SET NULL,
-   "linkedKind" varchar(16), "linkedId" uuid, version integer NOT NULL DEFAULT 1,
+   "linkedKind" varchar(16), "linkedId" uuid, "alertAt" timestamptz, "alertedAt" timestamptz, version integer NOT NULL DEFAULT 1,
    "createdAt" timestamptz NOT NULL DEFAULT now(), "updatedAt" timestamptz NOT NULL DEFAULT now(), "lastActivityAt" timestamptz NOT NULL DEFAULT now(),
    CONSTRAINT "CHK_help_tickets_closed" CHECK ((status IN ('DONE','CLOSED')) = ("closedAt" IS NOT NULL)))`);
   await q.query(`CREATE INDEX "IDX_help_tickets_open" ON help_tickets (status, "dueAt") WHERE status IN ('WAITING_IT','WAITING_THEM')`);
@@ -48,17 +48,21 @@ export class HelpRequests1793610000000 implements MigrationInterface {
    "fileName" varchar(255), "byteSize" integer, "createdAt" timestamptz NOT NULL DEFAULT now())`);
   await q.query(`CREATE TABLE help_private_links (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "ticketId" uuid NOT NULL REFERENCES help_tickets(id) ON DELETE CASCADE,
    "tokenHash" char(64) NOT NULL UNIQUE, "telegramUserId" bigint NOT NULL, "expiresAt" timestamptz NOT NULL, "consumedAt" timestamptz)`);
+  // Claude sorting unclear mentions counts apart from claims (section 69: its own switch and limit).
+  await q.query(`ALTER TABLE claude_usage ADD COLUMN "helpSorted" integer NOT NULL DEFAULT 0`);
   await q.query(`ALTER TABLE notification_deliveries DROP CONSTRAINT notification_deliveries_kind_check,
    ADD CONSTRAINT notification_deliveries_kind_check CHECK (kind IN (${DELIVERY_KINDS},'IT_HELP_WAITING','IT_HELP_URGENT'))`);
  }
  async down(q: QueryRunner): Promise<void> {
   const [found] = await q.query(`SELECT EXISTS(SELECT 1 FROM help_tickets) OR EXISTS(SELECT 1 FROM help_private_links)
-   OR EXISTS(SELECT 1 FROM help_settings WHERE "updatedAt" IS NOT NULL OR ("answerHours", "privateOn", "perHour", "mentionsOn", "claudeSorts") <> (4, true, 5, true, true))
+   OR EXISTS(SELECT 1 FROM help_settings WHERE "updatedAt" IS NOT NULL OR ("answerHours", "privateOn", "perHour", "mentionsOn", "claudeSorts", "claudeLimit") <> (4, true, 5, true, true, 300))
+   OR EXISTS(SELECT 1 FROM claude_usage WHERE "helpSorted" > 0)
    OR EXISTS(SELECT 1 FROM telegram_groups WHERE NOT "helpOn")
    OR EXISTS(SELECT 1 FROM notification_deliveries WHERE kind IN ('IT_HELP_WAITING','IT_HELP_URGENT'))
    OR EXISTS(SELECT 1 FROM telegram_group_deliveries WHERE kind IN ('IT_HELP_WAITING','IT_HELP_URGENT')) AS found`);
   if (found.found) throw new Error('Refusing to roll back while help tickets, private links, changed help settings, a group with help off or help alerts exist.');
   await q.query(`ALTER TABLE notification_deliveries DROP CONSTRAINT notification_deliveries_kind_check, ADD CONSTRAINT notification_deliveries_kind_check CHECK (kind IN (${DELIVERY_KINDS}))`);
+  await q.query(`ALTER TABLE claude_usage DROP COLUMN "helpSorted"`);
   await q.query(`DROP TABLE help_private_links, help_files, help_messages, help_tickets`);
   await q.query(`DROP SEQUENCE help_tickets_number_seq`);
   await q.query(`ALTER TABLE telegram_groups DROP COLUMN "helpOn"`);

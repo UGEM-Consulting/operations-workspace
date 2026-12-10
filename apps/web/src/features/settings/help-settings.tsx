@@ -21,12 +21,15 @@ export function HelpSettingsCard({ data }: { data: HelpSettings }) {
   const start = data.settings;
   const [hours, setHours] = useState(String(start.answerHours)), [perHour, setPerHour] = useState(String(start.perHour));
   const [privateOn, setPrivateOn] = useState(start.privateOn), [mentionsOn, setMentionsOn] = useState(start.mentionsOn), [claudeSorts, setClaudeSorts] = useState(start.claudeSorts);
+  const [limit, setLimit] = useState(String(start.claudeLimit ?? 300));
   const [pending, setPending] = useState(false), [error, setError] = useState('');
-  const valid = /^\d{1,2}$/.test(hours) && +hours >= 1 && +hours <= 40 && /^\d{1,2}$/.test(perHour) && +perHour >= 1 && +perHour <= 50;
-  const changed = hours !== String(start.answerHours) || perHour !== String(start.perHour) || privateOn !== start.privateOn || mentionsOn !== start.mentionsOn || claudeSorts !== start.claudeSorts;
+  const valid = /^\d{1,2}$/.test(hours) && +hours >= 1 && +hours <= 40 && /^\d{1,2}$/.test(perHour) && +perHour >= 1 && +perHour <= 50 && /^\d{1,5}$/.test(limit) && +limit <= 10000;
+  const changed = hours !== String(start.answerHours) || perHour !== String(start.perHour) || privateOn !== start.privateOn || mentionsOn !== start.mentionsOn || claudeSorts !== start.claudeSorts
+    || (start.claudeLimit !== undefined && limit !== String(start.claudeLimit));
   async function save() {
     setPending(true); setError('');
-    try { await mutate('settings/help', 'PATCH', { version: start.version, answerHours: +hours, privateOn, perHour: +perHour, mentionsOn, claudeSorts }); toast({ title: 'Help request settings saved' }); router.refresh(); }
+    // An older API takes no Claude limit, so it is sent only when the API sent one.
+    try { await mutate('settings/help', 'PATCH', { version: start.version, answerHours: +hours, privateOn, perHour: +perHour, mentionsOn, claudeSorts, ...(start.claudeLimit !== undefined ? { claudeLimit: +limit } : {}) }); toast({ title: 'Help request settings saved' }); router.refresh(); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
     finally { setPending(false); }
   }
@@ -45,7 +48,9 @@ export function HelpSettingsCard({ data }: { data: HelpSettings }) {
       <div className="space-y-3">
         <Checkbox label="Private chats with the bot" description="Only for staff who connected Telegram in Account security; anyone else is told to ask their manager." checked={privateOn} onChange={event => setPrivateOn(event.currentTarget.checked)} />
         <Checkbox label="Read @mentions of IT in groups with /it on" description="Only a message that names an IT person is read; thanks and greetings are dropped." checked={mentionsOn} onChange={event => setMentionsOn(event.currentTarget.checked)} />
-        <Checkbox label="Let Claude sort unclear mentions" description="Only the masked text, never the sender or the group. Counted on Settings › Claude." checked={claudeSorts} onChange={event => setClaudeSorts(event.currentTarget.checked)} />
+        <Checkbox label="Let Claude sort unclear mentions" description={data.claudeConnected === false ? 'Claude isn’t connected here, so unclear mentions become ordinary tickets.' : 'Only the masked text, never the sender or the group, with its own monthly limit apart from claims.'}
+          checked={claudeSorts} onChange={event => setClaudeSorts(event.currentTarget.checked)} />
+        {start.claudeLimit !== undefined && <Input id="help-claude-limit" label="Claude’s sortings a month" hint={`${start.claudeUsed ?? 0} used this month`} inputMode="numeric" width="sm" value={limit} onChange={event => setLimit(event.currentTarget.value)} />}
       </div>
       {!valid && <p className="text-[13px] text-danger">Answer within 1 to 40 hours, and 1 to 50 requests an hour.</p>}
       <Notice message={error} error />
