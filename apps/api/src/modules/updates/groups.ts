@@ -108,7 +108,7 @@ export function groupLine(kind: GroupAlertKind, count: number): string {
     case 'IT_REMOVAL_SCHEDULED': return `${count === 1 ? 'Someone is' : `${count} people are`} leaving: removal scheduled.`;
     case 'IT_REMOVAL_DUE': return `${count === 1 ? 'Someone’s last day has' : `${count} last days have`} begun: removal due today.`;
     case 'IT_REMOVAL_NOW': return `${plural(count, 'request')} to remove access now.`;
-    case 'IT_LEAVE_SUSPEND': return `${count === 1 ? 'Someone is' : `${count} people are`} going on leave: accounts to suspend.`;
+    case 'IT_LEAVE_SUSPEND': return `${count === 1 ? 'Someone is' : `${count} people are`} going on leave: a leave checklist to work.`;
     case 'IT_LEAVE_RESTORE': return `${count === 1 ? 'Someone is' : `${count} people are`} back from leave: accounts to restore.`;
     case 'IT_SIGN_IN_WAITING': return `${plural(count, 'team lead sign-in')} to create or turn off.`;
     case 'REVIEW_WAITING': return `${plural(count, 'application')} waiting for review.`;

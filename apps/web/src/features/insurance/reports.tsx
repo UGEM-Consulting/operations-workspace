@@ -12,7 +12,7 @@ import { Checkbox, Input, RadioGroup, Select, Textarea } from '@/components/ui/f
 import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
-import { TabLinks } from '@/components/ui/tabs';
+import { TabLinks, Tabs } from '@/components/ui/tabs';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { PageCrumb, useLeaveGuard } from '@/components/shell-context';
@@ -31,7 +31,11 @@ export interface ClaimReport {
   decidedBy: string | null; decidedAt: string | null;
   /** Section 53, from what was tapped in the group; an older API sends none. */
   kind?: ReportKind | null; kindBy?: string | null; answer?: 'NEW' | 'NOT_A_CLAIM' | null; answeredBy?: string | null; firstStepsShown?: boolean; receivedAt?: string | null; byReply?: number; byButton?: number;
-  messages: { id: string; text: string | null; senderName: string | null; sentAt: string }[]; photos: string[]; pdfs?: { id: string; name: string | null }[];
+  /** Section 66: each message's English from Claude (masked text sent), why there is none (LIMIT, an error), or that it's on its way. An older API sends none. */
+  messages: { id: string; text: string | null; senderName: string | null; sentAt: string; english?: string | null; englishSent?: string | null; englishFallback?: string | null; translating?: boolean }[];
+  photos: string[]; pdfs?: { id: string; name: string | null }[];
+  /** Section 66: the language the bot wrote this report in (English with Russian while the group's wasn't known). */
+  language?: ReportLanguage | null;
   /** Section 54; an older API sends none. notKept: too large for the bot (over 20 MB) or past 5 in the report. */
   videos?: ReportVideo[];
   looksLike: { id: string; number: string; occurredOn: string | null; kind: ClaimKind } | null;
@@ -40,6 +44,11 @@ export interface ClaimReport {
   aiSentText?: string | null; aiAskedAt?: string | null; aiAt?: string | null; aiFallback?: AiFallback | null;
 }
 export type ReportKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT' | 'OTHER';
+export type ReportLanguage = 'en' | 'ru' | 'ky' | 'en+ru';
+/** Section 66: the languages the bot writes in, as the claims pages name them. */
+const LANGUAGE_NAMES: Record<string, string> = withFallback({ en: 'English', ru: 'Russian', ky: 'Kyrgyz', 'en+ru': 'English and Russian' } as Record<string, string>, readable);
+/** The claims manager's words in Russian or Kyrgyz; an empty box uses English. unchecked: Claude's drafts nobody marked checked. */
+export interface LanguageWords { pinText?: string; accidentSteps?: string; photoLists?: Partial<Record<Exclude<ReportKind, 'OTHER'>, string[]>>; unchecked?: string[] }
 export interface ReportVideo { id: string; name: string | null; durationSeconds: number | null; byteSize: number | null; notKept: 'TOO_LARGE' | 'TOO_MANY' | 'FAILED' | null; contentType?: string; senderName: string | null; sentAt: string | null }
 /** The report's photos and kept videos, for one viewer with arrows between them. */
 /**
@@ -74,7 +83,9 @@ export interface ClaimGroups {
   chats: { id: string; title: string | null; enabled: boolean; purpose: 'DRIVER' | 'OTHER' | null; driverName: string | null; driverId?: string | null; truckNumber: string | null; mcId: string | null; mc: string | null;
     autoEnabled: boolean; confirmedAt: string | null; addedAt: string; leftAt: string | null; version: number; reports: number; pinState?: 'PINNED' | 'POSTED' | null;
     /** Section 65: for 7 days after this group continued an earlier one with the same name, and when the bot left that one. An older API sends neither. */
-    continuedAt?: string | null; earlierLeftAt?: string | null; looksLikeLeftAt?: string | null }[];
+    continuedAt?: string | null; earlierLeftAt?: string | null; looksLikeLeftAt?: string | null;
+    /** Section 66: a driver group's language, learned from the driver, and since when. Shown, never picked; an older API sends none. */
+    language?: 'en' | 'ru' | 'ky' | null; languageAt?: string | null }[];
   settings: { keywords: string[]; keywordsOn: boolean; autoDriverGroups: boolean; driverPattern: string; version: number } & Partial<HelperSettings>;
   mcs: { id: string; name: string }[]; telegramEnabled: boolean; botUsername: string | null;
   /** Section 61: whether an administrator turned Claude on; an older API sends none. */
@@ -84,7 +95,9 @@ export interface ClaimGroups {
 const PHOTO_LIST_LINES = 8, PHOTO_LINE_LENGTH = 120;
 /** Section 53's settings: what the bot asks and says in the groups. An older API sends none, and the page leaves them out. */
 export interface HelperSettings { askKeyword: boolean; askKind: boolean; askFollowUp: boolean; showStatus: boolean; pinOn: boolean; pinText: string; accidentSteps: string | null;
-  photoLists: Partial<Record<Exclude<ReportKind, 'OTHER'>, string[]>> }
+  photoLists: Partial<Record<Exclude<ReportKind, 'OTHER'>, string[]>>;
+  /** Section 66: the same words in Russian and Kyrgyz, and whether the bot's own Kyrgyz is checked. An older API sends neither. */
+  languageWords?: Partial<Record<'ru' | 'ky', LanguageWords>>; kyrgyzChecked?: boolean }
 const HOW: Record<ClaimReport['how'], [string, 'info' | 'warning']> = withFallback({ COMMAND: ['/claim', 'info'], REPLY: ['Reply /claim', 'info'], HASHTAG: ['#claim', 'info'], KEYWORD: ['Keyword · possible claim', 'warning'] }, key => [readable(key), 'info']);
 const DONE: Record<string, string> = withFallback({ CLAIMED: 'Started a claim', ADDED: 'Added to a claim', NOT_A_CLAIM: 'Not a claim' } as Record<string, string>, readable);
 
@@ -122,7 +135,7 @@ export function ReportsView({ data, tab, openClaims }: { data: ReportList; tab: 
     {adding && <AddDialog report={adding} claims={openClaims} onClose={() => setAdding(null)} />}
     {dismissing && <DismissDialog report={dismissing} onClose={() => setDismissing(null)} />}
     {changingKind && <KindDialog report={changingKind} onClose={() => setChangingKind(null)} />}
-    {reading && <WhatClaudeReadDialog report={{ ...reading, groupLine: `${reading.possible ? 'Possible claim' : reading.numberLabel} from ${groupWords(reading)}` }} onClose={() => setReading(null)} />}
+    {reading && <WhatClaudeReadDialog report={{ ...reading, groupLine: `${reading.possible ? 'Possible claim' : reading.numberLabel} from ${groupWords(reading)}`, translated: reading.messages.flatMap(message => message.englishSent ? [message.englishSent] : []) }} onClose={() => setReading(null)} />}
   </div>;
 }
 /** The group a report came from, in words: "Sam Stage’s group · Truck 112". */
@@ -150,11 +163,20 @@ function ReportCard({ report, onAdd, onDismiss, onKind, onRead }: { report: Clai
     <CardBody className="space-y-3">
       {/* A photo or file with no caption has no line: it shows below. */}
       {report.messages.some(message => message.text) && <div className="space-y-1.5 border-l-2 border-border pl-3 text-sm">
-        {report.messages.filter(message => message.text).map(message => <p key={message.id} className="whitespace-pre-line">{message.text}</p>)}</div>}
-      {summary && <p className="text-sm italic text-muted-foreground">{summary}</p>}
+        {report.messages.filter(message => message.text).map(message => <div key={message.id} className="space-y-0.5">
+          <p className="whitespace-pre-line">{message.text}</p>
+          {/* Section 66: Claude's English for a message in Russian or Kyrgyz, for reading here only. */}
+          {message.english ? <p className="whitespace-pre-line text-muted-foreground"><span className="mr-1.5 font-semibold text-foreground">English</span>{message.english}</p>
+            : message.englishFallback === 'LIMIT' ? <p className="text-[13px] text-muted-foreground">Not translated: this month’s translation limit is reached.</p>
+            : message.englishFallback === 'NO_CLAUDE' ? <p className="text-[13px] text-muted-foreground">Waiting for Claude to translate it.</p>
+            : message.englishFallback === 'TOO_OLD' ? <p className="text-[13px] text-muted-foreground">Not translated: it waited more than a day.</p>
+            : message.englishFallback ? <p className="text-[13px] text-muted-foreground">Claude couldn’t translate this one.</p>
+            : message.translating ? <p className="text-[13px] text-muted-foreground">Translating…</p> : null}</div>)}</div>}
+      {summary && <p className="text-sm text-muted-foreground"><span className="mr-1.5 font-semibold text-foreground">Summary</span>{summary}</p>}
       {(report.foundKeyword || report.aiVerdict || report.aiFallback || report.aiAskedAt) && <div className="flex flex-wrap items-center gap-2">
         {report.foundKeyword && <Chip>Found by {report.foundKeyword}{report.foundWord && report.foundWord !== report.foundKeyword ? <> · “{report.foundWord}”</> : null}</Chip>}
         <ClaudeChip report={report} /></div>}
+      {report.language && report.language !== 'en' && !report.possible && <p className="text-[13px] text-muted-foreground">The bot answered in {LANGUAGE_NAMES[report.language]}.</p>}
       {!!(media.length || notKept.length) && <div className="flex flex-wrap gap-2">{media.map(item => item.video
         ? <PhotoButton key={item.src} failedNote="The video is fetched from Telegram the first time, which can take a few seconds or fail once. Try again in a moment." src={item.src} label={`Play ${item.alt}`} photos={media}
           className="relative inline-flex h-[72px] w-24 items-center justify-center rounded-md bg-slate-700 text-white"><Play aria-hidden="true" className="size-5" />
@@ -171,7 +193,7 @@ function ReportCard({ report, onAdd, onDismiss, onKind, onRead }: { report: Clai
       {waiting || saidInGroup ? <div className="flex flex-wrap gap-2"><Button asChild size="sm"><Link href={`/insurance/claims/new?report=${report.id}${!report.kind && report.aiKind ? `&kind=${report.aiKind}` : ''}`}><Plus aria-hidden="true" className="size-4" />Start a claim</Link></Button>
         <Button size="sm" variant="outline" onClick={onAdd}>Add to a claim</Button>{waiting && <Button size="sm" variant="ghost" onClick={onDismiss}>Not a claim</Button>}
         {waiting && !report.possible && report.kind !== undefined && <Button size="sm" variant="ghost" onClick={onKind}>Change kind</Button>}
-        {report.aiSentText && <Button size="sm" variant="link" onClick={onRead}>What Claude read</Button>}
+        {(report.aiSentText || report.messages.some(message => message.englishSent)) && <Button size="sm" variant="link" onClick={onRead}>What Claude read</Button>}
         {saidInGroup && <span className="self-center text-[13px] text-muted-foreground">Not a claim, said in the group by {report.answeredBy ?? 'someone'}</span>}</div>
         : <p className="text-[13px] text-muted-foreground">{DONE[report.status]}{report.claimId && report.claimNumber ? <> · <Link className="hover:underline" href={`/insurance/claims/${report.claimId}`}>{claimLabel(report.claimNumber)}</Link></> : null}
           {report.reason ? ` · ${report.reason}` : ''}{report.decidedBy ? ` · ${report.decidedBy}` : ''}</p>}
@@ -290,7 +312,9 @@ export function GroupsView({ data, keywordResults = null }: { data: ClaimGroups;
     const card = (event.target as HTMLElement).closest('[data-card]')?.getAttribute('data-card');
     if (card) setDirty(current => current.includes(card) ? current : [...current, card]);
   }
-  function undo() { formRef.current?.reset(); setDirty([]); setError(''); }
+  // Section 66: Undo also puts back the language tabs' marks (a draft's "not checked"), by drawing them afresh from what's saved.
+  const [undone, setUndone] = useState(0);
+  function undo() { formRef.current?.reset(); setDirty([]); setError(''); setUndone(count => count + 1); }
   useLeaveGuard(dirty.length ? () => window.confirm('Leave without saving your settings?') : null);
   useEffect(() => {
     if (!dirty.length) return;
@@ -303,17 +327,23 @@ export function GroupsView({ data, keywordResults = null }: { data: ClaimGroups;
     if (pending) return;
     const form = new FormData(event.currentTarget);
     // The photo lists' limits, said here, since the API answers only that the request was refused.
-    if (helper) for (const [name, label] of [['listCargo', 'Cargo'], ['listAccident', 'Accident'], ['listTruck', 'Our truck']] as const) {
-      const list = lines(form, name);
-      if (list.length > PHOTO_LIST_LINES || list.some(line => line.length > PHOTO_LINE_LENGTH)) { setError(`Keep the ${label} photo list to ${PHOTO_LIST_LINES} lines of up to ${PHOTO_LINE_LENGTH} characters each.`); return; }
+    const languages = helper?.languageWords !== undefined ? WORD_LANGUAGES : [WORD_LANGUAGES[0]];
+    if (helper) for (const language of languages) for (const [name, label] of [['listCargo', 'Cargo'], ['listAccident', 'Accident'], ['listTruck', 'Our truck']] as const) {
+      const list = lines(form, name + language.suffix);
+      if (list.length > PHOTO_LIST_LINES || list.some(line => line.length > PHOTO_LINE_LENGTH)) { setError(`Keep the ${label} photo list${language.suffix ? ` in ${language.name}` : ''} to ${PHOTO_LIST_LINES} lines of up to ${PHOTO_LINE_LENGTH} characters each.`); return; }
     }
+    // Section 66: the Russian and Kyrgyz words, sent only when the API sends them (an older one refuses the field).
+    const wordsIn = (suffix: string, lang: 'ru' | 'ky') => ({ pinText: String(form.get(`pinText${suffix}`) ?? ''), accidentSteps: String(form.get(`accidentSteps${suffix}`) ?? ''),
+      photoLists: { CARGO: lines(form, `listCargo${suffix}`), AUTO_LIABILITY: lines(form, `listAccident${suffix}`), OWN_EQUIPMENT: lines(form, `listTruck${suffix}`) },
+      unchecked: JSON.parse(String(form.get(`unchecked_${lang}`) ?? '[]')) as string[] });
     setPending(true); setError('');
     try {
       await mutate('claim-reports/settings', 'PATCH', { version: data.settings.version, keywords: String(form.get('keywords') ?? '').split('\n').map(line => line.trim()).filter(Boolean),
         keywordsOn: form.get('keywordsOn') === 'on', autoDriverGroups: form.get('autoDriverGroups') === 'on', driverPattern: String(form.get('driverPattern') ?? ''),
         ...(helper ? { askKeyword: form.get('askKeyword') === 'on', askKind: form.get('askKind') === 'on', askFollowUp: form.get('askFollowUp') === 'on', showStatus: form.get('showStatus') === 'on',
           pinOn: form.get('pinOn') === 'on', pinText: String(form.get('pinText') ?? ''), accidentSteps: String(form.get('accidentSteps') ?? ''),
-          photoLists: { CARGO: lines(form, 'listCargo'), AUTO_LIABILITY: lines(form, 'listAccident'), OWN_EQUIPMENT: lines(form, 'listTruck') } } : {}) });
+          photoLists: { CARGO: lines(form, 'listCargo'), AUTO_LIABILITY: lines(form, 'listAccident'), OWN_EQUIPMENT: lines(form, 'listTruck') },
+          ...(helper.languageWords !== undefined ? { languageWords: { ru: wordsIn('_ru', 'ru'), ky: wordsIn('_ky', 'ky') } } : {}) } : {}) });
       toast({ title: 'Settings saved' }); setDirty([]); router.refresh();
     } catch (failure) { setError(errorMessage(failure, 'Unable to save the settings.')); }
     finally { setPending(false); }
@@ -344,6 +374,11 @@ export function GroupsView({ data, keywordResults = null }: { data: ClaimGroups;
             <Button size="sm" variant="ghost" disabled={!!deciding} onClick={() => void decide(chat, 'not-same')}>Not the same</Button></span>}</> },
         { key: 'who', label: 'Driver and truck', cell: chat => chat.purpose === 'DRIVER' ? <>{chat.driverName}<span className="block text-[13px] text-muted-foreground">{[chat.truckNumber ? `Truck ${chat.truckNumber}` : null, chat.mc, chat.driverId === undefined ? null : chat.driverId ? null : 'not linked to Safety yet', chat.confirmedAt ? null : 'from the group name, not confirmed'].filter(Boolean).join(' · ')}</span></>
           : chat.purpose === 'OTHER' ? <span className="text-muted-foreground">Not a driver’s group</span> : <span className="text-muted-foreground">—</span> },
+        // Section 66: the language the bot learned from the driver, shown and never picked (an older API sends none: no column).
+        ...(data.chats.some(chat => chat.language !== undefined) ? [{ key: 'language', label: 'Language', cell: (chat: ClaimGroups['chats'][number]) => chat.purpose !== 'DRIVER' ? <span className="text-muted-foreground">—</span>
+          : chat.language ? <>{LANGUAGE_NAMES[chat.language]}<span className="block text-[13px] text-muted-foreground">{chat.languageAt ? <>Learned <LocalTime iso={chat.languageAt} format="monthDay" /></> : 'Learned'}
+            {chat.language === 'ky' && !data.settings.kyrgyzChecked ? ' · the bot uses Russian until its Kyrgyz is checked' : ''}</span></>
+          : <><Badge label="Not known yet" /><span className="block text-[13px] text-muted-foreground">English with Russian until the driver writes</span></> }] : []),
         { key: 'on', label: 'Claim reports', cell: chat => chat.enabled ? <Badge label="On" tone="success" /> : <Badge label="Off" /> },
         ...(helper?.pinOn ? [{ key: 'pin', label: 'Pinned message', cell: (chat: ClaimGroups['chats'][number]) => !chat.enabled || chat.leftAt ? <span className="text-muted-foreground">—</span>
           : <div className="flex flex-wrap items-center gap-2">{chat.pinState === 'PINNED' ? <Badge label="Pinned" tone="success" /> : chat.pinState === 'POSTED' ? <Badge label="Posted, not pinned" tone="warning" /> : <Badge label="Not posted" />}
@@ -382,7 +417,7 @@ export function GroupsView({ data, keywordResults = null }: { data: ClaimGroups;
         {data.claude && <ClaudeReadsCard claude={data.claude} />}
         {/* Half-width cards go in pairs: New driver groups fills the place beside What the bot does when the full-width
             Photos that help would otherwise leave it empty. */}
-        {helper ? <HelperFields settings={helper} beforePhotos={!!keywordResults === !!data.claude ? driverGroups : null} afterAll={!!keywordResults === !!data.claude ? null : driverGroups} /> : driverGroups}
+        {helper ? <HelperFields key={undone} settings={helper} drafting={!!data.claude?.translateOn} beforePhotos={!!keywordResults === !!data.claude ? driverGroups : null} afterAll={!!keywordResults === !!data.claude ? null : driverGroups} /> : driverGroups}
       </div>
       <Notice message={error} error /><PendingHint pending={pending} />
       {dirty.length > 0 && <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3 shadow-md sm:px-5">
@@ -396,34 +431,87 @@ export function GroupsView({ data, keywordResults = null }: { data: ClaimGroups;
   </div>;
 }
 /** Section 53: what the bot asks and says in the groups, the photos that help for each kind, the accident first steps and the pinned how-to (section 57: as cards). */
-function HelperFields({ settings, beforePhotos, afterAll }: { settings: HelperSettings; beforePhotos: ReactNode; afterAll: ReactNode }) {
+function HelperFields({ settings, drafting, beforePhotos, afterAll }: { settings: HelperSettings; drafting: boolean; beforePhotos: ReactNode; afterAll: ReactNode }) {
+  const toast = useToast();
+  // Section 66: the claims manager's words in English, Russian and Kyrgyz, one tab each (all kept in the form). Only with an API that sends them.
+  const languages = settings.languageWords !== undefined, boxes = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const [unchecked, setUnchecked] = useState<Record<'ru' | 'ky', string[]>>({ ru: settings.languageWords?.ru?.unchecked ?? [], ky: settings.languageWords?.ky?.unchecked ?? [] });
+  const [draftingField, setDraftingField] = useState<string | null>(null);
+  const touched = (name: string) => boxes.current[name]?.dispatchEvent(new Event('input', { bubbles: true }));
+  async function draft(lang: 'ru' | 'ky', field: string, name: string) {
+    const box = boxes.current[name];
+    if (!box || draftingField) return;
+    if (box.value.trim() && !window.confirm('Replace what’s in the box with Claude’s draft?')) return;
+    // The API drafts from up to 1,200 characters of English, more than a valid list or pinned message holds.
+    const english = boxes.current[name.replace(/_(ru|ky)$/, '')]?.value ?? '';
+    if (english.length > 1200) { toast({ title: 'The English is too long to draft from', description: 'Shorten it first: a photo list takes 8 lines of up to 120 characters, the pinned message 600 characters.', tone: 'danger' }); return; }
+    setDraftingField(name);
+    try {
+      const result = await mutate<{ text: string; shortened?: boolean }>('claim-reports/settings/draft', 'POST', { language: lang, field, english: english || undefined });
+      box.value = result.text; touched(name);
+      setUnchecked(current => ({ ...current, [lang]: [...new Set([...current[lang], field])] }));
+      toast(result.shortened ? { title: 'Drafted by Claude, but cut short', description: 'Claude’s words were longer than the box takes, so the end was cut. Shorten it so it reads whole, then save.', tone: 'danger' }
+        : { title: 'Drafted by Claude', description: 'Read it, change what’s wrong, then save. It shows as not checked until someone who reads the language marks it checked.' });
+    } catch (failure) { toast({ title: errorMessage(failure, 'Claude couldn’t draft it just now.'), tone: 'danger' }); }
+    finally { setDraftingField(null); }
+  }
+  function checked(lang: 'ru' | 'ky', field: string, name: string) { setUnchecked(current => ({ ...current, [lang]: current[lang].filter(item => item !== field) })); touched(name); }
+  const panel = (language: typeof WORD_LANGUAGES[number]) => {
+    const lang = language.key, own = lang === 'en' ? null : settings.languageWords?.[lang] ?? {}, suffix = language.suffix;
+    const list = (kind: Exclude<ReportKind, 'OTHER'>) => (own ? own.photoLists?.[kind] ?? [] : settings.photoLists[kind] ?? []).join('\n');
+    const box = (name: string, field: string | null, props: React.ComponentProps<typeof Textarea>) => {
+      const full = name + suffix, isDraft = !!(lang !== 'en' && field && unchecked[lang].includes(field));
+      return <div className="space-y-1.5">
+        <Textarea {...props} name={full} ref={(element: HTMLTextAreaElement | null) => { boxes.current[full] = element; }}
+          placeholder={lang === 'en' ? props.placeholder : 'Empty: the English is used'} />
+        {isDraft && <div className="flex flex-wrap items-center gap-2"><Badge label="Drafted by Claude · not checked" tone="warning" />
+          <Button type="button" size="sm" variant="link" className="h-auto p-0" onClick={() => checked(lang as 'ru' | 'ky', field!, full)}>Mark as checked</Button></div>}
+        {lang !== 'en' && field && drafting && <Button type="button" size="sm" variant="outline" disabled={!!draftingField} onClick={() => void draft(lang as 'ru' | 'ky', field, full)}>
+          {draftingField === full ? 'Drafting…' : 'Draft with Claude'}</Button>}
+      </div>;
+    };
+    const named = (card: string) => lang === 'en' ? card : `${card} · ${language.name}`;
+    return <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+      {lang === 'ky' && !settings.kyrgyzChecked && <Alert tone="warning" title="Kyrgyz not checked yet" className="lg:col-span-2"><p>Until the bot’s own Kyrgyz is checked by someone who writes Kyrgyz, Kyrgyz groups get Russian, these words included. Turning Kyrgyz on means checking these boxes too.</p></Alert>}
+      <Card data-card={named('Photos that help')} className="lg:col-span-2"><CardHeader title={named('Photos that help')} description={lang === 'en' ? 'Shown after someone taps what happened. Keep each list short: four or five lines.' : `Shown in groups whose driver writes ${language.name}. A list left empty shows the English one.`} /><CardBody>
+        <div className="grid gap-4 md:grid-cols-3">
+          {box('listCargo', 'CARGO', { label: '📦 Cargo', rows: 5, defaultValue: list('CARGO') })}
+          {box('listAccident', 'AUTO_LIABILITY', { label: '💥 Accident', rows: 5, defaultValue: list('AUTO_LIABILITY') })}
+          {box('listTruck', 'OWN_EQUIPMENT', { label: '🔧 Our truck', rows: 5, defaultValue: list('OWN_EQUIPMENT') })}
+        </div>
+      </CardBody></Card>
+      <Card data-card={named('Accident first steps')}><CardHeader title={named('Accident first steps')} /><CardBody>
+        {/* Never drafted by Claude: safety instructions, written by people and approved by the adviser. */}
+        {box('accidentSteps', null, { label: 'First steps', optional: true, rows: 5, maxLength: 400, defaultValue: own ? own.accidentSteps ?? '' : settings.accidentSteps ?? '',
+          hint: lang === 'en' ? 'Shown first when someone taps Accident. Your company’s words; leave it empty to show none. Have your adviser approve it.' : 'Written by a person, never drafted by Claude. Have your adviser approve it in every language.' })}
+      </CardBody></Card>
+      <Card data-card={named('Pinned message')}><CardHeader title={named('Pinned message')} /><CardBody className="space-y-4">
+        {lang === 'en' && <Checkbox name="pinOn" label="Pin it in groups turned on for claims" defaultChecked={settings.pinOn} />}
+        {box('pinText', 'pinText', { label: 'Message', rows: 6, maxLength: 600, defaultValue: own ? own.pinText ?? '' : settings.pinText,
+          hint: lang === 'en' ? 'Posted and pinned by the bot in each group when it’s turned on for claims. Changing it changes the message in every group where the bot posted it.'
+            : lang === 'ru' ? 'Pinned in Russian groups, and under the English while a group’s language isn’t known yet.' : 'Pinned in Kyrgyz groups once the bot’s Kyrgyz is checked.' })}
+        {lang !== 'en' && <input type="hidden" name={`unchecked_${lang}`} value={JSON.stringify(unchecked[lang])} />}
+      </CardBody></Card>
+    </div>;
+  };
   return <>
     <Card data-card="What the bot does"><CardHeader title="What the bot does in the groups" /><CardBody className="space-y-4">
       <Checkbox name="askKeyword" label="Ask “Is this a claim?” about a keyword message" defaultChecked={settings.askKeyword} description="With New claim, Add to an open report and Not a claim. At most once every 10 minutes in a group." />
       <Checkbox name="askKind" label="Ask “What happened?” on a new report" defaultChecked={settings.askKind} description="And show what photos help for that kind." />
       <Checkbox name="askFollowUp" label="Ask about photos sent soon after a report" defaultChecked={settings.askFollowUp} description="Only for whoever started or added to it, within 30 minutes." />
       <Checkbox name="showStatus" label="Show where a report is on the bot’s message" defaultChecked={settings.showStatus} description="Waiting, Received, Claim opened, Not a claim. Additions get a 👍 instead of a message." />
+      {languages && <p className="text-[13px] text-muted-foreground">The bot writes in each driver’s language, learned from what they write (English, Russian or Kyrgyz).</p>}
     </CardBody></Card>
     {beforePhotos}
-    <Card data-card="Photos that help" className="lg:col-span-2"><CardHeader title="Photos that help" description="Shown after someone taps what happened. Keep each list short: four or five lines." /><CardBody>
-      <div className="grid gap-4 md:grid-cols-3">
-        <Textarea name="listCargo" label="📦 Cargo" rows={5} defaultValue={(settings.photoLists.CARGO ?? []).join('\n')} />
-        <Textarea name="listAccident" label="💥 Accident" rows={5} defaultValue={(settings.photoLists.AUTO_LIABILITY ?? []).join('\n')} />
-        <Textarea name="listTruck" label="🔧 Our truck" rows={5} defaultValue={(settings.photoLists.OWN_EQUIPMENT ?? []).join('\n')} />
-      </div>
-    </CardBody></Card>
-    <Card data-card="Accident first steps"><CardHeader title="Accident first steps" /><CardBody>
-      <Textarea name="accidentSteps" label="First steps" optional rows={5} maxLength={400} defaultValue={settings.accidentSteps ?? ''}
-        hint="Shown first when someone taps Accident. Your company’s words; leave it empty to show none. Have your adviser approve it." />
-    </CardBody></Card>
-    <Card data-card="Pinned message"><CardHeader title="Pinned message" /><CardBody className="space-y-4">
-      <Checkbox name="pinOn" label="Pin it in groups turned on for claims" defaultChecked={settings.pinOn} />
-      <Textarea name="pinText" label="Message" rows={6} maxLength={600} defaultValue={settings.pinText}
-        hint="Posted and pinned by the bot in each group when it’s turned on for claims. Changing it changes the message in every group where the bot posted it." />
-    </CardBody></Card>
+    {languages ? <div className="lg:col-span-2">
+      <Tabs label="Language of these words" keepMounted items={WORD_LANGUAGES.map(language => ({ key: language.key, label: language.label,
+        count: language.key === 'en' ? undefined : unchecked[language.key].length || undefined }))} panels={Object.fromEntries(WORD_LANGUAGES.map(language => [language.key, panel(language)]))} />
+    </div> : <div className="lg:col-span-2">{panel(WORD_LANGUAGES[0])}</div>}
     {afterAll}
   </>;
 }
+/** Section 66: the languages of the claims manager's words, and the suffix their boxes' names carry. */
+const WORD_LANGUAGES = [{ key: 'en', label: 'English', name: 'English', suffix: '' }, { key: 'ru', label: 'Русский', name: 'Russian', suffix: '_ru' }, { key: 'ky', label: 'Кыргызча', name: 'Kyrgyz', suffix: '_ky' }] as const;
 interface SafetyDriver { id: string; name: string; status: string; truck: string | null }
 /** Section 57: Safety's approved and cleared drivers, searched by name or truck (GET claim-reports/drivers). */
 function DriverPicker({ picked, onPick }: { picked: SafetyDriver | null; onPick: (driver: SafetyDriver | null) => void }) {

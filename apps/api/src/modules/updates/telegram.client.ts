@@ -12,8 +12,10 @@ export interface TelegramMessage {
  message_id?: number; date?: number; text?: string; caption?: string; media_group_id?: string;
  /** A group upgraded to a supergroup gets a new id: the old chat names the new one, and the new one the old (section 50). */
  migrate_to_chat_id?: number; migrate_from_chat_id?: number;
+ /** Section 70: a forwarded message (Telegram fills one of these); Claude is told it was forwarded, never from whom. */
+ forward_origin?: unknown; forward_date?: number; forward_from?: unknown; forward_from_chat?: unknown;
  chat: { id: number; type: string; title?: string };
- from?: { id?: number; username?: string; first_name?: string; last_name?: string; is_bot?: boolean };
+ from?: { id?: number; username?: string; first_name?: string; last_name?: string; is_bot?: boolean; language_code?: string };
  photo?: { file_id: string; file_unique_id: string; width?: number; height?: number; file_size?: number }[];
  /** A file sent as a document; only PDFs are kept for claim reports (section 50). */
  document?: { file_id: string; file_unique_id: string; mime_type?: string; file_name?: string; file_size?: number };

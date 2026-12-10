@@ -96,7 +96,8 @@ export async function deleteDriver(em: Q, driverId: string): Promise<string[]> {
     ...ownerDocuments.map(doc => ownerDocumentKey({ ...doc, driverId })), ...unitFiles.map(file => unitFileKey(file)), ...copies.map(copy => copy.storageKey)];
   // A claim keeps the driver and truck typed on it (section 50); only the link to Safety's record goes.
   await em.query(`UPDATE claims SET "driverId" = NULL WHERE "driverId" = $1`, [driverId]);
-  await em.query(`UPDATE claim_chats SET "driverId" = NULL WHERE "driverId" = $1`, [driverId]);
+  // Section 66: the Telegram account counted for the group's language, and its marks, go with the driver.
+  await em.query(`UPDATE claim_chats SET "driverId" = NULL, "languageUserId" = NULL, "languageUserFrom" = NULL, "languageMarks" = '', "languageHadText" = false WHERE "driverId" = $1`, [driverId]);
   if (trucks.length) await em.query(`UPDATE claims SET "unitId" = NULL WHERE "unitId" = ANY($1)`, [trucks]);
   await em.query(`DELETE FROM driver_leave_covers WHERE "driverId" = $1`, [driverId]);
   await em.query(`DELETE FROM signed_copies WHERE "driverId" = $1`, [driverId]);

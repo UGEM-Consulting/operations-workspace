@@ -184,7 +184,7 @@ export class ClaimsService {
   });
  }
 
- /** Who paid: insurance, the driver, the broker off the rate, or the company. Recorded only; no money moves. */
+ /** Who paid: insurance, the driver, a rate cut (the broker took it off the rate), or the company. Recorded only; no money moves. */
  async addPayment(user: User, id: string, dto: ClaimPaymentDto) {
   requireClaims(user);
   if (dto.paidOn && dto.paidOn > usDay('latest')) throw new BadRequestException('The date can’t be in the future.');
