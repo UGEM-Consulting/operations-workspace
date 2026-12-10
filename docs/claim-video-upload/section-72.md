@@ -1,0 +1,45 @@
+
+## 72. Adding a video to a claim — drawn Dec 10, 2026, waiting for approval
+
+Drawn Dec 10, 2026 after the user asked for the claims roles to add a video to a claim from a computer or phone. Until now claims got videos only from drivers' Telegram groups (section 54, which left "adding a video from the computer" out). A video can't pass through the workspace's own pages (Vercel takes 4.5 MB at most), so the browser sends it straight to the private bucket, through an upload the API starts and checks.
+
+**1. Add video on the claim** (ClaimVideoAddCardScreen, ClaimVideoChooseScreen, ClaimVideoReadyScreen)
+1. The Photos and files card gets Add video beside Add, for the claims manager, the GM and administrators, wherever Add shows today (only with file storage).
+2. Add a video asks what it shows (the same list as Add, optional) and a name (optional), then one MP4 or MOV, up to 250 MB, chosen or dropped. Once chosen it shows the file's name, size and length (read by the browser), with Change.
+3. Size and type are checked in the browser before anything is sent, and again by the API.
+
+**2. Uploading** (ClaimVideoUploadingScreen, ClaimVideoInCardScreen)
+1. Upload shows progress in MB and time left, with Cancel upload. When the last piece is in, the dialog says it is checking the video and adding it.
+2. Closing the window keeps the upload going as a row at the top of the card (with its progress and Cancel) while you stay on this claim; Add video waits until it ends. Other changes to the claim are allowed meanwhile.
+
+**3. When something goes wrong** (ClaimVideoProblemsScreen)
+1. Too large: says its size and the limit, and how to make it shorter. Nothing is sent.
+2. Not an MP4 or MOV (AVI, MKV, WebM…): says so, and that photos and PDFs go in with Add.
+3. The connection dropped: progress stops where it was; Try again goes on from there (for 24 hours, while the page stays open).
+4. The check refused it (not a video the workspace can play): nothing is added and the file is removed.
+5. Storage isn't answering: nothing was sent, try again later.
+6. Ten videos already added to this claim: remove one first. Telegram videos don't count toward this.
+
+**4. Leaving mid-upload** (ClaimVideoLeaveScreen)
+1. Leaving the claim inside the workspace, or Cancel upload, asks Stop uploading the video? (Keep uploading, Stop and leave). Closing the tab or reloading gets the browser's own Leave site? question.
+2. Stopping removes what was sent; the clean-up removes anything left over.
+
+**5. Added** (ClaimVideoAddedScreen, ClaimVideoAddedViewerScreen)
+1. The video is a row like any other: Added by <name>, the day, its length and size, with Play and Remove. A toast says Video added; the timeline gets Video added with what it shows; it counts toward What it needs like a photo.
+2. Play opens the viewer section 54 built, with arrows between the claim's videos, Download, and who added it. Remove works as for photos: off the claim, the file kept.
+
+**6. On a phone** (ClaimVideoAddPhoneScreen, ClaimVideoUploadPhoneScreen, ClaimVideoStoppedPhoneScreen, ClaimVideoAddedPhoneViewerScreen)
+1. One Add menu holds Photos or PDFs and Video. Choosing a video offers the camera roll or the camera.
+2. The upload fills the screen and asks to keep the screen on, since a phone stops uploads when it locks or switches apps; Try again goes on from where it stopped.
+3. An added video plays full screen, as section 54's.
+
+**7. How it works, and what to decide** (ClaimVideoUploadRulesScreen)
+1. Start: POST claims/:id/videos/uploads (claims roles) with the type, size, length, what it shows and name. The API checks the claim, type, size, the count and the rate limits, makes the key claims/<claim>/videos/<file>.(mp4|mov) itself (claimFileKey), records a waiting upload (a new table: claim, key, type, expected size, who, when, expires in 24 hours) and starts a resumable upload in the bucket for exactly that key and type (with the workspace's address as its origin). The browser gets only that upload's address.
+2. Upload: the browser sends 8 MB pieces straight to storage, never through Vercel; after a dropped connection it asks storage how much arrived and goes on.
+3. Confirm: POST claims/:id/videos/uploads/:uploadId/done. The API reads the stored file's size (at most 250 MB and what was started), its first bytes (an MP4 or MOV box, the check section 54 uses), works out its fingerprint by reading it once from storage, then, locking the claim, records the claim file (source UPLOAD, durationSeconds from the browser, display only) and a VIDEO_ADDED event, moving the claim's version on. The confirm doesn't ask for the page's version, so a change made to the claim during a long upload never wastes it. A file that fails is removed.
+4. Cancel: POST .../cancel removes what was sent. ScanSweeper removes a file under claims/<claim>/videos/ that no claim file names once it is a day old, and waiting uploads expire after 24 hours.
+5. Playing and downloading reuse section 54's signed links and limits.
+6. Staging has its own bucket and works as production once that bucket has its CORS rule. Development has no bucket: pieces go through the BFF to an API route in 4 MB pieces, allowed only with local storage, like today's local video route.
+7. CORS: yes, each bucket needs a rule allowing PUT from its own web address (production and staging separately), exposing Range; playing needs none. The user sets it with gcloud storage buckets update gs://<bucket> --cors-file=cors.json; the workspace never changes bucket settings.
+8. Decisions: 250 MB a video; 10 added per claim (Telegram videos apart); 20 started per person per hour and 3 at once; one video at a time; the claims roles only. Not part of this: making videos smaller or converting other formats, videos elsewhere, uploads that go on after the page is closed.
+9. AGENTS.md's upload list adds videos the claims roles add to a claim (MP4 or MOV, up to 250 MB), once approved.
