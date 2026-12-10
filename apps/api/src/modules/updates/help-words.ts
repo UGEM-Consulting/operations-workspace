@@ -17,7 +17,7 @@ const WORDS: Record<Exclude<HelpKind, 'OTHER'>, string[]> = {
   RINGCENTRAL: ['ringcentral', 'ring central', 'voicemail', 'extension', 'sms', 'call record', 'рингцентрал', 'ринг', 'звон', 'смс', 'чалуу', 'чала ал'],
   LOAD_BOARD: ['load board', 'loadboard', 'truckstop', 'dat', 'лоадборд', 'лоад борд', 'тракстоп', 'дат'],
   DEVICE: ['computer', 'laptop', 'monitor', 'printer', 'keyboard', 'mouse', 'headset', 'kompyuter', 'компьютер', 'ноутбук', 'принтер', 'монитор', 'клавиатур',
-    'мыш', 'наушник', 'гарнитур'],
+    'мышь', 'мышк', 'наушник', 'гарнитур'],
   SIGN_IN: ['password', 'passcode', 'sign in', 'sign-in', 'signin', 'log in', 'login', 'locked', 'two-step', '2fa', 'authenticator', 'parol', 'пароль', 'парол',
     'логин', 'войти', 'вход', 'заблокир', 'кирүү', 'кире ал', 'сыр сөз', 'сырсөз', 'аутентиф'],
 };
@@ -54,7 +54,10 @@ const ERROR_WORD = /^(error|err|errors|ошибк\S*|ката\S*|code|код\S*)
  * or a word right after "error" or "code".
  */
 function secretLike(rest: string) {
-  const words = rest.split(/\s+/).map(word => word.replace(/^[("'«“]+|[)"'»”.,;:!?]+$/g, '')).filter(Boolean);
+  // Only next to the password word: its phrase (up to a comma, full stop or new line) and at most its next 4 words, so
+  // "Forgot my password, call me at ext 4521" keeps its extension.
+  const phrase = rest.split(/[,;.!?](?=\s|$)|\n/)[0];
+  const words = phrase.split(/\s+/).filter(Boolean).slice(0, 4).map(word => word.replace(/^[("'«“]+|[)"'»”.,;:!?]+$/g, '')).filter(Boolean);
   return words.some((word, index) => {
     if (word.length < 4 || word.includes('@') || /^(https?:|www\.)/i.test(word) || /^0x[0-9a-f]+$/i.test(word) || (index > 0 && ERROR_WORD.test(words[index - 1]))) return false;
     if (/^\d+$/.test(word)) return true;

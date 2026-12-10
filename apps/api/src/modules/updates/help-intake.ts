@@ -20,6 +20,8 @@ export type HelpAction =
   | { op: 'send'; chatId: string; threadId?: number; replyTo?: number; text: string; keyboard?: HelpKey[][]; forceReply?: boolean; record?: { ticketId: string } | { messageId: string } }
   | { op: 'edit'; chatId: string; messageId: number; text: string; keyboard?: HelpKey[][] }
   | { op: 'react'; chatId: string; messageId: number }
+  // A tap answered in the help queue, so its button never waits for the claims bot's work.
+  | { op: 'answer'; callbackId: string; text: string | null }
   | { op: 'buttons'; chatId: string; messageId: number; keyboard: HelpKey[][] }
   | { op: 'delete'; chatId: string; messageId: number; ticketId: string; privateChatId: string | null }
   // Section 69: Claude sorts a mention the rules couldn't (masked text only); HelpBot decides it after the update commits.
@@ -167,12 +169,15 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
       return waitForIt(q, ticket, message, text, telegramEnabled);
     }
     if (ticket.status === 'DONE' || ticket.status === 'CLOSED') {
-      // A reply within 3 business days of closing opens it again; later, a new /it is needed.
-      if (!ticket.closedAt || businessDaysPassed(ticket.closedAt, 3)) return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id,
+      // Only the person who asked opens it again, within 3 business days, and only one that was fixed (or closed for no answer):
+      // one IT closed as not IT's, nothing for IT or for their manager stays closed. Anyone else's reply ("thanks") keeps nothing.
+      if (!asker) return done([]);
+      const [{ closedHow }] = await q.query(`SELECT "closedHow" FROM help_tickets WHERE id = $1`, [ticket.id]);
+      if (!ticket.closedAt || businessDaysPassed(ticket.closedAt, 3) || !['FIXED', 'AUTO'].includes(closedHow)) return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id,
         text: `${ticketNumber(ticket.number)} is closed. Send /it to open a new one.` }]);
       await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "closedAt" = NULL, "closedHow" = NULL, "closedBy" = NULL, "waitingSince" = NULL, "dueAt" = $2, version = version + 1 WHERE id = $1`,
         [ticket.id, addBusinessHours(new Date(), (await settings(q)).answerHours)]);
-      const actions = await keep(q, ticket, message, asker ? 'ASKER' : 'OTHER', text);
+      const actions = await keep(q, ticket, message, 'ASKER', text);
       return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id, text: `${ticketNumber(ticket.number)} is open again. IT will look.` }, ...actions],
         await queueHelpAlert(q, 'IT_HELP_WAITING', ticket.id, telegramEnabled));
     }
@@ -220,7 +225,11 @@ export async function helpTap(q: Q, tap: { from: { id: number }; data?: string; 
   if (!ticket) return { answer: 'This request isn’t open any more.', actions: [], alerts: [] };
   const asker = String(tap.from.id) === String(ticket.askerTelegramId);
   const chatId = String(tap.message.chat.id), messageId = tap.message.message_id;
-  if (ticket.status === 'DONE' || ticket.status === 'CLOSED') return { answer: `${ticketNumber(ticket.number)} is closed.`, actions: [{ op: 'edit', chatId, messageId, text: ticketText(ticket) }], alerts: [] };
+  if (ticket.status === 'DONE' || ticket.status === 'CLOSED') {
+    // A leftover button: its words stay (they may be IT's instructions). The ticket message itself shows it closed.
+    const kindButtons = !!parts[3] && String(messageId) === String(ticket.botMessageId) && chatId === ticket.chatId;
+    return { answer: `${ticketNumber(ticket.number)} is closed.`, actions: [kindButtons ? { op: 'edit', chatId, messageId, text: ticketText(ticket) } : { op: 'buttons', chatId, messageId, keyboard: [] }], alerts: [] };
+  }
   if (parts[3]) {
     if (!asker) return { answer: 'Only the person who asked can choose this.', actions: [], alerts: [] };
     const kind = HELP_KINDS.includes(parts[3] as HelpKind) ? parts[3] : 'OTHER';
@@ -298,7 +307,13 @@ async function mentionIntake(q: Q, message: TelegramMessage, text: string, teleg
   const [recent]: Ticket[] = await q.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", "closedAt", "suggestedKind" FROM help_tickets
     WHERE "chatId" = $1 AND "askerTelegramId" = $2 AND mentioned AND status IN ('ASKING','WAITING_IT','WAITING_THEM') AND "lastActivityAt" > now() - interval '30 minutes'
     ORDER BY "createdAt" DESC LIMIT 1 FOR UPDATE`, [chatId, from.id]);
-  if (recent) return { ...done([...(message.message_id ? [{ op: 'react', chatId, messageId: message.message_id } as HelpAction] : []), ...await keep(q, recent, message, 'ASKER', text)]), also: true };
+  if (recent) {
+    const reacted = [...(message.message_id ? [{ op: 'react', chatId, messageId: message.message_id } as HelpAction] : []), ...await keep(q, recent, message, 'ASKER', text)];
+    // An answer while IT waited for them: back to IT, due again, and IT is told (as a reply would).
+    if (recent.status !== 'WAITING_THEM') return { ...done(reacted), also: true };
+    await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "waitingSince" = NULL, "dueAt" = $2, version = version + 1 WHERE id = $1`, [recent.id, addBusinessHours(new Date(), set.answerHours)]);
+    return { ...done(reacted, await queueHelpAlert(q, 'IT_HELP_WAITING', recent.id, telegramEnabled)), also: true };
+  }
   const verdict = mentionRules(text);
   if (verdict === 'NOTHING') return NONE;
   // The same hourly limit as /it; past it, nothing is kept (and no Claude sorting is spent).

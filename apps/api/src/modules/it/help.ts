@@ -1,7 +1,7 @@
 import { BadRequestException, BeforeApplicationShutdown, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, OnApplicationBootstrap, Param,
-  ParseUUIDPipe, Patch, Post, Req, Res, ServiceUnavailableException } from '@nestjs/common';
+  ParseUUIDPipe, Patch, PayloadTooLargeException, Post, Req, Res, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
 import { DataSource, type EntityManager } from 'typeorm';
 import { Roles } from '../auth/policy';
@@ -15,7 +15,7 @@ import { HelpBot } from '../updates/help-bot';
 import { businessDaysPassed } from '../updates/help-hours';
 import { decideMention, privateLink, queueHelpAlert, statusKeyboard, ticketNumber, ticketText, type HelpAction } from '../updates/help-intake';
 import { HELP_KINDS, secretIn } from '../updates/help-words';
-import { TelegramClient } from '../updates/telegram.client';
+import { MAX_TELEGRAM_PDF_BYTES, TelegramClient } from '../updates/telegram.client';
 
 /** Section 69: IT's side of help requests from Telegram. IT and administrators work them; the GM reads them, as IT tasks. */
 const READERS = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST, Role.GENERAL_MANAGER];
@@ -25,7 +25,8 @@ const LINK_KINDS = { SETUP: 'it_onboarding_requests', REMOVAL: 'it_removal_reque
 
 export class HelpReplyDto {
   @IsInt() @Min(1) version!: number;
-  @IsString() @MinLength(1) @MaxLength(2000) @NoSsn() text!: string;
+  // Words, never only spaces ("IT: " alone would be posted).
+  @IsString() @Matches(/\S/, { message: 'Write an answer.' }) @MaxLength(2000) @NoSsn() text!: string;
   @IsIn(['SEND', 'WAIT', 'NOTE']) mode!: 'SEND' | 'WAIT' | 'NOTE';
 }
 export class HelpCloseDto { @IsInt() @Min(1) version!: number; @IsIn(CLOSE_HOW) how!: (typeof CLOSE_HOW)[number]; }
@@ -78,10 +79,14 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
   /** A screenshot or PDF from the conversation, fetched from Telegram each time (nothing is kept beyond its reference). */
   async file(user: User, id: string, fileId: string, res: Response) {
     this.allow(user, READERS);
-    const [file] = await this.db.query(`SELECT f."fileId", f."contentType" FROM help_files f JOIN help_tickets h ON h.id = f."ticketId" WHERE f.id = $1 AND f."ticketId" = $2`, [fileId, id]);
+    const [file] = await this.db.query(`SELECT f."fileId", f."contentType", f."byteSize" FROM help_files f JOIN help_tickets h ON h.id = f."ticketId" WHERE f.id = $1 AND f."ticketId" = $2`, [fileId, id]);
     if (!file) throw new NotFoundException();
     if (!this.telegram.enabled) throw new ServiceUnavailableException('The Telegram bot isn’t set up here.');
-    let body = await this.telegram.downloadFile(file.fileId, 10 * 1024 * 1024).catch(() => { throw new ServiceUnavailableException('Telegram didn’t send this file. Try again.'); });
+    // The web's proxy can't pass more than about 4.5 MB, as for claims: a larger file is named, never half-sent.
+    const tooLarge = () => new PayloadTooLargeException('This file is too large to open here. Ask them to send a smaller screenshot or PDF.');
+    if (file.byteSize && file.byteSize > MAX_TELEGRAM_PDF_BYTES) throw tooLarge();
+    let body = await this.telegram.downloadFile(file.fileId, MAX_TELEGRAM_PDF_BYTES).catch(() => { throw new ServiceUnavailableException('Telegram didn’t send this file, or it is too large to open here. Try again.'); });
+    if (body.length > MAX_TELEGRAM_PDF_BYTES) throw tooLarge();
     if (file.contentType === 'image/jpeg') body = cleanJpeg(body);
     else await inspectPdf(body).catch(() => { throw new ServiceUnavailableException('This file isn’t a readable PDF.'); });
     res.set({ 'Content-Type': file.contentType, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).send(body);

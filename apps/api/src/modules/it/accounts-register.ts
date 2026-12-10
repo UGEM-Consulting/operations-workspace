@@ -99,12 +99,10 @@ export class AccountsRegisterService {
     const valueKey = keyOf(dto.kind, dto.value);
     if (!valueKey || (dto.kind === 'EMAIL' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valueKey)) || (dto.kind === 'NUMBER' && !/^\d{7,15}$/.test(valueKey)))
       throw new BadRequestException(dto.kind === 'EMAIL' ? 'Enter a company email.' : 'Enter a RingCentral number.');
-    // ON CONFLICT, so two saves at once never meet a database error.
-    const [created] = await this.db.query(`INSERT INTO company_mailboxes (kind, "valueKey", note, "createdBy") VALUES ($1, $2, $3, $4) ON CONFLICT (kind, "valueKey") DO NOTHING RETURNING id`, [dto.kind, valueKey, dto.note?.trim() || null, user.id]);
-    if (created) return { id: created.id };
-    // Already recorded (a second save, or one sent again after a slow answer): the same answer, so the page simply shows it saved.
-    const [found] = await this.db.query(`SELECT id FROM company_mailboxes WHERE kind = $1 AND "valueKey" = $2`, [dto.kind, valueKey]);
-    return { id: found.id, already: true };
+    // One statement whatever happens meanwhile (a second save, or another administrator removing it): recorded already, it keeps
+    // what was recorded and takes a new note when one is given, and the page simply shows it saved.
+    const [row] = await this.db.query('INSERT INTO company_mailboxes (kind, "valueKey", note, "createdBy") VALUES ($1, $2, $3, $4) ON CONFLICT (kind, "valueKey") DO UPDATE SET note = coalesce(EXCLUDED.note, company_mailboxes.note) RETURNING id, (xmax <> 0) AS already', [dto.kind, valueKey, dto.note?.trim() || null, user.id]);
+    return row.already ? { id: row.id, already: true } : { id: row.id };
   }
   async removeMailbox(id: string) {
     const [found] = await this.db.query(`SELECT id FROM company_mailboxes WHERE id = $1`, [id]);

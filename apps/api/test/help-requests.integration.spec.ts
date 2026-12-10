@@ -185,21 +185,35 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     // IT's words stay: only the buttons come off.
     expect(sent.filter(item => item.method === 'editMessageText')).toEqual([]);
     expect(sent.find(item => item.method === 'editMessageReplyMarkup')).toMatchObject({ chat_id: String(dispatch.id), keyboard: [] });
+    // A leftover button on a closed ticket keeps IT's words; a colleague's "thanks" keeps nothing and opens nothing.
+    tap(dispatch, answer.message_id!, 'h:1:b', from(78));
+    replyTo(dispatch, answer.message_id!, 'thanks IT!', from(78));
+    await read();
+    expect(sent.filter(item => item.method === 'editMessageText')).toEqual([]);
+    expect(await ticket()).toMatchObject({ status: 'DONE' });
     replyTo(dispatch, answer.message_id!, 'jammed again');
     await read();
     expect(await ticket()).toMatchObject({ status: 'WAITING_IT', closedHow: null });
-    // IT closes it: new seats and accounts come from the manager.
+    // IT closes it as fixed: "Reply here" on that message opens it again.
+    open = await ticket();
+    await agents.it.post(`/api/it/help/${open.id}/reply`).set(headers).send({ version: open.version, text: '   ', mode: 'SEND' }).expect(400);
+    await agents.it.post(`/api/it/help/${open.id}/close`).set(headers).send({ version: open.version, how: 'FIXED' }).expect(200);
+    replyTo(dispatch, lastBot(dispatch).message_id!, 'it stopped again');
+    await read();
+    expect(await ticket()).toMatchObject({ status: 'WAITING_IT' });
+    // IT closes it: new seats and accounts come from the manager, and a reply doesn't open that again.
     open = await ticket();
     await agents.it.post(`/api/it/help/${open.id}/close`).set(headers).send({ version: open.version, how: 'MANAGER' }).expect(200);
     expect(await ticket()).toMatchObject({ status: 'CLOSED', closedHow: 'MANAGER', closedBy: users.it.id });
     const closing = lastBot(dispatch);
     expect(closing.text).toContain('please ask your manager');
-    // "Reply here" on the closing message opens it again.
-    replyTo(dispatch, closing.message_id!, 'but it is broken, not a new seat');
+    replyTo(dispatch, closing.message_id!, 'but I need it');
     await read();
-    expect(await ticket()).toMatchObject({ status: 'WAITING_IT' });
-    open = await ticket();
-    await agents.it.post(`/api/it/help/${open.id}/close`).set(headers).send({ version: open.version, how: 'MANAGER' }).expect(200);
+    expect(await ticket()).toMatchObject({ status: 'CLOSED' });
+    expect(lastBot(dispatch).text).toBe('H-0001 is closed. Send /it to open a new one.');
+    // Search finds it by its number; it is never a finished checklist.
+    expect((await agents.it.get('/api/it/tasks?view=all&help=1&search=H-0001').set(headers).expect(200)).body.items).toHaveLength(1);
+    expect((await agents.it.get('/api/it/tasks?view=finished&help=1').set(headers).expect(200)).body.items).toEqual([]);
     await agents.it.post(`/api/it/help/${open.id}/reply`).set(headers).send({ version: open.version + 1, text: 'note', mode: 'SEND' }).expect(409);
   });
 
@@ -278,6 +292,13 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     await read();
     expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 1 }]);
     expect((await db.query(`SELECT text FROM help_messages ORDER BY "createdAt"`)).map((row: { text: string }) => row.text)).toEqual(['@fictional_it my RingCentral is not working', '@fictional_it it says error 503']);
+    // IT asks and waits; a follow-up mention within 30 minutes brings it back to IT.
+    await agents.it.post(`/api/it/help/${urgent.id}/reply`).set(headers).send({ version: (await ticket()).version, text: 'Which extension?', mode: 'WAIT' }).expect(200);
+    await db.query(`DELETE FROM notification_deliveries`);
+    say(dispatch, '@fictional_it ext 4521');
+    await read();
+    expect(await ticket()).toMatchObject({ status: 'WAITING_IT' });
+    expect(await db.query(`SELECT kind FROM notification_deliveries`)).toEqual([{ kind: 'IT_HELP_WAITING' }]);
     // IT mentioning IT opens nothing; someone else's unclear mention is an ordinary ticket (Claude isn't connected here).
     say(dispatch, '@fictional_it see above', from(900, 'fictional_it'));
     say(dispatch, '@fictional_it about tomorrow', from(79));

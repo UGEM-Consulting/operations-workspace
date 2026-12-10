@@ -74,3 +74,12 @@ describe('review cases (section 69)', () => {
     expect(suggestKind('update my DAT login')).toBe('LOAD_BOARD');
   });
 });
+
+describe('second review cases (section 69)', () => {
+  it('looks only next to the password word, and finds a mouse', () => {
+    expect(secretIn('Forgot my password, call me at ext 4521')).toBeNull();
+    expect(secretIn('the password for DAT is Abc12345')).toBe('PASSWORD');
+    expect(suggestKind('мышка не работает')).toBe('DEVICE');
+    expect(suggestKind('сломалась мышь')).toBe('DEVICE');
+  });
+});

@@ -86,8 +86,10 @@ const taskRows=(signIns:boolean,leave:boolean,accounts:boolean,seats:boolean,hol
 // Not due yet: the Eastern date (the given parameter) hasn't reached the last day and nobody asked to remove access now.
 const scheduledSql=(today:string)=>`(kind = 'REMOVAL' AND "completedAt" IS NULL AND "removeNowAt" IS NULL AND "dueOn"::date > ${today}::date)`;
 const SCHEDULED=scheduledSql('$2');
+// Help requests count as open only while they wait for IT (as the sidebar), and never as finished checklists (Reports).
+const WITH_IT=`(kind <> 'HELP' OR status = 'PENDING')`;
 // Open is what IT can work now: scheduled removals (not due yet) have their own view, and the sidebar counts the same (openCount).
-const VIEW_SQL:Record<ItTasksDto['view'],string>={help:`kind = 'HELP' AND status <> 'COMPLETED'`,today:`"dueDay"::date = $2::date`,overdue:`"dueDay"::date < $2::date`,open:`status <> 'COMPLETED' AND NOT ${SCHEDULED}`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,seats:`kind = 'SEAT' AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED'`,all:'true'};
+const VIEW_SQL:Record<ItTasksDto['view'],string>={help:`kind = 'HELP' AND status <> 'COMPLETED'`,today:`"dueDay"::date = $2::date`,overdue:`"dueDay"::date < $2::date`,open:`status <> 'COMPLETED' AND NOT ${SCHEDULED} AND ${WITH_IT}`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,seats:`kind = 'SEAT' AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED' AND kind <> 'HELP'`,all:'true'};
 /**
  * IT access requires the approved application and the APPROVE review a new dispatcher's request was created from. A
  * setup that names the person (a support's, or someone coming back) needs their dispatcher record, and returns their approved application when they came through onboarding
@@ -166,9 +168,9 @@ export class ItService {
   const [from,to]=input.finished?.split('..')??[];
   const eastern=(column:string)=>`(${column} AT TIME ZONE 'America/New_York')::date`;
   // A seat request IT couldn't do (outcome CANT) has a finished date here but isn't a finished checklist in Reports.
-  const reported=[...(from?[`kind <> 'SIGN_IN' AND NOT (kind = 'SEAT' AND outcome IS DISTINCT FROM 'DONE') AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} BETWEEN '${from}'::date AND '${to}'::date`]:[]),
+  const reported=[...(from?[`kind NOT IN ('SIGN_IN','HELP') AND NOT (kind = 'SEAT' AND outcome IS DISTINCT FROM 'DONE') AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} BETWEEN '${from}'::date AND '${to}'::date`]:[]),
    ...(input.kind?[`kind = '${input.kind}'`]:[]),...(input.late?[`kind = 'REMOVAL' AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} > coalesce(${eastern('"removeNowAt"')}, "dueOn"::date)`]:[])];
-  const where=`(${VIEW_SQL[input.view]}) AND ($1 = '' OR concat(name,' ',email,' ',mc) ILIKE $1)${reported.map(condition=>` AND (${condition})`).join('')}`;
+  const where=`(${VIEW_SQL[input.view]}) AND ($1 = '' OR concat(name,' ',email,' ',mc,' ',CASE WHEN kind = 'HELP' THEN team END) ILIKE $1)${reported.map(condition=>` AND (${condition})`).join('')}`;
   const [rows,[count],[stats]]=await Promise.all([
    // waitingDays: whole US Eastern days an unfinished task has waited since IT was asked (shown on setups and account requests).
    this.db.query(`WITH rows AS (${taskRows(...flags,'$5::text[]',help)}) SELECT *, ${SCHEDULED} AS scheduled, ("dueDay"::date < $2::date) AS overdue, CASE WHEN "dueDay"::date < $2::date THEN $2::date - "dueDay"::date END AS "overdueDays",
@@ -177,12 +179,12 @@ export class ItService {
    this.db.query(`WITH rows AS (${taskRows(...flags,'$3::text[]',help)}) SELECT count(*)::integer AS total FROM rows WHERE ${where} AND $2::date IS NOT NULL`,[search,today,holidays]),
    this.db.query(`WITH rows AS (${taskRows(...flags,'$2::text[]',help)}) SELECT count(*) FILTER (WHERE kind = 'HELP' AND status = 'PENDING')::integer AS help,
      count(*) FILTER (WHERE "dueDay"::date < $1::date)::integer AS overdue, count(*) FILTER (WHERE "dueDay"::date = $1::date)::integer AS "dueToday", min("dueDay") FILTER (WHERE "dueDay"::date < $1::date) AS "oldestOverdue",
-     count(*) FILTER (WHERE status <> 'COMPLETED' AND NOT ${scheduledSql('$1')})::integer AS open, count(*) FILTER (WHERE kind = 'SETUP' AND status <> 'COMPLETED')::integer AS setup,
+     count(*) FILTER (WHERE status <> 'COMPLETED' AND NOT ${scheduledSql('$1')} AND ${WITH_IT})::integer AS open, count(*) FILTER (WHERE kind = 'SETUP' AND status <> 'COMPLETED')::integer AS setup,
      count(*) FILTER (WHERE kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${scheduledSql('$1')})::integer AS removal, count(*) FILTER (WHERE ${scheduledSql('$1')})::integer AS scheduled, min("dueOn") FILTER (WHERE ${scheduledSql('$1')}) AS "nextScheduled",
-     count(*) FILTER (WHERE status = 'COMPLETED')::integer AS finished, count(*)::integer AS "all",
+     count(*) FILTER (WHERE status = 'COMPLETED' AND kind <> 'HELP')::integer AS finished, count(*)::integer AS "all",
      count(*) FILTER (WHERE kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${scheduledSql('$1')})::integer AS "removalsDue",
      count(*) FILTER (WHERE kind = 'SETUP' AND status = 'PENDING')::integer AS "setupsWaiting", count(*) FILTER (WHERE status = 'BLOCKED' AND NOT ${scheduledSql('$1')})::integer AS blocked, count(*) FILTER (WHERE kind = 'SIGN_IN' AND status <> 'COMPLETED')::integer AS "signIns", count(*) FILTER (WHERE kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED')::integer AS leave, count(*) FILTER (WHERE kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED')::integer AS accounts, count(*) FILTER (WHERE kind = 'SEAT' AND status <> 'COMPLETED')::integer AS seats,
-     count(*) FILTER (WHERE status = 'COMPLETED' AND "completedAt" >= date_trunc('month', now()))::integer AS "finishedThisMonth" FROM rows`,[today,holidays]),
+     count(*) FILTER (WHERE status = 'COMPLETED' AND kind <> 'HELP' AND "completedAt" >= date_trunc('month', now()))::integer AS "finishedThisMonth" FROM rows`,[today,holidays]),
   ]);
   return {items:rows,total:count.total,page:input.page,pageSize:input.pageSize,pageCount:Math.ceil(count.total/input.pageSize),stats};
  }

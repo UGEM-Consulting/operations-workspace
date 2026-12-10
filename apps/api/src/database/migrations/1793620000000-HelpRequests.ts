@@ -9,7 +9,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 // - the alert kinds IT_HELP_WAITING and IT_HELP_URGENT.
 // The rollback refuses while any ticket, private link, changed setting, turned-off group or help alert exists.
 const DELIVERY_KINDS = `'SETUP_COMPLETE','REVIEW_WAITING','IT_SETUP_WAITING','IT_REMOVAL_WAITING','IT_REMOVAL_SCHEDULED','IT_REMOVAL_DUE','IT_REMOVAL_NOW','IT_LEAVE_SUSPEND','IT_LEAVE_RESTORE','TRUCK_GROUP_CHANGE','LB_SEAT_WAITING','LB_SEAT_ASKED','CLAIM_REPORT','INSURANCE_EXPIRING','IT_SIGN_IN_WAITING','IT_ACCOUNT_WAITING','IT_REMOVAL_OVERDUE','IT_OVERDUE_TO_GM','EMERGENCY_SIGN_IN'`;
-export class HelpRequests1793610000000 implements MigrationInterface {
+export class HelpRequests1793620000000 implements MigrationInterface {
  async up(q: QueryRunner): Promise<void> {
   await q.query(`CREATE TABLE help_settings (id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
    "answerHours" integer NOT NULL DEFAULT 4 CHECK ("answerHours" BETWEEN 1 AND 40), "privateOn" boolean NOT NULL DEFAULT true,

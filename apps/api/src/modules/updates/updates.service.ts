@@ -79,7 +79,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  // Section 69: the help bot's work has its own queue, so a claims bot failure never holds it up (deleting a password included).
  private helpWork: Promise<void> = Promise.resolve();
  /** Resolves once the claims bot's work queued so far is done (tests, and shutdown). */
- claimBotIdle() { return Promise.all([this.botWork, this.helpWork]).then(() => undefined); }
+ claimBotIdle() { return Promise.all([this.botWork, this.helpWork]).then(() => this.helpBot.idle()); }
  private lastPollFailure: string | null = null;
  /** Failed tries per Telegram update, so one that keeps failing is skipped instead of stopping the bot. */
  private readonly failedUpdates = new Map<number, { tries: number; since: number }>();
@@ -261,7 +261,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
        const tap = update.callback_query;
        // A tap on a help request's button (section 69), in a group or a private chat.
        const helped = tap?.data?.startsWith('h:') ? await helpTap(em, tap as Parameters<typeof helpTap>[1], this.telegram.enabled) : null;
-       if (helped) { help.push(...helped.actions); queued.push(...helped.alerts); work.push({ chatId: '', work: [], tap: { id: tap!.id, answer: helped.answer } }); }
+       if (helped) { help.push({ op: 'answer', callbackId: tap!.id, text: helped.answer }, ...helped.actions); queued.push(...helped.alerts); }
        else if (tap?.message && ['group', 'supergroup'].includes(tap.message.chat.type)) {
         const tapped = await claimTap(em, tap);
         if (tapped.alertReportId) queued.push(...await queueReportAlerts(em, tapped.alertReportId, this.telegram.enabled));

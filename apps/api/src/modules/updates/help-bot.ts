@@ -23,8 +23,12 @@ export class HelpBot {
   }
   get enabled() { return this.telegram.enabled; }
   get botUsername() { return this.telegram.botUsername; }
+  // Claude's sortings run apart (up to its timeout each), so a password to delete or a tap never waits for them.
+  private sorting: Promise<void> = Promise.resolve();
+  idle() { return this.sorting; }
   async run(actions: HelpAction[]) {
     for (const action of actions) {
+      if (action.op === 'sort') { this.sorting = this.sorting.then(() => this.one(action)).catch(() => undefined); continue; }
       try { await this.one(action); }
       catch (error) { this.logger.warn(`Help bot ${action.op} failed: ${error instanceof TelegramError ? error.code : 'FAILED'}`); }
     }
@@ -38,6 +42,7 @@ export class HelpBot {
       await this.dispatch(decided.alerts);
       return;
     }
+    if (action.op === 'answer') { await this.telegram.answerTap(action.callbackId, action.text ?? undefined); return; }
     if (action.op === 'buttons') { await this.telegram.editButtons(action.chatId, action.messageId, action.keyboard); return; }
     if (action.op === 'react') { await this.telegram.react(action.chatId, action.messageId); return; }
     if (action.op === 'edit') { await this.telegram.edit(action.chatId, action.messageId, { text: action.text, keyboard: action.keyboard ?? [] }); return; }

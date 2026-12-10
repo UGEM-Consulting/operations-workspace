@@ -172,27 +172,29 @@ export async function linkGroup(em: EntityManager, db: DataSource, chat: { id: n
 }
 
 
-/**
- * Whether a load board seat alert still applies when it is sent: LB_SEAT_ASKED while the team lead's ask waits for a manager,
- * LB_SEAT_WAITING while IT has it. Leaving cancels open requests, and a request may be decided or done before its alert goes.
- */
-/**
- * Whether the request an IT alert is about still waits (the user's decision 2026-12-09): a team lead sign-in not done or
- * cancelled, a company account request not finished or cancelled. Other kinds always still apply.
- */
+// The SQL itRequestOpen runs per kind (section 69 adds help tickets).
 const OPEN_SQL: Record<string, string> = {
   IT_SIGN_IN_WAITING: `SELECT 1 FROM team_lead_sign_ins WHERE id = $1 AND "doneAt" IS NULL AND "cancelledAt" IS NULL`,
   IT_ACCOUNT_WAITING: `SELECT 1 FROM it_account_requests WHERE id = $1 AND "completedAt" IS NULL AND "cancelledAt" IS NULL`,
-  // Section 69: a help ticket still waiting for IT.
+  // Section 69: a help ticket still waiting for IT; an urgent alert only while it is still urgent and nobody from IT has answered.
   IT_HELP_WAITING: `SELECT 1 FROM help_tickets WHERE id = $1 AND status = 'WAITING_IT'`,
-  IT_HELP_URGENT: `SELECT 1 FROM help_tickets WHERE id = $1 AND status = 'WAITING_IT'`,
+  IT_HELP_URGENT: `SELECT 1 FROM help_tickets t WHERE t.id = $1 AND t.status = 'WAITING_IT' AND t.urgent
+    AND NOT EXISTS(SELECT 1 FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'IT')`,
 };
+/**
+ * Whether the request an IT alert is about still waits (the user's decision 2026-12-09): a team lead sign-in not done or
+ * cancelled, a company account request not finished or cancelled, a help ticket waiting for IT. Other kinds always still apply.
+ */
 export async function itRequestOpen(db: Pick<EntityManager, 'query'>, kind: string, referenceId: string | null) {
   if (!OPEN_SQL[kind]) return true;
   if (!referenceId) return false;
   const rows: unknown[] = await db.query(OPEN_SQL[kind], [referenceId]);
   return rows.length > 0;
 }
+/**
+ * Whether a load board seat alert still applies when it is sent: LB_SEAT_ASKED while the team lead's ask waits for a manager,
+ * LB_SEAT_WAITING while IT has it. Leaving cancels open requests, and a request may be decided or done before its alert goes.
+ */
 export async function seatRequestOpen(db: Pick<EntityManager, 'query'>, kind: 'LB_SEAT_WAITING' | 'LB_SEAT_ASKED', requestId: string | null) {
   if (!requestId) return false;
   const rows: unknown[] = await db.query(`SELECT 1 FROM load_board_seat_requests WHERE id = $1 AND status = $2`, [requestId, kind === 'LB_SEAT_WAITING' ? 'WAITING' : 'ASKED']);
