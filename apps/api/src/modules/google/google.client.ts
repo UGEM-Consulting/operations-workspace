@@ -103,6 +103,12 @@ export class GoogleClient {
     return (answer as { isMember?: unknown }).isMember === true;
   }
 
+  /** Test connection's first step: asks Google for a new token, so a pass means signing in really worked just now. */
+  async signIn(): Promise<void> {
+    this.token = null;
+    await this.accessToken();
+  }
+
   private async get(path: string): Promise<unknown> {
     const token = await this.accessToken();
     const response = await this.fetch(`${this.base}${path}`, { headers: { authorization: `Bearer ${token}` } });

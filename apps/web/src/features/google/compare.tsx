@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Check, Ellipsis, Mail, RefreshCw, Undo2 } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -24,7 +24,7 @@ import { failureWords, type CompareKind, type CompareRow, type GoogleCompare } f
  * record changes.
  */
 const KIND: Record<string, [string, StatusTone]> = {
-  LEFT_ACTIVE: ['Left, still active', 'danger'], STAFF_SUSPENDED: ['Staff, suspended in Google', 'warning'], NOT_IN_GOOGLE: ['Not in Google', 'warning'],
+  LEFT_ACTIVE: ['Left, still active', 'danger'], STAFF_SUSPENDED: ['Staff, suspended in Google', 'warning'], HELD_SUSPENDED: ['Working here, suspended in Google', 'warning'], NOT_IN_GOOGLE: ['Not in Google', 'warning'],
   NOBODY_HERE: ['Nobody here', 'warning'], GROUP_MISSING: ['Not in Dispatch group', 'info'], GROUP_EXTRA: ['In group, shouldn’t be', 'info'],
   MATCHING: ['Matches', 'success'], OTHER_DOMAIN: ['Another company', 'neutral'],
 };
@@ -32,14 +32,14 @@ const STATE: Record<string, string> = { ACTIVE: 'Active', SUSPENDED: 'Suspended'
 const STATUS: Record<string, string> = { ACTIVE: 'Active', ONBOARDING: 'Onboarding', LEFT: 'Left', SYSTEM_ADMIN: 'Administrator', IT_SPECIALIST: 'IT',
   DISPATCHER_MANAGER: 'Dispatch manager', GENERAL_MANAGER: 'General manager', TEAM_LEAD: 'Team lead', SAFETY_MANAGER: 'Safety Director', SAFETY_STAFF: 'Safety Manager',
   SAFETY_LEAD: 'Safety lead', VIEWER: 'View only', INSURANCE_CLAIMS_MANAGER: 'Claims manager' };
-const googleSays = (row: CompareRow) => {
+const googleSays = (row: CompareRow): ReactNode => {
   if (!row.google) return 'Not read: another company’s Google account';
   const parts = [STATE[row.google.state] ?? 'Checked'];
   if (row.google.orgUnitPath && row.google.state !== 'NOT_FOUND') parts.push(`in ${row.google.orgUnitPath}`);
   if (row.google.member === true) parts.push('Dispatch group member');
   if (row.google.member === false && row.kind === 'GROUP_MISSING') parts.push('not in the Dispatch group');
-  if (row.google.lastLoginDay) parts.push(`signed in ${new Date(`${row.google.lastLoginDay}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}`);
-  return parts.join(' · ');
+  // The day as a picked day (midday UTC), so the server and the browser show the same date.
+  return <>{parts.join(' · ')}{row.google.lastLoginDay && <> · signed in <LocalTime iso={`${row.google.lastLoginDay}T12:00:00.000Z`} format="date"/></>}</>;
 };
 const hereWords = (row: CompareRow) => row.here ? `${row.here.name} · ${STATUS[row.here.status] ?? 'Recorded'}` : 'No record here';
 
@@ -94,7 +94,8 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     ['Left, still active in Google', count('LEFT_ACTIVE'), 'Their removal may need another look', 'danger'],
     ['Recorded, not in Google', count('NOT_IN_GOOGLE'), 'A typo, or deleted in Google', 'warning'],
     ['In Google, nobody here', count('NOBODY_HERE'), 'Or a company mailbox to record', 'warning'],
-    [data.hasGroup ? 'Dispatch group differs' : 'Staff suspended in Google', data.hasGroup ? count('GROUP_MISSING', 'GROUP_EXTRA') : count('STAFF_SUSPENDED'), data.hasGroup ? 'Missing, or shouldn’t be there' : 'Still active here', 'info'],
+    ['Suspended in Google, still here', count('STAFF_SUSPENDED', 'HELD_SUSPENDED'), 'Staff sign-ins and people working here', 'warning'],
+    ...(data.hasGroup ? [['Dispatch group differs', count('GROUP_MISSING', 'GROUP_EXTRA'), 'Missing, or shouldn’t be there', 'info'] as [string, number, string, StatusTone]] : []),
   ];
   return <div className="space-y-6">
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -104,7 +105,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     </div>
     {data.failureCode && <Alert tone="warning" title="The last read failed">{failureWords(data.failureCode)}. {data.lastGoodReadAt ? 'What’s shown is from the last good read.' : ''} The workspace tries again in 15 minutes.</Alert>}
     {!data.lastGoodReadAt ? <Alert tone="info" title="Nothing read yet">The first read runs within the hour in business hours, or now with Read Google now.</Alert> : <>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{tiles.map(([label, value, detail, tone]) => <StatCard key={label} label={label} value={value} detail={detail} tone={tone} href="#google-differences"/>)}</div>
+      <div className={`grid gap-4 sm:grid-cols-2 ${tiles.length > 4 ? 'lg:grid-cols-3 xl:grid-cols-5' : 'xl:grid-cols-4'}`}>{tiles.map(([label, value, detail, tone]) => <StatCard key={label} label={label} value={value} detail={detail} tone={tone} href="#google-differences"/>)}</div>
       {lists.other.length > 0 && <Alert tone="info" title={`Checks ${data.domain ?? 'the company domain'} only`}>{lists.other.length} {lists.other.length === 1 ? 'email is' : 'emails are'} at other companies’ domains, in separate Google accounts. They’re listed under Not checked, never as missing from Google; their steps stay by hand.</Alert>}
       <Card>
         <div id="google-differences" className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
@@ -118,7 +119,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
       </Card>
     </>}
     <div className="grid gap-4 lg:grid-cols-2 text-sm text-muted-foreground">
-      <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Emails are compared ignoring capitals; Google aliases count as the same user. People here are everyone with a recorded company email: setups, managers’ records, accounts at other companies and hand-overs, plus staff sign-ins. The Dispatch group should hold everyone working here with a company email, and nobody who left.</p></div>
+      <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Emails are compared ignoring capitals; Google aliases count as the same user. People here are everyone with a recorded company email: setups, managers’ records, accounts at other companies and hand-overs, plus staff sign-ins. The Dispatch group should hold every dispatcher working here, once IT finished their setup, and nobody who left; supports, updaters and accounts at other companies aren’t in it.</p></div>
       <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s primary email, aliases, unit, suspended and archived state and last sign-in day, and the Dispatch group’s members. Not mail, files, phone numbers, recovery details or anything else Google holds. Only the latest read is kept.</p></div>
     </div>
     {marking && <Dialog open size="sm" onClose={() => setMarking(null)} busy={busy} protectChanges={false} title="Mark as known?"

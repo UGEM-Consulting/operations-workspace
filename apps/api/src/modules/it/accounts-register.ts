@@ -1,6 +1,6 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { Role } from '../users/user.entity';
@@ -25,6 +25,10 @@ export class PaidSeatsDto {
 
 interface Source { kind: Kind; key: string; value: string; memberId: string; name: string; status: string; source: string; closed: boolean }
 export type RegisterState = 'IN_USE' | 'LEFT_OPEN' | 'NO_OWNER' | 'MAILBOX' | 'CLOSED';
+/** A company mailbox's history (list_events, COMPANY_MAILBOX): who and when, and whether an email or a number; never the address. */
+function mailboxEvent(em: EntityManager, id: string, actorId: string, event: 'CREATED' | 'REMOVED', kind: Kind) {
+  return em.query(`INSERT INTO list_events (list, "itemId", "actorId", event, metadata) VALUES ('COMPANY_MAILBOX', $1, $2, $3, $4)`, [id, actorId, event, JSON.stringify({ kind })]);
+}
 
 @Injectable()
 export class AccountsRegisterService {
@@ -99,16 +103,22 @@ export class AccountsRegisterService {
     const valueKey = keyOf(dto.kind, dto.value);
     if (!valueKey || (dto.kind === 'EMAIL' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valueKey)) || (dto.kind === 'NUMBER' && !/^\d{7,15}$/.test(valueKey)))
       throw new BadRequestException(dto.kind === 'EMAIL' ? 'Enter a company email.' : 'Enter a RingCentral number.');
-    // ON CONFLICT, so two saves at once give the same friendly answer instead of a database error.
-    const [created] = await this.db.query(`INSERT INTO company_mailboxes (kind, "valueKey", note, "createdBy") VALUES ($1, $2, $3, $4) ON CONFLICT (kind, "valueKey") DO NOTHING RETURNING id`, [dto.kind, valueKey, dto.note?.trim() || null, user.id]);
-    if (!created) throw new ConflictException('This is already recorded as a company mailbox.');
-    return { id: created.id };
+    return this.db.transaction(async em => {
+      // ON CONFLICT, so two saves at once give the same friendly answer instead of a database error.
+      const [created] = await em.query(`INSERT INTO company_mailboxes (kind, "valueKey", note, "createdBy") VALUES ($1, $2, $3, $4) ON CONFLICT (kind, "valueKey") DO NOTHING RETURNING id`, [dto.kind, valueKey, dto.note?.trim() || null, user.id]);
+      if (!created) throw new ConflictException('This is already recorded as a company mailbox.');
+      await mailboxEvent(em, created.id, user.id, 'CREATED', dto.kind);
+      return { id: created.id };
+    });
   }
-  async removeMailbox(id: string) {
-    const [found] = await this.db.query(`SELECT id FROM company_mailboxes WHERE id = $1`, [id]);
-    if (!found) throw new NotFoundException();
-    await this.db.query(`DELETE FROM company_mailboxes WHERE id = $1`, [id]);
-    return { removed: true };
+  async removeMailbox(user: { id: string }, id: string) {
+    return this.db.transaction(async em => {
+      // DELETE … RETURNING, so two removals at once record it once and the second answers 404.
+      const [rows] = await em.query(`DELETE FROM company_mailboxes WHERE id = $1 RETURNING id, kind`, [id]) as [{ id: string; kind: Kind }[], number];
+      if (!rows[0]) throw new NotFoundException();
+      await mailboxEvent(em, rows[0].id, user.id, 'REMOVED', rows[0].kind);
+      return { removed: true };
+    });
   }
   /** One number per load board account, typed by IT from the invoice; never prices. */
   async paidSeats(user: { id: string }, dto: PaidSeatsDto) {
@@ -132,6 +142,6 @@ export class AccountsRegisterController {
   constructor(private readonly register: AccountsRegisterService) {}
   @Roles(...IT_ROLES) @Get() list() { return this.register.register(); }
   @Roles(...IT_ROLES) @Post('mailboxes') add(@Req() req: AuthRequest, @Body() dto: MailboxDto) { return this.register.addMailbox(req.currentUser, dto); }
-  @Roles(...IT_ROLES) @Post('mailboxes/:id/remove') @HttpCode(200) remove(@Param('id', ParseUUIDPipe) id: string) { return this.register.removeMailbox(id); }
+  @Roles(...IT_ROLES) @Post('mailboxes/:id/remove') @HttpCode(200) remove(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.register.removeMailbox(req.currentUser, id); }
   @Roles(...IT_ROLES) @Post('paid-seats') @HttpCode(200) paid(@Req() req: AuthRequest, @Body() dto: PaidSeatsDto) { return this.register.paidSeats(req.currentUser, dto); }
 }

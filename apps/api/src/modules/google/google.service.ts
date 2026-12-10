@@ -16,7 +16,7 @@ export class GoogleSettingsDto {
   /** The Dispatch group's email, in the company domain; null when there is none to check. */
   @ValidateIf((_, value) => value !== null) @IsString() @MaxLength(254) dispatchGroup!: string | null;
 }
-export const COMPARE_KINDS = ['LEFT_ACTIVE', 'NOT_IN_GOOGLE', 'NOBODY_HERE', 'STAFF_SUSPENDED', 'GROUP_MISSING', 'GROUP_EXTRA'] as const;
+export const COMPARE_KINDS = ['LEFT_ACTIVE', 'NOT_IN_GOOGLE', 'NOBODY_HERE', 'STAFF_SUSPENDED', 'HELD_SUSPENDED', 'GROUP_MISSING', 'GROUP_EXTRA'] as const;
 export type CompareKind = (typeof COMPARE_KINDS)[number];
 export class KnownDto {
   @IsIn(COMPARE_KINDS) kind!: CompareKind;
@@ -74,9 +74,11 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
 
   onApplicationBootstrap() {
     if (this.config.get('NODE_ENV') === 'test') return;
-    this.timer = setInterval(() => void this.tick(), TICK_MS);
+    // Never an unhandled rejection: a database down for a moment is tried again on the next tick.
+    const run = () => void this.tick().catch(error => this.logger.warn(`Google read check failed: ${error instanceof GoogleError ? error.code : (error as { code?: string })?.code ?? 'FAILED'}`));
+    this.timer = setInterval(run, TICK_MS);
     this.timer.unref();
-    setTimeout(() => void this.tick(), 90_000).unref();
+    setTimeout(run, 90_000).unref();
   }
   beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); this.timer = null; }
 
@@ -132,12 +134,12 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     if (!this.google.connected) throw new BadRequestException('Google isn’t connected: add the service account key and the company domain in the API’s secret settings first.');
     const { dispatchGroup } = await this.settingsRow();
     const steps: { key: string; ok: boolean; count?: number; code?: string }[] = [];
-    try {
-      const users = await this.google.listUsers();
-      steps.push({ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: users.length });
-    } catch (error) {
-      const code = error instanceof GoogleError ? error.code : 'FAILED';
-      steps.push(code.startsWith('TOKEN_') || code === 'BAD_KEY' ? { key: 'SIGN_IN', ok: false, code } : { key: 'SIGN_IN', ok: true }, ...(code.startsWith('TOKEN_') || code === 'BAD_KEY' ? [] : [{ key: 'READ_USERS', ok: false, code }]));
+    const codeOf = (error: unknown) => error instanceof GoogleError ? error.code : 'FAILED';
+    // Signing in is its own step, so a timeout or network failure before a token is never shown as signed in.
+    try { await this.google.signIn(); steps.push({ key: 'SIGN_IN', ok: true }); } catch (error) { steps.push({ key: 'SIGN_IN', ok: false, code: codeOf(error) }); }
+    if (steps[0].ok) {
+      try { steps.push({ key: 'READ_USERS', ok: true, count: (await this.google.listUsers()).length }); }
+      catch (error) { steps.push({ key: 'READ_USERS', ok: false, code: codeOf(error) }); }
     }
     if (dispatchGroup && steps.every(step => step.ok)) {
       try { steps.push({ key: 'READ_GROUP', ok: true, count: (await this.google.groupMembers(dispatchGroup)).length }); }
@@ -168,8 +170,12 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         const users = await this.google.listUsers();
         const members = dispatchGroup ? await this.google.groupMembers(dispatchGroup) : null;
         const at = new Date();
+        let membersSaved = false;
         await this.db.transaction(async em => {
           await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);
+          // The read can take minutes: members of a group an administrator replaced meanwhile are someone else's, so they aren't saved.
+          const [now]: Settings[] = await em.query(`SELECT "dispatchGroup" FROM google_settings WHERE id = 1 FOR UPDATE`);
+          membersSaved = !!members && now.dispatchGroup === dispatchGroup;
           await em.query(`DELETE FROM google_directory_users`);
           for (let i = 0; i < users.length; i += 500) {
             const batch = users.slice(i, i + 500);
@@ -179,15 +185,15 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
               ON CONFLICT DO NOTHING`, [JSON.stringify(batch.map(user => ({ id: user.googleId, email: user.primaryEmail, aliases: user.aliases, unit: user.orgUnitPath,
               suspended: user.suspended, archived: user.archived, login: user.lastLoginDay }))), at]);
           }
-          if (members) {
+          if (membersSaved) {
             await em.query(`DELETE FROM google_group_members`);
             await em.query(`INSERT INTO google_group_members (email, "readAt") SELECT DISTINCT unnest($1::varchar[]), $2::timestamptz ON CONFLICT DO NOTHING`, [members, at]);
           }
           await em.query(`UPDATE google_settings SET "lastReadAt" = $1, "lastGoodReadAt" = $1, "lastFailureCode" = NULL, "lastReadUsers" = $2, "lastReadMs" = $3
-            ${members ? ', "groupReadAt" = $1' : ''} WHERE id = 1`, [at, users.length, Date.now() - started]);
+            ${membersSaved ? ', "groupReadAt" = $1' : ''} WHERE id = 1`, [at, users.length, Date.now() - started]);
         });
         this.misses.clear();
-        return { read: true as const, users: users.length, members: members?.length ?? null, at };
+        return { read: true as const, users: users.length, members: membersSaved ? members!.length : null, at };
       } catch (error) {
         const code = error instanceof GoogleError ? error.code : 'FAILED';
         await this.db.query(`UPDATE google_settings SET "lastReadAt" = now(), "lastFailureCode" = $1 WHERE id = 1`, [code.slice(0, 40)]).catch(() => undefined);
@@ -226,6 +232,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       const { found: live, member } = await Promise.race([ask, late]).finally(() => clearTimeout(timer));
       const at = new Date();
       await this.db.transaction(async em => {
+        // The full read's lock: two checklists, or a checklist and the full read, write this row one after another.
+        await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);
         await em.query(`DELETE FROM google_directory_users WHERE "primaryEmail" = $1 OR $1 = ANY(aliases)${live ? ` OR "googleId" = $2 OR "primaryEmail" = $3` : ''}`, live ? [key, live.googleId, live.primaryEmail] : [key]);
         if (live) {
           await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt") VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -293,10 +301,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     }
     const [leave] = await this.db.query(`SELECT kind, profile FROM it_leave_requests WHERE id = $1`, [id]);
     if (!leave) return null;
-    const shared = ((leave.profile.sharedWith?.email ?? []) as string[]).length > 0;
-    // Leave keeps an auto-reply's or a shared email's account active (decision 14); otherwise suspended while away.
-    const expect: UserState = leave.kind === 'RESTORE' || shared || leave.profile.emailWhileAway === 'AUTO_REPLY' ? 'ACTIVE' : 'SUSPENDED';
-    return { email: leave.profile.companyEmail ?? null, tasks: await tasks('it_leave_tasks'), expect };
+    // Leave signs them out but keeps the account active, whatever happens to their mail (a suspended account gets none, so
+    // forwarding and the auto-reply would never work); the restore keeps it active too.
+    return { email: leave.profile.companyEmail ?? null, tasks: await tasks('it_leave_tasks'), expect: 'ACTIVE' };
   }
 
   /** Staff accounts: active staff whose company Google account is suspended or archived (an administrator decides). */
@@ -333,6 +340,13 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       (SELECT r.id FROM it_onboarding_requests r WHERE (r."memberId" = d.id OR (r."memberId" IS NULL AND r."applicationId" = d."applicationId")) AND r."cancelledAt" IS NULL AND r."completedAt" IS NULL LIMIT 1) AS "setupId"
       FROM dispatch_members d`);
     const work = new Map(openWork.map(row => [row.memberId, row]));
+    const positions = new Map((await this.db.query(`SELECT id, position::text AS position FROM dispatch_members`) as { id: string; position: string }[]).map(row => [row.id, row.position]));
+    type Holder = (typeof accounts)[number]['holders'][number];
+    // The Dispatch group's one rule: dispatchers who haven't left, for their main company account (never an account at
+    // another company). Supports and updaters never get that step. Missing counts only once IT finished their setup (ACTIVE);
+    // a new hire still onboarding may already be in it, which isn't extra.
+    const belongs = (holder: Holder) => holder.status !== 'LEFT' && positions.get(holder.memberId) === 'DISPATCHER' && holder.sources.some(source => source !== 'OTHER_COMPANY');
+    const due = (holder: Holder) => belongs(holder) && holder.status === 'ACTIVE' && !work.get(holder.memberId)?.setupId;
     type Here = { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
     const rows: { kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string; here: Here; google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null } | null;
       known: { note: string; by: string | null; at: Date } | null }[] = [];
@@ -362,7 +376,10 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       const fingerprint = account.state;
       if (!holders.length && active && !(staffHere && staffHere.status === 'ACTIVE') && account.state !== 'MAILBOX' && (account.state === 'LEFT_OPEN' || account.state === 'CLOSED')) add('LEFT_ACTIVE', email, here, entry, fingerprint);
       else if (open && !entry) add('NOT_IN_GOOGLE', email, here, entry, fingerprint);
-      else if (holders.length && active && settings.dispatchGroup && !inGroup(entry!) && holders.some(holder => holder.sources.some(source => source !== 'OTHER_COMPANY'))) add('GROUP_MISSING', email, here, entry, fingerprint);
+      // Someone still working here whose account is suspended or archived (by mistake, or ahead of a removal not asked for):
+      // never Matching. One IT is removing now is expected.
+      else if (holders.length && entry && !active && !holders.some(holder => work.get(holder.memberId)?.removalId)) add('HELD_SUSPENDED', email, here, entry, fingerprint);
+      else if (active && settings.dispatchGroup && !inGroup(entry!) && holders.some(due)) add('GROUP_MISSING', email, here, entry, fingerprint);
       else if (entry && open) add('MATCHING', email, here, entry, fingerprint);
     }
     for (const person of staff) {
@@ -376,8 +393,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       if (!here) add('NOBODY_HERE', entry.primaryEmail, null, entry, 'NONE');
     }
     if (settings.dispatchGroup) {
-      // Who should be in the Dispatch group: anyone holding a company email here who hasn't left.
-      const wanted = new Set(accounts.filter(account => account.kind === 'EMAIL' && account.holders.some(holder => holder.status !== 'LEFT')).map(account => emailKey(account.value)));
+      // Who may be in the Dispatch group: the same rule as Missing, without waiting for IT's setup to finish.
+      const wanted = new Set(accounts.filter(account => account.kind === 'EMAIL' && account.holders.some(belongs)).map(account => emailKey(account.value)));
       for (const email of groupEmails) {
         const entry = byEmail.get(email);
         const emails = entry ? [entry.primaryEmail, ...entry.aliases] : [email];
@@ -386,7 +403,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         add('GROUP_EXTRA', entry?.primaryEmail ?? email, staffHere ? { userId: staffHere.id, name: staffHere.name, status: staffHere.role } : null, entry, 'NONE');
       }
     }
-    const order: Record<string, number> = { LEFT_ACTIVE: 0, STAFF_SUSPENDED: 1, NOT_IN_GOOGLE: 2, NOBODY_HERE: 3, GROUP_MISSING: 4, GROUP_EXTRA: 5, OTHER_DOMAIN: 6, MATCHING: 7 };
+    const order: Record<string, number> = { LEFT_ACTIVE: 0, STAFF_SUSPENDED: 1, HELD_SUSPENDED: 2, NOT_IN_GOOGLE: 3, NOBODY_HERE: 4, GROUP_MISSING: 5, GROUP_EXTRA: 6, OTHER_DOMAIN: 7, MATCHING: 8 };
     rows.sort((a, b) => order[a.kind] - order[b.kind] || a.email.localeCompare(b.email));
     const differs = rows.filter(row => row.kind !== 'MATCHING' && row.kind !== 'OTHER_DOMAIN');
     return { ...head, rows, counts: { needsLook: differs.filter(row => !row.known).length, known: differs.filter(row => row.known).length,

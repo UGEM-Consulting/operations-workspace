@@ -468,6 +468,8 @@ export const googleCompareSchema = z.looseObject({ on: z.boolean(), domain: null
     known: z.looseObject({ note: text, by: nullableText, at: text }).nullable() })),
   counts: z.looseObject({ needsLook: z.number(), known: z.number(), matching: z.number(), otherDomain: z.number() }) });
 /** GET google/settings (administrators). */
+/** Staff accounts' warning: active staff suspended in Google (section 71). */
+export const googleStaffSchema = z.looseObject({ on: z.boolean(), suspended: z.array(text) });
 export const googleSettingsSchema = z.looseObject({ version: z.number(), checksOn: z.boolean(), dispatchGroup: nullableText, connected: z.boolean(), domain: nullableText,
   serviceAccount: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, lastFailureCode: nullableText, lastReadUsers: z.number().nullable(), lastReadMs: z.number().nullable(),
   users: z.number(), lastTestAt: nullableText, lastTest: z.looseObject({ at: text, steps: z.array(z.looseObject({ key: text, ok: z.boolean(), count: z.number().optional(), code: text.optional() })) }).nullable().catch(null),

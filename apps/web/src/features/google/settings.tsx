@@ -62,7 +62,7 @@ export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
         ]}/></CardBody></Card>
       <Card><CardHeader title="Parts" description="Each part has its own switch and its own approval. Only the read-only checks are built."/>
         <CardBody className="space-y-4">
-          <Switch id="google-checks" label="Read-only checks" description="Every hour 7 AM to 7 PM Eastern, and when a checklist opens. Shows what Google says; never changes a step or Google." checked={checksOn} disabled={!settings.connected || busy} onCheckedChange={setChecksOn}/>
+          <Switch id="google-checks" label="Read-only checks" description="Every hour 7 AM to 7 PM Eastern, and when a checklist opens. Shows what Google says; never changes a step or Google." checked={checksOn} disabled={busy || (!checksOn && !settings.connected)} onCheckedChange={setChecksOn}/>
           <Input id="google-group" label="Dispatch group" placeholder={settings.domain ? `dispatch@${settings.domain}` : 'dispatch@…'} value={group} onChange={event => setGroup(event.currentTarget.value)}
             hint="The group the checklists’ Dispatch group step means. Leave empty to skip the group checks." disabled={busy}/>
           <p className="text-sm text-muted-foreground">Not built yet: Sign in with Google, one-click actions on IT checklists and auto-reply during leave. Not offered: forwarding and Dispatch group changes, which Google can’t limit to our people or group.</p>

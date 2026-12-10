@@ -8,6 +8,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 // - google_known: a difference IT marked as known on Compared with Google, with why, until Google or the record changes.
 // No keys to users, so clearing staff never clears these (as it_targets). The rollback refuses once the checks were turned
 // on or anything was marked as known; the read itself is only a copy of Google and is dropped.
+// Also, after the section 67 review: company mailboxes (section 67 part 2) get history in list_events (list COMPANY_MAILBOX,
+// events CREATED and REMOVED, the kind only, never the address); the rollback refuses while any is recorded.
 export class GoogleChecks1793610000000 implements MigrationInterface {
  async up(q: QueryRunner): Promise<void> {
   await q.query(`CREATE TABLE google_settings (id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1), "checksOn" boolean NOT NULL DEFAULT false,
@@ -24,11 +26,17 @@ export class GoogleChecks1793610000000 implements MigrationInterface {
   await q.query(`CREATE TABLE google_known (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), kind varchar(30) NOT NULL, "valueKey" varchar(254) NOT NULL,
    fingerprint varchar(300) NOT NULL, note varchar(500) NOT NULL, "markedBy" uuid NOT NULL, "markedAt" timestamptz NOT NULL DEFAULT now(),
    CONSTRAINT "UQ_google_known" UNIQUE (kind, "valueKey"))`);
+  await q.query(`ALTER TABLE list_events DROP CONSTRAINT list_events_list_check, ADD CONSTRAINT list_events_list_check CHECK (list IN ('MC','JOB_TITLE','LOAD_BOARD_ACCOUNT','COMPANY_MAILBOX'))`);
+  await q.query(`ALTER TABLE list_events DROP CONSTRAINT list_events_event_check, ADD CONSTRAINT list_events_event_check CHECK (event IN ('CREATED','UPDATED','ARCHIVED','RESTORED','REMOVED'))`);
  }
  async down(q: QueryRunner): Promise<void> {
   const [settings] = await q.query(`SELECT "checksOn" OR version > 1 AS changed FROM google_settings WHERE id = 1`);
   const [known] = await q.query(`SELECT count(*)::integer AS n FROM google_known`);
   if (settings?.changed || known.n > 0) throw new Error('Refusing to roll back: the Google checks were set up or a difference was marked as known');
+  const [mailboxes] = await q.query(`SELECT count(*)::integer AS n FROM list_events WHERE list = 'COMPANY_MAILBOX' OR event = 'REMOVED'`);
+  if (mailboxes.n > 0) throw new Error('Refusing to roll back: company mailbox history is recorded');
+  await q.query(`ALTER TABLE list_events DROP CONSTRAINT list_events_event_check, ADD CONSTRAINT list_events_event_check CHECK (event IN ('CREATED','UPDATED','ARCHIVED','RESTORED'))`);
+  await q.query(`ALTER TABLE list_events DROP CONSTRAINT list_events_list_check, ADD CONSTRAINT list_events_list_check CHECK (list IN ('MC','JOB_TITLE','LOAD_BOARD_ACCOUNT'))`);
   await q.query(`DROP TABLE google_known`);
   await q.query(`DROP TABLE google_group_members`);
   await q.query(`DROP TABLE google_directory_users`);

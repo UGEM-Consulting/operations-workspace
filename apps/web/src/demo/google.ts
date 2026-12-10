@@ -50,6 +50,7 @@ export function googleCompare(): GoogleCompare {
     else rows.push({ kind: 'MATCHING', email: account.value, here, google, known: null });
   }
   rows.push({ kind: 'NOT_IN_GOOGLE', email: `jamie.foxx@${DOMAIN}`, here: { name: 'Jamie Fox', status: 'ACTIVE' }, google: { state: 'NOT_FOUND', orgUnitPath: null, lastLoginDay: null, member: null }, known: null },
+    { kind: 'HELD_SUSPENDED', email: `casey.ward@${DOMAIN}`, here: { name: 'Casey Ward', status: 'ACTIVE' }, google: { state: 'SUSPENDED', orgUnitPath: '/Dispatch', lastLoginDay: at(-2).slice(0, 10), member: true }, known: null },
     { kind: 'NOBODY_HERE', email: `old.temp@${DOMAIN}`, here: null, google: { state: 'SUSPENDED', orgUnitPath: '/', lastLoginDay: '2025-03-04', member: false }, known: null },
     { kind: 'GROUP_EXTRA', email: `printer@${DOMAIN}`, here: null, google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: null, member: true },
       known: { note: 'The office printer sends scans to the group.', by: 'Morgan Ellis', at: at(-20) } });

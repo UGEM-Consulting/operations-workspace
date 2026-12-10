@@ -6,7 +6,7 @@ export interface GoogleCheck {
   user: { primaryEmail: string; orgUnitPath: string; lastLoginDay: string | null; state: GoogleUserState } | null;
   member: boolean | null; lines: Partial<Record<string, GoogleLine>>;
 }
-export type CompareKind = 'LEFT_ACTIVE' | 'NOT_IN_GOOGLE' | 'NOBODY_HERE' | 'STAFF_SUSPENDED' | 'GROUP_MISSING' | 'GROUP_EXTRA';
+export type CompareKind = 'LEFT_ACTIVE' | 'NOT_IN_GOOGLE' | 'NOBODY_HERE' | 'STAFF_SUSPENDED' | 'HELD_SUSPENDED' | 'GROUP_MISSING' | 'GROUP_EXTRA';
 export interface CompareRow {
   kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string;
   here: { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
