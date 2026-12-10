@@ -1,5 +1,6 @@
 'use client';
 import { useRef, useState } from 'react';
+import { useUnsavedChanges } from '@/components/shell-context';
 import { ArrowLeft, Download, Plus, Upload } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Person } from '@/components/ui/avatar';
@@ -77,6 +78,8 @@ export function CsvImport({ setup, done, addOne }: { setup: ImportSetup; done: (
   const input = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState(''), [rows, setRows] = useState<CsvRow[]>([]), [checked, setChecked] = useState<Checked | null>(null), [result, setResult] = useState<Added | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [adding, setAdding] = useState(false);
+  // Rows checked and choices made are lost on leaving, until they're added.
+  useUnsavedChanges(!!checked && !result, 'Leave without adding the checked rows? Nothing has been saved yet.');
   const [one, many] = setup.noun, count = (n: number) => `${n} ${n === 1 ? one : many}`;
   async function check(next: CsvRow[]) {
     setBusy(true); setError('');

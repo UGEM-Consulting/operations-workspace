@@ -203,7 +203,7 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
     const riley = await addOne('Riley', { datEmail: 'riley.dat@example.test' }), gone = await addOne('Gone', { personalEmail: 'gone.home@example.test', truckstopEmail: 'gone.ts@example.test' });
     await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [gone]);
     await db.undoLastMigration(); // HelpRequests, with nothing recorded
-
+    await db.undoLastMigration(); // GoogleChecks, with nothing recorded
     await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
     await db.undoLastMigration(); // AdminItPart2, with nothing recorded
     await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked

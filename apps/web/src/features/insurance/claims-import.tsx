@@ -12,7 +12,7 @@ import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
-import { PageCrumb } from '@/components/shell-context';
+import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { parseRows } from '@/features/dispatch/existing-csv';
 import { errorMessage, mutate } from '@/lib/client-api';
@@ -45,6 +45,9 @@ export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string; arc
   const router = useRouter(), toast = useToast();
   const [kind, setKind] = useState<ClaimKind>('CARGO'), [mc, setMc] = useState(''), [file, setFile] = useState(''), [rows, setRows] = useState<Row[] | null>(null), [hasMc, setHasMc] = useState(false);
   const [checked, setChecked] = useState<Checked[] | null>(null), [pending, setPending] = useState(false), [error, setError] = useState('');
+  // A checked file asks before it's left, until it's added (then the page moves to Claims).
+  const [added, setAdded] = useState(false);
+  useUnsavedChanges(!!checked && !added, 'Leave without adding the checked rows? Nothing has been saved yet.');
   async function read(input: File | undefined) {
     setChecked(null); setRows(null); setError('');
     if (!input) return;
@@ -65,7 +68,7 @@ export function ClaimsImportView({ mcs }: { mcs: { id: string; name: string; arc
   async function add() {
     if (!rows || pending) return;
     setPending(true); setError('');
-    try { const done = await mutate<{ added: number }>('claims/import/add', 'POST', payload()); toast({ title: `${done.added} ${done.added === 1 ? 'claim' : 'claims'} added` }); router.push('/insurance/claims?status=ALL'); }
+    try { const done = await mutate<{ added: number }>('claims/import/add', 'POST', payload()); setAdded(true); toast({ title: `${done.added} ${done.added === 1 ? 'claim' : 'claims'} added` }); router.push('/insurance/claims?status=ALL'); }
     catch (failure) { setError(errorMessage(failure, 'Unable to add the claims.')); }
     finally { setPending(false); }
   }
@@ -107,7 +110,8 @@ interface CheckedCharge { row: number; driverName: string | null; truckNumber: s
 function ChargesImport() {
   const router = useRouter(), toast = useToast();
   const [file, setFile] = useState(''), [rows, setRows] = useState<Record<string, string | number>[] | null>(null), [checked, setChecked] = useState<CheckedCharge[] | null>(null);
-  const [pending, setPending] = useState(false), [error, setError] = useState('');
+  const [pending, setPending] = useState(false), [error, setError] = useState(''), [added, setAdded] = useState(false);
+  useUnsavedChanges(!!checked && !added, 'Leave without adding the checked rows? Nothing has been saved yet.');
   async function read(input: File | undefined) {
     setChecked(null); setRows(null); setError('');
     if (!input) return;
@@ -123,7 +127,7 @@ function ChargesImport() {
     setPending(true); setError('');
     try {
       if (step === 'check') setChecked((await mutate<{ rows: CheckedCharge[] }>('claims/import/charges/check', 'POST', { source: file, rows })).rows);
-      else { const done = await mutate<{ added: number }>('claims/import/charges/add', 'POST', { source: file, rows }); toast({ title: `${done.added} ${done.added === 1 ? 'charge' : 'charges'} recorded` }); router.push('/insurance/claims/charges'); }
+      else { const done = await mutate<{ added: number }>('claims/import/charges/add', 'POST', { source: file, rows }); setAdded(true); toast({ title: `${done.added} ${done.added === 1 ? 'charge' : 'charges'} recorded` }); router.push('/insurance/claims/charges'); }
     } catch (failure) { setError(errorMessage(failure, 'Unable to read the charges.')); }
     finally { setPending(false); }
   }

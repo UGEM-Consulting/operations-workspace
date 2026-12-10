@@ -36,7 +36,7 @@ export interface LeadChoice { id: string; name: string; team: string | null; com
  * Staff accounts with status tabs and search kept in the URL; filtering happens here because the API returns every account.
  * `page` renders it as the Staff accounts page; otherwise it is a card on Settings (an older API without that page).
  */
-export function UserManagement({ users, currentUserId, filters, page = false, leads = [] }: { users: ManagedUser[]; currentUserId: string; filters: Record<string, string>; page?: boolean; leads?: LeadChoice[] }) {
+export function UserManagement({ users, currentUserId, filters, page = false, leads = [], notice }: { users: ManagedUser[]; currentUserId: string; filters: Record<string, string>; page?: boolean; leads?: LeadChoice[]; notice?: React.ReactNode }) {
   const router = useRouter();
   const toast = useToast();
   const [editing, setEditing] = useState<ManagedUser | null>(null);
@@ -131,6 +131,7 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
   const add = (size?: 'sm') => <Button size={size} onClick={() => edit(null)}><Plus aria-hidden="true" className="size-4" />Add staff member</Button>;
   return <div className={page ? 'space-y-6' : 'mt-8 space-y-5'}>
     {page && <PageHeader title="Staff accounts" description={description} action={add()} />}
+    {notice}
     <Card>
       {!page && <CardHeader title="Staff accounts" description={description} actions={add('sm')} />}
       <FilterBar path={page ? '/staff-accounts' : '/settings'} filters={filters} defaults={USER_DEFAULTS} searchLabel="Search name or email" statuses={[

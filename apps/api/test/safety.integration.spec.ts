@@ -2260,7 +2260,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     // Ready for the road (or an acknowledgement, an owner's contract, a group change or their events) keeps RoadReady.
     await db.query(`INSERT INTO driver_road_ready ("driverId") VALUES ($1)`, [id]);
     await db.undoLastMigration(); // HelpRequests, with nothing recorded
-
+    await db.undoLastMigration(); // GoogleChecks, with nothing recorded
     await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
     await db.undoLastMigration(); // AdminItPart2, with nothing recorded
     await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked

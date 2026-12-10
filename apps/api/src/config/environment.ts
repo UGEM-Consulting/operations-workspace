@@ -9,6 +9,8 @@ export interface Environment {
   TELEGRAM_DELIVERY: 'none' | 'bot'; TELEGRAM_BOT_TOKEN?: string; TELEGRAM_BOT_USERNAME?: string; TELEGRAM_API_BASE: string;
   /** Section 61 (authorized 2026-12-08): Claude reads the masked text of claims-group messages the keywords flag. Without a key it stays off. */
   ANTHROPIC_API_KEY?: string; ANTHROPIC_API_BASE: string;
+  /** Section 71 part 2: read-only Google Workspace checks with a service account's key (base64 JSON) for the company domain. Without both, nothing calls Google. */
+  GOOGLE_SERVICE_ACCOUNT_KEY_BASE64?: string; GOOGLE_WORKSPACE_DOMAIN?: string; GOOGLE_API_BASE: string;
 }
 /** Decodes the base64 service-account key; null when it is not a usable service-account JSON. Never logs it. */
 export function serviceAccountCredentials(encoded: string): { client_email: string; private_key: string; project_id?: string } | null {
@@ -25,6 +27,7 @@ export class EnvironmentError extends Error {}
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1'];
 const TELEGRAM_API = 'https://api.telegram.org';
 export const ANTHROPIC_API = 'https://api.anthropic.com';
+export const GOOGLE_API = 'https://admin.googleapis.com';
 // Settings of the retired fictional demo deployment. Their presence means a service still configured for it.
 const RETIRED_DEMO_SETTINGS = ['DEMO_EMAIL_MODE', 'DEMO_STARTER_MODE', 'DEMO_FICTIONAL_DATA_ONLY', 'DEMO_DEPLOYMENT_ID', 'DEMO_MAILBOX_KEY'];
 // One address, optionally with a display name: "Name <a@b>" or "a@b". No line breaks, lists or nested addresses.
@@ -80,6 +83,9 @@ const schema = Joi.object({
   TELEGRAM_API_BASE: Joi.string().uri({ scheme: ['http', 'https'] }).default(TELEGRAM_API),
   ANTHROPIC_API_KEY: Joi.string().pattern(/^[A-Za-z0-9_-]{20,200}$/).empty(''),
   ANTHROPIC_API_BASE: Joi.string().uri({ scheme: ['http', 'https'] }).default(ANTHROPIC_API),
+  GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: Joi.string().base64().max(20000).empty(''),
+  GOOGLE_WORKSPACE_DOMAIN: Joi.string().lowercase().pattern(/^([a-z0-9-]+\.)+[a-z]{2,}$/).max(200).empty(''),
+  GOOGLE_API_BASE: Joi.string().uri({ scheme: ['http', 'https'] }).default(GOOGLE_API),
   DEPLOYMENT_PURPOSE: Joi.string().valid('local', 'staging', 'production'),
   SESSION_SECRET: Joi.string().min(32).required(),
   BFF_SHARED_SECRET: Joi.string().min(32).required(),
@@ -147,6 +153,16 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
     const host = new URL(env.ANTHROPIC_API_BASE).hostname.replace(/^\[|\]$/g, '');
     if (env.NODE_ENV === 'production' ? env.ANTHROPIC_API_BASE !== ANTHROPIC_API : !LOCAL_HOSTS.includes(host)) {
       throw new EnvironmentError(env.NODE_ENV === 'production' ? 'Production ANTHROPIC_API_BASE must be the Anthropic API' : 'Outside production, ANTHROPIC_API_BASE may only target a local test server on localhost');
+    }
+  }
+  if (env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 || env.GOOGLE_WORKSPACE_DOMAIN) {
+    if (!env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 || !env.GOOGLE_WORKSPACE_DOMAIN) throw new EnvironmentError('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 and GOOGLE_WORKSPACE_DOMAIN must be set together');
+    if (!serviceAccountCredentials(env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64)) throw new EnvironmentError('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 must be a base64 service account key');
+    if (env.GCS_CREDENTIALS_BASE64 === env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64) throw new EnvironmentError('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 must differ from the storage key');
+    // Like Claude: production reads only Google; development and tests only a local fake API.
+    const host = new URL(env.GOOGLE_API_BASE).hostname.replace(/^\[|\]$/g, '');
+    if (env.NODE_ENV === 'production' ? env.GOOGLE_API_BASE !== GOOGLE_API : !LOCAL_HOSTS.includes(host)) {
+      throw new EnvironmentError(env.NODE_ENV === 'production' ? 'Production GOOGLE_API_BASE must be the Google Admin API' : 'Outside production, GOOGLE_API_BASE may only target a local test server on localhost');
     }
   }
   return env;

@@ -25,6 +25,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const params = await searchParams;
   const filters = Object.fromEntries(Object.entries(USER_DEFAULTS).map(([key, value]) => [key, typeof params[key] === 'string' ? params[key].slice(0, 100) : value]));
   const [response, security, claude, targets, cover, help] = await Promise.all([apiRequest('users'), apiRequest('settings/security'), apiRequest('claude-settings'), apiRequest('settings/it-targets'), apiRequest('settings/it-cover'), apiRequest('settings/help')]);
+  // Section 71: an older API has no Google settings (404), and the card isn't shown.
+  const google = await apiRequest('google/settings').then(found => found.ok).catch(() => false);
   if (!response.ok) throw new Error('Unable to load users');
   if (!security.ok) throw new Error('Unable to load security settings');
   const [users, { mfaRequiredFor }] = await Promise.all([readResponse<StaffUser[]>(response, 'users'), readResponse<{ mfaRequiredFor: string }>(security, 'security settings')]);
@@ -47,10 +49,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {claudeSettings && <ClaudeSettingsLink settings={claudeSettings} />}
       {has('systemhealth') && <LinkCard title="System health" description="Messages that weren’t delivered, and the background jobs." href="/system-health" />}
     </Group>
-    {(itTargets || itCover) && <Group title="IT" description="When IT’s work is due, and who covers when IT is away.">
+    {(itTargets || itCover || google || helpSettings) && <Group title="IT" description="When IT’s work is due, who covers when IT is away, and the Google Workspace checks.">
       {itTargets && <ItTargetsCard targets={itTargets} />}
       {itCover && <ItCoverCard cover={itCover} />}
       {helpSettings && <HelpSettingsCard data={helpSettings} />}
+      {google && <LinkCard title="Google Workspace" description="Read-only checks: what Google says on IT’s checklists and Compared with Google." href="/settings/google" />}
     </Group>}
     {has('retention') && <Group title="Records" description="How long records are kept, and deleting them when their time is up.">
       <LinkCard title="Keeping records" description="The schedule, what is due and the deleting switch." href="/retention" />

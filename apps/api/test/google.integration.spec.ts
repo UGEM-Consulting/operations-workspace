@@ -1,0 +1,380 @@
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { validateEnvironment } from '../src/config/environment';
+import { databaseOptions } from '../src/database/options';
+import { GoogleModule } from '../src/modules/google/google.module';
+import { GoogleChecksService } from '../src/modules/google/google.service';
+import { Role, type User } from '../src/modules/users/user.entity';
+
+// Section 71 part 2 (read-only Google checks, approved to build Dec 10, 2026) against a local fake of Google's token
+// endpoint and Directory API, in a dedicated *_test database. Fictional people and emails only.
+const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+interface FakeUser { id: string; primaryEmail: string; aliases?: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginTime: string }
+integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
+  let db: DataSource, server: Server, checks: GoogleChecksService, close: () => Promise<void>;
+  const asked: string[] = [];
+  let failing = false, tokenBroken = false, rejectOnce = false, tokens = 0;
+  /** In the Dispatch group through a group inside it, not directly. */
+  const nested = new Set<string>();
+  let groupName = 'dispatch.google@example.test';
+  let beforeMembers: (() => Promise<unknown>) | null = null;
+  const directory: FakeUser[] = [];
+  const group = new Set<string>();
+  const person = (id: string, email: string, extra: Partial<FakeUser> = {}): FakeUser => ({ id, primaryEmail: email, orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-08T14:00:00.000Z', ...extra });
+  const admin = { id: '', role: Role.SYSTEM_ADMIN } as User, itUser = { id: '', role: Role.IT_SPECIALIST } as User, manager = { id: '', role: Role.DISPATCHER_MANAGER } as User;
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://fake');
+      asked.push(`${req.method} ${url.pathname}${url.search}`);
+      const send = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+      // A token request cut off before any answer (as a network failure or timeout would be).
+      if (url.pathname === '/token') { tokens++; return tokenBroken ? void req.socket.destroy() : send(200, { access_token: 'fake-token', expires_in: 3600 }); }
+      // A token Google rejects once (revoked): the client gets a new one and tries again.
+      if (rejectOnce) { rejectOnce = false; return send(401, {}); }
+      if (failing) return send(503, { error: 'unavailable' });
+      if (req.headers.authorization !== 'Bearer fake-token') return send(401, {});
+      // Two pages of users, to check paging.
+      if (url.pathname === '/admin/directory/v1/users') {
+        const start = url.searchParams.get('pageToken') === 'page2' ? 2 : 0;
+        return send(200, { users: directory.slice(start, start === 0 ? 2 : undefined), ...(start === 0 && directory.length > 2 ? { nextPageToken: 'page2' } : {}) });
+      }
+      const one = url.pathname.match(/^\/admin\/directory\/v1\/users\/(.+)$/);
+      if (one) {
+        const email = decodeURIComponent(one[1]).toLowerCase();
+        const found = directory.find(user => user.primaryEmail === email || user.aliases?.includes(email));
+        return found ? send(200, found) : send(404, { error: { message: `no ${email}` } });
+      }
+      // hasMember counts members of groups inside it; a group that doesn't exist answers 404.
+      const has = url.pathname.match(/^\/admin\/directory\/v1\/groups\/([^/]+)\/hasMember\/(.+)$/);
+      if (has) return decodeURIComponent(has[1]) !== groupName ? send(404, {}) : send(200, { isMember: group.has(decodeURIComponent(has[2]).toLowerCase()) || nested.has(decodeURIComponent(has[2]).toLowerCase()) });
+      const direct = url.pathname.match(/^\/admin\/directory\/v1\/groups\/[^/]+\/members\/(.+)$/);
+      if (direct) { const email = decodeURIComponent(direct[1]).toLowerCase(); return group.has(email) ? send(200, { email, type: 'USER' }) : send(404, {}); }
+      const listed = url.pathname.match(/^\/admin\/directory\/v1\/groups\/([^/]+)\/members$/);
+      if (listed && decodeURIComponent(listed[1]) !== groupName) return send(404, {});
+      if (listed) {
+        const hook = beforeMembers; beforeMembers = null;
+        return void (hook ? hook() : Promise.resolve()).then(() => send(200, { members: [...group].map(email => ({ email, type: 'USER' })) }));
+      }
+      return send(404, {});
+    });
+    await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+    const key = Buffer.from(JSON.stringify({ type: 'service_account', client_email: 'reader@project.iam.gserviceaccount.example.test',
+      private_key: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) })).toString('base64');
+    const env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL, CORS_ORIGINS: 'http://localhost:3000', WEB_ORIGIN: 'http://localhost:3000',
+      SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600,
+      GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: key, GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_API_BASE: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
+    if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
+    db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), GoogleModule] }).compile();
+    const app = module.createNestApplication(); await app.init();
+    checks = app.get(GoogleChecksService);
+    close = async () => { await app.close(); };
+    await db.query(`TRUNCATE google_known, google_group_members, google_directory_users, google_missed, company_mailboxes`);
+    await db.query(`UPDATE google_settings SET "checksOn" = false, "dispatchGroup" = NULL, version = 1, "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastFailureCode" = NULL WHERE id = 1`);
+    const staff = async (email: string, role: string) => {
+      const [found] = await db.query(`SELECT id FROM users WHERE lower(email) = $1`, [email]);
+      if (found) { await db.query(`UPDATE users SET status = 'ACTIVE', role = $2 WHERE id = $1`, [found.id, role]); return found.id as string; }
+      return (await db.query(`INSERT INTO users ("firstName","lastName",email,role,status,"passwordHash") VALUES ('Fictional','Staff',$1,$2,'ACTIVE','x') RETURNING id`, [email, role]))[0].id as string;
+    };
+    admin.id = await staff('google.admin@example.test', 'SYSTEM_ADMIN'); itUser.id = await staff('google.it@example.test', 'IT_SPECIALIST');
+    manager.id = await staff('google.manager@example.test', 'DISPATCHER_MANAGER');
+    // A staff member who left, whose Google account is still active: flagged, never "here".
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [await staff('former.google@example.test', 'SAFETY_STAFF')]);
+    // Taylor leads a team: their sign-in is their company email, which is suspended (listed once, as working here).
+    await staff('taylor.google@example.test', 'TEAM_LEAD');
+    // Earlier runs' fictional people (and anything a failed run left on them) go first.
+    const ours = `SELECT id FROM dispatch_members WHERE "lastName" = 'Google'`;
+    await db.query(`DELETE FROM it_onboarding_tasks WHERE "requestId" IN (SELECT id FROM it_onboarding_requests WHERE "memberId" IN (${ours}))`);
+    await db.query(`DELETE FROM it_onboarding_requests WHERE "memberId" IN (${ours})`);
+    await db.query(`DELETE FROM it_removal_tasks WHERE "requestId" IN (SELECT id FROM it_removal_requests WHERE "memberId" IN (${ours}))`);
+    await db.query(`DELETE FROM it_removal_requests WHERE "memberId" IN (${ours})`);
+    await db.query(`DELETE FROM it_leave_tasks WHERE "requestId" IN (SELECT id FROM it_leave_requests WHERE "memberId" IN (${ours}))`);
+    await db.query(`DELETE FROM it_leave_requests WHERE "memberId" IN (${ours})`);
+    await db.query(`DELETE FROM member_leaves WHERE "memberId" IN (${ours})`);
+    await db.query(`DELETE FROM existing_member_records WHERE "memberId" IN (${ours})`);
+    await db.query(`DELETE FROM dispatch_members WHERE "lastName" = 'Google'`);
+    // People here: three working, one who left (their email still open), one at another company's domain.
+    const member = async (first: string, status: string, email: string, position = 'DISPATCHER') => {
+      const [row] = await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt"${status === 'LEFT' ? ',"leftAt"' : ''}) VALUES ($1,'Google',$2,$3,now() - interval '90 days'${status === 'LEFT' ? ', now() - interval \'3 days\'' : ''}) RETURNING id`, [first, status, position]);
+      await db.query(`INSERT INTO existing_member_records ("memberId","addedBy","companyEmail") VALUES ($1,$2,$3)`, [row.id, manager.id, email]);
+    };
+    await member('Sam', 'ACTIVE', 'sam.google@example.test'); await member('Jamie', 'ACTIVE', 'jamie.foxx.google@example.test');
+    await member('Alex', 'ACTIVE', 'alex.google@example.test'); await member('Casey', 'LEFT', 'casey.google@example.test');
+    await member('Diego', 'ACTIVE', 'diego.google@bluebird.example.test');
+    // Never "not in the Dispatch group": a support (who never gets that step) and a new hire still onboarding. A dispatcher
+    // whose mailbox was suspended while they still work here is its own difference.
+    await member('Riley', 'ACTIVE', 'riley.google@example.test', 'SUPPORT'); await member('Morgan', 'ONBOARDING', 'morgan.google@example.test');
+    await member('Taylor', 'ACTIVE', 'taylor.google@example.test');
+    directory.push(person('g1', 'sam.google@example.test', { aliases: ['sam.alias@example.test'] }), person('g2', 'alex.google@example.test'), person('g3', 'casey.google@example.test'),
+      person('g4', 'old.temp.google@example.test', { orgUnitPath: '/', suspended: true, lastLoginTime: '1970-01-01T00:00:00.000Z' }),
+      person('g5', 'google.admin@example.test', { orgUnitPath: '/IT', suspended: true }), person('g6', 'riley.google@example.test'), person('g7', 'morgan.google@example.test'),
+      person('g8', 'taylor.google@example.test', { suspended: true }), person('g9', 'former.google@example.test'));
+    group.add('sam.google@example.test').add('printer.google@example.test');
+  }, 60000);
+  afterAll(async () => { await close?.(); await db?.destroy(); await new Promise(done => server?.close(done)); });
+
+  it('keeps the settings to administrators and records who changed them', async () => {
+    await expect(checks.settings(itUser)).rejects.toThrow('Not Found');
+    await expect(checks.update(admin, { version: 1, checksOn: true, dispatchGroup: 'dispatch@elsewhere.example' })).rejects.toThrow('Dispatch group');
+    const saved = await checks.update(admin, { version: 1, checksOn: true, dispatchGroup: 'Dispatch.Google@example.test' });
+    expect(saved.version).toBe(2);
+    await expect(checks.update(admin, { version: 1, checksOn: false, dispatchGroup: null })).rejects.toThrow('changed by someone else');
+    // A save that leaves the group out keeps it.
+    const kept = await checks.update(admin, { version: 2, checksOn: true });
+    expect(kept.version).toBe(2);
+    expect((await checks.settings(admin)).dispatchGroup).toBe('dispatch.google@example.test');
+    const settings = await checks.settings(admin);
+    expect(settings).toMatchObject({ checksOn: true, dispatchGroup: 'dispatch.google@example.test', connected: true, domain: 'example.test', serviceAccount: 'reader@project.iam.gserviceaccount.example.test' });
+    const [event] = await db.query(`SELECT metadata FROM staff_security_events WHERE type = 'GOOGLE_SETTINGS_CHANGED' AND "actorId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [admin.id]);
+    expect(event.metadata).toEqual({ fields: ['checksOn', 'dispatchGroup'], checksOn: true });
+  });
+
+  it('tests the connection without keeping anything from Google', async () => {
+    const result = await checks.test(admin);
+    expect(result.steps).toEqual([{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 9 }, { key: 'READ_GROUP', ok: true, count: 2 }]);
+    expect(Number((await db.query(`SELECT count(*) AS n FROM google_directory_users`))[0].n)).toBe(0);
+    // Signing in that never got an answer fails Sign-in, never Read users.
+    tokenBroken = true;
+    expect((await checks.test(admin)).steps).toEqual([{ key: 'SIGN_IN', ok: false, code: 'NETWORK' }]);
+    tokenBroken = false;
+  });
+
+  it('reads every user page by page, naming only the fields it uses, and the Dispatch group', async () => {
+    asked.length = 0;
+    const read = await checks.readNow(itUser);
+    expect(read).toMatchObject({ read: true, users: 9, members: 2 });
+    const lists = asked.filter(line => line.startsWith('GET /admin/directory/v1/users?'));
+    expect(lists).toHaveLength(2);
+    // Only the company domain: other domains in the same Google account are other companies.
+    for (const line of lists) expect(new URL(line.slice(4), 'http://fake').searchParams.get('domain')).toBe('example.test');
+    expect(lists.some(line => line.includes('my_customer'))).toBe(false);
+    for (const line of lists) expect(decodeURIComponent(new URL(line.slice(4), 'http://fake').searchParams.get('fields') ?? '')).toBe('users(id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime),nextPageToken');
+    const stored = await db.query(`SELECT "primaryEmail", aliases, suspended, "lastLoginDay" FROM google_directory_users ORDER BY "primaryEmail"`);
+    expect(stored.find((row: { primaryEmail: string }) => row.primaryEmail === 'old.temp.google@example.test')).toMatchObject({ suspended: true, lastLoginDay: null });
+    expect(stored.find((row: { primaryEmail: string }) => row.primaryEmail === 'sam.google@example.test').aliases).toEqual(['sam.alias@example.test']);
+    // A second Read Google now within a minute reads nothing.
+    asked.length = 0;
+    expect(await checks.readNow(itUser)).toMatchObject({ read: false });
+    expect(asked).toHaveLength(0);
+    await expect(checks.readNow(manager)).rejects.toThrow('Not Found');
+  });
+
+  it('compares every recorded company email with Google', async () => {
+    const result = await checks.compare(itUser);
+    const kinds = Object.fromEntries(result.rows.map(row => [row.email, row.kind]));
+    expect(kinds).toMatchObject({
+      'sam.google@example.test': 'MATCHING', 'jamie.foxx.google@example.test': 'NOT_IN_GOOGLE', 'alex.google@example.test': 'GROUP_MISSING',
+      'casey.google@example.test': 'LEFT_ACTIVE', 'diego.google@bluebird.example.test': 'OTHER_DOMAIN', 'old.temp.google@example.test': 'NOBODY_HERE',
+      'google.admin@example.test': 'STAFF_SUSPENDED', 'printer.google@example.test': 'GROUP_EXTRA', 'taylor.google@example.test': 'HELD_SUSPENDED',
+      'riley.google@example.test': 'MATCHING', 'morgan.google@example.test': 'MATCHING', 'former.google@example.test': 'NOBODY_HERE',
+    });
+    expect(result.rows.filter(row => row.email === 'taylor.google@example.test').map(row => row.kind)).toEqual(['HELD_SUSPENDED']);
+    expect(result.rows.find(row => row.email === 'former.google@example.test')?.here).toMatchObject({ status: 'INACTIVE' });
+    // Another company's email is never reported as missing from Google.
+    expect(result.rows.filter(row => row.email === 'diego.google@bluebird.example.test')).toHaveLength(1);
+    expect(result.rows.find(row => row.email === 'casey.google@example.test')?.here).toMatchObject({ name: 'Casey Google', status: 'LEFT' });
+    await expect(checks.compare(manager)).rejects.toThrow('Not Found');
+  });
+
+  it('keeps a difference marked as known out of Needs a look until Google changes', async () => {
+    await checks.markKnown(itUser, { kind: 'NOBODY_HERE', email: 'Old.Temp.Google@example.test', note: 'An old shared login, kept for its files.' });
+    let row = (await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test');
+    expect(row?.known).toMatchObject({ note: 'An old shared login, kept for its files.' });
+    // Google changes: the account is active again, so it needs a look again.
+    directory.find(user => user.id === 'g4')!.suspended = false;
+    await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    await checks.readNow(itUser);
+    row = (await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test');
+    expect(row?.known).toBeNull();
+    // A company mailbox counts as recorded, so it isn't "nobody here" any more.
+    await db.query(`INSERT INTO company_mailboxes (kind, "valueKey", "createdBy") VALUES ('EMAIL', 'old.temp.google@example.test', $1)`, [itUser.id]);
+    expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toBeUndefined();
+    await expect(checks.markKnown(itUser, { kind: 'NOBODY_HERE', email: 'old.temp.google@example.test', note: 'x' })).rejects.toThrow('isn’t there any more');
+  });
+
+  it('reads one person again only when the last read is old or IT asks, and shows the last read when Google is down', async () => {
+    asked.length = 0;
+    const fresh = await checks.person('SAM.ALIAS@example.test');
+    expect(fresh).toMatchObject({ reachable: true, user: { primaryEmail: 'sam.google@example.test' }, member: true });
+    expect(asked).toHaveLength(0);
+    const again = await checks.person('alex.google@example.test', true);
+    expect(again).toMatchObject({ reachable: true, member: false });
+    expect(asked.some(line => line.includes('/users/alex.google%40example.test?') && line.includes('fields='))).toBe(true);
+    // Not in Google: remembered for five minutes, without asking again.
+    asked.length = 0;
+    await db.query(`INSERT INTO google_group_members (email, "readAt") VALUES ('jamie.foxx.google@example.test', now())`);
+    expect((await checks.person('jamie.foxx.google@example.test', true)).user).toBeNull();
+    // Not in Google: out of the stored group too.
+    expect(await db.query(`SELECT 1 FROM google_group_members WHERE email = 'jamie.foxx.google@example.test'`)).toEqual([]);
+    expect((await checks.person('jamie.foxx.google@example.test')).user).toBeNull();
+    expect(asked.filter(line => line.includes('jamie.foxx'))).toHaveLength(1);
+    failing = true;
+    const down = await checks.person('sam.google@example.test', true);
+    expect(down).toMatchObject({ reachable: false, user: { primaryEmail: 'sam.google@example.test' } });
+    failing = false;
+  });
+
+  it('shows what Google says under a removal’s Google steps, and DIFFERS only for a step marked Completed', async () => {
+    const [casey] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Casey' AND "lastName" = 'Google' ORDER BY "joinedAt" DESC LIMIT 1`);
+    const [removal] = await db.query(`INSERT INTO it_removal_requests ("memberId","managerId","createdBy",profile,"emailAfter","dueOn","emailAction","emailDone")
+      VALUES ($1,$2,$2,$3,'SUSPEND',current_date,'ARCHIVE','ARCHIVED') RETURNING id`, [casey.id, manager.id, JSON.stringify({ displayName: 'Casey Google', companyEmail: 'casey.google@example.test' })]);
+    await db.query(`INSERT INTO it_removal_tasks ("requestId", key, status) VALUES ($1,'GOOGLE_WORKSPACE','COMPLETED'), ($1,'DISPATCH_GROUP','PENDING')`, [removal.id]);
+    const check = await checks.forChecklist(itUser, 'removal', removal.id);
+    expect(check).toMatchObject({ on: true, email: 'casey.google@example.test', otherDomain: false, reachable: true });
+    expect(check.lines).toEqual({ GOOGLE_WORKSPACE: { state: 'ACTIVE', expected: 'ARCHIVED', verdict: 'DIFFERS' }, DISPATCH_GROUP: { state: 'NOT_MEMBER', expected: 'NOT_MEMBER', verdict: 'MATCHES' } });
+    // The GM reads IT's checklists; a dispatch manager doesn't, and a made-up kind is not found.
+    await expect(checks.forChecklist({ id: manager.id, role: Role.GENERAL_MANAGER } as User, 'removal', removal.id)).resolves.toMatchObject({ on: true });
+    await expect(checks.forChecklist(manager, 'removal', removal.id)).rejects.toThrow('Not Found');
+    await expect(checks.forChecklist(itUser, 'other', removal.id)).rejects.toThrow('Not Found');
+    // A finished checklist is history: what Google says is information only.
+    await db.query(`UPDATE it_removal_requests SET "completedAt" = now() WHERE id = $1`, [removal.id]);
+    expect((await checks.forChecklist(itUser, 'removal', removal.id)).lines.GOOGLE_WORKSPACE).toMatchObject({ state: 'ACTIVE', verdict: 'INFO' });
+    await db.query(`UPDATE it_removal_requests SET "completedAt" = NULL WHERE id = $1`, [removal.id]);
+    // Google down and the person not in the last read: nothing was checked, so no verdict.
+    await db.query(`UPDATE it_removal_requests SET profile = $2 WHERE id = $1`, [removal.id, JSON.stringify({ displayName: 'Casey Google', companyEmail: 'nobody.read.google@example.test' })]);
+    failing = true;
+    expect(await checks.forChecklist(itUser, 'removal', removal.id, true)).toMatchObject({ reachable: false, user: null, lines: {} });
+    failing = false;
+    await db.query(`DELETE FROM it_removal_tasks WHERE "requestId" = $1`, [removal.id]);
+    await db.query(`DELETE FROM it_removal_requests WHERE id = $1`, [removal.id]);
+  });
+
+  it('expects the account active on a leave checklist, forwarding or not, since a suspended account gets no mail', async () => {
+    const [sam] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Sam' AND "lastName" = 'Google' ORDER BY "joinedAt" DESC LIMIT 1`);
+    const [leave] = await db.query(`INSERT INTO member_leaves ("memberId","firstDay","backOn",reason,"recordedBy") VALUES ($1,current_date,current_date + 14,'Fictional leave',$2) RETURNING id`, [sam.id, manager.id]);
+    const [request] = await db.query(`INSERT INTO it_leave_requests ("leaveId","memberId",kind,"managerId",profile,"dueOn") VALUES ($1,$2,'SUSPEND',$3,$4,current_date) RETURNING id`,
+      [leave.id, sam.id, manager.id, JSON.stringify({ displayName: 'Sam Google', companyEmail: 'sam.google@example.test', emailWhileAway: 'FORWARD' })]);
+    await db.query(`INSERT INTO it_leave_tasks ("requestId", key, status) VALUES ($1,'GOOGLE_WORKSPACE','COMPLETED')`, [request.id]);
+    expect((await checks.forChecklist(itUser, 'leave', request.id, true)).lines).toEqual({ GOOGLE_WORKSPACE: { state: 'ACTIVE', expected: 'ACTIVE', verdict: 'MATCHES' } });
+    await db.query(`DELETE FROM it_leave_tasks WHERE "requestId" = $1`, [request.id]);
+    await db.query(`DELETE FROM it_leave_requests WHERE id = $1`, [request.id]);
+    await db.query(`DELETE FROM member_leaves WHERE id = $1`, [leave.id]);
+  });
+
+  it('never saves the members of a Dispatch group an administrator replaced while the read ran', async () => {
+    const before = await db.query(`SELECT email FROM google_group_members ORDER BY email`);
+    beforeMembers = () => db.query(`UPDATE google_settings SET "dispatchGroup" = 'other.group@example.test' WHERE id = 1`);
+    await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    group.add('someone.else@example.test');
+    expect(await checks.readNow(itUser)).toMatchObject({ read: true, members: null });
+    expect(await db.query(`SELECT email FROM google_group_members ORDER BY email`)).toEqual(before);
+    group.delete('someone.else@example.test');
+    await db.query(`UPDATE google_settings SET "dispatchGroup" = 'dispatch.google@example.test' WHERE id = 1`);
+  });
+
+  it('treats a Dispatch group not read yet as unknown, and counts only direct members, as the full read does', async () => {
+    const version = (await checks.settings(admin)).version;
+    const saved = await checks.update(admin, { version, checksOn: true, dispatchGroup: 'new.group@example.test' });
+    // Just set: nobody is reported missing from it, and a checklist shows no group line.
+    const rows = (await checks.compare(itUser)).rows;
+    expect(rows.filter(row => row.kind === 'GROUP_MISSING' || row.kind === 'GROUP_EXTRA')).toEqual([]);
+    expect((await checks.person('sam.google@example.test')).member).toBeNull();
+    await checks.update(admin, { version: saved.version, checksOn: true, dispatchGroup: 'dispatch.google@example.test' });
+    await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    expect(await checks.readNow(itUser)).toMatchObject({ read: true, members: 2 });
+    // In the group through a group inside it: not a member by either read, and never saved as one.
+    nested.add('riley.google@example.test');
+    expect((await checks.person('riley.google@example.test', true)).member).toBe(false);
+    expect(await db.query(`SELECT email FROM google_group_members WHERE email = 'riley.google@example.test'`)).toEqual([]);
+    nested.delete('riley.google@example.test');
+    // A mistyped or deleted Dispatch group leaves membership unknown and still reads the person.
+    groupName = 'gone@example.test';
+    expect(await checks.person('sam.google@example.test', true)).toMatchObject({ reachable: true, user: { primaryEmail: 'sam.google@example.test' }, member: null });
+    groupName = 'dispatch.google@example.test';
+  });
+
+  it('keeps a person read made after the full read started, and tries again once with a new token', async () => {
+    // A checklist read stamped after the listing began (simulated in the future) outlives the full read.
+    await db.query(`UPDATE google_directory_users SET suspended = true, "readAt" = now() + interval '1 minute' WHERE "primaryEmail" = 'alex.google@example.test'`);
+    await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    rejectOnce = true; tokens = 0;
+    expect(await checks.readNow(itUser)).toMatchObject({ read: true });
+    expect(tokens).toBe(1);
+    expect((await db.query(`SELECT suspended FROM google_directory_users WHERE "primaryEmail" = 'alex.google@example.test'`))[0].suspended).toBe(true);
+    await db.query(`UPDATE google_directory_users SET suspended = false, "readAt" = now() WHERE "primaryEmail" = 'alex.google@example.test'`);
+    // Someone a checklist found in no Google user after the read began isn't brought back by it.
+    await db.query(`INSERT INTO google_missed (email, "missedAt") VALUES ('old.temp.google@example.test', now() + interval '1 minute')`);
+    await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    expect(await checks.readNow(itUser)).toMatchObject({ read: true });
+    expect(await db.query(`SELECT 1 FROM google_directory_users WHERE "primaryEmail" = 'old.temp.google@example.test'`)).toEqual([]);
+    await db.query(`DELETE FROM google_missed`);
+  });
+
+  it('saves the users when the Dispatch group can’t be read, and says why', async () => {
+    groupName = 'gone@example.test';
+    await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    expect(await checks.readNow(itUser)).toMatchObject({ read: true, members: null });
+    expect(await checks.compare(itUser)).toMatchObject({ failureCode: null, groupFailureCode: 'HTTP_404', hasGroup: false });
+    // Membership is unknown until the group can be read: no group rows, and no group line on a checklist.
+    expect((await checks.compare(itUser)).rows.filter(row => row.kind === 'GROUP_MISSING' || row.kind === 'GROUP_EXTRA')).toEqual([]);
+    expect((await checks.person('sam.google@example.test')).member).toBeNull();
+    groupName = 'dispatch.google@example.test';
+    await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    await checks.readNow(itUser);
+    expect((await checks.compare(itUser)).groupFailureCode).toBeNull();
+  });
+
+  it('lets one API instance read at a time', async () => {
+    await db.query(`UPDATE google_settings SET "readingUntil" = now() + interval '1 minute', "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    asked.length = 0;
+    expect(await checks.readNow(itUser)).toEqual({ read: false, reading: true });
+    expect(asked).toHaveLength(0);
+    await db.query(`UPDATE google_settings SET "readingUntil" = NULL WHERE id = 1`);
+  });
+
+  it('never flags an account IT is restoring, and counts a setup only while its Google step is open', async () => {
+    const [taylor] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Taylor' AND "lastName" = 'Google' ORDER BY "joinedAt" DESC LIMIT 1`);
+    const kind = async () => (await checks.compare(itUser)).rows.find(row => row.email === 'taylor.google@example.test')?.kind;
+    // An equipment-only setup explains nothing.
+    const [setup] = await db.query(`INSERT INTO it_onboarding_requests (purpose, "memberId", "managerId", "requestedBy", profile) VALUES ('RESTORE', $1, $2, $2, '{}') RETURNING id`, [taylor.id, manager.id]);
+    await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key, status) VALUES ($1, 'EQUIPMENT', 'PENDING')`, [setup.id]);
+    expect(await kind()).toBe('HELD_SUSPENDED');
+    // A restore whose Google Workspace step is still open: expected.
+    await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key, status) VALUES ($1, 'GOOGLE_WORKSPACE', 'IN_PROGRESS')`, [setup.id]);
+    expect(await kind()).toBe('MATCHING');
+    await db.query(`DELETE FROM it_onboarding_tasks WHERE "requestId" = $1`, [setup.id]);
+    await db.query(`DELETE FROM it_onboarding_requests WHERE id = $1`, [setup.id]);
+  });
+
+  it('never flags someone suspended after IT finished their removal', async () => {
+    const [taylor] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Taylor' AND "lastName" = 'Google' ORDER BY "joinedAt" DESC LIMIT 1`);
+    // A removal weeks away doesn't explain a suspended account; one asked for now does.
+    const [later] = await db.query(`INSERT INTO it_removal_requests ("memberId","managerId","createdBy",profile,"emailAfter","dueOn") VALUES ($1,$2,$2,$3,'SUSPEND',current_date + 30) RETURNING id`,
+      [taylor.id, manager.id, JSON.stringify({ displayName: 'Taylor Google', companyEmail: 'taylor.google@example.test' })]);
+    expect((await checks.compare(itUser)).rows.find(row => row.email === 'taylor.google@example.test')?.kind).toBe('HELD_SUSPENDED');
+    await db.query(`UPDATE it_removal_requests SET "removeNowAt" = now(), "removeNowReason" = 'Fictional reason' WHERE id = $1`, [later.id]);
+    expect((await checks.compare(itUser)).rows.find(row => row.email === 'taylor.google@example.test')?.kind).toBe('MATCHING');
+    await db.query(`DELETE FROM it_removal_requests WHERE id = $1`, [later.id]);
+    const [removal] = await db.query(`INSERT INTO it_removal_requests ("memberId","managerId","createdBy",profile,"emailAfter","dueOn","completedAt") VALUES ($1,$2,$2,$3,'SUSPEND',current_date,now()) RETURNING id`,
+      [taylor.id, manager.id, JSON.stringify({ displayName: 'Taylor Google', companyEmail: 'taylor.google@example.test' })]);
+    expect((await checks.compare(itUser)).rows.find(row => row.email === 'taylor.google@example.test')?.kind).toBe('MATCHING');
+    await db.query(`DELETE FROM it_removal_requests WHERE id = $1`, [removal.id]);
+  });
+
+  it('records a failed read with a safe code and keeps the last good read', async () => {
+    failing = true;
+    await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    expect(await checks.readNow(itUser)).toMatchObject({ read: false, failureCode: 'HTTP_5XX' });
+    failing = false;
+    const settings = await checks.settings(admin);
+    expect(settings.lastFailureCode).toBe('HTTP_5XX');
+    expect(settings.users).toBeGreaterThan(0);
+    const [run] = await db.query(`SELECT "failureCode" FROM job_runs WHERE job = 'GOOGLE_READ'`);
+    expect(run.failureCode).toBe('HTTP_5XX');
+  });
+
+  it('refuses to roll back once the checks were set up, and drops everything when nothing was', async () => {
+    await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+    await db.query(`TRUNCATE google_known`);
+    await db.query(`UPDATE google_settings SET "checksOn" = false, version = 1 WHERE id = 1`);
+    await db.undoLastMigration();
+    expect((await db.query(`SELECT to_regclass('google_settings') AS t`))[0].t).toBeNull();
+    await db.runMigrations();
+  });
+});

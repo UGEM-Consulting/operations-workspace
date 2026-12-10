@@ -224,7 +224,9 @@ integration('Onboarding photos, documents and e-signatures (disposable PostgreSQ
    ApplicantUpdates1792730000000:'TRUNCATE applicant_update_deliveries,applicant_update_settings,telegram_link_tokens',StaffMfa1792720000000:'TRUNCATE staff_mfa,staff_mfa_recovery_codes,staff_security_events'};
   expect(await latestMigration()).toBe('HelpRequests1793620000000');
   await db.undoLastMigration(); // HelpRequests, with nothing recorded
-
+  expect(await latestMigration()).toBe('GoogleChecks1793610000000');
+  await db.undoLastMigration(); // GoogleChecks, with nothing recorded
+  expect(await latestMigration()).toBe('ClaudeIgnores1793600000000');
   await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
   expect(await latestMigration()).toBe('AdminItPart21793580000000');
   await db.undoLastMigration(); // AdminItPart2, with nothing recorded

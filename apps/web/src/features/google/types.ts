@@ -1,0 +1,33 @@
+/** Section 71 part 2: Google Workspace read-only checks, as the API sends them. */
+export type GoogleUserState = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' | 'NOT_FOUND';
+export interface GoogleLine { verdict: 'MATCHES' | 'DIFFERS' | 'INFO'; state: GoogleUserState | 'MEMBER' | 'NOT_MEMBER'; expected: GoogleUserState | 'MEMBER' | 'NOT_MEMBER' | null }
+export interface GoogleCheck {
+  on: boolean; domain: string | null; email: string | null; otherDomain: boolean; reachable: boolean; checkedAt: string | null;
+  user: { primaryEmail: string; orgUnitPath: string; lastLoginDay: string | null; state: GoogleUserState } | null;
+  member: boolean | null; lines: Partial<Record<string, GoogleLine>>;
+}
+export type CompareKind = 'LEFT_ACTIVE' | 'NOT_IN_GOOGLE' | 'NOBODY_HERE' | 'STAFF_SUSPENDED' | 'HELD_SUSPENDED' | 'GROUP_MISSING' | 'GROUP_EXTRA';
+export interface CompareRow {
+  kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string;
+  here: { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
+  google: { state: GoogleUserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null } | null;
+  known: { note: string; by: string | null; at: string } | null;
+}
+export interface GoogleCompare {
+  on: boolean; domain: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; readMs: number | null; hasGroup: boolean; groupFailureCode?: string | null;
+  rows: CompareRow[]; counts: { needsLook: number; known: number; matching: number; otherDomain: number };
+}
+export interface GoogleSettings {
+  version: number; checksOn: boolean; dispatchGroup: string | null; connected: boolean; domain: string | null; serviceAccount: string | null;
+  lastReadAt: string | null; lastGoodReadAt: string | null; lastFailureCode: string | null; lastReadUsers: number | null; lastReadMs: number | null; groupFailureCode?: string | null; users: number;
+  lastTestAt: string | null; lastTest: GoogleTest | null; updatedAt: string | null; updatedBy: string | null;
+}
+export interface GoogleTest { at: string; steps: { key: string; ok: boolean; count?: number; code?: string }[] }
+/** Safe failure codes in words; an unknown code shows as itself. */
+export const FAILURE_WORDS: Record<string, string> = {
+  TIMEOUT: 'Google didn’t answer in time', NETWORK: 'Google couldn’t be reached', BAD_KEY: 'The service account key can’t sign in', BAD_ANSWER: 'Google answered in an unexpected form',
+  NOT_SET_UP: 'Google isn’t connected', TOKEN_HTTP_400: 'Google refused the key (it may have expired or been deleted)', TOKEN_HTTP_401: 'Google refused the key',
+  HTTP_401: 'Google refused the sign-in', HTTP_403: 'The service account isn’t allowed to read this (check its admin role)', HTTP_404: 'Not found in Google (check the domain or the group’s email)',
+  HTTP_429: 'Google asked us to slow down', HTTP_5XX: 'Google had a problem', TOO_MANY_USERS: 'More users than one read covers', TOO_MANY_MEMBERS: 'More group members than one read covers', FAILED: 'The read failed',
+};
+export const failureWords = (code: string | null | undefined) => code ? FAILURE_WORDS[code] ?? code : null;

@@ -1,4 +1,6 @@
 'use client';
+import { CheckGoogleButton, GoogleCheckAlerts, googleLine } from '@/features/google/checks';
+import type { GoogleCheck } from '@/features/google/types';
 import { useRouter } from 'next/navigation';
 import { WhoThisIs } from './who';
 import { useState } from 'react';
@@ -43,7 +45,7 @@ const PLANNING:readonly TaskOutcome[]=['PENDING','IN_PROGRESS','BLOCKED'];
  * archive, suspend or delete) and the RingCentral task what was turned off (section 40); finishing the last task tells the
  * manager who recorded it.
  */
-export function ItRemoval({initial,readOnly=false}:{initial:RemovalDetail;readOnly?:boolean}){
+export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalDetail;readOnly?:boolean;google?:GoogleCheck|null}){
  const toast=useToast();
  const router=useRouter();
  const [data,setData]=useState(initial),[pending,setPending]=useState<'refresh'|'task'|null>(null);
@@ -95,7 +97,7 @@ export function ItRemoval({initial,readOnly=false}:{initial:RemovalDetail;readOn
  };
  const toChecklist=(task:ItTask):ChecklistItem=>({id:task.key,title:task.label,optional:task.optional,status:task.status,note:task.notes||undefined,
   description:taskText(task),
-  meta:task.status!=='PENDING'&&<>Updated <LocalTime iso={task.updatedAt}/></>,
+  meta:(task.status!=='PENDING'||googleLine(google,task.key))&&<>{task.status!=='PENDING'&&<>Updated <LocalTime iso={task.updatedAt}/></>}{googleLine(google,task.key)}</>,
   action:!closed&&!readOnly&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>{scheduled?'Add note':'Update'}<span className="sr-only">: {task.label}</span></Button>});
  const ringCentral=tasks.filter(task=>task.key==='RINGCENTRAL'),before=tasks.filter(task=>['GOOGLE_WORKSPACE','DISPATCH_GROUP'].includes(task.key)),after=tasks.filter(task=>!['GOOGLE_WORKSPACE','DISPATCH_GROUP','RINGCENTRAL'].includes(task.key));
  // Who marked them as left stays the same when the manager's records are handed over; an older API sends only the manager.
@@ -109,7 +111,7 @@ export function ItRemoval({initial,readOnly=false}:{initial:RemovalDetail;readOn
  <PageCrumb label={profile.displayName}/>
  <PageHeader title={profile.displayName} badge={cancelled?<Badge label="Cancelled" tone="neutral"/>:closed?<StatusBadge status="COMPLETED"/>:scheduled?<Badge label="Scheduled" tone="info"/>:<Badge label="Remove access" tone="danger"/>}
   meta={[request.leftAt&&<>Left <LocalTime iso={request.leftAt} format="date"/></>,scheduled?<>Last day <LocalTime iso={`${request.dueOn}T12:00:00Z`} format="date"/></>:null,scheduled?'Remove at the end of that day':<>Remove by end of <LocalTime iso={`${request.dueOn}T12:00:00Z`} format="date"/></>,recordedBy&&`Recorded by ${recordedBy}`].filter(Boolean)}
-  action={!closed&&<Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending==='refresh'?'Refreshing…':'Refresh'}</Button>}/>
+  action={!closed&&<div className="flex flex-wrap items-start gap-2">{!readOnly&&<CheckGoogleButton check={google} kind="removal" id={request.id}/>}<Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending==='refresh'?'Refreshing…':'Refresh'}</Button></div>}/>
  <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
   <div className="min-w-0 space-y-6">
    {forwardingMoved&&<Alert tone="warning" title="Email forwarding changed"><p>The manager’s records were handed over, so new email now goes to {request.forwardToName??'the new manager'}. If you’ve already set up forwarding, change it.</p></Alert>}
@@ -127,6 +129,7 @@ export function ItRemoval({initial,readOnly=false}:{initial:RemovalDetail;readOn
     :closed?<Alert tone="success" title="Access removed"><p>Finished <LocalTime iso={request.completedAt}/>. The manager was notified and this checklist is read-only.</p></Alert>
     :blocked.length>0?<Alert tone="warning" title={blocked.length===1?'1 task is blocked':`${blocked.length} tasks are blocked`}><ul className="space-y-1">{blocked.map(task=><li key={task.key}><span className="font-medium">{task.label}:</span> {task.notes}</li>)}</ul></Alert>
     :due&&<Alert tone="warning" title={request.dueOn<today()?'Overdue':'Due today'}><p>Their last day has come. Remove sign-in first: email, then RingCentral.</p></Alert>}
+   <GoogleCheckAlerts check={google}/>
    <Card>
     <CardHeader title="Removal checklist" description={closed?'Every task is finished.':'Finishing the last task closes the request and lets the manager know.'}
      actions={<Progress className="w-44" label="Progress" value={completed} max={tasks.length}/>}/>

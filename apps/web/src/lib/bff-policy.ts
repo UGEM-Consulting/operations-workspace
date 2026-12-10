@@ -58,6 +58,9 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/paid-seats'].includes(path)) ||
     // IT help requests from Telegram (section 69).
     (method === 'POST' && (match(`it/help/${ID}/(reply|close|kind|urgent|link)`, path) || match(`settings/help/groups/${ID}`, path))) ||
+    // Section 71 part 2: Google read-only checks (settings, Test connection, Read Google now, Mark as known, Check Google now).
+    (method === 'PATCH' && path === 'google/settings') || (method === 'POST' && ['google/settings/test', 'google/read', 'google/known', 'google/known/remove'].includes(path)) ||
+    (method === 'POST' && /^google\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
     (method === 'POST' && match(`accounts-register/mailboxes/${ID}/remove`, path)) ||
     (method === 'PATCH' && /^users\/[0-9a-f-]{36}$/.test(path)) ||
     // The approver's own saved countersigning signature.

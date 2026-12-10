@@ -388,6 +388,10 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect((await agents.it.get('/api/accounts-register').set(headers).expect(200)).body.accounts.find((account: { value: string }) => account.value === 'gone.desk@example.test'))
       .toMatchObject({ state: 'MAILBOX', mailbox: { id: box.id, note: 'Shared dispatch desk' } });
     await agents.it.post(`/api/accounts-register/mailboxes/${box.id}/remove`).set(headers).send({}).expect(200);
+    await agents.it.post(`/api/accounts-register/mailboxes/${box.id}/remove`).set(headers).send({}).expect(404);
+    // Its history: who and when, an email or a number, never the address.
+    expect(await db.query(`SELECT event, "actorId", metadata FROM list_events WHERE list = 'COMPANY_MAILBOX' AND "itemId" = $1 ORDER BY "createdAt"`, [box.id]))
+      .toEqual([{ event: 'CREATED', actorId: users.it.id, metadata: { kind: 'EMAIL' } }, { event: 'REMOVED', actorId: users.it.id, metadata: { kind: 'EMAIL' } }]);
     // Paid seats: one number per real load board account, from the invoice.
     const [board] = await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey", "companyName") VALUES ('DAT', 'Register test', 'register test', 'Fictional Co') RETURNING id`);
     await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, version: 1, paidSeats: 4 }).expect(200);
@@ -684,7 +688,11 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const taylor = await dispatcher('Taylor');
     await leave(taylor.memberId);
     await db.undoLastMigration(); // HelpRequests, with nothing recorded
-
+    // GoogleChecks refuses while company mailbox history is recorded.
+    await db.query(`INSERT INTO list_events (list, "itemId", event, metadata) VALUES ('COMPANY_MAILBOX', gen_random_uuid(), 'CREATED', '{"kind":"EMAIL"}')`);
+    await expect(db.undoLastMigration()).rejects.toThrow('company mailbox history');
+    await db.query(`DELETE FROM list_events WHERE list = 'COMPANY_MAILBOX'`);
+    await db.undoLastMigration(); // GoogleChecks, with nothing recorded
     await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
     // A changed IT target refuses by its value, even in a row whose version says otherwise (a re-created row starts at 0).
     await db.query(`UPDATE it_targets SET "setupDays" = 5, version = 1, "updatedAt" = NULL`);

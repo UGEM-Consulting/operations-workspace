@@ -59,7 +59,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
 
   it('turns approved applications into members, teams per MC and team lead, and finds the lead by name', async () => {
     await db.undoLastMigration(); // HelpRequests, with nothing recorded
-
+    await db.undoLastMigration(); // GoogleChecks, with nothing recorded
     await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
     await db.undoLastMigration(); // AdminItPart2, with nothing recorded
     await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked
@@ -406,7 +406,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     // Choosing the leads above recorded team lead history, which CompleteHistory's rollback keeps; this test is about an older state.
     await db.query(`DELETE FROM dispatch_events WHERE event IN ('TEAM_LEAD_SET','TEAM_LEAD_CLEARED')`);
     await db.undoLastMigration(); // HelpRequests, with nothing recorded
-
+    await db.undoLastMigration(); // GoogleChecks, with nothing recorded
     await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
     await db.undoLastMigration(); // AdminItPart2, with nothing recorded
     await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked
@@ -495,7 +495,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     await agents.manager.post('/api/dispatch/teams').set(headers).send({ name: 'Orphan', mcId: '00000000-0000-4000-8000-000000000000' }).expect(400);
     await agents.manager.post('/api/dispatch/teams').set(headers).send({ name: 'Kept team', mcId: await mc('Kept Carrier') }).expect(201);
     await db.undoLastMigration(); // HelpRequests, with nothing recorded
-
+    await db.undoLastMigration(); // GoogleChecks, with nothing recorded
     await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
     await db.undoLastMigration(); // AdminItPart2, with nothing recorded
     await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked

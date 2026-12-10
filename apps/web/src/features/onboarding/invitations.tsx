@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { AlreadyHereTag } from './already-here';
 import { Copy, Plus, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -16,7 +16,7 @@ import { Person } from '@/components/ui/avatar';
 import { FilterBar } from '@/components/ui/filter-bar';
 import { FilterChips, inDayRange, listHref, rangeLabel } from '@/features/reports/list-filter';
 import { PageHeader } from '@/components/workspace-ui';
-import { useLeaveGuard } from '@/components/shell-context';
+import { useUnsavedChanges } from '@/components/shell-context';
 import { EmptyState } from '@/components/ui/feedback';
 import { Checkbox, Input, Select,RadioGroup } from '@/components/ui/field';
 import { Table } from '@/components/ui/table';
@@ -55,10 +55,8 @@ export function Invitations({initial,filters,options=null,dispatchers=null,manag
  const [assisting,setAssisting]=useState('DISPATCHER'),[supportsTeamId,setSupportsTeamId]=useState('');
  const mcName=(id:string)=>options?.mcs.find(mc=>mc.id===id)?.name;
  const [optionsOpen,setOptionsOpen]=useState(false),[employment,setEmployment]=useState<Employment>(NO_EMPLOYMENT),[email,setEmail]=useState(''),[days,setDays]=useState(7),[linkDays,setLinkDays]=useState(7);
- useEffect(()=>{if(!url||copied)return;const warn=(event:BeforeUnloadEvent)=>event.preventDefault();window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[url,copied]);
- // Sidebar, breadcrumb and notification links navigate inside the app, which beforeunload never sees: the shell asks this guard.
- const leaveGuard=useCallback(()=>window.confirm('Leave without copying the invitation link? It can’t be shown again.'),[]);
- useLeaveGuard(url&&!copied?leaveGuard:null);
+ // Closing the tab, links, Back and code that navigates all ask until the link is copied.
+ useUnsavedChanges(!!url&&!copied,'Leave without copying the invitation link? It can’t be shown again.');
  async function refreshRows(){try{setRows(await readApi<Invitation[]>('onboarding/invitations'));}catch{setError('Your change was saved, but the list could not refresh. Reload the page to see the latest invitations.');}}
  async function create(withOptions:boolean) {
   if(pending)return;

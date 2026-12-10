@@ -97,7 +97,7 @@ export function systemHealth(): SystemHealth {
     ],
     counts: { failed: 3, stuck: 0 },
     jobs: jobs.map((job, index) => ({ job, lastRunAt: at(0, -(index % 3)), lastOkAt: job === 'TELEGRAM_GROUPS' ? at(-1) : at(0, -(index % 3)), lastFailedAt: job === 'TELEGRAM_GROUPS' ? at(0) : null, failureCode: job === 'TELEGRAM_GROUPS' ? 'NETWORK' : null })),
-    setup: { storage: 'gcs', email: true, telegram: true, claude: true },
+    setup: { storage: 'gcs', email: true, telegram: true, claude: true, google: true, googleChecks: true },
     database: { version: '17.2', migration: 'AdminItPart21793580000000' },
     claude: { on: true, asked: 214, monthlyLimit: 2000 },
   };
