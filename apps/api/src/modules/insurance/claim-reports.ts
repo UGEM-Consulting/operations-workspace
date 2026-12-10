@@ -109,6 +109,13 @@ export class ClaimSettingsDto {
 }
 
 /**
+ * A report that isn't here any more: since section 70 a possible claim Claude was sure isn't a claim is deleted (ignored like any
+ * other chat message), and one joined to a report in the group (Add to, a #R-… reply) goes too. Nothing says which, since nothing of
+ * an ignored message is kept, so the 404 names both.
+ */
+const GONE = 'This message isn’t here any more. It may have been added to another report in the group, or Claude may have ignored it as clearly not a claim. Reload the page.';
+
+/**
  * Claims from Telegram, the manager's side (section 50 part 5: ClaimInboxScreen, ClaimTelegramSettingsScreen,
  * ClaimGroupSetupScreen). Reports wait in From Telegram (possible claims from keywords in their own tab) until each is
  * started as a claim, added to an open claim or marked Not a claim. Their photos stay with Telegram until then, and are
@@ -118,10 +125,9 @@ export class ClaimSettingsDto {
 export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplicationShutdown {
  constructor(private readonly db: DataSource, private readonly storage: StorageService, private readonly telegram: TelegramClient, private readonly updates: UpdatesService, readonly bot: ClaimBot) {}
 
- async list(user: User, tab: 'WAITING' | 'POSSIBLE' | 'DONE', closedByClaude = false) {
+ async list(user: User, tab: 'WAITING' | 'POSSIBLE' | 'DONE') {
   requireClaims(user);
-  // Section 70: Done's Closed by Claude filter.
-  const where = tab === 'DONE' ? `r.status <> 'WAITING'${closedByClaude ? ` AND r."aiClosedAt" IS NOT NULL AND r."aiReopenedAt" IS NULL` : ''}` : `r.status = 'WAITING' AND r.possible = ${tab === 'POSSIBLE'}`;
+  const where = tab === 'DONE' ? `r.status <> 'WAITING'` : `r.status = 'WAITING' AND r.possible = ${tab === 'POSSIBLE'}`;
   // Section 53: the first time the claims team sees a waiting report here, the bot's message in the group says Received.
   if (tab === 'WAITING') {
    const received = await updatedRows<{ id: string }>(this.db, `UPDATE claim_reports SET "receivedAt" = now() WHERE id IN (SELECT id FROM claim_reports WHERE status = 'WAITING' AND NOT possible AND "receivedAt" IS NULL
@@ -131,7 +137,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   const reports: { id: string; number: number; driverName: string | null; truckNumber: string | null; lastMessageAt: string }[] = await this.db.query(`SELECT r.id, r.number, r.how, r.possible, r.status,
    r."claimId", c.number AS "claimNumber", r.reason, r."senderName", r."senderUsername", su."firstName" || ' ' || su."lastName" AS "senderStaff", sm."firstName" || ' ' || sm."lastName" AS "senderDispatcher", r."senderMemberId", r."driverName", r."truckNumber",
    r."createdAt", r."lastMessageAt", r.version, g.title AS "groupTitle", g.purpose AS "groupPurpose", m.name AS mc, du."firstName" || ' ' || du."lastName" AS "decidedBy", r."decidedAt",
-   r.kind, r."kindBy", r.answer, r."answeredBy", r."firstStepsShown", r."receivedAt", r.language, r."aiClosedAt", r."aiReopenedAt",
+   r.kind, r."kindBy", r.answer, r."answeredBy", r."firstStepsShown", r."receivedAt", r.language,
    r."foundKeyword", r."foundWord", r."aiVerdict", r."aiKind", r."aiSure", r."aiSummary", r."aiLanguage", r."aiSentText", r."aiAt", r."aiFallback", r."aiAskedAt",
    (SELECT count(*)::int FROM claim_report_messages x WHERE x."reportId" = r.id AND x.via = 'BOT_REPLY') AS "byReply",
    (SELECT count(*)::int FROM claim_report_messages x WHERE x."reportId" = r.id AND x.via = 'BUTTON') AS "byButton"
@@ -166,19 +172,15 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  }
  async counts() {
   const [row] = await this.db.query(`SELECT count(*) FILTER (WHERE status = 'WAITING' AND NOT possible)::int AS waiting, count(*) FILTER (WHERE status = 'WAITING' AND possible)::int AS possible,
-   count(*) FILTER (WHERE status <> 'WAITING')::int AS done,
-   -- Section 70: closed by Claude (not reopened), and how many of them today (US Eastern).
-   count(*) FILTER (WHERE "aiClosedAt" IS NOT NULL AND "aiReopenedAt" IS NULL AND status <> 'WAITING')::int AS "claudeClosed",
-   count(*) FILTER (WHERE "aiClosedAt" >= (date_trunc('day', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York') AND "aiReopenedAt" IS NULL AND status <> 'WAITING')::int AS "claudeClosedToday"
-   FROM claim_reports`);
-  return row as { waiting: number; possible: number; done: number; claudeClosed: number; claudeClosedToday: number };
+   count(*) FILTER (WHERE status <> 'WAITING')::int AS done FROM claim_reports`);
+  return row as { waiting: number; possible: number; done: number };
  }
  /** What New claim starts with for a report: the group's driver and truck, and the messages' text. */
  async start(user: User, id: string) {
   requireClaims(user);
   const [report] = await this.db.query(`SELECT r.id, r.status, r."driverName", r."truckNumber", r."mcId", r.version, r.kind, g.title AS "groupTitle", (r.status = 'WAITING' OR (r.status = 'NOT_A_CLAIM' AND r.answer = 'NOT_A_CLAIM' AND r."decidedBy" IS NULL)) AS open
    FROM claim_reports r JOIN claim_chats g ON g.id = r."chatId" WHERE r.id = $1`, [id]);
-  if (!report) throw new NotFoundException();
+  if (!report) throw new NotFoundException(GONE);
   if (!report.open) throw new ConflictException('This report was already handled.');
   const messages: { text: string | null }[] = await this.db.query(`SELECT text FROM claim_report_messages WHERE "reportId" = $1 ORDER BY "sentAt"`, [id]);
   return { reportId: id, numberLabel: reportNumber(await this.number(id)), groupTitle: report.groupTitle, driverName: report.driverName, truckNumber: report.truckNumber, mcId: report.mcId,
@@ -195,7 +197,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  async photo(user: User, reportId: string, photoId: string, preview = false): Promise<FileResult> {
   requireClaims(user);
   const [photo] = await this.db.query(`SELECT "fileId", "contentType", "keptAt" FROM claim_report_photos WHERE id = $1 AND "reportId" = $2 AND "contentType" NOT LIKE 'video/%'`, [photoId, reportId]) as { fileId: string; contentType: string; keptAt: Date | null }[];
-  if (!photo) throw new NotFoundException();
+  if (!photo) throw new NotFoundException(GONE);
   const pdf = photo.contentType === 'application/pdf';
   if (!pdf && this.storage.enabled) {
    // Section 57: kept the first time (best effort), so the page's previews and later views read storage, not Telegram.
@@ -209,8 +211,10 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    const { body } = await this.download(photo.fileId);
    // Kept again over a copy that couldn't be read. keptAt is never cleared here: storage failing for a moment must not leave a stored
    // file that no row keeps, which ScanSweeper would delete.
-   await this.storage.put(reportPhotoKey({ id: photoId }), body, 'image/jpeg', { replaceUnrecorded: true })
-    .then(() => this.db.query(`UPDATE claim_report_photos SET "keptAt" = now() WHERE id = $1`, [photoId])).catch(() => undefined);
+   const stored = await this.storage.put(reportPhotoKey({ id: photoId }), body, 'image/jpeg', { replaceUnrecorded: true }).then(() => true, () => false);
+   // Section 70: when its report was deleted meanwhile, no row keeps the copy: it goes at once and the photo isn't shown.
+   const recorded = !stored || await updatedRows(this.db, `UPDATE claim_report_photos SET "keptAt" = now() WHERE id = $1 RETURNING id`, [photoId]).then(rows => rows.length > 0, () => true);
+   if (!recorded) { await this.storage.remove(reportPhotoKey({ id: photoId })); throw new NotFoundException(GONE); }
    return { body, type: 'image/jpeg', filename: 'photo.jpg' };
   }
   await onboardingLimit(this.db, `claim-report-photo:${user.id}`, 120, 900);
@@ -234,7 +238,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   requireClaims(user);
   await onboardingLimit(this.db, `claim-video:${user.id}`, 60, 900);
   const [video] = await this.db.query(`SELECT id, "contentType" FROM claim_report_photos WHERE id = $1 AND "reportId" = $2 AND "contentType" LIKE 'video/%' AND "keptAt" IS NOT NULL`, [videoId, reportId]) as { id: string; contentType: StoredType }[];
-  if (!video) throw new NotFoundException();
+  if (!video) throw new NotFoundException(GONE);
   return { body: await this.storage.get(reportVideoKey(video)), type: video.contentType as FileResult['type'], filename: videoName(video.contentType) };
  }
  /**
@@ -251,7 +255,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    { id: string; fileId: string; contentType: StoredType; notKept: string | null; keptAt: Date | null }[])[0];
   for (const until = Date.now() + (waitMs ?? 0); ;) {
    const video = await read();
-   if (!video) throw new NotFoundException();
+   if (!video) throw new NotFoundException(GONE);
    if (video.notKept) throw video.notKept === 'TOO_LARGE' ? new VideoTooLarge() : new ConflictException(video.notKept === 'TOO_MANY' ? 'This report already has 5 videos kept; this one wasn’t.' : 'This video couldn’t be kept: it isn’t a video the workspace can play, or Telegram wouldn’t send it.');
    if (!this.storage.enabled) throw new ServiceUnavailableException('Videos can’t be kept here: file storage isn’t set up.');
    if (video.keptAt) return video;
@@ -279,11 +283,13 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   try {
    const body = await this.download(video.fileId, 'video').catch((error: unknown) => { if (error && typeof error === 'object') FROM_TELEGRAM.add(error); throw error; });
    await this.storage.put(reportVideoKey(video), body, video.contentType, { replaceUnrecorded: true });
-   await this.db.query(`UPDATE claim_report_photos SET "keptAt" = now(), "fetchingAt" = NULL WHERE id = $1`, [video.id]);
+   // Section 70: when its report was deleted meanwhile (Claude ignored it), no row keeps the copy, so it goes at once.
+   // Nothing to link to then: the page says it isn't here any more.
+   if (!(await updatedRows(this.db, `UPDATE claim_report_photos SET "keptAt" = now(), "fetchingAt" = NULL WHERE id = $1 RETURNING id`, [video.id])).length) { await this.storage.remove(reportVideoKey(video)); throw new NotFoundException(GONE); }
    return video;
   } catch (error) {
    // Only Telegram saying it's over its limit marks it too large; a passing failure, or one it won't send, can be tried again.
-   await this.db.query(`UPDATE claim_report_photos SET "fetchingAt" = NULL${error instanceof VideoTooLarge ? `, "notKept" = 'TOO_LARGE'` : error instanceof NotAVideo ? `, "notKept" = 'FAILED'` : ''} WHERE id = $1 AND "keptAt" IS NULL`, [video.id]);
+   await this.db.query(`UPDATE claim_report_photos SET "fetchingAt" = NULL${error instanceof VideoTooLarge ? `, "notKept" = 'TOO_LARGE'` : error instanceof NotAVideo ? `, "notKept" = 'FAILED'` : ''} WHERE id = $1 AND "keptAt" IS NULL`, [video.id]).catch(() => undefined);
    throw error;
   }
  }
@@ -323,36 +329,12 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   requireClaims(user);
   const [row] = await updatedRows(this.db, `UPDATE claim_reports SET status = 'NOT_A_CLAIM', reason = $3, "decidedAt" = now(), "decidedBy" = $4, version = version + 1
    WHERE id = $1 AND version = $2 AND status = 'WAITING' RETURNING id`, [id, dto.version, dto.reason, user.id]);
+  if (!row && !(await this.exists(id))) throw new NotFoundException(GONE);
   if (!row) throw new ConflictException('This report changed since you opened it. Reload the page and try again.');
   this.bot.refresh([id]);
   return { id };
  }
- /**
-  * Section 70, Reopen: a possible claim Claude closed as clearly not a claim goes back under Possible claims as it was. The bot asks
-  * nothing in the group (it would come too late), and Claude never closes it again (aiReopenedAt).
-  */
- async reopen(user: User, id: string, version: number) {
-  requireClaims(user);
-  return this.db.transaction(async em => {
-   // The group's row first, the lock every Telegram check holds while it saves a message of that group (rememberChat), so a /claim or
-   // #R-… reply saved at the same moment either comes before this check or waits for it. Then the report, then the check.
-   const [{ chatId } = { chatId: null }]: { chatId: string | null }[] = await em.query(`SELECT "chatId" FROM claim_reports WHERE id = $1`, [id]);
-   if (!chatId) throw new NotFoundException();
-   await em.query(`SELECT 1 FROM claim_chats WHERE id = $1 FOR UPDATE`, [chatId]);
-   const [locked]: { chatId: string }[] = await em.query(`SELECT "chatId" FROM claim_reports WHERE id = $1 FOR UPDATE`, [id]);
-   // Moved to another group meanwhile (Continue it, a Telegram upgrade): the lock above is on the wrong group, so nothing is changed.
-   if (!locked || locked.chatId !== chatId) throw new ConflictException('This report moved to another group since you opened it. Reload the page and try again.');
-   // One message, one live report: refused when any of its messages was since put in a report (a /claim or #R-… reply to it).
-   const [taken]: { number: number }[] = await em.query(`SELECT o.number FROM claim_report_messages m JOIN claim_reports r ON r.id = m."reportId"
-    JOIN claim_report_messages om ON om."telegramMessageId" = m."telegramMessageId" JOIN claim_reports o ON o.id = om."reportId" AND o."chatId" = r."chatId"
-    WHERE r.id = $1 AND o.id <> r.id AND o.status IN ('WAITING','CLAIMED','ADDED') LIMIT 1`, [id]);
-   if (taken) throw new ConflictException(`Its message is already in ${reportNumber(taken.number)}, so it can’t be reopened. Look at ${reportNumber(taken.number)} instead.`);
-   const [row] = await updatedRows(em, `UPDATE claim_reports SET status = 'WAITING', reason = NULL, "decidedAt" = NULL, "aiReopenedAt" = now(), version = version + 1
-    WHERE id = $1 AND version = $2 AND status = 'NOT_A_CLAIM' AND "aiClosedAt" IS NOT NULL AND "aiReopenedAt" IS NULL AND "decidedBy" IS NULL RETURNING id, version`, [id, version]);
-   if (!row) throw new ConflictException('This report changed since you opened it, or Claude didn’t close it. Reload the page and try again.');
-   return row;
-  });
- }
+ private async exists(id: string) { return (await this.db.query(`SELECT 1 FROM claim_reports WHERE id = $1`, [id])).length > 0; }
  /** The kind the group tapped, changed by the claims manager; the bot's message in the group follows. */
  async setKind(user: User, id: string, dto: ReportKindDto) {
   requireClaims(user);
@@ -364,6 +346,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    "firstStepsShown" = $5, version = version + 1
    WHERE id = $1 AND version = $2 AND status = 'WAITING' AND NOT possible RETURNING id, version`, [id, dto.version, dto.kind, `${user.firstName} ${user.lastName}`.slice(0, 160), steps]);
   // Only a report still waiting has a kind to choose: not a possible claim (nobody said it's one) or one already handled.
+  if (!row && !(await this.exists(id))) throw new NotFoundException(GONE);
   if (!row) throw new ConflictException('This report was handled or changed since you opened it. Reload the page and try again.');
   this.bot.refresh([id]);
   return row;
@@ -372,7 +355,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  /** Takes a report into a claim, in the caller's transaction: its photos become the claim's files (fetched beforehand). */
  async takeInto(em: EntityManager, user: User, reportId: string, claimId: string, status: 'CLAIMED' | 'ADDED', version: number | null, photos: ReportFile[]) {
   const [report]: { open: boolean; version: number; number: number }[] = await em.query(`SELECT (status = 'WAITING' OR (status = 'NOT_A_CLAIM' AND answer = 'NOT_A_CLAIM' AND "decidedBy" IS NULL)) AS open, version, number FROM claim_reports WHERE id = $1 FOR UPDATE`, [reportId]);
-  if (!report) throw new NotFoundException('That report no longer exists.');
+  if (!report) throw new NotFoundException(GONE);
   if (!report.open || (version !== null && report.version !== version)) throw new ConflictException('This report was handled or changed since you opened it. Reload the page.');
   await em.query(`UPDATE claim_reports SET status = $2, "claimId" = $3, reason = NULL, "decidedAt" = now(), "decidedBy" = $4, version = version + 1 WHERE id = $1`, [reportId, status, claimId, user.id]);
   for (const photo of photos) {
@@ -394,7 +377,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
  async assertOpen(reportId: string, version: number | null) {
   // Open: waiting, or marked not a claim in the group by a tap (section 53), which the claims manager can still take.
   const [report]: { open: boolean; version: number }[] = await this.db.query(`SELECT (status = 'WAITING' OR (status = 'NOT_A_CLAIM' AND answer = 'NOT_A_CLAIM' AND "decidedBy" IS NULL)) AS open, version FROM claim_reports WHERE id = $1`, [reportId]);
-  if (!report) throw new NotFoundException('That report no longer exists.');
+  if (!report) throw new NotFoundException(GONE);
   if (!report.open || (version !== null && report.version !== version)) throw new ConflictException('This report was handled or changed since you opened it. Reload the page.');
  }
  async fetchPhotos(reportId: string, claimId: string) {

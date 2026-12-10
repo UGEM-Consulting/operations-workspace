@@ -15,5 +15,5 @@ export default async function NewClaimPage({ searchParams }: { searchParams: Pro
   const list = await readResponse<PolicyList>(policies, 'policies', policyListSchema);
   const prefill = start?.ok ? await readResponse<{ reportId: string; driverName: string | null; truckNumber: string | null; mcId: string | null; description: string; kind?: ClaimKind | null }>(start, 'claim report') : undefined;
   // A group's MC archived since is left out (the picker doesn't offer it). A report someone already took (or marked Not a claim) starts nothing: say so instead of an empty form.
-  return <NewClaimView options={{ mcs: list.mcs.filter(mc => !mc.archived), policies: list.items as unknown as ClaimDetail['policies'] }} start={prefill && { ...prefill, kind: prefill.kind ?? suggested, mcId: list.mcs.some(mc => mc.id === prefill.mcId && !mc.archived) ? prefill.mcId : null }} handled={start?.status === 409} />;
+  return <NewClaimView options={{ mcs: list.mcs.filter(mc => !mc.archived), policies: list.items as unknown as ClaimDetail['policies'] }} start={prefill && { ...prefill, kind: prefill.kind ?? suggested, mcId: list.mcs.some(mc => mc.id === prefill.mcId && !mc.archived) ? prefill.mcId : null }} handled={start?.status === 409 ? 'HANDLED' : start?.status === 404 ? 'GONE' : undefined} />;
 }

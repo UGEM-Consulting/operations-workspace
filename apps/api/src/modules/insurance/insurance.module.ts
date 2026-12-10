@@ -1,4 +1,4 @@
-import { applyDecorators, Body, Controller, Get, Header, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, StreamableFile } from '@nestjs/common';
+import { applyDecorators, Body, ConflictException, Controller, Get, Header, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, StreamableFile } from '@nestjs/common';
 import { IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
 import { DAY_RANGE } from '../reports/period';
 import { Roles, STAFF } from '../auth/policy';
@@ -98,13 +98,13 @@ class ClaimsController {
  }
 }
 
-class ReportsQuery { @IsOptional() @IsIn(['WAITING', 'POSSIBLE', 'DONE']) tab?: 'WAITING' | 'POSSIBLE' | 'DONE'; /** Section 70: Done's Closed by Claude filter. */ @IsOptional() @IsIn(['claude']) closed?: 'claude'; }
+class ReportsQuery { @IsOptional() @IsIn(['WAITING', 'POSSIBLE', 'DONE']) tab?: 'WAITING' | 'POSSIBLE' | 'DONE'; /** Section 70's Closed by Claude filter, gone since Claude's sure non-claims are ignored: still accepted from an older page, and ignored. */ @IsOptional() @IsIn(['claude']) closed?: 'claude'; }
 /** Claims from Telegram (section 50 part 5): reports waiting, possible claims and done; the groups and keywords. */
 @Controller('claim-reports')
 @Roles(...CLAIMS_ROLES)
 class ClaimReportsController {
  constructor(private readonly reports: ClaimReportsService, private readonly claude: ClaudeSettingsService) {}
- @Get() list(@Req() req: AuthRequest, @Query() query: ReportsQuery) { return this.reports.list(req.currentUser, query.tab ?? 'WAITING', query.closed === 'claude'); }
+ @Get() list(@Req() req: AuthRequest, @Query() query: ReportsQuery) { return this.reports.list(req.currentUser, query.tab ?? 'WAITING'); }
  @Post('refresh') @HttpCode(200) refresh(@Req() req: AuthRequest) { return this.reports.refresh(req.currentUser); }
  // Section 61: whether Claude reads flagged messages, read only for the claims roles.
  @Get('groups') async groups(@Req() req: AuthRequest) { return { ...await this.reports.chats(req.currentUser), claude: await this.claude.status() }; }
@@ -126,8 +126,8 @@ class ClaimReportsController {
  @Post(':id/videos/:videoId/download-link') @HttpCode(200) videoDownloadLink(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('videoId', ParseUUIDPipe) videoId: string) { return this.reports.videoLink(req.currentUser, id, videoId, true); }
  @Get(':id/videos/:videoId/file') @FileResponse() async videoFile(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('videoId', ParseUUIDPipe) videoId: string) { return send(await this.reports.videoFile(req.currentUser, id, videoId)); }
  @Post(':id/not-a-claim') @HttpCode(200) notAClaim(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: NotAClaimDto) { return this.reports.notAClaim(req.currentUser, id, dto); }
- // Section 70: a possible claim Claude closed goes back under Possible claims.
- @Post(':id/reopen') @HttpCode(200) reopen(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VersionDto) { return this.reports.reopen(req.currentUser, id, dto.version); }
+ // Section 70's first version had Reopen; an older page still deployed during the rollout gets a clear answer instead of a bare 404.
+ @Post(':id/reopen') reopenGone() { throw new ConflictException('Nothing to reopen any more: messages Claude is sure aren’t claims are now ignored. Reload the page.'); }
  @Post(':id/add') @HttpCode(200) add(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AddToClaimDto) { return this.reports.addToClaim(req.currentUser, id, dto); }
  // Section 53: the kind the group tapped, changed by the claims manager; and Pin again for a group's how-to.
  @Patch(':id/kind') kind(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReportKindDto) { return this.reports.setKind(req.currentUser, id, dto); }

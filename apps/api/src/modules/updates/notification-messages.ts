@@ -22,7 +22,7 @@ const STAFF_ALERTS = {
   IT_REMOVAL_DUE: 'A dispatcher’s last day is today. Remove their accounts at the end of the day in UGEM Workspace.',
   IT_REMOVAL_NOW: 'A manager asked to remove a dispatcher’s accounts now in UGEM Workspace.',
   // Leave (section 35, approved 2026-11-11): like the others, they name no one.
-  IT_LEAVE_SUSPEND: 'Someone is going on leave. Suspend their accounts from their first day away in UGEM Workspace.',
+  IT_LEAVE_SUSPEND: 'Someone is going on leave. Open their leave checklist in UGEM Workspace: from their first day away, sign them out and set up forwarding or an auto-reply, keeping their email active.',
   IT_LEAVE_RESTORE: 'Someone is back from leave. Restore their accounts in UGEM Workspace.',
   // Telegram groups (section 34, approved 2026-11-16): to the driver's Safety Manager; names no one.
   TRUCK_GROUP_CHANGE: 'A truck’s Telegram group needs a change in UGEM Workspace.',

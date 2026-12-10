@@ -101,7 +101,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['insurance/policies', CLAIMS, () => policies()],
   ['company-documents', CLAIMS, () => companyDocs()],
   ['company-documents/mcs/:id', CLAIMS, ({ params }) => mcDocuments(params[0])],
-  ['claim-reports', CLAIMS, ({ query }) => reports(query.get('tab') ?? 'WAITING', query.get('closed') === 'claude')],
+  ['claim-reports', CLAIMS, ({ query }) => reports(query.get('tab') ?? 'WAITING')],
   ['claim-reports/groups', CLAIMS, () => claimGroups()],
   ['claim-reports/keyword-results', CLAIMS, () => keywordResults()],
   ['claim-reports/:id/start', CLAIMS, ({ params }) => reportStart(params[0])],

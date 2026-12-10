@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { reportPhotoKey, reportVideoKey, StorageService } from '../storage/storage.service';
 import { updatedRows } from '../../common/changed-rows';
 import { askKeyword, CLAUDE_MESSAGE_LINE, kindCode, readSettings, reportNumber, videoOf, type BotWork, type ClaimSettings, type ReportKind } from './claim-intake';
 import { CLAUDE_LOST_MINUTES, ClaudeClient, claudeState, countClaude, reserveTranslate, TRANSLATE_LOST_MINUTES, translateState, type ClaudeVerdict } from './claude';
@@ -118,7 +119,7 @@ interface QuestionRow { id: string; kind: 'KEYWORD' | 'FOLLOW_UP'; language: Rep
 @Injectable()
 export class ClaimBot {
  private readonly logger = new Logger('ClaimBot');
- constructor(private readonly db: DataSource, private readonly telegram: TelegramClient, @Optional() private readonly claude?: ClaudeClient) {}
+ constructor(private readonly db: DataSource, private readonly telegram: TelegramClient, @Optional() private readonly claude?: ClaudeClient, @Optional() private readonly storage?: StorageService) {}
  /** Whether the Claude API key is set (section 61); the administrator's switch is read when a message comes in. */
  get claudeConnected() { return this.claude?.connected === true; }
  /** Claude calls under way in this instance, waited for at shutdown. */
@@ -224,17 +225,31 @@ export class ClaimBot {
   * claim when the administrator chose so, for any answer otherwise, and always when Claude couldn't answer.
   */
  private async afterClaude(reportId: string, verdict: ClaudeVerdict | null, sure: string | null = null) {
-  const questionId = await this.db.transaction(async em => {
+  // Section 70: copies of an ignored possible claim's files someone opened before Claude answered, removed once the delete commits.
+  let kept: { id: string; contentType: string }[] = [];
+  // A report can move to another group between reading its group and locking it (Continue it, a Telegram upgrade): then it is read again.
+  let moved = true;
+  let questionId: string | null = null;
+  for (let tries = 0; moved && tries < 3; tries++) questionId = await this.db.transaction(async em => {
+   moved = false;
    // The group's row is locked before the report, the order a Telegram check takes them in, so the two never deadlock.
    const [{ chatId } = { chatId: null }]: { chatId: string | null }[] = await em.query(`SELECT "chatId" FROM claim_reports WHERE id = $1`, [reportId]);
    if (!chatId) return null;
    await em.query(`SELECT 1 FROM claim_chats WHERE id = $1 FOR UPDATE`, [chatId]);
-   // Section 70: not a claim and highly sure closes it at once (Done, Not a claim (Claude)): no question, nobody recorded as deciding it.
-   // One the claims manager reopened is never closed again.
+   const [locked]: { chatId: string }[] = await em.query(`SELECT "chatId" FROM claim_reports WHERE id = $1 FOR UPDATE`, [reportId]);
+   if (!locked) return null;
+   if (locked.chatId !== chatId) { moved = true; return null; }
+   // Section 70 (after the staging test, Dec 10, 2026): not a claim and highly sure is ignored like any other chat message. The
+   // possible claim goes with its messages and files (nobody was told its number), no question is asked, and only the month's count
+   // is kept. One someone turned into a report meanwhile (a /claim or #R-… reply) is no longer a possible claim and stays.
    if (verdict === 'NOT' && sure === 'HIGH') {
-    const closed = await updatedRows(em, `UPDATE claim_reports SET status = 'NOT_A_CLAIM', reason = 'Claude: clearly not a claim.', "decidedAt" = now(), "aiClosedAt" = now(), version = version + 1
-     WHERE id = $1 AND status = 'WAITING' AND possible AND "aiReopenedAt" IS NULL RETURNING id`, [reportId]);
-    if (closed.length) return null;
+    // The report (locked above) before its files, the order New claim and Add to (takeInto) lock them in, so the two never deadlock.
+    // Every file row is locked, not only those kept now: a fetch storing a copy at this moment waits, then finds no row and removes it.
+    const files: { id: string; contentType: string; keptAt: Date | null }[] = await em.query(`SELECT id, "contentType", "keptAt" FROM claim_report_photos WHERE "reportId" = $1 FOR UPDATE`, [reportId]);
+    kept = files.filter(file => file.keptAt);
+    const ignored: { aiAskedAt: Date | null }[] = await em.query(`DELETE FROM claim_reports WHERE id = $1 AND status = 'WAITING' AND possible AND "aiReopenedAt" IS NULL RETURNING "aiAskedAt"`, [reportId]);
+    if (ignored.length) { await countClaude(em, 'ignored', ignored[0].aiAskedAt); return null; }
+    kept = [];
    }
    const [report]: { chatId: string; replyTo: string | null; threadId: string | null; mediaGroupId: string | null }[] = await em.query(`SELECT r."chatId", r."botReplyTo" AS "replyTo", r."botThreadId" AS "threadId",
     (SELECT m."mediaGroupId" FROM claim_report_messages m WHERE m."reportId" = r.id ORDER BY m."sentAt" LIMIT 1) AS "mediaGroupId"
@@ -243,6 +258,8 @@ export class ClaimBot {
    if (verdict && verdict !== 'CLAIM' && (await claudeState(em)).askOnlyClaims) return null;
    return askKeyword(em, report.chatId, reportId, Number(report.replyTo), report.threadId, report.mediaGroupId);
   });
+  // Nothing of an ignored message is kept: a stored copy goes too (ScanSweeper would remove it later anyway, since no row names it).
+  await this.removeCopies(kept);
   if (questionId) await this.showQuestion(questionId);
  }
 
@@ -440,6 +457,32 @@ export class ClaimBot {
   })().catch(error => this.failed(error));
  }
 
+ /** Stored copies of an ignored report's photos and videos, removed together so one failure doesn't keep the others. */
+ private async removeCopies(files: { id: string; contentType: string }[]) {
+  await Promise.allSettled(files.map(file => this.storage?.remove(file.contentType.startsWith('video/') ? reportVideoKey(file) : reportPhotoKey(file))));
+ }
+ /**
+  * Section 70: the first version (Dec 9–10, dev and staging, and an older instance still running during a deploy) closed a sure
+  * non-claim into Done with nobody deciding it. Each such report becomes what this version does: counted as ignored in the month it
+  * went to Claude, deleted with its messages and files, and any copy of a file removed from storage. Runs on every check, so one an
+  * older instance closes after the deploy goes too. The migration only adds the count, so it stays safe for an older instance.
+  */
+ private async ignoreFirstVersion() {
+  // Almost always nothing: a plain look first, so the usual check takes no lock and opens no transaction.
+  const [any] = await this.db.query(`SELECT 1 FROM claim_reports WHERE "aiClosedAt" IS NOT NULL AND "aiReopenedAt" IS NULL AND status = 'NOT_A_CLAIM' AND "decidedBy" IS NULL LIMIT 1`);
+  if (!any) return;
+  let kept: { id: string; contentType: string }[] = [];
+  await this.db.transaction(async em => {
+   const closed: { id: string; at: Date }[] = await em.query(`SELECT id, COALESCE("aiAskedAt", "createdAt") AS at FROM claim_reports
+    WHERE "aiClosedAt" IS NOT NULL AND "aiReopenedAt" IS NULL AND status = 'NOT_A_CLAIM' AND "decidedBy" IS NULL FOR UPDATE SKIP LOCKED`);
+   if (!closed.length) return;
+   const ids = closed.map(row => row.id);
+   kept = await em.query(`SELECT id, "contentType" FROM claim_report_photos WHERE "reportId" = ANY($1) AND "keptAt" IS NOT NULL FOR UPDATE`, [ids]);
+   await em.query(`DELETE FROM claim_reports WHERE id = ANY($1)`, [ids]);
+   for (const row of closed) await countClaude(em, 'ignored', row.at);
+  });
+  await this.removeCopies(kept);
+ }
  /** Questions nobody answered in 24 hours close (held photos forgotten), and reports nobody said the kind of stop asking. */
  async expire() {
   // Section 66: translations start first, so a failing cleanup below never holds them up (they run in the background).
@@ -453,6 +496,7 @@ export class ClaimBot {
    await countClaude(this.db, 'failed', askedAt).catch(error => this.failed(error));
    if (recent) await this.afterClaude(id, null).catch(error => this.failed(error));
   }
+  await this.ignoreFirstVersion().catch(error => this.failed(error));
   // A keyword question whose possible claim the claims team handled meanwhile says so instead of "No answer".
   const questions = await updatedRows<{ id: string }>(this.db, `UPDATE claim_questions q SET answer = CASE WHEN q.kind = 'KEYWORD' AND NOT EXISTS(SELECT 1 FROM claim_reports r
    WHERE r.id = q."reportId" AND r.status = 'WAITING' AND r.possible) THEN 'HANDLED' ELSE 'EXPIRED' END, held = NULL, "answeredAt" = now() WHERE answer IS NULL AND "expiresAt" < now() RETURNING id`, []);

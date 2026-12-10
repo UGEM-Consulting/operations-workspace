@@ -4,7 +4,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches,
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAUDE_COST_PER_DRAFT, CLAUDE_COST_PER_MESSAGE, CLAUDE_COST_PER_TRANSLATION, CLAUDE_MODEL, ClaudeClient, claudeFellBack, claudeState, countClaude, reserveClaude, translateState } from '../updates/claude';
+import { CLAUDE_COST_PER_DRAFT, CLAUDE_COST_PER_MESSAGE, CLAUDE_COST_PER_TRANSLATION, CLAUDE_MODEL, ClaudeClient, claudeFellBack, claudeIgnored, claudeState, countClaude, reserveClaude, translateState } from '../updates/claude';
 import { checkedKeywords, keywordKey, keywordMatch, maskText, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
 import { hashtagClaim, hashtagReport, readCommand, TRY_FRAME } from '../updates/claim-intake';
 import { TelegramClient } from '../updates/telegram.client';
@@ -50,7 +50,7 @@ export class ClaudeSettingsService {
   this.requireAdmin(user);
   const state = await claudeState(this.db);
   const translate = await translateState(this.db);
-  return { ...state, fellBack: await claudeFellBack(this.db), connected: this.claude.connected, model: CLAUDE_MODEL, costPerMessage: CLAUDE_COST_PER_MESSAGE,
+  return { ...state, fellBack: await claudeFellBack(this.db), ignored: await claudeIgnored(this.db), connected: this.claude.connected, model: CLAUDE_MODEL, costPerMessage: CLAUDE_COST_PER_MESSAGE,
    // Section 66: translations and drafts, with their own limit and prices.
    translate: { on: translate.on, limit: translate.limit, version: translate.version, translated: translate.translated, drafted: translate.drafted, costPerTranslation: CLAUDE_COST_PER_TRANSLATION, costPerDraft: CLAUDE_COST_PER_DRAFT } };
  }
@@ -123,14 +123,10 @@ export class ClaudeSettingsService {
   const rows: { verdict: 'CLAIM' | 'NOT' | 'UNSURE' | null; fallback: string | null; outcome: 'CLAIM' | 'NOT' | 'WAITING'; n: number }[] = await this.db.query(`SELECT "aiVerdict" AS verdict, "aiFallback" AS fallback, outcome, count(*)::int AS n
    FROM (${OUTCOMES}) r WHERE at >= $1 AND at < $2 AND ("aiVerdict" IS NOT NULL OR "aiFallback" IS NOT NULL) GROUP BY 1, 2, 3`, [from, until]);
   const count = (verdict: string | null, outcome: string) => rows.filter(row => row.verdict === verdict && row.outcome === outcome && !row.fallback).reduce((sum, row) => sum + row.n, 0);
-  // Section 70: possible claims Claude closed itself (and nobody reopened) were decided by no person, so they stay out of the table of
-  // Claude's answers against what people decided; they're counted apart, with how many the claims manager reopened.
-  const [{ closedByClaude, reopened }]: { closedByClaude: number; reopened: number }[] = await this.db.query(`SELECT
-   count(*) FILTER (WHERE "aiReopenedAt" IS NULL AND status = 'NOT_A_CLAIM')::int AS "closedByClaude", count(*) FILTER (WHERE "aiReopenedAt" IS NOT NULL)::int AS reopened
-   FROM claim_reports WHERE "aiClosedAt" IS NOT NULL AND "createdAt" >= $1 AND "createdAt" < $2`, [from, until]);
   const matrix = { claimClaim: count('CLAIM', 'CLAIM'), claimNot: count('CLAIM', 'NOT'), notClaim: count('NOT', 'CLAIM'), notNot: count('NOT', 'NOT'), unsureClaim: count('UNSURE', 'CLAIM'), unsureNot: count('UNSURE', 'NOT') };
   const decided = Object.values(matrix).reduce((sum, n) => sum + n, 0);
-  const [{ asked }]: { asked: number }[] = await this.db.query(`SELECT COALESCE(sum(asked), 0)::int AS asked FROM claude_usage
+  // Section 70: flagged messages Claude was sure weren't claims were ignored with nothing kept, so only the month's count is there.
+  const [{ asked, ignored }]: { asked: number; ignored: number }[] = await this.db.query(`SELECT COALESCE(sum(asked), 0)::int AS asked, COALESCE(sum(ignored), 0)::int AS ignored FROM claude_usage
    WHERE month >= ($1::timestamptz AT TIME ZONE 'America/New_York')::date AND month < ($2::timestamptz AT TIME ZONE 'America/New_York')::date`, [from, until]);
   // The claims Claude missed: it said not a claim, and it was one (the same rows the table counts). Shown with the masked text Claude
   // read and what it became: a claim, a report (its number and status), or, for one joined to a report, only that it joined one.
@@ -144,12 +140,10 @@ export class ClaudeSettingsService {
   // claim" off it is asked). Ones joined to a report are left out, since whether they were asked isn't kept.
   const [{ notAsked }]: { notAsked: number }[] = await this.db.query(`SELECT count(*)::int AS "notAsked" FROM claim_reports r WHERE r."createdAt" >= $1 AND r."createdAt" < $2
    AND r."foundKeyword" IS NOT NULL AND r."aiVerdict" IN ('NOT', 'UNSURE') AND r."aiFallback" IS NULL
-   AND NOT EXISTS(SELECT 1 FROM claim_questions q WHERE q."reportId" = r.id AND q.kind = 'KEYWORD')
-   -- Section 70: ones Claude closed (not reopened) are counted apart, never here.
-   AND NOT (r."aiClosedAt" IS NOT NULL AND r."aiReopenedAt" IS NULL)`, [from, until]);
+   AND NOT EXISTS(SELECT 1 FROM claim_questions q WHERE q."reportId" = r.id AND q.kind = 'KEYWORD') AND NOT ${CLOSED_BY_FIRST_VERSION}`, [from, until]);
   return {
    period: label, matrix, decided, agreed: matrix.claimClaim + matrix.notNot,
-   missed: matrix.notClaim, notAsked, closedByClaude, reopened,
+   missed: matrix.notClaim, notAsked, ignored,
    waiting: rows.filter(row => row.outcome === 'WAITING' && !row.fallback && row.verdict).reduce((sum, row) => sum + row.n, 0),
    keywordsDecided: rows.filter(row => row.fallback).reduce((sum, row) => sum + row.n, 0),
    asked, cost: Math.round(asked * CLAUDE_COST_PER_MESSAGE * 100) / 100, costPerMessage: CLAUDE_COST_PER_MESSAGE,
@@ -185,12 +179,16 @@ export class ClaudeSettingsService {
 /** A keyword is "mostly not claims" from this share of not-claims, once this many were decided (section 64). */
 export const MOSTLY_NOT_SHARE = 0.8, MOSTLY_NOT_MIN = 10;
 /**
+ * Section 70 backstop: the first version closed a sure non-claim into Done with nobody deciding it. The bot turns those into ignored on each check
+ * (ClaimBot.ignoreFirstVersion); until it does, one an older instance closed during the deploy is never counted as a person's decision.
+ */
+const CLOSED_BY_FIRST_VERSION = `("aiClosedAt" IS NOT NULL AND "aiReopenedAt" IS NULL AND "decidedBy" IS NULL)`;
+/**
  * Every possible claim a keyword found, with what happened to it: still a possible claim waiting is WAITING; marked not a claim is
- * NOT; closed by Claude itself and not reopened is CLAUDE (section 70: no person decided it, so it counts neither way); anything else (started or added to a claim, or turned into a report in the group) and every one joined to a report
+ * NOT; anything else (started or added to a claim, or turned into a report in the group) and every one joined to a report
  * (claim_keyword_merges) is CLAIM.
  */
 const OUTCOMES = `SELECT "createdAt" AS at, "foundKeyword" AS keyword, "aiVerdict", "aiFallback",
-  CASE WHEN possible AND status = 'WAITING' THEN 'WAITING' WHEN status = 'NOT_A_CLAIM' AND "aiClosedAt" IS NOT NULL AND "aiReopenedAt" IS NULL THEN 'CLAUDE'
-   WHEN status = 'NOT_A_CLAIM' THEN 'NOT' ELSE 'CLAIM' END AS outcome
-  FROM claim_reports WHERE "foundKeyword" IS NOT NULL
+  CASE WHEN possible AND status = 'WAITING' THEN 'WAITING' WHEN status = 'NOT_A_CLAIM' THEN 'NOT' ELSE 'CLAIM' END AS outcome
+  FROM claim_reports WHERE "foundKeyword" IS NOT NULL AND NOT ${CLOSED_BY_FIRST_VERSION}
  UNION ALL SELECT "foundAt", keyword, "aiVerdict", "aiFallback", 'CLAIM' FROM claim_keyword_merges`;

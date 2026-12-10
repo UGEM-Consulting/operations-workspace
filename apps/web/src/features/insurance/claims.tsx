@@ -228,8 +228,8 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
       {!claim && <Button asChild variant="ghost"><Link href={start?.reportId ? '/insurance/claims/reports' : '/insurance/claims'}>Cancel</Link></Button>}</div>}
   </form>;
 }
-export function NewClaimView({ options, start, handled = false }: { options: Options; start?: Partial<ClaimRow> & { reportId?: string }; handled?: boolean }) {
-  if (handled) return <div className="space-y-6">
+export function NewClaimView({ options, start, handled }: { options: Options; start?: Partial<ClaimRow> & { reportId?: string }; handled?: 'HANDLED' | 'GONE' }) {
+  if (handled === 'HANDLED') return <div className="space-y-6">
     <PageCrumb label="New claim" />
     <PageHeader title="New claim" />
     <Alert tone="warning" title="This report was already handled"><p>Someone started a claim from it, added it to a claim or marked it Not a claim. <Link href="/insurance/claims/reports?tab=DONE" className="font-medium underline">See it in From Telegram</Link>.</p></Alert>
@@ -237,6 +237,8 @@ export function NewClaimView({ options, start, handled = false }: { options: Opt
   return <div className="space-y-6">
     <PageCrumb label="New claim" />
     <PageHeader title="New claim" description={start?.reportId ? 'From a report sent in Telegram. You can change anything.' : 'Start with what you know; the rest can be added on the claim.'} />
+    {/* Section 70: the report isn't there any more (Claude ignored it, or it joined another report in the group; nothing says which). The form starts empty. */}
+    {handled === 'GONE' && <Alert tone="warning" title="This message isn’t here any more"><p>It may have been added to another report in the group, or Claude may have ignored it as clearly not a claim. <Link href="/insurance/claims/reports" className="font-medium underline">Back to From Telegram</Link>, or start a claim below without it.</p></Alert>}
     <Card className="p-4 sm:p-5"><ClaimForm options={options} start={start} /></Card>
     <p className="flex items-center gap-2 text-[13px] text-muted-foreground"><Clock aria-hidden="true" className="size-4" />A claim with no change for 30 days is flagged in the list.</p>
   </div>;
