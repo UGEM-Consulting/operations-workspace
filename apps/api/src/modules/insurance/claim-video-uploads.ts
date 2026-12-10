@@ -179,9 +179,9 @@ export class ClaimVideoUploadsService implements OnApplicationBootstrap, BeforeA
  private kick() { if (process.env.NODE_ENV !== 'test' && !this.stopping) void this.fingerprints().catch(() => undefined); }
  private async fingerprintBatch(): Promise<number> {
   if (!this.storage.enabled || this.stopping) return 0;
-  const rows: { id: string; claimId: string; contentType: string }[] = await this.db.query(`UPDATE claim_files SET "fingerprintAt" = now()
+  const rows: { id: string; claimId: string; contentType: string }[] = await updatedRows(this.db, `UPDATE claim_files SET "fingerprintAt" = now()
    WHERE id IN (SELECT id FROM claim_files WHERE sha256 IS NULL AND ("fingerprintAt" IS NULL OR "fingerprintAt" < now() - interval '${FINGERPRINT_LEASE_MINUTES} minutes')
-    ORDER BY "createdAt" LIMIT 5 FOR UPDATE SKIP LOCKED) RETURNING id, "claimId", "contentType"`);
+    ORDER BY "createdAt" LIMIT 5 FOR UPDATE SKIP LOCKED) RETURNING id, "claimId", "contentType"`, []);
   let done = 0, failed = 0;
   for (const row of rows) {
    if (this.stopping) break;
