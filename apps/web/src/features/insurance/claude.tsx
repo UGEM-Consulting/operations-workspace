@@ -40,7 +40,8 @@ function WhatIsSent() {
     <ul className="list-disc space-y-1 pl-5">
       <li>Only the text of messages the keywords flagged, with any caption.</li>
       <li>Every number of 4 or more digits (phones, load and truck numbers, amounts) replaced with [number], words mixing letters and digits (plates, VINs, licence numbers) with [code], and emails with [email]. Dates, times and small numbers stay.</li>
-      <li>Never the sender, the group’s name, photos, PDFs, videos, or anything from the workspace’s records.</li>
+      <li>With it, who sent it by role only (staff, a dispatcher, or the driver or someone the bot doesn’t know), whether it was forwarded, and the one message it replies to, masked the same way.</li>
+      <li>Never the sender’s name, the group’s name, photos, PDFs, videos, or anything from the workspace’s records.</li>
       <li>Names written in a message aren’t removed.</li>
     </ul>
   </div>;
@@ -49,9 +50,9 @@ function WhatIsSent() {
 /** Read only for the claims manager (ClaudeViewScreen): whether Claude is on and exactly what is sent. */
 export function ClaudeReadsCard({ claude }: { claude: ClaudeState }) {
   return <Card><CardHeader title="Claude reads flagged messages" description={claude.on ? 'On · set by an administrator' : 'Off'} /><CardBody className="space-y-4">
-    <p className="text-sm">{claude.on ? 'Messages the keywords flag are also read by Claude, which suggests whether each is a claim.' : 'When it’s on, messages the keywords flag are also read by Claude, which suggests whether each is a claim.'} Only an administrator turns it on or off, in Admin › Settings.</p>
+    <p className="text-sm">{claude.on ? 'Messages the keywords flag are also read by Claude, which says whether each is a claim and closes the ones it’s sure aren’t (you can reopen them).' : 'When it’s on, messages the keywords flag are also read by Claude, which says whether each is a claim and closes the ones it’s sure aren’t (you can reopen them).'} Only an administrator turns it on or off, in Admin › Settings.</p>
     <WhatIsSent />
-    {claude.on && <p className="text-[13px] text-muted-foreground">{claude.askOnlyClaims ? 'In the group the bot asks “Is this a claim?” only when Claude thinks it’s one.' : 'In the group the bot asks “Is this a claim?” about every keyword message, whatever Claude thinks.'}</p>}
+    {claude.on && <p className="text-[13px] text-muted-foreground">{claude.askOnlyClaims ? 'In the group the bot asks “Is this a claim?” only when Claude thinks it’s one.' : 'In the group the bot asks “Is this a claim?” about every keyword message Claude doesn’t close as clearly not a claim.'}</p>}
   </CardBody></Card>;
 }
 
@@ -76,14 +77,16 @@ export function TryMessageCard({ keywords, claude, keywordsOn }: { keywords: () 
   const why = !answer ? '' : answer.outcome === 'POSSIBLE' && answer.keyword ? `Finds ${answer.keyword}${answer.word && answer.word !== answer.keyword ? ` in “${answer.word}”` : ''}.`
     : answer.outcome === 'REPORT' ? (/^\/claim/i.test(answer.tried) ? '/claim always starts a report.' : /#claim/i.test(answer.tried) ? '#claim always starts a report.' : 'It adds to a report.') : answer.off ? 'Look for keywords is off: the bot keeps only /claim, #claim and replies to it.' : 'No keyword.';
   const judged = answer?.claude && 'verdict' in answer.claude ? answer.claude : null;
+  // Section 70: the bot closes a message Claude is highly sure isn't a claim, so Try says what the bot would do.
+  const closes = answer?.outcome === 'POSSIBLE' && judged?.verdict === 'NOT' && judged.sure === 'HIGH';
   return <Card><CardHeader title="Try a message" description={claude ? 'Checks a message with the keywords and, when Claude is on, asks Claude too. Nothing is kept. Tries are sent to Anthropic like the bot’s messages and count toward the month’s limit.' : 'Checks a message against the keywords above, saved or not. Nothing is kept or sent.'} />
     <CardBody className="space-y-3">
       <Textarea label="Message" rows={3} maxLength={4000} value={text} onChange={event => setText(event.target.value)} placeholder="Попал в аварию на трассе" />
       <Button type="button" variant="outline" disabled={pending || !text.trim()} onClick={() => void tryIt()}>{pending ? 'Trying…' : 'Try'}</Button>
       <Notice message={error} error />
       {answer && <div role="status" className="space-y-1.5">
-        <Badge label={label} tone={tone} />
-        <p className="text-[13px] text-muted-foreground">{why}</p>
+        <Badge label={closes ? 'Closed as not a claim (Claude)' : label} tone={closes ? 'neutral' : tone} />
+        <p className="text-[13px] text-muted-foreground">{why}{closes ? ' Claude is sure it isn’t a claim, so the bot closes it without asking the group. It shows under Done, where it can be reopened.' : ''}</p>
         {judged ? <><Chip>Claude: {claudeWords(judged.verdict, judged.kind, judged.sure)}</Chip>{judged.summary && <p className="text-sm italic text-muted-foreground">{judged.summary}</p>}</>
           : answer.claude ? <Chip dashed>Claude couldn’t answer; keywords decided</Chip> : null}
       </div>}

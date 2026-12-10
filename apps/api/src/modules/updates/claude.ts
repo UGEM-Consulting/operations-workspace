@@ -6,7 +6,7 @@ import type { EntityManager } from 'typeorm';
 /**
  * Section 61 (approved 2026-12-08; the user authorized it that day: "yes, send the text to Anthropic"). Claude reads the masked
  * text of a claims-group message the keywords flagged and answers in a fixed form: claim, not a claim or unsure; the kind; how
- * sure; the language; one English line. It only advises: a person still starts, adds or rejects every claim. Only the masked
+ * sure; the language; one English line. It never starts, files or adds to a claim; since section 70 a highly sure "not a claim" closes the possible claim, which the claims manager can reopen. Only the masked
  * text is ever sent (maskText in keywords.ts); never the sender, the group, files or anything from the workspace's records.
  */
 export const CLAUDE_MODEL = 'claude-opus-5-5';
