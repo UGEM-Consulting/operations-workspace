@@ -194,6 +194,8 @@ function DriverForm({ view, focusHeading, onSaved, onEnded }: { view: DriverAppl
   const [drafts, setDrafts] = useState<Partial<Record<DocumentKind, ScanDraft>>>({});
   // Answers typed since the last save, an open entry form someone typed in, or pages taken but not saved: leaving asks first.
   const [typed, setTyped] = useState(false), [entryTyped, setEntryTyped] = useState(false);
+  // Counts typing, so a save only clears what it sent: anything typed while it ran is still unsaved.
+  const edits = useRef(0);
   const unsaved = typed || entryTyped || Object.values(drafts).some(draft => draft?.pages);
   useLeaveWarning(unsaved && !pending && view.status !== 'SUBMITTED', 'Leave without saving? Your unsaved answers will be lost.');
   const [scanErrors, setScanErrors] = useState<Partial<Record<DocumentKind, string>>>({});
@@ -269,12 +271,13 @@ function DriverForm({ view, focusHeading, onSaved, onEnded }: { view: DriverAppl
       }
     }
     setPending(submit ? 'submit' : 'save'); setFailed(false); setMessage('');
+    const sentEdits = edits.current;
     try {
       const saved = await mutate<DriverApplicationView>(submit ? 'driver/application/submit' : 'driver/application', submit ? 'POST' : 'PATCH', { version: view.version, fields, ...(ssn ? { ssn } : {}),
         ...(historyEnabled ? { history: sentHistory } : {}) });
       const ssnInput = form.current?.querySelector<HTMLInputElement>('[name="ssn"]');
       if (ssnInput) ssnInput.value = '';
-      onSaved(saved); setErrors({}); setHistoryErrors([]); setTyped(false);
+      onSaved(saved); setErrors({}); setHistoryErrors([]); if (edits.current === sentEdits) setTyped(false);
       if (!submit) setMessage(unsaved.length ? `Answers saved. The pages you took for ${names(unsaved)} aren’t saved yet: select Save under each one.`
         : 'Saved. You can come back to this link until you submit.');
       return true;
@@ -304,7 +307,7 @@ function DriverForm({ view, focusHeading, onSaved, onEnded }: { view: DriverAppl
   const field = (key: string) => ({ name: key, defaultValue: value(key), error: errors[key], width: 'full' as const });
   const uploading = Object.values(drafts).some(draft => draft?.busy);
   // Signing forms open in a portal and scans save themselves, so only typed answers on this form count.
-  const noteTyping = (event: React.FormEvent) => { const target = event.target as HTMLInputElement; if (form.current?.contains(target) && target.type !== 'file') setTyped(true); };
+  const noteTyping = (event: React.FormEvent) => { const target = event.target as HTMLInputElement; if (form.current?.contains(target) && target.type !== 'file') { edits.current++; setTyped(true); } };
   return <>{editing && <div onChange={() => setEntryTyped(true)}><HistoryEditor key={`${editing.kind}-${editing.id ?? 'new'}`} editing={editing} history={history} now={now} busy={pending === 'save'} error={editorError}
     onSave={next => void saveEntry(next)} onCancel={() => edit(null)} /></div>}
   <form ref={form} hidden={!!editing} onChange={noteTyping} onSubmit={event => { event.preventDefault(); void save(true); }} className="space-y-6" noValidate>

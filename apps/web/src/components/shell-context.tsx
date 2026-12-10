@@ -1,7 +1,7 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
-import { guardBack } from './back-guard';
+import { confirmOnce, guardBack } from './back-guard';
 
 /** Return false to keep the person on the page (for example to confirm discarding unsaved changes). */
 export type LeaveGuard = (href: string) => boolean;
@@ -41,26 +41,32 @@ export function PageCrumb({ label }: { label: string }) {
 /** Asks before the shell's breadcrumb and sidebar links, or the browser's Back and Forward, leave this page. */
 export function useLeaveGuard(guard: LeaveGuard | null) {
   const { guardsRef } = useShell();
+  // Registered once when it turns on, asking whatever guard was passed last: a page passing a new function each render
+  // keeps its place, so a dialog opened after it is still asked first.
+  const latest = useRef(guard);
+  useEffect(() => { latest.current = guard; });
+  const active = guard !== null;
   useEffect(() => {
-    if (!guard) return;
-    guardsRef.current = [...guardsRef.current, guard];
-    return () => { guardsRef.current = guardsRef.current.filter(item => item !== guard); };
-  }, [guard, guardsRef]);
-  useEffect(() => guard ? guardBack(() => guard(window.location.href)) : undefined, [guard]);
+    if (!active) return;
+    const ask: LeaveGuard = href => latest.current?.(href) ?? true;
+    guardsRef.current = [...guardsRef.current, ask];
+    const stopBack = guardBack(ask);
+    return () => { guardsRef.current = guardsRef.current.filter(item => item !== ask); stopBack(); };
+  }, [active, guardsRef]);
 }
 /**
  * A full-page form with unsaved changes: closing or reloading the tab (beforeunload), the shell's links and Back or
  * Forward all ask first. Pass active false once the form is saved or sent, so nothing asks after that.
  */
 export function useUnsavedChanges(active: boolean, message = 'Leave without saving your changes?') {
-  const guard = useCallback<LeaveGuard>(() => window.confirm(message), [message]);
+  const guard = useCallback<LeaveGuard>(() => confirmOnce(message), [message]);
   useLeaveGuard(active ? guard : null);
   useWarnOnUnload(active);
 }
 /** Pages outside the workspace shell (the applicant and driver forms): closing or reloading the tab, and Back or Forward, ask first. */
 export function useLeaveWarning(active: boolean, message: string) {
   useWarnOnUnload(active);
-  useEffect(() => active ? guardBack(() => window.confirm(message)) : undefined, [active, message]);
+  useEffect(() => active ? guardBack(() => confirmOnce(message)) : undefined, [active, message]);
 }
 function useWarnOnUnload(active: boolean) {
   useEffect(() => {

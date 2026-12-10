@@ -155,14 +155,18 @@ export function ClaudeSettingsView({ settings, keywords, keywordsOn = true, help
   const [on, setOn] = useState(settings.on), [askOnly, setAskOnly] = useState(settings.askOnlyClaims), [limit, setLimit] = useState(String(settings.monthlyLimit));
   const [pending, setPending] = useState(false), [error, setError] = useState('');
   const limitNumber = Number(limit), limitValid = /^\d+$/.test(limit.trim()) && limitNumber <= 100_000;
-  const changed = on !== settings.on || askOnly !== settings.askOnlyClaims || limitNumber !== settings.monthlyLimit;
+  // What was just saved counts as saved until the refreshed settings arrive, so leaving straight after Save doesn't ask.
+  const [savedAs, setSavedAs] = useState<{ from: ClaudeSettings; on: boolean; askOnlyClaims: boolean; monthlyLimit: number } | null>(null);
+  const base = savedAs?.from === settings ? savedAs : settings;
+  const changed = on !== base.on || askOnly !== base.askOnlyClaims || limitNumber !== base.monthlyLimit;
   useUnsavedChanges(changed && !pending, 'Leave without saving the Claude settings?');
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (pending) return;
     if (!limitValid) { setError('Write a whole number from 0 to 100,000.'); return; }
     setPending(true); setError('');
-    try { await mutate('claude-settings', 'PATCH', { version: settings.version, on, askOnlyClaims: askOnly, monthlyLimit: limitNumber }); toast({ title: 'Claude settings saved' }); router.refresh(); }
+    try { await mutate('claude-settings', 'PATCH', { version: settings.version, on, askOnlyClaims: askOnly, monthlyLimit: limitNumber });
+      setSavedAs({ from: settings, on, askOnlyClaims: askOnly, monthlyLimit: limitNumber }); toast({ title: 'Claude settings saved' }); router.refresh(); }
     catch (failure) { setError(errorMessage(failure, 'Unable to save the settings.')); }
     finally { setPending(false); }
   }
@@ -200,7 +204,9 @@ function TranslateCard({ settings, translate }: { settings: ClaudeSettings; tran
   const router = useRouter(), toast = useToast();
   const [on, setOn] = useState(translate.on), [limit, setLimit] = useState(String(translate.limit)), [pending, setPending] = useState(false), [error, setError] = useState('');
   const limitNumber = Number(limit), limitValid = /^\d+$/.test(limit.trim()) && limitNumber <= 100_000;
-  const changed = on !== translate.on || limitNumber !== translate.limit, used = translate.translated + translate.drafted;
+  const [savedAs, setSavedAs] = useState<{ from: TranslateSettings; on: boolean; limit: number } | null>(null);
+  const base = savedAs?.from === translate ? savedAs : translate;
+  const changed = on !== base.on || limitNumber !== base.limit, used = translate.translated + translate.drafted;
   useUnsavedChanges(changed && !pending, 'Leave without saving the translation settings?');
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -209,7 +215,7 @@ function TranslateCard({ settings, translate }: { settings: ClaudeSettings; tran
     setPending(true); setError('');
     // Saved apart, with their own version, so the keyword card's save never goes stale because of this one.
     try { await mutate('claude-settings/translate', 'PATCH', { version: translate.version, on, limit: limitNumber });
-      toast({ title: 'Translation settings saved' }); router.refresh(); }
+      setSavedAs({ from: translate, on, limit: limitNumber }); toast({ title: 'Translation settings saved' }); router.refresh(); }
     catch (failure) { setError(errorMessage(failure, 'Unable to save the settings.')); }
     finally { setPending(false); }
   }
