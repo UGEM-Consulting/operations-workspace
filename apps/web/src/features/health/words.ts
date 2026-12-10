@@ -13,6 +13,7 @@ export const JOB: Record<string, { label: string; every: string }> = {
   SIGNED_COPIES: { label: 'Saving signed copies', every: 'Every 2 minutes' },
   SCAN_SWEEPER: { label: 'Clearing leftover files', every: 'Every 6 hours' },
   CLAIM_VIDEOS: { label: 'Keeping claim videos', every: 'Every minute' },
+  GOOGLE_READ: { label: 'Reading Google Workspace', every: 'Every hour, 7 AM to 7 PM Eastern' },
 };
 export const TO: Record<string, string> = { SYSTEM_ADMIN: 'An administrator', DISPATCHER_MANAGER: 'A dispatch manager', IT_SPECIALIST: 'An IT specialist', TEAM_LEAD: 'A team lead',
   SAFETY_MANAGER: 'The Safety Director', SAFETY_LEAD: 'A Safety lead', SAFETY_STAFF: 'A Safety Manager', VIEWER: 'A View only account', GENERAL_MANAGER: 'A general manager',
@@ -27,4 +28,5 @@ export const KIND: Record<string, string> = { SETUP_COMPLETE: 'Setup complete', 
 // Safe failure codes, in words.
 export const WHY: Record<string, string> = { MAX_ATTEMPTS: 'Gave up after 5 tries', FORBIDDEN: 'The bot was blocked or removed', NOT_CONNECTED: 'Not connected to Telegram',
   INACTIVE: 'Account turned off', TIMEOUT: 'Timed out', NETWORK: 'Couldn’t reach the service', RATE_LIMITED: 'Too many messages at once', SERVER: 'The service had an error',
-  EAUTH: 'Email sign-in refused', EENVELOPE: 'Email address refused', EMESSAGE: 'Email refused', UNCONFIRMED: 'May have landed; not sure', NOT_FOUND: 'Chat not found' };
+  EAUTH: 'Email sign-in refused', EENVELOPE: 'Email address refused', EMESSAGE: 'Email refused', UNCONFIRMED: 'May have landed; not sure', NOT_FOUND: 'Chat not found',
+  HTTP_403: 'Not allowed (check the service account’s role)', TOKEN_HTTP_400: 'Google refused the key', BAD_KEY: 'The key can’t sign in', BAD_ANSWER: 'An unexpected answer', HTTP_5XX: 'The service had an error' };

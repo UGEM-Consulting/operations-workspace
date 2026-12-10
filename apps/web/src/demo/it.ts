@@ -59,7 +59,7 @@ export function itQueue(status: string): ItQueue {
   return { items: items.slice(0, 5), total: items.length, page: 1, pageCount: 1, pageSize: 5 };
 }
 
-const REMOVALS = [
+export const REMOVALS = [
   { id: uid(19, 5), person: uid(5, 5), due: 9, statuses: ['IN_PROGRESS'] as TaskOutcome[], scheduled: true },
   { id: uid(19, 12), person: uid(5, 12), due: -40, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false },
 ];

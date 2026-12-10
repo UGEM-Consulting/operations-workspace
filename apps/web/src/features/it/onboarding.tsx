@@ -24,6 +24,8 @@ import { PageHeader } from '@/components/workspace-ui';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { readApi } from '@/features/onboarding/types';
 import { ItDetail, ItTask, taskDone, taskOutcomes, TaskOutcome, type SetupSeat } from './types';
+import { CheckGoogleButton, GoogleCheckAlerts, googleLine } from '@/features/google/checks';
+import type { GoogleCheck } from '@/features/google/types';
 import { accountLabel } from '@/features/load-boards/requests';
 import { PROVIDER, type LoadBoardAccount } from '@/features/load-boards/seats';
 const RINGCENTRAL=['RINGCENTRAL','SMS','CALL_RECORDING'];
@@ -50,7 +52,7 @@ const ReturnDay=({day}:{day:string})=><LocalTime iso={`${day}T12:00:00Z`} format
  * An IT request: the setup checklist with progress and the profile in a side rail. The Google Workspace and RingCentral
  * dialogs ask for the company email or number first; the status can change once it is filled in.
  */
-export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false}:{initial:ItDetail;loadBoardAccounts?:LoadBoardAccount[];readOnly?:boolean}){
+export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google=null}:{initial:ItDetail;loadBoardAccounts?:LoadBoardAccount[];readOnly?:boolean;google?:GoogleCheck|null}){
  // Load board seats IT set them up on (section 48): picked from the list in Approved business software, added when saved.
  const [newSeats,setNewSeats]=useState<{accountId:string;signInEmail:string}[]>([]);
  const toast=useToast();
@@ -126,7 +128,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false}:{init
   const updatedAt=[task,...own].map(item=>item.updatedAt).sort().pop()!;
   return {id:task.key,title:task.label,optional:task.optional,status,note:task.notes||undefined,
   description:own.length?`${task.description} ${own.map(part=>`${RC_PARTS.find(item=>item.key===part.key)!.label} ${part.status==='COMPLETED'?'on':part.status==='BLOCKED'?'blocked':'not on yet'}`).join(' · ')}.`:task.description,
-  meta:status!=='PENDING'&&<>Updated <LocalTime iso={updatedAt}/></>,
+  meta:(status!=='PENDING'||googleLine(google,task.key))&&<>{status!=='PENDING'&&<>Updated <LocalTime iso={updatedAt}/></>}{googleLine(google,task.key)}</>,
   action:!closed&&!readOnly&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>Update<span className="sr-only">: {task.label}</span></Button>};};
  // RingCentral, SMS and call recording are one group, and the company email with the Dispatch group (a Google group) another
  // (section 47); each shows where the first of its tasks falls in the checklist.
@@ -145,7 +147,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false}:{init
  <PageCrumb label={name}/>
  <PageHeader title={name} badge={cancelled?<Badge label="Cancelled" tone="neutral"/>:<StatusBadge status={closed?'COMPLETED':request.status}/>}
   meta={returning?(returning.kind==='REHIRE'?[returning.firstDay&&<>First day back <ReturnDay day={returning.firstDay}/></>,`Rehired by ${returning.by}`]:[created&&<>Asked <LocalTime iso={created} format="date"/></>,'Active again']).filter(Boolean):[created&&<>{supportSetup?'Asked':'Request created'} <LocalTime iso={created} format="date"/>{supportSetup&&request.requestedByName?` by ${request.requestedByName}`:''}</>,supportSetup?[profile.assists,profile.mcName||'No MC yet',profile.teamLead].filter(Boolean).join(' · '):`${profile.mcName} · ${profile.teamLead} · ${profile.jobTitle}`,request.firstDay&&<>First day <ReturnDay day={request.firstDay}/></>].filter(Boolean)}
-  action={!closed&&<Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending==='refresh'?'Refreshing…':'Refresh'}</Button>}/>
+  action={!closed&&<div className="flex flex-wrap items-start gap-2">{!readOnly&&<CheckGoogleButton check={google} kind="setup" id={request.id}/>}<Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending==='refresh'?'Refreshing…':'Refresh'}</Button></div>}/>
  <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
   <div className="min-w-0 space-y-6">
    {returning&&!closed&&(returning.kind==='UNDO'?<Alert tone="info" title={<>Leaving undone by {returning.by}{created?<> on <LocalTime iso={created} format="date"/></>:null}</>}><p>{name} didn’t leave after all. Give back what was removed{returning.leftOn?<> after <ReturnDay day={returning.leftOn}/></>:null}.</p></Alert>
@@ -155,6 +157,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false}:{init
    {cancelled?<Alert tone="info" title="Setup cancelled"><p>{supportSetup?'They':'The dispatcher'} left on <LocalTime iso={request.cancelledAt} format="date"/> before setup finished. Remove anything already created on their removal checklist in <Link href="/it/tasks?view=removal" className="text-primary underline-offset-4 hover:underline">IT tasks</Link>.</p></Alert>
     :closed?<Alert tone="success" title="Setup complete"><p>Finished <LocalTime iso={request.completedAt}/>. The manager was notified and this checklist is read-only.</p></Alert>
     :blocked.length>0&&<Alert tone="warning" title={blocked.length===1?'1 task is blocked':`${blocked.length} tasks are blocked`}><ul className="space-y-1">{blocked.map(task=><li key={task.key}><span className="font-medium">{task.label}:</span> {task.notes}</li>)}</ul></Alert>}
+   <GoogleCheckAlerts check={google}/>
    <Card>
     <CardHeader title="Setup checklist" description={closed?'Every task is finished.':'Finishing the last task completes setup and lets the manager know.'}
      actions={<Progress className="w-44" label="Progress" value={rowsDone} max={shown.length}/>}/>

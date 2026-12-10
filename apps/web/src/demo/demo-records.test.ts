@@ -9,6 +9,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
+import { googleCheckSchema, googleCompareSchema, googleSettingsSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
 import { demoResponse } from './router.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
@@ -124,6 +125,15 @@ describe('live demo records', () => {
     valid(staffSecuritySchema, await read('security'), 'security');
     valid(systemHealthSchema, await read('system-health'), 'system health');
     valid(accountsRegisterSchema, await read('accounts-register'), 'accounts register');
+    // Section 71 part 2: Google read-only checks on every demo checklist, Compared with Google and the settings.
+    valid(googleSettingsSchema, await read('google/settings'), 'Google settings');
+    valid(googleCompareSchema, await read('google/compare'), 'Compared with Google');
+    const queue = await read('it/tasks?view=all&signIns=1&leave=1&accounts=1&seats=1') as { items: { kind: string; id: string }[] };
+    for (const item of queue.items) {
+      const kind = item.kind === 'SETUP' ? 'setup' : item.kind === 'REMOVAL' ? 'removal' : item.kind === 'SUSPEND' || item.kind === 'RESTORE' ? 'leave' : null;
+      if (kind) valid(googleCheckSchema, await read(`google/checks/${kind}/${item.id}`), `Google check ${kind} ${item.id}`);
+    }
+    assert.equal((await demoResponse('GET', 'google/settings', 'IT_SPECIALIST')).status, 403);
     valid(itTargetsSchema, await read('settings/it-targets'), 'IT targets');
     valid(itCoverSchema, await read('settings/it-cover'), 'IT cover');
     for (const path of ['telegram/groups', 'users', 'settings/security', 'retention', 'retention/due', 'retention/runs']) assert.equal((await demoResponse('GET', path, 'SYSTEM_ADMIN')).status, 200, path);

@@ -68,6 +68,7 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
           <dt className="text-muted-foreground">Email</dt><dd>{data.setup.email ? 'Set up' : 'Not set up'}</dd>
           <dt className="text-muted-foreground">Telegram bot</dt><dd>{data.setup.telegram ? 'Set up' : 'Not set up'}</dd>
           <dt className="text-muted-foreground">Claude</dt><dd>{!data.setup.claude ? 'Not connected' : data.claude?.on ? `On · ${data.claude.asked} of ${data.claude.monthlyLimit} this month` : 'Connected, off'}</dd>
+          {data.setup.google !== undefined && <><dt className="text-muted-foreground">Google Workspace</dt><dd>{!data.setup.google ? 'Not connected' : data.setup.googleChecks ? 'Read-only checks on' : 'Connected, checks off'}</dd></>}
           <dt className="text-muted-foreground">Database</dt><dd>PostgreSQL {data.database.version}</dd>
           <dt className="text-muted-foreground">Latest migration</dt><dd className="break-all">{data.database.migration ?? '—'}</dd>
         </dl>

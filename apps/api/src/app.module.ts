@@ -1,4 +1,5 @@
 import { ItModule } from './modules/it/it.module';
+import { GoogleModule } from './modules/google/google.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { OnboardingModule } from './modules/onboarding/onboarding.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -28,6 +29,6 @@ import { InsuranceModule } from './modules/insurance/insurance.module';
       DATABASE_URL: config.get('DATABASE_URL'), DATABASE_SSL: config.get('DATABASE_SSL'),
       CORS_ORIGINS: config.get('CORS_ORIGINS'), SESSION_SECRET: config.get('SESSION_SECRET'), BFF_SHARED_SECRET: config.get('BFF_SHARED_SECRET'), WEB_ORIGIN: config.get('WEB_ORIGIN'), SESSION_TTL_SECONDS: config.get('SESSION_TTL_SECONDS'),
       DEPLOYMENT_PURPOSE: config.get('DEPLOYMENT_PURPOSE') })), retryAttempts: 3,
-  }) }), HealthModule, SystemHealthModule, AuthModule, OnboardingModule, ItModule, DocumentsModule, WorkspaceModule, ReportsModule, ListsModule, LoadBoardsModule, CompanyAccountsModule, DispatchModule, SafetyModule, RetentionModule, SearchModule, AnnouncementsModule, ViewModule, InsuranceModule,
+  }) }), HealthModule, SystemHealthModule, AuthModule, OnboardingModule, ItModule, DocumentsModule, WorkspaceModule, ReportsModule, ListsModule, LoadBoardsModule, CompanyAccountsModule, DispatchModule, SafetyModule, RetentionModule, SearchModule, AnnouncementsModule, ViewModule, InsuranceModule, GoogleModule,
 ] })
 export class AppModule {}

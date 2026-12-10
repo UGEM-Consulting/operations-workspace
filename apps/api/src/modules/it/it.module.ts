@@ -57,5 +57,5 @@ class NotificationController {
  @Post('read-all') @HttpCode(200) readAll(@Req() req:AuthRequest){return this.service.readAllNotifications(req.currentUser);}
  @Post(':id/read') read(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.service.readNotification(req.currentUser,id);}
 }
-@Module({imports:[UpdatesModule],controllers:[ItController,ItTasksController,AccountsRegisterController,ItTargetsController,ItRemovalController,ItLeaveController,ItSignInsController,NotificationController],providers:[ItService,SignInsService,AccountsRegisterService,ItTargetsService],exports:[ItService]})
+@Module({imports:[UpdatesModule],controllers:[ItController,ItTasksController,AccountsRegisterController,ItTargetsController,ItRemovalController,ItLeaveController,ItSignInsController,NotificationController],providers:[ItService,SignInsService,AccountsRegisterService,ItTargetsService],exports:[ItService,AccountsRegisterService]})
 export class ItModule {}

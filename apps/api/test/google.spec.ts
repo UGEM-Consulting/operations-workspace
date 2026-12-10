@@ -1,0 +1,39 @@
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { validateEnvironment } from '../src/config/environment';
+import { readUser } from '../src/modules/google/google.client';
+import { readingHours } from '../src/modules/google/google.service';
+
+// Section 71 part 2 (read-only Google checks, approved to build Dec 10, 2026): how Google's answers are read, when the
+// hourly read runs, and what the API's environment accepts. Fictional values only.
+const key = (extra: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({ type: 'service_account', client_email: 'reader@project.iam.gserviceaccount.example.test',
+  private_key: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }), ...extra })).toString('base64');
+const base = { SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), WEB_ORIGIN: 'http://localhost:3000',
+  DATABASE_URL: 'postgresql://local:local@localhost:5432/test', CORS_ORIGINS: 'http://localhost:3000' };
+
+describe('Google Workspace checks', () => {
+  it('keeps only the fields the checks use, in lower case, and no sign-in for someone who never signed in', () => {
+    expect(readUser({ id: '1', primaryEmail: 'Sam.Rivera@Example.test', aliases: ['SAM@example.test', 7], orgUnitPath: '/Dispatch', suspended: false, archived: true,
+      lastLoginTime: '2026-12-08T14:02:00.000Z', phones: [{ value: '+12025550101' }], recoveryEmail: 'sam@example.test' }))
+      .toEqual({ googleId: '1', primaryEmail: 'sam.rivera@example.test', aliases: ['sam@example.test'], orgUnitPath: '/Dispatch', suspended: false, archived: true, lastLoginDay: '2026-12-08' });
+    expect(readUser({ id: '2', primaryEmail: 'new@example.test', lastLoginTime: '1970-01-01T00:00:00.000Z' })?.lastLoginDay).toBeNull();
+    expect(readUser({ primaryEmail: 'no-id@example.test' })).toBeNull();
+    expect(readUser('nope')).toBeNull();
+  });
+  it('reads hourly from 7 AM to 7 PM US Eastern only', () => {
+    expect(readingHours(new Date('2026-12-10T12:00:00Z'))).toBe(true); // 7:00 AM EST
+    expect(readingHours(new Date('2026-12-10T11:59:00Z'))).toBe(false); // 6:59 AM EST
+    expect(readingHours(new Date('2026-12-10T23:59:00Z'))).toBe(true); // 6:59 PM EST
+    expect(readingHours(new Date('2026-12-11T00:00:00Z'))).toBe(false); // 7:00 PM EST
+    expect(readingHours(new Date('2026-07-10T11:00:00Z'))).toBe(true); // 7:00 AM EDT
+  });
+  it('needs the key and the domain together, a real key, and only a local fake outside production', () => {
+    expect(validateEnvironment({ ...base, GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: key(), GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_API_BASE: 'http://127.0.0.1:9' }).GOOGLE_WORKSPACE_DOMAIN).toBe('example.test');
+    expect(() => validateEnvironment({ ...base, GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: key() })).toThrow('must be set together');
+    expect(() => validateEnvironment({ ...base, GOOGLE_WORKSPACE_DOMAIN: 'example.test' })).toThrow('must be set together');
+    expect(() => validateEnvironment({ ...base, GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: key({ type: 'authorized_user' }), GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_API_BASE: 'http://127.0.0.1:9' })).toThrow('service account key');
+    // Outside production the default (the real Google API) is refused: tests and development only talk to a local fake.
+    expect(() => validateEnvironment({ ...base, GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: key(), GOOGLE_WORKSPACE_DOMAIN: 'example.test' })).toThrow('local test server');
+    expect(() => validateEnvironment({ ...base, GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: key(), GOOGLE_WORKSPACE_DOMAIN: 'Not a domain', GOOGLE_API_BASE: 'http://127.0.0.1:9' })).toThrow();
+    expect(validateEnvironment(base).GOOGLE_SERVICE_ACCOUNT_KEY_BASE64).toBeUndefined();
+  });
+});

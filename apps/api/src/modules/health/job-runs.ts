@@ -5,7 +5,7 @@ import type { DataSource } from 'typeorm';
  * job_runs; the words are the web's (features/health).
  */
 export const JOBS = ['TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING', 'SAFETY_REMINDERS',
-  'INSURANCE_REMINDERS', 'RETENTION', 'SIGNED_COPIES', 'SCAN_SWEEPER', 'CLAIM_VIDEOS'] as const;
+  'INSURANCE_REMINDERS', 'RETENTION', 'SIGNED_COPIES', 'SCAN_SWEEPER', 'CLAIM_VIDEOS', 'GOOGLE_READ'] as const;
 export type JobName = (typeof JOBS)[number];
 
 /** A safe code for a failure: a database or system code when there is one, never a message. */

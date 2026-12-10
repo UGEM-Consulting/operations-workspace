@@ -1,4 +1,6 @@
 'use client';
+import { CheckGoogleButton, GoogleCheckAlerts, googleLine } from '@/features/google/checks';
+import type { GoogleCheck } from '@/features/google/types';
 import { useRouter } from 'next/navigation';
 import { WhoThisIs } from './who';
 import { useState } from 'react';
@@ -38,7 +40,7 @@ const copyable = (text: string, label: string, mono = false) => <><span classNam
  * they're away, and restoring them when they're back. Suspending can be completed from the first day away. Finishing the
  * last task tells the manager who recorded the leave; the person on leave is never messaged.
  */
-export function ItLeave({ initial, readOnly = false }: { initial: LeaveDetail; readOnly?: boolean }) {
+export function ItLeave({ initial, readOnly = false, google = null }: { initial: LeaveDetail; readOnly?: boolean; google?: GoogleCheck | null }) {
  const toast = useToast(), router = useRouter();
  const [data, setData] = useState(initial), [pending, setPending] = useState<'refresh' | 'task' | null>(null);
  const [editing, setEditing] = useState<ItTask | null>(null), [taskStatus, setTaskStatus] = useState<TaskOutcome>('PENDING'), [taskError, setTaskError] = useState('');
@@ -70,7 +72,7 @@ export function ItLeave({ initial, readOnly = false }: { initial: LeaveDetail; r
   : suspend && task.key === 'RINGCENTRAL' ? `${profile.callsWhileAway === 'VOICEMAIL' ? 'Send calls and texts to voicemail.' : `Forward calls and texts to ${forward}’s number.`} Keep the user and the number.`
   : !suspend && task.key === 'GOOGLE_WORKSPACE' ? `${sharedEmail.length ? 'Remove' : 'Restore the account and remove'} the ${profile.emailWhileAway === 'AUTO_REPLY' ? 'auto-reply' : `forwarding to ${forward}`}.` : task.description;
  const toChecklist = (task: ItTask): ChecklistItem => ({ id: task.key, title: task.label, optional: task.optional, status: task.status, note: task.notes || undefined, description: describe(task),
-  meta: task.status !== 'PENDING' && <>Updated <LocalTime iso={task.updatedAt}/></>,
+  meta: (task.status !== 'PENDING' || googleLine(google, task.key)) && <>{task.status !== 'PENDING' && <>Updated <LocalTime iso={task.updatedAt}/></>}{googleLine(google, task.key)}</>,
   action: !closed && !readOnly && <Button variant="outline" size="sm" disabled={busy} onClick={() => open(task)}>{scheduled ? 'Add note' : 'Update'}<span className="sr-only">: {task.label}</span></Button> });
  const blocked = tasks.filter(task => task.status === 'BLOCKED');
  const activityTitle = (event: LeaveDetail['activity'][number]) => event.event === 'SUSPEND_REQUEST_CREATED' ? `Leave recorded${request.managerName ? ` by ${request.managerName}` : ''}` : event.event === 'RESTORE_REQUEST_CREATED' ? why ?? 'Back from leave'
@@ -84,7 +86,7 @@ export function ItLeave({ initial, readOnly = false }: { initial: LeaveDetail; r
   <PageHeader title={profile.displayName} badge={cancelled ? <Badge label="Stopped" tone="neutral"/> : closed ? <StatusBadge status="COMPLETED"/> : suspend ? <Badge label={scheduled ? `Suspend ${new Date(`${request.dueOn}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}` : 'Suspend'} tone="warning"/> : <Badge label={request.dueOn <= easternToday() ? 'Restore today' : `Restore ${monthDay(request.dueOn)}`} tone="warning"/>}
    meta={suspend ? [<>On leave {day(profile.firstDay)} to {day(profile.backOn)}</>, request.managerName && `Recorded by ${request.managerName}`].filter(Boolean)
     : [why ? <>{why} · restore from {day(request.dueOn)}</> : <>Back on {day(profile.backOn)}</>, request.suspended && `Suspended ${new Date(request.suspended.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}`].filter(Boolean)}
-   action={!closed && <Button variant="outline" disabled={busy} onClick={() => void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending === 'refresh' ? 'Refreshing…' : 'Refresh'}</Button>}/>
+   action={!closed && <div className="flex flex-wrap items-start gap-2">{!readOnly && <CheckGoogleButton check={google} kind="leave" id={request.id}/>}<Button variant="outline" disabled={busy} onClick={() => void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending === 'refresh' ? 'Refreshing…' : 'Refresh'}</Button></div>}/>
   <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
    <div className="min-w-0 space-y-6">
     {cancelled ? <Alert tone="info" title="Checklist stopped"><p>Their leave ended before this was finished: they came back early, the leave was cancelled, or they’re leaving. {suspend ? 'Anything you completed is on a restore or removal checklist.' : ''}</p></Alert>
@@ -93,6 +95,7 @@ export function ItLeave({ initial, readOnly = false }: { initial: LeaveDetail; r
      : suspend ? <Alert tone="info" title="Suspend, don’t remove"><p>{profile.displayName} is coming back. Keep the mailbox, number and licences; you’ll get an alert to restore them on {day(profile.backOn)}.</p></Alert>
      : blocked.length > 0 ? <Alert tone="warning" title={blocked.length === 1 ? '1 task is blocked' : `${blocked.length} tasks are blocked`}><ul className="space-y-1">{blocked.map(task => <li key={task.key}><span className="font-medium">{task.label}:</span> {task.notes}</li>)}</ul></Alert>
      : null}
+    <GoogleCheckAlerts check={google}/>
     <Card>
      <CardHeader title={title} description={closed ? 'Every task is finished.' : `Finishing the last task lets ${request.managerName ?? 'the manager'} know.`} actions={<Progress className="w-44" label="Progress" value={completed} max={tasks.length}/>}/>
      <div className="mt-3 border-t border-border"><Checklist titleAs="h3" items={tasks.map(toChecklist)}/></div>

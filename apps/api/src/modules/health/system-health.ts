@@ -58,6 +58,9 @@ export class SystemHealthService {
         email: this.config.get<string>('EMAIL_DELIVERY') === 'smtp',
         telegram: this.config.get<string>('TELEGRAM_DELIVERY') === 'bot',
         claude: !!this.config.get<string>('ANTHROPIC_API_KEY'),
+        // Section 71: Google is connected (key and domain set) and whether the read-only checks are on.
+        google: !!this.config.get<string>('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64') && !!this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN'),
+        googleChecks: !!(await this.db.query(`SELECT "checksOn" FROM google_settings WHERE id = 1`).catch(() => []))[0]?.checksOn,
       },
       database: { version: String(version).split(' ')[0], migration: migration?.name ?? null },
       claude: claude ? { on: claude.on, asked: claude.asked, monthlyLimit: claude.monthlyLimit } : null,

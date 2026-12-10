@@ -11,6 +11,7 @@ import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccoun
 import { charges, claim, claimGroups, claims, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
+import { googleCheck, googleCompare, googleSettings } from './google.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
 interface Ask { role: string; userId: string; query: URLSearchParams; params: string[]; body: Record<string, unknown> }
@@ -116,6 +117,11 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['security', ['SYSTEM_ADMIN'], () => staffSecurity()],
   ['system-health', ['SYSTEM_ADMIN'], () => systemHealth()],
   ['accounts-register', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], () => accountsRegister()],
+  // Section 71 part 2: Google Workspace read-only checks.
+  ['google/settings', ['SYSTEM_ADMIN'], () => googleSettings()],
+  ['google/staff', ['SYSTEM_ADMIN'], () => ({ on: true, suspended: [] })],
+  ['google/compare', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], () => googleCompare()],
+  ['google/checks/:id/:id', IT, ({ params }) => googleCheck(params[0], params[1])],
   ['settings/it-targets', ['SYSTEM_ADMIN', 'IT_SPECIALIST', 'GENERAL_MANAGER'], () => itTargets()],
   ['settings/it-cover', ['SYSTEM_ADMIN'], () => itCover()],
   ['retention', ['SYSTEM_ADMIN'], () => retention()],
@@ -153,6 +159,10 @@ function written(path: string, body: Record<string, unknown>) {
   if (path === 'onboarding/invitations') return json({ id: uid(11, 900), url: 'http://localhost:3100/apply#demo-link-nothing-was-created', expiresAt: at(7), createdAt: at(0), status: 'PENDING', email: null, expectedEmail: body.expectedEmail ?? null }, 201);
   if (path.startsWith('auth/') || path === 'notifications/read-all') return json({ ok: true, marked: 0 });
   if (path === 'claim-reports/keywords/try') return json(tryKeywords(body));
+  if (path === 'google/settings/test') return json(googleSettings().lastTest);
+  if (path === 'google/read') return json({ read: true, users: 64, members: 23, at: at(0) });
+  const recheck = match('google/checks/:id/:id', path);
+  if (recheck) return googleCheck(recheck[0], recheck[1]) ? json(googleCheck(recheck[0], recheck[1])) : notFound();
   const separated = match('claim-reports/groups/:id/separate', path) ?? match('claim-reports/groups/:id/continue', path) ?? match('claim-reports/groups/:id/not-same', path);
   if (separated) return json({ id: separated[0], version: typeof body.version === 'number' ? body.version + 1 : 1 });
   const version = typeof body.version === 'number' ? body.version + 1 : 1;

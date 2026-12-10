@@ -1,0 +1,82 @@
+'use client';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { CircleCheck, RefreshCw, X } from 'lucide-react';
+import { Alert, Notice } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card, CardBody, CardHeader } from '@/components/ui/card';
+import { DescriptionList } from '@/components/ui/description-list';
+import { Dialog } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/field';
+import { LocalTime } from '@/components/ui/local-time';
+import { Badge } from '@/components/ui/status-badge';
+import { Switch } from '@/components/ui/switch';
+import { useToast } from '@/components/ui/toast';
+import { errorMessage, mutate } from '@/lib/client-api';
+import { failureWords, type GoogleSettings, type GoogleTest } from './types';
+
+const STEP: Record<string, [string, string]> = {
+  SIGN_IN: ['Signed in to Google', 'The service account key was accepted.'],
+  READ_USERS: ['Read users across the domain', 'Every unit, with only the fields the checks use.'],
+  READ_GROUP: ['Read the Dispatch group', 'Its direct members.'],
+};
+
+/**
+ * Admin › Settings › Google Workspace (section 71: GoogleSettingsScreen, GoogleSettingsTestScreen, GoogleSettingsPhoneScreen).
+ * Part 1 of the build is the read-only checks: sign-in with Google, one-click actions and auto-reply aren't built and
+ * aren't offered here. The key lives only in the API's secret settings and is never shown.
+ */
+export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
+  const router = useRouter(), toast = useToast();
+  const [checksOn, setChecksOn] = useState(settings.checksOn), [group, setGroup] = useState(settings.dispatchGroup ?? '');
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [test, setTest] = useState<GoogleTest | null>(null);
+  const changed = checksOn !== settings.checksOn || (group.trim().toLowerCase() || null) !== settings.dispatchGroup;
+  async function save() {
+    setBusy(true); setError('');
+    try { await mutate('google/settings', 'PATCH', { version: settings.version, checksOn, dispatchGroup: group.trim() || null }); toast({ title: 'Google settings saved' }); router.refresh(); }
+    catch (failure) { setError(errorMessage(failure, 'Couldn’t save. Try again.')); }
+    finally { setBusy(false); }
+  }
+  async function runTest() {
+    setBusy(true); setError('');
+    try { setTest(await mutate<GoogleTest>('google/settings/test', 'POST')); router.refresh(); }
+    catch (failure) { setError(errorMessage(failure, 'Couldn’t test the connection. Try again.')); }
+    finally { setBusy(false); }
+  }
+  const lastTest = settings.lastTest;
+  const testOk = lastTest ? lastTest.steps.every(step => step.ok) : null;
+  return <div className="space-y-6">
+    <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !settings.connected} onClick={() => void runTest()}><RefreshCw aria-hidden="true" className="size-4"/>{busy && !changed ? 'Testing…' : 'Test connection'}</Button></div>
+    {!settings.connected && <Alert tone="info" title="Not connected">Add the service account key (GOOGLE_SERVICE_ACCOUNT_KEY_BASE64) and the company domain (GOOGLE_WORKSPACE_DOMAIN) in the API’s secret settings on Render, then deploy. The key is never shown here. docs/google-workspace-plan.md lists the Google-side setup.</Alert>}
+    <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+      <Card><CardHeader title="Connection" actions={<Badge tone={settings.connected ? (settings.lastFailureCode ? 'warning' : 'success') : 'neutral'} label={settings.connected ? (settings.lastFailureCode ? 'Last read failed' : 'Connected') : 'Not connected'}/>}/>
+        <CardBody><DescriptionList layout="rows" items={[
+          { label: 'Domain', value: settings.domain ? `${settings.domain} only. Other MCs’ emails are in separate Google accounts and stay by hand` : 'Not set' },
+          { label: 'Service account', value: settings.serviceAccount ? `${settings.serviceAccount} (a custom admin role; no robot user)` : 'Not set' },
+          { label: 'May read', value: 'Every user and the Dispatch group’s members' },
+          { label: 'May change', value: 'Nothing: these are read-only checks' },
+          { label: 'Credentials', value: 'Key in Render’s secret settings (never shown here); Google expires it after 90 days' },
+          { label: 'Last test', value: settings.lastTestAt ? <><LocalTime iso={settings.lastTestAt}/> · {testOk ? 'everything worked' : 'something failed'}</> : 'Not tested yet' },
+          { label: 'Last read', value: settings.lastReadAt ? <><LocalTime iso={settings.lastReadAt}/> · {settings.lastFailureCode ? failureWords(settings.lastFailureCode) : `${settings.lastReadUsers ?? settings.users} users`}</> : 'Not read yet' },
+        ]}/></CardBody></Card>
+      <Card><CardHeader title="Parts" description="Each part has its own switch and its own approval. Only the read-only checks are built."/>
+        <CardBody className="space-y-4">
+          <Switch id="google-checks" label="Read-only checks" description="Every hour 7 AM to 7 PM Eastern, and when a checklist opens. Shows what Google says; never changes a step or Google." checked={checksOn} disabled={!settings.connected || busy} onCheckedChange={setChecksOn}/>
+          <Input id="google-group" label="Dispatch group" placeholder={settings.domain ? `dispatch@${settings.domain}` : 'dispatch@…'} value={group} onChange={event => setGroup(event.currentTarget.value)}
+            hint="The group the checklists’ Dispatch group step means. Leave empty to skip the group checks." disabled={busy}/>
+          <p className="text-sm text-muted-foreground">Not built yet: Sign in with Google, one-click actions on IT checklists and auto-reply during leave. Not offered: forwarding and Dispatch group changes, which Google can’t limit to our people or group.</p>
+          <Notice message={error} error/>
+          <div className="flex flex-wrap items-center gap-3"><Button disabled={busy || !changed} onClick={() => void save()}>{busy && changed ? 'Saving…' : 'Save'}</Button>
+            {settings.updatedAt && <span className="text-xs text-muted-foreground">Changed <LocalTime iso={settings.updatedAt}/>{settings.updatedBy ? ` by ${settings.updatedBy}` : ''}</span>}</div>
+        </CardBody></Card>
+    </div>
+    <p className="text-sm text-muted-foreground">Only administrators change this. Each change is a staff security event (which setting, and who). Nothing here sends anything to Google except the reads.</p>
+    {test && <Dialog open size="sm" onClose={() => setTest(null)} protectChanges={false} title="Test connection" description="Asked Google as the workspace’s service account. Nothing was changed." closeLabel="Close">
+      <ul className="space-y-3">{test.steps.map(step => <li key={step.key} className="flex gap-3">
+        {step.ok ? <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success"/> : <X aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger"/>}
+        <span className="text-sm"><span className="font-medium">{STEP[step.key]?.[0] ?? step.key}</span>{step.ok ? '' : ': failed'}
+          <span className="block text-muted-foreground">{step.ok ? `${STEP[step.key]?.[1] ?? ''}${step.count !== undefined ? ` ${step.count} found.` : ''}` : failureWords(step.code)}</span></span></li>)}</ul>
+    </Dialog>}
+  </div>;
+}

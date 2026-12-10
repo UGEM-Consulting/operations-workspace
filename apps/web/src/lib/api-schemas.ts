@@ -423,7 +423,7 @@ export const systemHealthSchema = z.looseObject({
     createdAt: text, claimedAt: nullableText, retriedAt: nullableText, canRetry: z.boolean() })),
   counts: z.looseObject({ failed: z.number(), stuck: z.number() }),
   jobs: z.array(z.looseObject({ job: text, lastRunAt: nullableText, lastOkAt: nullableText, lastFailedAt: nullableText, failureCode: nullableText })),
-  setup: z.looseObject({ storage: text, email: z.boolean(), telegram: z.boolean(), claude: z.boolean() }),
+  setup: z.looseObject({ storage: text, email: z.boolean(), telegram: z.boolean(), claude: z.boolean(), google: z.boolean().optional().catch(undefined), googleChecks: z.boolean().optional().catch(undefined) }),
   database: z.looseObject({ version: text, migration: nullableText }),
   claude: z.looseObject({ on: z.boolean(), asked: z.number(), monthlyLimit: z.number() }).nullable() });
 export type SystemHealth = z.infer<typeof systemHealthSchema>;
@@ -445,3 +445,23 @@ const coverPerson = z.looseObject({ id: text, name: text, role: text, telegram: 
 export const itCoverSchema = z.looseObject({ itPeople: z.array(coverPerson), itSpecialists: z.number(), gms: z.array(coverPerson),
   emergency: z.array(z.looseObject({ id: text, name: text, status: text, lastLoginAt: nullableText })) });
 export type ItCover = z.infer<typeof itCoverSchema>;
+
+/** Section 71 part 2: what Google says on a checklist (GET google/checks/:kind/:id). Unknown verdicts or states drop the line. */
+const googleState = z.enum(['ACTIVE', 'SUSPENDED', 'ARCHIVED', 'NOT_FOUND']);
+const googleLineSchema = z.looseObject({ verdict: z.enum(['MATCHES', 'DIFFERS', 'INFO']), state: z.enum(['ACTIVE', 'SUSPENDED', 'ARCHIVED', 'NOT_FOUND', 'MEMBER', 'NOT_MEMBER']),
+  expected: z.enum(['ACTIVE', 'SUSPENDED', 'ARCHIVED', 'NOT_FOUND', 'MEMBER', 'NOT_MEMBER']).nullable() });
+export const googleCheckSchema = z.looseObject({ on: z.boolean(), domain: nullableText, email: nullableText, otherDomain: z.boolean(), reachable: z.boolean(), checkedAt: nullableText,
+  user: z.looseObject({ primaryEmail: text, orgUnitPath: text, lastLoginDay: nullableText, state: googleState }).nullable().catch(null), member: z.boolean().nullable(),
+  lines: z.record(z.string(), googleLineSchema.optional().catch(undefined)) });
+/** GET google/compare (IT and administrators). */
+export const googleCompareSchema = z.looseObject({ on: z.boolean(), domain: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText,
+  users: z.number().nullable(), readMs: z.number().nullable(), hasGroup: z.boolean(),
+  rows: z.array(z.looseObject({ kind: text, email: text, here: z.looseObject({ name: text, status: text }).nullable(),
+    google: z.looseObject({ state: googleState, orgUnitPath: nullableText, lastLoginDay: nullableText, member: z.boolean().nullable() }).nullable(),
+    known: z.looseObject({ note: text, by: nullableText, at: text }).nullable() })),
+  counts: z.looseObject({ needsLook: z.number(), known: z.number(), matching: z.number(), otherDomain: z.number() }) });
+/** GET google/settings (administrators). */
+export const googleSettingsSchema = z.looseObject({ version: z.number(), checksOn: z.boolean(), dispatchGroup: nullableText, connected: z.boolean(), domain: nullableText,
+  serviceAccount: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, lastFailureCode: nullableText, lastReadUsers: z.number().nullable(), lastReadMs: z.number().nullable(),
+  users: z.number(), lastTestAt: nullableText, lastTest: z.looseObject({ at: text, steps: z.array(z.looseObject({ key: text, ok: z.boolean(), count: z.number().optional(), code: text.optional() })) }).nullable().catch(null),
+  updatedAt: nullableText, updatedBy: nullableText });

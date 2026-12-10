@@ -1,0 +1,65 @@
+// Section 71 part 2 in the live demo: what a fictional Google Workspace (northwind.example.test) says. Worked out from each
+// demo checklist's own tasks, so a step's line agrees with its status; one removal shows a step that doesn't match Google.
+import type { GoogleCheck, GoogleCompare, GoogleLine, GoogleSettings } from '../features/google/types.ts';
+import { itDetail, leaveDetail, removalDetail, REMOVALS } from './it.ts';
+import { accountsRegister } from './admin.ts';
+import { at } from './world.ts';
+
+const DOMAIN = 'northwind.example.test';
+const line = (status: string | undefined, state: GoogleLine['state'], expected: GoogleLine['expected']): GoogleLine | undefined =>
+  status === undefined ? undefined : { state, expected, verdict: expected === null ? 'INFO' : state === expected ? 'MATCHES' : status === 'COMPLETED' ? 'DIFFERS' : 'INFO' };
+
+export function googleCheck(kind: string, id: string): GoogleCheck | null {
+  const base = { on: true, domain: DOMAIN, reachable: true, checkedAt: at(0, -0.1), member: null };
+  const detail = kind === 'setup' ? itDetail(id) : kind === 'removal' ? removalDetail(id) : kind === 'leave' ? leaveDetail(id) : null;
+  if (!detail) return null;
+  const email = kind === 'setup' ? (detail.request as { companyEmail?: string | null }).companyEmail ?? null : (detail.request as { profile: { companyEmail: string | null } }).profile.companyEmail;
+  const status = (key: string) => detail.tasks.find(task => task.key === key)?.status;
+  if (!email) return { ...base, email: null, otherDomain: false, user: null, lines: {} };
+  if (!email.endsWith(`@${DOMAIN}`)) return { ...base, email, otherDomain: true, user: null, lines: {} };
+  const workspace = status('GOOGLE_WORKSPACE'), group = status('DISPATCH_GROUP');
+  if (kind === 'setup') {
+    const state = workspace === 'COMPLETED' ? 'ACTIVE' as const : 'NOT_FOUND' as const;
+    return { ...base, email, otherDomain: false, member: state === 'ACTIVE' ? group === 'COMPLETED' : null,
+      user: state === 'ACTIVE' ? { primaryEmail: email, orgUnitPath: '/Dispatch', lastLoginDay: null, state } : null,
+      lines: { GOOGLE_WORKSPACE: line(workspace, state, 'ACTIVE'), ...(state === 'ACTIVE' ? { DISPATCH_GROUP: line(group, group === 'COMPLETED' ? 'MEMBER' : 'NOT_MEMBER', 'MEMBER') } : {}) } };
+  }
+  if (kind === 'removal') {
+    // The first removal's Google step was marked Completed by hand, but the account is still active in Google.
+    const stillActive = id === REMOVALS[1].id;
+    const state = workspace === 'COMPLETED' && !stillActive ? 'SUSPENDED' as const : 'ACTIVE' as const;
+    return { ...base, email, otherDomain: false, member: group === 'COMPLETED' ? false : true,
+      user: { primaryEmail: email, orgUnitPath: state === 'ACTIVE' ? '/Dispatch' : '/Leavers', lastLoginDay: at(-3).slice(0, 10), state },
+      lines: { GOOGLE_WORKSPACE: line(workspace, state, 'SUSPENDED'), DISPATCH_GROUP: line(group, group === 'COMPLETED' ? 'NOT_MEMBER' : 'MEMBER', 'NOT_MEMBER') } };
+  }
+  // The demo leave chose an auto-reply, so the account stays active (it needs mail for the auto-reply).
+  return { ...base, email, otherDomain: false, user: { primaryEmail: email, orgUnitPath: '/Dispatch', lastLoginDay: at(-6).slice(0, 10), state: 'ACTIVE' },
+    lines: { GOOGLE_WORKSPACE: line(workspace, 'ACTIVE', 'ACTIVE') } };
+}
+
+export function googleCompare(): GoogleCompare {
+  const register = accountsRegister();
+  const rows: GoogleCompare['rows'] = [];
+  for (const account of register.accounts.filter(entry => entry.kind === 'EMAIL')) {
+    const holder = account.holders[0];
+    const here = holder ? { memberId: holder.memberId, name: holder.name, status: holder.status, removalId: null, setupId: null } : null;
+    const google = { state: 'ACTIVE' as const, orgUnitPath: '/Dispatch', lastLoginDay: at(-1).slice(0, 10), member: true };
+    if (!account.value.endsWith(`@${DOMAIN}`)) rows.push({ kind: 'OTHER_DOMAIN', email: account.value, here, google: null, known: null });
+    else if (account.state === 'LEFT_OPEN') rows.push({ kind: 'LEFT_ACTIVE', email: account.value, here, google: { ...google, lastLoginDay: at(-9).slice(0, 10) }, known: null });
+    else if (account.state === 'MAILBOX') rows.push({ kind: 'MATCHING', email: account.value, here: null, google, known: null });
+    else rows.push({ kind: 'MATCHING', email: account.value, here, google, known: null });
+  }
+  rows.push({ kind: 'NOT_IN_GOOGLE', email: `jamie.foxx@${DOMAIN}`, here: { name: 'Jamie Fox', status: 'ACTIVE' }, google: { state: 'NOT_FOUND', orgUnitPath: null, lastLoginDay: null, member: null }, known: null },
+    { kind: 'NOBODY_HERE', email: `old.temp@${DOMAIN}`, here: null, google: { state: 'SUSPENDED', orgUnitPath: '/', lastLoginDay: '2025-03-04', member: false }, known: null },
+    { kind: 'GROUP_EXTRA', email: `printer@${DOMAIN}`, here: null, google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: null, member: true },
+      known: { note: 'The office printer sends scans to the group.', by: 'Morgan Ellis', at: at(-20) } });
+  const differs = rows.filter(row => row.kind !== 'MATCHING' && row.kind !== 'OTHER_DOMAIN');
+  return { on: true, domain: DOMAIN, lastReadAt: at(0, -0.4), lastGoodReadAt: at(0, -0.4), failureCode: null, users: 64, readMs: 2100, hasGroup: true, rows,
+    counts: { needsLook: differs.filter(row => !row.known).length, known: differs.filter(row => row.known).length, matching: rows.filter(row => row.kind === 'MATCHING').length,
+      otherDomain: rows.filter(row => row.kind === 'OTHER_DOMAIN').length } };
+}
+
+export const googleSettings = (): GoogleSettings => ({ version: 2, checksOn: true, dispatchGroup: `dispatch@${DOMAIN}`, connected: true, domain: DOMAIN,
+  serviceAccount: 'ugem-workspace@ugem-integration.iam.gserviceaccount.example.test', lastReadAt: at(0, -0.4), lastGoodReadAt: at(0, -0.4), lastFailureCode: null,
+  lastReadUsers: 64, lastReadMs: 2100, users: 64, lastTestAt: at(-1), lastTest: { at: at(-1), steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 64 }, { key: 'READ_GROUP', ok: true, count: 23 }] },
+  updatedAt: at(-1), updatedBy: 'Morgan Ellis' });

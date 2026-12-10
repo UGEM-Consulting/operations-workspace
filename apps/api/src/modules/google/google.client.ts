@@ -1,0 +1,146 @@
+import { createSign } from 'node:crypto';
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { GOOGLE_API, serviceAccountCredentials } from '../../config/environment';
+
+/**
+ * Section 71 part 2 (read-only checks): the Admin SDK Directory API, read as the workspace's service account. The account
+ * has a custom admin role assigned to it directly (Users › Read and Groups › Read, whole domain), so no domain-wide
+ * delegation is used and no user is acted as. Every request names exactly the fields the checks use, so phone numbers,
+ * addresses, recovery details and custom fields never reach the workspace. Nothing here writes to Google.
+ */
+export const GOOGLE_SCOPES = ['https://www.googleapis.com/auth/admin.directory.user.readonly', 'https://www.googleapis.com/auth/admin.directory.group.member.readonly'];
+const USER_FIELDS = 'id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime';
+const REQUEST_TIMEOUT_MS = 10_000;
+/** The most users one read pages through (500 a page); a domain larger than this needs a look before it is read. */
+const MAX_PAGES = 40;
+
+export interface DirectoryUser { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: string | null }
+/** A failure, named by a safe code only: never Google's message, an address or the key. */
+export class GoogleError extends Error {
+  constructor(readonly code: string) { super(code); }
+}
+
+/** One Directory user as the checks keep it; null when Google's answer isn't the agreed form. */
+export function readUser(value: unknown): DirectoryUser | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const user = value as Record<string, unknown>;
+  if (typeof user.id !== 'string' || typeof user.primaryEmail !== 'string') return null;
+  const aliases = Array.isArray(user.aliases) ? user.aliases.filter((alias): alias is string => typeof alias === 'string').map(alias => alias.toLowerCase()) : [];
+  // Google reports 1970-01-01 for someone who never signed in.
+  const login = typeof user.lastLoginTime === 'string' && !user.lastLoginTime.startsWith('1970') ? user.lastLoginTime.slice(0, 10) : null;
+  return { googleId: user.id.slice(0, 64), primaryEmail: user.primaryEmail.toLowerCase().slice(0, 254), aliases: aliases.map(alias => alias.slice(0, 254)).slice(0, 50),
+    orgUnitPath: typeof user.orgUnitPath === 'string' ? user.orgUnitPath.slice(0, 300) : '/', suspended: user.suspended === true, archived: user.archived === true,
+    lastLoginDay: login && /^\d{4}-\d{2}-\d{2}$/.test(login) ? login : null };
+}
+
+@Injectable()
+export class GoogleClient {
+  private readonly logger = new Logger('GoogleClient');
+  private readonly key: { client_email: string; private_key: string } | null;
+  private readonly base: string;
+  private readonly tokenUrl: string;
+  readonly domain: string | null;
+  private token: { value: string; until: number } | null = null;
+
+  constructor(config: ConfigService) {
+    const encoded = config.get<string>('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64');
+    this.key = encoded ? serviceAccountCredentials(encoded) : null;
+    this.domain = config.get<string>('GOOGLE_WORKSPACE_DOMAIN')?.toLowerCase() ?? null;
+    this.base = (config.get<string>('GOOGLE_API_BASE') ?? GOOGLE_API).replace(/\/$/, '');
+    // Production reads Google's own token endpoint; the local fake serves its own.
+    this.tokenUrl = this.base === GOOGLE_API ? 'https://oauth2.googleapis.com/token' : `${this.base}/token`;
+  }
+  /** Whether the key and the company domain are set (Render's secret settings); without them nothing calls Google. */
+  get connected() { return this.key !== null && this.domain !== null; }
+  /** The service account's email, for the settings page (the key itself is never shown). */
+  get accountEmail() { return this.key?.client_email ?? null; }
+
+  /** Every user in the domain, page by page. */
+  async listUsers(): Promise<DirectoryUser[]> {
+    const users: DirectoryUser[] = [];
+    let pageToken: string | undefined;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const query = new URLSearchParams({ customer: 'my_customer', maxResults: '500', projection: 'basic', fields: `users(${USER_FIELDS}),nextPageToken`, ...(pageToken ? { pageToken } : {}) });
+      const answer = await this.get(`/admin/directory/v1/users?${query}`);
+      const list = (answer as { users?: unknown }).users;
+      if (list !== undefined && !Array.isArray(list)) throw new GoogleError('BAD_ANSWER');
+      for (const item of list ?? []) { const user = readUser(item); if (user) users.push(user); }
+      pageToken = typeof (answer as { nextPageToken?: unknown }).nextPageToken === 'string' ? (answer as { nextPageToken: string }).nextPageToken : undefined;
+      if (!pageToken) return users;
+    }
+    throw new GoogleError('TOO_MANY_USERS');
+  }
+  /** One user by primary email or alias; null when Google has no such user. */
+  async getUser(email: string): Promise<DirectoryUser | null> {
+    try {
+      const user = readUser(await this.get(`/admin/directory/v1/users/${encodeURIComponent(email)}?projection=basic&fields=${encodeURIComponent(USER_FIELDS)}`));
+      if (!user) throw new GoogleError('BAD_ANSWER');
+      return user;
+    } catch (error) { if (error instanceof GoogleError && error.code === 'HTTP_404') return null; throw error; }
+  }
+  /** The group's direct members' emails (lower case); groups and customers that are members are left out. */
+  async groupMembers(group: string): Promise<string[]> {
+    const emails: string[] = [];
+    let pageToken: string | undefined;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const query = new URLSearchParams({ maxResults: '200', fields: 'members(email,type),nextPageToken', ...(pageToken ? { pageToken } : {}) });
+      const answer = await this.get(`/admin/directory/v1/groups/${encodeURIComponent(group)}/members?${query}`);
+      const list = (answer as { members?: unknown }).members;
+      if (list !== undefined && !Array.isArray(list)) throw new GoogleError('BAD_ANSWER');
+      for (const item of list ?? []) {
+        const member = item as { email?: unknown; type?: unknown };
+        if (typeof member.email === 'string' && member.type !== 'GROUP' && member.type !== 'CUSTOMER') emails.push(member.email.toLowerCase().slice(0, 254));
+      }
+      pageToken = typeof (answer as { nextPageToken?: unknown }).nextPageToken === 'string' ? (answer as { nextPageToken: string }).nextPageToken : undefined;
+      if (!pageToken) return emails;
+    }
+    throw new GoogleError('TOO_MANY_MEMBERS');
+  }
+  /** Whether someone (by any of their emails) is in the group, directly or through another group. */
+  async hasMember(group: string, email: string): Promise<boolean> {
+    const answer = await this.get(`/admin/directory/v1/groups/${encodeURIComponent(group)}/hasMember/${encodeURIComponent(email)}?fields=isMember`);
+    return (answer as { isMember?: unknown }).isMember === true;
+  }
+
+  private async get(path: string): Promise<unknown> {
+    const token = await this.accessToken();
+    const response = await this.fetch(`${this.base}${path}`, { headers: { authorization: `Bearer ${token}` } });
+    if (response.status === 401) this.token = null;
+    return this.read(response);
+  }
+  /** A short-lived access token from a signed assertion (RS256), kept until a minute before it runs out. */
+  private async accessToken() {
+    if (!this.key) throw new GoogleError('NOT_SET_UP');
+    if (this.token && this.token.until > Date.now() + 60_000) return this.token.value;
+    const now = Math.floor(Date.now() / 1000);
+    const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const unsigned = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({ iss: this.key.client_email, scope: GOOGLE_SCOPES.join(' '), aud: this.tokenUrl, iat: now, exp: now + 3600 })}`;
+    let signature: string;
+    try { signature = createSign('RSA-SHA256').update(unsigned).sign(this.key.private_key, 'base64url'); } catch { throw new GoogleError('BAD_KEY'); }
+    const response = await this.fetch(this.tokenUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${signature}` }).toString() });
+    const answer = await this.read(response, 'TOKEN_');
+    const value = (answer as { access_token?: unknown }).access_token, expires = (answer as { expires_in?: unknown }).expires_in;
+    if (typeof value !== 'string') throw new GoogleError('BAD_ANSWER');
+    this.token = { value, until: Date.now() + (typeof expires === 'number' ? expires : 3600) * 1000 };
+    return value;
+  }
+  private async fetch(url: string, init: RequestInit) {
+    try { return await fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }); } catch (error) {
+      const code = (error as { name?: string }).name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK';
+      this.logger.warn(`Google could not be reached: ${code}`);
+      throw new GoogleError(code);
+    }
+  }
+  private async read(response: Response, prefix = '') {
+    if (!response.ok) {
+      const code = `${prefix}HTTP_${response.status >= 500 ? '5XX' : response.status}`;
+      // Only the status is logged, never Google's message (it may name a user).
+      if (response.status !== 404) this.logger.warn(`Google answered ${code}`);
+      await response.body?.cancel().catch(() => undefined);
+      throw new GoogleError(code);
+    }
+    try { return await response.json() as unknown; } catch { throw new GoogleError('BAD_ANSWER'); }
+  }
+}
