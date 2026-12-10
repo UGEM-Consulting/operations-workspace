@@ -32,8 +32,9 @@ export function holidaysAround(day: string): string[] {
   return [year - 1, year, year + 1].flatMap(usFederalHolidays);
 }
 export const isBusinessDay = (day: string) => {
-  const weekday = new Date(`${day}T12:00:00Z`).getUTCDay();
-  return weekday !== 0 && weekday !== 6 && !usFederalHolidays(Number(day.slice(0, 4))).includes(day);
+  const weekday = new Date(`${day}T12:00:00Z`).getUTCDay(), year = Number(day.slice(0, 4));
+  // Next year's list too: New Year's Day on a Saturday is observed on Friday Dec 31 of this year (as holidaysAround gives SQL).
+  return weekday !== 0 && weekday !== 6 && !usFederalHolidays(year).includes(day) && !usFederalHolidays(year + 1).includes(day);
 };
 /** The business day n business days after a day (a day itself never counts). */
 export function addBusinessDays(day: string, n: number): string {

@@ -19,7 +19,7 @@ const ROLE: Record<string, string> = { SYSTEM_ADMIN: 'Administrator', DISPATCHER
   SAFETY_LEAD: 'Safety lead', SAFETY_STAFF: 'Safety Manager', VIEWER: 'View only', GENERAL_MANAGER: 'General manager', INSURANCE_CLAIMS_MANAGER: 'Claims manager' };
 // What happened, in words; an event kind this page doesn't know shows as recorded.
 const EVENT: Record<string, string> = { MFA_ENROLLED: 'Two-step verification set up', MFA_DISABLED: 'Two-step verification turned off', MFA_RESET_BY_ADMIN: 'Two-step verification reset',
-  MFA_RECOVERY_CODE_USED: 'Recovery code used', MFA_RECOVERY_CODES_REGENERATED: 'New recovery codes', MFA_LOCKED_OUT: 'Locked out after wrong codes', MFA_UNLOCKED: 'Unlocked by an administrator',
+  MFA_RECOVERY_CODE_USED: 'Recovery code used', MFA_RECOVERY_CODES_REGENERATED: 'New recovery codes', MFA_LOCKED_OUT: 'Locked out after wrong codes', MFA_UNLOCKED: 'Unlocked by an administrator', EMERGENCY_SIGN_IN: 'Emergency administrator signed in',
   MFA_POLICY_CHANGED: 'Two-step requirement changed', MFA_AUTHENTICATOR_REPLACED: 'New authenticator', USER_CREATED: 'Account created', USER_ROLE_CHANGED: 'Role changed', USER_STATUS_CHANGED: 'Turned on or off',
   USER_EMAIL_CHANGED: 'Email changed', USER_NAME_CHANGED: 'Name changed', USER_PASSWORD_SET: 'Password set by an administrator', PASSWORD_CHANGED: 'Password changed', USER_EMERGENCY_CHANGED: 'Emergency account changed',
   USER_VIEW_ACCESS_CHANGED: 'View-only access changed', TRUSTED_DEVICE_ADDED: 'Device trusted', TRUSTED_DEVICE_USED: 'Signed in on a trusted device', TRUSTED_DEVICE_FORGOTTEN: 'Trusted devices forgotten',
@@ -53,7 +53,7 @@ export function StaffSecurityPage({ data, currentUserId }: { data: StaffSecurity
       action={person.id !== currentUserId ? <Button size="sm" variant="outline" onClick={() => open('unlock', person)}>Unlock</Button> : undefined}>
       <p>The lock ends at <LocalTime iso={person.lockedUntil!} format="time" />. Unlock only after checking with them that the tries were theirs.{person.id === currentUserId ? ' You can’t unlock your own account; use a recovery code.' : ''}</p></Alert>)}
     {missing.length > 0 && <Alert tone="warning" title={`${missing.length} ${missing.length === 1 ? 'person is' : 'people are'} required to use two-step verification and haven’t set it up`}>
-      <p>{missing.map(name).join(', ')}. They can’t sign in until they do.</p></Alert>}
+      <p>{missing.map(name).join(', ')}. Their next sign-in asks them to set it up.</p></Alert>}
     <Card>
       <CardHeader title="People" description="Each person’s second step, trusted devices and last sign-in. Never codes, passwords or devices’ details." />
       <Table caption="Staff security" rows={data.people} rowKey={person => person.id} className="mt-3 border-t border-border" columns={[

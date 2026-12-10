@@ -30,6 +30,8 @@ describe('IT alerts reach IT people', () => {
     expect(alertsFor(Role.SYSTEM_ADMIN, false, true)).toEqual(['REVIEW_WAITING', ...it, 'EMERGENCY_SIGN_IN', 'LB_SEAT_ASKED']);
     expect(alertsFor(Role.SYSTEM_ADMIN, false, false)).toEqual(['REVIEW_WAITING', 'EMERGENCY_SIGN_IN', 'LB_SEAT_ASKED']);
     expect(alertsFor(Role.GENERAL_MANAGER, false)).toContain('IT_OVERDUE_TO_GM');
+    // The emergency account is never told about its own sign-ins.
+    expect(alertsFor(Role.SYSTEM_ADMIN, false, false, true)).not.toContain('EMERGENCY_SIGN_IN');
     expect(alertsFor(Role.DISPATCHER_MANAGER, false)).not.toContain('IT_OVERDUE_TO_GM');
   });
 

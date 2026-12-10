@@ -109,7 +109,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     // administrator only while there is no active IT specialist.
     const [{ claims, it }]: { claims: boolean; it: boolean }[] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND ${CLAIMS_ALERT_RECIPIENTS_SQL}) AS claims,
       EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND ${IT_ALERT_RECIPIENTS_SQL}) AS it`, [user.id]);
-    return { available: this.telegram.enabled, connected: !!link, username: link?.username ?? null, alerts: alertsFor(user.role, claims, it) };
+    return { available: this.telegram.enabled, connected: !!link, username: link?.username ?? null, alerts: alertsFor(user.role, claims, it, user.emergency) };
   }
   async telegramConnectLink(user: User) {
     if (!this.telegram.enabled) throw new BadRequestException('Telegram alerts are not available yet.');
@@ -226,7 +226,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
       : delivery.kind === 'LB_SEAT_ASKED' ? (asked ? `/dispatch/dispatchers/${asked.memberId}` : '/dispatch/dispatchers') : delivery.kind === 'CLAIM_REPORT' ? '/insurance/claims/reports' : delivery.kind === 'INSURANCE_EXPIRING' ? (reminded?.kind === 'POLICY' ? '/insurance/policies' : '/insurance/company-documents') : `/it/tasks/${delivery.referenceId}`;
     if (overdue) return telegram(link.chatId, overdueMessage(delivery.kind as 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM', overdue, `${this.origin()}/it/tasks?view=removal`));
     if (delivery.kind === 'IT_ACCOUNT_WAITING') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks/accounts/${delivery.referenceId}`));
-    if (delivery.kind === 'EMERGENCY_SIGN_IN') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/security`));
+    if (delivery.kind === 'EMERGENCY_SIGN_IN') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/staff-security`));
     if (delivery.kind === 'IT_SIGN_IN_WAITING') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks?view=signin`));
     return telegram(link.chatId, staffAlertMessage(delivery.kind as Exclude<StaffAlertKind, 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM'>, `${this.origin()}${path}`));
   }
@@ -234,10 +234,10 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
 /** IT's people alerts: every active IT specialist, else every active administrator (IT_ALERT_RECIPIENTS_SQL). */
 const IT_KINDS = new Set<string>(['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_DUE', 'IT_REMOVAL_NOW', 'IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE', 'LB_SEAT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_ACCOUNT_WAITING', 'IT_REMOVAL_OVERDUE']);
 /** Which alerts a role receives, for the Account security description. itRecipient: IT people now (an administrator only while there is no IT specialist). */
-export function alertsFor(role: Role, claimsRecipient: boolean, itRecipient = role === Role.IT_SPECIALIST): string[] {
+export function alertsFor(role: Role, claimsRecipient: boolean, itRecipient = role === Role.IT_SPECIALIST, emergency = false): string[] {
   return [...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['REVIEW_WAITING'] : []),
     ...(itRecipient ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE'] : []),
-    ...(role === Role.GENERAL_MANAGER ? ['IT_OVERDUE_TO_GM'] : []), ...(role === Role.SYSTEM_ADMIN ? ['EMERGENCY_SIGN_IN'] : []), ...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['LB_SEAT_ASKED'] : []),
+    ...(role === Role.GENERAL_MANAGER ? ['IT_OVERDUE_TO_GM'] : []), ...(role === Role.SYSTEM_ADMIN && !emergency ? ['EMERGENCY_SIGN_IN'] : []), ...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['LB_SEAT_ASKED'] : []),
     // Claims alerts: the claims manager's, and the GM's while there is no claims manager (CLAIMS_ALERT_RECIPIENTS_SQL, read by the caller).
     ...(claimsRecipient ? ['CLAIM_REPORT', 'INSURANCE_EXPIRING'] : []),
     // Safety reminders (safety/reminders.ts): the Safety contact's morning message, and the Safety Director's and GM's (for drivers and units with no contact) plus the Monday summary.

@@ -294,10 +294,12 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await agent.post('/api/auth/login').set(headers).send({ email: spare.email, password }).expect(200);
     expect((await completeMfa(agent, headers, db, spare.id, secret)).status).toBe(200);
     expect(await db.query(`SELECT "recipientId", "referenceId" FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`)).toEqual([{ recipientId: users.admin.id, referenceId: spare.id }]);
+    // The security history keeps every emergency sign-in, whatever happens to the alert.
+    expect(await db.query(`SELECT "actorId" FROM staff_security_events WHERE "userId" = $1 AND type = 'EMERGENCY_SIGN_IN'`, [spare.id])).toEqual([{ actorId: spare.id }]);
     // Unmarked when it stops being an administrator.
     await agents.admin.patch(`/api/users/${spare.id}`).set(headers).send({ role: Role.DISPATCHER_MANAGER }).expect(200);
     expect((await db.getRepository(User).findOneByOrFail({ id: spare.id })).emergency).toBe(false);
-    await db.query('DELETE FROM notification_deliveries'); await db.query(`DELETE FROM staff_security_events WHERE type = 'USER_EMERGENCY_CHANGED'`);
+    await db.query('DELETE FROM notification_deliveries'); await db.query(`DELETE FROM staff_security_events WHERE type IN ('USER_EMERGENCY_CHANGED','EMERGENCY_SIGN_IN')`);
   });
 
   it('lets an administrator unlock someone locked out by wrong codes, keeping the lock count, never their own (section 67)', async () => {
@@ -311,6 +313,11 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await agents.admin.post(`/api/users/${users.manager.id}/mfa/unlock`).set(headers).send({ confirmed: true }).expect(409);
     expect(await db.query(`SELECT type, "actorId" FROM staff_security_events WHERE "userId" = $1 AND type = 'MFA_UNLOCKED'`, [users.manager.id])).toEqual([{ type: 'MFA_UNLOCKED', actorId: users.admin.id }]);
     await agents.manager.get('/api/security').set(headers).expect(403);
+    // A View only account must use two-step verification too, as the sign-in check decides.
+    const viewer = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Viewer', email: 'offboarding.viewer@example.test', role: Role.VIEWER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
+    const again = (await agents.admin.get('/api/security').set(headers).expect(200)).body;
+    expect(again.people.find((person: { id: string }) => person.id === viewer.id)).toMatchObject({ required: true, method: null });
+    expect(again.people.find((person: { id: string }) => person.id === users.manager.id)).toMatchObject({ required: false });
     await db.query(`DELETE FROM staff_security_events WHERE type = 'MFA_UNLOCKED'`); await db.query('DELETE FROM login_attempts');
   });
 

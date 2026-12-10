@@ -143,3 +143,27 @@ describe('trusted device labels', () => {
     expect(deviceLabel(undefined)).toBe('A browser');
   });
 });
+
+// Section 67: the emergency administrator's sign-in is recorded and alerted; changes made inside a session it already has are not sign-ins.
+describe('emergency administrator sign-ins', () => {
+  const setUp = () => {
+    const insert = jest.fn(async () => undefined), get = jest.fn(() => { throw new Error('no notifications here'); });
+    const db = { getRepository: () => ({ update: async () => undefined }), manager: { insert }, query: async () => [], transaction: async () => [] };
+    const service = new MfaService(db as never, ({ get: () => undefined, getOrThrow: () => 3600 }) as never, {} as never, ({ get }) as never);
+    const establish = (session: Record<string, unknown>) => (service as unknown as { establish: (req: unknown, user: unknown, mfa: string) => Promise<unknown> })
+      .establish({ session: { ...session, regenerate: (done: (error?: Error) => void) => done(), save: (done: (error?: Error) => void) => done() } }, { id: 'emergency', authVersion: 1, role: 'SYSTEM_ADMIN', emergency: true }, 'verified');
+    return { insert, get, establish };
+  };
+  it('records and alerts a sign-in from a pending step', async () => {
+    const { insert, get, establish } = setUp();
+    await establish({ mfaPending: { userId: 'emergency' } });
+    expect(insert).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: 'emergency', type: 'EMERGENCY_SIGN_IN' }));
+    expect(get).toHaveBeenCalled();
+  });
+  it('does nothing for a change made inside a full session', async () => {
+    const { insert, get, establish } = setUp();
+    await establish({ userId: 'emergency' });
+    expect(insert).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+  });
+});

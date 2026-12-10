@@ -355,15 +355,21 @@ export class MfaService {
    */
   async securityOverview() {
     const { mfaRequiredFor } = await this.policy();
-    const people: { id: string; firstName: string; lastName: string; email: string; role: Role; status: UserStatus; emergency: boolean; lastLoginAt: Date | null; method: MfaMethod | null; devices: number }[] = await this.db.query(`SELECT u.id, u."firstName", u."lastName", u.email, u.role, u.status, u.emergency, u."lastLoginAt",
-      m.method, (SELECT count(*)::integer FROM staff_trusted_devices d WHERE d."userId" = u.id AND d."expiresAt" > now()) AS devices
+    const people: { id: string; firstName: string; lastName: string; email: string; role: Role; status: UserStatus; emergency: boolean; lastLoginAt: Date | null; method: MfaMethod | null; devices: number; departments: string[] }[] = await this.db.query(`SELECT u.id, u."firstName", u."lastName", u.email, u.role, u.status, u.emergency, u."lastLoginAt",
+      m.method, (SELECT count(*)::integer FROM staff_trusted_devices d WHERE d."userId" = u.id AND d."expiresAt" > now()) AS devices,
+      ARRAY(SELECT department FROM staff_view_access v WHERE v."userId" = u.id) AS departments
       FROM users u LEFT JOIN staff_mfa m ON m."userId" = u.id AND m."confirmedAt" IS NOT NULL ORDER BY u.status, lower(u."firstName"), lower(u."lastName")`);
     const locks: { key: string; expiresAt: Date }[] = await this.db.query(`SELECT key, "expiresAt" FROM login_attempts WHERE key = ANY($1::text[]) AND "expiresAt" > now()`, [people.map(person => codeKeys(person.id).lock)]);
     const lockedUntil = new Map(locks.map(lock => [lock.key, lock.expiresAt]));
     const events = await this.db.query(`SELECT e.id, e.type, e.metadata, e."createdAt", u."firstName" || ' ' || u."lastName" AS account, a."firstName" || ' ' || a."lastName" AS actor
       FROM staff_security_events e LEFT JOIN users u ON u.id = e."userId" LEFT JOIN users a ON a.id = e."actorId" ORDER BY e."createdAt" DESC LIMIT 100`);
-    return { policy: mfaRequiredFor, events, people: people.map(person => ({ ...person, required: person.status === UserStatus.ACTIVE && mfaRequired(person.role, mfaRequiredFor),
-      lockedUntil: lockedUntil.get(codeKeys(person.id).lock) ?? null })) };
+    // Required as the sign-in check decides (state()): the role and policy, View only, or a grant to another department.
+    const required = (person: typeof people[number]) => mfaRequired(person.role, mfaRequiredFor) || person.role === Role.VIEWER
+      || person.departments.some(department => !(ownDepartments(person.role) as string[]).includes(department));
+    return { policy: mfaRequiredFor, events, people: people.map(person => {
+      const { departments, ...shown } = person;
+      return { ...shown, required: person.status === UserStatus.ACTIVE && required({ ...person, departments }), lockedUntil: lockedUntil.get(codeKeys(person.id).lock) ?? null };
+    }) };
   }
   /**
    * Section 67: clears a lockout from wrong codes early, after the administrator checked with the person. Never for your own
@@ -387,6 +393,9 @@ export class MfaService {
   async adminForgetDevices(actor: User, id: string) {
     if (actor.id === id) throw new BadRequestException('Use Account security for your own devices.');
     const removed = await this.db.transaction(async manager => {
+      await manager.query('SELECT pg_advisory_xact_lock(42002026)');
+      const currentActor = await manager.getRepository(User).findOneBy({ id: actor.id });
+      if (!currentActor || currentActor.role !== Role.SYSTEM_ADMIN || currentActor.status !== UserStatus.ACTIVE) throw new BadRequestException('Administrator access changed');
       await this.lockUser(manager, id);
       const rows: unknown[] = await manager.query('DELETE FROM staff_trusted_devices WHERE "userId" = $1 RETURNING id', [id]);
       if (rows.length) await this.audit(manager, id, actor.id, SecurityEventType.TRUSTED_DEVICE_FORGOTTEN, { all: true, count: rows.length });
@@ -503,6 +512,9 @@ export class MfaService {
 
   /** Regenerates the session ID and grants staff access for the user's current authentication version. */
   private async establish(req: AuthRequest, user: User, mfa: 'verified' | 'not-required') {
+    // A sign-in comes from no session or a pending step (never a userId before the second step); changing two-step
+    // verification inside a full session also lands here, and is not a sign-in.
+    const signingIn = !req.session.userId;
     await regenerateSession(req);
     req.session.userId = user.id;
     req.session.authVersion = user.authVersion;
@@ -510,15 +522,17 @@ export class MfaService {
     req.session.expiresAt = Date.now() + this.config.getOrThrow<number>('SESSION_TTL_SECONDS') * 1000;
     await this.db.getRepository(User).update(user.id, { lastLoginAt: new Date() });
     await saveSession(req);
-    if (user.emergency) await this.alertEmergencySignIn(user);
+    if (user.emergency && signingIn) await this.emergencySignedIn(user);
     return { user: publicUser(user), ...accessFor(user, await viewGrants(this.db, user)) };
   }
 
   /**
-   * Section 67: the emergency administrator signed in; every other active administrator is told by Telegram at once. A
-   * failure never stops the sign-in (the security history still has it); only a safe code is logged.
+   * Section 67: the emergency administrator signed in. The security history records it (EMERGENCY_SIGN_IN), and every other
+   * active administrator is told by Telegram at once. A failure of either never stops the sign-in; only a safe code is logged.
    */
-  private async alertEmergencySignIn(user: User) {
+  private async emergencySignedIn(user: User) {
+    await this.db.manager.insert(StaffSecurityEvent, { userId: user.id, actorId: user.id, type: SecurityEventType.EMERGENCY_SIGN_IN, metadata: {} })
+      .catch((error: unknown) => Logger.error(`Recording an emergency sign-in failed: ${trustFailureCode(error)}`, 'Mfa'));
     try {
       const notifications = this.moduleRef.get(NotificationsService, { strict: false });
       const ids = await this.db.transaction(manager => notifications.queueEmergencySignIn(manager, user.id));

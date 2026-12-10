@@ -14,6 +14,9 @@ describe('IT due dates', () => {
     expect(isBusinessDay('2026-12-12')).toBe(false);
     expect(isBusinessDay('2026-07-03')).toBe(false);
     expect(isBusinessDay('2026-12-09')).toBe(true);
+    // New Year's Day 2028 is a Saturday, observed Friday Dec 31, 2027: skipped as SQL's holidaysAround skips it.
+    expect(isBusinessDay('2027-12-31')).toBe(false);
+    expect(addBusinessDays('2027-12-30', 1)).toBe('2028-01-03');
   });
   it('dues a removal on the remove-now day, else its last day, as Reports › IT does', () => {
     const eastern = (at: Date) => at.toISOString().slice(0, 10);
