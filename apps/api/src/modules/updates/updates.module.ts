@@ -10,6 +10,7 @@ import { NotificationsService } from './notifications.service';
 import { TelegramClient } from './telegram.client';
 import { UpdatesService } from './updates.service';
 import { ClaimBot } from './claim-bot';
+import { StorageModule } from '../storage/storage.module';
 import { ClaudeClient } from './claude';
 /** Each staff member's own Telegram connection for workspace alerts (Account security). */
 @Controller('staff/telegram')
@@ -40,5 +41,5 @@ class TelegramGroupsController {
  @Post('groups/:id/test') @HttpCode(200) test(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.groups.test(req.currentUser, id); }
  @Patch('routes/:alert') route(@Req() req: AuthRequest, @Param('alert') alert: string, @Body() dto: AlertRouteDto) { return this.groups.setRoute(req.currentUser, alert, dto.sendTo); }
 }
-@Module({ imports: [EmailModule], controllers: [StaffTelegramController, TelegramGroupsController], providers: [UpdatesService, NotificationsService, TelegramClient, TelegramGroupsService, ClaimBot, ClaudeClient], exports: [UpdatesService, NotificationsService, TelegramClient, TelegramGroupsService, ClaimBot, ClaudeClient] })
+@Module({ imports: [EmailModule, StorageModule], controllers: [StaffTelegramController, TelegramGroupsController], providers: [UpdatesService, NotificationsService, TelegramClient, TelegramGroupsService, ClaimBot, ClaudeClient], exports: [UpdatesService, NotificationsService, TelegramClient, TelegramGroupsService, ClaimBot, ClaudeClient] })
 export class UpdatesModule {}

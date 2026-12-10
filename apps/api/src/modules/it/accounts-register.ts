@@ -19,6 +19,7 @@ export class MailboxDto {
 }
 export class PaidSeatsDto {
   @IsUUID() accountId!: string;
+  @IsInt() @Min(1) version!: number;
   @ValidateIf((_, value) => value !== null) @IsInt() @Min(0) @Max(1000) paidSeats!: number | null;
 }
 
@@ -98,9 +99,9 @@ export class AccountsRegisterService {
     const valueKey = keyOf(dto.kind, dto.value);
     if (!valueKey || (dto.kind === 'EMAIL' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valueKey)) || (dto.kind === 'NUMBER' && !/^\d{7,15}$/.test(valueKey)))
       throw new BadRequestException(dto.kind === 'EMAIL' ? 'Enter a company email.' : 'Enter a RingCentral number.');
-    const [found] = await this.db.query(`SELECT id FROM company_mailboxes WHERE kind = $1 AND "valueKey" = $2`, [dto.kind, valueKey]);
-    if (found) throw new ConflictException('This is already recorded as a company mailbox.');
-    const [created] = await this.db.query(`INSERT INTO company_mailboxes (kind, "valueKey", note, "createdBy") VALUES ($1, $2, $3, $4) RETURNING id`, [dto.kind, valueKey, dto.note?.trim() || null, user.id]);
+    // ON CONFLICT, so two saves at once give the same friendly answer instead of a database error.
+    const [created] = await this.db.query(`INSERT INTO company_mailboxes (kind, "valueKey", note, "createdBy") VALUES ($1, $2, $3, $4) ON CONFLICT (kind, "valueKey") DO NOTHING RETURNING id`, [dto.kind, valueKey, dto.note?.trim() || null, user.id]);
+    if (!created) throw new ConflictException('This is already recorded as a company mailbox.');
     return { id: created.id };
   }
   async removeMailbox(id: string) {
@@ -110,11 +111,20 @@ export class AccountsRegisterService {
     return { removed: true };
   }
   /** One number per load board account, typed by IT from the invoice; never prices. */
-  async paidSeats(dto: PaidSeatsDto) {
-    const [[account]] = await this.db.query(`UPDATE load_board_accounts SET "paidSeats" = $2, version = version + 1 WHERE id = $1 AND NOT placeholder RETURNING id, "paidSeats", version`, [dto.accountId, dto.paidSeats]);
-    if (!account) throw new NotFoundException();
-    return account;
+  async paidSeats(user: { id: string }, dto: PaidSeatsDto) {
+    return this.db.transaction(async em => {
+      const [account] = await em.query(`SELECT id, version, placeholder, "paidSeats" FROM load_board_accounts WHERE id = $1 FOR UPDATE`, [dto.accountId]);
+      if (!account || account.placeholder) throw new NotFoundException();
+      // The same version rule as editing it in Lists, so two saves at once never overwrite each other.
+      if (account.version !== dto.version) throw new ConflictException('This load board account changed meanwhile. Reload and try again.');
+      if (account.paidSeats === dto.paidSeats) return { id: account.id, paidSeats: account.paidSeats, version: account.version };
+      const [[saved]] = await em.query(`UPDATE load_board_accounts SET "paidSeats" = $2, version = version + 1 WHERE id = $1 RETURNING id, "paidSeats", version`, [dto.accountId, dto.paidSeats]);
+      // Lists' history: the field changed, never the number.
+      await em.query(`INSERT INTO list_events (list, "itemId", "actorId", event, metadata) VALUES ('LOAD_BOARD_ACCOUNT', $1, $2, 'UPDATED', $3)`, [dto.accountId, user.id, JSON.stringify({ fields: ['paidSeats'] })]);
+      return saved;
+    });
   }
+
 }
 
 @Controller('accounts-register')
@@ -123,5 +133,5 @@ export class AccountsRegisterController {
   @Roles(...IT_ROLES) @Get() list() { return this.register.register(); }
   @Roles(...IT_ROLES) @Post('mailboxes') add(@Req() req: AuthRequest, @Body() dto: MailboxDto) { return this.register.addMailbox(req.currentUser, dto); }
   @Roles(...IT_ROLES) @Post('mailboxes/:id/remove') @HttpCode(200) remove(@Param('id', ParseUUIDPipe) id: string) { return this.register.removeMailbox(id); }
-  @Roles(...IT_ROLES) @Post('paid-seats') @HttpCode(200) paid(@Body() dto: PaidSeatsDto) { return this.register.paidSeats(dto); }
+  @Roles(...IT_ROLES) @Post('paid-seats') @HttpCode(200) paid(@Req() req: AuthRequest, @Body() dto: PaidSeatsDto) { return this.register.paidSeats(req.currentUser, dto); }
 }

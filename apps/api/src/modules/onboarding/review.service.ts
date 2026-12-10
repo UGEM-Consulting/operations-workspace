@@ -1,5 +1,7 @@
 import { createItRequest } from '../it/create-request';
 import { addDays, usDay } from '../safety/screening-rules';
+// A YYYY-MM-DD that is a real day (2026-12-99 isn't), so the database never refuses it inside an approval.
+const isCalendarDay = (day: string) => { const at = new Date(`${day}T12:00:00Z`); return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === day; };
 import { createMemberForApproval, createSupportForApproval, onLeaveSql, supportedDispatcher, supportedTeam } from '../dispatch/create-member';
 import { createSupportItRequest } from '../it/support-setup';
 import { SUPPORT_IT_ITEM_KEYS } from '../it/it.entity';
@@ -225,6 +227,7 @@ export class ReviewService {
    if (catchUpMemberId && input.itSetup?.length) throw new BadRequestException('Accepting paperwork doesn’t ask IT for anything. Use Ask IT to set up on their page.');
    // Section 67 part 2: a new dispatcher's first day, when known at approval, makes their IT setup due the day before.
    if (input.firstDay && (support || catchUpMemberId || input.decisionType !== 'APPROVE')) throw new BadRequestException('A first day is recorded only when approving a new dispatcher.');
+   if (input.firstDay && !isCalendarDay(input.firstDay)) throw new BadRequestException('Pick a first day from the calendar.');
    if (input.firstDay && (input.firstDay < usDay('latest') || input.firstDay > addDays(usDay('latest'), 120))) throw new BadRequestException('Pick a first day from today to 120 days ahead.');
    if (input.itSetup?.length && (!support || input.decisionType !== 'APPROVE')) throw new BadRequestException('IT is asked to set things up when approving a support or updater; a new dispatcher always gets IT setup.');
    if ((input.supportsMemberId || input.supportsTeamId) && input.decisionType !== 'APPROVE') throw new BadRequestException('The dispatcher or team is confirmed during approval.');

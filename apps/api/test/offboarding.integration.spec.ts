@@ -303,8 +303,13 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     // It reads anything but never takes on work: an invitation would make it responsible.
     await agent.get('/api/it/tasks').set(headers).expect(200);
     expect((await agent.post('/api/onboarding/invitations').set(headers).send({}).expect(403)).body.message).toMatch(/emergency administrator/);
+    // Reads sent as POSTs still pass (here a lookup of who owns an email), and its alert list leaves out work it never gets.
+    expect((await agent.post('/api/dispatch/existing/account-owners').set(headers).send({})).status).not.toBe(403);
+    expect((await agent.get('/api/staff/telegram').set(headers).expect(200)).body.alerts).toEqual(expect.not.arrayContaining(['REVIEW_WAITING', 'LB_SEAT_ASKED', 'EMERGENCY_SIGN_IN']));
     // It may manage staff accounts, but never leave no everyday administrator.
     await agent.patch(`/api/users/${users.admin.id}`).set(headers).send({ emergency: true }).expect(409);
+    // Nor turn off or demote the last everyday administrator: the emergency account doesn't count as one.
+    expect((await agent.patch(`/api/users/${users.admin.id}`).set(headers).send({ status: 'INACTIVE' }).expect(400)).body.message).toMatch(/everyday administrator/);
     // Unmarked when it stops being an administrator.
     await agents.admin.patch(`/api/users/${spare.id}`).set(headers).send({ role: Role.DISPATCHER_MANAGER }).expect(200);
     expect((await db.getRepository(User).findOneByOrFail({ id: spare.id })).emergency).toBe(false);
@@ -332,6 +337,10 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const cover = (await agents.admin.get('/api/settings/it-cover').set(headers).expect(200)).body;
     expect(cover.itPeople.map((person: { id: string }) => person.id)).toEqual([users.it.id]);
     await agents.it.get('/api/settings/it-cover').set(headers).expect(403);
+    // With the settings row missing, the defaults show (version 0) and saving makes the row.
+    await db.query('DELETE FROM it_targets');
+    expect((await agents.admin.get('/api/settings/it-targets').set(headers).expect(200)).body).toMatchObject({ setupDays: 3, version: 0 });
+    await agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 0, setupDays: 3, accountDays: 3, signInDays: 1, seatDays: 2 }).expect(200);
   }
 
   it('shows undelivered messages and job runs to administrators, and puts a staff alert back in its outbox once (section 67 part 2)', async () => {
@@ -343,15 +352,14 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(health.messages.find((row: { id: string }) => row.id === old.id)).toMatchObject({ canRetry: false });
     expect(health.jobs.find((job: { job: string }) => job.job === 'RETENTION')).toMatchObject({ failureCode: '57014', lastOkAt: null });
     expect(health.jobs.find((job: { job: string }) => job.job === 'LEAVING').lastOkAt).toEqual(expect.any(String));
-    expect(health.database.migration).toBe('GoogleChecks1793590000000');
+    expect(health.database.migration).toBe('GoogleChecks1793610000000');
     expect(JSON.stringify(health)).not.toMatch(/@example\.test/);
     await agents.it.get('/api/system-health').set(headers).expect(403);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: old.id }).expect(409);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'GROUPS', id: failed.id }).expect(400);
-    await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: failed.id }).expect(200);
-    expect(await db.query(`SELECT status, attempts, "retriedBy" FROM notification_deliveries WHERE id = $1`, [failed.id])).toEqual([{ status: 'PENDING', attempts: 0, retriedBy: users.admin.id }]);
-    await db.query(`UPDATE notification_deliveries SET status = 'FAILED' WHERE id = $1`, [failed.id]);
-    await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: failed.id }).expect(409);
+    // Telegram isn't set up in this test, so it can't be sent (the notifications tests send one).
+    expect((await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: failed.id }).expect(409)).body.message).toMatch(/Telegram bot isn’t set up/);
+    expect(await db.query(`SELECT status, "retriedAt" FROM notification_deliveries WHERE id = $1`, [failed.id])).toEqual([{ status: 'FAILED', retriedAt: null }]);
     await db.query(`DELETE FROM notification_deliveries WHERE id = ANY($1)`, [[failed.id, old.id]]); await db.query('DELETE FROM job_runs');
   });
 
@@ -370,10 +378,13 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await agents.it.post(`/api/accounts-register/mailboxes/${box.id}/remove`).set(headers).send({}).expect(200);
     // Paid seats: one number per real load board account, from the invoice.
     const [board] = await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey", "companyName") VALUES ('DAT', 'Register test', 'register test', 'Fictional Co') RETURNING id`);
-    await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, paidSeats: 4 }).expect(200);
+    await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, version: 1, paidSeats: 4 }).expect(200);
+    // Version-checked like Lists, and written to the account's history (the field, never the number).
+    await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, version: 1, paidSeats: 5 }).expect(409);
+    expect(await db.query(`SELECT event, metadata FROM list_events WHERE "itemId" = $1`, [board.id])).toEqual([{ event: 'UPDATED', metadata: { fields: ['paidSeats'] } }]);
     expect((await agents.it.get('/api/accounts-register').set(headers).expect(200)).body.boards.find((row: { id: string }) => row.id === board.id)).toMatchObject({ paidSeats: 4, used: 0 });
-    await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, paidSeats: -1 }).expect(400);
-    await db.query(`DELETE FROM load_board_accounts WHERE id = $1`, [board.id]);
+    await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, version: 2, paidSeats: -1 }).expect(400);
+    await db.query(`DELETE FROM list_events WHERE "itemId" = $1`, [board.id]); await db.query(`DELETE FROM load_board_accounts WHERE id = $1`, [board.id]);
     await db.query(`UPDATE dispatch_members SET status = 'ACTIVE', "leftAt" = NULL WHERE id = $1`, [gone.memberId]);
   });
 
@@ -393,6 +404,10 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const again = (await agents.admin.get('/api/security').set(headers).expect(200)).body;
     expect(again.people.find((person: { id: string }) => person.id === viewer.id)).toMatchObject({ required: true, method: null });
     expect(again.people.find((person: { id: string }) => person.id === users.manager.id)).toMatchObject({ required: false });
+    // A device trusted before their last security change no longer skips the code, so it isn't counted.
+    await db.query(`INSERT INTO staff_trusted_devices ("userId", "tokenHash", "authVersion", label, "expiresAt") SELECT id, repeat('a', 64), "authVersion" - 1, 'Old browser', now() + interval '10 days' FROM users WHERE id = $1`, [users.manager.id]);
+    expect((await agents.admin.get('/api/security').set(headers).expect(200)).body.people.find((person: { id: string }) => person.id === users.manager.id)).toMatchObject({ devices: 0 });
+    await db.query('DELETE FROM staff_trusted_devices');
     await db.query(`DELETE FROM staff_security_events WHERE type = 'MFA_UNLOCKED'`); await db.query('DELETE FROM login_attempts');
   });
 
@@ -657,10 +672,15 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const taylor = await dispatcher('Taylor');
     await leave(taylor.memberId);
     await db.undoLastMigration(); // GoogleChecks, with nothing recorded
-
+    await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
+    // A changed IT target refuses by its value, even in a row whose version says otherwise (a re-created row starts at 0).
+    await db.query(`UPDATE it_targets SET "setupDays" = 5, version = 1, "updatedAt" = NULL`);
+    await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+    await db.query(`UPDATE it_targets SET "setupDays" = 3`);
     await db.undoLastMigration(); // AdminItPart2, with nothing recorded
     await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked
     await db.query(`DELETE FROM notification_deliveries WHERE kind IN ('IT_SIGN_IN_WAITING','IT_ACCOUNT_WAITING','IT_REMOVAL_OVERDUE','IT_OVERDUE_TO_GM'); DELETE FROM it_overdue_runs`); await db.undoLastMigration(); // ItPeopleAlerts, with its alerts removed
+    await db.undoLastMigration(); // ClaimLanguages, with nothing learned here
     await db.undoLastMigration(); // LeavingReasons, with no leaving reasons here
 
     await db.undoLastMigration(); // ClaimGroupReturns, with nothing recorded here

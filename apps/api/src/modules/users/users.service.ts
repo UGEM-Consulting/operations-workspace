@@ -108,6 +108,9 @@ export class UsersService {
         if (id === actor.id && ((dto.role && dto.role !== Role.SYSTEM_ADMIN) || dto.status === UserStatus.INACTIVE)) throw new BadRequestException('You cannot remove your own administrator access');
         if (user.role === Role.SYSTEM_ADMIN && user.status === UserStatus.ACTIVE && ((dto.role && dto.role !== Role.SYSTEM_ADMIN) || dto.status === UserStatus.INACTIVE)) {
           if (await repo.countBy({ role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE }) <= 1) throw new BadRequestException('At least one active administrator is required');
+          // Section 67: the emergency account never counts as the everyday administrator IT alerts and emergency sign-in alerts need.
+          if (!user.emergency && !(await manager.query(`SELECT 1 FROM users WHERE role = 'SYSTEM_ADMIN' AND status = 'ACTIVE' AND NOT emergency AND id <> $1 LIMIT 1`, [id])).length)
+            throw new BadRequestException('At least one active everyday administrator is required. The emergency account doesn’t count.');
         }
         // A manager losing access hands their open records to someone first, in this same transaction.
         const wasResponsible = user.status === UserStatus.ACTIVE && RESPONSIBLE_ROLES.includes(user.role);

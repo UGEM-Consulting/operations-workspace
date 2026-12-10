@@ -62,7 +62,7 @@ export function ItCoverCard({ cover }: { cover: ItCover }) {
         <p className="mt-1">{names(cover.gms)}</p></div>
       <div><p className="font-medium">Emergency administrator</p>
         {cover.emergency.length ? cover.emergency.map(account => <p key={account.id} className="text-muted-foreground">{account.name}{account.status !== 'ACTIVE' ? ' (off)' : ''} · last signed in {account.lastLoginAt ? <LocalTime iso={account.lastLoginAt} format="datetime" /> : 'never'}. Each sign-in alerts the other administrators.</p>)
-          : <p className="text-muted-foreground">None marked. Create a second administrator, keep its password and authenticator sealed, and mark it in <Link className="underline underline-offset-4" href="/users">Staff accounts</Link>. Without one, nobody can manage staff accounts if you’re away or lose your authenticator and recovery codes.</p>}</div>
+          : <p className="text-muted-foreground">None marked. Create a second administrator, keep its password and authenticator sealed, and mark it in <Link className="underline underline-offset-4" href="/staff-accounts">Staff accounts</Link>. Without one, nobody can manage staff accounts if you’re away or lose your authenticator and recovery codes.</p>}</div>
     </CardBody>
   </Card>;
 }

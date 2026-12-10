@@ -34,7 +34,8 @@ export class AdminItPart21793580000000 implements MigrationInterface {
   const [found] = await q.query(`SELECT EXISTS(SELECT 1 FROM notification_deliveries WHERE "retriedAt" IS NOT NULL)
    OR EXISTS(SELECT 1 FROM applicant_update_deliveries WHERE "retriedAt" IS NOT NULL) OR EXISTS(SELECT 1 FROM it_onboarding_requests WHERE "firstDay" IS NOT NULL)
    OR EXISTS(SELECT 1 FROM load_board_accounts WHERE "paidSeats" IS NOT NULL) OR EXISTS(SELECT 1 FROM company_mailboxes)
-   OR EXISTS(SELECT 1 FROM it_targets WHERE version > 1) AS found`);
+   OR EXISTS(SELECT 1 FROM it_targets WHERE "updatedAt" IS NOT NULL OR ("setupDays", "accountDays", "signInDays", "seatDays") <> ($1, $2, $3, $4)) AS found`,
+   [DEFAULTS.setupDays, DEFAULTS.accountDays, DEFAULTS.signInDays, DEFAULTS.seatDays]); // changed by value, not version: a re-created row may start at 0
   if (found.found) throw new Error('Refusing to roll back while a retried message, first day, paid seat count, company mailbox or changed IT target is recorded.');
   await q.query(`DROP TABLE company_mailboxes, it_targets, job_runs`);
   await q.query(`ALTER TABLE load_board_accounts DROP COLUMN "paidSeats"`);

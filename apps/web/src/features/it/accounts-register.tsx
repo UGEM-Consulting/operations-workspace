@@ -103,8 +103,8 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
       <div className="space-y-3"><Input id="mailbox-note" label="What it is for" optional maxLength={200} value={note} onChange={event => setNote(event.currentTarget.value)} /><Notice message={error} error /></div>
     </Dialog>}
     {paid && <Dialog open size="sm" onClose={() => setPaid(null)} busy={pending} protectChanges={false} title={`Paid seats for ${paid.name}`}
-      description="How many sign-ins the latest invoice pays for. Leave it empty if you don’t know."
-      actions={<Button disabled={pending || (paidValue.trim() !== '' && !/^\d{1,4}$/.test(paidValue.trim()))} onClick={() => void run('accounts-register/paid-seats', { accountId: paid.id, paidSeats: paidValue.trim() === '' ? null : Number(paidValue.trim()) }, 'Paid seats saved')}>{pending ? 'Saving…' : 'Save'}</Button>}>
+      description="How many sign-ins the latest invoice pays for, up to 1,000. Leave it empty if you don’t know."
+      actions={<Button disabled={pending || (paidValue.trim() !== '' && !(/^\d{1,4}$/.test(paidValue.trim()) && Number(paidValue.trim()) <= 1000))} onClick={() => void run('accounts-register/paid-seats', { accountId: paid.id, version: paid.version, paidSeats: paidValue.trim() === '' ? null : Number(paidValue.trim()) }, 'Paid seats saved')}>{pending ? 'Saving…' : 'Save'}</Button>}>
       <div className="space-y-3"><Input id="paid-seats" label="Paid seats" inputMode="numeric" width="sm" value={paidValue} onChange={event => setPaidValue(event.currentTarget.value)} /><Notice message={error} error /></div>
     </Dialog>}
   </div>;

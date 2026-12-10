@@ -360,7 +360,10 @@ export const chargeListSchema = z.looseObject({ items: z.array(z.looseObject({ i
 /** GET /claim-reports */
 export const claimReportListSchema = z.looseObject({ counts: z.looseObject({ waiting: z.number(), possible: z.number(), done: z.number() }), telegramEnabled: z.boolean(),
   items: z.array(z.looseObject({ id: text, numberLabel: text, how: text, status: text, version: z.number(), lastMessageAt: text,
-    messages: z.array(z.looseObject({ id: text, text: nullableText })), photos: z.array(z.string()),
+    messages: z.array(z.looseObject({ id: text, text: nullableText,
+      // Section 66: Claude's English for a message; an older API sends none, and a bad value is dropped.
+      english: nullableText.optional().catch(undefined), englishSent: nullableText.optional().catch(undefined), englishFallback: nullableText.optional().catch(undefined) })), photos: z.array(z.string()),
+    language: nullableText.optional().catch(undefined),
     // Sections 60 and 61: what found a possible claim and what Claude answered; an older API sends none, and a bad value is dropped.
     foundKeyword: nullableText.optional().catch(undefined), foundWord: nullableText.optional().catch(undefined), aiVerdict: nullableText.optional().catch(undefined),
     aiKind: nullableText.optional().catch(undefined), aiSure: nullableText.optional().catch(undefined), aiSummary: nullableText.optional().catch(undefined),
@@ -369,16 +372,20 @@ export const claimReportListSchema = z.looseObject({ counts: z.looseObject({ wai
 /** GET /claim-reports/groups: the settings and, from section 61, whether Claude is on (an older API sends none). */
 export const claimGroupsSchema = z.looseObject({ chats: z.array(z.looseObject({ id: text, enabled: z.boolean(), version: z.number(),
   // Section 65: an older API sends none, and a bad value only drops the fold or the chip.
-  leftAt: nullableText.optional().catch(null), continuedAt: nullableText.optional().catch(null), earlierLeftAt: nullableText.optional().catch(null), looksLikeLeftAt: nullableText.optional().catch(null) })), telegramEnabled: z.boolean(),
+  leftAt: nullableText.optional().catch(null), continuedAt: nullableText.optional().catch(null), earlierLeftAt: nullableText.optional().catch(null), looksLikeLeftAt: nullableText.optional().catch(null),
+  // Section 66: the language learned from the driver; an older API sends none (no column).
+  language: z.enum(['en', 'ru', 'ky']).nullable().optional().catch(null), languageAt: nullableText.optional().catch(null) })), telegramEnabled: z.boolean(),
   settings: z.looseObject({ keywords: z.array(z.string()), keywordsOn: z.boolean(), version: z.number() }), mcs: z.array(z.looseObject({ id: text, name: text })),
-  claude: z.looseObject({ on: z.boolean(), connected: z.boolean(), askOnlyClaims: z.boolean() }).optional().catch(undefined) });
+  claude: z.looseObject({ on: z.boolean(), connected: z.boolean(), askOnlyClaims: z.boolean(), translateOn: z.boolean().optional().catch(undefined) }).optional().catch(undefined) });
 /** GET /claude-settings (administrators; section 61). */
-export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClaims: z.boolean(), monthlyLimit: z.number(), version: z.number(), used: z.number(), fellBack: z.number(),
-  connected: z.boolean(), model: nullableText.catch(null), costPerMessage: z.number().nullable().catch(null) });
+export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClaims: z.boolean(), monthlyLimit: z.number(), version: z.number(), used: z.number(), fellBack: z.number(), ignored: z.number().optional().catch(undefined),
+  connected: z.boolean(), model: nullableText.catch(null), costPerMessage: z.number().nullable().catch(null),
+  // Section 66: translations and drafts; an older API sends none and the card doesn't show.
+  translate: z.looseObject({ on: z.boolean(), limit: z.number(), version: z.number(), translated: z.number(), drafted: z.number(), costPerTranslation: z.number(), costPerDraft: z.number() }).optional().catch(undefined) });
 /** GET /claude-settings/results (administrators; section 64). A value an older or newer API words differently is dropped. */
 export const claudeResultsSchema = z.looseObject({ period: text,
   matrix: z.looseObject({ claimClaim: z.number(), claimNot: z.number(), notClaim: z.number(), notNot: z.number(), unsureClaim: z.number(), unsureNot: z.number() }),
-  decided: z.number(), agreed: z.number(), missed: z.number(), notAsked: z.number(), waiting: z.number().catch(0), keywordsDecided: z.number().catch(0), asked: z.number().catch(0), cost: z.number().catch(0),
+  decided: z.number(), agreed: z.number(), missed: z.number(), notAsked: z.number(), ignored: z.number().optional().catch(undefined), waiting: z.number().catch(0), keywordsDecided: z.number().catch(0), asked: z.number().catch(0), cost: z.number().catch(0),
   missedList: z.array(z.looseObject({ id: text, text: z.string().catch(''), sure: nullableText.catch(null), claimId: nullableText.catch(null), claimNumber: z.number().nullable().catch(null), reportNumber: z.number().nullable().catch(null), reportStatus: nullableText.catch(null),
     claimKind: nullableText.catch(null) })).catch([]) });
 /** GET /claim-reports/keyword-results (claims roles and administrators; section 64). */
@@ -433,7 +440,7 @@ export const accountsRegisterSchema = z.looseObject({
   accounts: z.array(z.looseObject({ kind: text, value: text, state: text, mailbox: z.looseObject({ id: text, note: nullableText }).nullable(),
     holders: z.array(z.looseObject({ memberId: text, name: text, status: text, sources: z.array(text), closed: z.boolean() })),
     users: z.array(z.looseObject({ memberId: text, name: text })) })),
-  boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), company: nullableText, archived: z.boolean(), used: z.number() })),
+  boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), version: z.number(), company: nullableText, archived: z.boolean(), used: z.number() })),
   seats: z.array(z.looseObject({ id: text, accountId: text, signInEmail: text, status: text, memberId: text, name: text, memberStatus: text })),
   counts: z.looseObject({ leftOpen: z.number(), noOwner: z.number(), overPaid: z.number(), seatsLeft: z.number() }) });
 export type AccountsRegister = z.infer<typeof accountsRegisterSchema>;

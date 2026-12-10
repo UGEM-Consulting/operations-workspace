@@ -246,7 +246,7 @@ export class ItRemovalActivity {
 // Leave (section 35): IT suspends a person's accounts while they're away and restores them when they're back. Only the
 // accounts they have get a task; business software may be Not needed when they use shared sign-ins only.
 export const LEAVE_CHECKLIST: readonly {key:string;label:string;suspend:string;restore:string;optional?:boolean}[] = [
- {key:'GOOGLE_WORKSPACE',label:'Google Workspace',suspend:'Suspend the account and sign it out everywhere, then forward new email or set the auto-reply as asked. Keep the mailbox.',restore:'Restore the account and remove the forwarding or auto-reply.'},
+ {key:'GOOGLE_WORKSPACE',label:'Google Workspace',suspend:'Sign the account out everywhere, but don’t suspend it: a suspended account gets no mail, so nothing would be forwarded or auto-answered. Forward new email or set the auto-reply as asked. Keep the mailbox.',restore:'Remove the forwarding or auto-reply, and restore the account if it was suspended.'},
  {key:'RINGCENTRAL',label:'RingCentral',suspend:'Forward calls and texts, or send them to voicemail, as asked. Keep the user and the number.',restore:'Stop forwarding calls and texts.'},
  {key:'BUSINESS_SOFTWARE',label:'Business software',suspend:'Sign them out of business apps they use alone. Shared sign-ins stay as they are. Never store credentials in notes.',restore:'Give back the app access you signed out.',optional:true},
 ];

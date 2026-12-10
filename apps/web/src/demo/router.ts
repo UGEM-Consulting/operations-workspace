@@ -163,6 +163,10 @@ function written(path: string, body: Record<string, unknown>) {
   if (path === 'google/read') return json({ read: true, users: 64, members: 23, at: at(0) });
   const recheck = match('google/checks/:id/:id', path);
   if (recheck) return googleCheck(recheck[0], recheck[1]) ? json(googleCheck(recheck[0], recheck[1])) : notFound();
+  // Section 66: Draft with Claude, with made-up words (the demo doesn't ask Claude).
+  if (path === 'claim-reports/settings/draft') { const ask = (body ?? {}) as { field?: string; language?: string }, russian = ask.language === 'ru';
+    return json({ text: ask.field === 'pinText' ? (russian ? '📸 Повреждение, авария или страховой случай? (демо)' : '📸 Зыян, кырсык же камсыздандыруу окуясы? (демо)')
+      : russian ? 'Демо: список фото' : 'Демо: сүрөттөрдүн тизмеси' }); }
   const separated = match('claim-reports/groups/:id/separate', path) ?? match('claim-reports/groups/:id/continue', path) ?? match('claim-reports/groups/:id/not-same', path);
   if (separated) return json({ id: separated[0], version: typeof body.version === 'number' ? body.version + 1 : 1 });
   const version = typeof body.version === 'number' ? body.version + 1 : 1;
