@@ -113,7 +113,7 @@ type Row = ItTasks['items'][number];
 export function itTasks(query: URLSearchParams): ItTasks {
   const setups: Row[] = SETUPS.map(setupRequest).map(({ request, list }) => ({ kind: 'SETUP', id: request.id, purpose: request.purpose ?? null, name: request.profile.proposedDisplayName, email: request.companyEmail, mc: request.profile.mcName || null,
     assists: request.profile.assists ?? null, status: request.status, done: list.filter(task => task.status === 'COMPLETED' || task.status === 'NOT_NEEDED').length, total: list.length, dueOn: null, scheduled: false, updatedAt: request.updatedAt,
-    createdAt: at(-3), completedAt: request.completedAt, memberId: SETUPS.find(entry => entry.id === request.id)!.person }));
+    createdAt: at(-3), waitingDays: request.completedAt ? null : 3, completedAt: request.completedAt, memberId: SETUPS.find(entry => entry.id === request.id)!.person }));
   const removals: Row[] = REMOVALS.map(entry => removalDetail(entry.id)!).map(({ request, tasks: list }) => ({ kind: 'REMOVAL', id: request.id, name: request.profile.displayName, email: request.profile.companyEmail, mc: request.profile.mcName,
     status: request.status, done: list.filter(task => task.status === 'COMPLETED' || task.status === 'NOT_NEEDED').length, total: list.length, dueOn: request.dueOn, scheduled: request.scheduled, updatedAt: at(-1), completedAt: request.completedAt, memberId: request.memberId }));
   const leave = leaveDetail(LEAVE_ID)!, account = accountRequest(ACCOUNT_ID)!, seat = seatRequest(SEAT_ID)!;

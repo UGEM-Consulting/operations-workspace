@@ -6,9 +6,10 @@ import { webOrigins } from '../../config/environment';
 import { EmailService } from '../email/email.service';
 import { DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAIMS_ALERT_RECIPIENTS_SQL, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
-import { setupCompleteMessage, staffAlertMessage, type StaffAlertKind } from './notification-messages';
-import { alertTargets, queueGroupAlert, seatRequestOpen } from './groups';
+import { CLAIMS_ALERT_RECIPIENTS_SQL, GM_ESCALATION_SQL, IT_ALERT_RECIPIENTS_SQL, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
+import { overdueMessage, setupCompleteMessage, staffAlertMessage, type StaffAlertKind } from './notification-messages';
+import { alertTargets, itPeople, queueGroupAlert, seatRequestOpen } from './groups';
+import { overdueRemovals } from './overdue';
 import { TelegramClient, TelegramError } from './telegram.client';
 import { ApplicantUpdateSettings, NotificationDelivery, type NotificationKind, StaffTelegramLink, StaffTelegramLinkToken, type UpdateChannel } from './updates.entity';
 import { DELIVERY_RETRY, UpdatesService } from './updates.service';
@@ -22,7 +23,7 @@ type Row = Pick<NotificationDelivery, 'kind' | 'applicationId' | 'recipientId' |
 /**
  * Notifications beyond applicant decisions: "setup complete" for the new hire (their chosen channels) and Telegram alerts
  * for staff (review waiting for the assigned manager; a new IT setup checklist, or accounts to remove after a dispatcher
- * left, for each IT specialist). Same outbox rules as
+ * left, for IT people: every IT specialist, else every administrator). Same outbox rules as
  * decision updates: queued in the causing transaction, sent after commit, swept and retried; no text or addresses stored.
  */
 @Injectable()
@@ -57,26 +58,33 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     if (!application.assignedManagerId) return [];
     return this.routed(em, 'REVIEW_WAITING', [application.assignedManagerId], application.id);
   }
-  /** In the approval transaction: every active IT specialist. */
+  /** In the approval transaction: IT people (every active IT specialist, else every active administrator). */
   async queueItSetupWaiting(em: EntityManager, request: { id: string }) {
-    const specialists = await em.getRepository(User).findBy({ role: Role.IT_SPECIALIST, status: UserStatus.ACTIVE });
-    return this.routed(em, 'IT_SETUP_WAITING', specialists.map(user => user.id), request.id);
+    return this.routed(em, 'IT_SETUP_WAITING', await this.itPeopleIds(em), request.id);
   }
-  /** With a removal's change (authorized 2026-11-02): every active IT specialist. Up to three for a notice: scheduled, due and, if asked, now. */
+  /** With a removal's change (authorized 2026-11-02): IT people. Up to three for a notice: scheduled, due and, if asked, now. */
   async queueItRemoval(em: EntityManager, removal: { id: string }, kind: 'IT_REMOVAL_WAITING' | 'IT_REMOVAL_SCHEDULED' | 'IT_REMOVAL_DUE' | 'IT_REMOVAL_NOW') {
-    const specialists = await em.getRepository(User).findBy({ role: Role.IT_SPECIALIST, status: UserStatus.ACTIVE });
-    return this.routed(em, kind, specialists.map(user => user.id), removal.id);
+    return this.routed(em, kind, await this.itPeopleIds(em), removal.id);
   }
-  /** With a leave's suspend or restore checklist (section 35): every active IT specialist. */
+  /** With a leave's suspend or restore checklist (section 35): IT people. */
   async queueItLeave(em: EntityManager, request: { id: string }, kind: 'IT_LEAVE_SUSPEND' | 'IT_LEAVE_RESTORE') {
-    const specialists = await em.getRepository(User).findBy({ role: Role.IT_SPECIALIST, status: UserStatus.ACTIVE });
-    return this.routed(em, kind, specialists.map(user => user.id), request.id);
+    return this.routed(em, kind, await this.itPeopleIds(em), request.id);
   }
-  /** Section 48: a load board seat for IT to add, move or end; every active IT specialist. */
+  /** Section 48: a load board seat for IT to add, move or end; IT people. */
   async queueSeatWaiting(em: EntityManager, request: { id: string }) {
-    const specialists = await em.getRepository(User).findBy({ role: Role.IT_SPECIALIST, status: UserStatus.ACTIVE });
-    return this.routed(em, 'LB_SEAT_WAITING', specialists.map(user => user.id), request.id);
+    return this.routed(em, 'LB_SEAT_WAITING', await this.itPeopleIds(em), request.id);
   }
+  /**
+   * The business-morning count of removals past their day (it/overdue): IT people and IT's group, and every active GM once any
+   * is a full day overdue. Each points to the day's run; the message counts what is overdue when it is sent.
+   */
+  async queueOverdue(em: EntityManager, runId: string, overdue: number, escalated: number) {
+    const ids = overdue ? await this.routed(em, 'IT_REMOVAL_OVERDUE', await this.itPeopleIds(em), runId) : [];
+    if (!escalated) return ids;
+    const gms: { id: string }[] = await em.query(`SELECT u.id FROM users u WHERE ${GM_ESCALATION_SQL} ORDER BY u."createdAt", u.id`);
+    return [...ids, ...await this.routed(em, 'IT_OVERDUE_TO_GM', gms.map(gm => gm.id), runId)];
+  }
+  private async itPeopleIds(em: EntityManager) { return (await itPeople(em)).map(person => person.id); }
   /** A team lead's ask: the person's responsible manager when they came through onboarding, else every active dispatch manager. */
   async queueSeatAsked(em: EntityManager, request: { id: string }, managerIds: string[]) {
     return this.routed(em, 'LB_SEAT_ASKED', managerIds, request.id);
@@ -92,9 +100,11 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   // Staff Telegram connection (Account security): the same bot and polling as applicant updates.
   async telegramView(user: User) {
     const link = await this.db.getRepository(StaffTelegramLink).findOneBy({ userId: user.id });
-    // Claims alerts reach a GM only while there is no active claims manager, so the page lists them only then.
-    const [{ claims }]: { claims: boolean }[] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND ${CLAIMS_ALERT_RECIPIENTS_SQL}) AS claims`, [user.id]);
-    return { available: this.telegram.enabled, connected: !!link, username: link?.username ?? null, alerts: alertsFor(user.role, claims) };
+    // Claims alerts reach a GM only while there is no active claims manager, so the page lists them only then; IT's reach an
+    // administrator only while there is no active IT specialist.
+    const [{ claims, it }]: { claims: boolean; it: boolean }[] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND ${CLAIMS_ALERT_RECIPIENTS_SQL}) AS claims,
+      EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND ${IT_ALERT_RECIPIENTS_SQL}) AS it`, [user.id]);
+    return { available: this.telegram.enabled, connected: !!link, username: link?.username ?? null, alerts: alertsFor(user.role, claims, it) };
   }
   async telegramConnectLink(user: User) {
     if (!this.telegram.enabled) throw new BadRequestException('Telegram alerts are not available yet.');
@@ -184,6 +194,22 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
       THEN EXISTS(SELECT 1 FROM mc_documents d JOIN mcs m ON m.id = d."mcId" AND m."archivedAt" IS NULL WHERE d."mcId" = r."recordId" AND d.kind = 'COI' AND d."replacedAt" IS NULL AND d."expiresOn" = r."expiresOn")
       ELSE EXISTS(SELECT 1 FROM insurance_policies p JOIN mcs m ON m.id = p."mcId" AND m."archivedAt" IS NULL WHERE p.id = r."recordId" AND p."archivedAt" IS NULL AND p."expiresOn" = r."expiresOn") END AS current
       FROM insurance_reminders r WHERE r.id = $1`, [delivery.referenceId]) : [];
+    // IT's alerts only while they're still IT people (an IT specialist, or an administrator while there is none), and the GM's
+    // escalation only while they're a GM: someone may have been added as IT, or changed role, since it was queued.
+    const recipientRule = IT_KINDS.has(delivery.kind) ? IT_ALERT_RECIPIENTS_SQL : delivery.kind === 'IT_OVERDUE_TO_GM' ? GM_ESCALATION_SQL : null;
+    if (recipientRule) {
+      const [{ recipient }]: { recipient: boolean }[] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND ${recipientRule}) AS recipient`, [user.id]);
+      if (!recipient) return 'NOT_RECIPIENT';
+    }
+    // The overdue counts are read now; nothing overdue any more is no longer due.
+    const overdue = delivery.kind === 'IT_REMOVAL_OVERDUE' || delivery.kind === 'IT_OVERDUE_TO_GM' ? await overdueRemovals(this.db, delivery.kind === 'IT_OVERDUE_TO_GM' ? 1 : 0) : null;
+    if (overdue && !overdue.count) return 'NO_LONGER_DUE';
+    // A sign-in or account request done or cancelled since it was queued: nobody needs the alert now.
+    if (delivery.kind === 'IT_SIGN_IN_WAITING' || delivery.kind === 'IT_ACCOUNT_WAITING') {
+      const [open] = await this.db.query(delivery.kind === 'IT_SIGN_IN_WAITING' ? `SELECT 1 FROM team_lead_sign_ins WHERE id = $1 AND "doneAt" IS NULL AND "cancelledAt" IS NULL`
+        : `SELECT 1 FROM it_account_requests WHERE id = $1 AND "completedAt" IS NULL AND "cancelledAt" IS NULL`, [delivery.referenceId]);
+      if (!open) return 'NO_LONGER_DUE';
+    }
     // Renewed, archived or given a new date since it was queued: no longer due.
     if (delivery.kind === 'INSURANCE_EXPIRING' && !reminded?.current) return 'NO_LONGER_DUE';
     // A seat request decided, cancelled (leaving cancels them) or done since it was queued: nobody needs the alert now.
@@ -193,12 +219,19 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     const [asked]: { memberId: string }[] = delivery.kind === 'LB_SEAT_ASKED' ? await this.db.query(`SELECT "memberId" FROM load_board_seat_requests WHERE id = $1`, [delivery.referenceId]) : [];
     const path = delivery.kind === 'TRUCK_GROUP_CHANGE' ? `/safety/drivers/${delivery.referenceId}` : delivery.kind === 'REVIEW_WAITING' ? `/onboarding/applications/${delivery.referenceId}` : delivery.kind.startsWith('IT_REMOVAL') ? `/it/tasks/removals/${delivery.referenceId}` : delivery.kind.startsWith('IT_LEAVE') ? `/it/tasks/leave/${delivery.referenceId}` : delivery.kind === 'LB_SEAT_WAITING' ? `/it/tasks/seats/${delivery.referenceId}`
       : delivery.kind === 'LB_SEAT_ASKED' ? (asked ? `/dispatch/dispatchers/${asked.memberId}` : '/dispatch/dispatchers') : delivery.kind === 'CLAIM_REPORT' ? '/insurance/claims/reports' : delivery.kind === 'INSURANCE_EXPIRING' ? (reminded?.kind === 'POLICY' ? '/insurance/policies' : '/insurance/company-documents') : `/it/tasks/${delivery.referenceId}`;
-    return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}${path}`));
+    if (overdue) return telegram(link.chatId, overdueMessage(delivery.kind as 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM', overdue, `${this.origin()}/it/tasks?view=removal`));
+    if (delivery.kind === 'IT_ACCOUNT_WAITING') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks/accounts/${delivery.referenceId}`));
+    if (delivery.kind === 'IT_SIGN_IN_WAITING') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks?view=signin`));
+    return telegram(link.chatId, staffAlertMessage(delivery.kind as Exclude<StaffAlertKind, 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM'>, `${this.origin()}${path}`));
   }
 }
-/** Which alerts a role receives, for the Account security description. */
-function alertsFor(role: Role, claimsRecipient: boolean): string[] {
-  return [...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['REVIEW_WAITING'] : []), ...(role === Role.IT_SPECIALIST ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'LB_SEAT_WAITING'] : []), ...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['LB_SEAT_ASKED'] : []),
+/** IT's people alerts: every active IT specialist, else every active administrator (IT_ALERT_RECIPIENTS_SQL). */
+const IT_KINDS = new Set<string>(['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_DUE', 'IT_REMOVAL_NOW', 'IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE', 'LB_SEAT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_ACCOUNT_WAITING', 'IT_REMOVAL_OVERDUE']);
+/** Which alerts a role receives, for the Account security description. itRecipient: IT people now (an administrator only while there is no IT specialist). */
+export function alertsFor(role: Role, claimsRecipient: boolean, itRecipient = role === Role.IT_SPECIALIST): string[] {
+  return [...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['REVIEW_WAITING'] : []),
+    ...(itRecipient ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE'] : []),
+    ...(role === Role.GENERAL_MANAGER ? ['IT_OVERDUE_TO_GM'] : []), ...(role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER ? ['LB_SEAT_ASKED'] : []),
     // Claims alerts: the claims manager's, and the GM's while there is no claims manager (CLAIMS_ALERT_RECIPIENTS_SQL, read by the caller).
     ...(claimsRecipient ? ['CLAIM_REPORT', 'INSURANCE_EXPIRING'] : []),
     // Safety reminders (safety/reminders.ts): the Safety contact's morning message, and the Safety Director's and GM's (for drivers and units with no contact) plus the Monday summary.
