@@ -18,6 +18,9 @@ export function Dialog({ open, onClose, title, description, size = 'md', tone, b
   const keep = useRef<HTMLButtonElement>(null);
   const [dirty, setDirty] = useState(false);
   const [discard, setDiscard] = useState(false);
+  // Back or a link that leaves while it saves: asked once the save is over, if the dialog is still open with changes.
+  const [leftWhileBusy, setLeftWhileBusy] = useState(false);
+  const asking = discard || (leftWhileBusy && !busy && dirty);
   const id = useId();
   useEffect(() => {
     if (!open) return;
@@ -30,26 +33,20 @@ export function Dialog({ open, onClose, title, description, size = 'md', tone, b
     (first ?? heading.current)?.focus();
     return () => { dialog?.close(); document.body.style.overflow = overflow; trigger?.focus(); };
   }, [open]);
-  useEffect(() => { if (discard) keep.current?.focus(); }, [discard]);
+  useEffect(() => { if (asking) keep.current?.focus(); }, [asking]);
   useEffect(() => {
     if (!open || !dirty || !protectChanges) return;
     const warn = (event: BeforeUnloadEvent) => { if (!leftRecently()) event.preventDefault(); };
     window.addEventListener('beforeunload', warn);
     // Back, Forward and links that leave the page show the same question in the dialog, before any page's question
-    // (modal); Discard changes closes it and the page stays. While it saves, they simply wait, as Cancel does.
-    const stopBack = guardLeaving(() => { if (!busy) setDiscard(true); return false; }, true);
+    // (modal); Discard changes closes it and the page stays. While it saves they wait, saying so, and ask once it's done.
+    const stopBack = guardLeaving(() => { if (busy) setLeftWhileBusy(true); else setDiscard(true); return false; }, true);
     return () => { window.removeEventListener('beforeunload', warn); stopBack(); };
   }, [open, dirty, protectChanges, busy]);
   function close() {
     if (busy) return;
     if (dirty && protectChanges) { setDiscard(true); return; }
     onClose();
-  }
-  // A link inside the form leaves the page and takes the dialog with it, so it asks like every other way out. New tabs lose nothing.
-  function guardLinks(event: React.MouseEvent) {
-    if (!dirty || !protectChanges || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-    if (!(event.target as Element).closest('a[href]:not([target]):not([download])')) return;
-    event.preventDefault(); event.stopPropagation(); setDiscard(true);
   }
   if (!open) return null;
   const Icon = tone === 'danger' ? CircleAlert : TriangleAlert;
@@ -63,11 +60,13 @@ export function Dialog({ open, onClose, title, description, size = 'md', tone, b
       <Button type="button" variant="ghost" size="icon" className="shrink-0" disabled={busy} aria-label={`Close ${title.toLowerCase()}`} onClick={close}><X aria-hidden="true" className="size-5" /></Button>
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6" aria-busy={busy}>
-      {discard && <div role="alert" className="mb-5 space-y-3 rounded-md border border-warning-border bg-warning-background p-4 text-sm"><p className="font-semibold">Discard unsaved changes?</p><p>Your changes have not been saved.</p><div className="flex flex-wrap gap-3"><Button ref={keep} type="button" variant="outline" onClick={() => { setDiscard(false); heading.current?.focus(); }}>Keep editing</Button><Button type="button" variant="destructive" onClick={onClose}>Discard changes</Button></div></div>}
-      <fieldset disabled={busy || discard} className="min-w-0" onChangeCapture={() => setDirty(true)} onClickCapture={guardLinks}>
+      {leftWhileBusy && busy && <p role="status" className="mb-5 text-sm text-muted-foreground">Saving. You can leave once it’s done.</p>}
+      {asking && <div role="alert" className="mb-5 space-y-3 rounded-md border border-warning-border bg-warning-background p-4 text-sm"><p className="font-semibold">Discard unsaved changes?</p><p>Your changes have not been saved.</p><div className="flex flex-wrap gap-3"><Button ref={keep} type="button" variant="outline" onClick={() => { setDiscard(false); setLeftWhileBusy(false); heading.current?.focus(); }}>Keep editing</Button><Button type="button" variant="destructive" onClick={onClose}>Discard changes</Button></div></div>}
+      {/* Links that leave the page ask through back-guard.ts, like every other way out; new tabs, phone and email links lose nothing. */}
+      <fieldset disabled={busy || asking} className="min-w-0" onChangeCapture={() => setDirty(true)}>
         {children}
       </fieldset>
     </div>
-    <div className="flex shrink-0 flex-col-reverse gap-3 border-t bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"><Button type="button" variant="outline" disabled={busy} onClick={close}>{closeLabel}</Button><fieldset disabled={busy || discard} className="min-w-0 [&_button]:w-full sm:[&_button]:w-auto">{actions}</fieldset></div>
+    <div className="flex shrink-0 flex-col-reverse gap-3 border-t bg-card px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"><Button type="button" variant="outline" disabled={busy} onClick={close}>{closeLabel}</Button><fieldset disabled={busy || asking} className="min-w-0 [&_button]:w-full sm:[&_button]:w-auto">{actions}</fieldset></div>
   </dialog>;
 }

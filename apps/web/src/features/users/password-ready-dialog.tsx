@@ -1,10 +1,10 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog } from '@/components/ui/dialog';
-import { useLeaveGuard } from '@/components/shell-context';
+import { useUnsavedChanges } from '@/components/shell-context';
 
 // A team lead's sign-in names it so, and labels the email as the company email they sign in with.
 export interface ReadyPassword { kind: 'created' | 'reset'; name: string; firstName: string; email: string; password: string; title?: string; emailLabel?: string }
@@ -19,14 +19,7 @@ function CopyRow({ label, value, onCopied }: { label: string; value: string; onC
  */
 export function PasswordReadyDialog({ ready, onClose }: { ready: ReadyPassword; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (copied) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [copied]);
-  const leaveGuard = useCallback(() => window.confirm(WARNING), []);
-  useLeaveGuard(copied ? null : leaveGuard);
+  useUnsavedChanges(!copied, WARNING);
   const close = () => { if (copied || window.confirm(WARNING)) onClose(); };
   const label = ready.kind === 'created' ? 'First password' : 'New password';
   const signIn = `${window.location.origin}/login`;

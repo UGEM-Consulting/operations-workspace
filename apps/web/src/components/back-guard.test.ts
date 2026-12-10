@@ -23,9 +23,10 @@ function setup(outcome: Outcome = 'ok') {
     return prevented;
   }
   const flush = () => { while (queued.length) queued.shift()!(); };
-  function click(href: string | null, extra: { button?: number; ctrlKey?: boolean } = {}) {
+  function click(href: string | null, extra: { button?: number; ctrlKey?: boolean; attributes?: Record<string, string> } = {}) {
     let prevented = false;
-    const link = href === null ? null : { getAttribute: () => href };
+    const attributes: Record<string, string> = { ...(href === null ? {} : { href }), ...extra.attributes };
+    const link = href === null ? null : { getAttribute: (name: string) => attributes[name] ?? null };
     guard.onClick({ button: extra.button ?? 0, metaKey: false, ctrlKey: extra.ctrlKey ?? false, shiftKey: false, altKey: false, defaultPrevented: false,
       target: { closest: () => link }, preventDefault: () => { prevented = true; }, stopImmediatePropagation: () => {} });
     return prevented;
@@ -184,5 +185,21 @@ describe('leave guard order, links and the same page', () => {
     assert.equal(samePage('/settings/claude?period=last3', here), true);
     assert.equal(samePage('/settings', here), false);
     assert.equal(samePage('https://example.test/settings/claude', here), false);
+  });
+});
+
+describe('which links leave the page', () => {
+  it('leaves phone, email, other apps, other sites, new tabs, downloads and links that ask themselves alone; asks for _self', () => {
+    const { guard, click } = setup();
+    let asked = 0;
+    guard.add(() => { asked++; return false; });
+    for (const href of ['tel:+12025550101', 'mailto:dispatch@example.test', 'https://t.me/example', 'https://example.test/elsewhere']) assert.equal(click(href), false, href);
+    assert.equal(click('/insurance/claims', { attributes: { target: '_blank' } }), false);
+    assert.equal(click('/insurance/claims', { attributes: { download: '' } }), false);
+    assert.equal(click('/apply/resume', { attributes: { 'data-own-leave-check': '' } }), false);
+    assert.equal(asked, 0);
+    assert.equal(click('/insurance/claims', { attributes: { target: '_self' } }), true);
+    assert.equal(click('http://localhost/insurance/claims'), true);
+    assert.equal(asked, 2);
   });
 });

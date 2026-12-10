@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { Calendar, Link2, Pencil, RefreshCw, TriangleAlert } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Person } from '@/components/ui/avatar';
@@ -20,7 +20,7 @@ import { useToast } from '@/components/ui/toast';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { EmailAfterFields } from '@/features/it/email-choice';
 import type { EmailChoice } from '@/features/it/email-words';
-import { useLeaveGuard } from '@/components/shell-context';
+import { useUnsavedChanges } from '@/components/shell-context';
 import { middayIso } from '@/lib/navigation';
 import { PaperScanActions } from './paper-scan';
 import { SignIn } from './sign-in';
@@ -38,13 +38,7 @@ function DocBadge({ doc }: { doc: PaperworkRow['nda'] }) {
 /** Links are shown once, for the manager to send: copying them is the only way to get them. */
 function LinksDialog({ results, onClose }: { results: LinkResult[]; onClose: () => void }) {
   const made = results.filter(item => item.url), refused = results.filter(item => item.problem);
-  useLeaveGuard(made.length ? () => window.confirm('Leave without sending these links? They can’t be shown again.') : null);
-  useEffect(() => {
-    if (!made.length) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [made.length]);
+  useUnsavedChanges(made.length > 0, 'Leave without sending these links? They can’t be shown again.');
   return <Dialog open onClose={onClose} size="lg" protectChanges={false} closeLabel={made.length ? 'I’ve sent them' : 'Close'} title={made.length ? 'Send these links now' : 'No links created'}
     description={made.length ? 'Each link is shown once and lasts 14 days. Send each one only to that person: it works only with the personal email on their record.' : undefined}>
     <div className="space-y-4">

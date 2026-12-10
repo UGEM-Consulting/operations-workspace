@@ -25,6 +25,7 @@ export interface NavigationLike {
   addEventListener(type: 'navigate', listener: (event: TraverseEvent) => void): void;
   traverseTo(key: string): TraverseResult | undefined;
 }
+interface LinkElement { getAttribute(name: string): string | null }
 interface LinkClick { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; defaultPrevented: boolean; target: unknown; preventDefault(): void; stopImmediatePropagation(): void }
 interface Place { href: string; origin: string; pathname: string }
 
@@ -33,6 +34,20 @@ const LET_THROUGH_MS = 1000;
 /** After a yes, closing the tab or a full page load this soon doesn't ask a second time. */
 const AGREED_MS = 2000;
 
+/**
+ * The link leaves this page in this tab: an ordinary web link on this site, opened here. Phone, email and other apps'
+ * links (tel:, mailto:, t.me), links to other sites (the browser's own Leave site? asks), new tabs, downloads and links
+ * marked data-own-leave-check (one that asks with its own dialog, or acts in place) are left alone.
+ */
+export function leavesPage(link: LinkElement, here: Place) {
+  const href = link.getAttribute('href'), target = link.getAttribute('target');
+  if (href === null || link.getAttribute('download') !== null || link.getAttribute('data-own-leave-check') !== null) return false;
+  if (target !== null && target !== '' && target.toLowerCase() !== '_self') return false;
+  try {
+    const to = new URL(href, here.href);
+    return (to.protocol === 'http:' || to.protocol === 'https:') && to.origin === here.origin && !samePage(to.href, here);
+  } catch { return false; }
+}
 /** A move within the same page (only the part after ? or # differs) loses nothing, so it never asks. */
 export function samePage(href: string, here: Place) {
   try { const to = new URL(href, here.href); return to.origin === here.origin && to.pathname === here.pathname; } catch { return false; }
@@ -75,10 +90,10 @@ export function createLeaveGuard(navigation: NavigationLike | null, options: { l
   /** A click on a link that would leave this page: asked before the link's own handler runs (document, capture). */
   function onClick(event: LinkClick) {
     if (!entries.length || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const target = event.target as { closest?: (selector: string) => { getAttribute(name: string): string | null } | null } | null;
-    const link = target?.closest?.('a[href]:not([target]):not([download])');
-    const href = link?.getAttribute('href');
-    if (!href) return;
+    const target = event.target as { closest?: (selector: string) => LinkElement | null } | null;
+    const link = target?.closest?.('a[href]');
+    if (!link || !leavesPage(link, here())) return;
+    const href = link.getAttribute('href')!;
     asked.add(event);
     if (!mayLeave(href)) { event.preventDefault(); event.stopImmediatePropagation(); }
   }
