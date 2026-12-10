@@ -51,7 +51,7 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && ['auth/mfa/verify', 'auth/mfa/challenge', 'auth/mfa/enrolment', 'auth/mfa/enrolment/confirm', 'auth/mfa/email-code', 'auth/mfa/recovery-codes', 'auth/mfa/disable', 'auth/mfa/replacement', 'auth/mfa/replacement/confirm', 'auth/mfa/devices/forget-all'].includes(path)) ||
     // Devices that skip the sign-in code (section 38).
     (method === 'POST' && match(`auth/mfa/devices/${ID}/forget`, path)) ||
-    (method === 'GET' && ['auth/mfa', 'auth/mfa/methods', 'auth/mfa/devices', 'settings/security'].includes(path)) || (method === 'PATCH' && path === 'settings/security') ||
+    (method === 'GET' && ['auth/mfa', 'auth/mfa/methods', 'auth/mfa/devices', 'settings/security'].includes(path)) || (method === 'PATCH' && ['settings/security', 'settings/it-targets'].includes(path)) ||
     (method === 'POST' && match(`users/${ID}/mfa/reset`, path)) ||
     // Section 67: the Security page's Unlock and Forget devices.
     (method === 'POST' && (match(`users/${ID}/mfa/unlock`, path) || match(`users/${ID}/devices/forget-all`, path))) ||

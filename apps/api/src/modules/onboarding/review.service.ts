@@ -1,4 +1,5 @@
 import { createItRequest } from '../it/create-request';
+import { addDays, usDay } from '../safety/screening-rules';
 import { createMemberForApproval, createSupportForApproval, onLeaveSql, supportedDispatcher, supportedTeam } from '../dispatch/create-member';
 import { createSupportItRequest } from '../it/support-setup';
 import { SUPPORT_IT_ITEM_KEYS } from '../it/it.entity';
@@ -141,7 +142,7 @@ export class ReviewService {
      signerName:`${user.firstName} ${user.lastName}`.trim(),signerRole:user.role,
      lastTitle:(await this.db.query(`SELECT "signerTitle" FROM document_signatures WHERE "signerUserId" = $1 AND "signerTitle" IS NOT NULL ORDER BY "signedAt" DESC LIMIT 1`,[user.id]))[0]?.signerTitle??null,
      statement:companyStatement({kind:'NDA',title:pendingCountersign.title,version:pendingCountersign.version},pendingCountersign.typedName)}:null},
-   canReview, canReject, readyForIt:application.status === 'APPROVED'&&!support&&!catchUp, employmentOptions, supports, catchUp, alreadyHere:alreadyHereNow,
+   canReview, canReject, readyForIt:application.status === 'APPROVED'&&!support&&!catchUp, employmentOptions, firstDayOffered:!!employmentOptions, supports, catchUp, alreadyHere:alreadyHereNow,
    responsibleManager:responsible?{id:responsible.id,firstName:responsible.firstName,lastName:responsible.lastName}:null, managerChanges, managerOptions };
  }
  /**
@@ -222,6 +223,9 @@ export class ReviewService {
    if (input.supportsMemberId && input.supportsTeamId) throw new BadRequestException('Choose a dispatcher or a team, not both.');
    if (input.supportType && (!support || input.decisionType !== 'APPROVE')) throw new BadRequestException('Support or updater is confirmed when approving a support.');
    if (catchUpMemberId && input.itSetup?.length) throw new BadRequestException('Accepting paperwork doesn’t ask IT for anything. Use Ask IT to set up on their page.');
+   // Section 67 part 2: a new dispatcher's first day, when known at approval, makes their IT setup due the day before.
+   if (input.firstDay && (support || catchUpMemberId || input.decisionType !== 'APPROVE')) throw new BadRequestException('A first day is recorded only when approving a new dispatcher.');
+   if (input.firstDay && (input.firstDay < usDay('latest') || input.firstDay > addDays(usDay('latest'), 120))) throw new BadRequestException('Pick a first day from today to 120 days ahead.');
    if (input.itSetup?.length && (!support || input.decisionType !== 'APPROVE')) throw new BadRequestException('IT is asked to set things up when approving a support or updater; a new dispatcher always gets IT setup.');
    if ((input.supportsMemberId || input.supportsTeamId) && input.decisionType !== 'APPROVE') throw new BadRequestException('The dispatcher or team is confirmed during approval.');
    if (!support && !catchUpMemberId && input.decisionType === 'APPROVE' && (!input.employmentConfirmed || !input.employment)) throw new BadRequestException('Confirm MC, team lead and job title before approval.');
@@ -271,7 +275,9 @@ export class ReviewService {
    }
    // A new IT checklist alerts the IT specialists; sent after the approval commits.
    if(nextStatus==='APPROVED'&&catchUpMemberId)await acceptPaperwork(em,catchUpMemberId,application.id,submitted?.fields??{},user.id,review.createdAt);
-   if(nextStatus==='APPROVED'&&!support&&!catchUpMemberId)alerts=await this.notifications.queueItSetupWaiting(em,await createItRequest(em,application,review,submitted?.fields??{},invitation,user.id));
+   if(nextStatus==='APPROVED'&&!support&&!catchUpMemberId){const itRequest=await createItRequest(em,application,review,submitted?.fields??{},invitation,user.id);
+    if(input.firstDay)await em.query('UPDATE it_onboarding_requests SET "firstDay" = $2 WHERE id = $1',[itRequest.id,input.firstDay]);
+    alerts=await this.notifications.queueItSetupWaiting(em,itRequest);}
    // The approved dispatcher becomes a dispatch member record (no login), placed by the confirmed assignments.
    if(nextStatus==='APPROVED'&&!support&&!catchUpMemberId&&input.employment){const approved=await createMemberForApproval(em,application,submitted?.fields??{},input.employment,review.createdAt);await linkReturning(em,approved,returningMemberId);
     // The onboarding and offboarding group hears of it (section 48).

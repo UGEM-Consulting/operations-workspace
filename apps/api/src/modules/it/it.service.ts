@@ -1,4 +1,5 @@
-import { BUSINESS_DAYS, businessDaySql, holidaysAround } from './due';
+import { businessDaySql, holidaysAround } from './due';
+import { targetSql } from './targets';
 import { sharedSignIns } from '../dispatch/account-details';
 import { ItAccountRequest } from '../company-accounts/account-requests.entity';
 import { photoPresence } from '../documents/member-photos';
@@ -69,8 +70,9 @@ const unionRows=(signIns:boolean,leave:boolean,accounts=false,seats=false)=>[SET
 // Every unfinished task's due day (it/due.ts, decided Dec 9, 2026): removals and leave by their day, the rest in business days from when IT was asked.
 const dueSql=(holidays:string)=>`CASE WHEN "completedAt" IS NOT NULL THEN NULL WHEN kind IN ('REMOVAL','SUSPEND','RESTORE') THEN "dueOn"::date
   WHEN kind = 'SETUP' AND purpose IN ('REHIRE','RESTORE') THEN GREATEST((SELECT x."firstDay" FROM member_returns x WHERE x."setupRequestId" = u.id LIMIT 1) - 1, ${businessDaySql('"createdAt"','1',holidays)})
-  WHEN kind = 'SETUP' THEN ${businessDaySql('"createdAt"',String(BUSINESS_DAYS.SETUP),holidays)} WHEN kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') THEN ${businessDaySql('"createdAt"',String(BUSINESS_DAYS.CLOSE_ACCOUNT),holidays)}
-  WHEN kind = 'SIGN_IN' THEN ${businessDaySql('"createdAt"',String(BUSINESS_DAYS.SIGN_IN),holidays)} WHEN kind = 'SEAT' THEN ${businessDaySql('"createdAt"',String(BUSINESS_DAYS.SEAT),holidays)} END`;
+  WHEN kind = 'SETUP' AND (SELECT f."firstDay" FROM it_onboarding_requests f WHERE f.id = u.id) IS NOT NULL THEN GREATEST((SELECT f."firstDay" FROM it_onboarding_requests f WHERE f.id = u.id) - 1, ${businessDaySql('"createdAt"','1',holidays)})
+  WHEN kind = 'SETUP' THEN ${businessDaySql('"createdAt"',targetSql('setupDays'),holidays)} WHEN kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') THEN ${businessDaySql('"createdAt"',targetSql('accountDays'),holidays)}
+  WHEN kind = 'SIGN_IN' THEN ${businessDaySql('"createdAt"',targetSql('signInDays'),holidays)} WHEN kind = 'SEAT' THEN ${businessDaySql('"createdAt"',targetSql('seatDays'),holidays)} END`;
 /** The task rows with their due day (dueDay), for a WITH: holidays is the parameter holding holidaysAround(today). */
 const taskRows=(signIns:boolean,leave:boolean,accounts:boolean,seats:boolean,holidays:string)=>`SELECT u.*, (${dueSql(holidays)})::text AS "dueDay" FROM (${unionRows(signIns,leave,accounts,seats)}) u`;
 // Not due yet: the Eastern date (the given parameter) hasn't reached the last day and nobody asked to remove access now.
