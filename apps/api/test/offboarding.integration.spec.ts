@@ -88,6 +88,8 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['other', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: key, email: `offboarding.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
+      // The IT specialist is on Telegram, as normally; otherwise administrators would get IT's alerts too (the user's decision 2026-12-10).
+      if (key === 'it') await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", "linkedAt") VALUES ($1, '7001', now())`, [users[key].id]);
       agents[key] = request.agent(app.getHttpServer());
       // Administrators always use two-step verification: enrolled first, then the code after the password.
       const secret = key === 'admin' ? await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users[key].id) : null;
@@ -336,6 +338,13 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect((await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body.items.find((row: { id: string }) => row.id === one.setupId)).toMatchObject({ dueDay: addDays(firstDay, -1) });
     const cover = (await agents.admin.get('/api/settings/it-cover').set(headers).expect(200)).body;
     expect(cover.itPeople.map((person: { id: string }) => person.id)).toEqual([users.it.id]);
+    expect(cover).toMatchObject({ itSpecialists: 1, itConnected: 1 });
+    // Once no IT specialist is on Telegram, administrators get IT's alerts beside them (the user's decision 2026-12-10).
+    await db.query(`DELETE FROM staff_telegram_links WHERE "userId" = $1`, [users.it.id]);
+    const unreachable = (await agents.admin.get('/api/settings/it-cover').set(headers).expect(200)).body;
+    expect(unreachable.itPeople.map((person: { id: string }) => person.id).sort()).toEqual([users.admin.id, users.it.id].sort());
+    expect(unreachable).toMatchObject({ itConnected: 0 });
+    await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", "linkedAt") VALUES ($1, '7001', now())`, [users.it.id]);
     await agents.it.get('/api/settings/it-cover').set(headers).expect(403);
     // With the settings row missing, the defaults show (version 0) and saving makes the row.
     await db.query('DELETE FROM it_targets');

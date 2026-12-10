@@ -229,9 +229,9 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     return telegram(link.chatId, staffAlertMessage(delivery.kind as Exclude<StaffAlertKind, 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM'>, `${this.origin()}${path}`));
   }
 }
-/** IT's people alerts: every active IT specialist, else every active administrator (IT_ALERT_RECIPIENTS_SQL). */
+/** IT's people alerts: every active IT specialist, and every active administrator while none is on Telegram (IT_ALERT_RECIPIENTS_SQL). */
 const IT_KINDS = new Set<string>(['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_DUE', 'IT_REMOVAL_NOW', 'IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE', 'LB_SEAT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_ACCOUNT_WAITING', 'IT_REMOVAL_OVERDUE']);
-/** Which alerts a role receives, for the Account security description. itRecipient: IT people now (an administrator only while there is no IT specialist). */
+/** Which alerts a role receives, for the Account security description. itRecipient: IT people now (an administrator only while no IT specialist is on Telegram). */
 export function alertsFor(role: Role, claimsRecipient: boolean, itRecipient = role === Role.IT_SPECIALIST, emergency = false): string[] {
   // The emergency administrator is never responsible for anything (section 67), so it gets neither review nor seat-ask alerts.
   const responsible = !emergency && (role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER);

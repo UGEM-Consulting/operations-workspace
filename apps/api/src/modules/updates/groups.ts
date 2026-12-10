@@ -25,7 +25,7 @@ export type OnboardingKind = typeof ONBOARDING_KINDS[number];
 
 interface Route { alert: string; label: string; kinds: GroupAlertKind[]; group: Exclude<GroupPurpose, 'TEAM'>; people: string | null; default: SendTo; choices: readonly SendTo[] }
 /** Who IT's people alerts go to (IT_ALERT_RECIPIENTS_SQL in users/user.entity.ts). */
-export const IT_PEOPLE = 'Every IT specialist, else every administrator';
+export const IT_PEOPLE = 'Every IT specialist, and every administrator while none is on Telegram';
 /**
  * Where each alert goes. Daily Safety reminders name drivers, so they stay with people; team lead sign-ins go to IT's group,
  * and to IT people only while that group isn't linked or was lost.
@@ -81,7 +81,7 @@ export async function queueGroupOnly(em: Pick<EntityManager, 'query'>, kind: Gro
 }
 
 /**
- * IT people (IT_ALERT_RECIPIENTS_SQL): every active IT specialist, else every active administrator, with whether each connected
+ * IT people (IT_ALERT_RECIPIENTS_SQL): every active IT specialist, and every active administrator while none is on Telegram, with whether each connected
  * Telegram. Read inside the causing transaction.
  */
 export async function itPeople(em: Pick<EntityManager, 'query'>): Promise<{ id: string; linked: boolean }[]> {

@@ -442,6 +442,6 @@ export type AccountsRegister = z.infer<typeof accountsRegisterSchema>;
 export const itTargetsSchema = z.looseObject({ setupDays: z.number(), accountDays: z.number(), signInDays: z.number(), seatDays: z.number(), version: z.number(), updatedAt: nullableText, updatedBy: nullableText });
 export type ItTargets = z.infer<typeof itTargetsSchema>;
 const coverPerson = z.looseObject({ id: text, name: text, role: text, telegram: z.boolean() });
-export const itCoverSchema = z.looseObject({ itPeople: z.array(coverPerson), itSpecialists: z.number(), gms: z.array(coverPerson),
+export const itCoverSchema = z.looseObject({ itPeople: z.array(coverPerson), itSpecialists: z.number(), itConnected: z.number().optional(), gms: z.array(coverPerson),
   emergency: z.array(z.looseObject({ id: text, name: text, status: text, lastLoginAt: nullableText })) });
 export type ItCover = z.infer<typeof itCoverSchema>;
