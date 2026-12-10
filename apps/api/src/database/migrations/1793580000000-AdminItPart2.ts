@@ -21,7 +21,7 @@ export class AdminItPart21793580000000 implements MigrationInterface {
   await q.query(`CREATE TABLE it_targets (id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
    "setupDays" integer NOT NULL CHECK ("setupDays" BETWEEN 1 AND 15), "accountDays" integer NOT NULL CHECK ("accountDays" BETWEEN 1 AND 15),
    "signInDays" integer NOT NULL CHECK ("signInDays" BETWEEN 1 AND 15), "seatDays" integer NOT NULL CHECK ("seatDays" BETWEEN 1 AND 15),
-   version integer NOT NULL DEFAULT 1, "updatedBy" uuid REFERENCES users(id), "updatedAt" timestamptz)`);
+   version integer NOT NULL DEFAULT 1, "updatedBy" uuid, "updatedAt" timestamptz)`); // no key to users, so clearing staff never clears the targets
   await q.query(`INSERT INTO it_targets ("setupDays", "accountDays", "signInDays", "seatDays") VALUES ($1, $2, $3, $4)`,
    [DEFAULTS.setupDays, DEFAULTS.accountDays, DEFAULTS.signInDays, DEFAULTS.seatDays]);
   await q.query(`ALTER TABLE it_onboarding_requests ADD COLUMN "firstDay" date`);

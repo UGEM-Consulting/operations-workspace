@@ -105,7 +105,11 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
       await dispatcher('Riley', { phone: '(202) 555-0101' });
       const sam = await submitted('Sam', 'sam@example.test', '+1 202 555 0101');
       expect((await approve(sam.applicationId).expect(400)).body.message).toContain('Their phone matches Riley Fictional');
-      await approve(sam.applicationId, { differentPerson: true }).expect(201);
+      // Section 67 part 2: a first day too far ahead is refused; one within 120 days is kept on IT's setup.
+      await approve(sam.applicationId, { differentPerson: true, firstDay: addDays(usDay('latest'), 121) }).expect(400);
+      await approve(sam.applicationId, { differentPerson: true, firstDay: addDays(usDay('latest'), 14) }).expect(201);
+      expect((await db.query(`SELECT "firstDay"::text AS day FROM it_onboarding_requests WHERE "applicationId" = $1`, [sam.applicationId]))[0].day).toBe(addDays(usDay('latest'), 14));
+      await db.query(`UPDATE it_onboarding_requests SET "firstDay" = NULL`);
       const jesse = await dispatcher('Jesse', { status: 'LEFT', phone: '+1 404 555 0100' });
       const back = await submitted('Jesse', 'jesse@example.test', '+1 404 555 0100');
       const detail = (await agents.manager.get(`/api/onboarding/applications/${back.applicationId}`).set(headers).expect(200)).body;

@@ -111,7 +111,7 @@ export class AccountsRegisterService {
   }
   /** One number per load board account, typed by IT from the invoice; never prices. */
   async paidSeats(dto: PaidSeatsDto) {
-    const [account] = await this.db.query(`UPDATE load_board_accounts SET "paidSeats" = $2, version = version + 1 WHERE id = $1 AND NOT placeholder RETURNING id, "paidSeats", version`, [dto.accountId, dto.paidSeats]);
+    const [[account]] = await this.db.query(`UPDATE load_board_accounts SET "paidSeats" = $2, version = version + 1 WHERE id = $1 AND NOT placeholder RETURNING id, "paidSeats", version`, [dto.accountId, dto.paidSeats]);
     if (!account) throw new NotFoundException();
     return account;
   }

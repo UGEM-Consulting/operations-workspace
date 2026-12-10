@@ -2,6 +2,7 @@ import { Body, ConflictException, Controller, Get, Injectable, Patch, Req } from
 import { IsInt, Max, Min } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { Roles } from '../auth/policy';
+import { BUSINESS_DAYS } from './due';
 import type { AuthRequest } from '../auth/session';
 import { GM_ESCALATION_SQL, IT_ALERT_RECIPIENTS_SQL, Role } from '../users/user.entity';
 
@@ -14,7 +15,8 @@ export class ItTargetsDto {
   @IsInt() @Min(1) @Max(15) seatDays!: number;
 }
 /** The SQL for one target, read where due days are worked out, so a change applies to every list at once. */
-export const targetSql = (column: 'setupDays' | 'accountDays' | 'signInDays' | 'seatDays') => `(SELECT t."${column}" FROM it_targets t WHERE t.id = 1)`;
+const DEFAULTS = { setupDays: BUSINESS_DAYS.SETUP, accountDays: BUSINESS_DAYS.CLOSE_ACCOUNT, signInDays: BUSINESS_DAYS.SIGN_IN, seatDays: BUSINESS_DAYS.SEAT };
+export const targetSql = (column: keyof typeof DEFAULTS) => `coalesce((SELECT t."${column}" FROM it_targets t WHERE t.id = 1), ${DEFAULTS[column]})`;
 
 @Injectable()
 export class ItTargetsService {
@@ -22,12 +24,13 @@ export class ItTargetsService {
   async targets() {
     const [row] = await this.db.query(`SELECT t."setupDays", t."accountDays", t."signInDays", t."seatDays", t.version, t."updatedAt", u."firstName" || ' ' || u."lastName" AS "updatedBy"
       FROM it_targets t LEFT JOIN users u ON u.id = t."updatedBy" WHERE t.id = 1`);
-    return row;
+    return row ?? { ...DEFAULTS, version: 0, updatedAt: null, updatedBy: null };
   }
   async update(user: { id: string }, dto: ItTargetsDto) {
-    const [row] = await this.db.query(`UPDATE it_targets SET "setupDays" = $2, "accountDays" = $3, "signInDays" = $4, "seatDays" = $5, version = version + 1, "updatedBy" = $6, "updatedAt" = now()
+    await this.db.query(`INSERT INTO it_targets ("setupDays", "accountDays", "signInDays", "seatDays", version) VALUES ($1, $2, $3, $4, 0) ON CONFLICT (id) DO NOTHING`, [DEFAULTS.setupDays, DEFAULTS.accountDays, DEFAULTS.signInDays, DEFAULTS.seatDays]);
+    const [rows] = await this.db.query(`UPDATE it_targets SET "setupDays" = $2, "accountDays" = $3, "signInDays" = $4, "seatDays" = $5, version = version + 1, "updatedBy" = $6, "updatedAt" = now()
       WHERE id = 1 AND version = $1 RETURNING version`, [dto.version, dto.setupDays, dto.accountDays, dto.signInDays, dto.seatDays, user.id]);
-    if (!row) throw new ConflictException('Someone changed the IT targets meanwhile. Reload and try again.');
+    if (!rows.length) throw new ConflictException('Someone changed the IT targets meanwhile. Reload and try again.');
     return this.targets();
   }
   /**

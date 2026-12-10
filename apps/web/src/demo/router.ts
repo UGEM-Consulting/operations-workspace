@@ -7,7 +7,7 @@ import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadT
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
 import { accountRequest, itDetail, itQueue, itTasks, needsYou, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
-import { loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, telegramGroups, users } from './admin.ts';
+import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
 import { charges, claim, claimGroups, claims, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
@@ -114,6 +114,10 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['claude-settings/results', ['SYSTEM_ADMIN'], ({ query }) => claudeResults(query.get('period'))],
   ['settings/security', ['SYSTEM_ADMIN'], () => securitySettings()],
   ['security', ['SYSTEM_ADMIN'], () => staffSecurity()],
+  ['system-health', ['SYSTEM_ADMIN'], () => systemHealth()],
+  ['accounts-register', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], () => accountsRegister()],
+  ['settings/it-targets', ['SYSTEM_ADMIN', 'IT_SPECIALIST', 'GENERAL_MANAGER'], () => itTargets()],
+  ['settings/it-cover', ['SYSTEM_ADMIN'], () => itCover()],
   ['retention', ['SYSTEM_ADMIN'], () => retention()],
   ['retention/due', ['SYSTEM_ADMIN'], () => retentionDue()],
   ['retention/runs', ['SYSTEM_ADMIN'], () => retentionRuns()],

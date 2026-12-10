@@ -5,7 +5,7 @@ import type { AccountList, AccountPage } from '@/features/load-boards/accounts';
 import type { SeatPerson } from '@/features/load-boards/seats';
 import type { TelegramData } from '@/features/telegram/groups';
 import type { DueList, RetentionOverview, RetentionRun } from '@/features/retention/retention';
-import type { StaffSecurity } from '@/lib/api-schemas';
+import type { AccountsRegister, ItCover, ItTargets, StaffSecurity, SystemHealth } from '@/lib/api-schemas';
 import { LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { MCS, PEOPLE, STAFF, TEAMS, at, day, fullName, midday, placeOf, staffName, uid } from './world.ts';
 
@@ -84,4 +84,42 @@ export function staffSecurity(): StaffSecurity {
     { id: uid(30, 1), type: 'MFA_LOCKED_OUT', createdAt: at(0, -1), account: named(2), actor: null },
     { id: uid(30, 2), type: 'TRUSTED_DEVICE_USED', createdAt: at(-1), account: named(3), actor: named(3) },
     { id: uid(30, 3), type: 'USER_PASSWORD_SET', createdAt: at(-2), account: named(4), actor: named(0) }] };
+}
+
+// Section 67 part 2: System health, the Accounts register and the IT settings, from the fictional world.
+export function systemHealth(): SystemHealth {
+  const jobs = ['TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING', 'SAFETY_REMINDERS', 'INSURANCE_REMINDERS', 'RETENTION', 'SIGNED_COPIES', 'SCAN_SWEEPER', 'CLAIM_VIDEOS'];
+  return {
+    messages: [
+      { outbox: 'STAFF', id: uid(31, 1), kind: 'IT_SETUP_WAITING', to: 'IT_SPECIALIST', channel: 'TELEGRAM', status: 'FAILED', failureCode: 'FORBIDDEN', attempts: 1, createdAt: at(-1, -3), claimedAt: at(-1, -3), retriedAt: null, canRetry: true },
+      { outbox: 'APPLICANT', id: uid(31, 2), kind: 'APPROVED', to: 'APPLICANT', channel: 'EMAIL', status: 'FAILED', failureCode: 'MAX_ATTEMPTS', attempts: 5, createdAt: at(-3), claimedAt: at(-3), retriedAt: null, canRetry: true },
+      { outbox: 'GROUPS', id: uid(31, 3), kind: 'IT_REMOVAL_DUE', to: 'GROUP_IT', channel: 'TELEGRAM', status: 'FAILED', failureCode: 'FORBIDDEN', attempts: 1, createdAt: at(-9), claimedAt: at(-9), retriedAt: null, canRetry: false },
+    ],
+    counts: { failed: 3, stuck: 0 },
+    jobs: jobs.map((job, index) => ({ job, lastRunAt: at(0, -(index % 3)), lastOkAt: job === 'TELEGRAM_GROUPS' ? at(-1) : at(0, -(index % 3)), lastFailedAt: job === 'TELEGRAM_GROUPS' ? at(0) : null, failureCode: job === 'TELEGRAM_GROUPS' ? 'NETWORK' : null })),
+    setup: { storage: 'gcs', email: true, telegram: true, claude: true },
+    database: { version: '17.2', migration: 'AdminItPart21793580000000' },
+    claude: { on: true, asked: 214, monthlyLimit: 2000 },
+  };
+}
+export function accountsRegister(): AccountsRegister {
+  const holder = (index: number, sources: string[]) => { const person = PEOPLE[index]; return { memberId: person.id, name: fullName(person), status: person.status, sources, closed: false }; };
+  const working = PEOPLE.filter(person => person.companyEmail).slice(0, 5);
+  const accounts: AccountsRegister['accounts'] = [
+    ...working.map(person => ({ kind: 'EMAIL', value: person.companyEmail!, state: 'IN_USE', mailbox: null, holders: [holder(PEOPLE.indexOf(person), ['IT'])], users: [] })),
+    ...working.filter(person => person.ringCentral).map(person => ({ kind: 'NUMBER', value: person.ringCentral!, state: 'IN_USE', mailbox: null, holders: [holder(PEOPLE.indexOf(person), ['IT'])], users: [] })),
+    { kind: 'EMAIL', value: 'former.dispatcher@northwind.example.test', state: 'LEFT_OPEN', mailbox: null, holders: [{ memberId: uid(32, 1), name: 'Casey Morgan', status: 'LEFT', sources: ['RECORD'], closed: false }], users: [] },
+    { kind: 'EMAIL', value: 'dispatch.desk@northwind.example.test', state: 'MAILBOX', mailbox: { id: uid(32, 2), note: 'Shared dispatch desk' }, holders: [], users: [{ memberId: PEOPLE[1].id, name: fullName(PEOPLE[1]) }] },
+  ];
+  const boards = LOAD_BOARD_ACCOUNTS.map((account, index) => ({ id: account.id, provider: account.provider, name: account.name, placeholder: false, paidSeats: index === 0 ? 2 : index === 1 ? 1 : null,
+    company: account.mc, archived: false, used: account.people }));
+  const seats = LOAD_BOARD_ACCOUNTS.flatMap(account => PEOPLE.filter(person => person.loadBoards?.includes(account.id)).map((person, index) => ({ id: uid(33, LOAD_BOARD_ACCOUNTS.indexOf(account) * 10 + index),
+    accountId: account.id, signInEmail: person.companyEmail ?? person.personalEmail, status: 'ACTIVE', memberId: person.id, name: fullName(person), memberStatus: person.status })));
+  return { accounts, boards, seats, counts: { leftOpen: 1, noOwner: 0, overPaid: boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats).length, seatsLeft: 0 } };
+}
+export const itTargets = (): ItTargets => ({ setupDays: 3, accountDays: 3, signInDays: 1, seatDays: 2, version: 1, updatedAt: null, updatedBy: null });
+export function itCover(): ItCover {
+  const staff = users();
+  const pick = (role: string) => staff.filter(user => user.role === role).map(user => ({ id: user.id, name: `${user.firstName} ${user.lastName}`, role: user.role, telegram: true }));
+  return { itPeople: pick('IT_SPECIALIST'), itSpecialists: pick('IT_SPECIALIST').length, gms: pick('GENERAL_MANAGER'), emergency: [] };
 }
