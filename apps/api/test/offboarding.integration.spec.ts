@@ -361,7 +361,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(health.messages.find((row: { id: string }) => row.id === old.id)).toMatchObject({ canRetry: false });
     expect(health.jobs.find((job: { job: string }) => job.job === 'RETENTION')).toMatchObject({ failureCode: '57014', lastOkAt: null });
     expect(health.jobs.find((job: { job: string }) => job.job === 'LEAVING').lastOkAt).toEqual(expect.any(String));
-    expect(health.database.migration).toBe('ClaudeIgnores1793600000000');
+    expect(health.database.migration).toBe('HelpRequests1793610000000');
     expect(JSON.stringify(health)).not.toMatch(/@example\.test/);
     await agents.it.get('/api/system-health').set(headers).expect(403);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: old.id }).expect(409);
@@ -680,6 +680,8 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
   it('refuses to roll back while offboarding or hand-over history exists', async () => {
     const taylor = await dispatcher('Taylor');
     await leave(taylor.memberId);
+    await db.undoLastMigration(); // HelpRequests, with nothing recorded
+
     await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
     // A changed IT target refuses by its value, even in a row whose version says otherwise (a re-created row starts at 0).
     await db.query(`UPDATE it_targets SET "setupDays" = 5, version = 1, "updatedAt" = NULL`);

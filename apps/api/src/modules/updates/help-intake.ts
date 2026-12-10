@@ -1,0 +1,254 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { EntityManager } from 'typeorm';
+import { IT_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
+import { alertTargets, queueGroupAlert, type GroupAlertKind } from './groups';
+import { addBusinessHours, businessDaysPassed } from './help-hours';
+import { HELP_KINDS, KIND_LABEL, helpLanguage, secretIn, suggestKind, type HelpKind } from './help-words';
+import type { TelegramMessage } from './telegram.client';
+
+/**
+ * Section 69: IT help requests from Telegram. helpIntake and helpTap are the one place that decides what is kept, inside the
+ * poll's transaction for the update; they return HelpActions that HelpBot (help-bot.ts) carries out after it commits.
+ * Only messages to the bot are read: /it (or /it@ourbot) in a group with help on or a private chat with someone the workspace
+ * knows, and replies to the bot's own help messages. Anything else returns handled false and nothing is kept.
+ */
+type Q = Pick<EntityManager, 'query'>;
+export type HelpKey = { text: string; callback_data?: string; url?: string };
+export type HelpAction =
+  | { op: 'send'; chatId: string; threadId?: number; replyTo?: number; text: string; keyboard?: HelpKey[][]; forceReply?: boolean; record?: { ticketId: string } | { messageId: string } }
+  | { op: 'edit'; chatId: string; messageId: number; text: string; keyboard?: HelpKey[][] }
+  | { op: 'react'; chatId: string; messageId: number }
+  | { op: 'delete'; chatId: string; messageId: number; ticketId: string; privateChatId: string | null };
+export interface HelpResult { handled: boolean; actions: HelpAction[]; alerts: string[] }
+const NONE: HelpResult = { handled: false, actions: [], alerts: [] };
+const done = (actions: HelpAction[], alerts: string[] = []): HelpResult => ({ handled: true, actions, alerts });
+
+export const ticketNumber = (number: number) => `H-${String(number).padStart(4, '0')}`;
+export const hash = (token: string) => createHash('sha256').update(token).digest('hex');
+type Ticket = { id: string; number: number; status: string; kind: string | null; chatId: string; chatKind: 'DEPARTMENT' | 'TEAM' | 'PRIVATE'; threadId: number | null;
+  askerTelegramId: string; botMessageId: string | null; privateChatId: string | null; closedAt: Date | null; suggestedKind: string | null };
+type Group = { id: string; purpose: string };
+
+/** The kind buttons, the suggested one marked; tapping one is the asker's confirmation. */
+export function kindKeyboard(number: number, suggested: string | null): HelpKey[][] {
+  const key = (kind: HelpKind): HelpKey => ({ text: `${kind === suggested ? '✓ ' : ''}${KIND_LABEL[kind]}`, callback_data: `h:${number}:k:${kind}` });
+  return [[key('EMAIL'), key('RINGCENTRAL')], [key('LOAD_BOARD'), key('DEVICE')], [key('SIGN_IN'), key('OTHER')]];
+}
+export const statusKeyboard = (number: number): HelpKey[][] => [[{ text: 'Fixed', callback_data: `h:${number}:f` }, { text: 'Still broken', callback_data: `h:${number}:b` }]];
+/** The bot's ticket message: its number, what it is about, and where IT answers. Never what was written. */
+export function ticketText(ticket: Pick<Ticket, 'number' | 'kind' | 'chatKind' | 'status'>) {
+  const head = `${ticketNumber(ticket.number)}${ticket.kind ? ` · ${KIND_LABEL[ticket.kind as HelpKind] ?? 'Something else'}` : ''}`;
+  if (ticket.status === 'DONE' || ticket.status === 'CLOSED') return `${head} is closed.`;
+  if (!ticket.kind) return `${head} is open. What's it about?`;
+  return `${head} is open. IT will answer ${ticket.chatKind === 'TEAM' ? 'you privately' : 'here'}. Reply to this message to add more.`;
+}
+
+/** Who asked, matched by their Telegram account number, never by username alone. */
+async function matchAsker(q: Q, from: NonNullable<TelegramMessage['from']>) {
+  const [staff] = await q.query(`SELECT "userId" FROM staff_telegram_links WHERE "chatId" = $1`, [String(from.id)]);
+  if (staff) return { askerUserId: staff.userId as string, askerMemberId: null, matchedBy: 'STAFF' };
+  const username = from.username?.toLowerCase();
+  if (username) {
+    const members: { id: string }[] = await q.query(`SELECT d.id FROM dispatch_members d LEFT JOIN existing_member_records e ON e."memberId" = d.id
+      LEFT JOIN dispatcher_applications a ON a.id = d."applicationId" WHERE d.status <> 'LEFT'
+      AND lower(trim(leading '@' from coalesce(d."correctedDetails"->>'telegram', e.telegram, a.fields->>'telegram', ''))) = $1 LIMIT 2`, [username]);
+    if (members.length === 1) return { askerUserId: null, askerMemberId: members[0].id, matchedBy: 'USERNAME' };
+  }
+  return { askerUserId: null, askerMemberId: null, matchedBy: 'NONE' };
+}
+const settings = async (q: Q) => (await q.query(`SELECT "answerHours", "privateOn", "perHour", "mentionsOn", "claudeSorts" FROM help_settings WHERE id = 1`))[0]
+  ?? { answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true };
+
+/** Queues IT's alert for a ticket: IT people (returned, to send at once after commit) and IT's group (its own sender). */
+export async function queueHelpAlert(q: Q, kind: 'IT_HELP_WAITING' | 'IT_HELP_URGENT', ticketId: string, telegramEnabled = true): Promise<string[]> {
+  const targets = await alertTargets(q, kind as GroupAlertKind);
+  if (targets.groupId) await queueGroupAlert(q, targets.groupId, kind as GroupAlertKind, ticketId);
+  if (!targets.people) return [];
+  const ids: string[] = [];
+  const people: { id: string; linked: boolean }[] = await q.query(`SELECT u.id, EXISTS(SELECT 1 FROM staff_telegram_links l WHERE l."userId" = u.id) AS linked FROM users u WHERE ${IT_ALERT_RECIPIENTS_SQL}`);
+  for (const person of people) {
+    const skipped = !telegramEnabled ? 'DISABLED' : person.linked ? null : 'NOT_CONNECTED';
+    const [row]: { id: string }[] = await q.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "failureCode") VALUES ($1, $2, $3, 'TELEGRAM', $4, $5) RETURNING id`,
+      [kind, person.id, ticketId, skipped ? 'SKIPPED' : 'PENDING', skipped]);
+    if (!skipped) ids.push(row.id);
+  }
+  return ids;
+}
+
+/** The files of a message: the largest photo size, or a PDF sent as a document. */
+function filesOf(message: TelegramMessage) {
+  const files: { fileId: string; contentType: string; fileName: string | null; byteSize: number | null }[] = [];
+  const photo = message.photo?.at(-1);
+  if (photo && photo.file_id.length <= 255) files.push({ fileId: photo.file_id, contentType: 'image/jpeg', fileName: null, byteSize: photo.file_size ?? null });
+  const doc = message.document;
+  if (doc && doc.file_id.length <= 255 && (doc.mime_type === 'application/pdf' || /\.pdf$/i.test(doc.file_name ?? '')))
+    files.push({ fileId: doc.file_id, contentType: 'application/pdf', fileName: doc.file_name?.slice(0, 255) ?? null, byteSize: doc.file_size ?? null });
+  return files;
+}
+/**
+ * Keeps a message on a ticket. A clear password (or an SSN) is never stored and the message is deleted from the chat; a
+ * possible code is hidden on the ticket only. Returns the delete action when one is needed.
+ */
+async function keep(q: Q, ticket: Ticket, message: TelegramMessage, author: 'ASKER' | 'OTHER', text: string): Promise<HelpAction[]> {
+  const secret = secretIn(text);
+  const [row]: { id: string }[] = await q.query(`INSERT INTO help_messages ("ticketId", author, "senderTelegramId", text, hidden, "telegramMessageId") VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+    [ticket.id, author, message.from?.id ?? null, secret || !text ? null : text.slice(0, 4000), secret, message.message_id ?? null]);
+  for (const file of filesOf(message)) await q.query(`INSERT INTO help_files ("ticketId", "messageId", "fileId", "contentType", "fileName", "byteSize") VALUES ($1, $2, $3, $4, $5, $6)`,
+    [ticket.id, row.id, file.fileId, file.contentType, file.fileName, file.byteSize]);
+  await q.query(`UPDATE help_tickets SET "lastActivityAt" = now(), "updatedAt" = now() WHERE id = $1`, [ticket.id]);
+  if (secret !== 'PASSWORD' || !message.message_id) return [];
+  const [link] = await q.query(`SELECT "chatId" FROM staff_telegram_links WHERE "chatId" = $1`, [String(message.from?.id ?? '')]);
+  return [{ op: 'delete', chatId: String(message.chat.id), messageId: message.message_id, ticketId: ticket.id, privateChatId: link?.chatId ?? null }];
+}
+/** A new ticket, waiting for IT (or asking, for /it with nothing after it). */
+async function open(q: Q, message: TelegramMessage, chatKind: Ticket['chatKind'], groupId: string | null, text: string, status: 'ASKING' | 'WAITING_IT') {
+  const from = message.from!, set = await settings(q);
+  const who = await matchAsker(q, from);
+  const name = [from.first_name, from.last_name].filter(Boolean).join(' ').slice(0, 120) || null;
+  const suggested = text ? suggestKind(text) : null;
+  const [ticket]: Ticket[] = await q.query(`INSERT INTO help_tickets (status, "chatId", "chatKind", "groupId", "threadId", "askerTelegramId", "askerUsername", "askerName", "askerUserId",
+    "askerMemberId", "matchedBy", "askerMessageId", "suggestedKind", language, "dueAt") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+    RETURNING id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", "closedAt", "suggestedKind"`,
+    [status, String(message.chat.id), chatKind, groupId, message.is_topic_message ? message.message_thread_id ?? null : null, from.id, from.username?.slice(0, 32) ?? null, name,
+      who.askerUserId, who.askerMemberId, who.matchedBy, message.message_id ?? null, suggested, text ? helpLanguage(text) : null,
+      status === 'WAITING_IT' ? addBusinessHours(new Date(), set.answerHours) : null]);
+  // A private chat with the asker is known when they write there, or when they're staff who connected Telegram.
+  if (chatKind === 'PRIVATE') await q.query(`UPDATE help_tickets SET "privateChatId" = "chatId" WHERE id = $1`, [ticket.id]);
+  return ticket;
+}
+const threadOf = (message: TelegramMessage) => message.is_topic_message ? message.message_thread_id : undefined;
+
+/** Turns an asking ticket (or a new one) into one waiting for IT: its first words, the ticket message, IT's alert. */
+async function waitForIt(q: Q, ticket: Ticket, message: TelegramMessage, text: string, telegramEnabled: boolean): Promise<HelpResult> {
+  const set = await settings(q), suggested = suggestKind(text);
+  await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "dueAt" = $2, "suggestedKind" = $3, language = $4, "askerMessageId" = $5, version = version + 1 WHERE id = $1`,
+    [ticket.id, addBusinessHours(new Date(), set.answerHours), suggested, helpLanguage(text), message.message_id ?? null]);
+  const actions = await keep(q, ticket, message, 'ASKER', text);
+  actions.unshift({ op: 'send', chatId: ticket.chatId, threadId: ticket.threadId ?? undefined, replyTo: message.message_id, text: ticketText({ ...ticket, status: 'WAITING_IT', kind: null }),
+    keyboard: kindKeyboard(ticket.number, suggested), record: { ticketId: ticket.id } });
+  return done(actions, await queueHelpAlert(q, 'IT_HELP_WAITING', ticket.id, telegramEnabled));
+}
+
+/**
+ * A message in a group or a private chat. The group's help setting is read from its linked telegram_groups row: department
+ * groups answer in the group, team groups privately; a group not linked, or with help off, never keeps anything.
+ */
+export async function helpIntake(q: Q, message: TelegramMessage, botUsername: string | null, telegramEnabled = true): Promise<HelpResult> {
+  if (!message.from || message.from.is_bot) return NONE;
+  const text = (message.text ?? message.caption ?? '').trim(), chatId = String(message.chat.id);
+  const isPrivate = message.chat.type === 'private';
+  const command = /^\/it(?:@([A-Za-z0-9_]+))?(?:\s+([\s\S]*))?$/i.exec(text);
+  if (command?.[1] && command[1].toLowerCase() !== botUsername?.toLowerCase()) return NONE;
+  const replied = message.reply_to_message;
+  const toBot = !!replied?.from?.is_bot && !!botUsername && replied.from.username?.toLowerCase() === botUsername.toLowerCase();
+  if (!command && !toBot) return NONE;
+  let group: Group | null = null;
+  if (!isPrivate) {
+    [group] = await q.query(`SELECT id, purpose FROM telegram_groups WHERE "chatId" = $1 AND "unlinkedAt" IS NULL AND "lostAt" IS NULL AND "helpOn"`, [chatId]);
+    if (!group) return command ? done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id, text: 'IT help requests aren’t turned on in this group. Ask IT or your manager.' }]) : NONE;
+  }
+  // A reply to one of the bot's help messages in this chat.
+  if (toBot && !command) {
+    const [ticket]: Ticket[] = await q.query(`SELECT t.id, t.number, t.status, t.kind, t."chatId", t."chatKind", t."threadId", t."askerTelegramId", t."botMessageId", t."privateChatId", t."closedAt", t."suggestedKind"
+      FROM help_tickets t WHERE t."chatId" = $1 AND (t."botMessageId" = $2 OR EXISTS(SELECT 1 FROM help_messages m WHERE m."ticketId" = t.id AND m."telegramMessageId" = $2 AND m.author IN ('BOT','IT')))
+      ORDER BY t."createdAt" DESC LIMIT 1 FOR UPDATE OF t`, [chatId, replied!.message_id]);
+    if (!ticket) return NONE;
+    const asker = String(message.from.id) === String(ticket.askerTelegramId);
+    if (ticket.status === 'ASKING') {
+      if (!asker || !text) return done([]);
+      return waitForIt(q, ticket, message, text, telegramEnabled);
+    }
+    if (ticket.status === 'DONE' || ticket.status === 'CLOSED') {
+      // A reply within 3 business days of closing opens it again; later, a new /it is needed.
+      if (!ticket.closedAt || businessDaysPassed(ticket.closedAt, 3)) return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id,
+        text: `${ticketNumber(ticket.number)} is closed. Send /it to open a new one.` }]);
+      await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "closedAt" = NULL, "closedHow" = NULL, "closedBy" = NULL, "waitingSince" = NULL, "dueAt" = $2, version = version + 1 WHERE id = $1`,
+        [ticket.id, addBusinessHours(new Date(), (await settings(q)).answerHours)]);
+      const actions = await keep(q, ticket, message, asker ? 'ASKER' : 'OTHER', text);
+      return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id, text: `${ticketNumber(ticket.number)} is open again. IT will look.` }, ...actions],
+        await queueHelpAlert(q, 'IT_HELP_WAITING', ticket.id, telegramEnabled));
+    }
+    const actions = await keep(q, ticket, message, asker ? 'ASKER' : 'OTHER', text);
+    // An answer from them while IT waited for it: back to IT.
+    if (ticket.status === 'WAITING_THEM' && asker) await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "waitingSince" = NULL, version = version + 1 WHERE id = $1`, [ticket.id]);
+    return done([...(message.message_id ? [{ op: 'react', chatId, messageId: message.message_id } as HelpAction] : []), ...actions]);
+  }
+  // /it: in a private chat only for someone the workspace knows.
+  const set = await settings(q);
+  if (isPrivate) {
+    const [known] = await q.query(`SELECT 1 FROM staff_telegram_links WHERE "chatId" = $1`, [String(message.from.id)]);
+    if (!set.privateOn || !known) return done([{ op: 'send', chatId, text: 'Ask your manager, or ask in your team’s group with /it. Nothing was saved.' }]);
+  }
+  const [{ recent }] = await q.query(`SELECT count(*)::integer AS recent FROM help_tickets WHERE "askerTelegramId" = $1 AND "createdAt" > now() - interval '1 hour'`, [message.from.id]);
+  if (recent >= set.perHour) return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id, text: 'You’ve asked IT a lot in the last hour. IT answers the open ones first. Nothing new was saved.' }]);
+  const chatKind: Ticket['chatKind'] = isPrivate ? 'PRIVATE' : group!.purpose === 'TEAM' ? 'TEAM' : 'DEPARTMENT';
+  const rest = command?.[2]?.trim() ?? '';
+  const words = rest || (message.caption ? '' : '');
+  if (!words && !filesOf(message).length) {
+    const ticket = await open(q, message, chatKind, group?.id ?? null, '', 'ASKING');
+    return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id, forceReply: true, record: { ticketId: ticket.id },
+      text: `${ticketNumber(ticket.number)}: what's wrong? Reply to this message with what happened. Screenshots help.` }]);
+  }
+  const ticket = await open(q, message, chatKind, group?.id ?? null, words, 'ASKING');
+  return waitForIt(q, ticket, message, words, telegramEnabled);
+}
+
+/** Whether a Telegram account is one of IT's people now (section 67), by their connected chat. */
+async function isItPerson(q: Q, telegramId: number) {
+  const rows: unknown[] = await q.query(`SELECT 1 FROM users u JOIN staff_telegram_links l ON l."userId" = u.id WHERE l."chatId" = $1 AND ${IT_ALERT_RECIPIENTS_SQL}`, [String(telegramId)]);
+  return rows.length > 0;
+}
+/** A tap on a help button: h:<number>:k:<KIND> (what it's about), h:<number>:f (fixed) or h:<number>:b (still broken). */
+export async function helpTap(q: Q, tap: { from: { id: number }; data?: string; message?: { message_id?: number; chat: { id: number } } }, telegramEnabled = true):
+  Promise<{ answer: string | null; actions: HelpAction[]; alerts: string[] } | null> {
+  const parts = /^h:(\d+):(k:([A-Z_]+)|f|b)$/.exec(tap.data ?? '');
+  if (!parts || !tap.message?.message_id) return null;
+  const [ticket]: (Ticket & { status: string })[] = await q.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", "closedAt", "suggestedKind"
+    FROM help_tickets WHERE number = $1 AND ("chatId" = $2 OR "privateChatId" = $2) FOR UPDATE`, [Number(parts[1]), String(tap.message.chat.id)]);
+  if (!ticket) return { answer: 'This request isn’t open any more.', actions: [], alerts: [] };
+  const asker = String(tap.from.id) === String(ticket.askerTelegramId);
+  const chatId = String(tap.message.chat.id), messageId = tap.message.message_id;
+  if (ticket.status === 'DONE' || ticket.status === 'CLOSED') return { answer: `${ticketNumber(ticket.number)} is closed.`, actions: [{ op: 'edit', chatId, messageId, text: ticketText(ticket) }], alerts: [] };
+  if (parts[3]) {
+    if (!asker) return { answer: 'Only the person who asked can choose this.', actions: [], alerts: [] };
+    const kind = HELP_KINDS.includes(parts[3] as HelpKind) ? parts[3] : 'OTHER';
+    await q.query(`UPDATE help_tickets SET kind = $2, version = version + 1, "updatedAt" = now() WHERE id = $1`, [ticket.id, kind]);
+    return { answer: 'Thanks.', actions: [{ op: 'edit', chatId, messageId, text: ticketText({ ...ticket, kind }) }], alerts: [] };
+  }
+  if (!asker && !await isItPerson(q, tap.from.id)) return { answer: 'Only the person who asked, or IT, can answer this.', actions: [], alerts: [] };
+  if (parts[2] === 'f') {
+    await q.query(`UPDATE help_tickets SET status = 'DONE', "closedHow" = 'FIXED', "closedAt" = now(), "waitingSince" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1`, [ticket.id]);
+    await q.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', 'Marked fixed in Telegram.')`, [ticket.id]);
+    return { answer: 'Glad it works.', actions: [{ op: 'edit', chatId, messageId, text: `${ticketNumber(ticket.number)}: marked fixed. Reply here within 3 business days if it breaks again.` }], alerts: [] };
+  }
+  await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "waitingSince" = NULL, "dueAt" = $2, version = version + 1, "updatedAt" = now() WHERE id = $1`,
+    [ticket.id, addBusinessHours(new Date(), (await settings(q)).answerHours)]);
+  await q.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', 'Marked still broken in Telegram.')`, [ticket.id]);
+  return { answer: 'IT will look again.', actions: [{ op: 'edit', chatId, messageId, text: `${ticketNumber(ticket.number)}: still broken. IT will look again.` }],
+    alerts: await queueHelpAlert(q, 'IT_HELP_WAITING', ticket.id, telegramEnabled) };
+}
+
+/**
+ * /start h_<token> in a private chat: the asker of a team group's ticket opens the private chat IT's answers wait for. The link
+ * works only for their Telegram account; anyone else is told it isn't theirs. Returns the waiting answers to send.
+ */
+export async function helpStart(q: Q, message: TelegramMessage, token: string): Promise<HelpResult> {
+  const chatId = String(message.chat.id);
+  const [link]: { id: string; ticketId: string; telegramUserId: string }[] = await q.query(`SELECT id, "ticketId", "telegramUserId" FROM help_private_links
+    WHERE "tokenHash" = $1 AND "consumedAt" IS NULL AND "expiresAt" > now() FOR UPDATE`, [hash(token)]);
+  if (!link) return done([{ op: 'send', chatId, text: 'This link has expired or was already used. IT’s answers wait in the workspace until you open a new one.' }]);
+  if (String(link.telegramUserId) !== String(message.from?.id)) return done([{ op: 'send', chatId, text: 'This link isn’t yours. Only the person who asked can read IT’s answer.' }]);
+  await q.query(`UPDATE help_private_links SET "consumedAt" = now() WHERE id = $1`, [link.id]);
+  // Every open ticket of theirs from a team group now answers here.
+  await q.query(`UPDATE help_tickets SET "privateChatId" = $2 WHERE "askerTelegramId" = $1 AND "chatKind" = 'TEAM' AND "privateChatId" IS NULL`, [link.telegramUserId, chatId]);
+  const waiting: { id: string; number: number; text: string }[] = await q.query(`SELECT m.id, t.number, m.text FROM help_messages m JOIN help_tickets t ON t.id = m."ticketId"
+    WHERE t."askerTelegramId" = $1 AND m.author = 'IT' AND m.delivery = 'WAITING' ORDER BY m."createdAt"`, [link.telegramUserId]);
+  return done([{ op: 'send', chatId, text: 'Connected. IT’s answers to your help requests come here.' },
+    ...waiting.map(row => ({ op: 'send', chatId, text: `IT, about ${ticketNumber(row.number)}:\n\n${row.text ?? ''}`, record: { messageId: row.id } }) as HelpAction)]);
+}
+/** A one-time start link for a team group's asker (hashed, 7 days, their Telegram account only). */
+export async function privateLink(q: Q, ticketId: string, telegramUserId: string, botUsername: string) {
+  const token = randomBytes(24).toString('base64url');
+  await q.query(`INSERT INTO help_private_links ("ticketId", "tokenHash", "telegramUserId", "expiresAt") VALUES ($1, $2, $3, now() + interval '7 days')`, [ticketId, hash(token), telegramUserId]);
+  return `https://t.me/${botUsername}?start=h_${token}`;
+}

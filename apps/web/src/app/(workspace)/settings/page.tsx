@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { apiRequest, requirePage, type StaffUser } from '@/lib/auth';
-import { claudeSettingsSchema, itCoverSchema, itTargetsSchema, readResponse, type ItCover, type ItTargets } from '@/lib/api-schemas';
+import { claudeSettingsSchema, helpSettingsSchema, itCoverSchema, itTargetsSchema, readResponse, type HelpSettings, type ItCover, type ItTargets } from '@/lib/api-schemas';
+import { HelpSettingsCard } from '@/features/settings/help-settings';
 import { ClaudeSettingsLink } from '@/features/insurance/claude-link';
 import type { ClaudeSettings } from '@/features/insurance/types';
 import { UserManagement } from '@/features/users/user-management';
@@ -23,7 +24,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const identity = await requirePage('settings');
   const params = await searchParams;
   const filters = Object.fromEntries(Object.entries(USER_DEFAULTS).map(([key, value]) => [key, typeof params[key] === 'string' ? params[key].slice(0, 100) : value]));
-  const [response, security, claude, targets, cover] = await Promise.all([apiRequest('users'), apiRequest('settings/security'), apiRequest('claude-settings'), apiRequest('settings/it-targets'), apiRequest('settings/it-cover')]);
+  const [response, security, claude, targets, cover, help] = await Promise.all([apiRequest('users'), apiRequest('settings/security'), apiRequest('claude-settings'), apiRequest('settings/it-targets'), apiRequest('settings/it-cover'), apiRequest('settings/help')]);
   if (!response.ok) throw new Error('Unable to load users');
   if (!security.ok) throw new Error('Unable to load security settings');
   const [users, { mfaRequiredFor }] = await Promise.all([readResponse<StaffUser[]>(response, 'users'), readResponse<{ mfaRequiredFor: string }>(security, 'security settings')]);
@@ -31,6 +32,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const claudeSettings = claude.ok ? await readResponse<ClaudeSettings>(claude, 'Claude settings', claudeSettingsSchema).catch(() => null) : null;
   const itTargets = targets.ok ? await readResponse<ItTargets>(targets, 'IT targets', itTargetsSchema).catch(() => null) : null;
   const itCover = cover.ok ? await readResponse<ItCover>(cover, 'Cover when IT is away', itCoverSchema).catch(() => null) : null;
+  const helpSettings = help.ok ? await readResponse<HelpSettings>(help, 'Help requests', helpSettingsSchema).catch(() => null) : null;
   // Staff accounts has its own page; an older API without that navigation item still gets the list here.
   const separate = identity.navigation.some(item => item.key === 'users');
   const has = (key: string) => identity.navigation.some(item => item.key === key);
@@ -48,6 +50,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     {(itTargets || itCover) && <Group title="IT" description="When IT’s work is due, and who covers when IT is away.">
       {itTargets && <ItTargetsCard targets={itTargets} />}
       {itCover && <ItCoverCard cover={itCover} />}
+      {helpSettings && <HelpSettingsCard data={helpSettings} />}
     </Group>}
     {has('retention') && <Group title="Records" description="How long records are kept, and deleting them when their time is up.">
       <LinkCard title="Keeping records" description="The schedule, what is due and the deleting switch." href="/retention" />

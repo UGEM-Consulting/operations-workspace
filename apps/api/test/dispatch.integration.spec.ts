@@ -58,6 +58,8 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
   afterAll(async () => { if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) { await db.query('TRUNCATE invitations, mcs, job_titles, dispatch_events CASCADE'); await db.destroy(); } });
 
   it('turns approved applications into members, teams per MC and team lead, and finds the lead by name', async () => {
+    await db.undoLastMigration(); // HelpRequests, with nothing recorded
+
     await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
     await db.undoLastMigration(); // AdminItPart2, with nothing recorded
     await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked
@@ -146,7 +148,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     const long = 'X'.repeat(120);
     await approved(['Zed', 'North'], { mcName: 'Northwind Freight', teamLead: long, jobTitle: 'Dispatcher' });
     await approved(['Zed', 'Lake'], { mcName: 'Lakeside Carriers', teamLead: long, jobTitle: 'Dispatcher' });
-    await db.runMigrations(); expect(await latest()).toBe('ClaudeIgnores1793600000000');
+    await db.runMigrations(); expect(await latest()).toBe('HelpRequests1793610000000');
 
     const list = await members();
     expect(list.map(item => [`${item.firstName} ${item.lastName}`, item.mc, item.team, item.lead, item.jobTitle])).toEqual([
@@ -164,7 +166,7 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     // Automatic rows write no events, so the backfill can still be rolled back and rebuilt.
     expect(await db.query('SELECT count(*)::integer AS n FROM dispatch_events')).toEqual([{ n: 0 }]);
   }
-  it('keeps the schema after the backfill test', async () => { expect(await latest()).toBe('ClaudeIgnores1793600000000'); });
+  it('keeps the schema after the backfill test', async () => { expect(await latest()).toBe('HelpRequests1793610000000'); });
 
   it('places a newly approved dispatcher by the confirmed assignment, inside the approval transaction', async () => {
     const northwind = await mc('Northwind Freight');
@@ -403,6 +405,8 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     await db.query(`UPDATE dispatch_members SET status = 'ONBOARDING' WHERE id = $1`, [avery.id]);
     // Choosing the leads above recorded team lead history, which CompleteHistory's rollback keeps; this test is about an older state.
     await db.query(`DELETE FROM dispatch_events WHERE event IN ('TEAM_LEAD_SET','TEAM_LEAD_CLEARED')`);
+    await db.undoLastMigration(); // HelpRequests, with nothing recorded
+
     await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
     await db.undoLastMigration(); // AdminItPart2, with nothing recorded
     await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked
@@ -490,6 +494,8 @@ integration('Teams and dispatch members (disposable PostgreSQL)', () => {
     await agents.it.get('/api/dispatch/teams').set(headers).expect(403);
     await agents.manager.post('/api/dispatch/teams').set(headers).send({ name: 'Orphan', mcId: '00000000-0000-4000-8000-000000000000' }).expect(400);
     await agents.manager.post('/api/dispatch/teams').set(headers).send({ name: 'Kept team', mcId: await mc('Kept Carrier') }).expect(201);
+    await db.undoLastMigration(); // HelpRequests, with nothing recorded
+
     await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
     await db.undoLastMigration(); // AdminItPart2, with nothing recorded
     await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked

@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Req } from '@nestjs/common';
+import { HelpBot } from './help-bot';
 import { IsIn, IsOptional, IsUUID } from 'class-validator';
 import { Role } from '../users/user.entity';
 import { Roles, WORKING_STAFF } from '../auth/policy';
@@ -41,5 +42,5 @@ class TelegramGroupsController {
  @Post('groups/:id/test') @HttpCode(200) test(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.groups.test(req.currentUser, id); }
  @Patch('routes/:alert') route(@Req() req: AuthRequest, @Param('alert') alert: string, @Body() dto: AlertRouteDto) { return this.groups.setRoute(req.currentUser, alert, dto.sendTo); }
 }
-@Module({ imports: [EmailModule, StorageModule], controllers: [StaffTelegramController, TelegramGroupsController], providers: [UpdatesService, NotificationsService, TelegramClient, TelegramGroupsService, ClaimBot, ClaudeClient], exports: [UpdatesService, NotificationsService, TelegramClient, TelegramGroupsService, ClaimBot, ClaudeClient] })
+@Module({ imports: [EmailModule, StorageModule], controllers: [StaffTelegramController, TelegramGroupsController], providers: [UpdatesService, NotificationsService, TelegramClient, HelpBot, TelegramGroupsService, ClaimBot, ClaudeClient], exports: [UpdatesService, NotificationsService, TelegramClient, HelpBot, TelegramGroupsService, ClaimBot, ClaudeClient] })
 export class UpdatesModule {}

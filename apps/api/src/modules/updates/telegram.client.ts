@@ -41,7 +41,8 @@ export interface TelegramUpdate {
 }
 export interface CallbackQuery { id: string; data?: string; from: NonNullable<TelegramMessage['from']>; message?: { message_id: number; chat: { id: number; type: string } } }
 /** A button that sends its data back to the bot when tapped (section 53's questions). */
-export interface CallbackButton { text: string; callback_data: string }
+/** A tap button, or (section 69) a link button: Telegram takes either in one keyboard. */
+export interface CallbackButton { text: string; callback_data?: string; url?: string }
 /** What the bot sends or edits in a group: plain text, or Telegram HTML when html is set (every value escaped by the caller). */
 export interface OutMessage { text: string; html?: boolean; keyboard?: CallbackButton[][]; threadId?: number; replyTo?: number }
 /** Escapes text for Telegram's HTML. */
@@ -144,6 +145,14 @@ export class TelegramClient {
   return this.call<{ message_id?: number }>('sendMessage', { chat_id: chatId, text: message.text, link_preview_options: { is_disabled: true }, ...(message.html ? { parse_mode: 'HTML' } : {}),
    ...(message.keyboard?.length ? { reply_markup: { inline_keyboard: message.keyboard } } : {}), ...(message.threadId ? { message_thread_id: message.threadId } : {}),
    ...(message.replyTo ? { reply_parameters: { message_id: message.replyTo, allow_sending_without_reply: true } } : {}) });
+ }
+ /**
+  * Section 69: a question whose answer must be a reply to it (Telegram opens the reply box for the person it replies to only), so
+  * the bot can read the answer without reading anything else in the group.
+  */
+ sendForceReply(chatId: string, text: string, replyTo?: number, threadId?: number) {
+  return this.call<{ message_id?: number }>('sendMessage', { chat_id: chatId, text, link_preview_options: { is_disabled: true }, reply_markup: { force_reply: true, selective: true },
+   ...(threadId ? { message_thread_id: threadId } : {}), ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) });
  }
  /** Changes a message the bot sent: its words and buttons (none takes the buttons off). An edit makes no sound in the group. */
  edit(chatId: string, messageId: number, message: OutMessage) {

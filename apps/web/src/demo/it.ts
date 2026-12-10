@@ -1,7 +1,7 @@
 // IT answers (phase 3): IT tasks (setups, removals, leave, account and seat requests) for the people in world.ts.
 import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, RemovalDetail, TaskOutcome, TaskStatus } from '@/features/it/types';
 import type { AccountRequestDetail } from '@/features/it/accounts';
-import type { NeedsYou } from '@/lib/api-schemas';
+import type { HelpSettings, HelpTicket, NeedsYou } from '@/lib/api-schemas';
 import type { SeatRequestDetail } from '@/features/it/seat-request';
 import { at, byId, day, fullName, midday, placeOf, staffName, uid, type Person } from './world.ts';
 
@@ -121,6 +121,9 @@ export function itTasks(query: URLSearchParams): ItTasks {
   const others: Row[] = [
     { kind: 'SUSPEND', id: LEAVE_ID, name: leave.request.profile.displayName, email: leave.request.profile.companyEmail, mc: leave.request.profile.mcName, status: 'COMPLETED', done: 3, total: 3, dueOn: leave.request.dueOn, scheduled: false, updatedAt: at(-5), completedAt: at(-5), memberId: leave.request.memberId },
     { kind: 'CLOSE_ACCOUNT', id: ACCOUNT_ID, name: account.request.profile.displayName, email: null, mc: 'Cedar Line Carriers', status: 'BLOCKED', done: 1, total: 3, dueOn: null, scheduled: false, updatedAt: at(-1), completedAt: null, memberId: account.request.memberId },
+    // Section 69: a help request from a department group.
+    { kind: 'HELP', id: HELP_ID, signIn: 'EMAIL', name: 'Jordan Lee', email: null, mc: null, status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(0, -1),
+      createdAt: at(0, -1), completedAt: null, team: 'H-0012', assists: 'URGENT', purpose: 'DEPARTMENT', outcome: 'WAITING_IT', memberId: null },
     { kind: 'SEAT', id: SEAT_ID, signIn: 'ADD', name: seat.person!.name, email: seat.request.signInEmail, mc: 'Northwind Freight', status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1), outcome: 'WAITING', completedAt: null, memberId: seat.request.memberId },
   ];
   // Section 67: each open task's due day; the first open one is two days overdue so the badge and tile show.
@@ -130,12 +133,12 @@ export function itTasks(query: URLSearchParams): ItTasks {
   const view = query.get('view') ?? 'open', search = (query.get('search') ?? '').trim().toLowerCase();
   const inView: Record<string, (row: Row) => boolean> = { open, setup: row => row.kind === 'SETUP' && !row.completedAt, removal: row => row.kind === 'REMOVAL' && !row.completedAt, scheduled: row => row.scheduled,
     signin: row => row.kind === 'SIGN_IN', leave: row => (row.kind === 'SUSPEND' || row.kind === 'RESTORE') && !row.completedAt, accounts: row => (row.kind === 'CLOSE_ACCOUNT' || row.kind === 'MOVE_ACCOUNTS') && !row.completedAt,
-    seats: row => row.kind === 'SEAT' && !row.completedAt, finished: row => !!row.completedAt, all: () => true, overdue: row => !!row.overdue, today: row => !row.overdue && row.dueDay === day(0) };
+    seats: row => row.kind === 'SEAT' && !row.completedAt, help: row => row.kind === 'HELP' && !row.completedAt, finished: row => !!row.completedAt, all: () => true, overdue: row => !!row.overdue, today: row => !row.overdue && row.dueDay === day(0) };
   const items = all.filter(inView[view] ?? open).filter(row => !search || [row.name ?? '', row.email ?? '', row.mc ?? ''].some(value => value.toLowerCase().includes(search)));
   return { items, total: items.length, page: 1, pageCount: 1, pageSize: 20,
     stats: { open: all.filter(open).length, setup: all.filter(inView.setup).length, removal: all.filter(inView.removal).length, scheduled: all.filter(inView.scheduled).length, nextScheduled: day(9), finished: all.filter(inView.finished).length, all: all.length,
       removalsDue: 0, setupsWaiting: all.filter(row => row.kind === 'SETUP' && row.status === 'PENDING').length, blocked: all.filter(row => row.status === 'BLOCKED').length, finishedThisMonth: 1, signIns: 0, leave: all.filter(inView.leave).length,
-      accounts: all.filter(inView.accounts).length, seats: all.filter(inView.seats).length,
+      accounts: all.filter(inView.accounts).length, seats: all.filter(inView.seats).length, help: all.filter(inView.help).length,
       overdue: all.filter(inView.overdue).length, dueToday: all.filter(row => row.dueDay === day(0)).length, oldestOverdue: day(-2) } };
 }
 /** The sidebar's IT count: open work, as the API counts it. */
@@ -150,3 +153,21 @@ export function needsYou(role: string): NeedsYou {
     dueDay: day(index === 0 ? -2 : 0), overdue: index === 0, overdueDays: index === 0 ? 2 : null }));
   return { tasks, messages: role === 'SYSTEM_ADMIN' ? [{ outbox: 'GROUPS', failed: 1, stuck: 0 }, { outbox: 'STAFF', failed: 0, stuck: 0 }] : null };
 }
+
+// Section 69: one help request's page, with fictional words only.
+export const HELP_ID = '00000000-0000-4000-8000-000000069001';
+export function helpTicket(id: string): HelpTicket | null {
+  if (id !== HELP_ID) return null;
+  return { canWrite: true, ticket: { id, number: 'H-0012', status: 'WAITING_IT', kind: 'EMAIL', suggestedKind: 'EMAIL', language: 'ru', urgent: true, mentioned: false, sortedBy: null,
+    chatKind: 'DEPARTMENT', groupPurpose: 'DISPATCH_MANAGERS', groupTitle: 'Dispatch managers', teamName: null, askerUsername: 'jordanlee', askerName: 'Jordan Lee', matchedBy: 'USERNAME',
+    staffName: null, staffRole: null, memberName: 'Jordan Lee', askerMemberId: null, dueAt: at(0, 2), waitingSince: null, closedAt: null, closedHow: null, closedByName: null,
+    linkedKind: null, linkedId: null, version: 2, createdAt: at(0, -1), privateChat: false },
+    messages: [
+      { id: '00000000-0000-4000-8000-000000069101', author: 'ASKER', text: 'Почта не открывается с утра', hidden: null, delivery: null, createdAt: at(0, -1), byName: null, files: [] },
+      { id: '00000000-0000-4000-8000-000000069102', author: 'ASKER', text: null, hidden: 'PASSWORD', delivery: null, createdAt: at(0, -1), byName: null, files: [] },
+      { id: '00000000-0000-4000-8000-000000069103', author: 'NOTE', text: 'Probably the expired session again; call them first.', hidden: null, delivery: null, createdAt: at(0, 0), byName: 'Morgan Diaz', files: [] },
+    ] };
+}
+export const helpSettings = (): HelpSettings => ({ settings: { answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, version: 1, updatedAt: null },
+  groups: [{ id: '00000000-0000-4000-8000-000000069201', purpose: 'DISPATCH_MANAGERS', title: 'Dispatch managers', helpOn: true, team: null },
+    { id: '00000000-0000-4000-8000-000000069202', purpose: 'TEAM', title: 'Avery team', helpOn: true, team: 'Avery team' }] });

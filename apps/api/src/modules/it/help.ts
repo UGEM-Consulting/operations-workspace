@@ -1,0 +1,235 @@
+import { BadRequestException, BeforeApplicationShutdown, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, OnApplicationBootstrap, Param,
+  ParseUUIDPipe, Patch, Post, Req, Res, ServiceUnavailableException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { IsBoolean, IsIn, IsInt, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import type { Response } from 'express';
+import { DataSource, type EntityManager } from 'typeorm';
+import { Roles } from '../auth/policy';
+import type { AuthRequest } from '../auth/session';
+import { cleanJpeg } from '../documents/images';
+import { inspectPdf } from '../documents/certificate';
+import { trackJob } from '../health/job-runs';
+import { NoSsn } from '../safety/pii';
+import { Role, User, UserStatus } from '../users/user.entity';
+import { HelpBot } from '../updates/help-bot';
+import { businessDaysPassed } from '../updates/help-hours';
+import { privateLink, statusKeyboard, ticketNumber, ticketText, type HelpAction } from '../updates/help-intake';
+import { HELP_KINDS, secretIn } from '../updates/help-words';
+import { TelegramClient } from '../updates/telegram.client';
+
+/** Section 69: IT's side of help requests from Telegram. IT and administrators work them; the GM reads them, as IT tasks. */
+const READERS = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST, Role.GENERAL_MANAGER];
+const WRITERS = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST];
+const CLOSE_HOW = ['FIXED', 'NOT_IT', 'NOTHING', 'MANAGER'] as const;
+const LINK_KINDS = { SETUP: 'it_onboarding_requests', REMOVAL: 'it_removal_requests', ACCOUNT: 'it_account_requests', SEAT: 'load_board_seat_requests' } as const;
+
+export class HelpReplyDto {
+  @IsInt() @Min(1) version!: number;
+  @IsString() @MinLength(1) @MaxLength(2000) @NoSsn() text!: string;
+  @IsIn(['SEND', 'WAIT', 'NOTE']) mode!: 'SEND' | 'WAIT' | 'NOTE';
+}
+export class HelpCloseDto { @IsInt() @Min(1) version!: number; @IsIn(CLOSE_HOW) how!: (typeof CLOSE_HOW)[number]; }
+export class HelpKindDto { @IsInt() @Min(1) version!: number; @IsIn(HELP_KINDS) kind!: (typeof HELP_KINDS)[number]; }
+export class HelpUrgentDto { @IsInt() @Min(1) version!: number; @IsBoolean() urgent!: boolean; }
+export class HelpLinkDto { @IsInt() @Min(1) version!: number; @IsIn(Object.keys(LINK_KINDS)) kind!: keyof typeof LINK_KINDS; @IsString() @MaxLength(36) id!: string; }
+export class HelpSettingsDto {
+  @IsInt() @Min(0) version!: number;
+  @IsInt() @Min(1) @Max(40) answerHours!: number;
+  @IsBoolean() privateOn!: boolean;
+  @IsInt() @Min(1) @Max(50) perHour!: number;
+  @IsBoolean() mentionsOn!: boolean;
+  @IsBoolean() claudeSorts!: boolean;
+}
+export class HelpGroupDto { @IsBoolean() helpOn!: boolean; }
+
+type Ticket = { id: string; number: number; status: string; kind: string | null; chatId: string; chatKind: 'DEPARTMENT' | 'TEAM' | 'PRIVATE'; threadId: number | null;
+  askerTelegramId: string; botMessageId: string | null; privateChatId: string | null; version: number; closedAt: Date | null };
+
+@Injectable()
+export class HelpService implements OnApplicationBootstrap, BeforeApplicationShutdown {
+  private timer: NodeJS.Timeout | null = null;
+  constructor(private readonly db: DataSource, private readonly bot: HelpBot, private readonly telegram: TelegramClient, private readonly config: ConfigService) {}
+  onApplicationBootstrap() {
+    if (this.config.get('NODE_ENV') === 'test') return;
+    const tick = () => void trackJob(this.db, 'HELP_REQUESTS', () => this.sweep()).catch(() => undefined);
+    this.timer = setInterval(tick, 10 * 60_000); this.timer.unref();
+    setTimeout(tick, 90_000).unref();
+  }
+  beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); this.timer = null; }
+  private allow(user: User, roles: Role[]) { if (user.status !== UserStatus.ACTIVE || !roles.includes(user.role)) throw new ForbiddenException(); }
+
+  /** One ticket: who asked and how sure the match is, the conversation (hidden passwords and codes never shown), files, links. */
+  async detail(user: User, id: string) {
+    this.allow(user, READERS);
+    const [ticket] = await this.db.query(`SELECT h.*, g.purpose AS "groupPurpose", g.title AS "groupTitle", t.name AS "teamName",
+      u."firstName" || ' ' || u."lastName" AS "staffName", u.role AS "staffRole", d."firstName" || ' ' || d."lastName" AS "memberName", c."firstName" || ' ' || c."lastName" AS "closedByName"
+      FROM help_tickets h LEFT JOIN telegram_groups g ON g.id = h."groupId" LEFT JOIN teams t ON t.id = g."teamId" LEFT JOIN users u ON u.id = h."askerUserId"
+      LEFT JOIN dispatch_members d ON d.id = h."askerMemberId" LEFT JOIN users c ON c.id = h."closedBy" WHERE h.id = $1 AND h.status <> 'ASKING'`, [id]);
+    if (!ticket) throw new NotFoundException();
+    const messages = await this.db.query(`SELECT m.id, m.author, m.text, m.hidden, m.delivery, m."createdAt", u."firstName" || ' ' || u."lastName" AS "byName",
+      coalesce(json_agg(json_build_object('id', f.id, 'contentType', f."contentType", 'fileName', f."fileName") ORDER BY f."createdAt") FILTER (WHERE f.id IS NOT NULL), '[]') AS files
+      FROM help_messages m LEFT JOIN users u ON u.id = m."userId" LEFT JOIN help_files f ON f."messageId" = m.id WHERE m."ticketId" = $1 GROUP BY m.id, u.id ORDER BY m."createdAt"`, [id]);
+    // Never the Telegram account number or chat ids: names, usernames and how sure the match is only.
+    const shown = Object.fromEntries(Object.entries(ticket).filter(([key]) => !['askerTelegramId', 'privateChatId', 'chatId'].includes(key)));
+    return { ticket: { ...shown, number: ticketNumber(ticket.number), numberValue: ticket.number, privateChat: !!ticket.privateChatId }, messages, canWrite: WRITERS.includes(user.role) };
+  }
+  /** A screenshot or PDF from the conversation, fetched from Telegram each time (nothing is kept beyond its reference). */
+  async file(user: User, id: string, fileId: string, res: Response) {
+    this.allow(user, READERS);
+    const [file] = await this.db.query(`SELECT f."fileId", f."contentType" FROM help_files f JOIN help_tickets h ON h.id = f."ticketId" WHERE f.id = $1 AND f."ticketId" = $2`, [fileId, id]);
+    if (!file) throw new NotFoundException();
+    if (!this.telegram.enabled) throw new ServiceUnavailableException('The Telegram bot isn’t set up here.');
+    let body = await this.telegram.downloadFile(file.fileId, 10 * 1024 * 1024).catch(() => { throw new ServiceUnavailableException('Telegram didn’t send this file. Try again.'); });
+    if (file.contentType === 'image/jpeg') body = cleanJpeg(body);
+    else await inspectPdf(body).catch(() => { throw new ServiceUnavailableException('This file isn’t a readable PDF.'); });
+    res.set({ 'Content-Type': file.contentType, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).send(body);
+  }
+  private async locked(em: EntityManager, id: string, version: number) {
+    const [ticket]: Ticket[] = await em.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt"
+      FROM help_tickets WHERE id = $1 AND status <> 'ASKING' FOR UPDATE`, [id]);
+    if (!ticket) throw new NotFoundException();
+    if (ticket.version !== version) throw new ConflictException('This request changed meanwhile. Reload and try again.');
+    return ticket;
+  }
+  /**
+   * IT's answer: Send (stays with IT), Send and wait for them (closes by itself after 3 business days with no answer), or an
+   * internal note (never sent). A department group or a private chat gets it there, signed IT; a team group's asker gets it
+   * privately, and until they open the private chat it waits on the ticket while the group sees only the number.
+   */
+  async reply(user: User, id: string, dto: HelpReplyDto) {
+    this.allow(user, WRITERS);
+    if (secretIn(dto.text)) throw new BadRequestException('This looks like a password or code. Never send those in Telegram: give it by phone after checking who it is.');
+    if (dto.mode !== 'NOTE' && !this.bot.enabled) throw new ConflictException('The Telegram bot isn’t set up here, so this can’t be sent. Save it as an internal note instead.');
+    const actions: HelpAction[] = [];
+    const result = await this.db.transaction(async em => {
+      const ticket = await this.locked(em, id, dto.version);
+      if (ticket.status === 'DONE' || ticket.status === 'CLOSED') { if (dto.mode !== 'NOTE') throw new ConflictException('This request is closed. Add an internal note, or wait for them to reply.'); }
+      const text = dto.text.trim();
+      if (dto.mode === 'NOTE') {
+        await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'NOTE', $2, $3)`, [id, user.id, text]);
+        await em.query(`UPDATE help_tickets SET version = version + 1, "updatedAt" = now() WHERE id = $1`, [id]);
+        return { delivered: 'NOTE' };
+      }
+      const privately = ticket.chatKind === 'TEAM';
+      const [message]: { id: string }[] = await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text, delivery) VALUES ($1, 'IT', $2, $3, $4) RETURNING id`,
+        [id, user.id, text, privately && !ticket.privateChatId ? 'WAITING' : null]);
+      const keyboard = dto.mode === 'WAIT' ? statusKeyboard(ticket.number) : undefined;
+      if (!privately) actions.push({ op: 'send', chatId: ticket.chatId, threadId: ticket.threadId ?? undefined, replyTo: ticket.botMessageId ? Number(ticket.botMessageId) : undefined,
+        text: `IT: ${text}`, keyboard, record: { messageId: message.id } });
+      else if (ticket.privateChatId) actions.push({ op: 'send', chatId: ticket.privateChatId, text: `IT, about ${ticketNumber(ticket.number)}:\n\n${text}`, keyboard, record: { messageId: message.id } });
+      else {
+        // Only the number in the group, and a start link that works only for the person who asked.
+        const url = await privateLink(em, id, String(ticket.askerTelegramId), this.bot.botUsername!);
+        actions.push({ op: 'send', chatId: ticket.chatId, threadId: ticket.threadId ?? undefined, replyTo: ticket.botMessageId ? Number(ticket.botMessageId) : undefined,
+          text: `${ticketNumber(ticket.number)}: IT answered. The person who asked can read it in a private chat with the bot.`, keyboard: [[{ text: 'Open a private chat with the bot', url }]] });
+      }
+      await em.query(`UPDATE help_tickets SET status = $2, "waitingSince" = $3, "dueAt" = NULL, version = version + 1, "updatedAt" = now(), "lastActivityAt" = now() WHERE id = $1`,
+        [id, dto.mode === 'WAIT' ? 'WAITING_THEM' : 'WAITING_IT', dto.mode === 'WAIT' ? new Date() : null]);
+      return { delivered: privately && !ticket.privateChatId ? 'WAITING' : 'SENT' };
+    });
+    await this.bot.run(actions);
+    return result;
+  }
+  /** Closes a ticket: fixed, not IT's, nothing for IT, or ask your manager (new seats and accounts come from the manager). */
+  async close(user: User, id: string, dto: HelpCloseDto) {
+    this.allow(user, WRITERS);
+    const actions: HelpAction[] = [];
+    await this.db.transaction(async em => {
+      const ticket = await this.locked(em, id, dto.version);
+      if (ticket.status === 'DONE' || ticket.status === 'CLOSED') throw new ConflictException('This request is already closed.');
+      const status = dto.how === 'FIXED' ? 'DONE' : 'CLOSED';
+      await em.query(`UPDATE help_tickets SET status = $2, "closedHow" = $3, "closedAt" = now(), "closedBy" = $4, "waitingSince" = NULL, "dueAt" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1`,
+        [id, status, dto.how, user.id]);
+      const words = dto.how === 'MANAGER' ? `${ticketNumber(ticket.number)} is closed: for this, please ask your manager. New seats and accounts start with them.`
+        : dto.how === 'FIXED' ? `${ticketNumber(ticket.number)} is done. Reply here within 3 business days if it breaks again.` : `${ticketNumber(ticket.number)} is closed.`;
+      if (dto.how !== 'NOTHING' && this.bot.enabled) {
+        const chatId = ticket.chatKind === 'TEAM' ? ticket.privateChatId ?? ticket.chatId : ticket.chatId;
+        actions.push({ op: 'send', chatId, threadId: chatId === ticket.chatId ? ticket.threadId ?? undefined : undefined, replyTo: chatId === ticket.chatId && ticket.botMessageId ? Number(ticket.botMessageId) : undefined, text: words });
+      }
+      if (ticket.botMessageId && this.bot.enabled) actions.push({ op: 'edit', chatId: ticket.chatId, messageId: Number(ticket.botMessageId), text: ticketText({ ...ticket, status }) });
+    });
+    await this.bot.run(actions);
+    return { closed: true };
+  }
+  async kind(user: User, id: string, dto: HelpKindDto) {
+    this.allow(user, WRITERS);
+    return this.db.transaction(async em => { await this.locked(em, id, dto.version); await em.query(`UPDATE help_tickets SET kind = $2, version = version + 1, "updatedAt" = now() WHERE id = $1`, [id, dto.kind]); return { kind: dto.kind }; });
+  }
+  /** Marks a ticket urgent or not (a wrong guess about a mention is easy to fix). */
+  async urgent(user: User, id: string, dto: HelpUrgentDto) {
+    this.allow(user, WRITERS);
+    return this.db.transaction(async em => { await this.locked(em, id, dto.version); await em.query(`UPDATE help_tickets SET urgent = $2, version = version + 1, "updatedAt" = now() WHERE id = $1`, [id, dto.urgent]); return { urgent: dto.urgent }; });
+  }
+  /** Joins a ticket to an IT task that already exists (a setup, removal, account or seat request). */
+  async link(user: User, id: string, dto: HelpLinkDto) {
+    this.allow(user, WRITERS);
+    if (!/^[0-9a-f-]{36}$/.test(dto.id)) throw new BadRequestException('Pick an IT task.');
+    return this.db.transaction(async em => {
+      await this.locked(em, id, dto.version);
+      const [found] = await em.query(`SELECT 1 FROM ${LINK_KINDS[dto.kind]} WHERE id = $1`, [dto.id]);
+      if (!found) throw new BadRequestException('That IT task doesn’t exist.');
+      await em.query(`UPDATE help_tickets SET "linkedKind" = $2, "linkedId" = $3, version = version + 1, "updatedAt" = now() WHERE id = $1`, [id, dto.kind, dto.id]);
+      return { linked: true };
+    });
+  }
+  /** Settings › IT: help requests (administrators). */
+  async settings(user: User) {
+    this.allow(user, [Role.SYSTEM_ADMIN]);
+    const [row] = await this.db.query(`SELECT "answerHours", "privateOn", "perHour", "mentionsOn", "claudeSorts", version, "updatedAt" FROM help_settings WHERE id = 1`);
+    const groups = await this.db.query(`SELECT g.id, g.purpose, g.title, g."helpOn", t.name AS team FROM telegram_groups g LEFT JOIN teams t ON t.id = g."teamId"
+      WHERE g."unlinkedAt" IS NULL ORDER BY g.purpose, lower(coalesce(t.name, g.title, ''))`);
+    return { settings: row ?? { answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, version: 0, updatedAt: null }, groups };
+  }
+  async saveSettings(user: User, dto: HelpSettingsDto) {
+    this.allow(user, [Role.SYSTEM_ADMIN]);
+    await this.db.query(`INSERT INTO help_settings (id, version) VALUES (1, 0) ON CONFLICT (id) DO NOTHING`);
+    const [rows] = await this.db.query(`UPDATE help_settings SET "answerHours" = $2, "privateOn" = $3, "perHour" = $4, "mentionsOn" = $5, "claudeSorts" = $6, version = version + 1,
+      "updatedBy" = $7, "updatedAt" = now() WHERE id = 1 AND version = $1 RETURNING version`, [dto.version, dto.answerHours, dto.privateOn, dto.perHour, dto.mentionsOn, dto.claudeSorts, user.id]);
+    if (!rows.length) throw new ConflictException('Someone changed these settings meanwhile. Reload and try again.');
+    return this.settings(user);
+  }
+  async groupHelp(user: User, id: string, dto: HelpGroupDto) {
+    this.allow(user, [Role.SYSTEM_ADMIN]);
+    const [rows] = await this.db.query(`UPDATE telegram_groups SET "helpOn" = $2 WHERE id = $1 AND "unlinkedAt" IS NULL RETURNING id`, [id, dto.helpOn]);
+    if (!rows.length) throw new NotFoundException();
+    return { helpOn: dto.helpOn };
+  }
+  /**
+   * Every 10 minutes: a ticket waiting for its asker for 3 business days closes by itself (the bot says so; a reply within 3
+   * business days opens it again), and /it questions nobody answered for a day are forgotten.
+   */
+  async sweep(now = new Date()) {
+    await this.db.query(`DELETE FROM help_tickets WHERE status = 'ASKING' AND "createdAt" < now() - interval '1 day'`);
+    const waiting: Ticket[] = await this.db.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt", "waitingSince"
+      FROM help_tickets WHERE status = 'WAITING_THEM' AND "waitingSince" IS NOT NULL`);
+    const actions: HelpAction[] = [];
+    for (const ticket of waiting as (Ticket & { waitingSince: Date })[]) {
+      if (!businessDaysPassed(ticket.waitingSince, 3, now)) continue;
+      const [rows] = await this.db.query(`UPDATE help_tickets SET status = 'DONE', "closedHow" = 'AUTO', "closedAt" = now(), "waitingSince" = NULL, version = version + 1, "updatedAt" = now()
+        WHERE id = $1 AND status = 'WAITING_THEM' RETURNING id`, [ticket.id]);
+      if (!rows.length || !this.bot.enabled) continue;
+      const chatId = ticket.chatKind === 'TEAM' ? ticket.privateChatId ?? ticket.chatId : ticket.chatId;
+      actions.push({ op: 'send', chatId, replyTo: chatId === ticket.chatId && ticket.botMessageId ? Number(ticket.botMessageId) : undefined, threadId: chatId === ticket.chatId ? ticket.threadId ?? undefined : undefined,
+        text: `No answer for 3 business days, so ${ticketNumber(ticket.number)} is closed. Reply here to open it again.` });
+    }
+    await this.bot.run(actions);
+    return actions.length;
+  }
+}
+
+@Controller()
+export class HelpController {
+  constructor(private readonly help: HelpService) {}
+  @Roles(...READERS) @Get('it/help/:id') detail(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.help.detail(req.currentUser, id); }
+  @Roles(...READERS) @Get('it/help/:id/files/:fileId') file(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string, @Res() res: Response) {
+    return this.help.file(req.currentUser, id, fileId, res);
+  }
+  @Roles(...WRITERS) @Post('it/help/:id/reply') @HttpCode(200) reply(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: HelpReplyDto) { return this.help.reply(req.currentUser, id, dto); }
+  @Roles(...WRITERS) @Post('it/help/:id/close') @HttpCode(200) close(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: HelpCloseDto) { return this.help.close(req.currentUser, id, dto); }
+  @Roles(...WRITERS) @Post('it/help/:id/kind') @HttpCode(200) kind(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: HelpKindDto) { return this.help.kind(req.currentUser, id, dto); }
+  @Roles(...WRITERS) @Post('it/help/:id/urgent') @HttpCode(200) urgent(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: HelpUrgentDto) { return this.help.urgent(req.currentUser, id, dto); }
+  @Roles(...WRITERS) @Post('it/help/:id/link') @HttpCode(200) link(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: HelpLinkDto) { return this.help.link(req.currentUser, id, dto); }
+  @Roles(Role.SYSTEM_ADMIN) @Get('settings/help') settings(@Req() req: AuthRequest) { return this.help.settings(req.currentUser); }
+  @Roles(Role.SYSTEM_ADMIN) @Patch('settings/help') save(@Req() req: AuthRequest, @Body() dto: HelpSettingsDto) { return this.help.saveSettings(req.currentUser, dto); }
+  @Roles(Role.SYSTEM_ADMIN) @Post('settings/help/groups/:id') @HttpCode(200) group(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: HelpGroupDto) { return this.help.groupHelp(req.currentUser, id, dto); }
+}

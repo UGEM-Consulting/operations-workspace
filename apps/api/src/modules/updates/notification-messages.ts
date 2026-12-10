@@ -36,6 +36,9 @@ const STAFF_ALERTS = {
   // IT people (the user's decision 2026-12-09): names no one, like the other IT alerts.
   IT_SIGN_IN_WAITING: 'A team lead sign-in is waiting to be created or turned off in UGEM Workspace.',
   IT_ACCOUNT_WAITING: 'A company account is waiting to be closed, or a move’s new accounts to be set up, in UGEM Workspace.',
+  // Section 69: help requests from Telegram; names no one and quotes nothing.
+  IT_HELP_WAITING: 'Someone asked IT for help in Telegram. It is waiting in UGEM Workspace.',
+  IT_HELP_URGENT: 'Urgent: someone mentioned IT in Telegram and something is broken. It is waiting in UGEM Workspace.',
   // Section 67 (decided Dec 9, 2026): to every other active administrator, each time the emergency account signs in.
   EMERGENCY_SIGN_IN: 'The emergency administrator account just signed in to UGEM Workspace. If you didn’t expect that, check Security now.',
   // Counted when sent (overdueMessage); these are never sent as they are.

@@ -267,12 +267,13 @@ export const expiringSchema = z.looseObject({ today: text, warningDays: z.number
     yearEnd: z.looseObject({ on: text, due: z.number(), units: z.number() }) }).optional().catch(undefined) });
 
 /** GET /it/tasks: setups and removals together, with the counts for each view. */
-export const itTasksSchema = z.looseObject({ items: z.array(z.looseObject({ kind: z.enum(['SETUP', 'REMOVAL', 'SIGN_IN', 'SUSPEND', 'RESTORE', 'CLOSE_ACCOUNT', 'MOVE_ACCOUNTS', 'SEAT']), id: text,
+export const itTasksSchema = z.looseObject({ items: z.array(z.looseObject({ kind: z.enum(['SETUP', 'REMOVAL', 'SIGN_IN', 'SUSPEND', 'RESTORE', 'CLOSE_ACCOUNT', 'MOVE_ACCOUNTS', 'SEAT', 'HELP']), id: text,
   // A team lead's sign-in: what IT is asked to do, whose record and their team.
   // A load board seat request (section 48) uses it for its change: ADD, MOVE or END.
-  signIn: z.enum(['CREATE', 'TURN_ON', 'TURN_OFF', 'ADD', 'MOVE', 'END']).nullable().optional(), memberId: nullableText.optional(), team: nullableText.optional(), assists: nullableText.optional().catch(undefined),
+  // A help request (section 69) uses it for what it's about (EMAIL, RINGCENTRAL…).
+  signIn: z.enum(['CREATE', 'TURN_ON', 'TURN_OFF', 'ADD', 'MOVE', 'END', 'EMAIL', 'RINGCENTRAL', 'LOAD_BOARD', 'DEVICE', 'SIGN_IN', 'OTHER']).nullable().optional().catch(null), memberId: nullableText.optional(), team: nullableText.optional(), assists: nullableText.optional().catch(undefined),
   // A setup for someone coming back (section 41): RESTORE after an undone leaving, REHIRE for a rehire.
-  purpose: z.enum(['DISPATCHER', 'SUPPORT', 'REHIRE', 'RESTORE']).nullable().optional().catch(undefined), name: nullableText, email: nullableText, mc: nullableText, status: text, done: z.number(), total: z.number(),
+  purpose: z.enum(['DISPATCHER', 'SUPPORT', 'REHIRE', 'RESTORE', 'DEPARTMENT', 'TEAM', 'PRIVATE']).nullable().optional().catch(undefined), name: nullableText, email: nullableText, mc: nullableText, status: text, done: z.number(), total: z.number(),
   dueOn: nullableText, scheduled: z.boolean(), updatedAt: text, createdAt: nullableText.optional().catch(undefined), outcome: nullableText.optional().catch(undefined),
   // Whole US Eastern days an unfinished task has waited (2026-12-09); an older API sends none and the row says Updated.
   waitingDays: z.number().nullable().optional().catch(undefined),
@@ -452,3 +453,20 @@ const coverPerson = z.looseObject({ id: text, name: text, role: text, telegram: 
 export const itCoverSchema = z.looseObject({ itPeople: z.array(coverPerson), itSpecialists: z.number(), itConnected: z.number().optional(), gms: z.array(coverPerson),
   emergency: z.array(z.looseObject({ id: text, name: text, status: text, lastLoginAt: nullableText })) });
 export type ItCover = z.infer<typeof itCoverSchema>;
+
+/** GET it/help/:id (section 69): one help request from Telegram with its conversation. IT, administrators and the GM. */
+export const helpTicketSchema = z.looseObject({
+  ticket: z.looseObject({ id: text, number: text, status: text, kind: nullableText, suggestedKind: nullableText, language: nullableText, urgent: z.boolean(), mentioned: z.boolean(),
+    sortedBy: nullableText, chatKind: text, groupPurpose: nullableText, groupTitle: nullableText, teamName: nullableText, askerUsername: nullableText, askerName: nullableText,
+    matchedBy: text, staffName: nullableText, staffRole: nullableText, memberName: nullableText, askerMemberId: nullableText, dueAt: nullableText, waitingSince: nullableText,
+    closedAt: nullableText, closedHow: nullableText, closedByName: nullableText, linkedKind: nullableText, linkedId: nullableText, version: z.number(), createdAt: text, privateChat: z.boolean() }),
+  messages: z.array(z.looseObject({ id: text, author: text, text: nullableText, hidden: nullableText, delivery: nullableText, createdAt: text, byName: nullableText,
+    files: z.array(z.looseObject({ id: text, contentType: text, fileName: nullableText })) })),
+  canWrite: z.boolean() });
+export type HelpTicket = z.infer<typeof helpTicketSchema>;
+
+/** GET settings/help (section 69): help request settings and each linked group's switch. Administrators. */
+export const helpSettingsSchema = z.looseObject({
+  settings: z.looseObject({ answerHours: z.number(), privateOn: z.boolean(), perHour: z.number(), mentionsOn: z.boolean(), claudeSorts: z.boolean(), version: z.number(), updatedAt: nullableText }),
+  groups: z.array(z.looseObject({ id: text, purpose: text, title: nullableText, helpOn: z.boolean(), team: nullableText })) });
+export type HelpSettings = z.infer<typeof helpSettingsSchema>;

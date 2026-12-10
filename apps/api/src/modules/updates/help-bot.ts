@@ -1,0 +1,49 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import type { HelpAction } from './help-intake';
+import { TelegramClient, TelegramError } from './telegram.client';
+
+/**
+ * Section 69: carries out the help bot's messages after the update that asked for them committed (help-intake.ts), and IT's
+ * answers sent from the workspace. It records the bot's message numbers so replies to them find their ticket. A failure never
+ * undoes what was saved: an IT answer that couldn't be sent is marked FAILED on the ticket.
+ */
+@Injectable()
+export class HelpBot {
+  private readonly logger = new Logger('HelpBot');
+  constructor(private readonly db: DataSource, private readonly telegram: TelegramClient) {}
+  get enabled() { return this.telegram.enabled; }
+  get botUsername() { return this.telegram.botUsername; }
+  async run(actions: HelpAction[]) {
+    for (const action of actions) {
+      try { await this.one(action); }
+      catch (error) { this.logger.warn(`Help bot ${action.op} failed: ${error instanceof TelegramError ? error.code : 'FAILED'}`); }
+    }
+  }
+  private async one(action: HelpAction) {
+    if (action.op === 'react') { await this.telegram.react(action.chatId, action.messageId); return; }
+    if (action.op === 'edit') { await this.telegram.edit(action.chatId, action.messageId, { text: action.text, keyboard: action.keyboard ?? [] }); return; }
+    if (action.op === 'delete') {
+      try { await this.telegram.deleteMessage(action.chatId, String(action.messageId)); }
+      catch {
+        // The bot can't delete there (not an admin): it never points at the message in the group. IT is told on the ticket, and
+        // the sender privately when they connected Telegram.
+        await this.db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', 'A message here looked like a password and the bot couldn’t delete it from the chat. Ask them, or a group admin, to delete it, and have the password changed.')`, [action.ticketId]);
+        if (action.privateChatId) await this.telegram.sendMessage(action.privateChatId, 'A message you sent IT looked like a password, and the bot couldn’t delete it from the group. Please delete it there and change that password.').catch(() => undefined);
+      }
+      return;
+    }
+    let sent: { message_id?: number };
+    try {
+      sent = action.forceReply
+        ? await this.telegram.sendForceReply(action.chatId, action.text, action.replyTo, action.threadId)
+        : await this.telegram.send(action.chatId, { text: action.text, keyboard: action.keyboard, replyTo: action.replyTo, threadId: action.threadId });
+    } catch (error) {
+      if (action.record && 'messageId' in action.record) await this.db.query(`UPDATE help_messages SET delivery = 'FAILED' WHERE id = $1`, [action.record.messageId]);
+      throw error;
+    }
+    if (!sent.message_id || !action.record) return;
+    if ('ticketId' in action.record) await this.db.query(`UPDATE help_tickets SET "botMessageId" = $2 WHERE id = $1`, [action.record.ticketId, sent.message_id]);
+    else await this.db.query(`UPDATE help_messages SET "telegramMessageId" = $2, delivery = 'SENT' WHERE id = $1`, [action.record.messageId, sent.message_id]);
+  }
+}
