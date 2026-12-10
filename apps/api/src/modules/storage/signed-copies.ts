@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { trackJob } from '../health/job-runs';
+import { noteJobFailure, trackJob } from '../health/job-runs';
 import { Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { StorageService } from './storage.service';
@@ -67,7 +67,7 @@ export class SignedCopyArchive {
      }
     }
    } finally { await runner.query('SELECT pg_advisory_unlock($1)', [this.lock]); }
-  } catch { this.logger.error('Saving signed copies failed; it runs again later'); }
+  } catch (error) { noteJobFailure('SIGNED_COPIES', error); this.logger.error('Saving signed copies failed; it runs again later'); }
   finally { await runner.release(); this.running = false; }
   // Counts only: keys name people.
   if (saved) this.logger.log(`Saved ${saved} signed copies`);

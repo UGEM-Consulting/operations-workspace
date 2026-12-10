@@ -1,5 +1,5 @@
 import { overdueRemovals } from './overdue';
-import { trackJob } from '../health/job-runs';
+import { noteJobFailure, trackJob } from '../health/job-runs';
 import { randomInt } from 'node:crypto';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -126,7 +126,7 @@ export class TelegramGroupsService implements OnApplicationBootstrap, BeforeAppl
         for (const row of mine) await this.db.query(`UPDATE telegram_group_deliveries SET status = $2::varchar, "failureCode" = $3, "sentAt" = CASE WHEN $2::varchar = 'SENT' THEN now() ELSE NULL END WHERE id = $1 AND status = 'SENDING' AND attempts = $4`,
           [row.id, result === true ? 'SENT' : final || row.attempts >= DELIVERY_RETRY.maxAttempts ? 'FAILED' : 'PENDING', result === true ? null : result.slice(0, 32), row.attempts]);
       }
-    } catch { this.logger.warn('Telegram group alerts: the run failed'); }
+    } catch (error) { noteJobFailure('TELEGRAM_GROUPS', error); this.logger.warn('Telegram group alerts: the run failed'); }
     finally { this.sending = false; }
   }
   /**

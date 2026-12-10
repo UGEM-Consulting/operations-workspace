@@ -305,6 +305,8 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect((await agent.post('/api/onboarding/invitations').set(headers).send({}).expect(403)).body.message).toMatch(/emergency administrator/);
     // It may manage staff accounts, but never leave no everyday administrator.
     await agent.patch(`/api/users/${users.admin.id}`).set(headers).send({ emergency: true }).expect(409);
+    // Nor turn off or demote the last everyday administrator: the emergency account doesn't count as one.
+    expect((await agent.patch(`/api/users/${users.admin.id}`).set(headers).send({ status: 'INACTIVE' }).expect(400)).body.message).toMatch(/everyday administrator/);
     // Unmarked when it stops being an administrator.
     await agents.admin.patch(`/api/users/${spare.id}`).set(headers).send({ role: Role.DISPATCHER_MANAGER }).expect(200);
     expect((await db.getRepository(User).findOneByOrFail({ id: spare.id })).emergency).toBe(false);
@@ -332,6 +334,10 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const cover = (await agents.admin.get('/api/settings/it-cover').set(headers).expect(200)).body;
     expect(cover.itPeople.map((person: { id: string }) => person.id)).toEqual([users.it.id]);
     await agents.it.get('/api/settings/it-cover').set(headers).expect(403);
+    // With the settings row missing, the defaults show (version 0) and saving makes the row.
+    await db.query('DELETE FROM it_targets');
+    expect((await agents.admin.get('/api/settings/it-targets').set(headers).expect(200)).body).toMatchObject({ setupDays: 3, version: 0 });
+    await agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 0, setupDays: 3, accountDays: 3, signInDays: 1, seatDays: 2 }).expect(200);
   }
 
   it('shows undelivered messages and job runs to administrators, and puts a staff alert back in its outbox once (section 67 part 2)', async () => {
@@ -348,10 +354,9 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await agents.it.get('/api/system-health').set(headers).expect(403);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: old.id }).expect(409);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'GROUPS', id: failed.id }).expect(400);
-    await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: failed.id }).expect(200);
-    expect(await db.query(`SELECT status, attempts, "retriedBy" FROM notification_deliveries WHERE id = $1`, [failed.id])).toEqual([{ status: 'PENDING', attempts: 0, retriedBy: users.admin.id }]);
-    await db.query(`UPDATE notification_deliveries SET status = 'FAILED' WHERE id = $1`, [failed.id]);
-    await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: failed.id }).expect(409);
+    // Telegram isn't set up in this test, so it can't be sent (the notifications tests send one).
+    expect((await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: failed.id }).expect(409)).body.message).toMatch(/Telegram bot isn’t set up/);
+    expect(await db.query(`SELECT status, "retriedAt" FROM notification_deliveries WHERE id = $1`, [failed.id])).toEqual([{ status: 'FAILED', retriedAt: null }]);
     await db.query(`DELETE FROM notification_deliveries WHERE id = ANY($1)`, [[failed.id, old.id]]); await db.query('DELETE FROM job_runs');
   });
 
@@ -370,10 +375,13 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await agents.it.post(`/api/accounts-register/mailboxes/${box.id}/remove`).set(headers).send({}).expect(200);
     // Paid seats: one number per real load board account, from the invoice.
     const [board] = await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey", "companyName") VALUES ('DAT', 'Register test', 'register test', 'Fictional Co') RETURNING id`);
-    await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, paidSeats: 4 }).expect(200);
+    await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, version: 1, paidSeats: 4 }).expect(200);
+    // Version-checked like Lists, and written to the account's history (the field, never the number).
+    await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, version: 1, paidSeats: 5 }).expect(409);
+    expect(await db.query(`SELECT event, metadata FROM list_events WHERE "itemId" = $1`, [board.id])).toEqual([{ event: 'UPDATED', metadata: { fields: ['paidSeats'] } }]);
     expect((await agents.it.get('/api/accounts-register').set(headers).expect(200)).body.boards.find((row: { id: string }) => row.id === board.id)).toMatchObject({ paidSeats: 4, used: 0 });
-    await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, paidSeats: -1 }).expect(400);
-    await db.query(`DELETE FROM load_board_accounts WHERE id = $1`, [board.id]);
+    await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, version: 2, paidSeats: -1 }).expect(400);
+    await db.query(`DELETE FROM list_events WHERE "itemId" = $1`, [board.id]); await db.query(`DELETE FROM load_board_accounts WHERE id = $1`, [board.id]);
     await db.query(`UPDATE dispatch_members SET status = 'ACTIVE', "leftAt" = NULL WHERE id = $1`, [gone.memberId]);
   });
 

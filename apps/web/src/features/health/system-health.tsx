@@ -18,8 +18,8 @@ const word = (map: Record<string, string>, key: string | null) => (key ? map[key
 
 /**
  * Section 67 part 2: messages the workspace couldn't deliver (what, which outbox, to whom as a role or a group, why), the
- * background jobs' last runs and what is set up. Try again puts a staff alert or applicant update back in its outbox once;
- * the page never sends anything itself.
+ * background jobs' last runs and what is set up. Try again sends a staff alert or applicant update again, once, through its
+ * usual sender (refused while its channel isn't set up).
  */
 export function SystemHealthPage({ data }: { data: SystemHealth }) {
   const router = useRouter(), toast = useToast();
@@ -29,7 +29,7 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
     setPending(true); setError('');
     try {
       await mutate('system-health/retry', 'POST', { outbox: retry.outbox, id: retry.id });
-      toast({ title: 'Back in its outbox', description: 'It goes with the next run, within a few minutes, and gets its usual tries.' });
+      toast({ title: 'Sent again', description: 'It went to its usual sender now. If it fails again, it shows here once more.' });
       setRetry(null); router.refresh();
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
     finally { setPending(false); }
@@ -74,7 +74,7 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
       </Card>
     </div>
     {retry && <Dialog open size="sm" onClose={() => setRetry(null)} busy={pending} protectChanges={false} title="Try this message again?"
-      description="It goes back in its outbox and is sent with the next run, with its usual 5 tries. Whoever it is for is checked again then. This can be done once."
+      description="It is sent again now through its usual sender, with its usual 5 tries. Whoever it is for is checked again first. This can be done once."
       actions={<Button disabled={pending} onClick={() => void confirm()}>{pending ? 'Saving…' : 'Try again'}</Button>}>
       <div className="space-y-2 text-sm"><p>{word(KIND, retry.kind)} · {TO[retry.to] ?? 'Recorded recipient'}</p><Notice message={error} error /></div>
     </Dialog>}

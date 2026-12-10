@@ -433,7 +433,7 @@ export const accountsRegisterSchema = z.looseObject({
   accounts: z.array(z.looseObject({ kind: text, value: text, state: text, mailbox: z.looseObject({ id: text, note: nullableText }).nullable(),
     holders: z.array(z.looseObject({ memberId: text, name: text, status: text, sources: z.array(text), closed: z.boolean() })),
     users: z.array(z.looseObject({ memberId: text, name: text })) })),
-  boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), company: nullableText, archived: z.boolean(), used: z.number() })),
+  boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), version: z.number(), company: nullableText, archived: z.boolean(), used: z.number() })),
   seats: z.array(z.looseObject({ id: text, accountId: text, signInEmail: text, status: text, memberId: text, name: text, memberStatus: text })),
   counts: z.looseObject({ leftOpen: z.number(), noOwner: z.number(), overPaid: z.number(), seatsLeft: z.number() }) });
 export type AccountsRegister = z.infer<typeof accountsRegisterSchema>;

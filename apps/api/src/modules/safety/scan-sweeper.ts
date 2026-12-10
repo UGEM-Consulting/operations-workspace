@@ -1,5 +1,5 @@
 import { BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { trackJob } from '../health/job-runs';
+import { noteJobFailure, trackJob } from '../health/job-runs';
 import { DataSource } from 'typeorm';
 import { StorageService } from '../storage/storage.service';
 
@@ -105,7 +105,7 @@ export class ScanSweeper implements OnApplicationBootstrap, BeforeApplicationShu
    }
    // A count only: keys name drivers.
    if (removed) this.logger.log(`Removed ${removed} leftover scan files`);
-  } catch { this.logger.error('Scan sweep failed; it runs again later'); }
+  } catch (error) { noteJobFailure('SCAN_SWEEPER', error); this.logger.error('Scan sweep failed; it runs again later'); }
   finally { this.sweeping = false; }
   return removed;
  }

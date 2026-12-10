@@ -8,7 +8,8 @@ import { GM_ESCALATION_SQL, IT_ALERT_RECIPIENTS_SQL, Role } from '../users/user.
 
 /** Section 67 part 2: IT's due-date targets in business days (it_targets, one row); due.ts holds the defaults. */
 export class ItTargetsDto {
-  @IsInt() @Min(1) version!: number;
+  // 0 when the settings row is missing (it is made on save).
+  @IsInt() @Min(0) version!: number;
   @IsInt() @Min(1) @Max(15) setupDays!: number;
   @IsInt() @Min(1) @Max(15) accountDays!: number;
   @IsInt() @Min(1) @Max(15) signInDays!: number;

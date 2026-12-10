@@ -23,7 +23,22 @@ export async function recordRun(db: Pick<DataSource, 'query'>, job: JobName, err
   [job, ok, ok ? null : failureCode(error)]).catch(() => undefined);
 }
 
-/** Runs a job's work and records the run; the work's own error handling is unchanged (an error is passed on). */
-export async function trackJob<T>(db: Pick<DataSource, 'query'>, job: JobName, work: () => Promise<T>): Promise<T> {
-  try { const result = await work(); await recordRun(db, job); return result; } catch (error) { await recordRun(db, job, error); throw error; }
+// Failures a job caught itself and carried on from (its run then still counts as failed), per job in this process.
+const noted = new Map<JobName, unknown>();
+/** For a job that catches its own errors and carries on: its current run is recorded as failed (the first error's code). */
+export function noteJobFailure(job: JobName, error: unknown = { code: 'FAILED' }) { if (!noted.has(job)) noted.set(job, error ?? { code: 'FAILED' }); }
+
+/**
+ * Runs a job's work and records the run; the work's own error handling is unchanged (an error is passed on). A run counts
+ * as failed when the work throws, when it noted a failure (noteJobFailure), or when failed says so of its result.
+ */
+export async function trackJob<T>(db: Pick<DataSource, 'query'>, job: JobName, work: () => Promise<T>, failed?: (result: T) => boolean): Promise<T> {
+  noted.delete(job);
+  try {
+    const result = await work();
+    const error = noted.get(job) ?? (failed?.(result) ? { code: 'FAILED' } : undefined);
+    await recordRun(db, job, error);
+    return result;
+  } catch (error) { await recordRun(db, job, error); throw error; }
+  finally { noted.delete(job); }
 }

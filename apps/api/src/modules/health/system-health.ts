@@ -6,6 +6,12 @@ import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { Role } from '../users/user.entity';
 import { JOBS } from './job-runs';
+import { EmailModule } from '../email/email.module';
+import { EmailService } from '../email/email.service';
+import { UpdatesModule } from '../updates/updates.module';
+import { NotificationsService } from '../updates/notifications.service';
+import { UpdatesService } from '../updates/updates.service';
+import { TelegramClient } from '../updates/telegram.client';
 
 /** What an administrator may put back in its outbox once (section 67 part 2); never announcements, Safety reminders or groups. */
 export const RETRY_OUTBOXES = ['STAFF', 'APPLICANT'] as const;
@@ -36,7 +42,8 @@ const ROWS = `
 
 @Injectable()
 export class SystemHealthService {
-  constructor(private readonly db: DataSource, private readonly config: ConfigService) {}
+  constructor(private readonly db: DataSource, private readonly config: ConfigService, private readonly email: EmailService, private readonly telegram: TelegramClient,
+    private readonly notifications: NotificationsService, private readonly updates: UpdatesService) {}
   /** Admin › System health: undelivered messages, the background jobs, Telegram reading and what is set up. */
   async overview() {
     const messages = await this.db.query(`SELECT * FROM (${ROWS}) x WHERE (x.status = 'FAILED' AND x."createdAt" > now() - interval '${SHOWN_DAYS} days')
@@ -64,23 +71,28 @@ export class SystemHealthService {
     };
   }
   /**
-   * Puts one failed message back in its outbox (never sends from here): its normal tries start again, and the recipient is
-   * checked again when it goes. Once per message.
+   * Puts one failed message back in its outbox and asks its sender to send it now, as the other queues do: its normal tries
+   * start again and the recipient is checked again when it goes. Once per message, and only while its channel is set up.
    */
   async retry(user: { id: string }, dto: RetryDto) {
-    return this.db.transaction(async em => {
+    const done = await this.db.transaction(async em => {
       const sql = dto.outbox === 'STAFF'
-        ? `SELECT ${STAFF_RETRY} AS ok, d.status FROM notification_deliveries d WHERE d.id = $1 FOR UPDATE OF d`
-        : `SELECT ${APPLICANT_RETRY} AS ok, d.status FROM applicant_update_deliveries d JOIN application_reviews r ON r.id = d."reviewId"
+        ? `SELECT ${STAFF_RETRY} AS ok, d.status, d.channel, NULL AS "reviewId" FROM notification_deliveries d WHERE d.id = $1 FOR UPDATE OF d`
+        : `SELECT ${APPLICANT_RETRY} AS ok, d.status, d.channel, d."reviewId" FROM applicant_update_deliveries d JOIN application_reviews r ON r.id = d."reviewId"
            JOIN dispatcher_applications a ON a.id = d."applicationId" WHERE d.id = $1 FOR UPDATE OF d`;
       const [row] = await em.query(sql, [dto.id]);
       if (!row) throw new NotFoundException();
       if (!row.ok) throw new ConflictException(row.status !== 'FAILED' ? 'This message isn’t waiting to be tried again.'
         : 'This message can’t be tried again: it was tried again already, is over a week old or, for an applicant, their application has moved on.');
+      if (row.channel === 'EMAIL' ? !this.email.enabled : !this.telegram.enabled)
+        throw new ConflictException(row.channel === 'EMAIL' ? 'Email isn’t set up here, so this can’t be sent.' : 'The Telegram bot isn’t set up here, so this can’t be sent.');
       const table = dto.outbox === 'STAFF' ? 'notification_deliveries' : 'applicant_update_deliveries';
       await em.query(`UPDATE ${table} SET status = 'PENDING', attempts = 0, "failureCode" = NULL, "claimedAt" = NULL, "retriedAt" = now(), "retriedBy" = $2 WHERE id = $1`, [dto.id, user.id]);
-      return { retried: true };
+      return { reviewId: row.reviewId as string | null };
     });
+    // After the commit, as every queue sends: the sender claims it like any other row.
+    if (dto.outbox === 'STAFF') this.notifications.dispatch([dto.id]); else if (done.reviewId) this.updates.dispatch(done.reviewId);
+    return { retried: true };
   }
 }
 
@@ -94,5 +106,5 @@ export class SystemHealthController {
   }
 }
 
-@Module({ controllers: [SystemHealthController], providers: [SystemHealthService] })
+@Module({ imports: [EmailModule, UpdatesModule], controllers: [SystemHealthController], providers: [SystemHealthService] })
 export class SystemHealthModule {}

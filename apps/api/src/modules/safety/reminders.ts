@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { trackJob } from '../health/job-runs';
+import { noteJobFailure, trackJob } from '../health/job-runs';
 import { alertTargets, queueGroupAlert } from '../updates/groups';
 import { TelegramGroupsService } from '../updates/groups.service';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, ForbiddenException, Injectable, Logger, OnApplicationBootstrap, UnauthorizedException } from '@nestjs/common';
@@ -83,8 +83,8 @@ export class ReminderService implements OnApplicationBootstrap, BeforeApplicatio
   if (this.running) return;
   this.running = true;
   let ids: string[] = [];
-  try { ids = await this.run(now); } catch { this.logger.warn('Reminder run failed'); }
-  try { await this.deliver(ids.length ? ids : null); } catch { this.logger.warn('Reminder delivery failed'); }
+  try { ids = await this.run(now); } catch (error) { noteJobFailure('SAFETY_REMINDERS', error); this.logger.warn('Reminder run failed'); }
+  try { await this.deliver(ids.length ? ids : null); } catch (error) { noteJobFailure('SAFETY_REMINDERS', error); this.logger.warn('Reminder delivery failed'); }
   finally { this.running = false; }
  }
 

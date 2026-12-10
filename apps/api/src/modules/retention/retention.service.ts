@@ -1,5 +1,5 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
-import { trackJob } from '../health/job-runs';
+import { noteJobFailure, trackJob } from '../health/job-runs';
 import { DataSource } from 'typeorm';
 import { addDays, usDay } from '../safety/screening-rules';
 import { StorageService } from '../storage/storage.service';
@@ -155,7 +155,7 @@ export class RetentionService implements OnApplicationBootstrap, BeforeApplicati
             const count = deleted[item.kind] ?? { records: 0, files: 0 };
             deleted[item.kind] = { records: count.records + 1, files: count.files + keys.length };
           // The record stays for the next run; the log names the database error code only.
-          } catch (error) { failed += 1; this.logger.warn(`Retention: a ${item.subject.toLowerCase()} record failed (${(error as { code?: string }).code ?? "error"})`); }
+          } catch (error) { failed += 1; noteJobFailure('RETENTION', error); this.logger.warn(`Retention: a ${item.subject.toLowerCase()} record failed (${(error as { code?: string }).code ?? "error"})`); }
         }
         const held = all.filter(item => item.dueOn <= today && item.holdId).length;
         await runner.query(`UPDATE retention_runs SET "finishedAt" = now(), deleted = $2, held = $3, failed = $4 WHERE id = $1`, [run.id, JSON.stringify(deleted), held, failed]);

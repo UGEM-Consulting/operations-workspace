@@ -111,7 +111,7 @@ export function accountsRegister(): AccountsRegister {
     { kind: 'EMAIL', value: 'former.dispatcher@northwind.example.test', state: 'LEFT_OPEN', mailbox: null, holders: [{ memberId: uid(32, 1), name: 'Casey Morgan', status: 'LEFT', sources: ['RECORD'], closed: false }], users: [] },
     { kind: 'EMAIL', value: 'dispatch.desk@northwind.example.test', state: 'MAILBOX', mailbox: { id: uid(32, 2), note: 'Shared dispatch desk' }, holders: [], users: [{ memberId: PEOPLE[1].id, name: fullName(PEOPLE[1]) }] },
   ];
-  const boards = LOAD_BOARD_ACCOUNTS.map((account, index) => ({ id: account.id, provider: account.provider, name: account.name, placeholder: false, paidSeats: index === 0 ? 2 : index === 1 ? 1 : null,
+  const boards = LOAD_BOARD_ACCOUNTS.map((account, index) => ({ id: account.id, provider: account.provider, name: account.name, placeholder: false, version: 1, paidSeats: index === 0 ? 2 : index === 1 ? 1 : null,
     company: account.mc, archived: false, used: account.people }));
   const seats = LOAD_BOARD_ACCOUNTS.flatMap(account => PEOPLE.filter(person => person.loadBoards?.includes(account.id)).map((person, index) => ({ id: uid(33, LOAD_BOARD_ACCOUNTS.indexOf(account) * 10 + index),
     accountId: account.id, signInEmail: person.companyEmail ?? person.personalEmail, status: 'ACTIVE', memberId: person.id, name: fullName(person), memberStatus: person.status })));

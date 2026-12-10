@@ -1,5 +1,5 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
-import { trackJob } from '../health/job-runs';
+import { noteJobFailure, trackJob } from '../health/job-runs';
 import { DataSource, EntityManager } from 'typeorm';
 import { ledTeams } from '../dispatch/create-member';
 import { onboardingLimit } from '../onboarding/rate-limit';
@@ -54,7 +54,7 @@ export class AnnouncementsService implements OnApplicationBootstrap, BeforeAppli
     await Promise.allSettled([...this.running]);
   }
   private track(work: () => Promise<void>) {
-    const run: Promise<void> = work().catch(() => this.logger.warn('Team announcements: the run failed')).finally(() => this.running.delete(run));
+    const run: Promise<void> = work().catch(error => { noteJobFailure('ANNOUNCEMENTS', error); this.logger.warn('Team announcements: the run failed'); }).finally(() => this.running.delete(run));
     this.running.add(run);
     return run;
   }

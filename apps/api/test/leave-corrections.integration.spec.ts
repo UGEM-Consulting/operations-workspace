@@ -107,6 +107,7 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
       expect((await approve(sam.applicationId).expect(400)).body.message).toContain('Their phone matches Riley Fictional');
       // Section 67 part 2: a first day too far ahead is refused; one within 120 days is kept on IT's setup.
       await approve(sam.applicationId, { differentPerson: true, firstDay: addDays(usDay('latest'), 121) }).expect(400);
+      expect((await approve(sam.applicationId, { differentPerson: true, firstDay: '2026-12-99' }).expect(400)).body.message).toMatch(/calendar/);
       await approve(sam.applicationId, { differentPerson: true, firstDay: addDays(usDay('latest'), 14) }).expect(201);
       expect((await db.query(`SELECT "firstDay"::text AS day FROM it_onboarding_requests WHERE "applicationId" = $1`, [sam.applicationId]))[0].day).toBe(addDays(usDay('latest'), 14));
       await db.query(`UPDATE it_onboarding_requests SET "firstDay" = NULL`);
