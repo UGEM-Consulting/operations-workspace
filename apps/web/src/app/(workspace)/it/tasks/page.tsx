@@ -26,7 +26,7 @@ function DueCell({task}:{task:ItTasks['items'][number]}){
   {(task.kind==='SETUP'||ACCOUNT_KINDS.includes(task.kind))&&typeof task.waitingDays==='number'?<div className="text-xs" title="Since IT was asked">{waitingLabel(task.waitingDays)}</div>:null}</div>;
 }
 export const metadata={title:'IT tasks'};
-const VIEWS=['overdue','open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'];
+const VIEWS=['today','overdue','open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'];
 // Company accounts (section 33): closing one at another company, or a move's new accounts.
 const ACCOUNT_KINDS:readonly string[]=['CLOSE_ACCOUNT','MOVE_ACCOUNTS'];
 // Leave (section 35): suspending accounts while someone is away, and restoring them.
@@ -66,7 +66,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   {/* Section 67: due dates on every task. An older API sends no overdue count, and the earlier tiles show. */}
   {typeof stats.overdue==='number'?<>
    <StatCard label="Overdue" value={stats.overdue} detail={stats.oldestOverdue?<>Oldest due <LocalTime iso={middayIso(stats.oldestOverdue)} format="date"/></>:'Nothing overdue'} href={href('overdue')} tone="danger"/>
-   <StatCard label="Due today" value={stats.dueToday??0} detail="Due by the end of today" href={href('open')} tone="warning"/>
+   <StatCard label="Due today" value={stats.dueToday??0} detail="Due by the end of today" href={href('today')} tone="warning"/>
   </>:<>
    <StatCard label="Removals due" value={stats.removalsDue} detail={stats.removalsDue?'Due today or earlier':'Nothing due'} href={href('removal')} tone="danger"/>
    <StatCard label="Setups waiting" value={stats.setupsWaiting} detail="Not started yet" href={href('setup')} tone="neutral"/>

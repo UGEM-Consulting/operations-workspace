@@ -141,6 +141,9 @@ export class UsersService {
           if (id === actor.id) throw new BadRequestException('Another administrator marks the emergency account.');
           if (dto.emergency && (user.role !== Role.SYSTEM_ADMIN || user.status !== UserStatus.ACTIVE)) throw new BadRequestException('Only an active administrator can be the emergency account.');
           if (dto.emergency && (await openRecords(manager, id)).counts.total) throw new ConflictException('Hand over their open records first: the emergency account is never responsible for anything.');
+          // At least one active administrator stays an everyday one, or IT alerts and emergency sign-in alerts reach nobody.
+          if (dto.emergency && !(await manager.query(`SELECT 1 FROM users WHERE role = 'SYSTEM_ADMIN' AND status = 'ACTIVE' AND NOT emergency AND id <> $1 LIMIT 1`, [id])).length)
+            throw new ConflictException('At least one other active administrator must stay an everyday account.');
           await manager.getRepository(User).update(id, { emergency: dto.emergency }); user.emergency = dto.emergency;
           await this.audit(manager, id, actor.id, SecurityEventType.USER_EMERGENCY_CHANGED, { fields: ['emergency'], emergency: dto.emergency });
         }

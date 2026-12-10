@@ -263,6 +263,8 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(overdue.items.map((row: { id: string; overdue: boolean }) => [row.id, row.overdue])).toEqual([[older.setupId, true]]);
     expect(overdue.items[0].overdueDays).toBeGreaterThan(0);
     expect(overdue.stats).toMatchObject({ overdue: 1 });
+    // Due today has its own view, as its tile links to it.
+    expect((await agents.it.get('/api/it/tasks?view=today').set(headers).expect(200)).body.items.every((row: { dueDay: string; overdue: boolean }) => !row.overdue)).toBe(true);
     const open = (await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body;
     expect(open.items.map((row: { id: string }) => row.id)).toEqual([older.setupId, newer.setupId]);
     expect(open.items[1]).toMatchObject({ overdue: false, dueDay: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
@@ -296,6 +298,11 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(await db.query(`SELECT "recipientId", "referenceId" FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`)).toEqual([{ recipientId: users.admin.id, referenceId: spare.id }]);
     // The security history keeps every emergency sign-in, whatever happens to the alert.
     expect(await db.query(`SELECT "actorId" FROM staff_security_events WHERE "userId" = $1 AND type = 'EMERGENCY_SIGN_IN'`, [spare.id])).toEqual([{ actorId: spare.id }]);
+    // It reads anything but never takes on work: an invitation would make it responsible.
+    await agent.get('/api/it/tasks').set(headers).expect(200);
+    expect((await agent.post('/api/onboarding/invitations').set(headers).send({}).expect(403)).body.message).toMatch(/emergency administrator/);
+    // It may manage staff accounts, but never leave no everyday administrator.
+    await agent.patch(`/api/users/${users.admin.id}`).set(headers).send({ emergency: true }).expect(409);
     // Unmarked when it stops being an administrator.
     await agents.admin.patch(`/api/users/${spare.id}`).set(headers).send({ role: Role.DISPATCHER_MANAGER }).expect(200);
     expect((await db.getRepository(User).findOneByOrFail({ id: spare.id })).emergency).toBe(false);

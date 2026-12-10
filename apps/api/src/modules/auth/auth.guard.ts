@@ -5,6 +5,8 @@ import { Role, User, UserStatus } from '../users/user.entity';
 import { MfaService } from './mfa.service';
 import { MFA_STAGES, PUBLIC, ROLES } from './policy';
 import { AuthRequest, MfaStage } from './session';
+/** What the emergency administrator may change (section 67); every other change is refused. */
+export const EMERGENCY_WRITES = ['auth/', 'users', 'security', 'settings/', 'claude-settings', 'telegram/', 'retention/', 'staff/', 'notifications/'];
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(private readonly reflector: Reflector, private readonly db: DataSource, private readonly mfa: MfaService) {}
@@ -39,6 +41,11 @@ export class AuthGuard implements CanActivate {
     if (!user || user.status !== UserStatus.ACTIVE || user.authVersion !== authVersion) throw new UnauthorizedException();
     req.currentUser = user;
     if (!roles || !roles.includes(user.role)) throw new ForbiddenException();
+    // Section 67: the emergency administrator is never used day to day, so it never becomes responsible for work (an
+    // invitation, a catch-up link, a leaving, leave, IT setup or an account request). It reads anything, and changes only
+    // what it exists for: staff accounts, security, settings, Telegram, keeping records and its own sign-in.
+    if (user.emergency && !['GET', 'HEAD'].includes(req.method) && !EMERGENCY_WRITES.some(prefix => (req.path ?? '').replace(/^\/api\//, '').startsWith(prefix)))
+      throw new ForbiddenException('The emergency administrator only manages staff accounts, security and settings. Use your everyday account for other work.');
     return true;
   }
 }

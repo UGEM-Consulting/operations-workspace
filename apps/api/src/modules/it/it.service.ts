@@ -68,6 +68,7 @@ const SEAT_ROWS=`SELECT 'SEAT', q.id, d."firstName" || ' ' || d."lastName", NULL
 const unionRows=(signIns:boolean,leave:boolean,accounts=false,seats=false)=>[SETUP_AND_REMOVAL_ROWS,...(signIns?[SIGN_IN_ROWS]:[]),...(leave?[LEAVE_ROWS]:[]),...(accounts?[ACCOUNT_ROWS]:[]),...(seats?[SEAT_ROWS]:[])].join(' UNION ALL ');
 // Every unfinished task's due day (it/due.ts, decided Dec 9, 2026): removals and leave by their day, the rest in business days from when IT was asked.
 const dueSql=(holidays:string)=>`CASE WHEN "completedAt" IS NOT NULL THEN NULL WHEN kind IN ('REMOVAL','SUSPEND','RESTORE') THEN "dueOn"::date
+  WHEN kind = 'SETUP' AND purpose IN ('REHIRE','RESTORE') THEN GREATEST((SELECT x."firstDay" FROM member_returns x WHERE x."setupRequestId" = u.id LIMIT 1) - 1, ${businessDaySql('"createdAt"','1',holidays)})
   WHEN kind = 'SETUP' THEN ${businessDaySql('"createdAt"',String(BUSINESS_DAYS.SETUP),holidays)} WHEN kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') THEN ${businessDaySql('"createdAt"',String(BUSINESS_DAYS.CLOSE_ACCOUNT),holidays)}
   WHEN kind = 'SIGN_IN' THEN ${businessDaySql('"createdAt"',String(BUSINESS_DAYS.SIGN_IN),holidays)} WHEN kind = 'SEAT' THEN ${businessDaySql('"createdAt"',String(BUSINESS_DAYS.SEAT),holidays)} END`;
 /** The task rows with their due day (dueDay), for a WITH: holidays is the parameter holding holidaysAround(today). */
@@ -76,7 +77,7 @@ const taskRows=(signIns:boolean,leave:boolean,accounts:boolean,seats:boolean,hol
 const scheduledSql=(today:string)=>`(kind = 'REMOVAL' AND "completedAt" IS NULL AND "removeNowAt" IS NULL AND "dueOn"::date > ${today}::date)`;
 const SCHEDULED=scheduledSql('$2');
 // Open is what IT can work now: scheduled removals (not due yet) have their own view, and the sidebar counts the same (openCount).
-const VIEW_SQL:Record<ItTasksDto['view'],string>={overdue:`"dueDay"::date < $2::date`,open:`status <> 'COMPLETED' AND NOT ${SCHEDULED}`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,seats:`kind = 'SEAT' AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED'`,all:'true'};
+const VIEW_SQL:Record<ItTasksDto['view'],string>={today:`"dueDay"::date = $2::date`,overdue:`"dueDay"::date < $2::date`,open:`status <> 'COMPLETED' AND NOT ${SCHEDULED}`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,seats:`kind = 'SEAT' AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED'`,all:'true'};
 /**
  * IT access requires the approved application and the APPROVE review a new dispatcher's request was created from. A
  * setup that names the person (a support's, or someone coming back) needs their dispatcher record, and returns their approved application when they came through onboarding
@@ -162,7 +163,7 @@ export class ItService {
    // waitingDays: whole US Eastern days an unfinished task has waited since IT was asked (shown on setups and account requests).
    this.db.query(`WITH rows AS (${taskRows(...flags,'$5::text[]')}) SELECT *, ${SCHEDULED} AS scheduled, ("dueDay"::date < $2::date) AS overdue, CASE WHEN "dueDay"::date < $2::date THEN $2::date - "dueDay"::date END AS "overdueDays",
      CASE WHEN "completedAt" IS NULL THEN ((now() AT TIME ZONE 'America/New_York')::date - ("createdAt" AT TIME ZONE 'America/New_York')::date) END AS "waitingDays" FROM rows WHERE ${where}
-    ORDER BY ${SCHEDULED} ASC, "dueDay" ASC NULLS LAST, CASE WHEN "completedAt" IS NULL THEN "createdAt" END ASC NULLS LAST, "updatedAt" DESC, id LIMIT $3 OFFSET $4`,[search,today,input.pageSize,(input.page-1)*input.pageSize,holidays]),
+    ORDER BY (kind = 'REMOVAL' AND "completedAt" IS NULL AND NOT ${SCHEDULED}) DESC, ${SCHEDULED} ASC, "dueDay" ASC NULLS LAST, CASE WHEN "completedAt" IS NULL THEN "createdAt" END ASC NULLS LAST, "updatedAt" DESC, id LIMIT $3 OFFSET $4`,[search,today,input.pageSize,(input.page-1)*input.pageSize,holidays]),
    this.db.query(`WITH rows AS (${taskRows(...flags,'$3::text[]')}) SELECT count(*)::integer AS total FROM rows WHERE ${where} AND $2::date IS NOT NULL`,[search,today,holidays]),
    this.db.query(`WITH rows AS (${taskRows(...flags,'$2::text[]')}) SELECT
      count(*) FILTER (WHERE "dueDay"::date < $1::date)::integer AS overdue, count(*) FILTER (WHERE "dueDay"::date = $1::date)::integer AS "dueToday", min("dueDay") FILTER (WHERE "dueDay"::date < $1::date) AS "oldestOverdue",
