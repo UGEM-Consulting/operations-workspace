@@ -8,7 +8,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 // - google_known: a difference IT marked as known on Compared with Google, with why, until Google or the record changes;
 // - google_missed: an email a checklist found in no Google user, and when, so a full read that started earlier never brings
 //   them back and every instance knows (5 minutes) not to ask again;
-// - google_settings."groupFailureCode": why the last full read couldn't read the Dispatch group (users are still saved).
+// - google_settings."groupFailureCode": why the last full read couldn't read the Dispatch group (users are still saved);
+// - google_settings."readingUntil": a lease, so one API instance at a time lists the directory (an overlapping deploy).
 // No keys to users, so clearing staff never clears these (as it_targets). The rollback refuses once the checks were turned
 // on or anything was marked as known; the read itself is only a copy of Google and is dropped.
 // Also, after the section 67 review: company mailboxes (section 67 part 2) get history in list_events (list COMPANY_MAILBOX,
@@ -18,7 +19,7 @@ export class GoogleChecks1793610000000 implements MigrationInterface {
   await q.query(`CREATE TABLE google_settings (id smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1), "checksOn" boolean NOT NULL DEFAULT false,
    "dispatchGroup" varchar(254), version integer NOT NULL DEFAULT 1, "updatedBy" uuid, "updatedAt" timestamptz,
    "lastReadAt" timestamptz, "lastGoodReadAt" timestamptz, "lastFailureCode" varchar(40), "lastReadUsers" integer, "lastReadMs" integer,
-   "groupReadAt" timestamptz, "groupFailureCode" varchar(40), "lastTestAt" timestamptz, "lastTest" jsonb)`);
+   "groupReadAt" timestamptz, "groupFailureCode" varchar(40), "readingUntil" timestamptz, "lastTestAt" timestamptz, "lastTest" jsonb)`);
   await q.query(`INSERT INTO google_settings (id) VALUES (1)`);
   await q.query(`CREATE TABLE google_directory_users ("googleId" varchar(64) PRIMARY KEY, "primaryEmail" varchar(254) NOT NULL,
    aliases varchar(254)[] NOT NULL DEFAULT '{}', "orgUnitPath" varchar(300) NOT NULL DEFAULT '/', suspended boolean NOT NULL, archived boolean NOT NULL,

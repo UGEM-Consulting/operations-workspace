@@ -64,8 +64,8 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
   async function readNow() {
     setBusy(true);
     try {
-      const result = await mutate<{ read: boolean; failureCode?: string }>('google/read', 'POST');
-      toast(result.read ? { title: 'Google read' } : result.failureCode ? { title: 'Couldn’t read Google', description: failureWords(result.failureCode) ?? undefined } : { title: 'Read less than a minute ago' });
+      const result = await mutate<{ read: boolean; failureCode?: string; reading?: boolean }>('google/read', 'POST');
+      toast(result.read ? { title: 'Google read' } : result.reading ? { title: 'Google is being read now', description: 'Refresh in a minute to see it.' } : result.failureCode ? { title: 'Couldn’t read Google', description: failureWords(result.failureCode) ?? undefined } : { title: 'Read less than a minute ago' });
       router.refresh();
     } catch (failure) { toast({ title: 'Couldn’t read Google', description: errorMessage(failure, 'Try again.') }); }
     finally { setBusy(false); }

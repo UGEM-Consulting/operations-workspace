@@ -2,7 +2,7 @@ import { BadRequestException, BeforeApplicationShutdown, ConflictException, Inje
 import { ConfigService } from '@nestjs/config';
 import { IsBoolean, IsIn, IsInt, IsString, MaxLength, Min, ValidateIf } from 'class-validator';
 import { DataSource } from 'typeorm';
-import { trackJob } from '../health/job-runs';
+import { skipJobRun, trackJob } from '../health/job-runs';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { AccountsRegisterService } from '../it/accounts-register';
 import { handedOver, type RemovalProfile } from '../it/it.entity';
@@ -13,8 +13,8 @@ import { GoogleClient, GoogleError, type DirectoryUser } from './google.client';
 export class GoogleSettingsDto {
   @IsInt() @Min(1) version!: number;
   @IsBoolean() checksOn!: boolean;
-  /** The Dispatch group's email, in the company domain; null when there is none to check. */
-  @ValidateIf((_, value) => value !== null) @IsString() @MaxLength(254) dispatchGroup!: string | null;
+  /** The Dispatch group's email, in the company domain; null when there is none to check; left out keeps the saved one. */
+  @ValidateIf((_, value) => value !== null && value !== undefined) @IsString() @MaxLength(254) dispatchGroup?: string | null;
 }
 export const COMPARE_KINDS = ['LEFT_ACTIVE', 'NOT_IN_GOOGLE', 'NOBODY_HERE', 'STAFF_SUSPENDED', 'HELD_SUSPENDED', 'GROUP_MISSING', 'GROUP_EXTRA'] as const;
 export type CompareKind = (typeof COMPARE_KINDS)[number];
@@ -33,6 +33,8 @@ export type UserState = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' | 'NOT_FOUND';
 /** A Google step's line: MATCHES (what the step asks for), DIFFERS (the step is Completed but Google says otherwise) or INFO. */
 export interface StepLine { verdict: 'MATCHES' | 'DIFFERS' | 'INFO'; state: UserState | 'MEMBER' | 'NOT_MEMBER'; expected: UserState | 'MEMBER' | 'NOT_MEMBER' | null }
 const READ_LOCK = 42002045;
+/** One full read's lease (one API instance at a time); longer than the longest read (40 pages, then the group). */
+const READ_LEASE_MS = 15 * 60_000;
 /** A checklist reuses a read of that person this recent (5 minutes); the hourly read covers everyone else. */
 const PERSON_FRESH_MS = 5 * 60_000;
 const HOURLY_MS = 60 * 60_000;
@@ -53,6 +55,7 @@ export function readingHours(at: Date) {
   return hour >= 7 && hour < 19;
 }
 
+type FullRead = { read: true; users: number; members: number | null; at: Date } | { read: false; reading: true };
 interface Stored { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: string | null; readAt: Date }
 interface Settings { checksOn: boolean; dispatchGroup: string | null; version: number; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastFailureCode: string | null;
   lastReadUsers: number | null; lastReadMs: number | null; groupReadAt: Date | null; groupFailureCode: string | null; lastTestAt: Date | null; lastTest: unknown; updatedAt: Date | null; updatedBy: string | null }
@@ -66,7 +69,7 @@ interface Settings { checksOn: boolean; dispatchGroup: string | null; version: n
 export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger('GoogleChecks');
   private timer: NodeJS.Timeout | null = null;
-  private reading: Promise<unknown> | null = null;
+  private reading: Promise<FullRead> | null = null;
 
   constructor(private readonly db: DataSource, private readonly google: GoogleClient, private readonly register: AccountsRegisterService, private readonly config: ConfigService) {}
 
@@ -86,6 +89,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     if (!settings.checksOn || !this.google.connected || !readingHours(now)) return;
     const last = settings.lastReadAt?.getTime() ?? 0, failed = settings.lastFailureCode !== null;
     if (now.getTime() - last < (failed ? RETRY_MS : HOURLY_MS)) return;
+    // A read already running here (Read Google now) isn't tracked a second time.
+    if (this.reading) return;
     await trackJob(this.db, 'GOOGLE_READ', () => this.read()).catch(error => this.logger.warn(`Google read failed: ${error instanceof GoogleError ? error.code : 'FAILED'}`));
   }
 
@@ -109,11 +114,14 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   async update(user: User, dto: GoogleSettingsDto) {
     if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException();
     if (dto.checksOn && !this.google.connected) throw new BadRequestException('Google isn’t connected: add the service account key and the company domain in the API’s secret settings first.');
-    const group = dto.dispatchGroup?.trim().toLowerCase() || null;
-    if (group && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(group) || (this.google.domain && !this.inDomain(group)))) throw new BadRequestException(`Enter the Dispatch group’s email at ${this.google.domain ?? 'the company domain'}.`);
+    // Left out (undefined) keeps the saved group, as everywhere in the workspace; null or '' clears it.
+    const given = dto.dispatchGroup === undefined ? undefined : dto.dispatchGroup?.trim().toLowerCase() || null;
+    let group = given ?? null;
+    if (given !== undefined && group && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(group) || (this.google.domain && !this.inDomain(group)))) throw new BadRequestException(`Enter the Dispatch group’s email at ${this.google.domain ?? 'the company domain'}.`);
     return this.db.transaction(async em => {
       const [row]: Settings[] = await em.query(`SELECT "checksOn", "dispatchGroup", version FROM google_settings WHERE id = 1 FOR UPDATE`);
       if (row.version !== dto.version) throw new ConflictException('These settings were changed by someone else. Reload to see them.');
+      if (given === undefined) group = row.dispatchGroup;
       const fields = [...(row.checksOn !== dto.checksOn ? ['checksOn'] : []), ...(row.dispatchGroup !== group ? ['dispatchGroup'] : [])];
       if (!fields.length) return { version: row.version };
       // A new group means the stored members are someone else's: they go, and the next read fills them.
@@ -159,10 +167,25 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     catch (error) { return { read: false, failureCode: error instanceof GoogleError ? error.code : 'FAILED' }; }
   }
 
-  /** One full read: every user and the Dispatch group's members, replacing the last read in one transaction. */
-  async read(): Promise<{ read: true; users: number; members: number | null; at: Date }> {
-    if (this.reading) return this.reading as Promise<{ read: true; users: number; members: number | null; at: Date }>;
-    const work = (async () => {
+  /**
+   * One full read: every user and the Dispatch group's members, replacing the last read in one transaction. One API instance
+   * at a time (the readingUntil lease, held by no database connection): another instance's running read answers reading.
+   */
+  async read(): Promise<FullRead> {
+    if (this.reading) return this.reading;
+    const work = (async (): Promise<FullRead> => {
+      // The lease's time is set here, whole milliseconds, so releasing it compares exactly what was written.
+      const until = new Date(Date.now() + READ_LEASE_MS);
+      const [claimed] = await this.db.query(`UPDATE google_settings SET "readingUntil" = $1 WHERE id = 1 AND ("readingUntil" IS NULL OR "readingUntil" < now()) RETURNING id`, [until]) as [unknown[], number];
+      if (!claimed.length) { skipJobRun(); return { read: false, reading: true }; }
+      try { return await this.readAll(); }
+      finally { await this.db.query(`UPDATE google_settings SET "readingUntil" = NULL WHERE id = 1 AND "readingUntil" = $1`, [until]).catch(() => undefined); }
+    })();
+    this.reading = work;
+    try { return await work; } finally { this.reading = null; }
+  }
+  private async readAll(): Promise<FullRead> {
+    {
       const started = Date.now();
       // Stamped with when the listing started: a person a checklist read meanwhile (after this time) keeps that newer read.
       const at = new Date(started);
@@ -191,13 +214,15 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
           }
           if (membersSaved) {
             // Membership a checklist read after the listing started stays as it read it.
-            await em.query(`DELETE FROM google_group_members m WHERE NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE u."readAt" > $1 AND (u."primaryEmail" = m.email OR m.email = ANY(u.aliases)))`, [at]);
+            await em.query(`DELETE FROM google_group_members m WHERE NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE u."readAt" > $1 AND (u."primaryEmail" = m.email OR u.aliases @> ARRAY[m.email]::varchar[]))`, [at]);
             await em.query(`INSERT INTO google_group_members (email, "readAt") SELECT DISTINCT e, $2::timestamptz FROM unnest($1::varchar[]) AS e
-              WHERE NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE u."readAt" > $2 AND (u."primaryEmail" = e OR e = ANY(u.aliases))) ON CONFLICT DO NOTHING`, [members, at]);
+              WHERE NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE u."readAt" > $2 AND (u."primaryEmail" = e OR u.aliases @> ARRAY[e]::varchar[])) ON CONFLICT DO NOTHING`, [members, at]);
           }
           // Stamped when it finishes (Read Google now's one-minute gap counts from here); the rows keep the start time.
           await em.query(`UPDATE google_settings SET "lastReadAt" = now(), "lastGoodReadAt" = now(), "lastFailureCode" = NULL, "lastReadUsers" = $2, "lastReadMs" = $3,
-            "groupFailureCode" = $4, "groupReadAt" = CASE WHEN $5 THEN $1::timestamptz ELSE "groupReadAt" END WHERE id = 1`, [at, users.length, Date.now() - started, groupFailure, membersSaved]);
+            "groupFailureCode" = $4::varchar, "groupReadAt" = CASE WHEN $5 THEN $1::timestamptz WHEN $4::varchar IS NOT NULL THEN NULL ELSE "groupReadAt" END WHERE id = 1`,
+            [at, users.length, Date.now() - started, groupFailure, membersSaved]);
+          // A group that couldn't be read is unknown (groupReadAt NULL), so nothing claims who is or isn't in it meanwhile.
         });
         return { read: true as const, users: users.length, members: membersSaved ? members!.length : null, at };
       } catch (error) {
@@ -205,9 +230,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         await this.db.query(`UPDATE google_settings SET "lastReadAt" = now(), "lastFailureCode" = $1 WHERE id = 1`, [code.slice(0, 40)]).catch(() => undefined);
         throw error;
       }
-    })();
-    this.reading = work;
-    try { return await work; } finally { this.reading = null; }
+    }
   }
 
   /**
@@ -217,7 +240,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   async person(email: string, force = false) {
     const key = emailKey(email);
     const settings = await this.settingsRow();
-    const stored = async () => (await this.db.query(`SELECT * FROM google_directory_users WHERE "primaryEmail" = $1 OR $1 = ANY(aliases) LIMIT 1`, [key]) as Stored[])[0] ?? null;
+    const stored = async () => (await this.db.query(`SELECT * FROM google_directory_users WHERE "primaryEmail" = $1 OR aliases @> ARRAY[$1]::varchar[] LIMIT 1`, [key]) as Stored[])[0] ?? null;
     const memberOf = async (user: Stored | null) => {
       // A group never read (just set, or its read failed) is unknown, never "nobody is a member".
       if (!settings.dispatchGroup || !settings.groupReadAt || !user) return null;
@@ -245,7 +268,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       await this.db.transaction(async em => {
         // The full read's lock: two checklists, or a checklist and the full read, write this row one after another.
         await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);
-        const [gone] = await em.query(`DELETE FROM google_directory_users WHERE "primaryEmail" = $1 OR $1 = ANY(aliases)${live ? ` OR "googleId" = $2 OR "primaryEmail" = $3` : ''} RETURNING "primaryEmail", aliases`, live ? [key, live.googleId, live.primaryEmail] : [key]) as [{ primaryEmail: string; aliases: string[] }[], number];
+        const [gone] = await em.query(`DELETE FROM google_directory_users WHERE "primaryEmail" = $1 OR aliases @> ARRAY[$1]::varchar[]${live ? ` OR "googleId" = $2 OR "primaryEmail" = $3` : ''} RETURNING "primaryEmail", aliases`, live ? [key, live.googleId, live.primaryEmail] : [key]) as [{ primaryEmail: string; aliases: string[] }[], number];
         if (!live) {
           // Not in Google: out of the stored group too (never "in the group, shouldn't be"), and remembered as missed.
           await em.query(`DELETE FROM google_group_members WHERE email = $1 OR email = ANY($2::varchar[])`, [key, gone.flatMap(row => [row.primaryEmail, ...row.aliases])]);
@@ -358,12 +381,18 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const known: { kind: string; valueKey: string; fingerprint: string; note: string; markedAt: Date; by: string | null }[] = await this.db.query(`SELECT k.kind, k."valueKey", k.fingerprint, k.note, k."markedAt",
       u."firstName" || ' ' || u."lastName" AS by FROM google_known k LEFT JOIN users u ON u.id = k."markedBy"`);
     const knownBy = new Map(known.map(entry => [`${entry.kind}:${entry.valueKey}`, entry]));
-    const openWork: { memberId: string; removalId: string | null; removing: boolean; removed: boolean; setupId: string | null }[] = await this.db.query(`SELECT d.id AS "memberId",
+    const openWork: { memberId: string; removalId: string | null; removing: boolean; removed: boolean; setupId: string | null; googlePending: boolean; groupPending: boolean }[] = await this.db.query(`SELECT d.id AS "memberId",
       (SELECT x.id FROM it_removal_requests x WHERE x."memberId" = d.id AND x."cancelledAt" IS NULL AND x."completedAt" IS NULL LIMIT 1) AS "removalId",
       EXISTS(SELECT 1 FROM it_removal_requests x WHERE x."memberId" = d.id AND x."cancelledAt" IS NULL AND x."completedAt" IS NULL
         AND (x."removeNowAt" IS NOT NULL OR x."dueOn" <= (now() AT TIME ZONE 'America/New_York')::date)) AS "removing",
       EXISTS(SELECT 1 FROM it_removal_requests x WHERE x."memberId" = d.id AND x."completedAt" IS NOT NULL AND x."cancelledAt" IS NULL AND x."reversedAt" IS NULL) AS "removed",
-      (SELECT r.id FROM it_onboarding_requests r WHERE (r."memberId" = d.id OR (r."memberId" IS NULL AND r."applicationId" = d."applicationId")) AND r."cancelledAt" IS NULL AND r."completedAt" IS NULL LIMIT 1) AS "setupId"
+      (SELECT r.id FROM it_onboarding_requests r WHERE (r."memberId" = d.id OR (r."memberId" IS NULL AND r."applicationId" = d."applicationId")) AND r."cancelledAt" IS NULL AND r."completedAt" IS NULL LIMIT 1) AS "setupId",
+      -- An open setup (new hire, rehire, restore, support) explains a difference only while its own Google step isn't done:
+      -- a support's equipment-only setup explains nothing.
+      EXISTS(SELECT 1 FROM it_onboarding_requests r JOIN it_onboarding_tasks t ON t."requestId" = r.id AND t.key = 'GOOGLE_WORKSPACE' AND t.status <> 'COMPLETED'
+        WHERE (r."memberId" = d.id OR (r."memberId" IS NULL AND r."applicationId" = d."applicationId")) AND r."cancelledAt" IS NULL AND r."completedAt" IS NULL) AS "googlePending",
+      EXISTS(SELECT 1 FROM it_onboarding_requests r JOIN it_onboarding_tasks t ON t."requestId" = r.id AND t.key = 'DISPATCH_GROUP' AND t.status <> 'COMPLETED'
+        WHERE (r."memberId" = d.id OR (r."memberId" IS NULL AND r."applicationId" = d."applicationId")) AND r."cancelledAt" IS NULL AND r."completedAt" IS NULL) AS "groupPending"
       FROM dispatch_members d`);
     const work = new Map(openWork.map(row => [row.memberId, row]));
     const positions = new Map((await this.db.query(`SELECT id, position::text AS position FROM dispatch_members`) as { id: string; position: string }[]).map(row => [row.id, row.position]));
@@ -372,7 +401,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     // another company). Supports and updaters never get that step. Missing counts only once IT finished their setup (ACTIVE);
     // a new hire still onboarding may already be in it, which isn't extra.
     const belongs = (holder: Holder) => holder.status !== 'LEFT' && positions.get(holder.memberId) === 'DISPATCHER' && holder.sources.some(source => source !== 'OTHER_COMPANY');
-    const due = (holder: Holder) => belongs(holder) && holder.status === 'ACTIVE' && !work.get(holder.memberId)?.setupId;
+    const due = (holder: Holder) => belongs(holder) && holder.status === 'ACTIVE' && !work.get(holder.memberId)?.groupPending;
     type Here = { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
     const rows: { kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string; here: Here; google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null } | null;
       known: { note: string; by: string | null; at: Date } | null; fingerprint: string }[] = [];
@@ -387,10 +416,12 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     };
     // A company mailbox (a desk address nobody holds) counts as recorded here, even when no record names it.
     const recorded = new Set<string>((await this.db.query(`SELECT "valueKey" FROM company_mailboxes WHERE kind = 'EMAIL'`) as { valueKey: string }[]).map(row => row.valueKey));
+    const workingHere = new Set<string>();
     for (const account of accounts.filter(entry => entry.kind === 'EMAIL')) {
       const email = emailKey(account.value);
       recorded.add(email);
       const holders = account.holders.filter(holder => holder.status !== 'LEFT'), left = account.holders.filter(holder => holder.status === 'LEFT');
+      if (holders.length) workingHere.add(email);
       const person = holders[0] ?? left[0] ?? account.users[0];
       const here: Here = person ? { memberId: person.memberId, name: person.name, status: 'status' in person ? person.status : 'ACTIVE',
         removalId: work.get(person.memberId)?.removalId ?? null, setupId: work.get(person.memberId)?.setupId ?? null } : null;
@@ -401,18 +432,21 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       const staffHere = staffBy.get(email);
       const fingerprint = account.state;
       if (!holders.length && active && !(staffHere && staffHere.status === 'ACTIVE') && account.state !== 'MAILBOX' && (account.state === 'LEFT_OPEN' || account.state === 'CLOSED')) add('LEFT_ACTIVE', email, here, entry, fingerprint);
-      // A new hire's email IT records before making the account isn't missing while their setup is open.
-      else if (open && !entry && !holders.some(holder => work.get(holder.memberId)?.setupId)) add('NOT_IN_GOOGLE', email, here, entry, fingerprint);
+      // A new hire's email IT records before making the account isn't missing while their setup's Google step is open.
+      else if (open && !entry && !holders.some(holder => work.get(holder.memberId)?.googlePending)) add('NOT_IN_GOOGLE', email, here, entry, fingerprint);
       // Someone still working here whose account is suspended or archived (by mistake, or ahead of a removal not asked for):
-      // never Matching. One IT is removing now (due today or asked for now; a removal weeks away doesn't count), or has removed (a last day waiting for drivers to be reassigned, Remove access
-      // now), is expected.
-      else if (holders.length && entry && !active && !holders.some(holder => work.get(holder.memberId)?.removing || work.get(holder.memberId)?.removed)) add('HELD_SUSPENDED', email, here, entry, fingerprint);
+      // never Matching. Expected: IT removing it now (due today or asked for now; a removal weeks away doesn't count), IT has
+      // removed it (a last day waiting for drivers, Remove access now), or IT is restoring it (a rehire's Google step open).
+      else if (holders.length && entry && !active && !holders.some(holder => { const w = work.get(holder.memberId); return w?.removing || w?.removed || w?.googlePending; })) add('HELD_SUSPENDED', email, here, entry, fingerprint);
       else if (active && groupKnown && !inGroup(entry!) && holders.some(due)) add('GROUP_MISSING', email, here, entry, fingerprint);
       else if (entry && open) add('MATCHING', email, here, entry, fingerprint);
     }
     for (const person of staff) {
       if (person.status !== 'ACTIVE' || !this.inDomain(person.email)) continue;
       const entry = byEmail.get(person.email);
+      // A team lead's sign-in is their company email: judged once, as someone working here (HELD_SUSPENDED, or expected
+      // while IT removes or restores it), never again as a staff sign-in.
+      if (workingHere.has(person.email)) continue;
       if (entry && (entry.suspended || entry.archived)) add('STAFF_SUSPENDED', person.email, { userId: person.id, name: person.name, status: person.role }, entry, 'ACTIVE');
     }
     for (const entry of directory) {

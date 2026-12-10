@@ -86,6 +86,19 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     manager.id = await staff('google.manager@example.test', 'DISPATCHER_MANAGER');
     // A staff member who left, whose Google account is still active: flagged, never "here".
     await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [await staff('former.google@example.test', 'SAFETY_STAFF')]);
+    // Taylor leads a team: their sign-in is their company email, which is suspended (listed once, as working here).
+    await staff('taylor.google@example.test', 'TEAM_LEAD');
+    // Earlier runs' fictional people (and anything a failed run left on them) go first.
+    const ours = `SELECT id FROM dispatch_members WHERE "lastName" = 'Google'`;
+    await db.query(`DELETE FROM it_onboarding_tasks WHERE "requestId" IN (SELECT id FROM it_onboarding_requests WHERE "memberId" IN (${ours}))`);
+    await db.query(`DELETE FROM it_onboarding_requests WHERE "memberId" IN (${ours})`);
+    await db.query(`DELETE FROM it_removal_tasks WHERE "requestId" IN (SELECT id FROM it_removal_requests WHERE "memberId" IN (${ours}))`);
+    await db.query(`DELETE FROM it_removal_requests WHERE "memberId" IN (${ours})`);
+    await db.query(`DELETE FROM it_leave_tasks WHERE "requestId" IN (SELECT id FROM it_leave_requests WHERE "memberId" IN (${ours}))`);
+    await db.query(`DELETE FROM it_leave_requests WHERE "memberId" IN (${ours})`);
+    await db.query(`DELETE FROM member_leaves WHERE "memberId" IN (${ours})`);
+    await db.query(`DELETE FROM existing_member_records WHERE "memberId" IN (${ours})`);
+    await db.query(`DELETE FROM dispatch_members WHERE "lastName" = 'Google'`);
     // People here: three working, one who left (their email still open), one at another company's domain.
     const member = async (first: string, status: string, email: string, position = 'DISPATCHER') => {
       const [row] = await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt"${status === 'LEFT' ? ',"leftAt"' : ''}) VALUES ($1,'Google',$2,$3,now() - interval '90 days'${status === 'LEFT' ? ', now() - interval \'3 days\'' : ''}) RETURNING id`, [first, status, position]);
@@ -112,6 +125,10 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     const saved = await checks.update(admin, { version: 1, checksOn: true, dispatchGroup: 'Dispatch.Google@example.test' });
     expect(saved.version).toBe(2);
     await expect(checks.update(admin, { version: 1, checksOn: false, dispatchGroup: null })).rejects.toThrow('changed by someone else');
+    // A save that leaves the group out keeps it.
+    const kept = await checks.update(admin, { version: 2, checksOn: true });
+    expect(kept.version).toBe(2);
+    expect((await checks.settings(admin)).dispatchGroup).toBe('dispatch.google@example.test');
     const settings = await checks.settings(admin);
     expect(settings).toMatchObject({ checksOn: true, dispatchGroup: 'dispatch.google@example.test', connected: true, domain: 'example.test', serviceAccount: 'reader@project.iam.gserviceaccount.example.test' });
     const [event] = await db.query(`SELECT metadata FROM staff_security_events WHERE type = 'GOOGLE_SETTINGS_CHANGED' AND "actorId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [admin.id]);
@@ -157,6 +174,7 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
       'google.admin@example.test': 'STAFF_SUSPENDED', 'printer.google@example.test': 'GROUP_EXTRA', 'taylor.google@example.test': 'HELD_SUSPENDED',
       'riley.google@example.test': 'MATCHING', 'morgan.google@example.test': 'MATCHING', 'former.google@example.test': 'NOBODY_HERE',
     });
+    expect(result.rows.filter(row => row.email === 'taylor.google@example.test').map(row => row.kind)).toEqual(['HELD_SUSPENDED']);
     expect(result.rows.find(row => row.email === 'former.google@example.test')?.here).toMatchObject({ status: 'INACTIVE' });
     // Another company's email is never reported as missing from Google.
     expect(result.rows.filter(row => row.email === 'diego.google@bluebird.example.test')).toHaveLength(1);
@@ -292,11 +310,36 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     groupName = 'gone@example.test';
     await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
     expect(await checks.readNow(itUser)).toMatchObject({ read: true, members: null });
-    expect(await checks.compare(itUser)).toMatchObject({ failureCode: null, groupFailureCode: 'HTTP_404' });
+    expect(await checks.compare(itUser)).toMatchObject({ failureCode: null, groupFailureCode: 'HTTP_404', hasGroup: false });
+    // Membership is unknown until the group can be read: no group rows, and no group line on a checklist.
+    expect((await checks.compare(itUser)).rows.filter(row => row.kind === 'GROUP_MISSING' || row.kind === 'GROUP_EXTRA')).toEqual([]);
+    expect((await checks.person('sam.google@example.test')).member).toBeNull();
     groupName = 'dispatch.google@example.test';
     await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
     await checks.readNow(itUser);
     expect((await checks.compare(itUser)).groupFailureCode).toBeNull();
+  });
+
+  it('lets one API instance read at a time', async () => {
+    await db.query(`UPDATE google_settings SET "readingUntil" = now() + interval '1 minute', "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    asked.length = 0;
+    expect(await checks.readNow(itUser)).toEqual({ read: false, reading: true });
+    expect(asked).toHaveLength(0);
+    await db.query(`UPDATE google_settings SET "readingUntil" = NULL WHERE id = 1`);
+  });
+
+  it('never flags an account IT is restoring, and counts a setup only while its Google step is open', async () => {
+    const [taylor] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Taylor' AND "lastName" = 'Google' ORDER BY "joinedAt" DESC LIMIT 1`);
+    const kind = async () => (await checks.compare(itUser)).rows.find(row => row.email === 'taylor.google@example.test')?.kind;
+    // An equipment-only setup explains nothing.
+    const [setup] = await db.query(`INSERT INTO it_onboarding_requests (purpose, "memberId", "managerId", "requestedBy", profile) VALUES ('RESTORE', $1, $2, $2, '{}') RETURNING id`, [taylor.id, manager.id]);
+    await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key, status) VALUES ($1, 'EQUIPMENT', 'PENDING')`, [setup.id]);
+    expect(await kind()).toBe('HELD_SUSPENDED');
+    // A restore whose Google Workspace step is still open: expected.
+    await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key, status) VALUES ($1, 'GOOGLE_WORKSPACE', 'IN_PROGRESS')`, [setup.id]);
+    expect(await kind()).toBe('MATCHING');
+    await db.query(`DELETE FROM it_onboarding_tasks WHERE "requestId" = $1`, [setup.id]);
+    await db.query(`DELETE FROM it_onboarding_requests WHERE id = $1`, [setup.id]);
   });
 
   it('never flags someone suspended after IT finished their removal', async () => {
