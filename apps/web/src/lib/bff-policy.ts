@@ -55,7 +55,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && match(`users/${ID}/mfa/reset`, path)) ||
     // Section 67: the Security page's Unlock and Forget devices.
     (method === 'POST' && (match(`users/${ID}/mfa/unlock`, path) || match(`users/${ID}/devices/forget-all`, path))) ||
-    (method === 'POST' && path === 'system-health/retry') ||
+    (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/paid-seats'].includes(path)) ||
+    (method === 'POST' && match(`accounts-register/mailboxes/${ID}/remove`, path)) ||
     (method === 'PATCH' && /^users\/[0-9a-f-]{36}$/.test(path)) ||
     // The approver's own saved countersigning signature.
     // Own Telegram connection for workspace alerts.

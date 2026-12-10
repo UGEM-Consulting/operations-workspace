@@ -52,6 +52,7 @@ const navigation = [
   { key: 'policies', href: '/insurance/policies', label: 'Policies', section: 'Insurance', roles: CLAIMS_ROLES },
   { key: 'companydocs', href: '/insurance/company-documents', label: 'Company documents', section: 'Insurance', roles: CLAIMS_ROLES },
   { key: 'it', href: '/it/tasks', label: 'IT tasks', section: 'IT', roles: [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST, Role.GENERAL_MANAGER] },
+  { key: 'accountsregister', href: '/it/accounts-register', label: 'Accounts register', section: 'IT', roles: [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST] },
   { key: 'lists', href: '/lists', label: 'Lists', section: 'Admin', roles: [Role.SYSTEM_ADMIN, Role.DISPATCHER_MANAGER, Role.IT_SPECIALIST, Role.GENERAL_MANAGER] },
   { key: 'users', href: '/staff-accounts', label: 'Staff accounts', section: 'Admin', roles: [Role.SYSTEM_ADMIN] },
   // Sign-ins, two-step verification, lockouts and the security history (section 67).

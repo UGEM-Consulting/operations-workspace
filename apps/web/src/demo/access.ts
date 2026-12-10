@@ -31,6 +31,7 @@ const NAVIGATION: { key: string; href: string; label: string; section: string | 
   { key: 'policies', href: '/insurance/policies', label: 'Policies', section: 'Insurance', roles: CLAIMS_ROLES },
   { key: 'companydocs', href: '/insurance/company-documents', label: 'Company documents', section: 'Insurance', roles: CLAIMS_ROLES },
   { key: 'it', href: '/it/tasks', label: 'IT tasks', section: 'IT', roles: [ADMIN, IT, GM] },
+  { key: 'accountsregister', href: '/it/accounts-register', label: 'Accounts register', section: 'IT', roles: [ADMIN, IT] },
   { key: 'lists', href: '/lists', label: 'Lists', section: 'Admin', roles: [ADMIN, DM, IT, GM] },
   { key: 'users', href: '/staff-accounts', label: 'Staff accounts', section: 'Admin', roles: [ADMIN] },
   { key: 'staffsecurity', href: '/staff-security', label: 'Security', section: 'Admin', roles: [ADMIN] },

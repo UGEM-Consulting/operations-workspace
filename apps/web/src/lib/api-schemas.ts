@@ -427,3 +427,13 @@ export const systemHealthSchema = z.looseObject({
   database: z.looseObject({ version: text, migration: nullableText }),
   claude: z.looseObject({ on: z.boolean(), asked: z.number(), monthlyLimit: z.number() }).nullable() });
 export type SystemHealth = z.infer<typeof systemHealthSchema>;
+
+/** GET accounts-register (section 67 part 2): company emails, RingCentral numbers and load board seats with their holders. IT and administrators. */
+export const accountsRegisterSchema = z.looseObject({
+  accounts: z.array(z.looseObject({ kind: text, value: text, state: text, mailbox: z.looseObject({ id: text, note: nullableText }).nullable(),
+    holders: z.array(z.looseObject({ memberId: text, name: text, status: text, sources: z.array(text), closed: z.boolean() })),
+    users: z.array(z.looseObject({ memberId: text, name: text })) })),
+  boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), company: nullableText, archived: z.boolean(), used: z.number() })),
+  seats: z.array(z.looseObject({ id: text, accountId: text, signInEmail: text, status: text, memberId: text, name: text, memberStatus: text })),
+  counts: z.looseObject({ leftOpen: z.number(), noOwner: z.number(), overPaid: z.number(), seatsLeft: z.number() }) });
+export type AccountsRegister = z.infer<typeof accountsRegisterSchema>;
