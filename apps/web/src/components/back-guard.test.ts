@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { confirmOnce, createBackGuard, type NavigationLike } from './back-guard.ts';
+import { confirmOnce, createLeaveGuard, samePage, type NavigationLike } from './back-guard.ts';
 
 type Listener = Parameters<NavigationLike['addEventListener']>[1];
 type Outcome = 'ok' | 'aborted' | 'nothing' | 'throws';
@@ -15,14 +15,22 @@ function setup(outcome: Outcome = 'ok') {
     const settle = () => outcome === 'ok' ? Promise.resolve() : Promise.reject(new Error('AbortError'));
     return { committed: settle(), finished: settle() };
   } };
-  const guard = createBackGuard(navigation, task => queued.push(task), () => clock);
+  const here = { href: 'http://localhost/insurance/claims/new', origin: 'http://localhost', pathname: '/insurance/claims/new' };
+  const guard = createLeaveGuard(navigation, { later: task => queued.push(task), now: () => clock, here: () => here });
   function back({ key = 'previous', url = 'http://localhost/insurance/claims', sameDocument = true, cancelable = true, navigationType = 'traverse' } = {}) {
     let prevented = false;
     listener?.({ navigationType, cancelable, destination: { key, url, sameDocument }, preventDefault: () => { prevented = true; } });
     return prevented;
   }
   const flush = () => { while (queued.length) queued.shift()!(); };
-  return { guard, back, flush, traversed, tick: (ms: number) => { clock += ms; } };
+  function click(href: string | null, extra: { button?: number; ctrlKey?: boolean } = {}) {
+    let prevented = false;
+    const link = href === null ? null : { getAttribute: () => href };
+    guard.onClick({ button: extra.button ?? 0, metaKey: false, ctrlKey: extra.ctrlKey ?? false, shiftKey: false, altKey: false, defaultPrevented: false,
+      target: { closest: () => link }, preventDefault: () => { prevented = true; }, stopImmediatePropagation: () => {} });
+    return prevented;
+  }
+  return { guard, back, flush, click, traversed, tick: (ms: number) => { clock += ms; } };
 }
 const settled = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -99,7 +107,7 @@ describe('back guard', () => {
     assert.equal(back({ cancelable: false }), false);
   });
   it('does nothing without the Navigation API', () => {
-    const guard = createBackGuard(null);
+    const guard = createLeaveGuard(null);
     const remove = guard.add(() => false);
     assert.equal(guard.size, 1);
     remove();
@@ -123,5 +131,58 @@ describe('confirm once', () => {
     const asked: string[] = [];
     assert.equal(confirmOnce('first', message => { asked.push(message); return false; }), false);
     assert.deepEqual(asked, ['first']);
+  });
+});
+
+describe('leave guard order, links and the same page', () => {
+  it('asks an open dialog before the page, even when the page changed after the dialog opened', () => {
+    const { guard, back, flush } = setup();
+    const order: string[] = [];
+    guard.add(() => { order.push('dialog'); return false; }, true);
+    guard.add(() => { order.push('page'); return true; });
+    back(); flush();
+    assert.deepEqual(order, ['dialog']);
+    assert.equal(guard.mayLeave('/dispatch'), false);
+    assert.deepEqual(order, ['dialog', 'dialog']);
+  });
+  it('asks before any link on the page leaves, and keeps the person here on no', () => {
+    const { guard, click } = setup();
+    let answer = false, asked = 0;
+    guard.add(() => { asked++; return answer; });
+    assert.equal(click('/insurance/claims'), true);
+    answer = true;
+    assert.equal(click('/insurance/claims'), false);
+    assert.equal(asked, 2);
+  });
+  it('leaves new tabs, other buttons, plain clicks and same-page links alone', () => {
+    const { guard, click } = setup();
+    let asked = 0;
+    guard.add(() => { asked++; return false; });
+    assert.equal(click('/insurance/claims', { ctrlKey: true }), false);
+    assert.equal(click('/insurance/claims', { button: 1 }), false);
+    assert.equal(click(null), false);
+    assert.equal(click('/insurance/claims/new?report=1'), false);
+    assert.equal(click('#what-happened'), false);
+    assert.equal(asked, 0);
+  });
+  it('never asks for Back within the same page', () => {
+    const { guard, back } = setup();
+    guard.add(() => false);
+    assert.equal(back({ url: 'http://localhost/insurance/claims/new?period=last3' }), false);
+  });
+  it('says the person just agreed to leave, for a moment', () => {
+    const { guard, tick } = setup();
+    guard.add(() => true);
+    assert.equal(guard.leftRecently(), false);
+    guard.mayLeave('/reports');
+    assert.equal(guard.leftRecently(), true);
+    tick(3000);
+    assert.equal(guard.leftRecently(), false);
+  });
+  it('compares pages by path only', () => {
+    const here = { href: 'http://localhost/settings/claude?period=2026-11', origin: 'http://localhost', pathname: '/settings/claude' };
+    assert.equal(samePage('/settings/claude?period=last3', here), true);
+    assert.equal(samePage('/settings', here), false);
+    assert.equal(samePage('https://example.test/settings/claude', here), false);
   });
 });

@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, TriangleAlert, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
-import { guardBack } from '../back-guard';
+import { guardLeaving, leftRecently } from '../back-guard';
 
 // sm for confirmations, md for forms, lg for document review and signing. Under 640px every dialog is a full-height sheet.
 const sizes = { sm: 'sm:max-w-[440px]', md: 'sm:max-w-[560px]', lg: 'sm:max-w-[720px]' };
@@ -33,11 +33,11 @@ export function Dialog({ open, onClose, title, description, size = 'md', tone, b
   useEffect(() => { if (discard) keep.current?.focus(); }, [discard]);
   useEffect(() => {
     if (!open || !dirty || !protectChanges) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    const warn = (event: BeforeUnloadEvent) => { if (!leftRecently()) event.preventDefault(); };
     window.addEventListener('beforeunload', warn);
-    // Back and Forward show the same question in the dialog; Discard changes closes it and the page stays.
-    // While it saves, Back simply waits, as Cancel does.
-    const stopBack = guardBack(() => { if (!busy) setDiscard(true); return false; });
+    // Back, Forward and links that leave the page show the same question in the dialog, before any page's question
+    // (modal); Discard changes closes it and the page stays. While it saves, they simply wait, as Cancel does.
+    const stopBack = guardLeaving(() => { if (!busy) setDiscard(true); return false; }, true);
     return () => { window.removeEventListener('beforeunload', warn); stopBack(); };
   }, [open, dirty, protectChanges, busy]);
   function close() {

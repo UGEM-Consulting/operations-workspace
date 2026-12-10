@@ -197,7 +197,8 @@ function DriverForm({ view, focusHeading, onSaved, onEnded }: { view: DriverAppl
   // Counts typing, so a save only clears what it sent: anything typed while it ran is still unsaved.
   const edits = useRef(0);
   const unsaved = typed || entryTyped || Object.values(drafts).some(draft => draft?.pages);
-  useLeaveWarning(unsaved && !pending && view.status !== 'SUBMITTED', 'Leave without saving? Your unsaved answers will be lost.');
+  // Still on while a save runs: if it fails after they left, the answers would be gone.
+  useLeaveWarning(unsaved && view.status !== 'SUBMITTED', 'Leave without saving? Your unsaved answers will be lost.');
   const [scanErrors, setScanErrors] = useState<Partial<Record<DocumentKind, string>>>({});
   const onDraft = useCallback((kind: DocumentKind, draft: ScanDraft) => setDrafts(previous =>
     previous[kind]?.pages === draft.pages && previous[kind]?.busy === draft.busy ? previous : { ...previous, [kind]: draft }), []);
@@ -306,8 +307,11 @@ function DriverForm({ view, focusHeading, onSaved, onEnded }: { view: DriverAppl
   const currentAddress = [value('addressLine1'), value('city'), [value('state'), value('zip')].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const field = (key: string) => ({ name: key, defaultValue: value(key), error: errors[key], width: 'full' as const });
   const uploading = Object.values(drafts).some(draft => draft?.busy);
-  // Signing forms open in a portal and scans save themselves, so only typed answers on this form count.
-  const noteTyping = (event: React.FormEvent) => { const target = event.target as HTMLInputElement; if (form.current?.contains(target) && target.type !== 'file') { edits.current++; setTyped(true); } };
+  // Signing forms open in a portal and scanners save themselves (pages and a work authorization's type), so only typed answers on this form count.
+  const noteTyping = (event: React.FormEvent) => {
+    const target = event.target as HTMLInputElement;
+    if (form.current?.contains(target) && target.type !== 'file' && !target.closest('[data-scanner]')) { edits.current++; setTyped(true); }
+  };
   return <>{editing && <div onChange={() => setEntryTyped(true)}><HistoryEditor key={`${editing.kind}-${editing.id ?? 'new'}`} editing={editing} history={history} now={now} busy={pending === 'save'} error={editorError}
     onSave={next => void saveEntry(next)} onCancel={() => edit(null)} /></div>}
   <form ref={form} hidden={!!editing} onChange={noteTyping} onSubmit={event => { event.preventDefault(); void save(true); }} className="space-y-6" noValidate>
