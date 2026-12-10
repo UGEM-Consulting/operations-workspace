@@ -6,7 +6,7 @@ import type { EntityManager } from 'typeorm';
 /**
  * Section 61 (approved 2026-12-08; the user authorized it that day: "yes, send the text to Anthropic"). Claude reads the masked
  * text of a claims-group message the keywords flagged and answers in a fixed form: claim, not a claim or unsure; the kind; how
- * sure; the language; one English line. It never starts, files or adds to a claim; since section 70 a highly sure "not a claim" closes the possible claim, which the claims manager can reopen. Only the masked
+ * sure; the language; one English line. It never starts, files or adds to a claim; since section 70 a highly sure "not a claim" means the bot ignores the message, keeping nothing of it. Only the masked
  * text is ever sent (maskText in keywords.ts); never the sender, the group, files or anything from the workspace's records.
  */
 export const CLAUDE_MODEL = 'claude-opus-5-5';
@@ -160,6 +160,11 @@ export async function claudeFellBack(q: Q): Promise<number> {
   const [row]: { n: number }[] = await q.query(`SELECT failed AS n FROM claude_usage WHERE month = ${MONTH_KEY}`);
   return row?.n ?? 0;
 }
+/** Section 70: this month's flagged messages Claude was sure weren't claims, ignored with nothing kept; the settings page only. */
+export async function claudeIgnored(q: Q): Promise<number> {
+  const [row]: { n: number }[] = await q.query(`SELECT ignored AS n FROM claude_usage WHERE month = ${MONTH_KEY}`);
+  return row?.n ?? 0;
+}
 /** About what one message costs to read (US dollars): the one value, sent to the page with the settings and results. */
 export const CLAUDE_COST_PER_MESSAGE = 0.005;
 /**
@@ -194,7 +199,7 @@ export async function releaseDraft(q: Q): Promise<void> {
   await q.query(`UPDATE claude_usage SET drafted = drafted - 1 WHERE month = ${MONTH_KEY} AND drafted > 0`);
 }
 /** Counts a message sent to Claude, or one it couldn't answer, in the month it was asked (US Eastern; this month when not given). */
-export async function countClaude(q: Q, what: 'asked' | 'failed', askedAt?: Date | string | null): Promise<void> {
+export async function countClaude(q: Q, what: 'asked' | 'failed' | 'ignored', askedAt?: Date | string | null): Promise<void> {
   const month = askedAt ? `date_trunc('month', $1::timestamptz AT TIME ZONE 'America/New_York')::date` : MONTH_KEY;
   await q.query(`INSERT INTO claude_usage (month, ${what}) VALUES (${month}, 1) ON CONFLICT (month) DO UPDATE SET ${what} = claude_usage.${what} + 1`, askedAt ? [askedAt] : []);
 }

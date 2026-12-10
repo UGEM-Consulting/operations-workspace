@@ -378,14 +378,14 @@ export const claimGroupsSchema = z.looseObject({ chats: z.array(z.looseObject({ 
   settings: z.looseObject({ keywords: z.array(z.string()), keywordsOn: z.boolean(), version: z.number() }), mcs: z.array(z.looseObject({ id: text, name: text })),
   claude: z.looseObject({ on: z.boolean(), connected: z.boolean(), askOnlyClaims: z.boolean(), translateOn: z.boolean().optional().catch(undefined) }).optional().catch(undefined) });
 /** GET /claude-settings (administrators; section 61). */
-export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClaims: z.boolean(), monthlyLimit: z.number(), version: z.number(), used: z.number(), fellBack: z.number(),
+export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClaims: z.boolean(), monthlyLimit: z.number(), version: z.number(), used: z.number(), fellBack: z.number(), ignored: z.number().optional().catch(undefined),
   connected: z.boolean(), model: nullableText.catch(null), costPerMessage: z.number().nullable().catch(null),
   // Section 66: translations and drafts; an older API sends none and the card doesn't show.
   translate: z.looseObject({ on: z.boolean(), limit: z.number(), version: z.number(), translated: z.number(), drafted: z.number(), costPerTranslation: z.number(), costPerDraft: z.number() }).optional().catch(undefined) });
 /** GET /claude-settings/results (administrators; section 64). A value an older or newer API words differently is dropped. */
 export const claudeResultsSchema = z.looseObject({ period: text,
   matrix: z.looseObject({ claimClaim: z.number(), claimNot: z.number(), notClaim: z.number(), notNot: z.number(), unsureClaim: z.number(), unsureNot: z.number() }),
-  decided: z.number(), agreed: z.number(), missed: z.number(), notAsked: z.number(), waiting: z.number().catch(0), keywordsDecided: z.number().catch(0), asked: z.number().catch(0), cost: z.number().catch(0),
+  decided: z.number(), agreed: z.number(), missed: z.number(), notAsked: z.number(), ignored: z.number().optional().catch(undefined), waiting: z.number().catch(0), keywordsDecided: z.number().catch(0), asked: z.number().catch(0), cost: z.number().catch(0),
   missedList: z.array(z.looseObject({ id: text, text: z.string().catch(''), sure: nullableText.catch(null), claimId: nullableText.catch(null), claimNumber: z.number().nullable().catch(null), reportNumber: z.number().nullable().catch(null), reportStatus: nullableText.catch(null),
     claimKind: nullableText.catch(null) })).catch([]) });
 /** GET /claim-reports/keyword-results (claims roles and administrators; section 64). */

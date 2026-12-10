@@ -78,7 +78,7 @@ export const claimKindHints: Record<ClaimKind, string> = { CARGO: 'The load was 
 export const claimStatuses: Record<ClaimStatus, [string, 'info' | 'warning' | 'success' | 'neutral']> = withFallback({ OPEN: ['Open', 'info'], FILED: ['Filed with insurer', 'warning'],
   SETTLED: ['Settled', 'success'], CLOSED: ['Closed', 'neutral'], DISMISSED: ['Dismissed', 'neutral'] }, key => [readable(key), 'neutral']);
 export const chargeDecisions: Record<ChargeDecision, string> = withFallback({ UNDECIDED: 'Not decided', CHARGE: 'Charged', NO_CHARGE: 'Not charged', CANT_CHARGE: 'Can’t charge' }, key => readable(key));
-export const payers: Record<string, string> = withFallback({ INSURANCE: 'Insurance', DRIVER: 'Driver', BROKER: 'Broker off the rate', COMPANY: 'Company' }, key => readable(key));
+export const payers: Record<string, string> = withFallback({ INSURANCE: 'Insurance', DRIVER: 'Driver', BROKER: 'Rate cut', COMPANY: 'Company' }, key => readable(key));
 export const evidenceNames: Record<string, string> = withFallback({ PHOTOS: 'Photos', BOL: 'BOL or delivery receipt with the receiver’s notes', FORMAL_CLAIM: 'The formal claim with its amount',
   INVOICE: 'Invoice or value of the goods', OTHER_PARTY: 'The other party’s details', POLICE_REPORT: 'Police report, when there is one', REPAIR_QUOTE: 'Repair quote', OTHER: 'Other' }, key => readable(key));
 
@@ -138,7 +138,7 @@ export interface TryAnswer {
   claude: null | { fallback: string } | { verdict: AiVerdict; kind: AiKind | null; sure: AiSure; summary: string; language: string };
 }
 /** GET claude-settings (administrators only). */
-export interface ClaudeSettings { on: boolean; askOnlyClaims: boolean; monthlyLimit: number; version: number; used: number; fellBack: number; connected: boolean; model: string | null; costPerMessage: number | null;
+export interface ClaudeSettings { on: boolean; askOnlyClaims: boolean; monthlyLimit: number; version: number; used: number; fellBack: number; /** Section 70: this month's flagged messages Claude ignored; an older API sends none. */ ignored?: number; connected: boolean; model: string | null; costPerMessage: number | null;
   /** Section 66: translations and drafts, with their own monthly limit and prices. An older API sends none and the card doesn't show. */
   translate?: TranslateSettings }
 export interface TranslateSettings { on: boolean; limit: number; version: number; translated: number; drafted: number; costPerTranslation: number; costPerDraft: number }
@@ -147,7 +147,7 @@ export interface TranslateSettings { on: boolean; limit: number; version: number
 export interface ClaudeResults {
   period: string;
   matrix: { claimClaim: number; claimNot: number; notClaim: number; notNot: number; unsureClaim: number; unsureNot: number };
-  decided: number; agreed: number; missed: number; notAsked: number; /** Section 70; an older API sends neither. */ closedByClaude?: number; reopened?: number; waiting: number; keywordsDecided: number; asked: number; cost: number;
+  decided: number; agreed: number; missed: number; notAsked: number; /** Section 70: flagged messages Claude ignored as clearly not claims; an older API sends none. */ ignored?: number; waiting: number; keywordsDecided: number; asked: number; cost: number;
   missedList: { id: string; text: string; sure: AiSure | null; claimId: string | null; claimNumber: number | null; claimKind: ClaimKind | null; reportNumber?: number | null; reportStatus?: string | null }[];
 }
 /** GET claim-reports/keyword-results: the last 90 days of possible claims, per keyword, in the keyword list's order. */

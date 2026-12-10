@@ -98,7 +98,7 @@ export function LeaveItCard({ member, leave, restore }: { member: MemberProfile;
    <CardBody className="space-y-4 text-sm">
     {!suspend.completedAt && <Progress label="Suspend" value={suspend.done} max={suspend.total}/>}
     <DescriptionList layout="rows" items={[
-     ...(has('GOOGLE_WORKSPACE') ? [{ label: 'Company email', value: `${done('GOOGLE_WORKSPACE') ? 'Suspended' : 'To suspend'}, ${leave.emailWhileAway === 'AUTO_REPLY' ? 'auto-reply on' : `new email forwarded to ${leave.forwardTo ?? 'the manager'}`}` }] : []),
+     ...(has('GOOGLE_WORKSPACE') ? [{ label: 'Company email', value: `${done('GOOGLE_WORKSPACE') ? 'Signed out' : 'To sign out'} (kept active), ${leave.emailWhileAway === 'AUTO_REPLY' ? 'auto-reply on' : `new email forwarded to ${leave.forwardTo ?? 'the manager'}`}` }] : []),
      ...(has('RINGCENTRAL') ? [{ label: 'RingCentral', value: leave.callsWhileAway === 'VOICEMAIL' ? 'Calls go to voicemail' : `Calls forwarded to ${leave.forwardTo ?? 'the manager'}` }] : []),
      ...(member.leadOf ? [{ label: 'Team lead sign-in', value: leave.started ? 'Off until they return' : 'Turns off on the first day away' }] : []),
      { label: 'Restore', value: <Day day={leave.backOn}/> }]}/>
@@ -163,12 +163,12 @@ export function LeaveDialog({ action, member, onClose }: { action: LeaveAction; 
      <Input label="Back on" name="backOn" type="date" required min={minBack} max={maxBack} width="full" hint="The day they work again. Up to 6 months away."/>
     </div>
     <Textarea label="Why" name="reason" required maxLength={1000} rows={2} hint={HINT}/>
-    {companyEmail || number ? <Card><CardHeader title="IT suspends their access" description="IT gets a checklist and a Telegram alert now, and suspends on the first day away. On the return day IT gets an alert to restore it."/>
+    {companyEmail || number ? <Card><CardHeader title="IT handles their access" description="IT gets a checklist and a Telegram alert now. On the first day away IT signs them out, keeping the email active so mail can be forwarded or answered, and sets up what you choose. On the return day IT gets an alert to undo it."/>
      <CardBody className="space-y-4">
       <DescriptionList layout="rows" items={[...(companyEmail ? [{ label: 'Company email', value: companyEmail }] : []), ...(number ? [{ label: 'RingCentral number', value: phoneLabel(number), mono: true }] : []),
        ...(member.leadOf ? [{ label: 'Team lead sign-in', value: 'Turned off on the first day, back on when they return' }] : [])]}/>
       {(member.sharing?.usedBy ?? []).length > 0 && <Alert tone="warning" title="Others use it too"><p>{(member.sharing?.usedBy ?? []).map(item => `${new Intl.ListFormat('en-US', { type: 'conjunction' }).format(item.users.map(user => user.name))} ${item.users.length === 1 ? 'uses' : 'use'} ${member.firstName}’s ${item.kind === 'EMAIL' ? 'company email' : 'RingCentral number'}.`).join(' ')}
-        {(member.sharing?.usedBy ?? []).some(item => item.kind === 'EMAIL') && ' IT won’t suspend an email others use.'} What you choose here reaches them too, so check with them first.</p></Alert>}
+        {(member.sharing?.usedBy ?? []).some(item => item.kind === 'EMAIL') && ' IT won’t sign out an email others use.'} What you choose here reaches them too, so check with them first.</p></Alert>}
       {companyEmail && <RadioGroup name="emailWhileAway" label="New email while they’re away" cards value={emailWhileAway} onChange={value => setEmail(value as 'FORWARD' | 'AUTO_REPLY')} options={[
        { value: 'FORWARD', label: 'Forward to me', description: 'IT forwards new email to you until they return.' },
        { value: 'AUTO_REPLY', label: 'Auto-reply', description: 'Senders are told they’re away until the return day. Nothing is forwarded.' }]}/>}

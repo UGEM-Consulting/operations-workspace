@@ -118,21 +118,15 @@ const REPORTS: ClaimReport[] = [
   report(33, 'KEYWORD', 'WAITING', 4, 2, ['Попал в аварию на трассе, легковушка въехала в прицеп. Позвони 555-0142'], claudeRead('авари*', 'аварию', { aiVerdict: 'CLAIM', aiKind: 'AUTO_LIABILITY', aiSure: 'HIGH', aiLanguage: 'Russian',
     aiSummary: 'Was in an accident on the highway; a car hit the trailer. Call [number].' }, 'Попал в аварию на трассе, легковушка въехала в прицеп. Позвони [number]')),
   report(34, 'KEYWORD', 'WAITING', 7, 26, ['damaged pallet at the dock'], claudeRead('damage*', 'damaged', { aiFallback: 'TIMEOUT' }, 'damaged pallet at the dock')),
-  report(35, 'KEYWORD', 'WAITING', 1, 30, ['No damage, delivered clean'], claudeRead('damage*', 'damage', { aiVerdict: 'NOT', aiKind: null, aiSure: 'HIGH', aiLanguage: 'English',
+  report(35, 'KEYWORD', 'WAITING', 1, 30, ['No damage, delivered clean'], claudeRead('damage*', 'damage', { aiVerdict: 'NOT', aiKind: null, aiSure: 'MEDIUM', aiLanguage: 'English',
     aiSummary: 'The driver says there was no damage and the load was delivered.' }, 'No damage, delivered clean')),
   report(30, 'HASHTAG', 'CLAIMED', 1, 80, ['#claim cracked tiles on two pallets, receiver wrote it on the BOL.']),
   report(29, 'COMMAND', 'NOT_A_CLAIM', 3, 150, ['/claim small scratch on the door, just for the record.']),
-  // Section 70: a company notice a keyword caught, closed by Claude as clearly not a claim.
-  report(37, 'KEYWORD', 'NOT_A_CLAIM', 4, 4, ['🚨 ATTENTION DRIVERS! The insurer raised the deductible for accident liability claims: $2,500 → $5,000 from January 1. Drive safely.'],
-    { ...claudeRead('accident', 'accident', { aiVerdict: 'NOT', aiKind: null, aiSure: 'HIGH', aiLanguage: 'English', aiSummary: 'A company announcement: the accident deductible goes up from January 1. Not a report of damage.' },
-      'Sent by: staff\nForwarded: yes\nIt replies to: (nothing)\nMessage:\n🚨 ATTENTION DRIVERS! The insurer raised the deductible for accident liability claims: $[number] → $[number] from January 1. Drive safely.'),
-      reason: 'Claude: clearly not a claim.', decidedBy: null, aiClosedAt: at(0, -4), aiReopenedAt: null }),
 ];
-export function reports(tab: string, closedByClaude = false): ReportList {
+export function reports(tab: string): ReportList {
   const waiting = REPORTS.filter(item => item.status === 'WAITING' && !item.possible), possible = REPORTS.filter(item => item.status === 'WAITING' && item.possible).sort((a, b) => Number(a.aiVerdict === 'NOT') - Number(b.aiVerdict === 'NOT')), done = REPORTS.filter(item => item.status !== 'WAITING');
-  const closed = done.filter(item => item.aiClosedAt && !item.aiReopenedAt);
-  return { counts: { waiting: waiting.length, possible: possible.length, done: done.length, claudeClosed: closed.length, claudeClosedToday: closed.length }, telegramEnabled: true,
-    items: tab === 'POSSIBLE' ? possible : tab === 'DONE' ? (closedByClaude ? closed : done) : waiting };
+  return { counts: { waiting: waiting.length, possible: possible.length, done: done.length }, telegramEnabled: true,
+    items: tab === 'POSSIBLE' ? possible : tab === 'DONE' ? done : waiting };
 }
 export const reportStart = (id: string) => { const found = REPORTS.find(item => item.id === id); return found ? { reportId: found.id, driverName: found.driverName, truckNumber: found.truckNumber, mcId: NORTHWIND.id, description: found.messages[0]?.text?.replace(/^\/claim\s*/, '') ?? '', kind: found.kind ?? null } : null; };
 export const claimGroups = (): ClaimGroups => ({ telegramEnabled: true, botUsername: 'ugem_demo_bot', mcs: MCS.map(mc => ({ id: mc.id, name: mc.name })),
@@ -165,7 +159,7 @@ export const insuranceCounts = () => ({ claims: CLAIMS.map(row).filter(item => i
 export const importOptions = () => ({ mcs: MCS.map(mc => ({ id: mc.id, name: mc.name, archived: false })) });
 
 /** Admin › Settings › Claude (section 61): on, with this month's use. */
-export const claudeSettings = (): ClaudeSettings => ({ on: true, askOnlyClaims: true, monthlyLimit: 2000, version: 3, used: 143, fellBack: 2, connected: true, model: 'Claude Opus 5.5', costPerMessage: 0.005,
+export const claudeSettings = (): ClaudeSettings => ({ on: true, askOnlyClaims: true, monthlyLimit: 2000, version: 3, used: 143, fellBack: 2, ignored: 19, connected: true, model: 'Claude Opus 5.5', costPerMessage: 0.005,
   translate: { on: true, limit: 3000, version: 1, translated: 1286, drafted: 4, costPerTranslation: 0.002, costPerDraft: 0.01 } });
 /** POST claim-reports/keywords/try: the keywords as the API reads them (* finds every ending), and a made-up answer from Claude. */
 export function tryKeywords(body: Record<string, unknown>): TryAnswer {
@@ -188,11 +182,11 @@ export function claudeResults(period: string | null): ClaudeResults {
   const decided = Object.values(matrix).reduce((sum, value) => sum + value, 0), agreed = matrix.claimClaim + matrix.notNot;
   const thisMonth = day().slice(0, 7);
   return { period: period && /^(\d{4}-\d{2}|last3)$/.test(period) ? period : thisMonth, matrix, decided, agreed, missed: matrix.notClaim, notAsked: matrix.notNot + matrix.notClaim + matrix.unsureClaim + matrix.unsureNot,
-    waiting: 3, keywordsDecided: scale(11), asked: scale(143), cost: scale(143) * 0.005,
+    ignored: scale(19), waiting: 3, keywordsDecided: scale(11), asked: scale(143), cost: scale(143) * 0.005,
     missedList: [
       { id: uid(36, 1), text: 'Сегодня без повреждений снаружи, внутри 2 коробки мокрые', sure: 'MEDIUM', claimId: uid(27, 1), claimNumber: 1, claimKind: 'CARGO' },
       { id: uid(36, 2), text: 'Жолдо бир аз кырсык болду, баары жакшы', sure: 'LOW', claimId: uid(27, 2), claimNumber: 2, claimKind: 'AUTO_LIABILITY' },
-      ...(last3 ? [{ id: uid(36, 3), text: 'Small dent on the trailer door, will send photos at [number]', sure: 'HIGH' as const, claimId: null, claimNumber: null, claimKind: null, reportNumber: 41, reportStatus: 'WAITING' }] : []),
+      ...(last3 ? [{ id: uid(36, 3), text: 'Small dent on the trailer door, will send photos at [number]', sure: 'MEDIUM' as const, claimId: null, claimNumber: null, claimKind: null, reportNumber: 41, reportStatus: 'WAITING' }] : []),
     ] };
 }
 /** GET claim-reports/keyword-results (section 64): the demo's keywords in their list's order, then one removed since. */

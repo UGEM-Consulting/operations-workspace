@@ -42,8 +42,6 @@ export interface ClaimReport {
   /** Sections 60 and 61: the keyword that kept a possible claim, the word it matched, and what Claude answered. An older API sends none. */
   foundKeyword?: string | null; foundWord?: string | null; aiVerdict?: AiVerdict | null; aiKind?: AiKind | null; aiSure?: AiSure | null; aiSummary?: string | null; aiLanguage?: string | null;
   aiSentText?: string | null; aiAskedAt?: string | null; aiAt?: string | null; aiFallback?: AiFallback | null;
-  /** Section 70: when Claude closed it as clearly not a claim, and when the claims manager reopened it. An older API sends neither. */
-  aiClosedAt?: string | null; aiReopenedAt?: string | null;
 }
 export type ReportKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT' | 'OTHER';
 export type ReportLanguage = 'en' | 'ru' | 'ky' | 'en+ru';
@@ -80,7 +78,7 @@ export function inGroup(report: Pick<ClaimReport, 'kind' | 'kindBy' | 'answer' |
     later ? `${later} added later` : null];
   return parts.filter(Boolean).join(' · ');
 }
-export interface ReportList { counts: { waiting: number; possible: number; done: number; /** Section 70; an older API sends neither. */ claudeClosed?: number; claudeClosedToday?: number }; telegramEnabled: boolean; items: ClaimReport[] }
+export interface ReportList { counts: { waiting: number; possible: number; done: number }; telegramEnabled: boolean; items: ClaimReport[] }
 export interface ClaimGroups {
   chats: { id: string; title: string | null; enabled: boolean; purpose: 'DRIVER' | 'OTHER' | null; driverName: string | null; driverId?: string | null; truckNumber: string | null; mcId: string | null; mc: string | null;
     autoEnabled: boolean; confirmedAt: string | null; addedAt: string; leftAt: string | null; version: number; reports: number; pinState?: 'PINNED' | 'POSTED' | null;
@@ -104,7 +102,7 @@ const HOW: Record<ClaimReport['how'], [string, 'info' | 'warning']> = withFallba
 const DONE: Record<string, string> = withFallback({ CLAIMED: 'Started a claim', ADDED: 'Added to a claim', NOT_A_CLAIM: 'Not a claim' } as Record<string, string>, readable);
 
 /** From Telegram (section 50: ClaimInboxScreen): each report becomes a claim, joins one, or is marked Not a claim. */
-export function ReportsView({ data, tab, openClaims, closedByClaude = false }: { data: ReportList; tab: 'WAITING' | 'POSSIBLE' | 'DONE'; openClaims: ClaimRow[]; closedByClaude?: boolean }) {
+export function ReportsView({ data, tab, openClaims }: { data: ReportList; tab: 'WAITING' | 'POSSIBLE' | 'DONE'; openClaims: ClaimRow[] }) {
   const router = useRouter(), toast = useToast();
   const [adding, setAdding] = useState<ClaimReport | null>(null), [dismissing, setDismissing] = useState<ClaimReport | null>(null), [changingKind, setChangingKind] = useState<ClaimReport | null>(null);
   const [pending, setPending] = useState(false), [error, setError] = useState('');
@@ -127,10 +125,6 @@ export function ReportsView({ data, tab, openClaims, closedByClaude = false }: {
     <Notice message={error} error />
     <TabLinks label="Reports" value={tab} items={[{ key: 'WAITING', label: 'Waiting', count: data.counts.waiting, href: '/insurance/claims/reports' },
       { key: 'POSSIBLE', label: 'Possible claims', count: data.counts.possible, href: '/insurance/claims/reports?tab=POSSIBLE' }, { key: 'DONE', label: 'Done', count: data.counts.done, href: '/insurance/claims/reports?tab=DONE' }]} />
-    {/* Section 70: what Claude closed as clearly not a claim, today on Possible claims and as a filter on Done. */}
-    {tab === 'POSSIBLE' && !!data.counts.claudeClosedToday && <Alert tone="info"><p>Claude closed {data.counts.claudeClosedToday} possible {data.counts.claudeClosedToday === 1 ? 'claim' : 'claims'} today as clearly not {data.counts.claudeClosedToday === 1 ? 'a claim' : 'claims'}. <Link className="font-medium underline" href="/insurance/claims/reports?tab=DONE&closed=claude">See them in Done</Link></p></Alert>}
-    {tab === 'DONE' && data.counts.claudeClosed !== undefined && <TabLinks label="Done" variant="segmented" value={closedByClaude ? 'claude' : 'all'} items={[{ key: 'all', label: 'All', href: '/insurance/claims/reports?tab=DONE' },
-      { key: 'claude', label: 'Closed by Claude', count: data.counts.claudeClosed, href: '/insurance/claims/reports?tab=DONE&closed=claude' }]} />}
     {data.items.length ? <div className="space-y-4">{shown.map(card)}
       {!!folded.length && <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted px-4 py-3 text-sm sm:px-5">
         <span>Claude thinks these aren’t claims ({folded.length})</span>
@@ -163,18 +157,8 @@ function ReportCard({ report, onAdd, onDismiss, onKind, onRead }: { report: Clai
   const summary = report.aiSummary && report.aiLanguage && !/^english$/i.test(report.aiLanguage.trim()) ? report.aiSummary : null;
   const senders = [...new Set(report.messages.map(message => message.senderName).filter(Boolean))];
   const media = reportMedia(report), notKept = (report.videos ?? []).filter(video => video.notKept);
-  // Section 70: closed by Claude as clearly not a claim; Reopen puts it back under Possible claims.
-  const closedByClaude = report.status === 'NOT_A_CLAIM' && !!report.aiClosedAt && !report.aiReopenedAt;
-  const router = useRouter(), toast = useToast(), [reopening, setReopening] = useState(false);
-  async function reopen() {
-    if (reopening) return;
-    setReopening(true);
-    try { await mutate(`claim-reports/${report.id}/reopen`, 'POST', { version: report.version }); toast({ title: 'Back under Possible claims' }); router.refresh(); }
-    catch (failure) { toast({ title: errorMessage(failure, 'Unable to reopen it.'), tone: 'danger' }); }
-    finally { setReopening(false); }
-  }
   return <Card>
-    <CardHeader title={<span className="flex flex-wrap items-center gap-2">{report.numberLabel}<span className="text-[13px] font-normal text-muted-foreground">{group}</span><Badge label={how} tone={tone} />{report.kind && <Badge label={REPORT_KINDS[report.kind]} />}{closedByClaude && <Badge label="Not a claim (Claude)" />}</span>}
+    <CardHeader title={<span className="flex flex-wrap items-center gap-2">{report.numberLabel}<span className="text-[13px] font-normal text-muted-foreground">{group}</span><Badge label={how} tone={tone} />{report.kind && <Badge label={REPORT_KINDS[report.kind]} />}</span>}
       description={<>Sent by {senders.join(' and ') || report.senderName || 'someone'}{report.senderStaff ? ` (${report.senderStaff})` : report.senderDispatcher ? ` (dispatcher ${report.senderDispatcher}, by their recorded Telegram)` : ''} · <LocalTime iso={report.lastMessageAt} /> · {report.messages.length} {report.messages.length === 1 ? 'message' : 'messages'}</>} />
     <CardBody className="space-y-3">
       {/* A photo or file with no caption has no line: it shows below. */}
@@ -192,7 +176,7 @@ function ReportCard({ report, onAdd, onDismiss, onKind, onRead }: { report: Clai
       {(report.foundKeyword || report.aiVerdict || report.aiFallback || report.aiAskedAt) && <div className="flex flex-wrap items-center gap-2">
         {report.foundKeyword && <Chip>Found by {report.foundKeyword}{report.foundWord && report.foundWord !== report.foundKeyword ? <> · “{report.foundWord}”</> : null}</Chip>}
         <ClaudeChip report={report} /></div>}
-      {report.language && report.language !== 'en' && <p className="text-[13px] text-muted-foreground">The bot answered in {LANGUAGE_NAMES[report.language]}.</p>}
+      {report.language && report.language !== 'en' && !report.possible && <p className="text-[13px] text-muted-foreground">The bot answered in {LANGUAGE_NAMES[report.language]}.</p>}
       {!!(media.length || notKept.length) && <div className="flex flex-wrap gap-2">{media.map(item => item.video
         ? <PhotoButton key={item.src} failedNote="The video is fetched from Telegram the first time, which can take a few seconds or fail once. Try again in a moment." src={item.src} label={`Play ${item.alt}`} photos={media}
           className="relative inline-flex h-[72px] w-24 items-center justify-center rounded-md bg-slate-700 text-white"><Play aria-hidden="true" className="size-5" />
@@ -211,9 +195,6 @@ function ReportCard({ report, onAdd, onDismiss, onKind, onRead }: { report: Clai
         {waiting && !report.possible && report.kind !== undefined && <Button size="sm" variant="ghost" onClick={onKind}>Change kind</Button>}
         {(report.aiSentText || report.messages.some(message => message.englishSent)) && <Button size="sm" variant="link" onClick={onRead}>What Claude read</Button>}
         {saidInGroup && <span className="self-center text-[13px] text-muted-foreground">Not a claim, said in the group by {report.answeredBy ?? 'someone'}</span>}</div>
-        : closedByClaude ? <div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" disabled={reopening} onClick={() => void reopen()}>{reopening ? 'Reopening…' : 'Reopen'}</Button>
-          {report.aiSentText && <Button size="sm" variant="link" onClick={onRead}>What Claude read</Button>}
-          <span className="text-[13px] text-muted-foreground">Closed by Claude as clearly not a claim{report.aiClosedAt ? <> · <LocalTime iso={report.aiClosedAt} /></> : null}</span></div>
         : <p className="text-[13px] text-muted-foreground">{DONE[report.status]}{report.claimId && report.claimNumber ? <> · <Link className="hover:underline" href={`/insurance/claims/${report.claimId}`}>{claimLabel(report.claimNumber)}</Link></> : null}
           {report.reason ? ` · ${report.reason}` : ''}{report.decidedBy ? ` · ${report.decidedBy}` : ''}</p>}
     </CardBody>

@@ -81,6 +81,8 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  private readonly failedUpdates = new Map<number, { tries: number; since: number }>();
  private sweeping = false;
  constructor(private readonly db: DataSource, private readonly email: EmailService, private readonly telegram: TelegramClient, private readonly config: ConfigService,
+  // The app always injects the bot (with Claude and storage). The fallback is only for a second service a test builds by hand, which
+  // never asks Claude, so it never ignores a report and has no stored copies to remove.
   @Optional() private readonly moduleRef?: ModuleRef, @Optional() claimBot?: ClaimBot) { this.bot = claimBot ?? new ClaimBot(db, telegram); }
  onApplicationBootstrap() {
   if (this.timer) clearInterval(this.timer);

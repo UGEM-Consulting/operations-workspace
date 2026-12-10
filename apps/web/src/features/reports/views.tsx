@@ -290,13 +290,13 @@ export function ItView({ data }: { data: ItReport }) {
   </div>;
 }
 
-const PAYERS = [{ name: 'Insurance', color: SERIES.blue }, { name: 'Driver', color: SERIES.orange }, { name: 'Broker', color: SERIES.aqua }, { name: 'Company', color: SERIES.yellow }];
+const PAYERS = [{ name: 'Insurance', color: SERIES.blue }, { name: 'Driver', color: SERIES.orange }, { name: 'Rate cut', color: SERIES.aqua }, { name: 'Company', color: SERIES.yellow }];
 const CLAIM_KIND: Record<string, string> = { CARGO: 'Cargo', AUTO_LIABILITY: 'Auto liability', OWN_EQUIPMENT: 'Our equipment' };
 const AGE: Record<string, string> = { UNDER_30_DAYS: 'Under 30 days', '30_TO_60_DAYS': '30 to 60 days', '60_TO_90_DAYS': '60 to 90 days', OVER_90_DAYS: 'Over 90 days' };
 const paidRows = (rows: PaidRow[], name: (row: PaidRow) => string) => rows.map(row => ({ label: name(row), value: row.total, reference: row.claimed, parts: [row.paid.INSURANCE, row.paid.DRIVER, row.paid.BROKER, row.paid.COMPANY],
   text: formatValue(row.total, 'money'), note: `of ${formatValue(row.claimed, 'money')}` }));
 // The claims behind each row open Claims, filtered to those that happened in the period (section 62).
-const paidTable = (rows: PaidRow[], first: string, name: (row: PaidRow) => string, href: (row: PaidRow) => string | undefined) => ({ columns: [{ label: first }, { label: 'Claims', align: 'right' as const }, { label: 'Claimed', align: 'right' as const }, { label: 'Insurance', align: 'right' as const }, { label: 'Driver', align: 'right' as const }, { label: 'Broker', align: 'right' as const }, { label: 'Company', align: 'right' as const }],
+const paidTable = (rows: PaidRow[], first: string, name: (row: PaidRow) => string, href: (row: PaidRow) => string | undefined) => ({ columns: [{ label: first }, { label: 'Claims', align: 'right' as const }, { label: 'Claimed', align: 'right' as const }, { label: 'Insurance', align: 'right' as const }, { label: 'Driver', align: 'right' as const }, { label: 'Rate cut', align: 'right' as const }, { label: 'Company', align: 'right' as const }],
   rows: rows.map(row => [name(row), href(row) ? { text: String(row.claims), href: href(row)! } : String(row.claims), formatValue(row.claimed, 'money'), formatValue(row.paid.INSURANCE, 'money'), formatValue(row.paid.DRIVER, 'money'), formatValue(row.paid.BROKER, 'money'), formatValue(row.paid.COMPANY, 'money')]) });
 export function InsuranceView({ data }: { data: InsuranceReport }) {
   const ctx = context(data.period), since = before(data.period), mcName = (row: PaidRow) => row.name ?? 'MC', kindName = (row: PaidRow) => CLAIM_KIND[row.key ?? ''] ?? 'Other';

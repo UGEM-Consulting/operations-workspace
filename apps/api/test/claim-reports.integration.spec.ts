@@ -343,7 +343,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect(sent.filter(message => message.text === 'Is this a claim?')).toHaveLength(0);
   });
 
-  it('lets Claude close what it is highly sure isn’t a claim, with its context, and reopens it (section 70)', async () => {
+  it('ignores what Claude is highly sure isn’t a claim, read with its context, keeping only the count (section 70)', async () => {
     await db.query(`UPDATE claude_settings SET "on" = true`);
     await helperOn({ askKeyword: true, askKind: false, askFollowUp: false, showStatus: false, pinOn: false });
     added(driverGroup);
@@ -353,42 +353,61 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     post(driverGroup, { text: 'ATTENTION DRIVERS: the deductible for accident damage goes up (fictional)', forward_origin: { type: 'user' }, reply_to_message: { ...original, from: riley } }, riley);
     await read(); await app.get(ClaimBot).claudeIdle(); await app.get(ClaimBot).translateIdle();
     expect(claudeAsked.at(-1)!.text).toBe('Sent by: the driver, or someone the bot doesn’t know\nForwarded: yes\nIt replies to: Weekly safety meeting moved to Friday\nMessage:\nATTENTION DRIVERS: the deductible for accident damage goes up (fictional)');
-    // Closed at once: no question in the group, nothing under Possible claims, and in Done as Not a claim (Claude).
+    // Ignored like any other chat message: no question in the group, nothing listed anywhere, nothing of it kept; only the count.
     expect(sent.filter(message => message.text === 'Is this a claim?')).toHaveLength(0);
-    expect((await agent.get('/api/claim-reports?tab=POSSIBLE').set(headers).expect(200)).body.items).toHaveLength(0);
-    const done = (await agent.get('/api/claim-reports?tab=DONE&closed=claude').set(headers).expect(200)).body;
-    expect(done.counts).toMatchObject({ claudeClosed: 1, claudeClosedToday: 1 });
-    expect(done.items).toHaveLength(1);
-    expect(done.items[0]).toMatchObject({ status: 'NOT_A_CLAIM', reason: 'Claude: clearly not a claim.', decidedBy: null, aiReopenedAt: null });
-    // Reopen puts it back under Possible claims, asks nothing in the group, and only once.
-    await agent.post(`/api/claim-reports/${done.items[0].id}/reopen`).set(headers).send({ version: done.items[0].version }).expect(200);
-    await agent.post(`/api/claim-reports/${done.items[0].id}/reopen`).set(headers).send({ version: done.items[0].version + 1 }).expect(409);
-    expect((await agent.get('/api/claim-reports?tab=POSSIBLE').set(headers).expect(200)).body.items.map((row: { id: string }) => row.id)).toEqual([done.items[0].id]);
-    expect(sent.filter(message => message.text === 'Is this a claim?')).toHaveLength(0);
-    expect((await agent.get('/api/claim-reports?tab=DONE&closed=claude').set(headers).expect(200)).body.items).toHaveLength(0);
-    // Only fairly sure: kept for the claims manager, not closed.
+    for (const tab of ['WAITING', 'POSSIBLE', 'DONE']) expect((await agent.get(`/api/claim-reports?tab=${tab}`).set(headers).expect(200)).body.items).toHaveLength(0);
+    expect(await db.query(`SELECT count(*)::int AS n FROM claim_reports`)).toEqual([{ n: 0 }]);
+    expect(await db.query(`SELECT count(*)::int AS n FROM claim_report_messages`)).toEqual([{ n: 0 }]);
+    expect(await db.query(`SELECT asked, ignored FROM claude_usage`)).toEqual([{ asked: 1, ignored: 1 }]);
+    // An older page asking for Done's Closed by Claude filter still gets Done.
+    await agent.get('/api/claim-reports?tab=DONE&closed=claude').set(headers).expect(200);
+    // Only fairly sure: kept for the claims manager.
     claudeAnswer = { verdict: 'NOT', kind: 'NONE', sure: 'MEDIUM', summary: 'Probably no damage.', language: 'English' };
     post(driverGroup, { text: 'no damage I think (fictional)' }, riley); await read(); await app.get(ClaimBot).claudeIdle(); await app.get(ClaimBot).translateIdle();
-    expect((await agent.get('/api/claim-reports?tab=POSSIBLE').set(headers).expect(200)).body.items).toHaveLength(2);
-    // Closed by Claude, then someone replies #claim to that message: it's in a live report now, so Reopen is refused (one message, one live report).
+    expect((await agent.get('/api/claim-reports?tab=POSSIBLE').set(headers).expect(200)).body.items).toHaveLength(1);
+    // Ignored, then someone replies #claim to that message: it's a report as any #claim reply is, with the message it replies to.
     claudeAnswer = { verdict: 'NOT', kind: 'NONE', sure: 'HIGH', summary: 'A notice.', language: 'English' };
     const notice = post(driverGroup, { text: 'Reminder: report any damage at delivery (fictional)' }, riley);
     await read(); await app.get(ClaimBot).claudeIdle(); await app.get(ClaimBot).translateIdle();
     post(driverGroup, { text: '#claim this happened to me today', reply_to_message: { ...notice, from: riley } }, sam); await read();
-    const closedNow = (await agent.get('/api/claim-reports?tab=DONE&closed=claude').set(headers).expect(200)).body.items;
-    expect(closedNow).toHaveLength(1);
-    const refused = await agent.post(`/api/claim-reports/${closedNow[0].id}/reopen`).set(headers).send({ version: closedNow[0].version }).expect(409);
-    expect(refused.body.message).toMatch(/^Its message is already in R-\d{4}/);
-    // Is Claude helping? counts it apart, never under No question in the group.
+    const waiting = (await agent.get('/api/claim-reports?tab=WAITING').set(headers).expect(200)).body.items;
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0].messages.map((message: { text: string }) => message.text)).toEqual(['Reminder: report any damage at delivery (fictional)', '#claim this happened to me today']);
+    // Is Claude helping? and the settings say how many were ignored; the fairly sure one is the one the group wasn't asked about.
     const admin = await db.getRepository(User).save({ firstName: 'Ada', lastName: 'Admin', email: 'ada.closed@example.test', role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
     const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, admin.id);
     const adminAgent = request.agent(app.getHttpServer());
     const login = await adminAgent.post('/api/auth/login').set(headers).send({ email: admin.email, password }).expect(200);
     if (login.body.mfa) expect((await completeMfa(adminAgent, headers, db, admin.id, secret)).status).toBe(200);
     const results = (await adminAgent.get('/api/claude-settings/results').set(headers).expect(200)).body;
-    expect(results).toMatchObject({ closedByClaude: 1, reopened: 1 });
-    // The open one Claude was only fairly sure about wasn't asked about either (ask only for claims); the closed one isn't counted there.
-    expect(results.notAsked).toBe(2);
+    expect(results).toMatchObject({ ignored: 2, notAsked: 1 });
+    expect((await adminAgent.get('/api/claude-settings').set(headers).expect(200)).body.ignored).toBe(2);
+    // One the first version (Dec 9–10, dev and staging) closed into Done becomes ignored on the bot's next check: counted and deleted,
+    // so no count takes it for a person's decision. Someone who still has it open is told what happened.
+    const [kept] = (await agent.get('/api/claim-reports?tab=POSSIBLE').set(headers).expect(200)).body.items;
+    await db.query(`UPDATE claim_reports SET status = 'NOT_A_CLAIM', reason = 'Claude: clearly not a claim.', "decidedAt" = now(), "aiClosedAt" = now() WHERE id = $1`, [kept.id]);
+    await db.query(`UPDATE claude_usage SET ignored = 0`);
+    await app.get(ClaimBot).expire();
+    expect(await db.query(`SELECT count(*)::int AS n FROM claim_reports WHERE id = $1`, [kept.id])).toEqual([{ n: 0 }]);
+    expect(await db.query(`SELECT sum(ignored)::int AS n FROM claude_usage`)).toEqual([{ n: 1 }]);
+    const gone = await agent.post(`/api/claim-reports/${kept.id}/not-a-claim`).set(headers).send({ version: kept.version, reason: 'A notice' }).expect(404);
+    expect(gone.body.message).toBe('This message isn’t here any more. It may have been added to another report in the group, or Claude may have ignored it as clearly not a claim. Reload the page.');
+    await agent.get(`/api/claim-reports/${kept.id}/start`).set(headers).expect(404);
+    // An older page's Reopen button gets a clear answer while the web catches up.
+    expect((await agent.post(`/api/claim-reports/${kept.id}/reopen`).set(headers).send({ version: 1 }).expect(409)).body.message).toMatch(/^Nothing to reopen any more/);
+    // An older instance during the deploy may still close one into Done: it never counts as a person's decision.
+    claudeAnswer = { verdict: 'NOT', kind: 'NONE', sure: 'MEDIUM', summary: 'Probably a notice.', language: 'English' };
+    post(driverGroup, { text: 'damage policy reminder (fictional)' }, riley); await read(); await app.get(ClaimBot).claudeIdle(); await app.get(ClaimBot).translateIdle();
+    const [another] = (await agent.get('/api/claim-reports?tab=POSSIBLE').set(headers).expect(200)).body.items;
+    expect(another).toBeTruthy();
+    await db.query(`UPDATE claim_reports SET status = 'NOT_A_CLAIM', reason = 'Claude: clearly not a claim.', "decidedAt" = now(), "aiClosedAt" = now() WHERE id = $1`, [another.id]);
+    const after = (await adminAgent.get('/api/claude-settings/results').set(headers).expect(200)).body;
+    expect(after.matrix.notNot).toBe(0);
+    expect(after.notAsked).toBe(0);
+    // And the bot's next check turns it into ignored too.
+    await app.get(ClaimBot).expire();
+    expect(await db.query(`SELECT count(*)::int AS n FROM claim_reports WHERE id = $1`, [another.id])).toEqual([{ n: 0 }]);
+    expect(await db.query(`SELECT sum(ignored)::int AS n FROM claude_usage`)).toEqual([{ n: 2 }]);
   });
 
   it('compares Claude’s answers and each keyword with what happened to the possible claims (section 64)', async () => {
@@ -533,7 +552,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     const counts = await (async () => { const [{ last_value: last, is_called: called }] = await db.query(`SELECT last_value, is_called FROM claim_reports_number_seq`);
       const next = Number(called ? last : last - 1) + 1; (updates.find(update => (update.message as { text?: string })?.text === '/claim R-PLACEHOLDER')!.message as { text: string }).text = `/claim R-${String(next).padStart(4, '0')}`;
       return read(); })();
-    expect(counts).toEqual({ waiting: 2, possible: 1, done: 0, claudeClosed: 0, claudeClosedToday: 0 });
+    expect(counts).toEqual({ waiting: 2, possible: 1, done: 0 });
     // Nothing from the plain chat or from the group that's off was kept.
     const texts = (await db.query(`SELECT text FROM claim_report_messages ORDER BY "sentAt", "createdAt"`)).map((row: { text: string }) => row.text);
     expect(texts).not.toContain('running 20 min late');
@@ -740,11 +759,11 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Production on Dec 4, 2026: the new bot's token went live on the older version, so the stored position is the old bot's
     // and nothing says so. The migration leaves the bot unrecorded; the first check sees an unread update far below the
     // position and starts over, instead of skipping the new bot's messages.
-    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('AdminItPart21793580000000');
-    // AdminItPart2, EmergencyAdministrator and ItPeopleAlerts roll back with nothing recorded; ClaimLanguages rolls back with no language learned (cleared here), LeavingReasons, ClaimGroupReturns and ClaimKeywordsClaude with nothing recorded, SafetyNotices and ClaimMessageRetry with none here; ClaimVideos with no videos; ClaimHelper only with its settings as they started.
+    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('ClaudeIgnores1793600000000');
+    // ClaudeIgnores rolls back with nothing ignored; AdminItPart2, EmergencyAdministrator and ItPeopleAlerts roll back with nothing recorded; ClaimLanguages rolls back with no language learned (cleared here), LeavingReasons, ClaimGroupReturns and ClaimKeywordsClaude with nothing recorded, SafetyNotices and ClaimMessageRetry with none here; ClaimVideos with no videos; ClaimHelper only with its settings as they started.
     await db.query(`UPDATE claim_settings SET "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true`);
     await db.query(`UPDATE claim_chats SET language = NULL, "languageMarks" = '', "languageUserId" = NULL, "languageUserFrom" = NULL, "languageHadText" = false`);
-    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
     expect(await db.query(`SELECT "botId" FROM telegram_poll_state`)).toEqual([{ botId: null }]);
     added(driverGroup); await read();
     await db.query(`UPDATE telegram_poll_state SET "botId" = NULL, "updateOffset" = $1`, [nextUpdate + 1_000_000]);
@@ -1704,9 +1723,9 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await agent.patch('/api/claim-reports/settings').set(headers).send({ ...base, version: page.settings.version + 1 }).expect(200);
     expect((await db.query(`SELECT "askKind", "askKeyword", "accidentSteps", "photoLists" FROM claim_settings`))[0])
       .toEqual({ askKind: true, askKeyword: false, accidentSteps: 'Call 911 first.', photoLists: { CARGO: ['The damage'], AUTO_LIABILITY: ['Plates'], OWN_EQUIPMENT: [] } });
-    // The migration's rollback refuses while a setting differs from how it started (AdminItPart2, EmergencyAdministrator and ItPeopleAlerts with nothing recorded, ClaimLanguages with no language learned, LeavingReasons, ClaimGroupReturns, ClaimKeywordsClaude, SafetyNotices, ClaimMessageRetry and ClaimVideos, with nothing recorded, go first).
+    // The migration's rollback refuses while a setting differs from how it started (ClaudeIgnores with nothing ignored, AdminItPart2, EmergencyAdministrator and ItPeopleAlerts with nothing recorded, ClaimLanguages with no language learned, LeavingReasons, ClaimGroupReturns, ClaimKeywordsClaude, SafetyNotices, ClaimMessageRetry and ClaimVideos, with nothing recorded, go first).
     await db.query(`UPDATE claim_chats SET language = NULL, "languageMarks" = '', "languageUserId" = NULL, "languageUserFrom" = NULL, "languageHadText" = false`);
-    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration();
+    await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration();
     try { await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back'); } finally { await db.runMigrations(); }
   });
 });
