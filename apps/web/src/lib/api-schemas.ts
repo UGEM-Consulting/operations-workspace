@@ -354,6 +354,8 @@ export const claimDetailSchema = z.looseObject({
   suggestions: z.looseObject({ drivers: z.array(z.looseObject({ id: text, name: text })), units: z.array(z.looseObject({ id: text, number: text })) }),
   evidence: z.array(z.looseObject({ item: text, state: text, files: z.number() })),
   storageEnabled: z.boolean(), mcs: z.array(z.looseObject({ id: text, name: text })),
+  // Section 72: dropped when malformed, so the page only hides Add video.
+  videoUpload: z.looseObject({ maxBytes: z.number(), maxVideos: z.number(), added: z.number() }).optional().catch(undefined),
 });
 /** GET /claims/charges */
 export const chargeListSchema = z.looseObject({ items: z.array(z.looseObject({ id: text, number: z.number(), kind: text, chargeDecision: text })),

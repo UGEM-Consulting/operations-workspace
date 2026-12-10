@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -18,6 +18,7 @@ import { hashPassword } from '../src/modules/auth/password';
 import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { InsuranceModule } from '../src/modules/insurance/insurance.module';
 import { InsuranceRemindersService, reminderStep } from '../src/modules/insurance/reminders';
+import { ClaimVideoUploadsService } from '../src/modules/insurance/claim-video-uploads';
 import { usDay } from '../src/modules/safety/screening-rules';
 import { readDate, readMoney, splitBroker, splitDriver } from '../src/modules/insurance/claims-import';
 import { completeMfa, enrolForTest } from './mfa-helpers';
@@ -188,6 +189,84 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     await db.query(`UPDATE claims SET "lastChangeAt" = now() - interval '31 days' WHERE id = $1`, [claim.id]);
     const list = (await agents.manager.get('/api/claims?status=STALE').set(headers).expect(200)).body;
     expect(list.items.map((row: { id: string }) => row.id)).toEqual([claim.id]);
+  });
+
+  it('adds a video from the page: opened for its size, checked, counted, recorded, then fingerprinted (section 72)', async () => {
+    const claim = (await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, occurredOn: '2026-11-20', description: 'Pallets crushed (fictional)' }).expect(201)).body;
+    const base = `/api/claims/${claim.id}/videos/uploads`;
+    // A fictional MP4: a box header (size, then ftyp) and filler.
+    const video = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom', 'latin1'), randomBytes(5000)]);
+    // Type, size and Rate confirmation (a document) are checked when it starts; other roles never reach it.
+    await agents.manager.post(base).set(headers).send({ contentType: 'video/x-msvideo', byteSize: video.length }).expect(400);
+    await agents.manager.post(base).set(headers).send({ contentType: 'video/mp4', byteSize: 250 * 1024 * 1024 + 1 }).expect(400);
+    await agents.manager.post(base).set(headers).send({ contentType: 'video/mp4', byteSize: video.length, item: 'RATE_CONFIRMATION' }).expect(400);
+    await agents.dispatch.post(base).set(headers).send({ contentType: 'video/mp4', byteSize: video.length }).expect(403);
+    const start = (await agents.manager.post(base).set(headers).send({ contentType: 'video/mp4', byteSize: video.length, durationSeconds: 84, item: 'PHOTOS', name: 'Unloading at the dock' }).expect(200)).body;
+    // Local storage (development): the pieces come through the API; nothing is stored about the upload's address.
+    expect(start).toMatchObject({ url: null, local: true, pieceBytes: 3 * 1024 * 1024 });
+    // Not finished yet: confirm says so. Someone else can't send pieces to or confirm another person's upload.
+    await agents.manager.post(`${base}/${start.uploadId}/piece`).set(headers).send({ offset: 0, data: video.subarray(0, 3000).toString('base64') }).expect(200);
+    await agents.manager.post(`${base}/${start.uploadId}/done`).set(headers).send({}).expect(409);
+    await agents.gm.post(`${base}/${start.uploadId}/done`).set(headers).send({}).expect(409);
+    // A piece past what arrived is refused with how much is stored; one sent again after a lost answer replaces what follows.
+    const missed = await agents.manager.post(`${base}/${start.uploadId}/piece`).set(headers).send({ offset: 4000, data: video.subarray(4000).toString('base64') }).expect(409);
+    expect(missed.body.received).toBe(3000);
+    await agents.manager.post(`${base}/${start.uploadId}/piece`).set(headers).send({ offset: 2000, data: video.subarray(2000).toString('base64') }).expect(200);
+    await agents.manager.post(`${base}/${start.uploadId}/piece`).set(headers).send({ offset: 0, data: Buffer.concat([video, Buffer.from('x')]).toString('base64') }).expect(400);
+    const before = (await agents.manager.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body.claim.version;
+    const added = (await agents.manager.post(`${base}/${start.uploadId}/done`).set(headers).send({}).expect(200)).body;
+    expect(added.version).toBe(before + 1);
+    const [file] = await db.query(`SELECT item, name, source, "contentType", sha256, "byteSize"::int AS size, "durationSeconds" FROM claim_files WHERE id = $1`, [added.fileId]);
+    expect(file).toEqual({ item: 'PHOTOS', name: 'Unloading at the dock', source: 'UPLOAD', contentType: 'video/mp4', sha256: null, size: video.length, durationSeconds: 84 });
+    let detail = (await agents.manager.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
+    expect(detail.videoUpload).toEqual({ maxBytes: 250 * 1024 * 1024, maxVideos: 10, added: 1 });
+    expect(detail.evidence[0]).toMatchObject({ item: 'PHOTOS', state: 'HAVE' });
+    expect(detail.events[0]).toMatchObject({ event: 'VIDEO_ADDED', metadata: { item: 'PHOTOS' } });
+    // It plays through the API's own route (local storage), and the fingerprint job fills in its SHA-256.
+    const link = (await agents.manager.post(`/api/claims/${claim.id}/files/${added.fileId}/link`).set(headers).send({}).expect(200)).body;
+    expect(link.url).toBe(`/api/backend/claims/${claim.id}/files/${added.fileId}`);
+    expect(await app.get(ClaimVideoUploadsService).fingerprints()).toBe(1);
+    expect((await db.query(`SELECT sha256 FROM claim_files WHERE id = $1`, [added.fileId]))[0].sha256).toBe(createHash('sha256').update(video).digest('hex'));
+    // Only a video added on the page may wait for its fingerprint.
+    await expect(db.query(`INSERT INTO claim_files (id, "claimId", "contentType", "pageCount", sha256, "byteSize", source) VALUES (gen_random_uuid(), $1, 'application/pdf', 1, NULL, 10, 'UPLOAD')`, [claim.id])).rejects.toThrow(/CHK_claim_files_sha256/);
+    await expect(db.query(`INSERT INTO claim_files (id, "claimId", "contentType", sha256, "byteSize", source) VALUES (gen_random_uuid(), $1, 'video/mp4', NULL, 10, 'TELEGRAM')`, [claim.id])).rejects.toThrow(/CHK_claim_files_sha256/);
+
+    // A file that doesn't start like an MP4 or MOV is refused at confirm and removed.
+    const fake = Buffer.from('%PDF-1.7 a fictional document, not a video');
+    const bad = (await agents.manager.post(base).set(headers).send({ contentType: 'video/quicktime', byteSize: fake.length }).expect(200)).body;
+    await agents.manager.post(`${base}/${bad.uploadId}/piece`).set(headers).send({ offset: 0, data: fake.toString('base64') }).expect(200);
+    await agents.manager.post(`${base}/${bad.uploadId}/done`).set(headers).send({}).expect(400);
+    expect((await db.query(`SELECT status FROM claim_video_uploads WHERE id = $1`, [bad.uploadId]))[0].status).toBe('REFUSED');
+    await agents.manager.post(`${base}/${bad.uploadId}/piece`).set(headers).send({ offset: 0, data: fake.toString('base64') }).expect(409);
+
+    // Cancel ends the record and removes what arrived.
+    const cancelled = (await agents.manager.post(base).set(headers).send({ contentType: 'video/mp4', byteSize: video.length }).expect(200)).body;
+    await agents.manager.post(`${base}/${cancelled.uploadId}/piece`).set(headers).send({ offset: 0, data: video.toString('base64') }).expect(200);
+    expect((await agents.manager.post(`${base}/${cancelled.uploadId}/cancel`).set(headers).send({}).expect(200)).body).toEqual({ cancelled: true });
+    await agents.manager.post(`${base}/${cancelled.uploadId}/done`).set(headers).send({}).expect(409);
+
+    // At most 3 uploading at once per person.
+    const open = [];
+    for (let i = 0; i < 3; i++) open.push((await agents.manager.post(base).set(headers).send({ contentType: 'video/mp4', byteSize: video.length }).expect(200)).body);
+    expect((await agents.manager.post(base).set(headers).send({ contentType: 'video/mp4', byteSize: video.length }).expect(409)).body.message).toMatch(/3 videos uploading/);
+    // 10 per claim: counted again at confirm, since uploads started at 8 can both finish. Telegram videos and removed ones don't count.
+    for (let i = 0; i < 8; i++) await db.query(`INSERT INTO claim_files (id, "claimId", "contentType", sha256, "byteSize", source) VALUES (gen_random_uuid(), $1, 'video/mp4', $2, 10, 'UPLOAD')`, [claim.id, 'a'.repeat(64)]);
+    await db.query(`INSERT INTO claim_files (id, "claimId", "contentType", sha256, "byteSize", source) VALUES (gen_random_uuid(), $1, 'video/mp4', $2, 10, 'TELEGRAM')`, [claim.id, 'b'.repeat(64)]);
+    for (const upload of open.slice(0, 2)) await agents.manager.post(`${base}/${upload.uploadId}/piece`).set(headers).send({ offset: 0, data: video.toString('base64') }).expect(200);
+    await agents.manager.post(`${base}/${open[0].uploadId}/done`).set(headers).send({}).expect(200);
+    const over = await agents.manager.post(`${base}/${open[1].uploadId}/done`).set(headers).send({}).expect(409);
+    expect(over.body.reason).toBe('VIDEO_LIMIT');
+    expect((await db.query(`SELECT status FROM claim_video_uploads WHERE id = $1`, [open[1].uploadId]))[0].status).toBe('REFUSED');
+    expect((await agents.gm.post(base).set(headers).send({ contentType: 'video/mp4', byteSize: video.length }).expect(409)).body.reason).toBe('VIDEO_LIMIT');
+    detail = (await agents.manager.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
+    expect(detail.videoUpload.added).toBe(10);
+
+    // Rate confirmation goes in with Add (a document), never asked for before filing.
+    const version = detail.claim.version;
+    await agents.manager.post(`/api/claims/${claim.id}/files`).set(headers).send({ version, item: 'RATE_CONFIRMATION', file: await pdf(), name: 'Rate con (fictional)' }).expect(200);
+    detail = (await agents.manager.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
+    expect(detail.evidence.map((item: { item: string }) => item.item)).not.toContain('RATE_CONFIRMATION');
+    await agents.manager.post(`/api/claims/${claim.id}/evidence`).set(headers).send({ version: detail.claim.version, item: 'RATE_CONFIRMATION', notNeeded: true }).expect(400);
   });
 
   it('reminds the claims manager of COIs and policies at 30 and 7 days and on the day, once each', async () => {

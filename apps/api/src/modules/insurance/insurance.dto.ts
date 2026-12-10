@@ -52,6 +52,11 @@ export const EVIDENCE: Record<ClaimKind, readonly string[]> = {
  OWN_EQUIPMENT: ['PHOTOS', 'REPAIR_QUOTE'],
 };
 export const EVIDENCE_ITEMS = ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE', 'OTHER_PARTY', 'POLICE_REPORT', 'REPAIR_QUOTE', 'OTHER'] as const;
+/** What a file may show (section 72): the evidence items, and a rate confirmation, which no kind needs before filing (the user's decision, Dec 10). */
+export const FILE_ITEMS = [...EVIDENCE_ITEMS, 'RATE_CONFIRMATION'] as const;
+/** Section 72: a video added on the claim page, MP4 or MOV, up to 250 MB (262,144,000 bytes). */
+export const VIDEO_UPLOAD_TYPES = ['video/mp4', 'video/quicktime'] as const;
+export const MAX_UPLOAD_VIDEO_BYTES = 250 * 1024 * 1024, MAX_UPLOADED_VIDEOS = 10;
 
 /** A claim's details. Every field is optional on an update; omitted keeps it, '' or null clears it. */
 export class ClaimDto {
@@ -100,11 +105,25 @@ export class ChargeDto {
 }
 export class ClaimFileDto {
  @IsInt() @Min(1) version!: number;
- @IsOptional() @IsIn(EVIDENCE_ITEMS) item?: string;
+ @IsOptional() @IsIn(FILE_ITEMS) item?: string;
  @optionalText(160) name?: string;
  /** A photo (JPEG, base64) or a PDF (base64), not both. */
  @IsOptional() @IsString() photo?: string;
  @IsOptional() @IsString() file?: string;
+}
+/** Section 72: starting a video upload. The size and type are what the browser read; confirm checks what was stored. Rate confirmation is a document, so a video never shows one. */
+export class VideoUploadDto {
+ @IsIn(VIDEO_UPLOAD_TYPES) contentType!: (typeof VIDEO_UPLOAD_TYPES)[number];
+ @IsInt() @Min(1) @Max(MAX_UPLOAD_VIDEO_BYTES, { message: 'A video can be at most 250 MB.' }) byteSize!: number;
+ /** Read by the browser, for display only. */
+ @IsOptional() @IsInt() @Min(0) @Max(86_400) durationSeconds?: number;
+ @IsOptional() @IsIn(EVIDENCE_ITEMS) item?: string;
+ @optionalText(160) name?: string;
+}
+/** Section 72, development only (local storage): a piece of a video, base64, about 3 MB at a time (the BFF passes 4.4 MB). */
+export class VideoPieceDto {
+ @IsInt() @Min(0) @Max(MAX_UPLOAD_VIDEO_BYTES) offset!: number;
+ @IsString() @MaxLength(4_200_000) data!: string;
 }
 export class EvidenceDto {
  @IsInt() @Min(1) version!: number;

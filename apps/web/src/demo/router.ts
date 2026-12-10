@@ -169,6 +169,12 @@ function written(path: string, body: Record<string, unknown>) {
   if (path === 'claim-reports/settings/draft') { const ask = (body ?? {}) as { field?: string; language?: string }, russian = ask.language === 'ru';
     return json({ text: ask.field === 'pinText' ? (russian ? '📸 Повреждение, авария или страховой случай? (демо)' : '📸 Зыян, кырсык же камсыздандыруу окуясы? (демо)')
       : russian ? 'Демо: список фото' : 'Демо: сүрөттөрдүн тизмеси' }); }
+  // Section 72: a video upload in the demo goes through the pieces route (as in development); nothing is kept.
+  if (match('claims/:id/videos/uploads', path)) return json({ uploadId: uid(98, Date.now() % 1e8), url: null, pieceBytes: 3 * 1024 * 1024, local: true });
+  if (match('claims/:id/videos/uploads/:id/piece', path)) { const data = typeof body.data === 'string' ? body.data : ''; return json({ received: (typeof body.offset === 'number' ? body.offset : 0) + Math.floor(data.length * 3 / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0) }); }
+  const finished = match('claims/:id/videos/uploads/:id/done', path);
+  if (finished) return json({ id: finished[0], version: 2, fileId: uid(97, Date.now() % 1e8) });
+  if (match('claims/:id/videos/uploads/:id/cancel', path)) return json({ cancelled: true });
   const separated = match('claim-reports/groups/:id/separate', path) ?? match('claim-reports/groups/:id/continue', path) ?? match('claim-reports/groups/:id/not-same', path);
   if (separated) return json({ id: separated[0], version: typeof body.version === 'number' ? body.version + 1 : 1 });
   const version = typeof body.version === 'number' ? body.version + 1 : 1;
