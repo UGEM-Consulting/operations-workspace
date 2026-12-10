@@ -41,10 +41,11 @@ export class ItTargetsService {
   async cover() {
     const people = (sql: string) => this.db.query(`SELECT u.id, u."firstName" || ' ' || u."lastName" AS name, u.role, EXISTS(SELECT 1 FROM staff_telegram_links l WHERE l."userId" = u.id) AS telegram
       FROM users u WHERE ${sql} ORDER BY lower(u."firstName"), lower(u."lastName")`);
-    const [itPeople, gms, emergency, [{ specialists }]] = await Promise.all([people(IT_ALERT_RECIPIENTS_SQL), people(GM_ESCALATION_SQL),
+    const [itPeople, gms, emergency, [{ specialists, connected }]] = await Promise.all([people(IT_ALERT_RECIPIENTS_SQL), people(GM_ESCALATION_SQL),
       this.db.query(`SELECT u.id, u."firstName" || ' ' || u."lastName" AS name, u.status, u."lastLoginAt" FROM users u WHERE u.emergency ORDER BY u."createdAt"`),
-      this.db.query(`SELECT count(*)::integer AS specialists FROM users WHERE role = 'IT_SPECIALIST' AND status = 'ACTIVE'`)]);
-    return { itPeople, itSpecialists: specialists, gms, emergency };
+      this.db.query(`SELECT count(*)::integer AS specialists, count(*) FILTER (WHERE EXISTS(SELECT 1 FROM staff_telegram_links l WHERE l."userId" = users.id))::integer AS connected
+        FROM users WHERE role = 'IT_SPECIALIST' AND status = 'ACTIVE'`)]);
+    return { itPeople, itSpecialists: specialists, itConnected: connected, gms, emergency };
   }
 }
 
