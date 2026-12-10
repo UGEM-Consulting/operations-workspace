@@ -24,12 +24,12 @@ import { failureWords, type CompareKind, type CompareRow, type GoogleCompare } f
  * record changes.
  */
 const KIND: Record<string, [string, StatusTone]> = {
-  LEFT_ACTIVE: ['Left, still active', 'danger'], STAFF_SUSPENDED: ['Staff, suspended in Google', 'warning'], HELD_SUSPENDED: ['Working here, suspended in Google', 'warning'], NOT_IN_GOOGLE: ['Not in Google', 'warning'],
+  LEFT_ACTIVE: ['Left, still active', 'danger'], STAFF_SUSPENDED: ['Staff, suspended or archived in Google', 'warning'], HELD_SUSPENDED: ['Working here, suspended or archived in Google', 'warning'], NOT_IN_GOOGLE: ['Not in Google', 'warning'],
   NOBODY_HERE: ['Nobody here', 'warning'], GROUP_MISSING: ['Not in Dispatch group', 'info'], GROUP_EXTRA: ['In group, shouldn’t be', 'info'],
   MATCHING: ['Matches', 'success'], OTHER_DOMAIN: ['Another company', 'neutral'],
 };
 const STATE: Record<string, string> = { ACTIVE: 'Active', SUSPENDED: 'Suspended', ARCHIVED: 'Archived', NOT_FOUND: 'No user' };
-const STATUS: Record<string, string> = { ACTIVE: 'Active', ONBOARDING: 'Onboarding', LEFT: 'Left', SYSTEM_ADMIN: 'Administrator', IT_SPECIALIST: 'IT',
+const STATUS: Record<string, string> = { ACTIVE: 'Active', ONBOARDING: 'Onboarding', LEFT: 'Left', INACTIVE: 'Staff sign-in turned off', SYSTEM_ADMIN: 'Administrator', IT_SPECIALIST: 'IT',
   DISPATCHER_MANAGER: 'Dispatch manager', GENERAL_MANAGER: 'General manager', TEAM_LEAD: 'Team lead', SAFETY_MANAGER: 'Safety Director', SAFETY_STAFF: 'Safety Manager',
   SAFETY_LEAD: 'Safety lead', VIEWER: 'View only', INSURANCE_CLAIMS_MANAGER: 'Claims manager' };
 const googleSays = (row: CompareRow): ReactNode => {
@@ -94,7 +94,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     ['Left, still active in Google', count('LEFT_ACTIVE'), 'Their removal may need another look', 'danger'],
     ['Recorded, not in Google', count('NOT_IN_GOOGLE'), 'A typo, or deleted in Google', 'warning'],
     ['In Google, nobody here', count('NOBODY_HERE'), 'Or a company mailbox to record', 'warning'],
-    ['Suspended in Google, still here', count('STAFF_SUSPENDED', 'HELD_SUSPENDED'), 'Staff sign-ins and people working here', 'warning'],
+    ['Suspended or archived in Google, still here', count('STAFF_SUSPENDED', 'HELD_SUSPENDED'), 'Staff sign-ins and people working here', 'warning'],
     ...(data.hasGroup ? [['Dispatch group differs', count('GROUP_MISSING', 'GROUP_EXTRA'), 'Missing, or shouldn’t be there', 'info'] as [string, number, string, StatusTone]] : []),
   ];
   return <div className="space-y-6">
@@ -103,6 +103,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
         Reads every hour from 7 AM to 7 PM Eastern, on Read Google now, and when a checklist opens.</p>
       <Button variant="outline" disabled={busy} onClick={() => void readNow()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Reading…' : 'Read Google now'}</Button>
     </div>
+    {data.groupFailureCode && <Alert tone="warning" title="Couldn’t read the Dispatch group">{failureWords(data.groupFailureCode)}. Users were still read; the group’s differences wait until it can be read. Check the group’s email in Settings › Google Workspace.</Alert>}
     {data.failureCode && <Alert tone="warning" title="The last read failed">{failureWords(data.failureCode)}. {data.lastGoodReadAt ? 'What’s shown is from the last good read.' : ''} The workspace tries again in 15 minutes.</Alert>}
     {!data.lastGoodReadAt ? <Alert tone="info" title="Nothing read yet">The first read runs within the hour in business hours, or now with Read Google now.</Alert> : <>
       <div className={`grid gap-4 sm:grid-cols-2 ${tiles.length > 4 ? 'lg:grid-cols-3 xl:grid-cols-5' : 'xl:grid-cols-4'}`}>{tiles.map(([label, value, detail, tone]) => <StatCard key={label} label={label} value={value} detail={detail} tone={tone} href="#google-differences"/>)}</div>

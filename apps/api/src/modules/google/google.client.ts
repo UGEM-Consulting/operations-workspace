@@ -27,8 +27,9 @@ export function readUser(value: unknown): DirectoryUser | null {
   const user = value as Record<string, unknown>;
   if (typeof user.id !== 'string' || typeof user.primaryEmail !== 'string') return null;
   const aliases = Array.isArray(user.aliases) ? user.aliases.filter((alias): alias is string => typeof alias === 'string').map(alias => alias.toLowerCase()) : [];
-  // Google reports 1970-01-01 for someone who never signed in.
-  const login = typeof user.lastLoginTime === 'string' && !user.lastLoginTime.startsWith('1970') ? user.lastLoginTime.slice(0, 10) : null;
+  // Google reports 1970-01-01 for someone who never signed in. The day is US Eastern, as every day in the workspace.
+  const time = typeof user.lastLoginTime === 'string' && !user.lastLoginTime.startsWith('1970') ? new Date(user.lastLoginTime) : null;
+  const login = time && !Number.isNaN(time.getTime()) ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time) : null;
   return { googleId: user.id.slice(0, 64), primaryEmail: user.primaryEmail.toLowerCase().slice(0, 254), aliases: aliases.map(alias => alias.slice(0, 254)).slice(0, 50),
     orgUnitPath: typeof user.orgUnitPath === 'string' ? user.orgUnitPath.slice(0, 300) : '/', suspended: user.suspended === true, archived: user.archived === true,
     lastLoginDay: login && /^\d{4}-\d{2}-\d{2}$/.test(login) ? login : null };
@@ -61,7 +62,8 @@ export class GoogleClient {
     const users: DirectoryUser[] = [];
     let pageToken: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {
-      const query = new URLSearchParams({ customer: 'my_customer', maxResults: '500', projection: 'basic', fields: `users(${USER_FIELDS}),nextPageToken`, ...(pageToken ? { pageToken } : {}) });
+      // domain, never my_customer: other domains in the same Google account are other companies, never "nobody here".
+      const query = new URLSearchParams({ domain: this.domain ?? '', maxResults: '500', projection: 'basic', fields: `users(${USER_FIELDS}),nextPageToken`, ...(pageToken ? { pageToken } : {}) });
       const answer = await this.get(`/admin/directory/v1/users?${query}`);
       const list = (answer as { users?: unknown }).users;
       if (list !== undefined && !Array.isArray(list)) throw new GoogleError('BAD_ANSWER');
@@ -97,10 +99,20 @@ export class GoogleClient {
     }
     throw new GoogleError('TOO_MANY_MEMBERS');
   }
-  /** Whether someone (by any of their emails) is in the group, directly or through another group. */
-  async hasMember(group: string, email: string): Promise<boolean> {
-    const answer = await this.get(`/admin/directory/v1/groups/${encodeURIComponent(group)}/hasMember/${encodeURIComponent(email)}?fields=isMember`);
-    return (answer as { isMember?: unknown }).isMember === true;
+  /**
+   * Whether someone is a direct member of the group: the full read's rule (groupMembers lists direct members only), so a
+   * checklist and the hourly read never disagree about someone in a group inside it. null when the group doesn't exist (a
+   * mistyped or deleted Dispatch group), which hasMember tells apart from someone who isn't in it.
+   */
+  async directMember(group: string, email: string): Promise<boolean | null> {
+    const g = encodeURIComponent(group), e = encodeURIComponent(email);
+    let any: unknown;
+    try { any = await this.get(`/admin/directory/v1/groups/${g}/hasMember/${e}?fields=isMember`); }
+    catch (error) { if (error instanceof GoogleError && error.code === 'HTTP_404') return null; throw error; }
+    if ((any as { isMember?: unknown }).isMember !== true) return false;
+    // A member, directly or through a group inside it: only a direct one counts.
+    try { return typeof ((await this.get(`/admin/directory/v1/groups/${g}/members/${e}?fields=email,type`)) as { email?: unknown }).email === 'string'; }
+    catch (error) { if (error instanceof GoogleError && error.code === 'HTTP_404') return false; throw error; }
   }
 
   /** Test connection's first step: asks Google for a new token, so a pass means signing in really worked just now. */
@@ -109,10 +121,15 @@ export class GoogleClient {
     await this.accessToken();
   }
 
-  private async get(path: string): Promise<unknown> {
+  private async get(path: string, retried = false): Promise<unknown> {
     const token = await this.accessToken();
     const response = await this.fetch(`${this.base}${path}`, { headers: { authorization: `Bearer ${token}` } });
-    if (response.status === 401) this.token = null;
+    // A token Google rejected (revoked, or the clock moved): get a new one and try once more.
+    if (response.status === 401 && !retried) {
+      this.token = null;
+      await response.body?.cancel().catch(() => undefined);
+      return this.get(path, true);
+    }
     return this.read(response);
   }
   /** A short-lived access token from a signed assertion (RS256), kept until a minute before it runs out. */

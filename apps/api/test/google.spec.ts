@@ -16,6 +16,8 @@ describe('Google Workspace checks', () => {
       lastLoginTime: '2026-12-08T14:02:00.000Z', phones: [{ value: '+12025550101' }], recoveryEmail: 'sam@example.test' }))
       .toEqual({ googleId: '1', primaryEmail: 'sam.rivera@example.test', aliases: ['sam@example.test'], orgUnitPath: '/Dispatch', suspended: false, archived: true, lastLoginDay: '2026-12-08' });
     expect(readUser({ id: '2', primaryEmail: 'new@example.test', lastLoginTime: '1970-01-01T00:00:00.000Z' })?.lastLoginDay).toBeNull();
+    // The day is US Eastern: a 9 PM sign-in on Dec 8 is Dec 8, not Google's UTC Dec 9.
+    expect(readUser({ id: '3', primaryEmail: 'late@example.test', lastLoginTime: '2026-12-09T02:00:00.000Z' })?.lastLoginDay).toBe('2026-12-08');
     expect(readUser({ primaryEmail: 'no-id@example.test' })).toBeNull();
     expect(readUser('nope')).toBeNull();
   });

@@ -47,7 +47,9 @@ export function GoogleCheckAlerts({ check }: { check: GoogleCheck | null | undef
   if (check.otherDomain) return <Alert tone="info" title="Checked by hand">{check.email} is at another company’s Google account; only {check.domain} is read.</Alert>;
   const differs = Object.values(check.lines ?? {}).some(line => line?.verdict === 'DIFFERS');
   return <>
-    {!check.reachable && <Alert tone="warning" title="Couldn’t reach Google">What Google says below is from the last good read{check.checkedAt ? <>, <LocalTime iso={check.checkedAt}/></> : ''}. The checklist still works: record what you did as before.</Alert>}
+    {!check.reachable && <Alert tone="warning" title="Couldn’t reach Google">{check.user
+      ? <>What Google says below is from the last good read{check.checkedAt ? <>, <LocalTime iso={check.checkedAt}/></> : ''}.</>
+      : <>Nothing was checked: {check.email} isn’t in the last read, so Google’s steps show no result.</>} The checklist still works: record what you did as before.</Alert>}
     {differs && <Alert tone="danger" title="Google doesn’t match this checklist">A step marked Completed doesn’t match what Google says. Nothing was changed: check the account in the Admin console, then update the step if it needs it.</Alert>}
   </>;
 }

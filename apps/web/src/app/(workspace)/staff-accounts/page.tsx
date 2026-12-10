@@ -23,7 +23,7 @@ export default async function StaffAccountsPage({ searchParams }: { searchParams
   }
   const users = await readResponse<StaffUser[]>(response, 'users');
   const suspended = google ? users.filter(user => google.suspended.includes(user.id)) : [];
-  const notice = suspended.length > 0 && <Alert tone="warning" title={suspended.length === 1 ? '1 account is suspended in Google but still active here' : `${suspended.length} accounts are suspended in Google but still active here`}>
+  const notice = suspended.length > 0 && <Alert tone="warning" title={suspended.length === 1 ? '1 account is suspended or archived in Google but still active here' : `${suspended.length} accounts are suspended or archived in Google but still active here`}>
       <p>{suspended.map(user => `${user.firstName} ${user.lastName}`).join(', ')}. Nothing changes by itself: turn the account off here if they’ve left. <Link href="/it/accounts-register/google" className="text-primary underline-offset-4 hover:underline">Compared with Google</Link></p></Alert>;
   return <UserManagement page users={users} currentUserId={identity.user.id} filters={filters} leads={leads} notice={notice} />;
 }

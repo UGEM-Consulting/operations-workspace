@@ -14,12 +14,12 @@ export interface CompareRow {
   known: { note: string; by: string | null; at: string } | null;
 }
 export interface GoogleCompare {
-  on: boolean; domain: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; readMs: number | null; hasGroup: boolean;
+  on: boolean; domain: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; readMs: number | null; hasGroup: boolean; groupFailureCode?: string | null;
   rows: CompareRow[]; counts: { needsLook: number; known: number; matching: number; otherDomain: number };
 }
 export interface GoogleSettings {
   version: number; checksOn: boolean; dispatchGroup: string | null; connected: boolean; domain: string | null; serviceAccount: string | null;
-  lastReadAt: string | null; lastGoodReadAt: string | null; lastFailureCode: string | null; lastReadUsers: number | null; lastReadMs: number | null; users: number;
+  lastReadAt: string | null; lastGoodReadAt: string | null; lastFailureCode: string | null; lastReadUsers: number | null; lastReadMs: number | null; groupFailureCode?: string | null; users: number;
   lastTestAt: string | null; lastTest: GoogleTest | null; updatedAt: string | null; updatedBy: string | null;
 }
 export interface GoogleTest { at: string; steps: { key: string; ok: boolean; count?: number; code?: string }[] }
