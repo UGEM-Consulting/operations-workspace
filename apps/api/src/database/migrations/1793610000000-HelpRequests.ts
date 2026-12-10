@@ -40,7 +40,7 @@ export class HelpRequests1793610000000 implements MigrationInterface {
   await q.query(`CREATE TABLE help_messages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "ticketId" uuid NOT NULL REFERENCES help_tickets(id) ON DELETE CASCADE,
    author varchar(6) NOT NULL CHECK (author IN ('ASKER','OTHER','IT','BOT','NOTE')), "userId" uuid REFERENCES users(id) ON DELETE SET NULL,
    "senderTelegramId" bigint, text text, hidden varchar(8) CHECK (hidden IN ('PASSWORD','CODE')), deleted boolean NOT NULL DEFAULT false,
-   "telegramMessageId" bigint, delivery varchar(8) CHECK (delivery IN ('SENT','WAITING','FAILED')),
+   "telegramMessageId" bigint, "telegramChatId" varchar(32), delivery varchar(8) CHECK (delivery IN ('SENT','WAITING','FAILED')),
    "createdAt" timestamptz NOT NULL DEFAULT now(), CONSTRAINT "CHK_help_messages_hidden" CHECK (hidden IS NULL OR text IS NULL))`);
   await q.query(`CREATE INDEX "IDX_help_messages_ticket" ON help_messages ("ticketId", "createdAt")`);
   await q.query(`CREATE TABLE help_files (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "ticketId" uuid NOT NULL REFERENCES help_tickets(id) ON DELETE CASCADE,

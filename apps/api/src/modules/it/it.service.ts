@@ -175,7 +175,7 @@ export class ItService {
      CASE WHEN "completedAt" IS NULL THEN ((now() AT TIME ZONE 'America/New_York')::date - ("createdAt" AT TIME ZONE 'America/New_York')::date) END AS "waitingDays" FROM rows WHERE ${where}
     ORDER BY (kind = 'HELP' AND assists = 'URGENT' AND "completedAt" IS NULL) DESC, (kind = 'REMOVAL' AND "completedAt" IS NULL AND NOT ${SCHEDULED}) DESC, ${SCHEDULED} ASC, "dueDay" ASC NULLS LAST, CASE WHEN "completedAt" IS NULL THEN "createdAt" END ASC NULLS LAST, "updatedAt" DESC, id LIMIT $3 OFFSET $4`,[search,today,input.pageSize,(input.page-1)*input.pageSize,holidays]),
    this.db.query(`WITH rows AS (${taskRows(...flags,'$3::text[]',help)}) SELECT count(*)::integer AS total FROM rows WHERE ${where} AND $2::date IS NOT NULL`,[search,today,holidays]),
-   this.db.query(`WITH rows AS (${taskRows(...flags,'$2::text[]',help)}) SELECT count(*) FILTER (WHERE kind = 'HELP' AND status <> 'COMPLETED')::integer AS help,
+   this.db.query(`WITH rows AS (${taskRows(...flags,'$2::text[]',help)}) SELECT count(*) FILTER (WHERE kind = 'HELP' AND status = 'PENDING')::integer AS help,
      count(*) FILTER (WHERE "dueDay"::date < $1::date)::integer AS overdue, count(*) FILTER (WHERE "dueDay"::date = $1::date)::integer AS "dueToday", min("dueDay") FILTER (WHERE "dueDay"::date < $1::date) AS "oldestOverdue",
      count(*) FILTER (WHERE status <> 'COMPLETED' AND NOT ${scheduledSql('$1')})::integer AS open, count(*) FILTER (WHERE kind = 'SETUP' AND status <> 'COMPLETED')::integer AS setup,
      count(*) FILTER (WHERE kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${scheduledSql('$1')})::integer AS removal, count(*) FILTER (WHERE ${scheduledSql('$1')})::integer AS scheduled, min("dueOn") FILTER (WHERE ${scheduledSql('$1')}) AS "nextScheduled",

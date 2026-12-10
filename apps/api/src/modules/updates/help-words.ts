@@ -21,12 +21,15 @@ const WORDS: Record<Exclude<HelpKind, 'OTHER'>, string[]> = {
   SIGN_IN: ['password', 'passcode', 'sign in', 'sign-in', 'signin', 'log in', 'login', 'locked', 'two-step', '2fa', 'authenticator', 'parol', 'пароль', 'парол',
     'логин', 'войти', 'вход', 'заблокир', 'кирүү', 'кире ал', 'сыр сөз', 'сырсөз', 'аутентиф'],
 };
+const LETTER = /[\p{L}\p{N}]/u;
+/** Every place the word appears is checked, so "dat" inside "update" never hides a later "DAT". */
 const boundary = (text: string, word: string) => {
-  const at = text.indexOf(word);
-  if (at < 0) return false;
-  const before = at === 0 ? ' ' : text[at - 1], after = text[at + word.length] ?? ' ';
-  // A short word (dat, sms) must stand alone, so data or smsc never match.
-  return !/[\p{L}\p{N}]/u.test(before) && (word.length > 3 || !/[\p{L}\p{N}]/u.test(after));
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+    const before = at === 0 ? ' ' : text[at - 1], after = text[at + word.length] ?? ' ';
+    // A short word (dat, sms) must stand alone, so data or smsc never match.
+    if (!LETTER.test(before) && (word.length > 3 || !LETTER.test(after))) return true;
+  }
+  return false;
 };
 /** The kind the words point to, or null. A product named (DAT, RingCentral, email) wins over general sign-in words: "can’t log in to DAT" is a load board problem. */
 export function suggestKind(text: string): HelpKind | null {
@@ -44,8 +47,21 @@ export function helpLanguage(text: string): 'en' | 'ru' | 'ky' {
 const PASSWORD_WORD = /(password|passcode|passwd|parol|пароль|парол|сыр\s*сөз|сырсөз)/iu;
 const ERROR_CODE = /(error|err|ошибк|ката)\S*\s+(code|kod|код)|(code|kod|код)\s+(of\s+)?(error|ошибк)/iu;
 const CODE_WORD =/(^|[^\p{L}])(code|kod|pin|код|пин)([^\p{L}]|$)/iu;
-// Something that looks like a password: 4 or more characters with no spaces, mixing letters with digits or symbols.
-const SECRET_LIKE = /(^|\s)(?=\S*[\p{L}])(?=\S*[\d!@#$%^&*_+=?])\S{4,}(\s|$)|(^|\s)\d{4,}(\s|$)/u;
+const ERROR_WORD = /^(error|err|errors|ошибк\S*|ката\S*|code|код\S*)$/iu;
+/**
+ * Something that looks like a password, after the password word: a word of 4 or more characters mixing letters with digits or
+ * symbols, or 4 or more digits. Never an email or @username, a web address, a name_with_underscores, a hex error (0x80070005),
+ * or a word right after "error" or "code".
+ */
+function secretLike(rest: string) {
+  const words = rest.split(/\s+/).map(word => word.replace(/^[("'«“]+|[)"'»”.,;:!?]+$/g, '')).filter(Boolean);
+  return words.some((word, index) => {
+    if (word.length < 4 || word.includes('@') || /^(https?:|www\.)/i.test(word) || /^0x[0-9a-f]+$/i.test(word) || (index > 0 && ERROR_WORD.test(words[index - 1]))) return false;
+    if (/^\d+$/.test(word)) return true;
+    if (/^[\p{L}_.-]+$/u.test(word)) return false;
+    return /\p{L}/u.test(word) && /[\d!#$%^&*+=?~]/.test(word);
+  });
+}
 /**
  * PASSWORD when the message clearly holds one (a password word next to something that looks like a password, or an SSN):
  * deleted from the group, its text never stored. CODE when it may hold a code ("code 482913"): its text is hidden on the ticket
@@ -55,7 +71,7 @@ export function secretIn(text: string): 'PASSWORD' | 'CODE' | null {
   if (!text) return null;
   if (looksLikeSsn(text)) return 'PASSWORD';
   const words = PASSWORD_WORD.exec(text);
-  if (words && SECRET_LIKE.test(text.slice(words.index + words[0].length))) return 'PASSWORD';
+  if (words && secretLike(text.slice(words.index + words[0].length))) return 'PASSWORD';
   // A code: a code word that isn't about an error ("error code", "код ошибки"), and a number of 4 to 8 digits on its own
   // (never one inside 0x80070005).
   const code = CODE_WORD.exec(text);
@@ -76,11 +92,20 @@ const BROKEN = ['not working', 'doesn\'t work', 'doesnt work', 'isn\'t working',
   'не грузит', 'не заходит', 'не входит', 'зависает', 'завис', 'иштебей', 'иштебейт', 'болбой', 'ачылбай', 'кире албай', 'кирбей'];
 const ASKING = ['can you', 'could you', 'please', 'pls', 'plz', 'add ', 'need ', 'set up', 'setup', 'create', 'reset', 'change', 'нужно', 'нужен', 'нужна', 'добавь', 'добавьте', 'можешь',
   'можете', 'пожалуйста', 'сделай', 'сделайте', 'поменяй', 'керек', 'кошуп', 'кошуңуз', 'жардам'];
+/**
+ * A phrase as whole words: it starts a word ("cant" never matches inside "applicant", "error" inside "terror"), and an English one
+ * also ends one, allowing s, es, d, ed or ing ("errors", "crashed"); Russian and Kyrgyz phrases are word starts, so endings match.
+ */
+function hasPhrase(text: string, phrase: string) {
+  const word = phrase.trim(), escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const end = /^[a-z' ]+$/.test(word) ? '(?:s|es|d|ed|ing)?(?![\\p{L}\\p{N}])' : '';
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}${end}`, 'u').test(text);
+}
 export function mentionRules(text: string): 'NOTHING' | 'NEEDS_HELP' | 'REQUEST' | null {
   const folded = foldEach(text.replace(/@[A-Za-z0-9_]+/g, ' ')).replace(/’/g, '\'');
   const words = folded.split(/[^\p{L}\p{N}']+/u).filter(Boolean);
   if (!words.length || (words.length <= 5 && words.every(word => NOTHING_WORDS.has(word)))) return 'NOTHING';
-  if (BROKEN.some(phrase => folded.includes(phrase))) return 'NEEDS_HELP';
-  if (ASKING.some(phrase => folded.includes(phrase))) return 'REQUEST';
+  if (BROKEN.some(phrase => hasPhrase(folded, phrase))) return 'NEEDS_HELP';
+  if (ASKING.some(phrase => hasPhrase(folded, phrase))) return 'REQUEST';
   return null;
 }

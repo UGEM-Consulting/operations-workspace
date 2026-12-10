@@ -20,10 +20,12 @@ export type HelpAction =
   | { op: 'send'; chatId: string; threadId?: number; replyTo?: number; text: string; keyboard?: HelpKey[][]; forceReply?: boolean; record?: { ticketId: string } | { messageId: string } }
   | { op: 'edit'; chatId: string; messageId: number; text: string; keyboard?: HelpKey[][] }
   | { op: 'react'; chatId: string; messageId: number }
+  | { op: 'buttons'; chatId: string; messageId: number; keyboard: HelpKey[][] }
   | { op: 'delete'; chatId: string; messageId: number; ticketId: string; privateChatId: string | null }
   // Section 69: Claude sorts a mention the rules couldn't (masked text only); HelpBot decides it after the update commits.
   | { op: 'sort'; ticketId: string; text: string };
-export interface HelpResult { handled: boolean; actions: HelpAction[]; alerts: string[] }
+// also: a mention was read, and the message still goes on to the claims bot (a group on for both).
+export interface HelpResult { handled: boolean; actions: HelpAction[]; alerts: string[]; also?: boolean }
 const NONE: HelpResult = { handled: false, actions: [], alerts: [] };
 const done = (actions: HelpAction[], alerts: string[] = []): HelpResult => ({ handled: true, actions, alerts });
 
@@ -95,8 +97,8 @@ function filesOf(message: TelegramMessage) {
  */
 async function keep(q: Q, ticket: Ticket, message: TelegramMessage, author: 'ASKER' | 'OTHER', text: string): Promise<HelpAction[]> {
   const secret = secretIn(text);
-  const [row]: { id: string }[] = await q.query(`INSERT INTO help_messages ("ticketId", author, "senderTelegramId", text, hidden, "telegramMessageId") VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    [ticket.id, author, message.from?.id ?? null, secret || !text ? null : text.slice(0, 4000), secret, message.message_id ?? null]);
+  const [row]: { id: string }[] = await q.query(`INSERT INTO help_messages ("ticketId", author, "senderTelegramId", text, hidden, "telegramMessageId", "telegramChatId") VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    [ticket.id, author, message.from?.id ?? null, secret || !text ? null : text.slice(0, 4000), secret, message.message_id ?? null, String(message.chat.id)]);
   for (const file of filesOf(message)) await q.query(`INSERT INTO help_files ("ticketId", "messageId", "fileId", "contentType", "fileName", "byteSize") VALUES ($1, $2, $3, $4, $5, $6)`,
     [ticket.id, row.id, file.fileId, file.contentType, file.fileName, file.byteSize]);
   await q.query(`UPDATE help_tickets SET "lastActivityAt" = now(), "updatedAt" = now() WHERE id = $1`, [ticket.id]);
@@ -126,7 +128,7 @@ const threadOf = (message: TelegramMessage) => message.is_topic_message ? messag
 async function waitForIt(q: Q, ticket: Ticket, message: TelegramMessage, text: string, telegramEnabled: boolean): Promise<HelpResult> {
   const set = await settings(q), suggested = suggestKind(text);
   await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "dueAt" = $2, "suggestedKind" = $3, language = $4, "askerMessageId" = $5, version = version + 1 WHERE id = $1`,
-    [ticket.id, addBusinessHours(new Date(), set.answerHours), suggested, helpLanguage(text), message.message_id ?? null]);
+    [ticket.id, addBusinessHours(new Date(), set.answerHours), text ? suggested : null, text ? helpLanguage(text) : null, message.message_id ?? null]);
   const actions = await keep(q, ticket, message, 'ASKER', text);
   actions.unshift({ op: 'send', chatId: ticket.chatId, threadId: ticket.threadId ?? undefined, replyTo: message.message_id, text: ticketText({ ...ticket, status: 'WAITING_IT', kind: null }),
     keyboard: kindKeyboard(ticket.number, suggested), record: { ticketId: ticket.id } });
@@ -154,12 +156,14 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
   // A reply to one of the bot's help messages in this chat.
   if (toBot && !command) {
     const [ticket]: Ticket[] = await q.query(`SELECT t.id, t.number, t.status, t.kind, t."chatId", t."chatKind", t."threadId", t."askerTelegramId", t."botMessageId", t."privateChatId", t."closedAt", t."suggestedKind"
-      FROM help_tickets t WHERE t."chatId" = $1 AND (t."botMessageId" = $2 OR EXISTS(SELECT 1 FROM help_messages m WHERE m."ticketId" = t.id AND m."telegramMessageId" = $2 AND m.author IN ('BOT','IT')))
+      FROM help_tickets t WHERE (t."chatId" = $1 AND t."botMessageId" = $2)
+        OR EXISTS(SELECT 1 FROM help_messages m WHERE m."ticketId" = t.id AND m."telegramChatId" = $1 AND m."telegramMessageId" = $2 AND m.author IN ('BOT','IT'))
       ORDER BY t."createdAt" DESC LIMIT 1 FOR UPDATE OF t`, [chatId, replied!.message_id]);
     if (!ticket) return NONE;
     const asker = String(message.from.id) === String(ticket.askerTelegramId);
     if (ticket.status === 'ASKING') {
-      if (!asker || !text) return done([]);
+      // Words or a screenshot answer the question; nothing else does.
+      if (!asker || (!text && !filesOf(message).length)) return done([]);
       return waitForIt(q, ticket, message, text, telegramEnabled);
     }
     if (ticket.status === 'DONE' || ticket.status === 'CLOSED') {
@@ -173,9 +177,13 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
         await queueHelpAlert(q, 'IT_HELP_WAITING', ticket.id, telegramEnabled));
     }
     const actions = await keep(q, ticket, message, asker ? 'ASKER' : 'OTHER', text);
-    // An answer from them while IT waited for it: back to IT.
-    if (ticket.status === 'WAITING_THEM' && asker) await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "waitingSince" = NULL, version = version + 1 WHERE id = $1`, [ticket.id]);
-    return done([...(message.message_id ? [{ op: 'react', chatId, messageId: message.message_id } as HelpAction] : []), ...actions]);
+    const reacted = message.message_id ? [{ op: 'react', chatId, messageId: message.message_id } as HelpAction] : [];
+    // An answer from them while IT waited for it: back to IT, due again, and IT is told.
+    if (ticket.status === 'WAITING_THEM' && asker) {
+      await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "waitingSince" = NULL, "dueAt" = $2, version = version + 1 WHERE id = $1`, [ticket.id, addBusinessHours(new Date(), (await settings(q)).answerHours)]);
+      return done([...reacted, ...actions], await queueHelpAlert(q, 'IT_HELP_WAITING', ticket.id, telegramEnabled));
+    }
+    return done([...reacted, ...actions]);
   }
   // /it: in a private chat only for someone the workspace knows.
   const set = await settings(q);
@@ -220,16 +228,19 @@ export async function helpTap(q: Q, tap: { from: { id: number }; data?: string; 
     return { answer: 'Thanks.', actions: [{ op: 'edit', chatId, messageId, text: ticketText({ ...ticket, kind }) }], alerts: [] };
   }
   if (!asker && !await isItPerson(q, tap.from.id)) return { answer: 'Only the person who asked, or IT, can answer this.', actions: [], alerts: [] };
+  // IT's words stay on the message; only its buttons come off, so a second tap can't repeat it.
+  const unbutton: HelpAction = { op: 'buttons', chatId, messageId, keyboard: [] };
   if (parts[2] === 'f') {
-    await q.query(`UPDATE help_tickets SET status = 'DONE', "closedHow" = 'FIXED', "closedAt" = now(), "waitingSince" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1`, [ticket.id]);
+    await q.query(`UPDATE help_tickets SET status = 'DONE', "closedHow" = 'FIXED', "closedAt" = now(), "waitingSince" = NULL, "dueAt" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1`, [ticket.id]);
     await q.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', 'Marked fixed in Telegram.')`, [ticket.id]);
-    return { answer: 'Glad it works.', actions: [{ op: 'edit', chatId, messageId, text: `${ticketNumber(ticket.number)}: marked fixed. Reply here within 3 business days if it breaks again.` }], alerts: [] };
+    return { answer: 'Glad it works. Reply to IT’s message within 3 business days if it breaks again.', actions: [unbutton], alerts: [] };
   }
+  // Already with IT (a second tap, or another message's buttons): nothing new, and no second alert.
+  if (ticket.status !== 'WAITING_THEM') return { answer: 'IT is already looking at it.', actions: [unbutton], alerts: [] };
   await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "waitingSince" = NULL, "dueAt" = $2, version = version + 1, "updatedAt" = now() WHERE id = $1`,
     [ticket.id, addBusinessHours(new Date(), (await settings(q)).answerHours)]);
   await q.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', 'Marked still broken in Telegram.')`, [ticket.id]);
-  return { answer: 'IT will look again.', actions: [{ op: 'edit', chatId, messageId, text: `${ticketNumber(ticket.number)}: still broken. IT will look again.` }],
-    alerts: await queueHelpAlert(q, 'IT_HELP_WAITING', ticket.id, telegramEnabled) };
+  return { answer: 'IT will look again.', actions: [unbutton], alerts: await queueHelpAlert(q, 'IT_HELP_WAITING', ticket.id, telegramEnabled) };
 }
 
 /**
@@ -245,10 +256,14 @@ export async function helpStart(q: Q, message: TelegramMessage, token: string): 
   await q.query(`UPDATE help_private_links SET "consumedAt" = now() WHERE id = $1`, [link.id]);
   // Every open ticket of theirs from a team group now answers here.
   await q.query(`UPDATE help_tickets SET "privateChatId" = $2 WHERE "askerTelegramId" = $1 AND "chatKind" = 'TEAM' AND "privateChatId" IS NULL`, [link.telegramUserId, chatId]);
-  const waiting: { id: string; number: number; text: string }[] = await q.query(`SELECT m.id, t.number, m.text FROM help_messages m JOIN help_tickets t ON t.id = m."ticketId"
+  const waiting: { id: string; number: number; text: string; last: boolean; status: string }[] = await q.query(`SELECT m.id, t.number, m.text, t.status,
+    m."createdAt" = max(m."createdAt") OVER (PARTITION BY t.id) AS last FROM help_messages m JOIN help_tickets t ON t.id = m."ticketId"
     WHERE t."askerTelegramId" = $1 AND m.author = 'IT' AND m.delivery = 'WAITING' ORDER BY m."createdAt"`, [link.telegramUserId]);
+  // A question IT waits on starts its 3 business days now that they can read it.
+  await q.query(`UPDATE help_tickets SET "waitingSince" = now() WHERE "askerTelegramId" = $1 AND "chatKind" = 'TEAM' AND status = 'WAITING_THEM' AND "waitingSince" IS NULL`, [link.telegramUserId]);
   return done([{ op: 'send', chatId, text: 'Connected. IT’s answers to your help requests come here.' },
-    ...waiting.map(row => ({ op: 'send', chatId, text: `IT, about ${ticketNumber(row.number)}:\n\n${row.text ?? ''}`, record: { messageId: row.id } }) as HelpAction)]);
+    ...waiting.map(row => ({ op: 'send', chatId, text: `IT, about ${ticketNumber(row.number)}:\n\n${row.text ?? ''}`, record: { messageId: row.id },
+      keyboard: row.last && row.status === 'WAITING_THEM' ? statusKeyboard(row.number) : undefined }) as HelpAction)]);
 }
 /** A one-time start link for a team group's asker (hashed, 7 days, their Telegram account only). */
 export async function privateLink(q: Q, ticketId: string, telegramUserId: string, botUsername: string) {
@@ -283,16 +298,19 @@ async function mentionIntake(q: Q, message: TelegramMessage, text: string, teleg
   const [recent]: Ticket[] = await q.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", "closedAt", "suggestedKind" FROM help_tickets
     WHERE "chatId" = $1 AND "askerTelegramId" = $2 AND mentioned AND status IN ('ASKING','WAITING_IT','WAITING_THEM') AND "lastActivityAt" > now() - interval '30 minutes'
     ORDER BY "createdAt" DESC LIMIT 1 FOR UPDATE`, [chatId, from.id]);
-  if (recent) return done([...(message.message_id ? [{ op: 'react', chatId, messageId: message.message_id } as HelpAction] : []), ...await keep(q, recent, message, 'ASKER', text)]);
+  if (recent) return { ...done([...(message.message_id ? [{ op: 'react', chatId, messageId: message.message_id } as HelpAction] : []), ...await keep(q, recent, message, 'ASKER', text)]), also: true };
   const verdict = mentionRules(text);
-  if (verdict === 'NOTHING') return done([]);
+  if (verdict === 'NOTHING') return NONE;
+  // The same hourly limit as /it; past it, nothing is kept (and no Claude sorting is spent).
+  const [{ count }] = await q.query(`SELECT count(*)::integer AS count FROM help_tickets WHERE "askerTelegramId" = $1 AND "createdAt" > now() - interval '1 hour'`, [from.id]);
+  if (count >= set.perHour) return NONE;
   const ticket = await open(q, message, group.purpose === 'TEAM' ? 'TEAM' : 'DEPARTMENT', group.id, text, 'ASKING');
   await q.query(`UPDATE help_tickets SET mentioned = true WHERE id = $1`, [ticket.id]);
   const kept = await keep(q, ticket, message, 'ASKER', text);
   if (verdict === null && claudeConnected && set.claudeSorts && await reserveHelpSort(q, set.claudeLimit))
-    return done([{ op: 'sort', ticketId: ticket.id, text: secretIn(text) === 'PASSWORD' ? '' : maskText(text.replace(/@[A-Za-z0-9_]+/g, ' ').trim()) }, ...kept]);
+    return { ...done([{ op: 'sort', ticketId: ticket.id, text: secretIn(text) === 'PASSWORD' ? '' : maskText(text.replace(/@[A-Za-z0-9_]+/g, ' ').trim()) }, ...kept]), also: true };
   const decided = await decideMention(q, ticket.id, verdict ?? 'REQUEST', 'RULES', telegramEnabled);
-  return done([...decided.actions, ...kept], decided.alerts);
+  return { ...done([...decided.actions, ...kept], decided.alerts), also: true };
 }
 /**
  * Applies a mention's sorting: NOTHING forgets the ticket; NEEDS_HELP makes it urgent (due within 1 of IT's hours; IT is alerted
@@ -308,8 +326,9 @@ export async function decideMention(q: Q, ticketId: string, verdict: 'NEEDS_HELP
   const working = inBusinessHours(now);
   await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', urgent = $2, "sortedBy" = $3, "dueAt" = $4, "alertAt" = $5, version = version + 1, "updatedAt" = now() WHERE id = $1`,
     [ticketId, urgent, sortedBy, addBusinessHours(now, urgent ? 1 : set.answerHours), urgent && !working ? addBusinessHours(now, 0) : null]);
-  const alerts = urgent && working ? await queueHelpAlert(q, 'IT_HELP_URGENT', ticketId, telegramEnabled) : [];
-  if (alerts.length || (urgent && working)) await q.query(`UPDATE help_tickets SET "alertedAt" = now() WHERE id = $1`, [ticketId]);
+  // Urgent: alerted now in IT's hours, else at 8 AM (the sweep). Ordinary: IT_HELP_WAITING, as for /it.
+  const alerts = !urgent ? await queueHelpAlert(q, 'IT_HELP_WAITING', ticketId, telegramEnabled) : working ? await queueHelpAlert(q, 'IT_HELP_URGENT', ticketId, telegramEnabled) : [];
+  if (urgent && working) await q.query(`UPDATE help_tickets SET "alertedAt" = now() WHERE id = $1`, [ticketId]);
   return done([{ op: 'send', chatId: ticket.chatId, threadId: ticket.threadId ?? undefined, replyTo: ticket.askerMessageId ? Number(ticket.askerMessageId) : undefined, record: { ticketId },
     text: urgent ? `IT has been notified (${ticketNumber(ticket.number)}).` : `Got it, ${ticketNumber(ticket.number)}.` }], alerts);
 }

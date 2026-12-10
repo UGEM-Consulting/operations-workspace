@@ -52,7 +52,7 @@ export function HelpSettingsCard({ data }: { data: HelpSettings }) {
           checked={claudeSorts} onChange={event => setClaudeSorts(event.currentTarget.checked)} />
         {start.claudeLimit !== undefined && <Input id="help-claude-limit" label="Claude’s sortings a month" hint={`${start.claudeUsed ?? 0} used this month`} inputMode="numeric" width="sm" value={limit} onChange={event => setLimit(event.currentTarget.value)} />}
       </div>
-      {!valid && <p className="text-[13px] text-danger">Answer within 1 to 40 hours, and 1 to 50 requests an hour.</p>}
+      {!valid && <p className="text-[13px] text-danger">Answer within 1 to 40 hours, 1 to 50 requests an hour, and 0 to 10,000 Claude sortings a month.</p>}
       <Notice message={error} error />
       <div className="flex justify-end"><Button disabled={!changed || !valid || pending} onClick={() => void save()}>{pending ? 'Saving…' : 'Save'}</Button></div>
       <div className="border-t border-border pt-4">

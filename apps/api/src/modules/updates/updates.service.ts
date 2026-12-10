@@ -76,8 +76,10 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  private readonly bot: ClaimBot;
  /** The claims bot's work still going, in order (section 53). */
  private botWork: Promise<void> = Promise.resolve();
+ // Section 69: the help bot's work has its own queue, so a claims bot failure never holds it up (deleting a password included).
+ private helpWork: Promise<void> = Promise.resolve();
  /** Resolves once the claims bot's work queued so far is done (tests, and shutdown). */
- claimBotIdle() { return this.botWork; }
+ claimBotIdle() { return Promise.all([this.botWork, this.helpWork]).then(() => undefined); }
  private lastPollFailure: string | null = null;
  /** Failed tries per Telegram update, so one that keeps failing is skipped instead of stopping the bot. */
  private readonly failedUpdates = new Map<number, { tries: number; since: number }>();
@@ -109,7 +111,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   void this.db.query(`UPDATE telegram_poll_state SET "waiterId" = NULL, "waiterUntil" = NULL WHERE id = 1 AND "waiterId" = $1`, [this.waiterId]).catch(() => undefined);
   // The claims bot's queued messages go out first (up to 10 seconds), so a report saved just before a deploy still gets its
   // number in the group instead of waiting for its reservation to run out.
-  await Promise.race([this.botWork, new Promise(resolve => setTimeout(resolve, SHUTDOWN_BOT_MS).unref())]);
+  await Promise.race([Promise.all([this.botWork, this.helpWork]), new Promise(resolve => setTimeout(resolve, SHUTDOWN_BOT_MS).unref())]);
   // Then the Claude calls that work started, with their own wait (a call alone may take CLAUDE_TIMEOUT_MS), so an answer is recorded.
   // A batch of translations stops starting new ones (section 66); one cut off is given up by the next instance's sweep.
   this.bot.stopTranslating();
@@ -308,8 +310,8 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
     if (item.work.length) await this.bot.run(item.chatId, item.threadId, item.work, edited);
    }
    await this.bot.expire();
-   if (helpWork.length) await this.helpBot.run(helpWork);
   }).catch(() => undefined);
+  if (this.telegram.enabled && helpWork.length) this.helpWork = this.helpWork.then(() => this.helpBot.run(helpWork)).catch(() => undefined);
   // The claims manager's alerts for new claim reports, after commit (NotificationsService sends them; its sweeper retries).
   if (alerts.length) {
    const { NotificationsService } = await import('./notifications.service');
@@ -362,7 +364,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   if (!message) return null;
   // IT help requests (section 69) first, so /it in a claims group never becomes a possible claim.
   const asked = await helpIntake(em, message, this.telegram.botUsername, this.telegram.enabled, this.helpBot.claudeConnected);
-  if (asked.handled) { help.push(...asked.actions); alerts.push(...asked.alerts); return null; }
+  if (asked.handled) { help.push(...asked.actions); alerts.push(...asked.alerts); if (!asked.also) return null; }
   const text = (message.text ?? '').trim(), chatId = String(message.chat.id);
   // A group (section 34): only an administrator's one-time /link code does anything there.
   if (message.chat.type === 'group' || message.chat.type === 'supergroup') {

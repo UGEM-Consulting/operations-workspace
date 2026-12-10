@@ -161,6 +161,10 @@ export class TelegramClient {
   return this.call<unknown>('editMessageText', { chat_id: chatId, message_id: messageId, text: message.text, link_preview_options: { is_disabled: true }, ...(message.html ? { parse_mode: 'HTML' } : {}),
    reply_markup: { inline_keyboard: message.keyboard ?? [] } });
  }
+ /** Section 69: takes a message's buttons off (or changes them) and keeps its words. */
+ editButtons(chatId: string, messageId: number, keyboard: { text: string; callback_data?: string; url?: string }[][]) {
+  return this.call<unknown>('editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: keyboard } });
+ }
  /** Answers a tap, so the button stops spinning; the text shows briefly to whoever tapped. */
  answerTap(callbackId: string, text?: string) { return this.call<boolean>('answerCallbackQuery', { callback_query_id: callbackId, ...(text ? { text } : {}) }); }
  /** A 👍 on a message: it was added to a report, without another message in the group. */

@@ -1,7 +1,7 @@
 import { BadRequestException, BeforeApplicationShutdown, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, OnApplicationBootstrap, Param,
   ParseUUIDPipe, Patch, Post, Req, Res, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
 import type { Response } from 'express';
 import { DataSource, type EntityManager } from 'typeorm';
 import { Roles } from '../auth/policy';
@@ -31,7 +31,7 @@ export class HelpReplyDto {
 export class HelpCloseDto { @IsInt() @Min(1) version!: number; @IsIn(CLOSE_HOW) how!: (typeof CLOSE_HOW)[number]; }
 export class HelpKindDto { @IsInt() @Min(1) version!: number; @IsIn(HELP_KINDS) kind!: (typeof HELP_KINDS)[number]; }
 export class HelpUrgentDto { @IsInt() @Min(1) version!: number; @IsBoolean() urgent!: boolean; }
-export class HelpLinkDto { @IsInt() @Min(1) version!: number; @IsIn(Object.keys(LINK_KINDS)) kind!: keyof typeof LINK_KINDS; @IsString() @MaxLength(36) id!: string; }
+export class HelpLinkDto { @IsInt() @Min(1) version!: number; @IsIn(Object.keys(LINK_KINDS)) kind!: keyof typeof LINK_KINDS; @IsUUID() id!: string; }
 export class HelpSettingsDto {
   @IsInt() @Min(0) version!: number;
   @IsInt() @Min(1) @Max(40) answerHours!: number;
@@ -125,8 +125,10 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
         actions.push({ op: 'send', chatId: ticket.chatId, threadId: ticket.threadId ?? undefined, replyTo: ticket.botMessageId ? Number(ticket.botMessageId) : undefined,
           text: `${ticketNumber(ticket.number)}: IT answered. The person who asked can read it in a private chat with the bot.`, keyboard: [[{ text: 'Open a private chat with the bot', url }]] });
       }
+      // A team group's asker who hasn't opened the private chat hasn't seen it yet: their 3 business days start when they do (helpStart).
+      const waitsUnread = privately && !ticket.privateChatId;
       await em.query(`UPDATE help_tickets SET status = $2, "waitingSince" = $3, "dueAt" = NULL, version = version + 1, "updatedAt" = now(), "lastActivityAt" = now() WHERE id = $1`,
-        [id, dto.mode === 'WAIT' ? 'WAITING_THEM' : 'WAITING_IT', dto.mode === 'WAIT' ? new Date() : null]);
+        [id, dto.mode === 'WAIT' ? 'WAITING_THEM' : 'WAITING_IT', dto.mode === 'WAIT' && !waitsUnread ? new Date() : null]);
       return { delivered: privately && !ticket.privateChatId ? 'WAITING' : 'SENT' };
     });
     await this.bot.run(actions);
@@ -146,7 +148,10 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
         : dto.how === 'FIXED' ? `${ticketNumber(ticket.number)} is done. Reply here within 3 business days if it breaks again.` : `${ticketNumber(ticket.number)} is closed.`;
       if (dto.how !== 'NOTHING' && this.bot.enabled) {
         const chatId = ticket.chatKind === 'TEAM' ? ticket.privateChatId ?? ticket.chatId : ticket.chatId;
-        actions.push({ op: 'send', chatId, threadId: chatId === ticket.chatId ? ticket.threadId ?? undefined : undefined, replyTo: chatId === ticket.chatId && ticket.botMessageId ? Number(ticket.botMessageId) : undefined, text: words });
+        // Recorded, so "Reply here" on it finds the ticket.
+        const [said]: { id: string }[] = await em.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', $2) RETURNING id`, [id, words]);
+        actions.push({ op: 'send', chatId, threadId: chatId === ticket.chatId ? ticket.threadId ?? undefined : undefined, replyTo: chatId === ticket.chatId && ticket.botMessageId ? Number(ticket.botMessageId) : undefined, text: words,
+          record: { messageId: said.id } });
       }
       if (ticket.botMessageId && this.bot.enabled) actions.push({ op: 'edit', chatId: ticket.chatId, messageId: Number(ticket.botMessageId), text: ticketText({ ...ticket, status }) });
     });
@@ -165,7 +170,6 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
   /** Joins a ticket to an IT task that already exists (a setup, removal, account or seat request). */
   async link(user: User, id: string, dto: HelpLinkDto) {
     this.allow(user, WRITERS);
-    if (!/^[0-9a-f-]{36}$/.test(dto.id)) throw new BadRequestException('Pick an IT task.');
     return this.db.transaction(async em => {
       await this.locked(em, id, dto.version);
       const [found] = await em.query(`SELECT 1 FROM ${LINK_KINDS[dto.kind]} WHERE id = $1`, [dto.id]);
@@ -211,7 +215,9 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       actions.push(...decided.actions); alerts.push(...decided.alerts);
     }
     // Urgent mentions from outside IT's hours: their alert comes at 8 AM with the morning's others.
-    const morning: { id: string }[] = await this.db.query(`SELECT id FROM help_tickets WHERE status = 'WAITING_IT' AND "alertAt" <= $1 AND "alertedAt" IS NULL`, [now]);
+    // Only while still urgent and nobody from IT has answered.
+    const morning: { id: string }[] = await this.db.query(`SELECT t.id FROM help_tickets t WHERE t.status = 'WAITING_IT' AND t.urgent AND t."alertAt" <= $1 AND t."alertedAt" IS NULL
+      AND NOT EXISTS(SELECT 1 FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'IT')`, [now]);
     for (const { id } of morning) alerts.push(...await this.db.transaction(async em => {
       const [rows] = await em.query(`UPDATE help_tickets SET "alertedAt" = now() WHERE id = $1 AND "alertedAt" IS NULL RETURNING id`, [id]);
       return rows.length ? queueHelpAlert(em, 'IT_HELP_URGENT', id, this.telegram.enabled) : [];
@@ -225,8 +231,10 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
         WHERE id = $1 AND status = 'WAITING_THEM' RETURNING id`, [ticket.id]);
       if (!rows.length || !this.bot.enabled) continue;
       const chatId = ticket.chatKind === 'TEAM' ? ticket.privateChatId ?? ticket.chatId : ticket.chatId;
+      const words = `No answer for 3 business days, so ${ticketNumber(ticket.number)} is closed. Reply here to open it again.`;
+      const [said]: { id: string }[] = await this.db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', $2) RETURNING id`, [ticket.id, words]);
       actions.push({ op: 'send', chatId, replyTo: chatId === ticket.chatId && ticket.botMessageId ? Number(ticket.botMessageId) : undefined, threadId: chatId === ticket.chatId ? ticket.threadId ?? undefined : undefined,
-        text: `No answer for 3 business days, so ${ticketNumber(ticket.number)} is closed. Reply here to open it again.` });
+        text: words, record: { messageId: said.id } });
     }
     await this.bot.run(actions);
     await this.bot.dispatch(alerts);

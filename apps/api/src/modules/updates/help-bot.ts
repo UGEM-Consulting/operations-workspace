@@ -38,6 +38,7 @@ export class HelpBot {
       await this.dispatch(decided.alerts);
       return;
     }
+    if (action.op === 'buttons') { await this.telegram.editButtons(action.chatId, action.messageId, action.keyboard); return; }
     if (action.op === 'react') { await this.telegram.react(action.chatId, action.messageId); return; }
     if (action.op === 'edit') { await this.telegram.edit(action.chatId, action.messageId, { text: action.text, keyboard: action.keyboard ?? [] }); return; }
     if (action.op === 'delete') {
@@ -61,6 +62,8 @@ export class HelpBot {
     }
     if (!sent.message_id || !action.record) return;
     if ('ticketId' in action.record) await this.db.query(`UPDATE help_tickets SET "botMessageId" = $2 WHERE id = $1`, [action.record.ticketId, sent.message_id]);
-    else await this.db.query(`UPDATE help_messages SET "telegramMessageId" = $2, delivery = 'SENT' WHERE id = $1`, [action.record.messageId, sent.message_id]);
+    // The chat is kept with the number: Telegram numbers messages per chat, so a reply is matched by both.
+    else await this.db.query(`UPDATE help_messages SET "telegramMessageId" = $2, "telegramChatId" = $3, delivery = CASE WHEN author = 'IT' THEN 'SENT' ELSE delivery END WHERE id = $1`,
+      [action.record.messageId, sent.message_id, action.chatId]);
   }
 }

@@ -52,3 +52,25 @@ describe('mentionRules (section 69)', () => {
     ['@it_person about tomorrow', null],
   ])('%s → %s', (text, verdict) => expect(mentionRules(text)).toBe(verdict));
 });
+
+describe('review cases (section 69)', () => {
+  it('never takes emails, usernames or error codes for a password', () => {
+    expect(secretIn('/it please reset the password for jsmith@ugem.com')).toBeNull();
+    expect(secretIn('password reset for john_smith please')).toBeNull();
+    expect(secretIn('password change fails with error 0x80070005')).toBeNull();
+    expect(secretIn('password reset gives error AADSTS50126')).toBeNull();
+    expect(secretIn('my password is Summer2024!')).toBe('PASSWORD');
+    expect(secretIn('пароль 483920')).toBe('PASSWORD');
+  });
+  it('matches urgent and request phrases as whole words', () => {
+    expect(mentionRules('@it_person the applicant list is ready')).toBeNull();
+    expect(mentionRules('@it_person this download is big')).toBeNull();
+    expect(mentionRules('@it_person a terror movie')).toBeNull();
+    expect(mentionRules('@it_person errors everywhere')).toBe('NEEDS_HELP');
+    expect(mentionRules('@it_person my laptop crashed')).toBe('NEEDS_HELP');
+    expect(mentionRules('@it_person my address changed')).toBe('REQUEST');
+  });
+  it('checks every place a word appears for the kind', () => {
+    expect(suggestKind('update my DAT login')).toBe('LOAD_BOARD');
+  });
+});
