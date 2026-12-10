@@ -3,12 +3,12 @@
 export const MB = 1024 * 1024;
 export type VideoType = 'video/mp4' | 'video/quicktime';
 
-/** MP4 or MOV, by the browser's type, or by the name when the browser gives none (some systems leave .mov untyped). */
+/** MP4 or MOV, by the browser's type, or by the name when the browser gives none (some systems leave .mov untyped). Only .mp4 and .mov, as the picker offers. */
 export function videoType(file: { name: string; type: string }): VideoType | null {
   if (file.type === 'video/mp4' || file.type === 'video/quicktime') return file.type;
   if (file.type && file.type !== 'application/octet-stream') return null;
   const extension = /\.([a-z0-9]+)$/i.exec(file.name)?.[1]?.toLowerCase();
-  return extension === 'mp4' || extension === 'm4v' ? 'video/mp4' : extension === 'mov' ? 'video/quicktime' : null;
+  return extension === 'mp4' ? 'video/mp4' : extension === 'mov' ? 'video/quicktime' : null;
 }
 
 /** "184 MB", "4.2 MB", "612 KB": what the dialog and the card say about a size. */

@@ -175,6 +175,7 @@ function written(path: string, body: Record<string, unknown>) {
   const finished = match('claims/:id/videos/uploads/:id/done', path);
   if (finished) return json({ id: finished[0], version: 2, fileId: uid(97, Date.now() % 1e8) });
   if (match('claims/:id/videos/uploads/:id/cancel', path)) return json({ cancelled: true });
+  if (match('claims/:id/videos/uploads/:id/alive', path)) return json({ alive: true });
   const separated = match('claim-reports/groups/:id/separate', path) ?? match('claim-reports/groups/:id/continue', path) ?? match('claim-reports/groups/:id/not-same', path);
   if (separated) return json({ id: separated[0], version: typeof body.version === 'number' ? body.version + 1 : 1 });
   const version = typeof body.version === 'number' ? body.version + 1 : 1;

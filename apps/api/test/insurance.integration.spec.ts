@@ -206,7 +206,7 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     expect(start).toMatchObject({ url: null, local: true, pieceBytes: 3 * 1024 * 1024 });
     // Not finished yet: confirm says so. Someone else can't send pieces to or confirm another person's upload.
     await agents.manager.post(`${base}/${start.uploadId}/piece`).set(headers).send({ offset: 0, data: video.subarray(0, 3000).toString('base64') }).expect(200);
-    await agents.manager.post(`${base}/${start.uploadId}/done`).set(headers).send({}).expect(409);
+    expect((await agents.manager.post(`${base}/${start.uploadId}/done`).set(headers).send({}).expect(409)).body.reason).toBe('NOT_FINISHED');
     await agents.gm.post(`${base}/${start.uploadId}/done`).set(headers).send({}).expect(409);
     // A piece past what arrived is refused with how much is stored; one sent again after a lost answer replaces what follows.
     const missed = await agents.manager.post(`${base}/${start.uploadId}/piece`).set(headers).send({ offset: 4000, data: video.subarray(4000).toString('base64') }).expect(409);
@@ -215,7 +215,11 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     await agents.manager.post(`${base}/${start.uploadId}/piece`).set(headers).send({ offset: 0, data: Buffer.concat([video, Buffer.from('x')]).toString('base64') }).expect(400);
     const before = (await agents.manager.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body.claim.version;
     const added = (await agents.manager.post(`${base}/${start.uploadId}/done`).set(headers).send({}).expect(200)).body;
-    expect(added.version).toBe(before + 1);
+    // The claim's version stays, so Edit details open meanwhile still saves.
+    expect(added.version).toBe(before);
+    // Confirming again (an answer lost on the way) answers the same and adds nothing.
+    expect((await agents.manager.post(`${base}/${start.uploadId}/done`).set(headers).send({}).expect(200)).body).toEqual({ ...added, already: true });
+    expect((await db.query(`SELECT count(*)::int AS n FROM claim_files WHERE "claimId" = $1`, [claim.id]))[0].n).toBe(1);
     const [file] = await db.query(`SELECT item, name, source, "contentType", sha256, "byteSize"::int AS size, "durationSeconds" FROM claim_files WHERE id = $1`, [added.fileId]);
     expect(file).toEqual({ item: 'PHOTOS', name: 'Unloading at the dock', source: 'UPLOAD', contentType: 'video/mp4', sha256: null, size: video.length, durationSeconds: 84 });
     let detail = (await agents.manager.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
@@ -249,6 +253,11 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     const open = [];
     for (let i = 0; i < 3; i++) open.push((await agents.manager.post(base).set(headers).send({ contentType: 'video/mp4', byteSize: video.length }).expect(200)).body);
     expect((await agents.manager.post(base).set(headers).send({ contentType: 'video/mp4', byteSize: video.length }).expect(409)).body.message).toMatch(/3 videos uploading/);
+    // One left behind by a closed tab stops counting once the page hasn't said it's sending for 5 minutes; the open page keeps it.
+    expect((await agents.manager.post(`${base}/${open[0].uploadId}/alive`).set(headers).send({}).expect(200)).body).toEqual({ alive: true });
+    await db.query(`UPDATE claim_video_uploads SET "aliveAt" = now() - interval '6 minutes' WHERE id = $1`, [open[2].uploadId]);
+    const freed = (await agents.manager.post(base).set(headers).send({ contentType: 'video/mp4', byteSize: video.length }).expect(200)).body;
+    await agents.manager.post(`${base}/${freed.uploadId}/cancel`).set(headers).send({}).expect(200);
     // 10 per claim: counted again at confirm, since uploads started at 8 can both finish. Telegram videos and removed ones don't count.
     for (let i = 0; i < 8; i++) await db.query(`INSERT INTO claim_files (id, "claimId", "contentType", sha256, "byteSize", source) VALUES (gen_random_uuid(), $1, 'video/mp4', $2, 10, 'UPLOAD')`, [claim.id, 'a'.repeat(64)]);
     await db.query(`INSERT INTO claim_files (id, "claimId", "contentType", sha256, "byteSize", source) VALUES (gen_random_uuid(), $1, 'video/mp4', $2, 10, 'TELEGRAM')`, [claim.id, 'b'.repeat(64)]);

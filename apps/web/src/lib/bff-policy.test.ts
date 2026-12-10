@@ -315,7 +315,7 @@ describe('videos in claims through the BFF (section 54)', () => {
   });
   it('opens, confirms and cancels a video upload, and takes a development piece up to 4.4 MB (section 72)', () => {
     assert.equal(allowedEndpoint('POST', `claims/${ID}/videos/uploads`), true);
-    for (const step of ['piece', 'done', 'cancel']) assert.equal(allowedEndpoint('POST', `claims/${ID}/videos/uploads/${ID}/${step}`), true);
+    for (const step of ['piece', 'alive', 'done', 'cancel']) assert.equal(allowedEndpoint('POST', `claims/${ID}/videos/uploads/${ID}/${step}`), true);
     assert.equal(allowedEndpoint('GET', `claims/${ID}/videos/uploads`), false);
     assert.equal(allowedEndpoint('POST', `claims/${ID}/videos/uploads/${ID}/other`), false);
     assert.equal(bodyLimit(`claims/${ID}/videos/uploads/${ID}/piece`), 4_400_000);

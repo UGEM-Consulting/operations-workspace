@@ -8,7 +8,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/feedback';
 import { Field, Input, inputClass, Select } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast';
-import { useLeaveGuard } from '@/components/shell-context';
+import { useUnsavedChanges } from '@/components/shell-context';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { fileToBase64 } from '@/lib/files';
 import { cn } from '@/lib/utils';
@@ -28,6 +28,9 @@ interface Active {
   sent: number; phase: Phase; message: string; speed: number;
 }
 type Started = { uploadId: string; url: string | null; pieceBytes: number; local: boolean };
+/** Storage answered without saying how much it has (its CORS rule doesn't let the page read Range): going on would send the first piece forever. */
+class NoProgress extends Error {}
+const NO_PROGRESS = 'Storage didn’t say how much of the video arrived, so the upload can’t go on. Ask an administrator to check the storage bucket’s CORS rule: it must let this page read the Range header.';
 
 /** The video's length, read by the browser from the file's own metadata (display only); null when it can't say within 5 seconds. */
 function readDuration(file: File): Promise<number | null> {
@@ -77,6 +80,7 @@ export function useVideoUpload(data: ClaimDetail, onAdded?: () => void) {
     const began = Date.now(), from = sent;
     const progress = (bytes: number) => { const seconds = (Date.now() - began) / 1000; update({ sent: bytes, speed: seconds > 1 ? (bytes - from) / seconds : 0 }); };
     update({ phase: 'uploading', message: '' });
+    let stalled = 0;
     try {
       if (upload.url) {
         // Going on after a stop: ask storage how much it has (only the browser holds the address).
@@ -84,6 +88,8 @@ export function useVideoUpload(data: ClaimDetail, onAdded?: () => void) {
         while (sent < size) {
           const end = Math.min(sent + upload.pieceBytes, size), start = sent;
           const answer = await put(upload.url, { 'Content-Range': `bytes ${start}-${end - 1}/${size}` }, upload.file.slice(start, end), loaded => progress(start + loaded), controller.signal);
+          // A piece storage took but whose progress the page can't read comes back as nothing received: stop after two, never loop.
+          if (!answer.done && answer.received <= start) { if (++stalled >= 2) throw new NoProgress(); } else stalled = 0;
           sent = answer.done ? size : answer.received;
           progress(sent);
         }
@@ -98,7 +104,7 @@ export function useVideoUpload(data: ClaimDetail, onAdded?: () => void) {
       }
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === 'AbortError') return;
-      update({ phase: 'stopped', sent, message: `The upload stopped at ${sizeLabel(sent)}. The connection dropped or the screen locked. Try again goes on from where it stopped.` });
+      update({ phase: 'stopped', sent, message: failure instanceof NoProgress ? NO_PROGRESS : `The upload stopped at ${sizeLabel(sent)}. The connection dropped or the screen locked. Try again goes on from where it stopped.` });
       return;
     }
     update({ phase: 'checking', sent: size });
@@ -108,8 +114,9 @@ export function useVideoUpload(data: ClaimDetail, onAdded?: () => void) {
       toast({ title: 'Video added', description: [upload.label, upload.duration !== null ? videoLength(upload.duration) : ''].filter(Boolean).join(' · ') });
       router.refresh();
     } catch (failure) {
-      // Not all there yet (storage still finishing): Try again asks storage and goes on. Anything else was refused and removed.
-      if (failure instanceof ApiError && failure.kind === 'conflict' && /finished uploading/.test(failure.message)) update({ phase: 'stopped', message: failure.message });
+      // Not all there yet (storage still finishing): Try again asks storage and goes on. Anything else was refused and removed. The API's
+      // reason codes decide, never its words; confirming again is safe (an upload already added answers as before).
+      if (failure instanceof ApiError && failure.reason?.code === 'NOT_FINISHED') update({ phase: 'stopped', message: failure.message });
       else if (failure instanceof ApiError && (failure.kind === 'network' || failure.kind === 'unavailable')) update({ phase: 'stopped', message: 'The video is uploaded, but adding it didn’t get an answer. Try again.' });
       else update({ phase: 'refused', message: errorMessage(failure, 'This video wasn’t added. Choose it again.') });
     }
@@ -138,15 +145,16 @@ export function useVideoUpload(data: ClaimDetail, onAdded?: () => void) {
   }, [claimId]);
   const clear = () => { setActive(null); current.current = null; };
 
-  // Leaving the claim mid-upload asks first; going anyway stops it (ClaimVideoLeaveScreen).
+  // Leaving the claim mid-upload asks first (the shell's links, Back and Forward, and closing the tab); going anyway stops it (ClaimVideoLeaveScreen).
   const sending = !!active && active.phase !== 'refused';
-  useLeaveGuard(sending ? () => window.confirm(`Stop uploading the video? It’s ${Math.floor(((current.current?.sent ?? 0) / (current.current?.file.size || 1)) * 100)}% uploaded. If you leave this claim, the upload stops and nothing is added.`) : null);
+  useUnsavedChanges(sending, 'Stop uploading the video? If you leave this claim, the upload stops and nothing is added.');
+  // Every minute the page says it's still sending, so an upload a closed tab left behind stops counting toward the limits (5 minutes).
+  const uploadId = sending ? active.uploadId : null;
   useEffect(() => {
-    if (!sending) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [sending]);
+    if (!uploadId) return;
+    const timer = setInterval(() => { void mutate(`claims/${claimId}/videos/uploads/${uploadId}/alive`, 'POST').catch(() => undefined); }, 60_000);
+    return () => clearInterval(timer);
+  }, [claimId, uploadId]);
   useEffect(() => () => { if (current.current && current.current.phase !== 'refused') stop(); }, [stop]);
   return { active, start, retry, stop, clear };
 }
@@ -220,7 +228,7 @@ export function VideoDialog({ data, video, onClose }: { data: ClaimDetail; video
       <Field id="claim-video-input" label="Video" hint={`One MP4 or MOV, up to ${sizeLabel(limits.maxBytes)}. On a phone, a video from the camera roll or a new one from the camera.`} error={problem}>
         {file ? <Chosen file={file} meta={[sizeLabel(file.size), duration !== null ? videoLength(duration) : '', extensionLabel(file.name)].filter(Boolean).join(' · ')} bad={!!problem} onChange={() => input.current?.click()} />
           : null}
-        <input ref={input} id="claim-video-input" type="file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" className={cn(file && 'sr-only', !file && inputClass, !file && 'h-auto py-2')}
+        <input ref={input} id="claim-video-input" type="file" accept="video/mp4,video/quicktime,.mp4,.mov" className={cn(file && 'sr-only', !file && inputClass, !file && 'h-auto py-2')}
           onChange={event => void choose(event.target.files?.[0])} />
       </Field>
       <p className="text-[13px] text-muted-foreground">It goes straight to the workspace’s private storage, the same place as the claim’s photos. Keep this page open until it’s added.</p>

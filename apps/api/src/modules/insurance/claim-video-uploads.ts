@@ -11,6 +11,12 @@ import { MAX_UPLOADED_VIDEOS, VideoPieceDto, VideoUploadDto } from './insurance.
 
 /** Section 72's limits (approved Dec 10, 2026). */
 export const UPLOADS_AT_ONCE = 3, UPLOADS_PER_HOUR = 20, UPLOAD_HOURS = 24;
+/**
+ * The page says it is still sending every minute (alive); an upload not heard from for this long (a closed tab, a phone that lost
+ * its signal) stops counting toward the limits. It can still be confirmed until it runs out, if the page comes back.
+ */
+export const ALIVE_MINUTES = 5;
+const ALIVE = `"aliveAt" > now() - interval '${ALIVE_MINUTES} minutes'`;
 /** Pieces the browser sends straight to storage (a multiple of 256 KiB, as resumable uploads need), and through the BFF in development. */
 export const STORAGE_PIECE_BYTES = 8 * 1024 * 1024, LOCAL_PIECE_BYTES = 3 * 1024 * 1024;
 const FINGERPRINT_MS = 5 * 60_000, RETRY_FIRST_MS = 10 * 60_000, RETRY_MAX_MS = 6 * 3600_000;
@@ -42,7 +48,7 @@ export class ClaimVideoUploadsService implements OnApplicationBootstrap, BeforeA
    if (!claim) throw new NotFoundException();
    // Per person, across tabs and devices; the person's own uploads are serialised by this advisory lock.
    await em.query(`SELECT pg_advisory_xact_lock(hashtext('claim-video-upload:' || $1::text))`, [user.id]);
-   const [{ mine }] = await em.query(`SELECT count(*)::int AS mine FROM claim_video_uploads WHERE "createdBy" = $1 AND status = 'WAITING' AND "expiresAt" > now()`, [user.id]);
+   const [{ mine }] = await em.query(`SELECT count(*)::int AS mine FROM claim_video_uploads WHERE "createdBy" = $1 AND status = 'WAITING' AND "expiresAt" > now() AND ${ALIVE}`, [user.id]);
    if (mine >= UPLOADS_AT_ONCE) throw new ConflictException(`You have ${UPLOADS_AT_ONCE} videos uploading already. Wait for one to finish.`);
    if (await this.added(em, claimId, true) >= MAX_UPLOADED_VIDEOS) throw new ConflictException({ message: tooMany, reason: 'VIDEO_LIMIT' });
    await em.query(`INSERT INTO claim_video_uploads (id, "claimId", "fileId", "contentType", "byteSize", item, name, "durationSeconds", "createdBy", "expiresAt")
@@ -62,18 +68,31 @@ export class ClaimVideoUploadsService implements OnApplicationBootstrap, BeforeA
   const body = Buffer.from(dto.data, 'base64');
   if (dto.offset + body.length > upload.byteSize) throw new BadRequestException('This piece goes past the size the upload started with.');
   const received = await this.storage.writePiece(this.key(upload), dto.offset, body);
+  await this.touch(upload.id);
   // A piece past what arrived (an earlier one was lost): the browser goes on from what is stored.
   if (received === null) throw new ConflictException({ message: 'A piece was missed. Going on from what arrived.', received: await this.storage.storedBytes(this.key(upload)) });
   return { received };
  }
 
- /** The stored file: its size and first bytes checked, then recorded on the claim under its lock, counted again. */
+ /** The page is still sending (every minute while an upload is open in it), so the upload keeps counting toward the limits. */
+ async alive(user: User, claimId: string, uploadId: string) {
+  requireClaims(user);
+  const rows = await updatedRows(this.db, `UPDATE claim_video_uploads SET "aliveAt" = now() WHERE id = $1 AND "claimId" = $2 AND "createdBy" = $3 AND status = 'WAITING' AND "expiresAt" > now() RETURNING id`, [uploadId, claimId, user.id]);
+  return { alive: rows.length > 0 };
+ }
+
+ /**
+ * The stored file: its size and first bytes checked, then recorded on the claim under its lock, counted again. Safe to repeat: an
+ * upload already added answers as it did, so a page whose answer was lost never adds the video twice.
+ */
  async done(user: User, claimId: string, uploadId: string) {
   requireClaims(user);
+  const before = await this.addedAlready(claimId, uploadId, user.id);
+  if (before) return before;
   const upload = await this.waiting(user, claimId, uploadId);
   const key = this.key(upload);
   const stored = await this.storage.inspect(key);
-  if (!stored || stored.size < upload.byteSize) throw new ConflictException('The video hasn’t finished uploading. Try again.');
+  if (!stored || stored.size < upload.byteSize) throw new ConflictException({ message: 'The video hasn’t finished uploading. Try again.', reason: 'NOT_FINISHED' });
   if (stored.size !== upload.byteSize) { await this.refuse(upload, key); throw new BadRequestException('The file stored isn’t the size the upload started with. Choose the video again.'); }
   if (!looksLikeVideo(stored.head)) { await this.refuse(upload, key); throw new BadRequestException('This file isn’t a video the workspace can play. It wasn’t added.'); }
   let result: { id: string; version: number; fileId: string };
@@ -82,17 +101,20 @@ export class ClaimVideoUploadsService implements OnApplicationBootstrap, BeforeA
     const [claim] = await em.query(`SELECT id FROM claims WHERE id = $1 FOR UPDATE`, [claimId]);
     if (!claim) throw new NotFoundException();
     const [still] = await updatedRows(em, `UPDATE claim_video_uploads SET status = 'ADDED', "endedAt" = now() WHERE id = $1 AND status = 'WAITING' AND "expiresAt" > now() RETURNING id`, [upload.id]);
-    if (!still) throw new ConflictException('This upload ended. Choose the video again.');
+    if (!still) throw new Ended();
     // Up to 3 uploads may run at once: the count is checked again here, under the claim's lock.
     if (await this.added(em, claimId, false) >= MAX_UPLOADED_VIDEOS) throw new LimitReached();
     await insertClaimFile(em, { id: upload.fileId, claimId, contentType: upload.contentType, item: upload.item, name: upload.name, pageCount: null, digest: { sha256: null, byteSize: upload.byteSize },
      durationSeconds: upload.durationSeconds, source: 'UPLOAD', reportId: null, uploadedBy: user.id });
-    const [row] = await updatedRows(em, `UPDATE claims SET version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`, [claimId]);
+    // The claim's version stays: a video finishing in the background never makes Edit details or another action on the page stale (as section 54's videos).
+    const [row] = await updatedRows(em, `UPDATE claims SET "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`, [claimId]);
     await claimEvent(em, user, claimId, 'VIDEO_ADDED', null, { item: upload.item });
     return { id: claimId, version: row.version as number, fileId: upload.fileId };
    });
   } catch (error) {
    if (error instanceof LimitReached) { await this.refuse(upload, key); throw new ConflictException({ message: tooMany, reason: 'VIDEO_LIMIT' }); }
+   // Another confirm of the same upload (a second tab, or a retry while the first was still saving) added it meanwhile.
+   if (error instanceof Ended) { const added = await this.addedAlready(claimId, uploadId, user.id); if (added) return added; throw ended(); }
    throw error;
   }
   this.kick();
@@ -111,15 +133,22 @@ export class ClaimVideoUploadsService implements OnApplicationBootstrap, BeforeA
  /** Videos added on the claim page and not removed; at start, uploads still waiting count too. Telegram videos never do. */
  private async added(q: Pick<EntityManager, 'query'>, claimId: string, withWaiting: boolean): Promise<number> {
   const [{ n }] = await q.query(`SELECT (SELECT count(*)::int FROM claim_files WHERE "claimId" = $1 AND source = 'UPLOAD' AND "contentType" LIKE 'video/%' AND "removedAt" IS NULL)
-   ${withWaiting ? `+ (SELECT count(*)::int FROM claim_video_uploads WHERE "claimId" = $1 AND status = 'WAITING' AND "expiresAt" > now())` : ''} AS n`, [claimId]);
+   ${withWaiting ? `+ (SELECT count(*)::int FROM claim_video_uploads WHERE "claimId" = $1 AND status = 'WAITING' AND "expiresAt" > now() AND ${ALIVE})` : ''} AS n`, [claimId]);
   return n;
  }
  private async waiting(user: User, claimId: string, uploadId: string): Promise<Upload> {
   const [upload]: Upload[] = await this.db.query(`SELECT id, "claimId", "fileId", "contentType", "byteSize"::float AS "byteSize", item, name, "durationSeconds" FROM claim_video_uploads
    WHERE id = $1 AND "claimId" = $2 AND "createdBy" = $3 AND status = 'WAITING' AND "expiresAt" > now()`, [uploadId, claimId, user.id]);
-  if (!upload) throw new ConflictException('This upload ended. Choose the video again.');
+  if (!upload) throw ended();
   return upload;
  }
+ /** An upload of theirs already on the claim: the same answer a first confirm gave (the claim's version as it is now). */
+ private async addedAlready(claimId: string, uploadId: string, userId: string) {
+  const [row]: { fileId: string; version: number }[] = await this.db.query(`SELECT u."fileId", c.version FROM claim_video_uploads u JOIN claims c ON c.id = u."claimId"
+   WHERE u.id = $1 AND u."claimId" = $2 AND u."createdBy" = $3 AND u.status = 'ADDED'`, [uploadId, claimId, userId]);
+  return row ? { id: claimId, version: row.version, fileId: row.fileId, already: true } : null;
+ }
+ private touch(id: string) { return this.db.query(`UPDATE claim_video_uploads SET "aliveAt" = now() WHERE id = $1`, [id]); }
  private async refuse(upload: Upload, key: string) {
   await this.end(upload.id, 'REFUSED');
   await this.storage.remove(key);
@@ -176,3 +205,5 @@ export class ClaimVideoUploadsService implements OnApplicationBootstrap, BeforeA
 }
 const tooMany = `This claim has ${MAX_UPLOADED_VIDEOS} videos added here. Remove one you don’t need to add another.`;
 class LimitReached extends Error {}
+class Ended extends Error {}
+const ended = () => new ConflictException({ message: 'This upload ended. Choose the video again.', reason: 'UPLOAD_ENDED' });

@@ -1,7 +1,8 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 // Section 72 (approved 2026-12-10): the claims roles add a video to a claim from a computer or phone. The browser sends it
 // straight to the private bucket through an upload the API opens; claim_video_uploads records each upload the API opened (never
-// its address), until it is added, cancelled, refused or runs out (24 hours). A video added this way is recorded before its
+// its address), until it is added, cancelled, refused or runs out (24 hours); "aliveAt" is when the page last said it is still
+// sending, so an upload a closed tab left behind stops counting toward the limits after a few minutes. A video added this way is recorded before its
 // fingerprint is worked out (a background job reads up to 250 MB once), so claim_files.sha256 may be empty, but only for such a
 // video. Additive: an older API never reads the table and writes every fingerprint. Its rollback refuses while any upload is
 // recorded or any fingerprint is still empty.
@@ -14,7 +15,7 @@ export class ClaimVideoUploads1793620000000 implements MigrationInterface {
    "byteSize" bigint NOT NULL CHECK ("byteSize" > 0 AND "byteSize" <= 262144000), item varchar(30) NULL, name varchar(160) NULL,
    "durationSeconds" integer NULL CHECK ("durationSeconds" BETWEEN 0 AND 86400), "createdBy" uuid NOT NULL REFERENCES users(id),
    status varchar(10) NOT NULL DEFAULT 'WAITING' CHECK (status IN ('WAITING','ADDED','CANCELLED','REFUSED')),
-   "createdAt" timestamptz NOT NULL DEFAULT now(), "expiresAt" timestamptz NOT NULL, "endedAt" timestamptz NULL)`);
+   "createdAt" timestamptz NOT NULL DEFAULT now(), "aliveAt" timestamptz NOT NULL DEFAULT now(), "expiresAt" timestamptz NOT NULL, "endedAt" timestamptz NULL)`);
   // The counts at start (per claim, per person) read only uploads still waiting.
   await q.query(`CREATE INDEX "IDX_claim_video_uploads_waiting" ON claim_video_uploads ("claimId", "createdBy") WHERE status = 'WAITING'`);
   await q.query(`ALTER TABLE claim_files ALTER COLUMN sha256 DROP NOT NULL`);

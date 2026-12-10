@@ -7,7 +7,9 @@ describe('Add video (section 72)', () => {
     assert.equal(videoType({ name: 'IMG_5210.MOV', type: 'video/quicktime' }), 'video/quicktime');
     assert.equal(videoType({ name: 'clip.mp4', type: 'video/mp4' }), 'video/mp4');
     assert.equal(videoType({ name: 'IMG_5210.MOV', type: '' }), 'video/quicktime');
-    assert.equal(videoType({ name: 'dash.m4v', type: 'application/octet-stream' }), 'video/mp4');
+    assert.equal(videoType({ name: 'clip.mp4', type: 'application/octet-stream' }), 'video/mp4');
+    // .m4v isn't offered by the picker, and isn't taken by name either.
+    assert.equal(videoType({ name: 'dash.m4v', type: '' }), null);
     assert.equal(videoType({ name: 'dashcam_0412.avi', type: 'video/x-msvideo' }), null);
     assert.equal(videoType({ name: 'clip.webm', type: '' }), null);
     // A wrong name never overrides a type the browser knows.

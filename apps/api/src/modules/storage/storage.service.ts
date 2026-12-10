@@ -135,6 +135,7 @@ export class StorageService {
   writePiece(key: string, offset: number, body: Buffer): Promise<number | null> {
     if (!this.directory) throw new Error('Pieces go to local storage only');
     return this.run('upload', async () => {
+      if (!KEY.test(key)) throw new Error('Invalid storage key');
       const path = this.path(key);
       await mkdir(dirname(path), { recursive: true });
       // Opened for writing in place; created (empty) only when nothing is there yet.
@@ -151,6 +152,7 @@ export class StorageService {
   /** How many bytes are stored at a key (0 when nothing is): local storage only, for a development upload to go on. */
   storedBytes(key: string): Promise<number> {
     if (!this.directory) throw new Error('Local storage only');
+    if (!KEY.test(key)) return Promise.reject(new Error('Invalid storage key'));
     return stat(this.path(key)).then(found => found.size, () => 0);
   }
   /** The file's SHA-256 (hex), read once as a stream so a large video is never held in memory. */
