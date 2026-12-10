@@ -10,7 +10,7 @@ Drawn Dec 10, 2026 after the user asked for the claims roles to add a video to a
 
 **1b. Rate confirmation in What it shows** (ClaimFileRateConScreen)
 1. What it shows offers Rate confirmation, after the items the claim's kind needs, for every kind of claim, in Add (photos and PDFs) and Add video. The added file's row and its timeline entry say Rate confirmation.
-2. It is an option, not one of the things a claim needs before filing, so What it needs doesn't list it (a decision for the user: say if a cargo claim should need one).
+2. It is an option, not one of the things a claim needs before filing, so What it needs doesn't list it (the user decided Dec 10: optional, never required).
 3. Built as a new item RATE_CONFIRMATION in EVIDENCE_ITEMS (insurance.dto.ts), its words in evidenceNames and EVIDENCE_WORDS, and the Add dialog offering it beside the kind's items. No migration: claim_files.item is text checked by the DTO.
 
 **2. Uploading** (ClaimVideoUploadingScreen, ClaimVideoInCardScreen)

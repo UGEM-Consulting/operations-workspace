@@ -192,7 +192,7 @@ const RULES = `h('div', { className: 'stack', style: { padding: 24 } },
     h('li', null, h('b', null, 'Count: 10 added here per claim. '), 'Telegram videos don’t count (they have their own 5 per report).'),
     h('li', null, h('b', null, 'Rate: 20 videos started per person per hour, 3 uploading at once. '), 'Opening and downloading keep section 54’s limits.'),
     h('li', null, h('b', null, 'One video at a time. '), 'Add takes up to 10 photos or PDFs together; videos are large, so one each, with its own progress.'),
-    h('li', null, h('b', null, 'Rate confirmation: an option, not required. '), 'Offered in What it shows for every kind of claim, for files and videos. Say if a cargo claim should need one before filing.'),
+    h('li', null, h('b', null, 'Rate confirmation: an option, not required. '), 'Offered in What it shows for every kind of claim, for files and videos. You decided Dec 10: optional for every kind, never required.'),
     h('li', null, h('b', null, 'Who: the claims manager, the GM and administrators, '), 'as for the claim’s other files. Removing an added video works as for photos: it comes off the claim and the file is kept.'))))
   , h(U.Alert, { tone: 'neutral', title: 'Not part of this' }, h('ul', { className: 'bullets' }, h('li', null, 'Making videos smaller or converting other formats (AVI, MKV, WebM).'), h('li', null, 'Videos on From Telegram’s reports or anywhere else in the workspace.'), h('li', null, 'Uploads that go on after the page is closed.'))))`;
 
