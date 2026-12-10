@@ -51,11 +51,11 @@ export function TelegramAlerts({ initial, role }: { initial: StaffTelegram; role
   // a Safety Manager about their own drivers. Only Safety staff may get reminders by email: a GM gets them by Telegram only.
   const leader = data.alerts.includes('SAFETY_WEEKLY'), byEmail = role !== 'GENERAL_MANAGER';
   const text = (alert: StaffAlert) => alert === 'SAFETY_REMINDER' && leader ? 'documents or yearly reviews come due for drivers and units with no Safety Manager' : alertText[alert];
-  // An administrator gets IT's alerts while the workspace has no IT specialist (2026-12-09), so they're told why.
+  // An administrator gets IT's alerts while no IT specialist is on Telegram (2026-12-09, 2026-12-10), so they're told why.
   const itCover = role === 'SYSTEM_ADMIN' && data.alerts.includes('IT_SETUP_WAITING');
   const what = data.alerts.length ? `when ${data.alerts.map(text).join(', or when ')}` : 'about work waiting for you';
   return <Card>
-    <CardHeader title="Telegram alerts" description={`A Telegram message ${what}. Alerts link to the workspace and never include personal details${safety ? '; Safety reminders name drivers by first name and last initial only' : ''}.${safety && !data.connected ? (byEmail ? ' Until you connect, Safety reminders come by email.' : ' Safety reminders come only by Telegram, so connect to get them.') : ''}${itCover ? ' IT’s alerts come to you while the workspace has no IT specialist.' : ''}`}
+    <CardHeader title="Telegram alerts" description={`A Telegram message ${what}. Alerts link to the workspace and never include personal details${safety ? '; Safety reminders name drivers by first name and last initial only' : ''}.${safety && !data.connected ? (byEmail ? ' Until you connect, Safety reminders come by email.' : ' Safety reminders come only by Telegram, so connect to get them.') : ''}${itCover ? ' IT’s alerts come to you while no IT specialist is on Telegram.' : ''}`}
       actions={<Badge label={data.connected ? 'Connected' : 'Off'} tone={data.connected ? 'success' : 'neutral'} />} />
     <CardBody className="space-y-4">
       {!data.available ? <p className="text-sm text-muted-foreground">Telegram alerts are not switched on for this workspace yet.</p>

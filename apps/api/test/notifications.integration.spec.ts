@@ -128,7 +128,7 @@ integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
     await expect(health.retry({ id: users.manager.id }, { outbox: 'STAFF', id: failed.id })).rejects.toThrow('can’t be tried again');
   });
 
-  it('sends IT’s alerts to the administrator while there is no IT specialist, and stops once there is one', async () => {
+  it('sends IT’s alerts to the administrator while no IT specialist is on Telegram, and stops once one is', async () => {
     // The user's decision 2026-12-09: one person is IT and the only administrator.
     const admin = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Admin', email: 'notify.admin@example.test', role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
     await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", "linkedAt") VALUES ($1, '906', now())`, [admin.id]);
@@ -141,11 +141,16 @@ integration('New-hire and staff notifications (disposable PostgreSQL)', () => {
 
 http://localhost:3000/it/tasks/${request.id}` }]);
     expect((await deliveries()).filter((row: { kind: string }) => row.kind === 'IT_SETUP_WAITING')).toEqual([{ kind: 'IT_SETUP_WAITING', recipientId: admin.id, applicationId: null, channel: 'TELEGRAM', status: 'SENT', failureCode: null }]);
-    // Checked again when sent: with an IT specialist back, an alert still waiting for the administrator is skipped.
+    // The user's decision 2026-12-10: an IT specialist who isn't on Telegram can't be reached, so the administrator still gets them.
     await db.query(`UPDATE users SET status = 'ACTIVE' WHERE id = $1`, [users.it.id]);
-    messages.length = 0;
-    await db.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "createdAt") VALUES ('IT_SETUP_WAITING', $1, $2, 'TELEGRAM', 'PENDING', now() - interval '1 hour')`, [admin.id, request.id]);
-    app.get((await import('../src/modules/updates/notifications.service')).NotificationsService).sweep(); await settle();
+    const sweep = async () => { app.get((await import('../src/modules/updates/notifications.service')).NotificationsService).sweep(); await settle(); };
+    const waiting = () => db.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "createdAt") VALUES ('IT_SETUP_WAITING', $1, $2, 'TELEGRAM', 'PENDING', now() - interval '1 hour')`, [admin.id, request.id]);
+    messages.length = 0; await waiting(); await sweep();
+    expect(messages).toEqual([{ chat_id: '906', text: expect.stringContaining('A new IT setup checklist is waiting') }]);
+    // Checked again when sent: once an IT specialist connects Telegram, an alert still waiting for the administrator is skipped.
+    await db.query('DELETE FROM notification_deliveries');
+    await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", "linkedAt") VALUES ($1, '907', now())`, [users.it.id]);
+    messages.length = 0; await waiting(); await sweep();
     expect(messages).toHaveLength(0);
     expect(await db.query(`SELECT status, "failureCode" FROM notification_deliveries WHERE "createdAt" < now() - interval '30 minutes'`)).toEqual([{ status: 'SKIPPED', failureCode: 'NOT_RECIPIENT' }]);
   });
