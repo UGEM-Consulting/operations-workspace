@@ -117,7 +117,8 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
       person('g8', 'taylor.google@example.test', { suspended: true }), person('g9', 'former.google@example.test'));
     group.add('sam.google@example.test').add('printer.google@example.test');
   }, 60000);
-  afterAll(async () => { await close?.(); await db?.destroy(); await new Promise(done => server?.close(done)); });
+  // Its fictional staff are turned off afterwards, so another test file never counts them (an extra IT specialist gets IT's alerts).
+  afterAll(async () => { await db?.query(`UPDATE users SET status = 'INACTIVE' WHERE email LIKE '%.google@example.test' OR email LIKE 'google.%@example.test'`).catch(() => undefined); await close?.(); await db?.destroy(); await new Promise(done => server?.close(done)); });
 
   it('keeps the settings to administrators and records who changed them', async () => {
     await expect(checks.settings(itUser)).rejects.toThrow('Not Found');
