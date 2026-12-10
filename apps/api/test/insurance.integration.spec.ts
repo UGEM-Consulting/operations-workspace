@@ -229,6 +229,10 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     // It plays through the API's own route (local storage), and the fingerprint job fills in its SHA-256.
     const link = (await agents.manager.post(`/api/claims/${claim.id}/files/${added.fileId}/link`).set(headers).send({}).expect(200)).body;
     expect(link.url).toBe(`/api/backend/claims/${claim.id}/files/${added.fileId}`);
+    // One another instance is reading (its lease) isn't read again; once the lease runs out it is.
+    await db.query(`UPDATE claim_files SET "fingerprintAt" = now() WHERE id = $1`, [added.fileId]);
+    expect(await app.get(ClaimVideoUploadsService).fingerprints()).toBe(0);
+    await db.query(`UPDATE claim_files SET "fingerprintAt" = now() - interval '31 minutes' WHERE id = $1`, [added.fileId]);
     expect(await app.get(ClaimVideoUploadsService).fingerprints()).toBe(1);
     expect((await db.query(`SELECT sha256 FROM claim_files WHERE id = $1`, [added.fileId]))[0].sha256).toBe(createHash('sha256').update(video).digest('hex'));
     // Only a video added on the page may wait for its fingerprint.

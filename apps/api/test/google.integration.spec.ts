@@ -370,6 +370,7 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
   });
 
   it('refuses to roll back once the checks were set up, and drops everything when nothing was', async () => {
+    await db.undoLastMigration(); // ClaimVideoUploads, with nothing uploaded here
     await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
     await db.query(`TRUNCATE google_known`);
     await db.query(`UPDATE google_settings SET "checksOn" = false, version = 1 WHERE id = 1`);

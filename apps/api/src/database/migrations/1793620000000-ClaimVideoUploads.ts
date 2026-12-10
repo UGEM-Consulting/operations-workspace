@@ -16,9 +16,12 @@ export class ClaimVideoUploads1793620000000 implements MigrationInterface {
    "durationSeconds" integer NULL CHECK ("durationSeconds" BETWEEN 0 AND 86400), "createdBy" uuid NOT NULL REFERENCES users(id),
    status varchar(10) NOT NULL DEFAULT 'WAITING' CHECK (status IN ('WAITING','ADDED','CANCELLED','REFUSED')),
    "createdAt" timestamptz NOT NULL DEFAULT now(), "aliveAt" timestamptz NOT NULL DEFAULT now(), "expiresAt" timestamptz NOT NULL, "endedAt" timestamptz NULL)`);
-  // The counts at start (per claim, per person) read only uploads still waiting.
+  // The counts at start read only uploads still waiting: per claim, and per person (at most 3 at once).
   await q.query(`CREATE INDEX "IDX_claim_video_uploads_waiting" ON claim_video_uploads ("claimId", "createdBy") WHERE status = 'WAITING'`);
+  await q.query(`CREATE INDEX "IDX_claim_video_uploads_mine" ON claim_video_uploads ("createdBy") WHERE status = 'WAITING'`);
   await q.query(`ALTER TABLE claim_files ALTER COLUMN sha256 DROP NOT NULL`);
+  // The fingerprint job's lease: one instance reads each file, and a failed one waits for the lease to run out.
+  await q.query(`ALTER TABLE claim_files ADD COLUMN "fingerprintAt" timestamptz NULL`);
   await q.query(`ALTER TABLE claim_files ADD CONSTRAINT "CHK_claim_files_sha256" CHECK (sha256 IS NOT NULL OR (source = 'UPLOAD' AND "contentType" IN ('video/mp4','video/quicktime')))`);
   // The fingerprint job reads only these (a handful at a time).
   await q.query(`CREATE INDEX "IDX_claim_files_no_fingerprint" ON claim_files ("createdAt") WHERE sha256 IS NULL`);
@@ -30,6 +33,7 @@ export class ClaimVideoUploads1793620000000 implements MigrationInterface {
   await q.query(`DROP INDEX "IDX_claim_files_no_fingerprint"`);
   await q.query(`ALTER TABLE claim_files DROP CONSTRAINT "CHK_claim_files_sha256"`);
   await q.query(`ALTER TABLE claim_files ALTER COLUMN sha256 SET NOT NULL`);
+  await q.query(`ALTER TABLE claim_files DROP COLUMN "fingerprintAt"`);
   await q.query(`DROP TABLE claim_video_uploads`);
  }
 }

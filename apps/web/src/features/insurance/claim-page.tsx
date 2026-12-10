@@ -28,6 +28,8 @@ import { UploadingRow, useVideoUpload, VideoDialog } from './claim-video';
 import { sizeLabel } from './video-files';
 import { chargeDecisions, claimKinds, claimStatuses, dollars, evidenceNames, payers, policyName, readable, readAmount, withFallback, type ChargeDecision, type ClaimDetail, type ClaimStatus } from './types';
 
+/** A file's day as text for the viewer's line (US Eastern, the same on the server and in the browser). */
+const fileDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' });
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 const STATE_WORDS: Record<string, [string, 'success' | 'info' | 'neutral' | 'warning']> = withFallback({ HAVE: ['On file', 'success'], TELEGRAM: ['From Telegram', 'info'], NOT_NEEDED: ['Not needed', 'neutral'], NEEDED: ['Still needed', 'warning'] }, key => [readable(key), 'neutral']);
 const EVENT_WORDS: Record<string, string> = { CREATED: 'Claim started', UPDATED: 'Details changed', STATUS: 'Status changed', NOTE: 'Note', PAYMENT_ADDED: 'Payment recorded',
@@ -71,6 +73,13 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
   const options = { mcs: data.mcs, policies: data.policies };
   const paid = (payer: string) => data.payments.filter(payment => payment.payer === payer).reduce((sum, payment) => sum + payment.amount, 0);
   const needed = data.evidence.filter(item => item.state === 'NEEDED');
+  // Play opens the viewer on that video with arrows between all the claim's videos, each saying who added it (ClaimVideoAddedViewerScreen).
+  const claimVideos = data.files.filter(file => file.contentType.startsWith('video/')).map(file => {
+    const url = `/api/backend/claims/${claim.id}/files/${file.id}`;
+    const meta = [file.source === 'TELEGRAM' ? 'From Telegram' : `Added by ${file.by ?? 'someone'}`, fileDay(file.createdAt), file.durationSeconds != null ? videoLength(file.durationSeconds) : '',
+      file.source === 'UPLOAD' && file.byteSize ? sizeLabel(file.byteSize) : '', file.item ? evidenceNames[file.item] : ''].filter(Boolean).join(' · ');
+    return { src: `${url}/link`, title: file.name ?? 'Video', meta, alt: file.name ?? 'Claim video', video: { download: `${url}/download-link`, name: file.contentType === 'video/quicktime' ? 'video.mov' : 'video.mp4' } };
+  });
   return <div className="space-y-6">
     <PageCrumb label={claim.numberLabel} />
     <PageHeader title={`${claim.numberLabel} · ${claimKinds[claim.kind]}`} badge={<StatusChip claim={claim} />}
@@ -119,8 +128,7 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
               <span className="flex min-w-0 items-center gap-2">{photo ? <ImageIcon aria-hidden="true" className="size-4 shrink-0" /> : video ? <Film aria-hidden="true" className="size-4 shrink-0" /> : <FileText aria-hidden="true" className="size-4 shrink-0" />}
                 <span className="min-w-0">{fileName}<span className="block text-[13px] text-muted-foreground">
                   {file.name && file.item ? `${evidenceNames[file.item]} · ` : ''}{file.source === 'TELEGRAM' ? 'From Telegram' : `Added by ${file.by ?? 'someone'}`} · <LocalTime iso={file.createdAt} format="date" />{video && file.durationSeconds != null ? ` · ${videoLength(file.durationSeconds)}` : ''}{video && file.source === 'UPLOAD' && file.byteSize ? ` · ${sizeLabel(file.byteSize)}` : ''}</span></span></span>
-              <span className="flex gap-1">{video ? <PhotoButton photos={[{ src: `${url}/link`, title: file.name ?? 'Video', meta: file.durationSeconds != null ? videoLength(file.durationSeconds) : undefined, alt: file.name ?? 'Claim video',
-                video: { download: `${url}/download-link`, name: file.contentType === 'video/quicktime' ? 'video.mov' : 'video.mp4' } }]} src={`${url}/link`} label={`Play ${file.name ?? 'video'}`} className="inline-flex h-8 items-center rounded-sm px-2 text-sm font-medium hover:bg-accent">Play</PhotoButton>
+              <span className="flex gap-1">{video ? <PhotoButton photos={claimVideos} src={`${url}/link`} label={`Play ${file.name ?? 'video'}`} className="inline-flex h-8 items-center rounded-sm px-2 text-sm font-medium hover:bg-accent">Play</PhotoButton>
                 : photo ? <PhotoButton photos={[{ src: url, title: file.name ?? 'Photo', alt: file.name ?? 'Claim photo' }]} src={url} label={`View ${file.name ?? 'photo'}`} className="inline-flex h-8 items-center rounded-sm px-2 text-sm font-medium hover:bg-accent">View</PhotoButton> : <ViewDocumentButton documents={[{ url, title: file.name ?? 'Claim file' }]}>View</ViewDocumentButton>}
                 <Button size="sm" variant="ghost" aria-label={`Remove ${fileName}`} disabled={busy} onClick={() => setRemoving({ path: `files/${file.id}/remove`, what: fileName, file: true })}><Trash2 aria-hidden="true" className="size-4" /></Button></span>
             </li>; })}</ul> : <p className="text-sm text-muted-foreground">No photos or files yet.</p>}</CardBody>

@@ -139,8 +139,9 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && (path === 'insurance/policies' || match(`insurance/policies/${ID}/(archive|restore|file)`, path))) || (method === 'PATCH' && match(`insurance/policies/${ID}`, path)) ||
     (method === 'POST' && (path === 'claims' || path === 'claims/import/check' || path === 'claims/import/add' || path === 'claims/import/charges/check' || path === 'claims/import/charges/add' ||
       match(`claims/${ID}/(status|notes|payments|payments/${ID}/remove|charge|evidence|link|files|files/${ID}/remove)`, path) ||
-      // Section 72: open, confirm and cancel a video upload (the video itself goes straight to storage), and, in development only (the API refuses it otherwise), its pieces.
-      match(`claims/${ID}/videos/uploads(/${ID}/(piece|alive|done|cancel))?`, path))) || (method === 'PATCH' && match(`claims/${ID}`, path)) ||
+      // Section 72: open, confirm, keep alive and cancel a video upload (the video itself goes straight to storage), and its pieces only on a
+      // development server (local storage); a hosted build never passes them, and the API refuses them wherever a bucket takes the pieces.
+      match(`claims/${ID}/videos/uploads(/${ID}/(alive|done|cancel))?`, path) || (process.env.NODE_ENV !== 'production' && match(`claims/${ID}/videos/uploads/${ID}/piece`, path)))) || (method === 'PATCH' && match(`claims/${ID}`, path)) ||
     // Section 57: Safety's drivers for a driver's group (names, statuses and trucks only).
     (method === 'GET' && path === 'claim-reports/drivers') ||
     // Sections 60 and 61: Try a message (nothing kept), and an administrator's Claude settings.

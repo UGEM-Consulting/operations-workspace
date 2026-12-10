@@ -316,6 +316,13 @@ describe('videos in claims through the BFF (section 54)', () => {
   it('opens, confirms and cancels a video upload, and takes a development piece up to 4.4 MB (section 72)', () => {
     assert.equal(allowedEndpoint('POST', `claims/${ID}/videos/uploads`), true);
     for (const step of ['piece', 'alive', 'done', 'cancel']) assert.equal(allowedEndpoint('POST', `claims/${ID}/videos/uploads/${ID}/${step}`), true);
+    // A hosted (production) build never passes development pieces; the rest are the same.
+    const was = process.env.NODE_ENV;
+    try {
+      (process.env as Record<string, string>).NODE_ENV = 'production';
+      assert.equal(allowedEndpoint('POST', `claims/${ID}/videos/uploads/${ID}/piece`), false);
+      assert.equal(allowedEndpoint('POST', `claims/${ID}/videos/uploads/${ID}/done`), true);
+    } finally { if (was === undefined) delete (process.env as Record<string, string | undefined>).NODE_ENV; else (process.env as Record<string, string>).NODE_ENV = was; }
     assert.equal(allowedEndpoint('GET', `claims/${ID}/videos/uploads`), false);
     assert.equal(allowedEndpoint('POST', `claims/${ID}/videos/uploads/${ID}/other`), false);
     assert.equal(bodyLimit(`claims/${ID}/videos/uploads/${ID}/piece`), 4_400_000);

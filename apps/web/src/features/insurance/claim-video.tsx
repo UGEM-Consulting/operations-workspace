@@ -26,11 +26,19 @@ type Phase = 'uploading' | 'checking' | 'stopped' | 'refused';
 interface Active {
   file: File; label: string; duration: number | null; uploadId: string; url: string | null; pieceBytes: number;
   sent: number; phase: Phase; message: string; speed: number;
+  /** Storage has the whole file; Try again only asks the API to add it (confirming again is safe). */
+  uploaded: boolean;
+  /** Stops in a row at the same point: after 3, the message says it may be the storage rule, not the connection. */
+  stuck: number;
 }
 type Started = { uploadId: string; url: string | null; pieceBytes: number; local: boolean };
 /** Storage answered without saying how much it has (its CORS rule doesn't let the page read Range): going on would send the first piece forever. */
 class NoProgress extends Error {}
+/** Storage refused the upload itself (it ended, the file is already there, or the address isn't valid): trying again can't help. */
+class StorageRefused extends Error {}
 const NO_PROGRESS = 'Storage didn’t say how much of the video arrived, so the upload can’t go on. Ask an administrator to check the storage bucket’s CORS rule: it must let this page read the Range header.';
+const STORAGE_REFUSED = 'Storage refused this upload: it ended, or the file is already there. Choose the video again to start a new one.';
+const STUCK = ' If this keeps happening on a good connection, an administrator should check the storage bucket’s CORS rule (PUT and DELETE from this site).';
 
 /** The video's length, read by the browser from the file's own metadata (display only); null when it can't say within 5 seconds. */
 function readDuration(file: File): Promise<number | null> {
@@ -45,7 +53,10 @@ function readDuration(file: File): Promise<number | null> {
   });
 }
 
-/** One PUT to the upload's address: 308 with how much storage has, or 200/201 once it has the whole file. */
+/**
+ * One PUT to the upload's address: 308 with how much storage has, or 200/201 once it has the whole file. A 4xx other than a
+ * timeout or rate limit is storage refusing the upload (StorageRefused); anything else may pass.
+ */
 function put(url: string, headers: Record<string, string>, body: Blob | null, onProgress: (loaded: number) => void, signal: AbortSignal): Promise<{ done: boolean; received: number }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -55,7 +66,8 @@ function put(url: string, headers: Record<string, string>, body: Blob | null, on
     xhr.onload = () => {
       if (xhr.status === 200 || xhr.status === 201) resolve({ done: true, received: Infinity });
       else if (xhr.status === 308) resolve({ done: false, received: receivedFrom(xhr.getResponseHeader('Range')) });
-      else reject(new Error(`storage ${xhr.status}`));
+      else if (xhr.status >= 400 && xhr.status < 500 && xhr.status !== 408 && xhr.status !== 429) reject(new StorageRefused());
+      else reject(new Error('storage'));
     };
     xhr.onerror = () => reject(new Error('network'));
     xhr.onabort = () => reject(new DOMException('Stopped', 'AbortError'));
@@ -63,17 +75,42 @@ function put(url: string, headers: Record<string, string>, body: Blob | null, on
     xhr.send(body);
   });
 }
+/** Refusals that are final: a file that isn't a video or the right size (400), a full claim, an upload that ended. Anything else may pass. */
+const finalRefusal = (failure: unknown) => failure instanceof ApiError && (failure.status === 400 || (failure.kind === 'conflict' && ['VIDEO_LIMIT', 'UPLOAD_ENDED'].includes(failure.reason?.code ?? '')));
 
 /** onAdded runs once a video is on the claim (the page closes its dialog then). */
 export function useVideoUpload(data: ClaimDetail, onAdded?: () => void) {
   const router = useRouter(), toast = useToast(), claimId = data.claim.id;
   const [active, setActive] = useState<Active | null>(null);
-  const abort = useRef<AbortController | null>(null), current = useRef<Active | null>(null), added = useRef(onAdded);
+  const abort = useRef<AbortController | null>(null), current = useRef<Active | null>(null), added = useRef(onAdded), mounted = useRef(true);
   useEffect(() => { added.current = onAdded; }, [onAdded]);
   const update = useCallback((change: Partial<Active>) => setActive(previous => { const next = previous ? { ...previous, ...change } : previous; current.current = next; return next; }), []);
 
+  /** Asks the API to check the stored file and add it. Safe to repeat: an upload already added answers as before. */
+  const confirm = useCallback(async (upload: Active) => {
+    update({ phase: 'checking', sent: upload.file.size, uploaded: true, message: '' });
+    try {
+      await mutate(`claims/${claimId}/videos/uploads/${upload.uploadId}/done`, 'POST');
+      current.current = null;
+      // Left the claim while it was being checked: it was added all the same; nothing more to show here.
+      if (!mounted.current) return;
+      setActive(null); added.current?.();
+      toast({ title: 'Video added', description: [upload.label, upload.duration !== null ? videoLength(upload.duration) : ''].filter(Boolean).join(' · ') });
+      router.refresh();
+    } catch (failure) {
+      if (!mounted.current) return;
+      // The API's reason codes decide, never its words. Not all there yet: Try again asks storage and goes on. Refused: removed, choose
+      // it again. Anything else (a passing database error, a rate limit, the connection, a session that ended): the video is stored and
+      // Try again only asks to add it.
+      if (failure instanceof ApiError && failure.reason?.code === 'NOT_FINISHED') update({ phase: 'stopped', uploaded: false, message: failure.message });
+      else if (finalRefusal(failure)) update({ phase: 'refused', message: errorMessage(failure, 'This video wasn’t added. Choose it again.') });
+      else update({ phase: 'stopped', message: `The video is uploaded, but adding it didn’t go through (${errorMessage(failure, 'no answer')}). Try again adds it; nothing is sent again.` });
+    }
+  }, [claimId, router, toast, update]);
+
   /** Sends what storage doesn't have yet, then asks the API to check and add it. */
   const send = useCallback(async (upload: Active) => {
+    if (upload.uploaded) { await confirm(upload); return; }
     const controller = new AbortController(); abort.current = controller;
     const size = upload.file.size;
     let sent = upload.sent;
@@ -104,29 +141,25 @@ export function useVideoUpload(data: ClaimDetail, onAdded?: () => void) {
       }
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === 'AbortError') return;
-      update({ phase: 'stopped', sent, message: failure instanceof NoProgress ? NO_PROGRESS : `The upload stopped at ${sizeLabel(sent)}. The connection dropped or the screen locked. Try again goes on from where it stopped.` });
+      if (failure instanceof StorageRefused || finalRefusal(failure)) {
+        // Nothing more can go to this upload: end its record (what arrived is removed) and say why.
+        void mutate(`claims/${claimId}/videos/uploads/${upload.uploadId}/cancel`, 'POST').catch(() => undefined);
+        update({ phase: 'refused', sent, message: failure instanceof StorageRefused ? STORAGE_REFUSED : errorMessage(failure, STORAGE_REFUSED) });
+        return;
+      }
+      const stuck = sent === upload.sent ? upload.stuck + 1 : 1;
+      update({ phase: 'stopped', sent, stuck, message: failure instanceof NoProgress ? NO_PROGRESS
+        : `The upload stopped at ${sizeLabel(sent)}. The connection dropped or the screen locked. Try again goes on from where it stopped.${stuck >= 3 ? STUCK : ''}` });
       return;
     }
-    update({ phase: 'checking', sent: size });
-    try {
-      await mutate(`claims/${claimId}/videos/uploads/${upload.uploadId}/done`, 'POST');
-      setActive(null); current.current = null; added.current?.();
-      toast({ title: 'Video added', description: [upload.label, upload.duration !== null ? videoLength(upload.duration) : ''].filter(Boolean).join(' · ') });
-      router.refresh();
-    } catch (failure) {
-      // Not all there yet (storage still finishing): Try again asks storage and goes on. Anything else was refused and removed. The API's
-      // reason codes decide, never its words; confirming again is safe (an upload already added answers as before).
-      if (failure instanceof ApiError && failure.reason?.code === 'NOT_FINISHED') update({ phase: 'stopped', message: failure.message });
-      else if (failure instanceof ApiError && (failure.kind === 'network' || failure.kind === 'unavailable')) update({ phase: 'stopped', message: 'The video is uploaded, but adding it didn’t get an answer. Try again.' });
-      else update({ phase: 'refused', message: errorMessage(failure, 'This video wasn’t added. Choose it again.') });
-    }
-  }, [claimId, router, toast, update]);
+    await confirm({ ...upload, sent: size });
+  }, [claimId, confirm, update]);
 
   /** Opens the upload with the API, then starts sending. Returns a message when it couldn't start. */
   async function start(file: File, item: string | undefined, name: string | undefined, duration: number | null): Promise<string> {
     try {
       const started = await mutate<Started>(`claims/${claimId}/videos/uploads`, 'POST', { contentType: videoType(file), byteSize: file.size, ...(duration !== null ? { durationSeconds: duration } : {}), item, name });
-      const upload: Active = { file, label: name || file.name, duration, uploadId: started.uploadId, url: started.url, pieceBytes: started.pieceBytes, sent: 0, phase: 'uploading', message: '', speed: 0 };
+      const upload: Active = { file, label: name || file.name, duration, uploadId: started.uploadId, url: started.url, pieceBytes: started.pieceBytes, sent: 0, phase: 'uploading', message: '', speed: 0, uploaded: false, stuck: 0 };
       setActive(upload); current.current = upload;
       void send(upload);
       return '';
@@ -145,8 +178,9 @@ export function useVideoUpload(data: ClaimDetail, onAdded?: () => void) {
   }, [claimId]);
   const clear = () => { setActive(null); current.current = null; };
 
-  // Leaving the claim mid-upload asks first (the shell's links, Back and Forward, and closing the tab); going anyway stops it (ClaimVideoLeaveScreen).
-  const sending = !!active && active.phase !== 'refused';
+  // Leaving the claim mid-upload asks first (the shell's links, Back and Forward, and closing the tab); going anyway stops it
+  // (ClaimVideoLeaveScreen). While it's being checked nothing asks or stops: the video is stored and is being added.
+  const sending = !!active && (active.phase === 'uploading' || active.phase === 'stopped');
   useUnsavedChanges(sending, 'Stop uploading the video? If you leave this claim, the upload stops and nothing is added.');
   // Every minute the page says it's still sending, so an upload a closed tab left behind stops counting toward the limits (5 minutes).
   const uploadId = sending ? active.uploadId : null;
@@ -155,7 +189,10 @@ export function useVideoUpload(data: ClaimDetail, onAdded?: () => void) {
     const timer = setInterval(() => { void mutate(`claims/${claimId}/videos/uploads/${uploadId}/alive`, 'POST').catch(() => undefined); }, 60_000);
     return () => clearInterval(timer);
   }, [claimId, uploadId]);
-  useEffect(() => () => { if (current.current && current.current.phase !== 'refused') stop(); }, [stop]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; if (current.current && (current.current.phase === 'uploading' || current.current.phase === 'stopped')) stop(); };
+  }, [stop]);
   return { active, start, retry, stop, clear };
 }
 export type VideoUpload = ReturnType<typeof useVideoUpload>;
@@ -210,7 +247,7 @@ export function VideoDialog({ data, video, onClose }: { data: ClaimDetail; video
           <p>It’s {percent(active)}% uploaded ({progressLabel(active)}). If you stop, nothing is added and you would choose the video again.</p>
           <div className="mt-3 flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={() => setConfirmStop(false)}>Keep uploading</Button><Button type="button" variant="destructive" onClick={() => { setConfirmStop(false); video.stop(); onClose(); }}>Stop uploading</Button></div>
         </Alert>
-          : active.phase === 'stopped' ? <Alert tone="danger" title={`The upload stopped at ${sizeLabel(active.sent)}.`}><p>{active.message}</p></Alert>
+          : active.phase === 'stopped' ? <Alert tone="danger" title={active.uploaded ? 'The video is uploaded but not added yet.' : `The upload stopped at ${sizeLabel(active.sent)}.`}><p>{active.message}</p></Alert>
           : active.phase === 'refused' ? <Alert tone="danger" title="This video wasn’t added."><p>{active.message}</p></Alert>
           : <p role="status" className="text-[13px] text-muted-foreground">{active.phase === 'checking' ? 'Checking the video and adding it to the claim. This takes a few seconds.'
             : `${left ? `${left[0].toUpperCase()}${left.slice(1)}. ` : ''}You can close this window: the upload goes on in the card while you stay on this claim. On a phone, keep the screen on.`}</p>}
@@ -241,7 +278,7 @@ export function VideoDialog({ data, video, onClose }: { data: ClaimDetail; video
 export function UploadingRow({ video, onOpen }: { video: VideoUpload; onOpen: () => void }) {
   const { active } = video;
   if (!active) return null;
-  const title = active.phase === 'stopped' ? `Stopped at ${sizeLabel(active.sent)}` : active.phase === 'checking' ? 'Checking the video' : active.phase === 'refused' ? 'Not added' : `Uploading · ${progressLabel(active)}`;
+  const title = active.phase === 'stopped' ? (active.uploaded ? 'Uploaded, not added yet' : `Stopped at ${sizeLabel(active.sent)}`) : active.phase === 'checking' ? 'Checking the video' : active.phase === 'refused' ? 'Not added' : `Uploading · ${progressLabel(active)}`;
   return <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2.5 text-sm">
     <span className="flex min-w-0 items-center gap-2"><Upload aria-hidden="true" className="size-4 shrink-0" /><span className="min-w-0">{active.label}
       <span className="block text-[13px] text-muted-foreground">{title}{active.phase === 'uploading' && timeLeft(active.file.size - active.sent, active.speed) ? ` · ${timeLeft(active.file.size - active.sent, active.speed)}` : ''}</span></span></span>

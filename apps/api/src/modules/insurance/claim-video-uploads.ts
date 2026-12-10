@@ -19,7 +19,7 @@ export const ALIVE_MINUTES = 5;
 const ALIVE = `"aliveAt" > now() - interval '${ALIVE_MINUTES} minutes'`;
 /** Pieces the browser sends straight to storage (a multiple of 256 KiB, as resumable uploads need), and through the BFF in development. */
 export const STORAGE_PIECE_BYTES = 8 * 1024 * 1024, LOCAL_PIECE_BYTES = 3 * 1024 * 1024;
-const FINGERPRINT_MS = 5 * 60_000, RETRY_FIRST_MS = 10 * 60_000, RETRY_MAX_MS = 6 * 3600_000;
+const FINGERPRINT_MS = 5 * 60_000, FINGERPRINT_LEASE_MINUTES = 30;
 type Upload = { id: string; claimId: string; fileId: string; contentType: 'video/mp4' | 'video/quicktime'; byteSize: number; item: string | null; name: string | null; durationSeconds: number | null };
 
 /** An MP4 or MOV file is a list of boxes; the first one's type is four printable letters (ftyp, moov, wide, free...), as section 54 checks. */
@@ -77,6 +77,7 @@ export class ClaimVideoUploadsService implements OnApplicationBootstrap, BeforeA
  /** The page is still sending (every minute while an upload is open in it), so the upload keeps counting toward the limits. */
  async alive(user: User, claimId: string, uploadId: string) {
   requireClaims(user);
+  await onboardingLimit(this.db, `claim-video-alive:${user.id}`, 120, 900);
   const rows = await updatedRows(this.db, `UPDATE claim_video_uploads SET "aliveAt" = now() WHERE id = $1 AND "claimId" = $2 AND "createdBy" = $3 AND status = 'WAITING' AND "expiresAt" > now() RETURNING id`, [uploadId, claimId, user.id]);
   return { alive: rows.length > 0 };
  }
@@ -87,6 +88,7 @@ export class ClaimVideoUploadsService implements OnApplicationBootstrap, BeforeA
  */
  async done(user: User, claimId: string, uploadId: string) {
   requireClaims(user);
+  await onboardingLimit(this.db, `claim-video-done:${user.id}`, 60, 900);
   const before = await this.addedAlready(claimId, uploadId, user.id);
   if (before) return before;
   const upload = await this.waiting(user, claimId, uploadId);
@@ -161,8 +163,10 @@ export class ClaimVideoUploadsService implements OnApplicationBootstrap, BeforeA
  // The fingerprint job ------------------------------------------------------------------------------------------------------
  /**
   * Works out the SHA-256 of each uploaded video recorded without one, reading the stored file once as a stream: after each
-  * confirm, every 5 minutes and a minute after startup (never in tests, which call it). One run at a time per instance; a file that
-  * fails waits before its next try (10 minutes, doubling to 6 hours, in memory) and the log gets a count only.
+  * confirm, every 5 minutes and a minute after startup (never in tests, which call it). One run at a time per instance, and each
+  * file is claimed first (claim_files."fingerprintAt", a lease of FINGERPRINT_LEASE_MINUTES, FOR UPDATE SKIP LOCKED), so several
+  * instances during a deploy never read the same video twice; a file that failed is tried again once its lease runs out. Stops at
+  * shutdown before it could start again. The log gets a count only.
   */
  fingerprints(): Promise<number> {
   this.run ??= this.fingerprintBatch().finally(() => { this.run = null; });
@@ -170,36 +174,36 @@ export class ClaimVideoUploadsService implements OnApplicationBootstrap, BeforeA
  }
  private run: Promise<number> | null = null;
  private timer: NodeJS.Timeout | null = null;
- private readonly waitUntil = new Map<string, { at: number; wait: number }>();
- private kick() { if (process.env.NODE_ENV !== 'test') void this.fingerprints().catch(() => undefined); }
+ private first: NodeJS.Timeout | null = null;
+ private stopping = false;
+ private kick() { if (process.env.NODE_ENV !== 'test' && !this.stopping) void this.fingerprints().catch(() => undefined); }
  private async fingerprintBatch(): Promise<number> {
-  if (!this.storage.enabled) return 0;
-  const now = Date.now();
-  const skip = [...this.waitUntil].filter(([, retry]) => retry.at > now).map(([id]) => id);
-  const rows: { id: string; claimId: string; contentType: string }[] = await this.db.query(`SELECT id, "claimId", "contentType" FROM claim_files
-   WHERE sha256 IS NULL AND NOT (id = ANY($1::uuid[])) ORDER BY "createdAt" LIMIT 5`, [skip]);
+  if (!this.storage.enabled || this.stopping) return 0;
+  const rows: { id: string; claimId: string; contentType: string }[] = await this.db.query(`UPDATE claim_files SET "fingerprintAt" = now()
+   WHERE id IN (SELECT id FROM claim_files WHERE sha256 IS NULL AND ("fingerprintAt" IS NULL OR "fingerprintAt" < now() - interval '${FINGERPRINT_LEASE_MINUTES} minutes')
+    ORDER BY "createdAt" LIMIT 5 FOR UPDATE SKIP LOCKED) RETURNING id, "claimId", "contentType"`);
   let done = 0, failed = 0;
   for (const row of rows) {
+   if (this.stopping) break;
    try {
     const digest = await this.storage.fingerprint(claimFileKey(row));
     await this.db.query(`UPDATE claim_files SET sha256 = $2 WHERE id = $1 AND sha256 IS NULL`, [row.id, digest]);
-    this.waitUntil.delete(row.id); done++;
-   } catch {
-    const wait = Math.min((this.waitUntil.get(row.id)?.wait ?? RETRY_FIRST_MS / 2) * 2, RETRY_MAX_MS);
-    this.waitUntil.set(row.id, { at: Date.now() + wait, wait }); failed++;
-   }
+    done++;
+   } catch { failed++; }
   }
   if (failed) this.logger.warn(`Fingerprints: ${failed} uploaded videos couldn’t be read; tried again later`);
   return done;
  }
  onApplicationBootstrap() {
   if (process.env.NODE_ENV === 'test' || !this.storage.enabled) return;
-  const start = setTimeout(() => { this.kick(); this.timer = setInterval(() => this.kick(), FINGERPRINT_MS); this.timer.unref(); }, 60_000);
-  start.unref();
+  this.first = setTimeout(() => { this.first = null; if (this.stopping) return; this.kick(); this.timer = setInterval(() => this.kick(), FINGERPRINT_MS); this.timer.unref(); }, 60_000);
+  this.first.unref();
  }
  async beforeApplicationShutdown() {
+  this.stopping = true;
+  if (this.first) clearTimeout(this.first);
   if (this.timer) clearInterval(this.timer);
-  // A file being read gets a few seconds; one cut off is read again after the restart.
+  // A file being read gets a few seconds; one cut off is read again after the restart, once its lease runs out.
   if (this.run) await Promise.race([this.run.catch(() => undefined), new Promise(resolve => setTimeout(resolve, 15_000).unref())]);
  }
 }
