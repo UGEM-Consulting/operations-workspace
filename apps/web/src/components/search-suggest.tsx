@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, FileText, Search, Truck, UserCheck, Users, X } from 'lucide-react';
 import { readApi } from '@/lib/client-api';
+import { guardedPush } from './back-guard';
 import { cn } from '@/lib/utils';
 import { Avatar } from './ui/avatar';
 import { Button } from './ui/button';
@@ -117,7 +118,8 @@ export function SearchSuggest({ source, label, value, onChange, onSubmit, onClea
   }, [shortcut]);
   useEffect(() => { if (phone && open) phoneInput.current?.focus(); }, [phone, open]);
 
-  function go(item: SuggestItem) { setOpen(false); router.push(item.href); }
+  // A result on another page asks first when this page has unsaved changes.
+  function go(item: SuggestItem) { setOpen(false); guardedPush(href => router.push(href), item.href); }
   function submit() { setOpen(false); if (onSubmit) onSubmit(value.trim()); else if (items[0]) go(items[0]); }
   function keyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'ArrowDown' && items.length) { event.preventDefault(); setOpen(true); setActive(index => (index + 1) % items.length); }

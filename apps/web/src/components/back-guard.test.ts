@@ -117,15 +117,17 @@ describe('back guard', () => {
 });
 
 describe('confirm once', () => {
-  it('asks once per leaving when two forms on a page guard', () => {
+  it('asks the same question once per leaving, and a different question still', () => {
     const queued: (() => void)[] = [], asked: string[] = [];
     const ask = (message: string) => { asked.push(message); return true; };
     assert.equal(confirmOnce('first', ask, task => queued.push(task)), true);
-    assert.equal(confirmOnce('second', ask, task => queued.push(task)), true);
+    assert.equal(confirmOnce('first', ask, task => queued.push(task)), true);
     assert.deepEqual(asked, ['first']);
+    assert.equal(confirmOnce('Leave without copying the link?', ask, task => queued.push(task)), true);
+    assert.deepEqual(asked, ['first', 'Leave without copying the link?']);
     while (queued.length) queued.shift()!();
-    confirmOnce('next time', ask, task => queued.push(task));
-    assert.deepEqual(asked, ['first', 'next time']);
+    confirmOnce('first', ask, task => queued.push(task));
+    assert.deepEqual(asked, ['first', 'Leave without copying the link?', 'first']);
     while (queued.length) queued.shift()!();
   });
   it('a no keeps asking nothing more and stays', () => {
@@ -201,5 +203,34 @@ describe('which links leave the page', () => {
     assert.equal(click('/insurance/claims', { attributes: { target: '_self' } }), true);
     assert.equal(click('http://localhost/insurance/claims'), true);
     assert.equal(asked, 2);
+  });
+});
+
+describe('after a question', () => {
+  it('gives a guard a retry for Back, which runs the same Back again and asks the guards still there', () => {
+    const { guard, back, flush, traversed } = setup();
+    let retry: (() => void) | undefined;
+    const remove = guard.add((_href, again) => { retry = again; return false; }, true);
+    back({ key: 'list' }); flush();
+    assert.ok(retry);
+    remove();
+    retry!();
+    assert.deepEqual(traversed, ['list']);
+    assert.equal(back({ key: 'list' }), false, 'nothing left to ask, so the Back runs');
+  });
+  it('a link has no retry: the dialog carries it out itself', () => {
+    const { guard, click } = setup();
+    let retry: unknown = 'unset';
+    guard.add((_href, again) => { retry = again; return false; }, true);
+    click('/insurance/claims');
+    assert.equal(retry, undefined);
+  });
+  it('a touch or key after a yes means the person stayed: closing the tab asks again', () => {
+    const { guard } = setup();
+    guard.add(() => true);
+    guard.mayLeave('/reports');
+    assert.equal(guard.leftRecently(), true);
+    guard.stayed();
+    assert.equal(guard.leftRecently(), false);
   });
 });

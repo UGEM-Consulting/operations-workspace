@@ -207,7 +207,8 @@ function TranslateCard({ settings, translate }: { settings: ClaudeSettings; tran
   const [savedAs, setSavedAs] = useState<{ from: TranslateSettings; on: boolean; limit: number } | null>(null);
   const base = savedAs?.from === translate ? savedAs : translate;
   const changed = on !== base.on || limitNumber !== base.limit, used = translate.translated + translate.drafted;
-  useUnsavedChanges(changed && !pending, 'Leave without saving the translation settings?');
+  // The same question as the card above, so changes in both ask once.
+  useUnsavedChanges(changed && !pending, 'Leave without saving the Claude settings?');
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (pending) return;

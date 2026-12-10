@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { guardedPush } from '../back-guard';
 import { useState } from 'react';
 import { ChevronDown, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -29,12 +30,14 @@ export function FilterBar({ path, filters, statuses, statusKey = 'status', searc
   suggest?: 'dispatchers';
 }) {
   const router = useRouter();
+  // A filter that leaves this page (another path) asks first when the page has unsaved changes; the same page never asks.
+  const push = (href: string) => guardedPush(next => router.push(next), href);
   const [query, setQuery] = useState(filters.search ?? '');
   // Back/forward (or Clear) changes the search in the URL: show it. Typing alone never changes the URL, so it is kept.
   const [urlSearch, setUrlSearch] = useState(filters.search ?? '');
   if (urlSearch !== (filters.search ?? '')) { setUrlSearch(filters.search ?? ''); setQuery(filters.search ?? ''); }
   // The × empties the box and, when the list is filtered by that search, shows the list without it (tab and filters kept).
-  const clearSearch = () => { setQuery(''); if (filters.search) router.push(queueHref(path, filters, { search: '' })); };
+  const clearSearch = () => { setQuery(''); if (filters.search) push(queueHref(path, filters, { search: '' })); };
   // Clear undoes the search and the sort only: the tab and any other filters stay, each with its own way to remove it.
   const cleared = { search: '', ...('sort' in defaults ? { sort: defaults.sort } : {}), ...('direction' in defaults ? { direction: defaults.direction } : {}) };
   // The box is as wide as its hint, in characters of its own font (ch), so the hint never ends in … (section 58): at least 288px,
@@ -46,21 +49,21 @@ export function FilterBar({ path, filters, statuses, statusKey = 'status', searc
   // Tabs and controls share a row only on very wide screens; otherwise the controls sit below the tabs, which scroll sideways if needed.
   return <div className="flex flex-col gap-3 px-4 pb-3 pt-4 sm:px-5 2xl:flex-row 2xl:items-center 2xl:justify-between">
     {phoneSelect && <label className="grid gap-1.5 text-sm font-medium sm:hidden">Show
-      <select value={filters[statusKey]} className={cn(inputClass, 'mt-0 w-full')} onChange={event => router.push(queueHref(path, filters, { [statusKey]: event.target.value }))}>
+      <select value={filters[statusKey]} className={cn(inputClass, 'mt-0 w-full')} onChange={event => push(queueHref(path, filters, { [statusKey]: event.target.value }))}>
         {statuses.map(status => <option key={status.key} value={status.key}>{status.label}{status.count !== undefined ? ` (${status.count})` : ''}</option>)}
       </select></label>}
     <TabLinks className={cn('min-w-0 self-start', phoneSelect && 'max-sm:hidden')} variant="segmented" label="Status" value={filters[statusKey]} items={statuses.map(status => ({ ...status, href: queueHref(path, filters, { [statusKey]: status.key }) }))} />
     <div className="flex flex-wrap items-center gap-2 2xl:shrink-0 2xl:flex-nowrap">
       {suggest ? <SearchSuggest source={suggest} label={searchLabel} value={query} onChange={setQuery} onClear={clearSearch} className={cn('min-w-0 basis-full sm:basis-auto sm:flex-none', 'sm:w-(--search-width) sm:text-sm')} style={hintWidth}
-        onSubmit={search => router.push(queueHref(path, filters, { search }))} filterHref={changes => queueHref(path, filters, changes)} />
-      : <form role="search" className={cn('relative min-w-0 basis-full sm:basis-auto sm:flex-none', 'sm:w-(--search-width) sm:text-sm')} style={hintWidth} onSubmit={event => { event.preventDefault(); router.push(queueHref(path, filters, { search: query.trim() })); }}>
+        onSubmit={search => push(queueHref(path, filters, { search }))} filterHref={changes => queueHref(path, filters, changes)} />
+      : <form role="search" className={cn('relative min-w-0 basis-full sm:basis-auto sm:flex-none', 'sm:w-(--search-width) sm:text-sm')} style={hintWidth} onSubmit={event => { event.preventDefault(); push(queueHref(path, filters, { search: query.trim() })); }}>
         <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <input type="search" aria-label={searchLabel} placeholder={searchLabel} value={query} maxLength={100} onChange={event => setQuery(event.target.value)} className={cn(inputClass, 'mt-0 w-full pl-8', query && 'pr-9')} />
         {query && <ClearSearch onClear={clearSearch} />}
       </form>}
       {sortOptions && <><label className="sr-only" htmlFor="queue-sort">Sort</label>
       <div className="relative flex items-center"><select id="queue-sort" value={sortOptions.some(option => option.value === sortValue) ? sortValue : ''} className={cn(inputClass, 'mt-0 w-auto cursor-pointer appearance-none pr-9')}
-        onChange={event => { const [sort, direction] = event.target.value.split(':'); router.push(queueHref(path, filters, { sort, direction })); }}>
+        onChange={event => { const [sort, direction] = event.target.value.split(':'); push(queueHref(path, filters, { sort, direction })); }}>
         {!sortOptions.some(option => option.value === sortValue) && <option value="" disabled>Custom order</option>}
         {sortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select><ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2.5 size-4 text-muted-foreground" /></div></>}

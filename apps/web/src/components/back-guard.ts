@@ -14,8 +14,11 @@
  * the newest first. Kept free of React so its decisions can be unit tested (back-guard.test.ts).
  */
 
-/** Gets where the person is going; return false to stay. A guard may show its own question (a dialog's Discard alert) and return false. */
-export type BackGuard = (href: string) => boolean;
+/**
+ * Gets where the person is going; return false to stay. A guard may show its own question (a dialog's Discard alert) and
+ * return false; retry, when given (Back and Forward), runs the same move again, asking the guards still there.
+ */
+export type BackGuard = (href: string, retry?: () => void) => boolean;
 interface Entry { guard: BackGuard; modal: boolean }
 
 interface TraverseEvent { navigationType: string; cancelable: boolean; destination: { key: string; url: string; sameDocument: boolean }; preventDefault(): void }
@@ -31,8 +34,11 @@ interface Place { href: string; origin: string; pathname: string }
 
 /** The traversal a person agreed to is let through only if it starts this soon; later it asks again. */
 const LET_THROUGH_MS = 1000;
-/** After a yes, closing the tab or a full page load this soon doesn't ask a second time. */
-const AGREED_MS = 2000;
+/**
+ * After a yes, a full page load this soon doesn't ask a second time. Kept short, and ended by the next touch or key on
+ * the page, so a person who stayed and then closes the tab is still asked.
+ */
+const AGREED_MS = 1000;
 
 /**
  * The link leaves this page in this tab: an ordinary web link on this site, opened here. Phone, email and other apps'
@@ -60,10 +66,10 @@ export function createLeaveGuard(navigation: NavigationLike | null, options: { l
   let listening = false, letThrough: { key: string; until: number } | null = null, agreedAt = -Infinity;
   const asked = new WeakSet<object>();
   /** Asks every guard, dialogs first, newest first; one saying stay keeps the person here. */
-  function mayLeave(href: string) {
+  function mayLeave(href: string, retry?: () => void) {
     if (!entries.length || samePage(href, here())) return true;
     const order = [...entries.filter(entry => entry.modal).reverse(), ...entries.filter(entry => !entry.modal).reverse()];
-    if (!order.every(entry => entry.guard(href))) return false;
+    if (!order.every(entry => entry.guard(href, retry))) return false;
     agreedAt = now();
     return true;
   }
@@ -77,8 +83,10 @@ export function createLeaveGuard(navigation: NavigationLike | null, options: { l
     event.preventDefault();
     const href = event.destination.url;
     // Asked after this event, so a window.confirm never runs inside the browser's navigation step.
+    // retry: a dialog's Discard changes carries out the Back it stopped (the guards still there are asked again).
+    const retry = () => { try { void navigation?.traverseTo(key)?.finished?.catch(() => {}); } catch { /* the entry is gone: stay */ } };
     later(() => {
-      if (!mayLeave(href)) return;
+      if (!mayLeave(href, retry)) return;
       letThrough = { key, until: now() + LET_THROUGH_MS };
       const forget = () => { if (letThrough?.key === key) letThrough = null; };
       try {
@@ -111,20 +119,23 @@ export function createLeaveGuard(navigation: NavigationLike | null, options: { l
     wasAsked: (event: object) => asked.has(event),
     /** The person agreed to leave a moment ago: beforeunload stays quiet instead of asking again. */
     leftRecently: () => now() - agreedAt <= AGREED_MS,
+    /** A touch or key on the page after a yes: the person is still here, so closing the tab asks again. */
+    stayed: () => { agreedAt = -Infinity; },
     get size() { return entries.length; },
   };
 }
 
-let agreedInThisRound = false;
+let agreedInThisRound = new Set<string>();
 /**
- * window.confirm for one page's unsaved changes, asked once per leaving: when several forms on a page guard (two cards,
- * two imports), the first yes answers for the others in the same round of asking instead of a second box.
+ * window.confirm for one page's unsaved changes, asked once per leaving: when several forms on a page guard with the same
+ * question (two imports), the first yes answers for the others in the same round of asking instead of a second box. A
+ * different question (an uncopied link besides unsaved edits) is still asked.
  */
 export function confirmOnce(message: string, ask: (message: string) => boolean = text => window.confirm(text), later: (task: () => void) => void = task => setTimeout(task, 0)) {
-  if (agreedInThisRound) return true;
+  if (agreedInThisRound.has(message)) return true;
   if (!ask(message)) return false;
-  agreedInThisRound = true;
-  later(() => { agreedInThisRound = false; });
+  if (!agreedInThisRound.size) later(() => { agreedInThisRound = new Set(); });
+  agreedInThisRound.add(message);
   return true;
 }
 
@@ -133,6 +144,7 @@ function controller() {
   if (!shared) {
     shared = createLeaveGuard((window as unknown as { navigation?: NavigationLike }).navigation ?? null);
     document.addEventListener('click', event => shared!.onClick(event), true);
+    for (const type of ['pointerdown', 'keydown'] as const) document.addEventListener(type, () => shared!.stayed(), true);
   }
   return shared;
 }
@@ -142,5 +154,7 @@ export function guardLeaving(guard: BackGuard, modal = false) {
   return controller().add(guard, modal);
 }
 export function mayLeave(href: string) { return typeof window === 'undefined' || controller().mayLeave(href); }
+/** For code that navigates (search results, filters): asks the guards first, then pushes. */
+export function guardedPush(push: (href: string) => void, href: string) { if (mayLeave(href)) push(href); }
 export function wasAsked(event: object) { return typeof window !== 'undefined' && controller().wasAsked(event); }
 export function leftRecently() { return typeof window !== 'undefined' && controller().leftRecently(); }
