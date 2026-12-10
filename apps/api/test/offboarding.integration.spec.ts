@@ -16,9 +16,14 @@ import { OnboardingModule } from '../src/modules/onboarding/onboarding.module';
 import { ItModule } from '../src/modules/it/it.module';
 import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { LeavingSweeper } from '../src/modules/dispatch/leaving-sweeper';
+import { DispatchService } from '../src/modules/dispatch/dispatch.service';
+import { ItService } from '../src/modules/it/it.service';
+import { SystemHealthModule } from '../src/modules/health/system-health';
+import { recordRun } from '../src/modules/health/job-runs';
 import { ReviewService } from '../src/modules/onboarding/review.service';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { attemptKey, lockKey } from '../src/modules/auth/attempts';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'other' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -75,11 +80,11 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
-    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, OnboardingModule, ItModule, DispatchModule] }).compile();
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, OnboardingModule, ItModule, DispatchModule, SystemHealthModule] }).compile();
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests CASCADE');
+    await db.query('TRUNCATE users, staff_sessions, login_attempts, invitations, mcs, job_titles, dispatch_events, dispatch_members, teams, member_assignments, notification_deliveries, it_removal_requests, it_overdue_runs CASCADE');
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['other', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: key, email: `offboarding.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
@@ -199,6 +204,211 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect((await agents.it.get('/api/it/tasks?view=removal&search=nobody').set(headers).expect(200)).body.total).toBe(0);
     await agents.it.get('/api/it/tasks?view=sideways').set(headers).expect(400);
     await agents.manager.get('/api/it/tasks').set(headers).expect(403);
+  });
+
+  it('counts only work IT can do now in the sidebar, as the Open view does, and lists open setups oldest-waiting first', async () => {
+    // The user's decision 2026-12-09: a removal scheduled for a later day is in Scheduled, not Open, and not in the sidebar count.
+    const older = await dispatcher('Older', { setupDone: false }), newer = await dispatcher('Newer', { setupDone: false });
+    await db.query(`UPDATE it_onboarding_requests SET "createdAt" = now() - interval '9 days', "updatedAt" = now() WHERE id = $1`, [older.setupId]);
+    await db.query(`UPDATE it_onboarding_requests SET "createdAt" = now() - interval '1 day', "updatedAt" = now() - interval '2 days' WHERE id = $1`, [newer.setupId]);
+    const taylor = await dispatcher('Taylor');
+    await leave(taylor.memberId, { leftAt: ahead(12) });
+    const list = (await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body;
+    expect(list.items.map((row: { name: string }) => row.name)).toEqual(['Older Fictional', 'Newer Fictional']);
+    expect(list.stats).toMatchObject({ open: 2, scheduled: 1 });
+    expect(await app.get(ItService).openCount(users.it)).toBe(2);
+    // Due today (or asked to remove now): counted in both.
+    await db.query(`UPDATE it_removal_requests SET "dueOn" = $1`, [usDay('latest')]);
+    expect((await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body.stats.open).toBe(3);
+    expect(await app.get(ItService).openCount(users.it)).toBe(3);
+  });
+
+  it('reminds IT people each business morning while removals are past their day, and every GM once one is a full day overdue', async () => {
+    const gm = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'GM', email: 'offboarding.gm@example.test', role: Role.GENERAL_MANAGER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
+    const taylor = await dispatcher('Taylor');
+    await leave(taylor.memberId);
+    await db.query('DELETE FROM notification_deliveries');
+    const dispatch = app.get(DispatchService), overdue = async () => db.query(`SELECT kind, "recipientId" FROM notification_deliveries WHERE kind IN ('IT_REMOVAL_OVERDUE','IT_OVERDUE_TO_GM') ORDER BY kind`);
+    // Wednesday Dec 9, 2026, 9 AM Eastern; the removal was due Tuesday.
+    const wednesday = new Date('2026-12-09T14:00:00Z'), thursday = new Date('2026-12-10T14:00:00Z'), saturday = new Date('2026-12-12T15:00:00Z');
+    await db.query(`UPDATE it_removal_requests SET "dueOn" = '2026-12-09'`);
+    // Due today isn't overdue: nothing is recorded, so a later run looks again.
+    expect(await dispatch.sweepOverdue(wednesday)).toEqual({ queued: false });
+    expect(await db.query('SELECT * FROM it_overdue_runs')).toEqual([]);
+    await db.query(`UPDATE it_removal_requests SET "dueOn" = '2026-12-08'`);
+    expect(await dispatch.sweepOverdue(new Date('2026-12-09T12:30:00Z'))).toEqual({ queued: false }); // 7:30 AM: not yet
+    expect(await dispatch.sweepOverdue(wednesday)).toEqual({ queued: true });
+    // One count for IT people (the IT specialist here, not the administrator), none for the GM yet; once a day.
+    expect(await overdue()).toEqual([{ kind: 'IT_REMOVAL_OVERDUE', recipientId: users.it.id }]);
+    expect(await dispatch.sweepOverdue(new Date('2026-12-09T20:00:00Z'))).toEqual({ queued: false });
+    // Thursday it is a full day overdue: IT again, and the GM.
+    expect(await dispatch.sweepOverdue(thursday)).toEqual({ queued: true });
+    expect(await overdue()).toEqual([{ kind: 'IT_OVERDUE_TO_GM', recipientId: gm.id }, { kind: 'IT_REMOVAL_OVERDUE', recipientId: users.it.id }, { kind: 'IT_REMOVAL_OVERDUE', recipientId: users.it.id }]);
+    expect(await db.query(`SELECT day::text, overdue, escalated FROM it_overdue_runs ORDER BY day`)).toEqual([{ day: '2026-12-09', overdue: 1, escalated: 0 }, { day: '2026-12-10', overdue: 1, escalated: 1 }]);
+    // Weekends are quiet.
+    expect(await dispatch.sweepOverdue(saturday)).toEqual({ queued: false });
+    // With no IT specialist, the administrator is IT people.
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [users.it.id]);
+    expect(await dispatch.sweepOverdue(new Date('2026-12-14T14:00:00Z'))).toEqual({ queued: true });
+    expect((await overdue()).filter((row: { recipientId: string }) => row.recipientId === users.admin.id)).toEqual([{ kind: 'IT_REMOVAL_OVERDUE', recipientId: users.admin.id }]);
+    // No longer open (cancelled here; finished counts the same): nothing more.
+    await db.query(`UPDATE it_removal_requests SET "cancelledAt" = now()`);
+    expect(await dispatch.sweepOverdue(new Date('2026-12-15T14:00:00Z'))).toEqual({ queued: false });
+    await db.query('DELETE FROM it_overdue_runs');
+  });
+
+  it('gives every open IT task a due day, lists overdue work first and in Needs you (section 67)', async () => {
+    const older = await dispatcher('Older', { setupDone: false }), newer = await dispatcher('Newer', { setupDone: false });
+    // Approved ten days ago: due 3 business days later, so overdue now.
+    await db.query(`UPDATE it_onboarding_requests SET "createdAt" = now() - interval '10 days' WHERE id = $1`, [older.setupId]);
+    const overdue = (await agents.it.get('/api/it/tasks?view=overdue').set(headers).expect(200)).body;
+    expect(overdue.items.map((row: { id: string; overdue: boolean }) => [row.id, row.overdue])).toEqual([[older.setupId, true]]);
+    expect(overdue.items[0].overdueDays).toBeGreaterThan(0);
+    expect(overdue.stats).toMatchObject({ overdue: 1 });
+    // Due today has its own view, as its tile links to it.
+    expect((await agents.it.get('/api/it/tasks?view=today').set(headers).expect(200)).body.items.every((row: { dueDay: string; overdue: boolean }) => !row.overdue)).toBe(true);
+    const open = (await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body;
+    expect(open.items.map((row: { id: string }) => row.id)).toEqual([older.setupId, newer.setupId]);
+    expect(open.items[1]).toMatchObject({ overdue: false, dueDay: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+    // Needs you: IT sees tasks only; an administrator also sees messages per outbox.
+    const it = (await agents.it.get('/api/it/tasks/needs-you').set(headers).expect(200)).body;
+    expect(it).toMatchObject({ tasks: [expect.objectContaining({ id: older.setupId, overdue: true })], messages: null });
+    const admin = (await agents.admin.get('/api/it/tasks/needs-you').set(headers).expect(200)).body;
+    expect(admin.messages.map((box: { outbox: string }) => box.outbox)).toEqual(['STAFF', 'APPLICANT', 'GROUPS', 'SAFETY', 'ANNOUNCEMENTS']);
+    await agents.manager.get('/api/it/tasks/needs-you').set(headers).expect(403);
+  });
+
+  it('keeps the emergency administrator out of everyday work and alerts the other administrators when it signs in (section 67)', async () => {
+    const spare = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Spare', email: 'offboarding.spare@example.test', role: Role.SYSTEM_ADMIN, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
+    // Only another administrator marks it, never your own account, and only an active administrator.
+    await agents.admin.patch(`/api/users/${users.admin.id}`).set(headers).send({ emergency: true }).expect(400);
+    await agents.admin.patch(`/api/users/${users.manager.id}`).set(headers).send({ emergency: true }).expect(400);
+    expect((await agents.admin.patch(`/api/users/${spare.id}`).set(headers).send({ emergency: true }).expect(200)).body).toMatchObject({ emergency: true });
+    expect(await db.query(`SELECT type, metadata FROM staff_security_events WHERE "userId" = $1 AND type = 'USER_EMERGENCY_CHANGED'`, [spare.id])).toEqual([{ type: 'USER_EMERGENCY_CHANGED', metadata: { fields: ['emergency'], emergency: true } }]);
+    // Never made responsible for an application.
+    const casey = await dispatcher('Casey', { status: 'SUBMITTED' });
+    expect((await agents.admin.post(`/api/onboarding/applications/${casey.applicationId}/manager`).set(headers).send({ managerId: spare.id }).expect(400)).body.message).toMatch(/emergency administrator/);
+    // No IT alerts as an administrator while there is no IT specialist: the other administrator gets them.
+    await db.query(`UPDATE users SET status = 'INACTIVE' WHERE id = $1`, [users.it.id]);
+    const { itPeople } = await import('../src/modules/updates/groups');
+    expect((await itPeople(db.manager)).map(person => person.id)).toEqual([users.admin.id]);
+    // Its sign-in alerts the other administrator (no Telegram here, so recorded as skipped).
+    const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, spare.id);
+    const agent = request.agent(app.getHttpServer());
+    await agent.post('/api/auth/login').set(headers).send({ email: spare.email, password }).expect(200);
+    expect((await completeMfa(agent, headers, db, spare.id, secret)).status).toBe(200);
+    expect(await db.query(`SELECT "recipientId", "referenceId" FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`)).toEqual([{ recipientId: users.admin.id, referenceId: spare.id }]);
+    // The security history keeps every emergency sign-in, whatever happens to the alert.
+    expect(await db.query(`SELECT "actorId" FROM staff_security_events WHERE "userId" = $1 AND type = 'EMERGENCY_SIGN_IN'`, [spare.id])).toEqual([{ actorId: spare.id }]);
+    // It reads anything but never takes on work: an invitation would make it responsible.
+    await agent.get('/api/it/tasks').set(headers).expect(200);
+    expect((await agent.post('/api/onboarding/invitations').set(headers).send({}).expect(403)).body.message).toMatch(/emergency administrator/);
+    // Reads sent as POSTs still pass (here a lookup of who owns an email), and its alert list leaves out work it never gets.
+    expect((await agent.post('/api/dispatch/existing/account-owners').set(headers).send({})).status).not.toBe(403);
+    expect((await agent.get('/api/staff/telegram').set(headers).expect(200)).body.alerts).toEqual(expect.not.arrayContaining(['REVIEW_WAITING', 'LB_SEAT_ASKED', 'EMERGENCY_SIGN_IN']));
+    // It may manage staff accounts, but never leave no everyday administrator.
+    await agent.patch(`/api/users/${users.admin.id}`).set(headers).send({ emergency: true }).expect(409);
+    // Nor turn off or demote the last everyday administrator: the emergency account doesn't count as one.
+    expect((await agent.patch(`/api/users/${users.admin.id}`).set(headers).send({ status: 'INACTIVE' }).expect(400)).body.message).toMatch(/everyday administrator/);
+    // Unmarked when it stops being an administrator.
+    await agents.admin.patch(`/api/users/${spare.id}`).set(headers).send({ role: Role.DISPATCHER_MANAGER }).expect(200);
+    expect((await db.getRepository(User).findOneByOrFail({ id: spare.id })).emergency).toBe(false);
+    await db.query('DELETE FROM notification_deliveries'); await db.query(`DELETE FROM staff_security_events WHERE type IN ('USER_EMERGENCY_CHANGED','EMERGENCY_SIGN_IN')`);
+  });
+
+  it('takes IT targets from Settings and a recorded first day (section 67 part 2)', async () => {
+    try { await targetsAndFirstDay(); } finally { await db.query(`UPDATE it_targets SET "setupDays" = 3, version = 1, "updatedBy" = NULL, "updatedAt" = NULL; UPDATE it_onboarding_requests SET "firstDay" = NULL`); }
+  });
+  async function targetsAndFirstDay() {
+    const one = await dispatcher('Targeted', { setupDone: false });
+    const before = (await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body.items.find((row: { id: string }) => row.id === one.setupId).dueDay;
+    const targets = (await agents.admin.get('/api/settings/it-targets').set(headers).expect(200)).body;
+    expect(targets).toMatchObject({ setupDays: 3, accountDays: 3, signInDays: 1, seatDays: 2, version: 1 });
+    await agents.it.patch('/api/settings/it-targets').set(headers).send({ ...targets, setupDays: 10 }).expect(403);
+    await agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 1, setupDays: 16, accountDays: 3, signInDays: 1, seatDays: 2 }).expect(400);
+    await agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 1, setupDays: 10, accountDays: 3, signInDays: 1, seatDays: 2 }).expect(200);
+    await agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 1, setupDays: 9, accountDays: 3, signInDays: 1, seatDays: 2 }).expect(409);
+    const later = (await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body.items.find((row: { id: string }) => row.id === one.setupId).dueDay;
+    expect(later > before).toBe(true);
+    // A first day recorded at approval: due the day before it.
+    const firstDay = addDays(usDay('latest'), 20);
+    await db.query(`UPDATE it_onboarding_requests SET "firstDay" = $2 WHERE id = $1`, [one.setupId, firstDay]);
+    expect((await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body.items.find((row: { id: string }) => row.id === one.setupId)).toMatchObject({ dueDay: addDays(firstDay, -1) });
+    const cover = (await agents.admin.get('/api/settings/it-cover').set(headers).expect(200)).body;
+    expect(cover.itPeople.map((person: { id: string }) => person.id)).toEqual([users.it.id]);
+    await agents.it.get('/api/settings/it-cover').set(headers).expect(403);
+    // With the settings row missing, the defaults show (version 0) and saving makes the row.
+    await db.query('DELETE FROM it_targets');
+    expect((await agents.admin.get('/api/settings/it-targets').set(headers).expect(200)).body).toMatchObject({ setupDays: 3, version: 0 });
+    await agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 0, setupDays: 3, accountDays: 3, signInDays: 1, seatDays: 2 }).expect(200);
+  }
+
+  it('shows undelivered messages and job runs to administrators, and puts a staff alert back in its outbox once (section 67 part 2)', async () => {
+    const [failed] = await db.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "failureCode", attempts) VALUES ('IT_SETUP_WAITING', $1, gen_random_uuid(), 'TELEGRAM', 'FAILED', 'MAX_ATTEMPTS', 5) RETURNING id`, [users.it.id]);
+    const [old] = await db.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "failureCode", attempts, "createdAt") VALUES ('IT_SETUP_WAITING', $1, gen_random_uuid(), 'TELEGRAM', 'FAILED', 'MAX_ATTEMPTS', 5, now() - interval '8 days') RETURNING id`, [users.it.id]);
+    await recordRun(db, 'LEAVING'); await recordRun(db, 'RETENTION', { code: '57014' });
+    const health = (await agents.admin.get('/api/system-health').set(headers).expect(200)).body;
+    expect(health.messages.find((row: { id: string }) => row.id === failed.id)).toMatchObject({ outbox: 'STAFF', to: 'IT_SPECIALIST', failureCode: 'MAX_ATTEMPTS', canRetry: true });
+    expect(health.messages.find((row: { id: string }) => row.id === old.id)).toMatchObject({ canRetry: false });
+    expect(health.jobs.find((job: { job: string }) => job.job === 'RETENTION')).toMatchObject({ failureCode: '57014', lastOkAt: null });
+    expect(health.jobs.find((job: { job: string }) => job.job === 'LEAVING').lastOkAt).toEqual(expect.any(String));
+    expect(health.database.migration).toBe('ClaudeIgnores1793600000000');
+    expect(JSON.stringify(health)).not.toMatch(/@example\.test/);
+    await agents.it.get('/api/system-health').set(headers).expect(403);
+    await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: old.id }).expect(409);
+    await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'GROUPS', id: failed.id }).expect(400);
+    // Telegram isn't set up in this test, so it can't be sent (the notifications tests send one).
+    expect((await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: failed.id }).expect(409)).body.message).toMatch(/Telegram bot isn’t set up/);
+    expect(await db.query(`SELECT status, "retriedAt" FROM notification_deliveries WHERE id = $1`, [failed.id])).toEqual([{ status: 'FAILED', retriedAt: null }]);
+    await db.query(`DELETE FROM notification_deliveries WHERE id = ANY($1)`, [[failed.id, old.id]]); await db.query('DELETE FROM job_runs');
+  });
+
+  it('lists company accounts with their holders for IT, flags one left open and records a company mailbox (section 67 part 2)', async () => {
+    const gone = await dispatcher('Gone');
+    await db.query(`UPDATE it_onboarding_requests SET "companyEmail" = 'gone.desk@example.test' WHERE id = $1`, [gone.setupId]);
+    await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [gone.memberId]);
+    const register = (await agents.it.get('/api/accounts-register').set(headers).expect(200)).body;
+    const row = register.accounts.find((account: { value: string }) => account.value === 'gone.desk@example.test');
+    expect(row).toMatchObject({ kind: 'EMAIL', state: 'LEFT_OPEN', holders: [expect.objectContaining({ memberId: gone.memberId, status: 'LEFT', sources: ['IT'] })] });
+    await agents.manager.get('/api/accounts-register').set(headers).expect(403);
+    const { body: box } = await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: ' Gone.Desk@example.test ', note: 'Dispatch desk' }).expect(201);
+    await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: 'gone.desk@example.test' }).expect(409);
+    expect((await agents.it.get('/api/accounts-register').set(headers).expect(200)).body.accounts.find((account: { value: string }) => account.value === 'gone.desk@example.test'))
+      .toMatchObject({ state: 'MAILBOX', mailbox: { id: box.id, note: 'Dispatch desk' } });
+    await agents.it.post(`/api/accounts-register/mailboxes/${box.id}/remove`).set(headers).send({}).expect(200);
+    // Paid seats: one number per real load board account, from the invoice.
+    const [board] = await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey", "companyName") VALUES ('DAT', 'Register test', 'register test', 'Fictional Co') RETURNING id`);
+    await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, version: 1, paidSeats: 4 }).expect(200);
+    // Version-checked like Lists, and written to the account's history (the field, never the number).
+    await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, version: 1, paidSeats: 5 }).expect(409);
+    expect(await db.query(`SELECT event, metadata FROM list_events WHERE "itemId" = $1`, [board.id])).toEqual([{ event: 'UPDATED', metadata: { fields: ['paidSeats'] } }]);
+    expect((await agents.it.get('/api/accounts-register').set(headers).expect(200)).body.boards.find((row: { id: string }) => row.id === board.id)).toMatchObject({ paidSeats: 4, used: 0 });
+    await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, version: 2, paidSeats: -1 }).expect(400);
+    await db.query(`DELETE FROM list_events WHERE "itemId" = $1`, [board.id]); await db.query(`DELETE FROM load_board_accounts WHERE id = $1`, [board.id]);
+    await db.query(`UPDATE dispatch_members SET status = 'ACTIVE', "leftAt" = NULL WHERE id = $1`, [gone.memberId]);
+  });
+
+  it('lets an administrator unlock someone locked out by wrong codes, keeping the lock count, never their own (section 67)', async () => {
+    const lock = (id: string) => lockKey(db, attemptKey('mfa-lock', id), 900);
+    await lock(users.manager.id); await lock(users.admin.id);
+    const security = (await agents.admin.get('/api/security').set(headers).expect(200)).body;
+    expect(security.people.find((person: { id: string }) => person.id === users.manager.id)).toMatchObject({ lockedUntil: expect.any(String) });
+    await agents.admin.post(`/api/users/${users.manager.id}/mfa/unlock`).set(headers).send({}).expect(400);
+    await agents.admin.post(`/api/users/${users.admin.id}/mfa/unlock`).set(headers).send({ confirmed: true }).expect(400);
+    await agents.admin.post(`/api/users/${users.manager.id}/mfa/unlock`).set(headers).send({ confirmed: true }).expect(200);
+    await agents.admin.post(`/api/users/${users.manager.id}/mfa/unlock`).set(headers).send({ confirmed: true }).expect(409);
+    expect(await db.query(`SELECT type, "actorId" FROM staff_security_events WHERE "userId" = $1 AND type = 'MFA_UNLOCKED'`, [users.manager.id])).toEqual([{ type: 'MFA_UNLOCKED', actorId: users.admin.id }]);
+    await agents.manager.get('/api/security').set(headers).expect(403);
+    // A View only account must use two-step verification too, as the sign-in check decides.
+    const viewer = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Viewer', email: 'offboarding.viewer@example.test', role: Role.VIEWER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
+    const again = (await agents.admin.get('/api/security').set(headers).expect(200)).body;
+    expect(again.people.find((person: { id: string }) => person.id === viewer.id)).toMatchObject({ required: true, method: null });
+    expect(again.people.find((person: { id: string }) => person.id === users.manager.id)).toMatchObject({ required: false });
+    // A device trusted before their last security change no longer skips the code, so it isn't counted.
+    await db.query(`INSERT INTO staff_trusted_devices ("userId", "tokenHash", "authVersion", label, "expiresAt") SELECT id, repeat('a', 64), "authVersion" - 1, 'Old browser', now() + interval '10 days' FROM users WHERE id = $1`, [users.manager.id]);
+    expect((await agents.admin.get('/api/security').set(headers).expect(200)).body.people.find((person: { id: string }) => person.id === users.manager.id)).toMatchObject({ devices: 0 });
+    await db.query('DELETE FROM staff_trusted_devices');
+    await db.query(`DELETE FROM staff_security_events WHERE type = 'MFA_UNLOCKED'`); await db.query('DELETE FROM login_attempts');
   });
 
   it('hands an application to another manager: theirs from then on, with the note on the history', async () => {
@@ -416,7 +626,8 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect((await db.getRepository(User).findOneByOrFail({ id: lead.id })).status).toBe(UserStatus.INACTIVE);
     const removal = await removalOf(lee.memberId);
     expect(removal).toMatchObject({ dueOn: usDay('latest'), removeNowReason: 'Asked to stop work immediately.' });
-    expect(await alerts()).toEqual(['IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_NOW']);
+    // The team lead's sign-in to turn off reaches IT people too, since IT's group isn't linked here (2026-12-09).
+    expect(await alerts()).toEqual(['IT_REMOVAL_SCHEDULED', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_NOW']);
     await act(lee.memberId, 'remove-access', { reason: 'Twice.' }, 409);
     await act(lee.memberId, 'cancel-notice', { reason: 'Too late.' }, 409);
     // The last day stays, and IT can finish now.
@@ -438,7 +649,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await db.query(`UPDATE member_notices SET "lastDay" = $1; UPDATE it_removal_requests SET "dueOn" = $1`.replace(/\$1/g, `'${usDay('latest')}'`));
     expect(await sweeper.run()).toEqual({ alerted: 1, left: 0, failed: 0, started: 0, returned: 0, rehired: 0 });
     expect(await sweeper.run()).toEqual({ alerted: 0, left: 0, failed: 0, started: 0, returned: 0, rehired: 0 });
-    expect(await alerts()).toEqual(['IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_DUE']);
+    expect(await alerts()).toEqual(['IT_REMOVAL_SCHEDULED', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_DUE']);
     expect((await db.getRepository(User).findOneByOrFail({ id: lead.id })).status).toBe(UserStatus.ACTIVE);
     // The day has passed with a support still assigned: the record waits, the sign-in doesn't.
     const past = addDays(usDay('earliest'), -2);
@@ -460,12 +671,20 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
   it('refuses to roll back while offboarding or hand-over history exists', async () => {
     const taylor = await dispatcher('Taylor');
     await leave(taylor.memberId);
+    await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
+    // A changed IT target refuses by its value, even in a row whose version says otherwise (a re-created row starts at 0).
+    await db.query(`UPDATE it_targets SET "setupDays" = 5, version = 1, "updatedAt" = NULL`);
+    await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+    await db.query(`UPDATE it_targets SET "setupDays" = 3`);
+    await db.undoLastMigration(); // AdminItPart2, with nothing recorded
+    await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked
+    await db.query(`DELETE FROM notification_deliveries WHERE kind IN ('IT_SIGN_IN_WAITING','IT_ACCOUNT_WAITING','IT_REMOVAL_OVERDUE','IT_OVERDUE_TO_GM'); DELETE FROM it_overdue_runs`); await db.undoLastMigration(); // ItPeopleAlerts, with its alerts removed
+    await db.undoLastMigration(); // ClaimLanguages, with nothing learned here
     await db.undoLastMigration(); // LeavingReasons, with no leaving reasons here
 
     await db.undoLastMigration(); // ClaimGroupReturns, with nothing recorded here
 
     await db.undoLastMigration(); // ClaimKeywordsClaude, with nothing recorded here
-
     await db.undoLastMigration(); // SafetyNotices, with no Safety notices here
     await db.undoLastMigration(); // ClaimMessageRetry, with nothing here
     await db.undoLastMigration(); // ClaimVideos, with nothing here

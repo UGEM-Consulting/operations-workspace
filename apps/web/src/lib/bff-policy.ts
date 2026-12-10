@@ -51,8 +51,12 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && ['auth/mfa/verify', 'auth/mfa/challenge', 'auth/mfa/enrolment', 'auth/mfa/enrolment/confirm', 'auth/mfa/email-code', 'auth/mfa/recovery-codes', 'auth/mfa/disable', 'auth/mfa/replacement', 'auth/mfa/replacement/confirm', 'auth/mfa/devices/forget-all'].includes(path)) ||
     // Devices that skip the sign-in code (section 38).
     (method === 'POST' && match(`auth/mfa/devices/${ID}/forget`, path)) ||
-    (method === 'GET' && ['auth/mfa', 'auth/mfa/methods', 'auth/mfa/devices', 'settings/security'].includes(path)) || (method === 'PATCH' && path === 'settings/security') ||
+    (method === 'GET' && ['auth/mfa', 'auth/mfa/methods', 'auth/mfa/devices', 'settings/security'].includes(path)) || (method === 'PATCH' && ['settings/security', 'settings/it-targets'].includes(path)) ||
     (method === 'POST' && match(`users/${ID}/mfa/reset`, path)) ||
+    // Section 67: the Security page's Unlock and Forget devices.
+    (method === 'POST' && (match(`users/${ID}/mfa/unlock`, path) || match(`users/${ID}/devices/forget-all`, path))) ||
+    (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/paid-seats'].includes(path)) ||
+    (method === 'POST' && match(`accounts-register/mailboxes/${ID}/remove`, path)) ||
     (method === 'PATCH' && /^users\/[0-9a-f-]{36}$/.test(path)) ||
     // The approver's own saved countersigning signature.
     // Own Telegram connection for workspace alerts.
@@ -133,8 +137,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 57: Safety's drivers for a driver's group (names, statuses and trucks only).
     (method === 'GET' && path === 'claim-reports/drivers') ||
     // Sections 60 and 61: Try a message (nothing kept), and an administrator's Claude settings.
-    (method === 'POST' && path === 'claim-reports/keywords/try') || ((method === 'GET' || method === 'PATCH') && path === 'claude-settings') ||
-    (method === 'POST' && (path === 'claim-reports/refresh' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/(pin|separate|continue|not-same)`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
+    (method === 'POST' && path === 'claim-reports/keywords/try') || ((method === 'GET' || method === 'PATCH') && path === 'claude-settings') || (method === 'PATCH' && path === 'claude-settings/translate') ||
+    (method === 'POST' && (path === 'claim-reports/refresh' || path === 'claim-reports/settings/draft' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/(pin|separate|continue|not-same)`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
     // Section 54: a link that plays or downloads a video for a few minutes (JSON; the video itself comes from private storage). A
     // POST, since the first one fetches the video from Telegram and stores it.
     (method === 'POST' && (match(`claim-reports/${ID}/videos/${ID}/(link|download-link)`, path) || match(`claims/${ID}/files/${ID}/(link|download-link)`, path))) ||

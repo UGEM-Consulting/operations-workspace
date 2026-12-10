@@ -1,0 +1,49 @@
+import Link from 'next/link';
+import { AlertTriangle, CalendarClock, KeyRound, Lock, Pause, Send } from 'lucide-react';
+import { apiRequest } from '@/lib/auth';
+import { needsYouSchema, readResponse, staffSecuritySchema, type NeedsYou as NeedsYouData, type StaffSecurity } from '@/lib/api-schemas';
+import { Card, CardHeader } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { dayLabel } from '@/lib/navigation';
+
+const OUTBOX: Record<string, string> = { STAFF: 'Staff alerts', APPLICANT: 'Applicant updates', GROUPS: 'Telegram groups', SAFETY: 'Safety reminders', ANNOUNCEMENTS: 'Announcements' };
+const TASK: Record<string, string> = { SETUP: 'Setup', REMOVAL: 'Removal', SIGN_IN: 'Team lead sign-in', SUSPEND: 'Suspend for leave', RESTORE: 'Restore after leave', CLOSE_ACCOUNT: 'Close account', MOVE_ACCOUNTS: 'New accounts', SEAT: 'Load board seat' };
+const taskHref = (kind: string, id: string) => kind === 'SEAT' ? `/it/tasks/seats/${id}` : kind === 'REMOVAL' ? `/it/tasks/removals/${id}` : kind === 'SUSPEND' || kind === 'RESTORE' ? `/it/tasks/leave/${id}`
+  : kind === 'CLOSE_ACCOUNT' || kind === 'MOVE_ACCOUNTS' ? `/it/tasks/accounts/${id}` : kind === 'SIGN_IN' ? '/it/tasks?view=signin' : `/it/tasks/${id}`;
+type Row = { key: string; tone: 'danger' | 'warning' | 'info'; icon: typeof Lock; title: string; detail: string; href: string; action: string };
+
+async function read<T>(path: string, schema: Parameters<typeof readResponse>[2]): Promise<T | null> {
+  const response = await apiRequest(path).catch(() => null);
+  // A card is extra: an answer it can't read (a newer or older API) leaves it out instead of failing the home page.
+  return response?.ok ? readResponse<T>(response, path, schema).catch(() => null) : null;
+}
+
+/**
+ * Section 67's Needs you, at the top of the home page for IT and administrators: overdue and due-today IT work, blocked tasks,
+ * messages that failed or are stuck (administrators), and security problems (administrators). Most urgent first; each row
+ * opens what it names. An older API answers 404 and the card doesn't show.
+ */
+export async function NeedsYou({ admin }: { admin: boolean }) {
+  const [data, security] = await Promise.all([read<NeedsYouData>('it/tasks/needs-you', needsYouSchema), admin ? read<StaffSecurity>('security', staffSecuritySchema) : Promise.resolve(null)]);
+  if (!data) return null;
+  const rows: Row[] = [];
+  for (const task of data.tasks.filter(task => task.overdue)) rows.push({ key: task.id, tone: 'danger', icon: AlertTriangle, title: `${TASK[task.kind] ?? 'IT task'} ${task.overdueDays ?? 1} day${task.overdueDays === 1 ? '' : 's'} overdue: ${task.name ?? 'someone'}`, detail: `Was due ${task.dueDay ? dayLabel(task.dueDay) : 'earlier'}`, href: taskHref(task.kind, task.id), action: 'Open' });
+  for (const person of security?.people.filter(person => person.lockedUntil) ?? []) rows.push({ key: `lock-${person.id}`, tone: 'danger', icon: Lock, title: `Locked out after wrong codes: ${person.firstName} ${person.lastName}`, detail: 'Unlock after checking with them', href: '/staff-security', action: 'Open Security' });
+  for (const task of data.tasks.filter(task => !task.overdue && task.dueDay && task.status !== 'BLOCKED')) rows.push({ key: task.id, tone: 'warning', icon: CalendarClock, title: `Due today: ${TASK[task.kind] ?? 'IT task'} for ${task.name ?? 'someone'}`, detail: 'Due by the end of today', href: taskHref(task.kind, task.id), action: 'Open' });
+  for (const task of data.tasks.filter(task => !task.overdue && task.status === 'BLOCKED')) rows.push({ key: task.id, tone: 'warning', icon: Pause, title: `Blocked: ${TASK[task.kind] ?? 'IT task'} for ${task.name ?? 'someone'}`, detail: task.dueDay ? `Due ${dayLabel(task.dueDay)}` : 'Waiting on someone else', href: taskHref(task.kind, task.id), action: 'Open' });
+  for (const box of data.messages?.filter(box => box.failed || box.stuck) ?? []) rows.push({ key: `out-${box.outbox}`, tone: 'warning', icon: Send, title: `${OUTBOX[box.outbox] ?? box.outbox}: ${[box.failed ? `${box.failed} not delivered in the last 7 days` : '', box.stuck ? `${box.stuck} stuck sending now` : ''].filter(Boolean).join(', ')}`, detail: 'Messages the workspace sends by itself', href: '/system-health', action: 'Open System health' });
+  const missing = security?.people.filter(person => person.status === 'ACTIVE' && person.required && !person.method) ?? [];
+  if (missing.length) rows.push({ key: 'mfa', tone: 'info', icon: KeyRound, title: `${missing.length} ${missing.length === 1 ? 'person is' : 'people are'} required to use two-step verification and hasn’t set it up`, detail: missing.map(person => `${person.firstName} ${person.lastName}`).join(', '), href: '/staff-security', action: 'Open Security' });
+  const tone = { danger: 'text-danger', warning: 'text-warning', info: 'text-info' };
+  return <section aria-labelledby="needs-you-title">
+    <Card>
+      <CardHeader title="Needs you" description={rows.length ? 'Overdue first, then due today, blocked, messages that didn’t go and security.' : 'Nothing overdue, due today or blocked.'} />
+      {rows.length > 0 && <ul className="mt-3 divide-y divide-border border-t border-border">{rows.map(row => <li key={row.key} className="flex items-center gap-3 px-4 py-3 sm:px-5">
+        <row.icon aria-hidden="true" className={`size-5 shrink-0 ${tone[row.tone]}`} />
+        <div className="min-w-0 flex-1"><p className="text-sm font-medium">{row.title}</p><p className="text-[13px] leading-5 text-muted-foreground">{row.detail}</p></div>
+        <Button asChild size="sm" variant="outline"><Link href={row.href}>{row.action}<span className="sr-only">: {row.title}</span></Link></Button>
+      </li>)}</ul>}
+    </Card>
+    <h2 id="needs-you-title" className="sr-only">Needs you</h2>
+  </section>;
+}

@@ -1,4 +1,5 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
+import { noteJobFailure, trackJob } from '../health/job-runs';
 import { DataSource } from 'typeorm';
 import { addDays, usDay } from '../safety/screening-rules';
 import { StorageService } from '../storage/storage.service';
@@ -24,8 +25,9 @@ export class RetentionService implements OnApplicationBootstrap, BeforeApplicati
   private timers: NodeJS.Timeout[] = [];
   constructor(private readonly db: DataSource, private readonly storage: StorageService) {}
   onApplicationBootstrap() {
-    const first = setTimeout(() => void this.tick(), FIRST_AFTER_MS); first.unref();
-    const every = setInterval(() => void this.tick(), CHECK_EVERY_MS); every.unref();
+    const tick = () => void trackJob(this.db, 'RETENTION', () => this.tick(), { skipped: result => result === null }).catch(() => undefined);
+    const first = setTimeout(tick, FIRST_AFTER_MS); first.unref();
+    const every = setInterval(tick, CHECK_EVERY_MS); every.unref();
     this.timers = [first, every];
   }
   beforeApplicationShutdown() { for (const timer of this.timers) clearTimeout(timer); this.timers = []; }
@@ -153,7 +155,7 @@ export class RetentionService implements OnApplicationBootstrap, BeforeApplicati
             const count = deleted[item.kind] ?? { records: 0, files: 0 };
             deleted[item.kind] = { records: count.records + 1, files: count.files + keys.length };
           // The record stays for the next run; the log names the database error code only.
-          } catch (error) { failed += 1; this.logger.warn(`Retention: a ${item.subject.toLowerCase()} record failed (${(error as { code?: string }).code ?? "error"})`); }
+          } catch (error) { failed += 1; noteJobFailure(error); this.logger.warn(`Retention: a ${item.subject.toLowerCase()} record failed (${(error as { code?: string }).code ?? "error"})`); }
         }
         const held = all.filter(item => item.dueOn <= today && item.holdId).length;
         await runner.query(`UPDATE retention_runs SET "finishedAt" = now(), deleted = $2, held = $3, failed = $4 WHERE id = $1`, [run.id, JSON.stringify(deleted), held, failed]);

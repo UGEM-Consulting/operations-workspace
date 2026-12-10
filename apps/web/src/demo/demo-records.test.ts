@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
   existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
-  itTasksSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema,
+  itTasksSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
@@ -121,6 +121,11 @@ describe('live demo records', () => {
     const accounts = await read('lists/load-board-accounts') as { items: { id: string }[] };
     for (const account of accounts.items) valid(loadBoardAccountSchema, await read(`lists/load-board-accounts/${account.id}`), `account ${account.id}`);
     valid(seatPeopleSchema, await read('load-board-seats/people'), 'seat people');
+    valid(staffSecuritySchema, await read('security'), 'security');
+    valid(systemHealthSchema, await read('system-health'), 'system health');
+    valid(accountsRegisterSchema, await read('accounts-register'), 'accounts register');
+    valid(itTargetsSchema, await read('settings/it-targets'), 'IT targets');
+    valid(itCoverSchema, await read('settings/it-cover'), 'IT cover');
     for (const path of ['telegram/groups', 'users', 'settings/security', 'retention', 'retention/due', 'retention/runs']) assert.equal((await demoResponse('GET', path, 'SYSTEM_ADMIN')).status, 200, path);
     assert.equal((await demoResponse('GET', 'it/tasks', 'DISPATCHER_MANAGER')).status, 403);
   });

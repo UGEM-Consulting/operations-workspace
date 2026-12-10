@@ -5,6 +5,7 @@ import type { AccountList, AccountPage } from '@/features/load-boards/accounts';
 import type { SeatPerson } from '@/features/load-boards/seats';
 import type { TelegramData } from '@/features/telegram/groups';
 import type { DueList, RetentionOverview, RetentionRun } from '@/features/retention/retention';
+import type { AccountsRegister, ItCover, ItTargets, StaffSecurity, SystemHealth } from '@/lib/api-schemas';
 import { LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { MCS, PEOPLE, STAFF, TEAMS, at, day, fullName, midday, placeOf, staffName, uid } from './world.ts';
 
@@ -36,9 +37,12 @@ export function telegramGroups(): TelegramData {
       ...TEAMS.filter(team => team.telegram).map((team, index) => group(5 + index, team.telegram!, 'TEAM', team))],
     routes: [
       { alert: 'REVIEW_WAITING', label: 'An application is waiting for review', people: 'Its manager', group: 'Dispatch managers', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'PEOPLE', groupLinked: true },
-      { alert: 'IT_SETUP_WAITING', label: 'IT setup is waiting', people: 'Every IT specialist', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'GROUP', groupLinked: true },
-      { alert: 'IT_REMOVAL_WAITING', label: 'Someone left: remove their access', people: 'Every IT specialist', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'BOTH', groupLinked: true },
-      { alert: 'IT_SIGN_IN_WAITING', label: 'A team lead needs a sign-in', people: null, group: 'IT', choices: ['GROUP'], sendTo: 'GROUP', groupLinked: true },
+      { alert: 'IT_SETUP_WAITING', label: 'IT setup is waiting', people: 'Every IT specialist, else every administrator', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'GROUP', groupLinked: true },
+      { alert: 'IT_REMOVAL_WAITING', label: 'Someone left: remove their access', people: 'Every IT specialist, else every administrator', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'BOTH', groupLinked: true },
+      { alert: 'IT_SIGN_IN_WAITING', label: 'A team lead needs a sign-in', people: 'Every IT specialist, else every administrator', group: 'IT', choices: ['GROUP'], sendTo: 'GROUP', groupLinked: true },
+      { alert: 'IT_ACCOUNT', label: 'Company account to close, or a move’s new accounts', people: 'Every IT specialist, else every administrator', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'BOTH', groupLinked: true },
+      { alert: 'IT_OVERDUE', label: 'Removals past their day (each business morning)', people: 'Every IT specialist, else every administrator', group: 'IT', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'BOTH', groupLinked: true },
+      { alert: 'IT_OVERDUE_GM', label: 'Removals a full day overdue (each business morning)', people: 'Every GM', group: 'IT', choices: ['PEOPLE'], sendTo: 'PEOPLE', groupLinked: true },
       { alert: 'SAFETY_WEEKLY', label: 'Safety’s weekly summary', people: 'The Safety Director and the GM', group: 'Safety', choices: ['PEOPLE', 'GROUP', 'BOTH'], sendTo: 'PEOPLE', groupLinked: true },
       { alert: 'ONBOARDING_UPDATES', label: 'Onboarding and offboarding updates', people: null, group: 'Onboarding and offboarding', choices: ['GROUP'], sendTo: 'GROUP', groupLinked: true },
     ] };
@@ -52,7 +56,7 @@ export function users(): (StaffUser & { memberId: string | null; mustChangePassw
     { id: uid(3, 11), firstName: 'Lee', lastName: 'Carter', email: 'lee.carter@example.test', role: 'VIEWER' },
   ];
   return [...Object.values(STAFF), ...extra].map(user => ({ ...user, status: user.id === uid(3, 11) ? 'INACTIVE' : 'ACTIVE', mfaEnabled: true, mfaMethod: user.role === 'SYSTEM_ADMIN' ? 'TOTP' as const : 'EMAIL' as const,
-    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [] }));
+    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: false, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [] }));
 }
 export const securitySettings = () => ({ mfaRequiredFor: 'ADMINS' });
 
@@ -69,3 +73,53 @@ export const retentionDue = (): DueList => ({ total: 3, page: 1, pageSize: 20, d
   { kind: 'DRIVER_APPLICATIONS', subject: 'DRIVER', id: uid(24, 3), name: 'Kim Larsen', detail: 'Rejected', what: 'The driver record, application and scans', basis: 'Rejected', basisOn: day(-728), dueOn: day(2), holdId: uid(25, 1), heldUntil: day(120), holdReason: 'Asked for in a claim; keep until it is settled.' },
 ] });
 export const retentionRuns = (): { items: RetentionRun[] } => ({ items: [] });
+
+/** GET security (section 67): fictional people with their second step, one locked out, and a short history. */
+export function staffSecurity(): StaffSecurity {
+  const people = users().map((user, index) => ({ id: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, role: user.role, status: user.status, emergency: false,
+    lastLoginAt: index === 1 ? null : at(-(index % 4)), method: user.mfaEnabled ? user.mfaMethod ?? null : null, devices: user.mfaMethod === 'EMAIL' ? 1 : 0, required: user.role === 'SYSTEM_ADMIN',
+    lockedUntil: index === 2 ? new Date(Date.now() + 40 * 60_000).toISOString() : null }));
+  const named = (n: number) => `${people[n].firstName} ${people[n].lastName}`;
+  return { policy: 'ADMINS', people, events: [
+    { id: uid(30, 1), type: 'MFA_LOCKED_OUT', createdAt: at(0, -1), account: named(2), actor: null },
+    { id: uid(30, 2), type: 'TRUSTED_DEVICE_USED', createdAt: at(-1), account: named(3), actor: named(3) },
+    { id: uid(30, 3), type: 'USER_PASSWORD_SET', createdAt: at(-2), account: named(4), actor: named(0) }] };
+}
+
+// Section 67 part 2: System health, the Accounts register and the IT settings, from the fictional world.
+export function systemHealth(): SystemHealth {
+  const jobs = ['TELEGRAM_READ', 'STAFF_ALERTS', 'APPLICANT_UPDATES', 'TELEGRAM_GROUPS', 'ANNOUNCEMENTS', 'LEAVING', 'SAFETY_REMINDERS', 'INSURANCE_REMINDERS', 'RETENTION', 'SIGNED_COPIES_APPLICANTS', 'SIGNED_COPIES_DRIVERS', 'SCAN_SWEEPER', 'CLAIM_VIDEOS'];
+  return {
+    messages: [
+      { outbox: 'STAFF', id: uid(31, 1), kind: 'IT_SETUP_WAITING', to: 'IT_SPECIALIST', channel: 'TELEGRAM', status: 'FAILED', failureCode: 'FORBIDDEN', attempts: 1, createdAt: at(-1, -3), claimedAt: at(-1, -3), retriedAt: null, canRetry: true },
+      { outbox: 'APPLICANT', id: uid(31, 2), kind: 'APPROVED', to: 'APPLICANT', channel: 'EMAIL', status: 'FAILED', failureCode: 'MAX_ATTEMPTS', attempts: 5, createdAt: at(-3), claimedAt: at(-3), retriedAt: null, canRetry: true },
+      { outbox: 'GROUPS', id: uid(31, 3), kind: 'IT_REMOVAL_DUE', to: 'GROUP_IT', channel: 'TELEGRAM', status: 'FAILED', failureCode: 'FORBIDDEN', attempts: 1, createdAt: at(-9), claimedAt: at(-9), retriedAt: null, canRetry: false },
+    ],
+    counts: { failed: 3, stuck: 0 },
+    jobs: jobs.map((job, index) => ({ job, lastRunAt: at(0, -(index % 3)), lastOkAt: job === 'TELEGRAM_GROUPS' ? at(-1) : at(0, -(index % 3)), lastFailedAt: job === 'TELEGRAM_GROUPS' ? at(0) : null, failureCode: job === 'TELEGRAM_GROUPS' ? 'NETWORK' : null })),
+    setup: { storage: 'gcs', email: true, telegram: true, claude: true },
+    database: { version: '17.2', migration: 'AdminItPart21793580000000' },
+    claude: { on: true, asked: 214, monthlyLimit: 2000 },
+  };
+}
+export function accountsRegister(): AccountsRegister {
+  const holder = (index: number, sources: string[]) => { const person = PEOPLE[index]; return { memberId: person.id, name: fullName(person), status: person.status, sources, closed: false }; };
+  const working = PEOPLE.filter(person => person.companyEmail).slice(0, 5);
+  const accounts: AccountsRegister['accounts'] = [
+    ...working.map(person => ({ kind: 'EMAIL', value: person.companyEmail!, state: 'IN_USE', mailbox: null, holders: [holder(PEOPLE.indexOf(person), ['IT'])], users: [] })),
+    ...working.filter(person => person.ringCentral).map(person => ({ kind: 'NUMBER', value: person.ringCentral!, state: 'IN_USE', mailbox: null, holders: [holder(PEOPLE.indexOf(person), ['IT'])], users: [] })),
+    { kind: 'EMAIL', value: 'former.dispatcher@northwind.example.test', state: 'LEFT_OPEN', mailbox: null, holders: [{ memberId: uid(32, 1), name: 'Casey Morgan', status: 'LEFT', sources: ['RECORD'], closed: false }], users: [] },
+    { kind: 'EMAIL', value: 'dispatch.desk@northwind.example.test', state: 'MAILBOX', mailbox: { id: uid(32, 2), note: 'Shared dispatch desk' }, holders: [], users: [{ memberId: PEOPLE[1].id, name: fullName(PEOPLE[1]) }] },
+  ];
+  const boards = LOAD_BOARD_ACCOUNTS.map((account, index) => ({ id: account.id, provider: account.provider, name: account.name, placeholder: false, version: 1, paidSeats: index === 0 ? 2 : index === 1 ? 1 : null,
+    company: account.mc, archived: false, used: account.people }));
+  const seats = LOAD_BOARD_ACCOUNTS.flatMap(account => PEOPLE.filter(person => person.loadBoards?.includes(account.id)).map((person, index) => ({ id: uid(33, LOAD_BOARD_ACCOUNTS.indexOf(account) * 10 + index),
+    accountId: account.id, signInEmail: person.companyEmail ?? person.personalEmail, status: 'ACTIVE', memberId: person.id, name: fullName(person), memberStatus: person.status })));
+  return { accounts, boards, seats, counts: { leftOpen: 1, noOwner: 0, overPaid: boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats).length, seatsLeft: 0 } };
+}
+export const itTargets = (): ItTargets => ({ setupDays: 3, accountDays: 3, signInDays: 1, seatDays: 2, version: 1, updatedAt: null, updatedBy: null });
+export function itCover(): ItCover {
+  const staff = users();
+  const pick = (role: string) => staff.filter(user => user.role === role).map(user => ({ id: user.id, name: `${user.firstName} ${user.lastName}`, role: user.role, telegram: true }));
+  return { itPeople: pick('IT_SPECIALIST'), itSpecialists: pick('IT_SPECIALIST').length, gms: pick('GENERAL_MANAGER'), emergency: [] };
+}

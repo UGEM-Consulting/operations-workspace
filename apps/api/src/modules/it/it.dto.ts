@@ -53,7 +53,7 @@ export class RemovalTaskDto extends TaskUpdateDto {
  @IsOptional() @IsIn(NUMBER_OUTCOMES) numberOutcome?:NumberOutcome;
 }
 /** IT tasks: setups and removals in one list. Open is every unfinished task; Setup and Removal the open ones of each, due removals only; Scheduled the removals not due yet. */
-export const TASK_VIEWS=['open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'] as const;
+export const TASK_VIEWS=['today','overdue','open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'] as const;
 export class ItTasksDto {
  @Type(()=>Number) @IsInt() @Min(1) @Max(100000) page=1;
  @Type(()=>Number) @IsInt() @Min(1) @Max(50) pageSize=20;

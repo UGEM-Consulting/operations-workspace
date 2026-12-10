@@ -1,4 +1,5 @@
 import { BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { skipJobRun, trackJob } from '../health/job-runs';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { usDay } from '../safety/screening-rules';
@@ -26,7 +27,7 @@ export class InsuranceRemindersService implements OnApplicationBootstrap, Before
  constructor(private readonly db: DataSource, private readonly notifications: NotificationsService, private readonly telegram: TelegramClient, private readonly config: ConfigService) {}
  onApplicationBootstrap() {
   if (this.config.get('NODE_ENV') === 'test') return;
-  const tick = () => void this.run().catch(error => this.logger.warn(`Insurance reminders failed: ${(error as { code?: string })?.code ?? 'FAILED'}`));
+  const tick = () => void trackJob(this.db, 'INSURANCE_REMINDERS', () => this.run()).catch(error => this.logger.warn(`Insurance reminders failed: ${(error as { code?: string })?.code ?? 'FAILED'}`));
   this.timer = setInterval(tick, CHECK_MS);
   this.timer.unref();
   setTimeout(tick, 60_000).unref();
@@ -38,7 +39,7 @@ export class InsuranceRemindersService implements OnApplicationBootstrap, Before
   const ids: string[] = [];
   const added = await this.db.transaction(async em => {
    const [{ locked }] = await em.query(`SELECT pg_try_advisory_xact_lock($1) AS locked`, [REMINDER_LOCK]);
-   if (!locked) return 0;
+   if (!locked) { skipJobRun(); return 0; }
    const today = usDay('latest');
    const due: { kind: 'COI' | 'POLICY'; recordId: string; expiresOn: string; daysLeft: number }[] = await em.query(`
     SELECT 'COI' AS kind, d."mcId" AS "recordId", to_char(d."expiresOn", 'YYYY-MM-DD') AS "expiresOn", (d."expiresOn" - $1::date) AS "daysLeft"

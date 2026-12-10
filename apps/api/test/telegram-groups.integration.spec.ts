@@ -133,20 +133,30 @@ integration('Telegram groups (disposable PostgreSQL)', () => {
     await agents.admin.patch('/api/telegram/routes/NOT_AN_ALERT').set(headers).send({ sendTo: 'PEOPLE' }).expect(404);
     await queueGroupOnly(db.manager, 'IT_SIGN_IN_WAITING', null);
     messages.length = 0; await sendGroups();
-    expect(messages.map(message => message.text)).toEqual(['UGEM Workspace\n\n1 IT setup checklist waiting.\n1 team lead sign-in to create or turn off.']);
+    // A sign-in alert with no request still waiting behind it (none here) is left out (2026-12-10 review).
+    expect(messages.map(message => message.text)).toEqual(['UGEM Workspace\n\n1 IT setup checklist waiting.']);
     // A seat alert whose request is no longer open (here: none with that id, as after it was cancelled) is skipped, not sent.
     const [{ id: goneRequest }] = await db.query(`SELECT gen_random_uuid() AS id`);
     await queueGroupOnly(db.manager, 'LB_SEAT_WAITING', goneRequest);
     messages.length = 0; await sendGroups();
     expect(messages).toEqual([]);
     expect(await db.query(`SELECT status, "failureCode" FROM telegram_group_deliveries WHERE "referenceId" = $1`, [goneRequest])).toEqual([{ status: 'SKIPPED', failureCode: 'NO_LONGER_DUE' }]);
+    // The same for a company account request or a team lead sign-in no longer waiting (here: none with that id).
+    await queueGroupOnly(db.manager, 'IT_ACCOUNT_WAITING', goneRequest); await queueGroupOnly(db.manager, 'IT_SIGN_IN_WAITING', goneRequest);
+    messages.length = 0; await sendGroups();
+    expect(messages).toEqual([]);
+    expect(await db.query(`SELECT kind, status FROM telegram_group_deliveries WHERE "referenceId" = $1 AND kind <> 'LB_SEAT_WAITING' ORDER BY kind`, [goneRequest])).toEqual([{ kind: 'IT_ACCOUNT_WAITING', status: 'SKIPPED' }, { kind: 'IT_SIGN_IN_WAITING', status: 'SKIPPED' }]);
   });
 
   it('falls back to people when a group-only alert has no group, and stops a group the bot was removed from', async () => {
     await agents.admin.patch('/api/telegram/routes/IT_LEAVE').set(headers).send({ sendTo: 'GROUP' }).expect(200);
     expect(await alertTargets(db.manager, 'IT_LEAVE_SUSPEND')).toEqual({ people: true, groupId: null });
-    // Team lead sign-ins never went to people, so with no group they reach no one, as before.
-    expect(await alertTargets(db.manager, 'IT_SIGN_IN_WAITING')).toEqual({ people: false, groupId: null });
+    // Team lead sign-ins go to IT's group, and to IT people while it isn't linked (the user's decision 2026-12-09).
+    expect(await alertTargets(db.manager, 'IT_SIGN_IN_WAITING')).toEqual({ people: true, groupId: null });
+    const { queueItAlert } = await import('../src/modules/updates/groups');
+    const [{ id: signIn }] = await db.query(`SELECT gen_random_uuid() AS id`);
+    await db.transaction(em => queueItAlert(em, 'IT_SIGN_IN_WAITING', signIn));
+    expect(await db.query(`SELECT kind, "recipientId" FROM notification_deliveries WHERE "referenceId" = $1`, [signIn])).toEqual([{ kind: 'IT_SIGN_IN_WAITING', recipientId: users.it.id }]);
     const linked = await link('IT', itGroup);
     expect(await alertTargets(db.manager, 'IT_LEAVE_SUSPEND')).toEqual({ people: false, groupId: linked.linked.id });
     // A test message, then the bot is removed: the group is marked and nothing more waits for it.

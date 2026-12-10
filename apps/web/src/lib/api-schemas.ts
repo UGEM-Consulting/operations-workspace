@@ -44,7 +44,8 @@ export const mfaStatusSchema = z.looseObject({ enabled: z.boolean(), required: z
 /** GET /staff/telegram: own Telegram alert connection. */
 export const staffTelegramSchema = z.looseObject({ available: z.boolean(), connected: z.boolean(), username: nullableText, alerts: z.array(z.string()).transform(list => list.filter((kind): kind is StaffAlert => (STAFF_ALERTS as readonly string[]).includes(kind))) });
 /** Staff alert kinds this page can describe; an unknown kind from a newer API is left out. */
-export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'LB_SEAT_WAITING', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
+// IT_LEAVE, IT_ACCOUNT_WAITING, IT_SIGN_IN_WAITING, IT_REMOVAL_OVERDUE and IT_OVERDUE_TO_GM: IT people (an IT specialist, else an administrator) and the GM's escalation, 2026-12-09.
+export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_OVERDUE_TO_GM', 'EMERGENCY_SIGN_IN', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
 export type StaffAlert = typeof STAFF_ALERTS[number];
 
 /** GET /onboarding/applications/:id/returning (section 42) */
@@ -272,8 +273,14 @@ export const itTasksSchema = z.looseObject({ items: z.array(z.looseObject({ kind
   signIn: z.enum(['CREATE', 'TURN_ON', 'TURN_OFF', 'ADD', 'MOVE', 'END']).nullable().optional(), memberId: nullableText.optional(), team: nullableText.optional(), assists: nullableText.optional().catch(undefined),
   // A setup for someone coming back (section 41): RESTORE after an undone leaving, REHIRE for a rehire.
   purpose: z.enum(['DISPATCHER', 'SUPPORT', 'REHIRE', 'RESTORE']).nullable().optional().catch(undefined), name: nullableText, email: nullableText, mc: nullableText, status: text, done: z.number(), total: z.number(),
-  dueOn: nullableText, scheduled: z.boolean(), updatedAt: text, createdAt: nullableText.optional().catch(undefined), outcome: nullableText.optional().catch(undefined), completedAt: nullableText })), total: z.number(), page: z.number(), pageCount: z.number(), pageSize: z.number(),
-  stats: z.looseObject({ open: z.number(), setup: z.number(), removal: z.number(), scheduled: z.number(), nextScheduled: nullableText, finished: z.number(), all: z.number(), removalsDue: z.number(), setupsWaiting: z.number(), blocked: z.number(), finishedThisMonth: z.number(), signIns: z.number().optional(), leave: z.number().optional() }) });
+  dueOn: nullableText, scheduled: z.boolean(), updatedAt: text, createdAt: nullableText.optional().catch(undefined), outcome: nullableText.optional().catch(undefined),
+  // Whole US Eastern days an unfinished task has waited (2026-12-09); an older API sends none and the row says Updated.
+  waitingDays: z.number().nullable().optional().catch(undefined),
+  // The due day (it/due.ts, section 67) and how late; an older API sends neither and the row shows as before.
+  dueDay: nullableText.optional().catch(undefined), overdue: z.boolean().nullable().optional().catch(undefined), overdueDays: z.number().nullable().optional().catch(undefined), completedAt: nullableText })), total: z.number(), page: z.number(), pageCount: z.number(), pageSize: z.number(),
+  stats: z.looseObject({ open: z.number(), setup: z.number(), removal: z.number(), scheduled: z.number(), nextScheduled: nullableText, finished: z.number(), all: z.number(), removalsDue: z.number(), setupsWaiting: z.number(), blocked: z.number(), finishedThisMonth: z.number(), signIns: z.number().optional(), leave: z.number().optional(),
+    // Section 67: due dates. An older API sends none.
+    overdue: z.number().optional().catch(undefined), dueToday: z.number().optional().catch(undefined), oldestOverdue: nullableText.optional().catch(undefined) }) });
 /** GET /it/accounts/:id (section 33): closing an account at another company, or a move's new accounts. */
 export const itAccountRequestSchema = z.looseObject({
   request: z.looseObject({ id: text, memberId: text, kind: z.enum(['CLOSE', 'MOVE']), version: z.number(), status: text, completedAt: nullableText, cancelledAt: nullableText, managerName: nullableText,
@@ -353,7 +360,10 @@ export const chargeListSchema = z.looseObject({ items: z.array(z.looseObject({ i
 /** GET /claim-reports */
 export const claimReportListSchema = z.looseObject({ counts: z.looseObject({ waiting: z.number(), possible: z.number(), done: z.number() }), telegramEnabled: z.boolean(),
   items: z.array(z.looseObject({ id: text, numberLabel: text, how: text, status: text, version: z.number(), lastMessageAt: text,
-    messages: z.array(z.looseObject({ id: text, text: nullableText })), photos: z.array(z.string()),
+    messages: z.array(z.looseObject({ id: text, text: nullableText,
+      // Section 66: Claude's English for a message; an older API sends none, and a bad value is dropped.
+      english: nullableText.optional().catch(undefined), englishSent: nullableText.optional().catch(undefined), englishFallback: nullableText.optional().catch(undefined) })), photos: z.array(z.string()),
+    language: nullableText.optional().catch(undefined),
     // Sections 60 and 61: what found a possible claim and what Claude answered; an older API sends none, and a bad value is dropped.
     foundKeyword: nullableText.optional().catch(undefined), foundWord: nullableText.optional().catch(undefined), aiVerdict: nullableText.optional().catch(undefined),
     aiKind: nullableText.optional().catch(undefined), aiSure: nullableText.optional().catch(undefined), aiSummary: nullableText.optional().catch(undefined),
@@ -362,16 +372,20 @@ export const claimReportListSchema = z.looseObject({ counts: z.looseObject({ wai
 /** GET /claim-reports/groups: the settings and, from section 61, whether Claude is on (an older API sends none). */
 export const claimGroupsSchema = z.looseObject({ chats: z.array(z.looseObject({ id: text, enabled: z.boolean(), version: z.number(),
   // Section 65: an older API sends none, and a bad value only drops the fold or the chip.
-  leftAt: nullableText.optional().catch(null), continuedAt: nullableText.optional().catch(null), earlierLeftAt: nullableText.optional().catch(null), looksLikeLeftAt: nullableText.optional().catch(null) })), telegramEnabled: z.boolean(),
+  leftAt: nullableText.optional().catch(null), continuedAt: nullableText.optional().catch(null), earlierLeftAt: nullableText.optional().catch(null), looksLikeLeftAt: nullableText.optional().catch(null),
+  // Section 66: the language learned from the driver; an older API sends none (no column).
+  language: z.enum(['en', 'ru', 'ky']).nullable().optional().catch(null), languageAt: nullableText.optional().catch(null) })), telegramEnabled: z.boolean(),
   settings: z.looseObject({ keywords: z.array(z.string()), keywordsOn: z.boolean(), version: z.number() }), mcs: z.array(z.looseObject({ id: text, name: text })),
-  claude: z.looseObject({ on: z.boolean(), connected: z.boolean(), askOnlyClaims: z.boolean() }).optional().catch(undefined) });
+  claude: z.looseObject({ on: z.boolean(), connected: z.boolean(), askOnlyClaims: z.boolean(), translateOn: z.boolean().optional().catch(undefined) }).optional().catch(undefined) });
 /** GET /claude-settings (administrators; section 61). */
-export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClaims: z.boolean(), monthlyLimit: z.number(), version: z.number(), used: z.number(), fellBack: z.number(),
-  connected: z.boolean(), model: nullableText.catch(null), costPerMessage: z.number().nullable().catch(null) });
+export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClaims: z.boolean(), monthlyLimit: z.number(), version: z.number(), used: z.number(), fellBack: z.number(), ignored: z.number().optional().catch(undefined),
+  connected: z.boolean(), model: nullableText.catch(null), costPerMessage: z.number().nullable().catch(null),
+  // Section 66: translations and drafts; an older API sends none and the card doesn't show.
+  translate: z.looseObject({ on: z.boolean(), limit: z.number(), version: z.number(), translated: z.number(), drafted: z.number(), costPerTranslation: z.number(), costPerDraft: z.number() }).optional().catch(undefined) });
 /** GET /claude-settings/results (administrators; section 64). A value an older or newer API words differently is dropped. */
 export const claudeResultsSchema = z.looseObject({ period: text,
   matrix: z.looseObject({ claimClaim: z.number(), claimNot: z.number(), notClaim: z.number(), notNot: z.number(), unsureClaim: z.number(), unsureNot: z.number() }),
-  decided: z.number(), agreed: z.number(), missed: z.number(), notAsked: z.number(), waiting: z.number().catch(0), keywordsDecided: z.number().catch(0), asked: z.number().catch(0), cost: z.number().catch(0),
+  decided: z.number(), agreed: z.number(), missed: z.number(), notAsked: z.number(), ignored: z.number().optional().catch(undefined), waiting: z.number().catch(0), keywordsDecided: z.number().catch(0), asked: z.number().catch(0), cost: z.number().catch(0),
   missedList: z.array(z.looseObject({ id: text, text: z.string().catch(''), sure: nullableText.catch(null), claimId: nullableText.catch(null), claimNumber: z.number().nullable().catch(null), reportNumber: z.number().nullable().catch(null), reportStatus: nullableText.catch(null),
     claimKind: nullableText.catch(null) })).catch([]) });
 /** GET /claim-reports/keyword-results (claims roles and administrators; section 64). */
@@ -396,3 +410,45 @@ export const insuranceReportSchema = z.looseObject({ period: reportPeriod, open:
   byKind: z.array(z.looseObject({ total: z.number() })), totals: z.looseObject({ claimed: z.number(), paid: z.number() }), charges: z.looseObject({ amount: z.number() }), expiring: z.looseObject({ coi: z.looseObject({ expiring: z.number() }) }) });
 export const overviewReportSchema = z.looseObject({ period: reportPeriod, starting, dispatch: z.looseObject({ approved: reportPair, working: reportPair }), safety: z.looseObject({ cleared: reportPair }),
   it: z.looseObject({ finished: reportPair }), insurance: z.looseObject({ open: reportPair, totals: z.looseObject({ paid: z.number() }) }) });
+
+/** GET /security (section 67, administrators): people with their second step, devices and last sign-in; the security history. */
+export const staffSecuritySchema = z.looseObject({ policy: text,
+  people: z.array(z.looseObject({ id: text, firstName: text, lastName: text, email: text, role: text, status: text, emergency: z.boolean().catch(false), lastLoginAt: nullableText,
+    method: nullableText, devices: z.number(), required: z.boolean(), lockedUntil: nullableText })),
+  events: z.array(z.looseObject({ id: text, type: text, createdAt: text, account: nullableText, actor: nullableText })) });
+export type StaffSecurity = z.infer<typeof staffSecuritySchema>;
+
+/** GET it/tasks/needs-you (section 67): IT work overdue, due today or blocked; for administrators, failed or stuck messages per outbox. */
+export const needsYouSchema = z.looseObject({
+  tasks: z.array(z.looseObject({ kind: text, id: text, name: nullableText, purpose: nullableText.optional(), status: text, dueDay: nullableText, overdue: z.boolean().nullable(), overdueDays: z.number().nullable() })),
+  messages: z.array(z.looseObject({ outbox: text, failed: z.number(), stuck: z.number() })).nullable() });
+export type NeedsYou = z.infer<typeof needsYouSchema>;
+
+/** GET system-health (section 67 part 2): undelivered messages, background jobs and what is set up. Administrators only. */
+export const systemHealthSchema = z.looseObject({
+  messages: z.array(z.looseObject({ outbox: text, id: text, kind: text, to: text, channel: text, status: text, failureCode: nullableText, attempts: z.number(),
+    createdAt: text, claimedAt: nullableText, retriedAt: nullableText, canRetry: z.boolean() })),
+  counts: z.looseObject({ failed: z.number(), stuck: z.number() }),
+  jobs: z.array(z.looseObject({ job: text, lastRunAt: nullableText, lastOkAt: nullableText, lastFailedAt: nullableText, failureCode: nullableText })),
+  setup: z.looseObject({ storage: text, email: z.boolean(), telegram: z.boolean(), claude: z.boolean() }),
+  database: z.looseObject({ version: text, migration: nullableText }),
+  claude: z.looseObject({ on: z.boolean(), asked: z.number(), monthlyLimit: z.number() }).nullable() });
+export type SystemHealth = z.infer<typeof systemHealthSchema>;
+
+/** GET accounts-register (section 67 part 2): company emails, RingCentral numbers and load board seats with their holders. IT and administrators. */
+export const accountsRegisterSchema = z.looseObject({
+  accounts: z.array(z.looseObject({ kind: text, value: text, state: text, mailbox: z.looseObject({ id: text, note: nullableText }).nullable(),
+    holders: z.array(z.looseObject({ memberId: text, name: text, status: text, sources: z.array(text), closed: z.boolean() })),
+    users: z.array(z.looseObject({ memberId: text, name: text })) })),
+  boards: z.array(z.looseObject({ id: text, provider: text, name: text, placeholder: z.boolean(), paidSeats: z.number().nullable(), version: z.number(), company: nullableText, archived: z.boolean(), used: z.number() })),
+  seats: z.array(z.looseObject({ id: text, accountId: text, signInEmail: text, status: text, memberId: text, name: text, memberStatus: text })),
+  counts: z.looseObject({ leftOpen: z.number(), noOwner: z.number(), overPaid: z.number(), seatsLeft: z.number() }) });
+export type AccountsRegister = z.infer<typeof accountsRegisterSchema>;
+
+/** GET settings/it-targets and settings/it-cover (section 67 part 2). */
+export const itTargetsSchema = z.looseObject({ setupDays: z.number(), accountDays: z.number(), signInDays: z.number(), seatDays: z.number(), version: z.number(), updatedAt: nullableText, updatedBy: nullableText });
+export type ItTargets = z.infer<typeof itTargetsSchema>;
+const coverPerson = z.looseObject({ id: text, name: text, role: text, telegram: z.boolean() });
+export const itCoverSchema = z.looseObject({ itPeople: z.array(coverPerson), itSpecialists: z.number(), gms: z.array(coverPerson),
+  emergency: z.array(z.looseObject({ id: text, name: text, status: text, lastLoginAt: nullableText })) });
+export type ItCover = z.infer<typeof itCoverSchema>;

@@ -218,6 +218,9 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     const setup = await returnSetup(taylor.memberId);
     expect(setup).toMatchObject({ purpose: 'REHIRE', companyEmail: null, assignedRingCentralPhoneNumber: '+1 202 555 0190', profile: { jobTitle: 'Senior dispatcher', returning: { kind: 'REHIRE', firstDay: ahead(7), emailWas: 'DELETED' } } });
     expect(await setupTasks(setup.id)).toEqual(['BUSINESS_SOFTWARE', 'CALL_RECORDING', 'DISPATCH_GROUP', 'GOOGLE_WORKSPACE', 'RINGCENTRAL', 'SMS']);
+    // Section 67: a rehire's checklist is due the day before their first day back, not 3 business days after it was made.
+    const row = (await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body.items.find((item: { id: string }) => item.id === setup.id);
+    expect(row).toMatchObject({ dueDay: addDays(ahead(7), -1), overdue: false });
     expect([...setup.restoreKeys].sort()).toEqual(['BUSINESS_SOFTWARE', 'CALL_RECORDING', 'DISPATCH_GROUP', 'RINGCENTRAL', 'SMS']);
     expect(await db.query(`SELECT "reversedAt" IS NOT NULL AS reversed FROM it_removal_requests WHERE id = $1`, [removalId])).toEqual([{ reversed: true }]);
     // The new email is recorded by IT as for anyone; finishing before their first day back leaves them Onboarding until it comes.

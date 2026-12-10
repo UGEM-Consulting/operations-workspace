@@ -1,4 +1,4 @@
-import { IsBoolean, IsEnum, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional, IsString, Matches, MaxLength, Equals } from 'class-validator';
 import { MfaMethod, MfaPolicy } from './mfa.entity';
 export class MfaCodeDto {
   // Six-digit authenticator code or an XXXXX-XXXXX recovery code.
@@ -18,3 +18,6 @@ export class MfaReplacementDto {
 export class MfaReplacementConfirmDto extends MfaCodeDto {
   @IsString() @Matches(/^[0-9a-f]{32}$/) replacementId!: string;
 }
+
+/** Section 67: an administrator confirms they checked with the person before unlocking or forgetting their devices. */
+export class ConfirmedDto { @Equals(true) confirmed!: true; }
