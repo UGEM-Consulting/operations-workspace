@@ -43,6 +43,8 @@ export class HelpRequests1793620000000 implements MigrationInterface {
    "telegramMessageId" bigint, "telegramChatId" varchar(32), delivery varchar(8) CHECK (delivery IN ('SENT','WAITING','FAILED')),
    "createdAt" timestamptz NOT NULL DEFAULT now(), CONSTRAINT "CHK_help_messages_hidden" CHECK (hidden IS NULL OR text IS NULL))`);
   await q.query(`CREATE INDEX "IDX_help_messages_ticket" ON help_messages ("ticketId", "createdAt")`);
+  // A reply to the bot is matched by its chat and message number (section 69 review): an index, never a scan of every ticket.
+  await q.query(`CREATE INDEX "IDX_help_messages_telegram" ON help_messages ("telegramChatId", "telegramMessageId") WHERE "telegramMessageId" IS NOT NULL`);
   await q.query(`CREATE TABLE help_files (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "ticketId" uuid NOT NULL REFERENCES help_tickets(id) ON DELETE CASCADE,
    "messageId" uuid REFERENCES help_messages(id) ON DELETE CASCADE, "fileId" varchar(255) NOT NULL, "contentType" varchar(32) NOT NULL CHECK ("contentType" IN ('image/jpeg','application/pdf')),
    "fileName" varchar(255), "byteSize" integer, "createdAt" timestamptz NOT NULL DEFAULT now())`);

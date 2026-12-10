@@ -76,8 +76,9 @@ function secretLike(rest: string) {
 export function secretIn(text: string): 'PASSWORD' | 'CODE' | null {
   if (!text) return null;
   if (looksLikeSsn(text)) return 'PASSWORD';
-  const words = PASSWORD_WORD.exec(text);
-  if (words && secretLike(text.slice(words.index + words[0].length))) return 'PASSWORD';
+  // Every password word is checked, not only the first ("Password reset didn't work. My new password: Xy7!pq9").
+  for (const words of text.matchAll(new RegExp(PASSWORD_WORD.source, 'giu')))
+    if (secretLike(text.slice(words.index + words[0].length))) return 'PASSWORD';
   // A code: a code word that isn't about an error ("error code", "код ошибки"), and a number of 4 to 8 digits on its own
   // (never one inside 0x80070005).
   const code = CODE_WORD.exec(text);

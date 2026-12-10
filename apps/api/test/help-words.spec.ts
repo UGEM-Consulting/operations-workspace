@@ -99,3 +99,13 @@ describe('third review cases (section 69)', () => {
     expect(addBusinessHours(new Date('2026-12-12T15:03:00Z'), 0).toISOString()).toBe('2026-12-14T13:00:00.000Z');
   });
 });
+
+describe('fourth review cases (section 69)', () => {
+  it('checks every password word, and counts hours across 6 PM from 8:00 exactly', () => {
+    expect(secretIn('Password reset didn’t work. My new password: Xy7!pq9')).toBe('PASSWORD');
+    // Friday 2026-12-11 17:10 Eastern, 4 hours: 50 minutes Friday, then Monday 8:00 + 3h10 = 11:10.
+    expect(addBusinessHours(new Date('2026-12-11T22:10:00Z'), 4).toISOString()).toBe('2026-12-14T16:10:00.000Z');
+    // Across the clocks going back (Sunday 2026-11-01): Friday 17:00 EDT + 2h = Monday 9:00 EST.
+    expect(addBusinessHours(new Date('2026-10-30T21:00:00Z'), 2).toISOString()).toBe('2026-11-02T14:00:00.000Z');
+  });
+});

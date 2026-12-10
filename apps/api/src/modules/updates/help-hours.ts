@@ -13,19 +13,31 @@ export function inBusinessHours(at: Date) {
   const { day, hour } = eastern(at);
   return isBusinessDay(day) && hour >= OPEN_HOUR && hour < CLOSE_HOUR;
 }
-const STEP = 5 * 60_000;
-/** When a request asked at start is due: the given number of IT's working hours later (counted in 5-minute steps). */
-export function addBusinessHours(start: Date, hours: number): Date {
-  let left = hours * 60 * 60_000, at = start.getTime();
-  // Into the first working step, so a request asked at 7:58 counts from 8:00.
-  if (!inBusinessHours(new Date(at))) {
-    while (!inBusinessHours(new Date(at))) at += STEP;
-    // Back to the opening minute itself (8:00, not 8:03): the steps from the asking time rarely land on it.
-    const opened = eastern(new Date(at));
-    if (opened.hour === OPEN_HOUR) at -= opened.minute * 60_000 + (at % 60_000);
+const HOUR = 60 * 60_000, OPEN = OPEN_HOUR * HOUR, CLOSE = CLOSE_HOUR * HOUR;
+/** The Eastern day and the time since its midnight on the clock (hours and minutes from the formatter, seconds from the moment). */
+const clockOf = (at: number) => { const e = eastern(new Date(at)); return { day: e.day, clock: (e.hour * 60 + e.minute) * 60_000 + (at % 60_000) }; };
+/** The moment itself while IT is working, else the next opening (8:00 Eastern on a business day), exactly. */
+function nextOpening(at: number): number {
+  for (;;) {
+    const { day, clock } = clockOf(at);
+    if (isBusinessDay(day) && clock >= OPEN && clock < CLOSE) return at;
+    at += isBusinessDay(day) && clock < OPEN ? OPEN - clock : 24 * HOUR - clock + OPEN;
+    // A night when the clocks change is an hour longer or shorter: land on 8:00 itself.
+    at += OPEN - clockOf(at).clock;
   }
-  while (left > 0) { if (inBusinessHours(new Date(at))) left -= STEP; at += STEP; }
-  return new Date(at);
+}
+/**
+ * When a request asked at start is due: the given number of IT's working hours later. Counted a working day at a time, so a
+ * weekend or a night costs a few steps, and a time that crosses 6 PM carries on from 8:00 exactly.
+ */
+export function addBusinessHours(start: Date, hours: number): Date {
+  let left = hours * HOUR, at = nextOpening(start.getTime());
+  for (;;) {
+    const span = CLOSE - clockOf(at).clock;
+    if (left <= span) return new Date(at + left);
+    left -= span;
+    at = nextOpening(at + span);
+  }
 }
 /** Whether a ticket waiting for its asker since then has waited the given number of whole business days (US Eastern). */
 export function businessDaysPassed(since: Date, days: number, now = new Date()) {

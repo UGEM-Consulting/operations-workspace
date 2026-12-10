@@ -10,6 +10,10 @@ import { TelegramClient, TelegramError } from './telegram.client';
  * answers sent from the workspace. It records the bot's message numbers so replies to them find their ticket. A failure never
  * undoes what was saved: an IT answer that couldn't be sent is marked FAILED on the ticket.
  */
+/** A Telegram code, a PostgreSQL error code, or FAILED: never a message, text or address. */
+const safeCode = (error: unknown) => error instanceof TelegramError ? error.code
+  : typeof (error as { code?: unknown })?.code === 'string' && /^[0-9A-Z]{5}$/.test((error as { code: string }).code) ? (error as { code: string }).code : 'FAILED';
+
 @Injectable()
 export class HelpBot {
   private readonly logger = new Logger('HelpBot');
@@ -28,9 +32,10 @@ export class HelpBot {
   idle() { return this.sorting; }
   async run(actions: HelpAction[]) {
     for (const action of actions) {
-      if (action.op === 'sort') { this.sorting = this.sorting.then(() => this.one(action)).catch(() => undefined); continue; }
+      // A failed sorting is logged with a safe code like the others (the sweep makes the ticket ordinary after 5 minutes).
+      if (action.op === 'sort') { this.sorting = this.sorting.then(() => this.one(action)).catch(error => this.logger.warn(`Help bot sort failed: ${safeCode(error)}`)); continue; }
       try { await this.one(action); }
-      catch (error) { this.logger.warn(`Help bot ${action.op} failed: ${error instanceof TelegramError ? error.code : 'FAILED'}`); }
+      catch (error) { this.logger.warn(`Help bot ${action.op} failed: ${safeCode(error)}`); }
     }
   }
   private async one(action: HelpAction) {

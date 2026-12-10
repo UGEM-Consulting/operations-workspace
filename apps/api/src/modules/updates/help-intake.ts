@@ -92,16 +92,28 @@ function filesOf(message: TelegramMessage) {
   const doc = message.document;
   if (doc && doc.file_id.length <= 255 && (doc.mime_type === 'application/pdf' || /\.pdf$/i.test(doc.file_name ?? '')))
     files.push({ fileId: doc.file_id, contentType: 'application/pdf', fileName: doc.file_name?.slice(0, 255) ?? null, byteSize: doc.file_size ?? null });
+  // A JPEG sent "as a file" opens like a photo (it is cleaned the same way when IT opens it).
+  else if (doc && doc.file_id.length <= 255 && (doc.mime_type === 'image/jpeg' || /\.jpe?g$/i.test(doc.file_name ?? '')))
+    files.push({ fileId: doc.file_id, contentType: 'image/jpeg', fileName: doc.file_name?.slice(0, 255) ?? null, byteSize: doc.file_size ?? null });
   return files;
+}
+/** Whether a message brought a photo or any file, even one the workspace can't show (a PNG screenshot sent as a file). */
+const sentFile = (message: TelegramMessage) => !!message.photo?.length || !!message.document;
+/** A file kept only as a note: the workspace shows JPEG photos and PDFs, so IT is told to ask for it as a photo. */
+function fileNote(message: TelegramMessage) {
+  if (!message.document || filesOf(message).length) return '';
+  const name = (message.document.file_name ?? 'a file').replace(/[\r\n]/g, ' ').slice(0, 120);
+  return `(Sent ${name} as a file, which can't be shown here. Ask them to send it as a photo, or open it in Telegram.)`;
 }
 /**
  * Keeps a message on a ticket. A clear password (or an SSN) is never stored and the message is deleted from the chat; a
  * possible code is hidden on the ticket only. Returns the delete action when one is needed.
  */
 async function keep(q: Q, ticket: Ticket, message: TelegramMessage, author: 'ASKER' | 'OTHER', text: string): Promise<HelpAction[]> {
-  const secret = secretIn(text);
+  const secret = secretIn(text), note = fileNote(message);
+  const shown = secret ? null : [text, note].filter(Boolean).join('\n\n').slice(0, 4000) || null;
   const [row]: { id: string }[] = await q.query(`INSERT INTO help_messages ("ticketId", author, "senderTelegramId", text, hidden, "telegramMessageId", "telegramChatId") VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-    [ticket.id, author, message.from?.id ?? null, secret || !text ? null : text.slice(0, 4000), secret, message.message_id ?? null, String(message.chat.id)]);
+    [ticket.id, author, message.from?.id ?? null, shown, secret, message.message_id ?? null, String(message.chat.id)]);
   for (const file of filesOf(message)) await q.query(`INSERT INTO help_files ("ticketId", "messageId", "fileId", "contentType", "fileName", "byteSize") VALUES ($1, $2, $3, $4, $5, $6)`,
     [ticket.id, row.id, file.fileId, file.contentType, file.fileName, file.byteSize]);
   await q.query(`UPDATE help_tickets SET "lastActivityAt" = now(), "updatedAt" = now() WHERE id = $1`, [ticket.id]);
@@ -130,6 +142,9 @@ const threadOf = (message: TelegramMessage) => message.is_topic_message ? messag
 /** Turns an asking ticket (or a new one) into one waiting for IT: its first words, the ticket message, IT's alert. */
 async function waitForIt(q: Q, ticket: Ticket, message: TelegramMessage, text: string, telegramEnabled: boolean): Promise<HelpResult> {
   const set = await settings(q), suggested = suggestKind(text);
+  // The "what's wrong?" question stays a message of this ticket, so a second reply to it (the words after a screenshot) is kept.
+  if (ticket.botMessageId) await q.query(`INSERT INTO help_messages ("ticketId", author, text, "telegramMessageId", "telegramChatId") VALUES ($1, 'BOT', 'Asked what’s wrong.', $2, $3)`,
+    [ticket.id, ticket.botMessageId, ticket.chatId]);
   await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "dueAt" = $2, "suggestedKind" = $3, language = $4, "askerMessageId" = $5, version = version + 1 WHERE id = $1`,
     [ticket.id, addBusinessHours(new Date(), set.answerHours), text ? suggested : null, text ? helpLanguage(text) : null, message.message_id ?? null]);
   const actions = await keep(q, ticket, message, 'ASKER', text);
@@ -159,15 +174,17 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
   }
   // A reply to one of the bot's help messages in this chat.
   if (toBot && !command) {
-    const [ticket]: Ticket[] = await q.query(`SELECT t.id, t.number, t.status, t.kind, t."chatId", t."chatKind", t."threadId", t."askerTelegramId", t."botMessageId", t."privateChatId", t."closedAt", t."suggestedKind"
-      FROM help_tickets t WHERE (t."chatId" = $1 AND t."botMessageId" = $2)
-        OR EXISTS(SELECT 1 FROM help_messages m WHERE m."ticketId" = t.id AND m."telegramChatId" = $1 AND m."telegramMessageId" = $2 AND m.author IN ('BOT','IT'))
-      ORDER BY t."createdAt" DESC LIMIT 1 FOR UPDATE OF t`, [chatId, replied!.message_id]);
+    // Two index lookups (the ticket's message, else one of the bot's or IT's messages), never a scan: replies to claim reports
+    // come here too and must not wait on a growing list of tickets.
+    const [found]: { id: string }[] = await q.query(`SELECT id FROM help_tickets WHERE "chatId" = $1 AND "botMessageId" = $2
+      UNION ALL SELECT "ticketId" FROM help_messages WHERE "telegramChatId" = $1 AND "telegramMessageId" = $2 AND author IN ('BOT','IT') LIMIT 1`, [chatId, replied!.message_id]);
+    const [ticket]: Ticket[] = found ? await q.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", "closedAt", "suggestedKind"
+      FROM help_tickets WHERE id = $1 FOR UPDATE`, [found.id]) : [];
     if (!ticket) return NONE;
     const asker = String(message.from.id) === String(ticket.askerTelegramId);
     if (ticket.status === 'ASKING') {
       // Words or a screenshot answer the question; nothing else does.
-      if (!asker || (!text && !filesOf(message).length)) return done([]);
+      if (!asker || (!text && !sentFile(message))) return done([]);
       return waitForIt(q, ticket, message, text, telegramEnabled);
     }
     if (ticket.status === 'DONE' || ticket.status === 'CLOSED') {
@@ -201,9 +218,9 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
   const [{ recent }] = await q.query(`SELECT count(*)::integer AS recent FROM help_tickets WHERE "askerTelegramId" = $1 AND "createdAt" > now() - interval '1 hour'`, [message.from.id]);
   if (recent >= set.perHour) return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id, text: 'You’ve asked IT a lot in the last hour. IT answers the open ones first. Nothing new was saved.' }]);
   const chatKind: Ticket['chatKind'] = isPrivate ? 'PRIVATE' : group!.purpose === 'TEAM' ? 'TEAM' : 'DEPARTMENT';
-  const rest = command?.[2]?.trim() ?? '';
-  const words = rest || (message.caption ? '' : '');
-  if (!words && !filesOf(message).length) {
+  // The words after /it (in a caption too, since text falls back to it).
+  const words = command?.[2]?.trim() ?? '';
+  if (!words && !sentFile(message)) {
     const ticket = await open(q, message, chatKind, group?.id ?? null, '', 'ASKING');
     return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id, forceReply: true, record: { ticketId: ticket.id },
       text: `${ticketNumber(ticket.number)}: what's wrong? Reply to this message with what happened. Screenshots help.` }]);
@@ -244,7 +261,9 @@ export async function helpTap(q: Q, tap: { from: { id: number }; data?: string; 
   if (parts[2] === 'f') {
     await q.query(`UPDATE help_tickets SET status = 'DONE', "closedHow" = 'FIXED', "closedAt" = now(), "waitingSince" = NULL, "dueAt" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1`, [ticket.id]);
     await q.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', 'Marked fixed in Telegram.')`, [ticket.id]);
-    return { answer: 'Glad it works. Reply to IT’s message within 3 business days if it breaks again.', actions: [unbutton], alerts: [] };
+    // The ticket message says closed too, with its buttons off.
+    const closed: HelpAction[] = ticket.botMessageId ? [{ op: 'edit', chatId: ticket.chatId, messageId: Number(ticket.botMessageId), text: ticketText({ ...ticket, status: 'DONE' }) }] : [];
+    return { answer: 'Glad it works. Reply to IT’s message within 3 business days if it breaks again.', actions: [unbutton, ...closed], alerts: [] };
   }
   // Already with IT (a second tap, or another message's buttons): nothing new, and no second alert.
   if (ticket.status !== 'WAITING_THEM') return { answer: 'IT is already looking at it.', actions: [unbutton], alerts: [] };
@@ -349,5 +368,6 @@ export async function decideMention(q: Q, ticketId: string, verdict: 'NEEDS_HELP
   const alerts = !urgent ? await queueHelpAlert(q, 'IT_HELP_WAITING', ticketId, telegramEnabled) : working ? await queueHelpAlert(q, 'IT_HELP_URGENT', ticketId, telegramEnabled) : [];
   if (urgent && working) await q.query(`UPDATE help_tickets SET "alertedAt" = now() WHERE id = $1`, [ticketId]);
   return done([{ op: 'send', chatId: ticket.chatId, threadId: ticket.threadId ?? undefined, replyTo: ticket.askerMessageId ? Number(ticket.askerMessageId) : undefined, record: { ticketId },
-    text: urgent ? `IT has been notified (${ticketNumber(ticket.number)}).` : `Got it, ${ticketNumber(ticket.number)}.` }], alerts);
+    text: urgent ? working ? `IT has been notified (${ticketNumber(ticket.number)}).` : `Got it, ${ticketNumber(ticket.number)}. IT will see it first thing when they start at 8 AM.`
+      : `Got it, ${ticketNumber(ticket.number)}.` }], alerts);
 }

@@ -233,10 +233,12 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       return rows.length ? queueHelpAlert(em, 'IT_HELP_URGENT', id, this.telegram.enabled) : [];
     }));
     await this.db.query(`DELETE FROM help_tickets WHERE status = 'ASKING' AND NOT mentioned AND "createdAt" < now() - interval '1 day'`);
-    const waiting: Ticket[] = await this.db.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt", "waitingSince"
-      FROM help_tickets WHERE status = 'WAITING_THEM' AND "waitingSince" IS NOT NULL`);
+    const waiting: Ticket[] = await this.db.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt",
+      -- A team group's asker who never opened the private chat counts from IT's latest answer, so the ticket can't wait forever.
+      coalesce("waitingSince", (SELECT max(m."createdAt") FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'IT')) AS "waitingSince"
+      FROM help_tickets t WHERE status = 'WAITING_THEM' AND ("waitingSince" IS NOT NULL OR ("chatKind" = 'TEAM' AND "privateChatId" IS NULL))`);
     for (const ticket of waiting as (Ticket & { waitingSince: Date })[]) {
-      if (!businessDaysPassed(ticket.waitingSince, 3, now)) continue;
+      if (!ticket.waitingSince || !businessDaysPassed(ticket.waitingSince, 3, now)) continue;
       const [rows] = await this.db.query(`UPDATE help_tickets SET status = 'DONE', "closedHow" = 'AUTO', "closedAt" = now(), "waitingSince" = NULL, version = version + 1, "updatedAt" = now()
         WHERE id = $1 AND status = 'WAITING_THEM' RETURNING id`, [ticket.id]);
       if (!rows.length || !this.bot.enabled) continue;
@@ -245,6 +247,8 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       const [said]: { id: string }[] = await this.db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', $2) RETURNING id`, [ticket.id, words]);
       actions.push({ op: 'send', chatId, replyTo: chatId === ticket.chatId && ticket.botMessageId ? Number(ticket.botMessageId) : undefined, threadId: chatId === ticket.chatId ? ticket.threadId ?? undefined : undefined,
         text: words, record: { messageId: said.id } });
+      // The ticket message says closed too, with its buttons off.
+      if (ticket.botMessageId) actions.push({ op: 'edit', chatId: ticket.chatId, messageId: Number(ticket.botMessageId), text: ticketText({ ...ticket, status: 'DONE' }) });
     }
     await this.bot.run(actions);
     await this.bot.dispatch(alerts);

@@ -142,7 +142,7 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     replyTo(dispatch, ticketMessage.message_id!, 'the code was 482913');
     replyTo(dispatch, ticketMessage.message_id!, 'error code 0x80070005 when it opens');
     await read();
-    const messages = await db.query(`SELECT text, hidden FROM help_messages ORDER BY "createdAt"`);
+    const messages = await db.query(`SELECT text, hidden FROM help_messages WHERE author <> 'BOT' ORDER BY "createdAt"`);
     expect(messages.slice(1)).toEqual([{ text: null, hidden: 'PASSWORD' }, { text: null, hidden: 'CODE' }, { text: 'error code 0x80070005 when it opens', hidden: null }]);
     expect(sent.filter(item => item.method === 'deleteMessage')).toEqual([expect.objectContaining({ chat_id: String(dispatch.id) })]);
     expect(secret).toBeGreaterThan(0);
@@ -150,7 +150,7 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     cannotDelete.add(String(dispatch.id));
     replyTo(dispatch, ticketMessage.message_id!, 'пароль: Qwerty123');
     await read();
-    expect(await db.query(`SELECT author, text FROM help_messages WHERE author = 'BOT'`)).toEqual([{ author: 'BOT', text: expect.stringContaining('couldn’t delete it') }]);
+    expect(await db.query(`SELECT author, text FROM help_messages WHERE author = 'BOT' AND "telegramMessageId" IS NULL`)).toEqual([{ author: 'BOT', text: expect.stringContaining('couldn’t delete it') }]);
   });
 
   it('takes a screenshot with no words as the answer to the question', async () => {
@@ -161,11 +161,24 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     await read();
     expect(await ticket()).toMatchObject({ status: 'WAITING_IT', suggestedKind: null });
     expect(await db.query(`SELECT "fileId" FROM help_files`)).toEqual([{ fileId: 'fictional-photo' }]);
+    // A second reply to the same question (the words after the screenshot) is kept too.
+    replyTo(dispatch, prompt.message_id!, 'it shows this when I open DAT');
+    await read();
+    expect(await db.query(`SELECT text FROM help_messages WHERE author = 'ASKER' ORDER BY "createdAt" DESC LIMIT 1`)).toEqual([{ text: 'it shows this when I open DAT' }]);
+    // A PNG screenshot sent as a file answers the question too, kept as a note for IT.
+    say(dispatch, '/it', from(79));
+    await read();
+    const second = lastBot(dispatch);
+    say(dispatch, '', from(79), { document: { file_id: 'fictional-png', file_name: 'screen.png', mime_type: 'image/png' }, reply_to_message: { message_id: second.message_id, chat: dispatch, from: { id: 12345678, is_bot: true, username: 'ugem_updates_bot' } } });
+    await read();
+    expect(await ticket(2)).toMatchObject({ status: 'WAITING_IT' });
+    expect(await db.query(`SELECT text FROM help_messages WHERE "ticketId" = $1 AND author = 'ASKER'`, [(await ticket(2)).id])).toEqual([{ text: expect.stringContaining('Sent screen.png as a file') }]);
   });
 
   it('answers in the group signed IT, waits for them, and closes with Fixed; a reply within 3 business days opens it again', async () => {
     say(dispatch, '/it printer jammed');
     await read();
+    const ticketMessage = lastBot(dispatch);
     let open = await ticket();
     const detail = (await agents.it.get(`/api/it/help/${open.id}`).set(headers).expect(200)).body;
     expect(detail.ticket).toMatchObject({ number: 'H-0001', status: 'WAITING_IT', groupPurpose: 'DISPATCH_MANAGERS' });
@@ -182,9 +195,12 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     tap(dispatch, answer.message_id!, 'h:1:f');
     await read();
     expect(await ticket()).toMatchObject({ status: 'DONE', closedHow: 'FIXED' });
-    // IT's words stay: only the buttons come off.
-    expect(sent.filter(item => item.method === 'editMessageText')).toEqual([]);
+    // IT's words stay: only the buttons come off; the ticket message says it's closed.
+    expect(sent.filter(item => item.method === 'editMessageText')).toEqual([expect.objectContaining({ message_id: expect.any(Number), text: 'H-0001 is closed.' })]);
+    expect(sent.filter(item => item.method === 'editMessageText').every(item => item.chat_id === String(dispatch.id))).toBe(true);
+    expect(ticketMessage.message_id).toBeGreaterThan(0);
     expect(sent.find(item => item.method === 'editMessageReplyMarkup')).toMatchObject({ chat_id: String(dispatch.id), keyboard: [] });
+    sent.length = 0;
     // A leftover button on a closed ticket keeps IT's words; a colleague's "thanks" keeps nothing and opens nothing.
     tap(dispatch, answer.message_id!, 'h:1:b', from(78));
     replyTo(dispatch, answer.message_id!, 'thanks IT!', from(78));
@@ -215,6 +231,17 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     expect((await agents.it.get('/api/it/tasks?view=all&help=1&search=H-0001').set(headers).expect(200)).body.items).toHaveLength(1);
     expect((await agents.it.get('/api/it/tasks?view=finished&help=1').set(headers).expect(200)).body.items).toEqual([]);
     await agents.it.post(`/api/it/help/${open.id}/reply`).set(headers).send({ version: open.version + 1, text: 'note', mode: 'SEND' }).expect(409);
+  });
+
+  it('closes a team group ticket nobody opened 3 business days after IT asked', async () => {
+    say(team, '/it printer offline', from(88));
+    await read();
+    const open = await ticket();
+    await agents.it.post(`/api/it/help/${open.id}/reply`).set(headers).send({ version: open.version, text: 'Is it switched on?', mode: 'WAIT' }).expect(200);
+    expect(await ticket()).toMatchObject({ status: 'WAITING_THEM', waitingSince: null });
+    await db.query(`UPDATE help_messages SET "createdAt" = now() - interval '10 days' WHERE author = 'IT'`);
+    await app.get(HelpService).sweep();
+    expect(await ticket()).toMatchObject({ status: 'DONE', closedHow: 'AUTO' });
   });
 
   it('answers a team group privately: only the number in the group, a start link only the asker can use', async () => {
@@ -277,7 +304,7 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     const open = await ticket();
     await agents.it.post(`/api/it/help/${open.id}/reply`).set(headers).send({ version: open.version, text: 'Is it plugged in?', mode: 'WAIT' }).expect(200);
     await db.query(`UPDATE help_tickets SET "waitingSince" = now() - interval '10 days'`);
-    expect(await app.get(HelpService).sweep()).toBe(1);
+    expect(await app.get(HelpService).sweep()).toBe(2);
     expect(await ticket()).toMatchObject({ status: 'DONE', closedHow: 'AUTO' });
     expect(lastBot({ id: 900 }).text).toContain('No answer for 3 business days');
   });
@@ -293,7 +320,8 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     expect(urgent).toMatchObject({ status: 'WAITING_IT', mentioned: true, urgent: true, sortedBy: 'RULES', askerMessageId: String(broken) });
     // An urgent alert now in IT's hours, else one waits for 8 AM.
     expect(urgent.alertedAt !== null || urgent.alertAt !== null).toBe(true);
-    expect(lastBot(dispatch).text).toBe('IT has been notified (H-0001).');
+    // In IT's hours IT is told now; outside them the group hears IT will see it at 8 AM.
+    expect(['IT has been notified (H-0001).', 'Got it, H-0001. IT will see it first thing when they start at 8 AM.']).toContain(lastBot(dispatch).text);
     say(dispatch, '@fictional_it it says error 503');
     await read();
     expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 1 }]);
