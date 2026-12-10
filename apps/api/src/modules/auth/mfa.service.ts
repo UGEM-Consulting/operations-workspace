@@ -237,6 +237,9 @@ export class MfaService {
   }
 
   /** A code for confirming Account security changes, for email-code users. */
+  /** A current code (authenticator, emailed manage code or recovery code) for a sensitive change, as Account security asks. */
+  async checkManageCode(user: User, code: string) { return this.checkCode(user, code, true, 'manage'); }
+
   async sendManageCode(user: User) {
     if ((await this.state(user)).method !== MfaMethod.EMAIL) throw new BadRequestException('Your account uses an authenticator app');
     await this.sendEmailCode(user, 'manage');

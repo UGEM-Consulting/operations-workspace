@@ -1,8 +1,9 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { IsBoolean, IsIn, IsInt, IsString, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, MaxLength, Min, ValidateIf } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { skipJobRun, trackJob } from '../health/job-runs';
+import { webOrigins } from '../../config/environment';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { AccountsRegisterService } from '../it/accounts-register';
 import { handedOver, type RemovalProfile } from '../it/it.entity';
@@ -15,6 +16,8 @@ export class GoogleSettingsDto {
   @IsBoolean() checksOn!: boolean;
   /** The Dispatch group's email, in the company domain; null when there is none to check; left out keeps the saved one. */
   @ValidateIf((_, value) => value !== null && value !== undefined) @IsString() @MaxLength(254) dispatchGroup?: string | null;
+  /** Section 71 part 1: the Sign in with Google switch; left out keeps it (an older page). */
+  @IsOptional() @IsBoolean() signInOn?: boolean;
 }
 export const COMPARE_KINDS = ['LEFT_ACTIVE', 'NOT_IN_GOOGLE', 'NOBODY_HERE', 'STAFF_SUSPENDED', 'HELD_SUSPENDED', 'GROUP_MISSING', 'GROUP_EXTRA'] as const;
 export type CompareKind = (typeof COMPARE_KINDS)[number];
@@ -58,7 +61,7 @@ export function readingHours(at: Date) {
 type FullRead = { read: true; users: number; members: number | null; at: Date } | { read: false; reading: true };
 interface Stored { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: string | null; readAt: Date }
 interface Settings { checksOn: boolean; dispatchGroup: string | null; version: number; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastFailureCode: string | null;
-  lastReadUsers: number | null; lastReadMs: number | null; groupReadAt: Date | null; groupFailureCode: string | null; lastTestAt: Date | null; lastTest: unknown; updatedAt: Date | null; updatedBy: string | null }
+  lastReadUsers: number | null; lastReadMs: number | null; groupReadAt: Date | null; groupFailureCode: string | null; signInOn: boolean; lastTestAt: Date | null; lastTest: unknown; updatedAt: Date | null; updatedBy: string | null }
 
 /**
  * Section 71 part 2, read-only checks (approved to build Dec 10, 2026): the workspace reads Google and shows what it says
@@ -98,6 +101,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const [row] = await this.db.query(`SELECT * FROM google_settings WHERE id = 1`);
     return row;
   }
+  /** Sign in with Google's OAuth client and the company domain are set (the API's secret settings). */
+  private get signInConfigured() { return !!this.config.get<string>('GOOGLE_OAUTH_CLIENT_ID') && !!this.config.get<string>('GOOGLE_OAUTH_CLIENT_SECRET') && !!this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN'); }
   private domainOf(email: string) { return emailKey(email).split('@')[1] ?? ''; }
   private inDomain(email: string) { return !!this.google.domain && this.domainOf(email) === this.google.domain; }
 
@@ -109,27 +114,33 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     return { version: row.version, checksOn: row.checksOn, dispatchGroup: row.dispatchGroup, connected: this.google.connected, domain: this.google.domain,
       serviceAccount: this.google.accountEmail, lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, lastFailureCode: row.lastFailureCode,
       lastReadUsers: row.lastReadUsers, lastReadMs: row.lastReadMs, groupFailureCode: row.groupFailureCode, users, lastTestAt: row.lastTestAt, lastTest: row.lastTest, updatedAt: row.updatedAt,
+      // Section 71 part 1: Sign in with Google. The OAuth client lives in the API's secret settings; the page shows the
+      // redirect URI to register on it and how many staff linked their Google account.
+      signIn: { on: row.signInOn, configured: this.signInConfigured, redirectUri: `${webOrigins({ WEB_ORIGIN: this.config.get<string>('WEB_ORIGIN')! })[0]}/login/google`,
+        linked: (await this.db.query(`SELECT count(*)::integer AS n FROM staff_google_links`))[0].n as number },
       updatedBy: row.updatedBy ? (await this.db.query(`SELECT "firstName" || ' ' || "lastName" AS name FROM users WHERE id = $1`, [row.updatedBy]))[0]?.name ?? null : null };
   }
   async update(user: User, dto: GoogleSettingsDto) {
     if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException();
     if (dto.checksOn && !this.google.connected) throw new BadRequestException('Google isn’t connected: add the service account key and the company domain in the API’s secret settings first.');
+    if (dto.signInOn && !this.signInConfigured) throw new BadRequestException('Sign in with Google isn’t set up: add the OAuth client and the company domain in the API’s secret settings first.');
     // Left out (undefined) keeps the saved group, as everywhere in the workspace; null or '' clears it.
     const given = dto.dispatchGroup === undefined ? undefined : dto.dispatchGroup?.trim().toLowerCase() || null;
     let group = given ?? null;
     if (given !== undefined && group && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(group) || (this.google.domain && !this.inDomain(group)))) throw new BadRequestException(`Enter the Dispatch group’s email at ${this.google.domain ?? 'the company domain'}.`);
     return this.db.transaction(async em => {
-      const [row]: Settings[] = await em.query(`SELECT "checksOn", "dispatchGroup", version FROM google_settings WHERE id = 1 FOR UPDATE`);
+      const [row]: Settings[] = await em.query(`SELECT "checksOn", "dispatchGroup", "signInOn", version FROM google_settings WHERE id = 1 FOR UPDATE`);
       if (row.version !== dto.version) throw new ConflictException('These settings were changed by someone else. Reload to see them.');
       if (given === undefined) group = row.dispatchGroup;
-      const fields = [...(row.checksOn !== dto.checksOn ? ['checksOn'] : []), ...(row.dispatchGroup !== group ? ['dispatchGroup'] : [])];
+      const signInOn = dto.signInOn ?? row.signInOn;
+      const fields = [...(row.checksOn !== dto.checksOn ? ['checksOn'] : []), ...(row.dispatchGroup !== group ? ['dispatchGroup'] : []), ...(row.signInOn !== signInOn ? ['signInOn'] : [])];
       if (!fields.length) return { version: row.version };
       // A new group means the stored members are someone else's: they go, and the next read fills them.
       if (fields.includes('dispatchGroup')) await em.query(`DELETE FROM google_group_members`);
-      const [[saved]] = await em.query(`UPDATE google_settings SET "checksOn" = $1, "dispatchGroup" = $2, version = version + 1, "updatedBy" = $3, "updatedAt" = now()
-        ${fields.includes('dispatchGroup') ? ', "groupReadAt" = NULL' : ''} WHERE id = 1 RETURNING version`, [dto.checksOn, group, user.id]);
+      const [[saved]] = await em.query(`UPDATE google_settings SET "checksOn" = $1, "dispatchGroup" = $2, "signInOn" = $4, version = version + 1, "updatedBy" = $3, "updatedAt" = now()
+        ${fields.includes('dispatchGroup') ? ', "groupReadAt" = NULL' : ''} WHERE id = 1 RETURNING version`, [dto.checksOn, group, user.id, signInOn]);
       await em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, 'GOOGLE_SETTINGS_CHANGED', $2)`,
-        [user.id, JSON.stringify({ fields, checksOn: dto.checksOn })]);
+        [user.id, JSON.stringify({ fields, checksOn: dto.checksOn, ...(fields.includes('signInOn') ? { signInOn } : {}) })]);
       return { version: saved.version };
     });
   }

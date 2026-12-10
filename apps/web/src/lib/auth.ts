@@ -7,7 +7,7 @@ import { sessionCookieName } from './session-cookie';
 import { identitySchema, readResponse } from './api-schemas';
 import type { NavigationItem } from './navigation';
 import { DEMO_ROLE_COOKIE, demoFetch, isDemo } from './demo-mode';
-export interface StaffUser { id: string; firstName: string; lastName: string; email: string; role: string; status: string; mfaEnabled?: boolean; mfaMethod?: 'TOTP' | 'EMAIL' | null; }
+export interface StaffUser { id: string; firstName: string; lastName: string; email: string; role: string; status: string; mfaEnabled?: boolean; mfaMethod?: 'TOTP' | 'EMAIL' | null; google?: { emailDiffers: boolean; lastSignInAt: string | null } | null; }
 export interface Identity { user: StaffUser; navigation: NavigationItem[]; landingPage: string; }
 export function backendConfig() {
   return readBackendConfig(process.env);

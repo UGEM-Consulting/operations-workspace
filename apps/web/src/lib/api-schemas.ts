@@ -473,4 +473,11 @@ export const googleStaffSchema = z.looseObject({ on: z.boolean(), suspended: z.a
 export const googleSettingsSchema = z.looseObject({ version: z.number(), checksOn: z.boolean(), dispatchGroup: nullableText, connected: z.boolean(), domain: nullableText,
   serviceAccount: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, lastFailureCode: nullableText, lastReadUsers: z.number().nullable(), lastReadMs: z.number().nullable(), groupFailureCode: nullableText.optional(),
   users: z.number(), lastTestAt: nullableText, lastTest: z.looseObject({ at: text, steps: z.array(z.looseObject({ key: text, ok: z.boolean(), count: z.number().optional(), code: text.optional() })) }).nullable().catch(null),
-  updatedAt: nullableText, updatedBy: nullableText });
+  updatedAt: nullableText, updatedBy: nullableText,
+  // Section 71 part 1: Sign in with Google (an older API sends none).
+  signIn: z.looseObject({ on: z.boolean(), configured: z.boolean(), redirectUri: text, linked: z.number() }).optional().catch(undefined) });
+/** Section 71 part 1: whether the login page offers Sign in with Google, and the company domain for its hint. */
+export const googleAvailableSchema = z.looseObject({ available: z.boolean(), domain: nullableText.catch(null) });
+/** Account security: Sign in with Google, and their own link. */
+export const googleStatusSchema = z.looseObject({ available: z.boolean(),
+  linked: z.looseObject({ email: text, emailDiffers: z.boolean(), linkedAt: text, lastSignInAt: nullableText }).nullable() });

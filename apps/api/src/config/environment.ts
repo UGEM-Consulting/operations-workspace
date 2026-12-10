@@ -11,6 +11,8 @@ export interface Environment {
   ANTHROPIC_API_KEY?: string; ANTHROPIC_API_BASE: string;
   /** Section 71 part 2: read-only Google Workspace checks with a service account's key (base64 JSON) for the company domain. Without both, nothing calls Google. */
   GOOGLE_SERVICE_ACCOUNT_KEY_BASE64?: string; GOOGLE_WORKSPACE_DOMAIN?: string; GOOGLE_API_BASE: string;
+  /** Section 71 part 1: Sign in with Google for staff, an OAuth client (Web application, Internal) of the company domain. Without both, it is off. */
+  GOOGLE_OAUTH_CLIENT_ID?: string; GOOGLE_OAUTH_CLIENT_SECRET?: string; GOOGLE_OIDC_BASE: string;
 }
 /** Decodes the base64 service-account key; null when it is not a usable service-account JSON. Never logs it. */
 export function serviceAccountCredentials(encoded: string): { client_email: string; private_key: string; project_id?: string } | null {
@@ -28,6 +30,8 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1'];
 const TELEGRAM_API = 'https://api.telegram.org';
 export const ANTHROPIC_API = 'https://api.anthropic.com';
 export const GOOGLE_API = 'https://admin.googleapis.com';
+/** Google's OpenID Connect issuer; outside production a localhost fake stands in (its own issuer, token and keys). */
+export const GOOGLE_OIDC = 'https://accounts.google.com';
 // Settings of the retired fictional demo deployment. Their presence means a service still configured for it.
 const RETIRED_DEMO_SETTINGS = ['DEMO_EMAIL_MODE', 'DEMO_STARTER_MODE', 'DEMO_FICTIONAL_DATA_ONLY', 'DEMO_DEPLOYMENT_ID', 'DEMO_MAILBOX_KEY'];
 // One address, optionally with a display name: "Name <a@b>" or "a@b". No line breaks, lists or nested addresses.
@@ -86,6 +90,9 @@ const schema = Joi.object({
   GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: Joi.string().base64().max(20000).empty(''),
   GOOGLE_WORKSPACE_DOMAIN: Joi.string().lowercase().pattern(/^([a-z0-9-]+\.)+[a-z]{2,}$/).max(200).empty(''),
   GOOGLE_API_BASE: Joi.string().uri({ scheme: ['http', 'https'] }).default(GOOGLE_API),
+  GOOGLE_OAUTH_CLIENT_ID: Joi.string().pattern(/^[A-Za-z0-9._-]{10,200}$/).empty(''),
+  GOOGLE_OAUTH_CLIENT_SECRET: Joi.string().pattern(/^[A-Za-z0-9._-]{10,200}$/).empty(''),
+  GOOGLE_OIDC_BASE: Joi.string().uri({ scheme: ['http', 'https'] }).default(GOOGLE_OIDC),
   DEPLOYMENT_PURPOSE: Joi.string().valid('local', 'staging', 'production'),
   SESSION_SECRET: Joi.string().min(32).required(),
   BFF_SHARED_SECRET: Joi.string().min(32).required(),
@@ -155,8 +162,19 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
       throw new EnvironmentError(env.NODE_ENV === 'production' ? 'Production ANTHROPIC_API_BASE must be the Anthropic API' : 'Outside production, ANTHROPIC_API_BASE may only target a local test server on localhost');
     }
   }
-  if (env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 || env.GOOGLE_WORKSPACE_DOMAIN) {
-    if (!env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 || !env.GOOGLE_WORKSPACE_DOMAIN) throw new EnvironmentError('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 and GOOGLE_WORKSPACE_DOMAIN must be set together');
+  if (env.GOOGLE_OAUTH_CLIENT_ID || env.GOOGLE_OAUTH_CLIENT_SECRET) {
+    if (!env.GOOGLE_OAUTH_CLIENT_ID || !env.GOOGLE_OAUTH_CLIENT_SECRET) throw new EnvironmentError('GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET must be set together');
+    // Sign in with Google accepts only the company domain (hd), so it needs the domain.
+    if (!env.GOOGLE_WORKSPACE_DOMAIN) throw new EnvironmentError('GOOGLE_OAUTH_CLIENT_ID needs GOOGLE_WORKSPACE_DOMAIN');
+    const host = new URL(env.GOOGLE_OIDC_BASE).hostname.replace(/^\[|\]$/g, '');
+    if (env.NODE_ENV === 'production' ? env.GOOGLE_OIDC_BASE !== GOOGLE_OIDC : !LOCAL_HOSTS.includes(host)) {
+      throw new EnvironmentError(env.NODE_ENV === 'production' ? 'Production GOOGLE_OIDC_BASE must be Google' : 'Outside production, GOOGLE_OIDC_BASE may only target a local test server on localhost');
+    }
+  }
+  // The domain serves the checks (with the service account key) and Sign in with Google (with the OAuth client).
+  if (env.GOOGLE_WORKSPACE_DOMAIN && !env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 && !env.GOOGLE_OAUTH_CLIENT_ID) throw new EnvironmentError('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 and GOOGLE_WORKSPACE_DOMAIN must be set together');
+  if (env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64) {
+    if (!env.GOOGLE_WORKSPACE_DOMAIN) throw new EnvironmentError('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 and GOOGLE_WORKSPACE_DOMAIN must be set together');
     if (!serviceAccountCredentials(env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64)) throw new EnvironmentError('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 must be a base64 service account key');
     if (env.GCS_CREDENTIALS_BASE64 === env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64) throw new EnvironmentError('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 must differ from the storage key');
     // Like Claude: production reads only Google; development and tests only a local fake API.

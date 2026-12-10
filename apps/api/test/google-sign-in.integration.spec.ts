@@ -1,0 +1,202 @@
+import { createHash, createSign, generateKeyPairSync, randomBytes, type KeyObject } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { validateEnvironment } from '../src/config/environment';
+import { databaseOptions } from '../src/database/options';
+import { configureApp } from '../src/common/configure-app';
+import { AuthModule } from '../src/modules/auth/auth.module';
+import { installSessions } from '../src/modules/auth/session';
+import { hashPassword } from '../src/modules/auth/password';
+import { Role, User, UserStatus } from '../src/modules/users/user.entity';
+import { enrolForTest, totpCode } from './mfa-helpers';
+
+// Section 71 part 1, Sign in with Google (the user asked to build it Dec 10, 2026), against a local fake of Google's token
+// endpoint and signing keys, in a dedicated *_test database. Fictional people and emails only.
+type Agent = ReturnType<typeof request.agent>;
+const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+integration('Sign in with Google (disposable PostgreSQL)', () => {
+  let app: INestApplication, db: DataSource, server: Server, closeSessions: () => Promise<void>, base = '';
+  const password = randomBytes(24).toString('base64url');
+  const clientId = 'fake-client-1234.apps.example.test';
+  const keys = { good: generateKeyPairSync('rsa', { modulusLength: 2048 }), other: generateKeyPairSync('rsa', { modulusLength: 2048 }) };
+  /** What the fake Google says about the next sign-in: who, and anything to change in the ID token. */
+  let next: { sub: string; email: string; claims?: Record<string, unknown>; signWith?: KeyObject } = { sub: '1', email: '' };
+  /** The authorize URL's PKCE challenge and nonce, keyed by the code the fake hands out. */
+  const issued = new Map<string, { challenge: string; nonce: string }>();
+  const users: Record<'admin' | 'manager' | 'it' | 'off', User> = {} as never;
+  let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string> = {}, adminSecret = '';
+  const agent = (): Agent => request.agent(app.getHttpServer());
+  const login = (client: Agent, user: User) => client.post('/api/auth/login').set(headers).send({ email: user.email, password });
+
+  const jwt = (claims: Record<string, unknown>, key: KeyObject) => {
+    const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const unsigned = `${part({ alg: 'RS256', kid: 'k1', typ: 'JWT' })}.${part(claims)}`;
+    return `${unsigned}.${createSign('RSA-SHA256').update(unsigned).sign(key, 'base64url')}`;
+  };
+  /** Starts (sign-in or link), "visits Google" and comes back with a code, as the browser would. */
+  async function viaGoogle(client: Agent, start: Promise<request.Response>, who: typeof next, status = 200) {
+    const { url } = (await start).body as { url: string };
+    const query = new URL(url).searchParams;
+    expect(query.get('hd')).toBe('example.test');
+    expect(query.get('code_challenge_method')).toBe('S256');
+    const code = randomBytes(12).toString('hex');
+    issued.set(code, { challenge: query.get('code_challenge')!, nonce: query.get('nonce')! });
+    next = who;
+    return client.post('/api/auth/google/callback').set(headers).send({ code, state: query.get('state') }).expect(status);
+  }
+  const signIn = (client: Agent, who: typeof next, status = 200) => viaGoogle(client, client.post('/api/auth/google/start').set(headers).send({}), who, status);
+  const events = async (userId: string) => (await db.query(`SELECT type, metadata FROM staff_security_events WHERE "userId" = $1 AND type LIKE 'GOOGLE_%' ORDER BY "createdAt"`, [userId])) as { type: string; metadata: Record<string, unknown> }[];
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://fake');
+      const send = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+      if (url.pathname === '/certs') return send(200, { keys: [{ ...keys.good.publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' }] });
+      if (url.pathname !== '/token' || req.method !== 'POST') return send(404, {});
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        const form = new URLSearchParams(body), code = form.get('code') ?? '', found = issued.get(code);
+        issued.delete(code);
+        // The fake checks PKCE and the client as Google does: a code works once, with its verifier and our secret.
+        if (!found || createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url') !== found.challenge
+          || form.get('client_id') !== clientId || form.get('client_secret') !== 'fake-secret-5678') return send(400, { error: 'invalid_grant' });
+        const now = Math.floor(Date.now() / 1000);
+        send(200, { access_token: 'unused', id_token: jwt({ iss: base, aud: clientId, sub: next.sub, email: next.email, email_verified: true, hd: 'example.test',
+          nonce: found.nonce, iat: now, exp: now + 300, ...next.claims }, next.signWith ?? keys.good.privateKey) });
+      });
+    });
+    await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL, CORS_ORIGINS: 'http://localhost:3000', WEB_ORIGIN: 'http://localhost:3000',
+      SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+      GOOGLE_OAUTH_CLIENT_ID: clientId, GOOGLE_OAUTH_CLIENT_SECRET: 'fake-secret-5678', GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_OIDC_BASE: base });
+    headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
+    if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
+    db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
+    await db.query('TRUNCATE staff_sessions, login_attempts, users CASCADE');
+    const passwordHash = await hashPassword(password);
+    for (const [key, role, status] of [['admin', Role.SYSTEM_ADMIN, UserStatus.ACTIVE], ['manager', Role.DISPATCHER_MANAGER, UserStatus.ACTIVE], ['it', Role.IT_SPECIALIST, UserStatus.ACTIVE], ['off', Role.IT_SPECIALIST, UserStatus.INACTIVE]] as const) {
+      users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Staff', email: `google.${key}@example.test`, role, status, passwordHash });
+    }
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule] }).compile();
+    app = module.createNestApplication();
+    closeSessions = installSessions(app, env);
+    configureApp(app, env.CORS_ORIGINS);
+    await app.init();
+  }, 60000);
+  beforeEach(async () => { await db.query('TRUNCATE login_attempts'); });
+  afterAll(async () => {
+    await db?.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`).catch(() => undefined);
+    await db?.query('DELETE FROM staff_google_links').catch(() => undefined);
+    if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) await db.destroy(); await new Promise(done => server?.close(done));
+  });
+
+  it('is offered only once an administrator turns it on', async () => {
+    await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);
+    expect((await agent().get('/api/auth/google/available').set(headers).expect(200)).body).toEqual({ available: false, domain: null });
+    await agent().post('/api/auth/google/start').set(headers).send({}).expect(404);
+    await db.query(`UPDATE google_settings SET "signInOn" = true WHERE id = 1`);
+    expect((await agent().get('/api/auth/google/available').set(headers).expect(200)).body).toEqual({ available: true, domain: 'example.test' });
+  });
+
+  it('never signs in a Google account nobody linked, and never creates an account', async () => {
+    const result = await signIn(agent(), { sub: 'sub-manager', email: users.manager.email }, 403);
+    expect(result.body.reason).toBe('NOT_LINKED');
+    expect(await events(users.manager.id)).toEqual([{ type: 'GOOGLE_SIGN_IN_REFUSED', metadata: { reason: 'NOT_LINKED' } }]);
+    expect(Number((await db.query(`SELECT count(*) FROM users`))[0].count)).toBe(4);
+  });
+
+  it('links only after the password, only to the Google account with the same email, and ends other sessions', async () => {
+    const other = agent();
+    await login(other, users.manager).expect(200);
+    const client = agent();
+    await login(client, users.manager).expect(200);
+    await client.post('/api/auth/google/link').set(headers).send({ password: 'wrong-password' }).expect(401);
+    // A colleague's Google account is refused.
+    const wrong = await viaGoogle(client, client.post('/api/auth/google/link').set(headers).send({ password }).expect(200), { sub: 'sub-it', email: users.it.email }, 403);
+    expect(wrong.body.reason).toBe('EMAIL_DIFFERS');
+    expect((await viaGoogle(client, client.post('/api/auth/google/link').set(headers).send({ password }).expect(200), { sub: 'sub-manager', email: users.manager.email }, 200)).body)
+      .toEqual({ linked: true, landingPage: '/account/security?google=linked' });
+    expect(await db.query(`SELECT issuer, subject, email FROM staff_google_links WHERE "userId" = $1`, [users.manager.id])).toEqual([{ issuer: base, subject: 'sub-manager', email: users.manager.email }]);
+    // This session continues; the other one ended.
+    await client.get('/api/auth/me').set(headers).expect(200);
+    await other.get('/api/auth/me').set(headers).expect(401);
+    expect((await client.get('/api/auth/google').set(headers).expect(200)).body).toMatchObject({ available: true, linked: { email: users.manager.email, emailDiffers: false } });
+    expect((await events(users.manager.id)).map(event => event.type)).toEqual(['GOOGLE_SIGN_IN_REFUSED', 'GOOGLE_SIGN_IN_REFUSED', 'GOOGLE_LINKED']);
+  });
+
+  it('signs a linked account in with the same next steps as a password', async () => {
+    const client = agent();
+    expect((await signIn(client, { sub: 'sub-manager', email: users.manager.email }, 200)).body).toMatchObject({ landingPage: expect.any(String), user: { email: users.manager.email } });
+    await client.get('/api/auth/me').set(headers).expect(200);
+    expect((await db.query(`SELECT "lastSignInAt" FROM staff_google_links WHERE "userId" = $1`, [users.manager.id]))[0].lastSignInAt).not.toBeNull();
+    // An administrator still enters their authenticator code after Google.
+    const secret = adminSecret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users.admin.id);
+    await db.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, 'sub-admin', $3)`, [users.admin.id, base, users.admin.email]);
+    const admin = agent();
+    expect((await signIn(admin, { sub: 'sub-admin', email: users.admin.email }, 200)).body).toEqual({ mfa: 'verify', landingPage: '/login/mfa' });
+    await admin.get('/api/auth/me').set(headers).expect(401);
+    await admin.post('/api/auth/mfa/verify').set(headers).send({ code: totpCode(secret) }).expect(200);
+    await admin.get('/api/auth/me').set(headers).expect(200);
+  });
+
+  it('checks Google’s answer: signature, domain, verified email, nonce, audience, and one use of each attempt', async () => {
+    const who = { sub: 'sub-manager', email: users.manager.email };
+    expect((await signIn(agent(), { ...who, signWith: keys.other.privateKey }, 400)).body.message).toMatch('didn’t work');
+    expect((await signIn(agent(), { ...who, claims: { hd: 'elsewhere.test' } }, 403)).body.reason).toBe('OTHER_DOMAIN');
+    expect((await signIn(agent(), { ...who, claims: { email_verified: false } }, 403)).body.reason).toBe('EMAIL_NOT_VERIFIED');
+    await signIn(agent(), { ...who, claims: { nonce: 'someone-elses' } }, 400);
+    await signIn(agent(), { ...who, claims: { aud: 'another-client' } }, 400);
+    await signIn(agent(), { ...who, claims: { exp: Math.floor(Date.now() / 1000) - 3600 } }, 400);
+    // A state that isn't this session's, and the same attempt twice.
+    const client = agent();
+    const { url } = (await client.post('/api/auth/google/start').set(headers).send({}).expect(200)).body as { url: string };
+    await client.post('/api/auth/google/callback').set(headers).send({ code: 'x1', state: 'not-the-state' }).expect(400);
+    await client.post('/api/auth/google/callback').set(headers).send({ code: 'x1', state: new URL(url).searchParams.get('state') }).expect(400);
+  });
+
+  it('refuses an account that was turned off', async () => {
+    await db.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, 'sub-off', $3)`, [users.off.id, base, users.off.email]);
+    expect((await signIn(agent(), { sub: 'sub-off', email: users.off.email }, 403)).body.reason).toBe('INACTIVE');
+  });
+
+  it('unlinks their own account or, for an administrator, someone else’s, ending their sessions', async () => {
+    const own = agent();
+    await signIn(own, { sub: 'sub-manager', email: users.manager.email }, 200);
+    expect((await own.post('/api/auth/google/unlink').set(headers).send({}).expect(200)).body).toEqual({ linked: false });
+    await own.get('/api/auth/me').set(headers).expect(200);
+    expect((await signIn(agent(), { sub: 'sub-manager', email: users.manager.email }, 403)).body.reason).toBe('NOT_LINKED');
+    await db.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, 'sub-it', $3)`, [users.it.id, base, users.it.email]);
+    const it = agent();
+    await login(it, users.it).expect(200);
+    await it.get('/api/auth/me').set(headers).expect(200);
+    const admin = agent();
+    await login(admin, users.admin).expect(200);
+    await db.query(`UPDATE staff_mfa SET "lastUsedStep" = NULL WHERE "userId" = $1`, [users.admin.id]);
+    await admin.post('/api/auth/mfa/verify').set(headers).send({ code: totpCode(adminSecret) }).expect(200);
+    // Only administrators, never for their own account (Account security does that), and the person's sessions end.
+    await it.post(`/api/users/${users.it.id}/google/unlink`).set(headers).send({}).expect(403);
+    await admin.post(`/api/users/${users.admin.id}/google/unlink`).set(headers).send({}).expect(400);
+    await admin.post(`/api/users/${users.it.id}/google/unlink`).set(headers).send({}).expect(200);
+    await it.get('/api/auth/me').set(headers).expect(401);
+    expect((await events(users.it.id)).map(event => event.type)).toEqual(['GOOGLE_UNLINKED']);
+    await db.query(`DELETE FROM staff_google_links WHERE "userId" = $1`, [users.admin.id]);
+  });
+
+  it('refuses a rollback while anyone is linked or sign-in is on', async () => {
+    await db.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, 'sub-it-2', $3) ON CONFLICT DO NOTHING`, [users.it.id, base, users.it.email]);
+    await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+    await db.query(`DELETE FROM staff_google_links`);
+    await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);
+    await db.undoLastMigration();
+    expect((await db.query(`SELECT to_regclass('staff_google_links') AS t`))[0].t).toBeNull();
+    await db.runMigrations();
+  });
+});

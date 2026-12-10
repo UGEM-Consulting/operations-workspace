@@ -759,10 +759,11 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Production on Dec 4, 2026: the new bot's token went live on the older version, so the stored position is the old bot's
     // and nothing says so. The migration leaves the bot unrecorded; the first check sees an unread update far below the
     // position and starts over, instead of skipping the new bot's messages.
-    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('GoogleChecks1793610000000');
+    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('GoogleSignIn1793620000000');
     // ClaudeIgnores rolls back with nothing ignored; AdminItPart2, EmergencyAdministrator and ItPeopleAlerts roll back with nothing recorded; ClaimLanguages rolls back with no language learned (cleared here), LeavingReasons, ClaimGroupReturns and ClaimKeywordsClaude with nothing recorded, SafetyNotices and ClaimMessageRetry with none here; ClaimVideos with no videos; ClaimHelper only with its settings as they started.
     await db.query(`UPDATE claim_settings SET "askKeyword" = true, "askKind" = true, "askFollowUp" = true, "showStatus" = true, "pinOn" = true`);
     await db.query(`UPDATE claim_chats SET language = NULL, "languageMarks" = '', "languageUserId" = NULL, "languageUserFrom" = NULL, "languageHadText" = false`);
+    await db.undoLastMigration(); // GoogleSignIn, with nobody linked
     await db.undoLastMigration(); // GoogleChecks first
     await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.runMigrations(); await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
     expect(await db.query(`SELECT "botId" FROM telegram_poll_state`)).toEqual([{ botId: null }]);
@@ -1726,6 +1727,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       .toEqual({ askKind: true, askKeyword: false, accidentSteps: 'Call 911 first.', photoLists: { CARGO: ['The damage'], AUTO_LIABILITY: ['Plates'], OWN_EQUIPMENT: [] } });
     // The migration's rollback refuses while a setting differs from how it started (ClaudeIgnores with nothing ignored, AdminItPart2, EmergencyAdministrator and ItPeopleAlerts with nothing recorded, ClaimLanguages with no language learned, LeavingReasons, ClaimGroupReturns, ClaimKeywordsClaude, SafetyNotices, ClaimMessageRetry and ClaimVideos, with nothing recorded, go first).
     await db.query(`UPDATE claim_chats SET language = NULL, "languageMarks" = '', "languageUserId" = NULL, "languageUserFrom" = NULL, "languageHadText" = false`);
+    await db.undoLastMigration(); // GoogleSignIn, with nobody linked
     await db.undoLastMigration(); // GoogleChecks first
     await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration(); await db.undoLastMigration();
     try { await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back'); } finally { await db.runMigrations(); }
