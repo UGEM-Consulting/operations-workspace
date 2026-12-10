@@ -4,9 +4,9 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches,
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAUDE_COST_PER_MESSAGE, CLAUDE_MODEL, ClaudeClient, claudeFellBack, claudeState, countClaude, reserveClaude } from '../updates/claude';
+import { CLAUDE_COST_PER_DRAFT, CLAUDE_COST_PER_MESSAGE, CLAUDE_COST_PER_TRANSLATION, CLAUDE_MODEL, ClaudeClient, claudeFellBack, claudeState, countClaude, reserveClaude, translateState } from '../updates/claude';
 import { checkedKeywords, keywordKey, keywordMatch, maskText, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
-import { hashtagClaim, hashtagReport, readCommand } from '../updates/claim-intake';
+import { hashtagClaim, hashtagReport, readCommand, TRY_FRAME } from '../updates/claim-intake';
 import { TelegramClient } from '../updates/telegram.client';
 import { Role, type User } from '../users/user.entity';
 import { requireClaims } from './company-docs';
@@ -16,6 +16,12 @@ export class ClaudeSettingsDto {
  @IsBoolean() on!: boolean;
  @IsBoolean() askOnlyClaims!: boolean;
  @IsInt() @Min(0) @Max(100000) monthlyLimit!: number;
+}
+/** Section 66: translations and drafts, saved apart from the keyword settings, with a version of their own (two cards, two saves). */
+export class TranslateSettingsDto {
+ @IsInt() @Min(1) version!: number;
+ @IsBoolean() on!: boolean;
+ @IsInt() @Min(0) @Max(100000) limit!: number;
 }
 /** Section 64: a month (2026-12) or the last three months (last3). */
 export class ResultsQuery {
@@ -43,20 +49,35 @@ export class ClaudeSettingsService {
  async get(user: User) {
   this.requireAdmin(user);
   const state = await claudeState(this.db);
-  return { ...state, fellBack: await claudeFellBack(this.db), connected: this.claude.connected, model: CLAUDE_MODEL, costPerMessage: CLAUDE_COST_PER_MESSAGE };
+  const translate = await translateState(this.db);
+  return { ...state, fellBack: await claudeFellBack(this.db), connected: this.claude.connected, model: CLAUDE_MODEL, costPerMessage: CLAUDE_COST_PER_MESSAGE,
+   // Section 66: translations and drafts, with their own limit and prices.
+   translate: { on: translate.on, limit: translate.limit, version: translate.version, translated: translate.translated, drafted: translate.drafted, costPerTranslation: CLAUDE_COST_PER_TRANSLATION, costPerDraft: CLAUDE_COST_PER_DRAFT } };
  }
  async update(user: User, dto: ClaudeSettingsDto) {
   this.requireAdmin(user);
-  if (dto.on && !this.claude.connected) throw new BadRequestException('Claude isn’t connected: the Claude API key isn’t set on the server yet.');
+  // Only turning Claude on needs the key: on already can be sent back as it is, and it can always be turned off.
+  if (dto.on && !this.claude.connected && !(await claudeState(this.db)).on) throw new BadRequestException('Claude isn’t connected: the Claude API key isn’t set on the server yet.');
   const [row] = await updatedRows(this.db, `UPDATE claude_settings SET "on" = $2, "askOnlyClaims" = $3, "monthlyLimit" = $4, "updatedBy" = $5, version = version + 1, "updatedAt" = now()
    WHERE id = 1 AND version = $1 RETURNING version`, [dto.version, dto.on, dto.askOnlyClaims, dto.monthlyLimit, user.id]);
   if (!row) throw new ConflictException('The Claude settings changed since you opened them. Reload the page and try again.');
   return row;
  }
+ /** Section 66: Translations and drafts, with their own version, so saving it never makes the keyword card's save stale. */
+ async updateTranslate(user: User, dto: TranslateSettingsDto) {
+  this.requireAdmin(user);
+  if (dto.on && !this.claude.connected && !(await translateState(this.db)).on) throw new BadRequestException('Claude isn’t connected: the Claude API key isn’t set on the server yet.');
+  const [row] = await updatedRows(this.db, `UPDATE claude_settings SET "translateOnSince" = CASE WHEN NOT $2::boolean THEN NULL WHEN NOT "translateOn" THEN now() ELSE "translateOnSince" END, "translateOn" = $2, "translateLimit" = $3, "updatedBy" = $4, "translateVersion" = "translateVersion" + 1, "updatedAt" = now()
+   WHERE id = 1 AND "translateVersion" = $1 RETURNING "translateVersion" AS version`, [dto.version, dto.on, dto.limit, user.id]);
+  if (!row) throw new ConflictException('The translation settings changed since you opened them. Reload the page and try again.');
+  return row;
+ }
  /** What the claims roles see on Groups and keywords: whether Claude is on, read only. */
  async status() {
   const state = await claudeState(this.db);
-  return { on: state.on && this.claude.connected, connected: this.claude.connected, askOnlyClaims: state.askOnlyClaims };
+  const translate = await translateState(this.db);
+  // Section 66: whether Draft with Claude and translations are available (the administrator's switch and the key).
+  return { on: state.on && this.claude.connected, connected: this.claude.connected, askOnlyClaims: state.askOnlyClaims, translateOn: translate.on && this.claude.connected };
  }
 
  /**
@@ -80,7 +101,8 @@ export class ClaudeSettingsService {
   if (!state.on || !this.claude.connected) return { outcome: 'POSSIBLE' as const, keyword: found.keyword, word: found.word, claude: null };
   // A try is sent like the bot's messages, so it reserves a use of the month's limit too.
   if (!(await reserveClaude(this.db, state.monthlyLimit))) return { outcome: 'POSSIBLE' as const, keyword: found.keyword, word: found.word, claude: { fallback: 'LIMIT' as const } };
-  const claude = await this.claude.judge(maskText(text));
+  // Framed as the bot frames a message (section 70), so a try answers as the live bot would.
+  const claude = await this.claude.judge(TRY_FRAME + maskText(text).slice(0, 4000 - TRY_FRAME.length));
   if ('fallback' in claude) await countClaude(this.db, 'failed');
   return { outcome: 'POSSIBLE' as const, keyword: found.keyword, word: found.word, claude: claude && 'fallback' in claude ? { fallback: claude.fallback } : claude };
  }
@@ -101,6 +123,11 @@ export class ClaudeSettingsService {
   const rows: { verdict: 'CLAIM' | 'NOT' | 'UNSURE' | null; fallback: string | null; outcome: 'CLAIM' | 'NOT' | 'WAITING'; n: number }[] = await this.db.query(`SELECT "aiVerdict" AS verdict, "aiFallback" AS fallback, outcome, count(*)::int AS n
    FROM (${OUTCOMES}) r WHERE at >= $1 AND at < $2 AND ("aiVerdict" IS NOT NULL OR "aiFallback" IS NOT NULL) GROUP BY 1, 2, 3`, [from, until]);
   const count = (verdict: string | null, outcome: string) => rows.filter(row => row.verdict === verdict && row.outcome === outcome && !row.fallback).reduce((sum, row) => sum + row.n, 0);
+  // Section 70: possible claims Claude closed itself (and nobody reopened) were decided by no person, so they stay out of the table of
+  // Claude's answers against what people decided; they're counted apart, with how many the claims manager reopened.
+  const [{ closedByClaude, reopened }]: { closedByClaude: number; reopened: number }[] = await this.db.query(`SELECT
+   count(*) FILTER (WHERE "aiReopenedAt" IS NULL AND status = 'NOT_A_CLAIM')::int AS "closedByClaude", count(*) FILTER (WHERE "aiReopenedAt" IS NOT NULL)::int AS reopened
+   FROM claim_reports WHERE "aiClosedAt" IS NOT NULL AND "createdAt" >= $1 AND "createdAt" < $2`, [from, until]);
   const matrix = { claimClaim: count('CLAIM', 'CLAIM'), claimNot: count('CLAIM', 'NOT'), notClaim: count('NOT', 'CLAIM'), notNot: count('NOT', 'NOT'), unsureClaim: count('UNSURE', 'CLAIM'), unsureNot: count('UNSURE', 'NOT') };
   const decided = Object.values(matrix).reduce((sum, n) => sum + n, 0);
   const [{ asked }]: { asked: number }[] = await this.db.query(`SELECT COALESCE(sum(asked), 0)::int AS asked FROM claude_usage
@@ -117,10 +144,12 @@ export class ClaudeSettingsService {
   // claim" off it is asked). Ones joined to a report are left out, since whether they were asked isn't kept.
   const [{ notAsked }]: { notAsked: number }[] = await this.db.query(`SELECT count(*)::int AS "notAsked" FROM claim_reports r WHERE r."createdAt" >= $1 AND r."createdAt" < $2
    AND r."foundKeyword" IS NOT NULL AND r."aiVerdict" IN ('NOT', 'UNSURE') AND r."aiFallback" IS NULL
-   AND NOT EXISTS(SELECT 1 FROM claim_questions q WHERE q."reportId" = r.id AND q.kind = 'KEYWORD')`, [from, until]);
+   AND NOT EXISTS(SELECT 1 FROM claim_questions q WHERE q."reportId" = r.id AND q.kind = 'KEYWORD')
+   -- Section 70: ones Claude closed (not reopened) are counted apart, never here.
+   AND NOT (r."aiClosedAt" IS NOT NULL AND r."aiReopenedAt" IS NULL)`, [from, until]);
   return {
    period: label, matrix, decided, agreed: matrix.claimClaim + matrix.notNot,
-   missed: matrix.notClaim, notAsked,
+   missed: matrix.notClaim, notAsked, closedByClaude, reopened,
    waiting: rows.filter(row => row.outcome === 'WAITING' && !row.fallback && row.verdict).reduce((sum, row) => sum + row.n, 0),
    keywordsDecided: rows.filter(row => row.fallback).reduce((sum, row) => sum + row.n, 0),
    asked, cost: Math.round(asked * CLAUDE_COST_PER_MESSAGE * 100) / 100, costPerMessage: CLAUDE_COST_PER_MESSAGE,
@@ -157,10 +186,11 @@ export class ClaudeSettingsService {
 export const MOSTLY_NOT_SHARE = 0.8, MOSTLY_NOT_MIN = 10;
 /**
  * Every possible claim a keyword found, with what happened to it: still a possible claim waiting is WAITING; marked not a claim is
- * NOT; anything else (started or added to a claim, or turned into a report in the group) and every one joined to a report
+ * NOT; closed by Claude itself and not reopened is CLAUDE (section 70: no person decided it, so it counts neither way); anything else (started or added to a claim, or turned into a report in the group) and every one joined to a report
  * (claim_keyword_merges) is CLAIM.
  */
 const OUTCOMES = `SELECT "createdAt" AS at, "foundKeyword" AS keyword, "aiVerdict", "aiFallback",
-  CASE WHEN possible AND status = 'WAITING' THEN 'WAITING' WHEN status = 'NOT_A_CLAIM' THEN 'NOT' ELSE 'CLAIM' END AS outcome
+  CASE WHEN possible AND status = 'WAITING' THEN 'WAITING' WHEN status = 'NOT_A_CLAIM' AND "aiClosedAt" IS NOT NULL AND "aiReopenedAt" IS NULL THEN 'CLAUDE'
+   WHEN status = 'NOT_A_CLAIM' THEN 'NOT' ELSE 'CLAIM' END AS outcome
   FROM claim_reports WHERE "foundKeyword" IS NOT NULL
  UNION ALL SELECT "foundAt", keyword, "aiVerdict", "aiFallback", 'CLAIM' FROM claim_keyword_merges`;

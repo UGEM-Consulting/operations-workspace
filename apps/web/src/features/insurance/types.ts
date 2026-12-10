@@ -131,20 +131,23 @@ export type AiKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT';
 export type AiSure = 'HIGH' | 'MEDIUM' | 'LOW';
 export type AiFallback = 'TIMEOUT' | 'ERROR' | 'REFUSED' | 'LIMIT' | 'LOST';
 /** What the groups answer says about Claude (section 61); an older API sends none and the card doesn't show. */
-export interface ClaudeState { on: boolean; connected: boolean; askOnlyClaims: boolean }
+export interface ClaudeState { on: boolean; connected: boolean; askOnlyClaims: boolean; /** Section 66: translations and Draft with Claude on (an older API sends none). */ translateOn?: boolean }
 /** POST claim-reports/keywords/try */
 export interface TryAnswer {
   outcome: 'REPORT' | 'POSSIBLE' | 'NONE'; keyword: string | null; word: string | null;
   claude: null | { fallback: string } | { verdict: AiVerdict; kind: AiKind | null; sure: AiSure; summary: string; language: string };
 }
 /** GET claude-settings (administrators only). */
-export interface ClaudeSettings { on: boolean; askOnlyClaims: boolean; monthlyLimit: number; version: number; used: number; fellBack: number; connected: boolean; model: string | null; costPerMessage: number | null }
+export interface ClaudeSettings { on: boolean; askOnlyClaims: boolean; monthlyLimit: number; version: number; used: number; fellBack: number; connected: boolean; model: string | null; costPerMessage: number | null;
+  /** Section 66: translations and drafts, with their own monthly limit and prices. An older API sends none and the card doesn't show. */
+  translate?: TranslateSettings }
+export interface TranslateSettings { on: boolean; limit: number; version: number; translated: number; drafted: number; costPerTranslation: number; costPerDraft: number }
 // Section 64: is Claude helping, and which keywords find real claims. Read only; an older API answers 404 and neither card shows.
 /** GET claude-settings/results?period= (administrators only): Claude's answers against what happened to each possible claim. */
 export interface ClaudeResults {
   period: string;
   matrix: { claimClaim: number; claimNot: number; notClaim: number; notNot: number; unsureClaim: number; unsureNot: number };
-  decided: number; agreed: number; missed: number; notAsked: number; waiting: number; keywordsDecided: number; asked: number; cost: number;
+  decided: number; agreed: number; missed: number; notAsked: number; /** Section 70; an older API sends neither. */ closedByClaude?: number; reopened?: number; waiting: number; keywordsDecided: number; asked: number; cost: number;
   missedList: { id: string; text: string; sure: AiSure | null; claimId: string | null; claimNumber: number | null; claimKind: ClaimKind | null; reportNumber?: number | null; reportStatus?: string | null }[];
 }
 /** GET claim-reports/keyword-results: the last 90 days of possible claims, per keyword, in the keyword list's order. */
