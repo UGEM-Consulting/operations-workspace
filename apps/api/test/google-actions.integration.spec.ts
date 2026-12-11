@@ -110,10 +110,10 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
 
   const member = async (first: string, position = 'SUPPORT', status = 'ACTIVE') =>
     (await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt","leftAt") VALUES ($1,'Actions',$2::varchar,$3,now(),CASE WHEN $2::varchar = 'LEFT' THEN now() END) RETURNING id`, [first, status, position]))[0].id as string;
-  const setup = async (purpose: 'SUPPORT' | 'REHIRE', memberId: string, email: string | null) => {
-    const [row] = await db.query(`INSERT INTO it_onboarding_requests (purpose, "memberId", "managerId", "requestedBy", profile, "companyEmail") VALUES ($1, $2, $3, $3, $4, $5) RETURNING id`,
+  const setup = async (purpose: 'SUPPORT' | 'REHIRE', memberId: string, email: string | null, restoreKeys: string[] = []) => {
+    const [row] = await db.query(`INSERT INTO it_onboarding_requests (purpose, "memberId", "managerId", "requestedBy", profile, "companyEmail", "restoreKeys") VALUES ($1, $2, $3, $3, $4, $5, $6) RETURNING id`,
       [purpose, memberId, admin.id, JSON.stringify({ preferredAmericanFirstName: 'Robin', preferredAmericanLastName: 'Actions', legalFirstName: null, legalLastName: null, proposedDisplayName: 'Robin Actions',
-        personalPhoneNumber: null, workPhoneNumber: null, personalEmail: null, mcName: 'Northwind', teamLead: '', jobTitle: '' }), email]);
+        personalPhoneNumber: null, workPhoneNumber: null, personalEmail: null, mcName: 'Northwind', teamLead: '', jobTitle: '' }), email, restoreKeys]);
     await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key) VALUES ($1, 'GOOGLE_WORKSPACE')`, [row.id]);
     return row.id as string;
   };
@@ -156,6 +156,10 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     expect(scopes).toContain('https://www.googleapis.com/auth/admin.directory.user https://www.googleapis.com/auth/admin.directory.user.security');
     // Pressed again: Google is read first, so a second account is never made.
     await expect(actions.create(itUser, id, { givenName: 'Robin', familyName: 'Actions' })).rejects.toThrow('already exists');
+    // The checklist reads Google again after the action (no 5-minute-old "not in Google"), so nothing is offered any more.
+    const after = await checks.forChecklist(itUser, 'setup', id);
+    expect(after.actions).toEqual({});
+    expect(after.user).toMatchObject({ state: 'ACTIVE', orgUnitPath: '/Support' });
     const recorded = await activity('it_onboarding_activity', id);
     expect(recorded).toEqual([{ action: 'CREATE', step: 'GOOGLE_WORKSPACE', result: 'DONE', unit: '/Support', requestId: expect.any(String) }]);
     expect(JSON.stringify(recorded)).not.toContain(made.password);
@@ -240,6 +244,26 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     await expect(actions.restore(itUser, noLicense)).rejects.toThrow('no license');
     expect(user('kim.actions@example.test')).toMatchObject({ suspended: true });
     expect((await activity('it_onboarding_activity', noLicense))[0]).toMatchObject({ action: 'RESTORE', result: 'FAILED', code: 'HTTP_412' });
+  });
+
+  it('never creates an email that is to be restored, never suspends an archived account, and gives the emergency administrator no buttons', async () => {
+    // A rehire chose to restore an email that IT deleted: Google doesn't have it, and creating it would lose the deleted account.
+    const restoring = await setup('REHIRE', await member('Deleted', 'DISPATCHER'), 'deleted.actions@example.test', ['GOOGLE_WORKSPACE']);
+    expect((await checks.forChecklist(itUser, 'setup', restoring)).actions).toEqual({ waiting: 'DELETED' });
+    await expect(actions.create(itUser, restoring, { givenName: 'Robin', familyName: 'Actions' })).rejects.toThrow('to be restored');
+    expect(user('deleted.actions@example.test')).toBeUndefined();
+    // A rehire given a new email is created as usual.
+    const fresh = await setup('REHIRE', await member('Fresh', 'DISPATCHER'), 'fresh.actions@example.test');
+    expect((await checks.forChecklist(itUser, 'setup', fresh)).actions).toMatchObject({ create: { email: 'fresh.actions@example.test', unit: '/Dispatch' } });
+    // Already archived although the manager chose Suspend: closed either way, so nothing is offered and nothing is suspended on top.
+    directory.push({ id: 'g-ash', primaryEmail: 'ash.actions@example.test', orgUnitPath: '/Leavers', suspended: false, archived: true, lastLoginTime: '2026-10-01T10:00:00.000Z' });
+    const archived = await removal(await member('Ash', 'DISPATCHER', 'LEFT'), 'ash.actions@example.test', 'SUSPEND');
+    expect((await checks.forChecklist(itUser, 'removal', archived)).actions).toEqual({});
+    expect(await actions.close(itUser, archived, { action: 'SUSPEND' })).toMatchObject({ emailDone: 'ARCHIVED' });
+    expect(user('ash.actions@example.test')).toMatchObject({ archived: true, suspended: false });
+    // The emergency administrator: AuthGuard refuses these routes, so no buttons are offered.
+    const emergency = { ...admin, emergency: true } as User;
+    expect((await checks.forChecklist(emergency, 'setup', fresh)).actions).toBeUndefined();
   });
 
   it('refuses a rollback once actions were turned on', async () => {

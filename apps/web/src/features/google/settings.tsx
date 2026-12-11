@@ -67,7 +67,7 @@ export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
         ]}/></CardBody></Card>
       <Card><CardHeader title="Parts" description="Each part has its own switch and its own approval. Auto-reply isn’t built."/>
         <CardBody className="space-y-4">
-          <Switch id="google-checks" label="Read-only checks" description="Every hour 7 AM to 7 PM Eastern, and when a checklist opens. Shows what Google says; never changes a step or Google." checked={checksOn} disabled={busy || (!checksOn && !settings.connected)} onCheckedChange={setChecksOn}/>
+          <Switch id="google-checks" label="Read-only checks" description="Every hour 7 AM to 7 PM Eastern, and when a checklist opens. Shows what Google says; never changes a step or Google." checked={checksOn} disabled={busy || (!checksOn && !settings.connected)} onCheckedChange={on => { setChecksOn(on); if (!on) setActionsOn(false); }}/>
           <Input id="google-group" label="Dispatch group" placeholder={settings.domain ? `dispatch@${settings.domain}` : 'dispatch@…'} value={group} onChange={event => setGroup(event.currentTarget.value)}
             hint="The group the checklists’ Dispatch group step means. Leave empty to skip the group checks." disabled={busy}/>
           {settings.groupFailureCode && settings.dispatchGroup && <Notice message={`The last read couldn’t read this group: ${failureWords(settings.groupFailureCode)}. Users were still read.`} error/>}
@@ -80,7 +80,7 @@ export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
           </div>}
           {actions && <div className="space-y-3 border-t border-border pt-4">
             <Switch id="google-actions" label="One-click actions" description="Buttons on IT’s checklists: Create, Archive or Suspend, Restore, and Sign out and set a new password for a kept email. Nothing runs by itself; each asks first and is recorded. Needs the read-only checks on."
-              checked={actionsOn} disabled={busy || (!actionsOn && !settings.connected)} onCheckedChange={setActionsOn}/>
+              checked={actionsOn} disabled={busy || (!actionsOn && (!settings.connected || !checksOn))} onCheckedChange={setActionsOn}/>
             <p className="text-[13px] text-muted-foreground">Google can’t show these two settings, so an administrator confirms them:</p>
             <Checkbox id="google-licenses" label="/Dispatch and /Support give licenses automatically" description={actions.licensesConfirmedAt ? <>Confirmed <LocalTime iso={actions.licensesConfirmedAt}/>{actions.licensesConfirmedBy ? ` by ${actions.licensesConfirmedBy}` : ''}. Create in Google waits for this.</> : 'Create in Google waits for this.'} checked={licenses} disabled={busy} onChange={event => setLicenses(event.currentTarget.checked)}/>
             <Checkbox id="google-forwarding" label="Automatic forwarding to outside addresses is off for the domain" description={actions.forwardingOffConfirmedAt ? <>Confirmed <LocalTime iso={actions.forwardingOffConfirmedAt}/>{actions.forwardingOffConfirmedBy ? ` by ${actions.forwardingOffConfirmedBy}` : ''}.</> : 'Admin console › Apps › Gmail › End user access.'} checked={forwardingOff} disabled={busy} onChange={event => setForwardingOff(event.currentTarget.checked)}/>

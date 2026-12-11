@@ -274,7 +274,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
    * One person, as a checklist shows them: the stored read when it is under 5 minutes old, else a fresh read of that user
    * (and whether they are in the Dispatch group). When Google can't be reached, the stored read is shown "as of" its time.
    */
-  async person(email: string, force = false) {
+  async person(email: string, force = false, since: Date | null = null) {
     const key = emailKey(email);
     const settings = await this.settingsRow();
     const stored = async () => (await this.db.query(`SELECT * FROM google_directory_users WHERE "primaryEmail" = $1 OR aliases @> ARRAY[$1]::varchar[] LIMIT 1`, [key]) as Stored[])[0] ?? null;
@@ -287,7 +287,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     let user: Stored | null = await stored();
     // Found in no Google user lately: kept in google_missed, so every instance knows, and a full read that started earlier never brings them back.
     const missedAt = user ? undefined : ((await this.db.query(`SELECT "missedAt" FROM google_missed WHERE email = $1`, [key]) as { missedAt: Date }[])[0]?.missedAt.getTime());
-    const fresh = user ? Date.now() - new Date(user.readAt).getTime() < PERSON_FRESH_MS : missedAt !== undefined && Date.now() - missedAt < PERSON_FRESH_MS;
+    // since: a one-click action changed this account then, so a read from before it is never shown as current.
+    const readAt = user ? new Date(user.readAt).getTime() : missedAt;
+    const fresh = readAt !== undefined && Date.now() - readAt < PERSON_FRESH_MS && (!since || readAt > since.getTime());
     if (fresh && !force) return { reachable: true, checkedAt: user ? new Date(user.readAt) : new Date(missedAt!), user, member: await memberOf(user), hasGroup: !!settings.dispatchGroup };
     try {
       const ask = (async () => {
@@ -344,7 +346,10 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     if (!this.inDomain(loaded.email)) return { ...base, otherDomain: true, reachable: true, checkedAt: null, user: null, member: null, lines: {} };
     // Check Google now: 60 fresh reads per person in 15 minutes is plenty for one person working through checklists.
     if (force) await onboardingLimit(this.db, `google-check:${user.id}`, 60, 900);
-    const read = await this.person(loaded.email, force);
+    // After a one-click action on this checklist, Google is read again (once), so the line and the buttons follow the change
+    // at once instead of showing the earlier state for up to 5 minutes (Create offered again, "Not in Google").
+    const [acted] = kind === 'leave' ? [] : await this.db.query(`SELECT max("createdAt") AS at FROM ${kind === 'setup' ? 'it_onboarding_activity' : 'it_removal_activity'} WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION'`, [id]) as { at: Date | null }[];
+    const read = await this.person(loaded.email, force, acted?.at ? new Date(acted.at) : null);
     // Google couldn't be reached and the person isn't in the last read: nothing was checked, so no verdict.
     if (!read.reachable && !read.user) return { ...base, otherDomain: false, reachable: false, checkedAt: read.checkedAt, user: null, member: null, lines: {} };
     const state = stateOf(read.user);

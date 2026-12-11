@@ -40,8 +40,12 @@ export interface GoogleOffers {
   /** forward: the manager asked to forward new email, which stays by hand (the step is completed once it is set up). */
   close?: { email: string; action: 'ARCHIVE' | 'SUSPEND'; forward: boolean };
   reset?: { email: string };
-  /** Why a button that would be expected isn't offered: LICENSES (not confirmed), SCHEDULED (removal not due), DELETE (part B). */
-  waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE';
+  /**
+   * Why a button that would be expected isn't offered: LICENSES (not confirmed), SCHEDULED (removal not due), DELETE (part B),
+   * DELETED (an email to restore that Google no longer has: restored by hand from Recently deleted, never created again,
+   * which would take the address from the deleted account and its mail and files).
+   */
+  waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED';
 }
 type State = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' | 'NOT_FOUND';
 const stateOf = (user: Pick<DirectoryUser, 'suspended' | 'archived'> | null): State => !user ? 'NOT_FOUND' : user.archived ? 'ARCHIVED' : user.suspended ? 'SUSPENDED' : 'ACTIVE';
@@ -57,10 +61,14 @@ const WORDS: Record<string, string> = {
  * A refusal the page shows as it is: 409 with the words and a safe code (the web shows a 502 as "service unavailable",
  * which would hide what Google refused and what was done).
  */
-function refused(error: unknown, extra: Record<string, unknown> = {}, nothingChanged = true): never {
+function refused(error: unknown, extra: Record<string, unknown> = {}, nothingChanged = !mayHaveLanded(error)): never {
   const code = codeOf(error);
-  throw new ConflictException({ message: `${WORDS[code] ?? `Google refused (${code}).`}${nothingChanged ? ' Nothing was changed.' : ''}`, reason: code, ...extra });
+  // A call with no readable answer may still have been done: never "nothing was changed" then.
+  const after = nothingChanged ? ' Nothing was changed.' : ' It may have been done anyway: check Google now before trying again.';
+  throw new ConflictException({ message: `${WORDS[code] ?? `Google refused (${code}).`}${after}`, reason: code, ...extra });
 }
+/** Either closed state counts as closed: an account IT already archived is never suspended on top, nor the other way. */
+const isClosed = (state: State) => state === 'ARCHIVED' || state === 'SUSPENDED';
 const PART_WORDS: Record<string, string> = { SIGNED_OUT: 'signed out everywhere', APP_PASSWORDS: 'app passwords removed', APP_ACCESS: 'app access removed', ARCHIVED: 'archived and moved to /Leavers', SUSPENDED: 'suspended and moved to /Leavers' };
 
 @Injectable()
@@ -79,9 +87,10 @@ export class GoogleActionsService {
   private async setup(id: string) {
     const [row] = await this.db.query(`SELECT r.id, r.purpose, r.profile, r."companyEmail", r."completedAt" IS NULL AND r."cancelledAt" IS NULL AS open,
       (SELECT status FROM it_onboarding_tasks t WHERE t."requestId" = r.id AND t.key = 'GOOGLE_WORKSPACE') AS step,
+      r."restoreKeys" @> ARRAY['GOOGLE_WORKSPACE'] AS "restoreEmail",
       (SELECT m.position FROM dispatch_members m WHERE m.id = r."memberId" OR (r."memberId" IS NULL AND m."applicationId" = r."applicationId") LIMIT 1) AS position
       FROM it_onboarding_requests r WHERE r.id = $1`, [id]) as { id: string; purpose: string; profile: { preferredAmericanFirstName?: string | null; preferredAmericanLastName?: string | null };
-      companyEmail: string | null; open: boolean; step: string | null; position: string | null }[];
+      companyEmail: string | null; open: boolean; step: string | null; position: string | null; restoreEmail: boolean }[];
     return row ?? null;
   }
   private unitOf(setup: { purpose: string; position: string | null }) { return setup.purpose === 'SUPPORT' || setup.position === 'SUPPORT' ? UNITS.SUPPORT : UNITS.DISPATCH; }
@@ -101,12 +110,14 @@ export class GoogleActionsService {
 
   /** What the Google Workspace step offers, from the checklist and what Google says now (the checks' read). */
   async offers(user: User, kind: 'setup' | 'removal' | 'leave', id: string, state: State | null): Promise<GoogleOffers | null> {
-    if (!ACTORS.includes(user.role) || kind === 'leave' || state === null || !await this.on()) return null;
+    // The emergency administrator changes only what it exists for (AuthGuard refuses these routes), so it gets no buttons.
+    if (!ACTORS.includes(user.role) || user.emergency || kind === 'leave' || state === null || !await this.on()) return null;
     if (kind === 'setup') {
       const setup = await this.setup(id);
       if (!setup || !this.workspaceOpen(setup) || !setup.companyEmail || !this.inDomain(setup.companyEmail)) return {};
       const unit = this.unitOf(setup);
       if (state === 'NOT_FOUND') {
+        if (setup.restoreEmail) return { waiting: 'DELETED' };
         if (!(await this.settings()).licensesConfirmedAt) return { waiting: 'LICENSES' };
         return { create: { email: setup.companyEmail, givenName: setup.profile.preferredAmericanFirstName ?? '', familyName: setup.profile.preferredAmericanLastName ?? '', unit } };
       }
@@ -119,8 +130,7 @@ export class GoogleActionsService {
     if (removalScheduled(removal, usDay('latest'))) return { waiting: 'SCHEDULED' };
     if (this.kept(removal.profile)) return state === 'ACTIVE' ? { reset: { email } } : {};
     if (removal.emailAction === 'DELETE') return { waiting: 'DELETE' };
-    const done = removal.emailAction === 'ARCHIVE' ? state === 'ARCHIVED' : state === 'SUSPENDED';
-    return done ? {} : { close: { email, action: removal.emailAction, forward: removal.emailAfter === 'FORWARD' } };
+    return isClosed(state) ? {} : { close: { email, action: removal.emailAction, forward: removal.emailAfter === 'FORWARD' } };
   }
 
   private async allowed(user: User) {
@@ -156,6 +166,8 @@ export class GoogleActionsService {
     const email = setup.companyEmail;
     if (!email) throw new BadRequestException('Record the company email on the Google Workspace step first.');
     if (!this.inDomain(email)) throw new BadRequestException('This email is at another company’s Google account: create it by hand.');
+    // An email to restore: creating it again would take the address from the deleted account (its mail and Drive).
+    if (setup.restoreEmail) throw new ConflictException({ message: `${email} is to be restored, not created: restore it in the Admin console (Users › Recently deleted). Nothing was created.`, reason: 'RESTORE_BY_HAND' });
     if (!(await this.settings()).licensesConfirmedAt) throw new BadRequestException('An administrator hasn’t confirmed that /Dispatch and /Support get licenses automatically.');
     // Checked again right before creating, so Try again never makes a second account.
     if (await this.live(email)) throw new ConflictException({ message: `${email} already exists in Google. Nothing was created.`, reason: 'EXISTS' });
@@ -185,7 +197,7 @@ export class GoogleActionsService {
     if (!email || !this.inDomain(email)) throw new BadRequestException('Restore this account by hand.');
     const found = await this.live(email);
     // Deleted (not in Google any more): a deleted account under 20 days old is restored by hand; an older one is created again.
-    if (!found) throw new ConflictException({ message: `${email} isn’t in Google: restore a recently deleted user in the Admin console (Users › Recently deleted), or create it again.`, reason: 'NOT_FOUND' });
+    if (!found) throw new ConflictException({ message: `${email} isn’t in Google: restore a recently deleted user in the Admin console (Users › Recently deleted), then check Google again.`, reason: 'NOT_FOUND' });
     // Already active (restored by an earlier try, or by hand): nothing is changed, so the password they were given stands.
     if (stateOf(found) === 'ACTIVE') throw new ConflictException({ message: `${email} is already active in Google. Nothing was changed: if they don’t have a password, set one in the Admin console.`, reason: 'ALREADY_ACTIVE' });
     const unit = this.unitOf(setup), password = generatePassword();
@@ -229,20 +241,25 @@ export class GoogleActionsService {
       try { const { requestId } = await run(); parts.push(name); if (requestId) requestIds.push(requestId); }
       catch (error) {
         const code = codeOf(error);
-        const recorded = await this.record('it_removal_activity', id, user.id, { action: dto.action, step: 'GOOGLE_WORKSPACE', result: parts.length ? 'PARTLY' : 'FAILED', code, done: parts, failed: name, requestIds });
-        if (!parts.length) refused(error, { recorded });
-        throw new ConflictException({ message: `Done in part: ${parts.map(part => PART_WORDS[part]).join(', ')}. ${PART_WORDS[name]} didn’t work (${code}). Try again: what worked isn’t repeated.`, reason: code, done: parts, failed: name, recorded });
+        // Removing app passwords or app access is one call per item, so a failure there may come after some were removed;
+        // and a call with no readable answer may have been done.
+        const maybe = mayHaveLanded(error) || name === 'APP_PASSWORDS' || name === 'APP_ACCESS';
+        const recorded = await this.record('it_removal_activity', id, user.id, { action: dto.action, step: 'GOOGLE_WORKSPACE', result: parts.length || maybe ? 'PARTLY' : 'FAILED', code, done: parts, failed: name, requestIds });
+        if (!parts.length) refused(error, { recorded }, !maybe);
+        throw new ConflictException({ message: `Done in part: ${parts.map(part => PART_WORDS[part]).join(', ')}. ${PART_WORDS[name]} didn’t work (${code})${maybe ? ', or only in part' : ''}. Try again: what worked isn’t repeated.`, reason: code, done: parts, failed: name, recorded });
       }
     };
     await step('SIGNED_OUT', () => this.google.signOut(email));
     await step('APP_PASSWORDS', () => this.google.removeAppPasswords(email));
     await step('APP_ACCESS', () => this.google.removeAppAccess(email));
-    // Already closed in Google (by hand, or a try whose answer was lost): not done again.
-    if (stateOf(found) !== (dto.action === 'ARCHIVE' ? 'ARCHIVED' : 'SUSPENDED')) await step(closed, () => this.google.updateUser(email, dto.action === 'ARCHIVE' ? { archived: true, orgUnitPath: UNITS.LEAVERS } : { suspended: true, orgUnitPath: UNITS.LEAVERS }));
-    else parts.push(closed);
+    // Already closed in Google (by hand, either way, or a try whose answer was lost): not done again, and what Google
+    // shows is what is recorded (never suspended on top of archived).
+    const now = stateOf(found), emailDone = isClosed(now) ? now : closed;
+    if (!isClosed(now)) await step(closed, () => this.google.updateUser(email, dto.action === 'ARCHIVE' ? { archived: true, orgUnitPath: UNITS.LEAVERS } : { suspended: true, orgUnitPath: UNITS.LEAVERS }));
+    else if (!parts.includes(emailDone)) parts.push(emailDone);
     const recorded = await this.record('it_removal_activity', id, user.id, { action: dto.action, step: 'GOOGLE_WORKSPACE', result: 'DONE', done: parts, requestIds });
     // Forwarding stays by hand: the page leaves the step for IT to complete once the routing rule is set.
-    return { email, done: parts, emailDone: closed, forward: removal.emailAfter === 'FORWARD', recorded };
+    return { email, done: parts, emailDone, forward: removal.emailAfter === 'FORWARD', recorded };
   }
 
   /** An email handed over to someone staying: signed out everywhere and a new temporary password; it stays active in its unit. */
@@ -262,11 +279,17 @@ export class GoogleActionsService {
       const out = await this.google.signOut(email); signedOut = true; if (out.requestId) requestIds.push(out.requestId);
       const set = await this.google.updateUser(email, { password, changePasswordAtNextLogin: true }); if (set.requestId) requestIds.push(set.requestId);
     } catch (error) {
+      // The password change got no readable answer: it may be the account's now, so it is shown (as Create does), marked
+      // unconfirmed, and never called not set. Google can't be read back for a password.
+      if (signedOut && mayHaveLanded(error)) {
+        const recorded = await this.record('it_removal_activity', id, user.id, { action: 'NEW_PASSWORD', step: 'GOOGLE_WORKSPACE', result: 'UNKNOWN', code: codeOf(error), done: ['SIGNED_OUT'], requestIds });
+        return { email, password, unconfirmed: true, recorded };
+      }
       const recorded = await this.record('it_removal_activity', id, user.id, { action: 'NEW_PASSWORD', step: 'GOOGLE_WORKSPACE', result: signedOut ? 'PARTLY' : 'FAILED', code: codeOf(error), done: signedOut ? ['SIGNED_OUT'] : [], requestIds });
-      if (signedOut) throw new ConflictException({ message: `Signed out everywhere, but the new password wasn’t set (${codeOf(error)}). Try again.`, reason: codeOf(error), done: ['SIGNED_OUT'], recorded });
+      if (signedOut) throw new ConflictException({ message: `Signed out everywhere, but Google refused the new password (${codeOf(error)}). Try again.`, reason: codeOf(error), done: ['SIGNED_OUT'], recorded });
       refused(error, { recorded });
     }
     const recorded = await this.record('it_removal_activity', id, user.id, { action: 'NEW_PASSWORD', step: 'GOOGLE_WORKSPACE', result: 'DONE', requestIds });
-    return { email, password, recorded };
+    return { email, password, unconfirmed: false, recorded };
   }
 }

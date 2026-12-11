@@ -27,6 +27,8 @@ const ACTION_WORDS: Record<string, string> = { CREATE: 'Created in Google', REST
 export function googleActionTitle(metadata: Record<string, unknown>) {
   const what = ACTION_WORDS[String(metadata.action)] ?? 'Changed in Google';
   if (metadata.result === 'FAILED') return `${what.replace(' in Google', '')} in Google: didn’t work (${String(metadata.code ?? 'failed')}), nothing changed`;
+  // Google gave no readable answer and didn't show the change when read again: nobody can say whether it was done.
+  if (metadata.result === 'UNKNOWN') return `${what.replace(' in Google', '')} in Google: not confirmed (no answer from Google)`;
   if (metadata.result === 'PARTLY') return `${what}: done in part, ${String(metadata.failed ?? 'a part').toLowerCase().replace(/_/g, ' ')} didn’t work`;
   return what;
 }
@@ -55,10 +57,15 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   const [open, setOpen] = useState<Kind | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const [givenName, setGivenName] = useState(''), [familyName, setFamilyName] = useState('');
   const [shown, setShown] = useState<{ email: string; password: string } | null>(null), [note, setNote] = useState<string | null>(null);
-  if (!offers) return null;
+  // The one-time password is drawn whatever the step offers now: after Create or Restore the step is completed and the page
+  // refreshed, so nothing is offered any more, and the password must not go with the buttons before it is copied.
+  const password = shown && createPortal(<PasswordOnce email={shown.email} password={shown.password} onClose={() => { setShown(null); router.refresh(); }} />, document.body);
+  const status = note && <span role="status" className="text-xs text-muted-foreground">{note}</span>;
+  if (!offers || (!offers.waiting && !offers.create && !offers.restore && !offers.close && !offers.reset)) return password || status ? <span className="mt-2 flex flex-wrap items-center gap-2">{status}{password}</span> : null;
   if (offers.waiting) return <span className="mt-1.5 block text-[13px] text-muted-foreground">{offers.waiting === 'LICENSES' ? 'Create in Google waits for an administrator to confirm licenses in Settings › Google Workspace.'
-    : offers.waiting === 'SCHEDULED' ? 'The Google buttons appear on their last day.' : 'Delete stays by hand for now: do it in the Admin console, then update the step.'}</span>;
-  if (!offers.create && !offers.restore && !offers.close && !offers.reset) return null;
+    : offers.waiting === 'SCHEDULED' ? 'The Google buttons appear on their last day.'
+    : offers.waiting === 'DELETED' ? 'Google no longer has this account. Restore it in the Admin console (Users › Recently deleted, within 20 days of deleting), then check Google again. Creating it again would lose its email and files.'
+    : 'Delete stays by hand for now: do it in the Admin console, then update the step.'}{status && <> {status}</>}{password}</span>;
 
   // The step is then marked Completed through the usual route (never when it would finish the whole checklist); if that
   // fails, the change in Google still stands.
@@ -85,7 +92,8 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         else await completeStep(done.emailDone, notes);
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
       } else {
-        const done = await mutate<{ email: string; password: string; recorded?: boolean }>(`google/actions/removal/${requestId}/new-password`, 'POST', {});
+        const done = await mutate<{ email: string; password: string; unconfirmed?: boolean; recorded?: boolean }>(`google/actions/removal/${requestId}/new-password`, 'POST', {});
+        if (done.unconfirmed) notes.push('Signed out. Google didn’t confirm the new password: if it doesn’t work, try again.');
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
         setShown(done);
       }
@@ -112,12 +120,12 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
     {close && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('close'); }}>{archive ? <Archive aria-hidden="true" className="size-4" /> : <PauseCircle aria-hidden="true" className="size-4" />}{archive ? 'Archive in Google' : 'Suspend in Google'}</Button>}
     {offers.reset && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('reset'); }}><KeyRound aria-hidden="true" className="size-4" />Sign out and set a new password</Button>}
     {error && !open && <span role="alert" className="text-xs text-danger">{error}</span>}
-    {note && <span role="status" className="text-xs text-muted-foreground">{note}</span>}
+    {status}
     {/* The step's line is a paragraph, so dialogs go to the page's body (only after a click, never in the server's HTML). */}
     {dialog && createPortal(<Dialog open onClose={() => setOpen(null)} busy={busy} title={dialog.title} description={dialog.description}
       actions={<Button disabled={busy || (open === 'create' && (!givenName.trim() || !familyName.trim()))} onClick={() => void run(open!)}>{busy ? 'Working in Google…' : dialog.action}</Button>}>
       <div className="space-y-3">{dialog.body}{error && <Alert tone="danger" title="Google didn’t do it"><p>{error}</p></Alert>}</div>
     </Dialog>, document.body)}
-    {shown && createPortal(<PasswordOnce email={shown.email} password={shown.password} onClose={() => { setShown(null); router.refresh(); }} />, document.body)}
+    {password}
   </span>;
 }
