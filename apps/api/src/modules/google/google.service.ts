@@ -10,6 +10,7 @@ import { handedOver, type RemovalProfile } from '../it/it.entity';
 import { NoSsn } from '../safety/pii';
 import { Role, type User } from '../users/user.entity';
 import { GoogleClient, GoogleError, type DirectoryUser } from './google.client';
+import { GoogleActionsService } from './google-actions';
 
 export class GoogleSettingsDto {
   @IsInt() @Min(1) version!: number;
@@ -18,6 +19,10 @@ export class GoogleSettingsDto {
   @ValidateIf((_, value) => value !== null && value !== undefined) @IsString() @MaxLength(254) dispatchGroup?: string | null;
   /** Section 71 part 1: the Sign in with Google switch; left out keeps it (an older page). */
   @IsOptional() @IsBoolean() signInOn?: boolean;
+  /** Part 3: the one-click actions switch, and the two settings an administrator confirms (true records who and when, false clears). */
+  @IsOptional() @IsBoolean() actionsOn?: boolean;
+  @IsOptional() @IsBoolean() licensesConfirmed?: boolean;
+  @IsOptional() @IsBoolean() forwardingOffConfirmed?: boolean;
 }
 export const COMPARE_KINDS = ['LEFT_ACTIVE', 'NOT_IN_GOOGLE', 'NOBODY_HERE', 'STAFF_SUSPENDED', 'HELD_SUSPENDED', 'GROUP_MISSING', 'GROUP_EXTRA'] as const;
 export type CompareKind = (typeof COMPARE_KINDS)[number];
@@ -61,7 +66,8 @@ export function readingHours(at: Date) {
 type FullRead = { read: true; users: number; members: number | null; at: Date } | { read: false; reading: true };
 interface Stored { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: string | null; readAt: Date }
 interface Settings { checksOn: boolean; dispatchGroup: string | null; version: number; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastFailureCode: string | null;
-  lastReadUsers: number | null; lastReadMs: number | null; groupReadAt: Date | null; groupFailureCode: string | null; signInOn: boolean; lastTestAt: Date | null; lastTest: unknown; updatedAt: Date | null; updatedBy: string | null }
+  lastReadUsers: number | null; lastReadMs: number | null; groupReadAt: Date | null; groupFailureCode: string | null; signInOn: boolean; lastTestAt: Date | null; lastTest: unknown; updatedAt: Date | null; updatedBy: string | null;
+  actionsOn: boolean; licensesConfirmedAt: Date | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: Date | null; forwardingOffConfirmedBy: string | null }
 
 /**
  * Section 71 part 2, read-only checks (approved to build Dec 10, 2026): the workspace reads Google and shows what it says
@@ -74,7 +80,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   private timer: NodeJS.Timeout | null = null;
   private reading: Promise<FullRead> | null = null;
 
-  constructor(private readonly db: DataSource, private readonly google: GoogleClient, private readonly register: AccountsRegisterService, private readonly config: ConfigService) {}
+  constructor(private readonly db: DataSource, private readonly google: GoogleClient, private readonly register: AccountsRegisterService, private readonly config: ConfigService,
+    private readonly actions: GoogleActionsService) {}
 
   onApplicationBootstrap() {
     if (this.config.get('NODE_ENV') === 'test') return;
@@ -119,7 +126,13 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       // One redirect URI per web address: Google sends the browser back to the one the sign-in started on.
       signIn: { on: row.signInOn, configured: this.signInConfigured, redirectUris: webOrigins({ WEB_ORIGIN: this.config.get<string>('WEB_ORIGIN')! }).map(origin => `${origin}/login/google`),
         linked: (await this.db.query(`SELECT count(*)::integer AS n FROM staff_google_links`))[0].n as number },
-      updatedBy: row.updatedBy ? (await this.db.query(`SELECT "firstName" || ' ' || "lastName" AS name FROM users WHERE id = $1`, [row.updatedBy]))[0]?.name ?? null : null };
+      // Part 3: the actions switch and what an administrator confirmed (the Directory API can't show either setting).
+      actions: { on: row.actionsOn, licensesConfirmedAt: row.licensesConfirmedAt, licensesConfirmedBy: await this.nameOf(row.licensesConfirmedBy),
+        forwardingOffConfirmedAt: row.forwardingOffConfirmedAt, forwardingOffConfirmedBy: await this.nameOf(row.forwardingOffConfirmedBy) },
+      updatedBy: await this.nameOf(row.updatedBy) };
+  }
+  private async nameOf(id: string | null) {
+    return id ? (await this.db.query(`SELECT "firstName" || ' ' || "lastName" AS name FROM users WHERE id = $1`, [id]))[0]?.name as string ?? null : null;
   }
   async update(user: User, dto: GoogleSettingsDto) {
     if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException();
@@ -129,20 +142,31 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     let group = given ?? null;
     if (given !== undefined && group && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(group) || (this.google.domain && !this.inDomain(group)))) throw new BadRequestException(`Enter the Dispatch group’s email at ${this.google.domain ?? 'the company domain'}.`);
     return this.db.transaction(async em => {
-      const [row]: Settings[] = await em.query(`SELECT "checksOn", "dispatchGroup", "signInOn", version FROM google_settings WHERE id = 1 FOR UPDATE`);
+      const [row]: Settings[] = await em.query(`SELECT "checksOn", "dispatchGroup", "signInOn", "actionsOn", "licensesConfirmedAt", "forwardingOffConfirmedAt", version FROM google_settings WHERE id = 1 FOR UPDATE`);
       if (row.version !== dto.version) throw new ConflictException('These settings were changed by someone else. Reload to see them.');
       if (given === undefined) group = row.dispatchGroup;
       const signInOn = dto.signInOn ?? row.signInOn;
       // Only turning it on needs the OAuth client: a page that sends it unchanged (on, while the setup was removed) still saves.
       if (signInOn && !row.signInOn && !this.signInConfigured) throw new BadRequestException('Sign in with Google isn’t set up: add the OAuth client and the company domain in the API’s secret settings first.');
-      const fields = [...(row.checksOn !== dto.checksOn ? ['checksOn'] : []), ...(row.dispatchGroup !== group ? ['dispatchGroup'] : []), ...(row.signInOn !== signInOn ? ['signInOn'] : [])];
+      // The actions are offered from the checks' read, so they need the checks on; turning the checks off turns them off too.
+      if (dto.actionsOn && !row.actionsOn && !dto.checksOn) throw new BadRequestException('Turn on the read-only checks first: the actions are offered from what they read.');
+      const actionsOn = dto.checksOn && (dto.actionsOn ?? row.actionsOn);
+      if (actionsOn && !row.actionsOn && !this.google.connected) throw new BadRequestException('Google isn’t connected: add the service account key and the company domain in the API’s secret settings first.');
+      // A confirmation left out keeps what was recorded; true records it now by this administrator (once), false clears it.
+      const licenses = dto.licensesConfirmed === undefined ? !!row.licensesConfirmedAt : dto.licensesConfirmed;
+      const forwardingOff = dto.forwardingOffConfirmed === undefined ? !!row.forwardingOffConfirmedAt : dto.forwardingOffConfirmed;
+      const fields = [...(row.checksOn !== dto.checksOn ? ['checksOn'] : []), ...(row.dispatchGroup !== group ? ['dispatchGroup'] : []), ...(row.signInOn !== signInOn ? ['signInOn'] : []),
+        ...(row.actionsOn !== actionsOn ? ['actionsOn'] : []), ...(!!row.licensesConfirmedAt !== licenses ? ['licensesConfirmed'] : []), ...(!!row.forwardingOffConfirmedAt !== forwardingOff ? ['forwardingOffConfirmed'] : [])];
       if (!fields.length) return { version: row.version };
       // A new group means the stored members are someone else's: they go, and the next read fills them.
       if (fields.includes('dispatchGroup')) await em.query(`DELETE FROM google_group_members`);
-      const [[saved]] = await em.query(`UPDATE google_settings SET "checksOn" = $1, "dispatchGroup" = $2, "signInOn" = $4, version = version + 1, "updatedBy" = $3, "updatedAt" = now()
-        ${fields.includes('dispatchGroup') ? ', "groupReadAt" = NULL' : ''} WHERE id = 1 RETURNING version`, [dto.checksOn, group, user.id, signInOn]);
+      const confirm = (field: string, column: string) => !fields.includes(field) ? '' : `, "${column}At" = ${field === 'licensesConfirmed' ? (licenses ? 'now()' : 'NULL') : (forwardingOff ? 'now()' : 'NULL')}, "${column}By" = ${(field === 'licensesConfirmed' ? licenses : forwardingOff) ? '$3' : 'NULL'}`;
+      const [[saved]] = await em.query(`UPDATE google_settings SET "checksOn" = $1, "dispatchGroup" = $2, "signInOn" = $4, "actionsOn" = $5, version = version + 1, "updatedBy" = $3, "updatedAt" = now()
+        ${fields.includes('dispatchGroup') ? ', "groupReadAt" = NULL' : ''}${confirm('licensesConfirmed', 'licensesConfirmed')}${confirm('forwardingOffConfirmed', 'forwardingOffConfirmed')} WHERE id = 1 RETURNING version`,
+      [dto.checksOn, group, user.id, signInOn, actionsOn]);
       await em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, 'GOOGLE_SETTINGS_CHANGED', $2)`,
-        [user.id, JSON.stringify({ fields, checksOn: dto.checksOn, ...(fields.includes('signInOn') ? { signInOn } : {}) })]);
+        [user.id, JSON.stringify({ fields, checksOn: dto.checksOn, ...(fields.includes('signInOn') ? { signInOn } : {}), ...(fields.includes('actionsOn') ? { actionsOn } : {}),
+          ...(fields.includes('licensesConfirmed') ? { licensesConfirmed: licenses } : {}), ...(fields.includes('forwardingOffConfirmed') ? { forwardingOffConfirmed: forwardingOff } : {}) })]);
       return { version: saved.version };
     });
   }
@@ -250,7 +274,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
    * One person, as a checklist shows them: the stored read when it is under 5 minutes old, else a fresh read of that user
    * (and whether they are in the Dispatch group). When Google can't be reached, the stored read is shown "as of" its time.
    */
-  async person(email: string, force = false) {
+  async person(email: string, force = false, since: Date | null = null) {
     const key = emailKey(email);
     const settings = await this.settingsRow();
     const stored = async () => (await this.db.query(`SELECT * FROM google_directory_users WHERE "primaryEmail" = $1 OR aliases @> ARRAY[$1]::varchar[] LIMIT 1`, [key]) as Stored[])[0] ?? null;
@@ -263,7 +287,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     let user: Stored | null = await stored();
     // Found in no Google user lately: kept in google_missed, so every instance knows, and a full read that started earlier never brings them back.
     const missedAt = user ? undefined : ((await this.db.query(`SELECT "missedAt" FROM google_missed WHERE email = $1`, [key]) as { missedAt: Date }[])[0]?.missedAt.getTime());
-    const fresh = user ? Date.now() - new Date(user.readAt).getTime() < PERSON_FRESH_MS : missedAt !== undefined && Date.now() - missedAt < PERSON_FRESH_MS;
+    // since: a one-click action changed this account then, so a read from before it is never shown as current.
+    const readAt = user ? new Date(user.readAt).getTime() : missedAt;
+    const fresh = readAt !== undefined && Date.now() - readAt < PERSON_FRESH_MS && (!since || readAt > since.getTime());
     if (fresh && !force) return { reachable: true, checkedAt: user ? new Date(user.readAt) : new Date(missedAt!), user, member: await memberOf(user), hasGroup: !!settings.dispatchGroup };
     try {
       const ask = (async () => {
@@ -320,7 +346,10 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     if (!this.inDomain(loaded.email)) return { ...base, otherDomain: true, reachable: true, checkedAt: null, user: null, member: null, lines: {} };
     // Check Google now: 60 fresh reads per person in 15 minutes is plenty for one person working through checklists.
     if (force) await onboardingLimit(this.db, `google-check:${user.id}`, 60, 900);
-    const read = await this.person(loaded.email, force);
+    // After a one-click action on this checklist, Google is read again (once), so the line and the buttons follow the change
+    // at once instead of showing the earlier state for up to 5 minutes (Create offered again, "Not in Google").
+    const [acted] = kind === 'leave' ? [] : await this.db.query(`SELECT max("createdAt") AS at FROM ${kind === 'setup' ? 'it_onboarding_activity' : 'it_removal_activity'} WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION'`, [id]) as { at: Date | null }[];
+    const read = await this.person(loaded.email, force, acted?.at ? new Date(acted.at) : null);
     // Google couldn't be reached and the person isn't in the last read: nothing was checked, so no verdict.
     if (!read.reachable && !read.user) return { ...base, otherDomain: false, reachable: false, checkedAt: read.checkedAt, user: null, member: null, lines: {} };
     const state = stateOf(read.user);
@@ -335,7 +364,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     line('GOOGLE_WORKSPACE', state, loaded.expect);
     if (read.member !== null && read.user && loaded.group !== undefined) line('DISPATCH_GROUP', read.member ? 'MEMBER' : 'NOT_MEMBER', loaded.group);
     const shown = read.user ? { primaryEmail: read.user.primaryEmail, orgUnitPath: read.user.orgUnitPath, lastLoginDay: read.user.lastLoginDay, state } : null;
-    return { ...base, otherDomain: false, reachable: read.reachable, checkedAt: read.checkedAt, user: shown, member: read.user ? read.member : null, lines };
+    // Part 3: what the Google Workspace step offers now, only from a read that reached Google (never from an old one).
+    const actions = read.reachable ? await this.actions.offers(user, kind, id, state) : null;
+    return { ...base, otherDomain: false, reachable: read.reachable, checkedAt: read.checkedAt, user: shown, member: read.user ? read.member : null, lines, ...(actions ? { actions } : {}) };
   }
 
   /** A checklist's company email, task statuses and what its Google steps ask for. */

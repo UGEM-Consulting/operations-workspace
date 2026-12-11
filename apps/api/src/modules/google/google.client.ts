@@ -7,9 +7,12 @@ import { GOOGLE_API, serviceAccountCredentials } from '../../config/environment'
  * Section 71 part 2 (read-only checks): the Admin SDK Directory API, read as the workspace's service account. The account
  * has a custom admin role assigned to it directly (Users › Read and Groups › Read, whole domain), so no domain-wide
  * delegation is used and no user is acted as. Every request names exactly the fields the checks use, so phone numbers,
- * addresses, recovery details and custom fields never reach the workspace. Nothing here writes to Google.
+ * addresses, recovery details and custom fields never reach the workspace. Reads never write; only part 3's actions below do,
+ * when IT presses a button.
  */
 export const GOOGLE_SCOPES = ['https://www.googleapis.com/auth/admin.directory.user.readonly', 'https://www.googleapis.com/auth/admin.directory.group.member.readonly'];
+/** Part 3's actions (approved Dec 11, 2026): users, and their security settings (sign out, app passwords, app access). Never groups or Gmail. */
+export const GOOGLE_WRITE_SCOPES = ['https://www.googleapis.com/auth/admin.directory.user', 'https://www.googleapis.com/auth/admin.directory.user.security'];
 const USER_FIELDS = 'id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime';
 const REQUEST_TIMEOUT_MS = 10_000;
 /** The most users one read pages through (500 a page); a domain larger than this needs a look before it is read. */
@@ -43,6 +46,8 @@ export class GoogleClient {
   private readonly tokenUrl: string;
   readonly domain: string | null;
   private token: { value: string; until: number } | null = null;
+  /** The actions' token (write scopes), kept apart so the hourly read never holds one. */
+  private writeToken: { value: string; until: number } | null = null;
 
   constructor(config: ConfigService) {
     const encoded = config.get<string>('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64');
@@ -115,6 +120,51 @@ export class GoogleClient {
     catch (error) { if (error instanceof GoogleError && error.code === 'HTTP_404') return false; throw error; }
   }
 
+  // ── Section 71 part 3, one-click actions (approved Dec 11, 2026). Only these calls change Google, with their own token for
+  // the write scopes; the service account's change role is limited to /Dispatch, /Support and /Leavers in the Admin console.
+  // Each returns Google's request ID when Google sends one, to match Google's own audit log. Passwords are never logged.
+
+  /** Creates a user who must change the password at first sign-in. */
+  async createUser(user: { primaryEmail: string; givenName: string; familyName: string; password: string; orgUnitPath: string }) {
+    return this.write('POST', '/admin/directory/v1/users?fields=id', { primaryEmail: user.primaryEmail, name: { givenName: user.givenName, familyName: user.familyName },
+      password: user.password, changePasswordAtNextLogin: true, orgUnitPath: user.orgUnitPath });
+  }
+  /** Changes only the fields given (archived, suspended, orgUnitPath, a new password with changePasswordAtNextLogin). */
+  async updateUser(email: string, fields: { archived?: boolean; suspended?: boolean; orgUnitPath?: string; password?: string; changePasswordAtNextLogin?: boolean }) {
+    return this.write('PUT', `/admin/directory/v1/users/${encodeURIComponent(email)}?fields=id`, fields);
+  }
+  /** Signs them out of every session and device. */
+  async signOut(email: string) { return this.write('POST', `/admin/directory/v1/users/${encodeURIComponent(email)}/signOut`); }
+  /** Removes every app password. */
+  async removeAppPasswords(email: string) {
+    const answer = await this.write('GET', `/admin/directory/v1/users/${encodeURIComponent(email)}/asps?fields=items(codeId)`);
+    const ids = ((answer.body as { items?: { codeId?: unknown }[] }).items ?? []).map(item => item.codeId).filter((id): id is number | string => typeof id === 'number' || typeof id === 'string');
+    for (const id of ids) await this.write('DELETE', `/admin/directory/v1/users/${encodeURIComponent(email)}/asps/${encodeURIComponent(String(id))}`);
+    return { requestId: answer.requestId, count: ids.length };
+  }
+  /** Removes every app they gave access to their account (OAuth tokens). */
+  async removeAppAccess(email: string) {
+    const answer = await this.write('GET', `/admin/directory/v1/users/${encodeURIComponent(email)}/tokens?fields=items(clientId)`);
+    const ids = ((answer.body as { items?: { clientId?: unknown }[] }).items ?? []).map(item => item.clientId).filter((id): id is string => typeof id === 'string');
+    for (const id of ids) await this.write('DELETE', `/admin/directory/v1/users/${encodeURIComponent(email)}/tokens/${encodeURIComponent(id)}`);
+    return { requestId: answer.requestId, count: ids.length };
+  }
+
+  private async write(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: object, retried = false): Promise<{ body: unknown; requestId: string | null }> {
+    const token = await this.accessToken(true);
+    const response = await this.fetch(`${this.base}${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    if (response.status === 401 && !retried) {
+      this.writeToken = null;
+      await response.body?.cancel().catch(() => undefined);
+      return this.write(method, path, body, true);
+    }
+    const requestId = (response.headers.get('x-goog-request-id') ?? response.headers.get('x-request-id'))?.slice(0, 100) ?? null;
+    // signOut and deletes answer with no body.
+    if (response.ok && (response.status === 204 || response.headers.get('content-length') === '0')) { await response.body?.cancel().catch(() => undefined); return { body: {}, requestId }; }
+    if (response.ok && !(response.headers.get('content-type') ?? '').includes('json')) { await response.body?.cancel().catch(() => undefined); return { body: {}, requestId }; }
+    return { body: await this.read(response), requestId };
+  }
+
   /** Test connection's first step: asks Google for a new token, so a pass means signing in really worked just now. */
   async signIn(): Promise<void> {
     this.token = null;
@@ -133,12 +183,13 @@ export class GoogleClient {
     return this.read(response);
   }
   /** A short-lived access token from a signed assertion (RS256), kept until a minute before it runs out. */
-  private async accessToken() {
+  private async accessToken(write = false) {
     if (!this.key) throw new GoogleError('NOT_SET_UP');
-    if (this.token && this.token.until > Date.now() + 60_000) return this.token.value;
+    const held = write ? this.writeToken : this.token;
+    if (held && held.until > Date.now() + 60_000) return held.value;
     const now = Math.floor(Date.now() / 1000);
     const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
-    const unsigned = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({ iss: this.key.client_email, scope: GOOGLE_SCOPES.join(' '), aud: this.tokenUrl, iat: now, exp: now + 3600 })}`;
+    const unsigned = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({ iss: this.key.client_email, scope: (write ? GOOGLE_WRITE_SCOPES : GOOGLE_SCOPES).join(' '), aud: this.tokenUrl, iat: now, exp: now + 3600 })}`;
     let signature: string;
     try { signature = createSign('RSA-SHA256').update(unsigned).sign(this.key.private_key, 'base64url'); } catch { throw new GoogleError('BAD_KEY'); }
     const response = await this.fetch(this.tokenUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -146,7 +197,8 @@ export class GoogleClient {
     const answer = await this.read(response, 'TOKEN_');
     const value = (answer as { access_token?: unknown }).access_token, expires = (answer as { expires_in?: unknown }).expires_in;
     if (typeof value !== 'string') throw new GoogleError('BAD_ANSWER');
-    this.token = { value, until: Date.now() + (typeof expires === 'number' ? expires : 3600) * 1000 };
+    const kept = { value, until: Date.now() + (typeof expires === 'number' ? expires : 3600) * 1000 };
+    if (write) this.writeToken = kept; else this.token = kept;
     return value;
   }
   private async fetch(url: string, init: RequestInit) {

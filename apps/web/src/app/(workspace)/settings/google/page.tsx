@@ -14,5 +14,6 @@ export default async function GoogleSettingsPage() {
   if (!response.ok) throw new Error('Unable to load the Google settings');
   const settings = await readResponse<GoogleSettings>(response, 'Google settings', googleSettingsSchema);
   return <div className="space-y-6"><PageCrumb label="Google Workspace"/><PageHeader title="Google Workspace" description="Administrators only. Read-only checks of the company’s Google Workspace; nothing here changes Google." />
-    <GoogleSettingsView settings={settings} /></div>;
+    {/* Keyed by version, so a save the API changed (turning the checks off turns the actions off) shows as saved. */}
+    <GoogleSettingsView key={settings.version} settings={settings} /></div>;
 }

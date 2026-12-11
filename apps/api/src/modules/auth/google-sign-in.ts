@@ -1,14 +1,16 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpException, Injectable, Logger, NotFoundException, Param, ParseUUIDPipe, Post, Req, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
-import { IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { DataSource, type EntityManager } from 'typeorm';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { clientContext } from '../documents/client-context';
 import { attemptKey, clearAttempts, countAttempt, readAttempts } from './attempts';
 import { GoogleOidc, GoogleSignInError, type GoogleIdentity } from './google-oidc';
 import { MfaService } from './mfa.service';
-import { SecurityEventType, StaffSecurityEvent } from './mfa.entity';
+import { MfaMethod, SecurityEventType, StaffSecurityEvent } from './mfa.entity';
+import { GOOGLE_SETUP_PAGE, inCompanyDomain, signInAvailable, withinSetupLink, withinSetupShown } from './google-setup';
 import { verifyPassword } from './password';
-import { Public, Roles, STAFF } from './policy';
+import { accessFor, Public, Roles, STAFF } from './policy';
+import { viewGrants } from '../users/view-access';
 import { revokeUserSessions } from './revoke';
 import { type AuthRequest, regenerateSession, saveSession } from './session';
 
@@ -18,8 +20,11 @@ export class GoogleCallbackDto {
 }
 /** Linking asks for the password and, when two-step verification is on, a current code (or recovery code). */
 export class GoogleLinkDto {
-  @IsString() @MinLength(1) @MaxLength(128) password!: string;
+  // Left out only in the 15 minutes after setting up their account (section 71, GoogleSetupOfferScreen).
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(128) password?: string;
   @IsOptional() @IsString() @MaxLength(20) @Matches(/^[\s0-9A-Za-z-]{6,20}$/) code?: string;
+  // Sent by the setup step's later form (with the password), so linking returns to that step.
+  @IsOptional() @IsBoolean() setup?: boolean;
 }
 
 const ATTEMPT_MS = 10 * 60_000;
@@ -52,9 +57,7 @@ export class GoogleSignInService {
 
   /** Whether the login page offers the button: the OAuth client is set up and an administrator turned it on. */
   async available() {
-    if (!this.oidc.configured) return false;
-    const [row] = await this.db.query(`SELECT "signInOn" FROM google_settings WHERE id = 1`) as { signInOn: boolean }[];
-    return !!row?.signInOn;
+    return signInAvailable(this.db, this.oidc.configured);
   }
   /** The company domain (not secret), for the login page's hint. */
   get domain() { return this.oidc.domain; }
@@ -84,21 +87,30 @@ export class GoogleSignInService {
     const user = this.mfa.fullSessionUser(req);
     await this.requireAvailable();
     if (await this.linkOf(user.id)) throw new ConflictException('Your Google account is already linked.');
-    const failures = attemptKey('google-link', user.id);
-    if (await readAttempts(this.db, failures) >= LINK_FAILURES) throw tooMany();
-    const withHash = await this.db.getRepository(User).createQueryBuilder('user').addSelect('user.passwordHash').where('user.id = :id', { id: user.id }).getOne();
-    if (!withHash?.passwordHash || !await verifyPassword(withHash.passwordHash, dto.password)) {
-      await countAttempt(this.db, failures, WINDOW_S);
-      throw new UnauthorizedException('Wrong password');
-    }
-    await clearAttempts(this.db, failures);
-    if ((await this.mfa.state(user)).enrolled) {
-      if (!dto.code) throw new BadRequestException('Enter a code from your authenticator, your email or a recovery code.');
-      await this.mfa.checkManageCode(user, dto.code);
+    // Just after setting up their account they typed the password and a code minutes ago, so neither is asked again.
+    // The setup step's later form sends the password with setup, and returns to that step afterwards too.
+    const at = req.session.googleSetupAt;
+    const fromSetup = dto.password === undefined || (dto.setup === true && withinSetupShown(at));
+    if (dto.password === undefined) {
+      // reason SETUP_TIME_ENDED: the page switches to the form that asks for the password and code.
+      if (!withinSetupLink(at)) throw new BadRequestException({ message: 'It’s been more than 15 minutes. Enter your workspace password.', reason: 'SETUP_TIME_ENDED' });
+    } else {
+      const failures = attemptKey('google-link', user.id);
+      if (await readAttempts(this.db, failures) >= LINK_FAILURES) throw tooMany();
+      const withHash = await this.db.getRepository(User).createQueryBuilder('user').addSelect('user.passwordHash').where('user.id = :id', { id: user.id }).getOne();
+      if (!withHash?.passwordHash || !await verifyPassword(withHash.passwordHash, dto.password!)) {
+        await countAttempt(this.db, failures, WINDOW_S);
+        throw new UnauthorizedException('Wrong password');
+      }
+      await clearAttempts(this.db, failures);
+      if ((await this.mfa.state(user)).enrolled) {
+        if (!dto.code) throw new BadRequestException('Enter a code from your authenticator, your email or a recovery code.');
+        await this.mfa.checkManageCode(user, dto.code);
+      }
     }
     const redirectUri = this.oidc.redirectFor(req.get('origin'));
     const begun = this.oidc.begin(redirectUri, user.email);
-    req.session.googleOidc = { state: begun.state, nonce: begun.nonce, verifier: begun.verifier, redirectUri, purpose: 'LINK', userId: user.id, authVersion: user.authVersion, expiresAt: Date.now() + ATTEMPT_MS };
+    req.session.googleOidc = { state: begun.state, nonce: begun.nonce, verifier: begun.verifier, redirectUri, purpose: 'LINK', userId: user.id, authVersion: user.authVersion, ...(fromSetup ? { fromSetup: true as const } : {}), expiresAt: Date.now() + ATTEMPT_MS };
     await saveSession(req);
     return { url: begun.url };
   }
@@ -184,15 +196,37 @@ export class GoogleSignInService {
       await revokeUserSessions(manager, user);
       return user;
     });
+    const setupAt = req.session.googleSetupAt;
     await this.mfa.continueSession(req, updated);
-    return { linked: true, landingPage: '/account/security?google=linked' };
+    // The setup step still shows Google linked (only within the setup window, never to someone linked long ago).
+    if (pending.fromSetup && setupAt) { req.session.googleSetupAt = setupAt; await saveSession(req); }
+    return { linked: true, landingPage: pending.fromSetup ? `${GOOGLE_SETUP_PAGE}?linked=1` : '/account/security?google=linked' };
+  }
+
+  /**
+   * The last step of setting up an account (GoogleSetupOfferScreen): OFFER for 15 minutes after setup (no password or code),
+   * LATE after that (both asked again, as in Account security), LINKED once linked, NONE when it isn't shown (the page then
+   * goes to their landing page). Only a session that just set up an account was ever offered it.
+   */
+  async setup(req: AuthRequest) {
+    const user = this.mfa.fullSessionUser(req);
+    const at = req.session.googleSetupAt;
+    const { landingPage } = accessFor(user, await viewGrants(this.db, user));
+    const { enrolled, method } = await this.mfa.state(user);
+    const linked = !!await this.linkOf(user.id);
+    // Only within the setup window, and only for an email Google can sign in (the company domain).
+    const shown = withinSetupShown(at);
+    const offered = shown && inCompanyDomain(user.email, this.oidc.domain) && await this.available();
+    const state = !shown ? 'NONE' : linked ? 'LINKED' : !offered ? 'NONE' : withinSetupLink(at) ? 'OFFER' : 'LATE';
+    return { state, email: user.email, twoStep: enrolled, viaEmail: method === MfaMethod.EMAIL, landingPage };
   }
 
   /** Account security: whether Google is offered, and their link. */
   async status(req: AuthRequest) {
     const user = this.mfa.fullSessionUser(req);
     const link = await this.linkOf(user.id);
-    return { available: await this.available(), linked: link ? { email: link.email, emailDiffers: link.email !== user.email.toLowerCase(), linkedAt: link.linkedAt, lastSignInAt: link.lastSignInAt } : null };
+    // Someone whose email is at another MC's Google domain can never link here, so it isn't offered to them.
+    return { available: inCompanyDomain(user.email, this.oidc.domain) && await this.available(), linked: link ? { email: link.email, emailDiffers: link.email !== user.email.toLowerCase(), linkedAt: link.linkedAt, lastSignInAt: link.lastSignInAt } : null };
   }
 
   /** Unlinking their own Google account: other sessions end, this one continues; the password still works. */
@@ -250,6 +284,8 @@ export class GoogleSignInController {
   start(@Req() req: AuthRequest) { return this.google.start(req); }
   @Public() @Post('auth/google/callback') @HttpCode(200)
   callback(@Req() req: AuthRequest, @Body() dto: GoogleCallbackDto) { return this.google.callback(req, dto); }
+  @Roles(...STAFF) @Get('auth/google/setup')
+  setup(@Req() req: AuthRequest) { return this.google.setup(req); }
   @Roles(...STAFF) @Get('auth/google')
   status(@Req() req: AuthRequest) { return this.google.status(req); }
   @Roles(...STAFF) @Post('auth/google/link') @HttpCode(200)

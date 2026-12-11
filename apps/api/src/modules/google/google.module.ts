@@ -4,16 +4,17 @@ import type { AuthRequest } from '../auth/session';
 import { ItModule } from '../it/it.module';
 import { Role } from '../users/user.entity';
 import { GoogleClient } from './google.client';
+import { GoogleActionsService, GoogleCloseDto, GoogleCreateDto } from './google-actions';
 import { GoogleChecksService, GoogleSettingsDto, KnownDto, UnknownDto } from './google.service';
 
 /**
  * Section 71 part 2: Google Workspace read-only checks. Settings are administrators' (the service answers 404 to others);
  * Compared with Google and Read Google now are IT's and administrators'; checklist lines also show to the GM, who reads
- * IT's checklists. Nothing here changes Google.
+ * IT's checklists. Only part 3's actions (IT and administrators, a button and a confirmation each) change Google.
  */
 @Controller('google')
 export class GoogleController {
-  constructor(private readonly checks: GoogleChecksService) {}
+  constructor(private readonly checks: GoogleChecksService, private readonly actions: GoogleActionsService) {}
   @Roles(Role.SYSTEM_ADMIN) @Get('settings') settings(@Req() req: AuthRequest) { return this.checks.settings(req.currentUser); }
   @Roles(Role.SYSTEM_ADMIN) @Patch('settings') update(@Req() req: AuthRequest, @Body() dto: GoogleSettingsDto) { return this.checks.update(req.currentUser, dto); }
   @Roles(Role.SYSTEM_ADMIN) @Post('settings/test') @HttpCode(200) test(@Req() req: AuthRequest) { return this.checks.test(req.currentUser); }
@@ -27,7 +28,16 @@ export class GoogleController {
   /** Check Google now on a checklist: that person read again, whatever the age of the last read (rate-limited per person). */
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('checks/:kind/:id') @HttpCode(200)
   recheck(@Req() req: AuthRequest, @Param('kind') kind: string, @Param('id', ParseUUIDPipe) id: string) { return this.checks.forChecklist(req.currentUser, kind, id, true); }
+  // Section 71 part 3: one-click actions (the service checks the role, the switch, the checklist and the limit).
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/setup/:id/create') @HttpCode(200)
+  create(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleCreateDto) { return this.actions.create(req.currentUser, id, dto); }
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/setup/:id/restore') @HttpCode(200)
+  restore(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.actions.restore(req.currentUser, id); }
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/close') @HttpCode(200)
+  close(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleCloseDto) { return this.actions.close(req.currentUser, id, dto); }
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/new-password') @HttpCode(200)
+  reset(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.actions.reset(req.currentUser, id); }
 }
 
-@Module({ imports: [ItModule], controllers: [GoogleController], providers: [GoogleClient, GoogleChecksService] })
+@Module({ imports: [ItModule], controllers: [GoogleController], providers: [GoogleClient, GoogleChecksService, GoogleActionsService] })
 export class GoogleModule {}

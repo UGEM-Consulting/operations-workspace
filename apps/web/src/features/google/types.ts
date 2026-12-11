@@ -5,6 +5,12 @@ export interface GoogleCheck {
   on: boolean; domain: string | null; email: string | null; otherDomain: boolean; reachable: boolean; checkedAt: string | null;
   user: { primaryEmail: string; orgUnitPath: string; lastLoginDay: string | null; state: GoogleUserState } | null;
   member: boolean | null; lines: Partial<Record<string, GoogleLine>>;
+  /** Part 3: what the Google Workspace step offers now (IT and administrators, actions on, a fresh read); an older API sends none. */
+  actions?: GoogleOffers;
+}
+export interface GoogleOffers {
+  create?: { email: string; givenName: string; familyName: string; unit: string }; restore?: { email: string; unit: string };
+  close?: { email: string; action: 'ARCHIVE' | 'SUSPEND'; forward?: boolean }; reset?: { email: string }; waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED';
 }
 export type CompareKind = 'LEFT_ACTIVE' | 'NOT_IN_GOOGLE' | 'NOBODY_HERE' | 'STAFF_SUSPENDED' | 'HELD_SUSPENDED' | 'GROUP_MISSING' | 'GROUP_EXTRA';
 export interface CompareRow {
@@ -23,6 +29,8 @@ export interface GoogleSettings {
   lastTestAt: string | null; lastTest: GoogleTest | null; updatedAt: string | null; updatedBy: string | null;
   /** Section 71 part 1: Sign in with Google (an older API sends none). */
   signIn?: { on: boolean; configured: boolean; redirectUris: string[]; linked: number };
+  /** Part 3: the actions switch and the two settings an administrator confirms (an older API sends none). */
+  actions?: { on: boolean; licensesConfirmedAt: string | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: string | null; forwardingOffConfirmedBy: string | null };
 }
 export interface GoogleTest { at: string; steps: { key: string; ok: boolean; count?: number; code?: string }[] }
 /** Safe failure codes in words; an unknown code shows as itself. */

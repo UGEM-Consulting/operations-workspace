@@ -32,6 +32,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   // Account security: an authenticator app with most recovery codes left, and Telegram alerts connected.
   ['auth/mfa', null, ({ role }) => ({ enabled: true, required: ['SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(role), policy: 'ADMINS', enabledAt: at(-120), recoveryCodesRemaining: 8, method: 'TOTP', emailCodesAvailable: true, email: STAFF[demoRole(role).staff].email })],
   ['auth/mfa/devices', null, () => ({ items: [] })],
+  // The last step of setting up an account (/login/link-google), as someone who just set theirs up.
+  ['auth/google/setup', null, ({ role }) => ({ state: 'OFFER', email: STAFF[demoRole(role).staff].email, twoStep: true, viaEmail: false, landingPage: '/dashboard' })],
   ['auth/google', null, ({ role }) => googleStatus(role)],
   ['staff/telegram', null, ({ role }) => ({ available: true, connected: true, username: 'demo_' + demoRole(role).staff.toLowerCase(), alerts: ['REVIEW_WAITING', 'IT_SETUP_WAITING'] })],
   ['onboarding/summary', MANAGERS, ({ role, userId }) => reviewSummary(role, userId)],
@@ -170,6 +172,10 @@ function written(path: string, body: Record<string, unknown>) {
   if (path === 'google/read') return json({ read: true, users: 64, members: 23, at: at(0) });
   // Section 73: a help request added by hand opens the demo's own one (nothing is kept).
   if (path === 'it/help') return json({ id: '00000000-0000-4000-8000-000000073002', number: 'H-0014' });
+  // Part 3: a one-click action answers as Google would; nothing is created or changed, and the password is made up.
+  const google = match('google/actions/:id/:id/:id', path);
+  if (google) return google[2] === 'close' ? json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED' })
+    : json({ email: 'the account (demo)', unit: '/Dispatch', password: 'DEMO-NOTA-REAL-PASS' });
   const recheck = match('google/checks/:id/:id', path);
   if (recheck) return googleCheck(recheck[0], recheck[1]) ? json(googleCheck(recheck[0], recheck[1])) : notFound();
   // Section 66: Draft with Claude, with made-up words (the demo doesn't ask Claude).
