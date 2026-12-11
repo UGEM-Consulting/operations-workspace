@@ -131,14 +131,14 @@ export function GoogleAccountCard({ status, email, codeNeeded, viaEmail, justLin
         <p className="text-[13px] text-muted-foreground">Unlinking signs you out on other devices, as a password change does. You can link again.</p>
       </> : <>
         <div className="max-w-xs"><Button variant="outline" className="w-full gap-3" onClick={open}><GoogleMark />Link my Google account</Button></div>
-        <p className="text-[13px] text-muted-foreground">You confirm your password{codeNeeded ? ' and a code' : ''} first. The Google account must be {email}. Linking signs you out on other devices.</p>
+        <p className="text-[13px] text-muted-foreground">First you confirm it’s you with your workspace password{codeNeeded ? ' and two-step code' : ''} (not Google’s). Then Google asks you to choose {email}. Linking signs you out on other devices.</p>
       </>}
     </CardBody>
-    {linking && <Dialog open size="sm" onClose={() => setLinking(false)} busy={pending} title="Link your Google account" description="Confirm it’s you, then choose your company account in Google."
+    {linking && <Dialog open size="sm" onClose={() => setLinking(false)} busy={pending} title="Link your Google account" description="First confirm it’s you with what you use to sign in here. Google asks for its own password afterwards, if it needs to."
       actions={<Button disabled={pending || !password || (codeNeeded && code.trim().length < 6)} onClick={() => void link()}>{pending ? 'Opening Google…' : 'Continue to Google'}<ExternalLink aria-hidden="true" className="size-4" /></Button>}>
       <div className="space-y-3">
-        <Input id="google-password" label="Password" type="password" autoComplete="current-password" maxLength={128} value={password} onChange={event => setPassword(event.currentTarget.value)} />
-        {codeNeeded && <Input id="google-code" label={viaEmail ? 'Emailed code' : 'Authenticator code'} hint="Or one of your recovery codes." inputMode="text" autoComplete="one-time-code" maxLength={20} value={code} onChange={event => setCode(event.currentTarget.value)} />}
+        <Input id="google-password" label="Workspace password" hint="The password you sign in here with, not your Google password." type="password" autoComplete="current-password" maxLength={128} value={password} onChange={event => setPassword(event.currentTarget.value)} />
+        {codeNeeded && <Input id="google-code" label={viaEmail ? 'Code we emailed you' : 'Code from your authenticator app'} hint="Your workspace two-step code, not one from Google. A recovery code works too." inputMode="text" autoComplete="one-time-code" maxLength={20} value={code} onChange={event => setCode(event.currentTarget.value)} />}
         {codeNeeded && viaEmail && sent && <ResendCode sent={sent} sentAt={sentAt} pending={sending} onResend={() => void send()} />}
         <p className="text-[13px] text-muted-foreground">Google must show {email}. Any other account is refused and nothing is linked.</p>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
