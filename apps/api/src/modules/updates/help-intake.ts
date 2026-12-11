@@ -263,7 +263,11 @@ export async function helpTap(q: Q, tap: { from: { id: number }; data?: string; 
     await q.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', 'Marked fixed in Telegram.')`, [ticket.id]);
     // The ticket message says closed too, with its buttons off.
     const closed: HelpAction[] = ticket.botMessageId ? [{ op: 'edit', chatId: ticket.chatId, messageId: Number(ticket.botMessageId), text: ticketText({ ...ticket, status: 'DONE' }) }] : [];
-    return { answer: 'Glad it works. Reply to IT’s message within 3 business days if it breaks again.', actions: [unbutton, ...closed], alerts: [] };
+    // A visible line where the tap was (the pop-up alone disappears), recorded so a reply to it opens the ticket again.
+    const words = `✅ ${ticketNumber(ticket.number)} is resolved. Reply to this message within 3 business days if it breaks again.`;
+    const [said]: { id: string }[] = await q.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', $2) RETURNING id`, [ticket.id, words]);
+    const resolved: HelpAction = { op: 'send', chatId, replyTo: messageId, threadId: chatId === ticket.chatId ? ticket.threadId ?? undefined : undefined, text: words, record: { messageId: said.id } };
+    return { answer: 'Marked resolved.', actions: [unbutton, ...closed, resolved], alerts: [] };
   }
   // Already with IT (a second tap, or another message's buttons): nothing new, and no second alert.
   if (ticket.status !== 'WAITING_THEM') return { answer: 'IT is already looking at it.', actions: [unbutton], alerts: [] };

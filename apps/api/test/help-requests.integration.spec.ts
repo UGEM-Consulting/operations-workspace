@@ -200,6 +200,8 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     expect(sent.filter(item => item.method === 'editMessageText').every(item => item.chat_id === String(dispatch.id))).toBe(true);
     expect(ticketMessage.message_id).toBeGreaterThan(0);
     expect(sent.find(item => item.method === 'editMessageReplyMarkup')).toMatchObject({ chat_id: String(dispatch.id), keyboard: [] });
+    // A visible line says it's resolved (the pop-up alone disappears).
+    expect(lastBot(dispatch).text).toBe('✅ H-0001 is resolved. Reply to this message within 3 business days if it breaks again.');
     sent.length = 0;
     // A leftover button on a closed ticket keeps IT's words; a colleague's "thanks" keeps nothing and opens nothing.
     tap(dispatch, answer.message_id!, 'h:1:b', from(78));

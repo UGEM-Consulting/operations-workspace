@@ -155,7 +155,8 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       await em.query(`UPDATE help_tickets SET status = $2, "closedHow" = $3, "closedAt" = now(), "closedBy" = $4, "waitingSince" = NULL, "dueAt" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1`,
         [id, status, dto.how, user.id]);
       const words = dto.how === 'MANAGER' ? `${ticketNumber(ticket.number)} is closed: for this, please ask your manager. New seats and accounts start with them.`
-        : dto.how === 'FIXED' ? `${ticketNumber(ticket.number)} is done. Reply here within 3 business days if it breaks again.` : `${ticketNumber(ticket.number)} is closed.`;
+        : dto.how === 'FIXED' ? `${ticketNumber(ticket.number)} is done. Reply here within 3 business days if it breaks again.`
+        : dto.how === 'NOT_IT' ? `${ticketNumber(ticket.number)} is closed: this isn’t something IT handles. Ask your manager who can help.` : `${ticketNumber(ticket.number)} is closed.`;
       if (dto.how !== 'NOTHING' && this.bot.enabled) {
         const chatId = ticket.chatKind === 'TEAM' ? ticket.privateChatId ?? ticket.chatId : ticket.chatId;
         // Recorded, so "Reply here" on it finds the ticket.
