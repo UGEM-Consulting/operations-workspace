@@ -24,8 +24,8 @@ export class GoogleLinkDto {
 
 const ATTEMPT_MS = 10 * 60_000;
 const WINDOW_S = 900;
-/** Starts and callbacks per network address in 15 minutes (an office shares one); far above normal staff use. */
-const PER_IP = 60;
+/** Starts and callbacks per network address in 15 minutes, as for password sign-ins (an office shares one address). */
+const PER_IP = 100;
 /** Wrong passwords while linking, per person in 15 minutes, as for a password change. */
 const LINK_FAILURES = 5;
 const tooMany = () => new HttpException('Too many attempts. Try again later.', 429);
@@ -143,7 +143,14 @@ export class GoogleSignInService {
 
   private async link(req: AuthRequest, pending: NonNullable<AuthRequest['session']['googleOidc']>, identity: GoogleIdentity) {
     // Still the same person in the same session: nothing about the account changed while they were at Google.
-    if (!pending.userId || req.session.userId !== pending.userId || req.session.authVersion !== pending.authVersion || req.session.mfaPending) throw new UnauthorizedException('Your session changed. Sign in and try again.');
+    // The callback is public, so the checks the guard makes on every signed-in route are made here: the session hasn't
+    // run out, no password change is required, and a second step that became required meanwhile was done.
+    const changed = () => new UnauthorizedException('Your session changed. Sign in and try again.');
+    if (!pending.userId || req.session.userId !== pending.userId || req.session.authVersion !== pending.authVersion || req.session.mfaPending) throw changed();
+    if (!req.session.expiresAt || req.session.expiresAt <= Date.now()) throw changed();
+    const current = await this.db.getRepository(User).createQueryBuilder('user').addSelect('user.authVersion').where('user.id = :id', { id: pending.userId }).getOne();
+    if (!current || current.mustChangePassword) throw changed();
+    if (req.session.mfa !== 'verified') { const state = await this.mfa.state(current); if (state.enrolled || state.required) throw changed(); }
     // Only the Google account with the workspace account's own email (a colleague's Google account can never be linked).
     // Checked before the transaction, so the refusal is recorded.
     const [owner] = await this.db.query(`SELECT email FROM users WHERE id = $1`, [pending.userId]) as { email: string }[];
@@ -153,7 +160,7 @@ export class GoogleSignInService {
     }
     const updated = await this.db.transaction(async manager => {
       const user = await manager.getRepository(User).createQueryBuilder('user').addSelect('user.authVersion').setLock('pessimistic_write').where('user.id = :id', { id: pending.userId }).getOne();
-      if (!user || user.status !== UserStatus.ACTIVE || user.authVersion !== pending.authVersion) throw new UnauthorizedException('Your session changed. Sign in and try again.');
+      if (!user || user.status !== UserStatus.ACTIVE || user.authVersion !== pending.authVersion || user.mustChangePassword) throw changed();
       // And again under the lock, in case the email changed meanwhile (that also changes authVersion).
       if (identity.email !== user.email.toLowerCase()) throw new ForbiddenException({ message: `Choose the Google account for ${user.email}.`, reason: 'EMAIL_DIFFERS' });
       if (await this.linkOf(user.id, manager)) throw new ConflictException('Your Google account is already linked.');

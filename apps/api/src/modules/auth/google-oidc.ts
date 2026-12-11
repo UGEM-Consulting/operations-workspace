@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createRemoteJWKSet, errors as joseErrors, jwtVerify, type JWTPayload } from 'jose';
+import { createRemoteJWKSet, errors as joseErrors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import { GOOGLE_OIDC, webOrigins, type Environment } from '../../config/environment';
 
 /**
@@ -14,6 +14,8 @@ import { GOOGLE_OIDC, webOrigins, type Environment } from '../../config/environm
  */
 export interface GoogleIdentity { issuer: string; subject: string; email: string }
 /** Safe codes only, never Google's message, a token or an email. */
+/** Google's key list couldn't be fetched or read. */
+class KeysUnreachable extends Error { constructor(readonly code: 'TIMEOUT' | 'NETWORK') { super(code); } }
 export class GoogleSignInError extends Error {
   constructor(readonly code: string) { super(code); }
 }
@@ -31,7 +33,7 @@ export class GoogleOidc {
   private readonly base: string;
   /** Every web address the workspace is served on; Google sends the browser back to the one the sign-in started on. */
   readonly origins: string[];
-  private keys: ReturnType<typeof createRemoteJWKSet> | null = null;
+  private keys: JWTVerifyGetKey | null = null;
 
   constructor(config: ConfigService<Environment, true>) {
     this.clientId = config.get('GOOGLE_OAUTH_CLIENT_ID', { infer: true }) ?? null;
@@ -82,13 +84,15 @@ export class GoogleOidc {
 
   /** The ID token, as OpenID Connect Core 3.1.3.7 asks: jose checks the signature, issuer, audience and times; we check the rest. */
   async check(token: string, nonce: string): Promise<GoogleIdentity> {
-    this.keys ??= createRemoteJWKSet(new URL(this.endpoints.keys), { timeoutDuration: REQUEST_TIMEOUT_MS, cooldownDuration: 30_000, cacheMaxAge: 60 * 60_000 });
+    this.keys ??= this.keySet();
     let claims: JWTPayload;
     try {
       ({ payload: claims } = await jwtVerify(token, this.keys, { issuer: this.endpoints.issuers, audience: this.clientId!, algorithms: ['RS256'], clockTolerance: CLOCK_SKEW_S, requiredClaims: ['sub', 'exp', 'iat'] }));
     } catch (error) { throw this.tokenError(error); }
-    // With several audiences, the authorized party must be us.
-    if (Array.isArray(claims.aud) && claims.aud.length > 1 && claims.azp !== this.clientId) throw new GoogleSignInError('BAD_AUDIENCE');
+    // The authorized party, whenever it's named, must be us (a token another client in the same Google project got is
+    // refused), and with several audiences it must be named.
+    if (claims.azp !== undefined && claims.azp !== this.clientId) throw new GoogleSignInError('BAD_AUDIENCE');
+    if (Array.isArray(claims.aud) && claims.aud.length > 1 && claims.azp === undefined) throw new GoogleSignInError('BAD_AUDIENCE');
     if (typeof claims.nonce !== 'string' || !this.equal(claims.nonce, nonce)) throw new GoogleSignInError('BAD_NONCE');
     if (typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 255) throw new GoogleSignInError('BAD_TOKEN');
     if (typeof claims.email !== 'string' || claims.email_verified !== true) throw new GoogleSignInError('EMAIL_NOT_VERIFIED');
@@ -97,8 +101,21 @@ export class GoogleOidc {
     return { issuer: this.endpoints.issuers[0], subject: claims.sub, email: claims.email.trim().toLowerCase() };
   }
 
+  /** Google's signing keys. A key list that can't be fetched or read is Google being unreachable, never a bad token. */
+  private keySet(): JWTVerifyGetKey {
+    const remote = createRemoteJWKSet(new URL(this.endpoints.keys), { timeoutDuration: REQUEST_TIMEOUT_MS, cooldownDuration: 30_000, cacheMaxAge: 60 * 60_000 });
+    return async (header, token) => {
+      try { return await remote(header, token); }
+      catch (error) {
+        if (error instanceof joseErrors.JWKSNoMatchingKey || error instanceof joseErrors.JWKSMultipleMatchingKeys) throw error;
+        throw new KeysUnreachable(error instanceof joseErrors.JWKSTimeout ? 'TIMEOUT' : 'NETWORK');
+      }
+    };
+  }
+
   /** jose's failures as safe codes (never its message, which may quote the token). */
   private tokenError(error: unknown): GoogleSignInError {
+    if (error instanceof KeysUnreachable) return this.unreachable(error.code);
     if (error instanceof joseErrors.JWTExpired) return new GoogleSignInError('EXPIRED');
     if (error instanceof joseErrors.JWTClaimValidationFailed) return new GoogleSignInError(error.claim === 'iss' ? 'BAD_ISSUER' : error.claim === 'aud' ? 'BAD_AUDIENCE' : 'BAD_TOKEN');
     if (error instanceof joseErrors.JWSSignatureVerificationFailed) return new GoogleSignInError('BAD_SIGNATURE');

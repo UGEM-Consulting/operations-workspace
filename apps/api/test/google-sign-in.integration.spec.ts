@@ -26,6 +26,8 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
   const clientId = 'fake-client-1234.apps.example.test';
   const keys = { good: generateKeyPairSync('rsa', { modulusLength: 2048 }), other: generateKeyPairSync('rsa', { modulusLength: 2048 }) };
   /** What the fake Google says about the next sign-in: who, and anything to change in the ID token. */
+  /** The fake Google's key service is down (before the API cached the keys). */
+  let certsDown = false;
   let next: { sub: string; email: string; claims?: Record<string, unknown>; signWith?: KeyObject } = { sub: '1', email: '' };
   /** The authorize URL's PKCE challenge and nonce, keyed by the code the fake hands out. */
   const issued = new Map<string, { challenge: string; nonce: string; redirect: string }>();
@@ -57,6 +59,7 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     server = createServer((req, res) => {
       const url = new URL(req.url ?? '/', 'http://fake');
       const send = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+      if (url.pathname === '/certs' && certsDown) return send(503, {});
       if (url.pathname === '/certs') return send(200, { keys: [{ ...keys.good.publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' }] });
       if (url.pathname !== '/token' || req.method !== 'POST') return send(404, {});
       let body = '';
@@ -106,6 +109,12 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     expect((await agent().get('/api/auth/google/available').set(headers).expect(200)).body).toEqual({ available: true, domain: 'example.test' });
   });
 
+  it('says Google couldn’t be reached when its keys can’t be fetched, not that the token was bad', async () => {
+    certsDown = true;
+    try { expect((await signIn(agent(), { sub: 'sub-manager', email: users.manager.email }, 503)).body.message).toMatch('couldn’t be reached'); }
+    finally { certsDown = false; }
+  });
+
   it('never signs in a Google account nobody linked, and never creates an account', async () => {
     const result = await signIn(agent(), { sub: 'sub-manager', email: users.manager.email }, 403);
     expect(result.body.reason).toBe('NOT_LINKED');
@@ -130,6 +139,27 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     await other.get('/api/auth/me').set(headers).expect(401);
     expect((await client.get('/api/auth/google').set(headers).expect(200)).body).toMatchObject({ available: true, linked: { email: users.manager.email, emailDiffers: false } });
     expect((await events(users.manager.id)).map(event => event.type)).toEqual(['GOOGLE_SIGN_IN_REFUSED', 'GOOGLE_SIGN_IN_REFUSED', 'GOOGLE_LINKED']);
+  });
+
+  it('refuses a link when the session’s account needs a password change or a second step since it started', async () => {
+    await db.query(`DELETE FROM staff_google_links WHERE "userId" = $1`, [users.it.id]);
+    const client = agent();
+    await login(client, users.it).expect(200);
+    const who = { sub: 'sub-it', email: users.it.email };
+    // A password change required while they were at Google (set directly, as an older instance might).
+    const started = client.post('/api/auth/google/link').set(headers).send({ password }).expect(200);
+    const { url } = (await started).body as { url: string };
+    await db.query(`UPDATE users SET "mustChangePassword" = true WHERE id = $1`, [users.it.id]);
+    await viaGoogle(client, Promise.resolve({ body: { url } } as request.Response), who, 401);
+    await db.query(`UPDATE users SET "mustChangePassword" = false WHERE id = $1`, [users.it.id]);
+    // Two-step verification required for everyone while they were at Google.
+    const again = agent();
+    await login(again, users.it).expect(200);
+    const second = (await again.post('/api/auth/google/link').set(headers).send({ password }).expect(200)).body as { url: string };
+    await db.query(`INSERT INTO staff_security_settings (id, "mfaRequiredFor") VALUES (1, 'ALL_STAFF') ON CONFLICT (id) DO UPDATE SET "mfaRequiredFor" = 'ALL_STAFF'`);
+    try { await viaGoogle(again, Promise.resolve({ body: second } as request.Response), who, 401); }
+    finally { await db.query(`UPDATE staff_security_settings SET "mfaRequiredFor" = 'ADMINS'`); }
+    expect(await db.query(`SELECT 1 FROM staff_google_links WHERE "userId" = $1`, [users.it.id])).toEqual([]);
   });
 
   it('signs a linked account in with the same next steps as a password', async () => {
@@ -158,6 +188,9 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     expect((await signIn(agent(), { ...who, claims: { email_verified: false } }, 403)).body.reason).toBe('EMAIL_NOT_VERIFIED');
     await signIn(agent(), { ...who, claims: { nonce: 'someone-elses' } }, 400);
     await signIn(agent(), { ...who, claims: { aud: 'another-client' } }, 400);
+    // Our audience, but handed out to another client of the same Google project.
+    await signIn(agent(), { ...who, claims: { azp: 'another-client' } }, 400);
+    await signIn(agent(), { ...who, claims: { aud: [clientId, 'another-client'] } }, 400);
     await signIn(agent(), { ...who, claims: { exp: Math.floor(Date.now() / 1000) - 3600 } }, 400);
     // A state that isn't this session's, and the same attempt twice.
     const client = agent();
