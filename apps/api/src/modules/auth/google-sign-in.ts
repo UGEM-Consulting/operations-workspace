@@ -129,9 +129,10 @@ export class GoogleSignInService {
       throw new ForbiddenException({ message: REFUSED.INACTIVE, reason: 'INACTIVE' });
     }
     // The email Google has now: Staff accounts says when it differs from the workspace account's (a rename in Google).
-    await this.db.query(`UPDATE staff_google_links SET "lastSignInAt" = now(), email = $2 WHERE "userId" = $1`, [user.id, identity.email]);
+    await this.db.query(`UPDATE staff_google_links SET email = $2 WHERE "userId" = $1`, [user.id, identity.email]);
     // Exactly the steps after a correct password: a forced password change, then two-step verification or a trusted device.
-    return this.mfa.startSession(user, req);
+    // Marked as via Google, so the link's last use is recorded only once the whole sign-in is done.
+    return this.mfa.startSession(user, req, 'GOOGLE');
   }
 
   private async link(req: AuthRequest, pending: NonNullable<AuthRequest['session']['googleOidc']>, identity: GoogleIdentity) {
@@ -184,7 +185,13 @@ export class GoogleSignInService {
   /** Staff accounts › Unlink Google (administrators): their sessions end; they sign in with their password. */
   async unlinkFor(actor: User, id: string) {
     if (actor.id === id) throw new BadRequestException('Use Account security to unlink your own Google account.');
-    await this.db.transaction(async manager => { if (!await this.removeLink(manager, id, actor.id)) throw new NotFoundException(); });
+    await this.db.transaction(async manager => {
+      // User administration's lock, and the actor checked again under it, as a two-step reset is.
+      await manager.query('SELECT pg_advisory_xact_lock(42002026)');
+      const current = await manager.getRepository(User).findOneBy({ id: actor.id });
+      if (!current || current.role !== Role.SYSTEM_ADMIN || current.status !== UserStatus.ACTIVE) throw new BadRequestException('Administrator access changed');
+      if (!await this.removeLink(manager, id, actor.id)) throw new NotFoundException();
+    });
     return { linked: false };
   }
 

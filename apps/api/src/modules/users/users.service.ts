@@ -161,6 +161,12 @@ export class UsersService {
         // Waiting sign-in requests this change answered (an account turned on or off, a new link) are cancelled, once the account
         // is saved so they're checked against what it is now. None are asked for here: the administrator changed it on purpose.
         await syncSignIns(manager, [link.before, link.after], actor.id, false);
+        // Section 71 part 1: a new email is a different person's account (an account being reused), so the Google account
+        // linked under the old email no longer signs in to it. They link again from Account security if it is still theirs.
+        if (changed.includes('email')) {
+          const [[unlinked]] = await manager.query(`DELETE FROM staff_google_links WHERE "userId" = $1 RETURNING "userId"`, [id]) as [unknown[], number];
+          if (unlinked) await this.audit(manager, id, actor.id, SecurityEventType.GOOGLE_UNLINKED, { reason: 'email-changed' });
+        }
         if (sessionsRevoked) {
           await revokeUserSessions(manager, user);
           // Another administrator changed this account (identity, role, status or a password they chose): the owner

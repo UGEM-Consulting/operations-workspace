@@ -143,8 +143,12 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     const admin = agent();
     expect((await signIn(admin, { sub: 'sub-admin', email: users.admin.email }, 200)).body).toEqual({ mfa: 'verify', landingPage: '/login/mfa' });
     await admin.get('/api/auth/me').set(headers).expect(401);
+    // Last used waits for the code: a sign-in stopped there was never one.
+    const lastUsed = async () => (await db.query(`SELECT "lastSignInAt" FROM staff_google_links WHERE "userId" = $1`, [users.admin.id]))[0].lastSignInAt;
+    expect(await lastUsed()).toBeNull();
     await admin.post('/api/auth/mfa/verify').set(headers).send({ code: totpCode(secret) }).expect(200);
     await admin.get('/api/auth/me').set(headers).expect(200);
+    expect(await lastUsed()).not.toBeNull();
   });
 
   it('checks Google’s answer: signature, domain, verified email, nonce, audience, and one use of each attempt', async () => {
@@ -187,6 +191,12 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     await admin.post(`/api/users/${users.it.id}/google/unlink`).set(headers).send({}).expect(200);
     await it.get('/api/auth/me').set(headers).expect(401);
     expect((await events(users.it.id)).map(event => event.type)).toEqual(['GOOGLE_UNLINKED']);
+    // A new email is someone else's account: the Google link made under the old one goes with the change.
+    await db.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, 'sub-it-3', $3)`, [users.it.id, base, users.it.email]);
+    await admin.patch(`/api/users/${users.it.id}`).set(headers).send({ email: 'google.reused@example.test' }).expect(200);
+    expect(await db.query(`SELECT 1 FROM staff_google_links WHERE "userId" = $1`, [users.it.id])).toEqual([]);
+    expect((await events(users.it.id)).map(event => [event.type, event.metadata])).toEqual([['GOOGLE_UNLINKED', {}], ['GOOGLE_UNLINKED', { reason: 'email-changed' }]]);
+    await db.query(`UPDATE users SET email = $2 WHERE id = $1`, [users.it.id, users.it.email]);
     await db.query(`DELETE FROM staff_google_links WHERE "userId" = $1`, [users.admin.id]);
   });
 
