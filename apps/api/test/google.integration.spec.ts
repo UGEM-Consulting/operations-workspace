@@ -134,6 +134,14 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     expect(settings).toMatchObject({ checksOn: true, dispatchGroup: 'dispatch.google@example.test', connected: true, domain: 'example.test', serviceAccount: 'reader@project.iam.gserviceaccount.example.test' });
     const [event] = await db.query(`SELECT metadata FROM staff_security_events WHERE type = 'GOOGLE_SETTINGS_CHANGED' AND "actorId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [admin.id]);
     expect(event.metadata).toEqual({ fields: ['checksOn', 'dispatchGroup'], checksOn: true });
+    // Sign in with Google: this API has no OAuth client, so turning it on is refused; a page that sends it unchanged (on, while
+    // the setup was removed from the host) still saves its other settings.
+    const { version } = await checks.settings(admin);
+    await expect(checks.update(admin, { version, checksOn: true, signInOn: true })).rejects.toThrow('isn’t set up');
+    await db.query(`UPDATE google_settings SET "signInOn" = true WHERE id = 1`);
+    const savedOn = await checks.update(admin, { version, checksOn: false, signInOn: true });
+    expect(savedOn.version).toBe(version + 1);
+    await db.query(`UPDATE google_settings SET "signInOn" = false, "checksOn" = true WHERE id = 1`);
   });
 
   it('tests the connection without keeping anything from Google', async () => {

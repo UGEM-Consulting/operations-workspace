@@ -83,7 +83,11 @@ export class MfaService {
    * After a correct password: a full session, or a pending step that grants no staff access. A password chosen by an
    * administrator must be replaced first; the change then calls this again to continue with the second step.
    */
-  async startSession(user: User, req: AuthRequest, via: 'GOOGLE' | undefined = req.session.mfaPending?.via) {
+  /**
+   * via: GOOGLE when the first step was Sign in with Google; null for a password sign-in (never a mark left by an earlier,
+   * unfinished Google sign-in in this browser); left out, a further step of the sign-in in progress (a forced password change).
+   */
+  async startSession(user: User, req: AuthRequest, via: 'GOOGLE' | null = req.session.mfaPending?.via ?? null) {
     if (user.mustChangePassword) {
       await this.pend(req, user, 'password', via);
       return { stage: 'password' as const, landingPage: PENDING_PAGES.password };
@@ -439,7 +443,7 @@ export class MfaService {
     catch (error) { Logger.error(`Checking a trusted device failed: ${trustFailureCode(error)}`, 'Mfa'); return false; }
   }
 
-  private async pend(req: AuthRequest, user: User, stage: MfaStage, via?: 'GOOGLE') {
+  private async pend(req: AuthRequest, user: User, stage: MfaStage, via: 'GOOGLE' | null = null) {
     await regenerateSession(req);
     req.session.mfaPending = { userId: user.id, authVersion: user.authVersion, stage, expiresAt: Date.now() + PENDING_SECONDS[stage] * 1000, ...(via ? { via } : {}) };
     await saveSession(req);
@@ -514,7 +518,7 @@ export class MfaService {
   }
 
   /** Regenerates the session ID and grants staff access for the user's current authentication version. */
-  private async establish(req: AuthRequest, user: User, mfa: 'verified' | 'not-required', via: 'GOOGLE' | undefined = req.session.mfaPending?.via) {
+  private async establish(req: AuthRequest, user: User, mfa: 'verified' | 'not-required', via: 'GOOGLE' | null = req.session.mfaPending?.via ?? null) {
     // A sign-in comes from no session or a pending step (never a userId before the second step); changing two-step
     // verification inside a full session also lands here, and is not a sign-in.
     const signingIn = !req.session.userId;

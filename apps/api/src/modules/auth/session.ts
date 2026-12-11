@@ -22,7 +22,7 @@ declare module 'express-session' {
     mfaRecoveredAt: number;
     // Section 71 part 1: a Sign in with Google attempt in progress (10 minutes): its state, nonce and PKCE verifier, and
     // whether it signs in or links the signed-in user's Google account. Read once by the callback and removed.
-    googleOidc: { state: string; nonce: string; verifier: string; purpose: 'SIGN_IN' | 'LINK'; userId?: string; authVersion?: number; expiresAt: number };
+    googleOidc: { state: string; nonce: string; verifier: string; redirectUri: string; purpose: 'SIGN_IN' | 'LINK'; userId?: string; authVersion?: number; expiresAt: number };
   }
 }
 /** Steps after a correct password: a forced password change, then the authenticator code or enrolment. */

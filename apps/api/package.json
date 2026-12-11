@@ -36,6 +36,7 @@
     "dotenv": "^17.2.3",
     "express-session": "^1.19.0",
     "joi": "^18.0.1",
+    "jose": "^5.10.0",
     "nodemailer": "^10.2.1",
     "otpauth": "^9.5.2",
     "pdf-lib": "^1.17.1",

@@ -172,7 +172,7 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
     }
   }
   // The domain serves the checks (with the service account key) and Sign in with Google (with the OAuth client).
-  if (env.GOOGLE_WORKSPACE_DOMAIN && !env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 && !env.GOOGLE_OAUTH_CLIENT_ID) throw new EnvironmentError('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 and GOOGLE_WORKSPACE_DOMAIN must be set together');
+  if (env.GOOGLE_WORKSPACE_DOMAIN && !env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 && !env.GOOGLE_OAUTH_CLIENT_ID) throw new EnvironmentError('GOOGLE_WORKSPACE_DOMAIN needs GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 (the checks) or GOOGLE_OAUTH_CLIENT_ID (Sign in with Google)');
   if (env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64) {
     if (!env.GOOGLE_WORKSPACE_DOMAIN) throw new EnvironmentError('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 and GOOGLE_WORKSPACE_DOMAIN must be set together');
     if (!serviceAccountCredentials(env.GOOGLE_SERVICE_ACCOUNT_KEY_BASE64)) throw new EnvironmentError('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64 must be a base64 service account key');

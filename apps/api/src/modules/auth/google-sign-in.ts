@@ -10,7 +10,7 @@ import { SecurityEventType, StaffSecurityEvent } from './mfa.entity';
 import { verifyPassword } from './password';
 import { Public, Roles, STAFF } from './policy';
 import { revokeUserSessions } from './revoke';
-import { type AuthRequest, saveSession } from './session';
+import { type AuthRequest, regenerateSession, saveSession } from './session';
 
 export class GoogleCallbackDto {
   @IsString() @MaxLength(2000) @Matches(/^[\x21-\x7e]+$/) code!: string;
@@ -67,8 +67,13 @@ export class GoogleSignInService {
   async start(req: AuthRequest) {
     await this.requireAvailable();
     await this.limitAddress(req, 'google-start');
-    const begun = this.oidc.begin();
-    req.session.googleOidc = { state: begun.state, nonce: begun.nonce, verifier: begun.verifier, purpose: 'SIGN_IN', expiresAt: Date.now() + ATTEMPT_MS };
+    // A sign-in starts from a fresh session, as a password sign-in replaces the one before: someone else signed in in this
+    // browser is signed out here, and the sign-in that follows is counted as one.
+    await regenerateSession(req);
+    // Google sends the browser back to the web address it started on (each one is registered on the OAuth client).
+    const redirectUri = this.oidc.redirectFor(req.get('origin'));
+    const begun = this.oidc.begin(redirectUri);
+    req.session.googleOidc = { state: begun.state, nonce: begun.nonce, verifier: begun.verifier, redirectUri, purpose: 'SIGN_IN', expiresAt: Date.now() + ATTEMPT_MS };
     await saveSession(req);
     return { url: begun.url };
   }
@@ -90,8 +95,9 @@ export class GoogleSignInService {
       if (!dto.code) throw new BadRequestException('Enter a code from your authenticator, your email or a recovery code.');
       await this.mfa.checkManageCode(user, dto.code);
     }
-    const begun = this.oidc.begin(user.email);
-    req.session.googleOidc = { state: begun.state, nonce: begun.nonce, verifier: begun.verifier, purpose: 'LINK', userId: user.id, authVersion: user.authVersion, expiresAt: Date.now() + ATTEMPT_MS };
+    const redirectUri = this.oidc.redirectFor(req.get('origin'));
+    const begun = this.oidc.begin(redirectUri, user.email);
+    req.session.googleOidc = { state: begun.state, nonce: begun.nonce, verifier: begun.verifier, redirectUri, purpose: 'LINK', userId: user.id, authVersion: user.authVersion, expiresAt: Date.now() + ATTEMPT_MS };
     await saveSession(req);
     return { url: begun.url };
   }
@@ -104,7 +110,7 @@ export class GoogleSignInService {
     if (!pending || pending.expiresAt <= Date.now() || !sameText(pending.state, dto.state)) throw new BadRequestException('Your Google sign-in expired. Try again.');
     await this.requireAvailable();
     let identity: GoogleIdentity;
-    try { identity = await this.oidc.finish(dto.code, pending.verifier, pending.nonce); }
+    try { identity = await this.oidc.finish(dto.code, pending.verifier, pending.nonce, pending.redirectUri); }
     catch (error) {
       const code = error instanceof GoogleSignInError ? error.code : 'FAILED';
       this.logger.warn(`Google sign-in failed: ${code}`);
@@ -153,7 +159,9 @@ export class GoogleSignInService {
       if (await this.linkOf(user.id, manager)) throw new ConflictException('Your Google account is already linked.');
       const [taken] = await manager.query(`SELECT 1 FROM staff_google_links WHERE issuer = $1 AND subject = $2`, [identity.issuer, identity.subject]);
       if (taken) throw new ConflictException('That Google account is already linked to another workspace account.');
-      await manager.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, $3, $4)`, [user.id, identity.issuer, identity.subject, identity.email]);
+      // Two people linking the same Google account at the same moment: the unique rule stops the second, with the same answer.
+      await manager.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, $3, $4)`, [user.id, identity.issuer, identity.subject, identity.email])
+        .catch((error: unknown) => { if ((error as { driverError?: { code?: string } }).driverError?.code === '23505') throw new ConflictException('That Google account is already linked to another workspace account.'); throw error; });
       await this.event(manager, user.id, user.id, SecurityEventType.GOOGLE_LINKED, {});
       // A new way in: every other session ends (trusted devices too), and this one continues.
       await revokeUserSessions(manager, user);

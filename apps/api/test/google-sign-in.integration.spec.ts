@@ -28,7 +28,7 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
   /** What the fake Google says about the next sign-in: who, and anything to change in the ID token. */
   let next: { sub: string; email: string; claims?: Record<string, unknown>; signWith?: KeyObject } = { sub: '1', email: '' };
   /** The authorize URL's PKCE challenge and nonce, keyed by the code the fake hands out. */
-  const issued = new Map<string, { challenge: string; nonce: string }>();
+  const issued = new Map<string, { challenge: string; nonce: string; redirect: string }>();
   const users: Record<'admin' | 'manager' | 'it' | 'off', User> = {} as never;
   let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string> = {}, adminSecret = '';
   const agent = (): Agent => request.agent(app.getHttpServer());
@@ -46,7 +46,7 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     expect(query.get('hd')).toBe('example.test');
     expect(query.get('code_challenge_method')).toBe('S256');
     const code = randomBytes(12).toString('hex');
-    issued.set(code, { challenge: query.get('code_challenge')!, nonce: query.get('nonce')! });
+    issued.set(code, { challenge: query.get('code_challenge')!, nonce: query.get('nonce')!, redirect: query.get('redirect_uri')! });
     next = who;
     return client.post('/api/auth/google/callback').set(headers).send({ code, state: query.get('state') }).expect(status);
   }
@@ -66,7 +66,7 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
         issued.delete(code);
         // The fake checks PKCE and the client as Google does: a code works once, with its verifier and our secret.
         if (!found || createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url') !== found.challenge
-          || form.get('client_id') !== clientId || form.get('client_secret') !== 'fake-secret-5678') return send(400, { error: 'invalid_grant' });
+          || form.get('client_id') !== clientId || form.get('client_secret') !== 'fake-secret-5678' || form.get('redirect_uri') !== found.redirect) return send(400, { error: 'invalid_grant' });
         const now = Math.floor(Date.now() / 1000);
         send(200, { access_token: 'unused', id_token: jwt({ iss: base, aud: clientId, sub: next.sub, email: next.email, email_verified: true, hd: 'example.test',
           nonce: found.nonce, iat: now, exp: now + 300, ...next.claims }, next.signWith ?? keys.good.privateKey) });
@@ -74,10 +74,10 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     });
     await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL, CORS_ORIGINS: 'http://localhost:3000', WEB_ORIGIN: 'http://localhost:3000',
+    env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL, CORS_ORIGINS: 'http://localhost:3000,http://localhost:3001', WEB_ORIGIN: 'http://localhost:3000,http://localhost:3001',
       SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
       GOOGLE_OAUTH_CLIENT_ID: clientId, GOOGLE_OAUTH_CLIENT_SECRET: 'fake-secret-5678', GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_OIDC_BASE: base });
-    headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
+    headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: 'http://localhost:3000', 'x-csrf-protection': '1' };
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
     await db.query('TRUNCATE staff_sessions, login_attempts, users CASCADE');
@@ -164,6 +164,24 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     const { url } = (await client.post('/api/auth/google/start').set(headers).send({}).expect(200)).body as { url: string };
     await client.post('/api/auth/google/callback').set(headers).send({ code: 'x1', state: 'not-the-state' }).expect(400);
     await client.post('/api/auth/google/callback').set(headers).send({ code: 'x1', state: new URL(url).searchParams.get('state') }).expect(400);
+  });
+
+  it('returns to the web address the sign-in started on, and counts only finished Google sign-ins', async () => {
+    // Started on the second web address: Google is asked to send the browser back there, and the code exchange uses it too.
+    const second = agent();
+    const { url } = (await second.post('/api/auth/google/start').set({ ...headers, origin: 'http://localhost:3001' }).send({}).expect(200)).body as { url: string };
+    expect(new URL(url).searchParams.get('redirect_uri')).toBe('http://localhost:3001/login/google');
+    // An unfinished Google sign-in (stopped at the administrator's code) never marks a password sign-in that follows in that browser.
+    const browser = agent();
+    expect((await signIn(browser, { sub: 'sub-admin', email: users.admin.email }, 200)).body).toEqual({ mfa: 'verify', landingPage: '/login/mfa' });
+    await db.query(`UPDATE staff_google_links SET "lastSignInAt" = NULL`);
+    const managerUsed = async () => (await db.query(`SELECT "lastSignInAt" FROM staff_google_links WHERE "userId" = $1`, [users.manager.id]))[0].lastSignInAt;
+    await login(browser, users.manager).expect(200);
+    await browser.get('/api/auth/me').set(headers).expect(200);
+    expect(await managerUsed()).toBeNull();
+    // Someone else signed in in this browser: a Google sign-in starts afresh and counts.
+    await signIn(browser, { sub: 'sub-manager', email: users.manager.email }, 200);
+    expect(await managerUsed()).not.toBeNull();
   });
 
   it('refuses an account that was turned off', async () => {

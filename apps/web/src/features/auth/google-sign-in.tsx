@@ -18,6 +18,8 @@ import { ResendCode, type EmailCodeSent } from './email-code';
  * GoogleLinkConfirmScreen, GoogleLinkedAccountScreen). Staff only. The API keeps the attempt (state, nonce, PKCE) in the
  * session; the browser only goes to Google and comes back to /login/google with a one-time code.
  */
+/** Set by Account security before it goes to Google to link, so the return page words a failure as linking (never secret). */
+const LINKING = 'google-linking';
 export interface GoogleStatus { available: boolean; linked: { email: string; emailDiffers: boolean; linkedAt: string; lastSignInAt: string | null } | null }
 
 /** Google's mark, as its sign-in button guidelines show it. */
@@ -35,7 +37,7 @@ export function GoogleSignInButton({ domain }: { domain: string | null }) {
   const [pending, setPending] = useState(false), [error, setError] = useState('');
   async function start() {
     setPending(true); setError('');
-    try { window.location.assign((await mutate<{ url: string }>('auth/google/start', 'POST', {})).url); }
+    try { const { url } = await mutate<{ url: string }>('auth/google/start', 'POST', {}); window.sessionStorage.removeItem(LINKING); window.location.assign(url); }
     catch (failure) { setError(errorMessage(failure, 'Google sign-in isn’t available right now. Sign in with your password.')); setPending(false); }
   }
   return <div className="mt-6 space-y-3">
@@ -60,9 +62,12 @@ export function GoogleCallbackView() {
     // The one-time code never stays in the address bar or the browser's history.
     window.history.replaceState(null, '', '/login/google');
     const code = query.get('code'), returned = query.get('state');
+    const linking = window.sessionStorage.getItem(LINKING) === '1';
+    window.sessionStorage.removeItem(LINKING);
     void (async () => {
       if (query.get('error') || !code || !returned) {
-        setState({ title: 'Google sign-in was cancelled', message: 'Nothing changed. Try again, or sign in with your password.' });
+        setState(linking ? { title: 'Linking Google was cancelled', message: 'Nothing was linked. You can try again from Account security.', linking }
+          : { title: 'Google sign-in was cancelled', message: 'Nothing changed. Try again, or sign in with your password.' });
         return;
       }
       try {
@@ -70,13 +75,14 @@ export function GoogleCallbackView() {
         window.location.assign(result.landingPage);
       } catch (failure) {
         const reason = failure instanceof ApiError ? failure.reason?.code : undefined;
-        setState({ title: (reason && REFUSED_TITLE[reason]) ?? 'Google sign-in didn’t work', message: errorMessage(failure, 'Try again, or sign in with your password.'), linking: reason === 'EMAIL_DIFFERS' });
+        setState({ title: (reason && REFUSED_TITLE[reason]) ?? (linking ? 'Linking Google didn’t work' : 'Google sign-in didn’t work'),
+          message: errorMessage(failure, linking ? 'Nothing was linked. Try again from Account security.' : 'Try again, or sign in with your password.'), linking: linking || reason === 'EMAIL_DIFFERS' });
       }
     })();
   }, []);
   if (!state) return <p role="status" className="mt-6 text-sm text-muted-foreground">Signing you in…</p>;
   return <div className="mt-6 space-y-4">
-    <Alert tone="warning" title={state.title}><p>{state.message}</p><p className="mt-1">Signing in with Google never creates an account.</p></Alert>
+    <Alert tone="warning" title={state.title}><p>{state.message}</p>{!state.linking && <p className="mt-1">Signing in with Google never creates an account.</p>}</Alert>
     <Button asChild size="lg" className="w-full"><a href={state.linking ? '/account/security' : '/login'}>{state.linking ? 'Back to Account security' : 'Back to sign in'}</a></Button>
   </div>;
 }
@@ -96,7 +102,11 @@ export function GoogleAccountCard({ status, email, codeNeeded, viaEmail, justLin
   function open() { setPassword(''); setCode(''); setError(''); setSent(null); setLinking(true); if (codeNeeded && viaEmail) void send(); }
   async function link() {
     setPending(true); setError('');
-    try { window.location.assign((await mutate<{ url: string }>('auth/google/link', 'POST', { password, ...(codeNeeded ? { code: code.trim() } : {}) })).url); }
+    try {
+      const { url } = await mutate<{ url: string }>('auth/google/link', 'POST', { password, ...(codeNeeded ? { code: code.trim() } : {}) });
+      window.sessionStorage.setItem(LINKING, '1');
+      window.location.assign(url);
+    }
     catch (failure) { setError(errorMessage(failure, 'That didn’t work. Try again.')); setPending(false); }
   }
   async function unlink() {

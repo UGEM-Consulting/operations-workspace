@@ -116,14 +116,14 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       lastReadUsers: row.lastReadUsers, lastReadMs: row.lastReadMs, groupFailureCode: row.groupFailureCode, users, lastTestAt: row.lastTestAt, lastTest: row.lastTest, updatedAt: row.updatedAt,
       // Section 71 part 1: Sign in with Google. The OAuth client lives in the API's secret settings; the page shows the
       // redirect URI to register on it and how many staff linked their Google account.
-      signIn: { on: row.signInOn, configured: this.signInConfigured, redirectUri: `${webOrigins({ WEB_ORIGIN: this.config.get<string>('WEB_ORIGIN')! })[0]}/login/google`,
+      // One redirect URI per web address: Google sends the browser back to the one the sign-in started on.
+      signIn: { on: row.signInOn, configured: this.signInConfigured, redirectUris: webOrigins({ WEB_ORIGIN: this.config.get<string>('WEB_ORIGIN')! }).map(origin => `${origin}/login/google`),
         linked: (await this.db.query(`SELECT count(*)::integer AS n FROM staff_google_links`))[0].n as number },
       updatedBy: row.updatedBy ? (await this.db.query(`SELECT "firstName" || ' ' || "lastName" AS name FROM users WHERE id = $1`, [row.updatedBy]))[0]?.name ?? null : null };
   }
   async update(user: User, dto: GoogleSettingsDto) {
     if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException();
     if (dto.checksOn && !this.google.connected) throw new BadRequestException('Google isn’t connected: add the service account key and the company domain in the API’s secret settings first.');
-    if (dto.signInOn && !this.signInConfigured) throw new BadRequestException('Sign in with Google isn’t set up: add the OAuth client and the company domain in the API’s secret settings first.');
     // Left out (undefined) keeps the saved group, as everywhere in the workspace; null or '' clears it.
     const given = dto.dispatchGroup === undefined ? undefined : dto.dispatchGroup?.trim().toLowerCase() || null;
     let group = given ?? null;
@@ -133,6 +133,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       if (row.version !== dto.version) throw new ConflictException('These settings were changed by someone else. Reload to see them.');
       if (given === undefined) group = row.dispatchGroup;
       const signInOn = dto.signInOn ?? row.signInOn;
+      // Only turning it on needs the OAuth client: a page that sends it unchanged (on, while the setup was removed) still saves.
+      if (signInOn && !row.signInOn && !this.signInConfigured) throw new BadRequestException('Sign in with Google isn’t set up: add the OAuth client and the company domain in the API’s secret settings first.');
       const fields = [...(row.checksOn !== dto.checksOn ? ['checksOn'] : []), ...(row.dispatchGroup !== group ? ['dispatchGroup'] : []), ...(row.signInOn !== signInOn ? ['signInOn'] : [])];
       if (!fields.length) return { version: row.version };
       // A new group means the stored members are someone else's: they go, and the next read fills them.

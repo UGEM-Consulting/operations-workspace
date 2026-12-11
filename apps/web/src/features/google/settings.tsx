@@ -71,8 +71,8 @@ export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
             <Switch id="google-sign-in" label="Sign in with Google" description="Staff sign in with the company Google account they linked in Account security; two-step verification still applies. Never creates an account or changes a role."
               checked={signInOn} disabled={busy || (!signInOn && !settings.signIn.configured)} onCheckedChange={setSignInOn}/>
             <p className="text-[13px] text-muted-foreground">{settings.signIn.configured
-              ? <>OAuth client set up. Its redirect URI: <code className="break-all">{settings.signIn.redirectUri}</code>. {settings.signIn.linked} {settings.signIn.linked === 1 ? 'person has' : 'people have'} linked Google.</>
-              : <>Not set up: add the OAuth client (GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET) in the API’s secret settings, with the redirect URI <code className="break-all">{settings.signIn.redirectUri}</code>.</>}</p>
+              ? <>OAuth client set up. Its redirect {settings.signIn.redirectUris.length === 1 ? 'URI' : 'URIs, one per web address'}: {settings.signIn.redirectUris.map((uri, index) => <span key={uri}>{index ? ', ' : ''}<code className="break-all">{uri}</code></span>)}. {settings.signIn.linked} {settings.signIn.linked === 1 ? 'person has' : 'people have'} linked Google.</>
+              : <>Not set up: add the OAuth client (GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET) in the API’s secret settings, with the redirect {settings.signIn.redirectUris.length === 1 ? 'URI' : 'URIs'} {settings.signIn.redirectUris.map((uri, index) => <span key={uri}>{index ? ', ' : ''}<code className="break-all">{uri}</code></span>)}.</>}</p>
           </div>}
           <p className="text-sm text-muted-foreground">Not built yet: one-click actions on IT checklists and auto-reply during leave. Not offered: forwarding and Dispatch group changes, which Google can’t limit to our people or group.</p>
           <Notice message={error} error/>
