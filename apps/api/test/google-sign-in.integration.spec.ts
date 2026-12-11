@@ -217,6 +217,19 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     expect(await managerUsed()).not.toBeNull();
   });
 
+  it('refuses a Google account whose email no longer matches, and removes its link so they link again', async () => {
+    // IT renamed the Google user (for a new hire keeping the mailbox) while the workspace account it was linked to stays.
+    await db.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, 'sub-renamed', $3)`, [users.it.id, base, users.it.email]);
+    const client = agent();
+    expect((await signIn(client, { sub: 'sub-renamed', email: 'new.hire@example.test' }, 403)).body.reason).toBe('EMAIL_CHANGED');
+    await client.get('/api/auth/me').set(headers).expect(401);
+    expect(await db.query(`SELECT 1 FROM staff_google_links WHERE "userId" = $1`, [users.it.id])).toEqual([]);
+    expect((await events(users.it.id)).map(event => [event.type, event.metadata])).toEqual([['GOOGLE_SIGN_IN_REFUSED', { reason: 'EMAIL_CHANGED' }], ['GOOGLE_UNLINKED', { reason: 'google-email-changed' }]]);
+    // Nothing is linked any more, so the next try is simply not linked.
+    expect((await signIn(agent(), { sub: 'sub-renamed', email: 'new.hire@example.test' }, 403)).body.reason).toBe('NOT_LINKED');
+    await db.query(`DELETE FROM staff_security_events WHERE "userId" = $1 AND type LIKE 'GOOGLE_%'`, [users.it.id]);
+  });
+
   it('refuses an account that was turned off', async () => {
     await db.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, 'sub-off', $3)`, [users.off.id, base, users.off.email]);
     expect((await signIn(agent(), { sub: 'sub-off', email: users.off.email }, 403)).body.reason).toBe('INACTIVE');

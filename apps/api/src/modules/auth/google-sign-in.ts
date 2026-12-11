@@ -35,6 +35,7 @@ const REFUSED: Record<string, string> = {
   INACTIVE: 'Your workspace account is turned off. Ask an administrator.',
   OTHER_DOMAIN: 'Use your company Google account.',
   EMAIL_NOT_VERIFIED: 'Google hasn’t verified this account’s email.',
+  EMAIL_CHANGED: 'This Google account’s email no longer matches your workspace account. Sign in with your password, then link Google again in Account security.',
 };
 
 /**
@@ -134,8 +135,17 @@ export class GoogleSignInService {
       if (user) await this.event(this.db.manager, user.id, null, SecurityEventType.GOOGLE_SIGN_IN_REFUSED, { reason: 'INACTIVE' });
       throw new ForbiddenException({ message: REFUSED.INACTIVE, reason: 'INACTIVE' });
     }
-    // The email Google has now: Staff accounts says when it differs from the workspace account's (a rename in Google).
-    await this.db.query(`UPDATE staff_google_links SET email = $2 WHERE "userId" = $1`, [user.id, identity.email]);
+    // A Google account whose email no longer matches (IT renamed it, say for a new hire keeping a mailbox) never opens the
+    // account it was linked to: the link is removed and the person links again from Account security after their
+    // password, which accepts only the Google account with their own email. Nobody is signed out: nothing new was let in.
+    if (identity.email !== user.email.toLowerCase()) {
+      await this.db.transaction(async manager => {
+        const [[removed]] = await manager.query(`DELETE FROM staff_google_links WHERE "userId" = $1 AND issuer = $2 AND subject = $3 RETURNING "userId"`, [user.id, identity.issuer, identity.subject]) as [unknown[], number];
+        await this.event(manager, user.id, null, SecurityEventType.GOOGLE_SIGN_IN_REFUSED, { reason: 'EMAIL_CHANGED' });
+        if (removed) await this.event(manager, user.id, null, SecurityEventType.GOOGLE_UNLINKED, { reason: 'google-email-changed' });
+      });
+      throw new ForbiddenException({ message: REFUSED.EMAIL_CHANGED, reason: 'EMAIL_CHANGED' });
+    }
     // Exactly the steps after a correct password: a forced password change, then two-step verification or a trusted device.
     // Marked as via Google, so the link's last use is recorded only once the whole sign-in is done.
     return this.mfa.startSession(user, req, 'GOOGLE');
