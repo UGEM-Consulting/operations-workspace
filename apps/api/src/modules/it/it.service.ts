@@ -200,7 +200,7 @@ export class ItService {
   const where=`(${VIEW_SQL[input.view]}) AND ($1 = '' OR concat(name,' ',email,' ',mc,' ',CASE WHEN kind = 'HELP' THEN team END) ILIKE $1)${reported.map(condition=>` AND (${condition})`).join('')}`;
   const [rows,[count],[stats]]=await Promise.all([
    // waitingDays: whole US Eastern days an unfinished task has waited since IT was asked (shown on setups and account requests).
-   this.db.query(`WITH rows AS (${taskRows(...flags,'$5::text[]',help)}) SELECT *, ${SCHEDULED} AS scheduled, ${COLUMN_SQL} AS "column", ${HELP_CARD_SQL} AS help, ("dueDay"::date < $2::date) AS overdue, CASE WHEN "dueDay"::date < $2::date THEN $2::date - "dueDay"::date END AS "overdueDays",
+   this.db.query(`WITH rows AS (${taskRows(...flags,'$5::text[]',help)}) SELECT *, ${SCHEDULED} AS scheduled, ${input.view==='board'?`${COLUMN_SQL} AS "column", ${HELP_CARD_SQL} AS help,`:''} ("dueDay"::date < $2::date) AS overdue, CASE WHEN "dueDay"::date < $2::date THEN $2::date - "dueDay"::date END AS "overdueDays",
      CASE WHEN "completedAt" IS NULL THEN ((now() AT TIME ZONE 'America/New_York')::date - ("createdAt" AT TIME ZONE 'America/New_York')::date) END AS "waitingDays" FROM rows WHERE ${where}
     ORDER BY (kind = 'HELP' AND assists = 'URGENT' AND "completedAt" IS NULL) DESC, (kind = 'REMOVAL' AND "completedAt" IS NULL AND NOT ${SCHEDULED}) DESC, ${SCHEDULED} ASC, "dueDay" ASC NULLS LAST, CASE WHEN "completedAt" IS NULL THEN "createdAt" END ASC NULLS LAST, "updatedAt" DESC, id LIMIT $3 OFFSET $4`,[search,today,input.pageSize,(input.page-1)*input.pageSize,holidays]),
    this.db.query(`WITH rows AS (${taskRows(...flags,'$3::text[]',help)}) SELECT count(*)::integer AS total FROM rows WHERE ${where} AND $2::date IS NOT NULL`,[search,today,holidays]),

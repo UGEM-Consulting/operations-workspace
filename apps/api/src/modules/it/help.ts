@@ -15,7 +15,7 @@ import { NoSsn } from '../safety/pii';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { HelpBot } from '../updates/help-bot';
 import { addBusinessHours, businessDaysPassed } from '../updates/help-hours';
-import { decideMention, privateHelpLine, privateLink, queueHelpAlert, statusKeyboard, ticketNumber, ticketText, type HelpAction } from '../updates/help-intake';
+import { decideMention, forwardText, privateHelpLine, privateLink, queueHelpAlert, statusKeyboard, ticketNumber, ticketText, type HelpAction } from '../updates/help-intake';
 import { HELP_KINDS, secretIn } from '../updates/help-words';
 import { MAX_TELEGRAM_PDF_BYTES, TelegramClient } from '../updates/telegram.client';
 
@@ -101,7 +101,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
     const tick = () => void trackJob(this.db, 'HELP_REQUESTS', () => this.sweep()).catch(() => undefined);
     this.timer = setInterval(tick, 10 * 60_000); this.timer.unref();
     setTimeout(tick, 90_000).unref();
-    this.comments = setInterval(() => void this.expireComments().catch(() => undefined), 60_000); this.comments.unref();
+    this.comments = setInterval(() => void this.expireComments().catch(() => undefined), 15_000); this.comments.unref();
   }
   private comments: NodeJS.Timeout | null = null;
   beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); this.timer = null; if (this.comments) clearInterval(this.comments); this.comments = null; }
@@ -110,11 +110,23 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
    * was a message on its own, so it gets the how-to line (every minute; each comment once, whichever instance deletes it).
    */
   async expireComments() {
-    const [expired]: [{ telegramId: string }[], number] = await this.db.query(`DELETE FROM help_pending_comments WHERE "createdAt" < now() - interval '2 minutes' RETURNING "telegramId"`);
-    if (!expired.length || !this.bot.enabled) return 0;
-    const line = await privateHelpLine(this.db);
-    await this.bot.run(expired.map(row => ({ op: 'send', chatId: String(row.telegramId), text: line }) as HelpAction));
-    return expired.length;
+    const actions: HelpAction[] = [];
+    await this.db.transaction(async em => {
+      const [expired]: [{ telegramId: string; text: string; createdAt: Date }[], number] = await em.query(`DELETE FROM help_pending_comments
+        WHERE "createdAt" < now() - interval '15 seconds' RETURNING "telegramId", text, "createdAt"`);
+      const line = expired.length ? await privateHelpLine(em) : '';
+      for (const comment of expired) {
+        // A note typed just after forwarding (within 2 minutes) belongs on that ticket.
+        const [ticket] = await em.query(`SELECT id FROM help_tickets WHERE source = 'FORWARD' AND "contactTelegramId" = $1 AND status IN ('WAITING_IT','WAITING_THEM')
+          AND "createdAt" BETWEEN $2::timestamptz - interval '2 minutes' AND $2 ORDER BY "createdAt" DESC LIMIT 1 FOR UPDATE`, [comment.telegramId, comment.createdAt]);
+        if (ticket) {
+          await em.query(`INSERT INTO help_messages ("ticketId", author, "senderTelegramId", text) VALUES ($1, 'OTHER', $2, $3)`, [ticket.id, comment.telegramId, comment.text]);
+          await em.query(`UPDATE help_tickets SET "lastActivityAt" = now(), "updatedAt" = now() WHERE id = $1`, [ticket.id]);
+        } else if (this.bot.enabled) actions.push({ op: 'send', chatId: String(comment.telegramId), text: line });
+      }
+    });
+    await this.bot.run(actions);
+    return actions.length;
   }
   private allow(user: User, roles: Role[]) { if (user.status !== UserStatus.ACTIVE || !roles.includes(user.role)) throw new ForbiddenException(); }
 
@@ -326,7 +338,12 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
         version = version + 1, "updatedAt" = now(), "lastActivityAt" = now() WHERE id = $1 RETURNING version, "startedAt"`, [id, startedAt, addBusinessHours(new Date(), hours)]);
       await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'BOT', $2, $3)`, [id, user.id, reopened ? 'Opened again by IT.' : 'Back with IT.']);
       // The ticket's message in Telegram said closed: it says open again (its words only; nobody is messaged).
-      if (reopened && ticket.botMessageId && ticket.chatId && !ticket.quiet && this.bot.enabled) moved.push({ op: 'edit', chatId: ticket.chatId, messageId: Number(ticket.botMessageId), text: ticketText({ ...ticket, status: 'WAITING_IT' }) });
+      if (reopened && ticket.botMessageId && ticket.chatId && this.bot.enabled) {
+        const [forward] = await em.query(`SELECT "askerName", quiet, (SELECT count(*)::integer FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'ASKER') AS messages
+          FROM help_tickets t WHERE id = $1 AND source = 'FORWARD'`, [id]);
+        moved.push({ op: 'edit', chatId: ticket.chatId, messageId: Number(ticket.botMessageId),
+          text: forward ? forwardText(ticket, forward.messages, forward.askerName, forward.quiet) : ticketText({ ...ticket, status: 'WAITING_IT' }) });
+      }
       return row;
     });
     await this.bot.run(moved);

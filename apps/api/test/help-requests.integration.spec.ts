@@ -614,29 +614,38 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     forward(chat, 'outage notice one', it, channel);
     forward(chat, 'outage notice two', it, channel);
     await read();
-    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 2 }]);
-    // IT forwarded it: closed as nothing for IT, it never counts as answered.
-    await agents.it.post(`/api/it/help/${(await ticket(2)).id}/close`).set(headers).send({ version: (await ticket(2)).version, how: 'NOTHING' }).expect(200);
-    expect((await ticket(2)).firstAnswerAt).toBeNull();
-    // Closing for no answer: no message in IT's chat, but the bot's message there says closed.
-    const first = await ticket(1);
-    await agents.it.post(`/api/it/help/${first.id}/reply`).set(headers).send({ version: first.version, text: 'Asked them to check the page', mode: 'WAIT' }).expect(200);
-    await db.query(`UPDATE help_tickets SET "waitingSince" = now() - interval '10 days' WHERE number = 1`);
+    // Channel posts are the forwarder's own private requests, one each (fourth review).
+    expect(await db.query(`SELECT source, "askerTelegramId", "contactTelegramId", quiet FROM help_tickets ORDER BY number`)).toEqual([
+      { source: 'PRIVATE', askerTelegramId: '900', contactTelegramId: null, quiet: false }, { source: 'PRIVATE', askerTelegramId: '900', contactTelegramId: null, quiet: false }]);
+    // IT forwarded someone's message: closed as nothing for IT, it never counts as answered.
+    forward(chat, 'printer jammed', it);
+    forward(chat, 'monitor is black', it, { type: 'user', sender_user: { id: 57, first_name: 'Dana', last_name: 'Reyes' }, date: 1 });
+    await read();
+    await agents.it.post(`/api/it/help/${(await ticket(4)).id}/close`).set(headers).send({ version: (await ticket(4)).version, how: 'NOTHING' }).expect(200);
+    expect((await ticket(4)).firstAnswerAt).toBeNull();
+    // Closing for no answer: no message in IT's chat, but the bot's message there says closed; opening it again says open.
+    const first = await ticket(3);
+    await agents.it.post(`/api/it/help/${first.id}/reply`).set(headers).send({ version: first.version, text: 'Asked them to check the paper', mode: 'WAIT' }).expect(200);
+    await db.query(`UPDATE help_tickets SET "waitingSince" = now() - interval '10 days' WHERE number = 3`);
     sent.length = 0;
     await app.get(HelpService).sweep();
-    expect(await ticket(1)).toMatchObject({ status: 'DONE', closedHow: 'AUTO' });
+    expect(await ticket(3)).toMatchObject({ status: 'DONE', closedHow: 'AUTO' });
     expect(sent.filter(item => item.method === 'sendMessage')).toEqual([]);
     expect(sent.find(item => item.method === 'editMessageText' && item.chat_id === '900')?.text).toContain('is closed.');
+    await agents.it.post(`/api/it/help/${first.id}/move`).set(headers).send({ version: (await ticket(3)).version, to: 'TODO' }).expect(200);
+    expect([...sent].reverse().find(item => item.method === 'editMessageText' && item.chat_id === '900')?.text).toContain('opened for Casey Morgan, forwarded by you');
     // A request someone started, fixed and then said broke again comes back in To do.
     say(dispatch, '/it RingCentral keeps dropping calls');
     await read();
-    const asked = await ticket(3);
+    const asked = await ticket(5);
     await agents.it.post(`/api/it/help/${asked.id}/move`).set(headers).send({ version: asked.version, to: 'IN_PROGRESS' }).expect(200);
-    await agents.it.post(`/api/it/help/${asked.id}/close`).set(headers).send({ version: (await ticket(3)).version, how: 'FIXED' }).expect(200);
+    await agents.it.post(`/api/it/help/${asked.id}/close`).set(headers).send({ version: (await ticket(5)).version, how: 'FIXED' }).expect(200);
     const done = sent.filter(item => item.chat_id === String(dispatch.id) && item.text?.includes('is done.')).pop()!;
     replyTo(dispatch, done.message_id!, 'it broke again');
     await read();
-    expect(await ticket(3)).toMatchObject({ status: 'WAITING_IT', startedAt: null });
+    expect(await ticket(5)).toMatchObject({ status: 'WAITING_IT', startedAt: null });
+    // The list view sends no board columns (only the board works them out).
+    expect((await agents.it.get('/api/it/tasks?view=all&help=1').set(headers).expect(200)).body.items[0].column).toBeUndefined();
   });
 
   it('confirms only someone still here, and moves an account remembered for a wrong match (third review)', async () => {
@@ -651,5 +660,43 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     // Someone marked as left can't be confirmed.
     await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [right.id]);
     await agents.it.post(`/api/it/help/${(await ticket()).id}/person`).set(headers).send({ version: (await ticket()).version, confirm: true }).expect(400);
+  });
+
+  it('opens a bare tag, puts a comment on the right forward, deletes a password comment, and treats an administrator’s forward as IT’s (fourth review)', async () => {
+    // A reply-tag with nothing but the @name opens a request for whoever wrote the message.
+    const caseyId = say(dispatch, 'DAT keeps logging me out', casey);
+    say(dispatch, '@fictional_it', from(66), { reply_to_message: { message_id: caseyId, chat: dispatch, from: casey, text: 'DAT keeps logging me out' } });
+    await read();
+    expect(await ticket(1)).toMatchObject({ source: 'TAG', askerTelegramId: '55' });
+    // IT forwards Alice; a comment typed with Bob's forward goes on Bob's request, not Alice's.
+    const chat = { id: 900, type: 'private' }, it = from(900), bob = { id: 58, first_name: 'Bob', last_name: 'Lane' };
+    forward(chat, 'cannot print', it);
+    await read();
+    say(chat, 'Bob can’t sign in', it);
+    forward(chat, 'sign in fails', it, { type: 'user', sender_user: bob, date: 1 });
+    await read();
+    expect(await db.query(`SELECT t.number, m.text FROM help_messages m JOIN help_tickets t ON t.id = m."ticketId" WHERE m.author = 'OTHER' AND t.source = 'FORWARD'`)).toEqual([{ number: 3, text: 'Bob can’t sign in' }]);
+    // A note typed just after a forward, with nothing following, lands on that forward.
+    say(chat, 'he says since Monday', it);
+    await read();
+    await db.query(`UPDATE help_tickets SET "createdAt" = now() - interval '40 seconds' WHERE number = 3`);
+    await db.query(`UPDATE help_pending_comments SET "createdAt" = now() - interval '20 seconds'`);
+    sent.length = 0;
+    expect(await app.get(HelpService).expireComments()).toBe(0);
+    expect((await db.query(`SELECT t.number FROM help_messages m JOIN help_tickets t ON t.id = m."ticketId" WHERE m.text = 'he says since Monday'`))[0].number).toBe(3);
+    expect(sent.filter(item => item.method === 'sendMessage')).toEqual([]);
+    // A password typed as a comment is deleted, with the warning.
+    say(chat, 'my password is Tr0ub4dor&3', it);
+    await read();
+    expect(sent.some(item => item.method === 'deleteMessage' && item.chat_id === '900')).toBe(true);
+    expect(lastBot(chat).text).toContain('Have that password changed.');
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_pending_comments`)).toEqual([{ n: 0 }]);
+    // An administrator's forward is IT's own while an IT specialist is on Telegram: quiet, nobody alerted.
+    await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", username, "linkedAt") VALUES ($1, '904', 'fictional_admin', now())`, [users.admin.id]);
+    const alertsBefore = (await db.query(`SELECT count(*)::integer AS n FROM notification_deliveries`))[0].n;
+    forward({ id: 904, type: 'private' }, 'laptop overheating', from(904), { type: 'user', sender_user: { id: 59, first_name: 'Sky', last_name: 'Lee' }, date: 1 });
+    await read();
+    expect(await db.query(`SELECT quiet FROM help_tickets WHERE "contactTelegramId" = 904`)).toEqual([{ quiet: true }]);
+    expect((await db.query(`SELECT count(*)::integer AS n FROM notification_deliveries`))[0].n).toBe(alertsBefore);
   });
 });

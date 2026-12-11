@@ -273,30 +273,31 @@ function forwardedFrom(message: TelegramMessage): (Asker & { at: Date | null }) 
 }
 /** Someone who may forward: an active workspace account that connected Telegram (section 73), and whether they're IT. */
 async function forwarder(q: Q, telegramId: number): Promise<Forwarder | null> {
-  const [row] = await q.query(`SELECT u.id FROM staff_telegram_links l JOIN users u ON u.id = l."userId" WHERE l."chatId" = $1 AND u.status = 'ACTIVE'`, [String(telegramId)]);
-  return row ? { userId: row.id, it: await isItPerson(q, telegramId) } : null;
+  // IT's own forward is decided by role (an IT specialist or an administrator, never the emergency one), not by who gets IT's
+  // alerts, so an administrator handling a request never alerts the IT specialist about it.
+  const [row] = await q.query(`SELECT u.id, (u.role::text = 'IT_SPECIALIST' OR (u.role::text = 'SYSTEM_ADMIN' AND NOT u.emergency)) AS it
+    FROM staff_telegram_links l JOIN users u ON u.id = l."userId" WHERE l."chatId" = $1 AND u.status = 'ACTIVE'`, [String(telegramId)]);
+  return row ? { userId: row.id, it: !!row.it } : null;
 }
 /**
  * A comment typed with forwards arrives as its own message, usually just before them. It joins the forwarder's ticket from the
- * last 2 minutes, or waits in help_pending_comments (2 minutes, the forwarder's last comment only, never a password) for the
- * forward that follows it, so any API instance that reads the forward finds it. One no forward followed within 2 minutes gets the
- * how-to line (HelpService.expireComments). A command (/stop, /start…) is never a comment; nothing is stored while forwarding is off.
+ * last 2 minutes, or waits in help_pending_comments (the forwarder's last comment only, never a password or code) for the
+ * forward that follows it, so any API instance that reads the forward finds it (HelpService.expireComments handles one no forward
+ * followed). A command (/stop, /start…) is never a comment; nothing is stored while forwarding is off.
  */
 async function forwardComment(q: Q, message: TelegramMessage, text: string): Promise<HelpResult> {
   const from = { ...message.from!, id: message.from!.id! };
   if (!text || text.startsWith('/') || !(await settings(q)).privateOn || !await forwarder(q, from.id)) return NONE;
-  const [ticket]: Ticket[] = await q.query(`SELECT ${COLS} FROM help_tickets t WHERE source = 'FORWARD' AND "chatId" = $1 AND "contactTelegramId" = $2
-    AND status IN ('WAITING_IT','WAITING_THEM') AND "createdAt" > now() - interval '2 minutes' ORDER BY "createdAt" DESC LIMIT 1 FOR UPDATE`, [String(message.chat.id), from.id]);
-  if (!ticket) {
-    // Anything the password and code check flags is never stored (a later forward simply has no note).
-    if (secretIn(text)) return NONE;
-    await q.query(`INSERT INTO help_pending_comments ("telegramId", text, "createdAt") VALUES ($1, $2, now())
-      ON CONFLICT ("telegramId") DO UPDATE SET text = EXCLUDED.text, "createdAt" = now()`, [from.id, text.slice(0, 4000)]);
-    // Kept for the forwards that follow it; the bot says nothing about it.
-    return done([]);
-  }
-  const kept = await keep(q, ticket, message, 'OTHER', text);
-  return done([...(message.message_id ? [{ op: 'react', chatId: String(message.chat.id), messageId: message.message_id } as HelpAction] : []), ...kept]);
+  const chatId = String(message.chat.id), secret = secretIn(text);
+  // A password is never kept: deleted here, with the same warning as a forwarded one. A possible code isn't kept either.
+  if (secret === 'PASSWORD') return done([...(message.message_id ? [{ op: 'delete', chatId, messageId: message.message_id, ticketId: null, privateChatId: null } as HelpAction] : []),
+    { op: 'send', chatId, text: 'That message looked like a password, so the bot deleted it and didn’t keep it. Have that password changed.' }]);
+  if (secret) return NONE;
+  // Telegram sends a comment before the forwards it goes with, so it always waits for the next forward; one no forward follows
+  // within a few seconds is a note on the forwarder's ticket from just before, else gets the how-to line (expireComments).
+  await q.query(`INSERT INTO help_pending_comments ("telegramId", text, "createdAt") VALUES ($1, $2, now())
+    ON CONFLICT ("telegramId") DO UPDATE SET text = EXCLUDED.text, "createdAt" = now()`, [from.id, text.slice(0, 4000)]);
+  return done([]);
 }
 /**
  * Section 73: a message forwarded to the bot. The ticket is in the name of whoever wrote it; forwards of the same person's
@@ -313,10 +314,16 @@ async function forwardIntake(q: Q, message: TelegramMessage, text: string, teleg
   if (secretIn(text) === 'PASSWORD') return done([...(message.message_id ? [{ op: 'delete', chatId, messageId: message.message_id, ticketId: null, privateChatId: null } as HelpAction] : []),
     { op: 'send', chatId, text: 'That message looked like a password, so the bot didn’t keep the message. The password is still in your chat with them: delete it there, and have it changed.' }]);
   const origin = forwardedFrom(message);
-  const person: Asker & { at?: Date | null } = origin === 'SELF' || !origin ? { ...from } : origin;
+  // A post from a channel, bot or group is the forwarder's own request, opened as a private /it of theirs.
+  if (origin === 'SELF' || !origin) {
+    if (await askedThisHour(q, from.id) >= set.perHour) return done([{ op: 'send', chatId, replyTo: message.message_id, text: 'You’ve asked IT a lot in the last hour. IT answers the open ones first. Nothing new was saved.' }]);
+    const own = await open(q, message, 'PRIVATE', null, text, 'ASKING', 'PRIVATE');
+    return waitForIt(q, own, message, text, telegramEnabled);
+  }
+  const person: Asker & { at?: Date | null } = origin;
   // The same person's messages forwarded together (or within 2 minutes) are one request. Posts from a channel, bot or group are
   // the forwarder's own request each time: two unrelated posts never join.
-  const [joined]: Ticket[] = origin === 'SELF' || !origin ? [] : await q.query(`SELECT ${COLS} FROM help_tickets WHERE source = 'FORWARD' AND "chatId" = $1 AND "contactTelegramId" = $2
+  const [joined]: Ticket[] = await q.query(`SELECT ${COLS} FROM help_tickets WHERE source = 'FORWARD' AND "chatId" = $1 AND "contactTelegramId" = $2
     AND status IN ('WAITING_IT','WAITING_THEM') AND "createdAt" > now() - interval '2 minutes'
     AND (CASE WHEN $3::bigint IS NULL THEN "askerTelegramId" IS NULL AND "askerName" = $4 ELSE "askerTelegramId" = $3 END)
     ORDER BY "createdAt" DESC LIMIT 1 FOR UPDATE`, [chatId, from.id, person.id ?? null, nameOf(person)]);
@@ -343,7 +350,7 @@ async function forwardIntake(q: Q, message: TelegramMessage, text: string, teleg
     who.it ? [] : await queueHelpAlert(q, 'IT_HELP_WAITING', ticket.id, telegramEnabled));
 }
 /** The bot's message on a forwarded ticket: what it's about once chosen, else the question. Never what was written. */
-function forwardText(ticket: Pick<Ticket, 'number' | 'kind'>, messages: number, name: string | null, quiet: boolean) {
+export function forwardText(ticket: Pick<Ticket, 'number' | 'kind'>, messages: number, name: string | null, quiet: boolean) {
   const count = messages > 1 ? ` (${messages} messages)` : '';
   const opened = `${ticketNumber(ticket.number)} opened for ${name ?? 'them'}, forwarded by you${count}.`;
   const about = ticket.kind ? `About: ${KIND_LABEL[ticket.kind as HelpKind] ?? 'Something else'}.` : 'What’s it about?';
@@ -499,7 +506,8 @@ async function tagIntake(q: Q, message: TelegramMessage, replied: TelegramMessag
   const from = { ...message.from!, id: message.from!.id! }, chatId = String(message.chat.id), writer = replied.from;
   const anonymous = !writer || !!writer.is_bot || !!(replied as { sender_chat?: unknown }).sender_chat;
   if (!anonymous && it.some(person => person.chatId === String(writer.id))) return NONE;
-  const own = mentionRules(text);
+  // A tag with nothing but the @name (replying to someone's problem) is a request; only thanks or greetings keep nothing.
+  const own = text.replace(/@[A-Za-z0-9_]+/g, ' ').trim() ? mentionRules(text) : 'REQUEST';
   if (own === 'NOTHING') return NONE;
   // A message already on an open ticket: the tagger's words join it.
   const [held]: { ticketId: string }[] = await q.query(`SELECT m."ticketId" FROM help_messages m JOIN help_tickets t ON t.id = m."ticketId"

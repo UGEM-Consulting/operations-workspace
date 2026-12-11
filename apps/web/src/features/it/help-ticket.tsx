@@ -37,7 +37,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
   const { ticket } = data;
   const [text, setText] = useState(''), [pending, setPending] = useState(''), [error, setError] = useState('');
   const [direct, setDirect] = useState(true), [closing, setClosing] = useState(false), [waiting, setWaiting] = useState(false);
-  const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Parameters<typeof PersonPicker>[0]['value']>(null), [remember, setRemember] = useState(false);
+  const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Parameters<typeof PersonPicker>[0]['value']>(null), [remember, setRemember] = useState(false), [rememberPicked, setRememberPicked] = useState(false);
   const open = ticket.status === 'WAITING_IT' || ticket.status === 'WAITING_THEM';
   // Section 73: only a request fixed or closed for no answer in the last 7 days opens again by hand, as the API allows.
   const reopenable = !!ticket.reopenable;
@@ -145,7 +145,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
               {ticket.canRemember && !ticket.remembered && ticket.matchedBy === 'USERNAME' && <Checkbox label="Remember this Telegram account for them" checked={remember} onChange={event => setRemember(event.currentTarget.checked)} />}
               <div className="flex flex-wrap gap-2">
                 {ticket.matchedBy === 'USERNAME' && <Button disabled={!!pending} onClick={() => void act('person', { confirm: true, remember }, 'Confirmed')}><Check aria-hidden="true" className="size-4" />This is them</Button>}
-                <Button variant="outline" disabled={!!pending} onClick={() => { setPicked(null); setPicking(true); }}>{ticket.matchedBy === 'CONFIRMED' ? 'Change' : 'Pick someone else'}</Button>
+                <Button variant="outline" disabled={!!pending} onClick={() => { setPicked(null); setRememberPicked(false); setPicking(true); }}>{ticket.matchedBy === 'CONFIRMED' ? 'Change' : 'Pick someone else'}</Button>
               </div>
               <p className="text-[13px] text-muted-foreground">Confirming never replaces checking who it is before a password reset, unlock or two-step reset.</p>
             </div>}
@@ -175,10 +175,10 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
     <WaitDialog open={waiting} onClose={() => setWaiting(false)} number={ticket.number} quiet={quiet}
       onDone={async words => { await mutate(`it/help/${ticket.id}/reply`, 'POST', { version: ticket.version, text: words, mode: 'WAIT' }); toast({ title: 'Waiting for them' }); router.refresh(); }} />
     <Dialog open={picking} onClose={() => setPicking(false)} title="Pick who asked" description="Someone who works here now. Their record is linked to this request."
-      actions={<Button disabled={!picked || !!pending} onClick={async () => { if (await act('person', { ...(picked?.type === 'MEMBER' ? { memberId: picked.id } : { userId: picked?.id }), remember }, 'Saved')) setPicking(false); }}>Save</Button>}>
+      actions={<Button disabled={!picked || !!pending} onClick={async () => { if (await act('person', { ...(picked?.type === 'MEMBER' ? { memberId: picked.id } : { userId: picked?.id }), remember: rememberPicked }, 'Saved')) setPicking(false); }}>Save</Button>}>
       <div className="space-y-3">
         <PersonPicker id="help-pick-person" value={picked} onChange={setPicked} />
-        {ticket.canRemember && <Checkbox label="Remember this Telegram account for them" description="Their next requests match them by their Telegram account." checked={remember} onChange={event => setRemember(event.currentTarget.checked)} />}
+        {ticket.canRemember && <Checkbox label="Remember this Telegram account for them" description="Their next requests match them by their Telegram account." checked={rememberPicked} onChange={event => setRememberPicked(event.currentTarget.checked)} />}
         <Notice message={error} error />
       </div>
     </Dialog>
