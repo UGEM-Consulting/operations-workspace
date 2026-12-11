@@ -22,15 +22,20 @@ import type { GoogleCheck } from './types';
 type Kind = 'create' | 'restore' | 'close' | 'reset';
 const WARNING = 'Leave without copying this password? It can’t be shown again.';
 const ACTION_WORDS: Record<string, string> = { CREATE: 'Created in Google', RESTORE: 'Restored in Google', ARCHIVE: 'Archived in Google', SUSPEND: 'Suspended in Google', NEW_PASSWORD: 'Signed out and given a new password in Google' };
+/** What was tried, for entries where it didn't happen (never "Archived in Google: didn't work", which reads as archived). */
+const TRIED_WORDS: Record<string, string> = { CREATE: 'Create in Google', RESTORE: 'Restore in Google', ARCHIVE: 'Archive in Google', SUSPEND: 'Suspend in Google', NEW_PASSWORD: 'New password in Google' };
+const SKIPPED_WORDS: Record<string, string> = { SIGNED_OUT: 'sign-out', APP_PASSWORDS: 'app passwords', APP_ACCESS: 'app access' };
 
 /** A GOOGLE_ACTION entry in a checklist's activity. */
 export function googleActionTitle(metadata: Record<string, unknown>) {
-  const what = ACTION_WORDS[String(metadata.action)] ?? 'Changed in Google';
-  if (metadata.result === 'FAILED') return `${what.replace(' in Google', '')} in Google: didn’t work (${String(metadata.code ?? 'failed')}), nothing changed`;
+  const what = ACTION_WORDS[String(metadata.action)] ?? 'Changed in Google', tried = TRIED_WORDS[String(metadata.action)] ?? 'A change in Google';
+  const code = `${String(metadata.code ?? 'failed')}${metadata.reason ? `, ${String(metadata.reason)}` : ''}`;
   // Google gave no readable answer and didn't show the change when read again: nobody can say whether it was done.
-  if (metadata.result === 'UNKNOWN') return `${what.replace(' in Google', '')} in Google: not confirmed (no answer from Google)`;
-  if (metadata.result === 'PARTLY') return `${what}: done in part, ${String(metadata.failed ?? 'a part').toLowerCase().replace(/_/g, ' ')} didn’t work`;
-  return what;
+  if (metadata.result === 'UNKNOWN') return `${tried}: not confirmed (no answer from Google)`;
+  if (metadata.result === 'FAILED') return `${tried} didn’t work (${code}), nothing changed`;
+  if (metadata.result === 'PARTLY') return `${tried}: done in part, ${String(metadata.failed ?? 'a part').toLowerCase().replace(/_/g, ' ')} didn’t work (${code})`;
+  const skipped = Array.isArray(metadata.skipped) ? metadata.skipped.map(part => SKIPPED_WORDS[String(part)] ?? String(part).toLowerCase()) : [];
+  return skipped.length ? `${what} (Google refused the ${skipped.join(', ')}: skipped)` : what;
 }
 
 function PasswordOnce({ email, password, onClose }: { email: string; password: string; onClose: () => void }) {
@@ -86,13 +91,16 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
         setShown(done);
       } else if (which === 'close') {
-        const done = await mutate<{ emailDone: string; forward?: boolean; recorded?: boolean }>(`google/actions/removal/${requestId}/close`, 'POST', { action: offers!.close!.action });
+        const done = await mutate<{ emailDone: string; forward?: boolean; skipped?: string[]; recorded?: boolean }>(`google/actions/removal/${requestId}/close`, 'POST', { action: offers!.close!.action });
+        // A safety part Google refused was skipped; the account is closed anyway. IT may do it by hand if it matters.
+        if (done.skipped?.length) notes.push(`Google refused ${done.skipped.join(' and ')}: skipped. Closing the account stops it signing in; do it in the Admin console if it’s needed.`);
         // Forwarding stays by hand: the step is left for IT to complete once the routing rule is set.
         if (done.forward) notes.push('Done in Google. Now set the forwarding rule in the Admin console, then mark the step Completed with Update.');
         else await completeStep(done.emailDone, notes);
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
       } else {
-        const done = await mutate<{ email: string; password: string; unconfirmed?: boolean; recorded?: boolean }>(`google/actions/removal/${requestId}/new-password`, 'POST', {});
+        const done = await mutate<{ email: string; password: string; unconfirmed?: boolean; skipped?: string[]; recorded?: boolean }>(`google/actions/removal/${requestId}/new-password`, 'POST', {});
+        if (done.skipped?.length) notes.push(`Google refused ${done.skipped.join(' and ')}: skipped. Sign them out in the Admin console.`);
         if (done.unconfirmed) notes.push('Signed out. Google didn’t confirm the new password: if it doesn’t work, try again.');
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
         setShown(done);

@@ -50,6 +50,11 @@ export interface GoogleOffers {
 type State = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' | 'NOT_FOUND';
 const stateOf = (user: Pick<DirectoryUser, 'suspended' | 'archived'> | null): State => !user ? 'NOT_FOUND' : user.archived ? 'ARCHIVED' : user.suspended ? 'SUSPENDED' : 'ACTIVE';
 const codeOf = (error: unknown) => error instanceof GoogleError ? error.code : 'FAILED';
+/** Google's reason word for a refusal (failedPrecondition…), kept with the code so the history says why. */
+const reasonOf = (error: unknown) => error instanceof GoogleError ? error.reason : null;
+const codeWords = (error: unknown) => `${codeOf(error)}${reasonOf(error) ? `, ${reasonOf(error)}` : ''}`;
+/** The full read's advisory lock (google.service.ts READ_LOCK): a confirmed change written into the saved reading takes it too. */
+const READ_LOCK = 42002045;
 /** A failure that may have reached Google: no answer, or an answer that couldn't be read. */
 const mayHaveLanded = (error: unknown) => ['TIMEOUT', 'NETWORK', 'BAD_ANSWER', 'HTTP_5XX'].includes(codeOf(error));
 const WORDS: Record<string, string> = {
@@ -65,11 +70,14 @@ function refused(error: unknown, extra: Record<string, unknown> = {}, nothingCha
   const code = codeOf(error);
   // A call with no readable answer may still have been done: never "nothing was changed" then.
   const after = nothingChanged ? ' Nothing was changed.' : ' It may have been done anyway: check Google now before trying again.';
-  throw new ConflictException({ message: `${WORDS[code] ?? `Google refused (${code}).`}${after}`, reason: code, ...extra });
+  const why = reasonOf(error) ? ` (${reasonOf(error)})` : '';
+  throw new ConflictException({ message: `${WORDS[code] ? `${WORDS[code].replace(/\.$/, '')}${why}.` : `Google refused (${codeWords(error)}).`}${after}`, reason: code, ...extra });
 }
 /** Either closed state counts as closed: an account IT already archived is never suspended on top, nor the other way. */
 const isClosed = (state: State) => state === 'ARCHIVED' || state === 'SUSPENDED';
 const PART_WORDS: Record<string, string> = { SIGNED_OUT: 'signed out everywhere', APP_PASSWORDS: 'app passwords removed', APP_ACCESS: 'app access removed', ARCHIVED: 'archived and moved to /Leavers', SUSPENDED: 'suspended and moved to /Leavers' };
+/** The safety parts before closing: one Google refuses is skipped and named, never a reason to leave the account open (staging, Dec 11, 2026). */
+const SKIP_WORDS: Record<string, string> = { SIGNED_OUT: 'signing out everywhere', APP_PASSWORDS: 'removing app passwords', APP_ACCESS: 'removing app access' };
 
 @Injectable()
 export class GoogleActionsService {
@@ -143,13 +151,29 @@ export class GoogleActionsService {
     try { return await this.google.getUser(email); } catch (error) { refused(error); }
   }
   /** After a call that may have landed: Google is read again a few times before anything is said. */
-  private async readBack(email: string, landed: (user: DirectoryUser | null) => boolean) {
+  private async readBack(email: string, landed: (user: DirectoryUser | null) => boolean): Promise<DirectoryUser | null | false> {
     for (let attempt = 0; attempt < READ_BACK_TRIES; attempt++) {
       if (attempt) await new Promise(done => setTimeout(done, READ_BACK_GAP_MS));
       const found = await this.google.getUser(email).catch(() => undefined);
-      if (found !== undefined && landed(found)) return true;
+      if (found !== undefined && landed(found)) return found;
     }
     return false;
+  }
+  /**
+   * A confirmed change is written into the saved reading at once, so the checklist shows it: Google's search can take a
+   * minute to show a new account (staging, Dec 11, 2026), and a read then would say "not in Google" for 5 minutes. A failure
+   * here changes nothing that was done (the next read corrects it).
+   */
+  private async remember(user: DirectoryUser) {
+    try {
+      await this.db.transaction(async em => {
+        await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);
+        await em.query(`DELETE FROM google_directory_users WHERE "googleId" = $1 OR "primaryEmail" = $2 OR aliases @> ARRAY[$2]::varchar[]`, [user.googleId, user.primaryEmail]);
+        await em.query(`DELETE FROM google_missed WHERE email = $1 OR email = ANY($2::varchar[])`, [user.primaryEmail, user.aliases]);
+        await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt") VALUES ($1, $2, $3, $4, $5, $6, $7, now())`,
+          [user.googleId, user.primaryEmail, user.aliases, user.orgUnitPath, user.suspended, user.archived, user.lastLoginDay]);
+      });
+    } catch (error) { this.logger.warn(`Saving a Google action's result failed: ${(error as { code?: string })?.code ?? 'FAILED'}`); }
   }
   /** Writes the history entry; false when it couldn't be saved (the page then says so, since Google was changed). */
   private async record(table: 'it_onboarding_activity' | 'it_removal_activity', requestId: string, actorId: string, metadata: Record<string, string | string[] | boolean | null>) {
@@ -172,17 +196,23 @@ export class GoogleActionsService {
     // Checked again right before creating, so Try again never makes a second account.
     if (await this.live(email)) throw new ConflictException({ message: `${email} already exists in Google. Nothing was created.`, reason: 'EXISTS' });
     const unit = this.unitOf(setup), password = generatePassword();
-    let requestId: string | null = null, unconfirmed = false;
-    try { ({ requestId } = await this.google.createUser({ primaryEmail: email, givenName: dto.givenName.trim(), familyName: dto.familyName.trim(), password, orgUnitPath: unit })); }
-    catch (error) {
+    let requestId: string | null = null, unconfirmed = false, made: DirectoryUser | null = null;
+    try {
+      const answer = await this.google.createUser({ primaryEmail: email, givenName: dto.givenName.trim(), familyName: dto.familyName.trim(), password, orgUnitPath: unit });
+      requestId = answer.requestId;
+      const googleId = (answer.body as { id?: unknown }).id;
+      if (typeof googleId === 'string') made = { googleId, primaryEmail: email.toLowerCase(), aliases: [], orgUnitPath: unit, suspended: false, archived: false, lastLoginDay: null };
+    } catch (error) {
       if (!mayHaveLanded(error)) {
-        await this.record('it_onboarding_activity', id, user.id, { action: 'CREATE', step: 'GOOGLE_WORKSPACE', result: 'FAILED', code: codeOf(error) });
+        await this.record('it_onboarding_activity', id, user.id, { action: 'CREATE', step: 'GOOGLE_WORKSPACE', result: 'FAILED', code: codeOf(error), reason: reasonOf(error) });
         refused(error);
       }
       // No readable answer: created with this password if Google shows it now. If it still doesn't, nobody can say; the
       // password is shown anyway (it's the account's if it appears) and the step isn't completed.
-      unconfirmed = !await this.readBack(email, found => !!found);
+      const found = await this.readBack(email, again => !!again);
+      unconfirmed = !found; made = found || null;
     }
+    if (made) await this.remember(made);
     const recorded = await this.record('it_onboarding_activity', id, user.id, { action: 'CREATE', step: 'GOOGLE_WORKSPACE', result: unconfirmed ? 'UNKNOWN' : 'DONE', unit, requestId });
     return { email, unit, password, unconfirmed, recorded };
   }
@@ -205,19 +235,22 @@ export class GoogleActionsService {
     try { ({ requestId } = await this.google.updateUser(email, { archived: false, suspended: false, orgUnitPath: unit, password, changePasswordAtNextLogin: true })); }
     catch (error) {
       if (!mayHaveLanded(error)) {
-        await this.record('it_onboarding_activity', id, user.id, { action: 'RESTORE', step: 'GOOGLE_WORKSPACE', result: 'FAILED', code: codeOf(error) });
+        await this.record('it_onboarding_activity', id, user.id, { action: 'RESTORE', step: 'GOOGLE_WORKSPACE', result: 'FAILED', code: codeOf(error), reason: reasonOf(error) });
         refused(error);
       }
       unconfirmed = !await this.readBack(email, again => !!again && stateOf(again) === 'ACTIVE' && again.orgUnitPath === unit);
     }
+    if (!unconfirmed) await this.remember({ ...found, archived: false, suspended: false, orgUnitPath: unit });
     const recorded = await this.record('it_onboarding_activity', id, user.id, { action: 'RESTORE', step: 'GOOGLE_WORKSPACE', result: unconfirmed ? 'UNKNOWN' : 'DONE', unit, from: stateOf(found), requestId });
     return { email, unit, password, unconfirmed, recorded };
   }
 
   /**
    * Archive or Suspend, as the manager chose: signs them out everywhere, removes app passwords and the apps they gave access
-   * to, then archives or suspends and moves them to /Leavers. Done in order; a failure stops there and says which parts
-   * worked, and Try again skips the parts an earlier try of this action finished.
+   * to, then archives or suspends and moves them to /Leavers. The first three are safety parts: one Google refuses is
+   * skipped, named in the answer and the history, and the account is still closed (closing it also stops it signing in;
+   * staging showed Google refusing to sign out an account that never signed in, Dec 11, 2026). Only the closing part can
+   * fail the action; Try again skips the parts an earlier try of this action finished.
    */
   async close(user: User, id: string, dto: GoogleCloseDto) {
     await this.allowed(user);
@@ -235,31 +268,32 @@ export class GoogleActionsService {
     const [earlier] = await this.db.query(`SELECT metadata FROM it_removal_activity WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION' AND metadata->>'action' = $2 ORDER BY "createdAt" DESC LIMIT 1`, [id, dto.action]) as { metadata: { result?: string; done?: string[] } }[];
     const before = earlier?.metadata.result === 'PARTLY' ? earlier.metadata.done ?? [] : [];
     const closed = dto.action === 'ARCHIVE' ? 'ARCHIVED' : 'SUSPENDED';
-    const parts: string[] = [...before], requestIds: string[] = [];
-    const step = async (name: string, run: () => Promise<{ requestId: string | null }>) => {
+    const parts: string[] = [...before], requestIds: string[] = [], skipped: string[] = [], why: string[] = [];
+    // A safety part: tried, and skipped (named, with Google's code and reason) when it fails.
+    const safety = async (name: string, run: () => Promise<{ requestId: string | null }>) => {
       if (parts.includes(name)) return;
       try { const { requestId } = await run(); parts.push(name); if (requestId) requestIds.push(requestId); }
-      catch (error) {
-        const code = codeOf(error);
-        // Removing app passwords or app access is one call per item, so a failure there may come after some were removed;
-        // and a call with no readable answer may have been done.
-        const maybe = mayHaveLanded(error) || name === 'APP_PASSWORDS' || name === 'APP_ACCESS';
-        const recorded = await this.record('it_removal_activity', id, user.id, { action: dto.action, step: 'GOOGLE_WORKSPACE', result: parts.length || maybe ? 'PARTLY' : 'FAILED', code, done: parts, failed: name, requestIds });
-        if (!parts.length) refused(error, { recorded }, !maybe);
-        throw new ConflictException({ message: `Done in part: ${parts.map(part => PART_WORDS[part]).join(', ')}. ${PART_WORDS[name]} didn’t work (${code})${maybe ? ', or only in part' : ''}. Try again: what worked isn’t repeated.`, reason: code, done: parts, failed: name, recorded });
-      }
+      catch (error) { skipped.push(name); why.push(codeWords(error)); }
     };
-    await step('SIGNED_OUT', () => this.google.signOut(email));
-    await step('APP_PASSWORDS', () => this.google.removeAppPasswords(email));
-    await step('APP_ACCESS', () => this.google.removeAppAccess(email));
+    await safety('SIGNED_OUT', () => this.google.signOut(email));
+    await safety('APP_PASSWORDS', () => this.google.removeAppPasswords(email));
+    await safety('APP_ACCESS', () => this.google.removeAppAccess(email));
     // Already closed in Google (by hand, either way, or a try whose answer was lost): not done again, and what Google
     // shows is what is recorded (never suspended on top of archived).
     const now = stateOf(found), emailDone = isClosed(now) ? now : closed;
-    if (!isClosed(now)) await step(closed, () => this.google.updateUser(email, dto.action === 'ARCHIVE' ? { archived: true, orgUnitPath: UNITS.LEAVERS } : { suspended: true, orgUnitPath: UNITS.LEAVERS }));
-    else if (!parts.includes(emailDone)) parts.push(emailDone);
-    const recorded = await this.record('it_removal_activity', id, user.id, { action: dto.action, step: 'GOOGLE_WORKSPACE', result: 'DONE', done: parts, requestIds });
+    if (!isClosed(now) && !parts.includes(closed)) {
+      try { const { requestId } = await this.google.updateUser(email, dto.action === 'ARCHIVE' ? { archived: true, orgUnitPath: UNITS.LEAVERS } : { suspended: true, orgUnitPath: UNITS.LEAVERS }); parts.push(closed); if (requestId) requestIds.push(requestId); }
+      catch (error) {
+        const code = codeOf(error), maybe = mayHaveLanded(error);
+        const recorded = await this.record('it_removal_activity', id, user.id, { action: dto.action, step: 'GOOGLE_WORKSPACE', result: parts.length || maybe ? 'PARTLY' : 'FAILED', code, reason: reasonOf(error), done: parts, failed: closed, skipped, requestIds });
+        if (!parts.length) refused(error, { recorded, skipped }, !maybe);
+        throw new ConflictException({ message: `Done in part: ${parts.map(part => PART_WORDS[part]).join(', ')}. ${PART_WORDS[closed]} didn’t work (${codeWords(error)})${maybe ? ', or it may have been done anyway' : ''}. Try again: what worked isn’t repeated.`, reason: code, done: parts, failed: closed, skipped, recorded });
+      }
+    } else if (!parts.includes(emailDone)) parts.push(emailDone);
+    await this.remember({ ...found, archived: emailDone === 'ARCHIVED' || found.archived, suspended: emailDone === 'SUSPENDED' || found.suspended, orgUnitPath: isClosed(now) ? found.orgUnitPath : UNITS.LEAVERS });
+    const recorded = await this.record('it_removal_activity', id, user.id, { action: dto.action, step: 'GOOGLE_WORKSPACE', result: 'DONE', done: parts, skipped, skippedWhy: why, requestIds });
     // Forwarding stays by hand: the page leaves the step for IT to complete once the routing rule is set.
-    return { email, done: parts, emailDone, forward: removal.emailAfter === 'FORWARD', recorded };
+    return { email, done: parts, emailDone, forward: removal.emailAfter === 'FORWARD', skipped: skipped.map(part => `${SKIP_WORDS[part]} (${why[skipped.indexOf(part)]})`), recorded };
   }
 
   /** An email handed over to someone staying: signed out everywhere and a new temporary password; it stays active in its unit. */
@@ -273,23 +307,25 @@ export class GoogleActionsService {
     if (removalScheduled(removal, usDay('latest'))) throw new ConflictException('This removal isn’t due yet.');
     if (!email || !this.inDomain(email) || !this.kept(removal.profile)) throw new ConflictException('This is offered only for an email handed over to someone staying.');
     if (!await this.live(email)) throw new ConflictException({ message: `${email} isn’t in Google.`, reason: 'NOT_FOUND' });
-    const password = generatePassword(), requestIds: string[] = [];
-    let signedOut = false;
+    const password = generatePassword(), requestIds: string[] = [], skipped: string[] = [], why: string[] = [];
+    // Signing out is a safety part, as for Archive: one Google refuses is skipped and named; the new password still matters.
+    try { const out = await this.google.signOut(email); if (out.requestId) requestIds.push(out.requestId); }
+    catch (error) { skipped.push('SIGNED_OUT'); why.push(codeWords(error)); }
     try {
-      const out = await this.google.signOut(email); signedOut = true; if (out.requestId) requestIds.push(out.requestId);
       const set = await this.google.updateUser(email, { password, changePasswordAtNextLogin: true }); if (set.requestId) requestIds.push(set.requestId);
     } catch (error) {
       // The password change got no readable answer: it may be the account's now, so it is shown (as Create does), marked
       // unconfirmed, and never called not set. Google can't be read back for a password.
-      if (signedOut && mayHaveLanded(error)) {
-        const recorded = await this.record('it_removal_activity', id, user.id, { action: 'NEW_PASSWORD', step: 'GOOGLE_WORKSPACE', result: 'UNKNOWN', code: codeOf(error), done: ['SIGNED_OUT'], requestIds });
-        return { email, password, unconfirmed: true, recorded };
+      if (mayHaveLanded(error)) {
+        const recorded = await this.record('it_removal_activity', id, user.id, { action: 'NEW_PASSWORD', step: 'GOOGLE_WORKSPACE', result: 'UNKNOWN', code: codeOf(error), done: skipped.length ? [] : ['SIGNED_OUT'], skipped, requestIds });
+        return { email, password, unconfirmed: true, skipped: skipped.map((part, index) => `${SKIP_WORDS[part]} (${why[index]})`), recorded };
       }
-      const recorded = await this.record('it_removal_activity', id, user.id, { action: 'NEW_PASSWORD', step: 'GOOGLE_WORKSPACE', result: signedOut ? 'PARTLY' : 'FAILED', code: codeOf(error), done: signedOut ? ['SIGNED_OUT'] : [], requestIds });
-      if (signedOut) throw new ConflictException({ message: `Signed out everywhere, but Google refused the new password (${codeOf(error)}). Try again.`, reason: codeOf(error), done: ['SIGNED_OUT'], recorded });
+      const out = !skipped.length;
+      const recorded = await this.record('it_removal_activity', id, user.id, { action: 'NEW_PASSWORD', step: 'GOOGLE_WORKSPACE', result: out ? 'PARTLY' : 'FAILED', code: codeOf(error), reason: reasonOf(error), done: out ? ['SIGNED_OUT'] : [], skipped, requestIds });
+      if (out) throw new ConflictException({ message: `Signed out everywhere, but Google refused the new password (${codeWords(error)}). Try again.`, reason: codeOf(error), done: ['SIGNED_OUT'], recorded });
       refused(error, { recorded });
     }
-    const recorded = await this.record('it_removal_activity', id, user.id, { action: 'NEW_PASSWORD', step: 'GOOGLE_WORKSPACE', result: 'DONE', requestIds });
-    return { email, password, unconfirmed: false, recorded };
+    const recorded = await this.record('it_removal_activity', id, user.id, { action: 'NEW_PASSWORD', step: 'GOOGLE_WORKSPACE', result: 'DONE', skipped, skippedWhy: why, requestIds });
+    return { email, password, unconfirmed: false, skipped: skipped.map((part, index) => `${SKIP_WORDS[part]} (${why[index]})`), recorded };
   }
 }

@@ -21,7 +21,14 @@ const MAX_PAGES = 40;
 export interface DirectoryUser { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: string | null }
 /** A failure, named by a safe code only: never Google's message, an address or the key. */
 export class GoogleError extends Error {
-  constructor(readonly code: string) { super(code); }
+  /** reason: Google's own short reason word for a refusal (failedPrecondition, invalid…), never its message. */
+  constructor(readonly code: string, readonly reason: string | null = null) { super(code); }
+}
+/** Google's reason word from an error answer, only when it is a plain word (it never carries an address or a message). */
+function reasonOf(body: unknown): string | null {
+  const error = (body as { error?: { errors?: { reason?: unknown }[]; status?: unknown } } | null)?.error;
+  const reason = error?.errors?.[0]?.reason ?? error?.status;
+  return typeof reason === 'string' && /^[A-Za-z_]{1,40}$/.test(reason) ? reason : null;
 }
 
 /** One Directory user as the checks keep it; null when Google's answer isn't the agreed form. */
@@ -235,10 +242,10 @@ export class GoogleClient {
   private async read(response: Response, prefix = '') {
     if (!response.ok) {
       const code = `${prefix}HTTP_${response.status >= 500 ? '5XX' : response.status}`;
-      // Only the status is logged, never Google's message (it may name a user).
-      if (response.status !== 404) this.logger.warn(`Google answered ${code}`);
-      await response.body?.cancel().catch(() => undefined);
-      throw new GoogleError(code);
+      // A refusal's reason word is kept (a fixed word such as failedPrecondition); Google's message never is (it may name a user).
+      const reason = response.status >= 400 && response.status < 500 ? reasonOf(await response.json().catch(() => null)) : (await response.body?.cancel().catch(() => undefined), null);
+      if (response.status !== 404) this.logger.warn(`Google answered ${code}${reason ? ` (${reason})` : ''}`);
+      throw new GoogleError(code, reason);
     }
     try { return await response.json() as unknown; } catch { throw new GoogleError('BAD_ANSWER'); }
   }
