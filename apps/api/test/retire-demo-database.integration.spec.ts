@@ -11,7 +11,8 @@ integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
  const count=async(table:string)=>Number((await db.query(`SELECT count(*)::integer AS n FROM ${table}`))[0].n);
  // Recreates the state of a starter database converted to the demo: real operator email, fictional staff and data.
  async function convertedStarter(extraUsers:string[]=[]){
- await db.undoLastMigration(); /* ClaimVideoUploads, with nothing uploaded here */ await db.undoLastMigration(); // HelpRequests, with nothing recorded
+ if(await latest()==='ClaimVideoUploads1793630000000')await db.undoLastMigration();
+ if(await latest()==='HelpRequests1793620000000')await db.undoLastMigration();
  if(await latest()==='GoogleChecks1793610000000')await db.undoLastMigration();
  if(await latest()==='ClaudeIgnores1793600000000')await db.undoLastMigration();
  if(await latest()==='AdminItPart21793580000000')await db.undoLastMigration();
