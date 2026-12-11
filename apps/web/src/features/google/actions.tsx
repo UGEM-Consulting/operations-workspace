@@ -9,7 +9,7 @@ import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/field';
 import { useUnsavedChanges } from '@/components/shell-context';
-import { errorMessage, mutate } from '@/lib/client-api';
+import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import type { GoogleCheck } from './types';
 
 /**
@@ -74,20 +74,26 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
 
   // The step is then marked Completed through the usual route (never when it would finish the whole checklist); if that
   // fails, the change in Google still stands.
+  // The checklist pages keep the checklist in their own state, so a page refresh doesn't reach it: after an action that
+  // didn't save the step, it is read again so Activity shows the new entry (staging, Dec 11, 2026) and the version stays current.
+  const path = kind === 'setup' ? `it/onboarding/${requestId}` : `it/removals/${requestId}`;
+  async function reread() { try { onSaved(await readApi<T>(path)); } catch { /* the next refresh shows it */ } }
+  /** True when the step was saved (onSaved already has the new checklist). */
   async function completeStep(emailDone: string | undefined, notes: string[]) {
-    if (lastOpen) { notes.push('Done in Google. This is the checklist’s last step: mark it Completed with Update to finish.'); return; }
-    try { onSaved((await mutate(kind === 'setup' ? `it/onboarding/${requestId}/tasks/GOOGLE_WORKSPACE` : `it/removals/${requestId}/tasks/GOOGLE_WORKSPACE`, 'PATCH', { version, status: 'COMPLETED', ...(emailDone ? { emailDone } : {}) })) as unknown as T); }
-    catch { notes.push('Done in Google. The step couldn’t be marked Completed here: update it as usual.'); }
+    if (lastOpen) { notes.push('Done in Google. This is the checklist’s last step: mark it Completed with Update to finish.'); return false; }
+    try { onSaved((await mutate(`${path}/tasks/GOOGLE_WORKSPACE`, 'PATCH', { version, status: 'COMPLETED', ...(emailDone ? { emailDone } : {}) })) as unknown as T); return true; }
+    catch { notes.push('Done in Google. The step couldn’t be marked Completed here: update it as usual.'); return false; }
   }
   async function run(which: Kind) {
     setBusy(true); setError(null); setNote(null);
     const notes: string[] = [];
+    let saved = false;
     try {
       if (which === 'create' || which === 'restore') {
         const done = await mutate<{ email: string; password: string; unconfirmed?: boolean; recorded?: boolean }>(`google/actions/setup/${requestId}/${which}`, 'POST', which === 'create' ? { givenName: givenName.trim(), familyName: familyName.trim() } : {});
         // Google never confirmed it: the password is shown (it's the account's if it appears) and the step stays as it is.
         if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google now before trying again; if the account is there, the password shown is its password.');
-        else await completeStep(undefined, notes);
+        else saved = await completeStep(undefined, notes);
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
         setShown(done);
       } else if (which === 'close') {
@@ -96,7 +102,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         if (done.skipped?.length) notes.push(`Google refused ${done.skipped.join(' and ')}: skipped. Closing the account stops it signing in; do it in the Admin console if it’s needed.`);
         // Forwarding stays by hand: the step is left for IT to complete once the routing rule is set.
         if (done.forward) notes.push('Done in Google. Now set the forwarding rule in the Admin console, then mark the step Completed with Update.');
-        else await completeStep(done.emailDone, notes);
+        else saved = await completeStep(done.emailDone, notes);
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
       } else {
         const done = await mutate<{ email: string; password: string; unconfirmed?: boolean; skipped?: string[]; recorded?: boolean }>(`google/actions/removal/${requestId}/new-password`, 'POST', {});
@@ -105,10 +111,11 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
         setShown(done);
       }
+      if (!saved) await reread();
       setOpen(null);
       setNote(notes.join(' ') || null);
       router.refresh();
-    } catch (failure) { setError(errorMessage(failure, 'Google didn’t do it. Nothing was changed.')); router.refresh(); }
+    } catch (failure) { setError(errorMessage(failure, 'Google didn’t do it. Nothing was changed.')); await reread(); router.refresh(); }
     finally { setBusy(false); }
   }
   const close = offers.close, archive = close?.action === 'ARCHIVE';
