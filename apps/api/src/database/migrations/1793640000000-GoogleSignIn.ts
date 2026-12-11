@@ -5,7 +5,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 // - staff_google_links: one Google account per staff account, matched by Google's issuer and subject (never by email),
 //   with the email it had when linked and the last sign-in through it. A user's row goes with the user.
 // The rollback refuses while the switch is on or anyone is linked.
-export class GoogleSignIn1793630000000 implements MigrationInterface {
+export class GoogleSignIn1793640000000 implements MigrationInterface {
  async up(q: QueryRunner): Promise<void> {
   await q.query(`ALTER TABLE google_settings ADD "signInOn" boolean NOT NULL DEFAULT false`);
   await q.query(`CREATE TABLE staff_google_links ("userId" uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

@@ -358,6 +358,10 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     await db.query(`UPDATE help_settings SET "mentionsOn" = true, "claudeLimit" = 300, version = 1, "updatedBy" = NULL WHERE id = 1`);
   });
 
+  it('runs every query with JIT off (compiling costs seconds on a small hosted database)', async () => {
+    expect(await db.query('SHOW jit')).toEqual([{ jit: 'off' }]);
+  });
+
   it('turns help off per group and keeps settings with administrators only', async () => {
     const settings = (await agents.admin.get('/api/settings/help').set(headers).expect(200)).body;
     expect(settings.settings).toMatchObject({ answerHours: 4, privateOn: true, version: 1 });

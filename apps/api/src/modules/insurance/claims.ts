@@ -11,7 +11,7 @@ import { claimFileKey, LINK_SECONDS, StorageService, type StoredType } from '../
 import type { User } from '../users/user.entity';
 import { requireClaims } from './company-docs';
 import { ClaimReportsService } from './claim-reports';
-import { ChargeDto, ClaimDto, ClaimFileDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EVIDENCE, EvidenceDto, type ClaimKind } from './insurance.dto';
+import { ChargeDto, ClaimDto, ClaimFileDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EVIDENCE, EvidenceDto, MAX_UPLOAD_VIDEO_BYTES, MAX_UPLOADED_VIDEOS, type ClaimKind } from './insurance.dto';
 
 type Q = Pick<EntityManager, 'query'>;
 /** A claim with no change for this many days is flagged in the list (section 50 part 4). */
@@ -80,7 +80,7 @@ export class ClaimsService {
    this.db.query(`SELECT p.id, p.payer, p.amount::float AS amount, to_char(p."paidOn", 'YYYY-MM-DD') AS "paidOn", p.note, p."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
     FROM claim_payments p LEFT JOIN users u ON u.id = p."createdBy" WHERE p."claimId" = $1 AND p."removedAt" IS NULL ORDER BY p."createdAt"`, [id]),
    this.db.query(`SELECT f.id, f.item, f."contentType", f.name, f."pageCount", f."durationSeconds", f."byteSize"::float AS "byteSize", f.source, f."reportId", f."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
-    FROM claim_files f LEFT JOIN users u ON u.id = f."uploadedBy" WHERE f."claimId" = $1 AND f."removedAt" IS NULL ORDER BY f."createdAt"`, [id]) as Promise<{ item: string | null; contentType: string }[]>,
+    FROM claim_files f LEFT JOIN users u ON u.id = f."uploadedBy" WHERE f."claimId" = $1 AND f."removedAt" IS NULL ORDER BY f."createdAt"`, [id]) as Promise<{ item: string | null; contentType: string; source: string }[]>,
    this.db.query(`SELECT e.id, e.event, e.note, e.metadata, e."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
     FROM claim_events e LEFT JOIN users u ON u.id = e."actorId" WHERE e."claimId" = $1 ORDER BY e."createdAt" DESC`, [id]),
    this.db.query(`SELECT p.id, p.kind, p."otherKind", p.insurer, p."policyNumber", p.deductible::float AS deductible, to_char(p."expiresOn", 'YYYY-MM-DD') AS "expiresOn", p."mcId"
@@ -89,7 +89,9 @@ export class ClaimsService {
   const suggestions = claim.driverId && (claim.unitId || !claim.truckNumber) ? { drivers: [], units: [] } : await this.suggestions(this.db, claim.driverName, claim.truckNumber, id);
   const mcs = await this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL OR id = $1 ORDER BY lower(name)`, [claim.mcId]);
   return { claim: { ...claim, numberLabel: claimNumber(claim.number as number) }, payments, files, events, policies, suggestions, mcs, storageEnabled: this.storage.enabled,
-   evidence: evidenceFor(claim.kind, files, claim.evidenceNotNeeded) };
+   evidence: evidenceFor(claim.kind, files, claim.evidenceNotNeeded),
+   // Section 72: Add video's limits, and how many videos were added on the page (Telegram videos never count). An older API sends none and the page offers no Add video.
+   videoUpload: { maxBytes: MAX_UPLOAD_VIDEO_BYTES, maxVideos: MAX_UPLOADED_VIDEOS, added: files.filter(file => file.source === 'UPLOAD' && file.contentType.startsWith('video/')).length } };
  }
 
 
@@ -363,7 +365,7 @@ export class ClaimsService {
  }
  private async keepFiled(em: EntityManager, id: string, before: Set<string> | null) {
   const EVIDENCE_WORDS: Record<string, string> = { PHOTOS: 'photos', BOL: 'the BOL or delivery receipt', FORMAL_CLAIM: 'the formal claim', INVOICE: 'the invoice or value of the goods',
-   OTHER_PARTY: 'the other party’s details', POLICE_REPORT: 'the police report', REPAIR_QUOTE: 'the repair quote', OTHER: 'other' };
+   OTHER_PARTY: 'the other party’s details', POLICE_REPORT: 'the police report', REPAIR_QUOTE: 'the repair quote', OTHER: 'other', RATE_CONFIRMATION: 'the rate confirmation' };
   const after = await this.filedGaps(em, id);
   if (!after) return;
   const added = [...after].filter(gap => !before?.has(gap));
@@ -383,9 +385,12 @@ export class ClaimsService {
 export async function claimEvent(q: Q, user: { id: string } | null, claimId: string, event: string, note: string | null, metadata: Record<string, unknown>) {
  await q.query(`INSERT INTO claim_events ("claimId", event, note, metadata, "actorId") VALUES ($1, $2, $3, $4, $5)`, [claimId, event, note, metadata, user?.id ?? null]);
 }
-/** A claim's file row: from the file itself, or from its fingerprint and size when it isn't held in memory (a report's video). */
+/**
+ * A claim's file row: from the file itself, or from its fingerprint and size when it isn't held in memory (a report's video). A video
+ * uploaded on the page (section 72) is recorded with no fingerprint yet; the fingerprint job fills it in (CHK_claim_files_sha256).
+ */
 export async function insertClaimFile(q: Q, file: { id: string; claimId: string; contentType: string; item: string | null; name: string | null; pageCount: number | null;
- source: 'UPLOAD' | 'TELEGRAM'; reportId: string | null; uploadedBy: string | null; durationSeconds?: number | null } & ({ body: Buffer } | { digest: { sha256: string; byteSize: number } })) {
+ source: 'UPLOAD' | 'TELEGRAM'; reportId: string | null; uploadedBy: string | null; durationSeconds?: number | null } & ({ body: Buffer } | { digest: { sha256: string | null; byteSize: number } })) {
  const digest = 'digest' in file ? file.digest : { sha256: sha256(file.body), byteSize: file.body.length };
  await q.query(`INSERT INTO claim_files (id, "claimId", item, "contentType", name, "pageCount", sha256, "byteSize", source, "reportId", "uploadedBy", "durationSeconds") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
   [file.id, file.claimId, file.item, file.contentType, file.name, file.pageCount, digest.sha256, digest.byteSize, file.source, file.reportId, file.uploadedBy, file.durationSeconds ?? null]);
