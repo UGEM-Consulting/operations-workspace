@@ -78,13 +78,37 @@ export class GoogleClient {
     }
     throw new GoogleError('TOO_MANY_USERS');
   }
-  /** One user by primary email or alias; null when Google has no such user. */
+  /**
+   * One user by primary email or alias; null when Google has no such user. Google answers 403, not 404, when an admin who
+   * isn't a super admin (our service account, with its custom role) asks for a user that doesn't exist (on staging, Dec 11,
+   * 2026, reading one unknown address failed while listing the domain worked). So a 403 is settled by searching the domain's users, which the read role may do: no match means no such
+   * user, and a refusal there is a real refusal.
+   */
   async getUser(email: string): Promise<DirectoryUser | null> {
     try {
       const user = readUser(await this.get(`/admin/directory/v1/users/${encodeURIComponent(email)}?projection=basic&fields=${encodeURIComponent(USER_FIELDS)}`));
       if (!user) throw new GoogleError('BAD_ANSWER');
       return user;
-    } catch (error) { if (error instanceof GoogleError && error.code === 'HTTP_404') return null; throw error; }
+    } catch (error) {
+      if (error instanceof GoogleError && error.code === 'HTTP_404') return null;
+      if (error instanceof GoogleError && error.code === 'HTTP_403') return this.findUser(email);
+      throw error;
+    }
+  }
+  /** Searches the company domain for one address (primary or alias), as getUser's answer to a 403. */
+  private async findUser(email: string): Promise<DirectoryUser | null> {
+    const key = email.trim().toLowerCase();
+    // Only a plain address goes into Google's search (no quotes, spaces or search words).
+    if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+$/.test(key)) throw new GoogleError('HTTP_403');
+    const query = new URLSearchParams({ domain: this.domain ?? '', query: `email:${key}`, maxResults: '10', projection: 'basic', fields: `users(${USER_FIELDS})` });
+    const answer = await this.get(`/admin/directory/v1/users?${query}`);
+    const list = (answer as { users?: unknown }).users;
+    if (list !== undefined && !Array.isArray(list)) throw new GoogleError('BAD_ANSWER');
+    for (const item of list ?? []) {
+      const user = readUser(item);
+      if (user && (user.primaryEmail === key || user.aliases.includes(key))) return user;
+    }
+    return null;
   }
   /** The group's direct members' emails (lower case); groups and customers that are members are left out. */
   async groupMembers(group: string): Promise<string[]> {

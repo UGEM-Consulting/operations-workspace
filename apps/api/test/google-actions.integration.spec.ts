@@ -21,6 +21,8 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
   const writes: string[] = [], scopes: string[] = [];
   const directory: FakeUser[] = [];
   let refuse: { path: RegExp; status: number } | null = null;
+  // Real Google answers 403, not 404, to a custom-role admin asking for a user that doesn't exist (seen on staging).
+  let unknownAs403 = false;
   const signedOut = new Set<string>(), appPasswords = new Map<string, number[]>(), appAccess = new Map<string, string[]>();
   const admin = { id: '', role: Role.SYSTEM_ADMIN } as User, itUser = { id: '', role: Role.IT_SPECIALIST } as User, gm = { id: '', role: Role.GENERAL_MANAGER } as User;
   const user = (email: string) => directory.find(item => item.primaryEmail === email);
@@ -41,6 +43,10 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
         if (req.method !== 'GET') writes.push(`${req.method} ${url.pathname}`);
         if (refuse && refuse.path.test(`${req.method} ${url.pathname}`)) { const status = refuse.status; refuse = null; return send(status, { error: { message: 'refused' } }); }
         const input = body ? JSON.parse(body) as Record<string, unknown> : {};
+        if (url.pathname === '/admin/directory/v1/users' && req.method === 'GET') {
+          const wanted = (url.searchParams.get('query') ?? '').replace(/^email:/, '');
+          return send(200, { users: directory.filter(item => item.primaryEmail === wanted) });
+        }
         if (url.pathname === '/admin/directory/v1/users' && req.method === 'POST') {
           directory.push({ id: `g${directory.length + 1}`, primaryEmail: String(input.primaryEmail), orgUnitPath: String(input.orgUnitPath), suspended: false, archived: false, lastLoginTime: '1970-01-01T00:00:00.000Z',
             password: String(input.password), changePasswordAtNextLogin: input.changePasswordAtNextLogin === true, name: input.name });
@@ -57,7 +63,7 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
         const one = url.pathname.match(/^\/admin\/directory\/v1\/users\/(.+)$/);
         if (one) {
           const found = user(decodeURIComponent(one[1]).toLowerCase());
-          if (!found) return send(404, { error: { message: 'no such user' } });
+          if (!found) return send(unknownAs403 ? 403 : 404, { error: { message: unknownAs403 ? 'Not Authorized to access this resource/api' : 'no such user' } });
           if (req.method === 'PUT') Object.assign(found, input);
           return send(200, found);
         }
@@ -264,6 +270,21 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     // The emergency administrator: AuthGuard refuses these routes, so no buttons are offered.
     const emergency = { ...admin, emergency: true } as User;
     expect((await checks.forChecklist(emergency, 'setup', fresh)).actions).toBeUndefined();
+  });
+
+  it('takes Google’s 403 for an unknown user as no such user, after searching for it', async () => {
+    unknownAs403 = true;
+    try {
+      const id = await setup('SUPPORT', await member('Unknown'), 'unknown.actions@example.test');
+      const check = await checks.forChecklist(itUser, 'setup', id, true);
+      expect(check).toMatchObject({ reachable: true, user: null });
+      expect(check.actions).toMatchObject({ create: { email: 'unknown.actions@example.test' } });
+      // A user that exists is still found when the single read is refused.
+      directory.push({ id: 'g-known', primaryEmail: 'known.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+      refuse = { path: /^GET \/admin\/directory\/v1\/users\/known/, status: 403 };
+      const known = await setup('SUPPORT', await member('Known'), 'known.actions@example.test');
+      expect((await checks.forChecklist(itUser, 'setup', known, true)).user).toMatchObject({ primaryEmail: 'known.actions@example.test', state: 'ACTIVE' });
+    } finally { unknownAs403 = false; }
   });
 
   it('refuses a rollback once actions were turned on', async () => {
