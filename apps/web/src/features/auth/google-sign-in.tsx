@@ -19,11 +19,13 @@ import { ResendCode, type EmailCodeSent } from './email-code';
  * session; the browser only goes to Google and comes back to /login/google with a one-time code.
  */
 /** Set by Account security before it goes to Google to link, so the return page words a failure as linking (never secret). */
-const LINKING = 'google-linking';
+export const LINKING = 'google-linking';
+/** The last step of setting up an account, which a failed link from it goes back to. */
+const SETUP_STEP = '/login/link-google';
 export interface GoogleStatus { available: boolean; linked: { email: string; emailDiffers: boolean; linkedAt: string; lastSignInAt: string | null } | null }
 
 /** Google's mark, as its sign-in button guidelines show it. */
-function GoogleMark() {
+export function GoogleMark() {
   return <svg aria-hidden="true" viewBox="0 0 48 48" className="size-5 shrink-0">
     <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
     <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
@@ -36,8 +38,10 @@ function GoogleMark() {
 export function GoogleSignInButton({ domain }: { domain: string | null }) {
   const [pending, setPending] = useState(false), [error, setError] = useState('');
   async function start() {
+    // A sign-in, never a link: whatever an earlier link in this tab left is cleared before anything else.
+    window.sessionStorage.removeItem(LINKING);
     setPending(true); setError('');
-    try { const { url } = await mutate<{ url: string }>('auth/google/start', 'POST', {}); window.sessionStorage.removeItem(LINKING); window.location.assign(url); }
+    try { const { url } = await mutate<{ url: string }>('auth/google/start', 'POST', {}); window.location.assign(url); }
     catch (failure) { setError(errorMessage(failure, 'Google sign-in isn’t available right now. Sign in with your password.')); setPending(false); }
   }
   return <div className="mt-6 space-y-3">
@@ -53,8 +57,8 @@ const REFUSED_TITLE: Record<string, string> = { NOT_LINKED: 'This Google account
 
 /** /login/google: Google sent the browser back. The code goes to the API once; the address bar is cleaned first. */
 export function GoogleCallbackView() {
-  const [state, setState] = useState<{ title: string; message: string; linking?: boolean } | null>(null);
-  const sent = useRef(false);
+  const [state, setState] = useState<{ title: string; message: string; linking?: boolean; back?: string } | null>(null);
+  const sent = useRef(false), router = useRouter();
   useEffect(() => {
     if (sent.current) return;
     sent.current = true;
@@ -62,9 +66,12 @@ export function GoogleCallbackView() {
     // The one-time code never stays in the address bar or the browser's history.
     window.history.replaceState(null, '', '/login/google');
     const code = query.get('code'), returned = query.get('state');
-    const linking = window.sessionStorage.getItem(LINKING) === '1';
+    // '1' from Account security, 'setup' from the last step of setting up an account (which a failure goes back to).
+    const from = window.sessionStorage.getItem(LINKING);
+    const linking = from === '1' || from === 'setup', setup = from === 'setup';
     window.sessionStorage.removeItem(LINKING);
     void (async () => {
+      if (setup && (query.get('error') || !code || !returned)) { router.replace(SETUP_STEP); return; }
       if (query.get('error') || !code || !returned) {
         setState(linking ? { title: 'Linking Google was cancelled', message: 'Nothing was linked. You can try again from Account security.', linking }
           : { title: 'Google sign-in was cancelled', message: 'Nothing changed. Try again, or sign in with your password.' });
@@ -75,15 +82,18 @@ export function GoogleCallbackView() {
         window.location.assign(result.landingPage);
       } catch (failure) {
         const reason = failure instanceof ApiError ? failure.reason?.code : undefined;
+        // Setting up an account: choosing another Google account goes back to the step, which says which one to choose.
+        if (setup && reason === 'EMAIL_DIFFERS') { router.replace(`${SETUP_STEP}?wrong=1`); return; }
         setState({ title: (reason && REFUSED_TITLE[reason]) ?? (linking ? 'Linking Google didn’t work' : 'Google sign-in didn’t work'),
-          message: errorMessage(failure, linking ? 'Nothing was linked. Try again from Account security.' : 'Try again, or sign in with your password.'), linking: linking || reason === 'EMAIL_DIFFERS' });
+          message: errorMessage(failure, linking ? 'Nothing was linked. Try again.' : 'Try again, or sign in with your password.'), linking: linking || reason === 'EMAIL_DIFFERS',
+          back: setup ? SETUP_STEP : undefined });
       }
     })();
-  }, []);
+  }, [router]);
   if (!state) return <p role="status" className="mt-6 text-sm text-muted-foreground">Signing you in…</p>;
   return <div className="mt-6 space-y-4">
     <Alert tone="warning" title={state.title}><p>{state.message}</p>{!state.linking && <p className="mt-1">Signing in with Google never creates an account.</p>}</Alert>
-    <Button asChild size="lg" className="w-full"><a href={state.linking ? '/account/security' : '/login'}>{state.linking ? 'Back to Account security' : 'Back to sign in'}</a></Button>
+    <Button asChild size="lg" className="w-full"><a href={state.back ?? (state.linking ? '/account/security' : '/login')}>{state.back ? 'Back' : state.linking ? 'Back to Account security' : 'Back to sign in'}</a></Button>
   </div>;
 }
 

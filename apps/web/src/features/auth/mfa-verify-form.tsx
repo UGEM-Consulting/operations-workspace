@@ -57,7 +57,9 @@ export function MfaVerifyForm() {
       const data = await mutate('auth/mfa/verify', 'POST', trust && !recovery && challenge?.trustDevice ? { code, trustDevice: true } : { code });
       // After a recovery code: an authenticator user is offered a new authenticator; email-code users see their remaining codes.
       if (data.recoveryCodesRemaining !== undefined && challenge?.method === 'TOTP') { setRecovered({ remaining: data.recoveryCodesRemaining, landingPage: data.landingPage }); return; }
-      window.location.assign(data.recoveryCodesRemaining === undefined ? data.landingPage : '/account/security');
+      // The last step of setting up an account (linking Google) comes first, even after a recovery code.
+      const setupStep = typeof data.landingPage === 'string' && data.landingPage.startsWith('/login/link-google');
+      window.location.assign(data.recoveryCodesRemaining === undefined || setupStep ? data.landingPage : '/account/security');
     } catch (error) { setError(signInExpired(error instanceof Error ? error.message : 'Unable to verify the code')); setPending(false); setFailures(count => count + 1); }
   }
   if (recovered) return <>
