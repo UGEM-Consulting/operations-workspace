@@ -10,7 +10,7 @@ const FILE_ROUTES = [`applicant/photos/${PHOTO}`, `applicant/documents/${ID}/(fi
   `view/dispatch/members/${ID}/documents/${ID}/signed`, `view/dispatch/members/${ID}/paper-scans/${ID}/file`, `view/safety/drivers/${ID}/documents/${ID}/file`,
   `view/safety/drivers/${ID}/consents/${ID}/signed`, `view/safety/units/${ID}/files/${ID}/file`,
   // Section 50: company documents (each open or download recorded), the carrier packet, policy declarations and claim files.
-  `company-documents/${ID}/(file|download)`, `company-documents/mcs/${ID}/packet`, `insurance/policies/${ID}/file`, `claims/${ID}/files/${ID}`, `claim-reports/${ID}/photos/${ID}`, `claim-reports/${ID}/photos/${ID}/preview`,
+  `company-documents/${ID}/(file|download)`, `company-documents/mcs/${ID}/packet`, `insurance/policies/${ID}/file`, `claims/${ID}/files/${ID}`, `claim-reports/${ID}/photos/${ID}`, `it/help/${ID}/files/${ID}`, `claim-reports/${ID}/photos/${ID}/preview`,
   // Section 54: a report's video, served by the API only with local storage (development); hosted, a video plays from a storage link.
   `claim-reports/${ID}/videos/${ID}/file`];
 /** Files that may be videos (section 54): only these pass through with a video type. */
@@ -51,11 +51,13 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && ['auth/mfa/verify', 'auth/mfa/challenge', 'auth/mfa/enrolment', 'auth/mfa/enrolment/confirm', 'auth/mfa/email-code', 'auth/mfa/recovery-codes', 'auth/mfa/disable', 'auth/mfa/replacement', 'auth/mfa/replacement/confirm', 'auth/mfa/devices/forget-all'].includes(path)) ||
     // Devices that skip the sign-in code (section 38).
     (method === 'POST' && match(`auth/mfa/devices/${ID}/forget`, path)) ||
-    (method === 'GET' && ['auth/mfa', 'auth/mfa/methods', 'auth/mfa/devices', 'settings/security'].includes(path)) || (method === 'PATCH' && ['settings/security', 'settings/it-targets'].includes(path)) ||
+    (method === 'GET' && ['auth/mfa', 'auth/mfa/methods', 'auth/mfa/devices', 'settings/security'].includes(path)) || (method === 'PATCH' && ['settings/security', 'settings/it-targets', 'settings/help'].includes(path)) ||
     (method === 'POST' && match(`users/${ID}/mfa/reset`, path)) ||
     // Section 67: the Security page's Unlock and Forget devices.
     (method === 'POST' && (match(`users/${ID}/mfa/unlock`, path) || match(`users/${ID}/devices/forget-all`, path))) ||
     (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/paid-seats'].includes(path)) ||
+    // IT help requests from Telegram (section 69).
+    (method === 'POST' && (match(`it/help/${ID}/(reply|close|kind|urgent|link)`, path) || match(`settings/help/groups/${ID}`, path))) ||
     // Section 71 part 2: Google read-only checks (settings, Test connection, Read Google now, Mark as known, Check Google now).
     (method === 'PATCH' && path === 'google/settings') || (method === 'POST' && ['google/settings/test', 'google/read', 'google/known', 'google/known/remove'].includes(path)) ||
     (method === 'POST' && /^google\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||

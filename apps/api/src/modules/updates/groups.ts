@@ -18,7 +18,9 @@ export const SEND_TO = ['PEOPLE', 'GROUP', 'BOTH'] as const;
 export type GroupAlertKind = 'IT_SETUP_WAITING' | 'IT_REMOVAL_WAITING' | 'IT_REMOVAL_SCHEDULED' | 'IT_REMOVAL_DUE' | 'IT_REMOVAL_NOW' | 'IT_LEAVE_SUSPEND' | 'IT_LEAVE_RESTORE'
   | 'IT_SIGN_IN_WAITING' | 'REVIEW_WAITING' | 'TRUCK_GROUP_CHANGE' | 'SAFETY_WEEKLY' | 'LB_SEAT_WAITING' | 'LB_SEAT_ASKED' | OnboardingKind
   // The user's decision 2026-12-09: company account requests, and the daily count of removals past their day (and its escalation to the GM, people only).
-  | 'IT_ACCOUNT_WAITING' | 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM';
+  | 'IT_ACCOUNT_WAITING' | 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM'
+  // Section 69: someone asked IT for help in Telegram, and an urgent one (an @mention that needs help).
+  | 'IT_HELP_WAITING' | 'IT_HELP_URGENT';
 /** The onboarding and offboarding group's updates (section 48), each naming the person at send time. */
 export const ONBOARDING_KINDS = ['ONB_REVIEW', 'ONB_APPROVED', 'ONB_SETUP_DONE', 'ONB_LEAVING', 'ONB_LAST_DAY', 'ONB_REMOVED'] as const;
 export type OnboardingKind = typeof ONBOARDING_KINDS[number];
@@ -43,6 +45,7 @@ export const ALERT_ROUTES: readonly Route[] = [
   { alert: 'IT_SEAT', label: 'Load board seat to add, move or end', kinds: ['LB_SEAT_WAITING'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
   { alert: 'SEAT_ASK', label: 'A team lead asks for a load board seat', kinds: ['LB_SEAT_ASKED'], group: 'DISPATCH_MANAGERS', people: 'Their dispatch manager', default: 'PEOPLE', choices: SEND_TO },
   // The user's decision 2026-12-09: company account requests to IT, and removals still open after their day.
+  { alert: 'IT_HELP', label: 'Someone asked IT for help in Telegram', kinds: ['IT_HELP_WAITING', 'IT_HELP_URGENT'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
   { alert: 'IT_ACCOUNT', label: 'Company account to close, or a move’s new accounts', kinds: ['IT_ACCOUNT_WAITING'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
   { alert: 'IT_OVERDUE', label: 'Removals past their day (each business morning)', kinds: ['IT_REMOVAL_OVERDUE'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
   { alert: 'IT_OVERDUE_GM', label: 'Removals a full day overdue (each business morning)', kinds: ['IT_OVERDUE_TO_GM'], group: 'IT', people: 'Every GM', default: 'PEOPLE', choices: ['PEOPLE'] },
@@ -116,6 +119,8 @@ export function groupLine(kind: GroupAlertKind, count: number): string {
     case 'SAFETY_WEEKLY': return 'Safety weekly summary.';
     case 'LB_SEAT_WAITING': return `${plural(count, 'load board seat')} to add, move or end.`;
     case 'IT_ACCOUNT_WAITING': return `${plural(count, 'company account request')} waiting.`;
+    case 'IT_HELP_WAITING': return `${plural(count, 'help request')} from Telegram waiting.`;
+    case 'IT_HELP_URGENT': return `${plural(count, 'urgent help request')} from Telegram.`;
     // Built at send time with the current count (TelegramGroupsService.message); these are its fallback.
     case 'IT_REMOVAL_OVERDUE': return 'Removals are past their day.';
     case 'IT_OVERDUE_TO_GM': return 'Removals are a full day overdue.';
@@ -133,6 +138,7 @@ export function groupLine(kind: GroupAlertKind, count: number): string {
 export function groupButton(kind: GroupAlertKind): { text: string; path: string } {
   if (kind === 'LB_SEAT_WAITING') return { text: 'Open IT tasks', path: '/it/tasks?view=seats' };
   if (kind === 'IT_ACCOUNT_WAITING') return { text: 'Open IT tasks', path: '/it/tasks?view=accounts' };
+  if (kind === 'IT_HELP_WAITING' || kind === 'IT_HELP_URGENT') return { text: 'Open IT tasks', path: '/it/tasks?view=help' };
   if (kind === 'IT_REMOVAL_OVERDUE' || kind === 'IT_OVERDUE_TO_GM') return { text: 'Open IT tasks', path: '/it/tasks?view=removal' };
   if (kind === 'LB_SEAT_ASKED' || kind.startsWith('ONB_')) return { text: 'Open dispatchers', path: '/dispatch/dispatchers' };
   if (kind.startsWith('IT_')) return { text: 'Open IT tasks', path: '/it/tasks' };
@@ -166,21 +172,29 @@ export async function linkGroup(em: EntityManager, db: DataSource, chat: { id: n
 }
 
 
+// The SQL itRequestOpen runs per kind (section 69 adds help tickets).
+const OPEN_SQL: Record<string, string> = {
+  IT_SIGN_IN_WAITING: `SELECT 1 FROM team_lead_sign_ins WHERE id = $1 AND "doneAt" IS NULL AND "cancelledAt" IS NULL`,
+  IT_ACCOUNT_WAITING: `SELECT 1 FROM it_account_requests WHERE id = $1 AND "completedAt" IS NULL AND "cancelledAt" IS NULL`,
+  // Section 69: a help ticket still waiting for IT; an urgent alert only while it is still urgent and nobody from IT has answered.
+  IT_HELP_WAITING: `SELECT 1 FROM help_tickets WHERE id = $1 AND status = 'WAITING_IT'`,
+  IT_HELP_URGENT: `SELECT 1 FROM help_tickets t WHERE t.id = $1 AND t.status = 'WAITING_IT' AND t.urgent
+    AND NOT EXISTS(SELECT 1 FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'IT')`,
+};
+/**
+ * Whether the request an IT alert is about still waits (the user's decision 2026-12-09): a team lead sign-in not done or
+ * cancelled, a company account request not finished or cancelled, a help ticket waiting for IT. Other kinds always still apply.
+ */
+export async function itRequestOpen(db: Pick<EntityManager, 'query'>, kind: string, referenceId: string | null) {
+  if (!OPEN_SQL[kind]) return true;
+  if (!referenceId) return false;
+  const rows: unknown[] = await db.query(OPEN_SQL[kind], [referenceId]);
+  return rows.length > 0;
+}
 /**
  * Whether a load board seat alert still applies when it is sent: LB_SEAT_ASKED while the team lead's ask waits for a manager,
  * LB_SEAT_WAITING while IT has it. Leaving cancels open requests, and a request may be decided or done before its alert goes.
  */
-/**
- * Whether the request an IT alert is about still waits (the user's decision 2026-12-09): a team lead sign-in not done or
- * cancelled, a company account request not finished or cancelled. Other kinds always still apply.
- */
-export async function itRequestOpen(db: Pick<EntityManager, 'query'>, kind: string, referenceId: string | null) {
-  if (kind !== 'IT_SIGN_IN_WAITING' && kind !== 'IT_ACCOUNT_WAITING') return true;
-  if (!referenceId) return false;
-  const rows: unknown[] = await db.query(kind === 'IT_SIGN_IN_WAITING' ? `SELECT 1 FROM team_lead_sign_ins WHERE id = $1 AND "doneAt" IS NULL AND "cancelledAt" IS NULL`
-    : `SELECT 1 FROM it_account_requests WHERE id = $1 AND "completedAt" IS NULL AND "cancelledAt" IS NULL`, [referenceId]);
-  return rows.length > 0;
-}
 export async function seatRequestOpen(db: Pick<EntityManager, 'query'>, kind: 'LB_SEAT_WAITING' | 'LB_SEAT_ASKED', requestId: string | null) {
   if (!requestId) return false;
   const rows: unknown[] = await db.query(`SELECT 1 FROM load_board_seat_requests WHERE id = $1 AND status = $2`, [requestId, kind === 'LB_SEAT_WAITING' ? 'WAITING' : 'ASKED']);

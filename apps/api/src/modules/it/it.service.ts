@@ -66,20 +66,30 @@ const SEAT_ROWS=`SELECT 'SEAT', q.id, d."firstName" || ' ' || d."lastName", NULL
  FROM load_board_seat_requests q JOIN dispatch_members d ON d.id = q."memberId" JOIN users u ON u.id = coalesce(q."sentBy", q."askedBy") LEFT JOIN load_board_accounts a ON a.id = q."accountId" LEFT JOIN mcs m ON m.id = a."mcId"
  LEFT JOIN member_load_board_seats s ON s.id = q."seatId" LEFT JOIN load_board_accounts sa ON sa.id = s."accountId" LEFT JOIN mcs sm ON sm.id = sa."mcId"
  WHERE q.status IN ('WAITING','DONE','CANT')`;
-const unionRows=(signIns:boolean,leave:boolean,accounts=false,seats=false)=>[SETUP_AND_REMOVAL_ROWS,...(signIns?[SIGN_IN_ROWS]:[]),...(leave?[LEAVE_ROWS]:[]),...(accounts?[ACCOUNT_ROWS]:[]),...(seats?[SEAT_ROWS]:[])].join(' UNION ALL ');
+// IT help requests from Telegram (section 69): one row per ticket; who asked in name, its number in team, what it's about in
+// signIn, the ticket's own status in outcome and URGENT in assists. Asking tickets (no words yet) aren't listed.
+const HELP_ROWS=`SELECT 'HELP', h.id, coalesce(h."askerName", '@' || h."askerUsername", 'Someone in Telegram'), NULL, NULL,
+  CASE WHEN h.status IN ('DONE','CLOSED') THEN 'COMPLETED' WHEN h.status = 'WAITING_THEM' THEN 'IN_PROGRESS' ELSE 'PENDING' END,
+  CASE WHEN h.status IN ('DONE','CLOSED') THEN 1 ELSE 0 END, 1, NULL, NULL::timestamptz, h."createdAt", h."updatedAt", h."closedAt", h.kind, h."askerMemberId",
+  'H-' || CASE WHEN h.number < 10000 THEN lpad(h.number::text, 4, '0') ELSE h.number::text END, CASE WHEN h.urgent THEN 'URGENT' END, h."chatKind", h.status
+ FROM help_tickets h WHERE h.status <> 'ASKING'`;
+const unionRows=(signIns:boolean,leave:boolean,accounts=false,seats=false,help=false)=>[SETUP_AND_REMOVAL_ROWS,...(signIns?[SIGN_IN_ROWS]:[]),...(leave?[LEAVE_ROWS]:[]),...(accounts?[ACCOUNT_ROWS]:[]),...(seats?[SEAT_ROWS]:[]),...(help?[HELP_ROWS]:[])].join(' UNION ALL ');
 // Every unfinished task's due day (it/due.ts, decided Dec 9, 2026): removals and leave by their day, the rest in business days from when IT was asked.
 const dueSql=(holidays:string)=>`CASE WHEN "completedAt" IS NOT NULL THEN NULL WHEN kind IN ('REMOVAL','SUSPEND','RESTORE') THEN "dueOn"::date
   WHEN kind = 'SETUP' AND purpose IN ('REHIRE','RESTORE') THEN GREATEST((SELECT x."firstDay" FROM member_returns x WHERE x."setupRequestId" = u.id LIMIT 1) - 1, ${businessDaySql('"createdAt"','1',holidays)})
   WHEN kind = 'SETUP' AND (SELECT f."firstDay" FROM it_onboarding_requests f WHERE f.id = u.id) IS NOT NULL THEN GREATEST((SELECT f."firstDay" FROM it_onboarding_requests f WHERE f.id = u.id) - 1, ${businessDaySql('"createdAt"','1',holidays)})
   WHEN kind = 'SETUP' THEN ${businessDaySql('"createdAt"',targetSql('setupDays'),holidays)} WHEN kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') THEN ${businessDaySql('"createdAt"',targetSql('accountDays'),holidays)}
+  WHEN kind = 'HELP' THEN (SELECT (h."dueAt" AT TIME ZONE 'America/New_York')::date FROM help_tickets h WHERE h.id = u.id)
   WHEN kind = 'SIGN_IN' THEN ${businessDaySql('"createdAt"',targetSql('signInDays'),holidays)} WHEN kind = 'SEAT' THEN ${businessDaySql('"createdAt"',targetSql('seatDays'),holidays)} END`;
 /** The task rows with their due day (dueDay), for a WITH: holidays is the parameter holding holidaysAround(today). */
-const taskRows=(signIns:boolean,leave:boolean,accounts:boolean,seats:boolean,holidays:string)=>`SELECT u.*, (${dueSql(holidays)})::text AS "dueDay" FROM (${unionRows(signIns,leave,accounts,seats)}) u`;
+const taskRows=(signIns:boolean,leave:boolean,accounts:boolean,seats:boolean,holidays:string,help=false)=>`SELECT u.*, (${dueSql(holidays)})::text AS "dueDay" FROM (${unionRows(signIns,leave,accounts,seats,help)}) u`;
 // Not due yet: the Eastern date (the given parameter) hasn't reached the last day and nobody asked to remove access now.
 const scheduledSql=(today:string)=>`(kind = 'REMOVAL' AND "completedAt" IS NULL AND "removeNowAt" IS NULL AND "dueOn"::date > ${today}::date)`;
 const SCHEDULED=scheduledSql('$2');
+// Help requests count as open only while they wait for IT (as the sidebar), and never as finished checklists (Reports).
+const WITH_IT=`(kind <> 'HELP' OR status = 'PENDING')`;
 // Open is what IT can work now: scheduled removals (not due yet) have their own view, and the sidebar counts the same (openCount).
-const VIEW_SQL:Record<ItTasksDto['view'],string>={today:`"dueDay"::date = $2::date`,overdue:`"dueDay"::date < $2::date`,open:`status <> 'COMPLETED' AND NOT ${SCHEDULED}`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,seats:`kind = 'SEAT' AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED'`,all:'true'};
+const VIEW_SQL:Record<ItTasksDto['view'],string>={help:`kind = 'HELP' AND status <> 'COMPLETED'`,today:`"dueDay"::date = $2::date`,overdue:`"dueDay"::date < $2::date`,open:`status <> 'COMPLETED' AND NOT ${SCHEDULED} AND ${WITH_IT}`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,seats:`kind = 'SEAT' AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED' AND kind <> 'HELP'`,all:'true'};
 /**
  * IT access requires the approved application and the APPROVE review a new dispatcher's request was created from. A
  * setup that names the person (a support's, or someone coming back) needs their dispatcher record, and returns their approved application when they came through onboarding
@@ -153,28 +163,28 @@ export class ItService {
   this.allowRead(user);
   const search=input.search?'%'+input.search.replace(/[\\%_]/g,'\\$&')+'%':'';
   const today=usDay('latest');
-  const flags=[input.signIns==='1',input.leave==='1',input.accounts==='1',input.seats==='1'] as const,holidays=holidaysAround(today);
+  const help=input.help==='1',flags=[input.signIns==='1',input.leave==='1',input.accounts==='1',input.seats==='1'] as const,holidays=holidaysAround(today);
   // Report filters (section 62), inlined: every value passed DAY_RANGE or a fixed list in the DTO.
   const [from,to]=input.finished?.split('..')??[];
   const eastern=(column:string)=>`(${column} AT TIME ZONE 'America/New_York')::date`;
   // A seat request IT couldn't do (outcome CANT) has a finished date here but isn't a finished checklist in Reports.
-  const reported=[...(from?[`kind <> 'SIGN_IN' AND NOT (kind = 'SEAT' AND outcome IS DISTINCT FROM 'DONE') AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} BETWEEN '${from}'::date AND '${to}'::date`]:[]),
+  const reported=[...(from?[`kind NOT IN ('SIGN_IN','HELP') AND NOT (kind = 'SEAT' AND outcome IS DISTINCT FROM 'DONE') AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} BETWEEN '${from}'::date AND '${to}'::date`]:[]),
    ...(input.kind?[`kind = '${input.kind}'`]:[]),...(input.late?[`kind = 'REMOVAL' AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} > coalesce(${eastern('"removeNowAt"')}, "dueOn"::date)`]:[])];
-  const where=`(${VIEW_SQL[input.view]}) AND ($1 = '' OR concat(name,' ',email,' ',mc) ILIKE $1)${reported.map(condition=>` AND (${condition})`).join('')}`;
+  const where=`(${VIEW_SQL[input.view]}) AND ($1 = '' OR concat(name,' ',email,' ',mc,' ',CASE WHEN kind = 'HELP' THEN team END) ILIKE $1)${reported.map(condition=>` AND (${condition})`).join('')}`;
   const [rows,[count],[stats]]=await Promise.all([
    // waitingDays: whole US Eastern days an unfinished task has waited since IT was asked (shown on setups and account requests).
-   this.db.query(`WITH rows AS (${taskRows(...flags,'$5::text[]')}) SELECT *, ${SCHEDULED} AS scheduled, ("dueDay"::date < $2::date) AS overdue, CASE WHEN "dueDay"::date < $2::date THEN $2::date - "dueDay"::date END AS "overdueDays",
+   this.db.query(`WITH rows AS (${taskRows(...flags,'$5::text[]',help)}) SELECT *, ${SCHEDULED} AS scheduled, ("dueDay"::date < $2::date) AS overdue, CASE WHEN "dueDay"::date < $2::date THEN $2::date - "dueDay"::date END AS "overdueDays",
      CASE WHEN "completedAt" IS NULL THEN ((now() AT TIME ZONE 'America/New_York')::date - ("createdAt" AT TIME ZONE 'America/New_York')::date) END AS "waitingDays" FROM rows WHERE ${where}
-    ORDER BY (kind = 'REMOVAL' AND "completedAt" IS NULL AND NOT ${SCHEDULED}) DESC, ${SCHEDULED} ASC, "dueDay" ASC NULLS LAST, CASE WHEN "completedAt" IS NULL THEN "createdAt" END ASC NULLS LAST, "updatedAt" DESC, id LIMIT $3 OFFSET $4`,[search,today,input.pageSize,(input.page-1)*input.pageSize,holidays]),
-   this.db.query(`WITH rows AS (${taskRows(...flags,'$3::text[]')}) SELECT count(*)::integer AS total FROM rows WHERE ${where} AND $2::date IS NOT NULL`,[search,today,holidays]),
-   this.db.query(`WITH rows AS (${taskRows(...flags,'$2::text[]')}) SELECT
+    ORDER BY (kind = 'HELP' AND assists = 'URGENT' AND "completedAt" IS NULL) DESC, (kind = 'REMOVAL' AND "completedAt" IS NULL AND NOT ${SCHEDULED}) DESC, ${SCHEDULED} ASC, "dueDay" ASC NULLS LAST, CASE WHEN "completedAt" IS NULL THEN "createdAt" END ASC NULLS LAST, "updatedAt" DESC, id LIMIT $3 OFFSET $4`,[search,today,input.pageSize,(input.page-1)*input.pageSize,holidays]),
+   this.db.query(`WITH rows AS (${taskRows(...flags,'$3::text[]',help)}) SELECT count(*)::integer AS total FROM rows WHERE ${where} AND $2::date IS NOT NULL`,[search,today,holidays]),
+   this.db.query(`WITH rows AS (${taskRows(...flags,'$2::text[]',help)}) SELECT count(*) FILTER (WHERE kind = 'HELP' AND status <> 'COMPLETED')::integer AS help, count(*) FILTER (WHERE kind = 'HELP' AND status = 'PENDING')::integer AS "helpWaiting",
      count(*) FILTER (WHERE "dueDay"::date < $1::date)::integer AS overdue, count(*) FILTER (WHERE "dueDay"::date = $1::date)::integer AS "dueToday", min("dueDay") FILTER (WHERE "dueDay"::date < $1::date) AS "oldestOverdue",
-     count(*) FILTER (WHERE status <> 'COMPLETED' AND NOT ${scheduledSql('$1')})::integer AS open, count(*) FILTER (WHERE kind = 'SETUP' AND status <> 'COMPLETED')::integer AS setup,
+     count(*) FILTER (WHERE status <> 'COMPLETED' AND NOT ${scheduledSql('$1')} AND ${WITH_IT})::integer AS open, count(*) FILTER (WHERE kind = 'SETUP' AND status <> 'COMPLETED')::integer AS setup,
      count(*) FILTER (WHERE kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${scheduledSql('$1')})::integer AS removal, count(*) FILTER (WHERE ${scheduledSql('$1')})::integer AS scheduled, min("dueOn") FILTER (WHERE ${scheduledSql('$1')}) AS "nextScheduled",
-     count(*) FILTER (WHERE status = 'COMPLETED')::integer AS finished, count(*)::integer AS "all",
+     count(*) FILTER (WHERE status = 'COMPLETED' AND kind <> 'HELP')::integer AS finished, count(*)::integer AS "all",
      count(*) FILTER (WHERE kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${scheduledSql('$1')})::integer AS "removalsDue",
      count(*) FILTER (WHERE kind = 'SETUP' AND status = 'PENDING')::integer AS "setupsWaiting", count(*) FILTER (WHERE status = 'BLOCKED' AND NOT ${scheduledSql('$1')})::integer AS blocked, count(*) FILTER (WHERE kind = 'SIGN_IN' AND status <> 'COMPLETED')::integer AS "signIns", count(*) FILTER (WHERE kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED')::integer AS leave, count(*) FILTER (WHERE kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED')::integer AS accounts, count(*) FILTER (WHERE kind = 'SEAT' AND status <> 'COMPLETED')::integer AS seats,
-     count(*) FILTER (WHERE status = 'COMPLETED' AND "completedAt" >= date_trunc('month', now()))::integer AS "finishedThisMonth" FROM rows`,[today,holidays]),
+     count(*) FILTER (WHERE status = 'COMPLETED' AND kind <> 'HELP' AND "completedAt" >= date_trunc('month', now()))::integer AS "finishedThisMonth" FROM rows`,[today,holidays]),
   ]);
   return {items:rows,total:count.total,page:input.page,pageSize:input.pageSize,pageCount:Math.ceil(count.total/input.pageSize),stats};
  }
@@ -300,7 +310,7 @@ export class ItService {
  async needsYou(user:User){
   this.allowIt(user);
   const today=usDay('latest'),holidays=holidaysAround(today);
-  const tasks=await this.db.query(`WITH rows AS (${taskRows(true,true,true,true,'$2::text[]')}) SELECT kind, id, name, purpose, status, "dueDay", ("dueDay"::date < $1::date) AS overdue,
+  const tasks=await this.db.query(`WITH rows AS (${taskRows(true,true,true,true,'$2::text[]',true)}) SELECT kind, id, name, purpose, status, team, "dueDay", ("dueDay"::date < $1::date) AS overdue,
     CASE WHEN "dueDay"::date < $1::date THEN $1::date - "dueDay"::date END AS "overdueDays" FROM rows
     WHERE "completedAt" IS NULL AND NOT ${scheduledSql('$1')} AND ("dueDay"::date <= $1::date OR status = 'BLOCKED') ORDER BY "dueDay" ASC NULLS LAST, id LIMIT 30`,[today,holidays]);
   if(user.role!==Role.SYSTEM_ADMIN)return {tasks,messages:null};
@@ -324,8 +334,10 @@ export class ItService {
   const leave=await this.db.getRepository(ItLeaveRequest).countBy({completedAt:IsNull(),cancelledAt:IsNull()});
   const accounts=await this.db.getRepository(ItAccountRequest).countBy({completedAt:IsNull(),cancelledAt:IsNull()});
   const [{seats}]=await this.db.query(`SELECT count(*)::integer AS seats FROM load_board_seat_requests WHERE status = 'WAITING'`);
+  // Help requests from Telegram waiting for IT (section 69).
+  const [{help}]=await this.db.query(`SELECT count(*)::integer AS help FROM help_tickets WHERE status = 'WAITING_IT'`);
   const [{removals}]=await this.db.query(`SELECT count(*)::integer AS removals FROM it_removal_requests WHERE "completedAt" IS NULL AND "cancelledAt" IS NULL AND ("removeNowAt" IS NOT NULL OR "dueOn" <= $1::date)`,[usDay('latest')]);
-  return setups+signIns+leave+accounts+seats+removals;
+  return setups+signIns+leave+accounts+seats+removals+help;
  }
 
  // ── Removal: the reverse of setup, opened when a dispatcher who had IT setup is marked as left ──

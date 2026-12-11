@@ -7,8 +7,8 @@ import { Button } from '@/components/ui/button';
 import { dayLabel } from '@/lib/navigation';
 
 const OUTBOX: Record<string, string> = { STAFF: 'Staff alerts', APPLICANT: 'Applicant updates', GROUPS: 'Telegram groups', SAFETY: 'Safety reminders', ANNOUNCEMENTS: 'Announcements' };
-const TASK: Record<string, string> = { SETUP: 'Setup', REMOVAL: 'Removal', SIGN_IN: 'Team lead sign-in', SUSPEND: 'Suspend for leave', RESTORE: 'Restore after leave', CLOSE_ACCOUNT: 'Close account', MOVE_ACCOUNTS: 'New accounts', SEAT: 'Load board seat' };
-const taskHref = (kind: string, id: string) => kind === 'SEAT' ? `/it/tasks/seats/${id}` : kind === 'REMOVAL' ? `/it/tasks/removals/${id}` : kind === 'SUSPEND' || kind === 'RESTORE' ? `/it/tasks/leave/${id}`
+const TASK: Record<string, string> = { HELP: 'Help request', SETUP: 'Setup', REMOVAL: 'Removal', SIGN_IN: 'Team lead sign-in', SUSPEND: 'Suspend for leave', RESTORE: 'Restore after leave', CLOSE_ACCOUNT: 'Close account', MOVE_ACCOUNTS: 'New accounts', SEAT: 'Load board seat' };
+const taskHref = (kind: string, id: string) => kind === 'HELP' ? `/it/tasks/help/${id}` : kind === 'SEAT' ? `/it/tasks/seats/${id}` : kind === 'REMOVAL' ? `/it/tasks/removals/${id}` : kind === 'SUSPEND' || kind === 'RESTORE' ? `/it/tasks/leave/${id}`
   : kind === 'CLOSE_ACCOUNT' || kind === 'MOVE_ACCOUNTS' ? `/it/tasks/accounts/${id}` : kind === 'SIGN_IN' ? '/it/tasks?view=signin' : `/it/tasks/${id}`;
 type Row = { key: string; tone: 'danger' | 'warning' | 'info'; icon: typeof Lock; title: string; detail: string; href: string; action: string };
 

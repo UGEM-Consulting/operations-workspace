@@ -53,7 +53,7 @@ export class RemovalTaskDto extends TaskUpdateDto {
  @IsOptional() @IsIn(NUMBER_OUTCOMES) numberOutcome?:NumberOutcome;
 }
 /** IT tasks: setups and removals in one list. Open is every unfinished task; Setup and Removal the open ones of each, due removals only; Scheduled the removals not due yet. */
-export const TASK_VIEWS=['today','overdue','open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'] as const;
+export const TASK_VIEWS=['help','today','overdue','open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'] as const;
 export class ItTasksDto {
  @Type(()=>Number) @IsInt() @Min(1) @Max(100000) page=1;
  @Type(()=>Number) @IsInt() @Min(1) @Max(50) pageSize=20;
@@ -67,6 +67,8 @@ export class ItTasksDto {
  @IsOptional() @IsIn(['1']) accounts?:'1';
  // Load board seat requests (section 48); an older page sends none and never sees them.
  @IsOptional() @IsIn(['1']) seats?:'1';
+ // IT help requests from Telegram (section 69); an older page sends none and never sees them.
+ @IsOptional() @IsIn(['1']) help?:'1';
  // From Reports (section 62): checklists finished between two US Eastern days (sign-ins aren't checklists), of one kind, and
  // removals finished after their day (the day access had to be removed now, else the last day).
  @IsOptional() @Matches(DAY_RANGE) finished?:string;

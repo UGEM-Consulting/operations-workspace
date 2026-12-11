@@ -140,7 +140,7 @@ export const KNOWN_REFERENCES = new Set([
   'driver_road_ready.unitId', 'owner_contract_files.unitId', 'telegram_group_changes.unitId', 'telegram_group_changes.newUnitId', 'unit_events.unitId', 'unit_files.unitId', 'unit_permits.unitId',
   'safety_reminder_deliveries.reminderId',
   // claims (section 50): the links to Safety's driver and unit are cleared; what was typed stays.
-  'claims.driverId', 'claims.unitId', 'claim_chats.driverId', 'claim_reports.senderMemberId',
+  'claims.driverId', 'claims.unitId', 'claim_chats.driverId', 'claim_reports.senderMemberId', 'help_tickets.askerMemberId',
 ]);
 /** The parents whose references KNOWN_REFERENCES must cover. */
 export const DELETED_FROM = ['dispatcher_applications', 'invitations', 'application_reviews', 'dispatch_members', 'it_onboarding_requests', 'it_removal_requests', 'it_leave_requests', 'it_account_requests',

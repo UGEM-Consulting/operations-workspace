@@ -63,6 +63,12 @@ const DRAFT_SYSTEM = `You translate short instructions a trucking company's clai
 export const TRANSLATE_TIMEOUT_MS = 60_000;
 /** A translation still unanswered after this long was lost (the API stopped mid-call, or saving the answer failed): given up. */
 export const TRANSLATE_LOST_MINUTES = 5;
+// Section 69: a message in a staff Telegram group that @mentions an IT person, which the help bot's rules couldn't sort.
+const HELP_SYSTEM = `You sort messages in a trucking company's staff Telegram groups that mention the IT person. Messages may be in English, Russian, Kyrgyz, Russian typed in Latin letters, or a mix. Before you see the message, every number of 4 or more digits was replaced with [number], words mixing letters and digits with [code], and emails with [email]; mentions of people were removed.
+
+Answer NEEDS_HELP when something is broken or someone is blocked from working (an account, phone line, email, load board, computer or sign-in that doesn't work). Answer REQUEST when it asks IT for something that isn't urgent (add, change, set up, a question). Answer NOTHING when it needs nothing from IT: thanks, an acknowledgement, a greeting, or IT mentioned while talking about something else.`;
+const HELP_SCHEMA = { type: 'object', additionalProperties: false, required: ['verdict'], properties: { verdict: { type: 'string', enum: ['NEEDS_HELP', 'REQUEST', 'NOTHING'] } } };
+export type HelpVerdict = 'NEEDS_HELP' | 'REQUEST' | 'NOTHING';
 const TEXT_SCHEMA ={ type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } };
 const LANGUAGE_NAMES = { ru: 'Russian', ky: 'Kyrgyz (Cyrillic)' } as const;
 export type TranslateResult = { text: string } | { fallback: ClaudeFallback };
@@ -99,6 +105,27 @@ export class ClaudeClient {
     }
   }
 
+  /** Section 69: how urgent a message that mentions IT is, from its masked text only (never the sender or the group). */
+  async sortHelp(maskedText: string): Promise<{ verdict: HelpVerdict } | { fallback: ClaudeFallback }> {
+    if (!this.client) return { fallback: 'ERROR' };
+    try {
+      const response = await this.client.messages.create({
+        model: CLAUDE_MODEL, max_tokens: 200, system: HELP_SYSTEM,
+        messages: [{ role: 'user', content: maskedText.slice(0, 2000) }],
+        output_config: { effort: 'low', format: { type: 'json_schema', schema: HELP_SCHEMA } },
+      });
+      if (response.stop_reason === 'refusal') return { fallback: 'REFUSED' };
+      let value: unknown = null;
+      try { value = JSON.parse(response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')); } catch { value = null; }
+      const verdict = typeof value === 'object' && value !== null ? (value as { verdict?: unknown }).verdict : null;
+      if (verdict !== 'NEEDS_HELP' && verdict !== 'REQUEST' && verdict !== 'NOTHING') { this.logger.warn('Claude answered in an unexpected form'); return { fallback: 'ERROR' }; }
+      return { verdict };
+    } catch (error) {
+      const timeout = error instanceof Anthropic.APIConnectionTimeoutError;
+      this.logger.warn(`Claude could not answer: ${timeout ? 'timeout' : error instanceof Anthropic.APIError ? `status ${error.status ?? 'none'}` : 'network'}`);
+      return { fallback: timeout ? 'TIMEOUT' : 'ERROR' };
+    }
+  }
   /** The masked text of a report message, in English (section 66). */
   translate(maskedText: string): Promise<TranslateResult> { return this.text(TRANSLATE_SYSTEM, maskedText.slice(0, 4000)); }
   /** The claims manager's English words in Russian or Kyrgyz, as a draft for someone to check (section 66). */
@@ -175,6 +202,13 @@ export async function reserveClaude(q: Q, limit: number): Promise<boolean> {
   if (limit <= 0) return false;
   const rows: { asked: number }[] = await q.query(`INSERT INTO claude_usage (month, asked) VALUES (${MONTH_KEY}, 1) ON CONFLICT (month) DO UPDATE SET asked = claude_usage.asked + 1
    WHERE claude_usage.asked < $1 RETURNING asked`, [limit]);
+  return rows.length > 0;
+}
+/** Section 69: reserves one of this month's help sortings (its own limit, help_settings.claudeLimit, apart from claims). */
+export async function reserveHelpSort(q: Q, limit: number): Promise<boolean> {
+  if (limit <= 0) return false;
+  const rows: unknown[] = await q.query(`INSERT INTO claude_usage (month, "helpSorted") VALUES (${MONTH_KEY}, 1) ON CONFLICT (month) DO UPDATE SET "helpSorted" = claude_usage."helpSorted" + 1
+   WHERE claude_usage."helpSorted" < $1 RETURNING "helpSorted"`, [limit]);
   return rows.length > 0;
 }
 /** About what one translation and one draft cost (US dollars), apart from a keyword check (section 66). */

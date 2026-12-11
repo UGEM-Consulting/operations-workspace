@@ -6,7 +6,7 @@ import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
-import { accountRequest, itDetail, itQueue, itTasks, needsYou, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
+import { accountRequest, helpSettings, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
 import { charges, claim, claimGroups, claims, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
@@ -83,6 +83,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['it/onboarding', IT, ({ query }) => itQueue(query.get('status') ?? '')],
   ['it/tasks/needs-you', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => needsYou(role)],
   ['it/tasks', IT, ({ query }) => itTasks(query)],
+  ['it/help/:id', IT, ({ params }) => helpTicket(params[0])],
+  ['settings/help', ['SYSTEM_ADMIN'], () => helpSettings()],
   ['it/onboarding/:id', IT, ({ params }) => itDetail(params[0])],
   ['it/onboarding/:id/photo', IT, ({ params }) => portrait(setupPerson(params[0]) ?? params[0])],
   ['it/removals/:id', IT, ({ params }) => removalDetail(params[0])],

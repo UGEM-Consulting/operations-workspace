@@ -104,11 +104,12 @@ export class AccountsRegisterService {
     if (!valueKey || (dto.kind === 'EMAIL' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valueKey)) || (dto.kind === 'NUMBER' && !/^\d{7,15}$/.test(valueKey)))
       throw new BadRequestException(dto.kind === 'EMAIL' ? 'Enter a company email.' : 'Enter a RingCentral number.');
     return this.db.transaction(async em => {
-      // ON CONFLICT, so two saves at once give the same friendly answer instead of a database error.
-      const [created] = await em.query(`INSERT INTO company_mailboxes (kind, "valueKey", note, "createdBy") VALUES ($1, $2, $3, $4) ON CONFLICT (kind, "valueKey") DO NOTHING RETURNING id`, [dto.kind, valueKey, dto.note?.trim() || null, user.id]);
-      if (!created) throw new ConflictException('This is already recorded as a company mailbox.');
-      await mailboxEvent(em, created.id, user.id, 'CREATED', dto.kind);
-      return { id: created.id };
+      // One statement whatever happens meanwhile (a second save, or another administrator removing it): recorded already, it keeps
+      // what was recorded and takes a new note when one is given, and the page simply shows it saved.
+      const [row] = await em.query('INSERT INTO company_mailboxes (kind, "valueKey", note, "createdBy") VALUES ($1, $2, $3, $4) ON CONFLICT (kind, "valueKey") DO UPDATE SET note = coalesce(EXCLUDED.note, company_mailboxes.note) RETURNING id, (xmax <> 0) AS already', [dto.kind, valueKey, dto.note?.trim() || null, user.id]);
+      if (row.already) return { id: row.id, already: true };
+      await mailboxEvent(em, row.id, user.id, 'CREATED', dto.kind);
+      return { id: row.id };
     });
   }
   async removeMailbox(user: { id: string }, id: string) {

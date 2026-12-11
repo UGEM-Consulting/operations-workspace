@@ -45,7 +45,7 @@ export const mfaStatusSchema = z.looseObject({ enabled: z.boolean(), required: z
 export const staffTelegramSchema = z.looseObject({ available: z.boolean(), connected: z.boolean(), username: nullableText, alerts: z.array(z.string()).transform(list => list.filter((kind): kind is StaffAlert => (STAFF_ALERTS as readonly string[]).includes(kind))) });
 /** Staff alert kinds this page can describe; an unknown kind from a newer API is left out. */
 // IT_LEAVE, IT_ACCOUNT_WAITING, IT_SIGN_IN_WAITING, IT_REMOVAL_OVERDUE and IT_OVERDUE_TO_GM: IT people (an IT specialist, else an administrator) and the GM's escalation, 2026-12-09.
-export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_OVERDUE_TO_GM', 'EMERGENCY_SIGN_IN', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
+export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_OVERDUE_TO_GM', 'EMERGENCY_SIGN_IN', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
 export type StaffAlert = typeof STAFF_ALERTS[number];
 
 /** GET /onboarding/applications/:id/returning (section 42) */
@@ -267,12 +267,13 @@ export const expiringSchema = z.looseObject({ today: text, warningDays: z.number
     yearEnd: z.looseObject({ on: text, due: z.number(), units: z.number() }) }).optional().catch(undefined) });
 
 /** GET /it/tasks: setups and removals together, with the counts for each view. */
-export const itTasksSchema = z.looseObject({ items: z.array(z.looseObject({ kind: z.enum(['SETUP', 'REMOVAL', 'SIGN_IN', 'SUSPEND', 'RESTORE', 'CLOSE_ACCOUNT', 'MOVE_ACCOUNTS', 'SEAT']), id: text,
+export const itTasksSchema = z.looseObject({ items: z.array(z.looseObject({ kind: z.enum(['SETUP', 'REMOVAL', 'SIGN_IN', 'SUSPEND', 'RESTORE', 'CLOSE_ACCOUNT', 'MOVE_ACCOUNTS', 'SEAT', 'HELP']), id: text,
   // A team lead's sign-in: what IT is asked to do, whose record and their team.
   // A load board seat request (section 48) uses it for its change: ADD, MOVE or END.
-  signIn: z.enum(['CREATE', 'TURN_ON', 'TURN_OFF', 'ADD', 'MOVE', 'END']).nullable().optional(), memberId: nullableText.optional(), team: nullableText.optional(), assists: nullableText.optional().catch(undefined),
+  // A help request (section 69) uses it for what it's about (EMAIL, RINGCENTRAL…).
+  signIn: z.enum(['CREATE', 'TURN_ON', 'TURN_OFF', 'ADD', 'MOVE', 'END', 'EMAIL', 'RINGCENTRAL', 'LOAD_BOARD', 'DEVICE', 'SIGN_IN', 'OTHER']).nullable().optional().catch(null), memberId: nullableText.optional(), team: nullableText.optional(), assists: nullableText.optional().catch(undefined),
   // A setup for someone coming back (section 41): RESTORE after an undone leaving, REHIRE for a rehire.
-  purpose: z.enum(['DISPATCHER', 'SUPPORT', 'REHIRE', 'RESTORE']).nullable().optional().catch(undefined), name: nullableText, email: nullableText, mc: nullableText, status: text, done: z.number(), total: z.number(),
+  purpose: z.enum(['DISPATCHER', 'SUPPORT', 'REHIRE', 'RESTORE', 'DEPARTMENT', 'TEAM', 'PRIVATE']).nullable().optional().catch(undefined), name: nullableText, email: nullableText, mc: nullableText, status: text, done: z.number(), total: z.number(),
   dueOn: nullableText, scheduled: z.boolean(), updatedAt: text, createdAt: nullableText.optional().catch(undefined), outcome: nullableText.optional().catch(undefined),
   // Whole US Eastern days an unfinished task has waited (2026-12-09); an older API sends none and the row says Updated.
   waitingDays: z.number().nullable().optional().catch(undefined),
@@ -453,6 +454,23 @@ export const itCoverSchema = z.looseObject({ itPeople: z.array(coverPerson), itS
   emergency: z.array(z.looseObject({ id: text, name: text, status: text, lastLoginAt: nullableText })) });
 export type ItCover = z.infer<typeof itCoverSchema>;
 
+/** GET it/help/:id (section 69): one help request from Telegram with its conversation. IT, administrators and the GM. */
+export const helpTicketSchema = z.looseObject({
+  ticket: z.looseObject({ id: text, number: text, status: text, kind: nullableText, suggestedKind: nullableText, language: nullableText, urgent: z.boolean(), mentioned: z.boolean(),
+    sortedBy: nullableText, chatKind: text, groupPurpose: nullableText, groupTitle: nullableText, teamName: nullableText, askerUsername: nullableText, askerName: nullableText,
+    matchedBy: text, staffName: nullableText, staffRole: nullableText, memberName: nullableText, askerMemberId: nullableText, dueAt: nullableText, waitingSince: nullableText,
+    closedAt: nullableText, closedHow: nullableText, closedByName: nullableText, linkedKind: nullableText, linkedId: nullableText, version: z.number(), createdAt: text, privateChat: z.boolean() }),
+  messages: z.array(z.looseObject({ id: text, author: text, text: nullableText, hidden: nullableText, delivery: nullableText, createdAt: text, byName: nullableText,
+    files: z.array(z.looseObject({ id: text, contentType: text, fileName: nullableText })) })),
+  canWrite: z.boolean(), canOpenMember: z.boolean().optional().catch(undefined) });
+export type HelpTicket = z.infer<typeof helpTicketSchema>;
+
+/** GET settings/help (section 69): help request settings and each linked group's switch. Administrators. */
+export const helpSettingsSchema = z.looseObject({
+  settings: z.looseObject({ answerHours: z.number(), privateOn: z.boolean(), perHour: z.number(), mentionsOn: z.boolean(), claudeSorts: z.boolean(), version: z.number(), updatedAt: nullableText,
+    claudeLimit: z.number().optional().catch(undefined), claudeUsed: z.number().optional().catch(undefined) }), claudeConnected: z.boolean().optional().catch(undefined),
+  groups: z.array(z.looseObject({ id: text, purpose: text, title: nullableText, helpOn: z.boolean(), team: nullableText })) });
+export type HelpSettings = z.infer<typeof helpSettingsSchema>;
 /** Section 71 part 2: what Google says on a checklist (GET google/checks/:kind/:id). Unknown verdicts or states drop the line. */
 const googleState = z.enum(['ACTIVE', 'SUSPENDED', 'ARCHIVED', 'NOT_FOUND']);
 const googleLineSchema = z.looseObject({ verdict: z.enum(['MATCHES', 'DIFFERS', 'INFO']), state: z.enum(['ACTIVE', 'SUSPENDED', 'ARCHIVED', 'NOT_FOUND', 'MEMBER', 'NOT_MEMBER']),

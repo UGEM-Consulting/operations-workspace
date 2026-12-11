@@ -361,7 +361,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(health.messages.find((row: { id: string }) => row.id === old.id)).toMatchObject({ canRetry: false });
     expect(health.jobs.find((job: { job: string }) => job.job === 'RETENTION')).toMatchObject({ failureCode: '57014', lastOkAt: null });
     expect(health.jobs.find((job: { job: string }) => job.job === 'LEAVING').lastOkAt).toEqual(expect.any(String));
-    expect(health.database.migration).toBe('GoogleSignIn1793620000000');
+    expect(health.database.migration).toBe('GoogleSignIn1793630000000');
     expect(JSON.stringify(health)).not.toMatch(/@example\.test/);
     await agents.it.get('/api/system-health').set(headers).expect(403);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: old.id }).expect(409);
@@ -381,9 +381,12 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(row).toMatchObject({ kind: 'EMAIL', state: 'LEFT_OPEN', holders: [expect.objectContaining({ memberId: gone.memberId, status: 'LEFT', sources: ['IT'] })] });
     await agents.manager.get('/api/accounts-register').set(headers).expect(403);
     const { body: box } = await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: ' Gone.Desk@example.test ', note: 'Dispatch desk' }).expect(201);
-    await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: 'gone.desk@example.test' }).expect(409);
+    expect((await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: 'gone.desk@example.test' }).expect(201)).body).toEqual({ id: box.id, already: true });
+    // A note given the second time is kept; none keeps the first.
+    await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: 'gone.desk@example.test', note: 'Shared dispatch desk' }).expect(201);
+    expect(await db.query(`SELECT note FROM company_mailboxes WHERE id = $1`, [box.id])).toEqual([{ note: 'Shared dispatch desk' }]);
     expect((await agents.it.get('/api/accounts-register').set(headers).expect(200)).body.accounts.find((account: { value: string }) => account.value === 'gone.desk@example.test'))
-      .toMatchObject({ state: 'MAILBOX', mailbox: { id: box.id, note: 'Dispatch desk' } });
+      .toMatchObject({ state: 'MAILBOX', mailbox: { id: box.id, note: 'Shared dispatch desk' } });
     await agents.it.post(`/api/accounts-register/mailboxes/${box.id}/remove`).set(headers).send({}).expect(200);
     await agents.it.post(`/api/accounts-register/mailboxes/${box.id}/remove`).set(headers).send({}).expect(404);
     // Its history: who and when, an email or a number, never the address.
@@ -685,6 +688,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const taylor = await dispatcher('Taylor');
     await leave(taylor.memberId);
     await db.undoLastMigration(); // GoogleSignIn, with nobody linked
+    await db.undoLastMigration(); // HelpRequests, with nothing recorded
     // GoogleChecks refuses while company mailbox history is recorded.
     await db.query(`INSERT INTO list_events (list, "itemId", event, metadata) VALUES ('COMPANY_MAILBOX', gen_random_uuid(), 'CREATED', '{"kind":"EMAIL"}')`);
     await expect(db.undoLastMigration()).rejects.toThrow('company mailbox history');

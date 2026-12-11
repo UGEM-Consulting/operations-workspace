@@ -1,4 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { HelpBot } from './help-bot';
+import { helpIntake, helpStart, helpTap, type HelpAction } from './help-intake';
 import { recordRun, trackJob } from '../health/job-runs';
 import { updatedRows } from '../../common/changed-rows';
 import { BadRequestException, BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap, Optional, ServiceUnavailableException } from '@nestjs/common';
@@ -74,8 +76,10 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  private readonly bot: ClaimBot;
  /** The claims bot's work still going, in order (section 53). */
  private botWork: Promise<void> = Promise.resolve();
+ // Section 69: the help bot's work has its own queue, so a claims bot failure never holds it up (deleting a password included).
+ private helpWork: Promise<void> = Promise.resolve();
  /** Resolves once the claims bot's work queued so far is done (tests, and shutdown). */
- claimBotIdle() { return this.botWork; }
+ claimBotIdle() { return Promise.all([this.botWork, this.helpWork]).then(() => this.helpBot.idle()); }
  private lastPollFailure: string | null = null;
  /** Failed tries per Telegram update, so one that keeps failing is skipped instead of stopping the bot. */
  private readonly failedUpdates = new Map<number, { tries: number; since: number }>();
@@ -83,7 +87,11 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
  constructor(private readonly db: DataSource, private readonly email: EmailService, private readonly telegram: TelegramClient, private readonly config: ConfigService,
   // The app always injects the bot (with Claude and storage). The fallback is only for a second service a test builds by hand, which
   // never asks Claude, so it never ignores a report and has no stored copies to remove.
-  @Optional() private readonly moduleRef?: ModuleRef, @Optional() claimBot?: ClaimBot) { this.bot = claimBot ?? new ClaimBot(db, telegram); }
+  @Optional() private readonly moduleRef?: ModuleRef, @Optional() claimBot?: ClaimBot, @Optional() helpBot?: HelpBot) {
+  this.bot = claimBot ?? new ClaimBot(db, telegram); this.helpBot = helpBot ?? new HelpBot(db, telegram);
+ }
+ // Section 69: IT help requests' messages, sent after each update commits.
+ private readonly helpBot: HelpBot;
  onApplicationBootstrap() {
   if (this.timer) clearInterval(this.timer);
   this.sweep();
@@ -103,7 +111,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   void this.db.query(`UPDATE telegram_poll_state SET "waiterId" = NULL, "waiterUntil" = NULL WHERE id = 1 AND "waiterId" = $1`, [this.waiterId]).catch(() => undefined);
   // The claims bot's queued messages go out first (up to 10 seconds), so a report saved just before a deploy still gets its
   // number in the group instead of waiting for its reservation to run out.
-  await Promise.race([this.botWork, new Promise(resolve => setTimeout(resolve, SHUTDOWN_BOT_MS).unref())]);
+  await Promise.race([Promise.all([this.botWork, this.helpWork]), new Promise(resolve => setTimeout(resolve, SHUTDOWN_BOT_MS).unref())]);
   // Then the Claude calls that work started, with their own wait (a call alone may take CLAUDE_TIMEOUT_MS), so an answer is recorded.
   // A batch of translations stops starting new ones (section 66); one cut off is given up by the next instance's sweep.
   this.bot.stopTranslating();
@@ -210,7 +218,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   // Check now (wait) while another check is reading: wait for it (up to its budget) without holding a connection, asking
   // briefly whether the lock is free; then read what's left. Everything else doesn't wait.
   if (wait) await this.lockFree();
-  const runner = this.db.createQueryRunner(), replies: Reply[] = [], alerts: string[] = [], groupWork: GroupWork[] = [];
+  const runner = this.db.createQueryRunner(), replies: Reply[] = [], alerts: string[] = [], groupWork: GroupWork[] = [], helpWork: HelpAction[] = [];
   let failure: string | null = null, notSaved = false;
   try {
    await runner.connect();
@@ -239,7 +247,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
      // Alerts this update queues are sent only once its save has committed.
      const queued: string[] = [];
      let reply: Reply | null;
-     const work: GroupWork[] = [];
+     const work: GroupWork[] = [], help: HelpAction[] = [];
      try {
       reply = await runner.manager.transaction(async em => {
        // The bot added to a group or removed from it: the group is recorded for Groups and keywords (section 50), and one that
@@ -251,12 +259,15 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
        }
        // A tap on one of the claims bot's buttons (section 53).
        const tap = update.callback_query;
-       if (tap?.message && ['group', 'supergroup'].includes(tap.message.chat.type)) {
+       // A tap on a help request's button (section 69), in a group or a private chat.
+       const helped = tap?.data?.startsWith('h:') ? await helpTap(em, tap as Parameters<typeof helpTap>[1], this.telegram.enabled) : null;
+       if (helped) { help.push({ op: 'answer', callbackId: tap!.id, text: helped.answer }, ...helped.actions); queued.push(...helped.alerts); }
+       else if (tap?.message && ['group', 'supergroup'].includes(tap.message.chat.type)) {
         const tapped = await claimTap(em, tap);
         if (tapped.alertReportId) queued.push(...await queueReportAlerts(em, tapped.alertReportId, this.telegram.enabled));
         work.push({ chatId: String(tap.message.chat.id), work: tapped.work, tap: { id: tap.id, answer: tapped.answer } });
        } else if (tap) work.push({ chatId: '', work: [], tap: { id: tap.id, answer: null } });
-       const result = await this.handle(em, update.message, queued, work);
+       const result = await this.handle(em, update.message, queued, work, help);
        await em.update(TelegramPollState, { id: 1 }, { updateOffset: String(update.update_id + 1) });
        return result;
       });
@@ -276,6 +287,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
      this.failedUpdates.delete(update.update_id);
      alerts.push(...queued);
      groupWork.push(...work);
+     helpWork.push(...help);
      if (reply) replies.push(reply);
     }
     } while (updates.length === POLL_BATCH && Date.now() - started < POLL_BUDGET_MS);
@@ -299,6 +311,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    }
    await this.bot.expire();
   }).catch(() => undefined);
+  if (this.telegram.enabled && helpWork.length) this.helpWork = this.helpWork.then(() => this.helpBot.run(helpWork)).catch(() => undefined);
   // The claims manager's alerts for new claim reports, after commit (NotificationsService sends them; its sweeper retries).
   if (alerts.length) {
    const { NotificationsService } = await import('./notifications.service');
@@ -347,8 +360,11 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   }
  }
  /** Applies one bot message inside the caller's transaction and returns the reply to send afterwards, if any. */
- private async handle(em: EntityManager, message: TelegramMessage | undefined, alerts: string[], work: GroupWork[] = []): Promise<Reply | null> {
+ private async handle(em: EntityManager, message: TelegramMessage | undefined, alerts: string[], work: GroupWork[] = [], help: HelpAction[] = []): Promise<Reply | null> {
   if (!message) return null;
+  // IT help requests (section 69) first, so /it in a claims group never becomes a possible claim.
+  const asked = await helpIntake(em, message, this.telegram.botUsername, this.telegram.enabled, this.helpBot.claudeConnected);
+  if (asked.handled) { help.push(...asked.actions); alerts.push(...asked.alerts); if (!asked.also) return null; }
   const text = (message.text ?? '').trim(), chatId = String(message.chat.id);
   // A group (section 34): only an administrator's one-time /link code does anything there.
   if (message.chat.type === 'group' || message.chat.type === 'supergroup') {
@@ -379,6 +395,9 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    for (const { driverId } of stopped) await em.query(`INSERT INTO driver_events ("driverId", "actorId", event, metadata) VALUES ($1, NULL, 'TELEGRAM_STOPPED', '{}')`, [driverId]);
    return [chatId, 'You will no longer get UGEM updates here.'];
   }
+  // Section 69: the asker of a team group's help request opens the private chat IT's answers wait for.
+  const helpToken = /^\/start h_([A-Za-z0-9_-]{32})$/.exec(text)?.[1];
+  if (helpToken) { const started = await helpStart(em, message, helpToken); help.push(...started.actions); return null; }
   const token = /^\/start ([A-Za-z0-9_-]{43})$/.exec(text)?.[1];
   if (!token) return [chatId, 'This bot sends UGEM updates. Use the Connect Telegram button on your application page or driver page, or in Account security if you work at UGEM, to start.'];
   const username = message.from?.username && /^[A-Za-z0-9_]{5,32}$/.test(message.from.username) ? message.from.username : null;

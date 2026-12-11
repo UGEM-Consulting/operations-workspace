@@ -82,6 +82,8 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['manager', Role.DISPATCHER_MANAGER], ['other', Role.DISPATCHER_MANAGER], ['it', Role.IT_SPECIALIST]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: key, email: `back.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
+      // The IT specialist is on Telegram, so IT's alerts go to IT only (administrators get them only while no IT specialist is).
+      if (key === 'it') await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", "linkedAt") VALUES ($1, '7101', now())`, [users[key].id]);
       agents[key] = request.agent(app.getHttpServer());
       // Administrators always use two-step verification: enrolled first, then the code after the password.
       const secret = key === 'admin' ? await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users[key].id) : null;
