@@ -7,7 +7,7 @@ import { attemptKey, clearAttempts, countAttempt, readAttempts } from './attempt
 import { GoogleOidc, GoogleSignInError, type GoogleIdentity } from './google-oidc';
 import { MfaService } from './mfa.service';
 import { MfaMethod, SecurityEventType, StaffSecurityEvent } from './mfa.entity';
-import { GOOGLE_SETUP_PAGE, SETUP_LINK_MS, SETUP_SHOWN_MS, signInAvailable } from './google-setup';
+import { GOOGLE_SETUP_PAGE, inCompanyDomain, signInAvailable, withinSetupLink, withinSetupShown } from './google-setup';
 import { verifyPassword } from './password';
 import { accessFor, Public, Roles, STAFF } from './policy';
 import { viewGrants } from '../users/view-access';
@@ -90,10 +90,10 @@ export class GoogleSignInService {
     // Just after setting up their account they typed the password and a code minutes ago, so neither is asked again.
     // The setup step's later form sends the password with setup, and returns to that step afterwards too.
     const at = req.session.googleSetupAt;
-    const fromSetup = dto.password === undefined || (dto.setup === true && !!at && Date.now() - at < SETUP_SHOWN_MS);
+    const fromSetup = dto.password === undefined || (dto.setup === true && withinSetupShown(at));
     if (dto.password === undefined) {
       // reason SETUP_TIME_ENDED: the page switches to the form that asks for the password and code.
-      if (!at || Date.now() - at > SETUP_LINK_MS) throw new BadRequestException({ message: 'It’s been more than 15 minutes. Enter your workspace password.', reason: 'SETUP_TIME_ENDED' });
+      if (!withinSetupLink(at)) throw new BadRequestException({ message: 'It’s been more than 15 minutes. Enter your workspace password.', reason: 'SETUP_TIME_ENDED' });
     } else {
       const failures = attemptKey('google-link', user.id);
       if (await readAttempts(this.db, failures) >= LINK_FAILURES) throw tooMany();
@@ -196,7 +196,10 @@ export class GoogleSignInService {
       await revokeUserSessions(manager, user);
       return user;
     });
+    const setupAt = req.session.googleSetupAt;
     await this.mfa.continueSession(req, updated);
+    // The setup step still shows Google linked (only within the setup window, never to someone linked long ago).
+    if (pending.fromSetup && setupAt) { req.session.googleSetupAt = setupAt; await saveSession(req); }
     return { linked: true, landingPage: pending.fromSetup ? `${GOOGLE_SETUP_PAGE}?linked=1` : '/account/security?google=linked' };
   }
 
@@ -211,8 +214,10 @@ export class GoogleSignInService {
     const { landingPage } = accessFor(user, await viewGrants(this.db, user));
     const { enrolled, method } = await this.mfa.state(user);
     const linked = !!await this.linkOf(user.id);
-    const shown = !!at && Date.now() - at < SETUP_SHOWN_MS && await this.available();
-    const state = linked ? 'LINKED' : !shown ? 'NONE' : Date.now() - at! < SETUP_LINK_MS ? 'OFFER' : 'LATE';
+    // Only within the setup window, and only for an email Google can sign in (the company domain).
+    const shown = withinSetupShown(at);
+    const offered = shown && inCompanyDomain(user.email, this.oidc.domain) && await this.available();
+    const state = !shown ? 'NONE' : linked ? 'LINKED' : !offered ? 'NONE' : withinSetupLink(at) ? 'OFFER' : 'LATE';
     return { state, email: user.email, twoStep: enrolled, viaEmail: method === MfaMethod.EMAIL, landingPage };
   }
 
@@ -220,7 +225,8 @@ export class GoogleSignInService {
   async status(req: AuthRequest) {
     const user = this.mfa.fullSessionUser(req);
     const link = await this.linkOf(user.id);
-    return { available: await this.available(), linked: link ? { email: link.email, emailDiffers: link.email !== user.email.toLowerCase(), linkedAt: link.linkedAt, lastSignInAt: link.lastSignInAt } : null };
+    // Someone whose email is at another MC's Google domain can never link here, so it isn't offered to them.
+    return { available: inCompanyDomain(user.email, this.oidc.domain) && await this.available(), linked: link ? { email: link.email, emailDiffers: link.email !== user.email.toLowerCase(), linkedAt: link.linkedAt, lastSignInAt: link.lastSignInAt } : null };
   }
 
   /** Unlinking their own Google account: other sessions end, this one continues; the password still works. */

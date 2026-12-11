@@ -182,6 +182,18 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     await login(other, users.it).expect(200);
     expect((await other.post('/api/auth/google/link').set(headers).send({}).expect(400)).body.reason).toBe('SETUP_TIME_ENDED');
     expect((await other.get('/api/auth/google/setup').set(headers).expect(200)).body.state).toBe('NONE');
+    // Someone linked long ago never sees the setup step's Google linked.
+    const linkedBefore = agent();
+    await login(linkedBefore, users.manager).expect(200);
+    expect((await linkedBefore.get('/api/auth/google/setup').set(headers).expect(200)).body.state).toBe('NONE');
+    // An email at another MC's Google domain can never be linked here, so it is neither offered at setup nor in Account security.
+    const elsewhere = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Elsewhere', email: 'google.elsewhere@lakeside.example.test', role: Role.DISPATCHER_MANAGER,
+      status: UserStatus.ACTIVE, passwordHash: await hashPassword(password), mustChangePassword: true });
+    const outside = agent();
+    await login(outside, elsewhere).expect(200);
+    expect((await outside.post('/api/auth/password').set(headers).send({ currentPassword: password, newPassword }).expect(200)).body.landingPage).not.toBe('/login/link-google');
+    expect((await outside.get('/api/auth/google/setup').set(headers).expect(200)).body.state).toBe('NONE');
+    expect((await outside.get('/api/auth/google').set(headers).expect(200)).body.available).toBe(false);
     // With Sign in with Google off, setting up an account goes straight to their landing page.
     await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);
     try {

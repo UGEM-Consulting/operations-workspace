@@ -541,7 +541,12 @@ export class MfaService {
     req.session.expiresAt = Date.now() + this.config.getOrThrow<number>('SESSION_TTL_SECONDS') * 1000;
     // Section 71: the end of setting up their account. When Sign in with Google is on and they aren't linked, the last,
     // optional step offers it, and linking needs no password or code for 15 minutes (GoogleSetupOfferScreen).
-    const offerGoogle = setup && await googleSetupOffered(this.db, this.moduleRef.get(GoogleOidc, { strict: false }).configured, user.id);
+    // A failure here never stops the sign-in (the new password is saved by now): no offer, and only a safe code is logged.
+    let offerGoogle = false;
+    if (setup) {
+      try { offerGoogle = await googleSetupOffered(this.db, this.moduleRef.get(GoogleOidc, { strict: false }), user); }
+      catch (error) { Logger.error(`Checking the Google setup step failed: ${trustFailureCode(error)}`, 'Mfa'); }
+    }
     if (offerGoogle) req.session.googleSetupAt = Date.now();
     await this.db.getRepository(User).update(user.id, { lastLoginAt: new Date() });
     await saveSession(req);
