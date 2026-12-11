@@ -24,13 +24,20 @@ export function googleCheck(kind: string, id: string): GoogleCheck | null {
     const notAdded = id === uid(14, 6);
     return { ...base, email, otherDomain: false, member: state === 'ACTIVE' ? group === 'COMPLETED' && !notAdded : null,
       user: state === 'ACTIVE' ? { primaryEmail: email, orgUnitPath: '/Dispatch', lastLoginDay: null, state } : null,
-      lines: { GOOGLE_WORKSPACE: line(workspace, state, 'ACTIVE'), ...(state === 'ACTIVE' ? { DISPATCH_GROUP: line(group, group === 'COMPLETED' && !notAdded ? 'MEMBER' : 'NOT_MEMBER', 'MEMBER') } : {}) } };
+      lines: { GOOGLE_WORKSPACE: line(workspace, state, 'ACTIVE'), ...(state === 'ACTIVE' ? { DISPATCH_GROUP: line(group, group === 'COMPLETED' && !notAdded ? 'MEMBER' : 'NOT_MEMBER', 'MEMBER') } : {}) },
+      // Part 3: a setup whose account isn't in Google yet offers Create in Google.
+      actions: state === 'NOT_FOUND' ? { create: { email, givenName: String((detail.request as { profile: { preferredAmericanFirstName?: string | null } }).profile.preferredAmericanFirstName ?? ''),
+        familyName: String((detail.request as { profile: { preferredAmericanLastName?: string | null } }).profile.preferredAmericanLastName ?? ''), unit: '/Dispatch' } } : {} };
   }
   if (kind === 'removal') {
     const state = workspace === 'COMPLETED' ? 'SUSPENDED' as const : 'ACTIVE' as const;
     return { ...base, email, otherDomain: false, member: group === 'COMPLETED' ? false : true,
       user: { primaryEmail: email, orgUnitPath: state === 'ACTIVE' ? '/Dispatch' : '/Leavers', lastLoginDay: at(-3).slice(0, 10), state },
-      lines: { GOOGLE_WORKSPACE: line(workspace, state, 'SUSPENDED'), DISPATCH_GROUP: line(group, group === 'COMPLETED' ? 'NOT_MEMBER' : 'MEMBER', 'NOT_MEMBER') } };
+      lines: { GOOGLE_WORKSPACE: line(workspace, state, 'SUSPENDED'), DISPATCH_GROUP: line(group, group === 'COMPLETED' ? 'NOT_MEMBER' : 'MEMBER', 'NOT_MEMBER') },
+      // Part 3: an account still active offers what the manager chose, once the removal is due (as the API does).
+      actions: state !== 'ACTIVE' ? {} : (detail.request as { scheduled?: boolean }).scheduled ? { waiting: 'SCHEDULED' as const }
+        : (detail.request as { emailAction?: string }).emailAction === 'DELETE' ? { waiting: 'DELETE' as const }
+        : { close: { email, action: (detail.request as { emailAction?: string }).emailAction === 'ARCHIVE' ? 'ARCHIVE' as const : 'SUSPEND' as const } } };
   }
   // The demo leave chose an auto-reply, so the account stays active (it needs mail for the auto-reply).
   return { ...base, email, otherDomain: false, user: { primaryEmail: email, orgUnitPath: '/Dispatch', lastLoginDay: at(-6).slice(0, 10), state: 'ACTIVE' },
@@ -66,6 +73,8 @@ export const googleSettings = (): GoogleSettings => ({ version: 2, checksOn: tru
   lastReadUsers: 64, lastReadMs: 2100, users: 64, lastTestAt: at(-1), lastTest: { at: at(-1), steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 64 }, { key: 'READ_GROUP', ok: true, count: 23 }] },
   updatedAt: at(-1), updatedBy: 'Morgan Ellis',
   // Section 71 part 1: Sign in with Google is set up and on; two people linked it.
-  signIn: { on: true, configured: true, redirectUris: ['http://localhost:3100/login/google'], linked: 2 } });
+  signIn: { on: true, configured: true, redirectUris: ['http://localhost:3100/login/google'], linked: 2 },
+  // Part 3: actions on, both settings confirmed.
+  actions: { on: true, licensesConfirmedAt: at(-2), licensesConfirmedBy: 'Morgan Ellis', forwardingOffConfirmedAt: at(-2), forwardingOffConfirmedBy: 'Morgan Ellis' } });
 /** Account security's Sign in with Google card: offered, and linked for administrators (to show both states). */
 export const googleStatus = (role: string | undefined) => ({ available: true, linked: role === 'SYSTEM_ADMIN' ? { email: 'morgan.ellis@example.test', emailDiffers: false, linkedAt: at(-30), lastSignInAt: at(0, -2) } : null });

@@ -1,9 +1,9 @@
-# Google Workspace integration — plan (read-only checks and Sign in with Google built Dec 10, 2026; the rest waiting for approval)
+# Google Workspace integration — plan (read-only checks and Sign in with Google built Dec 10, 2026; one-click actions part A built Dec 11, 2026; Delete with a Drive transfer and auto-reply waiting)
 
 Designed Dec 9, 2026 as Design System section 71 ("Google Workspace: sign-in, checks and one-click actions"), revised the
 same day after three reviews, and on Dec 10 after a fourth and a fifth. On Dec 10, 2026 the user chose the suggested
 default for every open decision (below).
-**Part 2, the read-only checks, was approved and built on Dec 10, 2026** (branch feature/google-checks; AGENTS.md "Google Workspace read-only checks"). The rest is not built or authorized yet. AGENTS.md forbids integrating external provisioning and
+**Part 2, the read-only checks, was approved and built on Dec 10, 2026** (branch feature/google-checks; AGENTS.md "Google Workspace read-only checks"). **Part 1, Sign in with Google, was approved and built on Dec 10, 2026** (AGENTS.md "Sign in with Google"). **Part 3, the one-click actions, was approved on Dec 11, 2026, creating Google user accounts included, and its part A built that day** (Create, Restore, Archive or Suspend, Sign out and set a new password; AGENTS.md "Google one-click actions"). Part 3's part B (Delete with moving Drive files, the follow-ups) and auto-reply are not built. AGENTS.md forbids integrating external provisioning and
 creating external accounts without a separately authorized scope, so each part below needs the user's written approval,
 and AGENTS.md is updated in the slice that builds it. **Part 3 creates Google user accounts, which are external accounts:
 its approval must say so explicitly.**

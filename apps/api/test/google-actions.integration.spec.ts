@@ -1,0 +1,223 @@
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { validateEnvironment } from '../src/config/environment';
+import { databaseOptions } from '../src/database/options';
+import { GoogleModule } from '../src/modules/google/google.module';
+import { GoogleActionsService } from '../src/modules/google/google-actions';
+import { GoogleChecksService } from '../src/modules/google/google.service';
+import { Role, type User } from '../src/modules/users/user.entity';
+
+// Section 71 part 3, one-click actions (approved Dec 11, 2026), against a local fake of Google's token endpoint and
+// Directory API that also accepts writes, in a dedicated *_test database. Fictional people and emails only.
+const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+interface FakeUser { id: string; primaryEmail: string; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginTime: string; password?: string; changePasswordAtNextLogin?: boolean; name?: unknown }
+integration('Google one-click actions (disposable PostgreSQL)', () => {
+  let db: DataSource, server: Server, actions: GoogleActionsService, checks: GoogleChecksService, close: () => Promise<void>;
+  const writes: string[] = [], scopes: string[] = [];
+  const directory: FakeUser[] = [];
+  let refuse: { path: RegExp; status: number } | null = null;
+  const signedOut = new Set<string>(), appPasswords = new Map<string, number[]>(), appAccess = new Map<string, string[]>();
+  const admin = { id: '', role: Role.SYSTEM_ADMIN } as User, itUser = { id: '', role: Role.IT_SPECIALIST } as User, gm = { id: '', role: Role.GENERAL_MANAGER } as User;
+  const user = (email: string) => directory.find(item => item.primaryEmail === email);
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        const url = new URL(req.url ?? '/', 'http://fake');
+        const send = (status: number, value?: unknown) => { res.writeHead(status, { 'content-type': 'application/json', 'x-goog-request-id': `req-${writes.length}` }); res.end(value === undefined ? '' : JSON.stringify(value)); };
+        if (url.pathname === '/token') {
+          const assertion = new URLSearchParams(body).get('assertion') ?? '';
+          scopes.push(JSON.parse(Buffer.from(assertion.split('.')[1], 'base64url').toString()).scope);
+          return send(200, { access_token: 'fake-token', expires_in: 3600 });
+        }
+        if (req.headers.authorization !== 'Bearer fake-token') return send(401, {});
+        if (req.method !== 'GET') writes.push(`${req.method} ${url.pathname}`);
+        if (refuse && refuse.path.test(`${req.method} ${url.pathname}`)) { const status = refuse.status; refuse = null; return send(status, { error: { message: 'refused' } }); }
+        const input = body ? JSON.parse(body) as Record<string, unknown> : {};
+        if (url.pathname === '/admin/directory/v1/users' && req.method === 'POST') {
+          directory.push({ id: `g${directory.length + 1}`, primaryEmail: String(input.primaryEmail), orgUnitPath: String(input.orgUnitPath), suspended: false, archived: false, lastLoginTime: '1970-01-01T00:00:00.000Z',
+            password: String(input.password), changePasswordAtNextLogin: input.changePasswordAtNextLogin === true, name: input.name });
+          return send(200, { id: `g${directory.length}` });
+        }
+        const sub = url.pathname.match(/^\/admin\/directory\/v1\/users\/([^/]+)\/(signOut|asps|tokens)(?:\/(.+))?$/);
+        if (sub) {
+          const email = decodeURIComponent(sub[1]);
+          if (sub[2] === 'signOut') { signedOut.add(email); return send(204); }
+          if (sub[2] === 'asps') { if (req.method === 'GET') return send(200, { items: (appPasswords.get(email) ?? []).map(codeId => ({ codeId })) }); appPasswords.set(email, (appPasswords.get(email) ?? []).filter(id => String(id) !== sub[3])); return send(204); }
+          if (req.method === 'GET') return send(200, { items: (appAccess.get(email) ?? []).map(clientId => ({ clientId })) });
+          appAccess.set(email, (appAccess.get(email) ?? []).filter(id => id !== decodeURIComponent(sub[3]))); return send(204);
+        }
+        const one = url.pathname.match(/^\/admin\/directory\/v1\/users\/(.+)$/);
+        if (one) {
+          const found = user(decodeURIComponent(one[1]).toLowerCase());
+          if (!found) return send(404, { error: { message: 'no such user' } });
+          if (req.method === 'PUT') Object.assign(found, input);
+          return send(200, found);
+        }
+        return send(404, {});
+      });
+    });
+    await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+    const key = Buffer.from(JSON.stringify({ type: 'service_account', client_email: 'actions@project.iam.gserviceaccount.example.test',
+      private_key: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) })).toString('base64');
+    const env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL, CORS_ORIGINS: 'http://localhost:3000', WEB_ORIGIN: 'http://localhost:3000',
+      SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600,
+      GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: key, GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_API_BASE: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
+    if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
+    db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), GoogleModule] }).compile();
+    const app = module.createNestApplication(); await app.init();
+    actions = app.get(GoogleActionsService); checks = app.get(GoogleChecksService);
+    close = async () => { await app.close(); };
+    await db.query(`TRUNCATE google_known, google_group_members, google_directory_users, google_missed`);
+    await db.query(`UPDATE google_settings SET "checksOn" = true, "actionsOn" = false, "licensesConfirmedAt" = NULL, "licensesConfirmedBy" = NULL, "forwardingOffConfirmedAt" = NULL, "forwardingOffConfirmedBy" = NULL,
+      "dispatchGroup" = NULL, version = 1 WHERE id = 1`);
+    await db.query(`DELETE FROM login_attempts`);
+    const staff = async (email: string, role: string) => {
+      const [found] = await db.query(`SELECT id FROM users WHERE lower(email) = $1`, [email]);
+      if (found) { await db.query(`UPDATE users SET status = 'ACTIVE', role = $2 WHERE id = $1`, [found.id, role]); return found.id as string; }
+      return (await db.query(`INSERT INTO users ("firstName","lastName",email,role,status,"passwordHash") VALUES ('Fictional','Staff',$1,$2,'ACTIVE','x') RETURNING id`, [email, role]))[0].id as string;
+    };
+    admin.id = await staff('actions.admin@example.test', 'SYSTEM_ADMIN'); itUser.id = await staff('actions.it@example.test', 'IT_SPECIALIST'); gm.id = await staff('actions.gm@example.test', 'GENERAL_MANAGER');
+    const ours = `SELECT id FROM dispatch_members WHERE "lastName" = 'Actions'`;
+    for (const [tasks, requests] of [['it_onboarding_tasks', 'it_onboarding_requests'], ['it_removal_tasks', 'it_removal_requests']]) {
+      await db.query(`DELETE FROM ${tasks.replace('tasks', 'activity')} WHERE "requestId" IN (SELECT id FROM ${requests} WHERE "memberId" IN (${ours}))`);
+      await db.query(`DELETE FROM ${tasks} WHERE "requestId" IN (SELECT id FROM ${requests} WHERE "memberId" IN (${ours}))`);
+      await db.query(`DELETE FROM ${requests} WHERE "memberId" IN (${ours})`);
+    }
+    await db.query(`DELETE FROM dispatch_members WHERE "lastName" = 'Actions'`);
+  }, 60000);
+  afterAll(async () => {
+    // Its records go, so another test file can still roll GoogleActions back (it refuses while an action is recorded).
+    const ours = `SELECT id FROM dispatch_members WHERE "lastName" = 'Actions'`;
+    for (const [tasks, requests] of [['it_onboarding_tasks', 'it_onboarding_requests'], ['it_removal_tasks', 'it_removal_requests']]) {
+      await db?.query(`DELETE FROM ${tasks.replace('tasks', 'activity')} WHERE "requestId" IN (SELECT id FROM ${requests} WHERE "memberId" IN (${ours}))`).catch(() => undefined);
+      await db?.query(`DELETE FROM ${tasks} WHERE "requestId" IN (SELECT id FROM ${requests} WHERE "memberId" IN (${ours}))`).catch(() => undefined);
+      await db?.query(`DELETE FROM ${requests} WHERE "memberId" IN (${ours})`).catch(() => undefined);
+    }
+    await db?.query(`DELETE FROM dispatch_members WHERE "lastName" = 'Actions'`).catch(() => undefined);
+    await db?.query(`UPDATE google_settings SET "actionsOn" = false, "licensesConfirmedAt" = NULL, "licensesConfirmedBy" = NULL, "forwardingOffConfirmedAt" = NULL, "forwardingOffConfirmedBy" = NULL, "checksOn" = false WHERE id = 1`).catch(() => undefined);
+    await db?.query(`UPDATE users SET status = 'INACTIVE' WHERE email LIKE 'actions.%@example.test'`).catch(() => undefined);
+    await close?.(); await db?.destroy(); await new Promise(done => server?.close(done));
+  });
+
+  const member = async (first: string, position = 'SUPPORT', status = 'ACTIVE') =>
+    (await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt","leftAt") VALUES ($1,'Actions',$2::varchar,$3,now(),CASE WHEN $2::varchar = 'LEFT' THEN now() END) RETURNING id`, [first, status, position]))[0].id as string;
+  const setup = async (purpose: 'SUPPORT' | 'REHIRE', memberId: string, email: string | null) => {
+    const [row] = await db.query(`INSERT INTO it_onboarding_requests (purpose, "memberId", "managerId", "requestedBy", profile, "companyEmail") VALUES ($1, $2, $3, $3, $4, $5) RETURNING id`,
+      [purpose, memberId, admin.id, JSON.stringify({ preferredAmericanFirstName: 'Robin', preferredAmericanLastName: 'Actions', legalFirstName: null, legalLastName: null, proposedDisplayName: 'Robin Actions',
+        personalPhoneNumber: null, workPhoneNumber: null, personalEmail: null, mcName: 'Northwind', teamLead: '', jobTitle: '' }), email]);
+    await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key) VALUES ($1, 'GOOGLE_WORKSPACE')`, [row.id]);
+    return row.id as string;
+  };
+  const removal = async (memberId: string, email: string, emailAction: string, dueOn = 'CURRENT_DATE', shared: unknown = undefined) => {
+    const [row] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', $4, ${dueOn}) RETURNING id`,
+      [memberId, admin.id, JSON.stringify({ displayName: 'Robin Actions', companyEmail: email, ringCentralNumber: null, mcName: 'Northwind', teamName: null, setUpAt: null, ...(shared ? { shared } : {}) }), emailAction]);
+    await db.query(`INSERT INTO it_removal_tasks ("requestId", key) VALUES ($1, 'GOOGLE_WORKSPACE')`, [row.id]);
+    return row.id as string;
+  };
+  const activity = async (table: string, id: string): Promise<Record<string, unknown>[]> => (await db.query(`SELECT metadata FROM ${table} WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION' ORDER BY "createdAt"`, [id])).map((row: { metadata: Record<string, unknown> }) => row.metadata);
+
+  it('changes nothing until an administrator turns actions on, and offers nothing to the GM', async () => {
+    const id = await setup('SUPPORT', await member('Off'), 'off.actions@example.test');
+    await expect(actions.create(itUser, id, { givenName: 'Robin', familyName: 'Actions' })).rejects.toThrow('turned off');
+    expect((await checks.forChecklist(itUser, 'setup', id)).actions).toBeUndefined();
+    const { version } = await checks.settings(admin);
+    await checks.update(admin, { version, checksOn: true, actionsOn: true });
+    // Create waits for the license confirmation.
+    expect((await checks.forChecklist(itUser, 'setup', id)).actions).toEqual({ waiting: 'LICENSES' });
+    await expect(actions.create(itUser, id, { givenName: 'Robin', familyName: 'Actions' })).rejects.toThrow('licenses');
+    const settings = await checks.settings(admin);
+    await checks.update(admin, { version: settings.version, checksOn: true, licensesConfirmed: true, forwardingOffConfirmed: true });
+    const after = await checks.settings(admin);
+    expect(after.actions).toMatchObject({ on: true, licensesConfirmedBy: 'Fictional Staff', forwardingOffConfirmedBy: 'Fictional Staff' });
+    const [event] = await db.query(`SELECT metadata FROM staff_security_events WHERE type = 'GOOGLE_SETTINGS_CHANGED' AND "actorId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [admin.id]);
+    expect(event.metadata).toMatchObject({ fields: ['licensesConfirmed', 'forwardingOffConfirmed'], licensesConfirmed: true, forwardingOffConfirmed: true });
+    expect((await checks.forChecklist(gm, 'setup', id)).actions).toBeUndefined();
+    await expect(actions.create(gm, id, { givenName: 'Robin', familyName: 'Actions' })).rejects.toThrow('Not Found');
+  });
+
+  it('creates the account once, in the unit, with a password that must change and is never kept', async () => {
+    const id = await setup('SUPPORT', await member('Robin'), 'robin.actions@example.test');
+    expect((await checks.forChecklist(itUser, 'setup', id)).actions).toEqual({ create: { email: 'robin.actions@example.test', givenName: 'Robin', familyName: 'Actions', unit: '/Support' } });
+    const made = await actions.create(itUser, id, { givenName: 'Robin', familyName: 'Actions' });
+    expect(made).toMatchObject({ email: 'robin.actions@example.test', unit: '/Support', password: expect.any(String) });
+    expect(user('robin.actions@example.test')).toMatchObject({ orgUnitPath: '/Support', changePasswordAtNextLogin: true, password: made.password });
+    // The write token asks for the write scopes; the read token never does.
+    expect(scopes).toContain('https://www.googleapis.com/auth/admin.directory.user https://www.googleapis.com/auth/admin.directory.user.security');
+    // Pressed again: Google is read first, so a second account is never made.
+    await expect(actions.create(itUser, id, { givenName: 'Robin', familyName: 'Actions' })).rejects.toThrow('already exists');
+    const recorded = await activity('it_onboarding_activity', id);
+    expect(recorded).toEqual([{ action: 'CREATE', step: 'GOOGLE_WORKSPACE', result: 'DONE', unit: '/Support', requestId: expect.any(String) }]);
+    expect(JSON.stringify(recorded)).not.toContain(made.password);
+    // Another company's domain stays by hand.
+    const other = await setup('SUPPORT', await member('Elsewhere'), 'robin@bluebird.example.test');
+    await expect(actions.create(itUser, other, { givenName: 'Robin', familyName: 'Actions' })).rejects.toThrow('another company');
+  });
+
+  it('archives as the manager chose: signs out, removes app passwords and access, then moves to /Leavers', async () => {
+    directory.push({ id: 'g-casey', primaryEmail: 'casey.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    appPasswords.set('casey.actions@example.test', [11, 12]); appAccess.set('casey.actions@example.test', ['client-a']);
+    const id = await removal(await member('Casey', 'DISPATCHER', 'LEFT'), 'casey.actions@example.test', 'ARCHIVE');
+    expect((await checks.forChecklist(itUser, 'removal', id)).actions).toEqual({ close: { email: 'casey.actions@example.test', action: 'ARCHIVE' } });
+    await expect(actions.close(itUser, id, { action: 'SUSPEND' })).rejects.toThrow('chose archive');
+    // App passwords fail part way: what worked is said, and nothing is archived yet.
+    refuse = { path: /^DELETE .*\/asps\//, status: 500 };
+    await expect(actions.close(itUser, id, { action: 'ARCHIVE' })).rejects.toThrow('Done in part: signed out everywhere');
+    expect(user('casey.actions@example.test')).toMatchObject({ archived: false, orgUnitPath: '/Dispatch' });
+    // Try again repeats nothing that's done and finishes.
+    expect(await actions.close(itUser, id, { action: 'ARCHIVE' })).toEqual({ email: 'casey.actions@example.test', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED' });
+    expect(user('casey.actions@example.test')).toMatchObject({ archived: true, orgUnitPath: '/Leavers' });
+    expect(signedOut.has('casey.actions@example.test')).toBe(true);
+    expect(appPasswords.get('casey.actions@example.test')).toEqual([]); expect(appAccess.get('casey.actions@example.test')).toEqual([]);
+    expect((await activity('it_removal_activity', id)).map(row => row.result)).toEqual(['PARTLY', 'DONE']);
+    // Once Google says archived, nothing more is offered.
+    expect((await checks.forChecklist(itUser, 'removal', id, true)).actions).toEqual({});
+  });
+
+  it('waits for the last day, leaves Delete by hand, and only signs out and resets a kept email', async () => {
+    directory.push({ id: 'g-jo', primaryEmail: 'jo.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    const later = await removal(await member('Later', 'DISPATCHER'), 'jo.actions@example.test', 'SUSPEND', `CURRENT_DATE + 5`);
+    expect((await checks.forChecklist(itUser, 'removal', later)).actions).toEqual({ waiting: 'SCHEDULED' });
+    await expect(actions.close(itUser, later, { action: 'SUSPEND' })).rejects.toThrow('isn’t due');
+    const deleting = await removal(await member('Deleting', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'DELETE');
+    expect((await checks.forChecklist(itUser, 'removal', deleting)).actions).toEqual({ waiting: 'DELETE' });
+    const kept = await removal(await member('Kept', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'SUSPEND', 'CURRENT_DATE',
+      { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: null, handOverTo: null });
+    expect((await checks.forChecklist(itUser, 'removal', kept)).actions).toEqual({ reset: { email: 'jo.actions@example.test' } });
+    await expect(actions.close(itUser, kept, { action: 'SUSPEND' })).rejects.toThrow('Someone staying');
+    const reset = await actions.reset(itUser, kept);
+    expect(user('jo.actions@example.test')).toMatchObject({ suspended: false, orgUnitPath: '/Dispatch', password: reset.password, changePasswordAtNextLogin: true });
+  });
+
+  it('restores someone coming back to their unit, and says when the account was deleted', async () => {
+    directory.push({ id: 'g-lee', primaryEmail: 'lee.actions@example.test', orgUnitPath: '/Leavers', suspended: false, archived: true, lastLoginTime: '2026-10-01T10:00:00.000Z' });
+    const id = await setup('REHIRE', await member('Lee', 'DISPATCHER'), 'lee.actions@example.test');
+    expect((await checks.forChecklist(itUser, 'setup', id)).actions).toEqual({ restore: { email: 'lee.actions@example.test', unit: '/Dispatch' } });
+    const restored = await actions.restore(itUser, id);
+    expect(user('lee.actions@example.test')).toMatchObject({ archived: false, suspended: false, orgUnitPath: '/Dispatch', password: restored.password, changePasswordAtNextLogin: true });
+    expect((await activity('it_onboarding_activity', id))[0]).toMatchObject({ action: 'RESTORE', result: 'DONE', from: 'ARCHIVED' });
+    const gone = await setup('REHIRE', await member('Gone', 'DISPATCHER'), 'gone.actions@example.test');
+    await expect(actions.restore(itUser, gone)).rejects.toThrow('Recently deleted');
+    // Google refusing (no license) changes nothing and is recorded with its safe code.
+    directory.push({ id: 'g-kim', primaryEmail: 'kim.actions@example.test', orgUnitPath: '/Leavers', suspended: true, archived: false, lastLoginTime: '2026-10-01T10:00:00.000Z' });
+    const noLicense = await setup('REHIRE', await member('Kim', 'DISPATCHER'), 'kim.actions@example.test');
+    refuse = { path: /^PUT /, status: 412 };
+    await expect(actions.restore(itUser, noLicense)).rejects.toThrow('no license');
+    expect(user('kim.actions@example.test')).toMatchObject({ suspended: true });
+    expect((await activity('it_onboarding_activity', noLicense))[0]).toMatchObject({ action: 'RESTORE', result: 'FAILED', code: 'HTTP_412' });
+  });
+
+  it('refuses a rollback once actions were turned on', async () => {
+    const latest = async () => (await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name;
+    expect(await latest()).toBe('GoogleActions1793670000000');
+    await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+  });
+});

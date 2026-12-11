@@ -168,6 +168,10 @@ function written(path: string, body: Record<string, unknown>) {
   if (path === 'claim-reports/keywords/try') return json(tryKeywords(body));
   if (path === 'google/settings/test') return json(googleSettings().lastTest);
   if (path === 'google/read') return json({ read: true, users: 64, members: 23, at: at(0) });
+  // Part 3: a one-click action answers as Google would; nothing is created or changed, and the password is made up.
+  const google = match('google/actions/:id/:id/:id', path);
+  if (google) return google[2] === 'close' ? json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED' })
+    : json({ email: 'the account (demo)', unit: '/Dispatch', password: 'DEMO-NOTA-REAL-PASS' });
   const recheck = match('google/checks/:id/:id', path);
   if (recheck) return googleCheck(recheck[0], recheck[1]) ? json(googleCheck(recheck[0], recheck[1])) : notFound();
   // Section 66: Draft with Claude, with made-up words (the demo doesn't ask Claude).
