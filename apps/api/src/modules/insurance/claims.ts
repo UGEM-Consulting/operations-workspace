@@ -152,7 +152,7 @@ export class ClaimsService {
    if (dto.reportId) await this.reports.takeInto(tx, user, dto.reportId, claimId, 'CLAIMED', null, photos);
    // Section 56: Save the footage at once for an accident or our truck, and Safety's one Accident alert.
    const alerts = FOOTAGE_KINDS.includes(dto.kind!) ? await queueClaimReminder(tx, this.telegram.enabled, 'CLAIM_FOOTAGE', claimId, addDays(usDay('latest'), 1), 0) : [];
-   if (dto.kind === 'AUTO_LIABILITY') alerts.push(...await alertAccident(tx, { claimId }));
+   if (dto.kind === 'AUTO_LIABILITY') alerts.push(...await alertAccident(tx, { claimId }, this.telegram.enabled));
    const [now]: { version: number }[] = await tx.query(`SELECT version FROM claims WHERE id = $1`, [claimId]);
    return { id: row.id as string, number: claimNumber(row.number), version: now.version, alerts };
   };
@@ -190,7 +190,7 @@ export class ClaimsService {
    // Section 56: a claim that becomes an accident tells Safety once, and one that becomes an accident or our truck asks for the footage at once.
    // Section 56: only an accident or our truck goes to Safety; another kind takes the incident link and the ask off.
    if (changed.includes('kind') && !['AUTO_LIABILITY', 'OWN_EQUIPMENT'].includes(dto.kind!)) await clearSafetyLink(em, user, id, 'kind');
-   if (changed.includes('kind') && dto.kind === 'AUTO_LIABILITY') alerts.push(...await alertAccident(em, { claimId: id }));
+   if (changed.includes('kind') && dto.kind === 'AUTO_LIABILITY') alerts.push(...await alertAccident(em, { claimId: id }, this.telegram.enabled));
    if (changed.includes('kind') && FOOTAGE_KINDS.includes(dto.kind!) && !claim.footageAsked && claim.evidenceVersion === 2 && OPEN_CLAIM_STATUSES.includes(claim.status as ClaimStatus)) {
     await em.query(`UPDATE claims SET "footageAsked" = true WHERE id = $1`, [id]);
     alerts.push(...await queueClaimReminder(em, this.telegram.enabled, 'CLAIM_FOOTAGE', id, addDays(usDay('latest'), 1), 0));
@@ -358,6 +358,9 @@ export class ClaimsService {
   requireClaims(user);
   return this.db.transaction(async em => {
    const claim = await this.lock(em, id, dto.version);
+   // Section 56: a held claim keeps its driver's file from deletion (heldByClaim), so its Safety driver can't be unlinked or changed until the hold ends.
+   if (dto.driverId !== undefined && claim.driverId && dto.driverId !== claim.driverId && claim.holdAt)
+    throw new ConflictException({ message: 'This claim is on litigation hold: its driver can’t be changed until the hold ends.', reason: 'ON_HOLD' });
    if (dto.driverId && !(await em.query(`SELECT 1 FROM drivers WHERE id = $1`, [dto.driverId])).length) throw new BadRequestException('That driver isn’t in Safety.');
    if (dto.unitId && !(await em.query(`SELECT 1 FROM driver_trucks WHERE id = $1`, [dto.unitId])).length) throw new BadRequestException('That unit isn’t in Safety.');
    const sets: string[] = [], params: unknown[] = [id];

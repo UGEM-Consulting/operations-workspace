@@ -351,7 +351,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    const [changed] = await updatedRows<{ id: string; version: number }>(em, `UPDATE claim_reports SET kind = $3::varchar, "kindBy" = $4, "kindClosedAt" = COALESCE("kindClosedAt", now()),
     "firstStepsShown" = $5, version = version + 1
     WHERE id = $1 AND version = $2 AND status = 'WAITING' AND NOT possible RETURNING id, version`, [id, dto.version, dto.kind, `${user.firstName} ${user.lastName}`.slice(0, 160), steps]);
-   if (changed && dto.kind === 'AUTO_LIABILITY') alerts = await alertAccident(em, { reportId: id });
+   if (changed && dto.kind === 'AUTO_LIABILITY') alerts = await alertAccident(em, { reportId: id }, this.telegram.enabled);
    return changed;
   });
   // Only a report still waiting has a kind to choose: not a possible claim (nobody said it's one) or one already handled.

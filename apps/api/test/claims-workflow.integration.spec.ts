@@ -22,6 +22,7 @@ import { addDays } from '../src/modules/insurance/claims';
 import { lossRun } from '../src/modules/reports/loss-run';
 import { WITH_HOLDS_SQL } from '../src/modules/retention/rules';
 import { usDay } from '../src/modules/safety/screening-rules';
+import { accidentDriver } from '../src/modules/updates/accident-alert';
 import { claimDueMessage } from '../src/modules/updates/notification-messages';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { jpeg } from './documents.fixtures';
@@ -310,6 +311,46 @@ integration('Claims workflow (disposable PostgreSQL)', () => {
   const quiet = await newClaim({ kind: 'CARGO' });
   await db.query(`UPDATE claims SET "disputeNote" = 'Fictional note' WHERE id = $1`, [quiet.id]);
   await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+ });
+
+ it('after the third review: a held claim keeps its driver, alerts without a bot are skipped, and other checks', async () => {
+  const [a] = await db.query(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", email, "driverType", status, "clearedAt") VALUES ('Cy', 'Lee', '202 555 0175', '2025550175', 'cy.lee@example.test', 'COMPANY', 'CLEARED', now() - interval '90 days') RETURNING id`);
+  const [b] = await db.query(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", email, "driverType", status, "clearedAt") VALUES ('Di', 'Lee', '202 555 0176', '2025550176', 'di.lee@example.test', 'COMPANY', 'CLEARED', now() - interval '90 days') RETURNING id`);
+  await db.query(`INSERT INTO driver_owners ("driverId", "ownerId", "startedAt") VALUES ($1, $2, now() - interval '60 days')`, [a.id, users.staff.id]);
+  // A held claim's driver can't be changed or unlinked; a first link is fine, and so is a change once the hold ends.
+  const claim = await newClaim({ kind: 'CARGO', loadNumber: 'LD  4410', truckNumber: '#T  12', occurredOn: addDays(usDay('latest'), -2) });
+  await post(`claims/${claim.id}/hold`, { version: await version(claim.id), on: true, reason: 'Suit expected' }, 200);
+  await post(`claims/${claim.id}/link`, { version: await version(claim.id), driverId: a.id }, 200);
+  expect((await post(`claims/${claim.id}/link`, { version: await version(claim.id), driverId: b.id }, 409)).body.reason).toBe('ON_HOLD');
+  await post(`claims/${claim.id}/link`, { version: await version(claim.id), driverId: null }, 409);
+  await post(`claims/${claim.id}/link`, { version: await version(claim.id), driverId: a.id }, 200);
+  await post(`claims/${claim.id}/hold`, { version: await version(claim.id), on: false }, 200);
+  await post(`claims/${claim.id}/link`, { version: await version(claim.id), driverId: b.id }, 200);
+  // A load or truck number with spaces doubled is still a possible duplicate.
+  const loads = (await agents.manager.get(`/api/claims/duplicates?loadNumber=${encodeURIComponent('ld 4410')}`).set(headers).expect(200)).body;
+  expect(loads.items.map((item: { id: string }) => item.id)).toEqual([claim.id]);
+  const trucks = (await agents.manager.get(`/api/claims/duplicates?truckNumber=${encodeURIComponent('T 12')}&occurredOn=${usDay('latest')}`).set(headers).expect(200)).body;
+  expect(trucks.items.map((item: { id: string }) => item.id)).toEqual([claim.id]);
+  // No Telegram bot here: Safety's alerts are recorded as skipped, never retried.
+  const accident = await newClaim({ kind: 'AUTO_LIABILITY' });
+  await post(`claims/${accident.id}/link`, { version: await version(accident.id), driverId: a.id }, 200);
+  await post(`claims/${accident.id}/incident/ask`, { version: await version(accident.id) }, 200);
+  expect(await db.query(`SELECT DISTINCT status, "failureCode" FROM notification_deliveries WHERE kind IN ('ACCIDENT_REPORTED', 'INCIDENT_ASKED')`)).toEqual([{ status: 'SKIPPED', failureCode: 'DISABLED' }]);
+  // A report taken into a claim follows the claim's driver, not the group's.
+  const [chat] = await db.query(`INSERT INTO claim_chats ("chatId", title, purpose, "driverId") VALUES ($1, 'Truck 12 · Di Lee', 'DRIVER', $2) RETURNING id`, [`-${Date.now()}`, b.id]);
+  const [report] = await db.query(`INSERT INTO claim_reports ("chatId", how, status, "claimId") VALUES ($1, 'COMMAND', 'CLAIMED', $2) RETURNING id`, [chat.id, accident.id]);
+  expect(await accidentDriver(db, report.id)).toBe(a.id);
+  // The import names every status it reads.
+  const check = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows: [{ row: 2, kind: 'CARGO', mc: 'Northwind Freight', occurredOn: '11/02/26', driver: 'Sam 112', description: 'Wet load', status: 'Pending review' }] }).expect(200)).body;
+  expect(check.rows[0].problems.join(' ')).toContain('Denied, Reopened');
+  // A claim with no policy counts in one policy year when the MC's policies overlap: its own kind's first.
+  await db.query(`INSERT INTO insurance_policies ("mcId", kind, insurer, "policyNumber", "effectiveOn", "expiresOn") VALUES ($1, 'AUTO_LIABILITY', 'Harbor Mutual', 'AL-1', '2026-01-01', '2027-01-01'), ($1, 'CARGO', 'Harbor Mutual', 'CG-1', '2026-07-01', '2027-07-01')`, [mcId]);
+  const cargo = await newClaim({ kind: 'CARGO', occurredOn: '2026-09-10' });
+  const auto = await newClaim({ kind: 'AUTO_LIABILITY', occurredOn: '2026-09-11' });
+  const ids = async (from: string) => (await lossRun(db, { mcId, from })).items.map(item => item.id);
+  const mine = (list: string[]) => list.filter(id => id === cargo.id || id === auto.id);
+  expect(mine(await ids('2026-07-01'))).toEqual([cargo.id]);
+  expect(mine(await ids('2026-01-01'))).toEqual([auto.id]);
  });
 
  it('builds the loss run per MC and policy year, counting reserves of open claims only', async () => {

@@ -27,6 +27,9 @@ export function IncidentsCard({ driver, canRecord, canVoid, recordFrom, onRecord
   const router = useRouter();
   const toast = useToast();
   const today = useToday();
+  // A driver who left: their last day (US Eastern, as the API reads it) is the latest date allowed, and the date starts blank.
+  const lastDay = driver.status === 'LEFT' && driver.closedAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(driver.closedAt)) : null;
+  const latest = lastDay && (!today || lastDay < today) ? lastDay : today;
   const [opened, setOpened] = useState<Action | null>(null);
   const [kind, setKind] = useState<IncidentRow['kind']>('ACCIDENT');
   const [pending, setPending] = useState(false);
@@ -91,7 +94,7 @@ export function IncidentsCard({ driver, canRecord, canVoid, recordFrom, onRecord
         {action.kind === 'record' && <>
           <Select label="What happened" name="kind" required width="full" value={kind} onChange={event => setKind(event.target.value as IncidentRow['kind'])} options={Object.entries(kinds).map(([value, label]) => ({ value, label }))} />
           {from && <p className="text-sm text-muted-foreground">From claim {from.claimNumber}: the date, state and line are filled in. Check them.</p>}
-          <Input label="Date" name="occurredOn" type="date" required defaultValue={from?.occurredOn ?? today ?? ''} max={today ?? undefined} width="md" />
+          <Input label="Date" name="occurredOn" type="date" required defaultValue={from?.occurredOn ?? (lastDay ? '' : today ?? '')} max={latest ?? undefined} hint={lastDay ? 'On or before their last day.' : undefined} width="md" />
           <Input label="State" name="state" optional maxLength={2} width="sm" hint="Two letters, for example TX." defaultValue={stateOf(from?.location ?? null)} />
           <Input label="In a line" name="summary" required maxLength={200} width="full" defaultValue={from?.summary ?? ''} />
           {kind === 'ACCIDENT' && <>

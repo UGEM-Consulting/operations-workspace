@@ -9,6 +9,7 @@ import { usDay } from '../safety/screening-rules';
 import { claimFileKey, StorageService } from '../storage/storage.service';
 import { askIncident } from '../updates/accident-alert';
 import { NotificationsService } from '../updates/notifications.service';
+import { TelegramClient } from '../updates/telegram.client';
 import type { User } from '../users/user.entity';
 import { claimEvent, filedGaps, insertClaimFile, keepFiled, lockClaim, refuseWhileHeld } from './claims';
 import { requireClaims } from './company-docs';
@@ -28,7 +29,7 @@ const PAST_ONLY = ['receivedOn', 'insurerNotifiedOn'] as const;
  */
 @Injectable()
 export class ClaimWorkflowService {
- constructor(private readonly db: DataSource, private readonly storage: StorageService, private readonly notifications: NotificationsService) {}
+ constructor(private readonly db: DataSource, private readonly storage: StorageService, private readonly notifications: NotificationsService, private readonly telegram: TelegramClient) {}
 
  private async bump(em: EntityManager, id: string, extra = '', params: unknown[] = []) {
   const [row] = await updatedRows(em, `UPDATE claims SET ${extra ? `${extra}, ` : ''}version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`, [id, ...params]);
@@ -192,7 +193,7 @@ export class ClaimWorkflowService {
    const [driver]: { status: string }[] = await em.query(`SELECT status FROM drivers WHERE id = $1`, [claim.driverId]);
    if (!driver || !['CLEARED', 'LEFT'].includes(driver.status)) throw new ConflictException('Safety records incidents only for drivers who were cleared.');
    const version = await this.bump(em, id, `"incidentAskedAt" = now(), "incidentAskedBy" = $2`, [user.id]);
-   alerts = await askIncident(em, id, claim.driverId as string);
+   alerts = await askIncident(em, id, claim.driverId as string, this.telegram.enabled);
    await claimEvent(em, user, id, 'INCIDENT_ASKED', null, {});
    return { id, version };
   });
@@ -211,12 +212,12 @@ export class ClaimWorkflowService {
   const driver = norm(query.driverName), truck = norm(query.truckNumber)?.replace(/^#/, '') ?? null, load = norm(query.loadNumber), day = query.occurredOn || null;
   if (!driver && !truck && !load) return { items: [] };
   const items = await this.db.query(`SELECT c.id, c.number, c.kind, c.status, to_char(c."occurredOn", 'YYYY-MM-DD') AS "occurredOn", c."driverName", c."truckNumber", c."loadNumber",
-    ($3::text IS NOT NULL AND lower(btrim(c."loadNumber")) = $3) AS "sameLoad"
+    ($3::text IS NOT NULL AND regexp_replace(lower(btrim(c."loadNumber")), '\\s+', ' ', 'g') = $3) AS "sameLoad"
    FROM claims c WHERE c.id IS DISTINCT FROM $5::uuid AND (
-    ($3::text IS NOT NULL AND lower(btrim(c."loadNumber")) = $3)
+    ($3::text IS NOT NULL AND regexp_replace(lower(btrim(c."loadNumber")), '\\s+', ' ', 'g') = $3)
     OR ($4::date IS NOT NULL AND c."occurredOn" BETWEEN $4::date - ${NEAR_DAYS} AND $4::date + ${NEAR_DAYS} AND (
      ($1::text IS NOT NULL AND regexp_replace(lower(btrim(c."driverName")), '\\s+', ' ', 'g') = $1)
-     OR ($2::text IS NOT NULL AND ltrim(lower(btrim(c."truckNumber")), '#') = $2))))
+     OR ($2::text IS NOT NULL AND ltrim(regexp_replace(lower(btrim(c."truckNumber")), '\\s+', ' ', 'g'), '#') = $2))))
    ORDER BY (c.status IN ${OPEN_STATUSES_SQL}) DESC, c."occurredOn" DESC NULLS LAST LIMIT 5`, [driver, truck, load, day, query.excludeId ?? null]);
   return { items: items.map((item: { number: number }) => ({ ...item, numberLabel: `C-${String(item.number).padStart(4, '0')}` })) };
  }

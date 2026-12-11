@@ -26,7 +26,7 @@ import { middayIso } from '@/lib/navigation';
  */
 type Subject = 'APPLICATION' | 'INVITATION' | 'DRIVER' | 'MEMBER';
 export interface RetentionOverview { deleting: boolean; changedAt: string | null; changedBy: string | null; firstDeletion: string | null; today: string; noticeDays: number;
-  kinds: { kind: string; label: string; period: string; why: string; pastIt: number }[]; dueSoon: number; held: number; lastRun: { day: string; finishedAt: string | null } | null; nextRun: string }
+  kinds: { kind: string; label: string; period: string; why: string; pastIt: number }[]; dueSoon: number; held: number; heldByClaim?: number; lastRun: { day: string; finishedAt: string | null } | null; nextRun: string }
 export interface DueRecord { kind: string; subject: Subject; id: string; name: string; detail: string; what: string; basis: string; basisOn: string; dueOn: string; holdId: string | null; heldUntil: string | null; holdReason: string | null;
   /** Section 56: a claim on litigation hold names this driver (only the claim ends it); an older API sends none. */
   heldByClaim?: string | null; claimHoldSince?: string | null }
@@ -71,7 +71,7 @@ export function RetentionSchedule({ data }: { data: RetentionOverview }) {
         </CardBody></Card>
         <Card><CardHeader title="Next" /><CardBody><DescriptionList layout="rows" items={[
           { label: `Due in ${data.noticeDays} days`, value: <Link className="underline underline-offset-2" href="/retention/due">{data.dueSoon} {data.dueSoon === 1 ? 'record' : 'records'}</Link> },
-          { label: 'Held', value: `${data.held} ${data.held === 1 ? 'person' : 'people'}` },
+          { label: 'Held', value: <>{data.held} {data.held === 1 ? 'person' : 'people'}{data.heldByClaim ? <span className="block text-[13px] text-muted-foreground">{data.heldByClaim} held by a claim on litigation hold</span> : null}</> },
           { label: 'Last deleted', value: data.lastRun ? <Link className="underline underline-offset-2" href="/retention/deleted"><Day day={data.lastRun.day} /></Link> : null, emptyLabel: 'Never' }]} /></CardBody></Card>
       </div>
     </div>

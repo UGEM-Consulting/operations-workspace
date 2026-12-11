@@ -10,7 +10,9 @@ export interface LossRunQuery { mcId?: string; from?: string; kind?: string }
  * and policy year, as recorded here, for checking against the insurer's own loss run and for renewals. Reporting only: paid is what
  * each claim records (the workspace moves no money), the reserve is the insurer's as last recorded, and only open claims count
  * toward open reserves. The year is one of the MC's policy periods; a claim with a policy counts in its policy's period, a claim
- * without one in the period its day (else the day it was opened) falls in. No names, notes or contacts.
+ * without one in one period its day (else the day it was opened) falls in: when the MC's policies overlap (auto from January, cargo
+ * from July), the period of a policy of the claim's kind first, then the latest to start, so it is never counted in two years.
+ * No names, notes or contacts.
  */
 export async function lossRun(db: DataSource, query: LossRunQuery) {
  const mcs: { id: string; name: string }[] = await db.query(`SELECT m.id, m.name FROM mcs m WHERE EXISTS(SELECT 1 FROM insurance_policies p WHERE p."mcId" = m.id)
@@ -24,10 +26,14 @@ export async function lossRun(db: DataSource, query: LossRunQuery) {
  const rows: { id: string; number: number; kind: string; occurredOn: string | null; status: string; reserveAmount: number | null; payer: string | null; paid: string | null }[] = await db.query(`
   SELECT c.id, c.number, c.kind, to_char(c."occurredOn", 'YYYY-MM-DD') AS "occurredOn", c.status, c."reserveAmount"::float AS "reserveAmount", p.payer, p.paid
   FROM claims c LEFT JOIN insurance_policies pol ON pol.id = c."policyId"
+  CROSS JOIN LATERAL (SELECT coalesce(c."occurredOn", (c."createdAt" AT TIME ZONE 'America/New_York')::date) AS day) d
+  LEFT JOIN LATERAL (SELECT q."effectiveOn", q."expiresOn" FROM insurance_policies q
+   WHERE pol.id IS NULL AND q."mcId" = c."mcId" AND d.day >= q."effectiveOn" AND d.day < q."expiresOn"
+   ORDER BY (q.kind::text = CASE c.kind::text WHEN 'OWN_EQUIPMENT' THEN 'PHYSICAL_DAMAGE' ELSE c.kind::text END) DESC, q."effectiveOn" DESC, q."expiresOn" DESC LIMIT 1) home ON true
   LEFT JOIN (SELECT "claimId", payer, sum(amount) AS paid FROM claim_payments WHERE "removedAt" IS NULL GROUP BY "claimId", payer) p ON p."claimId" = c.id
   WHERE c."mcId" = $1 AND ($4::text IS NULL OR c.kind = $4)
    AND CASE WHEN pol.id IS NOT NULL THEN pol."effectiveOn" = $2::date AND pol."expiresOn" = $3::date
-    ELSE coalesce(c."occurredOn", (c."createdAt" AT TIME ZONE 'America/New_York')::date) >= $2::date AND coalesce(c."occurredOn", (c."createdAt" AT TIME ZONE 'America/New_York')::date) < $3::date END
+    ELSE home."effectiveOn" = $2::date AND home."expiresOn" = $3::date END
   ORDER BY c."occurredOn" DESC NULLS LAST, c.number DESC`, [mcId, period.from, period.to, query.kind || null]);
  const byClaim = new Map<string, { id: string; number: string; kind: string; occurredOn: string | null; status: string; open: boolean; reserve: number | null; paid: Record<string, number> }>();
  for (const row of rows) {

@@ -50,9 +50,11 @@ export class RetentionService implements OnApplicationBootstrap, BeforeApplicati
     const [tests] = await this.db.query(`SELECT count(*)::integer AS n FROM driver_tests t JOIN drivers d ON d.id = t."driverId" WHERE d."closedAt" IS NOT NULL AND t."testedOn" + interval '5 years' <= $1::date`, [today]);
     const [last] = await this.db.query(`SELECT day::text AS day, "finishedAt" FROM retention_runs ORDER BY day DESC LIMIT 1`);
     const held = (await this.db.query(`SELECT count(*)::integer AS n FROM retention_holds WHERE "endedAt" IS NULL AND until >= $1::date`, [today]))[0].n as number;
+    // Section 56: drivers held by a claim on litigation hold (and no hold of their own) count too, so nobody drops out unexplained.
+    const heldByClaim = all.filter(item => item.heldByClaim && !item.holdId).length;
     return { ...await this.settings(), today, noticeDays: NOTICE_DAYS,
       kinds: RETENTION_KINDS.map(item => ({ ...item, pastIt: item.kind === 'TESTS' ? tests.n as number : item.kind === 'FILES' ? 0 : past(item.kind) })),
-      dueSoon: all.filter(item => !isHeld(item) && item.dueOn <= addDays(today, NOTICE_DAYS)).length, held, lastRun: last ?? null, nextRun: nextMonday(today) };
+      dueSoon: all.filter(item => !isHeld(item) && item.dueOn <= addDays(today, NOTICE_DAYS)).length, held: held + heldByClaim, heldByClaim, lastRun: last ?? null, nextRun: nextMonday(today) };
   }
   /** What will be deleted and when, held ones included with their hold. */
   async due(page = 1) {

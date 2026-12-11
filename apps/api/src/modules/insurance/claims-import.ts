@@ -227,7 +227,7 @@ export class ClaimsImportService {
    // Filed, in suit and recovering need what filing needs, which a sheet rarely holds: they come in Open, marked to check.
    const filedWords: Record<string, string> = { FILED: 'filed: file it here', IN_SUIT: 'in suit: file it here, then mark it in suit,', RECOVERING: 'recovering: file it here, then mark it recovering,' };
    if (status && filedWords[status]) check.push(`The sheet says ${filedWords[status]} with the insurer’s number and adjuster`);
-   if (!status) problems.push(`Status “${row.status}” isn’t one we know: use Open, Filed, Settled, Closed or Dismissed.`);
+   if (!status) problems.push(`Status “${row.status}” isn’t one we know: use Open, Filed, In suit, Recovering, Settled, Closed, Denied, Reopened or Dismissed.`);
    const payments = (['INSURANCE', 'DRIVER', 'BROKER', 'COMPANY'] as const).map(payer => ({ payer, amount: money[payer] })).filter((payment): payment is { payer: typeof payment.payer; amount: number } => typeof payment.amount === 'number' && payment.amount > 0);
    return { row: row.row, kind: row.kind, mcId: mc?.id ?? null, mc: mc?.name ?? null, occurredOn: typeof occurredOn === 'string' && occurredOn !== 'BAD' ? occurredOn : null, driverName, truckNumber,
     ...broker, loadNumber, description: description.slice(0, 2000), amountClaimed: typeof money.amountClaimed === 'number' ? money.amountClaimed : null,

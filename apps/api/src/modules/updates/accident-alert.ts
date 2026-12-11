@@ -20,19 +20,22 @@ export async function safetyPeople(q: Q, driverId: string | null): Promise<{ id:
 }
 
 /** Queues one alert per person; returns the ids to send after the caller's transaction commits (the sweeper sends any left). */
-async function queuePeople(q: Q, kind: 'ACCIDENT_REPORTED' | 'INCIDENT_ASKED', people: { id: string; linked: boolean }[], referenceId: string): Promise<string[]> {
+async function queuePeople(q: Q, kind: 'ACCIDENT_REPORTED' | 'INCIDENT_ASKED', people: { id: string; linked: boolean }[], referenceId: string, botOn: boolean): Promise<string[]> {
  const ids: string[] = [];
  for (const person of people) {
+  // Without the bot set up nothing can go: recorded as DISABLED, as the other staff alerts are (NotificationsService.forStaff), never retried.
+  const skipped = !botOn ? 'DISABLED' : person.linked ? null : 'NOT_CONNECTED';
   const [row]: { id: string }[] = await q.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "failureCode") VALUES ($1, $2, $3, 'TELEGRAM', $4, $5) RETURNING id`,
-   [kind, person.id, referenceId, person.linked ? 'PENDING' : 'SKIPPED', person.linked ? null : 'NOT_CONNECTED']);
-  if (person.linked) ids.push(row.id);
+   [kind, person.id, referenceId, skipped ? 'SKIPPED' : 'PENDING', skipped]);
+  if (!skipped) ids.push(row.id);
  }
  return ids;
 }
 
-/** The Safety driver a report or claim is about: the claim's link, else the report's driver group. */
+/** The Safety driver a report or claim is about: the claim's link (a report taken into a claim: that claim's), else the report's driver group. */
 export async function accidentDriver(q: Q, referenceId: string): Promise<string | null> {
  const [row]: { driverId: string | null }[] = await q.query(`SELECT COALESCE((SELECT "driverId" FROM claims WHERE id = $1),
+   (SELECT c."driverId" FROM claim_reports r JOIN claims c ON c.id = r."claimId" WHERE r.id = $1),
    (SELECT ch."driverId" FROM claim_reports r JOIN claim_chats ch ON ch.id = r."chatId" WHERE r.id = $1)) AS "driverId"`, [referenceId]);
  return row?.driverId ?? null;
 }
@@ -43,7 +46,7 @@ export async function accidentDriver(q: Q, referenceId: string): Promise<string 
  * default (Admin › Telegram), else the people in safetyPeople. It names nobody; the outboxes' sweepers send it, since this runs inside
  * other services' transactions. Returns the people's alerts to send once that transaction commits (none when already told).
  */
-export async function alertAccident(q: Q, ref: { reportId?: string; claimId?: string }): Promise<string[]> {
+export async function alertAccident(q: Q, ref: { reportId?: string; claimId?: string }, botOn: boolean): Promise<string[]> {
  let referenceId: string;
  if (ref.reportId) {
   const [report]: { id: string; claimId: string | null }[] = await updatedRows(q, `UPDATE claim_reports SET "accidentAlertedAt" = now() WHERE id = $1 AND "accidentAlertedAt" IS NULL RETURNING id, "claimId"`, [ref.reportId]);
@@ -60,16 +63,16 @@ export async function alertAccident(q: Q, ref: { reportId?: string; claimId?: st
  } else return [];
  const targets = await alertTargets(q, 'ACCIDENT_REPORTED');
  if (targets.groupId) await queueGroupAlert(q, targets.groupId, 'ACCIDENT_REPORTED', referenceId);
- return targets.people ? queuePeople(q, 'ACCIDENT_REPORTED', await safetyPeople(q, await accidentDriver(q, referenceId)), referenceId) : [];
+ return targets.people ? queuePeople(q, 'ACCIDENT_REPORTED', await safetyPeople(q, await accidentDriver(q, referenceId)), referenceId, botOn) : [];
 }
 
 /**
  * Section 56, B1: the claims team asks Safety to record an accident for the claim's driver: the people in safetyPeople get a Telegram
  * alert (INCIDENT_ASKED, naming nobody) and a notice in the bell (CLAIM_ACCIDENT_TO_RECORD, opening the driver).
  */
-export async function askIncident(q: Q, claimId: string, driverId: string): Promise<string[]> {
+export async function askIncident(q: Q, claimId: string, driverId: string, botOn: boolean): Promise<string[]> {
  const people = await safetyPeople(q, driverId);
- const ids = await queuePeople(q, 'INCIDENT_ASKED', people, claimId);
+ const ids = await queuePeople(q, 'INCIDENT_ASKED', people, claimId, botOn);
  for (const person of people) await q.query(`INSERT INTO portal_notifications ("recipientId", "driverId", kind) VALUES ($1, $2, 'CLAIM_ACCIDENT_TO_RECORD')`, [person.id, driverId]);
  return ids;
 }
