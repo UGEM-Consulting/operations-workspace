@@ -15,7 +15,7 @@ import { NoSsn } from '../safety/pii';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { HelpBot } from '../updates/help-bot';
 import { addBusinessHours, businessDaysPassed } from '../updates/help-hours';
-import { decideMention, privateLink, queueHelpAlert, statusKeyboard, ticketNumber, ticketText, type HelpAction } from '../updates/help-intake';
+import { decideMention, privateHelpLine, privateLink, queueHelpAlert, statusKeyboard, ticketNumber, ticketText, type HelpAction } from '../updates/help-intake';
 import { HELP_KINDS, secretIn } from '../updates/help-words';
 import { MAX_TELEGRAM_PDF_BYTES, TelegramClient } from '../updates/telegram.client';
 
@@ -101,8 +101,21 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
     const tick = () => void trackJob(this.db, 'HELP_REQUESTS', () => this.sweep()).catch(() => undefined);
     this.timer = setInterval(tick, 10 * 60_000); this.timer.unref();
     setTimeout(tick, 90_000).unref();
+    this.comments = setInterval(() => void this.expireComments().catch(() => undefined), 60_000); this.comments.unref();
   }
-  beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); this.timer = null; }
+  private comments: NodeJS.Timeout | null = null;
+  beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); this.timer = null; if (this.comments) clearInterval(this.comments); this.comments = null; }
+  /**
+   * Section 73: a plain message from connected staff is held as a comment for forwards; when none followed within 2 minutes, it
+   * was a message on its own, so it gets the how-to line (every minute; each comment once, whichever instance deletes it).
+   */
+  async expireComments() {
+    const [expired]: [{ telegramId: string }[], number] = await this.db.query(`DELETE FROM help_pending_comments WHERE "createdAt" < now() - interval '2 minutes' RETURNING "telegramId"`);
+    if (!expired.length || !this.bot.enabled) return 0;
+    const line = await privateHelpLine(this.db);
+    await this.bot.run(expired.map(row => ({ op: 'send', chatId: String(row.telegramId), text: line }) as HelpAction));
+    return expired.length;
+  }
   private allow(user: User, roles: Role[]) { if (user.status !== UserStatus.ACTIVE || !roles.includes(user.role)) throw new ForbiddenException(); }
 
   /** One ticket: who asked and how sure the match is, the conversation (hidden passwords and codes never shown), files, links. */
@@ -222,11 +235,12 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       const ticket = await this.locked(em, id, dto.version);
       if (ticket.status === 'DONE' || ticket.status === 'CLOSED') throw new ConflictException('This request is already closed.');
       const status = dto.how === 'FIXED' ? 'DONE' : 'CLOSED';
-      // The close is IT's first answer when nothing came before (section 73): for a quiet ticket always, else when the bot tells them.
+      // The close is IT's first answer when nothing came before (section 73): for a quiet ticket unless it's Nothing for IT, else when
+      // the bot tells them.
       const told = !ticket.quiet && dto.how !== 'NOTHING' && dto.tell !== false && this.bot.enabled;
       await em.query(`UPDATE help_tickets SET status = $2, "closedHow" = $3, "closedAt" = now(), "closedBy" = $4, "waitingSince" = NULL, "dueAt" = NULL, version = version + 1, "updatedAt" = now(),
         "firstAnswerAt" = CASE WHEN $5 THEN coalesce("firstAnswerAt", now()) ELSE "firstAnswerAt" END WHERE id = $1`,
-        [id, status, dto.how, user.id, ticket.quiet || told]);
+        [id, status, dto.how, user.id, (ticket.quiet && dto.how !== 'NOTHING') || told]);
       const words = dto.how === 'MANAGER' ? `${ticketNumber(ticket.number)} is closed: for this, please ask your manager. New seats and accounts start with them.`
         : dto.how === 'FIXED' ? `${ticketNumber(ticket.number)} is done. Reply here within 3 business days if it breaks again.`
         : dto.how === 'NOT_IT' ? `${ticketNumber(ticket.number)} is closed: this isn’t something IT handles. Ask your manager who can help.` : `${ticketNumber(ticket.number)} is closed.`;
@@ -328,7 +342,10 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       const ticket = await this.locked(em, id, dto.version);
       const [current] = await em.query(`SELECT "askerMemberId", "askerUserId", "askerTelegramId" FROM help_tickets WHERE id = $1`, [id]);
       let memberId: string | null = current.askerMemberId, userId: string | null = current.askerUserId, name: string | null = null;
-      if (dto.confirm) { if (!memberId && !userId) throw new BadRequestException('Nobody is matched yet. Pick who it is.'); }
+      if (dto.confirm) {
+        if (!memberId && !userId) throw new BadRequestException('Nobody is matched yet. Pick who it is.');
+        await pickable(em, memberId ? { memberId } : { userId: userId! });
+      }
       else { name = await pickable(em, dto); memberId = dto.memberId ?? null; userId = dto.userId ?? null; }
       await em.query(`UPDATE help_tickets SET "askerMemberId" = $2, "askerUserId" = $3, "matchedBy" = 'CONFIRMED', "confirmedBy" = $4, "confirmedAt" = now(),
         "askerName" = coalesce($5, "askerName"), version = version + 1, "updatedAt" = now() WHERE id = $1`, [id, memberId, userId, user.id, name]);
@@ -337,7 +354,11 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
         const [staff] = await em.query(`SELECT 1 FROM staff_telegram_links WHERE "chatId" = $1`, [String(current.askerTelegramId)]);
         if (staff) throw new ConflictException('This Telegram account is someone’s connected Telegram. It can’t be remembered for anyone else.');
         const [kept] = await em.query(`SELECT "memberId", "userId" FROM help_telegram_people WHERE "telegramId" = $1 FOR UPDATE`, [current.askerTelegramId]);
-        if (kept && (kept.memberId !== memberId || kept.userId !== userId)) throw new ConflictException('This Telegram account is remembered for someone else.');
+        // Remembered for the person this request was matched to before: IT is correcting that match, so it moves to the new person.
+        const wasMatched = !!kept && kept.memberId === current.askerMemberId && kept.userId === current.askerUserId;
+        if (kept && wasMatched && (kept.memberId !== memberId || kept.userId !== userId))
+          await em.query(`UPDATE help_telegram_people SET "memberId" = $2, "userId" = $3, "createdBy" = $4, "createdAt" = now() WHERE "telegramId" = $1`, [current.askerTelegramId, memberId, userId, user.id]);
+        else if (kept && (kept.memberId !== memberId || kept.userId !== userId)) throw new ConflictException('This Telegram account is remembered for someone else.');
         if (!kept) await em.query(`INSERT INTO help_telegram_people ("telegramId", "memberId", "userId", "createdBy") VALUES ($1, $2, $3, $4)`, [current.askerTelegramId, memberId, userId, user.id]);
       }
       return { version: ticket.version + 1 };
@@ -405,8 +426,8 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       return rows.length ? queueHelpAlert(em, 'IT_HELP_URGENT', id, this.telegram.enabled) : [];
     }));
     await this.db.query(`DELETE FROM help_tickets WHERE status = 'ASKING' AND NOT mentioned AND "createdAt" < now() - interval '1 day'`);
-    // Section 73: a forwarder's comment no forward followed is forgotten (it counts only for 2 minutes).
-    await this.db.query(`DELETE FROM help_pending_comments WHERE "createdAt" < now() - interval '10 minutes'`);
+    // Section 73: comments no forward followed (expireComments runs every minute; this catches any it missed).
+    await this.expireComments();
     const waiting: Ticket[] = await this.db.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt", quiet OR "chatKind" = 'NONE' AS quiet,
       -- A team group's asker who never opened the private chat counts from IT's latest answer, so the ticket can't wait forever.
       coalesce("waitingSince", (SELECT max(m."createdAt") FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'IT')) AS "waitingSince"
@@ -415,7 +436,9 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       if (!ticket.waitingSince || !businessDaysPassed(ticket.waitingSince, 3, now)) continue;
       const [rows] = await this.db.query(`UPDATE help_tickets SET status = 'DONE', "closedHow" = 'AUTO', "closedAt" = now(), "waitingSince" = NULL, version = version + 1, "updatedAt" = now()
         WHERE id = $1 AND status = 'WAITING_THEM' RETURNING id`, [ticket.id]);
-      if (!rows.length || !this.bot.enabled || ticket.quiet) continue;
+      if (!rows.length || !this.bot.enabled) continue;
+      // IT forwarded it (quiet): no message, but the bot's message in IT's chat says closed, with its buttons off.
+      if (ticket.quiet) { if (ticket.botMessageId && ticket.chatId) actions.push({ op: 'edit', chatId: ticket.chatId, messageId: Number(ticket.botMessageId), text: ticketText({ ...ticket, status: 'DONE' }) }); continue; }
       const chatId = ticket.chatKind === 'TEAM' ? ticket.privateChatId ?? ticket.chatId : ticket.chatId;
       const words = `No answer for 3 business days, so ${ticketNumber(ticket.number)} is closed. Reply here to open it again.`;
       const [said]: { id: string }[] = await this.db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', $2) RETURNING id`, [ticket.id, words]);

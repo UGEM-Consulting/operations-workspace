@@ -592,4 +592,64 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     await db.query(`UPDATE help_tickets SET "closedHow" = 'FIXED', "closedAt" = now() - interval '8 days' WHERE id = $1`, [added.id]);
     await agents.it.post(`/api/it/help/${added.id}/move`).set(headers).send({ version: (await ticket()).version, to: 'TODO' }).expect(409);
   });
+
+  it('answers a staff member’s plain message once no forward follows, and says when requests here are off (third review)', async () => {
+    await staffOnTelegram(Role.DISPATCHER_MANAGER, '903');
+    const chat = { id: 903, type: 'private' }, jordan = from(903);
+    say(chat, 'my email is broken', jordan);
+    await read();
+    expect(sent.filter(item => item.chat_id === '903')).toEqual([]);
+    await db.query(`UPDATE help_pending_comments SET "createdAt" = now() - interval '3 minutes'`);
+    expect(await app.get(HelpService).expireComments()).toBe(1);
+    expect(lastBot(chat).text).toBe('To ask IT for help, send /it and what’s wrong, or forward someone’s message here.');
+    await db.query(`UPDATE help_settings SET "privateOn" = false`);
+    say(chat, 'still broken', jordan);
+    await read();
+    expect(lastBot(chat).text).toBe('IT requests in this chat are turned off right now. Ask in your team’s group with /it, or ask IT another way.');
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_pending_comments`)).toEqual([{ n: 0 }]);
+  });
+
+  it('keeps channel posts apart, closes IT’s own forwards quietly, and starts reopened requests in To do (third review)', async () => {
+    const chat = { id: 900, type: 'private' }, it = from(900), channel = { type: 'channel', chat: { id: -100, title: 'News' }, date: 1 };
+    forward(chat, 'outage notice one', it, channel);
+    forward(chat, 'outage notice two', it, channel);
+    await read();
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 2 }]);
+    // IT forwarded it: closed as nothing for IT, it never counts as answered.
+    await agents.it.post(`/api/it/help/${(await ticket(2)).id}/close`).set(headers).send({ version: (await ticket(2)).version, how: 'NOTHING' }).expect(200);
+    expect((await ticket(2)).firstAnswerAt).toBeNull();
+    // Closing for no answer: no message in IT's chat, but the bot's message there says closed.
+    const first = await ticket(1);
+    await agents.it.post(`/api/it/help/${first.id}/reply`).set(headers).send({ version: first.version, text: 'Asked them to check the page', mode: 'WAIT' }).expect(200);
+    await db.query(`UPDATE help_tickets SET "waitingSince" = now() - interval '10 days' WHERE number = 1`);
+    sent.length = 0;
+    await app.get(HelpService).sweep();
+    expect(await ticket(1)).toMatchObject({ status: 'DONE', closedHow: 'AUTO' });
+    expect(sent.filter(item => item.method === 'sendMessage')).toEqual([]);
+    expect(sent.find(item => item.method === 'editMessageText' && item.chat_id === '900')?.text).toContain('is closed.');
+    // A request someone started, fixed and then said broke again comes back in To do.
+    say(dispatch, '/it RingCentral keeps dropping calls');
+    await read();
+    const asked = await ticket(3);
+    await agents.it.post(`/api/it/help/${asked.id}/move`).set(headers).send({ version: asked.version, to: 'IN_PROGRESS' }).expect(200);
+    await agents.it.post(`/api/it/help/${asked.id}/close`).set(headers).send({ version: (await ticket(3)).version, how: 'FIXED' }).expect(200);
+    const done = sent.filter(item => item.chat_id === String(dispatch.id) && item.text?.includes('is done.')).pop()!;
+    replyTo(dispatch, done.message_id!, 'it broke again');
+    await read();
+    expect(await ticket(3)).toMatchObject({ status: 'WAITING_IT', startedAt: null });
+  });
+
+  it('confirms only someone still here, and moves an account remembered for a wrong match (third review)', async () => {
+    const [wrong] = await db.query(`INSERT INTO dispatch_members ("firstName", "lastName", position, status, "joinedAt") VALUES ('Casey', 'Morgen', 'DISPATCHER', 'ACTIVE', now()) RETURNING id`);
+    const [right] = await db.query(`INSERT INTO dispatch_members ("firstName", "lastName", position, status, "joinedAt") VALUES ('Casey', 'Morgan', 'DISPATCHER', 'ACTIVE', now()) RETURNING id`);
+    say(dispatch, '/it DAT is slow', casey);
+    await read();
+    await agents.it.post(`/api/it/help/${(await ticket()).id}/person`).set(headers).send({ version: (await ticket()).version, memberId: wrong.id, remember: true }).expect(200);
+    // IT picked the wrong Casey and remembered it: picking the right one moves the remembered account.
+    await agents.it.post(`/api/it/help/${(await ticket()).id}/person`).set(headers).send({ version: (await ticket()).version, memberId: right.id, remember: true }).expect(200);
+    expect(await db.query(`SELECT "memberId" FROM help_telegram_people`)).toEqual([{ memberId: right.id }]);
+    // Someone marked as left can't be confirmed.
+    await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [right.id]);
+    await agents.it.post(`/api/it/help/${(await ticket()).id}/person`).set(headers).send({ version: (await ticket()).version, confirm: true }).expect(400);
+  });
 });

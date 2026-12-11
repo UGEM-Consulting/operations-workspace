@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { HelpBot } from './help-bot';
-import { helpIntake, helpStart, helpTap, type HelpAction } from './help-intake';
+import { helpIntake, helpStart, helpTap, privateHelpLine, type HelpAction } from './help-intake';
 import { recordRun, trackJob } from '../health/job-runs';
 import { updatedRows } from '../../common/changed-rows';
 import { BadRequestException, BeforeApplicationShutdown, Injectable, Logger, OnApplicationBootstrap, Optional, ServiceUnavailableException } from '@nestjs/common';
@@ -402,7 +402,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   if (!token) {
    // Connected staff (section 73): IT requests start here with /it or a forwarded message.
    const [staff] = await em.query(`SELECT 1 FROM staff_telegram_links WHERE "chatId" = $1`, [chatId]);
-   if (staff) return [chatId, 'To ask IT for help, send /it and what’s wrong, or forward someone’s message here.'];
+   if (staff) return [chatId, await privateHelpLine(em)];
    return [chatId, 'This bot sends UGEM updates. Use the Connect Telegram button on your application page or driver page, or in Account security if you work at UGEM, to start.'];
   }
   const username = message.from?.username && /^[A-Za-z0-9_]{5,32}$/.test(message.from.username) ? message.from.username : null;

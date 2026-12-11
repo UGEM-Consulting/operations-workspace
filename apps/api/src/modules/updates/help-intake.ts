@@ -165,7 +165,7 @@ async function waitForIt(q: Q, ticket: Ticket, message: TelegramMessage, text: s
   // The "what's wrong?" question stays a message of this ticket, so a second reply to it (the words after a screenshot) is kept.
   if (ticket.botMessageId) await q.query(`INSERT INTO help_messages ("ticketId", author, text, "telegramMessageId", "telegramChatId") VALUES ($1, 'BOT', 'Asked what’s wrong.', $2, $3)`,
     [ticket.id, ticket.botMessageId, ticket.chatId]);
-  await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "dueAt" = $2, "suggestedKind" = $3, language = $4, "askerMessageId" = $5, version = version + 1 WHERE id = $1`,
+  await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "startedAt" = NULL, "dueAt" = $2, "suggestedKind" = $3, language = $4, "askerMessageId" = $5, version = version + 1 WHERE id = $1`,
     [ticket.id, addBusinessHours(new Date(), set.answerHours), text ? suggested : null, text ? helpLanguage(text) : null, message.message_id ?? null]);
   const actions = await keep(q, ticket, message, 'ASKER', text);
   actions.unshift({ op: 'send', chatId: ticket.chatId, threadId: ticket.threadId ?? undefined, replyTo: message.message_id, text: ticketText({ ...ticket, status: 'WAITING_IT', kind: null }),
@@ -222,7 +222,7 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
       const [{ closedHow }] = await q.query(`SELECT "closedHow" FROM help_tickets WHERE id = $1`, [ticket.id]);
       if (!ticket.closedAt || businessDaysPassed(ticket.closedAt, 3) || !['FIXED', 'AUTO'].includes(closedHow)) return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id,
         text: `${ticketNumber(ticket.number)} is closed. Send /it to open a new one.` }]);
-      await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "closedAt" = NULL, "closedHow" = NULL, "closedBy" = NULL, "waitingSince" = NULL, "dueAt" = $2, version = version + 1 WHERE id = $1`,
+      await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "startedAt" = NULL, "closedAt" = NULL, "closedHow" = NULL, "closedBy" = NULL, "waitingSince" = NULL, "dueAt" = $2, version = version + 1 WHERE id = $1`,
         [ticket.id, addBusinessHours(new Date(), (await settings(q)).answerHours)]);
       const actions = await keep(q, ticket, message, ticket.forwarded ? 'OTHER' : 'ASKER', text);
       return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id, text: `${ticketNumber(ticket.number)} is open again. IT will look.` }, ...actions],
@@ -232,7 +232,7 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
     const reacted = message.message_id ? [{ op: 'react', chatId, messageId: message.message_id } as HelpAction] : [];
     // An answer from them while IT waited for it: back to IT, due again, and IT is told.
     if (ticket.status === 'WAITING_THEM' && asker) {
-      await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "waitingSince" = NULL, "dueAt" = $2, version = version + 1 WHERE id = $1`, [ticket.id, addBusinessHours(new Date(), (await settings(q)).answerHours)]);
+      await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "startedAt" = NULL, "waitingSince" = NULL, "dueAt" = $2, version = version + 1 WHERE id = $1`, [ticket.id, addBusinessHours(new Date(), (await settings(q)).answerHours)]);
       return done([...reacted, ...actions], await queueHelpAlert(q, 'IT_HELP_WAITING', ticket.id, telegramEnabled));
     }
     return done([...reacted, ...actions]);
@@ -279,8 +279,8 @@ async function forwarder(q: Q, telegramId: number): Promise<Forwarder | null> {
 /**
  * A comment typed with forwards arrives as its own message, usually just before them. It joins the forwarder's ticket from the
  * last 2 minutes, or waits in help_pending_comments (2 minutes, the forwarder's last comment only, never a password) for the
- * forward that follows it, so any API instance that reads the forward finds it (the sweep forgets it after 10 minutes). A command
- * (/stop, /start…) is never a comment; nothing is stored while forwarding is off.
+ * forward that follows it, so any API instance that reads the forward finds it. One no forward followed within 2 minutes gets the
+ * how-to line (HelpService.expireComments). A command (/stop, /start…) is never a comment; nothing is stored while forwarding is off.
  */
 async function forwardComment(q: Q, message: TelegramMessage, text: string): Promise<HelpResult> {
   const from = { ...message.from!, id: message.from!.id! };
@@ -314,8 +314,9 @@ async function forwardIntake(q: Q, message: TelegramMessage, text: string, teleg
     { op: 'send', chatId, text: 'That message looked like a password, so the bot didn’t keep the message. The password is still in your chat with them: delete it there, and have it changed.' }]);
   const origin = forwardedFrom(message);
   const person: Asker & { at?: Date | null } = origin === 'SELF' || !origin ? { ...from } : origin;
-  // The same person's messages forwarded together (or within 2 minutes) are one request.
-  const [joined]: Ticket[] = await q.query(`SELECT ${COLS} FROM help_tickets WHERE source = 'FORWARD' AND "chatId" = $1 AND "contactTelegramId" = $2
+  // The same person's messages forwarded together (or within 2 minutes) are one request. Posts from a channel, bot or group are
+  // the forwarder's own request each time: two unrelated posts never join.
+  const [joined]: Ticket[] = origin === 'SELF' || !origin ? [] : await q.query(`SELECT ${COLS} FROM help_tickets WHERE source = 'FORWARD' AND "chatId" = $1 AND "contactTelegramId" = $2
     AND status IN ('WAITING_IT','WAITING_THEM') AND "createdAt" > now() - interval '2 minutes'
     AND (CASE WHEN $3::bigint IS NULL THEN "askerTelegramId" IS NULL AND "askerName" = $4 ELSE "askerTelegramId" = $3 END)
     ORDER BY "createdAt" DESC LIMIT 1 FOR UPDATE`, [chatId, from.id, person.id ?? null, nameOf(person)]);
@@ -394,7 +395,7 @@ export async function helpTap(q: Q, tap: { from: { id: number }; data?: string; 
   }
   // Already with IT (a second tap, or another message's buttons): nothing new, and no second alert.
   if (ticket.status !== 'WAITING_THEM') return { answer: 'IT is already looking at it.', actions: [unbutton], alerts: [] };
-  await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "waitingSince" = NULL, "dueAt" = $2, version = version + 1, "updatedAt" = now() WHERE id = $1`,
+  await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "startedAt" = NULL, "waitingSince" = NULL, "dueAt" = $2, version = version + 1, "updatedAt" = now() WHERE id = $1`,
     [ticket.id, addBusinessHours(new Date(), (await settings(q)).answerHours)]);
   await q.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', 'Marked still broken in Telegram.')`, [ticket.id]);
   return { answer: 'IT will look again.', actions: [unbutton], alerts: await queueHelpAlert(q, 'IT_HELP_WAITING', ticket.id, telegramEnabled) };
@@ -465,7 +466,7 @@ async function mentionIntake(q: Q, message: TelegramMessage, text: string, teleg
     // An answer while IT waited for them: back to IT, due again, and IT is told (as a reply would).
     // A thank-you ("thanks, works now") keeps the ticket where it is.
     if (recent.status !== 'WAITING_THEM' || mentionRules(text) === 'NOTHING') return { ...done(reacted), also: true };
-    await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "waitingSince" = NULL, "dueAt" = $2, version = version + 1 WHERE id = $1`, [recent.id, addBusinessHours(new Date(), set.answerHours)]);
+    await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "startedAt" = NULL, "waitingSince" = NULL, "dueAt" = $2, version = version + 1 WHERE id = $1`, [recent.id, addBusinessHours(new Date(), set.answerHours)]);
     return { ...done(reacted, await queueHelpAlert(q, 'IT_HELP_WAITING', recent.id, telegramEnabled)), also: true };
   }
   const verdict = mentionRules(text);
@@ -547,7 +548,7 @@ export async function decideMention(q: Q, ticketId: string, verdict: 'NEEDS_HELP
   if (verdict === 'NOTHING') { await q.query(`DELETE FROM help_tickets WHERE id = $1`, [ticketId]); return done([]); }
   const urgent = verdict === 'NEEDS_HELP', now = new Date(), set = await settings(q);
   const working = inBusinessHours(now);
-  await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', urgent = $2, "sortedBy" = $3, "dueAt" = $4, "alertAt" = $5, version = version + 1, "updatedAt" = now() WHERE id = $1`,
+  await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "startedAt" = NULL, urgent = $2, "sortedBy" = $3, "dueAt" = $4, "alertAt" = $5, version = version + 1, "updatedAt" = now() WHERE id = $1`,
     [ticketId, urgent, sortedBy, addBusinessHours(now, urgent ? 1 : set.answerHours), urgent && !working ? addBusinessHours(now, 0) : null]);
   // Urgent: alerted now in IT's hours, else at 8 AM (the sweep). Ordinary: IT_HELP_WAITING, as for /it.
   const alerts = !urgent ? await queueHelpAlert(q, 'IT_HELP_WAITING', ticketId, telegramEnabled) : working ? await queueHelpAlert(q, 'IT_HELP_URGENT', ticketId, telegramEnabled) : [];
@@ -566,4 +567,10 @@ function mentionReply(ticket: { number: number; chatKind: string; source: string
   const said = urgent ? working ? `IT has been notified (${number}).` : `Got it, ${number}. IT will see it first thing when they start at 8 AM.` : `Got it, ${number}.`;
   // A plain tag is the tagger's own request: the bot suggests replying to the message with the problem next time.
   return ticket.source === 'MENTION' ? `${said} If it’s someone else’s problem, reply to their message when you tag IT, so the request is theirs.` : said;
+}
+/** Section 73: what connected staff hear in the private chat about asking IT; while private requests are off, that they are. */
+export async function privateHelpLine(q: Q) {
+  const [row] = await q.query(`SELECT "privateOn" FROM help_settings WHERE id = 1`);
+  return row?.privateOn === false ? 'IT requests in this chat are turned off right now. Ask in your team’s group with /it, or ask IT another way.'
+   : 'To ask IT for help, send /it and what’s wrong, or forward someone’s message here.';
 }
