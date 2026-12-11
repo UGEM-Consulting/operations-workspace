@@ -24,7 +24,9 @@ export interface ExpiringItem { documentId: string; driverId: string; kind: stri
 export interface DueReview { driverId: string; firstName: string; lastName: string; owner: string | null; lastReviewedOn: string | null; dueOn: string; notQualified: boolean; overdue: boolean }
 export interface DueTest { driverId: string; firstName: string; lastName: string; kind: 'DRUG' | 'ALCOHOL'; result: string; testedOn: string; owner: string | null }
 export interface DueIncident { incidentId: string; driverId: string; firstName: string; lastName: string; kind: 'ACCIDENT' | 'VIOLATION' | 'INSPECTION'; occurredOn: string; owner: string | null }
-export interface DueList { today: string; warningDays: number; items: DueReview[]; tests?: DueTest[]; incidents?: DueIncident[] }
+export interface DueList { today: string; warningDays: number; items: DueReview[]; tests?: DueTest[]; incidents?: DueIncident[];
+  /** Section 56: accidents the claims team asked Safety to record (the driver and the day only); an older API sends none. */
+  accidentsToRecord?: { driverId: string; firstName: string; lastName: string; occurredOn: string | null; askedAt: string; ownerId: string | null }[] }
 /** A renewal scan a driver sent that waits for a check (section 33), with the checked document it would replace. */
 export interface ScanToCheck { id: string; kind: RenewalKind; version: number; pageCount: number; createdAt: string; driverId: string; firstName: string; lastName: string; driverVersion: number; email: string | null;
   owner: { id?: string; name: string } | null; replacesExpiresOn: string | null;

@@ -60,6 +60,9 @@ export function SafetyHome({ role, meId, drivers, expiring, due, updates }: { ro
     detail: row.status === 'LEFT' ? 'Left: remove them from the group' : row.readySummary?.unit ? `Unit ${row.readySummary.unit}` : 'Their truck' }));
   const ready: Row[] = cleared.filter(row => row.readySummary!.done < row.readySummary!.total).map(row => ({ key: row.id, href: `/safety/drivers/${row.id}`, label: name(row),
     detail: `${row.readySummary!.done} of ${row.readySummary!.total} · next: ${NEXT[row.readySummary!.next ?? ''] ?? '—'}` }));
+  // Section 56: accidents the claims team asked Safety to record; a Safety Manager sees their own drivers’ (or their last, for one who left).
+  const accidents: Row[] = (due.accidentsToRecord ?? []).filter(item => !own || item.ownerId === meId).map(item => ({ key: `a-${item.driverId}-${item.askedAt}`, href: `/safety/drivers/${item.driverId}`, label: name(item),
+    detail: item.occurredOn ? <>Accident · {day(item.occurredOn)}</> : 'Accident' }));
   return <div className="space-y-6">
     <PageHeader title="Safety" description="What waits for you today. Each list opens the driver or unit." />
     <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -72,6 +75,7 @@ export function SafetyHome({ role, meId, drivers, expiring, due, updates }: { ro
       <ListCard title={first.title} rows={first.rows} href={first.href} link="Open the list" empty="Nothing waits here." />
       <ListCard title="Expired and due soon" rows={expRows} href="/safety/expiring" link="Open Expiring documents" empty="Nothing has expired or comes due soon." />
       <ListCard id="group-changes" title="Group changes to do" rows={groups} empty="No truck’s group needs a change." />
+      {!!accidents.length && <ListCard title="Accidents to record" rows={accidents} empty="Nothing to record." />}
       <ListCard title="Getting ready" rows={ready} href="/safety/drivers?status=READY" link="Open Getting ready" empty="Every cleared driver is ready for the road." />
     </div>
     {updates && <ManagerNotifications initial={updates} emptyText="Applications, renewal scans, signed acknowledgements and Dispatch changes appear here." />}

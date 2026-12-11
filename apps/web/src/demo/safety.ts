@@ -122,7 +122,9 @@ export function driverProfile(id: string, role: string, userId: string): DriverP
     testing: sees ? { items: tests } : { hidden: true },
     hold: { onHold: !!driver.onHold, test: sees ? false : null, review: false, documents: driver.onHold === 'DOCUMENT' },
     incidents: { items: driver.id === uid(6, 5) ? [{ id: `${driver.id}-i1`, kind: 'INSPECTION', occurredOn: day(-14), state: 'MO', summary: 'Level 2 inspection, clean.', note: null, preventable: null, injuries: null, fatalities: null, towAway: null,
-      disposition: null, outOfService: false, violationCount: 0, recordedBy: QUINN.name, voidedAt: null, voidReason: null }] : [] },
+      disposition: null, outOfService: false, violationCount: 0, recordedBy: QUINN.name, voidedAt: null, voidReason: null }] : [],
+      // Section 56: the claims team asked Safety to record an accident (claim C-0003 in the insurance demo).
+      toRecord: driver.id === uid(6, 5) ? [{ claimId: uid(27, 3), claimNumber: 'C-0003', occurredOn: day(-48), location: 'Joliet, IL', summary: 'Trailer door hinge broken while loading', askedAt: at(-45), askedBy: 'Drew Sutton' }] : [] },
     trucks: { items: driver.driverType === 'OWNER_OPERATOR' && driver.truck ? [{ id: `${driver.id}-truck`, unit: driver.truck, vin: '1XKAD49X0EJ000001', year: 2019, make: 'Kenworth', plate: 'EX-1234', plateState: 'TX', archivedAt: null,
       documents: [{ id: `${driver.id}-ins`, kind: 'INSURANCE', expiresOn: day(45), pageCount: 3 }, { id: `${driver.id}-lease`, kind: 'LEASE', expiresOn: null, pageCount: 4 }] }] : [] },
     noticeLetters: ['SYSTEM_ADMIN', 'SAFETY_MANAGER', 'GENERAL_MANAGER'].includes(role) ? { PRE_ADVERSE: { version: 1, pageCount: 1 }, FINAL: { version: 1, pageCount: 1 } } : undefined,
@@ -150,7 +152,8 @@ export function expiring(): ExpiringList {
 export function due(role: string, userId: string): DueList {
   const sees = ['SYSTEM_ADMIN', 'SAFETY_MANAGER', 'GENERAL_MANAGER'].includes(role);
   return { today: day(0), warningDays: 60, items: [{ driverId: uid(6, 9), firstName: 'Noah', lastName: 'Bennett', owner: QUINN.name, lastReviewedOn: null, dueOn: day(10), notQualified: false, overdue: false }],
-    tests: sees || userId === QUINN.id ? [] : [], incidents: [{ incidentId: `${uid(6, 5)}-i1`, driverId: uid(6, 5), firstName: 'Ivan', lastName: 'Petrov', kind: 'INSPECTION', occurredOn: day(-14), owner: DEVON.name }] };
+    tests: sees || userId === QUINN.id ? [] : [], incidents: [{ incidentId: `${uid(6, 5)}-i1`, driverId: uid(6, 5), firstName: 'Ivan', lastName: 'Petrov', kind: 'INSPECTION', occurredOn: day(-14), owner: DEVON.name }],
+    accidentsToRecord: [{ driverId: uid(6, 5), firstName: 'Ivan', lastName: 'Petrov', occurredOn: day(-48), askedAt: at(-45), ownerId: DEVON.id }] };
 }
 
 const PERMITS_FOR: Record<UnitKind, PermitKind[]> = { SEMI: ['NY_HUT', 'KYU', 'NM', 'OR', 'IFTA'], PICKUP: ['NM'], TRAILER: [] };

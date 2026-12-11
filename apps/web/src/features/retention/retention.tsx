@@ -27,7 +27,9 @@ import { middayIso } from '@/lib/navigation';
 type Subject = 'APPLICATION' | 'INVITATION' | 'DRIVER' | 'MEMBER';
 export interface RetentionOverview { deleting: boolean; changedAt: string | null; changedBy: string | null; firstDeletion: string | null; today: string; noticeDays: number;
   kinds: { kind: string; label: string; period: string; why: string; pastIt: number }[]; dueSoon: number; held: number; lastRun: { day: string; finishedAt: string | null } | null; nextRun: string }
-export interface DueRecord { kind: string; subject: Subject; id: string; name: string; detail: string; what: string; basis: string; basisOn: string; dueOn: string; holdId: string | null; heldUntil: string | null; holdReason: string | null }
+export interface DueRecord { kind: string; subject: Subject; id: string; name: string; detail: string; what: string; basis: string; basisOn: string; dueOn: string; holdId: string | null; heldUntil: string | null; holdReason: string | null;
+  /** Section 56: a claim on litigation hold names this driver (only the claim ends it); an older API sends none. */
+  heldByClaim?: string | null; claimHoldSince?: string | null }
 export interface DueList { items: DueRecord[]; total: number; page: number; pageSize: number; deletesOn: string | null }
 export interface RetentionRun { day: string; startedAt: string; finishedAt: string | null; deleted: Record<string, { records: number; files: number }>; held: number; failed: number }
 const Day = ({ day }: { day: string }) => <LocalTime iso={middayIso(day)} format="date" />;
@@ -90,7 +92,9 @@ export function DueRecords({ data }: { data: DueList }) {
       { key: 'record', label: 'Record', primary: true, cell: row => <div className="min-w-0"><p className="font-medium">{row.name}</p><p className="text-[13px] text-muted-foreground">{row.detail}</p></div> },
       { key: 'kind', label: 'Kind', cell: row => row.what },
       { key: 'why', label: 'Why now', cell: row => <>{row.basis} <Day day={row.basisOn} /></> },
-      { key: 'actions', label: 'Actions', srOnly: true, align: 'right', action: true, cell: row => row.holdId
+      { key: 'actions', label: 'Actions', srOnly: true, align: 'right', action: true, cell: row => row.heldByClaim && !row.holdId
+        ? <div className="grid justify-items-end gap-0.5"><Badge label={`Held by claim ${row.heldByClaim}`} tone="warning" />{row.claimHoldSince && <span className="text-[13px] text-muted-foreground">Litigation hold since {new Date(middayIso(row.claimHoldSince)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}</span>}</div>
+        : row.holdId
         ? <div className="flex items-center justify-end gap-2"><Badge label={`Held until ${new Date(middayIso(row.heldUntil!)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}`} tone="warning" /><Button size="sm" variant="ghost" onClick={() => setEnding(row)}>End hold</Button></div>
         : <Button size="sm" variant="outline" onClick={() => setHolding(row)}><Shield aria-hidden="true" className="size-4" />Hold</Button> }]}
       footer={data.total > 0 && <Pagination label="Due record pages" page={data.page} pageCount={Math.ceil(data.total / data.pageSize)} pageSize={data.pageSize} total={data.total} href={page => `/retention/due?page=${page}`} />} />

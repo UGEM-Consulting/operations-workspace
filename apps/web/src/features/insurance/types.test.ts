@@ -63,7 +63,7 @@ describe('claim labels (section 50)', () => {
     assert.equal((chargeDecisions as Record<string, string>).PAYMENT_PLAN, 'Payment plan');
   });
   it('still list only the known values', () => {
-    assert.deepEqual(Object.keys(claimStatuses), ['OPEN', 'FILED', 'SETTLED', 'CLOSED', 'DISMISSED']);
+    assert.deepEqual(Object.keys(claimStatuses), ['OPEN', 'FILED', 'SETTLED', 'CLOSED', 'DISMISSED', 'DENIED', 'IN_SUIT', 'RECOVERING', 'REOPENED']);
   });
 });
 

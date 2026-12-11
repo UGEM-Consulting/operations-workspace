@@ -127,7 +127,7 @@ export interface ClaimDetail {
   payments: { id: string; payer: string; amount: number; paidOn: string | null; note: string | null; createdAt: string; by: string | null }[];
   files: { id: string; item: string | null; contentType: string; name: string | null; pageCount: number | null; source: string; createdAt: string; by: string | null; durationSeconds?: number | null; byteSize?: number }[];
   events: { id: string; event: string; note: string | null; metadata: Record<string, unknown>; createdAt: string; by: string | null }[];
-  policies: { id: string; kind: PolicyKind; otherKind: string | null; insurer: string; policyNumber: string; deductible: number | null; expiresOn: string; mcId: string }[];
+  policies: { id: string; kind: PolicyKind; otherKind: string | null; insurer: string; policyNumber: string; deductible: number | null; expiresOn: string; mcId: string; /** Section 56; an older API sends none. */ effectiveOn?: string }[];
   suggestions: { drivers: { id: string; name: string; status: string }[]; units: { id: string; number: string; kind: string }[]; sameName?: { claims: number; groups: number } };
   evidence: { item: string; state: 'HAVE' | 'TELEGRAM' | 'NOT_NEEDED' | 'NEEDED'; files: number }[];
   storageEnabled: boolean; mcs: { id: string; name: string }[];

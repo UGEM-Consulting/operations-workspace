@@ -105,7 +105,7 @@ export class ClaimsService {
     FROM claim_files f LEFT JOIN users u ON u.id = f."uploadedBy" WHERE f."claimId" = $1 AND f."removedAt" IS NULL ORDER BY f."createdAt"`, [id]) as Promise<{ item: string | null; contentType: string; source: string }[]>,
    this.db.query(`SELECT e.id, e.event, e.note, e.metadata, e."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
     FROM claim_events e LEFT JOIN users u ON u.id = e."actorId" WHERE e."claimId" = $1 ORDER BY e."createdAt" DESC`, [id]),
-   this.db.query(`SELECT p.id, p.kind, p."otherKind", p.insurer, p."policyNumber", p.deductible::float AS deductible, to_char(p."expiresOn", 'YYYY-MM-DD') AS "expiresOn", p."mcId"
+   this.db.query(`SELECT p.id, p.kind, p."otherKind", p.insurer, p."policyNumber", p.deductible::float AS deductible, to_char(p."effectiveOn", 'YYYY-MM-DD') AS "effectiveOn", to_char(p."expiresOn", 'YYYY-MM-DD') AS "expiresOn", p."mcId"
     FROM insurance_policies p WHERE p."archivedAt" IS NULL OR p.id = (SELECT "policyId" FROM claims WHERE id = $1) ORDER BY p."expiresOn" DESC`, [id])]);
   // Drivers and units Safety added that match what was typed, offered for linking (part 4, point 3).
   const suggestions = claim.driverId && (claim.unitId || !claim.truckNumber) ? { drivers: [], units: [] } : await this.suggestions(this.db, claim.driverName, claim.truckNumber, id);

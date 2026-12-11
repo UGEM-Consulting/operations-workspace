@@ -1,7 +1,8 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
-import { Check, CircleDashed, FileText, Film, Image as ImageIcon, Link2, PenLine, Play, Plus, Trash2, Upload } from 'lucide-react';
+import { Banknote, Calendar, Check, CircleDashed, Ellipsis, FileText, Film, Image as ImageIcon, Link2, Lock, Mail, PenLine, Play, Plus, Trash2, Upload } from 'lucide-react';
+import { ConfirmDialog, CorrespondenceCard, CorrespondenceDialog, FootageDialog, HoldAlert, HoldDialog, IncidentDialog, IncidentSection, KeyDatesCard, KeyDatesDialog, ReserveDialog, reserveRow } from './claim-workflow';
 import { videoLength } from './types';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -9,7 +10,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { DescriptionList } from '@/components/ui/description-list';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
 import { Dialog } from '@/components/ui/dialog';
-import { Field, Input, inputClass, RadioGroup, Select, Textarea } from '@/components/ui/field';
+import { Checkbox, Field, Input, inputClass, RadioGroup, Select, Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
@@ -26,7 +27,7 @@ import { cn } from '@/lib/utils';
 import { ClaimForm, driverAndTruck, StatusChip, type EditState } from './claims';
 import { UploadingRow, useVideoUpload, VideoDialog } from './claim-video';
 import { sizeLabel } from './video-files';
-import { chargeDecisions, claimKinds, claimStatuses, dollars, evidenceNames, payers, policyName, readable, readAmount, withFallback, type ChargeDecision, type ClaimDetail, type ClaimStatus } from './types';
+import { chargeBases, chargeDecisions, claimKinds, claimStatuses, dollars, evidenceNames, OPEN_CLAIM_STATUSES, payers, policyName, readable, readAmount, toldHow, withFallback, type ChargeDecision, type ClaimDetail, type ClaimStatus } from './types';
 
 /** A file's day as text for the viewer's line (US Eastern, the same on the server and in the browser). */
 const fileDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' });
@@ -34,7 +35,10 @@ const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="dat
 const STATE_WORDS: Record<string, [string, 'success' | 'info' | 'neutral' | 'warning']> = withFallback({ HAVE: ['On file', 'success'], TELEGRAM: ['From Telegram', 'info'], NOT_NEEDED: ['Not needed', 'neutral'], NEEDED: ['Still needed', 'warning'] }, key => [readable(key), 'neutral']);
 const EVENT_WORDS: Record<string, string> = { CREATED: 'Claim started', UPDATED: 'Details changed', STATUS: 'Status changed', NOTE: 'Note', PAYMENT_ADDED: 'Payment recorded',
   PAYMENT_REMOVED: 'Payment removed', CHARGE: 'Driver charge decided', EVIDENCE: 'What it needs changed', FILE_ADDED: 'File added', VIDEO_ADDED: 'Video added', FILE_REMOVED: 'File removed', LINKED: 'Linked to Safety', IMPORTED: 'Added from the spreadsheet',
-  REPORT_ADDED: 'Report from Telegram added' };
+  REPORT_ADDED: 'Report from Telegram added',
+  // Section 56.
+  DATES: 'Key dates changed', RESPOND_DONE: 'Respond-by date done', RESERVE: 'Insurer’s reserve', CORRESPONDENCE: 'Correspondence added', CORRESPONDENCE_REMOVED: 'Correspondence removed',
+  HOLD_ON: 'Litigation hold on', HOLD_OFF: 'Litigation hold ended', INCIDENT_LINKED: 'Safety incident linked', INCIDENT_ASKED: 'Safety asked to record the accident' };
 function eventTitle(event: ClaimDetail['events'][number]) {
   const m = event.metadata;
   if (event.event === 'STATUS') return `${claimStatuses[m.to as ClaimStatus]?.[0] ?? 'Status changed'}`;
@@ -47,6 +51,10 @@ function eventTitle(event: ClaimDetail['events'][number]) {
     : m.reason === 'NOT_VIDEO' ? ': it isn’t a video the workspace can play' : m.reason === 'STORAGE' ? ': file storage failed (it can still be played on the report)' : ': Telegram didn’t send it'}`;
   // Section 72: what an added file or video shows (Rate confirmation included).
   if ((event.event === 'FILE_ADDED' || event.event === 'VIDEO_ADDED') && typeof m.item === 'string') return `${EVENT_WORDS[event.event]} · ${evidenceNames[m.item]}`;
+  // Section 56.
+  if (event.event === 'FOOTAGE') return m.saved ? 'Dashcam and ELD footage marked saved' : 'Footage no longer marked saved';
+  if (event.event === 'RESERVE') return m.amount === null ? 'Insurer’s reserve cleared' : `Insurer’s reserve: ${dollars(m.amount as number)}${typeof m.from === 'number' ? ` (was ${dollars(m.from)})` : ''}`;
+  if (event.event === 'INCIDENT_LINKED') return m.linked ? `Safety incident linked${m.bySafety ? ' by Safety' : ''}` : 'Safety incident link taken off';
   if (event.event === 'UPDATED' && Array.isArray(m.fields)) return `Details changed: ${(m.fields as string[]).length} ${(m.fields as string[]).length === 1 ? 'field' : 'fields'}`;
   return EVENT_WORDS[event.event] ?? event.event;
 }
@@ -54,7 +62,11 @@ function eventTitle(event: ClaimDetail['events'][number]) {
 /** A claim (section 50: ClaimScreen): what happened, what it still needs, its files, who paid, the driver charge and its timeline. */
 export function ClaimPage({ data }: { data: ClaimDetail }) {
   const router = useRouter(), toast = useToast(), { claim } = data;
-  const [editing, setEditing] = useState(false), [dialog, setDialog] = useState<'status' | 'payment' | 'charge' | 'file' | 'video' | 'note' | null>(null), [error, setError] = useState('');
+  const [editing, setEditing] = useState(false), [error, setError] = useState('');
+  const [dialog, setDialog] = useState<'status' | 'payment' | 'charge' | 'file' | 'video' | 'note' | 'dates' | 'respondDone' | 'footage' | 'reserve' | 'correspondence' | 'hold' | 'incident' | null>(null);
+  const [removingEntry, setRemovingEntry] = useState<{ id: string; what: string } | null>(null);
+  // Section 56: older APIs send none of these; the new cards and actions then stay away.
+  const workflow = claim.receivedOn !== undefined, held = !!claim.holdAt;
   // One quick action at a time, so a double click never sends twice.
   const [acting, setActing] = useState(false), [removing, setRemoving] = useState<Removing | null>(null);
   // While Edit details is open every other action waits (ClaimEditModeScreen): each would change the claim's version under the edit.
@@ -86,8 +98,15 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
       meta={[claim.mc ?? 'No MC', claim.occurredOn ? <>Happened {day(claim.occurredOn)}</> : 'Date not recorded', driverAndTruck(claim)]}
       // Off while the details are edited in place: Save or Cancel there first.
       action={<div className="flex flex-wrap gap-2"><Button disabled={editing} onClick={() => setDialog('status')}>Change status</Button>
-        <Button variant="outline" disabled={editing} onClick={startEditing}><PenLine aria-hidden="true" className="size-4" />Edit details</Button></div>} />
+        <Button variant="outline" disabled={editing} onClick={startEditing}><PenLine aria-hidden="true" className="size-4" />Edit details</Button>
+        {workflow && <DropdownMenu label="More actions" triggerIcon={Ellipsis} align="end" items={[
+          { label: 'Key dates', icon: Calendar, onSelect: () => setDialog('dates'), disabled: editing },
+          { label: 'Insurer’s reserve', icon: Banknote, onSelect: () => setDialog('reserve'), disabled: editing },
+          { label: 'Add correspondence', icon: Mail, onSelect: () => setDialog('correspondence'), disabled: editing },
+          ...(claim.driverId && ['AUTO_LIABILITY', 'OWN_EQUIPMENT'].includes(claim.kind) && data.incident !== undefined ? [{ label: 'Safety incident', icon: Link2, onSelect: () => setDialog('incident'), disabled: editing }] : []),
+          { separator: true as const }, { label: held ? 'End litigation hold' : 'Litigation hold', icon: Lock, onSelect: () => setDialog('hold'), disabled: editing }]} />}</div>} />
     <Notice message={error} error />
+    <HoldAlert data={data} onEnd={() => setDialog('hold')} busy={busy} />
     {editing && <Alert tone="info" title="Editing details"><p>The rest of the claim waits until you save or cancel, so nothing changes it meanwhile.</p></Alert>}
     {claim.stale && <Alert tone="warning" title="No change in 30 days"><p>Add a note, a file or a payment when something happens, or close it if it’s done.</p></Alert>}
     {/* One column below xl, where the side cards (Who pays, Charging the driver, Driver and truck) come right after Details and the
@@ -101,15 +120,18 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
             <DescriptionList layout="rows" items={[
               { label: 'Where', value: claim.location }, { label: 'Load number', value: claim.loadNumber }, { label: 'Dispatcher', value: claim.dispatcherName },
               { label: 'Broker', value: [claim.broker, claim.brokerContact].filter(Boolean).join(' · ') || null }, { label: 'Amount claimed', value: claim.amountClaimed === null ? null : dollars(claim.amountClaimed) },
-              { label: 'Policy', value: policy ? `${policyName(policy)} · ${policy.insurer} · ${policy.policyNumber}` : null },
+              { label: 'Policy', value: policy ? <>{`${policyName(policy)} · ${policy.insurer} · ${policy.policyNumber}`}{data.policyInForce != null && claim.occurredOn ? <span className={cn('block text-[13px]', data.policyInForce ? 'text-muted-foreground' : 'text-danger')}>{data.policyInForce ? 'In force' : 'Not in force'} on {day(claim.occurredOn)}</span> : null}</> : null },
               { label: 'Insurer’s claim number', value: claim.insurerClaimNumber }, { label: 'Adjuster', value: claim.adjuster },
             ].map(item => ({ ...item, emptyLabel: 'Not recorded' }))} /></>}</CardBody>
         </Card>
+        {workflow && <KeyDatesCard className="order-0" data={data} busy={busy} onEdit={() => setDialog('dates')} onDone={() => setDialog('respondDone')} />}
         <Card className="order-5">
           <CardHeader title="What it needs" description={needed.length ? `Before filing with the insurer: ${needed.length} still needed.` : 'Everything this kind of claim needs is on file or not needed.'} />
           <CardBody><ul className="divide-y divide-border">{data.evidence.map(item => { const [label, tone] = STATE_WORDS[item.state]; return <li key={item.item} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
-            <span className="flex items-center gap-2">{item.state === 'NEEDED' ? <CircleDashed aria-hidden="true" className="size-4 text-muted-foreground" /> : <Check aria-hidden="true" className="size-4 text-success" />}{evidenceNames[item.item]}</span>
+            <span className="flex items-center gap-2">{item.state === 'NEEDED' ? <CircleDashed aria-hidden="true" className="size-4 text-muted-foreground" /> : <Check aria-hidden="true" className="size-4 text-success" />}<span>{evidenceNames[item.item]}
+              {item.item === 'FOOTAGE' && claim.footageNote ? <span className="block text-[13px] text-muted-foreground">Saved{claim.footageSavedBy ? ` by ${claim.footageSavedBy}` : ''}: {claim.footageNote}</span> : null}</span></span>
             <span className="flex items-center gap-2"><Badge label={item.files > 1 ? `${item.files} files` : label} tone={tone} />
+              {item.item === 'FOOTAGE' && item.state === 'NEEDED' && OPEN_CLAIM_STATUSES.includes(claim.status) && <Button size="sm" variant="outline" disabled={busy} onClick={() => setDialog('footage')}>Mark saved</Button>}
               {item.state === 'NEEDED' && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act('evidence', { item: item.item, notNeeded: true }, 'Marked not needed')}>Not needed</Button>}
               {item.state === 'NOT_NEEDED' && <Button size="sm" variant="link" disabled={busy} onClick={() => void act('evidence', { item: item.item, notNeeded: false }, 'Marked as needed')}>Mark as needed</Button>}</span>
           </li>; })}</ul></CardBody>
@@ -130,10 +152,11 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
                   {file.name && file.item ? `${evidenceNames[file.item]} · ` : ''}{file.source === 'TELEGRAM' ? 'From Telegram' : `Added by ${file.by ?? 'someone'}`} · <LocalTime iso={file.createdAt} format="date" />{video && file.durationSeconds != null ? ` · ${videoLength(file.durationSeconds)}` : ''}{video && file.source === 'UPLOAD' && file.byteSize ? ` · ${sizeLabel(file.byteSize)}` : ''}</span></span></span>
               <span className="flex gap-1">{video ? <PhotoButton photos={claimVideos} videoNote="Getting the video…" src={`${url}/link`} label={`Play ${file.name ?? 'video'}`} className="inline-flex h-8 items-center rounded-sm px-2 text-sm font-medium hover:bg-accent">Play</PhotoButton>
                 : photo ? <PhotoButton photos={[{ src: url, title: file.name ?? 'Photo', alt: file.name ?? 'Claim photo' }]} src={url} label={`View ${file.name ?? 'photo'}`} className="inline-flex h-8 items-center rounded-sm px-2 text-sm font-medium hover:bg-accent">View</PhotoButton> : <ViewDocumentButton documents={[{ url, title: file.name ?? 'Claim file' }]}>View</ViewDocumentButton>}
-                <Button size="sm" variant="ghost" aria-label={`Remove ${fileName}`} disabled={busy} onClick={() => setRemoving({ path: `files/${file.id}/remove`, what: fileName, file: true })}><Trash2 aria-hidden="true" className="size-4" /></Button></span>
-            </li>; })}</ul> : <p className="text-sm text-muted-foreground">No photos or files yet.</p>}</CardBody>
+                <Button size="sm" variant="ghost" aria-label={`Remove ${fileName}`} disabled={busy || held} title={held ? 'On litigation hold' : undefined} onClick={() => setRemoving({ path: `files/${file.id}/remove`, what: fileName, file: true })}><Trash2 aria-hidden="true" className="size-4" /></Button></span>
+            </li>; })}</ul> : <p className="text-sm text-muted-foreground">No photos or files yet.</p>}{held && <p className="mt-3 text-[13px] text-muted-foreground">On litigation hold: files can be added, not removed.</p>}</CardBody>
         </Card>
-        <Card className="order-7">
+        {data.correspondence && <CorrespondenceCard className="order-7" data={data} busy={busy} onAdd={() => setDialog('correspondence')} onRemove={(id, what) => setRemovingEntry({ id, what })} />}
+        <Card className="order-8">
           <CardHeader title="Timeline" description="Every change and note, with who made it." actions={<Button size="sm" variant="outline" disabled={editing} onClick={() => setDialog('note')}><Plus aria-hidden="true" className="size-4" />Add note</Button>} />
           <CardBody><Timeline items={data.events.map(event => ({ id: event.id, title: eventTitle(event), body: event.note ?? undefined, meta: <>{event.by ?? 'The workspace'} · <LocalTime iso={event.createdAt} /></> }))} /></CardBody>
         </Card>
@@ -143,23 +166,31 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
           <CardHeader title="Who pays" description="Recorded here; the workspace moves no money." actions={<Button size="sm" variant="outline" disabled={editing} onClick={() => setDialog('payment')}><Plus aria-hidden="true" className="size-4" />Record a payment</Button>} />
           <CardBody className="space-y-3">
             {/* One row per payer; the company's row is the cost to the company, so it isn't repeated as a total. */}
-            <DescriptionList layout="rows" items={['INSURANCE', 'DRIVER', 'BROKER', 'COMPANY'].map(payer => payer === 'COMPANY'
+            <DescriptionList layout="rows" items={[...(claim.amountClaimed != null ? [{ label: 'Claimed', value: dollars(claim.amountClaimed) }] : []),
+              ...[reserveRow(data, () => setDialog('reserve'), busy)].filter(row => row !== null),
+              ...['INSURANCE', 'DRIVER', 'BROKER', 'COMPANY'].map(payer => payer === 'COMPANY'
               ? { label: 'Cost to the company', value: dollars(claim.companyCost) }
-              : { label: payers[payer], value: paid(payer) ? dollars(paid(payer)) : null, emptyLabel: '—' })} />
+              : { label: payers[payer], value: paid(payer) ? dollars(paid(payer)) : null, emptyLabel: '—' })]} />
             {/* Each payment, with its date and note, folded away: its amount is already in the rows above. */}
             {!!data.payments.length && <details className="text-[13px]"><summary className="cursor-pointer text-muted-foreground">{data.payments.length === 1 ? '1 payment recorded' : `${data.payments.length} payments recorded`}</summary>
               <ul className="mt-2 space-y-1 text-muted-foreground">{data.payments.map(payment => <li key={payment.id} className="flex items-center justify-between gap-2">
                 <span>{payers[payment.payer]} {dollars(payment.amount)}{payment.paidOn ? <> · {day(payment.paidOn)}</> : null}{payment.note ? ` · ${payment.note}` : ''}</span>
-                <Button size="sm" variant="ghost" aria-label={`Remove ${payers[payment.payer]} ${dollars(payment.amount)}`} disabled={busy}
+                <Button size="sm" variant="ghost" aria-label={`Remove ${payers[payment.payer]} ${dollars(payment.amount)}`} disabled={busy || held}
                   onClick={() => setRemoving({ path: `payments/${payment.id}/remove`, what: `${payers[payment.payer]} ${dollars(payment.amount)}`, file: false })}><Trash2 aria-hidden="true" className="size-4" /></Button></li>)}</ul></details>}
           </CardBody>
         </Card>
         <Card className="order-3">
           <CardHeader title="Charging the driver" actions={<Button size="sm" variant="outline" disabled={editing} onClick={() => setDialog('charge')}>{claim.chargeDecision === 'UNDECIDED' ? 'Decide' : 'Change'}</Button>} />
-          <CardBody className="text-sm">{claim.chargeDecision === 'CHARGE' ? <p>Charged {dollars(claim.chargeAmount)}{policy?.deductible ? ` · deductible on the policy ${dollars(policy.deductible)}` : ''}</p>
-            : <p>{chargeDecisions[claim.chargeDecision]}{claim.chargeReason ? ` · ${claim.chargeReason}` : ''}</p>}</CardBody>
+          <CardBody className="space-y-3 text-sm">{claim.chargeDecision === 'CHARGE' ? <p>Charged {dollars(claim.chargeAmount)}{policy?.deductible ? ` · deductible on the policy ${dollars(policy.deductible)}` : ''}</p>
+            : <p>{chargeDecisions[claim.chargeDecision]}{claim.chargeReason ? ` · ${claim.chargeReason}` : ''}</p>}
+            {/* Section 56: why, when the driver was told, and a dispute. */}
+            {claim.chargeDecision === 'CHARGE' && claim.chargeBasis !== undefined && <DescriptionList layout="rows" items={[
+              { label: 'Why', value: claim.chargeBasis ? <>{chargeBases[claim.chargeBasis]}{claim.chargeBasisDetail ? <span className="block text-[13px] text-muted-foreground">{claim.chargeBasisDetail}</span> : null}</> : null, emptyLabel: 'Not recorded' },
+              { label: 'Driver told', value: claim.driverToldOn ? <>{day(claim.driverToldOn)}{claim.driverToldHow ? ` · ${toldHow[claim.driverToldHow].toLowerCase()}` : ''}</> : null, emptyLabel: 'Not told yet' },
+              { label: 'Dispute', value: claim.disputed ? <Badge label="Disputes it" tone="warning" /> : null, emptyLabel: 'None' }]} />}
+            {claim.disputed && claim.disputeNote && <p className="text-[13px] text-muted-foreground">{claim.disputeNote}</p>}</CardBody>
         </Card>
-        <LinkCard data={data} act={act} acting={busy} className="order-4" />
+        <LinkCard data={data} act={act} acting={busy} className="order-4" onIncident={() => setDialog('incident')} />
       </div>
     </div>
     {/* The save bar stays at the bottom of the screen while Edit details is open, so Save and Cancel are never below the fold. */}
@@ -175,11 +206,21 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
     {dialog === 'video' && canAddVideo && <VideoDialog data={data} video={video} onClose={() => setDialog(null)} />}
     {dialog === 'note' && <NoteDialog data={data} onClose={() => setDialog(null)} />}
     {removing && <RemoveDialog data={data} removing={removing} onClose={() => setRemoving(null)} />}
+    {dialog === 'dates' && <KeyDatesDialog data={data} onClose={() => setDialog(null)} />}
+    {dialog === 'respondDone' && claim.respondBy && <ConfirmDialog data={data} title="Mark the respond-by date done?" path="respond-done" body={{}} done="Marked done" label="Mark done" onClose={() => setDialog(null)}
+      description={claim.nextRespondBy ? `${claim.respondWhat ?? 'It'} is done. The next date, ${claim.nextRespondBy}, takes its place.` : `${claim.respondWhat ?? 'It'} is done. No other date is written.`} />}
+    {dialog === 'footage' && <FootageDialog data={data} onClose={() => setDialog(null)} />}
+    {dialog === 'reserve' && <ReserveDialog data={data} onClose={() => setDialog(null)} />}
+    {dialog === 'correspondence' && <CorrespondenceDialog data={data} onClose={() => setDialog(null)} />}
+    {dialog === 'hold' && <HoldDialog data={data} onClose={() => setDialog(null)} />}
+    {dialog === 'incident' && <IncidentDialog data={data} onClose={() => setDialog(null)} />}
+    {removingEntry && <ConfirmDialog data={data} tone="danger" title="Remove this entry?" description={`${removingEntry.what} comes off ${claim.numberLabel}. The timeline keeps that it was there.`}
+      path={`correspondence/${removingEntry.id}/remove`} body={{}} done="Entry removed" label="Remove" onClose={() => setRemovingEntry(null)} />}
   </div>;
 }
 
 /** The typed driver and truck, and the records Safety added that match them, offered for linking (ClaimLinkScreen). */
-function LinkCard({ data, act, acting, className }: { data: ClaimDetail; act: (path: string, body: Record<string, unknown>, done: string) => Promise<void>; acting: boolean; className?: string }) {
+function LinkCard({ data, act, acting, className, onIncident }: { data: ClaimDetail; act: (path: string, body: Record<string, unknown>, done: string) => Promise<void>; acting: boolean; className?: string; onIncident: () => void }) {
   const { claim, suggestions } = data, same = suggestions.sameName;
   // Their other claims and Telegram groups typed with the same name, linked in the same step.
   const others = same ? [same.claims ? `${same.claims} other ${same.claims === 1 ? 'claim' : 'claims'}` : '', same.groups ? `their Telegram ${same.groups === 1 ? 'group' : 'groups'}` : ''].filter(Boolean).join(' and ') : '';
@@ -195,6 +236,7 @@ function LinkCard({ data, act, acting, className }: { data: ClaimDetail; act: (p
         <Button size="sm" variant="outline" disabled={acting} onClick={() => void act('link', { driverId: driver.id, ...(others ? { everywhere: true } : {}) }, 'Driver linked')}><Link2 aria-hidden="true" className="size-4" />Link</Button></div>)}
       {!claim.unitId && suggestions.units.map(unit => <div key={unit.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2.5">
         <span>Safety has unit {unit.number}</span><Button size="sm" variant="outline" disabled={acting} onClick={() => void act('link', { unitId: unit.id }, 'Truck linked')}><Link2 aria-hidden="true" className="size-4" />Link</Button></div>)}
+      <IncidentSection data={data} onOpen={onIncident} busy={acting} />
     </CardBody>
   </Card>;
 }
@@ -226,7 +268,11 @@ function RemoveDialog({ data, removing, onClose }: { data: ClaimDetail; removing
 
 /** One line under each status in Change status. */
 const STATUS_HINTS: Partial<Record<ClaimStatus, string>> = { OPEN: 'Still being worked on.', FILED: 'Sent to the insurer, with their claim number and adjuster.',
-  SETTLED: 'The amount owed was agreed and paid.', CLOSED: 'Done, with nothing more to do.', DISMISSED: 'Nothing was owed.' };
+  SETTLED: 'The amount owed was agreed and paid.', CLOSED: 'Done, with nothing more to do.', DISMISSED: 'Nothing was owed.',
+  // Section 56.
+  DENIED: 'The insurer or the claimant said no. Say why.', IN_SUIT: 'Someone sued. Put it on litigation hold from More actions.', RECOVERING: 'We, or our insurer, are getting money back from someone else.',
+  REOPENED: 'A settled, closed, denied or dismissed claim comes back. Say why.' };
+const NEEDS_REASON: ClaimStatus[] = ['DENIED', 'REOPENED'];
 function StatusDialog({ data, onClose }: { data: ClaimDetail; onClose: () => void }) {
   const { claim } = data, { pending, error, run } = useClaimAction(data, onClose);
   // Nothing chosen at first: Save waits for a choice.
@@ -236,13 +282,16 @@ function StatusDialog({ data, onClose }: { data: ClaimDetail; onClose: () => voi
     actions={<Button type="submit" form="claim-status" disabled={pending || !status}>{pending ? 'Saving…' : 'Save'}</Button>}>
     <form id="claim-status" className="space-y-4" onSubmit={event => { event.preventDefault(); if (!status) return; const form = new FormData(event.currentTarget);
       void run('status', { status, note: String(form.get('note') ?? ''), ...(status === 'FILED' ? { insurerClaimNumber: String(form.get('insurerClaimNumber') ?? ''), adjuster: String(form.get('adjuster') ?? '') } : {}) }, 'Status changed'); }}>
+      {/* Reopened only for a claim that ended; the new outcomes only from an API that knows them (section 56). */}
       <RadioGroup name="status" label="Status" value={status} onChange={value => setStatus(value as ClaimStatus)} options={(Object.keys(claimStatuses) as ClaimStatus[]).filter(value => value !== claim.status)
+        .filter(value => claim.receivedOn !== undefined || !['DENIED', 'IN_SUIT', 'RECOVERING', 'REOPENED'].includes(value))
+        .filter(value => value !== 'REOPENED' || !OPEN_CLAIM_STATUSES.includes(claim.status))
         .map(value => ({ value, label: claimStatuses[value][0], description: STATUS_HINTS[value] }))} />
       {status === 'FILED' && <>
         {!!needed.length && <Alert tone="warning" title="Still needed before filing"><ul className="list-disc pl-4">{needed.map(item => <li key={item.item}>{evidenceNames[item.item]}</li>)}</ul></Alert>}
         <div className="grid gap-4 sm:grid-cols-2"><Input name="insurerClaimNumber" label="Insurer’s claim number" required maxLength={60} width="full" defaultValue={claim.insurerClaimNumber ?? ''} />
           <Input name="adjuster" label="Adjuster" required maxLength={160} width="full" defaultValue={claim.adjuster ?? ''} /></div></>}
-      <Textarea name="note" label="Note" optional maxLength={2000} rows={3} />
+      <Textarea name="note" label={status === 'DENIED' ? 'Why it was denied' : status === 'REOPENED' ? 'Why it is reopened' : 'Note'} optional={!NEEDS_REASON.includes(status as ClaimStatus)} required={NEEDS_REASON.includes(status as ClaimStatus)} maxLength={2000} rows={3} />
       <Notice message={error} error /><PendingHint pending={pending} />
     </form>
   </Dialog>;
@@ -276,16 +325,31 @@ function PaymentDialog({ data, onClose }: { data: ClaimDetail; onClose: () => vo
 function ChargeDialog({ data, deductible, onClose }: { data: ClaimDetail; deductible: number | null; onClose: () => void }) {
   const { claim } = data, { pending, error, run } = useClaimAction(data, onClose);
   const [decision, setDecision] = useState<ChargeDecision>(claim.chargeDecision === 'UNDECIDED' ? 'CHARGE' : claim.chargeDecision);
+  // Section 56: why the driver is charged, when and how they were told, and a dispute (only when the API sends them).
+  const basisKnown = claim.chargeBasis !== undefined;
+  const [basis, setBasis] = useState(claim.chargeBasis ?? (data.incident?.preventable === 'YES' ? 'PREVENTABLE' : '')), [disputed, setDisputed] = useState(!!claim.disputed);
   return <Dialog open onClose={onClose} busy={pending} title="Charging the driver" description={`${driverAndTruck(claim)} · ${claim.numberLabel}`}
     actions={<Button type="submit" form="claim-charge" disabled={pending}>{pending ? 'Saving…' : 'Save'}</Button>}>
     <form id="claim-charge" className="space-y-4" onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget);
       void run('charge', { decision, ...(decision === 'CHARGE' ? { amount: Number(String(form.get('amount')).replace(/[$,\s]/g, '')) } : {}),
+        ...(decision === 'CHARGE' && basisKnown ? { basis: basis || null, basisDetail: String(form.get('basisDetail') ?? ''), toldOn: String(form.get('toldOn') ?? ''), toldHow: String(form.get('toldOn') ?? '') ? String(form.get('toldHow')) : null,
+          disputed, disputeNote: disputed ? String(form.get('disputeNote') ?? '') : '' } : {}),
         ...(decision === 'NO_CHARGE' || decision === 'CANT_CHARGE' ? { reason: String(form.get('reason') ?? '') || undefined } : {}) }, 'Decision saved'); }}>
       <RadioGroup name="decision" label="Decision" value={decision} onChange={value => setDecision(value as ChargeDecision)} options={[
         { value: 'CHARGE', label: 'Charge the driver', description: deductible ? `The policy’s deductible is ${dollars(deductible)}.` : undefined },
         { value: 'NO_CHARGE', label: 'Don’t charge', description: 'Say why.' }, { value: 'CANT_CHARGE', label: 'Can’t charge', description: 'The driver left.' },
         { value: 'UNDECIDED', label: 'Decide later' }]} />
       {decision === 'CHARGE' && <Input name="amount" label="Amount" required inputMode="decimal" width="sm" defaultValue={claim.chargeAmount ?? deductible ?? ''} />}
+      {decision === 'CHARGE' && basisKnown && <>
+        <RadioGroup name="basis" label="Why the driver is charged" value={basis} onChange={setBasis} options={[
+          { value: 'PREVENTABLE', label: chargeBases.PREVENTABLE, description: data.incident?.preventable === 'YES' ? 'Safety decided the linked accident was preventable.' : undefined },
+          { value: 'LEASE', label: chargeBases.LEASE, description: 'Name the clause; the contract stays where it is kept.' }, { value: 'PAPER', label: chargeBases.PAPER }, { value: 'OTHER', label: chargeBases.OTHER, description: 'Say why below.' }]} />
+        {(basis === 'LEASE' || basis === 'OTHER' || basis === 'PAPER') && <Input name="basisDetail" label={basis === 'LEASE' ? 'Which clause' : 'Detail'} optional maxLength={200} width="full" defaultValue={claim.chargeBasisDetail ?? ''} />}
+        <div className="grid gap-4 sm:grid-cols-2"><Input name="toldOn" label="Driver told on" type="date" optional width="full" defaultValue={claim.driverToldOn ?? ''} />
+          <Select name="toldHow" label="How" width="full" defaultValue={claim.driverToldHow ?? 'IN_PERSON'} options={Object.entries(toldHow).map(([value, label]) => ({ value, label }))} /></div>
+        <Checkbox label="The driver disputes it" checked={disputed} onChange={event => setDisputed(event.target.checked)} />
+        {disputed && <Textarea name="disputeNote" label="Dispute note" optional maxLength={1000} rows={2} defaultValue={claim.disputeNote ?? ''} hint="Staff only. No medical details or test results." />}
+        <p className="text-[13px] text-muted-foreground">The workspace records the charge. Taking it from the driver’s pay is done outside it, as today.</p></>}
       {decision === 'NO_CHARGE' && <Textarea name="reason" label="Why not" required maxLength={500} rows={2} defaultValue={claim.chargeReason ?? ''} />}
       {decision === 'CANT_CHARGE' && <Input name="reason" label="Note" optional maxLength={500} width="full" defaultValue="The driver left." />}
       <Notice message={error} error /><PendingHint pending={pending} />
