@@ -118,7 +118,12 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     group.add('sam.google@example.test').add('printer.google@example.test');
   }, 60000);
   // Its fictional staff are turned off afterwards, so another test file never counts them (an extra IT specialist gets IT's alerts).
-  afterAll(async () => { await db?.query(`UPDATE users SET status = 'INACTIVE' WHERE email LIKE '%.google@example.test' OR email LIKE 'google.%@example.test'`).catch(() => undefined); await close?.(); await db?.destroy(); await new Promise(done => server?.close(done)); });
+  afterAll(async () => {
+    // Leaves the Google checks as a fresh database has them, so another test file can still roll GoogleChecks back (it refuses
+    // while the checks were turned on, the settings changed or a difference was marked as known).
+    await db?.query(`TRUNCATE google_known, google_group_members, google_directory_users, google_missed, company_mailboxes`).catch(() => undefined);
+    await db?.query(`UPDATE google_settings SET "checksOn" = false, "dispatchGroup" = NULL, version = 1 WHERE id = 1`).catch(() => undefined);
+    await db?.query(`UPDATE users SET status = 'INACTIVE' WHERE email LIKE '%.google@example.test' OR email LIKE 'google.%@example.test'`).catch(() => undefined); await close?.(); await db?.destroy(); await new Promise(done => server?.close(done)); });
 
   it('keeps the settings to administrators and records who changed them', async () => {
     await expect(checks.settings(itUser)).rejects.toThrow('Not Found');

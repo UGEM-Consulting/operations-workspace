@@ -109,7 +109,7 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
       await db?.query(`DELETE FROM ${requests} WHERE "memberId" IN (${ours})`).catch(() => undefined);
     }
     await db?.query(`DELETE FROM dispatch_members WHERE "lastName" = 'Actions'`).catch(() => undefined);
-    await db?.query(`UPDATE google_settings SET "actionsOn" = false, "licensesConfirmedAt" = NULL, "licensesConfirmedBy" = NULL, "forwardingOffConfirmedAt" = NULL, "forwardingOffConfirmedBy" = NULL, "checksOn" = false WHERE id = 1`).catch(() => undefined);
+    await db?.query(`UPDATE google_settings SET "actionsOn" = false, "licensesConfirmedAt" = NULL, "licensesConfirmedBy" = NULL, "forwardingOffConfirmedAt" = NULL, "forwardingOffConfirmedBy" = NULL, "checksOn" = false, version = 1 WHERE id = 1`).catch(() => undefined);
     await db?.query(`UPDATE users SET status = 'INACTIVE' WHERE email LIKE 'actions.%@example.test'`).catch(() => undefined);
     await close?.(); await db?.destroy(); await new Promise(done => server?.close(done));
   });
