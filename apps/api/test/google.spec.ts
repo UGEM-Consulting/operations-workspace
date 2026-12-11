@@ -31,7 +31,12 @@ describe('Google Workspace checks', () => {
   it('needs the key and the domain together, a real key, and only a local fake outside production', () => {
     expect(validateEnvironment({ ...base, GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: key(), GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_API_BASE: 'http://127.0.0.1:9' }).GOOGLE_WORKSPACE_DOMAIN).toBe('example.test');
     expect(() => validateEnvironment({ ...base, GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: key() })).toThrow('must be set together');
-    expect(() => validateEnvironment({ ...base, GOOGLE_WORKSPACE_DOMAIN: 'example.test' })).toThrow('must be set together');
+    expect(() => validateEnvironment({ ...base, GOOGLE_WORKSPACE_DOMAIN: 'example.test' })).toThrow('needs GOOGLE_SERVICE_ACCOUNT_KEY_BASE64');
+    // Sign in with Google: the OAuth client's two settings together, with the domain, and only a local fake outside production.
+    expect(() => validateEnvironment({ ...base, GOOGLE_OAUTH_CLIENT_ID: 'fake-client-1234' })).toThrow('must be set together');
+    expect(() => validateEnvironment({ ...base, GOOGLE_OAUTH_CLIENT_ID: 'fake-client-1234', GOOGLE_OAUTH_CLIENT_SECRET: 'fake-secret-5678' })).toThrow('needs GOOGLE_WORKSPACE_DOMAIN');
+    expect(() => validateEnvironment({ ...base, GOOGLE_OAUTH_CLIENT_ID: 'fake-client-1234', GOOGLE_OAUTH_CLIENT_SECRET: 'fake-secret-5678', GOOGLE_WORKSPACE_DOMAIN: 'example.test' })).toThrow('local test server');
+    expect(validateEnvironment({ ...base, GOOGLE_OAUTH_CLIENT_ID: 'fake-client-1234', GOOGLE_OAUTH_CLIENT_SECRET: 'fake-secret-5678', GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_OIDC_BASE: 'http://127.0.0.1:9' }).GOOGLE_SERVICE_ACCOUNT_KEY_BASE64).toBeUndefined();
     expect(() => validateEnvironment({ ...base, GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: key({ type: 'authorized_user' }), GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_API_BASE: 'http://127.0.0.1:9' })).toThrow('service account key');
     // Outside production the default (the real Google API) is refused: tests and development only talk to a local fake.
     expect(() => validateEnvironment({ ...base, GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: key(), GOOGLE_WORKSPACE_DOMAIN: 'example.test' })).toThrow('local test server');

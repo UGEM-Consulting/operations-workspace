@@ -56,7 +56,9 @@ export function users(): (StaffUser & { memberId: string | null; mustChangePassw
     { id: uid(3, 11), firstName: 'Lee', lastName: 'Carter', email: 'lee.carter@example.test', role: 'VIEWER' },
   ];
   return [...Object.values(STAFF), ...extra].map(user => ({ ...user, status: user.id === uid(3, 11) ? 'INACTIVE' : 'ACTIVE', mfaEnabled: true, mfaMethod: user.role === 'SYSTEM_ADMIN' ? 'TOTP' as const : 'EMAIL' as const,
-    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: false, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [] }));
+    memberId: user.role === 'TEAM_LEAD' ? uid(5, 1) : null, mustChangePassword: false, emergency: false, viewAccess: user.role === 'VIEWER' ? [{ department: 'DISPATCH', withFiles: false }] : [],
+    // Section 71 part 1: two people linked Google (one's email changed in Google since).
+    google: user.role === 'SYSTEM_ADMIN' || user.role === 'IT_SPECIALIST' ? { emailDiffers: user.role === 'IT_SPECIALIST', lastSignInAt: at(0, -2) } : null }));
 }
 export const securitySettings = () => ({ mfaRequiredFor: 'ADMINS' });
 

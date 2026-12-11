@@ -29,12 +29,13 @@ const STEP: Record<string, [string, string]> = {
 export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
   const router = useRouter(), toast = useToast();
   const [checksOn, setChecksOn] = useState(settings.checksOn), [group, setGroup] = useState(settings.dispatchGroup ?? '');
+  const [signInOn, setSignInOn] = useState(settings.signIn?.on ?? false);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [test, setTest] = useState<GoogleTest | null>(null);
-  const changed = checksOn !== settings.checksOn || (group.trim().toLowerCase() || null) !== settings.dispatchGroup;
+  const changed = checksOn !== settings.checksOn || (group.trim().toLowerCase() || null) !== settings.dispatchGroup || (!!settings.signIn && signInOn !== settings.signIn.on);
   async function save() {
     setBusy(true); setError('');
-    try { await mutate('google/settings', 'PATCH', { version: settings.version, checksOn, dispatchGroup: group.trim() || null }); toast({ title: 'Google settings saved' }); router.refresh(); }
+    try { await mutate('google/settings', 'PATCH', { version: settings.version, checksOn, dispatchGroup: group.trim() || null, ...(settings.signIn ? { signInOn } : {}) }); toast({ title: 'Google settings saved' }); router.refresh(); }
     catch (failure) { setError(errorMessage(failure, 'Couldn’t save. Try again.')); }
     finally { setBusy(false); }
   }
@@ -60,13 +61,20 @@ export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
           { label: 'Last test', value: settings.lastTestAt ? <><LocalTime iso={settings.lastTestAt}/> · {testOk ? 'everything worked' : 'something failed'}</> : 'Not tested yet' },
           { label: 'Last read', value: settings.lastReadAt ? <><LocalTime iso={settings.lastReadAt}/> · {settings.lastFailureCode ? failureWords(settings.lastFailureCode) : `${settings.lastReadUsers ?? settings.users} users`}</> : 'Not read yet' },
         ]}/></CardBody></Card>
-      <Card><CardHeader title="Parts" description="Each part has its own switch and its own approval. Only the read-only checks are built."/>
+      <Card><CardHeader title="Parts" description="Each part has its own switch and its own approval. The read-only checks and Sign in with Google are built."/>
         <CardBody className="space-y-4">
           <Switch id="google-checks" label="Read-only checks" description="Every hour 7 AM to 7 PM Eastern, and when a checklist opens. Shows what Google says; never changes a step or Google." checked={checksOn} disabled={busy || (!checksOn && !settings.connected)} onCheckedChange={setChecksOn}/>
           <Input id="google-group" label="Dispatch group" placeholder={settings.domain ? `dispatch@${settings.domain}` : 'dispatch@…'} value={group} onChange={event => setGroup(event.currentTarget.value)}
             hint="The group the checklists’ Dispatch group step means. Leave empty to skip the group checks." disabled={busy}/>
           {settings.groupFailureCode && settings.dispatchGroup && <Notice message={`The last read couldn’t read this group: ${failureWords(settings.groupFailureCode)}. Users were still read.`} error/>}
-          <p className="text-sm text-muted-foreground">Not built yet: Sign in with Google, one-click actions on IT checklists and auto-reply during leave. Not offered: forwarding and Dispatch group changes, which Google can’t limit to our people or group.</p>
+          {settings.signIn && <div className="space-y-2 border-t border-border pt-4">
+            <Switch id="google-sign-in" label="Sign in with Google" description="Staff sign in with the company Google account they linked in Account security; two-step verification still applies. Never creates an account or changes a role."
+              checked={signInOn} disabled={busy || (!signInOn && !settings.signIn.configured)} onCheckedChange={setSignInOn}/>
+            <p className="text-[13px] text-muted-foreground">{settings.signIn.configured
+              ? <>OAuth client set up. Its redirect {settings.signIn.redirectUris.length === 1 ? 'URI' : 'URIs, one per web address'}: {settings.signIn.redirectUris.map((uri, index) => <span key={uri}>{index ? ', ' : ''}<code className="break-all">{uri}</code></span>)}. {settings.signIn.linked} {settings.signIn.linked === 1 ? 'person has' : 'people have'} linked Google.</>
+              : <>Not set up: add the OAuth client (GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET) in the API’s secret settings, with the redirect {settings.signIn.redirectUris.length === 1 ? 'URI' : 'URIs'} {settings.signIn.redirectUris.map((uri, index) => <span key={uri}>{index ? ', ' : ''}<code className="break-all">{uri}</code></span>)}.</>}</p>
+          </div>}
+          <p className="text-sm text-muted-foreground">Not built yet: one-click actions on IT checklists and auto-reply during leave. Not offered: forwarding and Dispatch group changes, which Google can’t limit to our people or group.</p>
           <Notice message={error} error/>
           <div className="flex flex-wrap items-center gap-3"><Button disabled={busy || !changed} onClick={() => void save()}>{busy && changed ? 'Saving…' : 'Save'}</Button>
             {settings.updatedAt && <span className="text-xs text-muted-foreground">Changed <LocalTime iso={settings.updatedAt}/>{settings.updatedBy ? ` by ${settings.updatedBy}` : ''}</span>}</div>

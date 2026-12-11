@@ -32,7 +32,7 @@ export const SESSION_ENDED_EVENT = 'workspace:session-ended';
 export const APPLICANT_SESSION_EXPIRED_EVENT = 'applicant:session-expired';
 
 // On these endpoints 401 means a wrong password or code, not an ended session; their own message is shown.
-const credentialPaths = new Set(['auth/login', 'auth/password', 'auth/mfa/verify', 'auth/mfa/enrolment', 'auth/mfa/enrolment/confirm', 'auth/mfa/recovery-codes', 'auth/mfa/disable', 'auth/logout', 'applicant/begin', 'applicant/verify', 'applicant/logout', 'driver/begin', 'driver/verify', 'driver/logout']);
+const credentialPaths = new Set(['auth/login', 'auth/password', 'auth/mfa/verify', 'auth/mfa/enrolment', 'auth/mfa/enrolment/confirm', 'auth/mfa/recovery-codes', 'auth/mfa/disable', 'auth/logout', 'auth/google/link', 'auth/google/callback', 'applicant/begin', 'applicant/verify', 'applicant/logout', 'driver/begin', 'driver/verify', 'driver/logout']);
 // API messages for a lost applicant session; other applicant 401 messages (access window closed, application withdrawn) are final.
 const applicantSessionMessages = new Set(['Please verify your access again.', 'Unauthorized']);
 
@@ -77,7 +77,8 @@ export function responseError(path: string, status: number, data: unknown, json:
   }
   if (status === 409) return new ApiError(message ?? 'This record changed. Reload and try again.', 'conflict', status, [], json ? serverReason(data) : undefined);
   if (status === 503) return new ApiError(message ?? apiMessages.unavailable, 'unavailable', status);
-  return new ApiError(message ?? apiMessages.generic, 'request', status, json ? serverMissing(data) : []);
+  // A refusal may say why (a Google sign-in's 403 names NOT_LINKED, INACTIVE, OTHER_DOMAIN or EMAIL_DIFFERS).
+  return new ApiError(message ?? apiMessages.generic, 'request', status, json ? serverMissing(data) : [], json ? serverReason(data) : undefined);
 }
 
 function serverReason(data: unknown): { code: string; since?: string } | undefined {

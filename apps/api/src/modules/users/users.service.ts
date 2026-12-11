@@ -31,9 +31,12 @@ export class UsersService {
     const links: { id: string; accountUserId: string }[] = await this.db.query(`SELECT id, "accountUserId" FROM dispatch_members WHERE "accountUserId" IS NOT NULL`);
     const members = new Map(links.map(row => [row.accountUserId, row.id]));
     const grants: (ViewGrant & { userId: string })[] = await this.db.query(`SELECT "userId", department, "withFiles" FROM staff_view_access ORDER BY department`);
+    // Section 71 part 1: who linked Google, the email it has now and their last sign-in through it.
+    const google = new Map((await this.db.query(`SELECT "userId", email, "lastSignInAt" FROM staff_google_links`) as { userId: string; email: string; lastSignInAt: Date | null }[]).map(row => [row.userId, row]));
     const viewAccess = (user: User) => grants.filter(row => row.userId === user.id && !ownsDepartment(user.role, row.department)).map(({ department, withFiles }) => ({ department, withFiles }));
     return users.map(user => ({ ...publicUser(user), mfaEnabled: methods.has(user.id), mfaMethod: methods.get(user.id) ?? null, mustChangePassword: user.mustChangePassword, memberId: members.get(user.id) ?? null,
-      viewAccess: user.role === Role.SYSTEM_ADMIN ? [] : viewAccess(user) }));
+      viewAccess: user.role === Role.SYSTEM_ADMIN ? [] : viewAccess(user),
+      google: google.has(user.id) ? { emailDiffers: google.get(user.id)!.email !== user.email.toLowerCase(), lastSignInAt: google.get(user.id)!.lastSignInAt } : null }));
   }
   /**
    * Without a password the API generates one and returns it this once, for the administrator to send them; only its hash is kept.
@@ -158,6 +161,12 @@ export class UsersService {
         // Waiting sign-in requests this change answered (an account turned on or off, a new link) are cancelled, once the account
         // is saved so they're checked against what it is now. None are asked for here: the administrator changed it on purpose.
         await syncSignIns(manager, [link.before, link.after], actor.id, false);
+        // Section 71 part 1: a new email is a different person's account (an account being reused), so the Google account
+        // linked under the old email no longer signs in to it. They link again from Account security if it is still theirs.
+        if (changed.includes('email')) {
+          const [[unlinked]] = await manager.query(`DELETE FROM staff_google_links WHERE "userId" = $1 RETURNING "userId"`, [id]) as [unknown[], number];
+          if (unlinked) await this.audit(manager, id, actor.id, SecurityEventType.GOOGLE_UNLINKED, { reason: 'email-changed' });
+        }
         if (sessionsRevoked) {
           await revokeUserSessions(manager, user);
           // Another administrator changed this account (identity, role, status or a password they chose): the owner

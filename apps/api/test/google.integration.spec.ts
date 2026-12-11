@@ -117,7 +117,8 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
       person('g8', 'taylor.google@example.test', { suspended: true }), person('g9', 'former.google@example.test'));
     group.add('sam.google@example.test').add('printer.google@example.test');
   }, 60000);
-  afterAll(async () => { await close?.(); await db?.destroy(); await new Promise(done => server?.close(done)); });
+  // Its fictional staff are turned off afterwards, so another test file never counts them (an extra IT specialist gets IT's alerts).
+  afterAll(async () => { await db?.query(`UPDATE users SET status = 'INACTIVE' WHERE email LIKE '%.google@example.test' OR email LIKE 'google.%@example.test'`).catch(() => undefined); await close?.(); await db?.destroy(); await new Promise(done => server?.close(done)); });
 
   it('keeps the settings to administrators and records who changed them', async () => {
     await expect(checks.settings(itUser)).rejects.toThrow('Not Found');
@@ -133,6 +134,14 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     expect(settings).toMatchObject({ checksOn: true, dispatchGroup: 'dispatch.google@example.test', connected: true, domain: 'example.test', serviceAccount: 'reader@project.iam.gserviceaccount.example.test' });
     const [event] = await db.query(`SELECT metadata FROM staff_security_events WHERE type = 'GOOGLE_SETTINGS_CHANGED' AND "actorId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [admin.id]);
     expect(event.metadata).toEqual({ fields: ['checksOn', 'dispatchGroup'], checksOn: true });
+    // Sign in with Google: this API has no OAuth client, so turning it on is refused; a page that sends it unchanged (on, while
+    // the setup was removed from the host) still saves its other settings.
+    const { version } = await checks.settings(admin);
+    await expect(checks.update(admin, { version, checksOn: true, signInOn: true })).rejects.toThrow('isn’t set up');
+    await db.query(`UPDATE google_settings SET "signInOn" = true WHERE id = 1`);
+    const savedOn = await checks.update(admin, { version, checksOn: false, signInOn: true });
+    expect(savedOn.version).toBe(version + 1);
+    await db.query(`UPDATE google_settings SET "signInOn" = false, "checksOn" = true WHERE id = 1`);
   });
 
   it('tests the connection without keeping anything from Google', async () => {
@@ -370,8 +379,11 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
   });
 
   it('refuses to roll back once the checks were set up, and drops everything when nothing was', async () => {
+    await db.query(`DELETE FROM staff_google_links`);
+    await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);
+    await db.undoLastMigration(); // GoogleSignIn, with nobody linked
     await db.undoLastMigration(); // ClaimVideoUploads, with nothing uploaded here
-    await db.undoLastMigration(); // HelpRequests, with nothing recorded
+    await db.undoLastMigration(); // HelpRequests (section 69), with nothing recorded
     await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
     await db.query(`TRUNCATE google_known`);
     await db.query(`UPDATE google_settings SET "checksOn" = false, version = 1 WHERE id = 1`);
