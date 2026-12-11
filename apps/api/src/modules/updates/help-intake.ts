@@ -37,13 +37,13 @@ export const hash = (token: string) => createHash('sha256').update(token).digest
 type Ticket = { id: string; number: number; status: string; kind: string | null; chatId: string; chatKind: 'DEPARTMENT' | 'TEAM' | 'PRIVATE'; threadId: number | null;
   askerTelegramId: string; botMessageId: string | null; privateChatId: string | null; closedAt: Date | null; suggestedKind: string | null;
   // Section 73: someone forwarded it; their replies are their notes (OTHER), never the words of the person with the problem.
-  forwarded?: boolean };
+  forwarded?: boolean; quiet?: boolean };
 type Group = { id: string; purpose: string };
 /**
  * A ticket's columns as intake reads them. Section 73: askerTelegramId is who taps and gets answers: whoever forwarded it
  * (contactTelegramId), else the person who asked. help_tickets."askerTelegramId" itself stays the person with the problem.
  */
-const COLS = `id, number, status, kind, "chatId", "chatKind", "threadId", coalesce("contactTelegramId", "askerTelegramId") AS "askerTelegramId", ("contactTelegramId" IS NOT NULL) AS forwarded, "botMessageId", "privateChatId", "closedAt", "suggestedKind"`;
+const COLS = `id, number, status, kind, "chatId", "chatKind", "threadId", coalesce("contactTelegramId", "askerTelegramId") AS "askerTelegramId", ("contactTelegramId" IS NOT NULL) AS forwarded, quiet, "botMessageId", "privateChatId", "closedAt", "suggestedKind"`;
 
 /** The kind buttons, the suggested one marked; tapping one is the asker's confirmation. */
 export function kindKeyboard(number: number, suggested: string | null): HelpKey[][] {
@@ -209,6 +209,12 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
       if (!asker || (!text && !sentFile(message))) return done([]);
       return waitForIt(q, ticket, message, text, telegramEnabled);
     }
+    // A request IT forwarded (quiet): IT's own replies there are notes. Nothing reopens, nobody is alerted, the bot says nothing;
+    // IT moves it on the board or the ticket page.
+    if (ticket.quiet) {
+      const kept = await keep(q, ticket, message, 'OTHER', text);
+      return done([...(message.message_id ? [{ op: 'react', chatId, messageId: message.message_id } as HelpAction] : []), ...kept]);
+    }
     if (ticket.status === 'DONE' || ticket.status === 'CLOSED') {
       // Only the person who asked opens it again, within 3 business days, and only one that was fixed (or closed for no answer):
       // one IT closed as not IT's, nothing for IT or for their manager stays closed. Anyone else's reply ("thanks") keeps nothing.
@@ -273,18 +279,21 @@ async function forwarder(q: Q, telegramId: number): Promise<Forwarder | null> {
 /**
  * A comment typed with forwards arrives as its own message, usually just before them. It joins the forwarder's ticket from the
  * last 2 minutes, or waits in help_pending_comments (2 minutes, the forwarder's last comment only, never a password) for the
- * forward that follows it, so any API instance that reads the forward finds it. A command (/stop, /start…) is never a comment,
- * and a comment waiting for a forward isn't handled here, so the private chat's usual replies still run.
+ * forward that follows it, so any API instance that reads the forward finds it (the sweep forgets it after 10 minutes). A command
+ * (/stop, /start…) is never a comment; nothing is stored while forwarding is off.
  */
 async function forwardComment(q: Q, message: TelegramMessage, text: string): Promise<HelpResult> {
   const from = { ...message.from!, id: message.from!.id! };
-  if (!text || text.startsWith('/') || !await forwarder(q, from.id)) return NONE;
+  if (!text || text.startsWith('/') || !(await settings(q)).privateOn || !await forwarder(q, from.id)) return NONE;
   const [ticket]: Ticket[] = await q.query(`SELECT ${COLS} FROM help_tickets t WHERE source = 'FORWARD' AND "chatId" = $1 AND "contactTelegramId" = $2
     AND status IN ('WAITING_IT','WAITING_THEM') AND "createdAt" > now() - interval '2 minutes' ORDER BY "createdAt" DESC LIMIT 1 FOR UPDATE`, [String(message.chat.id), from.id]);
   if (!ticket) {
-    if (secretIn(text) !== 'PASSWORD') await q.query(`INSERT INTO help_pending_comments ("telegramId", text, "createdAt") VALUES ($1, $2, now())
+    // Anything the password and code check flags is never stored (a later forward simply has no note).
+    if (secretIn(text)) return NONE;
+    await q.query(`INSERT INTO help_pending_comments ("telegramId", text, "createdAt") VALUES ($1, $2, now())
       ON CONFLICT ("telegramId") DO UPDATE SET text = EXCLUDED.text, "createdAt" = now()`, [from.id, text.slice(0, 4000)]);
-    return NONE;
+    // Kept for the forwards that follow it; the bot says nothing about it.
+    return done([]);
   }
   const kept = await keep(q, ticket, message, 'OTHER', text);
   return done([...(message.message_id ? [{ op: 'react', chatId: String(message.chat.id), messageId: message.message_id } as HelpAction] : []), ...kept]);

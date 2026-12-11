@@ -400,7 +400,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   if (helpToken) { const started = await helpStart(em, message, helpToken); help.push(...started.actions); return null; }
   const token = /^\/start ([A-Za-z0-9_-]{43})$/.exec(text)?.[1];
   if (!token) {
-   // Connected staff (section 73): IT requests start here with /it or a forwarded message; a comment sent before forwards lands here too.
+   // Connected staff (section 73): IT requests start here with /it or a forwarded message.
    const [staff] = await em.query(`SELECT 1 FROM staff_telegram_links WHERE "chatId" = $1`, [chatId]);
    if (staff) return [chatId, 'To ask IT for help, send /it and what’s wrong, or forward someone’s message here.'];
    return [chatId, 'This bot sends UGEM updates. Use the Connect Telegram button on your application page or driver page, or in Account security if you work at UGEM, to start.'];

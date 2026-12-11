@@ -95,6 +95,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
      <input id="board-search" name="search" defaultValue={filters.search} maxLength={100} placeholder="Search name, ticket or email" className="h-9 w-full max-w-72 rounded-md border border-border bg-background px-3 text-sm"/></form>
     <p className="text-[13px] text-muted-foreground">The Open tab’s tasks, help requests waiting for the person, and everything finished in the last 7 days. Scheduled removals stay in the list’s Scheduled tab.</p>
    </Card>
+   {data.total>data.items.length&&<Alert tone="warning" title={`Showing ${data.items.length} of ${data.total}`}><p>The board shows the first 200 tasks, finished ones last. Search, or use the list for the rest.</p></Alert>}
    <HelpBoard cards={cards} readOnly={readOnly}/>
   </div>;
  }

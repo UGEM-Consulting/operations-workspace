@@ -150,12 +150,14 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
     } catch (failure) { setError(errorMessage(failure)); }
   }
   // Where a help card may go: anywhere else while it's open; a closed one only opens again (To do or In progress).
-  const movesFor = (card: Card) => COLUMNS.filter(column => column.key !== columnOf(card) && !(columnOf(card) === 'DONE' && column.key === 'WAITING'));
+  // A closed card opens again only when it was fixed or closed for no answer (the API's rule; the Done column is the last 7 days).
+  const movesFor = (card: Card) => columnOf(card) === 'DONE' && !['FIXED', 'AUTO'].includes(card.help?.closedHow ?? '') ? []
+    : COLUMNS.filter(column => column.key !== columnOf(card) && !(columnOf(card) === 'DONE' && (column.key === 'WAITING' || column.key === 'DONE')));
   function dropped(event: DragEvent, to: Column) {
     event.preventDefault(); setOver(null);
     const card = cards.find(item => `${item.kind}-${item.id}` === dragging); setDragging(null);
     if (!card) return;
-    if (!movesFor(card).some(column => column.key === to)) { if (columnOf(card) !== to) setError(`${card.team} is closed: open it again first.`); return; }
+    if (!movesFor(card).some(column => column.key === to)) { if (columnOf(card) !== to) setError(columnOf(card) === 'DONE' ? `${card.team} can’t open again from here: only one fixed or closed for no answer can.` : `${card.team} is closed: open it again first.`); return; }
     void move(card, to);
   }
   const quiet = (ticket: HelpTicket['ticket']) => !!ticket.quiet || ticket.chatKind === 'NONE';
@@ -184,7 +186,7 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-xs text-muted-foreground">{help ? card.team : card.label}</span>
                 <span className="flex items-center gap-1">{card.assists === 'URGENT' && help && !card.completedAt && <Badge label="Urgent" tone="danger" />}
-                  {help && !readOnly && <DropdownMenu label={`Actions for ${card.team}`} triggerIcon={MoreHorizontal} triggerVariant="ghost" align="end" items={[{ heading: 'Move to…' },
+                  {help && !readOnly && movesFor(card).length > 0 && <DropdownMenu label={`Actions for ${card.team}`} triggerIcon={MoreHorizontal} triggerVariant="ghost" align="end" items={[{ heading: 'Move to…' },
                     ...movesFor(card).map(column => ({ label: column.label, onSelect: () => void move(card, column.key) }))]} />}</span>
               </div>
               <Link href={card.href} className="mt-1 block rounded-sm font-semibold hover:underline focus-visible:outline-2">{card.name ?? 'Someone'}</Link>

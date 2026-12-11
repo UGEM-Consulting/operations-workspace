@@ -183,7 +183,7 @@ export function helpTicket(id: string): HelpTicket | null {
   if (id === HELP_MANUAL_ID) return { canWrite: true, ticket: { id, number: 'H-0014', status: 'DONE', kind: 'DEVICE', suggestedKind: 'DEVICE', language: null, urgent: false, mentioned: false, sortedBy: null,
     chatKind: 'NONE', groupPurpose: null, groupTitle: null, teamName: null, askerUsername: null, askerName: 'Taylor Brooks', matchedBy: 'NONE', staffName: null, staffRole: null, memberName: null,
     askerMemberId: null, dueAt: null, waitingSince: null, closedAt: at(-1), closedHow: 'FIXED', closedByName: 'Kai Morgan', linkedKind: null, linkedId: null, version: 1, createdAt: at(-1), privateChat: false,
-    source: 'MANUAL', quiet: true, askedHow: 'PERSON', askedAt: at(-1), addedFixed: true, canRemember: false, remembered: false },
+    source: 'MANUAL', quiet: true, askedHow: 'PERSON', askedAt: at(-1), addedFixed: true, canRemember: false, remembered: false, reopenable: true },
     messages: [{ id: '00000000-0000-4000-8000-000000073211', author: 'ASKER', text: 'Monitor stayed black after the weekend.', hidden: null, delivery: null, createdAt: at(-1), byName: null, files: [] },
       { id: '00000000-0000-4000-8000-000000073212', author: 'BOT', text: 'Added by IT, already fixed.', hidden: null, delivery: null, createdAt: at(-1), byName: 'Kai Morgan', files: [] }] };
   if (id !== HELP_ID) return null;

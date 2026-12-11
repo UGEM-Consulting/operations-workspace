@@ -97,7 +97,8 @@ export function helpReport(rows: HelpRow[], answerHours: number, r: Range, compa
  // Within the target: answered by the time it was due; one not answered counts once its time has passed.
  // The target is timed like the median: from when they wrote when IT forwarded it, else from when it opened.
  const due = (x: HelpRow) => addBusinessHours(start(x), x.urgent ? 1 : answerHours);
- const judged = timed.filter(x => x.firstAnswerAt || due(x) < new Date());
+ // A request closed with no answer at all (Nothing for IT, or closed without telling them) isn't judged: nothing was owed.
+ const judged = timed.filter(x => x.firstAnswerAt || (!x.closedAt && due(x) < new Date()));
  const inTime = judged.filter(x => x.firstAnswerAt && x.firstAnswerAt <= due(x)).length;
  const toFixed = (x: HelpRow) => businessHoursBetween(x.createdAt, x.closedAt!);
  const closed = Object.fromEntries([...HELP_CLOSED.map(how => [how, now.filter(x => x.closedHow === how).length]), ['OPEN', now.filter(x => !x.closedAt).length]]);

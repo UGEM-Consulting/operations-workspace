@@ -11,7 +11,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/status-badge';
 import { LocalTime } from '@/components/ui/local-time';
 import { useToast } from '@/components/ui/toast';
-import { mutate } from '@/lib/client-api';
+import { errorMessage, mutate } from '@/lib/client-api';
 import type { HelpTicket } from '@/lib/api-schemas';
 import { PhotoButton } from '@/features/documents/photo-modal';
 import { ViewDocumentButton } from '@/features/documents/document-modal';
@@ -39,6 +39,8 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
   const [direct, setDirect] = useState(true), [closing, setClosing] = useState(false), [waiting, setWaiting] = useState(false);
   const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Parameters<typeof PersonPicker>[0]['value']>(null), [remember, setRemember] = useState(false);
   const open = ticket.status === 'WAITING_IT' || ticket.status === 'WAITING_THEM';
+  // Section 73: only a request fixed or closed for no answer in the last 7 days opens again by hand, as the API allows.
+  const reopenable = !!ticket.reopenable;
   // Section 73: answers are notes when IT forwarded it or added it by hand (IT talks to them directly).
   const quiet = !!ticket.quiet || ticket.chatKind === 'NONE';
   const group = ticket.chatKind === 'TEAM' ? `${ticket.teamName ?? ticket.groupTitle ?? 'Team'} group` : ticket.groupTitle ?? 'Department group';
@@ -47,14 +49,15 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
     : ticket.source === 'TAG' ? `${group} · flagged by ${ticket.flaggedByName ?? 'someone in the group'}`
     : ticket.chatKind === 'PRIVATE' ? 'Private chat with the bot' : group;
   const who = ticket.staffName ?? ticket.memberName ?? ticket.askerName ?? (ticket.askerUsername ? `@${ticket.askerUsername}` : 'Someone in Telegram');
-  async function act(path: string, body: Record<string, unknown>, done: string, clear = false) {
+  async function act(path: string, body: Record<string, unknown>, done: string, clear = false): Promise<boolean> {
     setPending(path); setError('');
     try {
       const result = await mutate<{ delivered?: string }>(`it/help/${ticket.id}/${path}`, 'POST', { version: ticket.version, ...body });
       toast({ title: done, description: result?.delivered === 'WAITING' ? 'It waits until they open a private chat with the bot; the group sees only the number.' : undefined });
       if (clear) setText('');
       router.refresh();
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
+      return true;
+    } catch (failure) { setError(errorMessage(failure)); return false; }
     finally { setPending(''); }
   }
   const photos = data.messages.flatMap(message => message.files.filter(file => file.contentType === 'image/jpeg').map(file => ({ src: `/api/backend/it/help/${ticket.id}/files/${file.id}`, title: 'Screenshot', alt: 'Screenshot sent with the help request' })));
@@ -148,7 +151,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
             </div>}
           </CardBody>
         </Card>
-        {data.canWrite && !open && <Card><CardBody className="space-y-2">
+        {data.canWrite && !open && reopenable && <Card><CardBody className="space-y-2">
           <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => void act('move', { to: 'TODO' }, 'Opened again')}>Open again</Button>
           <p className="text-[13px] text-muted-foreground">When they call back about it. Nobody is messaged.</p></CardBody></Card>}
         {data.canWrite && open && <Card>
@@ -172,7 +175,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
     <WaitDialog open={waiting} onClose={() => setWaiting(false)} number={ticket.number} quiet={quiet}
       onDone={async words => { await mutate(`it/help/${ticket.id}/reply`, 'POST', { version: ticket.version, text: words, mode: 'WAIT' }); toast({ title: 'Waiting for them' }); router.refresh(); }} />
     <Dialog open={picking} onClose={() => setPicking(false)} title="Pick who asked" description="Someone who works here now. Their record is linked to this request."
-      actions={<Button disabled={!picked || !!pending} onClick={async () => { await act('person', { ...(picked?.type === 'MEMBER' ? { memberId: picked.id } : { userId: picked?.id }), remember }, 'Saved'); setPicking(false); }}>Save</Button>}>
+      actions={<Button disabled={!picked || !!pending} onClick={async () => { if (await act('person', { ...(picked?.type === 'MEMBER' ? { memberId: picked.id } : { userId: picked?.id }), remember }, 'Saved')) setPicking(false); }}>Save</Button>}>
       <div className="space-y-3">
         <PersonPicker id="help-pick-person" value={picked} onChange={setPicked} />
         {ticket.canRemember && <Checkbox label="Remember this Telegram account for them" description="Their next requests match them by their Telegram account." checked={remember} onChange={event => setRemember(event.currentTarget.checked)} />}

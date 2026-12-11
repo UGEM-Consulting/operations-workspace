@@ -70,7 +70,7 @@ const SEAT_ROWS=`SELECT 'SEAT', q.id, d."firstName" || ' ' || d."lastName", NULL
 // signIn, the ticket's own status in outcome and URGENT in assists. Asking tickets (no words yet) aren't listed.
 // Section 73: someone matched shows as the workspace knows them, their Telegram name in email (shown under it).
 const HELP_ROWS=`SELECT 'HELP', h.id, coalesce(hd."firstName" || ' ' || hd."lastName", hu."firstName" || ' ' || hu."lastName", h."askerName", '@' || h."askerUsername", 'Someone in Telegram'),
-  CASE WHEN hd.id IS NOT NULL OR hu.id IS NOT NULL THEN concat_ws(' · ', h."askerName", '@' || h."askerUsername") END, NULL,
+  CASE WHEN hd.id IS NOT NULL OR hu.id IS NOT NULL THEN NULLIF(concat_ws(' · ', NULLIF(h."askerName", coalesce(hd."firstName" || ' ' || hd."lastName", hu."firstName" || ' ' || hu."lastName")), '@' || h."askerUsername"), '') END, NULL,
   CASE WHEN h.status IN ('DONE','CLOSED') THEN 'COMPLETED' WHEN h.status = 'WAITING_THEM' THEN 'IN_PROGRESS' ELSE 'PENDING' END,
   CASE WHEN h.status IN ('DONE','CLOSED') THEN 1 ELSE 0 END, 1, NULL, NULL::timestamptz, h."createdAt", h."updatedAt", h."closedAt", h.kind, h."askerMemberId",
   'H-' || CASE WHEN h.number < 10000 THEN lpad(h.number::text, 4, '0') ELSE h.number::text END, CASE WHEN h.urgent THEN 'URGENT' END, h."chatKind", h.status

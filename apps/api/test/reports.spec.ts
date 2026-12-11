@@ -225,6 +225,9 @@ describe('IT', () => {
   // 1 hour, and 2 hours from 8:30 AM, when they wrote, for the one IT forwarded (not from 10 AM, when it was opened).
   expect(report.medianFirstAnswerHours).toBe(1.5);
   expect(report.withinTarget).toEqual({ inTime: 2, total: 2, share: 100 });
+  // A request closed with no answer at all (nothing for IT, or not told) is never a miss.
+  const mistake = { ...none, createdAt: t('2026-11-17T14:00:00Z'), kind: null, source: 'MENTION', closedAt: t('2026-11-18T14:00:00Z'), closedHow: 'NOTHING' };
+  expect(itReport({ ...data, help: [...help, mistake] }, range('2026-11-01', '2026-11-30'), null).help!.withinTarget).toEqual({ inTime: 2, total: 2, share: 100 });
   // The hand-added one, already fixed, is left out of the time to fixed.
   expect(report.byKind.find(row => row.kind === 'EMAIL')).toEqual({ kind: 'EMAIL', opened: 2, fixed: 2, medianHoursToFixed: 2 });
   expect(report.bySource.find(row => row.source === 'FORWARD')?.opened).toBe(1);

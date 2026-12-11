@@ -471,7 +471,7 @@ export const helpTicketSchema = z.looseObject({
     forwardedByRole: nullableText.optional().catch(undefined), flaggedByName: nullableText.optional().catch(undefined), askedHow: nullableText.optional().catch(undefined),
     askedAt: nullableText.optional().catch(undefined), startedAt: nullableText.optional().catch(undefined), addedFixed: z.boolean().optional().catch(undefined),
     confirmedByName: nullableText.optional().catch(undefined), confirmedAt: nullableText.optional().catch(undefined), canRemember: z.boolean().optional().catch(undefined),
-    remembered: z.boolean().optional().catch(undefined), hiddenAccount: z.boolean().optional().catch(undefined), askerUserId: nullableText.optional().catch(undefined),
+    remembered: z.boolean().optional().catch(undefined), reopenable: z.boolean().optional().catch(undefined), hiddenAccount: z.boolean().optional().catch(undefined), askerUserId: nullableText.optional().catch(undefined),
     memberPosition: nullableText.optional().catch(undefined), memberSupportType: nullableText.optional().catch(undefined) }),
   messages: z.array(z.looseObject({ id: text, author: text, text: nullableText, hidden: nullableText, delivery: nullableText, createdAt: text, byName: nullableText, direct: z.boolean().optional().catch(undefined),
     files: z.array(z.looseObject({ id: text, contentType: text, fileName: nullableText })) })),

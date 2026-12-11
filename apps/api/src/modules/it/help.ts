@@ -81,11 +81,13 @@ export class HelpGroupDto { @IsBoolean() helpOn!: boolean; }
 type Ticket = { id: string; number: number; status: string; kind: string | null; chatId: string; chatKind: 'DEPARTMENT' | 'TEAM' | 'PRIVATE' | 'NONE'; threadId: number | null;
   askerTelegramId: string; botMessageId: string | null; privateChatId: string | null; version: number; closedAt: Date | null; quiet: boolean };
 /** People IT can pick for a request: dispatchers, supports and updaters here now, and active staff. */
+/** Staff IT can pick: active, never a team lead's sign-in (their dispatcher record is offered) or the emergency administrator. */
+const PICKABLE_USER = `u.status = 'ACTIVE' AND u.role <> 'TEAM_LEAD' AND NOT u.emergency`;
 async function pickable(em: Pick<EntityManager, 'query'>, dto: { memberId?: string; userId?: string }) {
   if (!!dto.memberId === !!dto.userId) throw new BadRequestException('Pick one person.');
   const [found] = dto.memberId
     ? await em.query(`SELECT "firstName" || ' ' || "lastName" AS name FROM dispatch_members WHERE id = $1 AND status <> 'LEFT'`, [dto.memberId])
-    : await em.query(`SELECT "firstName" || ' ' || "lastName" AS name FROM users WHERE id = $1 AND status = 'ACTIVE'`, [dto.userId]);
+    : await em.query(`SELECT u."firstName" || ' ' || u."lastName" AS name FROM users u WHERE u.id = $1 AND ${PICKABLE_USER}`, [dto.userId]);
   if (!found) throw new BadRequestException('That person isn’t here now. Pick someone else.');
   return found.name as string;
 }
@@ -110,6 +112,8 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       u."firstName" || ' ' || u."lastName" AS "staffName", u.role AS "staffRole", d."firstName" || ' ' || d."lastName" AS "memberName", d.position AS "memberPosition", d."supportType" AS "memberSupportType",
       c."firstName" || ' ' || c."lastName" AS "closedByName", fw."firstName" || ' ' || fw."lastName" AS "forwardedByName", fw.role AS "forwardedByRole",
       cf."firstName" || ' ' || cf."lastName" AS "confirmedByName",
+      -- Section 73: opens again by hand (move) only when fixed or closed for no answer in the last 7 days.
+      (h.status IN ('DONE','CLOSED') AND h."closedHow" IN ('FIXED','AUTO') AND h."closedAt" > now() - interval '7 days') AS reopenable,
       -- Remember is offered only when Telegram gave the account and it isn't anyone's connected Telegram or remembered for someone else.
       (h."askerTelegramId" IS NOT NULL AND NOT EXISTS(SELECT 1 FROM staff_telegram_links l WHERE l."chatId" = h."askerTelegramId"::text)
         AND NOT EXISTS(SELECT 1 FROM help_telegram_people p WHERE p."telegramId" = h."askerTelegramId" AND (p."memberId" IS DISTINCT FROM h."askerMemberId" OR p."userId" IS DISTINCT FROM h."askerUserId"))) AS "canRemember",
@@ -283,12 +287,13 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
   }
   /**
    * Section 73: To do or In progress on the board. In progress records that IT started; it never counts as an answer. A request
-   * waiting for them (they answered by phone) or closed (they called back) comes back to IT the same way, due again; nobody is
-   * messaged.
+   * waiting for them (they answered by phone), or fixed or closed for no answer in the last 7 days (they called back), comes back
+   * to IT the same way, due again; nobody is messaged, and the bot's message in Telegram says it's open again.
    */
   async move(user: User, id: string, dto: HelpMoveDto) {
     this.allow(user, WRITERS);
-    return this.db.transaction(async em => {
+    const moved: HelpAction[] = [];
+    const result = await this.db.transaction(async em => {
       const ticket = await this.locked(em, id, dto.version);
       const startedAt = dto.to === 'IN_PROGRESS' ? new Date() : null;
       if (ticket.status === 'WAITING_IT') {
@@ -298,11 +303,20 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       const [{ urgent }] = await em.query(`SELECT urgent FROM help_tickets WHERE id = $1`, [id]);
       const hours = urgent ? 1 : (await em.query(`SELECT "answerHours" FROM help_settings WHERE id = 1`))[0]?.answerHours ?? 4;
       const reopened = ticket.status === 'DONE' || ticket.status === 'CLOSED';
+      if (reopened) {
+        const [closed] = await em.query(`SELECT "closedHow", "closedAt" > now() - interval '7 days' AS recent FROM help_tickets WHERE id = $1`, [id]);
+        if (!['FIXED', 'AUTO'].includes(closed.closedHow) || !closed.recent)
+          throw new ConflictException('Only a request fixed or closed for no answer in the last 7 days opens again. Add a new help request instead.');
+      }
       const [row] = await em.query(`UPDATE help_tickets SET status = 'WAITING_IT', "startedAt" = $2, "dueAt" = $3, "waitingSince" = NULL, "closedAt" = NULL, "closedHow" = NULL, "closedBy" = NULL,
         version = version + 1, "updatedAt" = now(), "lastActivityAt" = now() WHERE id = $1 RETURNING version, "startedAt"`, [id, startedAt, addBusinessHours(new Date(), hours)]);
       await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'BOT', $2, $3)`, [id, user.id, reopened ? 'Opened again by IT.' : 'Back with IT.']);
+      // The ticket's message in Telegram said closed: it says open again (its words only; nobody is messaged).
+      if (reopened && ticket.botMessageId && ticket.chatId && !ticket.quiet && this.bot.enabled) moved.push({ op: 'edit', chatId: ticket.chatId, messageId: Number(ticket.botMessageId), text: ticketText({ ...ticket, status: 'WAITING_IT' }) });
       return row;
     });
+    await this.bot.run(moved);
+    return result;
   }
   /**
    * Section 73: who asked. This is them confirms the match (Confirmed by IT); a person picked replaces it. Remember keeps their
@@ -342,7 +356,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
         CASE WHEN d.position = 'DISPATCHER' THEN 'Dispatcher' WHEN d."supportType" = 'UPDATER' THEN 'Updater' ELSE 'Support' END || coalesce(' · ' || m.name, '') AS detail
       FROM dispatch_members d LEFT JOIN member_assignments a ON a."memberId" = d.id AND a."endedAt" IS NULL LEFT JOIN mcs m ON m.id = a."mcId"
       WHERE d.status <> 'LEFT' AND (d."firstName" || ' ' || d."lastName") ILIKE $1 ORDER BY 3 LIMIT 8)
-      UNION ALL (SELECT 'USER', u.id, u."firstName" || ' ' || u."lastName", 'Staff' FROM users u WHERE u.status = 'ACTIVE' AND u.role <> 'TEAM_LEAD'
+      UNION ALL (SELECT 'USER', u.id, u."firstName" || ' ' || u."lastName", 'Staff' FROM users u WHERE ${PICKABLE_USER}
       AND (u."firstName" || ' ' || u."lastName") ILIKE $1 ORDER BY 3 LIMIT 5)`, [like]);
     return { people };
   }
