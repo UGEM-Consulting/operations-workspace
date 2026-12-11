@@ -1,12 +1,13 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
-import { Check, CircleDashed, FileText, Film, Image as ImageIcon, Link2, PenLine, Plus, Trash2, Upload } from 'lucide-react';
+import { Check, CircleDashed, FileText, Film, Image as ImageIcon, Link2, PenLine, Play, Plus, Trash2, Upload } from 'lucide-react';
 import { videoLength } from './types';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { DescriptionList } from '@/components/ui/description-list';
+import { DropdownMenu } from '@/components/ui/dropdown-menu';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, Input, inputClass, RadioGroup, Select, Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
@@ -23,12 +24,16 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { fileToBase64, MAX_PDF_BYTES } from '@/lib/files';
 import { cn } from '@/lib/utils';
 import { ClaimForm, driverAndTruck, StatusChip, type EditState } from './claims';
+import { UploadingRow, useVideoUpload, VideoDialog } from './claim-video';
+import { sizeLabel } from './video-files';
 import { chargeDecisions, claimKinds, claimStatuses, dollars, evidenceNames, payers, policyName, readable, readAmount, withFallback, type ChargeDecision, type ClaimDetail, type ClaimStatus } from './types';
 
+/** A file's day as text for the viewer's line (US Eastern, the same on the server and in the browser). */
+const fileDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' });
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 const STATE_WORDS: Record<string, [string, 'success' | 'info' | 'neutral' | 'warning']> = withFallback({ HAVE: ['On file', 'success'], TELEGRAM: ['From Telegram', 'info'], NOT_NEEDED: ['Not needed', 'neutral'], NEEDED: ['Still needed', 'warning'] }, key => [readable(key), 'neutral']);
 const EVENT_WORDS: Record<string, string> = { CREATED: 'Claim started', UPDATED: 'Details changed', STATUS: 'Status changed', NOTE: 'Note', PAYMENT_ADDED: 'Payment recorded',
-  PAYMENT_REMOVED: 'Payment removed', CHARGE: 'Driver charge decided', EVIDENCE: 'What it needs changed', FILE_ADDED: 'File added', FILE_REMOVED: 'File removed', LINKED: 'Linked to Safety', IMPORTED: 'Added from the spreadsheet',
+  PAYMENT_REMOVED: 'Payment removed', CHARGE: 'Driver charge decided', EVIDENCE: 'What it needs changed', FILE_ADDED: 'File added', VIDEO_ADDED: 'Video added', FILE_REMOVED: 'File removed', LINKED: 'Linked to Safety', IMPORTED: 'Added from the spreadsheet',
   REPORT_ADDED: 'Report from Telegram added' };
 function eventTitle(event: ClaimDetail['events'][number]) {
   const m = event.metadata;
@@ -40,6 +45,8 @@ function eventTitle(event: ClaimDetail['events'][number]) {
   // Section 54: a video fetched after the claim was saved.
   if (event.event === 'REPORT_VIDEO') return m.kept ? `Video from ${m.report ?? 'the report'} added` : `Video from ${m.report ?? 'the report'} couldn’t be kept${m.tooLarge || m.reason === 'TOO_LARGE' ? ': too large for the bot (over 20 MB)'
     : m.reason === 'NOT_VIDEO' ? ': it isn’t a video the workspace can play' : m.reason === 'STORAGE' ? ': file storage failed (it can still be played on the report)' : ': Telegram didn’t send it'}`;
+  // Section 72: what an added file or video shows (Rate confirmation included).
+  if ((event.event === 'FILE_ADDED' || event.event === 'VIDEO_ADDED') && typeof m.item === 'string') return `${EVENT_WORDS[event.event]} · ${evidenceNames[m.item]}`;
   if (event.event === 'UPDATED' && Array.isArray(m.fields)) return `Details changed: ${(m.fields as string[]).length} ${(m.fields as string[]).length === 1 ? 'field' : 'fields'}`;
   return EVENT_WORDS[event.event] ?? event.event;
 }
@@ -47,11 +54,13 @@ function eventTitle(event: ClaimDetail['events'][number]) {
 /** A claim (section 50: ClaimScreen): what happened, what it still needs, its files, who paid, the driver charge and its timeline. */
 export function ClaimPage({ data }: { data: ClaimDetail }) {
   const router = useRouter(), toast = useToast(), { claim } = data;
-  const [editing, setEditing] = useState(false), [dialog, setDialog] = useState<'status' | 'payment' | 'charge' | 'file' | 'note' | null>(null), [error, setError] = useState('');
+  const [editing, setEditing] = useState(false), [dialog, setDialog] = useState<'status' | 'payment' | 'charge' | 'file' | 'video' | 'note' | null>(null), [error, setError] = useState('');
   // One quick action at a time, so a double click never sends twice.
   const [acting, setActing] = useState(false), [removing, setRemoving] = useState<Removing | null>(null);
   // While Edit details is open every other action waits (ClaimEditModeScreen): each would change the claim's version under the edit.
   const [edit, setEdit] = useState<EditState>({ changes: 0, pending: false }), busy = acting || editing;
+  // Section 72: the upload belongs to the page, so closing its dialog keeps it going as a row in Photos and files.
+  const video = useVideoUpload(data, () => setDialog(current => current === 'video' ? null : current)), canAddVideo = data.storageEnabled && !!data.videoUpload;
   const startEditing = () => { setEdit({ changes: 0, pending: false }); setEditing(true); };
   async function act(path: string, body: Record<string, unknown>, done: string) {
     if (acting) return;
@@ -64,6 +73,13 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
   const options = { mcs: data.mcs, policies: data.policies };
   const paid = (payer: string) => data.payments.filter(payment => payment.payer === payer).reduce((sum, payment) => sum + payment.amount, 0);
   const needed = data.evidence.filter(item => item.state === 'NEEDED');
+  // Play opens the viewer on that video with arrows between all the claim's videos, each saying who added it (ClaimVideoAddedViewerScreen).
+  const claimVideos = data.files.filter(file => file.contentType.startsWith('video/')).map(file => {
+    const url = `/api/backend/claims/${claim.id}/files/${file.id}`;
+    const meta = [file.source === 'TELEGRAM' ? 'From Telegram' : `Added by ${file.by ?? 'someone'}`, fileDay(file.createdAt), file.durationSeconds != null ? videoLength(file.durationSeconds) : '',
+      file.source === 'UPLOAD' && file.byteSize ? sizeLabel(file.byteSize) : '', file.item ? evidenceNames[file.item] : ''].filter(Boolean).join(' · ');
+    return { src: `${url}/link`, title: file.name ?? 'Video', meta, alt: file.name ?? 'Claim video', video: { download: `${url}/download-link`, name: file.contentType === 'video/quicktime' ? 'video.mov' : 'video.mp4' } };
+  });
   return <div className="space-y-6">
     <PageCrumb label={claim.numberLabel} />
     <PageHeader title={`${claim.numberLabel} · ${claimKinds[claim.kind]}`} badge={<StatusChip claim={claim} />}
@@ -99,15 +115,20 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
           </li>; })}</ul></CardBody>
         </Card>
         <Card className="order-6">
-          <CardHeader title="Photos and files" actions={data.storageEnabled ? <Button size="sm" variant="outline" disabled={editing} onClick={() => setDialog('file')}><Upload aria-hidden="true" className="size-4" />Add</Button> : undefined} />
-          <CardBody>{data.files.length ? <ul className="divide-y divide-border">{data.files.map(file => { const url = `/api/backend/claims/${claim.id}/files/${file.id}`, photo = file.contentType === 'image/jpeg', video = file.contentType.startsWith('video/');
+          <CardHeader title="Photos and files" actions={data.storageEnabled ? <>
+            {/* From 640px Add and Add video side by side; on a phone one Add menu holds both (ClaimVideoAddPhoneScreen). */}
+            <div className={cn('gap-2', canAddVideo ? 'hidden sm:flex' : 'flex')}><Button size="sm" variant="outline" disabled={editing} onClick={() => setDialog('file')}><Upload aria-hidden="true" className="size-4" />Add</Button>
+              {canAddVideo && <Button size="sm" variant="outline" disabled={editing || !!video.active} onClick={() => setDialog('video')}><Play aria-hidden="true" className="size-4" />Add video</Button>}</div>
+            {canAddVideo && <div className="sm:hidden"><DropdownMenu triggerLabel="Add" triggerIcon={Plus} align="end" items={[
+              { label: 'Photos or PDFs', icon: ImageIcon, onSelect: () => setDialog('file'), disabled: editing },
+              { label: 'Video', icon: Play, onSelect: () => setDialog('video'), disabled: editing || !!video.active }]} /></div>}</> : undefined} />
+          <CardBody>{data.files.length || video.active ? <ul className="divide-y divide-border">{dialog !== 'video' && <UploadingRow video={video} onOpen={() => setDialog('video')} />}{data.files.map(file => { const url = `/api/backend/claims/${claim.id}/files/${file.id}`, photo = file.contentType === 'image/jpeg', video = file.contentType.startsWith('video/');
             const fileName = file.name ?? (file.item ? evidenceNames[file.item] : photo ? 'Photo' : video ? 'Video' : 'File');
             return <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
               <span className="flex min-w-0 items-center gap-2">{photo ? <ImageIcon aria-hidden="true" className="size-4 shrink-0" /> : video ? <Film aria-hidden="true" className="size-4 shrink-0" /> : <FileText aria-hidden="true" className="size-4 shrink-0" />}
                 <span className="min-w-0">{fileName}<span className="block text-[13px] text-muted-foreground">
-                  {file.source === 'TELEGRAM' ? 'From Telegram' : `Added by ${file.by ?? 'someone'}`} · <LocalTime iso={file.createdAt} format="date" />{video && file.durationSeconds != null ? ` · ${videoLength(file.durationSeconds)}` : ''}</span></span></span>
-              <span className="flex gap-1">{video ? <PhotoButton photos={[{ src: `${url}/link`, title: file.name ?? 'Video', meta: file.durationSeconds != null ? videoLength(file.durationSeconds) : undefined, alt: file.name ?? 'Claim video',
-                video: { download: `${url}/download-link`, name: file.contentType === 'video/quicktime' ? 'video.mov' : 'video.mp4' } }]} src={`${url}/link`} label={`Play ${file.name ?? 'video'}`} className="inline-flex h-8 items-center rounded-sm px-2 text-sm font-medium hover:bg-accent">Play</PhotoButton>
+                  {file.name && file.item ? `${evidenceNames[file.item]} · ` : ''}{file.source === 'TELEGRAM' ? 'From Telegram' : `Added by ${file.by ?? 'someone'}`} · <LocalTime iso={file.createdAt} format="date" />{video && file.durationSeconds != null ? ` · ${videoLength(file.durationSeconds)}` : ''}{video && file.source === 'UPLOAD' && file.byteSize ? ` · ${sizeLabel(file.byteSize)}` : ''}</span></span></span>
+              <span className="flex gap-1">{video ? <PhotoButton photos={claimVideos} videoNote="Getting the video…" src={`${url}/link`} label={`Play ${file.name ?? 'video'}`} className="inline-flex h-8 items-center rounded-sm px-2 text-sm font-medium hover:bg-accent">Play</PhotoButton>
                 : photo ? <PhotoButton photos={[{ src: url, title: file.name ?? 'Photo', alt: file.name ?? 'Claim photo' }]} src={url} label={`View ${file.name ?? 'photo'}`} className="inline-flex h-8 items-center rounded-sm px-2 text-sm font-medium hover:bg-accent">View</PhotoButton> : <ViewDocumentButton documents={[{ url, title: file.name ?? 'Claim file' }]}>View</ViewDocumentButton>}
                 <Button size="sm" variant="ghost" aria-label={`Remove ${fileName}`} disabled={busy} onClick={() => setRemoving({ path: `files/${file.id}/remove`, what: fileName, file: true })}><Trash2 aria-hidden="true" className="size-4" /></Button></span>
             </li>; })}</ul> : <p className="text-sm text-muted-foreground">No photos or files yet.</p>}</CardBody>
@@ -151,6 +172,7 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
     {dialog === 'payment' && <PaymentDialog data={data} onClose={() => setDialog(null)} />}
     {dialog === 'charge' && <ChargeDialog data={data} deductible={policy?.deductible ?? null} onClose={() => setDialog(null)} />}
     {dialog === 'file' && <FileDialog data={data} onClose={() => setDialog(null)} />}
+    {dialog === 'video' && canAddVideo && <VideoDialog data={data} video={video} onClose={() => setDialog(null)} />}
     {dialog === 'note' && <NoteDialog data={data} onClose={() => setDialog(null)} />}
     {removing && <RemoveDialog data={data} removing={removing} onClose={() => setRemoving(null)} />}
   </div>;
@@ -310,7 +332,9 @@ function FileDialog({ data, onClose }: { data: ClaimDetail; onClose: () => void 
   }
   return <Dialog open onClose={onClose} busy={pending} title="Add photos or files" actions={<Button type="submit" form="claim-file" disabled={pending}>{pending ? 'Uploading…' : 'Add'}</Button>}>
     <form id="claim-file" className="space-y-4" onSubmit={event => void submit(event)}>
-      <Select name="item" label="What it shows" optional width="full" placeholder="Something else" defaultValue={firstNeeded} options={data.evidence.map(item => ({ value: item.item, label: evidenceNames[item.item] }))} />
+      {/* Rate confirmation (section 72) after the kind's items: never needed before filing; the API decides it's accepted (an older one refuses it). */}
+      <Select name="item" label="What it shows" optional width="full" placeholder="Something else" defaultValue={firstNeeded}
+        options={[...data.evidence.map(item => ({ value: item.item, label: evidenceNames[item.item] })), ...(data.videoUpload ? [{ value: 'RATE_CONFIRMATION', label: evidenceNames.RATE_CONFIRMATION }] : [])]} />
       <Input name="name" label="Name" optional maxLength={160} width="full" hint="For example: Receiver’s notes on the BOL. Used when you add one file." />
       <Field id="claim-file-input" label="Photos or PDFs" hint="Up to 10 at a time. Each PDF up to 3 MB." error={fileError}>
         <input id="claim-file-input" name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/heic" multiple required onChange={() => setFileError('')}

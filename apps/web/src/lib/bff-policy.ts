@@ -138,7 +138,10 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && match(`company-documents/mcs/${ID}`, path)) ||
     (method === 'POST' && (path === 'insurance/policies' || match(`insurance/policies/${ID}/(archive|restore|file)`, path))) || (method === 'PATCH' && match(`insurance/policies/${ID}`, path)) ||
     (method === 'POST' && (path === 'claims' || path === 'claims/import/check' || path === 'claims/import/add' || path === 'claims/import/charges/check' || path === 'claims/import/charges/add' ||
-      match(`claims/${ID}/(status|notes|payments|payments/${ID}/remove|charge|evidence|link|files|files/${ID}/remove)`, path))) || (method === 'PATCH' && match(`claims/${ID}`, path)) ||
+      match(`claims/${ID}/(status|notes|payments|payments/${ID}/remove|charge|evidence|link|files|files/${ID}/remove)`, path) ||
+      // Section 72: open, confirm, keep alive and cancel a video upload (the video itself goes straight to storage), and its pieces only on a
+      // development server (local storage); a hosted build never passes them, and the API refuses them wherever a bucket takes the pieces.
+      match(`claims/${ID}/videos/uploads(/${ID}/(alive|done|cancel))?`, path) || (process.env.NODE_ENV !== 'production' && match(`claims/${ID}/videos/uploads/${ID}/piece`, path)))) || (method === 'PATCH' && match(`claims/${ID}`, path)) ||
     // Section 57: Safety's drivers for a driver's group (names, statuses and trucks only).
     (method === 'GET' && path === 'claim-reports/drivers') ||
     // Sections 60 and 61: Try a message (nothing kept), and an administrator's Claude settings.
@@ -165,7 +168,7 @@ export function bodyLimit(path: string): number {
   // A list of existing dispatchers, units or drivers, up to 500 rows of text.
   if (['dispatch/existing/check', 'dispatch/existing/add', 'safety/units/check', 'safety/units/add', 'safety/drivers/existing/check', 'safety/drivers/existing/add', 'claims/import/check', 'claims/import/add', 'claims/import/charges/check', 'claims/import/charges/add'].includes(path)) return 1_000_000;
   // Section 50: a company document, a policy's declarations or a claim's photo or PDF.
-  if (match(`company-documents/mcs/${ID}`, path) || match(`insurance/policies/${ID}/file`, path) || match(`claims/${ID}/files`, path)) return 4_400_000;
+  if (match(`company-documents/mcs/${ID}`, path) || match(`insurance/policies/${ID}/file`, path) || match(`claims/${ID}/files`, path) || match(`claims/${ID}/videos/uploads/${ID}/piece`, path)) return 4_400_000;
   // Signature images (applicant signing, NDA countersignature during approval, a saved staff signature).
   if (match(`applicant/documents/${ID}/sign`, path) || match(`driver/consents/${ID}/sign`, path) || path === 'driver/contract/sign' || match(`onboarding/applications/${ID}/reviews`, path) || path === 'staff/signature') return 400_000;
   // Try a message (section 60): up to 4,000 characters and 100 keywords, Cyrillic taking two bytes a letter.

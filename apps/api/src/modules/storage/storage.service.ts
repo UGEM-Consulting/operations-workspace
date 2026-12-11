@@ -1,4 +1,6 @@
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -42,6 +44,8 @@ export class StorageService {
   }
   /** Photos and document signatures are only collected when storage is configured (always in production). */
   get enabled() { return this.driver !== 'none'; }
+  /** Local storage (development): no signed links or browser uploads, so the API passes video files and pieces itself. */
+  get local() { return !!this.directory; }
   private gcs(): Promise<Bucket> {
     this.bucket ??= import('@google-cloud/storage').then(({ Storage }) => {
       const credentials = serviceAccountCredentials(this.config.getOrThrow<string>('GCS_CREDENTIALS_BASE64'))!;
@@ -88,6 +92,77 @@ export class StorageService {
       const [url] = await (await this.gcs()).file(key).getSignedUrl({ version: 'v4', action: 'read', expires: Date.now() + LINK_SECONDS * 1000, responseType: options.contentType,
         ...(options.download ? { responseDisposition: `attachment; filename="${options.filename}"` } : {}) });
       return url;
+    });
+  }
+  /**
+   * Section 72: opens a resumable upload the browser sends a claim video to, straight to the private bucket, for exactly this
+   * key, type and size, and only while nothing is stored there. The address it returns is a one-file capability: it goes to the
+   * browser once and is never stored or logged. Null for local storage (development), where the pieces come through the API.
+   */
+  startUpload(key: string, contentType: StoredType, size: number, origin: string): Promise<string | null> {
+    if (this.directory || !this.enabled) return Promise.resolve(null);
+    return this.run('upload start', async () => {
+      if (!KEY.test(key)) throw new Error('Invalid storage key');
+      const [uri] = await (await this.gcs()).file(key).createResumableUpload({ metadata: { contentType, contentLength: size }, origin, preconditionOpts: { ifGenerationMatch: 0 } });
+      return uri;
+    });
+  }
+  /** A stored file's size and first bytes, without reading the rest; null when nothing is stored at the key. */
+  inspect(key: string, bytes = 16): Promise<{ size: number; head: Buffer } | null> {
+    return this.run('inspection', async () => {
+      if (!KEY.test(key)) throw new Error('Invalid storage key');
+      if (this.directory) {
+        const path = this.path(key);
+        const size = await stat(path).then(found => found.size, (error: { code?: string }) => { if (error.code === 'ENOENT') return null; throw error; });
+        if (size === null) return null;
+        const file = await open(path, 'r');
+        try { const head = Buffer.alloc(Math.min(bytes, size)); await file.read(head, 0, head.length, 0); return { size, head }; } finally { await file.close(); }
+      }
+      const file = (await this.gcs()).file(key);
+      const [exists] = await file.exists();
+      if (!exists) return null;
+      const [metadata] = await file.getMetadata();
+      const size = Number(metadata.size);
+      const [head] = size ? await file.download({ start: 0, end: Math.min(bytes, size) - 1 }) : [Buffer.alloc(0)];
+      return { size, head };
+    });
+  }
+  /**
+   * Development only (local storage): a piece of a claim video the browser sends through the API, written at offset. A piece sent
+   * again after its answer was lost (offset below what arrived) replaces what follows it; one past what arrived is refused (null),
+   * and the caller says how much it has. Returns how many bytes are stored.
+   */
+  writePiece(key: string, offset: number, body: Buffer): Promise<number | null> {
+    if (!this.directory) throw new Error('Pieces go to local storage only');
+    return this.run('upload', async () => {
+      if (!KEY.test(key)) throw new Error('Invalid storage key');
+      const path = this.path(key);
+      await mkdir(dirname(path), { recursive: true });
+      // Opened for writing in place; created (empty) only when nothing is there yet.
+      const file = await open(path, 'r+').catch((error: { code?: string }) => { if (error.code === 'ENOENT') return open(path, 'wx+'); throw error; });
+      try {
+        const { size } = await file.stat();
+        if (offset > size) return null;
+        await file.truncate(offset);
+        await file.write(body, 0, body.length, offset);
+        return offset + body.length;
+      } finally { await file.close(); }
+    });
+  }
+  /** How many bytes are stored at a key (0 when nothing is): local storage only, for a development upload to go on. */
+  storedBytes(key: string): Promise<number> {
+    if (!this.directory) throw new Error('Local storage only');
+    if (!KEY.test(key)) return Promise.reject(new Error('Invalid storage key'));
+    return stat(this.path(key)).then(found => found.size, () => 0);
+  }
+  /** The file's SHA-256 (hex), read once as a stream so a large video is never held in memory. */
+  fingerprint(key: string): Promise<string> {
+    return this.run('fingerprint', async () => {
+      if (!KEY.test(key)) throw new Error('Invalid storage key');
+      const hash = createHash('sha256');
+      const stream = this.directory ? createReadStream(this.path(key)) : (await this.gcs()).file(key).createReadStream({ validation: false });
+      for await (const chunk of stream) hash.update(chunk as Buffer);
+      return hash.digest('hex');
     });
   }
   /** Best effort: a failed removal is logged (code only) and never fails the caller. */

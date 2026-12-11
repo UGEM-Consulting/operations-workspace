@@ -7,9 +7,10 @@ import type { FileResult } from '../documents/documents.service';
 import { CLAIMS_ROLES, Role } from '../users/user.entity';
 import { ClaudeSettingsDto, ClaudeSettingsService, KeywordTryDto, ResultsQuery, TranslateSettingsDto } from './claude-settings';
 import { CLAIM_AGES, ClaimsService } from './claims';
+import { ClaimVideoUploadsService } from './claim-video-uploads';
 import { ClaimsImportService } from './claims-import';
 import { CompanyDocsService } from './company-docs';
-import { ChargeDto, ChargeImportDto, CLAIM_KINDS, ClaimDto, ClaimFileDto, ClaimImportDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EvidenceDto, McDocumentDto, PolicyDto, PolicyFileDto, VersionDto } from './insurance.dto';
+import { ChargeDto, ChargeImportDto, CLAIM_KINDS, ClaimDto, ClaimFileDto, ClaimImportDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EvidenceDto, McDocumentDto, PolicyDto, PolicyFileDto, VersionDto, VideoPieceDto, VideoUploadDto } from './insurance.dto';
 import { PoliciesService } from './policies';
 import { InsuranceRemindersService } from './reminders';
 import { AddToClaimDto, ClaimChatDto, ClaimReportsService, ClaimSettingsDto, DraftWordsDto, NotAClaimDto, ReportKindDto } from './claim-reports';
@@ -68,7 +69,7 @@ class PoliciesController {
 @Controller('claims')
 @Roles(...CLAIMS_ROLES)
 class ClaimsController {
- constructor(private readonly claims: ClaimsService, private readonly imports: ClaimsImportService) {}
+ constructor(private readonly claims: ClaimsService, private readonly imports: ClaimsImportService, private readonly videos: ClaimVideoUploadsService) {}
  @Get() list(@Req() req: AuthRequest, @Query() query: ClaimsQuery) { return this.claims.list(req.currentUser, query); }
  @Get('charges') charges(@Req() req: AuthRequest) { return this.claims.charges(req.currentUser); }
  @Get('import/options') importOptions(@Req() req: AuthRequest) { return this.imports.options(req.currentUser); }
@@ -92,6 +93,12 @@ class ClaimsController {
  // Section 54: a link that plays or downloads a claim's video for a few minutes.
  @Post(':id/files/:fileId/link') @HttpCode(200) fileLink(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string) { return this.claims.fileLink(req.currentUser, id, fileId, false); }
  @Post(':id/files/:fileId/download-link') @HttpCode(200) fileDownloadLink(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string) { return this.claims.fileLink(req.currentUser, id, fileId, true); }
+ // Section 72: a video added from a computer or phone goes straight to storage; these open, confirm and cancel its upload (and, in development, take its pieces).
+ @Post(':id/videos/uploads') @HttpCode(200) startVideo(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VideoUploadDto) { return this.videos.start(req.currentUser, id, dto, req.get('origin') ?? ''); }
+ @Post(':id/videos/uploads/:uploadId/piece') @HttpCode(200) videoPiece(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('uploadId', ParseUUIDPipe) uploadId: string, @Body() dto: VideoPieceDto) { return this.videos.piece(req.currentUser, id, uploadId, dto); }
+ @Post(':id/videos/uploads/:uploadId/done') @HttpCode(200) videoDone(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('uploadId', ParseUUIDPipe) uploadId: string) { return this.videos.done(req.currentUser, id, uploadId); }
+ @Post(':id/videos/uploads/:uploadId/alive') @HttpCode(200) videoAlive(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('uploadId', ParseUUIDPipe) uploadId: string) { return this.videos.alive(req.currentUser, id, uploadId); }
+ @Post(':id/videos/uploads/:uploadId/cancel') @HttpCode(200) videoCancel(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('uploadId', ParseUUIDPipe) uploadId: string) { return this.videos.cancel(req.currentUser, id, uploadId); }
  @Get(':id/files/:fileId') @FileResponse() async file(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string) { return send(await this.claims.file(req.currentUser, id, fileId)); }
  @Post(':id/files/:fileId/remove') @HttpCode(200) removeFile(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string, @Body() dto: VersionDto) {
   return this.claims.removeFile(req.currentUser, id, fileId, dto.version);
@@ -151,6 +158,6 @@ class ClaudeSettingsController {
  @Patch('translate') updateTranslate(@Req() req: AuthRequest, @Body() dto: TranslateSettingsDto) { return this.claude.updateTranslate(req.currentUser, dto); }
 }
 
-@Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController, ClaudeSettingsController], providers: [ClaudeSettingsService, CompanyDocsService, PoliciesService, ClaimsService, ClaimsImportService, ClaimReportsService, InsuranceRemindersService],
+@Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController, ClaudeSettingsController], providers: [ClaudeSettingsService, CompanyDocsService, PoliciesService, ClaimsService, ClaimVideoUploadsService, ClaimsImportService, ClaimReportsService, InsuranceRemindersService],
  exports: [ClaimsService, ClaimReportsService, InsuranceRemindersService] })
 export class InsuranceModule {}
