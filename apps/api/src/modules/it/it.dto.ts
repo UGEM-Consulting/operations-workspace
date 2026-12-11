@@ -53,10 +53,11 @@ export class RemovalTaskDto extends TaskUpdateDto {
  @IsOptional() @IsIn(NUMBER_OUTCOMES) numberOutcome?:NumberOutcome;
 }
 /** IT tasks: setups and removals in one list. Open is every unfinished task; Setup and Removal the open ones of each, due removals only; Scheduled the removals not due yet. */
-export const TASK_VIEWS=['help','today','overdue','open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'] as const;
+export const TASK_VIEWS=['board','help','today','overdue','open','setup','signin','leave','accounts','seats','removal','scheduled','finished','all'] as const;
 export class ItTasksDto {
  @Type(()=>Number) @IsInt() @Min(1) @Max(100000) page=1;
- @Type(()=>Number) @IsInt() @Min(1) @Max(50) pageSize=20;
+ // The board (section 73) shows every card at once: up to 200.
+ @Type(()=>Number) @IsInt() @Min(1) @Max(200) pageSize=20;
  @IsIn(TASK_VIEWS) view:typeof TASK_VIEWS[number]='open';
  @trim() @IsString() @MaxLength(100) search='';
  // Team lead sign-ins are listed only for pages that know them ('1'), so an older page never meets a row it can't read.
@@ -74,4 +75,10 @@ export class ItTasksDto {
  @IsOptional() @Matches(DAY_RANGE) finished?:string;
  @IsOptional() @IsIn(['SETUP','REMOVAL']) kind?:'SETUP'|'REMOVAL';
  @IsOptional() @IsIn(['1']) late?:'1';
+ // Help numbers on Reports (section 73) open IT tasks › Help with the same filter: opened between two days, what it was
+ // about, where it came from, and how it closed.
+ @IsOptional() @Matches(DAY_RANGE) opened?:string;
+ @IsOptional() @IsIn(['EMAIL','RINGCENTRAL','LOAD_BOARD','DEVICE','SIGN_IN','OTHER','NONE']) helpKind?:string;
+ @IsOptional() @IsIn(['FORWARD','MANUAL','GROUP','MENTION','PRIVATE']) helpSource?:string;
+ @IsOptional() @IsIn(['FIXED','AUTO','NOT_IT','NOTHING','MANAGER','OPEN']) helpClosed?:string;
 }

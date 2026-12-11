@@ -147,6 +147,11 @@ describe('offboarding and manager hand-over through the BFF', () => {
     for (const path of ['dispatch/members/suggest', 'search']) assert.equal(allowedEndpoint('GET', path), true, path);
     assert.equal(allowedEndpoint('POST', 'dispatch/existing/account-owners'), true);
     assert.equal(allowedEndpoint('GET', 'dispatch/existing/account-owners'), false);
+    // IT requests from everywhere (section 73): a request added by hand, board moves, who asked, the people picker and a ticket for the board.
+    for (const path of ['it/help', `it/help/${ID}/move`, `it/help/${ID}/person`]) assert.equal(allowedEndpoint('POST', path), true, path);
+    for (const path of ['it/help/people', `it/help/${ID}`]) assert.equal(allowedEndpoint('GET', path), true, path);
+    assert.equal(allowedEndpoint('GET', 'it/help'), false);
+    assert.deepEqual(forwardedQuery('it/help/people'), ['q']);
     // Drivers while their dispatcher is away (section 34): the dialog reads who may cover, and Change who covers.
     assert.equal(allowedEndpoint('GET', `dispatch/members/${ID}/cover-options`), true);
     assert.equal(allowedEndpoint('POST', `dispatch/members/${ID}/cover-options`), false);

@@ -2,11 +2,12 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, FileText, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Check, FileText, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Alert, Notice } from '@/components/ui/alert';
-import { Select, Textarea } from '@/components/ui/field';
+import { Checkbox, Select, Textarea } from '@/components/ui/field';
+import { Dialog } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/status-badge';
 import { LocalTime } from '@/components/ui/local-time';
 import { useToast } from '@/components/ui/toast';
@@ -14,12 +15,15 @@ import { mutate } from '@/lib/client-api';
 import type { HelpTicket } from '@/lib/api-schemas';
 import { PhotoButton } from '@/features/documents/photo-modal';
 import { ViewDocumentButton } from '@/features/documents/document-modal';
+import { ASKED_HOW, CloseDialog, PersonPicker, WaitDialog } from './help-actions';
 
 const KIND: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in or password', OTHER: 'Something else' };
 const STATUS: Record<string, { label: string; tone: 'warning' | 'info' | 'success' | 'neutral' }> = { WAITING_IT: { label: 'Waiting for IT', tone: 'warning' },
   WAITING_THEM: { label: 'Waiting for them', tone: 'info' }, DONE: { label: 'Done', tone: 'success' }, CLOSED: { label: 'Closed', tone: 'neutral' } };
 const CLOSED_HOW: Record<string, string> = { FIXED: 'Fixed', AUTO: 'Closed by itself: no answer for 3 business days', NOT_IT: 'Not IT’s', NOTHING: 'Nothing for IT', MANAGER: 'Told to ask their manager' };
-const MATCH: Record<string, string> = { STAFF: 'Staff, connected Telegram', LINKED: 'Linked by IT', USERNAME: 'Username match only (not sure)', NONE: 'Not matched' };
+const MATCH: Record<string, string> = { STAFF: 'Staff, connected Telegram', LINKED: 'Telegram account remembered by IT', USERNAME: 'Username match only (not sure)', NONE: 'Not matched', CONFIRMED: 'Confirmed by IT' };
+const ROLE: Record<string, string> = { DISPATCHER_MANAGER: 'Dispatch manager', TEAM_LEAD: 'Team lead', IT_SPECIALIST: 'IT', SYSTEM_ADMIN: 'Administrator', GENERAL_MANAGER: 'General manager' };
+const POSITION = (position?: string | null, type?: string | null) => position === 'DISPATCHER' ? 'Dispatcher' : position === 'SUPPORT' ? (type === 'UPDATER' ? 'Updater' : 'Support') : null;
 const LINK_HREF: Record<string, (id: string) => string> = { SETUP: id => `/it/tasks/${id}`, REMOVAL: id => `/it/tasks/removals/${id}`, ACCOUNT: id => `/it/tasks/accounts/${id}`, SEAT: id => `/it/tasks/seats/${id}` };
 const LANGUAGE: Record<string, string> = { en: 'English', ru: 'Russian', ky: 'Kyrgyz' };
 
@@ -32,8 +36,16 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
   const router = useRouter(), toast = useToast();
   const { ticket } = data;
   const [text, setText] = useState(''), [pending, setPending] = useState(''), [error, setError] = useState('');
+  const [direct, setDirect] = useState(true), [closing, setClosing] = useState(false), [waiting, setWaiting] = useState(false);
+  const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Parameters<typeof PersonPicker>[0]['value']>(null), [remember, setRemember] = useState(false);
   const open = ticket.status === 'WAITING_IT' || ticket.status === 'WAITING_THEM';
-  const where = ticket.chatKind === 'PRIVATE' ? 'Private chat with the bot' : ticket.chatKind === 'TEAM' ? `${ticket.teamName ?? ticket.groupTitle ?? 'Team'} group` : ticket.groupTitle ?? 'Department group';
+  // Section 73: answers are notes when IT forwarded it or added it by hand (IT talks to them directly).
+  const quiet = !!ticket.quiet || ticket.chatKind === 'NONE';
+  const group = ticket.chatKind === 'TEAM' ? `${ticket.teamName ?? ticket.groupTitle ?? 'Team'} group` : ticket.groupTitle ?? 'Department group';
+  const where = ticket.source === 'MANUAL' ? `Added by IT · ${ASKED_HOW[ticket.askedHow ?? ''] ?? 'Another way'}`
+    : ticket.source === 'FORWARD' ? `Forwarded to the bot by ${ticket.forwardedByName ?? 'someone here'}`
+    : ticket.source === 'TAG' ? `${group} · flagged by ${ticket.flaggedByName ?? 'someone in the group'}`
+    : ticket.chatKind === 'PRIVATE' ? 'Private chat with the bot' : group;
   const who = ticket.staffName ?? ticket.memberName ?? ticket.askerName ?? (ticket.askerUsername ? `@${ticket.askerUsername}` : 'Someone in Telegram');
   async function act(path: string, body: Record<string, unknown>, done: string, clear = false) {
     setPending(path); setError('');
@@ -46,8 +58,9 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
     finally { setPending(''); }
   }
   const photos = data.messages.flatMap(message => message.files.filter(file => file.contentType === 'image/jpeg').map(file => ({ src: `/api/backend/it/help/${ticket.id}/files/${file.id}`, title: 'Screenshot', alt: 'Screenshot sent with the help request' })));
-  const author = (message: HelpTicket['messages'][number]) => message.author === 'ASKER' ? who : message.author === 'OTHER' ? 'Someone else in the chat'
-    : message.author === 'IT' ? `IT${message.byName ? ` (${message.byName})` : ''}` : message.author === 'NOTE' ? `Internal note${message.byName ? ` by ${message.byName}` : ''}` : 'The bot';
+  const author = (message: HelpTicket['messages'][number]) => message.author === 'ASKER' ? who
+    : message.author === 'OTHER' ? ticket.source === 'TAG' ? `${ticket.flaggedByName ?? 'Someone'}, who flagged it` : ticket.source === 'FORWARD' ? `${ticket.forwardedByName ?? 'Whoever forwarded it'}, a note` : 'Someone else in the chat'
+    : message.author === 'IT' ? `IT${message.byName ? ` (${message.byName})` : ''}` : message.author === 'NOTE' ? `${message.direct ? 'Answered them directly' : 'Internal note'}${message.byName ? ` · ${message.byName}` : ''}` : 'The bot';
   return <div className="space-y-6">
     <div className="space-y-3">
       <Link href="/it/tasks?view=help" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><ArrowLeft aria-hidden="true" className="size-4" />IT tasks</Link>
@@ -57,7 +70,8 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
         {ticket.urgent && <Badge label="Urgent" tone="danger" />}
         {ticket.kind ? <Badge label={KIND[ticket.kind] ?? 'Something else'} tone="info" /> : ticket.suggestedKind && <Badge label={`Looks like: ${KIND[ticket.suggestedKind] ?? 'Something else'}`} tone="neutral" />}
       </div>
-      <p className="text-sm text-muted-foreground">From {who} · {where} · <LocalTime iso={ticket.createdAt} format="datetime" />
+      <p className="text-sm text-muted-foreground">From {who} · {where} · <LocalTime iso={ticket.askedAt ?? ticket.createdAt} format="datetime" />
+        {ticket.startedAt && open && <> · In progress since <LocalTime iso={ticket.startedAt} format="datetime" /></>}
         {open && ticket.dueAt && <> · Answer by <LocalTime iso={ticket.dueAt} format="datetime" /></>}
         {!open && ticket.closedHow && <> · {CLOSED_HOW[ticket.closedHow] ?? 'Closed'}{ticket.closedByName ? ` by ${ticket.closedByName}` : ''}</>}</p>
     </div>
@@ -83,7 +97,17 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
                   <FileText aria-hidden="true" className="size-4" />{file.fileName ?? 'PDF'}</ViewDocumentButton>)}</div>}
             </li>)}
           </ol>
-          {data.canWrite && <div className="space-y-3 border-t border-border pt-4">
+          {data.canWrite && quiet && <div className="space-y-3 border-t border-border pt-4">
+            <Textarea id="help-note" label="Note" rows={4} maxLength={2000} value={text} onChange={event => setText(event.currentTarget.value)}
+              hint={ticket.source === 'MANUAL' ? 'Added by IT: nobody is messaged, so answers are notes. Never write passwords or codes.' : 'You forwarded it, so you’re already talking to them: answers are notes. Never write passwords or codes.'} />
+            <Checkbox label="I answered them directly" description="Counts as IT’s first answer." checked={direct} onChange={event => setDirect(event.currentTarget.checked)} />
+            <Notice message={error} error />
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={!text.trim() || !!pending} onClick={() => void act('reply', { text, mode: 'NOTE', direct }, 'Note saved', true)}>Save note</Button>
+              {ticket.status === 'WAITING_IT' && <Button variant="outline" disabled={!!pending} onClick={() => setWaiting(true)}>Wait for them</Button>}
+            </div>
+          </div>}
+          {data.canWrite && !quiet && <div className="space-y-3 border-t border-border pt-4">
             <Textarea id="help-reply" label={open ? 'Answer' : 'Internal note'} rows={4} maxLength={2000} value={text} onChange={event => setText(event.currentTarget.value)}
               hint={ticket.chatKind === 'TEAM' ? 'Team groups see only the number: your answer goes to them privately. Never send passwords or codes.' : 'Sent in the chat, signed IT. Never send passwords or codes.'} />
             <Notice message={error} error />
@@ -100,15 +124,28 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
           <CardHeader title="Who asked" />
           <CardBody>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-              <dt className="text-muted-foreground">Name</dt><dd>{who}{ticket.askerMemberId && data.canOpenMember && <> · <Link className="underline underline-offset-4" href={`/dispatch/dispatchers/${ticket.askerMemberId}`}>Their page</Link></>}</dd>
+              <dt className="text-muted-foreground">Name</dt><dd>{who}{POSITION(ticket.memberPosition, ticket.memberSupportType) ? ` · ${POSITION(ticket.memberPosition, ticket.memberSupportType)}` : ticket.staffName ? ' · Staff' : ''}{ticket.askerMemberId && data.canOpenMember && <> · <Link className="underline underline-offset-4" href={`/dispatch/dispatchers/${ticket.askerMemberId}`}>Their page</Link></>}</dd>
               <dt className="text-muted-foreground">Telegram</dt><dd>{ticket.askerUsername ? `@${ticket.askerUsername}` : 'No username'}</dd>
-              <dt className="text-muted-foreground">Matched</dt><dd>{MATCH[ticket.matchedBy] ?? 'Not matched'}</dd>
+              {ticket.askerName && (ticket.memberName || ticket.staffName) && ticket.askerName !== (ticket.staffName ?? ticket.memberName) && <><dt className="text-muted-foreground">Name in Telegram</dt><dd>{ticket.askerName}</dd></>}
+              <dt className="text-muted-foreground">Matched</dt><dd>{ticket.hiddenAccount ? 'Hidden account · Telegram name only · not matched' : ticket.matchedBy === 'USERNAME' ? 'Username match only: someone could have taken this username' : MATCH[ticket.matchedBy] ?? 'Not matched'}
+                {ticket.matchedBy === 'CONFIRMED' && ticket.confirmedByName && <> ({ticket.confirmedByName}{ticket.confirmedAt && <>, <LocalTime iso={ticket.confirmedAt} format="date" /></>})</>}</dd>
+              {ticket.forwardedByName && <><dt className="text-muted-foreground">Forwarded by</dt><dd>{ticket.forwardedByName}{ticket.forwardedByRole ? ` · ${ROLE[ticket.forwardedByRole] ?? 'Staff'}` : ''}</dd></>}
+              {ticket.flaggedByName && <><dt className="text-muted-foreground">Flagged by</dt><dd>{ticket.flaggedByName}</dd></>}
+              {ticket.source === 'MANUAL' && <><dt className="text-muted-foreground">How they asked</dt><dd>{ASKED_HOW[ticket.askedHow ?? ''] ?? 'Another way'}</dd></>}
               {ticket.language && <><dt className="text-muted-foreground">Written in</dt><dd>{LANGUAGE[ticket.language] ?? ticket.language}</dd></>}
               {ticket.chatKind === 'TEAM' && <><dt className="text-muted-foreground">Private chat</dt><dd>{ticket.privateChat ? 'Open' : 'Not opened yet'}</dd></>}
               {ticket.mentioned && <><dt className="text-muted-foreground">From</dt><dd>A mention of IT</dd></>}
               {ticket.sortedBy && <><dt className="text-muted-foreground">Sorted by</dt><dd>{ticket.sortedBy === 'CLAUDE' ? 'Claude' : 'Rules'}</dd></>}
               {ticket.linkedKind && ticket.linkedId && <><dt className="text-muted-foreground">IT task</dt><dd><Link className="underline underline-offset-4" href={LINK_HREF[ticket.linkedKind]?.(ticket.linkedId) ?? '/it/tasks'}>Open the linked task</Link></dd></>}
             </dl>
+            {data.canWrite && <div className="mt-4 space-y-2 border-t border-border pt-4">
+              {ticket.canRemember && !ticket.remembered && ticket.matchedBy === 'USERNAME' && <Checkbox label="Remember this Telegram account for them" checked={remember} onChange={event => setRemember(event.currentTarget.checked)} />}
+              <div className="flex flex-wrap gap-2">
+                {ticket.matchedBy === 'USERNAME' && <Button disabled={!!pending} onClick={() => void act('person', { confirm: true, remember }, 'Confirmed')}><Check aria-hidden="true" className="size-4" />This is them</Button>}
+                <Button variant="outline" disabled={!!pending} onClick={() => { setPicked(null); setPicking(true); }}>{ticket.matchedBy === 'CONFIRMED' ? 'Change' : 'Pick someone else'}</Button>
+              </div>
+              <p className="text-[13px] text-muted-foreground">Confirming never replaces checking who it is before a password reset, unlock or two-step reset.</p>
+            </div>}
           </CardBody>
         </Card>
         {data.canWrite && open && <Card>
@@ -118,16 +155,25 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
               onChange={event => { const kind = event.currentTarget.value; if (kind) void act('kind', { kind }, 'Saved'); }} disabled={!!pending} />
             <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => void act('urgent', { urgent: !ticket.urgent }, ticket.urgent ? 'Marked not urgent' : 'Marked urgent')}>
               {ticket.urgent ? 'Mark not urgent' : 'Mark urgent'}</Button>
-            <div className="grid gap-2">
-              <Button disabled={!!pending} onClick={() => void act('close', { how: 'FIXED' }, 'Marked done')}>Mark done</Button>
-              <Button variant="outline" disabled={!!pending} onClick={() => void act('close', { how: 'MANAGER' }, 'Closed: ask your manager')}>Tell them to ask their manager</Button>
-              <Button variant="ghost" disabled={!!pending} onClick={() => void act('close', { how: 'NOT_IT' }, 'Closed as not IT’s')}>Close as not IT’s</Button>
-              <Button variant="ghost" disabled={!!pending} onClick={() => void act('close', { how: 'NOTHING' }, 'Closed as nothing for IT')}>Close as nothing for IT</Button>
-            </div>
+            {ticket.status === 'WAITING_IT' && <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => void act('move', { to: ticket.startedAt ? 'TODO' : 'IN_PROGRESS' }, ticket.startedAt ? 'Back to To do' : 'Marked in progress')}>
+              {ticket.startedAt ? 'Back to To do' : 'Mark in progress'}</Button>}
+            <Button className="w-full" disabled={!!pending} onClick={() => setClosing(true)}>Close request</Button>
             <p className="text-[13px] text-muted-foreground">New seats and accounts start with the person’s manager, not a ticket.</p>
           </CardBody>
         </Card>}
       </div>
     </div>
+    <CloseDialog open={closing} onClose={() => setClosing(false)} number={ticket.number} quiet={quiet}
+      onDone={async (how, tell) => { await mutate(`it/help/${ticket.id}/close`, 'POST', { version: ticket.version, how, tell }); toast({ title: `${ticket.number} closed` }); router.refresh(); }} />
+    <WaitDialog open={waiting} onClose={() => setWaiting(false)} number={ticket.number} quiet={quiet}
+      onDone={async words => { await mutate(`it/help/${ticket.id}/reply`, 'POST', { version: ticket.version, text: words, mode: 'WAIT' }); toast({ title: 'Waiting for them' }); router.refresh(); }} />
+    <Dialog open={picking} onClose={() => setPicking(false)} title="Pick who asked" description="Someone who works here now. Their record is linked to this request."
+      actions={<Button disabled={!picked || !!pending} onClick={async () => { await act('person', { ...(picked?.type === 'MEMBER' ? { memberId: picked.id } : { userId: picked?.id }), remember }, 'Saved'); setPicking(false); }}>Save</Button>}>
+      <div className="space-y-3">
+        <PersonPicker id="help-pick-person" value={picked} onChange={setPicked} />
+        {ticket.canRemember && <Checkbox label="Remember this Telegram account for them" description="Their next requests match them by their Telegram account." checked={remember} onChange={event => setRemember(event.currentTarget.checked)} />}
+        <Notice message={error} error />
+      </div>
+    </Dialog>
   </div>;
 }

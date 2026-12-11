@@ -266,6 +266,7 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
 
   it('refuses a rollback while anyone is linked or sign-in is on', async () => {
     await db.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, 'sub-it-2', $3) ON CONFLICT DO NOTHING`, [users.it.id, base, users.it.email]);
+    await db.undoLastMigration(); // HelpEverywhere (section 73), with nothing recorded
     await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
     await db.query(`DELETE FROM staff_google_links`);
     await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);

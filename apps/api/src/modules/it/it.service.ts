@@ -68,11 +68,13 @@ const SEAT_ROWS=`SELECT 'SEAT', q.id, d."firstName" || ' ' || d."lastName", NULL
  WHERE q.status IN ('WAITING','DONE','CANT')`;
 // IT help requests from Telegram (section 69): one row per ticket; who asked in name, its number in team, what it's about in
 // signIn, the ticket's own status in outcome and URGENT in assists. Asking tickets (no words yet) aren't listed.
-const HELP_ROWS=`SELECT 'HELP', h.id, coalesce(h."askerName", '@' || h."askerUsername", 'Someone in Telegram'), NULL, NULL,
+// Section 73: someone matched shows as the workspace knows them, their Telegram name in email (shown under it).
+const HELP_ROWS=`SELECT 'HELP', h.id, coalesce(hd."firstName" || ' ' || hd."lastName", hu."firstName" || ' ' || hu."lastName", h."askerName", '@' || h."askerUsername", 'Someone in Telegram'),
+  CASE WHEN hd.id IS NOT NULL OR hu.id IS NOT NULL THEN concat_ws(' · ', h."askerName", '@' || h."askerUsername") END, NULL,
   CASE WHEN h.status IN ('DONE','CLOSED') THEN 'COMPLETED' WHEN h.status = 'WAITING_THEM' THEN 'IN_PROGRESS' ELSE 'PENDING' END,
   CASE WHEN h.status IN ('DONE','CLOSED') THEN 1 ELSE 0 END, 1, NULL, NULL::timestamptz, h."createdAt", h."updatedAt", h."closedAt", h.kind, h."askerMemberId",
   'H-' || CASE WHEN h.number < 10000 THEN lpad(h.number::text, 4, '0') ELSE h.number::text END, CASE WHEN h.urgent THEN 'URGENT' END, h."chatKind", h.status
- FROM help_tickets h WHERE h.status <> 'ASKING'`;
+ FROM help_tickets h LEFT JOIN dispatch_members hd ON hd.id = h."askerMemberId" LEFT JOIN users hu ON hu.id = h."askerUserId" WHERE h.status <> 'ASKING'`;
 const unionRows=(signIns:boolean,leave:boolean,accounts=false,seats=false,help=false)=>[SETUP_AND_REMOVAL_ROWS,...(signIns?[SIGN_IN_ROWS]:[]),...(leave?[LEAVE_ROWS]:[]),...(accounts?[ACCOUNT_ROWS]:[]),...(seats?[SEAT_ROWS]:[]),...(help?[HELP_ROWS]:[])].join(' UNION ALL ');
 // Every unfinished task's due day (it/due.ts, decided Dec 9, 2026): removals and leave by their day, the rest in business days from when IT was asked.
 const dueSql=(holidays:string)=>`CASE WHEN "completedAt" IS NOT NULL THEN NULL WHEN kind IN ('REMOVAL','SUSPEND','RESTORE') THEN "dueOn"::date
@@ -89,7 +91,27 @@ const SCHEDULED=scheduledSql('$2');
 // Help requests count as open only while they wait for IT (as the sidebar), and never as finished checklists (Reports).
 const WITH_IT=`(kind <> 'HELP' OR status = 'PENDING')`;
 // Open is what IT can work now: scheduled removals (not due yet) have their own view, and the sidebar counts the same (openCount).
-const VIEW_SQL:Record<ItTasksDto['view'],string>={help:`kind = 'HELP' AND status <> 'COMPLETED'`,today:`"dueDay"::date = $2::date`,overdue:`"dueDay"::date < $2::date`,open:`status <> 'COMPLETED' AND NOT ${SCHEDULED} AND ${WITH_IT}`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,seats:`kind = 'SEAT' AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED' AND kind <> 'HELP'`,all:'true'};
+// The board (section 73): the Open view's tasks, help requests waiting for the person, and anything finished in the last 7 days.
+const BOARD_SQL=`((status <> 'COMPLETED' AND NOT ${SCHEDULED} AND ${WITH_IT}) OR (kind = 'HELP' AND outcome = 'WAITING_THEM') OR ("completedAt" >= now() - interval '7 days'))`;
+// Each card's column: help requests by their own state (In progress once IT started; Waiting while it waits for them), checklists
+// from their tasks (Waiting while one is blocked), one-step requests To do until done.
+const COLUMN_SQL=`CASE WHEN status = 'COMPLETED' THEN 'DONE' WHEN kind = 'HELP' THEN CASE WHEN outcome = 'WAITING_THEM' THEN 'WAITING'
+  WHEN (SELECT h."startedAt" FROM help_tickets h WHERE h.id = rows.id) IS NOT NULL THEN 'IN_PROGRESS' ELSE 'TODO' END
+  WHEN status = 'BLOCKED' THEN 'WAITING' WHEN status = 'IN_PROGRESS' THEN 'IN_PROGRESS' ELSE 'TODO' END`;
+// A help request's card (section 73): where it came from, how they asked, how it closed, and one line of what it's about: their
+// first words, or what IT asked while it waits for them (never a hidden message). IT-only, as the ticket page.
+const HELP_CARD_SQL=`CASE WHEN kind = 'HELP' THEN (SELECT json_build_object('source', coalesce(h.source, CASE WHEN h.mentioned THEN 'MENTION' WHEN h."chatKind" = 'PRIVATE' THEN 'PRIVATE' ELSE 'GROUP' END),
+  'askedHow', h."askedHow", 'closedHow', h."closedHow", 'startedAt', h."startedAt", 'summary', left(coalesce(CASE WHEN h.status = 'WAITING_THEM'
+   THEN (SELECT 'IT asked: ' || m.text FROM help_messages m WHERE m."ticketId" = h.id AND (m.author = 'IT' OR m.direct) AND m.text IS NOT NULL ORDER BY m."createdAt" DESC LIMIT 1) END,
+   (SELECT m.text FROM help_messages m WHERE m."ticketId" = h.id AND m.author = 'ASKER' AND m.text IS NOT NULL ORDER BY m."createdAt" LIMIT 1)), 140))
+  FROM help_tickets h WHERE h.id = rows.id) END`;
+// Where a help request came from (section 73); tickets from before it have no source and are read from their chat.
+const HELP_SOURCE_SQL:Record<string,string>={
+ MENTION:`h.source IN ('MENTION','TAG') OR (h.source IS NULL AND h.mentioned)`,
+ GROUP:`h.source = 'GROUP' OR (h.source IS NULL AND NOT h.mentioned AND h."chatKind" <> 'PRIVATE')`,
+ PRIVATE:`h.source = 'PRIVATE' OR (h.source IS NULL AND NOT h.mentioned AND h."chatKind" = 'PRIVATE')`,
+ FORWARD:`h.source = 'FORWARD'`,MANUAL:`h.source = 'MANUAL'`};
+const VIEW_SQL:Record<ItTasksDto['view'],string>={board:BOARD_SQL,help:`kind = 'HELP' AND status <> 'COMPLETED'`,today:`"dueDay"::date = $2::date`,overdue:`"dueDay"::date < $2::date`,open:`status <> 'COMPLETED' AND NOT ${SCHEDULED} AND ${WITH_IT}`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,seats:`kind = 'SEAT' AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED' AND kind <> 'HELP'`,all:'true'};
 /**
  * IT access requires the approved application and the APPROVE review a new dispatcher's request was created from. A
  * setup that names the person (a support's, or someone coming back) needs their dispatcher record, and returns their approved application when they came through onboarding
@@ -169,11 +191,16 @@ export class ItService {
   const eastern=(column:string)=>`(${column} AT TIME ZONE 'America/New_York')::date`;
   // A seat request IT couldn't do (outcome CANT) has a finished date here but isn't a finished checklist in Reports.
   const reported=[...(from?[`kind NOT IN ('SIGN_IN','HELP') AND NOT (kind = 'SEAT' AND outcome IS DISTINCT FROM 'DONE') AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} BETWEEN '${from}'::date AND '${to}'::date`]:[]),
-   ...(input.kind?[`kind = '${input.kind}'`]:[]),...(input.late?[`kind = 'REMOVAL' AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} > coalesce(${eastern('"removeNowAt"')}, "dueOn"::date)`]:[])];
+   ...(input.kind?[`kind = '${input.kind}'`]:[]),
+   // Help numbers (section 73), inlined: every value passed a fixed list or DAY_RANGE in the DTO.
+   ...(input.opened?[`kind = 'HELP' AND ${eastern('"createdAt"')} BETWEEN '${input.opened.split('..')[0]}'::date AND '${input.opened.split('..')[1]}'::date`]:[]),
+   ...(input.helpKind?[`kind = 'HELP' AND ${input.helpKind==='NONE'?'"signIn" IS NULL':`"signIn" = '${input.helpKind}'`}`]:[]),
+   ...(input.helpSource?[`kind = 'HELP' AND EXISTS (SELECT 1 FROM help_tickets h WHERE h.id = rows.id AND (${HELP_SOURCE_SQL[input.helpSource]}))`]:[]),
+   ...(input.helpClosed?[`kind = 'HELP' AND ${input.helpClosed==='OPEN'?`status <> 'COMPLETED'`:`EXISTS (SELECT 1 FROM help_tickets h WHERE h.id = rows.id AND h."closedHow" = '${input.helpClosed}')`}`]:[]),...(input.late?[`kind = 'REMOVAL' AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} > coalesce(${eastern('"removeNowAt"')}, "dueOn"::date)`]:[])];
   const where=`(${VIEW_SQL[input.view]}) AND ($1 = '' OR concat(name,' ',email,' ',mc,' ',CASE WHEN kind = 'HELP' THEN team END) ILIKE $1)${reported.map(condition=>` AND (${condition})`).join('')}`;
   const [rows,[count],[stats]]=await Promise.all([
    // waitingDays: whole US Eastern days an unfinished task has waited since IT was asked (shown on setups and account requests).
-   this.db.query(`WITH rows AS (${taskRows(...flags,'$5::text[]',help)}) SELECT *, ${SCHEDULED} AS scheduled, ("dueDay"::date < $2::date) AS overdue, CASE WHEN "dueDay"::date < $2::date THEN $2::date - "dueDay"::date END AS "overdueDays",
+   this.db.query(`WITH rows AS (${taskRows(...flags,'$5::text[]',help)}) SELECT *, ${SCHEDULED} AS scheduled, ${COLUMN_SQL} AS "column", ${HELP_CARD_SQL} AS help, ("dueDay"::date < $2::date) AS overdue, CASE WHEN "dueDay"::date < $2::date THEN $2::date - "dueDay"::date END AS "overdueDays",
      CASE WHEN "completedAt" IS NULL THEN ((now() AT TIME ZONE 'America/New_York')::date - ("createdAt" AT TIME ZONE 'America/New_York')::date) END AS "waitingDays" FROM rows WHERE ${where}
     ORDER BY (kind = 'HELP' AND assists = 'URGENT' AND "completedAt" IS NULL) DESC, (kind = 'REMOVAL' AND "completedAt" IS NULL AND NOT ${SCHEDULED}) DESC, ${SCHEDULED} ASC, "dueDay" ASC NULLS LAST, CASE WHEN "completedAt" IS NULL THEN "createdAt" END ASC NULLS LAST, "updatedAt" DESC, id LIMIT $3 OFFSET $4`,[search,today,input.pageSize,(input.page-1)*input.pageSize,holidays]),
    this.db.query(`WITH rows AS (${taskRows(...flags,'$3::text[]',help)}) SELECT count(*)::integer AS total FROM rows WHERE ${where} AND $2::date IS NOT NULL`,[search,today,holidays]),

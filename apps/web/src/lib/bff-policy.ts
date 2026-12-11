@@ -39,7 +39,7 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // The Dispatchers filters ask how many people the filters being chosen would show (DispatchersFilterSheetPhoneScreen).
     (method === 'GET' && path === 'dispatch/members') || (method === 'GET' && match(`dispatch/members/${ID}/(cover-options|bring-back)`, path)) ||
     // Search as you type (section 35): the Dispatchers box and the top bar.
-    (method === 'GET' && (path === 'dispatch/members/suggest' || path === 'search')) ||
+    (method === 'GET' && (path === 'dispatch/members/suggest' || path === 'search' || path === 'it/help/people')) ||
     (method === 'GET' && /^onboarding\/applications\/[0-9a-f-]{36}$/.test(path)) ||
     (method === 'POST' && /^onboarding\/applications\/[0-9a-f-]{36}\/reviews$/.test(path)) ||
     (method === 'POST' && /^onboarding\/invitations\/[0-9a-f-]{36}\/revoke$/.test(path)) ||
@@ -57,7 +57,7 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && (match(`users/${ID}/mfa/unlock`, path) || match(`users/${ID}/devices/forget-all`, path))) ||
     (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/paid-seats'].includes(path)) ||
     // IT help requests from Telegram (section 69).
-    (method === 'POST' && (match(`it/help/${ID}/(reply|close|kind|urgent|link)`, path) || match(`settings/help/groups/${ID}`, path))) ||
+    (method === 'GET' && match(`it/help/${ID}`, path)) || (method === 'POST' && (match(`it/help/${ID}/(reply|close|kind|urgent|link|move|person)`, path) || match(`it/help`, path) || match(`settings/help/groups/${ID}`, path))) ||
     // Section 71 part 2: Google read-only checks (settings, Test connection, Read Google now, Mark as known, Check Google now).
     (method === 'PATCH' && path === 'google/settings') || (method === 'POST' && ['google/settings/test', 'google/read', 'google/known', 'google/known/remove'].includes(path)) ||
     (method === 'POST' && /^google\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
@@ -161,7 +161,7 @@ const LIST_QUERY = ['page', 'pageSize', 'status', 'search', 'sort', 'direction']
 export function forwardedQuery(path: string): string[] {
   if (path === 'onboarding/review-queue' || path === 'it/onboarding') return LIST_QUERY;
   // Keeping records: the hold dialog's name search (section 34).
-  if (path === 'retention/people' || path === 'dispatch/members/suggest' || path === 'search' || path === 'claim-reports/drivers') return ['q'];
+  if (path === 'retention/people' || path === 'dispatch/members/suggest' || path === 'search' || path === 'claim-reports/drivers' || path === 'it/help/people') return ['q'];
   if (path === 'dispatch/members') return [...LIST_QUERY, 'mcId', 'teamId', 'leadId', 'jobTitleId', 'position', 'source', 'drivers', 'only', 'loadBoardAccountId', 'joined', 'joinedHow', 'left', 'leftDecision', 'leftCategory', 'starting'];
   return [];
 }

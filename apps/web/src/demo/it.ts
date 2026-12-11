@@ -123,18 +123,29 @@ export function itTasks(query: URLSearchParams): ItTasks {
     { kind: 'CLOSE_ACCOUNT', id: ACCOUNT_ID, name: account.request.profile.displayName, email: null, mc: 'Cedar Line Carriers', status: 'BLOCKED', done: 1, total: 3, dueOn: null, scheduled: false, updatedAt: at(-1), completedAt: null, memberId: account.request.memberId },
     // Section 69: a help request from a department group.
     { kind: 'HELP', id: HELP_ID, signIn: 'EMAIL', name: 'Jordan Lee', email: null, mc: null, status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(0, -1),
-      createdAt: at(0, -1), completedAt: null, team: 'H-0012', assists: 'URGENT', purpose: 'DEPARTMENT', outcome: 'WAITING_IT', memberId: null },
+      createdAt: at(0, -1), completedAt: null, team: 'H-0012', assists: 'URGENT', purpose: 'DEPARTMENT', outcome: 'WAITING_IT', memberId: null,
+      help: { source: 'GROUP', askedHow: null, closedHow: null, startedAt: null, summary: 'Почта не открывается с утра' } },
+    // Section 73: one IT forwarded (waiting for them), and one added by hand and already fixed.
+    { kind: 'HELP', id: HELP_FORWARD_ID, signIn: 'LOAD_BOARD', name: 'Casey Morgan', email: 'Casey Morgan · @casey_fictional', mc: null, status: 'IN_PROGRESS', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(0, -3),
+      createdAt: at(0, -4), completedAt: null, team: 'H-0013', assists: null, purpose: 'PRIVATE', outcome: 'WAITING_THEM', memberId: null,
+      help: { source: 'FORWARD', askedHow: null, closedHow: null, startedAt: null, summary: 'IT asked: Asked them to sign out on the other computer and try again.' } },
+    { kind: 'HELP', id: HELP_MANUAL_ID, signIn: 'DEVICE', name: 'Taylor Brooks', email: null, mc: null, status: 'COMPLETED', done: 1, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1),
+      createdAt: at(-1), completedAt: at(-1), team: 'H-0014', assists: null, purpose: 'NONE', outcome: 'DONE', memberId: null,
+      help: { source: 'MANUAL', askedHow: 'PERSON', closedHow: 'FIXED', startedAt: null, summary: 'Monitor stayed black after the weekend.' } },
     { kind: 'SEAT', id: SEAT_ID, signIn: 'ADD', name: seat.person!.name, email: seat.request.signInEmail, mc: 'Northwind Freight', status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1), outcome: 'WAITING', completedAt: null, memberId: seat.request.memberId },
   ];
   // Section 67: each open task's due day; the first open one is two days overdue so the badge and tile show.
   const firstOpen = [...setups, ...removals, ...others].find(row => !row.completedAt && !row.scheduled);
-  const all = [...setups, ...removals, ...others].map((row, index) => row.completedAt || row.scheduled ? row
+  const all = [...setups, ...removals, ...others].map((row, index) => row.completedAt || row.scheduled || row.outcome === 'WAITING_THEM' ? row
     : { ...row, dueDay: row === firstOpen ? day(-2) : day(index % 3), overdue: row === firstOpen, overdueDays: row === firstOpen ? 2 : null }), open = (row: Row) => !row.completedAt && !row.scheduled;
   const view = query.get('view') ?? 'open', search = (query.get('search') ?? '').trim().toLowerCase();
   const inView: Record<string, (row: Row) => boolean> = { open, setup: row => row.kind === 'SETUP' && !row.completedAt, removal: row => row.kind === 'REMOVAL' && !row.completedAt, scheduled: row => row.scheduled,
     signin: row => row.kind === 'SIGN_IN', leave: row => (row.kind === 'SUSPEND' || row.kind === 'RESTORE') && !row.completedAt, accounts: row => (row.kind === 'CLOSE_ACCOUNT' || row.kind === 'MOVE_ACCOUNTS') && !row.completedAt,
-    seats: row => row.kind === 'SEAT' && !row.completedAt, help: row => row.kind === 'HELP' && !row.completedAt, finished: row => !!row.completedAt, all: () => true, overdue: row => !!row.overdue, today: row => !row.overdue && row.dueDay === day(0) };
-  const items = all.filter(inView[view] ?? open).filter(row => !search || [row.name ?? '', row.email ?? '', row.mc ?? ''].some(value => value.toLowerCase().includes(search)));
+    seats: row => row.kind === 'SEAT' && !row.completedAt, help: row => row.kind === 'HELP' && !row.completedAt,
+    // Section 73: the board, as the API decides it: the Open tab, help requests waiting for the person, and the last 7 days finished.
+    board: row => open(row) && (row.kind !== 'HELP' || row.status === 'PENDING') || (row.kind === 'HELP' && row.outcome === 'WAITING_THEM') || (!!row.completedAt && Date.parse(row.completedAt) > Date.now() - 7 * 86_400_000), finished: row => !!row.completedAt, all: () => true, overdue: row => !!row.overdue, today: row => !row.overdue && row.dueDay === day(0) };
+  const column = (row: Row): Row['column'] => row.completedAt ? 'DONE' : row.kind === 'HELP' ? row.outcome === 'WAITING_THEM' ? 'WAITING' : 'TODO' : row.status === 'BLOCKED' ? 'WAITING' : row.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : 'TODO';
+  const items = all.filter(inView[view] ?? open).map(row => view === 'board' ? { ...row, column: column(row) } : row).filter(row => !search || [row.name ?? '', row.email ?? '', row.mc ?? ''].some(value => value.toLowerCase().includes(search)));
   return { items, total: items.length, page: 1, pageCount: 1, pageSize: 20,
     stats: { open: all.filter(open).length, setup: all.filter(inView.setup).length, removal: all.filter(inView.removal).length, scheduled: all.filter(inView.scheduled).length, nextScheduled: day(9), finished: all.filter(inView.finished).length, all: all.length,
       removalsDue: 0, setupsWaiting: all.filter(row => row.kind === 'SETUP' && row.status === 'PENDING').length, blocked: all.filter(row => row.status === 'BLOCKED').length, finishedThisMonth: 1, signIns: 0, leave: all.filter(inView.leave).length,
@@ -156,7 +167,25 @@ export function needsYou(role: string): NeedsYou {
 
 // Section 69: one help request's page, with fictional words only.
 export const HELP_ID = '00000000-0000-4000-8000-000000069001';
+const HELP_FORWARD_ID = '00000000-0000-4000-8000-000000073001', HELP_MANUAL_ID = '00000000-0000-4000-8000-000000073002';
+/** Section 73: people IT can pick (GET it/help/people). */
+export const helpPeople = (q: string) => ({ people: [{ type: 'MEMBER', id: '00000000-0000-4000-8000-000000073101', name: 'Casey Morgan', detail: 'Dispatcher · Northwind Freight' },
+  { type: 'MEMBER', id: '00000000-0000-4000-8000-000000073102', name: 'Riley Santos', detail: 'Support · Northwind Freight' }, { type: 'USER', id: '00000000-0000-4000-8000-000000073103', name: 'Morgan Diaz', detail: 'Staff' }]
+  .filter(person => q.trim().length >= 2 && person.name.toLowerCase().includes(q.trim().toLowerCase())) });
 export function helpTicket(id: string): HelpTicket | null {
+  if (id === HELP_FORWARD_ID) return { canWrite: true, ticket: { id, number: 'H-0013', status: 'WAITING_THEM', kind: 'LOAD_BOARD', suggestedKind: 'LOAD_BOARD', language: 'en', urgent: false, mentioned: false, sortedBy: null,
+    chatKind: 'PRIVATE', groupPurpose: null, groupTitle: null, teamName: null, askerUsername: 'casey_fictional', askerName: 'Casey Morgan', matchedBy: 'USERNAME', staffName: null, staffRole: null, memberName: 'Casey Morgan',
+    askerMemberId: '00000000-0000-4000-8000-000000073101', dueAt: null, waitingSince: at(0, -3), closedAt: null, closedHow: null, closedByName: null, linkedKind: null, linkedId: null, version: 3, createdAt: at(0, -4), privateChat: true,
+    source: 'FORWARD', quiet: true, forwardedByName: 'Kai Morgan', forwardedByRole: 'IT_SPECIALIST', flaggedByName: null, askedHow: null, askedAt: at(0, -5), startedAt: null, addedFixed: false,
+    confirmedByName: null, confirmedAt: null, canRemember: true, remembered: false, hiddenAccount: false, memberPosition: 'DISPATCHER', memberSupportType: 'SUPPORT' },
+    messages: [{ id: '00000000-0000-4000-8000-000000073201', author: 'ASKER', text: 'DAT keeps logging me out', hidden: null, delivery: null, createdAt: at(0, -4), byName: null, files: [] },
+      { id: '00000000-0000-4000-8000-000000073202', author: 'NOTE', text: 'Asked them to sign out on the other computer and try again.', hidden: null, delivery: null, direct: true, createdAt: at(0, -3), byName: 'Kai Morgan', files: [] }] };
+  if (id === HELP_MANUAL_ID) return { canWrite: true, ticket: { id, number: 'H-0014', status: 'DONE', kind: 'DEVICE', suggestedKind: 'DEVICE', language: null, urgent: false, mentioned: false, sortedBy: null,
+    chatKind: 'NONE', groupPurpose: null, groupTitle: null, teamName: null, askerUsername: null, askerName: 'Taylor Brooks', matchedBy: 'NONE', staffName: null, staffRole: null, memberName: null,
+    askerMemberId: null, dueAt: null, waitingSince: null, closedAt: at(-1), closedHow: 'FIXED', closedByName: 'Kai Morgan', linkedKind: null, linkedId: null, version: 1, createdAt: at(-1), privateChat: false,
+    source: 'MANUAL', quiet: true, askedHow: 'PERSON', askedAt: at(-1), addedFixed: true, canRemember: false, remembered: false },
+    messages: [{ id: '00000000-0000-4000-8000-000000073211', author: 'ASKER', text: 'Monitor stayed black after the weekend.', hidden: null, delivery: null, createdAt: at(-1), byName: null, files: [] },
+      { id: '00000000-0000-4000-8000-000000073212', author: 'BOT', text: 'Added by IT, already fixed.', hidden: null, delivery: null, createdAt: at(-1), byName: 'Kai Morgan', files: [] }] };
   if (id !== HELP_ID) return null;
   return { canWrite: true, ticket: { id, number: 'H-0012', status: 'WAITING_IT', kind: 'EMAIL', suggestedKind: 'EMAIL', language: 'ru', urgent: true, mentioned: false, sortedBy: null,
     chatKind: 'DEPARTMENT', groupPurpose: 'DISPATCH_MANAGERS', groupTitle: 'Dispatch managers', teamName: null, askerUsername: 'jordanlee', askerName: 'Jordan Lee', matchedBy: 'USERNAME',

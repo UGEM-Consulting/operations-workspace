@@ -6,7 +6,7 @@ import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
-import { accountRequest, helpSettings, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
+import { accountRequest, helpSettings, helpPeople, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
 import { charges, claim, claimGroups, claims, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
@@ -83,6 +83,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['it/onboarding', IT, ({ query }) => itQueue(query.get('status') ?? '')],
   ['it/tasks/needs-you', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ role }) => needsYou(role)],
   ['it/tasks', IT, ({ query }) => itTasks(query)],
+  // Section 73: before it/help/:id, so people is never read as an id.
+  ['it/help/people', IT, ({ query }) => helpPeople(query.get('q') ?? '')],
   ['it/help/:id', IT, ({ params }) => helpTicket(params[0])],
   ['settings/help', ['SYSTEM_ADMIN'], () => helpSettings()],
   ['it/onboarding/:id', IT, ({ params }) => itDetail(params[0])],
@@ -166,6 +168,8 @@ function written(path: string, body: Record<string, unknown>) {
   if (path === 'claim-reports/keywords/try') return json(tryKeywords(body));
   if (path === 'google/settings/test') return json(googleSettings().lastTest);
   if (path === 'google/read') return json({ read: true, users: 64, members: 23, at: at(0) });
+  // Section 73: a help request added by hand opens the demo's own one (nothing is kept).
+  if (path === 'it/help') return json({ id: '00000000-0000-4000-8000-000000073002', number: 'H-0014' });
   const recheck = match('google/checks/:id/:id', path);
   if (recheck) return googleCheck(recheck[0], recheck[1]) ? json(googleCheck(recheck[0], recheck[1])) : notFound();
   // Section 66: Draft with Claude, with made-up words (the demo doesn't ask Claude).

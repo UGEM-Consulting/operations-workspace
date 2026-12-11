@@ -5,7 +5,7 @@ import { ArrowRight } from 'lucide-react';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Bars, ChartCard, Columns, Rows, SERIES, StatusSplit, TableCard, Tile, Tiles, formatValue, type Cell } from './charts';
 import { bucketLabel } from './period';
-import type { DispatchReport, InsuranceReport, ItReport, OverviewReport, Pair, PaidRow, ReportPeriod, SafetyReport, Starting } from './types';
+import type { DispatchReport, HelpReport, InsuranceReport, ItReport, OverviewReport, Pair, PaidRow, ReportPeriod, SafetyReport, Starting } from './types';
 
 /**
  * Section 62's tabs (ReportsOverviewScreen, ReportsHiringScreen, ReportsPeopleScreen, ReportsDriversLeaveScreen, ReportsTeamLeadScreen,
@@ -287,7 +287,48 @@ export function ItView({ data }: { data: ItReport }) {
       chart={<Columns labels={data.weekly.map(row => label(row.key))} every={data.weekly.length > 8 ? 3 : 1} series={[{ name: 'Setups', color: SERIES.blue, values: data.weekly.map(row => row.setups) }, { name: 'Removals', color: SERIES.orange, values: data.weekly.map(row => row.removals) }]} />}
       table={{ columns: [{ label: data.unit === 'week' ? 'Week of' : 'Month' }, { label: 'Setups', align: 'right' }, { label: 'Removals', align: 'right' }], rows: data.weekly.map(row => [label(row.key), String(row.setups), String(row.removals)]) }}
       source="Cancelled checklists are left out. This measures the process, never a person." />
+    {data.help && <HelpPart help={data.help} period={data.period} />}
   </div>;
+}
+// Rates show from 10 requests, as Reports decided (section 62).
+const RATE_MINIMUM = 10;
+const HELP_KIND: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in or password', OTHER: 'Something else', NONE: 'Not sorted' };
+const HELP_SOURCE: Record<string, string> = { FORWARD: 'Forwarded to the bot', MANUAL: 'Added by IT', GROUP: '/it in a group', MENTION: 'Mentioning or tagging IT', PRIVATE: 'Private chat with the bot' };
+const HELP_CLOSED: Record<string, string> = { FIXED: 'Fixed', AUTO: 'Closed for no answer', NOT_IT: 'Not IT’s', MANAGER: 'Ask your manager', NOTHING: 'Nothing for IT', OPEN: 'Still open' };
+const hours = (value: number | null) => value === null ? '—' : value < 1 ? `${Math.max(1, Math.round(value * 60))} min` : `${Math.round(value * 10) / 10} h`;
+/**
+ * Section 73: help requests in the period. Counts only, never who asked (section 62). Each number opens IT tasks › Help with
+ * the same filter.
+ */
+function HelpPart({ help, period }: { help: HelpReport; period: ItReport['period'] }) {
+  const ctx = context(period), label = (key: string) => bucketLabel(key, help.unit, period.from);
+  const list = (more: Record<string, string> = {}) => `/it/tasks?${new URLSearchParams({ view: 'all', opened: `${period.from}..${period.to}`, ...more })}`;
+  const w = help.withinTarget;
+  return <>
+    <h2 className="mt-2 text-lg font-semibold">Help requests</h2>
+    <Tiles>
+      <Tile label="Help requests in the period" value={help.opened.value} change={change(help.opened)} href={list()} />
+      <Tile label="Fixed" value={help.fixed} note={`of ${help.opened.value}`} href={list({ helpClosed: 'FIXED' })} />
+      <Tile label="Median first answer" value={hours(help.medianFirstAnswerHours)} note="In IT’s hours" />
+      <Tile label="Answered within the target" value={w.share === null || w.total < RATE_MINIMUM ? '—' : `${w.share}%`} note={`${w.inTime} of ${w.total} · target ${help.answerHours} h`} />
+    </Tiles>
+    <Grid>
+      <ChartCard title="What they were about" description="Requests and the median time to fixed, in IT’s hours" context={ctx}
+        chart={<Bars labelWidth={170} plain rows={help.byKind.map(row => ({ label: HELP_KIND[row.kind] ?? 'Something else', value: row.opened, text: String(row.opened), note: row.medianHoursToFixed === null ? undefined : `fixed in ${hours(row.medianHoursToFixed)}` }))} />}
+        table={{ columns: [{ label: 'About' }, { label: 'Requests', align: 'right' }, { label: 'Fixed', align: 'right' }, { label: 'Median to fixed', align: 'right' }],
+          rows: help.byKind.map(row => [HELP_KIND[row.kind] ?? 'Something else', { text: String(row.opened), href: list({ helpKind: row.kind }) }, String(row.fixed), hours(row.medianHoursToFixed)]) }}
+        source="Each request counts once, by what it was about when it closed. Requests added as already fixed are left out of the time to fixed." />
+      <Card><CardHeader title="How each request reached IT" /><CardBody>
+        <Rows rows={help.bySource.map(row => ({ label: HELP_SOURCE[row.source] ?? row.source, value: row.opened, href: row.opened ? list({ helpSource: row.source }) : undefined }))} />
+        <h3 className="mt-4 text-sm font-medium">How it was closed</h3>
+        <Rows rows={Object.entries(HELP_CLOSED).map(([key, name]) => ({ label: name, value: help.closed[key] ?? 0, href: help.closed[key] ? list({ helpClosed: key }) : undefined }))} />
+      </CardBody></Card>
+    </Grid>
+    <ChartCard title="Help requests each week" description="Opened and fixed, on one scale" context={ctx}
+      chart={<Columns labels={help.weekly.map(row => label(row.key))} every={help.weekly.length > 8 ? 3 : 1} series={[{ name: 'Opened', color: SERIES.blue, values: help.weekly.map(row => row.opened) }, { name: 'Fixed', color: SERIES.orange, values: help.weekly.map(row => row.fixed) }]} />}
+      table={{ columns: [{ label: help.unit === 'week' ? 'Week of' : 'Month' }, { label: 'Opened', align: 'right' }, { label: 'Fixed', align: 'right' }], rows: help.weekly.map(row => [label(row.key), String(row.opened), String(row.fixed)]) }}
+      source="The first answer is IT’s first answer sent, or for one IT forwarded the first note that IT answered them directly; moving a card to In progress never counts. Requests added by hand are left out of the first-answer measures. This measures the process, never a person." />
+  </>;
 }
 
 const PAYERS = [{ name: 'Insurance', color: SERIES.blue }, { name: 'Driver', color: SERIES.orange }, { name: 'Rate cut', color: SERIES.aqua }, { name: 'Company', color: SERIES.yellow }];

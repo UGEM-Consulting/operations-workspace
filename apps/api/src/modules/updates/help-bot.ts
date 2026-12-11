@@ -51,12 +51,18 @@ export class HelpBot {
     if (action.op === 'buttons') { await this.telegram.editButtons(action.chatId, action.messageId, action.keyboard); return; }
     if (action.op === 'react') { await this.telegram.react(action.chatId, action.messageId); return; }
     if (action.op === 'edit') { await this.telegram.edit(action.chatId, action.messageId, { text: action.text, keyboard: action.keyboard ?? [] }); return; }
+    // Section 73: the ticket's own message, looked up now, since the queue may only just have sent it (forwards that arrive together).
+    if (action.op === 'editTicket') {
+      const [row] = await this.db.query(`SELECT "chatId", "botMessageId" FROM help_tickets WHERE id = $1`, [action.ticketId]);
+      if (row?.botMessageId && row.chatId) await this.telegram.edit(row.chatId, Number(row.botMessageId), { text: action.text, keyboard: action.keyboard ?? [] });
+      return;
+    }
     if (action.op === 'delete') {
       try { await this.telegram.deleteMessage(action.chatId, String(action.messageId)); }
       catch {
         // The bot can't delete there (not an admin): it never points at the message in the group. IT is told on the ticket, and
         // the sender privately when they connected Telegram.
-        await this.db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', 'A message here looked like a password and the bot couldn’t delete it from the chat. Ask them, or a group admin, to delete it, and have the password changed.')`, [action.ticketId]);
+        if (action.ticketId) await this.db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', 'A message here looked like a password and the bot couldn’t delete it from the chat. Ask them, or a group admin, to delete it, and have the password changed.')`, [action.ticketId]);
         if (action.privateChatId) await this.telegram.sendMessage(action.privateChatId, 'A message you sent IT looked like a password, and the bot couldn’t delete it from the group. Please delete it there and change that password.').catch(() => undefined);
       }
       return;

@@ -323,7 +323,9 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     // An urgent alert now in IT's hours, else one waits for 8 AM.
     expect(urgent.alertedAt !== null || urgent.alertAt !== null).toBe(true);
     // In IT's hours IT is told now; outside them the group hears IT will see it at 8 AM.
-    expect(['IT has been notified (H-0001).', 'Got it, H-0001. IT will see it first thing when they start at 8 AM.']).toContain(lastBot(dispatch).text);
+    // A plain tag is the tagger's own request; the bot suggests replying to the message with the problem next time (section 73).
+    expect(['IT has been notified (H-0001).', 'Got it, H-0001. IT will see it first thing when they start at 8 AM.']).toContain((lastBot(dispatch).text ?? '').split(' If it’s')[0]);
+    expect(lastBot(dispatch).text).toContain('reply to their message when you tag IT');
     say(dispatch, '@fictional_it it says error 503');
     await read();
     expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 1 }]);
@@ -347,7 +349,7 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     say(dispatch, '@fictional_it about tomorrow', from(79));
     await read();
     expect(await ticket(2)).toMatchObject({ status: 'WAITING_IT', mentioned: true, urgent: false, sortedBy: 'RULES' });
-    expect(lastBot(dispatch).text).toBe('Got it, H-0002.');
+    expect(lastBot(dispatch).text).toMatch(/^Got it, H-0002. If it’s someone else’s problem/);
     expect(await db.query(`SELECT kind FROM notification_deliveries WHERE "referenceId" = $1`, [(await ticket(2)).id])).toEqual([{ kind: 'IT_HELP_WAITING' }]);
     expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 2 }]);
     // Mentions off: nothing is read.
@@ -386,5 +388,136 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     expect((await agents.it.get('/api/it/tasks?view=help&help=1&search=H-12345').set(headers).expect(200)).body.items).toEqual([expect.objectContaining({ team: 'H-12345' })]);
     await agents.admin.patch('/api/settings/help').set(headers).send({ version: 1, answerHours: 6, privateOn: false, perHour: 3, mentionsOn: true, claudeSorts: false }).expect(200);
     await agents.admin.patch('/api/settings/help').set(headers).send({ version: 1, answerHours: 6, privateOn: false, perHour: 3, mentionsOn: true, claudeSorts: false }).expect(409);
+  });
+
+  // Section 73: forwarding to the bot, tagging IT on a reply, adding by hand, the board and who asked.
+  const casey = { id: 55, username: 'casey_fictional', first_name: 'Casey', last_name: 'Morgan' };
+  const forward = (chat: { id: number; type: string }, text: string, who: ReturnType<typeof from>, origin: Record<string, unknown> = { type: 'user', sender_user: casey, date: Math.floor(Date.now() / 1000) - 600 }) =>
+    say(chat, text, who, { forward_origin: origin, forward_date: Math.floor(Date.now() / 1000) - 600 });
+  const staffOnTelegram = async (role: Role, chatId: string) => {
+    const [user] = await db.query(`INSERT INTO users ("firstName", "lastName", email, role, status, "passwordHash") VALUES ('Jordan', 'Avery', $1, $2, 'ACTIVE', 'x') RETURNING id`, [`help.${chatId}@example.test`, role]);
+    await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", username, "linkedAt") VALUES ($1, $2, $3, now())`, [user.id, chatId, `fictional_${chatId}`]);
+    return user.id as string;
+  };
+
+  it('opens a ticket for whoever wrote a forwarded message, joins forwards within 2 minutes, keeps a comment, and refuses people who can’t forward', async () => {
+    const manager = await staffOnTelegram(Role.DISPATCHER_MANAGER, '901');
+    const chat = { id: 901, type: 'private' }, jordan = from(901);
+    say(chat, 'she called about this', jordan);
+    forward(chat, 'DAT won’t load, says session expired', jordan);
+    forward(chat, 'tried twice', jordan);
+    // Someone who never connected Telegram is told, and nothing is kept.
+    forward({ id: 950, type: 'private' }, 'my email is broken', from(950));
+    await read();
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 1 }]);
+    expect(await ticket()).toMatchObject({ source: 'FORWARD', status: 'WAITING_IT', askerTelegramId: '55', contactTelegramId: '901', forwardedBy: manager, quiet: false, askerName: 'Casey Morgan', chatKind: 'PRIVATE' });
+    expect((await ticket()).askedAt).not.toBeNull();
+    expect(await db.query(`SELECT author, text FROM help_messages ORDER BY "createdAt", author`)).toEqual(expect.arrayContaining([
+      { author: 'ASKER', text: 'DAT won’t load, says session expired' }, { author: 'ASKER', text: 'tried twice' }, { author: 'OTHER', text: 'she called about this' }]));
+    expect(sent.find(item => item.method === 'sendMessage' && item.chat_id === '901')?.text).toBe('H-0001 opened for Casey Morgan, forwarded by you. IT’s answers come here for you to pass on. What’s it about?');
+    expect(sent.find(item => item.method === 'editMessageText' && item.chat_id === '901')?.text).toContain('(2 messages)');
+    expect(lastBot({ id: 950 }).text).toContain('Only people who connected Telegram in their workspace Account security can forward requests here.');
+    // IT's answer goes to whoever forwarded it, who may tap Fixed.
+    const answer = await agents.it.post(`/api/it/help/${(await ticket()).id}/reply`).set(headers).send({ version: (await ticket()).version, text: 'Try signing out and back in.', mode: 'WAIT' }).expect(200);
+    expect(answer.body.delivered).toBe('SENT');
+    const asked = lastBot(chat);
+    expect(asked.text).toBe('IT: Try signing out and back in.');
+    expect((await ticket()).firstAnswerAt).not.toBeNull();
+    tap(chat, asked.message_id!, 'h:1:f', jordan);
+    await read();
+    expect(await ticket()).toMatchObject({ status: 'DONE', closedHow: 'FIXED' });
+  });
+
+  it('keeps answers as notes when IT forwards, deletes a forwarded password, and opens a hidden account by its name', async () => {
+    const chat = { id: 900, type: 'private' }, it = from(900);
+    forward(chat, 'cannot open RingCentral', it);
+    forward(chat, 'my password is Tr0ub4dor&3', it, { type: 'user', sender_user: { id: 56, first_name: 'Riley', last_name: 'Santos' }, date: 1 });
+    forward(chat, 'email stuck', it, { type: 'hidden_user', sender_user_name: 'Sam L', date: 1 });
+    await read();
+    const quiet = await ticket(1);
+    expect(quiet).toMatchObject({ source: 'FORWARD', quiet: true, askerTelegramId: '55' });
+    expect(sent.find(item => item.method === 'deleteMessage' && item.chat_id === '900')).toBeTruthy();
+    expect(sent.some(item => item.text?.includes('didn’t keep the message'))).toBe(true);
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 2 }]);
+    const hidden = await ticket(2);
+    expect(hidden).toMatchObject({ askerTelegramId: null, askerName: 'Sam L', matchedBy: 'NONE' });
+    const detail = (await agents.it.get(`/api/it/help/${hidden.id}`).set(headers).expect(200)).body;
+    expect(detail.ticket).toMatchObject({ hiddenAccount: true, canRemember: false });
+    expect(detail.ticket.contactTelegramId).toBeUndefined();
+    // IT talks to them directly: Send is refused, and a note that IT answered them directly is the first answer.
+    await agents.it.post(`/api/it/help/${quiet.id}/reply`).set(headers).send({ version: quiet.version, text: 'Fixed it on a call', mode: 'SEND' }).expect(409);
+    const before = sent.length;
+    await agents.it.post(`/api/it/help/${quiet.id}/reply`).set(headers).send({ version: quiet.version, text: 'Asked them to restart the app', mode: 'NOTE', direct: true }).expect(200);
+    expect((await ticket(1)).firstAnswerAt).not.toBeNull();
+    await agents.it.post(`/api/it/help/${quiet.id}/close`).set(headers).send({ version: (await ticket(1)).version, how: 'FIXED' }).expect(200);
+    expect(sent.slice(before).filter(item => item.method === 'sendMessage')).toEqual([]);
+  });
+
+  it('opens a tag on a reply for whoever wrote the message, joins replies to it, and ignores thanks and replies to IT', async () => {
+    const caseyId = say(dispatch, 'DAT won’t load, says session expired', casey);
+    const jordan = from(66);
+    say(dispatch, '@fictional_it can you check this?', jordan, { reply_to_message: { message_id: caseyId, chat: dispatch, from: casey, text: 'DAT won’t load, says session expired' } });
+    await read();
+    const tagged = await ticket();
+    // The word lists read both messages, so this one is urgent; the ticket is Casey's and Jordan flagged it.
+    expect(tagged).toMatchObject({ source: 'TAG', askerTelegramId: '55', flaggedByTelegramId: '66', flaggedByName: 'Fictional Person 66', urgent: true, status: 'WAITING_IT', askerMessageId: String(caseyId) });
+    expect(await db.query(`SELECT author, text FROM help_messages ORDER BY "createdAt"`)).toEqual([
+      { author: 'ASKER', text: 'DAT won’t load, says session expired' }, { author: 'OTHER', text: '@fictional_it can you check this?' }]);
+    expect(lastBot(dispatch).text).toMatch(/^H-0001 opened for Casey Morgan, flagged by Fictional Person 66\./);
+    // Someone else replying to Casey's message joins it; a reply to IT's own message and a thank-you open nothing.
+    say(dispatch, '@fictional_it same for me', from(67), { reply_to_message: { message_id: caseyId, chat: dispatch, from: casey, text: 'DAT won’t load' } });
+    say(dispatch, '@fictional_it it works now, appreciated', casey, { reply_to_message: { message_id: 4000, chat: dispatch, from: from(900), text: 'IT: try again' } });
+    say(dispatch, '@fictional_it thanks', from(68));
+    await read();
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 1 }]);
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_messages WHERE author = 'OTHER'`)).toEqual([{ n: 2 }]);
+    // A reply to a bot's message can't be the person's: the ticket is the tagger's.
+    say(dispatch, '@fictional_it please help', from(69), { reply_to_message: { message_id: 4001, chat: dispatch, from: { id: 1, is_bot: true, username: 'other_bot' }, text: 'Reminder' } });
+    await read();
+    expect(await ticket(2)).toMatchObject({ source: 'MENTION', askerTelegramId: '69', flaggedByTelegramId: null });
+  });
+
+  it('adds a request by hand, moves it on the board, and keeps finished cards for 7 days', async () => {
+    await agents.it.post('/api/it/help').set(headers).send({ name: 'Taylor Brooks', askedHow: 'CALL', kind: 'EMAIL', text: 'password is hunter2', urgent: false, fixed: false }).expect(400);
+    const added = (await agents.it.post('/api/it/help').set(headers).send({ name: 'Taylor Brooks', askedHow: 'CALL', kind: 'EMAIL', text: 'Outlook keeps asking to sign in', urgent: false, fixed: false }).expect(200)).body;
+    expect(added.number).toBe('H-0001');
+    expect(await ticket()).toMatchObject({ source: 'MANUAL', chatKind: 'NONE', chatId: null, quiet: true, askedHow: 'CALL', kind: 'EMAIL', status: 'WAITING_IT' });
+    await agents.admin.post('/api/it/help').set(headers).send({ name: 'Sky Lee', askedHow: 'PERSON', kind: 'DEVICE', text: 'Monitor was unplugged', urgent: false, fixed: true }).expect(200);
+    expect(await ticket(2)).toMatchObject({ status: 'DONE', closedHow: 'FIXED', addedFixed: true });
+    const board = async () => (await agents.it.get('/api/it/tasks?view=board&help=1&pageSize=200').set(headers).expect(200)).body.items as { team: string; column: string }[];
+    expect(await board()).toEqual(expect.arrayContaining([expect.objectContaining({ team: 'H-0001', column: 'TODO' }), expect.objectContaining({ team: 'H-0002', column: 'DONE' })]));
+    let version = (await ticket()).version;
+    await agents.it.post(`/api/it/help/${added.id}/move`).set(headers).send({ version, to: 'IN_PROGRESS' }).expect(200);
+    expect((await board()).find(card => card.team === 'H-0001')?.column).toBe('IN_PROGRESS');
+    expect((await ticket()).firstAnswerAt).toBeNull();
+    version = (await ticket()).version;
+    // Waiting records what IT asked them; nobody is messaged.
+    await agents.it.post(`/api/it/help/${added.id}/reply`).set(headers).send({ version, text: 'Asked them to send a screenshot', mode: 'WAIT' }).expect(200);
+    expect((await board()).find(card => card.team === 'H-0001')?.column).toBe('WAITING');
+    await agents.it.post(`/api/it/help/${added.id}/move`).set(headers).send({ version: (await ticket()).version, to: 'TODO' }).expect(409);
+    // A finished card older than 7 days leaves the board.
+    await db.query(`UPDATE help_tickets SET "closedAt" = now() - interval '8 days' WHERE number = 2`);
+    expect((await board()).some(card => card.team === 'H-0002')).toBe(false);
+    // Reports' filters open the same tickets.
+    expect((await agents.it.get('/api/it/tasks?view=all&help=1&helpSource=MANUAL&helpKind=EMAIL').set(headers).expect(200)).body.items).toEqual([expect.objectContaining({ team: 'H-0001' })]);
+  });
+
+  it('confirms who asked, remembers their Telegram account, and matches it next time', async () => {
+    const [member] = await db.query(`INSERT INTO dispatch_members ("firstName", "lastName", position, status, "joinedAt") VALUES ('Casey', 'Morgan', 'DISPATCHER', 'ACTIVE', now()) RETURNING id`);
+    say(dispatch, '/it my email is not syncing', casey);
+    await read();
+    const asked = await ticket();
+    expect(asked.matchedBy).toBe('NONE');
+    expect((await agents.it.get(`/api/it/help/${asked.id}`).set(headers).expect(200)).body.ticket.canRemember).toBe(true);
+    await agents.it.post(`/api/it/help/${asked.id}/person`).set(headers).send({ version: asked.version, memberId: member.id, remember: true }).expect(200);
+    expect(await ticket()).toMatchObject({ askerMemberId: member.id, matchedBy: 'CONFIRMED', confirmedBy: users.it.id });
+    expect(await db.query(`SELECT "telegramId", "memberId" FROM help_telegram_people`)).toEqual([{ telegramId: '55', memberId: member.id }]);
+    say(dispatch, '/it RingCentral app crashed', casey);
+    await read();
+    expect(await ticket(2)).toMatchObject({ askerMemberId: member.id, matchedBy: 'LINKED' });
+    expect((await agents.it.get('/api/it/tasks?view=help&help=1').set(headers).expect(200)).body.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ team: 'H-0002', name: 'Casey Morgan', email: 'Casey Morgan · @casey_fictional' })]));
+    // A change made on an old copy of the page is refused.
+    await agents.it.post(`/api/it/help/${asked.id}/person`).set(headers).send({ version: 1, confirm: true }).expect(409);
   });
 });

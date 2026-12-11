@@ -210,6 +210,26 @@ describe('IT', () => {
   expect(report.onTime).toMatchObject({ onTime: 1, late: 1, total: 2, share: 50 });
   expect(report.days.find(row => row.kind === 'LEAVE_SUSPEND')?.medianDays).toBeLessThan(1);
  });
+ it('times help requests in IT’s hours, from when they wrote only when IT forwarded it, and leaves hand-added ones out of the first answer (section 73)', () => {
+  const t = (iso: string) => new Date(iso), none = { closedAt: null, closedHow: null, askedAt: null, firstAnswerAt: null, addedFixed: false, urgent: false, itForwarded: false };
+  // Tuesday Nov 17, 2026: 14:00 UTC is 9 AM Eastern.
+  const help = [
+   { ...none, createdAt: t('2026-11-17T14:00:00Z'), kind: 'EMAIL', source: 'GROUP', firstAnswerAt: t('2026-11-17T15:00:00Z'), closedAt: t('2026-11-17T16:00:00Z'), closedHow: 'FIXED' },
+   { ...none, createdAt: t('2026-11-17T15:00:00Z'), kind: 'LOAD_BOARD', source: 'FORWARD', itForwarded: true, askedAt: t('2026-11-17T13:30:00Z'), firstAnswerAt: t('2026-11-17T15:30:00Z') },
+   { ...none, createdAt: t('2026-11-17T16:00:00Z'), kind: 'EMAIL', source: 'MANUAL', addedFixed: true, firstAnswerAt: t('2026-11-17T16:00:00Z'), closedAt: t('2026-11-17T16:00:00Z'), closedHow: 'FIXED' },
+  ];
+  const data: ItData = { blocked: { checklists: 0, tasks: 0 }, removals: [], checklists: [], help, answerHours: 4 };
+  const report = itReport(data, range('2026-11-01', '2026-11-30'), null).help!;
+  expect(report.opened.value).toBe(3);
+  expect(report.fixed).toBe(2);
+  // 1 hour, and 2 hours from 8:30 AM, when they wrote, for the one IT forwarded (not from 10 AM, when it was opened).
+  expect(report.medianFirstAnswerHours).toBe(1.5);
+  expect(report.withinTarget).toEqual({ inTime: 2, total: 2, share: 100 });
+  // The hand-added one, already fixed, is left out of the time to fixed.
+  expect(report.byKind.find(row => row.kind === 'EMAIL')).toEqual({ kind: 'EMAIL', opened: 2, fixed: 2, medianHoursToFixed: 2 });
+  expect(report.bySource.find(row => row.source === 'FORWARD')?.opened).toBe(1);
+  expect(report.closed).toMatchObject({ FIXED: 2, OPEN: 1 });
+ });
 });
 
 describe('Insurance', () => {

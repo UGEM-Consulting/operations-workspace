@@ -1,7 +1,8 @@
 import { BadRequestException, BeforeApplicationShutdown, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, OnApplicationBootstrap, Param,
-  ParseUUIDPipe, Patch, PayloadTooLargeException, Post, Req, Res, ServiceUnavailableException } from '@nestjs/common';
+  ParseUUIDPipe, Patch, PayloadTooLargeException, Post, Query, Req, Res, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsBoolean, IsDate, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
 import { DataSource, type EntityManager } from 'typeorm';
 import { Roles } from '../auth/policy';
@@ -13,7 +14,7 @@ import { onboardingLimit } from '../onboarding/rate-limit';
 import { NoSsn } from '../safety/pii';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { HelpBot } from '../updates/help-bot';
-import { businessDaysPassed } from '../updates/help-hours';
+import { addBusinessHours, businessDaysPassed } from '../updates/help-hours';
 import { decideMention, privateLink, queueHelpAlert, statusKeyboard, ticketNumber, ticketText, type HelpAction } from '../updates/help-intake';
 import { HELP_KINDS, secretIn } from '../updates/help-words';
 import { MAX_TELEGRAM_PDF_BYTES, TelegramClient } from '../updates/telegram.client';
@@ -29,8 +30,37 @@ export class HelpReplyDto {
   // Words, never only spaces ("IT: " alone would be posted).
   @IsString() @Matches(/\S/, { message: 'Write an answer.' }) @MaxLength(2000) @NoSsn() text!: string;
   @IsIn(['SEND', 'WAIT', 'NOTE']) mode!: 'SEND' | 'WAIT' | 'NOTE';
+  // Section 73: a note that IT answered them directly (a ticket IT forwarded, or added by hand); it counts as the first answer.
+  @IsOptional() @IsBoolean() direct?: boolean;
 }
-export class HelpCloseDto { @IsInt() @Min(1) version!: number; @IsIn(CLOSE_HOW) how!: (typeof CLOSE_HOW)[number]; }
+export class HelpCloseDto {
+  @IsInt() @Min(1) version!: number; @IsIn(CLOSE_HOW) how!: (typeof CLOSE_HOW)[number];
+  // Section 73: whether to tell them in Telegram; omitted (an older page) tells them, as before.
+  @IsOptional() @IsBoolean() tell?: boolean;
+}
+const ASKED_HOW = ['TELEGRAM', 'CALL', 'PERSON', 'EMAIL', 'OTHER'] as const;
+/** Section 73: a request IT adds by hand (a call, in person, an email, a message IT didn't forward). Nobody is messaged. */
+export class HelpCreateDto {
+  @IsOptional() @IsUUID() memberId?: string;
+  @IsOptional() @IsUUID() userId?: string;
+  @IsOptional() @IsString() @Matches(/\S/) @MaxLength(120) @NoSsn() name?: string;
+  @IsIn(ASKED_HOW) askedHow!: (typeof ASKED_HOW)[number];
+  @IsOptional() @Type(() => Date) @IsDate() askedAt?: Date;
+  @IsIn(HELP_KINDS) kind!: (typeof HELP_KINDS)[number];
+  @IsString() @Matches(/\S/, { message: 'Write what happened.' }) @MaxLength(2000) @NoSsn() text!: string;
+  @IsBoolean() urgent!: boolean;
+  @IsBoolean() fixed!: boolean;
+}
+/** Section 73: To do or In progress on the board (both wait for IT; In progress records that IT started). */
+export class HelpMoveDto { @IsInt() @Min(1) version!: number; @IsIn(['TODO', 'IN_PROGRESS']) to!: 'TODO' | 'IN_PROGRESS'; }
+/** Section 73: who asked. This is them (confirm), or pick someone else; remember keeps their Telegram account for that person. */
+export class HelpPersonDto {
+  @IsInt() @Min(1) version!: number;
+  @IsOptional() @IsBoolean() confirm?: boolean;
+  @IsOptional() @IsUUID() memberId?: string;
+  @IsOptional() @IsUUID() userId?: string;
+  @IsOptional() @IsBoolean() remember?: boolean;
+}
 export class HelpKindDto { @IsInt() @Min(1) version!: number; @IsIn(HELP_KINDS) kind!: (typeof HELP_KINDS)[number]; }
 export class HelpUrgentDto { @IsInt() @Min(1) version!: number; @IsBoolean() urgent!: boolean; }
 export class HelpLinkDto { @IsInt() @Min(1) version!: number; @IsIn(Object.keys(LINK_KINDS)) kind!: keyof typeof LINK_KINDS; @IsUUID() id!: string; }
@@ -46,8 +76,17 @@ export class HelpSettingsDto {
 }
 export class HelpGroupDto { @IsBoolean() helpOn!: boolean; }
 
-type Ticket = { id: string; number: number; status: string; kind: string | null; chatId: string; chatKind: 'DEPARTMENT' | 'TEAM' | 'PRIVATE'; threadId: number | null;
-  askerTelegramId: string; botMessageId: string | null; privateChatId: string | null; version: number; closedAt: Date | null };
+type Ticket = { id: string; number: number; status: string; kind: string | null; chatId: string; chatKind: 'DEPARTMENT' | 'TEAM' | 'PRIVATE' | 'NONE'; threadId: number | null;
+  askerTelegramId: string; botMessageId: string | null; privateChatId: string | null; version: number; closedAt: Date | null; quiet: boolean };
+/** People IT can pick for a request: dispatchers, supports and updaters here now, and active staff. */
+async function pickable(em: Pick<EntityManager, 'query'>, dto: { memberId?: string; userId?: string }) {
+  if (!!dto.memberId === !!dto.userId) throw new BadRequestException('Pick one person.');
+  const [found] = dto.memberId
+    ? await em.query(`SELECT "firstName" || ' ' || "lastName" AS name FROM dispatch_members WHERE id = $1 AND status <> 'LEFT'`, [dto.memberId])
+    : await em.query(`SELECT "firstName" || ' ' || "lastName" AS name FROM users WHERE id = $1 AND status = 'ACTIVE'`, [dto.userId]);
+  if (!found) throw new BadRequestException('That person isn’t here now. Pick someone else.');
+  return found.name as string;
+}
 
 @Injectable()
 export class HelpService implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -66,16 +105,22 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
   async detail(user: User, id: string) {
     this.allow(user, READERS);
     const [ticket] = await this.db.query(`SELECT h.*, g.purpose AS "groupPurpose", g.title AS "groupTitle", t.name AS "teamName",
-      u."firstName" || ' ' || u."lastName" AS "staffName", u.role AS "staffRole", d."firstName" || ' ' || d."lastName" AS "memberName", c."firstName" || ' ' || c."lastName" AS "closedByName"
-      FROM help_tickets h LEFT JOIN telegram_groups g ON g.id = h."groupId" LEFT JOIN teams t ON t.id = g."teamId" LEFT JOIN users u ON u.id = h."askerUserId"
+      u."firstName" || ' ' || u."lastName" AS "staffName", u.role AS "staffRole", d."firstName" || ' ' || d."lastName" AS "memberName", d.position AS "memberPosition", d."supportType" AS "memberSupportType",
+      c."firstName" || ' ' || c."lastName" AS "closedByName", fw."firstName" || ' ' || fw."lastName" AS "forwardedByName", fw.role AS "forwardedByRole",
+      cf."firstName" || ' ' || cf."lastName" AS "confirmedByName",
+      -- Remember is offered only when Telegram gave the account and it isn't anyone's connected Telegram or remembered for someone else.
+      (h."askerTelegramId" IS NOT NULL AND NOT EXISTS(SELECT 1 FROM staff_telegram_links l WHERE l."chatId" = h."askerTelegramId"::text)
+        AND NOT EXISTS(SELECT 1 FROM help_telegram_people p WHERE p."telegramId" = h."askerTelegramId" AND (p."memberId" IS DISTINCT FROM h."askerMemberId" OR p."userId" IS DISTINCT FROM h."askerUserId"))) AS "canRemember",
+      EXISTS(SELECT 1 FROM help_telegram_people p WHERE p."telegramId" = h."askerTelegramId" AND p."memberId" IS NOT DISTINCT FROM h."askerMemberId" AND p."userId" IS NOT DISTINCT FROM h."askerUserId") AS remembered
+      FROM help_tickets h LEFT JOIN users fw ON fw.id = h."forwardedBy" LEFT JOIN users cf ON cf.id = h."confirmedBy" LEFT JOIN telegram_groups g ON g.id = h."groupId" LEFT JOIN teams t ON t.id = g."teamId" LEFT JOIN users u ON u.id = h."askerUserId"
       LEFT JOIN dispatch_members d ON d.id = h."askerMemberId" LEFT JOIN users c ON c.id = h."closedBy" WHERE h.id = $1 AND h.status <> 'ASKING'`, [id]);
     if (!ticket) throw new NotFoundException();
-    const messages = await this.db.query(`SELECT m.id, m.author, m.text, m.hidden, m.delivery, m."createdAt", u."firstName" || ' ' || u."lastName" AS "byName",
+    const messages = await this.db.query(`SELECT m.id, m.author, m.text, m.hidden, m.delivery, m.direct, m."createdAt", u."firstName" || ' ' || u."lastName" AS "byName",
       coalesce(json_agg(json_build_object('id', f.id, 'contentType', f."contentType", 'fileName', f."fileName") ORDER BY f."createdAt") FILTER (WHERE f.id IS NOT NULL), '[]') AS files
       FROM help_messages m LEFT JOIN users u ON u.id = m."userId" LEFT JOIN help_files f ON f."messageId" = m.id WHERE m."ticketId" = $1 GROUP BY m.id, u.id ORDER BY m."createdAt"`, [id]);
     // Never the Telegram account number or chat ids: names, usernames and how sure the match is only.
-    const shown = Object.fromEntries(Object.entries(ticket).filter(([key]) => !['askerTelegramId', 'privateChatId', 'chatId'].includes(key)));
-    return { ticket: { ...shown, number: ticketNumber(ticket.number), numberValue: ticket.number, privateChat: !!ticket.privateChatId }, messages, canWrite: WRITERS.includes(user.role),
+    const shown = Object.fromEntries(Object.entries(ticket).filter(([key]) => !['askerTelegramId', 'privateChatId', 'chatId', 'contactTelegramId', 'flaggedByTelegramId', 'forwardedBy', 'confirmedBy'].includes(key)));
+    return { ticket: { ...shown, number: ticketNumber(ticket.number), numberValue: ticket.number, privateChat: !!ticket.privateChatId, hiddenAccount: !ticket.askerTelegramId && ticket.source === 'FORWARD' }, messages, canWrite: WRITERS.includes(user.role),
       // Dispatcher pages are for dispatch managers, administrators and the GM, not IT specialists.
       canOpenMember: user.role === Role.SYSTEM_ADMIN || user.role === Role.GENERAL_MANAGER };
   }
@@ -97,8 +142,9 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
     res.set({ 'Content-Type': file.contentType, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).send(body);
   }
   private async locked(em: EntityManager, id: string, version: number) {
-    const [ticket]: Ticket[] = await em.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt"
-      FROM help_tickets WHERE id = $1 AND status <> 'ASKING' FOR UPDATE`, [id]);
+    const [ticket]: Ticket[] = await em.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt",
+      -- Section 73: answers are notes when IT forwarded it or added it by hand (IT talks to them directly).
+      quiet OR "chatKind" = 'NONE' AS quiet FROM help_tickets WHERE id = $1 AND status <> 'ASKING' FOR UPDATE`, [id]);
     if (!ticket) throw new NotFoundException();
     if (ticket.version !== version) throw new ConflictException('This request changed meanwhile. Reload and try again.');
     return ticket;
@@ -111,10 +157,11 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
   async reply(user: User, id: string, dto: HelpReplyDto) {
     this.allow(user, WRITERS);
     if (secretIn(dto.text)) throw new BadRequestException('This looks like a password or code. Never send those in Telegram: give it by phone after checking who it is.');
-    if (dto.mode !== 'NOTE' && !this.bot.enabled) throw new ConflictException('The Telegram bot isn’t set up here, so this can’t be sent. Save it as an internal note instead.');
     const actions: HelpAction[] = [];
     const result = await this.db.transaction(async em => {
       const ticket = await this.locked(em, id, dto.version);
+      if (ticket.quiet) return this.quietReply(em, user, ticket, dto);
+      if (dto.mode !== 'NOTE' && !this.bot.enabled) throw new ConflictException('The Telegram bot isn’t set up here, so this can’t be sent. Save it as an internal note instead.');
       if (ticket.status === 'DONE' || ticket.status === 'CLOSED') { if (dto.mode !== 'NOTE') throw new ConflictException('This request is closed. Add an internal note, or wait for them to reply.'); }
       const text = dto.text.trim();
       if (dto.mode === 'NOTE') {
@@ -137,12 +184,29 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       }
       // A team group's asker who hasn't opened the private chat hasn't seen it yet: their 3 business days start when they do (helpStart).
       const waitsUnread = privately && !ticket.privateChatId;
-      await em.query(`UPDATE help_tickets SET status = $2, "waitingSince" = $3, "dueAt" = NULL, version = version + 1, "updatedAt" = now(), "lastActivityAt" = now() WHERE id = $1`,
+      // IT's first answer (Send, or Send and wait), for the numbers; moving a card to In progress never counts.
+      await em.query(`UPDATE help_tickets SET status = $2, "waitingSince" = $3, "dueAt" = NULL, "firstAnswerAt" = coalesce("firstAnswerAt", now()), version = version + 1, "updatedAt" = now(), "lastActivityAt" = now() WHERE id = $1`,
         [id, dto.mode === 'WAIT' ? 'WAITING_THEM' : 'WAITING_IT', dto.mode === 'WAIT' && !waitsUnread ? new Date() : null]);
       return { delivered: privately && !ticket.privateChatId ? 'WAITING' : 'SENT' };
     });
     await this.bot.run(actions);
     return result;
+  }
+  /**
+   * Section 73: a ticket IT forwarded or added by hand. Nothing goes to Telegram: Send is refused, a note may say IT answered
+   * them directly (the first such note is the first answer), and Waiting records what IT asked them; the 3-business-day close
+   * still runs.
+   */
+  private async quietReply(em: EntityManager, user: User, ticket: Ticket, dto: HelpReplyDto) {
+    if (dto.mode === 'SEND') throw new ConflictException('IT talks to them directly on this one, so answers are notes. Save it as a note.');
+    if (dto.mode === 'WAIT' && (ticket.status === 'DONE' || ticket.status === 'CLOSED')) throw new ConflictException('This request is closed.');
+    const direct = dto.mode === 'WAIT' || !!dto.direct;
+    await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text, direct) VALUES ($1, 'NOTE', $2, $3, $4)`, [ticket.id, user.id, dto.text.trim(), direct]);
+    await em.query(`UPDATE help_tickets SET version = version + 1, "updatedAt" = now(), "lastActivityAt" = now(),
+      "firstAnswerAt" = CASE WHEN $2 THEN coalesce("firstAnswerAt", now()) ELSE "firstAnswerAt" END,
+      status = CASE WHEN $3 THEN 'WAITING_THEM' ELSE status END, "waitingSince" = CASE WHEN $3 THEN now() ELSE "waitingSince" END,
+      "dueAt" = CASE WHEN $3 THEN NULL ELSE "dueAt" END WHERE id = $1`, [ticket.id, direct, dto.mode === 'WAIT']);
+    return { delivered: 'NOTE' };
   }
   /** Closes a ticket: fixed, not IT's, nothing for IT, or ask your manager (new seats and accounts come from the manager). */
   async close(user: User, id: string, dto: HelpCloseDto) {
@@ -152,19 +216,21 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       const ticket = await this.locked(em, id, dto.version);
       if (ticket.status === 'DONE' || ticket.status === 'CLOSED') throw new ConflictException('This request is already closed.');
       const status = dto.how === 'FIXED' ? 'DONE' : 'CLOSED';
-      await em.query(`UPDATE help_tickets SET status = $2, "closedHow" = $3, "closedAt" = now(), "closedBy" = $4, "waitingSince" = NULL, "dueAt" = NULL, version = version + 1, "updatedAt" = now() WHERE id = $1`,
-        [id, status, dto.how, user.id]);
+      // A quiet ticket's close is its first answer when nothing came before (section 73).
+      await em.query(`UPDATE help_tickets SET status = $2, "closedHow" = $3, "closedAt" = now(), "closedBy" = $4, "waitingSince" = NULL, "dueAt" = NULL, version = version + 1, "updatedAt" = now(),
+        "firstAnswerAt" = CASE WHEN $5 THEN coalesce("firstAnswerAt", now()) ELSE "firstAnswerAt" END WHERE id = $1`,
+        [id, status, dto.how, user.id, ticket.quiet]);
       const words = dto.how === 'MANAGER' ? `${ticketNumber(ticket.number)} is closed: for this, please ask your manager. New seats and accounts start with them.`
         : dto.how === 'FIXED' ? `${ticketNumber(ticket.number)} is done. Reply here within 3 business days if it breaks again.`
         : dto.how === 'NOT_IT' ? `${ticketNumber(ticket.number)} is closed: this isn’t something IT handles. Ask your manager who can help.` : `${ticketNumber(ticket.number)} is closed.`;
-      if (dto.how !== 'NOTHING' && this.bot.enabled) {
+      if (dto.how !== 'NOTHING' && !ticket.quiet && dto.tell !== false && this.bot.enabled) {
         const chatId = ticket.chatKind === 'TEAM' ? ticket.privateChatId ?? ticket.chatId : ticket.chatId;
         // Recorded, so "Reply here" on it finds the ticket.
         const [said]: { id: string }[] = await em.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', $2) RETURNING id`, [id, words]);
         actions.push({ op: 'send', chatId, threadId: chatId === ticket.chatId ? ticket.threadId ?? undefined : undefined, replyTo: chatId === ticket.chatId && ticket.botMessageId ? Number(ticket.botMessageId) : undefined, text: words,
           record: { messageId: said.id } });
       }
-      if (ticket.botMessageId && this.bot.enabled) actions.push({ op: 'edit', chatId: ticket.chatId, messageId: Number(ticket.botMessageId), text: ticketText({ ...ticket, status }) });
+      if (ticket.botMessageId && ticket.chatId && this.bot.enabled) actions.push({ op: 'edit', chatId: ticket.chatId, messageId: Number(ticket.botMessageId), text: ticketText({ ...ticket, status }) });
     });
     await this.bot.run(actions);
     return { closed: true };
@@ -188,6 +254,82 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       await em.query(`UPDATE help_tickets SET "linkedKind" = $2, "linkedId" = $3, version = version + 1, "updatedAt" = now() WHERE id = $1`, [id, dto.kind, dto.id]);
       return { linked: true };
     });
+  }
+  /** Section 73: a request IT adds by hand. Nobody is messaged; answers are notes. Passwords and codes are refused. */
+  async create(user: User, dto: HelpCreateDto) {
+    this.allow(user, WRITERS);
+    if (secretIn(dto.text) || (dto.name && secretIn(dto.name))) throw new BadRequestException('This looks like a password or code. Never write those here.');
+    const askedAt = dto.askedAt ?? new Date();
+    if (askedAt.getTime() > Date.now() + 60_000) throw new BadRequestException('When they asked can’t be in the future.');
+    if (askedAt.getTime() < Date.now() - 90 * 86_400_000) throw new BadRequestException('When they asked must be within the last 90 days.');
+    return this.db.transaction(async em => {
+      const picked = dto.memberId || dto.userId;
+      if (!picked && !dto.name) throw new BadRequestException('Pick who asked, or type their name.');
+      const name = picked ? await pickable(em, dto) : dto.name!.trim();
+      const hours = (await em.query(`SELECT "answerHours" FROM help_settings WHERE id = 1`))[0]?.answerHours ?? 4;
+      const [ticket]: { id: string; number: number }[] = await em.query(`INSERT INTO help_tickets (status, "chatKind", source, quiet, "askerName", "askerMemberId", "askerUserId", "matchedBy",
+        "confirmedBy", "confirmedAt", "askedHow", "askedAt", kind, "suggestedKind", urgent, "addedFixed", "dueAt", "closedHow", "closedAt", "closedBy", "createdAt", "lastActivityAt")
+        VALUES ($1, 'NONE', 'MANUAL', true, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, now(), now()) RETURNING id, number`,
+        [dto.fixed ? 'DONE' : 'WAITING_IT', name, dto.memberId ?? null, dto.userId ?? null, picked ? 'CONFIRMED' : 'NONE', picked ? user.id : null, picked ? new Date() : null,
+          dto.askedHow, askedAt, dto.kind, dto.urgent, dto.fixed, dto.fixed ? null : addBusinessHours(new Date(), dto.urgent ? 1 : hours),
+          dto.fixed ? 'FIXED' : null, dto.fixed ? new Date() : null, dto.fixed ? user.id : null]);
+      await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'ASKER', NULL, $2)`, [ticket.id, dto.text.trim()]);
+      await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'BOT', $2, $3)`, [ticket.id, user.id, dto.fixed ? 'Added by IT, already fixed.' : 'Added by IT.']);
+      return { id: ticket.id, number: ticketNumber(ticket.number) };
+    });
+  }
+  /** Section 73: To do or In progress on the board. In progress records that IT started; it never counts as an answer. */
+  async move(user: User, id: string, dto: HelpMoveDto) {
+    this.allow(user, WRITERS);
+    return this.db.transaction(async em => {
+      const ticket = await this.locked(em, id, dto.version);
+      if (ticket.status !== 'WAITING_IT') throw new ConflictException('Only a request waiting for IT moves between To do and In progress. Answer or close it instead.');
+      const [row] = await em.query(`UPDATE help_tickets SET "startedAt" = $2, version = version + 1, "updatedAt" = now() WHERE id = $1 RETURNING version, "startedAt"`,
+        [id, dto.to === 'IN_PROGRESS' ? new Date() : null]);
+      return row;
+    });
+  }
+  /**
+   * Section 73: who asked. This is them confirms the match (Confirmed by IT); a person picked replaces it. Remember keeps their
+   * Telegram account for that person, only when Telegram gave it and it isn't anyone's connected Telegram or someone else's.
+   */
+  async person(user: User, id: string, dto: HelpPersonDto) {
+    this.allow(user, WRITERS);
+    return this.db.transaction(async em => {
+      const ticket = await this.locked(em, id, dto.version);
+      const [current] = await em.query(`SELECT "askerMemberId", "askerUserId", "askerTelegramId" FROM help_tickets WHERE id = $1`, [id]);
+      let memberId: string | null = current.askerMemberId, userId: string | null = current.askerUserId, name: string | null = null;
+      if (dto.confirm) { if (!memberId && !userId) throw new BadRequestException('Nobody is matched yet. Pick who it is.'); }
+      else { name = await pickable(em, dto); memberId = dto.memberId ?? null; userId = dto.userId ?? null; }
+      await em.query(`UPDATE help_tickets SET "askerMemberId" = $2, "askerUserId" = $3, "matchedBy" = 'CONFIRMED', "confirmedBy" = $4, "confirmedAt" = now(),
+        "askerName" = coalesce($5, "askerName"), version = version + 1, "updatedAt" = now() WHERE id = $1`, [id, memberId, userId, user.id, name]);
+      if (dto.remember) {
+        if (!current.askerTelegramId) throw new BadRequestException('Telegram didn’t give their account, so it can’t be remembered.');
+        const [staff] = await em.query(`SELECT 1 FROM staff_telegram_links WHERE "chatId" = $1`, [String(current.askerTelegramId)]);
+        if (staff) throw new ConflictException('This Telegram account is someone’s connected Telegram. It can’t be remembered for anyone else.');
+        const [kept] = await em.query(`SELECT "memberId", "userId" FROM help_telegram_people WHERE "telegramId" = $1 FOR UPDATE`, [current.askerTelegramId]);
+        if (kept && (kept.memberId !== memberId || kept.userId !== userId)) throw new ConflictException('This Telegram account is remembered for someone else.');
+        if (!kept) await em.query(`INSERT INTO help_telegram_people ("telegramId", "memberId", "userId", "createdBy") VALUES ($1, $2, $3, $4)`, [current.askerTelegramId, memberId, userId, user.id]);
+      }
+      return { version: ticket.version + 1 };
+    });
+  }
+  /**
+   * Section 73: people IT can pick (New help request, Pick someone else): dispatchers, supports and updaters here now, and
+   * active staff, by name. Names and where they work only.
+   */
+  async people(user: User, q: string) {
+    this.allow(user, WRITERS);
+    const term = (q ?? '').trim().slice(0, 60);
+    if (term.length < 2) return { people: [] };
+    const like = '%' + term.replace(/[\\%_]/g, '\\$&') + '%';
+    const people = await this.db.query(`(SELECT 'MEMBER' AS type, d.id, d."firstName" || ' ' || d."lastName" AS name,
+        CASE WHEN d.position = 'DISPATCHER' THEN 'Dispatcher' WHEN d."supportType" = 'UPDATER' THEN 'Updater' ELSE 'Support' END || coalesce(' · ' || m.name, '') AS detail
+      FROM dispatch_members d LEFT JOIN member_assignments a ON a."memberId" = d.id AND a."endedAt" IS NULL LEFT JOIN mcs m ON m.id = a."mcId"
+      WHERE d.status <> 'LEFT' AND (d."firstName" || ' ' || d."lastName") ILIKE $1 ORDER BY 3 LIMIT 8)
+      UNION ALL (SELECT 'USER', u.id, u."firstName" || ' ' || u."lastName", 'Staff' FROM users u WHERE u.status = 'ACTIVE' AND u.role <> 'TEAM_LEAD'
+      AND (u."firstName" || ' ' || u."lastName") ILIKE $1 ORDER BY 3 LIMIT 5)`, [like]);
+    return { people };
   }
   /** Settings › IT: help requests (administrators). */
   async settings(user: User) {
@@ -234,7 +376,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       return rows.length ? queueHelpAlert(em, 'IT_HELP_URGENT', id, this.telegram.enabled) : [];
     }));
     await this.db.query(`DELETE FROM help_tickets WHERE status = 'ASKING' AND NOT mentioned AND "createdAt" < now() - interval '1 day'`);
-    const waiting: Ticket[] = await this.db.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt",
+    const waiting: Ticket[] = await this.db.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt", quiet OR "chatKind" = 'NONE' AS quiet,
       -- A team group's asker who never opened the private chat counts from IT's latest answer, so the ticket can't wait forever.
       coalesce("waitingSince", (SELECT max(m."createdAt") FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'IT')) AS "waitingSince"
       FROM help_tickets t WHERE status = 'WAITING_THEM' AND ("waitingSince" IS NOT NULL OR ("chatKind" = 'TEAM' AND "privateChatId" IS NULL))`);
@@ -242,7 +384,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       if (!ticket.waitingSince || !businessDaysPassed(ticket.waitingSince, 3, now)) continue;
       const [rows] = await this.db.query(`UPDATE help_tickets SET status = 'DONE', "closedHow" = 'AUTO', "closedAt" = now(), "waitingSince" = NULL, version = version + 1, "updatedAt" = now()
         WHERE id = $1 AND status = 'WAITING_THEM' RETURNING id`, [ticket.id]);
-      if (!rows.length || !this.bot.enabled) continue;
+      if (!rows.length || !this.bot.enabled || ticket.quiet) continue;
       const chatId = ticket.chatKind === 'TEAM' ? ticket.privateChatId ?? ticket.chatId : ticket.chatId;
       const words = `No answer for 3 business days, so ${ticketNumber(ticket.number)} is closed. Reply here to open it again.`;
       const [said]: { id: string }[] = await this.db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', $2) RETURNING id`, [ticket.id, words]);
@@ -260,10 +402,16 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
 @Controller()
 export class HelpController {
   constructor(private readonly help: HelpService) {}
+  // Section 73: people IT can pick; declared before it/help/:id so people is never read as an id.
+  @Roles(...WRITERS) @Get('it/help/people') people(@Req() req: AuthRequest, @Query('q') q: string) { return this.help.people(req.currentUser, q); }
+  // Before it/help/:id, so the word people never reaches the id.
   @Roles(...READERS) @Get('it/help/:id') detail(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.help.detail(req.currentUser, id); }
   @Roles(...READERS) @Get('it/help/:id/files/:fileId') file(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string, @Res() res: Response) {
     return this.help.file(req.currentUser, id, fileId, res);
   }
+  @Roles(...WRITERS) @Post('it/help') @HttpCode(200) create(@Req() req: AuthRequest, @Body() dto: HelpCreateDto) { return this.help.create(req.currentUser, dto); }
+  @Roles(...WRITERS) @Post('it/help/:id/move') @HttpCode(200) move(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: HelpMoveDto) { return this.help.move(req.currentUser, id, dto); }
+  @Roles(...WRITERS) @Post('it/help/:id/person') @HttpCode(200) person(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: HelpPersonDto) { return this.help.person(req.currentUser, id, dto); }
   @Roles(...WRITERS) @Post('it/help/:id/reply') @HttpCode(200) reply(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: HelpReplyDto) { return this.help.reply(req.currentUser, id, dto); }
   @Roles(...WRITERS) @Post('it/help/:id/close') @HttpCode(200) close(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: HelpCloseDto) { return this.help.close(req.currentUser, id, dto); }
   @Roles(...WRITERS) @Post('it/help/:id/kind') @HttpCode(200) kind(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: HelpKindDto) { return this.help.kind(req.currentUser, id, dto); }

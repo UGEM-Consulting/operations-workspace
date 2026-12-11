@@ -361,7 +361,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(health.messages.find((row: { id: string }) => row.id === old.id)).toMatchObject({ canRetry: false });
     expect(health.jobs.find((job: { job: string }) => job.job === 'RETENTION')).toMatchObject({ failureCode: '57014', lastOkAt: null });
     expect(health.jobs.find((job: { job: string }) => job.job === 'LEAVING').lastOkAt).toEqual(expect.any(String));
-    expect(health.database.migration).toBe('GoogleSignIn1793640000000');
+    expect(health.database.migration).toBe('HelpEverywhere1793650000000');
     expect(JSON.stringify(health)).not.toMatch(/@example\.test/);
     await agents.it.get('/api/system-health').set(headers).expect(403);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: old.id }).expect(409);
@@ -687,6 +687,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
   it('refuses to roll back while offboarding or hand-over history exists', async () => {
     const taylor = await dispatcher('Taylor');
     await leave(taylor.memberId);
+    await db.undoLastMigration(); // HelpEverywhere, with nothing recorded
     await db.undoLastMigration(); // GoogleSignIn, with nobody linked
     await db.undoLastMigration(); // ClaimVideoUploads, with nothing uploaded here
     await db.undoLastMigration(); // HelpRequests, with nothing recorded

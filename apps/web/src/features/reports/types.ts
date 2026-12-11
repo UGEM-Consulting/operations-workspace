@@ -38,6 +38,14 @@ export interface ItReport {
   finished: Pair<number>; setups: Pair<number>; removals: Pair<number>; other: number;
   onTime: { onTime: number; late: number; total: number; share: number | null; previousShare: number | null; previousOnTime: number | null; previousTotal: number | null };
   pastDueNow: number; blocked: { checklists: number; tasks: number };
+  // Section 73: help requests in the period; an older API sends none.
+  help?: HelpReport | null;
+}
+export interface HelpReport {
+  opened: Pair<number>; fixed: number; closed: Record<string, number>; medianFirstAnswerHours: number | null; answerHours: number;
+  withinTarget: { inTime: number; total: number; share: number | null };
+  byKind: { kind: string; opened: number; fixed: number; medianHoursToFixed: number | null }[]; bySource: { source: string; opened: number }[];
+  unit: 'week' | 'month'; weekly: { key: string; opened: number; fixed: number }[];
 }
 export type Payer = 'INSURANCE' | 'DRIVER' | 'BROKER' | 'COMPANY';
 export interface PaidRow { key: string | null; name?: string; claimed: number; paid: Record<Payer, number>; total: number; claims: number }

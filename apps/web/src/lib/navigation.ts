@@ -52,7 +52,9 @@ export const pickedDay = (date: Date) => date.getUTCHours() === 12 && date.getUT
 /** A picked day (YYYY-MM-DD, or an ISO time stored at its midday) as Nov 27, 2026, or Nov 27 with year false: read in UTC, so no viewer's time zone shows the next day. */
 export const dayLabel = (day: string, year = true) => new Date(middayIso(day.slice(0, 10))).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' });
 // finished, kind and late come from Reports (section 62).
-export const IT_TASK_DEFAULTS: Record<string, string> = { view: 'open', search: '', finished: '', kind: '', late: '' };
+// layout and only (section 73) are the page's own: the List or Board switch, and Only help requests on the board. opened, helpKind,
+// helpSource and helpClosed come from Reports' help numbers.
+export const IT_TASK_DEFAULTS: Record<string, string> = { view: 'open', search: '', finished: '', kind: '', late: '', opened: '', helpKind: '', helpSource: '', helpClosed: '', layout: 'list', only: '' };
 // over (14: at this step over 14 days) and cleared (between two days) come from Reports (section 62).
 export const DRIVER_DEFAULTS: Record<string, string> = { status: 'OPEN', search: '', over: '', cleared: '' };
 export const PROMOTION_DEFAULTS: Record<string, string> = { status: 'PENDING', search: '' };

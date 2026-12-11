@@ -381,6 +381,7 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
   it('refuses to roll back once the checks were set up, and drops everything when nothing was', async () => {
     await db.query(`DELETE FROM staff_google_links`);
     await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);
+    await db.undoLastMigration(); // HelpEverywhere, with nothing recorded
     await db.undoLastMigration(); // GoogleSignIn, with nobody linked
     await db.undoLastMigration(); // ClaimVideoUploads, with nothing uploaded here
     await db.undoLastMigration(); // HelpRequests (section 69), with nothing recorded

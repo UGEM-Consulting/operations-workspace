@@ -273,7 +273,11 @@ export const itTasksSchema = z.looseObject({ items: z.array(z.looseObject({ kind
   // A help request (section 69) uses it for what it's about (EMAIL, RINGCENTRAL…).
   signIn: z.enum(['CREATE', 'TURN_ON', 'TURN_OFF', 'ADD', 'MOVE', 'END', 'EMAIL', 'RINGCENTRAL', 'LOAD_BOARD', 'DEVICE', 'SIGN_IN', 'OTHER']).nullable().optional().catch(null), memberId: nullableText.optional(), team: nullableText.optional(), assists: nullableText.optional().catch(undefined),
   // A setup for someone coming back (section 41): RESTORE after an undone leaving, REHIRE for a rehire.
-  purpose: z.enum(['DISPATCHER', 'SUPPORT', 'REHIRE', 'RESTORE', 'DEPARTMENT', 'TEAM', 'PRIVATE']).nullable().optional().catch(undefined), name: nullableText, email: nullableText, mc: nullableText, status: text, done: z.number(), total: z.number(),
+  purpose: z.enum(['DISPATCHER', 'SUPPORT', 'REHIRE', 'RESTORE', 'DEPARTMENT', 'TEAM', 'PRIVATE', 'NONE']).nullable().optional().catch(undefined), name: nullableText, email: nullableText, mc: nullableText, status: text, done: z.number(), total: z.number(),
+  // The board's column (section 73); only the board view sends it.
+  column: z.enum(['TODO', 'IN_PROGRESS', 'WAITING', 'DONE']).optional().catch(undefined),
+  // A help request's card (section 73): where it came from, how they asked, how it closed, and one line of what it's about.
+  help: z.looseObject({ source: nullableText, askedHow: nullableText, closedHow: nullableText, startedAt: nullableText, summary: nullableText }).nullable().optional().catch(undefined),
   dueOn: nullableText, scheduled: z.boolean(), updatedAt: text, createdAt: nullableText.optional().catch(undefined), outcome: nullableText.optional().catch(undefined),
   // Whole US Eastern days an unfinished task has waited (2026-12-09); an older API sends none and the row says Updated.
   waitingDays: z.number().nullable().optional().catch(undefined),
@@ -461,8 +465,15 @@ export const helpTicketSchema = z.looseObject({
   ticket: z.looseObject({ id: text, number: text, status: text, kind: nullableText, suggestedKind: nullableText, language: nullableText, urgent: z.boolean(), mentioned: z.boolean(),
     sortedBy: nullableText, chatKind: text, groupPurpose: nullableText, groupTitle: nullableText, teamName: nullableText, askerUsername: nullableText, askerName: nullableText,
     matchedBy: text, staffName: nullableText, staffRole: nullableText, memberName: nullableText, askerMemberId: nullableText, dueAt: nullableText, waitingSince: nullableText,
-    closedAt: nullableText, closedHow: nullableText, closedByName: nullableText, linkedKind: nullableText, linkedId: nullableText, version: z.number(), createdAt: text, privateChat: z.boolean() }),
-  messages: z.array(z.looseObject({ id: text, author: text, text: nullableText, hidden: nullableText, delivery: nullableText, createdAt: text, byName: nullableText,
+    closedAt: nullableText, closedHow: nullableText, closedByName: nullableText, linkedKind: nullableText, linkedId: nullableText, version: z.number(), createdAt: text, privateChat: z.boolean(),
+    // Section 73: where it came from and who asked; an older API sends none of these.
+    source: nullableText.optional().catch(undefined), quiet: z.boolean().optional().catch(undefined), forwardedByName: nullableText.optional().catch(undefined),
+    forwardedByRole: nullableText.optional().catch(undefined), flaggedByName: nullableText.optional().catch(undefined), askedHow: nullableText.optional().catch(undefined),
+    askedAt: nullableText.optional().catch(undefined), startedAt: nullableText.optional().catch(undefined), addedFixed: z.boolean().optional().catch(undefined),
+    confirmedByName: nullableText.optional().catch(undefined), confirmedAt: nullableText.optional().catch(undefined), canRemember: z.boolean().optional().catch(undefined),
+    remembered: z.boolean().optional().catch(undefined), hiddenAccount: z.boolean().optional().catch(undefined), askerUserId: nullableText.optional().catch(undefined),
+    memberPosition: nullableText.optional().catch(undefined), memberSupportType: nullableText.optional().catch(undefined) }),
+  messages: z.array(z.looseObject({ id: text, author: text, text: nullableText, hidden: nullableText, delivery: nullableText, createdAt: text, byName: nullableText, direct: z.boolean().optional().catch(undefined),
     files: z.array(z.looseObject({ id: text, contentType: text, fileName: nullableText })) })),
   canWrite: z.boolean(), canOpenMember: z.boolean().optional().catch(undefined) });
 export type HelpTicket = z.infer<typeof helpTicketSchema>;

@@ -43,3 +43,14 @@ export function addBusinessHours(start: Date, hours: number): Date {
 export function businessDaysPassed(since: Date, days: number, now = new Date()) {
   return eastern(now).day >= addBusinessDays(eastern(since).day, days);
 }
+/** Section 73: IT's working hours between two moments (for Reports' median time to IT's first answer). */
+export function businessHoursBetween(start: Date, end: Date): number {
+  let total = 0, at = nextOpening(start.getTime());
+  const stop = end.getTime();
+  while (at < stop) {
+    const span = CLOSE - clockOf(at).clock;
+    total += Math.min(at + span, stop) - at;
+    at = nextOpening(at + span);
+  }
+  return total / HOUR;
+}

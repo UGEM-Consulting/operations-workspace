@@ -84,7 +84,14 @@ export function itReport(query: URLSearchParams): ItReport {
       { kind: 'LEAVE_RESTORE', finished: 4, medianDays: 0.7 }, { kind: 'ACCOUNT', finished: 4, medianDays: 2.6 }, { kind: 'SEAT', finished: 3, medianDays: 0.8 }],
     finished: pair(setups + removals + other, setups + removals + other - 6, c), setups: pair(setups, setups - 3, c), removals: pair(removals, removals - 2, c), other,
     onTime: { onTime: Math.max(0, removals - 1), late: removals ? 1 : 0, total: removals, share: removals ? Math.round((removals - 1) / removals * 1000) / 10 : null, previousShare: c ? 100 : null, previousOnTime: c ? 10 : null, previousTotal: c ? 10 : null },
-    pastDueNow: 1, blocked: { checklists: 2, tasks: 3 } };
+    pastDueNow: 1, blocked: { checklists: 2, tasks: 3 },
+    // Section 73: fictional help request counts.
+    help: { opened: pair(46, 39, c), fixed: 37, closed: { FIXED: 37, AUTO: 2, NOT_IT: 3, MANAGER: 1, NOTHING: 1, OPEN: 2 }, medianFirstAnswerHours: 0.8, answerHours: 4,
+      withinTarget: { inTime: 33, total: 36, share: 91.7 }, unit,
+      byKind: [{ kind: 'LOAD_BOARD', opened: 14, fixed: 12, medianHoursToFixed: 0.6 }, { kind: 'EMAIL', opened: 11, fixed: 9, medianHoursToFixed: 1.4 }, { kind: 'RINGCENTRAL', opened: 9, fixed: 8, medianHoursToFixed: 2.1 },
+        { kind: 'SIGN_IN', opened: 6, fixed: 5, medianHoursToFixed: 0.4 }, { kind: 'DEVICE', opened: 4, fixed: 3, medianHoursToFixed: 5.2 }, { kind: 'OTHER', opened: 2, fixed: 0, medianHoursToFixed: null }],
+      bySource: [{ source: 'FORWARD', opened: 19 }, { source: 'MANUAL', opened: 8 }, { source: 'GROUP', opened: 9 }, { source: 'MENTION', opened: 7 }, { source: 'PRIVATE', opened: 3 }],
+      weekly: keys.map((key, i) => ({ key, opened: wave(i, unit === 'month' ? 15 : 3.5, 1), fixed: wave(i + 1, unit === 'month' ? 13 : 3, 1) })) } };
 }
 
 export function insuranceReport(query: URLSearchParams): InsuranceReport {

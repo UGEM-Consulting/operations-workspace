@@ -18,6 +18,10 @@ import type { ItTasks } from '@/features/it/types';
 import { SignInTaskButton } from '@/features/it/sign-in-task';
 import { ItReadOnlyNote, readsItOnly } from '@/features/it/read-only';
 import { waitingLabel } from '@/features/it/waiting';
+import { HELP_KIND as HELP_KIND_LABEL, HelpBoard, NewHelpRequest } from '@/features/it/help-actions';
+// Section 73: where a help request came from and how it closed, as Reports' help numbers name them.
+const HELP_SOURCE:Record<string,string>={FORWARD:'Forwarded',MANUAL:'Added by IT',GROUP:'/it in a group',MENTION:'Mentioning or tagging IT',PRIVATE:'Private chat'};
+const HELP_CLOSED:Record<string,string>={FIXED:'Fixed',AUTO:'Closed for no answer',NOT_IT:'Not IT’s',NOTHING:'Nothing for IT',MANAGER:'Ask your manager',OPEN:'Still open'};
 /** Section 67: when an unfinished task is due, overdue ones in red (it/due.ts in the API decides the day). */
 function DueCell({task}:{task:ItTasks['items'][number]}){
  const due=<LocalTime iso={middayIso(task.dueDay!)} format="date"/>;
@@ -51,19 +55,49 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  const filters=Object.fromEntries(Object.entries({...IT_TASK_DEFAULTS,page:'1'}).map(([key,value])=>[key,typeof params[key]==='string'?params[key].slice(0,100):value]));
  if(!VIEWS.includes(filters.view))filters.view=IT_TASK_DEFAULTS.view;
  filters.finished=readRange(filters.finished);if(!['','SETUP','REMOVAL'].includes(filters.kind))filters.kind='';if(filters.late!=='1')filters.late='';
- const query=new URLSearchParams({...Object.fromEntries(Object.entries(filters).filter(([,value])=>value!=='')),pageSize:'20',signIns:'1',leave:'1',accounts:'1',seats:'1',help:'1'});let response=await apiRequest(`it/tasks?${query}`);
+ filters.opened=readRange(filters.opened);if(filters.helpKind&&filters.helpKind!=='NONE'&&!HELP_KIND_LABEL[filters.helpKind])filters.helpKind='';
+ if(!HELP_SOURCE[filters.helpSource])filters.helpSource='';if(!HELP_CLOSED[filters.helpClosed])filters.helpClosed='';
+ if(filters.layout!=='board')filters.layout='list';if(!['help','overdue'].includes(filters.only))filters.only='';
+ // The board (section 73) shows every card at once, in its own view; layout and only stay on the page.
+ const board=filters.layout==='board';
+ const asked=Object.fromEntries(Object.entries(filters).filter(([key,value])=>value!==''&&key!=='layout'&&key!=='only'&&!(board&&key==='page')));
+ const query=new URLSearchParams({...asked,...(board?{view:'board'}:{}),pageSize:board?'200':'20',signIns:'1',leave:'1',accounts:'1',seats:'1',help:'1'});let response=await apiRequest(`it/tasks?${query}`);
  // An older API refuses signIns or leave, so the page asks again without them (no Sign-ins or Leave rows) until the API is updated.
- if(response.status===400){query.delete('signIns');query.delete('leave');query.delete('accounts');query.delete('seats');query.delete('help');if(['signin','leave','accounts','seats','help'].includes(filters.view))query.set('view',IT_TASK_DEFAULTS.view);const older=await apiRequest(`it/tasks?${query}`);if(older.ok){response=older;filters.view=query.get('view')??IT_TASK_DEFAULTS.view;}}
+ if(response.status===400){query.delete('signIns');query.delete('leave');query.delete('accounts');query.delete('seats');query.delete('help');if(['signin','leave','accounts','seats','help'].includes(filters.view)||board)query.set('view',IT_TASK_DEFAULTS.view);if(board){query.set('pageSize','20');for(const key of ['opened','helpKind','helpSource','helpClosed'])query.delete(key);}const older=await apiRequest(`it/tasks?${query}`);if(older.ok){response=older;filters.view=query.get('view')??IT_TASK_DEFAULTS.view;filters.layout='list';}}
  // A read-only reader (the GM) gets neutral wording and the View only note the checklists show.
  const readOnly=readsItOnly(identity.user.role);
- const header=<><PageHeader title="IT tasks" description={readOnly?'Accounts IT sets up, suspends, restores and removes. These checklists track IT’s work; they don’t change accounts.':'Accounts to set up, suspend, restore and remove. This checklist tracks your work; it doesn’t change accounts for you.'} />{readOnly&&<ItReadOnlyNote list/>}</>;
+ const layoutHref=(layout:string,only='')=>queueHref('/it/tasks',filters,{layout,only,page:'1'});
+ const layoutSwitch=<nav aria-label="Show IT tasks as" className="inline-flex rounded-md border border-border p-0.5 text-sm">
+  {[['list','List'],['board','Board']].map(([key,label])=><Link key={key} href={layoutHref(key)} aria-current={filters.layout===key?'page':undefined}
+   className={`rounded px-3 py-1 ${filters.layout===key?'bg-muted font-medium':'text-muted-foreground hover:text-foreground'}`}>{label}</Link>)}</nav>;
+ const header=<><PageHeader title="IT tasks" action={<div className="flex flex-wrap items-center gap-2">{layoutSwitch}{readOnly?null:<NewHelpRequest/>}</div>} description={board?'Every IT task on one board. Help requests can be moved; checklists move as their tasks are done.':readOnly?'Accounts IT sets up, suspends, restores and removes. These checklists track IT’s work; they don’t change accounts.':'Accounts to set up, suspend, restore and remove. This checklist tracks your work; it doesn’t change accounts for you.'} />{readOnly&&<ItReadOnlyNote list/>}</>;
  if(response.status===400)return <div className="space-y-6">{header}<Alert tone="warning" title="These filters cannot be used" action={<Button asChild variant="outline" size="sm"><Link href="/it/tasks">Reset filters</Link></Button>}><p>Check the search length and page number.</p></Alert></div>;
  if(!response.ok)throw new Error('Unable to load IT tasks');const data=await readResponse<ItTasks>(response,'IT tasks',itTasksSchema);
- const {stats}=data,filtered=filters.search!==''||filters.view!==IT_TASK_DEFAULTS.view||!!filters.finished||!!filters.kind||!!filters.late;
+ const {stats}=data,filtered=filters.search!==''||filters.view!==IT_TASK_DEFAULTS.view||!!filters.finished||!!filters.kind||!!filters.late||!!filters.opened||!!filters.helpKind||!!filters.helpSource||!!filters.helpClosed;
  const without=(...keys:string[])=>`/it/tasks?${new URLSearchParams(Object.entries({...filters,page:'1',...Object.fromEntries(keys.map(key=>[key,'']))}).filter(([key,value])=>value!==''&&IT_TASK_DEFAULTS[key]!==value&&!(key==='page'&&value==='1')))}`;
  const chips=[...(filters.finished?[{label:filters.kind==='SETUP'?'Setups finished':filters.kind==='REMOVAL'?'Removals finished':'Finished',value:rangeLabel(filters.finished),removeHref:without('finished','kind')}]:filters.kind?[{label:'Checklist',value:filters.kind==='SETUP'?'Setups':'Removals',removeHref:without('kind')}]:[]),
-  ...(filters.late?[{label:'Removals',value:'finished after their day',removeHref:without('late')}]:[])];
+  ...(filters.late?[{label:'Removals',value:'finished after their day',removeHref:without('late')}]:[]),
+  ...(filters.opened?[{label:'Help requests opened',value:rangeLabel(filters.opened),removeHref:without('opened')}]:[]),
+  ...(filters.helpKind?[{label:'About',value:filters.helpKind==='NONE'?'Not sorted':HELP_KIND_LABEL[filters.helpKind],removeHref:without('helpKind')}]:[]),
+  ...(filters.helpSource?[{label:'Came from',value:HELP_SOURCE[filters.helpSource],removeHref:without('helpSource')}]:[]),
+  ...(filters.helpClosed?[{label:'Closed',value:HELP_CLOSED[filters.helpClosed],removeHref:without('helpClosed')}]:[])];
  const href=(view:string)=>queueHref('/it/tasks',filters,{view});
+ if(board){
+  const only=(task:ItTasks['items'][number],key:string)=>key==='help'?task.kind==='HELP':key==='overdue'?!!task.overdue&&!task.completedAt:true;
+  const cards=data.items.filter(task=>only(task,filters.only)).map(task=>({...task,href:taskHref(task),label:taskName(task.kind,task.purpose)}));
+  return <div className="space-y-6">{header}
+   <Card className="space-y-3 p-4">
+    <nav aria-label="Board filter" className="inline-flex flex-wrap rounded-md border border-border p-0.5 text-sm">
+     {(['','help','overdue'] as const).map(key=><Link key={key} href={layoutHref('board',key)} aria-current={filters.only===key?'page':undefined}
+      className={`rounded px-3 py-1 ${filters.only===key?'bg-muted font-medium':'text-muted-foreground hover:text-foreground'}`}>{key==='help'?'Only help requests':key==='overdue'?'Overdue':'Everything'} <span className="tabular-nums text-muted-foreground">{data.items.filter(task=>only(task,key)).length}</span></Link>)}</nav>
+    <form method="get" action="/it/tasks" role="search"><input type="hidden" name="layout" value="board"/>{filters.only&&<input type="hidden" name="only" value={filters.only}/>}
+     <label className="sr-only" htmlFor="board-search">Search name, ticket or email</label>
+     <input id="board-search" name="search" defaultValue={filters.search} maxLength={100} placeholder="Search name, ticket or email" className="h-9 w-full max-w-72 rounded-md border border-border bg-background px-3 text-sm"/></form>
+    <p className="text-[13px] text-muted-foreground">The Open tab’s tasks, help requests waiting for the person, and everything finished in the last 7 days. Scheduled removals stay in the list’s Scheduled tab.</p>
+   </Card>
+   <HelpBoard cards={cards} readOnly={readOnly}/>
+  </div>;
+ }
  return <div className="space-y-6">{header}
  <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
   {/* Section 67: due dates on every task. An older API sends no overdue count, and the earlier tiles show. */}
