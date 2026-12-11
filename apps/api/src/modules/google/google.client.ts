@@ -21,7 +21,14 @@ const MAX_PAGES = 40;
 export interface DirectoryUser { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: string | null }
 /** A failure, named by a safe code only: never Google's message, an address or the key. */
 export class GoogleError extends Error {
-  constructor(readonly code: string) { super(code); }
+  /** reason: Google's own short reason word for a refusal (failedPrecondition, invalid…), never its message. */
+  constructor(readonly code: string, readonly reason: string | null = null) { super(code); }
+}
+/** Google's reason word from an error answer, only when it is a plain word (it never carries an address or a message). */
+function reasonOf(body: unknown): string | null {
+  const error = (body as { error?: { errors?: { reason?: unknown }[]; status?: unknown } } | null)?.error;
+  const reason = error?.errors?.[0]?.reason ?? error?.status;
+  return typeof reason === 'string' && /^[A-Za-z_]{1,40}$/.test(reason) ? reason : null;
 }
 
 /** One Directory user as the checks keep it; null when Google's answer isn't the agreed form. */
@@ -78,13 +85,37 @@ export class GoogleClient {
     }
     throw new GoogleError('TOO_MANY_USERS');
   }
-  /** One user by primary email or alias; null when Google has no such user. */
+  /**
+   * One user by primary email or alias; null when Google has no such user. Google answers 403, not 404, when an admin who
+   * isn't a super admin (our service account, with its custom role) asks for a user that doesn't exist (on staging, Dec 11,
+   * 2026, reading one unknown address failed while listing the domain worked). So a 403 is settled by searching the domain's users, which the read role may do: no match means no such
+   * user, and a refusal there is a real refusal.
+   */
   async getUser(email: string): Promise<DirectoryUser | null> {
     try {
       const user = readUser(await this.get(`/admin/directory/v1/users/${encodeURIComponent(email)}?projection=basic&fields=${encodeURIComponent(USER_FIELDS)}`));
       if (!user) throw new GoogleError('BAD_ANSWER');
       return user;
-    } catch (error) { if (error instanceof GoogleError && error.code === 'HTTP_404') return null; throw error; }
+    } catch (error) {
+      if (error instanceof GoogleError && error.code === 'HTTP_404') return null;
+      if (error instanceof GoogleError && error.code === 'HTTP_403') return this.findUser(email);
+      throw error;
+    }
+  }
+  /** Searches the company domain for one address (primary or alias), as getUser's answer to a 403. */
+  private async findUser(email: string): Promise<DirectoryUser | null> {
+    const key = email.trim().toLowerCase();
+    // Only a plain address goes into Google's search (no quotes, spaces or search words).
+    if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+$/.test(key)) throw new GoogleError('HTTP_403');
+    const query = new URLSearchParams({ domain: this.domain ?? '', query: `email:${key}`, maxResults: '10', projection: 'basic', fields: `users(${USER_FIELDS})` });
+    const answer = await this.get(`/admin/directory/v1/users?${query}`);
+    const list = (answer as { users?: unknown }).users;
+    if (list !== undefined && !Array.isArray(list)) throw new GoogleError('BAD_ANSWER');
+    for (const item of list ?? []) {
+      const user = readUser(item);
+      if (user && (user.primaryEmail === key || user.aliases.includes(key))) return user;
+    }
+    return null;
   }
   /** The group's direct members' emails (lower case); groups and customers that are members are left out. */
   async groupMembers(group: string): Promise<string[]> {
@@ -211,10 +242,10 @@ export class GoogleClient {
   private async read(response: Response, prefix = '') {
     if (!response.ok) {
       const code = `${prefix}HTTP_${response.status >= 500 ? '5XX' : response.status}`;
-      // Only the status is logged, never Google's message (it may name a user).
-      if (response.status !== 404) this.logger.warn(`Google answered ${code}`);
-      await response.body?.cancel().catch(() => undefined);
-      throw new GoogleError(code);
+      // A refusal's reason word is kept (a fixed word such as failedPrecondition); Google's message never is (it may name a user).
+      const reason = response.status >= 400 && response.status < 500 ? reasonOf(await response.json().catch(() => null)) : (await response.body?.cancel().catch(() => undefined), null);
+      if (response.status !== 404) this.logger.warn(`Google answered ${code}${reason ? ` (${reason})` : ''}`);
+      throw new GoogleError(code, reason);
     }
     try { return await response.json() as unknown; } catch { throw new GoogleError('BAD_ANSWER'); }
   }

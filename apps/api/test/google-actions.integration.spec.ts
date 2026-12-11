@@ -20,7 +20,9 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
   let db: DataSource, server: Server, actions: GoogleActionsService, checks: GoogleChecksService, close: () => Promise<void>;
   const writes: string[] = [], scopes: string[] = [];
   const directory: FakeUser[] = [];
-  let refuse: { path: RegExp; status: number } | null = null;
+  let refuse: { path: RegExp; status: number; reason?: string } | null = null;
+  // Real Google answers 403, not 404, to a custom-role admin asking for a user that doesn't exist (seen on staging).
+  let unknownAs403 = false;
   const signedOut = new Set<string>(), appPasswords = new Map<string, number[]>(), appAccess = new Map<string, string[]>();
   const admin = { id: '', role: Role.SYSTEM_ADMIN } as User, itUser = { id: '', role: Role.IT_SPECIALIST } as User, gm = { id: '', role: Role.GENERAL_MANAGER } as User;
   const user = (email: string) => directory.find(item => item.primaryEmail === email);
@@ -39,8 +41,12 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
         }
         if (req.headers.authorization !== 'Bearer fake-token') return send(401, {});
         if (req.method !== 'GET') writes.push(`${req.method} ${url.pathname}`);
-        if (refuse && refuse.path.test(`${req.method} ${url.pathname}`)) { const status = refuse.status; refuse = null; return send(status, { error: { message: 'refused' } }); }
+        if (refuse && refuse.path.test(`${req.method} ${url.pathname}`)) { const { status, reason } = refuse; refuse = null; return send(status, { error: { message: 'refused', ...(reason ? { errors: [{ reason, message: 'Precondition check failed.' }] } : {}) } }); }
         const input = body ? JSON.parse(body) as Record<string, unknown> : {};
+        if (url.pathname === '/admin/directory/v1/users' && req.method === 'GET') {
+          const wanted = (url.searchParams.get('query') ?? '').replace(/^email:/, '');
+          return send(200, { users: directory.filter(item => item.primaryEmail === wanted) });
+        }
         if (url.pathname === '/admin/directory/v1/users' && req.method === 'POST') {
           directory.push({ id: `g${directory.length + 1}`, primaryEmail: String(input.primaryEmail), orgUnitPath: String(input.orgUnitPath), suspended: false, archived: false, lastLoginTime: '1970-01-01T00:00:00.000Z',
             password: String(input.password), changePasswordAtNextLogin: input.changePasswordAtNextLogin === true, name: input.name });
@@ -57,7 +63,7 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
         const one = url.pathname.match(/^\/admin\/directory\/v1\/users\/(.+)$/);
         if (one) {
           const found = user(decodeURIComponent(one[1]).toLowerCase());
-          if (!found) return send(404, { error: { message: 'no such user' } });
+          if (!found) return send(unknownAs403 ? 403 : 404, { error: { message: unknownAs403 ? 'Not Authorized to access this resource/api' : 'no such user' } });
           if (req.method === 'PUT') Object.assign(found, input);
           return send(200, found);
         }
@@ -156,7 +162,10 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     expect(scopes).toContain('https://www.googleapis.com/auth/admin.directory.user https://www.googleapis.com/auth/admin.directory.user.security');
     // Pressed again: Google is read first, so a second account is never made.
     await expect(actions.create(itUser, id, { givenName: 'Robin', familyName: 'Actions' })).rejects.toThrow('already exists');
-    // The checklist reads Google again after the action (no 5-minute-old "not in Google"), so nothing is offered any more.
+    // The new account is written into the saved reading at once (Google's own search can lag behind a new account), so
+    // nothing is offered any more, without reading Google again.
+    const [stored] = await db.query(`SELECT "orgUnitPath", archived FROM google_directory_users WHERE "primaryEmail" = 'robin.actions@example.test'`);
+    expect(stored).toEqual({ orgUnitPath: '/Support', archived: false });
     const after = await checks.forChecklist(itUser, 'setup', id);
     expect(after.actions).toEqual({});
     expect(after.user).toMatchObject({ state: 'ACTIVE', orgUnitPath: '/Support' });
@@ -174,20 +183,31 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     const id = await removal(await member('Casey', 'DISPATCHER', 'LEFT'), 'casey.actions@example.test', 'ARCHIVE');
     expect((await checks.forChecklist(itUser, 'removal', id)).actions).toEqual({ close: { email: 'casey.actions@example.test', action: 'ARCHIVE', forward: false } });
     await expect(actions.close(itUser, id, { action: 'SUSPEND' })).rejects.toThrow('chose archive');
-    // App passwords fail part way: what worked is said, and nothing is archived yet.
-    refuse = { path: /^DELETE .*\/asps\//, status: 500 };
-    await expect(actions.close(itUser, id, { action: 'ARCHIVE' })).rejects.toThrow('Done in part: signed out everywhere');
+    // Archiving itself fails after the safety parts: what worked is said, and Try again repeats none of it.
+    refuse = { path: /^PUT /, status: 500 };
+    await expect(actions.close(itUser, id, { action: 'ARCHIVE' })).rejects.toThrow('Done in part: signed out everywhere, app passwords removed, app access removed');
     expect(user('casey.actions@example.test')).toMatchObject({ archived: false, orgUnitPath: '/Dispatch' });
-    // Try again repeats nothing that's done and finishes.
-    expect(await actions.close(itUser, id, { action: 'ARCHIVE' })).toEqual({ email: 'casey.actions@example.test', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED', forward: false, recorded: true });
+    expect(await actions.close(itUser, id, { action: 'ARCHIVE' })).toEqual({ email: 'casey.actions@example.test', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED', forward: false, skipped: [], recorded: true });
     // Signing out, done on the first try, wasn't repeated.
     expect(writes.filter(write => write.endsWith('casey.actions%40example.test/signOut') || write.endsWith('casey.actions@example.test/signOut'))).toHaveLength(1);
     expect(user('casey.actions@example.test')).toMatchObject({ archived: true, orgUnitPath: '/Leavers' });
     expect(signedOut.has('casey.actions@example.test')).toBe(true);
     expect(appPasswords.get('casey.actions@example.test')).toEqual([]); expect(appAccess.get('casey.actions@example.test')).toEqual([]);
     expect((await activity('it_removal_activity', id)).map(row => row.result)).toEqual(['PARTLY', 'DONE']);
-    // Once Google says archived, nothing more is offered.
+    // The result is in the saved reading at once (no fresh read): nothing more is offered.
+    expect((await checks.forChecklist(itUser, 'removal', id)).user).toMatchObject({ state: 'ARCHIVED', orgUnitPath: '/Leavers' });
     expect((await checks.forChecklist(itUser, 'removal', id, true)).actions).toEqual({});
+  });
+
+  it('skips a safety part Google refuses, names it with Google’s reason, and still closes the account', async () => {
+    directory.push({ id: 'g-new', primaryEmail: 'never.actions@example.test', orgUnitPath: '/Support', suspended: false, archived: false, lastLoginTime: '1970-01-01T00:00:00.000Z' });
+    const id = await removal(await member('Never', 'SUPPORT', 'LEFT'), 'never.actions@example.test', 'ARCHIVE');
+    // As on staging: Google refused to sign out an account that never signed in.
+    refuse = { path: /\/signOut$/, status: 400, reason: 'failedPrecondition' };
+    const closed = await actions.close(itUser, id, { action: 'ARCHIVE' });
+    expect(closed).toMatchObject({ emailDone: 'ARCHIVED', done: ['APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], skipped: ['signing out everywhere (HTTP_400, failedPrecondition)'] });
+    expect(user('never.actions@example.test')).toMatchObject({ archived: true, orgUnitPath: '/Leavers' });
+    expect((await activity('it_removal_activity', id))[0]).toMatchObject({ result: 'DONE', skipped: ['SIGNED_OUT'], skippedWhy: ['HTTP_400, failedPrecondition'] });
   });
 
   it('waits for the last day, leaves Delete by hand, and only signs out and resets a kept email', async () => {
@@ -264,6 +284,21 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     // The emergency administrator: AuthGuard refuses these routes, so no buttons are offered.
     const emergency = { ...admin, emergency: true } as User;
     expect((await checks.forChecklist(emergency, 'setup', fresh)).actions).toBeUndefined();
+  });
+
+  it('takes Google’s 403 for an unknown user as no such user, after searching for it', async () => {
+    unknownAs403 = true;
+    try {
+      const id = await setup('SUPPORT', await member('Unknown'), 'unknown.actions@example.test');
+      const check = await checks.forChecklist(itUser, 'setup', id, true);
+      expect(check).toMatchObject({ reachable: true, user: null });
+      expect(check.actions).toMatchObject({ create: { email: 'unknown.actions@example.test' } });
+      // A user that exists is still found when the single read is refused.
+      directory.push({ id: 'g-known', primaryEmail: 'known.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+      refuse = { path: /^GET \/admin\/directory\/v1\/users\/known/, status: 403 };
+      const known = await setup('SUPPORT', await member('Known'), 'known.actions@example.test');
+      expect((await checks.forChecklist(itUser, 'setup', known, true)).user).toMatchObject({ primaryEmail: 'known.actions@example.test', state: 'ACTIVE' });
+    } finally { unknownAs403 = false; }
   });
 
   it('refuses a rollback once actions were turned on', async () => {
