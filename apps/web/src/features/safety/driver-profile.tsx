@@ -41,7 +41,7 @@ import { CatchUpCard, CatchUpLinkDialog, PaperFileCard } from './paper-file';
 import { GroupChangeAlert, readyMain, RoadReadyCard } from './road-ready';
 import { driverEventActor, driverEventTitle } from './driver-events';
 import { CLEARANCE_ITEMS, CLOSED, consentLabels, DECIDING, documentLabels, driverBadge, driverTypes, fieldLabels, license, OWNABLE, screeningChecks, testReasons, WITHDRAWABLE, type DocumentKind, type DriverEventRow, type DriverProfile, type DriverStatus,
-  type RenewalKind, type RenewalScan, type SafetyPeople, type SafetyPerson } from './types';
+  type AccidentToRecord, type RenewalKind, type RenewalScan, type SafetyPeople, type SafetyPerson } from './types';
 import { phoneLabel } from '@/lib/phone';
 
 // Where a Safety lead still matters: until the driver is sent for a decision.
@@ -146,9 +146,12 @@ export function DriverProfileView({ driver, people, screener, decider, owns, las
   const [readyOpen, setReadyOpen] = useState<string | null>(null);
   const hasReady = !!roadReady && (driver.status === 'CLEARED' || roadReady.groupChanges.length > 0);
   const openGroupChanges = roadReady ? roadReady.groupChanges.filter(change => !change.doneAt).length : 0;
+  // Section 56: accidents the claims team asked Safety to record; the alert above the tabs opens the form on Clearance.
+  const toRecord = driver.incidents?.toRecord ?? [], canRecordIncident = (driver.status === 'CLEARED' || driver.status === 'LEFT') && (decider || owns || (driver.status === 'LEFT' && lastOwner));
+  const [recordFrom, setRecordFrom] = useState<AccidentToRecord | null>(null);
   const tabs = [
     ...(hasReady ? [{ key: 'ready', label: roadReady!.ready && !openGroupChanges ? 'Ready for the road' : 'Getting ready', count: (roadReady!.total - roadReady!.done) + (openGroupChanges ? 1 : 0) || undefined }] : []),
-    { key: 'clearance', label: 'Clearance', count: driver.status === 'APPROVED' ? driver.clearance?.missing.length || undefined : undefined },
+    { key: 'clearance', label: 'Clearance', count: (driver.status === 'APPROVED' ? driver.clearance?.missing.length ?? 0 : 0) + (toRecord.length) || undefined },
     { key: 'docs', label: 'Application and documents', count: (driver.renewals ?? []).filter(row => row.scan && !row.scan.unreadable).length || undefined },
     { key: 'activity', label: 'Activity' }];
   // A cleared driver opens on Getting ready, an approved one on Clearance, everyone else on their application and screening.
@@ -204,6 +207,8 @@ export function DriverProfileView({ driver, people, screener, decider, owns, las
         action={canRenew && row.scan ? <Button size="sm" variant="outline" onClick={() => setChecking({ kind: row.kind, scan: row.scan! })}>Check it</Button> : undefined}>
         <p>{expired ? `Check it to lift the hold. Until then the expired ${words} still counts.` : 'Check it so it counts.'}</p></Alert>;
     })}
+    {toRecord.map(item => <Alert key={item.claimId} tone="warning" title="An accident to record" action={canRecordIncident ? <Button size="sm" onClick={() => { setTab('clearance'); setRecordFrom(item); }}>Record incident</Button> : undefined}>
+      <p>Insurance has a claim for an accident{item.occurredOn ? <> on <LocalTime iso={`${item.occurredOn}T12:00:00Z`} format="date" /></> : ''}{item.location ? ` near ${item.location}` : ''}, and no incident here for it. Asked{item.askedBy ? ` by ${item.askedBy}` : ''} <LocalTime iso={item.askedAt} format="date" />.</p></Alert>)}
     {conditions && <Alert tone="info" title="Condition from the approval"><p className="whitespace-pre-wrap">{conditions}</p></Alert>}
     {/* Section 59 (SafetyDriverTabsScreen): four tabs beside a right column. Below xl the right column's first cards
         (licence rules, Dispatch, contact) come before the tabs, and the rest after them (SafetyDriverTabsPhoneScreen). */}
@@ -223,7 +228,8 @@ export function DriverProfileView({ driver, people, screener, decider, owns, las
         {driver.annualReviews && (driver.status === 'CLEARED' || driver.annualReviews.items.length > 0) && <AnnualReviewCard driver={driver} canRecord={driver.status === 'CLEARED' && (decider || owns)} />}
         {driver.testing && (driver.status === 'CLEARED' || !!driver.testing.items?.length) && <TestingCard driver={driver} canRecord={driver.status === 'CLEARED' && (decider || owns)} canVoid={decider && !closed} />}
         {!!driver.claims?.length && <DriverClaimsCard claims={driver.claims} />}
-        {driver.incidents && (driver.status === 'CLEARED' || driver.incidents.items.length > 0) && <IncidentsCard driver={driver} canRecord={driver.status === 'CLEARED' && (decider || owns)} canVoid={decider && !closed} />}
+        {driver.incidents && (driver.status === 'CLEARED' || (driver.status === 'LEFT' && !!driver.clearedAt && canRecordIncident) || driver.incidents.items.length > 0 || toRecord.length > 0) && <IncidentsCard driver={driver} canRecord={canRecordIncident} canVoid={decider && (!closed || driver.status === 'LEFT')}
+          recordFrom={recordFrom} onRecordOpened={() => setRecordFrom(null)} />}
         {driver.trucks && driver.driverType === 'OWNER_OPERATOR' && (driver.status === 'APPROVED' || driver.status === 'CLEARED' || driver.trucks.items.length > 0) && <TrucksCard driver={driver} canChange={(driver.status === 'APPROVED' || driver.status === 'CLEARED') && (screener || owns)} />}
           </div>,
           docs: <div className="space-y-6">

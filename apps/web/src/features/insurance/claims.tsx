@@ -17,10 +17,11 @@ import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
-import { errorMessage, mutate } from '@/lib/client-api';
+import { errorMessage, mutate, readApi } from '@/lib/client-api';
+import { dueWords } from './claim-workflow';
 import { queueHref } from '@/lib/navigation';
 import { FilterChips, listHref, rangeLabel } from '@/features/reports/list-filter';
-import { CLAIM_AGE_WORDS, CLAIM_DEFAULTS, chargeDecisions, chargeWords, claimEvidence, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, evidenceNames, policiesForClaim, policyName, readAmount, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
+import { CLAIM_AGE_WORDS, CLAIM_DEFAULTS, chargeBases, chargeDecisions, OPEN_CLAIM_STATUSES, FILED_STATUSES, chargeWords, claimEvidence, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, evidenceNames, policiesForClaim, policyName, readAmount, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
 
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 function Section({ value }: { value: 'claims' | 'charges' }) {
@@ -36,9 +37,16 @@ export const driverAndTruck = (claim: Pick<ClaimRow, 'driverName' | 'truckNumber
 export function ClaimsListView({ data, filters }: { data: ClaimList; filters: Record<string, string> }) {
   const c = data.counts, router = useRouter();
   const without = (key: string) => listHref('/insurance/claims', Object.entries({ ...filters, [key]: '' }).filter(([field, value]) => value !== '' && CLAIM_DEFAULTS[field] !== value));
+  // Section 56: every open status counts here, and Due in 14 days follows (an older API sends no dueDays).
   const statuses = [
-    { key: 'ACTIVE', label: 'Open and filed', count: (c.OPEN ?? 0) + (c.FILED ?? 0) }, { key: 'STALE', label: 'No change in 30 days', count: c.STALE },
-    { key: 'SETTLED', label: 'Settled', count: c.SETTLED }, { key: 'CLOSED', label: 'Closed', count: c.CLOSED }, { key: 'DISMISSED', label: 'Dismissed', count: c.DISMISSED }, { key: 'ALL', label: 'All', count: c.ALL }];
+    { key: 'ACTIVE', label: 'Open and filed', count: OPEN_CLAIM_STATUSES.reduce((sum, status) => sum + (c[status] ?? 0), 0) },
+    ...(data.dueDays !== undefined ? [{ key: 'DUE', label: `Due in ${data.dueDays} days`, count: c.DUE ?? 0 }] : []),
+    { key: 'STALE', label: 'No change in 30 days', count: c.STALE },
+    // In suit, Recovering and Reopened show while any claim has them (or one is chosen); Denied always, as the other outcomes do (newer API only).
+    ...(data.dueDays !== undefined ? (['IN_SUIT', 'RECOVERING', 'REOPENED'] as const).filter(key => (c[key] ?? 0) > 0 || filters.status === key).map(key => ({ key, label: claimStatuses[key][0], count: c[key] ?? 0 })) : []),
+    { key: 'SETTLED', label: 'Settled', count: c.SETTLED }, { key: 'CLOSED', label: 'Closed', count: c.CLOSED },
+    ...(data.dueDays !== undefined ? [{ key: 'DENIED', label: claimStatuses.DENIED[0], count: c.DENIED ?? 0 }] : []),
+    { key: 'DISMISSED', label: 'Dismissed', count: c.DISMISSED }, { key: 'ALL', label: 'All', count: c.ALL }];
   return <div className="space-y-6">
     <PageHeader title="Claims" description="Cargo, auto liability and our own trucks and trailers: what happened, what it needs, who paid and whether the driver is charged."
       action={<div className="flex flex-wrap gap-2"><Button asChild variant="outline"><Link href="/insurance/claims/import"><FileSpreadsheet aria-hidden="true" className="size-4" />Add from a spreadsheet</Link></Button>
@@ -65,10 +73,14 @@ export function ClaimsListView({ data, filters }: { data: ClaimList; filters: Re
           <span className="block truncate text-[13px] text-muted-foreground max-sm:hidden">{claim.description}</span>
           <span className="block text-[13px] font-normal text-muted-foreground sm:hidden">{[driverAndTruck(claim), claim.mc].filter(Boolean).join(' · ')}</span>
           <span className="block text-[13px] font-normal text-muted-foreground sm:hidden">{claim.occurredOn ? <>Happened {day(claim.occurredOn)}</> : 'Date not recorded'} · {chargeWords(claim)}</span></Link> },
-        { key: 'when', label: 'When', nowrap: true, hideBelow: 'md', stacked: false, cell: claim => claim.occurredOn ? day(claim.occurredOn) : <span className="text-muted-foreground">Not recorded</span> },
+        // Section 56 (CwDueListScreen): on Due in 14 days, the date due and what it is instead of when it happened.
+        ...(filters.status === 'DUE' ? [{ key: 'due', label: 'Due', nowrap: true, stacked: false as const, cell: (claim: ClaimRow) => claim.dueOn ? <><span className="block">{day(claim.dueOn)}</span><Badge label={dueWords(claim.dueOn)[0]} tone={dueWords(claim.dueOn)[1]} /></> : null },
+          { key: 'what', label: 'What is due', stacked: false as const, cell: (claim: ClaimRow) => <span className="block min-w-48 text-[13px]">{claim.respondBy && claim.dueOn === claim.respondBy ? claim.respondWhat ?? 'A respond-by date' : 'Save the dashcam and ELD footage'}</span> }]
+          : [{ key: 'when', label: 'When', nowrap: true, hideBelow: 'md' as const, stacked: false as const, cell: (claim: ClaimRow) => claim.occurredOn ? day(claim.occurredOn) : <span className="text-muted-foreground">Not recorded</span> }]),
         { key: 'driver', label: 'Driver and truck', nowrap: true, stacked: false, cell: claim => <>{driverAndTruck(claim)}{claim.mc ? <span className="block text-[13px] text-muted-foreground">{claim.mc}</span> : null}</> },
-        { key: 'amount', label: 'Claimed', nowrap: true, hideBelow: 'lg', stacked: false, cell: claim => dollars(claim.amountClaimed) },
-        { key: 'charge', label: 'Driver', nowrap: true, hideBelow: 'lg', stacked: false, cell: claim => claim.chargeDecision === 'CHARGE' ? `Charged ${dollars(claim.chargeAmount)}` : chargeDecisions[claim.chargeDecision] },
+        // Due in 14 days leaves out Claimed and Driver so the date and what is due fit (CwDueListScreen).
+        ...(filters.status === 'DUE' ? [] : [{ key: 'amount', label: 'Claimed', nowrap: true, hideBelow: 'lg' as const, stacked: false as const, cell: (claim: ClaimRow) => dollars(claim.amountClaimed) },
+        { key: 'charge', label: 'Driver', nowrap: true, hideBelow: 'lg' as const, stacked: false as const, cell: (claim: ClaimRow) => claim.chargeDecision === 'CHARGE' ? `Charged ${dollars(claim.chargeAmount)}` : chargeDecisions[claim.chargeDecision] }]),
         // action: on a phone the status sits top right, beside the claim number.
         { key: 'status', label: 'Status', nowrap: true, action: true, cell: claim => <><StatusChip claim={claim} />
           {/* The When column is hidden from 640 to 768px, so the date shows here (on a phone it is in the card). */}
@@ -84,9 +96,12 @@ function SummaryCard({ label, value, detail }: { label: string; value: number; d
     <p className="mt-4 text-[28px] font-semibold leading-9 tracking-tight tabular-nums">{value}</p><p className="mt-3 text-xs text-muted-foreground">{detail}</p></div>;
 }
 /** Driver charges (ClaimChargesScreen): every claim's decision about the driver, charged this year and not decided. */
-export function ChargesView({ data, undecidedOnly = false }: { data: ChargeList; undecidedOnly?: boolean }) {
+export function ChargesView({ data, undecidedOnly = false, show = '' }: { data: ChargeList; undecidedOnly?: boolean; show?: string }) {
   // Not decided leads to the claims still waiting for a decision (?decision=UNDECIDED), filtered here from the same list.
-  const rows = undecidedOnly ? data.items.filter(row => row.chargeDecision === 'UNDECIDED') : data.items;
+  // Section 56: ?show=NOT_TOLD and ?show=DISPUTED list the charges the driver wasn't told about yet, or disputes.
+  const rows = undecidedOnly ? data.items.filter(row => row.chargeDecision === 'UNDECIDED')
+    : show === 'NOT_TOLD' ? data.items.filter(row => row.chargeDecision === 'CHARGE' && !row.driverToldOn)
+      : show === 'DISPUTED' ? data.items.filter(row => row.chargeDecision === 'CHARGE' && row.disputed) : data.items;
   return <div className="space-y-6">
     <PageCrumb label="Driver charges" />
     <PageHeader title="Claims" description="Charges are only for claims. The workspace records them; it moves no money." />
@@ -97,11 +112,19 @@ export function ChargesView({ data, undecidedOnly = false }: { data: ChargeList;
       {undecidedOnly ? <SummaryCard label="Not decided" value={data.undecided} detail="Shown below" />
         : <StatCard label="Not decided" value={data.undecided} detail={data.undecided ? 'Show only these' : 'Every claim is decided'} href="/insurance/claims/charges?decision=UNDECIDED" tone="warning" />}
     </div>
+    {data.notTold !== undefined && <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
+      <StatCard label="Not told yet" value={data.notTold} detail={data.notTold ? 'Charged, the driver not told' : 'Every driver charged was told'} href="/insurance/claims/charges?show=NOT_TOLD" tone="warning" />
+      <StatCard label="Disputed" value={data.disputed ?? 0} detail={data.disputed ? 'The driver disputes it' : 'No disputes'} href="/insurance/claims/charges?show=DISPUTED" tone="warning" /></div>}
     {undecidedOnly && <p className="text-sm text-muted-foreground">Showing claims not decided yet. <Link href="/insurance/claims/charges" className="font-medium text-foreground underline">Show every claim</Link></p>}
+    {(show === 'NOT_TOLD' || show === 'DISPUTED') && <p className="text-sm text-muted-foreground">Showing charges {show === 'NOT_TOLD' ? 'the driver wasn’t told about yet' : 'the driver disputes'}. <Link href="/insurance/claims/charges" className="font-medium text-foreground underline">Show every claim</Link></p>}
     <Card>
       <Table caption={undecidedOnly ? 'Driver charges not decided' : 'Driver charges'} rows={rows} rowKey={row => row.id} columns={[
         { key: 'driver', label: 'Driver', primary: true, cell: row => <>{row.linkedDriver ?? row.driverName ?? 'Not recorded'}{row.truckNumber ? <span className="block text-[13px] text-muted-foreground">Truck {row.truckNumber}</span> : null}</> },
         { key: 'claim', label: 'Claim', cell: row => <Link href={`/insurance/claims/${row.id}`} className="hover:underline">{claimLabel(row.number)} · {claimKinds[row.kind]}{row.occurredOn ? <span className="block text-[13px] text-muted-foreground">{day(row.occurredOn)}</span> : null}</Link> },
+        // Section 56: why, when the driver was told, and a dispute (an older API sends none).
+        ...(data.notTold !== undefined ? [{ key: 'why', label: 'Why', hideBelow: 'lg' as const, cell: (row: ChargeList['items'][number]) => row.chargeDecision === 'CHARGE' ? <span className="text-[13px]">{row.chargeBasis ? chargeBases[row.chargeBasis] : 'Not recorded'}{row.chargeBasisDetail ? <span className="block text-muted-foreground">{row.chargeBasisDetail}</span> : null}</span> : null },
+          { key: 'told', label: 'Told', nowrap: true, hideBelow: 'md' as const, cell: (row: ChargeList['items'][number]) => row.chargeDecision !== 'CHARGE' ? null : row.driverToldOn ? day(row.driverToldOn) : <Badge label="Not told yet" tone="warning" /> },
+          { key: 'dispute', label: 'Dispute', cell: (row: ChargeList['items'][number]) => row.disputed ? <Badge label="Disputes it" tone="warning" /> : null }] : []),
         { key: 'decision', label: 'Decision', cell: row => row.chargeDecision === 'UNDECIDED' ? <Badge label="Not decided" tone="warning" /> : row.chargeDecision === 'CHARGE'
           ? <>Charge {dollars(row.chargeAmount)}{row.deductible !== null && row.chargeAmount !== row.deductible ? <span className="block text-[13px] text-muted-foreground">Deductible {dollars(row.deductible)}</span> : null}</>
           : <>{chargeDecisions[row.chargeDecision]}{row.chargeReason ? <span className="block text-[13px] text-muted-foreground">{row.chargeReason}</span> : null}</> },
@@ -139,6 +162,19 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
   // MC is required for a new claim, and for one that has an MC (an imported claim may have none yet).
   const mcRequired = !claim || !!claim.mcId;
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [errors, setErrors] = useState<Record<string, string>>({});
+  // Section 56 (CwNewClaimChecksScreen): the day it happened, for the policy in force, and what a possible duplicate is looked up by.
+  const [typed, setTyped] = useState({ occurredOn: initial.occurredOn ?? '', driverName: initial.driverName ?? '', truckNumber: initial.truckNumber ?? '', loadNumber: initial.loadNumber ?? '' });
+  const [duplicates, setDuplicates] = useState<{ id: string; numberLabel: string; kind: ClaimKind; occurredOn: string | null; driverName: string | null; truckNumber: string | null; sameLoad: boolean }[]>([]);
+  const [different, setDifferent] = useState(false);
+  useEffect(() => {
+    if (claim || different || (!typed.driverName && !typed.truckNumber && !typed.loadNumber)) return;
+    const timer = setTimeout(() => {
+      const query = new URLSearchParams(Object.entries(typed).filter(([, value]) => value.trim()) as [string, string][]);
+      readApi<{ items: typeof duplicates }>(`claims/duplicates?${query}`).then(result => setDuplicates(result.items)).catch(() => setDuplicates([]));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [claim, different, typed]);
+  const shownDuplicates = claim || different || (!typed.driverName && !typed.truckNumber && !typed.loadNumber) ? [] : duplicates;
   // Edit details with unsaved changes asks before the page is left: beforeunload for the browser, the shell's guard for its own links.
   // Changes are counted against what the claim had, so changing a field back counts as no change.
   const [textChanges, setTextChanges] = useState(0);
@@ -186,14 +222,23 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
   }
   const policies = fits(kind, mcId);
   // noValidate: the form's own messages show on each field, instead of the browser's pop-up.
-  return <form id="claim-form" onSubmit={submit} onChange={event => setTextChanges(countText(event.currentTarget))} noValidate className="space-y-6">
+  // The policy in force on the day it happened (any while the day is blank); one that wasn't is refused by the API too.
+  const chosen = options.policies.find(policy => policy.id === policyId);
+  const inForce = (policy: Options['policies'][number]) => !typed.occurredOn || !policy.effectiveOn || (policy.effectiveOn <= typed.occurredOn && typed.occurredOn < policy.expiresOn);
+  const notInForce = chosen && !inForce(chosen) ? chosen : null, better = notInForce ? policies.find(policy => policy.id !== notInForce.id && inForce(policy)) : undefined;
+  return <form id="claim-form" onSubmit={submit} onChange={event => { setTextChanges(countText(event.currentTarget)); const form = new FormData(event.currentTarget);
+    setTyped({ occurredOn: String(form.get('occurredOn') ?? ''), driverName: String(form.get('driverName') ?? ''), truckNumber: String(form.get('truckNumber') ?? ''), loadNumber: String(form.get('loadNumber') ?? '') }); }} noValidate className="space-y-6">
+    {!!shownDuplicates.length && <Alert tone="warning" title="This may already be a claim" action={<Button type="button" size="sm" variant="ghost" onClick={() => setDifferent(true)}>It’s a different claim</Button>}>
+      <ul className="space-y-1">{shownDuplicates.map(item => <li key={item.id}><Link href={`/insurance/claims/${item.id}`} className="font-medium underline">{item.numberLabel}</Link> · {claimKinds[item.kind]}
+        {item.driverName || item.truckNumber ? ` · ${[item.driverName, item.truckNumber ? `Truck ${item.truckNumber}` : null].filter(Boolean).join(' · ')}` : ''}{item.occurredOn ? <> · {day(item.occurredOn)}</> : null}{item.sameLoad ? ' · same load' : ''}</li>)}</ul>
+      <p className="mt-1 text-[13px]">The same driver or truck within 3 days, or the same load. It never stops you; it only asks.</p></Alert>}
     {/* Edit details can change the kind too; what the claim needs follows it. */}
     <RadioGroup name="kind" label="Kind" value={kind} onChange={value => choose(value as ClaimKind, mcId, 'kind')} cards
       options={(Object.keys(claimKinds) as ClaimKind[]).map(value => ({ value, label: claimKinds[value], description: claimKindHints[value] }))} />
     {claim && kind !== claim.kind && <Alert tone="warning" title="Changing the kind changes what the claim needs">
       <p>{claimKinds[kind]} needs:</p>
       <ul className="list-disc pl-4">{(claimEvidence[kind] ?? []).map(item => <li key={item}>{evidenceNames[item]}</li>)}</ul>
-      <p>Files already added stay, tagged as they are; a policy of another kind is cleared.{claim.status === 'FILED' ? ' A filed claim can’t change to a kind whose items aren’t on file.' : ''}</p>
+      <p>Files already added stay, tagged as they are; a policy of another kind is cleared.{FILED_STATUSES.includes(claim.status) ? ' A filed claim can’t change to a kind whose items aren’t on file.' : ''}</p>
     </Alert>}
     <div className="grid gap-4 sm:grid-cols-2">
       <Select name="mcId" label="MC" width="full" value={mcId} onChange={event => { choose(kind, event.target.value, 'mc'); setErrors(current => ({ ...current, mcId: '' })); }} placeholder="Choose an MC"
@@ -215,8 +260,10 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
       <Select name="policyId" label="Policy" width="full" value={policyId} onChange={event => { setPolicyId(event.target.value); setPolicyCleared(null); }} placeholder="Not chosen yet" optional
         hint={policyCleared === 'mc' ? 'The policy chosen was another MC’s, so it was cleared. Choose one of this MC’s.'
           : policyCleared === 'kind' ? 'The policy chosen doesn’t fit this kind of claim, so it was cleared.' : 'Only this MC’s policies that fit the kind of claim are listed.'}
-        options={policies.map(policy => ({ value: policy.id, label: `${policyName(policy)} · ${policy.insurer} · ${policy.policyNumber}` }))} />
+        options={policies.map(policy => ({ value: policy.id, label: `${policyName(policy)} · ${policy.insurer} · ${policy.policyNumber}` }))} error={notInForce ? `${notInForce.policyNumber} wasn’t in force on ${typed.occurredOn}.` : undefined} />
     </div>
+    {notInForce && better && <Alert tone="info" action={<Button type="button" size="sm" variant="outline" onClick={() => setPolicyId(better.id)}>Use {better.policyNumber}</Button>}>
+      <p>In force on {day(typed.occurredOn)}: {policyName(better)} · {better.policyNumber} ({better.insurer}).</p></Alert>}
     <div ref={notice}><Notice message={error} error /></div><PendingHint pending={pending} />
     {!onEditState && <div className="flex flex-wrap gap-2"><Button type="submit" disabled={pending}>{pending ? 'Saving…' : claim ? 'Save changes' : 'Start claim'}</Button>
       {claim && onDone && <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>}

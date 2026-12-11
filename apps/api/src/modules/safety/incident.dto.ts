@@ -1,5 +1,5 @@
 import { text, upper, filled } from './dto-helpers';
-import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { US_STATES } from './safety.entity';
 import { NoSsn } from './pii';
 export const INCIDENT_KINDS = ['ACCIDENT', 'VIOLATION', 'INSPECTION'] as const;
@@ -27,6 +27,8 @@ export class RecordIncidentDto {
  // Inspections.
  @ValidateIf(only('INSPECTION')) @IsBoolean() outOfService?: boolean;
  @ValidateIf(only('INSPECTION')) @IsInt() @Min(0) @Max(50) violationCount?: number;
+ // Section 56: recorded from the claims team’s ask: the claim it is linked to (an accident of this driver, while it has none).
+ @IsOptional() @IsUUID() claimId?: string;
 }
 /** Settles an accident's preventability or a pending violation's outcome, once. */
 export class SettleIncidentDto {

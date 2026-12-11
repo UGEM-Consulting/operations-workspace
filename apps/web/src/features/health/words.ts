@@ -24,7 +24,7 @@ export const TO: Record<string, string> = { SYSTEM_ADMIN: 'An administrator', DI
 export const KIND: Record<string, string> = { SETUP_COMPLETE: 'Setup complete', REVIEW_WAITING: 'Application waiting for review', IT_SETUP_WAITING: 'IT setup waiting',
   IT_REMOVAL_WAITING: 'Removal waiting', IT_REMOVAL_SCHEDULED: 'Removal scheduled', IT_REMOVAL_DUE: 'Removal due', IT_REMOVAL_NOW: 'Remove access now', IT_LEAVE_SUSPEND: 'Leave: suspend',
   IT_LEAVE_RESTORE: 'Leave: restore', TRUCK_GROUP_CHANGE: 'Truck group change', LB_SEAT_WAITING: 'Load board seat waiting', LB_SEAT_ASKED: 'Load board seat asked',
-  CLAIM_REPORT: 'Claim report', INSURANCE_EXPIRING: 'Insurance expiring', IT_SIGN_IN_WAITING: 'Team lead sign-in waiting', IT_ACCOUNT_WAITING: 'Account request waiting',
+  CLAIM_REPORT: 'Claim report', INSURANCE_EXPIRING: 'Insurance expiring', CLAIM_DUE: 'Claim date due', ACCIDENT_REPORTED: 'Accident reported', INCIDENT_ASKED: 'Accident to record', IT_SIGN_IN_WAITING: 'Team lead sign-in waiting', IT_ACCOUNT_WAITING: 'Account request waiting',
   IT_REMOVAL_OVERDUE: 'Removals overdue', IT_HELP_WAITING: 'Help request from Telegram', IT_HELP_URGENT: 'Urgent help request', IT_OVERDUE_TO_GM: 'Removals overdue (GM)', EMERGENCY_SIGN_IN: 'Emergency administrator signed in',
   CHANGES_REQUESTED: 'Changes requested', APPROVED: 'Approved', REJECTED: 'Rejected', STAFF_BATCH: 'Daily or weekly summary', DRIVER_REMINDER: 'Document reminder', ANNOUNCEMENT: 'Announcement' };
 // Safe failure codes, in words.

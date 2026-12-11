@@ -20,7 +20,9 @@ export type GroupAlertKind = 'IT_SETUP_WAITING' | 'IT_REMOVAL_WAITING' | 'IT_REM
   // The user's decision 2026-12-09: company account requests, and the daily count of removals past their day (and its escalation to the GM, people only).
   | 'IT_ACCOUNT_WAITING' | 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM'
   // Section 69: someone asked IT for help in Telegram, and an urgent one (an @mention that needs help).
-  | 'IT_HELP_WAITING' | 'IT_HELP_URGENT';
+  | 'IT_HELP_WAITING' | 'IT_HELP_URGENT'
+  // Section 56: an accident reported from a truck's group or a claim, for Safety to record as an incident.
+  | 'ACCIDENT_REPORTED';
 /** The onboarding and offboarding group's updates (section 48), each naming the person at send time. */
 export const ONBOARDING_KINDS = ['ONB_REVIEW', 'ONB_APPROVED', 'ONB_SETUP_DONE', 'ONB_LEAVING', 'ONB_LAST_DAY', 'ONB_REMOVED'] as const;
 export type OnboardingKind = typeof ONBOARDING_KINDS[number];
@@ -49,6 +51,8 @@ export const ALERT_ROUTES: readonly Route[] = [
   { alert: 'IT_ACCOUNT', label: 'Company account to close, or a move’s new accounts', kinds: ['IT_ACCOUNT_WAITING'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
   { alert: 'IT_OVERDUE', label: 'Removals past their day (each business morning)', kinds: ['IT_REMOVAL_OVERDUE'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
   { alert: 'IT_OVERDUE_GM', label: 'Removals a full day overdue (each business morning)', kinds: ['IT_OVERDUE_TO_GM'], group: 'IT', people: 'Every GM', default: 'PEOPLE', choices: ['PEOPLE'] },
+  // Section 56 (approved 2026-12-11): an accident reported from a truck group or a claim, once per report and the claim it becomes.
+  { alert: 'ACCIDENT', label: 'An accident was reported (from a truck group or a claim)', kinds: ['ACCIDENT_REPORTED'], group: 'SAFETY', people: 'The driver’s Safety Manager, else the Safety Director and the GM', default: 'GROUP', choices: SEND_TO },
   { alert: 'ONBOARDING', label: 'Onboarding and offboarding updates', kinds: [...ONBOARDING_KINDS], group: 'ONBOARDING', people: null, default: 'GROUP', choices: ['GROUP'] },
 ];
 export const routeOf = (kind: GroupAlertKind) => ALERT_ROUTES.find(route => route.kinds.includes(kind))!;
@@ -120,6 +124,7 @@ export function groupLine(kind: GroupAlertKind, count: number): string {
     case 'LB_SEAT_WAITING': return `${plural(count, 'load board seat')} to add, move or end.`;
     case 'IT_ACCOUNT_WAITING': return `${plural(count, 'company account request')} waiting.`;
     case 'IT_HELP_WAITING': return `${plural(count, 'help request')} from Telegram waiting.`;
+    case 'ACCIDENT_REPORTED': return `${plural(count, 'accident')} reported: record ${count === 1 ? 'it' : 'them'} as ${count === 1 ? 'an incident' : 'incidents'} if ${count === 1 ? 'it is one' : 'they are'}.`;
     case 'IT_HELP_URGENT': return `${plural(count, 'urgent help request')} from Telegram.`;
     // Built at send time with the current count (TelegramGroupsService.message); these are its fallback.
     case 'IT_REMOVAL_OVERDUE': return 'Removals are past their day.';
@@ -144,6 +149,7 @@ export function groupButton(kind: GroupAlertKind): { text: string; path: string 
   if (kind.startsWith('IT_')) return { text: 'Open IT tasks', path: '/it/tasks' };
   if (kind === 'REVIEW_WAITING') return { text: 'Open applications', path: '/onboarding/applications' };
   if (kind === 'SAFETY_WEEKLY') return { text: 'Open Expiring documents', path: '/safety/expiring' };
+  if (kind === 'ACCIDENT_REPORTED') return { text: 'Open Safety', path: '/safety' };
   return { text: 'Open Safety', path: '/safety/drivers' };
 }
 

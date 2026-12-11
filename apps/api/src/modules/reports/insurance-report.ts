@@ -1,5 +1,6 @@
 import type { DataSource } from 'typeorm';
 import { addDays, dayInRange, daysFrom, easternDay, inRange, median, pair, type Range } from './period';
+import { OPEN_CLAIM_STATUSES } from '../insurance/insurance.dto';
 
 /**
  * Section 62: the Insurance tab, for the claims roles. Money is what the workspace records, never moved. Claims "in the period"
@@ -31,7 +32,7 @@ export async function loadInsurance(db: DataSource): Promise<InsuranceData> {
 
 const PAYERS = ['INSURANCE', 'DRIVER', 'BROKER', 'COMPANY'] as const;
 const AGES: [string, number][] = [['UNDER_30_DAYS', 30], ['30_TO_60_DAYS', 60], ['60_TO_90_DAYS', 90], ['OVER_90_DAYS', Infinity]];
-const OPEN = ['OPEN', 'FILED'], STALE_DAYS = 30, EXPIRING_DAYS = 30;
+const OPEN: readonly string[] = OPEN_CLAIM_STATUSES, STALE_DAYS = 30, EXPIRING_DAYS = 30;
 const money = (value: string | number | null) => Math.round(Number(value ?? 0) * 100) / 100;
 
 export function insuranceReport(data: InsuranceData, r: Range, compare: Range | null) {

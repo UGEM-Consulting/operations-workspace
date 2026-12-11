@@ -8,7 +8,7 @@ import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboard
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
 import { accountRequest, helpSettings, helpPeople, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
-import { charges, claim, claimGroups, claims, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
+import { charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 import { googleCheck, googleCompare, googleSettings, googleStatus } from './google.ts';
@@ -101,11 +101,14 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['reports/dispatch', ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'DISPATCHER_MANAGER', 'TEAM_LEAD'], ({ query, role }) => dispatchReport(query, role)],
   ['reports/safety', ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'], ({ query, role }) => safetyReport(query, role)],
   ['reports/it', ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST'], ({ query }) => itReport(query)],
+  ['reports/insurance/loss-run', CLAIMS, ({ query }) => lossRun(query)],
   ['reports/insurance', CLAIMS, ({ query }) => insuranceReport(query)],
   ['claims', CLAIMS, ({ query }) => claims(query)],
   ['claims/charges', CLAIMS, () => charges()],
   ['claims/import/options', CLAIMS, () => importOptions()],
+  ['claims/duplicates', CLAIMS, ({ query }) => duplicates(query)],
   ['claims/:id', CLAIMS, ({ params }) => claim(params[0])],
+  ['claims/:id/incidents', CLAIMS, ({ params }) => claimIncidents(params[0])],
   ['claims/:id/files/:id', CLAIMS, () => placeholderPhoto('Claim photo')],
   ['insurance/policies', CLAIMS, () => policies()],
   ['company-documents', CLAIMS, () => companyDocs()],

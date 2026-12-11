@@ -1,5 +1,5 @@
 import { BadRequestException, Controller, ForbiddenException, Get, Injectable, Module, Query, Req } from '@nestjs/common';
-import { IsDateString, IsOptional, Matches } from 'class-validator';
+import { IsDateString, IsIn, IsOptional, IsUUID, Matches } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
@@ -11,6 +11,8 @@ import { CLAIMS_ROLES, Role, type User } from '../users/user.entity';
 import { dispatchReport, loadDispatch, starting } from './dispatch-report';
 import { insuranceReport, loadInsurance } from './insurance-report';
 import { itReport, loadIt } from './it-report';
+import { lossRun } from './loss-run';
+import { CLAIM_KINDS } from '../insurance/insurance.dto';
 import { daysBetween, easternDay, range, type Range } from './period';
 import { loadSafety, safetyReport, type SafetyScope } from './safety-report';
 
@@ -35,6 +37,13 @@ export function reportTabs(role: Role): ReportTab[] {
 export const REPORT_ROLES = Object.values(Role).filter(role => reportTabs(role).length > 0);
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Section 56: the loss run's MC, policy period (its first and last day: two years may start on the same day) and kind; any left out takes the first. */
+export class LossRunQueryDto {
+ @IsOptional() @IsUUID() mcId?: string;
+ @IsOptional() @Matches(DAY) from?: string;
+ @IsOptional() @Matches(DAY) to?: string;
+ @IsOptional() @IsIn(CLAIM_KINDS) kind?: string;
+}
 /** A period of US Eastern days, both included, and optionally the one to compare with. */
 export class ReportQueryDto {
  @Matches(DAY) @IsDateString({ strict: true }) from!: string;
@@ -89,6 +98,11 @@ export class ReportsService {
   const { r, compare } = periods(query);
   return { period: { from: r.from, to: r.to, compareFrom: compare?.from ?? null, compareTo: compare?.to ?? null }, ...itReport(await loadIt(this.db), r, compare) };
  }
+ /** Section 56: Reports › Insurance › Loss run, for the same people as Insurance. */
+ async lossRun(user: User, query: LossRunQueryDto) {
+  this.allowed(user, 'insurance');
+  return lossRun(this.db, query);
+ }
  async insurance(user: User, query: ReportQueryDto) {
   this.allowed(user, 'insurance');
   const { r, compare } = periods(query);
@@ -139,6 +153,7 @@ class ReportsController {
  @Get('dispatch') dispatch(@Req() req: AuthRequest, @Query() query: ReportQueryDto) { return this.reports.dispatch(req.currentUser, query); }
  @Get('safety') safety(@Req() req: AuthRequest, @Query() query: ReportQueryDto) { return this.reports.safety(req.currentUser, query); }
  @Get('it') it(@Req() req: AuthRequest, @Query() query: ReportQueryDto) { return this.reports.it(req.currentUser, query); }
+ @Get('insurance/loss-run') lossRun(@Req() req: AuthRequest, @Query() query: LossRunQueryDto) { return this.reports.lossRun(req.currentUser, query); }
  @Get('insurance') insurance(@Req() req: AuthRequest, @Query() query: ReportQueryDto) { return this.reports.insurance(req.currentUser, query); }
 }
 

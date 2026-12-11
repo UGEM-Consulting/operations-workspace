@@ -60,7 +60,9 @@ export function readMoney(value: string | undefined): number | null | 'BAD' {
  // Larger than any claim (a phone number typed in Amount, say): a problem, never a failed import.
  return Number(number) > 99_999_999 ? 'BAD' : Number(number);
 }
-const STATUS: Record<string, string> = { open: 'OPEN', pending: 'OPEN', filed: 'FILED', 'in progress': 'FILED', settled: 'SETTLED', paid: 'SETTLED', closed: 'CLOSED', denied: 'DISMISSED', dismissed: 'DISMISSED', 'no claim': 'DISMISSED' };
+const STATUS: Record<string, string> = { open: 'OPEN', pending: 'OPEN', filed: 'FILED', 'in progress': 'FILED', settled: 'SETTLED', paid: 'SETTLED', closed: 'CLOSED', denied: 'DENIED', dismissed: 'DISMISSED', 'no claim': 'DISMISSED',
+ // Section 56: the outcomes added then.
+ 'in suit': 'IN_SUIT', lawsuit: 'IN_SUIT', litigation: 'IN_SUIT', recovering: 'RECOVERING', subrogation: 'RECOVERING', reopened: 'REOPENED' };
 
 interface Parsed {
  row: number; kind: ClaimKind; mcId: string | null; mc: string | null; occurredOn: string | null; driverName: string | null; truckNumber: string | null; broker: string | null; brokerContact: string | null;
@@ -222,12 +224,14 @@ export class ClaimsImportService {
    if (!description) problems.push('The row has nothing to say what happened.');
    const statusText = row.status?.trim().toLowerCase() ?? '';
    const status = !statusText ? 'OPEN' : Object.hasOwn(STATUS, statusText) ? STATUS[statusText] : undefined;
-   if (status === 'FILED') check.push('The sheet says filed: file it here with the insurer’s number and adjuster');
-   if (!status) problems.push(`Status “${row.status}” isn’t one we know: use Open, Filed, Settled, Closed or Dismissed.`);
+   // Filed, in suit and recovering need what filing needs, which a sheet rarely holds: they come in Open, marked to check.
+   const filedWords: Record<string, string> = { FILED: 'filed: file it here', IN_SUIT: 'in suit: file it here, then mark it in suit,', RECOVERING: 'recovering: file it here, then mark it recovering,' };
+   if (status && filedWords[status]) check.push(`The sheet says ${filedWords[status]} with the insurer’s number and adjuster`);
+   if (!status) problems.push(`Status “${row.status}” isn’t one we know: use Open, Filed, In suit, Recovering, Settled, Closed, Denied, Reopened or Dismissed.`);
    const payments = (['INSURANCE', 'DRIVER', 'BROKER', 'COMPANY'] as const).map(payer => ({ payer, amount: money[payer] })).filter((payment): payment is { payer: typeof payment.payer; amount: number } => typeof payment.amount === 'number' && payment.amount > 0);
    return { row: row.row, kind: row.kind, mcId: mc?.id ?? null, mc: mc?.name ?? null, occurredOn: typeof occurredOn === 'string' && occurredOn !== 'BAD' ? occurredOn : null, driverName, truckNumber,
     ...broker, loadNumber, description: description.slice(0, 2000), amountClaimed: typeof money.amountClaimed === 'number' ? money.amountClaimed : null,
-    status: !status || status === 'FILED' ? 'OPEN' : status, payments, problems, check, already: null };
+    status: !status || filedWords[status] ? 'OPEN' : status, payments, problems, check, already: null };
   });
   // Already here: the same kind, MC, day, driver and load as a claim on file (or an earlier row of this file). A row with
   // neither a day nor a load also needs the same description, so adding the same sheet again never adds it twice while

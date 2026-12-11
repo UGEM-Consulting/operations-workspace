@@ -29,6 +29,8 @@ export function notificationView(item:Notifications['items'][number]){
  if(item.kind==='DRIVER_RENEWAL_SENT')return {title:'Renewal scan sent',text:`${name??'A driver'} sent a renewed document. Type the date printed on it to make it count.`,href:driver,link:'Open the driver'};
  if(item.kind==='ACKNOWLEDGEMENT_SIGNED')return {title:'Acknowledgement signed',text:`The Driver and Contractor Acknowledgement for ${name??'a driver'} was signed.`,href:driver,link:'Open the driver'};
  if(item.kind==='DRIVER_LEFT_GROUP')return {title:'A driver left',text:`${name??'A driver'} left. Remove them and their dispatcher from the truck’s Telegram group.`,href:driver,link:'Open the driver'};
+ // Section 56: the claims team asks Safety to record an accident (their claim's day and place are on the driver's page).
+ if(item.kind==='CLAIM_ACCIDENT_TO_RECORD')return {title:'An accident to record',text:`Insurance asks Safety to record an accident for ${name??'a driver'}.`,href:driver,link:'Open the driver'};
  if(item.kind==='DRIVER_DISPATCH_CHANGED')return {title:'Dispatch changed a driver',text:`Dispatch changed ${name??'a driver'}’s dispatcher or truck. Update the truck’s Telegram group.`,href:driver,link:'Open the driver'};
  // Leave (section 35): IT suspended or restored the accounts of someone on leave.
  if(item.kind==='IT_SUSPEND_COMPLETED')return {title:'Access suspended',text:name?`IT suspended ${name}’s accounts while they’re away.`:'IT suspended their accounts while they’re away.',href:item.memberId?`/dispatch/dispatchers/${item.memberId}`:null,link:'View their page'};

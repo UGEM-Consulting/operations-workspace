@@ -7,6 +7,32 @@ import { NotificationsService } from '../updates/notifications.service';
 import { TelegramClient } from '../updates/telegram.client';
 import { CLAIMS_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
 import { EXPIRING_DAYS } from './company-docs';
+import { FOOTAGE_NEEDED_SQL, OPEN_STATUSES_SQL } from './insurance.dto';
+export { FOOTAGE_NEEDED_SQL };
+
+/** Section 56: a respond-by date's step: 7 days before (from 2 to 7), the day before, or the day (also once past). */
+export const respondStep = (daysLeft: number) => daysLeft <= 0 ? 0 : daysLeft === 1 ? 1 : 7;
+
+/**
+ * Section 56: a claim reminder step recorded once (insurance_reminders: the claim, its date and the step) and its Telegram alert queued
+ * for the claims manager (or the GM while there is none). Returns the delivery ids to send after commit; nothing while nobody gets it.
+ */
+export async function queueClaimReminder(em: Pick<EntityManager, 'query'>, telegramEnabled: boolean, kind: 'CLAIM_RESPOND' | 'CLAIM_FOOTAGE', claimId: string, dueOn: string, step: number): Promise<string[]> {
+ const [{ managers }] = await em.query(`SELECT count(*)::int AS managers FROM users u WHERE ${CLAIMS_ALERT_RECIPIENTS_SQL}`);
+ if (!managers) return [];
+ const [reminder]: { id: string }[] = await em.query(`INSERT INTO insurance_reminders (kind, "recordId", "expiresOn", step) VALUES ($1, $2, $3, $4)
+  ON CONFLICT ON CONSTRAINT "UQ_insurance_reminders_step" DO NOTHING RETURNING id`, [kind, claimId, dueOn, step]);
+ if (!reminder) return [];
+ const people: { id: string; linked: boolean }[] = await em.query(`SELECT u.id, EXISTS(SELECT 1 FROM staff_telegram_links l WHERE l."userId" = u.id) AS linked FROM users u WHERE ${CLAIMS_ALERT_RECIPIENTS_SQL}`);
+ const ids: string[] = [];
+ for (const person of people) {
+  const skipped = !telegramEnabled ? 'DISABLED' : person.linked ? null : 'NOT_CONNECTED';
+  const [row]: { id: string }[] = await em.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "failureCode") VALUES ('CLAIM_DUE', $1, $2, 'TELEGRAM', $3, $4) RETURNING id`,
+   [person.id, reminder.id, skipped ? 'SKIPPED' : 'PENDING', skipped]);
+  if (!skipped) ids.push(row.id);
+ }
+ return ids;
+}
 
 const REMINDER_LOCK = 42002044, CHECK_MS = 60 * 60_000;
 /** The step a COI or policy has reached: 30 days before, 7 days before, or the day (also when it has already passed). */
@@ -50,6 +76,17 @@ export class InsuranceRemindersService implements OnApplicationBootstrap, Before
    // With nobody to tell (no claims manager and no GM standing in), nothing is recorded, so the first one added still gets this step.
    const [{ managers }] = await em.query(`SELECT count(*)::int AS managers FROM users u WHERE ${CLAIMS_ALERT_RECIPIENTS_SQL}`);
    if (!managers) return 0;
+   // Section 56: respond-by dates of open claims (7 days, 1 day, the day, up to PAST_DAYS after), and footage still not saved 12 hours after it was asked for (at the start, or an edit to an accident or our truck).
+   const dates: { kind: 'CLAIM_RESPOND' | 'CLAIM_FOOTAGE'; claimId: string; dueOn: string; daysLeft: number }[] = await em.query(`
+    SELECT 'CLAIM_RESPOND' AS kind, c.id AS "claimId", to_char(c."respondBy", 'YYYY-MM-DD') AS "dueOn", (c."respondBy" - $1::date) AS "daysLeft"
+     FROM claims c WHERE c.status IN ${OPEN_STATUSES_SQL} AND c."respondBy" IS NOT NULL AND c."respondBy" <= $1::date + 7 AND c."respondBy" >= $1::date - $2::int
+    UNION ALL SELECT 'CLAIM_FOOTAGE', c.id, to_char((c."footageAskedAt" AT TIME ZONE 'America/New_York')::date + 1, 'YYYY-MM-DD'), 0
+     FROM claims c WHERE c.status IN ${OPEN_STATUSES_SQL} AND ${FOOTAGE_NEEDED_SQL} AND c."footageAskedAt" <= now() - interval '12 hours' AND c."footageAskedAt" > now() - interval '7 days'`, [today, PAST_DAYS]);
+   for (const date of dates) {
+    const queued = await queueClaimReminder(em, this.telegram.enabled, date.kind, date.claimId, date.dueOn, date.kind === 'CLAIM_FOOTAGE' ? 12 : respondStep(Number(date.daysLeft)));
+    if (queued.length) count += 1;
+    ids.push(...queued);
+   }
    for (const row of due) {
     const [reminder]: { id: string }[] = await em.query(`INSERT INTO insurance_reminders (kind, "recordId", "expiresOn", step) VALUES ($1, $2, $3, $4)
      ON CONFLICT ON CONSTRAINT "UQ_insurance_reminders_step" DO NOTHING RETURNING id`, [row.kind, row.recordId, row.expiresOn, reminderStep(Number(row.daysLeft))]);

@@ -1,5 +1,5 @@
 import { applyDecorators, Body, ConflictException, Controller, Get, Header, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, StreamableFile } from '@nestjs/common';
-import { IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { IsDateString, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
 import { DAY_RANGE } from '../reports/period';
 import { Roles, STAFF } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
@@ -10,6 +10,8 @@ import { CLAIM_AGES, ClaimsService } from './claims';
 import { ClaimVideoUploadsService } from './claim-video-uploads';
 import { ClaimsImportService } from './claims-import';
 import { CompanyDocsService } from './company-docs';
+import { ClaimWorkflowService } from './claim-workflow';
+import { CorrespondenceDto, FootageDto, HoldDto, IncidentLinkDto, KeyDatesDto, ReserveDto } from './insurance.dto';
 import { ChargeDto, ChargeImportDto, CLAIM_KINDS, ClaimDto, ClaimFileDto, ClaimImportDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EvidenceDto, McDocumentDto, PolicyDto, PolicyFileDto, VersionDto, VideoPieceDto, VideoUploadDto } from './insurance.dto';
 import { PoliciesService } from './policies';
 import { InsuranceRemindersService } from './reminders';
@@ -20,10 +22,18 @@ import { StorageModule } from '../storage/storage.module';
 const FileResponse = () => applyDecorators(Header('Cache-Control', 'no-store, private'), Header('X-Content-Type-Options', 'nosniff'));
 const send = (file: FileResult, download = false) => new StreamableFile(file.body, { type: file.type, length: file.body.length, disposition: `${download ? 'attachment' : 'inline'}; filename="${file.filename}"` });
 
+/** Section 56: what a new claim was typed with, to find a possible duplicate. */
+class DuplicatesQuery {
+ @IsOptional() @IsString() @MaxLength(120) driverName?: string;
+ @IsOptional() @IsString() @MaxLength(40) truckNumber?: string;
+ @IsOptional() @IsString() @MaxLength(60) loadNumber?: string;
+ @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) occurredOn?: string;
+ @IsOptional() @IsUUID() excludeId?: string;
+}
 class ArchivedQuery { @IsOptional() @IsIn(['1']) archived?: string; }
 class DriverSearchQuery { @IsOptional() @IsString() @MaxLength(60) q?: string; }
 class ClaimsQuery {
- @IsOptional() @IsIn(['ALL', 'ACTIVE', 'STALE', 'OPEN', 'FILED', 'SETTLED', 'CLOSED', 'DISMISSED']) status?: string;
+ @IsOptional() @IsIn(['ALL', 'ACTIVE', 'STALE', 'DUE', 'OPEN', 'FILED', 'SETTLED', 'CLOSED', 'DISMISSED', 'DENIED', 'IN_SUIT', 'RECOVERING', 'REOPENED']) status?: string;
  @IsOptional() @IsIn(CLAIM_KINDS) kind?: string;
  @IsOptional() @IsUUID() mcId?: string;
  @IsOptional() @IsString() @MaxLength(100) search?: string;
@@ -69,8 +79,10 @@ class PoliciesController {
 @Controller('claims')
 @Roles(...CLAIMS_ROLES)
 class ClaimsController {
- constructor(private readonly claims: ClaimsService, private readonly imports: ClaimsImportService, private readonly videos: ClaimVideoUploadsService) {}
+ constructor(private readonly claims: ClaimsService, private readonly imports: ClaimsImportService, private readonly videos: ClaimVideoUploadsService, private readonly workflow: ClaimWorkflowService) {}
  @Get() list(@Req() req: AuthRequest, @Query() query: ClaimsQuery) { return this.claims.list(req.currentUser, query); }
+ // Section 56: possible duplicates while a claim is typed (before :id, so it isn't read as an id).
+ @Get('duplicates') duplicates(@Req() req: AuthRequest, @Query() query: DuplicatesQuery) { return this.workflow.duplicates(req.currentUser, query); }
  @Get('charges') charges(@Req() req: AuthRequest) { return this.claims.charges(req.currentUser); }
  @Get('import/options') importOptions(@Req() req: AuthRequest) { return this.imports.options(req.currentUser); }
  @Post('import/check') @HttpCode(200) check(@Req() req: AuthRequest, @Body() dto: ClaimImportDto) { return this.imports.check(req.currentUser, dto); }
@@ -88,6 +100,19 @@ class ClaimsController {
  }
  @Post(':id/charge') @HttpCode(200) charge(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ChargeDto) { return this.claims.charge(req.currentUser, id, dto); }
  @Post(':id/evidence') @HttpCode(200) evidence(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: EvidenceDto) { return this.claims.evidence(req.currentUser, id, dto); }
+ // Section 56: key dates and Mark done, the footage marked saved, the insurer's reserve, correspondence, a litigation hold and Safety's incident.
+ @Post(':id/dates') @HttpCode(200) dates(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: KeyDatesDto) { return this.workflow.keyDates(req.currentUser, id, dto); }
+ @Post(':id/respond-done') @HttpCode(200) respondDone(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VersionDto) { return this.workflow.respondDone(req.currentUser, id, dto); }
+ @Post(':id/footage') @HttpCode(200) footage(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: FootageDto) { return this.workflow.footage(req.currentUser, id, dto); }
+ @Post(':id/reserve') @HttpCode(200) reserve(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReserveDto) { return this.workflow.reserve(req.currentUser, id, dto); }
+ @Post(':id/correspondence') @HttpCode(200) correspondence(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CorrespondenceDto) { return this.workflow.addCorrespondence(req.currentUser, id, dto); }
+ @Post(':id/correspondence/:entryId/remove') @HttpCode(200) removeCorrespondence(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('entryId', ParseUUIDPipe) entryId: string, @Body() dto: VersionDto) {
+  return this.workflow.removeCorrespondence(req.currentUser, id, entryId, dto);
+ }
+ @Post(':id/hold') @HttpCode(200) hold(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: HoldDto) { return this.workflow.hold(req.currentUser, id, dto); }
+ @Get(':id/incidents') incidents(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.workflow.incidents(req.currentUser, id); }
+ @Post(':id/incident') @HttpCode(200) linkIncident(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: IncidentLinkDto) { return this.workflow.linkIncident(req.currentUser, id, dto); }
+ @Post(':id/incident/ask') @HttpCode(200) askIncident(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VersionDto) { return this.workflow.askIncident(req.currentUser, id, dto); }
  @Post(':id/link') @HttpCode(200) link(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimLinkDto) { return this.claims.link(req.currentUser, id, dto); }
  @Post(':id/files') @HttpCode(200) addFile(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ClaimFileDto) { return this.claims.addFile(req.currentUser, id, dto); }
  // Section 54: a link that plays or downloads a claim's video for a few minutes.
@@ -158,6 +183,6 @@ class ClaudeSettingsController {
  @Patch('translate') updateTranslate(@Req() req: AuthRequest, @Body() dto: TranslateSettingsDto) { return this.claude.updateTranslate(req.currentUser, dto); }
 }
 
-@Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController, ClaudeSettingsController], providers: [ClaudeSettingsService, CompanyDocsService, PoliciesService, ClaimsService, ClaimVideoUploadsService, ClaimsImportService, ClaimReportsService, InsuranceRemindersService],
+@Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController, ClaudeSettingsController], providers: [ClaudeSettingsService, CompanyDocsService, PoliciesService, ClaimsService, ClaimWorkflowService, ClaimVideoUploadsService, ClaimsImportService, ClaimReportsService, InsuranceRemindersService],
  exports: [ClaimsService, ClaimReportsService, InsuranceRemindersService] })
 export class InsuranceModule {}

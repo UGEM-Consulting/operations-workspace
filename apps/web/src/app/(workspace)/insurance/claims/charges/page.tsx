@@ -9,5 +9,5 @@ export default async function ChargesPage({ searchParams }: { searchParams: Prom
   const undecidedOnly = (await searchParams).decision === 'UNDECIDED';
   const response = await apiRequest('claims/charges');
   if (!response.ok) throw new Error('Unable to load driver charges');
-  return <ChargesView data={await readResponse<ChargeList>(response, 'driver charges', chargeListSchema)} undecidedOnly={undecidedOnly} />;
+  return <ChargesView data={await readResponse<ChargeList>(response, 'driver charges', chargeListSchema)} undecidedOnly={undecidedOnly} show={typeof (await searchParams).show === 'string' ? String((await searchParams).show) : ''} />;
 }

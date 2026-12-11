@@ -69,7 +69,8 @@ export interface DriverProfile extends DriverRow { experienceYears: number | nul
   // On hold for Dispatch: a failed or refused test (null when this person may not see results, and then onHold leaves it out), a Not qualified yearly review or an expired document.
   hold?: { onHold: boolean; test: boolean | null; review: boolean; documents?: boolean };
   // From an API with accidents, violations and inspections.
-  incidents?: { items: IncidentRow[] };
+  /** Section 56: toRecord, accidents the claims team asked Safety to record (an older API sends none). */
+  incidents?: { items: IncidentRow[]; toRecord?: AccidentToRecord[] };
   // From an API with owner-operator trucks.
   trucks?: { items: TruckRow[] };
   // From an API with notice letters: the current version of each, so the decision dialogs offer Download letter.
@@ -81,7 +82,9 @@ export interface DriverReminders { telegramAvailable: boolean; emailAvailable: b
 export interface NoticeLetterVersion { version: number; pageCount: number }
 export interface TruckRow { id: string; unit: string; vin: string; year: number; make: string; plate: string | null; plateState: string | null; archivedAt: string | null; documents: { id: string; kind: 'LEASE' | 'INSURANCE' | 'REGISTRATION'; expiresOn: string | null; pageCount: number }[] }
 export const ownerDocumentLabels = { LEASE: 'Lease', INSURANCE: 'Insurance', REGISTRATION: 'Registration' } as const;
-export interface IncidentRow { id: string; kind: 'ACCIDENT' | 'VIOLATION' | 'INSPECTION'; occurredOn: string; state: string | null; summary: string; note: string | null; preventable: 'YES' | 'NO' | 'UNDETERMINED' | null; injuries: boolean | null; fatalities: boolean | null; towAway: boolean | null; disposition: 'PENDING' | 'CONVICTED' | 'DISMISSED' | null; outOfService: boolean | null; violationCount: number | null; recordedBy: string | null; voidedAt: string | null; voidReason: string | null }
+/** Section 56: an accident the claims team asked Safety to record: the claim's day, place and a line; never amounts or charges. */
+export interface AccidentToRecord { claimId: string; claimNumber: string; occurredOn: string | null; location: string | null; summary: string | null; askedAt: string; askedBy: string | null }
+export interface IncidentRow { /** Section 56: the claim linked to it, its number and status only. */ claim?: { number: string; status: string } | null; id: string; kind: 'ACCIDENT' | 'VIOLATION' | 'INSPECTION'; occurredOn: string; state: string | null; summary: string; note: string | null; preventable: 'YES' | 'NO' | 'UNDETERMINED' | null; injuries: boolean | null; fatalities: boolean | null; towAway: boolean | null; disposition: 'PENDING' | 'CONVICTED' | 'DISMISSED' | null; outOfService: boolean | null; violationCount: number | null; recordedBy: string | null; voidedAt: string | null; voidReason: string | null }
 export interface TestRow { id: string; kind: 'DRUG' | 'ALCOHOL'; reason: string; testedOn: string; result: 'NEGATIVE' | 'NOT_NEGATIVE' | 'CANCELLED' | 'REFUSED'; note: string | null; recordedBy: string | null; voidedAt: string | null; voidReason: string | null }
 export interface AnnualReviewRow { id: string; reviewedOn: string; outcome: 'QUALIFIED' | 'NOT_QUALIFIED'; note: string | null; reviewer: string | null; mvr: { id: string; pulledOn: string; pageCount: number } | null; fromPaper?: boolean }
 export interface AnnualReviews { items: AnnualReviewRow[]; dueOn: string | null; notQualified: boolean; storageEnabled?: boolean }

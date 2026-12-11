@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ServerOff } from 'lucide-react';
 import { apiRequest, requirePage } from '@/lib/auth';
-import { dispatchReportSchema, insuranceReportSchema, itReportSchema, overviewReportSchema, readResponse, safetyReportSchema } from '@/lib/api-schemas';
+import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, readResponse, safetyReportSchema } from '@/lib/api-schemas';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -13,6 +13,7 @@ import { ReportSelect } from '@/features/reports/report-select';
 import { periodQuery, readPeriod, reportsHref } from '@/features/reports/period';
 import { DispatchView, InsuranceView, ItView, OverviewView, SafetyView } from '@/features/reports/views';
 import { reportTabs, TAB_LABELS, type DispatchReport, type InsuranceReport, type ItReport, type OverviewReport, type ReportTab, type SafetyReport } from '@/features/reports/types';
+import { LossRunView, type LossRun } from '@/features/insurance/loss-run';
 export const metadata = { title: 'Reports' };
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +24,11 @@ const PARTS = [{ key: 'hiring', label: 'Hiring' }, { key: 'people', label: 'Peop
  * Reports (section 62, approved Dec 9, 2026): one page, a tab per department, each person only the tabs their role allows.
  * Counts and totals only; every count opens its list, which keeps its own access rules. The period lives in the address.
  */
+/** Two parts of one report, as Dispatch's Hiring, People and Drivers and leave. */
+function PartPicker({ parts, value }: { parts: { key: string; label: string; href: string }[]; value: string }) {
+  return <nav aria-label="Part of this report" className="inline-flex w-fit flex-wrap rounded-md border border-border bg-muted p-0.5">{parts.map(part =>
+    <Link key={part.key} href={part.href} aria-current={part.key === value ? 'page' : undefined} className={`rounded-sm px-3 py-1 text-[13px] font-medium ${part.key === value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{part.label}</Link>)}</nav>;
+}
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { user } = await requirePage('reports');
   const query = await searchParams, tabs = reportTabs(user.role), period = readPeriod(query);
@@ -43,11 +49,23 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   if (!response.ok) return <div className="space-y-6">{header}{tabLinks}{bar}<Alert tone="warning" title={`${TAB_LABELS[tab]} numbers couldn’t be loaded`} action={<Button asChild variant="outline" size="sm"><Link href={href(tab)}>Try again</Link></Button>}>
     <p>A missing number is never shown as zero. Try again in a moment.</p></Alert></div>;
   const data = await readResponse<unknown>(response, `${tab} report`, SCHEMAS[tab]);
+  // Section 56: Insurance has a second part, the loss run per MC and policy year (its own MC, year and kind in the address).
+  const lossRunHref = (fields: Record<string, string>) => `${href('insurance')}&part=lossrun${Object.entries(fields).filter(([, value]) => value).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}`;
+  const insuranceParts = [{ key: 'overview', label: 'Overview', href: href('insurance') }, { key: 'lossrun', label: 'Loss run', href: lossRunHref({}) }];
+  if (tab === 'insurance' && query.part === 'lossrun') {
+    const field = (key: string) => typeof query[key] === 'string' && /^[0-9a-zA-Z_.-]{1,40}$/.test(query[key] as string) ? query[key] as string : '';
+    const loss = await apiRequest(`reports/insurance/loss-run?${new URLSearchParams(Object.entries({ mcId: field('mcId'), from: field('year')?.split('..')[0], to: field('year')?.split('..')[1], kind: field('kind') }).filter(([, value]) => value))}`);
+    // An answer of another shape says it couldn’t load instead of failing the page.
+    const parsed = loss.ok ? lossRunSchema.safeParse(await loss.json().catch(() => null)) : null, lossData = parsed?.success ? parsed.data as unknown as LossRun : null;
+    return <div className="space-y-6">{header}{tabLinks}<PartPicker parts={insuranceParts} value="lossrun" />
+      {lossData ? <LossRunView data={lossData} base={lossRunHref({})} />
+        : <Alert tone="warning" title="The loss run couldn’t be loaded"><p>{loss.status === 404 ? 'The workspace server hasn’t been updated for the loss run yet.' : 'Try again in a moment.'}</p></Alert>}</div>;
+  }
   const partLinks = PARTS.map(item => ({ ...item, href: `${href('dispatch')}&part=${item.key}` }));
   return <div className="space-y-6">
     {header}{tabLinks}{bar}
     {tab === 'overview' ? <OverviewView data={data as OverviewReport} links={{ dispatch: href('dispatch'), safety: href('safety'), it: href('it'), insurance: href('insurance') }} />
       : tab === 'dispatch' ? <DispatchView data={data as DispatchReport} part={(data as DispatchReport).scope === 'TEAMS' ? 'people' : part} partLinks={partLinks} everyRecord={user.role === 'SYSTEM_ADMIN' || user.role === 'GENERAL_MANAGER'} />
-      : tab === 'safety' ? <SafetyView data={data as SafetyReport} /> : tab === 'it' ? <ItView data={data as ItReport} /> : <InsuranceView data={data as InsuranceReport} />}
+      : tab === 'safety' ? <SafetyView data={data as SafetyReport} /> : tab === 'it' ? <ItView data={data as ItReport} /> : <><PartPicker parts={insuranceParts} value="overview" /><InsuranceView data={data as InsuranceReport} /></>}
   </div>;
 }

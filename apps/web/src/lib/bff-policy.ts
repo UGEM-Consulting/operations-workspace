@@ -145,11 +145,15 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && (path === 'insurance/policies' || match(`insurance/policies/${ID}/(archive|restore|file)`, path))) || (method === 'PATCH' && match(`insurance/policies/${ID}`, path)) ||
     (method === 'POST' && (path === 'claims' || path === 'claims/import/check' || path === 'claims/import/add' || path === 'claims/import/charges/check' || path === 'claims/import/charges/add' ||
       match(`claims/${ID}/(status|notes|payments|payments/${ID}/remove|charge|evidence|link|files|files/${ID}/remove)`, path) ||
+      // Section 56: key dates and Mark done, the footage marked saved, the reserve, correspondence, a litigation hold and Safety’s incident.
+      match(`claims/${ID}/(dates|respond-done|footage|reserve|correspondence|correspondence/${ID}/remove|hold|incident|incident/ask)`, path) ||
       // Section 72: open, confirm, keep alive and cancel a video upload (the video itself goes straight to storage), and its pieces only on a
       // development server (local storage); a hosted build never passes them, and the API refuses them wherever a bucket takes the pieces.
       match(`claims/${ID}/videos/uploads(/${ID}/(alive|done|cancel))?`, path) || (process.env.NODE_ENV !== 'production' && match(`claims/${ID}/videos/uploads/${ID}/piece`, path)))) || (method === 'PATCH' && match(`claims/${ID}`, path)) ||
     // Section 57: Safety's drivers for a driver's group (names, statuses and trucks only).
     (method === 'GET' && path === 'claim-reports/drivers') ||
+    // Section 56: Safety’s accidents near a claim’s day, and possible duplicates while a new claim is typed.
+    (method === 'GET' && (match(`claims/${ID}/incidents`, path) || path === 'claims/duplicates')) ||
     // Sections 60 and 61: Try a message (nothing kept), and an administrator's Claude settings.
     (method === 'POST' && path === 'claim-reports/keywords/try') || ((method === 'GET' || method === 'PATCH') && path === 'claude-settings') || (method === 'PATCH' && path === 'claude-settings/translate') ||
     (method === 'POST' && (path === 'claim-reports/refresh' || path === 'claim-reports/settings/draft' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/(pin|separate|continue|not-same)`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
@@ -162,6 +166,8 @@ const LIST_QUERY = ['page', 'pageSize', 'status', 'search', 'sort', 'direction']
 /** The query fields passed on to the API for a list read through the BFF; anything else is dropped. */
 export function forwardedQuery(path: string): string[] {
   if (path === 'onboarding/review-queue' || path === 'it/onboarding') return LIST_QUERY;
+  // Section 56: what a new claim was typed with, to find a possible duplicate.
+  if (path === 'claims/duplicates') return ['driverName', 'truckNumber', 'loadNumber', 'occurredOn', 'excludeId'];
   // Keeping records: the hold dialog's name search (section 34).
   if (path === 'retention/people' || path === 'dispatch/members/suggest' || path === 'search' || path === 'claim-reports/drivers' || path === 'it/help/people') return ['q'];
   if (path === 'dispatch/members') return [...LIST_QUERY, 'mcId', 'teamId', 'leadId', 'jobTitleId', 'position', 'source', 'drivers', 'only', 'loadBoardAccountId', 'joined', 'joinedHow', 'left', 'leftDecision', 'leftCategory', 'starting'];
@@ -174,7 +180,7 @@ export function bodyLimit(path: string): number {
   // A list of existing dispatchers, units or drivers, up to 500 rows of text.
   if (['dispatch/existing/check', 'dispatch/existing/add', 'safety/units/check', 'safety/units/add', 'safety/drivers/existing/check', 'safety/drivers/existing/add', 'claims/import/check', 'claims/import/add', 'claims/import/charges/check', 'claims/import/charges/add'].includes(path)) return 1_000_000;
   // Section 50: a company document, a policy's declarations or a claim's photo or PDF.
-  if (match(`company-documents/mcs/${ID}`, path) || match(`insurance/policies/${ID}/file`, path) || match(`claims/${ID}/files`, path) || match(`claims/${ID}/videos/uploads/${ID}/piece`, path)) return 4_400_000;
+  if (match(`company-documents/mcs/${ID}`, path) || match(`insurance/policies/${ID}/file`, path) || match(`claims/${ID}/files`, path) || match(`claims/${ID}/correspondence`, path) || match(`claims/${ID}/videos/uploads/${ID}/piece`, path)) return 4_400_000;
   // Signature images (applicant signing, NDA countersignature during approval, a saved staff signature).
   if (match(`applicant/documents/${ID}/sign`, path) || match(`driver/consents/${ID}/sign`, path) || path === 'driver/contract/sign' || match(`onboarding/applications/${ID}/reviews`, path) || path === 'staff/signature') return 400_000;
   // Try a message (section 60): up to 4,000 characters and 100 keywords, Cyrillic taking two bytes a letter.

@@ -45,7 +45,7 @@ export const mfaStatusSchema = z.looseObject({ enabled: z.boolean(), required: z
 export const staffTelegramSchema = z.looseObject({ available: z.boolean(), connected: z.boolean(), username: nullableText, alerts: z.array(z.string()).transform(list => list.filter((kind): kind is StaffAlert => (STAFF_ALERTS as readonly string[]).includes(kind))) });
 /** Staff alert kinds this page can describe; an unknown kind from a newer API is left out. */
 // IT_LEAVE, IT_ACCOUNT_WAITING, IT_SIGN_IN_WAITING, IT_REMOVAL_OVERDUE and IT_OVERDUE_TO_GM: IT people (an IT specialist, else an administrator) and the GM's escalation, 2026-12-09.
-export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_OVERDUE_TO_GM', 'EMERGENCY_SIGN_IN', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
+export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_OVERDUE_TO_GM', 'EMERGENCY_SIGN_IN', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'CLAIM_DUE', 'ACCIDENT_REPORTED', 'INCIDENT_ASKED', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
 export type StaffAlert = typeof STAFF_ALERTS[number];
 
 /** GET /onboarding/applications/:id/returning (section 42) */
@@ -361,6 +361,11 @@ export const claimDetailSchema = z.looseObject({
   // Section 72: dropped when malformed, so the page only hides Add video.
   videoUpload: z.looseObject({ maxBytes: z.number(), maxVideos: z.number(), added: z.number() }).optional().catch(undefined),
 });
+/** GET /reports/insurance/loss-run (section 56): what the loss run page reads. */
+export const lossRunSchema = z.looseObject({ mcs: z.array(z.looseObject({ id: text, name: text })), mcId: nullableText, periods: z.array(z.looseObject({ from: text, to: text })),
+  period: z.looseObject({ from: text, to: text }).nullable(), kind: nullableText,
+  items: z.array(z.looseObject({ id: text, number: text, kind: text, occurredOn: nullableText, status: text, open: z.boolean(), reserve: z.number().nullable(), paid: z.record(z.string(), z.number()) })),
+  totals: z.looseObject({ claims: z.number(), open: z.number(), closed: z.number(), paid: z.record(z.string(), z.number()), openReserves: z.number() }).nullable() });
 /** GET /claims/charges */
 export const chargeListSchema = z.looseObject({ items: z.array(z.looseObject({ id: text, number: z.number(), kind: text, chargeDecision: text })),
   year: text, chargedThisYear: z.number(), chargedCount: z.number(), undecided: z.number() });

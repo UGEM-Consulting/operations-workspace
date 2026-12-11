@@ -21,7 +21,7 @@ interface Claim { n: number; kind: ClaimKind; mc: typeof MCS[number]; driver: nu
   load: string | null; insurerNumber?: string; decision: ClaimRow['chargeDecision']; charge?: number; reason?: string; lastChange: number; paid?: [string, number][] }
 const CLAIMS: Claim[] = [
   { n: 1, kind: 'CARGO', mc: NORTHWIND, driver: 1, occurred: -3, status: 'OPEN', amount: 4_850, description: 'Two pallets of tiles arrived cracked; the receiver noted it on the BOL.', location: 'Memphis, TN', broker: 'Riverbend Logistics', load: 'L-58213', decision: 'UNDECIDED', lastChange: -1 },
-  { n: 2, kind: 'AUTO_LIABILITY', mc: NORTHWIND, driver: 3, occurred: -21, status: 'FILED', amount: 7_200, description: 'Backed into a parked car at a truck stop. No injuries.', location: 'Amarillo, TX', broker: null, load: null, insurerNumber: 'HM-778120', decision: 'CHARGE', charge: 2_500, lastChange: -6 },
+  { n: 2, kind: 'AUTO_LIABILITY', mc: NORTHWIND, driver: 3, occurred: -21, status: 'IN_SUIT', amount: 7_200, description: 'Backed into a parked car at a truck stop. No injuries.', location: 'Amarillo, TX', broker: null, load: null, insurerNumber: 'HM-778120', decision: 'CHARGE', charge: 2_500, lastChange: -6 },
   { n: 3, kind: 'OWN_EQUIPMENT', mc: BLUEBIRD, driver: 5, occurred: -48, status: 'OPEN', amount: 3_100, description: 'Trailer door hinge broken while loading.', location: 'Joliet, IL', broker: null, load: 'L-57001', decision: 'UNDECIDED', lastChange: -40 },
   { n: 4, kind: 'CARGO', mc: BLUEBIRD, driver: 5, occurred: -90, status: 'SETTLED', amount: 12_400, description: 'Reefer failed overnight; produce rejected at delivery.', location: 'Laredo, TX', broker: 'Sunline Freight', load: 'L-55120', insurerNumber: 'PC-20931', decision: 'CHARGE', charge: 1_000, lastChange: -30,
     paid: [['INSURANCE', 11_400], ['DRIVER', 400], ['COMPANY', 1_000]] },
@@ -34,27 +34,52 @@ function row(claim: Claim): ClaimRow {
   return { id: uid(27, claim.n), number: claim.n, kind: claim.kind, mcId: claim.mc.id, mc: claim.mc.name, occurredOn: day(claim.occurred), location: claim.location, description: claim.description,
     driverName: fullName(driver), truckNumber: driver.truck, driverId: driver.id, unitId: null, dispatcherName: 'Sam Rivera', loadNumber: claim.load, broker: claim.broker, brokerContact: claim.broker ? 'claims@broker.example.test' : null,
     amountClaimed: claim.amount, policyId, insurerClaimNumber: claim.insurerNumber ?? null, adjuster: claim.insurerNumber ? 'Pat Adjuster' : null, status: claim.status, chargeDecision: claim.decision, chargeAmount: claim.charge ?? null, chargeReason: claim.reason ?? null,
-    evidenceNotNeeded: [], source: claim.n === 1 ? 'TELEGRAM' : 'FORM', lastChangeAt: at(claim.lastChange), version: 3, stale: ['OPEN', 'FILED'].includes(claim.status) && claim.lastChange <= -30,
-    companyCost: (claim.paid ?? []).filter(([payer]) => payer === 'COMPANY').reduce((sum, [, amount]) => sum + amount, 0) };
+    evidenceNotNeeded: [], source: claim.n === 1 ? 'TELEGRAM' : 'FORM', lastChangeAt: at(claim.lastChange), version: 3, stale: OPEN.includes(claim.status) && claim.lastChange <= -30,
+    companyCost: (claim.paid ?? []).filter(([payer]) => payer === 'COMPANY').reduce((sum, [, amount]) => sum + amount, 0),
+    // Section 56: key dates, the footage, the reserve, why the driver is charged, Safety's incident and a hold, on the claims that show them.
+    receivedOn: claim.n === 1 ? day(-1) : claim.n === 2 ? day(-18) : null, insurerNotifiedOn: claim.n === 2 ? day(-20) : null, insurerNotifiedHow: claim.n === 2 ? 'By phone' : null,
+    respondBy: claim.n === 1 ? day(13) : claim.n === 2 ? day(2) : null, respondWhat: claim.n === 1 ? 'Acknowledge the claim in writing' : claim.n === 2 ? 'Answer to the suit, per the attorney' : null,
+    nextRespondBy: claim.n === 1 ? day(119) : null, nextRespondWhat: claim.n === 1 ? 'Pay or decline the claim' : null,
+    footageSavedAt: claim.n === 2 ? at(-21) : null, footageNote: claim.n === 2 ? 'Samsara event, the day of the accident' : null, footageDue: claim.n === 3, dueOn: claim.n === 1 ? day(13) : claim.n === 2 ? day(2) : claim.n === 3 ? day(-47) : null,
+    reserveAmount: claim.n === 2 ? 18_000 : null, reserveOn: claim.n === 2 ? day(-9) : null, reserveSource: claim.n === 2 ? 'Adjuster’s email' : null,
+    chargeBasis: claim.decision === 'CHARGE' ? (claim.n === 2 ? 'PREVENTABLE' : 'LEASE') : null, chargeBasisDetail: claim.decision === 'CHARGE' && claim.n !== 2 ? 'Clause 7.2' : null,
+    driverToldOn: claim.decision === 'CHARGE' && claim.n !== 6 ? day(claim.lastChange) : null, driverToldHow: claim.decision === 'CHARGE' && claim.n !== 6 ? 'IN_PERSON' : null,
+    disputed: claim.n === 2 && claim.decision === 'CHARGE', disputeNote: claim.n === 2 && claim.decision === 'CHARGE' ? 'Says the car pulled out behind him.' : null,
+    incidentId: claim.n === 2 ? uid(30, 2) : null, incidentAskedAt: claim.n === 3 ? at(-45) : null, holdAt: claim.n === 2 ? at(-5) : null, holdReason: claim.n === 2 ? 'Suit filed by the other driver.' : null,
+    evidenceVersion: ['OPEN', 'IN_SUIT'].includes(claim.status) ? 2 : 1 };
 }
+const OPEN: string[] = ['OPEN', 'FILED', 'IN_SUIT', 'RECOVERING', 'REOPENED'];
+const V2: Record<ClaimKind, string[]> = { CARGO: [...['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE'], 'SEAL_NUMBERS', 'REEFER_DOWNLOAD'], AUTO_LIABILITY: ['PHOTOS', 'OTHER_PARTY', 'POLICE_REPORT', 'STATEMENT', 'FOOTAGE', 'TOW_BILL', 'OTHER_ESTIMATE'],
+  OWN_EQUIPMENT: ['PHOTOS', 'REPAIR_QUOTE', 'STATEMENT', 'FOOTAGE', 'FINAL_INVOICE', 'TOW_BILL'] };
+const V1: Record<ClaimKind, string[]> = { CARGO: ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE'], AUTO_LIABILITY: ['PHOTOS', 'OTHER_PARTY', 'POLICE_REPORT'], OWN_EQUIPMENT: ['PHOTOS', 'REPAIR_QUOTE'] };
 /** GET claims?status=&search= */
 export function claims(query: URLSearchParams): ClaimList {
   const rows = CLAIMS.map(row), status = query.get('status') ?? 'ACTIVE', search = (query.get('search') ?? '').trim().toLowerCase();
-  const counts: Record<string, number> = { STALE: rows.filter(item => item.stale).length };
+  const dueBy = day(14), due = (item: ClaimRow) => !!item.dueOn && item.dueOn <= dueBy;
+  const counts: Record<string, number> = { STALE: rows.filter(item => item.stale).length, DUE: rows.filter(due).length };
   for (const item of rows) counts[item.status] = (counts[item.status] ?? 0) + 1;
   counts.ALL = rows.length;
-  const items = rows.filter(item => status === 'ALL' || (status === 'ACTIVE' ? ['OPEN', 'FILED'].includes(item.status) : status === 'STALE' ? item.stale : item.status === status))
+  const items = rows.filter(item => status === 'ALL' || (status === 'ACTIVE' ? OPEN.includes(item.status) : status === 'STALE' ? item.stale : status === 'DUE' ? due(item) : item.status === status))
     .filter(item => !search || [item.driverName ?? '', item.truckNumber ?? '', item.broker ?? '', item.loadNumber ?? '', `C-${String(item.number).padStart(4, '0')}`].some(value => value.toLowerCase().includes(search)));
-  return { items, counts, mcs: MCS.map(mc => ({ id: mc.id, name: mc.name })), staleDays: 30 };
+  if (status === 'DUE') items.sort((a, b) => (a.dueOn ?? '').localeCompare(b.dueOn ?? ''));
+  return { items, counts, mcs: MCS.map(mc => ({ id: mc.id, name: mc.name })), staleDays: 30, dueDays: 14 };
 }
 /** GET claims/:id */
 export function claim(id: string): ClaimDetail | null {
   const found = CLAIMS.find(entry => uid(27, entry.n) === id);
   if (!found) return null;
   const base = row(found), driver = DRIVERS[found.driver - 1];
-  const evidence = found.kind === 'CARGO' ? ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE'] : found.kind === 'AUTO_LIABILITY' ? ['PHOTOS', 'OTHER_PARTY', 'POLICE_REPORT'] : ['PHOTOS', 'REPAIR_QUOTE'];
+  const evidence = base.evidenceVersion === 1 ? V1[found.kind] : V2[found.kind];
   return { storageEnabled: true, mcs: MCS.map(mc => ({ id: mc.id, name: mc.name })),
-    claim: { ...base, numberLabel: `C-${String(found.n).padStart(4, '0')}`, createdByName: CLAIMS_MANAGER, linkedDriver: fullName(driver), linkedUnit: null },
+    claim: { ...base, numberLabel: `C-${String(found.n).padStart(4, '0')}`, createdByName: CLAIMS_MANAGER, linkedDriver: fullName(driver), linkedUnit: null, linkedDriverStatus: 'CLEARED',
+      footageSavedBy: found.n === 2 ? CLAIMS_MANAGER : null, holdBy: found.n === 2 ? CLAIMS_MANAGER : null },
+    // Section 56.
+    correspondence: found.n === 2 ? [
+      { id: `${id}-k1`, direction: 'RECEIVED' as const, on: day(-5), party: 'ATTORNEY', what: 'COURT', amount: null, note: null, fileId: null, fileName: null, createdAt: at(-5), by: CLAIMS_MANAGER },
+      { id: `${id}-k2`, direction: 'SENT' as const, on: day(-16), party: 'OTHER_INSURER', what: 'ACKNOWLEDGEMENT', amount: null, note: null, fileId: null, fileName: null, createdAt: at(-16), by: CLAIMS_MANAGER },
+      { id: `${id}-k3`, direction: 'RECEIVED' as const, on: day(-18), party: 'OTHER_INSURER', what: 'FORMAL_CLAIM', amount: 7_200, note: null, fileId: null, fileName: null, createdAt: at(-18), by: CLAIMS_MANAGER }] : [],
+    incident: found.n === 2 ? { id: uid(30, 2), kind: 'ACCIDENT', occurredOn: day(-21), state: 'TX', summary: 'Backed into a parked car at a truck stop', preventable: 'YES' } : null,
+    policyInForce: true,
     payments: (found.paid ?? []).map(([payer, amount], index) => ({ id: `${id}-p${index}`, payer, amount, paidOn: day(found.lastChange), note: null, createdAt: at(found.lastChange), by: CLAIMS_MANAGER })),
     files: [{ id: uid(28, found.n * 10 + 1), item: 'PHOTOS', contentType: 'image/jpeg', name: null, pageCount: null, source: found.n === 1 ? 'TELEGRAM' : 'UPLOAD', createdAt: at(found.occurred + 1), by: found.n === 1 ? null : CLAIMS_MANAGER },
       { id: uid(28, found.n * 10 + 2), item: 'PHOTOS', contentType: 'image/jpeg', name: null, pageCount: null, source: found.n === 1 ? 'TELEGRAM' : 'UPLOAD', createdAt: at(found.occurred + 1), by: found.n === 1 ? null : CLAIMS_MANAGER },
@@ -64,18 +89,45 @@ export function claim(id: string): ClaimDetail | null {
     events: [{ id: `${id}-e1`, event: 'CREATED', note: null, metadata: { fromReport: found.n === 1 }, createdAt: at(found.occurred + 1), by: CLAIMS_MANAGER },
       ...(found.insurerNumber ? [{ id: `${id}-e2`, event: 'STATUS_CHANGED', note: null, metadata: { from: 'OPEN', to: 'FILED' }, createdAt: at(found.occurred + 4), by: CLAIMS_MANAGER }] : []),
       { id: `${id}-e3`, event: 'NOTE', note: 'Called the broker; they’ll send the formal claim this week.', metadata: {}, createdAt: at(found.lastChange), by: CLAIMS_MANAGER }].reverse(),
-    policies: POLICIES.filter(entry => entry.mcId === found.mc.id).map(entry => ({ id: entry.id, kind: entry.kind, otherKind: null, insurer: entry.insurer, policyNumber: entry.policyNumber, deductible: entry.deductible, expiresOn: entry.expiresOn, mcId: entry.mcId })),
+    policies: POLICIES.filter(entry => entry.mcId === found.mc.id).map(entry => ({ id: entry.id, kind: entry.kind, otherKind: null, insurer: entry.insurer, policyNumber: entry.policyNumber, deductible: entry.deductible, effectiveOn: entry.effectiveOn, expiresOn: entry.expiresOn, mcId: entry.mcId })),
     suggestions: { drivers: [], units: [] },
     videoUpload: { maxBytes: 250 * 1024 * 1024, maxVideos: 10, added: found.n === 2 ? 1 : 0 },
-    evidence: evidence.map((item, index) => ({ item, state: item === 'PHOTOS' ? 'HAVE' as const : index === 1 && found.status !== 'OPEN' ? 'HAVE' as const : 'NEEDED' as const, files: item === 'PHOTOS' ? 2 : 0 })) };
+    evidence: evidence.map((item, index) => ({ item, state: item === 'PHOTOS' || (item === 'FOOTAGE' && !!base.footageSavedAt) ? 'HAVE' as const : index === 1 && found.status !== 'OPEN' ? 'HAVE' as const : 'NEEDED' as const, files: item === 'PHOTOS' ? 2 : 0 })) };
 }
 /** GET claims/charges: each claim's driver charge decision, with this year's total. */
 export function charges(): ChargeList {
   const items = CLAIMS.map(entry => { const base = row(entry), deductible = POLICIES.find(item => item.id === base.policyId)?.deductible ?? null;
     return { id: base.id, number: base.number, kind: base.kind, mc: base.mc, occurredOn: base.occurredOn, driverName: base.driverName, truckNumber: base.truckNumber, linkedDriver: base.driverName,
+      chargeBasis: base.chargeBasis, chargeBasisDetail: base.chargeBasisDetail, driverToldOn: base.driverToldOn, driverToldHow: base.driverToldHow, disputed: base.disputed, disputeNote: base.disputeNote,
       chargeDecision: base.chargeDecision, chargeAmount: base.chargeAmount, chargeReason: base.chargeReason, status: base.status, driverPaid: (entry.paid ?? []).filter(([payer]) => payer === 'DRIVER').reduce((sum, [, amount]) => sum + amount, 0), deductible }; });
   const charged = items.filter(item => item.chargeDecision === 'CHARGE');
-  return { items, year: day(0).slice(0, 4), chargedThisYear: charged.reduce((sum, item) => sum + (item.chargeAmount ?? 0), 0), chargedCount: charged.length, undecided: items.filter(item => item.chargeDecision === 'UNDECIDED').length };
+  return { items, year: day(0).slice(0, 4), chargedThisYear: charged.reduce((sum, item) => sum + (item.chargeAmount ?? 0), 0), chargedCount: charged.length, undecided: items.filter(item => item.chargeDecision === 'UNDECIDED').length,
+    notTold: charged.filter(item => !item.driverToldOn).length, disputed: charged.filter(item => item.disputed).length };
+}
+/** GET claims/:id/incidents (section 56): Safety's accidents near the claim's day. */
+export function claimIncidents(id: string) {
+  const found = CLAIMS.find(entry => uid(27, entry.n) === id);
+  return { items: found?.n === 2 ? [{ id: uid(30, 2), kind: 'ACCIDENT', occurredOn: day(-21), state: 'TX', summary: 'Backed into a parked car at a truck stop', preventable: 'YES' }] : [], canAsk: found?.n === 3 ? false : !!found && found.n !== 2 };
+}
+/** GET claims/duplicates (section 56): a possible duplicate by driver, truck or load. */
+export function duplicates(query: URLSearchParams) {
+  const driver = (query.get('driverName') ?? '').trim().toLowerCase(), truck = (query.get('truckNumber') ?? '').trim().toLowerCase(), load = (query.get('loadNumber') ?? '').trim().toLowerCase();
+  const items = CLAIMS.map(row).filter(item => (load && item.loadNumber?.toLowerCase() === load) || (driver && item.driverName?.toLowerCase() === driver) || (truck && item.truckNumber?.toLowerCase() === truck))
+    .slice(0, 5).map(item => ({ id: item.id, number: item.number, numberLabel: `C-${String(item.number).padStart(4, '0')}`, kind: item.kind, status: item.status, occurredOn: item.occurredOn, driverName: item.driverName, truckNumber: item.truckNumber, loadNumber: item.loadNumber, sameLoad: !!load && item.loadNumber?.toLowerCase() === load }));
+  return { items };
+}
+/** GET reports/insurance/loss-run (section 56): one MC's policy year, from the claims above. */
+export function lossRun(query: URLSearchParams) {
+  const mc = MCS.find(item => item.id === query.get('mcId')) ?? NORTHWIND;
+  const periods = [...new Map(POLICIES.filter(item => item.mcId === mc.id).map(item => [item.effectiveOn, { from: item.effectiveOn, to: item.expiresOn }])).values()].sort((a, b) => b.from.localeCompare(a.from));
+  const period = periods.find(item => item.from === query.get('from')) ?? periods[0] ?? null, kind = query.get('kind');
+  const items = CLAIMS.filter(entry => entry.mc.id === mc.id && (!kind || entry.kind === kind)).map(entry => { const base = row(entry), open = OPEN.includes(base.status);
+    return { id: base.id, number: `C-${String(base.number).padStart(4, '0')}`, kind: base.kind, occurredOn: base.occurredOn, status: base.status, open, reserve: open ? base.reserveAmount ?? null : null,
+      paid: Object.fromEntries(['INSURANCE', 'DRIVER', 'BROKER', 'COMPANY'].map(payer => [payer, (entry.paid ?? []).filter(([who]) => who === payer).reduce((sum, [, amount]) => sum + amount, 0)])) }; });
+  const sum = (pick: (item: typeof items[number]) => number) => items.reduce((total, item) => total + pick(item), 0);
+  return { mcs: MCS.map(item => ({ id: item.id, name: item.name })), mcId: mc.id, periods, period, kind, items,
+    totals: { claims: items.length, open: items.filter(item => item.open).length, closed: items.filter(item => !item.open).length,
+      paid: Object.fromEntries(['INSURANCE', 'DRIVER', 'BROKER', 'COMPANY'].map(payer => [payer, sum(item => item.paid[payer])])), openReserves: sum(item => item.reserve ?? 0) } };
 }
 
 const KINDS: McDocumentKind[] = ['MC_CERTIFICATE', 'W9', 'COI', 'NOA'];

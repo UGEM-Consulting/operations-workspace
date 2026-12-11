@@ -644,6 +644,10 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     await voidIt(agents.manager, 7).expect(201);
     await voidIt(agents.manager, 8).expect(409);
     expect((await driver(id)).incidents.items.find((row: { id: string }) => row.id === inspection)).toMatchObject({ voidedAt: expect.any(String), voidReason: 'Recorded against the wrong driver' });
+    // A driver who left keeps their incidents workable (section 56): the manager can still void one.
+    await db.query(`UPDATE drivers SET status = 'LEFT', "closedAt" = now() WHERE id = $1`, [id]);
+    await agents.manager.post(`/api/safety/drivers/${id}/incidents/${accident}/void`).set(headers).send({ version: 8, reason: 'Recorded twice' }).expect(201);
+    await db.query(`UPDATE drivers SET status = 'CLEARED', "closedAt" = NULL WHERE id = $1`, [id]);
     // Events hold the kind only: no summary, notes, dates or outcomes.
     expect((await events(id)).filter(row => row.event.startsWith('INCIDENT_')).map(row => row.metadata).slice(0, 2)).toEqual([{ kind: 'ACCIDENT' }, { kind: 'VIOLATION' }]);
     expect(JSON.stringify(await events(id))).not.toMatch(/rear-end|speeding|CONVICTED|wrong driver/);
@@ -2260,6 +2264,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     // Ready for the road (or an acknowledgement, an owner's contract, a group change or their events) keeps RoadReady.
     await db.query(`INSERT INTO driver_road_ready ("driverId") VALUES ($1)`, [id]);
     await db.undoLastMigration(); // GoogleActions, with nothing recorded
+    await db.undoLastMigration(); // ClaimsWorkflow (section 56), with nothing recorded here
     await db.undoLastMigration(); // HelpEverywhere, with nothing recorded
     await db.undoLastMigration(); // GoogleSignIn, with nobody linked
     await db.undoLastMigration(); // ClaimVideoUploads, with nothing uploaded here
