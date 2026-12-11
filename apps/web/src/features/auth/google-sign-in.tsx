@@ -38,8 +38,10 @@ export function GoogleMark() {
 export function GoogleSignInButton({ domain }: { domain: string | null }) {
   const [pending, setPending] = useState(false), [error, setError] = useState('');
   async function start() {
+    // A sign-in, never a link: whatever an earlier link in this tab left is cleared before anything else.
+    window.sessionStorage.removeItem(LINKING);
     setPending(true); setError('');
-    try { const { url } = await mutate<{ url: string }>('auth/google/start', 'POST', {}); window.sessionStorage.removeItem(LINKING); window.location.assign(url); }
+    try { const { url } = await mutate<{ url: string }>('auth/google/start', 'POST', {}); window.location.assign(url); }
     catch (failure) { setError(errorMessage(failure, 'Google sign-in isn’t available right now. Sign in with your password.')); setPending(false); }
   }
   return <div className="mt-6 space-y-3">

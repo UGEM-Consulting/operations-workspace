@@ -180,7 +180,7 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     // A session that didn't just set up an account still needs the password, and isn't offered the step.
     const other = agent();
     await login(other, users.it).expect(200);
-    await other.post('/api/auth/google/link').set(headers).send({}).expect(400);
+    expect((await other.post('/api/auth/google/link').set(headers).send({}).expect(400)).body.reason).toBe('SETUP_TIME_ENDED');
     expect((await other.get('/api/auth/google/setup').set(headers).expect(200)).body.state).toBe('NONE');
     // With Sign in with Google off, setting up an account goes straight to their landing page.
     await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);
@@ -192,6 +192,22 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
       expect((await third.post('/api/auth/password').set(headers).send({ currentPassword: password, newPassword }).expect(200)).body.landingPage).not.toBe('/login/link-google');
     } finally { await db.query(`UPDATE google_settings SET "signInOn" = true WHERE id = 1`); }
     await db.query(`DELETE FROM staff_google_links WHERE "userId" = $1`, [fresh.id]);
+  });
+
+  it('never treats a later, ordinary sign-in as setting up an account', async () => {
+    // A new hire changes the forced password, reaches the code step and closes the tab.
+    const hire = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Leftatcode', email: 'google.leftatcode@example.test', role: Role.DISPATCHER_MANAGER,
+      status: UserStatus.ACTIVE, passwordHash: await hashPassword(password), mustChangePassword: true });
+    const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, hire.id);
+    const client = agent();
+    await login(client, hire).expect(200);
+    const newPassword = randomBytes(24).toString('base64url');
+    expect((await client.post('/api/auth/password').set(headers).send({ currentPassword: password, newPassword }).expect(200)).body.landingPage).toBe('/login/mfa');
+    // Later, in the same browser, an ordinary sign-in: after the code it goes to their landing page, with no shortcut.
+    await client.post('/api/auth/login').set(headers).send({ email: hire.email, password: newPassword }).expect(200);
+    expect((await client.post('/api/auth/mfa/verify').set(headers).send({ code: totpCode(secret) }).expect(200)).body.landingPage).not.toBe('/login/link-google');
+    expect((await client.get('/api/auth/google/setup').set(headers).expect(200)).body.state).toBe('NONE');
+    expect((await client.post('/api/auth/google/link').set(headers).send({}).expect(400)).body.reason).toBe('SETUP_TIME_ENDED');
   });
 
   it('signs a linked account in with the same next steps as a password', async () => {

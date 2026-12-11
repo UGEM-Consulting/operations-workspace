@@ -1,5 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpException, Injectable, Logger, NotFoundException, Param, ParseUUIDPipe, Post, Req, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
-import { IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { DataSource, type EntityManager } from 'typeorm';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { clientContext } from '../documents/client-context';
@@ -7,7 +7,7 @@ import { attemptKey, clearAttempts, countAttempt, readAttempts } from './attempt
 import { GoogleOidc, GoogleSignInError, type GoogleIdentity } from './google-oidc';
 import { MfaService } from './mfa.service';
 import { MfaMethod, SecurityEventType, StaffSecurityEvent } from './mfa.entity';
-import { GOOGLE_SETUP_PAGE, SETUP_LINK_MS, SETUP_SHOWN_MS } from './google-setup';
+import { GOOGLE_SETUP_PAGE, SETUP_LINK_MS, SETUP_SHOWN_MS, signInAvailable } from './google-setup';
 import { verifyPassword } from './password';
 import { accessFor, Public, Roles, STAFF } from './policy';
 import { viewGrants } from '../users/view-access';
@@ -23,6 +23,8 @@ export class GoogleLinkDto {
   // Left out only in the 15 minutes after setting up their account (section 71, GoogleSetupOfferScreen).
   @IsOptional() @IsString() @MinLength(1) @MaxLength(128) password?: string;
   @IsOptional() @IsString() @MaxLength(20) @Matches(/^[\s0-9A-Za-z-]{6,20}$/) code?: string;
+  // Sent by the setup step's later form (with the password), so linking returns to that step.
+  @IsOptional() @IsBoolean() setup?: boolean;
 }
 
 const ATTEMPT_MS = 10 * 60_000;
@@ -55,9 +57,7 @@ export class GoogleSignInService {
 
   /** Whether the login page offers the button: the OAuth client is set up and an administrator turned it on. */
   async available() {
-    if (!this.oidc.configured) return false;
-    const [row] = await this.db.query(`SELECT "signInOn" FROM google_settings WHERE id = 1`) as { signInOn: boolean }[];
-    return !!row?.signInOn;
+    return signInAvailable(this.db, this.oidc.configured);
   }
   /** The company domain (not secret), for the login page's hint. */
   get domain() { return this.oidc.domain; }
@@ -88,10 +88,12 @@ export class GoogleSignInService {
     await this.requireAvailable();
     if (await this.linkOf(user.id)) throw new ConflictException('Your Google account is already linked.');
     // Just after setting up their account they typed the password and a code minutes ago, so neither is asked again.
-    const fromSetup = dto.password === undefined;
-    if (fromSetup) {
-      const at = req.session.googleSetupAt;
-      if (!at || Date.now() - at > SETUP_LINK_MS) throw new BadRequestException('Enter your workspace password.');
+    // The setup step's later form sends the password with setup, and returns to that step afterwards too.
+    const at = req.session.googleSetupAt;
+    const fromSetup = dto.password === undefined || (dto.setup === true && !!at && Date.now() - at < SETUP_SHOWN_MS);
+    if (dto.password === undefined) {
+      // reason SETUP_TIME_ENDED: the page switches to the form that asks for the password and code.
+      if (!at || Date.now() - at > SETUP_LINK_MS) throw new BadRequestException({ message: 'It’s been more than 15 minutes. Enter your workspace password.', reason: 'SETUP_TIME_ENDED' });
     } else {
       const failures = attemptKey('google-link', user.id);
       if (await readAttempts(this.db, failures) >= LINK_FAILURES) throw tooMany();

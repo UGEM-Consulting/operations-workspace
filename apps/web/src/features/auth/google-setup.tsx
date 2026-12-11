@@ -1,9 +1,10 @@
 "use client";
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { CircleCheck, Circle, Clock, Link2, Mail } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/field';
-import { errorMessage, mutate } from '@/lib/client-api';
+import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
 import { ResendCode, type EmailCodeSent } from './email-code';
 import { GoogleMark, LINKING } from './google-sign-in';
@@ -26,6 +27,7 @@ function Steps({ twoStep, googleDone }: { twoStep: boolean; googleDone: boolean 
 }
 
 export function GoogleSetupStep({ setup, linked, wrong }: { setup: GoogleSetup; linked: boolean; wrong: boolean }) {
+  const router = useRouter();
   const [pending, setPending] = useState(false), [error, setError] = useState('');
   const [password, setPassword] = useState(''), [code, setCode] = useState('');
   const [sent, setSent] = useState<EmailCodeSent | null>(null), [sentAt, setSentAt] = useState(0), [sending, setSending] = useState(false);
@@ -39,10 +41,15 @@ export function GoogleSetupStep({ setup, linked, wrong }: { setup: GoogleSetup; 
   async function link() {
     setPending(true); setError('');
     try {
-      const { url } = await mutate<{ url: string }>('auth/google/link', 'POST', late ? { password, ...(setup.twoStep ? { code: code.trim() } : {}) } : {});
+      const { url } = await mutate<{ url: string }>('auth/google/link', 'POST', late ? { password, ...(setup.twoStep ? { code: code.trim() } : {}), setup: true } : {});
       window.sessionStorage.setItem(LINKING, 'setup');
       window.location.assign(url);
-    } catch (failure) { setError(errorMessage(failure, 'That didn’t work. Try again.')); setPending(false); }
+    } catch (failure) {
+      setPending(false);
+      // The 15 minutes ran out while the page was open: it reloads as the form that asks for the password and code.
+      if (failure instanceof ApiError && failure.reason?.code === 'SETUP_TIME_ENDED') { router.refresh(); return; }
+      setError(errorMessage(failure, 'That didn’t work. Try again.'));
+    }
   }
   const skip = <Button asChild size="lg" variant="ghost" className="w-full"><a href={setup.landingPage}>Skip for now</a></Button>;
   const failed = error && <p role="alert" className="text-sm text-destructive">{error}</p>;
@@ -58,7 +65,9 @@ export function GoogleSetupStep({ setup, linked, wrong }: { setup: GoogleSetup; 
 
   if (late) return <div>
     <Steps twoStep={setup.twoStep} googleDone={false} />
-    <SignInHeading icon={Clock} title="Confirm it’s you first" description="It’s been more than 15 minutes since you set up your account, so linking asks again, as Account security does." />
+    {wrong
+      ? <SignInHeading icon={Mail} title={`Choose the Google account for ${email}`} description="You chose a different account in Google, so nothing was linked. Confirm it’s you again, then choose your company account." />
+      : <SignInHeading icon={Clock} title="Confirm it’s you first" description="It’s been more than 15 minutes since you set up your account, so linking asks again, as Account security does." />}
     <form className="mt-6 space-y-4" onSubmit={event => { event.preventDefault(); void link(); }}>
       <Input id="setup-google-password" label="Workspace password" hint="The password you just set here, not your Google password." type="password" autoComplete="current-password" maxLength={128} value={password} onChange={event => setPassword(event.currentTarget.value)} />
       {setup.twoStep && <Input id="setup-google-code" label={setup.viaEmail ? 'Code we emailed you' : 'Code from your authenticator app'} hint="Your workspace two-step code, not one from Google. A recovery code works too." inputMode="text" autoComplete="one-time-code" maxLength={20} value={code} onChange={event => setCode(event.currentTarget.value)} />}

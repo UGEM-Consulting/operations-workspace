@@ -50,7 +50,9 @@ export class AuthService {
     }
     await clearAttempts(this.db, [keys.email, keys.emailAndIp]);
     // A forced password change, then MFA when enrolled or required; nobody gets staff access before those steps.
-    // A password sign-in: never counted as a Google one, whatever an unfinished Google sign-in left in this browser.
+    // A password sign-in: never counted as a Google one, whatever an unfinished Google sign-in left in this browser, and
+    // never as setting up an account because of a step an earlier, unfinished sign-in left in this session.
+    delete req.session.mfaPending;
     return this.mfa.startSession(user, req, null);
   }
 
