@@ -12,7 +12,7 @@ integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
  // Recreates the state of a starter database converted to the demo: real operator email, fictional staff and data.
  async function convertedStarter(extraUsers:string[]=[]){
  if(await latest()==='GoogleActions1793670000000')await db.undoLastMigration();
- if(await latest()==='ClaimsWorkflow1793650000000')await db.undoLastMigration();
+ if(await latest()==='ClaimsWorkflow1793660000000')await db.undoLastMigration();
  if(await latest()==='HelpEverywhere1793650000000')await db.undoLastMigration();
  if(await latest()==='GoogleSignIn1793640000000')await db.undoLastMigration();
  if(await latest()==='ClaimVideoUploads1793630000000')await db.undoLastMigration();

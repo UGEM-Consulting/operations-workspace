@@ -310,7 +310,9 @@ integration('Claims workflow (disposable PostgreSQL)', () => {
   await db.query(`TRUNCATE claims, insurance_reminders, notification_deliveries, portal_notifications, telegram_group_deliveries CASCADE`);
   const quiet = await newClaim({ kind: 'CARGO' });
   await db.query(`UPDATE claims SET "disputeNote" = 'Fictional note' WHERE id = $1`, [quiet.id]);
+  await db.undoLastMigration(); // GoogleActions, with nothing recorded
   await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+  await db.runMigrations();
  });
 
  it('after the third review: a held claim keeps its driver, alerts without a bot are skipped, and other checks', async () => {
