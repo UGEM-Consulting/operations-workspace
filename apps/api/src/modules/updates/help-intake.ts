@@ -35,13 +35,15 @@ const done = (actions: HelpAction[], alerts: string[] = []): HelpResult => ({ ha
 export const ticketNumber = (number: number) => `H-${String(number).padStart(4, '0')}`;
 export const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 type Ticket = { id: string; number: number; status: string; kind: string | null; chatId: string; chatKind: 'DEPARTMENT' | 'TEAM' | 'PRIVATE'; threadId: number | null;
-  askerTelegramId: string; botMessageId: string | null; privateChatId: string | null; closedAt: Date | null; suggestedKind: string | null };
+  askerTelegramId: string; botMessageId: string | null; privateChatId: string | null; closedAt: Date | null; suggestedKind: string | null;
+  // Section 73: someone forwarded it; their replies are their notes (OTHER), never the words of the person with the problem.
+  forwarded?: boolean };
 type Group = { id: string; purpose: string };
 /**
  * A ticket's columns as intake reads them. Section 73: askerTelegramId is who taps and gets answers: whoever forwarded it
  * (contactTelegramId), else the person who asked. help_tickets."askerTelegramId" itself stays the person with the problem.
  */
-const COLS = `id, number, status, kind, "chatId", "chatKind", "threadId", coalesce("contactTelegramId", "askerTelegramId") AS "askerTelegramId", "botMessageId", "privateChatId", "closedAt", "suggestedKind"`;
+const COLS = `id, number, status, kind, "chatId", "chatKind", "threadId", coalesce("contactTelegramId", "askerTelegramId") AS "askerTelegramId", ("contactTelegramId" IS NOT NULL) AS forwarded, "botMessageId", "privateChatId", "closedAt", "suggestedKind"`;
 
 /** The kind buttons, the suggested one marked; tapping one is the asker's confirmation. */
 export function kindKeyboard(number: number, suggested: string | null): HelpKey[][] {
@@ -216,11 +218,11 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
         text: `${ticketNumber(ticket.number)} is closed. Send /it to open a new one.` }]);
       await q.query(`UPDATE help_tickets SET status = 'WAITING_IT', "closedAt" = NULL, "closedHow" = NULL, "closedBy" = NULL, "waitingSince" = NULL, "dueAt" = $2, version = version + 1 WHERE id = $1`,
         [ticket.id, addBusinessHours(new Date(), (await settings(q)).answerHours)]);
-      const actions = await keep(q, ticket, message, 'ASKER', text);
+      const actions = await keep(q, ticket, message, ticket.forwarded ? 'OTHER' : 'ASKER', text);
       return done([{ op: 'send', chatId, threadId: threadOf(message), replyTo: message.message_id, text: `${ticketNumber(ticket.number)} is open again. IT will look.` }, ...actions],
         await queueHelpAlert(q, 'IT_HELP_WAITING', ticket.id, telegramEnabled));
     }
-    const actions = await keep(q, ticket, message, asker ? 'ASKER' : 'OTHER', text);
+    const actions = await keep(q, ticket, message, asker && !ticket.forwarded ? 'ASKER' : 'OTHER', text);
     const reacted = message.message_id ? [{ op: 'react', chatId, messageId: message.message_id } as HelpAction] : [];
     // An answer from them while IT waited for it: back to IT, due again, and IT is told.
     if (ticket.status === 'WAITING_THEM' && asker) {
@@ -270,20 +272,19 @@ async function forwarder(q: Q, telegramId: number): Promise<Forwarder | null> {
 }
 /**
  * A comment typed with forwards arrives as its own message, usually just before them. It joins the forwarder's ticket from the
- * last 2 minutes, or waits here (in memory, 2 minutes, the forwarder's last comment only) for the forward that follows it.
+ * last 2 minutes, or waits in help_pending_comments (2 minutes, the forwarder's last comment only, never a password) for the
+ * forward that follows it, so any API instance that reads the forward finds it. A command (/stop, /start…) is never a comment,
+ * and a comment waiting for a forward isn't handled here, so the private chat's usual replies still run.
  */
-const comments = new Map<number, { text: string; at: number }>();
-const COMMENT_MS = 2 * 60_000;
 async function forwardComment(q: Q, message: TelegramMessage, text: string): Promise<HelpResult> {
   const from = { ...message.from!, id: message.from!.id! };
-  if (!text || !await forwarder(q, from.id)) return NONE;
+  if (!text || text.startsWith('/') || !await forwarder(q, from.id)) return NONE;
   const [ticket]: Ticket[] = await q.query(`SELECT ${COLS} FROM help_tickets t WHERE source = 'FORWARD' AND "chatId" = $1 AND "contactTelegramId" = $2
     AND status IN ('WAITING_IT','WAITING_THEM') AND "createdAt" > now() - interval '2 minutes' ORDER BY "createdAt" DESC LIMIT 1 FOR UPDATE`, [String(message.chat.id), from.id]);
   if (!ticket) {
-    for (const [id, held] of comments) if (Date.now() - held.at > COMMENT_MS) comments.delete(id);
-    comments.set(from.id, { text: text.slice(0, 4000), at: Date.now() });
-    // Held for the forwards that follow; the bot says nothing about it.
-    return done([]);
+    if (secretIn(text) !== 'PASSWORD') await q.query(`INSERT INTO help_pending_comments ("telegramId", text, "createdAt") VALUES ($1, $2, now())
+      ON CONFLICT ("telegramId") DO UPDATE SET text = EXCLUDED.text, "createdAt" = now()`, [from.id, text.slice(0, 4000)]);
+    return NONE;
   }
   const kept = await keep(q, ticket, message, 'OTHER', text);
   return done([...(message.message_id ? [{ op: 'react', chatId: String(message.chat.id), messageId: message.message_id } as HelpAction] : []), ...kept]);
@@ -297,8 +298,9 @@ async function forwardComment(q: Q, message: TelegramMessage, text: string): Pro
 async function forwardIntake(q: Q, message: TelegramMessage, text: string, telegramEnabled: boolean): Promise<HelpResult> {
   const from = { ...message.from!, id: message.from!.id! }, chatId = String(message.chat.id), set = await settings(q);
   const who = await forwarder(q, from.id);
-  if (!set.privateOn || !who) return done([{ op: 'send', chatId, replyTo: message.message_id,
+  if (!who) return done([{ op: 'send', chatId, replyTo: message.message_id,
     text: 'Only people who connected Telegram in their workspace Account security can forward requests here. No workspace sign-in? Ask in your team’s group with /it, or ask your manager. Nothing was saved.' }]);
+  if (!set.privateOn) return done([{ op: 'send', chatId, replyTo: message.message_id, text: 'Forwarding requests to IT is turned off right now. Ask IT another way. Nothing was saved.' }]);
   if (secretIn(text) === 'PASSWORD') return done([...(message.message_id ? [{ op: 'delete', chatId, messageId: message.message_id, ticketId: null, privateChatId: null } as HelpAction] : []),
     { op: 'send', chatId, text: 'That message looked like a password, so the bot didn’t keep the message. The password is still in your chat with them: delete it there, and have it changed.' }]);
   const origin = forwardedFrom(message);
@@ -312,7 +314,7 @@ async function forwardIntake(q: Q, message: TelegramMessage, text: string, teleg
     const kept = await keep(q, joined, message, 'ASKER', text);
     const [{ count }] = await q.query(`SELECT count(*)::integer AS count FROM help_messages WHERE "ticketId" = $1 AND author = 'ASKER'`, [joined.id]);
     return done([...(message.message_id ? [{ op: 'react', chatId, messageId: message.message_id } as HelpAction] : []),
-      { op: 'editTicket', ticketId: joined.id, text: forwardText(joined, count, person, who.it), keyboard: kindKeyboard(joined.number, joined.suggestedKind) }, ...kept]);
+      { op: 'editTicket', ticketId: joined.id, text: forwardText(joined, count, nameOf(person), who.it), keyboard: joined.kind ? [] : kindKeyboard(joined.number, joined.suggestedKind) }, ...kept]);
   }
   const [{ count }] = await q.query(`SELECT count(*)::integer AS count FROM help_tickets WHERE "forwardedBy" = $1 AND source = 'FORWARD' AND "createdAt" > now() - interval '1 hour'`, [who.userId]);
   if (count >= set.perHour) return done([{ op: 'send', chatId, replyTo: message.message_id, text: 'You’ve forwarded IT a lot in the last hour. IT answers the open ones first. Nothing new was saved.' }]);
@@ -320,22 +322,22 @@ async function forwardIntake(q: Q, message: TelegramMessage, text: string, teleg
     { asker: person, askerMessageId: null, forwardedBy: who.userId, contactTelegramId: from.id, quiet: who.it, askedAt: person.at ?? null });
   const kept = await keep(q, ticket, message, 'ASKER', text);
   // A comment typed with the forwards, sent just before them, is a note from the forwarder.
-  const comment = comments.get(from.id);
-  if (comment && Date.now() - comment.at <= COMMENT_MS) {
-    comments.delete(from.id);
+  // A DELETE … RETURNING answers [rows, count].
+  const [held]: [{ text: string; fresh: boolean }[], number] = await q.query(`DELETE FROM help_pending_comments WHERE "telegramId" = $1 RETURNING text, "createdAt" > now() - interval '2 minutes' AS fresh`, [from.id]);
+  const comment = held.find(row => row.fresh);
+  if (comment) {
     const hidden = secretIn(comment.text);
-    if (hidden !== 'PASSWORD') await q.query(`INSERT INTO help_messages ("ticketId", author, "senderTelegramId", text, hidden) VALUES ($1, 'OTHER', $2, $3, $4)`,
-      [ticket.id, from.id, hidden ? null : comment.text, hidden]);
+    await q.query(`INSERT INTO help_messages ("ticketId", author, "senderTelegramId", text, hidden) VALUES ($1, 'OTHER', $2, $3, $4)`, [ticket.id, from.id, hidden ? null : comment.text, hidden]);
   }
-  return done([{ op: 'send', chatId, replyTo: message.message_id, text: forwardText(ticket, 1, person, who.it), keyboard: kindKeyboard(ticket.number, ticket.suggestedKind), record: { ticketId: ticket.id } }, ...kept],
+  return done([{ op: 'send', chatId, replyTo: message.message_id, text: forwardText(ticket, 1, nameOf(person), who.it), keyboard: kindKeyboard(ticket.number, ticket.suggestedKind), record: { ticketId: ticket.id } }, ...kept],
     who.it ? [] : await queueHelpAlert(q, 'IT_HELP_WAITING', ticket.id, telegramEnabled));
 }
-/** The bot's message on a forwarded ticket. Never what was written. */
-function forwardText(ticket: Pick<Ticket, 'number'>, messages: number, person: Asker, quiet: boolean) {
+/** The bot's message on a forwarded ticket: what it's about once chosen, else the question. Never what was written. */
+function forwardText(ticket: Pick<Ticket, 'number' | 'kind'>, messages: number, name: string | null, quiet: boolean) {
   const count = messages > 1 ? ` (${messages} messages)` : '';
-  const opened = `${ticketNumber(ticket.number)} opened for ${nameOf(person) ?? 'them'}, forwarded by you${count}.`;
-  return quiet ? `${opened} You’re talking to them, so IT’s answers stay notes on the ticket. What’s it about?`
-    : `${opened} IT’s answers come here for you to pass on. What’s it about?`;
+  const opened = `${ticketNumber(ticket.number)} opened for ${name ?? 'them'}, forwarded by you${count}.`;
+  const about = ticket.kind ? `About: ${KIND_LABEL[ticket.kind as HelpKind] ?? 'Something else'}.` : 'What’s it about?';
+  return quiet ? `${opened} You’re talking to them, so IT’s answers stay notes on the ticket. ${about}` : `${opened} IT’s answers come here for you to pass on. ${about}`;
 }
 /** Whether a Telegram account is one of IT's people now (section 67), by their connected chat. */
 async function isItPerson(q: Q, telegramId: number) {
@@ -361,6 +363,10 @@ export async function helpTap(q: Q, tap: { from: { id: number }; data?: string; 
     if (!asker) return { answer: 'Only the person who asked can choose this.', actions: [], alerts: [] };
     const kind = HELP_KINDS.includes(parts[3] as HelpKind) ? parts[3] : 'OTHER';
     await q.query(`UPDATE help_tickets SET kind = $2, version = version + 1, "updatedAt" = now() WHERE id = $1`, [ticket.id, kind]);
+    if (ticket.forwarded) {
+      const [row] = await q.query(`SELECT "askerName", quiet, (SELECT count(*)::integer FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'ASKER') AS messages FROM help_tickets t WHERE id = $1`, [ticket.id]);
+      return { answer: 'Thanks.', actions: [{ op: 'edit', chatId, messageId, text: forwardText({ ...ticket, kind }, row.messages, row.askerName, row.quiet) }], alerts: [] };
+    }
     return { answer: 'Thanks.', actions: [{ op: 'edit', chatId, messageId, text: ticketText({ ...ticket, kind }) }], alerts: [] };
   }
   if (!asker && !await isItPerson(q, tap.from.id)) return { answer: 'Only the person who asked, or IT, can answer this.', actions: [], alerts: [] };

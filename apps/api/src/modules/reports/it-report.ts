@@ -83,8 +83,8 @@ export function itReport(data: ItData, r: Range, compare: Range | null) {
 export const HELP_SOURCES = ['FORWARD', 'MANUAL', 'GROUP', 'MENTION', 'PRIVATE'];
 export const HELP_CLOSED = ['FIXED', 'AUTO', 'NOT_IT', 'NOTHING', 'MANAGER'];
 /**
- * Section 73: help requests in the period. The first answer is IT's first Send or Send and wait (or, for one IT forwarded,
- * its first note that IT answered them directly, or the close), timed in IT's hours from when it opened, or from when they
+ * Section 73: help requests in the period. The first answer is IT's first Send or Send and wait, a close the bot tells them
+ * about (or, for one IT forwarded, its first note that IT answered them directly, or the close), timed in IT's hours from when it opened, or from when they
  * wrote when IT itself forwarded it. Requests added by hand count everywhere but the two first-answer measures, and those
  * added as already fixed are left out of the time to fixed. Counts only, never who asked.
  */
@@ -95,7 +95,8 @@ export function helpReport(rows: HelpRow[], answerHours: number, r: Range, compa
  const start = (x: HelpRow) => x.itForwarded && x.askedAt ? x.askedAt : x.createdAt;
  const answered = timed.filter(x => x.firstAnswerAt);
  // Within the target: answered by the time it was due; one not answered counts once its time has passed.
- const due = (x: HelpRow) => addBusinessHours(x.createdAt, x.urgent ? 1 : answerHours);
+ // The target is timed like the median: from when they wrote when IT forwarded it, else from when it opened.
+ const due = (x: HelpRow) => addBusinessHours(start(x), x.urgent ? 1 : answerHours);
  const judged = timed.filter(x => x.firstAnswerAt || due(x) < new Date());
  const inTime = judged.filter(x => x.firstAnswerAt && x.firstAnswerAt <= due(x)).length;
  const toFixed = (x: HelpRow) => businessHoursBetween(x.createdAt, x.closedAt!);

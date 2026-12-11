@@ -143,16 +143,20 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
     try {
       const ticket = await ticketOf(card);
       if (to === 'WAITING' || to === 'DONE') { setAsking({ card, to, ticket }); return; }
-      if (columnOf(card) === 'DONE' || columnOf(card) === 'WAITING') { setError(`${card.team}: answer it, or open it from its page, to bring it back to IT.`); return; }
+      // Waiting or Done back to To do or In progress: it's with IT again, due again (nobody is messaged).
       await mutate(`it/help/${card.id}/move`, 'POST', { version: ticket.version, to });
-      toast({ title: `${card.team} moved to ${to === 'IN_PROGRESS' ? 'In progress' : 'To do'}` });
+      toast({ title: columnOf(card) === 'DONE' ? `${card.team} opened again` : `${card.team} moved to ${to === 'IN_PROGRESS' ? 'In progress' : 'To do'}` });
       router.refresh();
     } catch (failure) { setError(errorMessage(failure)); }
   }
+  // Where a help card may go: anywhere else while it's open; a closed one only opens again (To do or In progress).
+  const movesFor = (card: Card) => COLUMNS.filter(column => column.key !== columnOf(card) && !(columnOf(card) === 'DONE' && column.key === 'WAITING'));
   function dropped(event: DragEvent, to: Column) {
     event.preventDefault(); setOver(null);
     const card = cards.find(item => `${item.kind}-${item.id}` === dragging); setDragging(null);
-    if (card) void move(card, to);
+    if (!card) return;
+    if (!movesFor(card).some(column => column.key === to)) { if (columnOf(card) !== to) setError(`${card.team} is closed: open it again first.`); return; }
+    void move(card, to);
   }
   const quiet = (ticket: HelpTicket['ticket']) => !!ticket.quiet || ticket.chatKind === 'NONE';
   // Today in US Eastern, as the API counts due days.
@@ -181,7 +185,7 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
                 <span className="font-mono text-xs text-muted-foreground">{help ? card.team : card.label}</span>
                 <span className="flex items-center gap-1">{card.assists === 'URGENT' && help && !card.completedAt && <Badge label="Urgent" tone="danger" />}
                   {help && !readOnly && <DropdownMenu label={`Actions for ${card.team}`} triggerIcon={MoreHorizontal} triggerVariant="ghost" align="end" items={[{ heading: 'Move to…' },
-                    ...COLUMNS.filter(column => column.key !== columnOf(card)).map(column => ({ label: column.label, onSelect: () => void move(card, column.key) }))]} />}</span>
+                    ...movesFor(card).map(column => ({ label: column.label, onSelect: () => void move(card, column.key) }))]} />}</span>
               </div>
               <Link href={card.href} className="mt-1 block rounded-sm font-semibold hover:underline focus-visible:outline-2">{card.name ?? 'Someone'}</Link>
               <p className="mt-0.5 line-clamp-2 text-[13px] text-muted-foreground">{summary(card)}</p>

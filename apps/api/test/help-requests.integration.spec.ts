@@ -73,7 +73,7 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     sent.length = 0; cannotDelete.clear();
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, mcs, teams, telegram_groups, telegram_group_deliveries, notification_deliveries, help_tickets, staff_telegram_links CASCADE');
+    await db.query('TRUNCATE users, staff_sessions, login_attempts, mcs, teams, telegram_groups, telegram_group_deliveries, notification_deliveries, help_tickets, staff_telegram_links, help_pending_comments CASCADE');
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
     await db.query(`ALTER SEQUENCE help_tickets_number_seq RESTART WITH 1`);
     await db.query(`UPDATE help_settings SET "answerHours" = 4, "privateOn" = true, "perHour" = 5, "mentionsOn" = true, "claudeSorts" = true, version = 1, "updatedBy" = NULL, "updatedAt" = NULL`);
@@ -94,7 +94,7 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
   });
   afterAll(async () => { await Promise.all(tasks); if (closeSessions) await closeSessions(); if (app) await app.close();
     // Leaves nothing behind that would stop the migration's rollback in other suites.
-    if (db?.isInitialized) { await db.query('TRUNCATE help_tickets, help_private_links, telegram_groups, telegram_group_deliveries, notification_deliveries, users CASCADE');
+    if (db?.isInitialized) { await db.query('TRUNCATE help_tickets, help_private_links, help_pending_comments, telegram_groups, telegram_group_deliveries, notification_deliveries, users CASCADE');
       await db.query(`UPDATE help_settings SET "answerHours" = 4, "privateOn" = true, "perHour" = 5, "mentionsOn" = true, "claudeSorts" = true, version = 1, "updatedBy" = NULL, "updatedAt" = NULL`); await db.destroy(); } await new Promise<void>(resolve => telegram.close(() => resolve())); });
 
   it('opens a ticket from /it in a department group, asks what it is about, and keeps only messages to the bot', async () => {
@@ -414,7 +414,9 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     expect((await ticket()).askedAt).not.toBeNull();
     expect(await db.query(`SELECT author, text FROM help_messages ORDER BY "createdAt", author`)).toEqual(expect.arrayContaining([
       { author: 'ASKER', text: 'DAT won’t load, says session expired' }, { author: 'ASKER', text: 'tried twice' }, { author: 'OTHER', text: 'she called about this' }]));
-    expect(sent.find(item => item.method === 'sendMessage' && item.chat_id === '901')?.text).toBe('H-0001 opened for Casey Morgan, forwarded by you. IT’s answers come here for you to pass on. What’s it about?');
+    // The comment sent before the forwards gets the private chat's hint; it waits in the database for them.
+    expect(sent.find(item => item.method === 'sendMessage' && item.chat_id === '901')?.text).toBe('To ask IT for help, send /it and what’s wrong, or forward someone’s message here.');
+    expect(sent.find(item => item.method === 'sendMessage' && item.chat_id === '901' && item.text?.startsWith('H-0001'))?.text).toBe('H-0001 opened for Casey Morgan, forwarded by you. IT’s answers come here for you to pass on. What’s it about?');
     expect(sent.find(item => item.method === 'editMessageText' && item.chat_id === '901')?.text).toContain('(2 messages)');
     expect(lastBot({ id: 950 }).text).toContain('Only people who connected Telegram in their workspace Account security can forward requests here.');
     // IT's answer goes to whoever forwarded it, who may tap Fixed.
@@ -494,7 +496,9 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     // Waiting records what IT asked them; nobody is messaged.
     await agents.it.post(`/api/it/help/${added.id}/reply`).set(headers).send({ version, text: 'Asked them to send a screenshot', mode: 'WAIT' }).expect(200);
     expect((await board()).find(card => card.team === 'H-0001')?.column).toBe('WAITING');
-    await agents.it.post(`/api/it/help/${added.id}/move`).set(headers).send({ version: (await ticket()).version, to: 'TODO' }).expect(409);
+    // Back to To do from Waiting: it's with IT again (they answered by phone).
+    await agents.it.post(`/api/it/help/${added.id}/move`).set(headers).send({ version: (await ticket()).version, to: 'TODO' }).expect(200);
+    expect((await board()).find(card => card.team === 'H-0001')?.column).toBe('TODO');
     // A finished card older than 7 days leaves the board.
     await db.query(`UPDATE help_tickets SET "closedAt" = now() - interval '8 days' WHERE number = 2`);
     expect((await board()).some(card => card.team === 'H-0002')).toBe(false);
@@ -519,5 +523,59 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
       expect.objectContaining({ team: 'H-0002', name: 'Casey Morgan', email: 'Casey Morgan · @casey_fictional' })]));
     // A change made on an old copy of the page is refused.
     await agents.it.post(`/api/it/help/${asked.id}/person`).set(headers).send({ version: 1, confirm: true }).expect(409);
+  });
+
+  it('keeps commands working for staff, notes a forwarder’s replies as theirs, keeps a chosen kind, and says when forwarding is off', async () => {
+    await staffOnTelegram(Role.TEAM_LEAD, '902');
+    const chat = { id: 902, type: 'private' }, lead = from(902);
+    forward(chat, 'RingCentral app crashes', lead);
+    await read();
+    const opened = sent.find(item => item.chat_id === '902' && item.text?.startsWith('H-0001'))!;
+    tap(chat, opened.message_id!, 'h:1:k:RINGCENTRAL', lead);
+    await read();
+    forward(chat, 'since this morning', lead);
+    await read();
+    // A second forward keeps the kind they chose: no question, no buttons.
+    const edited = [...sent].reverse().find(item => item.method === 'editMessageText' && item.chat_id === '902')!;
+    expect(edited.text).toContain('(2 messages)');
+    expect(edited.text).toContain('About: RingCentral.');
+    expect(edited.keyboard ?? []).toEqual([]);
+    // IT waits for them; the lead answers for them: it's back with IT, and the words are the lead's, not the person's.
+    let ticketRow = await ticket();
+    await agents.it.post(`/api/it/help/${ticketRow.id}/reply`).set(headers).send({ version: ticketRow.version, text: 'Ask them to update the app.', mode: 'WAIT' }).expect(200);
+    replyTo(chat, lastBot(chat).message_id!, 'She says it is still broken', lead);
+    await read();
+    expect(await ticket()).toMatchObject({ status: 'WAITING_IT' });
+    expect((await db.query(`SELECT author FROM help_messages WHERE text = 'She says it is still broken'`))[0].author).toBe('OTHER');
+    // Closing with the bot telling them is IT's first answer too.
+    await db.query(`UPDATE help_tickets SET "firstAnswerAt" = NULL WHERE number = 1`);
+    ticketRow = await ticket();
+    await agents.it.post(`/api/it/help/${ticketRow.id}/close`).set(headers).send({ version: ticketRow.version, how: 'FIXED' }).expect(200);
+    expect((await ticket()).firstAnswerAt).not.toBeNull();
+    // /stop still works for connected staff, and a plain message isn't kept as anything.
+    say(chat, '/stop', lead);
+    await read();
+    expect(await db.query(`SELECT count(*)::integer AS n FROM staff_telegram_links WHERE "chatId" = '902'`)).toEqual([{ n: 0 }]);
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_pending_comments`)).toEqual([{ n: 0 }]);
+    // Forwarding turned off: a connected member hears that, not to connect Telegram.
+    await db.query(`UPDATE help_settings SET "privateOn" = false`);
+    forward({ id: 900, type: 'private' }, 'printer jammed', from(900));
+    await read();
+    expect(lastBot({ id: 900 }).text).toBe('Forwarding requests to IT is turned off right now. Ask IT another way. Nothing was saved.');
+    // The people search refuses a repeated field.
+    await agents.it.get('/api/it/help/people?q=ab&q=cd').set(headers).expect(400);
+  });
+
+  it('brings a request back to IT from Waiting, and opens a closed one again by hand', async () => {
+    const added = (await agents.it.post('/api/it/help').set(headers).send({ name: 'Taylor Brooks', askedHow: 'CALL', kind: 'EMAIL', text: 'Outlook asks to sign in', urgent: false, fixed: false }).expect(200)).body;
+    await agents.it.post(`/api/it/help/${added.id}/reply`).set(headers).send({ version: (await ticket()).version, text: 'Asked them to restart', mode: 'WAIT' }).expect(200);
+    expect((await ticket()).status).toBe('WAITING_THEM');
+    await agents.it.post(`/api/it/help/${added.id}/move`).set(headers).send({ version: (await ticket()).version, to: 'IN_PROGRESS' }).expect(200);
+    expect(await ticket()).toMatchObject({ status: 'WAITING_IT', waitingSince: null });
+    expect((await ticket()).startedAt).not.toBeNull();
+    await agents.it.post(`/api/it/help/${added.id}/close`).set(headers).send({ version: (await ticket()).version, how: 'FIXED' }).expect(200);
+    await agents.it.post(`/api/it/help/${added.id}/move`).set(headers).send({ version: (await ticket()).version, to: 'TODO' }).expect(200);
+    expect(await ticket()).toMatchObject({ status: 'WAITING_IT', closedAt: null, closedHow: null, startedAt: null });
+    expect((await db.query(`SELECT text FROM help_messages WHERE author = 'BOT' ORDER BY "createdAt" DESC LIMIT 1`))[0].text).toBe('Opened again by IT.');
   });
 });

@@ -1,7 +1,7 @@
 import { BadRequestException, BeforeApplicationShutdown, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, OnApplicationBootstrap, Param,
   ParseUUIDPipe, Patch, PayloadTooLargeException, Post, Query, Req, Res, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsDate, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
 import { DataSource, type EntityManager } from 'typeorm';
@@ -51,6 +51,8 @@ export class HelpCreateDto {
   @IsBoolean() urgent!: boolean;
   @IsBoolean() fixed!: boolean;
 }
+/** Section 73: the people picker's search, checked like other suggest boxes (one string, trimmed, at most 60 characters). */
+export class HelpPeopleDto { @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value) @IsString() @MaxLength(60) q!: string; }
 /** Section 73: To do or In progress on the board (both wait for IT; In progress records that IT started). */
 export class HelpMoveDto { @IsInt() @Min(1) version!: number; @IsIn(['TODO', 'IN_PROGRESS']) to!: 'TODO' | 'IN_PROGRESS'; }
 /** Section 73: who asked. This is them (confirm), or pick someone else; remember keeps their Telegram account for that person. */
@@ -216,14 +218,15 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       const ticket = await this.locked(em, id, dto.version);
       if (ticket.status === 'DONE' || ticket.status === 'CLOSED') throw new ConflictException('This request is already closed.');
       const status = dto.how === 'FIXED' ? 'DONE' : 'CLOSED';
-      // A quiet ticket's close is its first answer when nothing came before (section 73).
+      // The close is IT's first answer when nothing came before (section 73): for a quiet ticket always, else when the bot tells them.
+      const told = !ticket.quiet && dto.how !== 'NOTHING' && dto.tell !== false && this.bot.enabled;
       await em.query(`UPDATE help_tickets SET status = $2, "closedHow" = $3, "closedAt" = now(), "closedBy" = $4, "waitingSince" = NULL, "dueAt" = NULL, version = version + 1, "updatedAt" = now(),
         "firstAnswerAt" = CASE WHEN $5 THEN coalesce("firstAnswerAt", now()) ELSE "firstAnswerAt" END WHERE id = $1`,
-        [id, status, dto.how, user.id, ticket.quiet]);
+        [id, status, dto.how, user.id, ticket.quiet || told]);
       const words = dto.how === 'MANAGER' ? `${ticketNumber(ticket.number)} is closed: for this, please ask your manager. New seats and accounts start with them.`
         : dto.how === 'FIXED' ? `${ticketNumber(ticket.number)} is done. Reply here within 3 business days if it breaks again.`
         : dto.how === 'NOT_IT' ? `${ticketNumber(ticket.number)} is closed: this isn’t something IT handles. Ask your manager who can help.` : `${ticketNumber(ticket.number)} is closed.`;
-      if (dto.how !== 'NOTHING' && !ticket.quiet && dto.tell !== false && this.bot.enabled) {
+      if (told) {
         const chatId = ticket.chatKind === 'TEAM' ? ticket.privateChatId ?? ticket.chatId : ticket.chatId;
         // Recorded, so "Reply here" on it finds the ticket.
         const [said]: { id: string }[] = await em.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', $2) RETURNING id`, [id, words]);
@@ -278,14 +281,26 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       return { id: ticket.id, number: ticketNumber(ticket.number) };
     });
   }
-  /** Section 73: To do or In progress on the board. In progress records that IT started; it never counts as an answer. */
+  /**
+   * Section 73: To do or In progress on the board. In progress records that IT started; it never counts as an answer. A request
+   * waiting for them (they answered by phone) or closed (they called back) comes back to IT the same way, due again; nobody is
+   * messaged.
+   */
   async move(user: User, id: string, dto: HelpMoveDto) {
     this.allow(user, WRITERS);
     return this.db.transaction(async em => {
       const ticket = await this.locked(em, id, dto.version);
-      if (ticket.status !== 'WAITING_IT') throw new ConflictException('Only a request waiting for IT moves between To do and In progress. Answer or close it instead.');
-      const [row] = await em.query(`UPDATE help_tickets SET "startedAt" = $2, version = version + 1, "updatedAt" = now() WHERE id = $1 RETURNING version, "startedAt"`,
-        [id, dto.to === 'IN_PROGRESS' ? new Date() : null]);
+      const startedAt = dto.to === 'IN_PROGRESS' ? new Date() : null;
+      if (ticket.status === 'WAITING_IT') {
+        const [row] = await em.query(`UPDATE help_tickets SET "startedAt" = $2, version = version + 1, "updatedAt" = now() WHERE id = $1 RETURNING version, "startedAt"`, [id, startedAt]);
+        return row;
+      }
+      const [{ urgent }] = await em.query(`SELECT urgent FROM help_tickets WHERE id = $1`, [id]);
+      const hours = urgent ? 1 : (await em.query(`SELECT "answerHours" FROM help_settings WHERE id = 1`))[0]?.answerHours ?? 4;
+      const reopened = ticket.status === 'DONE' || ticket.status === 'CLOSED';
+      const [row] = await em.query(`UPDATE help_tickets SET status = 'WAITING_IT', "startedAt" = $2, "dueAt" = $3, "waitingSince" = NULL, "closedAt" = NULL, "closedHow" = NULL, "closedBy" = NULL,
+        version = version + 1, "updatedAt" = now(), "lastActivityAt" = now() WHERE id = $1 RETURNING version, "startedAt"`, [id, startedAt, addBusinessHours(new Date(), hours)]);
+      await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'BOT', $2, $3)`, [id, user.id, reopened ? 'Opened again by IT.' : 'Back with IT.']);
       return row;
     });
   }
@@ -376,6 +391,8 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       return rows.length ? queueHelpAlert(em, 'IT_HELP_URGENT', id, this.telegram.enabled) : [];
     }));
     await this.db.query(`DELETE FROM help_tickets WHERE status = 'ASKING' AND NOT mentioned AND "createdAt" < now() - interval '1 day'`);
+    // Section 73: a forwarder's comment no forward followed is forgotten (it counts only for 2 minutes).
+    await this.db.query(`DELETE FROM help_pending_comments WHERE "createdAt" < now() - interval '10 minutes'`);
     const waiting: Ticket[] = await this.db.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt", quiet OR "chatKind" = 'NONE' AS quiet,
       -- A team group's asker who never opened the private chat counts from IT's latest answer, so the ticket can't wait forever.
       coalesce("waitingSince", (SELECT max(m."createdAt") FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'IT')) AS "waitingSince"
@@ -403,7 +420,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
 export class HelpController {
   constructor(private readonly help: HelpService) {}
   // Section 73: people IT can pick; declared before it/help/:id so people is never read as an id.
-  @Roles(...WRITERS) @Get('it/help/people') people(@Req() req: AuthRequest, @Query('q') q: string) { return this.help.people(req.currentUser, q); }
+  @Roles(...WRITERS) @Get('it/help/people') people(@Req() req: AuthRequest, @Query() query: HelpPeopleDto) { return this.help.people(req.currentUser, query.q); }
   // Before it/help/:id, so the word people never reaches the id.
   @Roles(...READERS) @Get('it/help/:id') detail(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.help.detail(req.currentUser, id); }
   @Roles(...READERS) @Get('it/help/:id/files/:fileId') file(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('fileId', ParseUUIDPipe) fileId: string, @Res() res: Response) {

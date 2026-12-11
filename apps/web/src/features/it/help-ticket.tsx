@@ -148,6 +148,9 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
             </div>}
           </CardBody>
         </Card>
+        {data.canWrite && !open && <Card><CardBody className="space-y-2">
+          <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => void act('move', { to: 'TODO' }, 'Opened again')}>Open again</Button>
+          <p className="text-[13px] text-muted-foreground">When they call back about it. Nobody is messaged.</p></CardBody></Card>}
         {data.canWrite && open && <Card>
           <CardHeader title="Sort and close" />
           <CardBody className="space-y-4">
@@ -157,6 +160,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
               {ticket.urgent ? 'Mark not urgent' : 'Mark urgent'}</Button>
             {ticket.status === 'WAITING_IT' && <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => void act('move', { to: ticket.startedAt ? 'TODO' : 'IN_PROGRESS' }, ticket.startedAt ? 'Back to To do' : 'Marked in progress')}>
               {ticket.startedAt ? 'Back to To do' : 'Mark in progress'}</Button>}
+            {ticket.status === 'WAITING_THEM' && <Button variant="outline" className="w-full" disabled={!!pending} onClick={() => void act('move', { to: 'TODO' }, 'Back with IT')}>Back to IT</Button>}
             <Button className="w-full" disabled={!!pending} onClick={() => setClosing(true)}>Close request</Button>
             <p className="text-[13px] text-muted-foreground">New seats and accounts start with the person’s manager, not a ticket.</p>
           </CardBody>
