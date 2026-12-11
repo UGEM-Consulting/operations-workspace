@@ -262,6 +262,10 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
         const [said]: { id: string }[] = await em.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'BOT', $2) RETURNING id`, [id, words]);
         actions.push({ op: 'send', chatId, threadId: chatId === ticket.chatId ? ticket.threadId ?? undefined : undefined, replyTo: chatId === ticket.chatId && ticket.botMessageId ? Number(ticket.botMessageId) : undefined, text: words,
           record: { messageId: said.id } });
+      } else {
+        // Nobody was told (a quiet request, Nothing for IT, or Tell them unticked): the conversation still says it was closed and by whom.
+        const how = { FIXED: 'Closed as fixed.', NOT_IT: 'Closed: not IT’s.', MANAGER: 'Closed: told to ask their manager.', NOTHING: 'Closed: nothing for IT.' }[dto.how];
+        await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'BOT', $2, $3)`, [id, user.id, how]);
       }
       if (ticket.botMessageId && ticket.chatId && this.bot.enabled) actions.push({ op: 'edit', chatId: ticket.chatId, messageId: Number(ticket.botMessageId), text: ticketText({ ...ticket, status }) });
     });
@@ -307,7 +311,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
           dto.askedHow, askedAt, dto.kind, dto.urgent, dto.fixed, dto.fixed ? null : addBusinessHours(new Date(), dto.urgent ? 1 : hours),
           dto.fixed ? 'FIXED' : null, dto.fixed ? new Date() : null, dto.fixed ? user.id : null]);
       await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'ASKER', NULL, $2)`, [ticket.id, dto.text.trim()]);
-      await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'BOT', $2, $3)`, [ticket.id, user.id, dto.fixed ? 'Added by IT, already fixed.' : 'Added by IT.']);
+      await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text, "createdAt") VALUES ($1, 'BOT', $2, $3, now() + interval '1 millisecond')`, [ticket.id, user.id, dto.fixed ? 'Added by IT, already fixed.' : 'Added by IT.']);
       return { id: ticket.id, number: ticketNumber(ticket.number) };
     });
   }

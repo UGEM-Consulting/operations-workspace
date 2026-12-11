@@ -583,6 +583,8 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     expect(await ticket()).toMatchObject({ status: 'WAITING_IT', waitingSince: null });
     expect((await ticket()).startedAt).not.toBeNull();
     await agents.it.post(`/api/it/help/${added.id}/close`).set(headers).send({ version: (await ticket()).version, how: 'FIXED' }).expect(200);
+    // Nobody was told, so the conversation records the close and who made it.
+    expect(await db.query(`SELECT text, "userId" FROM help_messages WHERE author = 'BOT' ORDER BY "createdAt" DESC LIMIT 1`)).toEqual([{ text: 'Closed as fixed.', userId: users.it.id }]);
     await agents.it.post(`/api/it/help/${added.id}/move`).set(headers).send({ version: (await ticket()).version, to: 'TODO' }).expect(200);
     expect(await ticket()).toMatchObject({ status: 'WAITING_IT', closedAt: null, closedHow: null, startedAt: null });
     expect((await db.query(`SELECT text FROM help_messages WHERE author = 'BOT' ORDER BY "createdAt" DESC LIMIT 1`))[0].text).toBe('Opened again by IT.');
