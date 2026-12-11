@@ -50,7 +50,8 @@ export class AuthService {
     }
     await clearAttempts(this.db, [keys.email, keys.emailAndIp]);
     // A forced password change, then MFA when enrolled or required; nobody gets staff access before those steps.
-    return this.mfa.startSession(user, req);
+    // A password sign-in: never counted as a Google one, whatever an unfinished Google sign-in left in this browser.
+    return this.mfa.startSession(user, req, null);
   }
 
   /**

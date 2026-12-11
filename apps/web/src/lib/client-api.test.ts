@@ -64,6 +64,13 @@ describe('refused requests', () => {
     assert.deepEqual(refused.missing, ['dateOfBirth']);
     assert.deepEqual(responseError('driver/application/submit', 400, { message: 'Invalid request body' }, true).missing, []);
   });
+  it('keeps why a Google sign-in was refused, and a wrong password while linking is no lost session', () => {
+    const refused = responseError('auth/google/callback', 403, { message: 'Choose the Google account for a@example.test.', reason: 'EMAIL_DIFFERS' }, true);
+    assert.equal(refused.reason?.code, 'EMAIL_DIFFERS');
+    const wrong = responseError('auth/google/link', 401, { message: 'Wrong password' }, true);
+    assert.equal(wrong.kind, 'request');
+    assert.equal(wrong.message, 'Wrong password');
+  });
 });
 
 describe('401 handling', () => {

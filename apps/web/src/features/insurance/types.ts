@@ -80,7 +80,9 @@ export const claimStatuses: Record<ClaimStatus, [string, 'info' | 'warning' | 's
 export const chargeDecisions: Record<ChargeDecision, string> = withFallback({ UNDECIDED: 'Not decided', CHARGE: 'Charged', NO_CHARGE: 'Not charged', CANT_CHARGE: 'Can’t charge' }, key => readable(key));
 export const payers: Record<string, string> = withFallback({ INSURANCE: 'Insurance', DRIVER: 'Driver', BROKER: 'Rate cut', COMPANY: 'Company' }, key => readable(key));
 export const evidenceNames: Record<string, string> = withFallback({ PHOTOS: 'Photos', BOL: 'BOL or delivery receipt with the receiver’s notes', FORMAL_CLAIM: 'The formal claim with its amount',
-  INVOICE: 'Invoice or value of the goods', OTHER_PARTY: 'The other party’s details', POLICE_REPORT: 'Police report, when there is one', REPAIR_QUOTE: 'Repair quote', OTHER: 'Other' }, key => readable(key));
+  INVOICE: 'Invoice or value of the goods', OTHER_PARTY: 'The other party’s details', POLICE_REPORT: 'Police report, when there is one', REPAIR_QUOTE: 'Repair quote', OTHER: 'Other',
+  // Section 72: offered in Add for every kind, never needed before filing.
+  RATE_CONFIRMATION: 'Rate confirmation' }, key => readable(key));
 
 /** What each kind of claim needs before filing, as the API's EVIDENCE lists them (insurance.dto.ts); shown when Edit details changes the kind. */
 export const claimEvidence: Record<ClaimKind, readonly string[]> = { CARGO: ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE'], AUTO_LIABILITY: ['PHOTOS', 'OTHER_PARTY', 'POLICE_REPORT'],
@@ -100,12 +102,14 @@ export interface ClaimList { items: ClaimRow[]; counts: Record<string, number>; 
 export interface ClaimDetail {
   claim: ClaimRow & { numberLabel: string; createdByName: string | null; linkedDriver: string | null; linkedUnit: string | null };
   payments: { id: string; payer: string; amount: number; paidOn: string | null; note: string | null; createdAt: string; by: string | null }[];
-  files: { id: string; item: string | null; contentType: string; name: string | null; pageCount: number | null; source: string; createdAt: string; by: string | null; durationSeconds?: number | null }[];
+  files: { id: string; item: string | null; contentType: string; name: string | null; pageCount: number | null; source: string; createdAt: string; by: string | null; durationSeconds?: number | null; byteSize?: number }[];
   events: { id: string; event: string; note: string | null; metadata: Record<string, unknown>; createdAt: string; by: string | null }[];
   policies: { id: string; kind: PolicyKind; otherKind: string | null; insurer: string; policyNumber: string; deductible: number | null; expiresOn: string; mcId: string }[];
   suggestions: { drivers: { id: string; name: string; status: string }[]; units: { id: string; number: string; kind: string }[]; sameName?: { claims: number; groups: number } };
   evidence: { item: string; state: 'HAVE' | 'TELEGRAM' | 'NOT_NEEDED' | 'NEEDED'; files: number }[];
   storageEnabled: boolean; mcs: { id: string; name: string }[];
+  /** Section 72: Add video's limits; an older API sends none and the page offers no Add video. */
+  videoUpload?: { maxBytes: number; maxVideos: number; added: number };
 }
 export interface ChargeList {
   items: { id: string; number: number; kind: ClaimKind; mc: string | null; occurredOn: string | null; driverName: string | null; truckNumber: string | null; linkedDriver: string | null;

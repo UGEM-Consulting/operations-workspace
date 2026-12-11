@@ -57,12 +57,16 @@ export function claim(id: string): ClaimDetail | null {
     claim: { ...base, numberLabel: `C-${String(found.n).padStart(4, '0')}`, createdByName: CLAIMS_MANAGER, linkedDriver: fullName(driver), linkedUnit: null },
     payments: (found.paid ?? []).map(([payer, amount], index) => ({ id: `${id}-p${index}`, payer, amount, paidOn: day(found.lastChange), note: null, createdAt: at(found.lastChange), by: CLAIMS_MANAGER })),
     files: [{ id: uid(28, found.n * 10 + 1), item: 'PHOTOS', contentType: 'image/jpeg', name: null, pageCount: null, source: found.n === 1 ? 'TELEGRAM' : 'UPLOAD', createdAt: at(found.occurred + 1), by: found.n === 1 ? null : CLAIMS_MANAGER },
-      { id: uid(28, found.n * 10 + 2), item: 'PHOTOS', contentType: 'image/jpeg', name: null, pageCount: null, source: found.n === 1 ? 'TELEGRAM' : 'UPLOAD', createdAt: at(found.occurred + 1), by: found.n === 1 ? null : CLAIMS_MANAGER }],
+      { id: uid(28, found.n * 10 + 2), item: 'PHOTOS', contentType: 'image/jpeg', name: null, pageCount: null, source: found.n === 1 ? 'TELEGRAM' : 'UPLOAD', createdAt: at(found.occurred + 1), by: found.n === 1 ? null : CLAIMS_MANAGER },
+      // Section 72: a video added from the page, and a rate confirmation, on the second claim.
+      ...(found.n === 2 ? [{ id: uid(28, found.n * 10 + 3), item: 'PHOTOS', contentType: 'video/mp4', name: 'Unloading at the dock', pageCount: null, source: 'UPLOAD', createdAt: at(found.occurred + 2), by: CLAIMS_MANAGER, durationSeconds: 84, byteSize: 184 * 1024 * 1024 },
+        { id: uid(28, found.n * 10 + 4), item: 'RATE_CONFIRMATION', contentType: 'application/pdf', name: 'Rate con, load 448172', pageCount: 2, source: 'UPLOAD', createdAt: at(found.occurred + 2), by: CLAIMS_MANAGER }] : [])],
     events: [{ id: `${id}-e1`, event: 'CREATED', note: null, metadata: { fromReport: found.n === 1 }, createdAt: at(found.occurred + 1), by: CLAIMS_MANAGER },
       ...(found.insurerNumber ? [{ id: `${id}-e2`, event: 'STATUS_CHANGED', note: null, metadata: { from: 'OPEN', to: 'FILED' }, createdAt: at(found.occurred + 4), by: CLAIMS_MANAGER }] : []),
       { id: `${id}-e3`, event: 'NOTE', note: 'Called the broker; they’ll send the formal claim this week.', metadata: {}, createdAt: at(found.lastChange), by: CLAIMS_MANAGER }].reverse(),
     policies: POLICIES.filter(entry => entry.mcId === found.mc.id).map(entry => ({ id: entry.id, kind: entry.kind, otherKind: null, insurer: entry.insurer, policyNumber: entry.policyNumber, deductible: entry.deductible, expiresOn: entry.expiresOn, mcId: entry.mcId })),
     suggestions: { drivers: [], units: [] },
+    videoUpload: { maxBytes: 250 * 1024 * 1024, maxVideos: 10, added: found.n === 2 ? 1 : 0 },
     evidence: evidence.map((item, index) => ({ item, state: item === 'PHOTOS' ? 'HAVE' as const : index === 1 && found.status !== 'OPEN' ? 'HAVE' as const : 'NEEDED' as const, files: item === 'PHOTOS' ? 2 : 0 })) };
 }
 /** GET claims/charges: each claim's driver charge decision, with this year's total. */

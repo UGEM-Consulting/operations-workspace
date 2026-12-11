@@ -8,5 +8,7 @@ import { MfaController } from './mfa.controller';
 import { MfaService } from './mfa.service';
 import { UsersController } from '../users/users.controller';
 import { UsersService } from '../users/users.service';
-@Module({ imports: [EmailModule], controllers: [AuthController, MfaController, UsersController], providers: [AuthService, MfaService, UsersService, { provide: APP_GUARD, useClass: AuthGuard }] })
+import { GoogleOidc } from './google-oidc';
+import { GoogleSignInController, GoogleSignInService } from './google-sign-in';
+@Module({ imports: [EmailModule], controllers: [AuthController, MfaController, UsersController, GoogleSignInController], providers: [AuthService, MfaService, UsersService, GoogleOidc, GoogleSignInService, { provide: APP_GUARD, useClass: AuthGuard }] })
 export class AuthModule {}

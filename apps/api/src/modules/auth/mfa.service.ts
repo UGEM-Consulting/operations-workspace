@@ -83,9 +83,13 @@ export class MfaService {
    * After a correct password: a full session, or a pending step that grants no staff access. A password chosen by an
    * administrator must be replaced first; the change then calls this again to continue with the second step.
    */
-  async startSession(user: User, req: AuthRequest) {
+  /**
+   * via: GOOGLE when the first step was Sign in with Google; null for a password sign-in (never a mark left by an earlier,
+   * unfinished Google sign-in in this browser); left out, a further step of the sign-in in progress (a forced password change).
+   */
+  async startSession(user: User, req: AuthRequest, via: 'GOOGLE' | null = req.session.mfaPending?.via ?? null) {
     if (user.mustChangePassword) {
-      await this.pend(req, user, 'password');
+      await this.pend(req, user, 'password', via);
       return { stage: 'password' as const, landingPage: PENDING_PAGES.password };
     }
     let { enrolled, method, required } = await this.state(user);
@@ -94,10 +98,10 @@ export class MfaService {
       user = await this.dropAdministratorEmailCodes(user);
       ({ enrolled, method, required } = await this.state(user));
     }
-    if (!enrolled && !required) return this.establish(req, user, 'not-required');
+    if (!enrolled && !required) return this.establish(req, user, 'not-required', via);
     // A device they trusted after a code in the last 30 days skips the code; never for administrators (TrustDeviceAdminScreen).
     if (enrolled && emailCodesAllowed(user.role) && await this.trustedDevice(req, user)) {
-      const result = await this.establish(req, user, 'verified');
+      const result = await this.establish(req, user, 'verified', via);
       // The history keeps every sign-in that skipped the code, also after the device rows are gone; written once the session
       // exists, so a sign-in that failed is never recorded as one.
       await this.db.manager.insert(StaffSecurityEvent, { userId: user.id, actorId: user.id, type: SecurityEventType.TRUSTED_DEVICE_USED, metadata: {} })
@@ -105,7 +109,7 @@ export class MfaService {
       return result;
     }
     const stage: MfaStage = enrolled ? 'verify' : 'enrol';
-    await this.pend(req, user, stage);
+    await this.pend(req, user, stage, via);
     return { mfa: stage, landingPage: PENDING_PAGES[stage] };
   }
 
@@ -235,6 +239,9 @@ export class MfaService {
     const user = this.enrolmentUser(req);
     return { methods: emailCodesAllowed(user.role) && this.email.staffCodesEnabled ? [MfaMethod.TOTP, MfaMethod.EMAIL] : [MfaMethod.TOTP], email: maskEmail(user.email) };
   }
+
+  /** A current code (authenticator, emailed manage code or recovery code) for a sensitive change, as Account security asks. */
+  async checkManageCode(user: User, code: string) { return this.checkCode(user, code, true, 'manage'); }
 
   /** A code for confirming Account security changes, for email-code users. */
   async sendManageCode(user: User) {
@@ -436,9 +443,9 @@ export class MfaService {
     catch (error) { Logger.error(`Checking a trusted device failed: ${trustFailureCode(error)}`, 'Mfa'); return false; }
   }
 
-  private async pend(req: AuthRequest, user: User, stage: MfaStage) {
+  private async pend(req: AuthRequest, user: User, stage: MfaStage, via: 'GOOGLE' | null = null) {
     await regenerateSession(req);
-    req.session.mfaPending = { userId: user.id, authVersion: user.authVersion, stage, expiresAt: Date.now() + PENDING_SECONDS[stage] * 1000 };
+    req.session.mfaPending = { userId: user.id, authVersion: user.authVersion, stage, expiresAt: Date.now() + PENDING_SECONDS[stage] * 1000, ...(via ? { via } : {}) };
     await saveSession(req);
   }
 
@@ -511,7 +518,7 @@ export class MfaService {
   }
 
   /** Regenerates the session ID and grants staff access for the user's current authentication version. */
-  private async establish(req: AuthRequest, user: User, mfa: 'verified' | 'not-required') {
+  private async establish(req: AuthRequest, user: User, mfa: 'verified' | 'not-required', via: 'GOOGLE' | null = req.session.mfaPending?.via ?? null) {
     // A sign-in comes from no session or a pending step (never a userId before the second step); changing two-step
     // verification inside a full session also lands here, and is not a sign-in.
     const signingIn = !req.session.userId;
@@ -523,6 +530,9 @@ export class MfaService {
     await this.db.getRepository(User).update(user.id, { lastLoginAt: new Date() });
     await saveSession(req);
     if (user.emergency && signingIn) await this.emergencySignedIn(user);
+    // Section 71 part 1: a sign-in that began with Google, recorded only now it is complete (never one stopped at the code).
+    if (via === 'GOOGLE' && signingIn) await this.db.query(`UPDATE staff_google_links SET "lastSignInAt" = now() WHERE "userId" = $1`, [user.id])
+      .catch((error: unknown) => Logger.error(`Recording a Google sign-in failed: ${trustFailureCode(error)}`, 'Mfa'));
     return { user: publicUser(user), ...accessFor(user, await viewGrants(this.db, user)) };
   }
 

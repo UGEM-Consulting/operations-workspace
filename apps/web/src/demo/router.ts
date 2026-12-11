@@ -11,7 +11,7 @@ import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccoun
 import { charges, claim, claimGroups, claims, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
-import { googleCheck, googleCompare, googleSettings } from './google.ts';
+import { googleCheck, googleCompare, googleSettings, googleStatus } from './google.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
 interface Ask { role: string; userId: string; query: URLSearchParams; params: string[]; body: Record<string, unknown> }
@@ -32,6 +32,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   // Account security: an authenticator app with most recovery codes left, and Telegram alerts connected.
   ['auth/mfa', null, ({ role }) => ({ enabled: true, required: ['SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(role), policy: 'ADMINS', enabledAt: at(-120), recoveryCodesRemaining: 8, method: 'TOTP', emailCodesAvailable: true, email: STAFF[demoRole(role).staff].email })],
   ['auth/mfa/devices', null, () => ({ items: [] })],
+  ['auth/google', null, ({ role }) => googleStatus(role)],
   ['staff/telegram', null, ({ role }) => ({ available: true, connected: true, username: 'demo_' + demoRole(role).staff.toLowerCase(), alerts: ['REVIEW_WAITING', 'IT_SETUP_WAITING'] })],
   ['onboarding/summary', MANAGERS, ({ role, userId }) => reviewSummary(role, userId)],
   ['onboarding/review-queue', MANAGERS, ({ query, role, userId }) => reviewQueue(query, role, userId)],
@@ -159,6 +160,8 @@ function match(pattern: string, path: string): string[] | null {
 /** A believable success for a write: the body echoed back with its version moved on. Nothing is kept. */
 function written(path: string, body: Record<string, unknown>) {
   if (path === 'onboarding/invitations') return json({ id: uid(11, 900), url: 'http://localhost:3100/apply#demo-link-nothing-was-created', expiresAt: at(7), createdAt: at(0), status: 'PENDING', email: null, expectedEmail: body.expectedEmail ?? null }, 201);
+  // Sign in with Google can't go to Google in the demo: linking says so instead of opening a page that isn't there.
+  if (path === 'auth/google/link' || path === 'auth/google/start') return json({ message: 'The demo doesn’t go to Google. Nothing was linked.' }, 400);
   if (path.startsWith('auth/') || path === 'notifications/read-all') return json({ ok: true, marked: 0 });
   if (path === 'claim-reports/keywords/try') return json(tryKeywords(body));
   if (path === 'google/settings/test') return json(googleSettings().lastTest);
@@ -169,6 +172,13 @@ function written(path: string, body: Record<string, unknown>) {
   if (path === 'claim-reports/settings/draft') { const ask = (body ?? {}) as { field?: string; language?: string }, russian = ask.language === 'ru';
     return json({ text: ask.field === 'pinText' ? (russian ? '📸 Повреждение, авария или страховой случай? (демо)' : '📸 Зыян, кырсык же камсыздандыруу окуясы? (демо)')
       : russian ? 'Демо: список фото' : 'Демо: сүрөттөрдүн тизмеси' }); }
+  // Section 72: a video upload in the demo goes through the pieces route (as in development); nothing is kept.
+  if (match('claims/:id/videos/uploads', path)) return json({ uploadId: uid(98, Date.now() % 1e8), url: null, pieceBytes: 3 * 1024 * 1024, local: true });
+  if (match('claims/:id/videos/uploads/:id/piece', path)) { const data = typeof body.data === 'string' ? body.data : ''; return json({ received: (typeof body.offset === 'number' ? body.offset : 0) + Math.floor(data.length * 3 / 4) - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0) }); }
+  const finished = match('claims/:id/videos/uploads/:id/done', path);
+  if (finished) return json({ id: finished[0], version: 2, fileId: uid(97, Date.now() % 1e8) });
+  if (match('claims/:id/videos/uploads/:id/cancel', path)) return json({ cancelled: true });
+  if (match('claims/:id/videos/uploads/:id/alive', path)) return json({ alive: true });
   const separated = match('claim-reports/groups/:id/separate', path) ?? match('claim-reports/groups/:id/continue', path) ?? match('claim-reports/groups/:id/not-same', path);
   if (separated) return json({ id: separated[0], version: typeof body.version === 'number' ? body.version + 1 : 1 });
   const version = typeof body.version === 'number' ? body.version + 1 : 1;

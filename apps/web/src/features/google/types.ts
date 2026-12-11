@@ -21,6 +21,8 @@ export interface GoogleSettings {
   version: number; checksOn: boolean; dispatchGroup: string | null; connected: boolean; domain: string | null; serviceAccount: string | null;
   lastReadAt: string | null; lastGoodReadAt: string | null; lastFailureCode: string | null; lastReadUsers: number | null; lastReadMs: number | null; groupFailureCode?: string | null; users: number;
   lastTestAt: string | null; lastTest: GoogleTest | null; updatedAt: string | null; updatedBy: string | null;
+  /** Section 71 part 1: Sign in with Google (an older API sends none). */
+  signIn?: { on: boolean; configured: boolean; redirectUris: string[]; linked: number };
 }
 export interface GoogleTest { at: string; steps: { key: string; ok: boolean; count?: number; code?: string }[] }
 /** Safe failure codes in words; an unknown code shows as itself. */

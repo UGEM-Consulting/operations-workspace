@@ -20,7 +20,8 @@ async function videoLink(src: string): Promise<string> {
     try { answer = await mutate<{ url?: string; pending?: boolean; retryIn?: number }>(src.replace(/^\/api\/backend\//, ''), 'POST'); }
     catch (error) { throw new Error(errorMessage(error, '')); }
     if (typeof answer.url === 'string') return answer.url;
-    if (!answer.pending || tries >= 40) throw new Error('The video is still coming from Telegram. Try again in a moment.');
+    if (!answer.pending) throw new Error('The video couldn’t be opened. Try again in a moment.');
+    if (tries >= 40) throw new Error('The video is still coming from Telegram. Try again in a moment.');
     await new Promise(resolve => setTimeout(resolve, Math.min(Math.max(answer.retryIn ?? 3, 1), 10) * 1000));
   }
 }
@@ -60,7 +61,8 @@ async function downloadVideo(src: string, name: string) {
  */
 /** What a photo that didn't load says; a page whose photos come from elsewhere (Telegram claim reports) says why it may be slow. */
 const FAILED_NOTE = 'The connection may have dropped. Try again in a moment.';
-function PhotoModal({ photos, start, onClose, failedNote = FAILED_NOTE }: { photos: ViewablePhoto[]; start: number; onClose: () => void; failedNote?: string }) {
+const VIDEO_NOTE = 'Getting the video… The first time, it’s fetched from Telegram, which can take a few seconds.';
+function PhotoModal({ photos, start, onClose, failedNote = FAILED_NOTE, videoNote = VIDEO_NOTE }: { photos: ViewablePhoto[]; start: number; onClose: () => void; failedNote?: string; videoNote?: string }) {
   const ref = useRef<HTMLDialogElement>(null), heading = useRef<HTMLHeadingElement>(null);
   const [index, setIndex] = useState(start), [zoomed, setZoomed] = useState(false);
   // Loading, shown or failed: a photo fetched from Telegram can take a few seconds, or fail once, so the viewer says so
@@ -102,7 +104,7 @@ function PhotoModal({ photos, start, onClose, failedNote = FAILED_NOTE }: { phot
         <p className="text-[13px] text-muted-foreground">{why ?? failedNote}</p>
         <Button type="button" variant="outline" onClick={() => { setState('loading'); setWhy(null); setAttempt(value => value + 1); }}><RotateCw aria-hidden="true" className="size-4" />Try again</Button>
       </div> : photo.video ? <>
-        {state === 'loading' && <p role="status" className="py-2 text-center text-[13px] text-muted-foreground">Getting the video… The first time, it’s fetched from Telegram, which can take a few seconds.</p>}
+        {state === 'loading' && <p role="status" className="py-2 text-center text-[13px] text-muted-foreground">{videoNote}</p>}
         <VideoFrame key={`${photo.src}#${attempt}`} src={photo.src} label={photo.alt} onState={videoState} />
       </> : <>
         {state === 'loading' && <p role="status" className="py-2 text-center text-[13px] text-muted-foreground">Loading the photo…</p>}
@@ -121,10 +123,11 @@ function PhotoModal({ photos, start, onClose, failedNote = FAILED_NOTE }: { phot
 }
 
 /** Wraps a photo so choosing it opens the modal at that photo. */
-export function PhotoButton({ photos, src, label, className, children, failedNote }: { photos: ViewablePhoto[]; src: string; label: string; className?: string; children: ReactNode; failedNote?: string }) {
+/** videoNote: what the viewer says while a video loads (a report's first fetch comes from Telegram; a claim's videos are already stored). */
+export function PhotoButton({ photos, src, label, className, children, failedNote, videoNote }: { photos: ViewablePhoto[]; src: string; label: string; className?: string; children: ReactNode; failedNote?: string; videoNote?: string }) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" aria-label={label} onClick={() => setOpen(true)} className={cn('block cursor-zoom-in rounded-md focus-visible:outline-2', className)}>{children}</button>
-    {open && <PhotoModal photos={photos} start={Math.max(photos.findIndex(photo => photo.src === src), 0)} onClose={() => setOpen(false)} failedNote={failedNote} />}
+    {open && <PhotoModal photos={photos} start={Math.max(photos.findIndex(photo => photo.src === src), 0)} onClose={() => setOpen(false)} failedNote={failedNote} videoNote={videoNote} />}
   </>;
 }
