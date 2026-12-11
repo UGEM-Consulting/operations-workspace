@@ -32,6 +32,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   // Account security: an authenticator app with most recovery codes left, and Telegram alerts connected.
   ['auth/mfa', null, ({ role }) => ({ enabled: true, required: ['SYSTEM_ADMIN', 'GENERAL_MANAGER'].includes(role), policy: 'ADMINS', enabledAt: at(-120), recoveryCodesRemaining: 8, method: 'TOTP', emailCodesAvailable: true, email: STAFF[demoRole(role).staff].email })],
   ['auth/mfa/devices', null, () => ({ items: [] })],
+  // The last step of setting up an account (/login/link-google), as someone who just set theirs up.
+  ['auth/google/setup', null, ({ role }) => ({ state: 'OFFER', email: STAFF[demoRole(role).staff].email, twoStep: true, viaEmail: false, landingPage: '/dashboard' })],
   ['auth/google', null, ({ role }) => googleStatus(role)],
   ['staff/telegram', null, ({ role }) => ({ available: true, connected: true, username: 'demo_' + demoRole(role).staff.toLowerCase(), alerts: ['REVIEW_WAITING', 'IT_SETUP_WAITING'] })],
   ['onboarding/summary', MANAGERS, ({ role, userId }) => reviewSummary(role, userId)],

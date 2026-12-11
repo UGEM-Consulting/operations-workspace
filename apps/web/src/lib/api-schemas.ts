@@ -498,6 +498,8 @@ export const googleSettingsSchema = z.looseObject({ version: z.number(), checksO
   signIn: z.looseObject({ on: z.boolean(), configured: z.boolean(), redirectUris: z.array(text), linked: z.number() }).optional().catch(undefined) });
 /** Section 71 part 1: whether the login page offers Sign in with Google, and the company domain for its hint. */
 export const googleAvailableSchema = z.looseObject({ available: z.boolean(), domain: nullableText.catch(null) });
+/** The last step of setting up an account: whether linking Google is offered (section 71, GoogleSetupOfferScreen). */
+export const googleSetupSchema = z.looseObject({ state: z.enum(['OFFER', 'LATE', 'LINKED', 'NONE']).catch('NONE'), email: text, twoStep: z.boolean(), viaEmail: z.boolean(), landingPage: text });
 /** Account security: Sign in with Google, and their own link. */
 export const googleStatusSchema = z.looseObject({ available: z.boolean(),
   linked: z.looseObject({ email: text, emailDiffers: z.boolean(), linkedAt: text, lastSignInAt: nullableText }).nullable() });

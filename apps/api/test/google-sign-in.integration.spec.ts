@@ -162,6 +162,38 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     expect(await db.query(`SELECT 1 FROM staff_google_links WHERE "userId" = $1`, [users.it.id])).toEqual([]);
   });
 
+  it('offers linking at the end of setting up an account, without asking for the password and code again', async () => {
+    // An administrator added them: their first sign-in changes the temporary password.
+    const fresh = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Newhire', email: 'google.newhire@example.test', role: Role.DISPATCHER_MANAGER,
+      status: UserStatus.ACTIVE, passwordHash: await hashPassword(password), mustChangePassword: true });
+    const client = agent();
+    expect((await login(client, fresh).expect(200)).body.landingPage).toBe('/login/password');
+    const newPassword = randomBytes(24).toString('base64url');
+    expect((await client.post('/api/auth/password').set(headers).send({ currentPassword: password, newPassword }).expect(200)).body.landingPage).toBe('/login/link-google');
+    expect((await client.get('/api/auth/google/setup').set(headers).expect(200)).body).toMatchObject({ state: 'OFFER', email: fresh.email, twoStep: false, landingPage: expect.any(String) });
+    // Straight to Google; the rules of linking are unchanged (only their own Google account).
+    const wrong = await viaGoogle(client, client.post('/api/auth/google/link').set(headers).send({}).expect(200), { sub: 'sub-newhire-other', email: users.it.email }, 403);
+    expect(wrong.body.reason).toBe('EMAIL_DIFFERS');
+    expect((await viaGoogle(client, client.post('/api/auth/google/link').set(headers).send({}).expect(200), { sub: 'sub-newhire', email: fresh.email }, 200)).body)
+      .toEqual({ linked: true, landingPage: '/login/link-google?linked=1' });
+    expect((await client.get('/api/auth/google/setup').set(headers).expect(200)).body.state).toBe('LINKED');
+    // A session that didn't just set up an account still needs the password, and isn't offered the step.
+    const other = agent();
+    await login(other, users.it).expect(200);
+    await other.post('/api/auth/google/link').set(headers).send({}).expect(400);
+    expect((await other.get('/api/auth/google/setup').set(headers).expect(200)).body.state).toBe('NONE');
+    // With Sign in with Google off, setting up an account goes straight to their landing page.
+    await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);
+    try {
+      const later = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Later', email: 'google.later@example.test', role: Role.DISPATCHER_MANAGER,
+        status: UserStatus.ACTIVE, passwordHash: await hashPassword(password), mustChangePassword: true });
+      const third = agent();
+      await login(third, later).expect(200);
+      expect((await third.post('/api/auth/password').set(headers).send({ currentPassword: password, newPassword }).expect(200)).body.landingPage).not.toBe('/login/link-google');
+    } finally { await db.query(`UPDATE google_settings SET "signInOn" = true WHERE id = 1`); }
+    await db.query(`DELETE FROM staff_google_links WHERE "userId" = $1`, [fresh.id]);
+  });
+
   it('signs a linked account in with the same next steps as a password', async () => {
     const client = agent();
     expect((await signIn(client, { sub: 'sub-manager', email: users.manager.email }, 200)).body).toMatchObject({ landingPage: expect.any(String), user: { email: users.manager.email } });

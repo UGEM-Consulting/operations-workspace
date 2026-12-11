@@ -17,12 +17,16 @@ declare module 'express-session' {
     // Password accepted, a further step outstanding: a forced password change or the second factor. Grants no staff
     // access: userId stays unset. The field name predates the password stage and is kept for running sessions.
     // via GOOGLE: the first step was Sign in with Google (section 71), so the link's last use is recorded once signed in.
-    mfaPending: { userId: string; authVersion: number; stage: MfaStage; expiresAt: number; via?: 'GOOGLE' };
+    // setup: this sign-in began with a forced password change (an administrator added them or set their password), so when it
+    // completes they may link Google without typing the password and a code again (section 71, GoogleSetupOfferScreen).
+    mfaPending: { userId: string; authVersion: number; stage: MfaStage; expiresAt: number; via?: 'GOOGLE'; setup?: true };
+    // When such a setup sign-in completed: linking Google needs no password or code for 15 minutes after it, in this session.
+    googleSetupAt: number;
     // When this session signed in with a recovery code: for a short while it may start a new authenticator without another code.
     mfaRecoveredAt: number;
     // Section 71 part 1: a Sign in with Google attempt in progress (10 minutes): its state, nonce and PKCE verifier, and
     // whether it signs in or links the signed-in user's Google account. Read once by the callback and removed.
-    googleOidc: { state: string; nonce: string; verifier: string; redirectUri: string; purpose: 'SIGN_IN' | 'LINK'; userId?: string; authVersion?: number; expiresAt: number };
+    googleOidc: { state: string; nonce: string; verifier: string; redirectUri: string; purpose: 'SIGN_IN' | 'LINK'; userId?: string; authVersion?: number; fromSetup?: true; expiresAt: number };
   }
 }
 /** Steps after a correct password: a forced password change, then the authenticator code or enrolment. */

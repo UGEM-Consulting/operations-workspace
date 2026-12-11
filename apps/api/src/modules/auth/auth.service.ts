@@ -82,6 +82,9 @@ export class AuthService {
       return user;
     });
     await clearAttempts(this.db, limitKey);
-    return forced ? this.mfa.startSession(updated, req) : this.mfa.continueSession(req, updated);
+    if (!forced) return this.mfa.continueSession(req, updated);
+    // Setting up an account: when this sign-in completes, linking Google is offered without asking again (section 71).
+    req.session.mfaPending!.setup = true;
+    return this.mfa.startSession(updated, req);
   }
 }

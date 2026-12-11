@@ -15,6 +15,7 @@ import { MfaMethod, MfaPolicy, SecurityEventType, StaffMfa, StaffRecoveryCode, S
 import { clearSavedSignature } from '../documents/saved-signature';
 import { hashPassword, verifyPassword } from './password';
 import { accessFor } from './policy';
+import { GOOGLE_SETUP_PAGE, googleSetupOffered } from './google-setup';
 import { revokeUserSessions } from './revoke';
 import { AuthRequest, MfaStage, regenerateSession, saveSession } from './session';
 import { deviceToken, trustDevice, trustedDevices, TRUSTED_DAYS, trustFailureCode, useTrustedDevice } from './trusted-devices';
@@ -444,8 +445,10 @@ export class MfaService {
   }
 
   private async pend(req: AuthRequest, user: User, stage: MfaStage, via: 'GOOGLE' | null = null) {
+    // A sign-in that began with a forced password change stays one through its later steps (section 71's setup offer).
+    const setup = req.session.mfaPending?.setup && req.session.mfaPending.userId === user.id;
     await regenerateSession(req);
-    req.session.mfaPending = { userId: user.id, authVersion: user.authVersion, stage, expiresAt: Date.now() + PENDING_SECONDS[stage] * 1000, ...(via ? { via } : {}) };
+    req.session.mfaPending = { userId: user.id, authVersion: user.authVersion, stage, expiresAt: Date.now() + PENDING_SECONDS[stage] * 1000, ...(via ? { via } : {}), ...(setup ? { setup: true as const } : {}) };
     await saveSession(req);
   }
 
@@ -522,18 +525,24 @@ export class MfaService {
     // A sign-in comes from no session or a pending step (never a userId before the second step); changing two-step
     // verification inside a full session also lands here, and is not a sign-in.
     const signingIn = !req.session.userId;
+    const setup = signingIn && req.session.mfaPending?.setup && req.session.mfaPending.userId === user.id;
     await regenerateSession(req);
     req.session.userId = user.id;
     req.session.authVersion = user.authVersion;
     req.session.mfa = mfa;
     req.session.expiresAt = Date.now() + this.config.getOrThrow<number>('SESSION_TTL_SECONDS') * 1000;
+    // Section 71: the end of setting up their account. When Sign in with Google is on and they aren't linked, the last,
+    // optional step offers it, and linking needs no password or code for 15 minutes (GoogleSetupOfferScreen).
+    const offerGoogle = setup && await googleSetupOffered(this.db, this.config, user.id);
+    if (offerGoogle) req.session.googleSetupAt = Date.now();
     await this.db.getRepository(User).update(user.id, { lastLoginAt: new Date() });
     await saveSession(req);
     if (user.emergency && signingIn) await this.emergencySignedIn(user);
     // Section 71 part 1: a sign-in that began with Google, recorded only now it is complete (never one stopped at the code).
     if (via === 'GOOGLE' && signingIn) await this.db.query(`UPDATE staff_google_links SET "lastSignInAt" = now() WHERE "userId" = $1`, [user.id])
       .catch((error: unknown) => Logger.error(`Recording a Google sign-in failed: ${trustFailureCode(error)}`, 'Mfa'));
-    return { user: publicUser(user), ...accessFor(user, await viewGrants(this.db, user)) };
+    const access = accessFor(user, await viewGrants(this.db, user));
+    return { user: publicUser(user), ...access, ...(offerGoogle ? { landingPage: GOOGLE_SETUP_PAGE } : {}) };
   }
 
   /**
