@@ -2260,6 +2260,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     // Ready for the road (or an acknowledgement, an owner's contract, a group change or their events) keeps RoadReady.
     await db.query(`INSERT INTO driver_road_ready ("driverId") VALUES ($1)`, [id]);
     await db.undoLastMigration(); // GoogleActions, with nothing recorded
+    await db.undoLastMigration(); // ClaimsWorkflow (section 56), with nothing recorded here
     await db.undoLastMigration(); // HelpEverywhere, with nothing recorded
     await db.undoLastMigration(); // GoogleSignIn, with nobody linked
     await db.undoLastMigration(); // ClaimVideoUploads, with nothing uploaded here

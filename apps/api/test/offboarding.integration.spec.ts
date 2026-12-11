@@ -688,6 +688,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const taylor = await dispatcher('Taylor');
     await leave(taylor.memberId);
     await db.undoLastMigration(); // GoogleActions, with nothing recorded
+    await db.undoLastMigration(); // ClaimsWorkflow (section 56), with nothing recorded here
     await db.undoLastMigration(); // HelpEverywhere, with nothing recorded
     await db.undoLastMigration(); // GoogleSignIn, with nobody linked
     await db.undoLastMigration(); // ClaimVideoUploads, with nothing uploaded here
