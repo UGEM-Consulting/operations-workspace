@@ -11,7 +11,7 @@ integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
  const count=async(table:string)=>Number((await db.query(`SELECT count(*)::integer AS n FROM ${table}`))[0].n);
  // Recreates the state of a starter database converted to the demo: real operator email, fictional staff and data.
  async function convertedStarter(extraUsers:string[]=[]){
- await db.undoLastMigration(); // HelpRequests, with nothing recorded
+ await db.undoLastMigration(); /* ClaimVideoUploads, with nothing uploaded here */ await db.undoLastMigration(); // HelpRequests, with nothing recorded
  if(await latest()==='GoogleChecks1793610000000')await db.undoLastMigration();
  if(await latest()==='ClaudeIgnores1793600000000')await db.undoLastMigration();
  if(await latest()==='AdminItPart21793580000000')await db.undoLastMigration();
@@ -147,7 +147,7 @@ integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
   // Real addresses are accepted again once unmarked, and the deploy migration drops the demo schema.
   await db.query(`INSERT INTO users ("firstName","lastName",email,role,status) VALUES ('Real','Manager','manager@company.example','DISPATCHER_MANAGER','ACTIVE')`);
   await db.runMigrations();
-  expect(await latest()).toBe('HelpRequests1793620000000');
+  expect(await latest()).toBe('ClaimVideoUploads1793630000000');
   await expect(retireDemoDatabase(db,false)).rejects.toThrow('no demo marking');
  });
  it('refuses to delete a non-fictional staff account and changes nothing',async()=>{

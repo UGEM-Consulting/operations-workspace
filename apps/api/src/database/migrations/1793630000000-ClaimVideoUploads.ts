@@ -6,8 +6,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 // fingerprint is worked out (a background job reads up to 250 MB once), so claim_files.sha256 may be empty, but only for such a
 // video. Additive: an older API never reads the table and writes every fingerprint. Its rollback refuses while any upload is
 // recorded or any fingerprint is still empty.
-export class ClaimVideoUploads1793620000000 implements MigrationInterface {
- name = 'ClaimVideoUploads1793620000000';
+export class ClaimVideoUploads1793630000000 implements MigrationInterface {
+ name = 'ClaimVideoUploads1793630000000';
 
  async up(q: QueryRunner): Promise<void> {
   await q.query(`CREATE TABLE claim_video_uploads (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "claimId" uuid NOT NULL REFERENCES claims(id),
