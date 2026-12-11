@@ -12,11 +12,11 @@ import type { User } from '../users/user.entity';
 import { requireClaims } from './company-docs';
 import { ClaimReportsService } from './claim-reports';
 import { ChargeDto, ClaimDto, ClaimFileDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, evidenceList, EvidenceDto, FILED_STATUSES, FOOTAGE_KINDS, MAX_UPLOAD_VIDEO_BYTES, MAX_UPLOADED_VIDEOS,
- OPEN_CLAIM_STATUSES, OPEN_STATUSES_SQL, STATUS_NEEDS_REASON, type ClaimKind, type ClaimStatus } from './insurance.dto';
+ FOOTAGE_NEEDED_SQL, OPEN_CLAIM_STATUSES, OPEN_STATUSES_SQL, STATUS_NEEDS_REASON, type ClaimKind, type ClaimStatus } from './insurance.dto';
 import { NotificationsService } from '../updates/notifications.service';
 import { TelegramClient } from '../updates/telegram.client';
 import { alertAccident } from '../updates/accident-alert';
-import { FOOTAGE_NEEDED_SQL, queueClaimReminder } from './reminders';
+import { queueClaimReminder } from './reminders';
 
 type Q = Pick<EntityManager, 'query'>;
 /** A claim with no change for this many days is flagged in the list (section 50 part 4). */
@@ -144,14 +144,15 @@ export class ClaimsService {
   const run = async (tx: EntityManager) => {
    await this.checkRefs(tx, dto);
    const [row] = await tx.query(`INSERT INTO claims (id, kind, "mcId", "occurredOn", location, description, "driverName", "truckNumber", "dispatcherName", "loadNumber", broker, "brokerContact",
-    "amountClaimed", "policyId", "insurerClaimNumber", adjuster, source, "createdBy") VALUES ($18, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING id, number, version`,
+    "amountClaimed", "policyId", "insurerClaimNumber", adjuster, source, "createdBy", "footageAsked") VALUES ($18, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $19) RETURNING id, number, version`,
     [dto.kind, dto.mcId ?? null, dto.occurredOn || null, dto.location || null, dto.description, dto.driverName || null, dto.truckNumber || null, dto.dispatcherName || null,
-     dto.loadNumber || null, dto.broker || null, dto.brokerContact || null, dto.amountClaimed ?? null, dto.policyId ?? null, dto.insurerClaimNumber || null, dto.adjuster || null, source, user.id, claimId]);
+     dto.loadNumber || null, dto.broker || null, dto.brokerContact || null, dto.amountClaimed ?? null, dto.policyId ?? null, dto.insurerClaimNumber || null, dto.adjuster || null, source, user.id, claimId,
+     FOOTAGE_KINDS.includes(dto.kind!)]);
    await claimEvent(tx, user, row.id, 'CREATED', null, { kind: dto.kind, source });
    if (dto.reportId) await this.reports.takeInto(tx, user, dto.reportId, claimId, 'CLAIMED', null, photos);
    // Section 56: Save the footage at once for an accident or our truck, and Safety's one Accident alert.
    const alerts = FOOTAGE_KINDS.includes(dto.kind!) ? await queueClaimReminder(tx, this.telegram.enabled, 'CLAIM_FOOTAGE', claimId, addDays(usDay('latest'), 1), 0) : [];
-   if (dto.kind === 'AUTO_LIABILITY') await alertAccident(tx, { claimId });
+   if (dto.kind === 'AUTO_LIABILITY') alerts.push(...await alertAccident(tx, { claimId }));
    const [now]: { version: number }[] = await tx.query(`SELECT version FROM claims WHERE id = $1`, [claimId]);
    return { id: row.id as string, number: claimNumber(row.number), version: now.version, alerts };
   };
@@ -168,7 +169,8 @@ export class ClaimsService {
  async update(user: User, id: string, dto: ClaimDto) {
   requireClaims(user);
   if (!dto.version) throw new BadRequestException('Reload the page and try again.');
-  return this.db.transaction(async em => {
+  const alerts: string[] = [];
+  const saved = await this.db.transaction(async em => {
    const claim = await this.lock(em, id, dto.version!);
    const before = await this.filedGaps(em, id);
    await this.checkRefs(em, dto, claim);
@@ -185,10 +187,16 @@ export class ClaimsService {
    const [row] = await updatedRows(em, `UPDATE claims SET ${sets.join(', ')}, version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`, params);
    await this.keepFiled(em, id, before);
    await claimEvent(em, user, id, 'UPDATED', null, { fields: changed });
-   // Section 56: a claim that becomes an accident tells Safety once.
-   if (changed.includes('kind') && dto.kind === 'AUTO_LIABILITY') await alertAccident(em, { claimId: id });
+   // Section 56: a claim that becomes an accident tells Safety once, and one that becomes an accident or our truck asks for the footage at once.
+   if (changed.includes('kind') && dto.kind === 'AUTO_LIABILITY') alerts.push(...await alertAccident(em, { claimId: id }));
+   if (changed.includes('kind') && FOOTAGE_KINDS.includes(dto.kind!) && !claim.footageAsked && claim.evidenceVersion === 2 && OPEN_CLAIM_STATUSES.includes(claim.status as ClaimStatus)) {
+    await em.query(`UPDATE claims SET "footageAsked" = true WHERE id = $1`, [id]);
+    alerts.push(...await queueClaimReminder(em, this.telegram.enabled, 'CLAIM_FOOTAGE', id, addDays(usDay('latest'), 1), 0));
+   }
    return { id, version: row.version as number };
   });
+  this.notifications.dispatch(alerts);
+  return saved;
  }
 
  /** Filing needs the insurer's claim number and adjuster, and every item the kind needs (or marked not needed). */
@@ -201,8 +209,9 @@ export class ClaimsService {
    if (STATUS_NEEDS_REASON.includes(dto.status) && !dto.note?.trim()) throw new BadRequestException(dto.status === 'DENIED' ? 'Say why it was denied.' : 'Say why the claim is reopened.');
    if (dto.status === 'REOPENED' && OPEN_CLAIM_STATUSES.includes(claim.status as ClaimStatus)) throw new BadRequestException('Only a settled, closed, denied or dismissed claim can be reopened.');
    const number = dto.insurerClaimNumber || claim.insurerClaimNumber, adjuster = dto.adjuster || claim.adjuster;
-   if (dto.status === 'FILED') {
-    if (!number || !adjuster) throw new BadRequestException('Enter the insurer’s claim number and the adjuster to file it.');
+   // Filing needs them, and so does going straight to In suit or Recovering from a claim not filed (they keep what filing needed).
+   if ((FILED_STATUSES as readonly string[]).includes(dto.status) && !(FILED_STATUSES as readonly string[]).includes(claim.status)) {
+    if (!number || !adjuster) throw new BadRequestException(`Enter the insurer’s claim number and the adjuster to ${dto.status === 'FILED' ? 'file it' : 'mark it ' + (dto.status === 'IN_SUIT' ? 'in suit' : 'recovering')}.`);
     const files = await em.query(`SELECT item, "contentType" FROM claim_files WHERE "claimId" = $1 AND "removedAt" IS NULL`, [id]);
     const missing = evidenceFor(claim.kind as ClaimKind, files, claim.evidenceNotNeeded as string[], claim.evidenceVersion as number, !!claim.footageSavedAt).filter(item => item.state === 'NEEDED').map(item => item.item);
     if (missing.length) throw new ConflictException({ message: 'Add what the claim still needs, or mark it not needed, before filing.', missing });

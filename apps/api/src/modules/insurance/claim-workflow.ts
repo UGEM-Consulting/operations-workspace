@@ -8,11 +8,14 @@ import { onboardingLimit } from '../onboarding/rate-limit';
 import { usDay } from '../safety/screening-rules';
 import { claimFileKey, StorageService } from '../storage/storage.service';
 import { askIncident } from '../updates/accident-alert';
+import { NotificationsService } from '../updates/notifications.service';
 import type { User } from '../users/user.entity';
 import { claimEvent, insertClaimFile, lockClaim, refuseWhileHeld } from './claims';
 import { requireClaims } from './company-docs';
 import { CorrespondenceDto, FOOTAGE_KINDS, FootageDto, HoldDto, IncidentLinkDto, KeyDatesDto, OPEN_STATUSES_SQL, ReserveDto, VersionDto, type ClaimKind } from './insurance.dto';
 
+/** The claims Safety's incidents are about: an accident (auto liability) or damage to our own truck or trailer. */
+const SAFETY_KINDS: readonly string[] = ['AUTO_LIABILITY', 'OWN_EQUIPMENT'];
 /** Section 56: Safety's accidents this many days either side of the claim's day are offered for linking; a possible duplicate is this close. */
 export const NEAR_DAYS = 3;
 const DATE_FIELDS = ['receivedOn', 'insurerNotifiedOn', 'insurerNotifiedHow', 'respondBy', 'respondWhat', 'nextRespondBy', 'nextRespondWhat'] as const;
@@ -25,7 +28,7 @@ const PAST_ONLY = ['receivedOn', 'insurerNotifiedOn'] as const;
  */
 @Injectable()
 export class ClaimWorkflowService {
- constructor(private readonly db: DataSource, private readonly storage: StorageService) {}
+ constructor(private readonly db: DataSource, private readonly storage: StorageService, private readonly notifications: NotificationsService) {}
 
  private async bump(em: EntityManager, id: string, extra = '', params: unknown[] = []) {
   const [row] = await updatedRows(em, `UPDATE claims SET ${extra ? `${extra}, ` : ''}version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`, [id, ...params]);
@@ -70,9 +73,11 @@ export class ClaimWorkflowService {
   return this.db.transaction(async em => {
    const claim = await lockClaim(em, id, dto.version);
    if (!FOOTAGE_KINDS.includes(claim.kind as ClaimKind) || claim.evidenceVersion !== 2) throw new BadRequestException('This claim doesn’t ask for the footage.');
-   if (dto.note === null && claim.holdAt) refuseWhileHeld(claim);
-   const version = await this.bump(em, id, `"footageSavedAt" = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END, "footageSavedBy" = CASE WHEN $2::text IS NULL THEN NULL ELSE $3::uuid END, "footageNote" = $2`, [dto.note, user.id]);
-   await claimEvent(em, user, id, 'FOOTAGE', dto.note, { saved: dto.note !== null });
+   // Taking the mark off removes something from the claim: not while it is on litigation hold.
+   const note = dto.note || null;
+   if (!note) refuseWhileHeld(claim);
+   const version = await this.bump(em, id, `"footageSavedAt" = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END, "footageSavedBy" = CASE WHEN $2::text IS NULL THEN NULL ELSE $3::uuid END, "footageNote" = $2`, [note, user.id]);
+   await claimEvent(em, user, id, 'FOOTAGE', note, { saved: !!note });
    return { id, version };
   });
  }
@@ -80,6 +85,7 @@ export class ClaimWorkflowService {
  /** The insurer's reserve, as their adjuster or loss run says. Recorded only; every change kept on the timeline with the earlier amount. */
  async reserve(user: User, id: string, dto: ReserveDto) {
   requireClaims(user);
+  if (dto.amount === undefined) throw new BadRequestException('Enter the reserve, or clear it.');
   if (dto.amount !== null && !dto.on) throw new BadRequestException('Enter the date of the reserve.');
   if (dto.on && dto.on > usDay('latest')) throw new BadRequestException('The date can’t be in the future.');
   return this.db.transaction(async em => {
@@ -149,7 +155,7 @@ export class ClaimWorkflowService {
   const [claim]: { driverId: string | null; occurredOn: string | null; kind: ClaimKind; incidentAskedAt: Date | null; driverStatus: string | null }[] = await this.db.query(`SELECT c."driverId", to_char(c."occurredOn", 'YYYY-MM-DD') AS "occurredOn", c.kind, c."incidentAskedAt", d.status AS "driverStatus"
    FROM claims c LEFT JOIN drivers d ON d.id = c."driverId" WHERE c.id = $1`, [id]);
   if (!claim) throw new NotFoundException();
-  if (!claim.driverId) return { items: [], canAsk: false };
+  if (!claim.driverId || !SAFETY_KINDS.includes(claim.kind)) return { items: [], canAsk: false };
   const items = await this.db.query(`SELECT id, kind, to_char("occurredOn", 'YYYY-MM-DD') AS "occurredOn", state, summary, preventable FROM driver_incidents
    WHERE "driverId" = $1 AND kind = 'ACCIDENT' AND "voidedAt" IS NULL AND ($2::date IS NULL OR "occurredOn" BETWEEN $2::date - $3::int AND $2::date + $3::int) ORDER BY "occurredOn" DESC LIMIT 10`, [claim.driverId, claim.occurredOn, NEAR_DAYS]);
   return { items, canAsk: !claim.incidentAskedAt && ['CLEARED', 'LEFT'].includes(claim.driverStatus ?? '') };
@@ -159,6 +165,7 @@ export class ClaimWorkflowService {
   requireClaims(user);
   return this.db.transaction(async em => {
    const claim = await lockClaim(em, id, dto.version);
+   if (dto.incidentId && !SAFETY_KINDS.includes(claim.kind as ClaimKind)) throw new BadRequestException('Only an accident or damage to our truck is linked to Safety’s incident.');
    if (dto.incidentId) {
     const [incident] = await em.query(`SELECT 1 FROM driver_incidents WHERE id = $1 AND "driverId" = $2 AND kind = 'ACCIDENT' AND "voidedAt" IS NULL FOR SHARE`, [dto.incidentId, claim.driverId]);
     if (!incident) throw new BadRequestException('Choose one of Safety’s accidents for this driver.');
@@ -171,18 +178,23 @@ export class ClaimWorkflowService {
  /** Asks the driver's Safety Manager (else the Safety Director and the GM) to record the accident: a bell notice and a Telegram alert. */
  async askIncident(user: User, id: string, dto: VersionDto) {
   requireClaims(user);
-  return this.db.transaction(async em => {
+  let alerts: string[] = [];
+  const saved = await this.db.transaction(async em => {
    const claim = await lockClaim(em, id, dto.version);
+   if (!SAFETY_KINDS.includes(claim.kind as ClaimKind)) throw new BadRequestException('Only an accident or damage to our truck goes to Safety.');
    if (!claim.driverId) throw new BadRequestException('Link the claim to Safety’s driver first.');
    if (claim.incidentId) throw new ConflictException('An incident is already linked to this claim.');
    if (claim.incidentAskedAt) throw new ConflictException('Safety was already asked.');
    const [driver]: { status: string }[] = await em.query(`SELECT status FROM drivers WHERE id = $1 FOR SHARE`, [claim.driverId]);
    if (!driver || !['CLEARED', 'LEFT'].includes(driver.status)) throw new ConflictException('Safety records incidents only for drivers who were cleared.');
    const version = await this.bump(em, id, `"incidentAskedAt" = now(), "incidentAskedBy" = $2`, [user.id]);
-   await askIncident(em, id, claim.driverId as string);
+   alerts = await askIncident(em, id, claim.driverId as string);
    await claimEvent(em, user, id, 'INCIDENT_ASKED', null, {});
    return { id, version };
   });
+  // Sent now, after the save; the sweeper sends any that fail.
+  this.notifications.dispatch(alerts);
+  return saved;
  }
 
  /**

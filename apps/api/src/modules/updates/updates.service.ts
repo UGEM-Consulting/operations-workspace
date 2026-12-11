@@ -265,6 +265,7 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
        else if (tap?.message && ['group', 'supergroup'].includes(tap.message.chat.type)) {
         const tapped = await claimTap(em, tap);
         if (tapped.alertReportId) queued.push(...await queueReportAlerts(em, tapped.alertReportId, this.telegram.enabled));
+        queued.push(...(tapped.accidentAlerts ?? []));
         work.push({ chatId: String(tap.message.chat.id), work: tapped.work, tap: { id: tap.id, answer: tapped.answer } });
        } else if (tap) work.push({ chatId: '', work: [], tap: { id: tap.id, answer: null } });
        const result = await this.handle(em, update.message, queued, work, help);
@@ -451,6 +452,12 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
   ];
   for (const [channel, chosen, skipped] of channels) if (chosen) await em.getRepository(ApplicantUpdateDelivery).save({ applicationId: application.id, reviewId: review.id, channel,
    status: skipped ? 'SKIPPED' : 'PENDING', failureCode: skipped, sentAt: null });
+ }
+ /** Staff alerts queued by another service's save (section 56's Accident alert from a report's kind), sent now; the sweeper retries. */
+ async dispatchStaffAlerts(ids: string[]) {
+  if (!ids.length) return;
+  const { NotificationsService } = await import('./notifications.service');
+  this.moduleRef?.get(NotificationsService, { strict: false }).dispatch(ids);
  }
  /** After the decision commits: sends its queued messages in the background. Never throws into the request. */
  dispatch(reviewId: string) {

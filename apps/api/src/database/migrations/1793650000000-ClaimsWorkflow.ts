@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 // Section 56 (designed Dec 8, 2026, redrawn Dec 10, approved Dec 11): the claims workflow.
 // - claims: key dates (formal claim received, insurer notified and how, respond by and what is due, and the next one), the
-//   footage marked saved, the insurer's reserve, why the driver is charged with when and how they were told and a dispute,
+//   footage asked for ("footageAsked": only claims started after this version, never an import or an older claim) and marked saved, the insurer's reserve, why the driver is charged with when and how they were told and a dispute,
 //   the linked Safety incident and the ask to record one, when the Accident alert went, a litigation hold, and
 //   "evidenceVersion" (1: the lists before section 56, kept by claims already filed; 2: the fuller lists);
 // - the statuses DENIED, IN_SUIT, RECOVERING and REOPENED;
@@ -14,14 +14,14 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 const DELIVERY_KINDS = `'SETUP_COMPLETE','REVIEW_WAITING','IT_SETUP_WAITING','IT_REMOVAL_WAITING','IT_REMOVAL_SCHEDULED','IT_REMOVAL_DUE','IT_REMOVAL_NOW','IT_LEAVE_SUSPEND','IT_LEAVE_RESTORE','TRUCK_GROUP_CHANGE','LB_SEAT_WAITING','LB_SEAT_ASKED','CLAIM_REPORT','INSURANCE_EXPIRING','IT_SIGN_IN_WAITING','IT_ACCOUNT_WAITING','IT_REMOVAL_OVERDUE','IT_OVERDUE_TO_GM','EMERGENCY_SIGN_IN','IT_HELP_WAITING','IT_HELP_URGENT'`;
 const PORTAL_KINDS = `'IT_ONBOARDING_COMPLETED','IT_REMOVAL_COMPLETED','IT_SUSPEND_COMPLETED','IT_RESTORE_COMPLETED','IT_ACCOUNT_COMPLETED','IT_SEAT_DONE','DRIVER_APPLICATION_SENT','DRIVER_RENEWAL_SENT','ACKNOWLEDGEMENT_SIGNED','DRIVER_DISPATCH_CHANGED','DRIVER_LEFT_GROUP'`;
 const STATUSES = `'OPEN','FILED','SETTLED','CLOSED','DISMISSED'`;
-export class ClaimsWorkflow1793640000000 implements MigrationInterface {
- name = 'ClaimsWorkflow1793640000000';
+export class ClaimsWorkflow1793650000000 implements MigrationInterface {
+ name = 'ClaimsWorkflow1793650000000';
 
  async up(q: QueryRunner): Promise<void> {
   await q.query(`ALTER TABLE claims
    ADD COLUMN "receivedOn" date NULL, ADD COLUMN "insurerNotifiedOn" date NULL, ADD COLUMN "insurerNotifiedHow" varchar(120) NULL,
    ADD COLUMN "respondBy" date NULL, ADD COLUMN "respondWhat" varchar(160) NULL, ADD COLUMN "nextRespondBy" date NULL, ADD COLUMN "nextRespondWhat" varchar(160) NULL,
-   ADD COLUMN "footageSavedAt" timestamptz NULL, ADD COLUMN "footageSavedBy" uuid NULL REFERENCES users(id) ON DELETE SET NULL, ADD COLUMN "footageNote" varchar(200) NULL,
+   ADD COLUMN "footageAsked" boolean NOT NULL DEFAULT false, ADD COLUMN "footageSavedAt" timestamptz NULL, ADD COLUMN "footageSavedBy" uuid NULL REFERENCES users(id) ON DELETE SET NULL, ADD COLUMN "footageNote" varchar(200) NULL,
    ADD COLUMN "reserveAmount" numeric(12,2) NULL CHECK ("reserveAmount" >= 0), ADD COLUMN "reserveOn" date NULL, ADD COLUMN "reserveSource" varchar(160) NULL,
    ADD COLUMN "chargeBasis" varchar(12) NULL CHECK ("chargeBasis" IN ('PREVENTABLE','LEASE','PAPER','OTHER')), ADD COLUMN "chargeBasisDetail" varchar(200) NULL,
    ADD COLUMN "driverToldOn" date NULL, ADD COLUMN "driverToldHow" varchar(10) NULL CHECK ("driverToldHow" IN ('IN_PERSON','PHONE','WRITING')),
@@ -82,7 +82,7 @@ export class ClaimsWorkflow1793640000000 implements MigrationInterface {
    DROP COLUMN "evidenceVersion", DROP COLUMN "holdReason", DROP COLUMN "holdBy", DROP COLUMN "holdAt", DROP COLUMN "accidentAlertedAt", DROP COLUMN "incidentAskedBy",
    DROP COLUMN "incidentAskedAt", DROP COLUMN "incidentId", DROP COLUMN "disputeNote", DROP COLUMN disputed, DROP COLUMN "driverToldHow", DROP COLUMN "driverToldOn",
    DROP COLUMN "chargeBasisDetail", DROP COLUMN "chargeBasis", DROP COLUMN "reserveSource", DROP COLUMN "reserveOn", DROP COLUMN "reserveAmount", DROP COLUMN "footageNote",
-   DROP COLUMN "footageSavedBy", DROP COLUMN "footageSavedAt", DROP COLUMN "nextRespondWhat", DROP COLUMN "nextRespondBy", DROP COLUMN "respondWhat", DROP COLUMN "respondBy",
+   DROP COLUMN "footageSavedBy", DROP COLUMN "footageSavedAt", DROP COLUMN "footageAsked", DROP COLUMN "nextRespondWhat", DROP COLUMN "nextRespondBy", DROP COLUMN "respondWhat", DROP COLUMN "respondBy",
    DROP COLUMN "insurerNotifiedHow", DROP COLUMN "insurerNotifiedOn", DROP COLUMN "receivedOn"`);
  }
 }

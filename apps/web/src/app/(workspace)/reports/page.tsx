@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ServerOff } from 'lucide-react';
 import { apiRequest, requirePage } from '@/lib/auth';
-import { dispatchReportSchema, insuranceReportSchema, itReportSchema, overviewReportSchema, readResponse, safetyReportSchema } from '@/lib/api-schemas';
+import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, readResponse, safetyReportSchema } from '@/lib/api-schemas';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -55,8 +55,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   if (tab === 'insurance' && query.part === 'lossrun') {
     const field = (key: string) => typeof query[key] === 'string' && /^[0-9a-zA-Z_-]{1,40}$/.test(query[key] as string) ? query[key] as string : '';
     const loss = await apiRequest(`reports/insurance/loss-run?${new URLSearchParams(Object.entries({ mcId: field('mcId'), from: field('from'), kind: field('kind') }).filter(([, value]) => value))}`);
+    // An answer of another shape says it couldn’t load instead of failing the page.
+    const parsed = loss.ok ? lossRunSchema.safeParse(await loss.json().catch(() => null)) : null, lossData = parsed?.success ? parsed.data as unknown as LossRun : null;
     return <div className="space-y-6">{header}{tabLinks}<PartPicker parts={insuranceParts} value="lossrun" />
-      {loss.ok ? <LossRunView data={await loss.json() as LossRun} base={lossRunHref({})} />
+      {lossData ? <LossRunView data={lossData} base={lossRunHref({})} />
         : <Alert tone="warning" title="The loss run couldn’t be loaded"><p>{loss.status === 404 ? 'The workspace server hasn’t been updated for the loss run yet.' : 'Try again in a moment.'}</p></Alert>}</div>;
   }
   const partLinks = PARTS.map(item => ({ ...item, href: `${href('dispatch')}&part=${item.key}` }));

@@ -345,14 +345,19 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   // the report's message shows (section 66: hasAccidentSteps, as for a tap in the group).
   const [{ language } = { language: null }]: { language: ReportLang | null }[] = await this.db.query(`SELECT language FROM claim_reports WHERE id = $1`, [id]);
   const steps = dto.kind === 'AUTO_LIABILITY' && hasAccidentSteps(await readSettings(this.db), language);
-  const [row] = await updatedRows(this.db, `UPDATE claim_reports SET kind = $3::varchar, "kindBy" = $4, "kindClosedAt" = COALESCE("kindClosedAt", now()),
-   "firstStepsShown" = $5, version = version + 1
-   WHERE id = $1 AND version = $2 AND status = 'WAITING' AND NOT possible RETURNING id, version`, [id, dto.version, dto.kind, `${user.firstName} ${user.lastName}`.slice(0, 160), steps]);
+  // Section 56: an accident chosen here tells Safety once, as a tap in the group does, in the same save; sent after it.
+  let alerts: string[] = [];
+  const row = await this.db.transaction(async em => {
+   const [changed] = await updatedRows<{ id: string; version: number }>(em, `UPDATE claim_reports SET kind = $3::varchar, "kindBy" = $4, "kindClosedAt" = COALESCE("kindClosedAt", now()),
+    "firstStepsShown" = $5, version = version + 1
+    WHERE id = $1 AND version = $2 AND status = 'WAITING' AND NOT possible RETURNING id, version`, [id, dto.version, dto.kind, `${user.firstName} ${user.lastName}`.slice(0, 160), steps]);
+   if (changed && dto.kind === 'AUTO_LIABILITY') alerts = await alertAccident(em, { reportId: id });
+   return changed;
+  });
   // Only a report still waiting has a kind to choose: not a possible claim (nobody said it's one) or one already handled.
   if (!row && !(await this.exists(id))) throw new NotFoundException(GONE);
   if (!row) throw new ConflictException('This report was handled or changed since you opened it. Reload the page and try again.');
-  // Section 56: an accident chosen here tells Safety once, as a tap in the group does.
-  if (dto.kind === 'AUTO_LIABILITY') await alertAccident(this.db, { reportId: id });
+  await this.updates.dispatchStaffAlerts(alerts);
   this.bot.refresh([id]);
   return row;
  }

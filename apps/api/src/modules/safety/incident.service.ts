@@ -52,19 +52,19 @@ export class IncidentService {
    if (dto.occurredOn < usDay('latest', driver.clearedAt)) throw new BadRequestException('The date can’t be before the driver was cleared.');
    if (driver.status === 'LEFT' && driver.closedAt && dto.occurredOn > usDay('latest', driver.closedAt)) throw new BadRequestException('The date can’t be after the driver’s last day.');
    const accident = dto.kind === 'ACCIDENT', violation = dto.kind === 'VIOLATION', inspection = dto.kind === 'INSPECTION';
-   await em.query(`INSERT INTO driver_incidents ("driverId", kind, "occurredOn", state, summary, note, preventable, injuries, fatalities, "towAway", disposition, "outOfService", "violationCount", "recordedBy")
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`, [id, dto.kind, dto.occurredOn, dto.state || null, dto.summary, dto.note || null,
+   const [inserted] = await em.query(`INSERT INTO driver_incidents ("driverId", kind, "occurredOn", state, summary, note, preventable, injuries, fatalities, "towAway", disposition, "outOfService", "violationCount", "recordedBy")
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`, [id, dto.kind, dto.occurredOn, dto.state || null, dto.summary, dto.note || null,
      accident ? dto.preventable : null, accident ? dto.injuries : null, accident ? dto.fatalities : null, accident ? dto.towAway : null, violation ? dto.disposition : null,
-     inspection ? dto.outOfService : null, inspection ? dto.violationCount : null, user.id]);
+     inspection ? dto.outOfService : null, inspection ? dto.violationCount : null, user.id]) as { id: string }[];
    await em.query(`UPDATE drivers SET version = version + 1 WHERE id = $1`, [id]);
    await driverEvent(em, user.id, id, 'INCIDENT_RECORDED', { kind: dto.kind });
    // Section 56: recorded from the claims team's ask, linked to that claim (an accident only, while none is linked).
    if (dto.claimId) {
     if (dto.kind !== 'ACCIDENT') throw new BadRequestException('Only an accident is linked to a claim.');
-    const [claim] = await em.query(`SELECT id FROM claims WHERE id = $1 AND "driverId" = $2 AND "incidentId" IS NULL FOR UPDATE`, [dto.claimId, id]) as { id: string }[];
+    // Only an accident or own-truck claim of this driver, while it has no incident.
+    const [claim] = await em.query(`SELECT id FROM claims WHERE id = $1 AND "driverId" = $2 AND "incidentId" IS NULL AND kind IN ('AUTO_LIABILITY','OWN_EQUIPMENT') FOR UPDATE`, [dto.claimId, id]) as { id: string }[];
     if (!claim) throw new ConflictException('That claim already has an incident, or isn’t this driver’s. Record it without the link.');
-    const [incident] = await em.query(`SELECT id FROM driver_incidents WHERE "driverId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [id]) as { id: string }[];
-    await em.query(`UPDATE claims SET "incidentId" = $2, version = version + 1, "updatedAt" = now() WHERE id = $1`, [claim.id, incident.id]);
+    await em.query(`UPDATE claims SET "incidentId" = $2, version = version + 1, "updatedAt" = now() WHERE id = $1`, [claim.id, inserted.id]);
     await em.query(`INSERT INTO claim_events ("claimId", event, note, metadata, "actorId") VALUES ($1, 'INCIDENT_LINKED', NULL, $2, $3)`, [claim.id, { linked: true, bySafety: true }, user.id]);
    }
    return { id, version: driver.version + 1 };
@@ -85,7 +85,7 @@ export class IncidentService {
    await em.query(`UPDATE drivers SET version = version + 1 WHERE id = $1`, [id]);
    await driverEvent(em, user.id, id, 'INCIDENT_UPDATED', { kind: row.kind });
    return { id, version: driver.version + 1 };
-  });
+  }, false, true);
  }
 
  async void(user: User, id: string, incidentId: string, dto: VoidIncidentDto) {
@@ -97,7 +97,7 @@ export class IncidentService {
    await em.query(`UPDATE drivers SET version = version + 1 WHERE id = $1`, [id]);
    await driverEvent(em, user.id, id, 'INCIDENT_VOIDED', {});
    return { id, version: driver.version + 1 };
-  }, true);
+  }, true, true);
  }
 
  async forDriver(id: string) {

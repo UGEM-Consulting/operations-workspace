@@ -152,6 +152,9 @@ integration('Claims workflow (disposable PostgreSQL)', () => {
   const detail = (await agents.manager.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
   expect(detail.claim.evidenceVersion).toBe(2);
   expect(detail.evidence.map((item: { item: string }) => item.item)).toContain('SEAL_NUMBERS');
+  // In suit straight from Reopened needs what filing needs; once filed again it moves on.
+  await post(`claims/${claim.id}/status`, { version: await version(claim.id), status: 'IN_SUIT' }, 400);
+  await db.query(`UPDATE claims SET status = 'FILED', "insurerClaimNumber" = 'HM-77', adjuster = 'Fictional Adjuster' WHERE id = $1`, [claim.id]);
   for (const status of ['IN_SUIT', 'RECOVERING']) await post(`claims/${claim.id}/status`, { version: await version(claim.id), status }, 200);
   const active = (await agents.manager.get('/api/claims?status=ACTIVE').set(headers).expect(200)).body;
   expect(active.items.map((item: { id: string }) => item.id)).toEqual([claim.id]);
@@ -238,6 +241,34 @@ integration('Claims workflow (disposable PostgreSQL)', () => {
   const detail = (await agents.manager.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
   expect(detail.incident).toMatchObject({ id: incident.id, preventable: 'YES' });
   expect(JSON.stringify(detail)).not.toContain('Private Safety note');
+ });
+
+ it('after review: footage only for new claims and kind changes, the hold keeps the mark, filing checks for In suit, and input checks', async () => {
+  // A claim from before section 56 (or the spreadsheet) never asks for footage; changing a new one to an accident asks at once.
+  const old = await newClaim({ kind: 'OWN_EQUIPMENT' });
+  await db.query(`UPDATE claims SET "footageAsked" = false WHERE id = $1`, [old.id]);
+  await db.query(`DELETE FROM insurance_reminders`);
+  expect((await agents.manager.get('/api/claims?status=DUE').set(headers).expect(200)).body.counts.DUE).toBe(0);
+  const cargo = await newClaim({ kind: 'CARGO' });
+  await agents.manager.patch(`/api/claims/${cargo.id}`).set(headers).send({ version: await version(cargo.id), kind: 'OWN_EQUIPMENT' }).expect(200);
+  expect(await db.query(`SELECT kind, step FROM insurance_reminders WHERE "recordId" = $1`, [cargo.id])).toEqual([{ kind: 'CLAIM_FOOTAGE', step: 0 }]);
+  // The note is required (null takes the mark off), and a held claim keeps its mark.
+  await post(`claims/${cargo.id}/footage`, { version: await version(cargo.id) }, 400);
+  await post(`claims/${cargo.id}/footage`, { version: await version(cargo.id), note: 'Samsara' }, 200);
+  await post(`claims/${cargo.id}/hold`, { version: await version(cargo.id), on: true, reason: 'Suit expected' }, 200);
+  expect((await post(`claims/${cargo.id}/footage`, { version: await version(cargo.id), note: null }, 409)).body.reason).toBe('ON_HOLD');
+  // Open straight to In suit or Recovering needs what filing needs.
+  const suit = await newClaim({ kind: 'CARGO' });
+  await post(`claims/${suit.id}/status`, { version: await version(suit.id), status: 'IN_SUIT' }, 400);
+  await post(`claims/${suit.id}/status`, { version: await version(suit.id), status: 'RECOVERING' }, 400);
+  // A reserve says its amount or clears it; an impossible date is refused.
+  await post(`claims/${suit.id}/reserve`, { version: await version(suit.id), on: usDay('latest') }, 400);
+  await agents.manager.get('/api/claims/duplicates?occurredOn=2026-02-31').set(headers).expect(400);
+  // A cargo claim has nothing to do with Safety's incidents.
+  const [driver] = await db.query(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", email, "driverType", status, "clearedAt") VALUES ('Lee', 'Park', '202 555 0172', '2025550172', 'lee.park@example.test', 'COMPANY', 'CLEARED', now() - interval '90 days') RETURNING id`);
+  await db.query(`UPDATE claims SET "driverId" = $2 WHERE id = $1`, [suit.id, driver.id]);
+  expect((await agents.manager.get(`/api/claims/${suit.id}/incidents`).set(headers).expect(200)).body.canAsk).toBe(false);
+  await post(`claims/${suit.id}/incident/ask`, { version: await version(suit.id) }, 400);
  });
 
  it('builds the loss run per MC and policy year, counting reserves of open claims only', async () => {

@@ -70,6 +70,14 @@ export const EVIDENCE: Record<ClaimKind, readonly string[]> = {
 export const evidenceList = (kind: ClaimKind, version: number) => (version === 1 ? EVIDENCE_V1 : EVIDENCE)[kind];
 /** Kinds whose claims ask for the footage at once (an accident, or damage to our truck). */
 export const FOOTAGE_KINDS: readonly ClaimKind[] = ['AUTO_LIABILITY', 'OWN_EQUIPMENT'];
+const FOOTAGE_KINDS_SQL = `(${FOOTAGE_KINDS.map(kind => `'${kind}'`).join(',')})`;
+/**
+ * The SQL that says a claim (alias c) still needs its footage saved (section 56): an accident or own-truck claim the workspace asked about
+ * when it started ("footageAsked": never an imported claim or one from before section 56), not marked saved or not needed, and no video tagged.
+ * Shared by the claim list, the reminder job and the reminder's send-time check.
+ */
+export const FOOTAGE_NEEDED_SQL = `(c.kind IN ${FOOTAGE_KINDS_SQL} AND c."footageAsked" AND c."evidenceVersion" = 2 AND c."footageSavedAt" IS NULL AND NOT ('FOOTAGE' = ANY(c."evidenceNotNeeded"))
+ AND NOT EXISTS(SELECT 1 FROM claim_files f WHERE f."claimId" = c.id AND f.item = 'FOOTAGE' AND f."removedAt" IS NULL))`;
 export const EVIDENCE_ITEMS = ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE', 'OTHER_PARTY', 'POLICE_REPORT', 'REPAIR_QUOTE', 'OTHER',
  'SEAL_NUMBERS', 'REEFER_DOWNLOAD', 'STATEMENT', 'FOOTAGE', 'TOW_BILL', 'OTHER_ESTIMATE', 'FINAL_INVOICE'] as const;
 /** What a file may show (section 72): the evidence items, and a rate confirmation, which no kind needs before filing (the user's decision, Dec 10). */
@@ -169,7 +177,8 @@ export class KeyDatesDto {
 /** The footage marked saved, with where it is kept (a Samsara event, say); a null note takes the mark off. */
 export class FootageDto {
  @IsInt() @Min(1) version!: number;
- @IsOptional() @ValidateIf((_o, v) => v !== null) @oneLine() @IsString() @MinLength(1, { message: 'Say where the footage is kept.' }) @MaxLength(200) @NoSsn() note!: string | null;
+ // Required: a note marks it saved, null takes the mark off (never just leaving it out).
+ @ValidateIf((_o, v) => v !== null) @oneLine() @IsString() @MinLength(1, { message: 'Say where the footage is kept.' }) @MaxLength(200) @NoSsn() note!: string | null;
 }
 export class ReserveDto {
  @IsInt() @Min(1) version!: number;

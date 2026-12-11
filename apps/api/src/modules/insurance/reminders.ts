@@ -7,14 +7,11 @@ import { NotificationsService } from '../updates/notifications.service';
 import { TelegramClient } from '../updates/telegram.client';
 import { CLAIMS_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
 import { EXPIRING_DAYS } from './company-docs';
-import { FOOTAGE_KINDS, OPEN_STATUSES_SQL } from './insurance.dto';
+import { FOOTAGE_NEEDED_SQL, OPEN_STATUSES_SQL } from './insurance.dto';
+export { FOOTAGE_NEEDED_SQL };
 
 /** Section 56: a respond-by date's step: 7 days before (from 2 to 7), the day before, or the day (also once past). */
 export const respondStep = (daysLeft: number) => daysLeft <= 0 ? 0 : daysLeft === 1 ? 1 : 7;
-const FOOTAGE_KINDS_SQL = `(${FOOTAGE_KINDS.map(kind => `'${kind}'`).join(',')})`;
-/** The SQL that says a claim still needs its footage saved (section 56): an accident or own-truck claim on the fuller list, not marked saved or not needed, no video tagged. */
-export const FOOTAGE_NEEDED_SQL = `(c.kind IN ${FOOTAGE_KINDS_SQL} AND c."evidenceVersion" = 2 AND c."footageSavedAt" IS NULL AND NOT ('FOOTAGE' = ANY(c."evidenceNotNeeded"))
- AND NOT EXISTS(SELECT 1 FROM claim_files f WHERE f."claimId" = c.id AND f.item = 'FOOTAGE' AND f."removedAt" IS NULL))`;
 
 /**
  * Section 56: a claim reminder step recorded once (insurance_reminders: the claim, its date and the step) and its Telegram alert queued

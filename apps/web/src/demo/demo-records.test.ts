@@ -10,7 +10,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import { googleCheckSchema, googleCompareSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema } from '../lib/api-schemas.ts';
-import { dispatchReportSchema, insuranceReportSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
+import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
 import { demoResponse } from './router.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
 
@@ -145,6 +145,7 @@ describe('live demo records', () => {
   it('reads every Insurance answer with its page’s schema, for the claims roles only', async () => {
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER']) {
       for (const status of ['ACTIVE', 'DUE', 'STALE', 'OPEN', 'FILED', 'SETTLED', 'CLOSED', 'DISMISSED', 'IN_SUIT', 'ALL']) valid(claimListSchema, await read(`claims?status=${status}`, role), `claims ${status} as ${role}`);
+      valid(lossRunSchema, await read('reports/insurance/loss-run', role), `loss run as ${role}`);
       const list = await read('claims?status=ALL', role) as { items: { id: string }[] };
       assert.ok(list.items.length >= 5);
       for (const item of list.items) {

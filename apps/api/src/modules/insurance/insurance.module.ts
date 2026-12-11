@@ -1,5 +1,5 @@
 import { applyDecorators, Body, ConflictException, Controller, Get, Header, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Query, Req, StreamableFile } from '@nestjs/common';
-import { IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { IsDateString, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
 import { DAY_RANGE } from '../reports/period';
 import { Roles, STAFF } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
@@ -27,7 +27,7 @@ class DuplicatesQuery {
  @IsOptional() @IsString() @MaxLength(120) driverName?: string;
  @IsOptional() @IsString() @MaxLength(40) truckNumber?: string;
  @IsOptional() @IsString() @MaxLength(60) loadNumber?: string;
- @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) occurredOn?: string;
+ @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) occurredOn?: string;
  @IsOptional() @IsUUID() excludeId?: string;
 }
 class ArchivedQuery { @IsOptional() @IsIn(['1']) archived?: string; }

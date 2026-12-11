@@ -361,6 +361,11 @@ export const claimDetailSchema = z.looseObject({
   // Section 72: dropped when malformed, so the page only hides Add video.
   videoUpload: z.looseObject({ maxBytes: z.number(), maxVideos: z.number(), added: z.number() }).optional().catch(undefined),
 });
+/** GET /reports/insurance/loss-run (section 56): what the loss run page reads. */
+export const lossRunSchema = z.looseObject({ mcs: z.array(z.looseObject({ id: text, name: text })), mcId: nullableText, periods: z.array(z.looseObject({ from: text, to: text })),
+  period: z.looseObject({ from: text, to: text }).nullable(), kind: nullableText,
+  items: z.array(z.looseObject({ id: text, number: text, kind: text, occurredOn: nullableText, status: text, open: z.boolean(), reserve: z.number().nullable(), paid: z.record(z.string(), z.number()) })),
+  totals: z.looseObject({ claims: z.number(), open: z.number(), closed: z.number(), paid: z.record(z.string(), z.number()), openReserves: z.number() }).nullable() });
 /** GET /claims/charges */
 export const chargeListSchema = z.looseObject({ items: z.array(z.looseObject({ id: text, number: z.number(), kind: text, chargeDecision: text })),
   year: text, chargedThisYear: z.number(), chargedCount: z.number(), undecided: z.number() });

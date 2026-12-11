@@ -492,7 +492,7 @@ async function followUp(q: Q, chat: Chat, message: TelegramMessage): Promise<Bot
 }
 
 /** A tap on one of the bot's buttons (section 53), inside the poller's transaction: what to tell whoever tapped, and the work to do. */
-export interface TapResult extends IntakeResult { answer: string | null }
+export interface TapResult extends IntakeResult { answer: string | null; /** Section 56: Safety's Accident alerts to send once the poll's save commits. */ accidentAlerts?: string[] }
 const KIND_CODES: Record<string, ReportKind> = { C: 'CARGO', A: 'AUTO_LIABILITY', T: 'OWN_EQUIPMENT', O: 'OTHER' };
 export const kindCode = (kind: ReportKind) => Object.entries(KIND_CODES).find(([, value]) => value === kind)![0];
 export async function claimTap(em: Q, tap: CallbackQuery): Promise<TapResult> {
@@ -511,8 +511,8 @@ export async function claimTap(em: Q, tap: CallbackQuery): Promise<TapResult> {
   await em.query(`UPDATE claim_reports SET kind = $2, "kindBy" = $3, "firstStepsShown" = $4, version = version + 1 WHERE id = $1`,
    [report.id, chosen, who, chosen === 'AUTO_LIABILITY' && hasAccidentSteps(settings, report.language)]);
   // Section 56: Safety's one Accident alert, in the poll's transaction; the outbox sweepers send it.
-  if (chosen === 'AUTO_LIABILITY') await alertAccident(em, { reportId: report.id });
-  return result(null, [{ kind: 'report', reportId: report.id }]);
+  const accidentAlerts = chosen === 'AUTO_LIABILITY' ? await alertAccident(em, { reportId: report.id }) : [];
+  return { ...result(null, [{ kind: 'report', reportId: report.id }]), accidentAlerts };
  }
  const asked = /^q:([0-9a-f-]{36}):(n|x|a(\d))$/.exec(tap.data ?? '');
  if (!asked) return result(null);

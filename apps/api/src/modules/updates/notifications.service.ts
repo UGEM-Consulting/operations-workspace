@@ -9,7 +9,8 @@ import { DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { CLAIMS_ALERT_RECIPIENTS_SQL, EMERGENCY_ALERT_RECIPIENTS_SQL, GM_ESCALATION_SQL, IT_ALERT_RECIPIENTS_SQL, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
 import { claimDueMessage, overdueMessage, setupCompleteMessage, staffAlertMessage, type StaffAlertKind } from './notification-messages';
-import { accidentDriver } from './accident-alert';
+import { accidentDriver, stillSafetyRecipient } from './accident-alert';
+import { FOOTAGE_NEEDED_SQL, OPEN_STATUSES_SQL } from '../insurance/insurance.dto';
 import { alertTargets, itPeople, queueGroupAlert, itRequestOpen, seatRequestOpen } from './groups';
 import { overdueRemovals } from './overdue';
 import { TelegramClient, TelegramError } from './telegram.client';
@@ -219,8 +220,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     // Section 56: a claim date still due (the claim open, the date unchanged and not marked done, the footage not saved), read now.
     const [due]: { kind: 'CLAIM_RESPOND' | 'CLAIM_FOOTAGE'; claimId: string; number: number; dueOn: string; daysLeft: number; current: boolean }[] = delivery.kind === 'CLAIM_DUE'
       ? await this.db.query(`SELECT r.kind, c.id AS "claimId", c.number, to_char(r."expiresOn", 'YYYY-MM-DD') AS "dueOn", (r."expiresOn" - (now() AT TIME ZONE 'America/New_York')::date) AS "daysLeft",
-        (c.status IN ('OPEN','FILED','IN_SUIT','RECOVERING','REOPENED') AND CASE WHEN r.kind = 'CLAIM_RESPOND' THEN c."respondBy" = r."expiresOn"
-          ELSE c."footageSavedAt" IS NULL AND NOT ('FOOTAGE' = ANY(c."evidenceNotNeeded")) AND NOT EXISTS(SELECT 1 FROM claim_files f WHERE f."claimId" = c.id AND f.item = 'FOOTAGE' AND f."removedAt" IS NULL) END) AS current
+        (c.status IN ${OPEN_STATUSES_SQL} AND CASE WHEN r.kind = 'CLAIM_RESPOND' THEN c."respondBy" = r."expiresOn" ELSE ${FOOTAGE_NEEDED_SQL} END) AS current
         FROM insurance_reminders r JOIN claims c ON c.id = r."recordId" WHERE r.id = $1`, [delivery.referenceId]) : [];
     if (delivery.kind === 'CLAIM_DUE' && !due?.current) return 'NO_LONGER_DUE';
     // Insurance's ask is no longer due once Safety linked an incident to the claim.
@@ -233,6 +233,8 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     const path = delivery.kind === 'TRUCK_GROUP_CHANGE' ? `/safety/drivers/${delivery.referenceId}` : delivery.kind === 'REVIEW_WAITING' ? `/onboarding/applications/${delivery.referenceId}` : delivery.kind.startsWith('IT_REMOVAL') ? `/it/tasks/removals/${delivery.referenceId}` : delivery.kind.startsWith('IT_LEAVE') ? `/it/tasks/leave/${delivery.referenceId}` : delivery.kind === 'LB_SEAT_WAITING' ? `/it/tasks/seats/${delivery.referenceId}`
       : delivery.kind === 'LB_SEAT_ASKED' ? (asked ? `/dispatch/dispatchers/${asked.memberId}` : '/dispatch/dispatchers') : delivery.kind === 'CLAIM_REPORT' ? '/insurance/claims/reports' : delivery.kind === 'INSURANCE_EXPIRING' ? (reminded?.kind === 'POLICY' ? '/insurance/policies' : '/insurance/company-documents') : `/it/tasks/${delivery.referenceId}`;
     if (due) return telegram(link.chatId, claimDueMessage({ kind: due.kind, number: `C-${String(due.number).padStart(4, '0')}`, dueOn: due.dueOn, daysLeft: Number(due.daysLeft) }, `${this.origin()}/insurance/claims/${due.claimId}`));
+    // Section 56: Safety's claim alerts only while they're still the driver's Safety Manager (or, with none, a Safety Director or GM).
+    if ((delivery.kind === 'ACCIDENT_REPORTED' || delivery.kind === 'INCIDENT_ASKED') && !await stillSafetyRecipient(this.db, delivery.referenceId, user.id)) return 'NOT_RECIPIENT';
     if (delivery.kind === 'ACCIDENT_REPORTED' || delivery.kind === 'INCIDENT_ASKED') {
       const driverId = await accidentDriver(this.db, delivery.referenceId);
       return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}${driverId ? `/safety/drivers/${driverId}` : '/safety'}`));
