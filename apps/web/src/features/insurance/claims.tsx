@@ -21,7 +21,7 @@ import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { dueWords } from './claim-workflow';
 import { queueHref } from '@/lib/navigation';
 import { FilterChips, listHref, rangeLabel } from '@/features/reports/list-filter';
-import { CLAIM_AGE_WORDS, CLAIM_DEFAULTS, chargeBases, chargeDecisions, OPEN_CLAIM_STATUSES, chargeWords, claimEvidence, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, evidenceNames, policiesForClaim, policyName, readAmount, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
+import { CLAIM_AGE_WORDS, CLAIM_DEFAULTS, chargeBases, chargeDecisions, OPEN_CLAIM_STATUSES, FILED_STATUSES, chargeWords, claimEvidence, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, evidenceNames, policiesForClaim, policyName, readAmount, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
 
 const day = (value: string) => <LocalTime iso={`${value}T12:00:00Z`} format="date" />;
 function Section({ value }: { value: 'claims' | 'charges' }) {
@@ -238,7 +238,7 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
     {claim && kind !== claim.kind && <Alert tone="warning" title="Changing the kind changes what the claim needs">
       <p>{claimKinds[kind]} needs:</p>
       <ul className="list-disc pl-4">{(claimEvidence[kind] ?? []).map(item => <li key={item}>{evidenceNames[item]}</li>)}</ul>
-      <p>Files already added stay, tagged as they are; a policy of another kind is cleared.{claim.status === 'FILED' ? ' A filed claim can’t change to a kind whose items aren’t on file.' : ''}</p>
+      <p>Files already added stay, tagged as they are; a policy of another kind is cleared.{FILED_STATUSES.includes(claim.status) ? ' A filed claim can’t change to a kind whose items aren’t on file.' : ''}</p>
     </Alert>}
     <div className="grid gap-4 sm:grid-cols-2">
       <Select name="mcId" label="MC" width="full" value={mcId} onChange={event => { choose(kind, event.target.value, 'mc'); setErrors(current => ({ ...current, mcId: '' })); }} placeholder="Choose an MC"

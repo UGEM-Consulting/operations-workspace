@@ -228,7 +228,7 @@ export function DriverProfileView({ driver, people, screener, decider, owns, las
         {driver.annualReviews && (driver.status === 'CLEARED' || driver.annualReviews.items.length > 0) && <AnnualReviewCard driver={driver} canRecord={driver.status === 'CLEARED' && (decider || owns)} />}
         {driver.testing && (driver.status === 'CLEARED' || !!driver.testing.items?.length) && <TestingCard driver={driver} canRecord={driver.status === 'CLEARED' && (decider || owns)} canVoid={decider && !closed} />}
         {!!driver.claims?.length && <DriverClaimsCard claims={driver.claims} />}
-        {driver.incidents && (driver.status === 'CLEARED' || driver.incidents.items.length > 0 || toRecord.length > 0) && <IncidentsCard driver={driver} canRecord={canRecordIncident} canVoid={decider && (!closed || driver.status === 'LEFT')}
+        {driver.incidents && (driver.status === 'CLEARED' || (driver.status === 'LEFT' && !!driver.clearedAt && canRecordIncident) || driver.incidents.items.length > 0 || toRecord.length > 0) && <IncidentsCard driver={driver} canRecord={canRecordIncident} canVoid={decider && (!closed || driver.status === 'LEFT')}
           recordFrom={recordFrom} onRecordOpened={() => setRecordFrom(null)} />}
         {driver.trucks && driver.driverType === 'OWNER_OPERATOR' && (driver.status === 'APPROVED' || driver.status === 'CLEARED' || driver.trucks.items.length > 0) && <TrucksCard driver={driver} canChange={(driver.status === 'APPROVED' || driver.status === 'CLEARED') && (screener || owns)} />}
           </div>,

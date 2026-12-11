@@ -120,7 +120,8 @@ export class IncidentService {
  /** Section 56: every accident the claims team asked Safety to record that has no incident yet: the driver, the day and when it was asked; nothing of the claim. */
  async toRecord() {
   return await this.db.query(`SELECT d.id AS "driverId", d."firstName", d."lastName", to_char(c."occurredOn", 'YYYY-MM-DD') AS "occurredOn", c."incidentAskedAt" AS "askedAt",
-    (SELECT o."ownerId" FROM driver_owners o WHERE o."driverId" = d.id ORDER BY o."endedAt" DESC NULLS FIRST, o."startedAt" DESC LIMIT 1) AS "ownerId"
+    -- Whom it is for, as the alert (safetyPeople): their Safety Manager now, their last one only once they left; else nobody (the Safety Director and the GM).
+    (SELECT o."ownerId" FROM driver_owners o WHERE o."driverId" = d.id AND (o."endedAt" IS NULL OR d.status = 'LEFT') ORDER BY o."endedAt" DESC NULLS FIRST, o."startedAt" DESC LIMIT 1) AS "ownerId"
    FROM claims c JOIN drivers d ON d.id = c."driverId" WHERE ${ASKED_SQL} ORDER BY c."incidentAskedAt"`);
  }
 

@@ -73,10 +73,10 @@ export const FOOTAGE_KINDS: readonly ClaimKind[] = ['AUTO_LIABILITY', 'OWN_EQUIP
 const FOOTAGE_KINDS_SQL = `(${FOOTAGE_KINDS.map(kind => `'${kind}'`).join(',')})`;
 /**
  * The SQL that says a claim (alias c) still needs its footage saved (section 56): an accident or own-truck claim the workspace asked about
- * when it started ("footageAsked": never an imported claim or one from before section 56), not marked saved or not needed, and no video tagged.
+ * when it started or when an edit made it one ("footageAskedAt", from which it is due the next day: never an imported claim or one from before section 56), not marked saved or not needed, and no video tagged.
  * Shared by the claim list, the reminder job and the reminder's send-time check.
  */
-export const FOOTAGE_NEEDED_SQL = `(c.kind IN ${FOOTAGE_KINDS_SQL} AND c."footageAsked" AND c."evidenceVersion" = 2 AND c."footageSavedAt" IS NULL AND NOT ('FOOTAGE' = ANY(c."evidenceNotNeeded"))
+export const FOOTAGE_NEEDED_SQL = `(c.kind IN ${FOOTAGE_KINDS_SQL} AND c."footageAskedAt" IS NOT NULL AND c."evidenceVersion" = 2 AND c."footageSavedAt" IS NULL AND NOT ('FOOTAGE' = ANY(c."evidenceNotNeeded"))
  AND NOT EXISTS(SELECT 1 FROM claim_files f WHERE f."claimId" = c.id AND f.item = 'FOOTAGE' AND f."removedAt" IS NULL))`;
 export const EVIDENCE_ITEMS = ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE', 'OTHER_PARTY', 'POLICE_REPORT', 'REPAIR_QUOTE', 'OTHER',
  'SEAL_NUMBERS', 'REEFER_DOWNLOAD', 'STATEMENT', 'FOOTAGE', 'TOW_BILL', 'OTHER_ESTIMATE', 'FINAL_INVOICE'] as const;

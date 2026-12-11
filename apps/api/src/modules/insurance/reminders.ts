@@ -76,12 +76,12 @@ export class InsuranceRemindersService implements OnApplicationBootstrap, Before
    // With nobody to tell (no claims manager and no GM standing in), nothing is recorded, so the first one added still gets this step.
    const [{ managers }] = await em.query(`SELECT count(*)::int AS managers FROM users u WHERE ${CLAIMS_ALERT_RECIPIENTS_SQL}`);
    if (!managers) return 0;
-   // Section 56: respond-by dates of open claims (7 days, 1 day, the day, up to PAST_DAYS after), and footage still not saved 12 hours after the claim started.
+   // Section 56: respond-by dates of open claims (7 days, 1 day, the day, up to PAST_DAYS after), and footage still not saved 12 hours after it was asked for (at the start, or an edit to an accident or our truck).
    const dates: { kind: 'CLAIM_RESPOND' | 'CLAIM_FOOTAGE'; claimId: string; dueOn: string; daysLeft: number }[] = await em.query(`
     SELECT 'CLAIM_RESPOND' AS kind, c.id AS "claimId", to_char(c."respondBy", 'YYYY-MM-DD') AS "dueOn", (c."respondBy" - $1::date) AS "daysLeft"
      FROM claims c WHERE c.status IN ${OPEN_STATUSES_SQL} AND c."respondBy" IS NOT NULL AND c."respondBy" <= $1::date + 7 AND c."respondBy" >= $1::date - $2::int
-    UNION ALL SELECT 'CLAIM_FOOTAGE', c.id, to_char((c."createdAt" AT TIME ZONE 'America/New_York')::date + 1, 'YYYY-MM-DD'), 0
-     FROM claims c WHERE c.status IN ${OPEN_STATUSES_SQL} AND ${FOOTAGE_NEEDED_SQL} AND c."createdAt" <= now() - interval '12 hours' AND c."createdAt" > now() - interval '7 days'`, [today, PAST_DAYS]);
+    UNION ALL SELECT 'CLAIM_FOOTAGE', c.id, to_char((c."footageAskedAt" AT TIME ZONE 'America/New_York')::date + 1, 'YYYY-MM-DD'), 0
+     FROM claims c WHERE c.status IN ${OPEN_STATUSES_SQL} AND ${FOOTAGE_NEEDED_SQL} AND c."footageAskedAt" <= now() - interval '12 hours' AND c."footageAskedAt" > now() - interval '7 days'`, [today, PAST_DAYS]);
    for (const date of dates) {
     const queued = await queueClaimReminder(em, this.telegram.enabled, date.kind, date.claimId, date.dueOn, date.kind === 'CLAIM_FOOTAGE' ? 12 : respondStep(Number(date.daysLeft)));
     if (queued.length) count += 1;

@@ -35,7 +35,7 @@ export function lossRunCsv(data: LossRun) {
  * the insurer's own loss run and for renewals. Reporting only: the workspace moves no money.
  */
 export function LossRunView({ data, base }: { data: LossRun; base: string }) {
-  const router = useRouter(), current = { mcId: data.mcId ?? '', year: data.period?.from ?? '', kind: data.kind ?? '' };
+  const router = useRouter(), current = { mcId: data.mcId ?? '', year: data.period ? `${data.period.from}..${data.period.to}` : '', kind: data.kind ?? '' };
   // The policy year is year in the address: from belongs to the report's period.
   const go = (change: Record<string, string>) => router.push(`${base}${Object.entries({ ...current, ...change }).filter(([, value]) => value).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}`);
   function download() {
@@ -48,7 +48,7 @@ export function LossRunView({ data, base }: { data: LossRun; base: string }) {
     <div className="grid gap-4 sm:grid-cols-3">
       <Select label="MC" width="full" value={current.mcId} onChange={event => go({ mcId: event.target.value, year: '' })} options={data.mcs.map(mc => ({ value: mc.id, label: mc.name }))} />
       <Select label="Policy year" width="full" value={current.year} onChange={event => go({ year: event.target.value })} placeholder={data.periods.length ? undefined : 'No policy for this MC'}
-        options={data.periods.map((period, index) => ({ value: period.from, label: `${periodLabel(period)}${index === 0 ? ' (latest)' : ''}` }))} />
+        options={data.periods.map((period, index) => ({ value: `${period.from}..${period.to}`, label: `${periodLabel(period)}${index === 0 ? ' (latest)' : ''}` }))} />
       <Select label="Kind" width="full" value={current.kind} onChange={event => go({ kind: event.target.value })} options={[{ value: '', label: 'All kinds' }, ...(Object.keys(claimKinds) as ClaimKind[]).map(kind => ({ value: kind, label: claimKinds[kind] }))]} />
     </div>
     {!data.period ? <Card><EmptyState title="No policy for this MC" description="The loss run follows the MC’s policy years. Add one under Policies." /></Card> : <>

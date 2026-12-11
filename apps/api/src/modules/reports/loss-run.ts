@@ -3,7 +3,7 @@ import { OPEN_CLAIM_STATUSES } from '../insurance/insurance.dto';
 
 const PAYERS = ['INSURANCE', 'DRIVER', 'BROKER', 'COMPANY'] as const;
 const money = (value: string | number | null) => Math.round(Number(value ?? 0) * 100) / 100;
-export interface LossRunQuery { mcId?: string; from?: string; kind?: string }
+export interface LossRunQuery { mcId?: string; from?: string; to?: string; kind?: string }
 
 /**
  * Section 56, C: the loss run, a second part of Reports › Insurance (the claims manager, the GM and administrators). Claims per MC
@@ -21,7 +21,8 @@ export async function lossRun(db: DataSource, query: LossRunQuery) {
  if (!mcId) return { mcs, mcId: null, periods: [], period: null, kind: query.kind ?? null, items: [], totals: null };
  const periods: { from: string; to: string }[] = await db.query(`SELECT DISTINCT to_char("effectiveOn", 'YYYY-MM-DD') AS "from", to_char("expiresOn", 'YYYY-MM-DD') AS "to"
   FROM insurance_policies WHERE "mcId" = $1 ORDER BY 1 DESC`, [mcId]);
- const period = periods.find(item => item.from === query.from) ?? periods[0] ?? null;
+ // Two years may start on the same day (one to January, one to July): the last day tells them apart; without it, the first that starts then.
+ const period = periods.find(item => item.from === query.from && (!query.to || item.to === query.to)) ?? periods[0] ?? null;
  if (!period) return { mcs, mcId, periods, period: null, kind: query.kind ?? null, items: [], totals: null };
  const rows: { id: string; number: number; kind: string; occurredOn: string | null; status: string; reserveAmount: number | null; payer: string | null; paid: string | null }[] = await db.query(`
   SELECT c.id, c.number, c.kind, to_char(c."occurredOn", 'YYYY-MM-DD') AS "occurredOn", c.status, c."reserveAmount"::float AS "reserveAmount", p.payer, p.paid

@@ -166,9 +166,9 @@ const LIST_QUERY = ['page', 'pageSize', 'status', 'search', 'sort', 'direction']
 /** The query fields passed on to the API for a list read through the BFF; anything else is dropped. */
 export function forwardedQuery(path: string): string[] {
   if (path === 'onboarding/review-queue' || path === 'it/onboarding') return LIST_QUERY;
-  // Keeping records: the hold dialog's name search (section 34).
   // Section 56: what a new claim was typed with, to find a possible duplicate.
   if (path === 'claims/duplicates') return ['driverName', 'truckNumber', 'loadNumber', 'occurredOn', 'excludeId'];
+  // Keeping records: the hold dialog's name search (section 34).
   if (path === 'retention/people' || path === 'dispatch/members/suggest' || path === 'search' || path === 'claim-reports/drivers' || path === 'it/help/people') return ['q'];
   if (path === 'dispatch/members') return [...LIST_QUERY, 'mcId', 'teamId', 'leadId', 'jobTitleId', 'position', 'source', 'drivers', 'only', 'loadBoardAccountId', 'joined', 'joinedHow', 'left', 'leftDecision', 'leftCategory', 'starting'];
   return [];

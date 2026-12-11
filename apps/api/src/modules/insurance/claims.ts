@@ -39,7 +39,7 @@ const LIST_COLUMNS = `c.id, c.number, c.kind, c."mcId", m.name AS mc, to_char(c.
  c."chargeBasis", c."chargeBasisDetail", to_char(c."driverToldOn", 'YYYY-MM-DD') AS "driverToldOn", c."driverToldHow", c.disputed, c."disputeNote",
  c."incidentId", c."incidentAskedAt", c."holdAt", c."holdReason", c."evidenceVersion",
  (c.status IN ${OPEN_STATUSES_SQL} AND ${FOOTAGE_NEEDED_SQL}) AS "footageDue",
- to_char(CASE WHEN c.status IN ${OPEN_STATUSES_SQL} THEN LEAST(c."respondBy", CASE WHEN ${FOOTAGE_NEEDED_SQL} THEN (c."createdAt" AT TIME ZONE 'America/New_York')::date + 1 END) END, 'YYYY-MM-DD') AS "dueOn",
+ to_char(CASE WHEN c.status IN ${OPEN_STATUSES_SQL} THEN LEAST(c."respondBy", CASE WHEN ${FOOTAGE_NEEDED_SQL} THEN (c."footageAskedAt" AT TIME ZONE 'America/New_York')::date + 1 END) END, 'YYYY-MM-DD') AS "dueOn",
  COALESCE((SELECT sum(p.amount) FROM claim_payments p WHERE p."claimId" = c.id AND p."removedAt" IS NULL AND p.payer = 'COMPANY'), 0)::float AS "companyCost"`;
 
 /** The evidence a kind needs and where each item is: files tagged with it, photos for PHOTOS, or marked not needed. */
@@ -144,7 +144,7 @@ export class ClaimsService {
   const run = async (tx: EntityManager) => {
    await this.checkRefs(tx, dto);
    const [row] = await tx.query(`INSERT INTO claims (id, kind, "mcId", "occurredOn", location, description, "driverName", "truckNumber", "dispatcherName", "loadNumber", broker, "brokerContact",
-    "amountClaimed", "policyId", "insurerClaimNumber", adjuster, source, "createdBy", "footageAsked") VALUES ($18, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $19) RETURNING id, number, version`,
+    "amountClaimed", "policyId", "insurerClaimNumber", adjuster, source, "createdBy", "footageAskedAt") VALUES ($18, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, CASE WHEN $19::boolean THEN now() END) RETURNING id, number, version`,
     [dto.kind, dto.mcId ?? null, dto.occurredOn || null, dto.location || null, dto.description, dto.driverName || null, dto.truckNumber || null, dto.dispatcherName || null,
      dto.loadNumber || null, dto.broker || null, dto.brokerContact || null, dto.amountClaimed ?? null, dto.policyId ?? null, dto.insurerClaimNumber || null, dto.adjuster || null, source, user.id, claimId,
      FOOTAGE_KINDS.includes(dto.kind!)]);
@@ -191,8 +191,8 @@ export class ClaimsService {
    // Section 56: only an accident or our truck goes to Safety; another kind takes the incident link and the ask off.
    if (changed.includes('kind') && !['AUTO_LIABILITY', 'OWN_EQUIPMENT'].includes(dto.kind!)) await clearSafetyLink(em, user, id, 'kind');
    if (changed.includes('kind') && dto.kind === 'AUTO_LIABILITY') alerts.push(...await alertAccident(em, { claimId: id }, this.telegram.enabled));
-   if (changed.includes('kind') && FOOTAGE_KINDS.includes(dto.kind!) && !claim.footageAsked && claim.evidenceVersion === 2 && OPEN_CLAIM_STATUSES.includes(claim.status as ClaimStatus)) {
-    await em.query(`UPDATE claims SET "footageAsked" = true WHERE id = $1`, [id]);
+   if (changed.includes('kind') && FOOTAGE_KINDS.includes(dto.kind!) && !claim.footageAskedAt && claim.evidenceVersion === 2 && OPEN_CLAIM_STATUSES.includes(claim.status as ClaimStatus)) {
+    await em.query(`UPDATE claims SET "footageAskedAt" = now() WHERE id = $1`, [id]);
     alerts.push(...await queueClaimReminder(em, this.telegram.enabled, 'CLAIM_FOOTAGE', id, addDays(usDay('latest'), 1), 0));
    }
    return { id, version: row.version as number };

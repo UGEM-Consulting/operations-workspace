@@ -37,10 +37,11 @@ export function reportTabs(role: Role): ReportTab[] {
 export const REPORT_ROLES = Object.values(Role).filter(role => reportTabs(role).length > 0);
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-/** Section 56: the loss run's MC, policy period (its first day) and kind; any left out takes the first. */
+/** Section 56: the loss run's MC, policy period (its first and last day: two years may start on the same day) and kind; any left out takes the first. */
 export class LossRunQueryDto {
  @IsOptional() @IsUUID() mcId?: string;
  @IsOptional() @Matches(DAY) from?: string;
+ @IsOptional() @Matches(DAY) to?: string;
  @IsOptional() @IsIn(CLAIM_KINDS) kind?: string;
 }
 /** A period of US Eastern days, both included, and optionally the one to compare with. */

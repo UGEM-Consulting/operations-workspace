@@ -73,6 +73,8 @@ export type ClaimKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT';
 export type ClaimStatus = 'OPEN' | 'FILED' | 'SETTLED' | 'CLOSED' | 'DISMISSED' | 'DENIED' | 'IN_SUIT' | 'RECOVERING' | 'REOPENED';
 /** Section 56: the statuses that count as open, as the API's OPEN_CLAIM_STATUSES lists them (insurance.dto.ts). */
 export const OPEN_CLAIM_STATUSES: readonly ClaimStatus[] = ['OPEN', 'FILED', 'IN_SUIT', 'RECOVERING', 'REOPENED'];
+/** Filed with the insurer: these keep what filing needed (the API's FILED_STATUSES). */
+export const FILED_STATUSES: readonly ClaimStatus[] = ['FILED', 'IN_SUIT', 'RECOVERING'];
 export type ChargeDecision = 'UNDECIDED' | 'CHARGE' | 'NO_CHARGE' | 'CANT_CHARGE';
 export const claimKinds: Record<ClaimKind, string> = withFallback({ CARGO: 'Cargo', AUTO_LIABILITY: 'Auto liability', OWN_EQUIPMENT: 'Our truck or trailer' }, key => readable(key));
 export const claimKindHints: Record<ClaimKind, string> = { CARGO: 'The load was damaged, wet, short or lost.', AUTO_LIABILITY: 'Damage to someone else: a car, a truck, a driveway.',

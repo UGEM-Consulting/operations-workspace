@@ -47,6 +47,8 @@ export class ClaimWorkflowService {
    if (next.nextRespondBy && !next.respondBy) throw new BadRequestException('Enter the first respond-by date before the next one.');
    if (next.nextRespondBy && next.respondBy && next.nextRespondBy <= next.respondBy) throw new BadRequestException('The next respond-by date comes after the first.');
    if (next.respondWhat && !next.respondBy) throw new BadRequestException('Enter the respond-by date for what is due.');
+   // Mark done moves the next date and what is due into place together, so what is due next needs its date.
+   if (next.nextRespondWhat && !next.nextRespondBy) throw new BadRequestException('Enter the next respond-by date for what is due next.');
    if (next.insurerNotifiedHow && !next.insurerNotifiedOn) throw new BadRequestException('Enter when the insurer was told.');
    const changed = DATE_FIELDS.filter(field => String(claim[field] ?? '') !== String(next[field] ?? ''));
    if (!changed.length) return { id, version: claim.version };

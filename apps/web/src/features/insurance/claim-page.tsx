@@ -132,6 +132,7 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
               {item.item === 'FOOTAGE' && claim.footageNote ? <span className="block text-[13px] text-muted-foreground">Saved{claim.footageSavedBy ? ` by ${claim.footageSavedBy}` : ''}: {claim.footageNote}</span> : null}</span></span>
             <span className="flex items-center gap-2"><Badge label={item.files > 1 ? `${item.files} files` : label} tone={tone} />
               {item.item === 'FOOTAGE' && item.state === 'NEEDED' && OPEN_CLAIM_STATUSES.includes(claim.status) && <Button size="sm" variant="outline" disabled={busy} onClick={() => setDialog('footage')}>Mark saved</Button>}
+              {item.item === 'FOOTAGE' && claim.footageSavedAt && OPEN_CLAIM_STATUSES.includes(claim.status) && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDialog('footage')}>Edit<span className="sr-only"> saved footage</span></Button>}
               {item.state === 'NEEDED' && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act('evidence', { item: item.item, notNeeded: true }, 'Marked not needed')}>Not needed</Button>}
               {item.state === 'NOT_NEEDED' && <Button size="sm" variant="link" disabled={busy} onClick={() => void act('evidence', { item: item.item, notNeeded: false }, 'Marked as needed')}>Mark as needed</Button>}</span>
           </li>; })}</ul></CardBody>

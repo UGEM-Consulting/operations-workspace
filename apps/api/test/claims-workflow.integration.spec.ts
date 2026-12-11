@@ -247,7 +247,7 @@ integration('Claims workflow (disposable PostgreSQL)', () => {
  it('after review: footage only for new claims and kind changes, the hold keeps the mark, filing checks for In suit, and input checks', async () => {
   // A claim from before section 56 (or the spreadsheet) never asks for footage; changing a new one to an accident asks at once.
   const old = await newClaim({ kind: 'OWN_EQUIPMENT' });
-  await db.query(`UPDATE claims SET "footageAsked" = false WHERE id = $1`, [old.id]);
+  await db.query(`UPDATE claims SET "footageAskedAt" = NULL WHERE id = $1`, [old.id]);
   await db.query(`DELETE FROM insurance_reminders`);
   expect((await agents.manager.get('/api/claims?status=DUE').set(headers).expect(200)).body.counts.DUE).toBe(0);
   const cargo = await newClaim({ kind: 'CARGO' });
@@ -351,6 +351,25 @@ integration('Claims workflow (disposable PostgreSQL)', () => {
   const mine = (list: string[]) => list.filter(id => id === cargo.id || id === auto.id);
   expect(mine(await ids('2026-07-01'))).toEqual([cargo.id]);
   expect(mine(await ids('2026-01-01'))).toEqual([auto.id]);
+ });
+
+ it('after the fourth review: footage counts from when it was asked for, the loss run tells same-day years apart, and what is due next needs its date', async () => {
+  // A cargo claim made weeks ago and changed to our truck today is due tomorrow, not weeks overdue.
+  const claim = await newClaim({ kind: 'CARGO' });
+  await db.query(`UPDATE claims SET "createdAt" = now() - interval '19 days' WHERE id = $1`, [claim.id]);
+  await agents.manager.patch(`/api/claims/${claim.id}`).set(headers).send({ version: await version(claim.id), kind: 'OWN_EQUIPMENT' }).expect(200);
+  const due = (await agents.manager.get('/api/claims?status=DUE').set(headers).expect(200)).body;
+  expect(due.items.find((item: { id: string }) => item.id === claim.id).dueOn).toBe(addDays(usDay('latest'), 1));
+  // Twelve hours after it was asked for (not after the claim started), the second footage reminder goes.
+  await db.query(`UPDATE claims SET "footageAskedAt" = now() - interval '13 hours' WHERE id = $1`, [claim.id]);
+  await app.get(InsuranceRemindersService).run();
+  expect((await db.query(`SELECT step FROM insurance_reminders WHERE "recordId" = $1 AND kind = 'CLAIM_FOOTAGE' ORDER BY step`, [claim.id])).map((row: { step: number }) => row.step)).toEqual([0, 12]);
+  // What is due next needs the next date.
+  await post(`claims/${claim.id}/dates`, { version: await version(claim.id), respondBy: addDays(usDay('latest'), 5), nextRespondWhat: 'Pay or decline' }, 400);
+  // Two policy years starting the same day: the last day picks the one asked for.
+  await db.query(`INSERT INTO insurance_policies ("mcId", kind, insurer, "policyNumber", "effectiveOn", "expiresOn") VALUES ($1, 'CARGO', 'Harbor Mutual', 'CG-2', '2026-01-01', '2027-01-01'), ($1, 'AUTO_LIABILITY', 'Harbor Mutual', 'AL-2', '2026-01-01', '2026-07-01')`, [mcId]);
+  expect((await lossRun(db, { mcId, from: '2026-01-01', to: '2026-07-01' })).period).toEqual({ from: '2026-01-01', to: '2026-07-01' });
+  expect((await lossRun(db, { mcId, from: '2026-01-01', to: '2027-01-01' })).period).toEqual({ from: '2026-01-01', to: '2027-01-01' });
  });
 
  it('builds the loss run per MC and policy year, counting reserves of open claims only', async () => {

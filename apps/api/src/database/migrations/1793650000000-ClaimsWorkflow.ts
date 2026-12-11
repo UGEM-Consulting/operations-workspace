@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 // Section 56 (designed Dec 8, 2026, redrawn Dec 10, approved Dec 11): the claims workflow.
 // - claims: key dates (formal claim received, insurer notified and how, respond by and what is due, and the next one), the
-//   footage asked for ("footageAsked": only claims started after this version, never an import or an older claim) and marked saved, the insurer's reserve, why the driver is charged with when and how they were told and a dispute,
+//   footage asked for ("footageAskedAt", when: at the start, or when an edit made it an accident or our truck; never an import or an older claim) and marked saved, the insurer's reserve, why the driver is charged with when and how they were told and a dispute,
 //   the linked Safety incident and the ask to record one, when the Accident alert went, a litigation hold, and
 //   "evidenceVersion" (1: the lists before section 56, kept by claims already filed; 2: the fuller lists);
 // - the statuses DENIED, IN_SUIT, RECOVERING and REOPENED;
@@ -21,7 +21,7 @@ export class ClaimsWorkflow1793650000000 implements MigrationInterface {
   await q.query(`ALTER TABLE claims
    ADD COLUMN "receivedOn" date NULL, ADD COLUMN "insurerNotifiedOn" date NULL, ADD COLUMN "insurerNotifiedHow" varchar(120) NULL,
    ADD COLUMN "respondBy" date NULL, ADD COLUMN "respondWhat" varchar(160) NULL, ADD COLUMN "nextRespondBy" date NULL, ADD COLUMN "nextRespondWhat" varchar(160) NULL,
-   ADD COLUMN "footageAsked" boolean NOT NULL DEFAULT false, ADD COLUMN "footageSavedAt" timestamptz NULL, ADD COLUMN "footageSavedBy" uuid NULL REFERENCES users(id) ON DELETE SET NULL, ADD COLUMN "footageNote" varchar(200) NULL,
+   ADD COLUMN "footageAskedAt" timestamptz NULL, ADD COLUMN "footageSavedAt" timestamptz NULL, ADD COLUMN "footageSavedBy" uuid NULL REFERENCES users(id) ON DELETE SET NULL, ADD COLUMN "footageNote" varchar(200) NULL,
    ADD COLUMN "reserveAmount" numeric(12,2) NULL CHECK ("reserveAmount" >= 0), ADD COLUMN "reserveOn" date NULL, ADD COLUMN "reserveSource" varchar(160) NULL,
    ADD COLUMN "chargeBasis" varchar(12) NULL CHECK ("chargeBasis" IN ('PREVENTABLE','LEASE','PAPER','OTHER')), ADD COLUMN "chargeBasisDetail" varchar(200) NULL,
    ADD COLUMN "driverToldOn" date NULL, ADD COLUMN "driverToldHow" varchar(10) NULL CHECK ("driverToldHow" IN ('IN_PERSON','PHONE','WRITING')),
@@ -64,7 +64,7 @@ export class ClaimsWorkflow1793650000000 implements MigrationInterface {
     OR "respondBy" IS NOT NULL OR "footageSavedAt" IS NOT NULL OR "reserveAmount" IS NOT NULL OR "chargeBasis" IS NOT NULL OR "driverToldOn" IS NOT NULL OR disputed
     OR "incidentId" IS NOT NULL OR "incidentAskedAt" IS NOT NULL OR "accidentAlertedAt" IS NOT NULL OR "holdAt" IS NOT NULL
     -- Every other new column it drops, even recorded alone (a "how" without its day, a note without its amount).
-    OR "footageAsked" OR "insurerNotifiedHow" IS NOT NULL OR "respondWhat" IS NOT NULL OR "nextRespondBy" IS NOT NULL OR "nextRespondWhat" IS NOT NULL
+    OR "footageAskedAt" IS NOT NULL OR "insurerNotifiedHow" IS NOT NULL OR "respondWhat" IS NOT NULL OR "nextRespondBy" IS NOT NULL OR "nextRespondWhat" IS NOT NULL
     OR "footageNote" IS NOT NULL OR "reserveOn" IS NOT NULL OR "reserveSource" IS NOT NULL OR "chargeBasisDetail" IS NOT NULL OR "driverToldHow" IS NOT NULL
     OR "disputeNote" IS NOT NULL OR "incidentAskedBy" IS NOT NULL OR "holdReason" IS NOT NULL)
    OR EXISTS(SELECT 1 FROM claim_reports WHERE "accidentAlertedAt" IS NOT NULL) OR EXISTS(SELECT 1 FROM claim_correspondence)
@@ -86,7 +86,7 @@ export class ClaimsWorkflow1793650000000 implements MigrationInterface {
    DROP COLUMN "evidenceVersion", DROP COLUMN "holdReason", DROP COLUMN "holdBy", DROP COLUMN "holdAt", DROP COLUMN "accidentAlertedAt", DROP COLUMN "incidentAskedBy",
    DROP COLUMN "incidentAskedAt", DROP COLUMN "incidentId", DROP COLUMN "disputeNote", DROP COLUMN disputed, DROP COLUMN "driverToldHow", DROP COLUMN "driverToldOn",
    DROP COLUMN "chargeBasisDetail", DROP COLUMN "chargeBasis", DROP COLUMN "reserveSource", DROP COLUMN "reserveOn", DROP COLUMN "reserveAmount", DROP COLUMN "footageNote",
-   DROP COLUMN "footageSavedBy", DROP COLUMN "footageSavedAt", DROP COLUMN "footageAsked", DROP COLUMN "nextRespondWhat", DROP COLUMN "nextRespondBy", DROP COLUMN "respondWhat", DROP COLUMN "respondBy",
+   DROP COLUMN "footageSavedBy", DROP COLUMN "footageSavedAt", DROP COLUMN "footageAskedAt", DROP COLUMN "nextRespondWhat", DROP COLUMN "nextRespondBy", DROP COLUMN "respondWhat", DROP COLUMN "respondBy",
    DROP COLUMN "insurerNotifiedHow", DROP COLUMN "insurerNotifiedOn", DROP COLUMN "receivedOn"`);
  }
 }

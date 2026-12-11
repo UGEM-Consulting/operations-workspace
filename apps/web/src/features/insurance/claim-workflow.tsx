@@ -108,8 +108,10 @@ export function KeyDatesDialog({ data, onClose }: { data: ClaimDetail; onClose: 
 /** The footage marked saved with where it is kept (CwEvidenceListsScreen: Footage first). */
 export function FootageDialog({ data, onClose }: { data: ClaimDetail; onClose: () => void }) {
   const { claim } = data, { pending, error, run } = useClaimRun(data, onClose);
-  return <Dialog open onClose={onClose} busy={pending} title="Footage saved" description="Dashcam and ELD footage is recorded over after a while. Say where the saved copy is."
-    actions={<Button type="submit" form="claim-footage" disabled={pending}>{pending ? 'Saving…' : 'Mark saved'}</Button>}>
+  return <Dialog open onClose={onClose} busy={pending} title={claim.footageSavedAt ? 'Saved footage' : 'Footage saved'} description="Dashcam and ELD footage is recorded over after a while. Say where the saved copy is."
+    // Already marked: corrected here, or taken off (the API refuses that while held, or when a filed claim would then lack it).
+    actions={<>{claim.footageSavedAt && !claim.holdAt && <Button type="button" variant="outline" disabled={pending} onClick={() => void run('footage', { note: null }, 'Footage no longer marked saved')}>Take the mark off</Button>}
+      <Button type="submit" form="claim-footage" disabled={pending}>{pending ? 'Saving…' : claim.footageSavedAt ? 'Save' : 'Mark saved'}</Button></>}>
     <form id="claim-footage" className="space-y-4" onSubmit={event => { event.preventDefault(); void run('footage', { note: String(new FormData(event.currentTarget).get('note') ?? '') }, 'Footage marked saved'); }}>
       <Input name="note" label="Where it is kept" required maxLength={200} width="full" defaultValue={claim.footageNote ?? ''} hint="For example: Samsara event, Nov 21 14:02. Add the video itself only when it’s needed." />
       <Notice message={error} error /><PendingHint pending={pending} />
