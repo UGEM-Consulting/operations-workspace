@@ -64,4 +64,8 @@ export function googleCompare(): GoogleCompare {
 export const googleSettings = (): GoogleSettings => ({ version: 2, checksOn: true, dispatchGroup: `dispatch@${DOMAIN}`, connected: true, domain: DOMAIN,
   serviceAccount: 'ugem-workspace@ugem-integration.iam.gserviceaccount.example.test', lastReadAt: at(0, -0.4), lastGoodReadAt: at(0, -0.4), lastFailureCode: null,
   lastReadUsers: 64, lastReadMs: 2100, users: 64, lastTestAt: at(-1), lastTest: { at: at(-1), steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 64 }, { key: 'READ_GROUP', ok: true, count: 23 }] },
-  updatedAt: at(-1), updatedBy: 'Morgan Ellis' });
+  updatedAt: at(-1), updatedBy: 'Morgan Ellis',
+  // Section 71 part 1: Sign in with Google is set up and on; two people linked it.
+  signIn: { on: true, configured: true, redirectUri: 'http://localhost:3100/login/google', linked: 2 } });
+/** Account security's Sign in with Google card: offered, and linked for administrators (to show both states). */
+export const googleStatus = (role: string | undefined) => ({ available: true, linked: role === 'SYSTEM_ADMIN' ? { email: 'morgan.ellis@example.test', emailDiffers: false, linkedAt: at(-30), lastSignInAt: at(0, -2) } : null });

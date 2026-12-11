@@ -60,11 +60,11 @@ export function GoogleCallbackView() {
     // The one-time code never stays in the address bar or the browser's history.
     window.history.replaceState(null, '', '/login/google');
     const code = query.get('code'), returned = query.get('state');
-    if (query.get('error') || !code || !returned) {
-      setState({ title: 'Google sign-in was cancelled', message: 'Nothing changed. Try again, or sign in with your password.' });
-      return;
-    }
     void (async () => {
+      if (query.get('error') || !code || !returned) {
+        setState({ title: 'Google sign-in was cancelled', message: 'Nothing changed. Try again, or sign in with your password.' });
+        return;
+      }
       try {
         const result = await mutate<{ landingPage: string }>('auth/google/callback', 'POST', { code, state: returned });
         window.location.assign(result.landingPage);

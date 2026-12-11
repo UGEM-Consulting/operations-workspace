@@ -9,7 +9,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
-import { googleCheckSchema, googleCompareSchema, googleSettingsSchema } from '../lib/api-schemas.ts';
+import { googleCheckSchema, googleCompareSchema, googleSettingsSchema, googleStatusSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
 import { demoResponse } from './router.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
@@ -127,6 +127,7 @@ describe('live demo records', () => {
     valid(accountsRegisterSchema, await read('accounts-register'), 'accounts register');
     // Section 71 part 2: Google read-only checks on every demo checklist, Compared with Google and the settings.
     valid(googleSettingsSchema, await read('google/settings'), 'Google settings');
+    valid(googleStatusSchema, await read('auth/google'), 'Sign in with Google status');
     valid(googleCompareSchema, await read('google/compare'), 'Compared with Google');
     const queue = await read('it/tasks?view=all&signIns=1&leave=1&accounts=1&seats=1') as { items: { kind: string; id: string }[] };
     for (const item of queue.items) {

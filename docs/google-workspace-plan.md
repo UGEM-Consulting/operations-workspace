@@ -1,4 +1,4 @@
-# Google Workspace integration — plan (read-only checks built Dec 10, 2026; the rest waiting for approval)
+# Google Workspace integration — plan (read-only checks and Sign in with Google built Dec 10, 2026; the rest waiting for approval)
 
 Designed Dec 9, 2026 as Design System section 71 ("Google Workspace: sign-in, checks and one-click actions"), revised the
 same day after three reviews, and on Dec 10 after a fourth and a fifth. On Dec 10, 2026 the user chose the suggested
