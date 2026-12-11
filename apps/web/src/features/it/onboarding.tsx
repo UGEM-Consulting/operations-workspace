@@ -25,6 +25,7 @@ import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { readApi } from '@/features/onboarding/types';
 import { ItDetail, ItTask, taskDone, taskOutcomes, TaskOutcome, type SetupSeat } from './types';
 import { CheckGoogleButton, GoogleCheckAlerts, googleLine } from '@/features/google/checks';
+import { GoogleActionButtons, googleActionTitle } from '@/features/google/actions';
 import type { GoogleCheck } from '@/features/google/types';
 import { accountLabel } from '@/features/load-boards/requests';
 import { PROVIDER, type LoadBoardAccount } from '@/features/load-boards/seats';
@@ -128,7 +129,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
   const updatedAt=[task,...own].map(item=>item.updatedAt).sort().pop()!;
   return {id:task.key,title:task.label,optional:task.optional,status,note:task.notes||undefined,
   description:own.length?`${task.description} ${own.map(part=>`${RC_PARTS.find(item=>item.key===part.key)!.label} ${part.status==='COMPLETED'?'on':part.status==='BLOCKED'?'blocked':'not on yet'}`).join(' · ')}.`:task.description,
-  meta:(status!=='PENDING'||googleLine(google,task.key))&&<>{status!=='PENDING'&&<>Updated <LocalTime iso={updatedAt}/></>}{googleLine(google,task.key)}</>,
+  meta:(status!=='PENDING'||googleLine(google,task.key))&&<>{status!=='PENDING'&&<>Updated <LocalTime iso={updatedAt}/></>}{googleLine(google,task.key)}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<ItDetail> check={google} kind="setup" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(item=>taskDone(item))} onSaved={setData}/>}</>,
   action:!closed&&!readOnly&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>Update<span className="sr-only">: {task.label}</span></Button>};};
  // RingCentral, SMS and call recording are one group, and the company email with the Dispatch group (a Google group) another
  // (section 47); each shows where the first of its tasks falls in the checklist.
@@ -163,7 +164,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
      actions={<Progress className="w-44" label="Progress" value={rowsDone} max={shown.length}/>}/>
     <div className="mt-3 border-t border-border">{sections.map((section,index)=><Checklist key={section.items[0].key} className={index>0?'border-t border-border':undefined} heading={section.heading} titleAs={section.heading?'h4':'h3'} items={section.items.map(toChecklist)}/>)}</div>
    </Card>
-   <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event=>({id:event.id,tone:activityTone(event),title:`${statusLabel(event.event)}${event.metadata.key?` · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`:''}`,meta:<LocalTime iso={event.createdAt}/>}))}/></CardBody></Card>
+   <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event=>({id:event.id,tone:activityTone(event),title:event.event==='GOOGLE_ACTION'?googleActionTitle(event.metadata):`${statusLabel(event.event)}${event.metadata.key?` · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`:''}`,meta:<LocalTime iso={event.createdAt}/>}))}/></CardBody></Card>
   </div>
   <div className="min-w-0 space-y-6 xl:sticky xl:top-20 xl:-mx-1 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:overscroll-contain xl:px-1 xl:pb-1">
    <Card><CardHeader title="Profile"/><CardBody className="space-y-4">
@@ -183,7 +184,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
      ...(request.datEmail?[{label:'DAT sign-in',value:<span className="break-all">{request.datEmail}</span>}]:[]),...(request.truckstopEmail?[{label:'Truckstop sign-in',value:<span className="break-all">{request.truckstopEmail}</span>}]:[]),
      ...(legacyPhone?[{label:'Older application work phone',value:<span className="flex flex-wrap items-center gap-2"><span className="font-mono text-[13px]">{profile.workPhoneNumber}</span><Badge label={request.workPhoneVerifiedAt?'Verified by IT':'Applicant provided'} tone={request.workPhoneVerifiedAt?'success':'neutral'}/></span>}]:[])]}/>
    </CardBody></Card>
-   <p className="text-xs leading-5 text-muted-foreground">Checklist updates are manual records; they don’t create accounts or send messages. Don’t put passwords in notes.</p>
+   <p className="text-xs leading-5 text-muted-foreground">Checklist updates are records and send no messages. Only Create or Restore in Google changes the account, after you confirm. Don’t put passwords in notes.</p>
   </div>
  </div>
  {editing&&<Dialog open onClose={()=>setEditing(null)} title={`Update ${editing.label}`} description="Record the outcome of your manual setup work." busy={pending==='task'} actions={<Button form="it-task-editor" type="submit">{pending==='task'?'Saving…':completing?'Complete onboarding':'Save task'}</Button>}>

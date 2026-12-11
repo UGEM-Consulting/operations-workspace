@@ -56,7 +56,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  if(response.status===400){query.delete('signIns');query.delete('leave');query.delete('accounts');query.delete('seats');query.delete('help');if(['signin','leave','accounts','seats','help'].includes(filters.view))query.set('view',IT_TASK_DEFAULTS.view);const older=await apiRequest(`it/tasks?${query}`);if(older.ok){response=older;filters.view=query.get('view')??IT_TASK_DEFAULTS.view;}}
  // A read-only reader (the GM) gets neutral wording and the View only note the checklists show.
  const readOnly=readsItOnly(identity.user.role);
- const header=<><PageHeader title="IT tasks" description={readOnly?'Accounts IT sets up, suspends, restores and removes. These checklists track IT’s work; they don’t change accounts.':'Accounts to set up, suspend, restore and remove. This checklist tracks your work; it doesn’t change accounts for you.'} />{readOnly&&<ItReadOnlyNote list/>}</>;
+ const header=<><PageHeader title="IT tasks" description={readOnly?'Accounts IT sets up, suspends, restores and removes. These checklists track IT’s work; they don’t change accounts.':'Accounts to set up, suspend, restore and remove. This checklist tracks your work; only its Google buttons change an account, and only when you press one.'} />{readOnly&&<ItReadOnlyNote list/>}</>;
  if(response.status===400)return <div className="space-y-6">{header}<Alert tone="warning" title="These filters cannot be used" action={<Button asChild variant="outline" size="sm"><Link href="/it/tasks">Reset filters</Link></Button>}><p>Check the search length and page number.</p></Alert></div>;
  if(!response.ok)throw new Error('Unable to load IT tasks');const data=await readResponse<ItTasks>(response,'IT tasks',itTasksSchema);
  const {stats}=data,filtered=filters.search!==''||filters.view!==IT_TASK_DEFAULTS.view||!!filters.finished||!!filters.kind||!!filters.late;
@@ -95,5 +95,5 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   ]} empty={<EmptyState compact title={filtered?'Nothing matches these filters':'Nothing waiting for IT'} description={filtered?'Try another view or search.':'Approvals add setups, new team leads add sign-ins, leave adds suspends and restores, and dispatchers who leave add removals here.'}/>}
   footer={data.total>0&&<Pagination label="IT task pages" page={data.page} pageCount={data.pageCount} pageSize={data.pageSize} total={data.total} href={page=>queueHref('/it/tasks',filters,{page:String(page)})}/>}/>
  </Card>
- <p className="text-xs text-muted-foreground">All checklist updates are manual records; this workspace does not create or remove external accounts.</p></div>;
+ <p className="text-xs text-muted-foreground">Checklist updates are records. Only the Google buttons on a setup or removal change an account in Google (main company domain), each after you confirm; everything else stays by hand.</p></div>;
 }

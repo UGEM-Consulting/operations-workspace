@@ -479,7 +479,9 @@ const googleLineSchema = z.looseObject({ verdict: z.enum(['MATCHES', 'DIFFERS', 
   expected: z.enum(['ACTIVE', 'SUSPENDED', 'ARCHIVED', 'NOT_FOUND', 'MEMBER', 'NOT_MEMBER']).nullable() });
 export const googleCheckSchema = z.looseObject({ on: z.boolean(), domain: nullableText, email: nullableText, otherDomain: z.boolean(), reachable: z.boolean(), checkedAt: nullableText,
   user: z.looseObject({ primaryEmail: text, orgUnitPath: text, lastLoginDay: nullableText, state: googleState }).nullable().catch(null), member: z.boolean().nullable(),
-  lines: z.record(z.string(), googleLineSchema.optional().catch(undefined)) });
+  lines: z.record(z.string(), googleLineSchema.optional().catch(undefined)),
+  // Part 3: what the Google Workspace step offers; a bad value is dropped, never failing the checklist.
+  actions: z.looseObject({}).optional().catch(undefined) });
 /** GET google/compare (IT and administrators). */
 export const googleCompareSchema = z.looseObject({ on: z.boolean(), domain: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText,
   users: z.number().nullable(), readMs: z.number().nullable(), hasGroup: z.boolean(), groupFailureCode: nullableText.optional(),

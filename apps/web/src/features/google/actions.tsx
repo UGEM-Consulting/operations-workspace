@@ -1,0 +1,131 @@
+'use client';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Archive, KeyRound, PauseCircle, RotateCcw, UserPlus } from 'lucide-react';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { CopyButton } from '@/components/ui/copy-button';
+import { Dialog } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/field';
+import { useUnsavedChanges } from '@/components/shell-context';
+import { errorMessage, mutate } from '@/lib/client-api';
+import type { GoogleCheck } from './types';
+
+/**
+ * Section 71 part 3, one-click actions on IT's checklists (GoogleCreateUserScreen, GooglePasswordOnceScreen,
+ * GoogleRemovalActionsScreen, GoogleArchiveConfirmScreen, GoogleActionFailedScreen, GoogleRestoreScreen,
+ * GoogleKeptAccountScreen). A button under the Google Workspace step; it asks first, the API does it in Google, and the step
+ * is then marked Completed through the usual task route (a kept email's step stays IT's to update). Temporary passwords are
+ * shown once, here only, and never stored.
+ */
+type Kind = 'create' | 'restore' | 'close' | 'reset';
+const WARNING = 'Leave without copying this password? It can’t be shown again.';
+const ACTION_WORDS: Record<string, string> = { CREATE: 'Created in Google', RESTORE: 'Restored in Google', ARCHIVE: 'Archived in Google', SUSPEND: 'Suspended in Google', NEW_PASSWORD: 'Signed out and given a new password in Google' };
+
+/** A GOOGLE_ACTION entry in a checklist's activity. */
+export function googleActionTitle(metadata: Record<string, unknown>) {
+  const what = ACTION_WORDS[String(metadata.action)] ?? 'Changed in Google';
+  if (metadata.result === 'FAILED') return `${what.replace(' in Google', '')} in Google: didn’t work (${String(metadata.code ?? 'failed')}), nothing changed`;
+  // Google gave no readable answer and didn't show the change when read again: nobody can say whether it was done.
+  if (metadata.result === 'UNKNOWN') return `${what.replace(' in Google', '')} in Google: not confirmed (no answer from Google)`;
+  if (metadata.result === 'PARTLY') return `${what}: done in part, ${String(metadata.failed ?? 'a part').toLowerCase().replace(/_/g, ' ')} didn’t work`;
+  return what;
+}
+
+function PasswordOnce({ email, password, onClose }: { email: string; password: string; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  useUnsavedChanges(!copied, WARNING);
+  const close = () => { if (copied || window.confirm(WARNING)) onClose(); };
+  return <Dialog open onClose={close} protectChanges={false} closeLabel="Close" title="Temporary password" description={`For ${email}. They change it the first time they sign in to Google.`}
+    actions={<Button type="button" onClick={close}>I’ve copied it</Button>}>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2"><p className="min-w-0 flex-1 break-all rounded-md bg-muted px-3 py-2 font-mono text-[15px]">{password}</p><CopyButton text={password} label="Copy" size="sm" onCopied={() => setCopied(true)} /></div>
+      <Alert tone="warning" title="You won’t see this password again"><p>It isn’t stored, logged or emailed. Give it to them privately, not in a group chat.</p></Alert>
+    </div>
+  </Dialog>;
+}
+
+/**
+ * onSaved takes the checklist the task route answers with, so the page shows the step done and keeps its version current
+ * (a later Update never meets a stale version). lastOpen: this is the checklist's last open step, so finishing it would
+ * finish the whole checklist (notices, a new hire made active): IT does that through Update, as usual, never as a side effect.
+ */
+export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOpen, onSaved }: { check: GoogleCheck | null | undefined; kind: 'setup' | 'removal'; requestId: string; version: number; lastOpen: boolean; onSaved: (saved: T) => void }) {
+  const router = useRouter();
+  const offers = check?.actions;
+  const [open, setOpen] = useState<Kind | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const [givenName, setGivenName] = useState(''), [familyName, setFamilyName] = useState('');
+  const [shown, setShown] = useState<{ email: string; password: string } | null>(null), [note, setNote] = useState<string | null>(null);
+  // The one-time password is drawn whatever the step offers now: after Create or Restore the step is completed and the page
+  // refreshed, so nothing is offered any more, and the password must not go with the buttons before it is copied.
+  const password = shown && createPortal(<PasswordOnce email={shown.email} password={shown.password} onClose={() => { setShown(null); router.refresh(); }} />, document.body);
+  const status = note && <span role="status" className="text-xs text-muted-foreground">{note}</span>;
+  if (!offers || (!offers.waiting && !offers.create && !offers.restore && !offers.close && !offers.reset)) return password || status ? <span className="mt-2 flex flex-wrap items-center gap-2">{status}{password}</span> : null;
+  if (offers.waiting) return <span className="mt-1.5 block text-[13px] text-muted-foreground">{offers.waiting === 'LICENSES' ? 'Create in Google waits for an administrator to confirm licenses in Settings › Google Workspace.'
+    : offers.waiting === 'SCHEDULED' ? 'The Google buttons appear on their last day.'
+    : offers.waiting === 'DELETED' ? 'Google no longer has this account. Restore it in the Admin console (Users › Recently deleted, within 20 days of deleting), then check Google again. Creating it again would lose its email and files.'
+    : 'Delete stays by hand for now: do it in the Admin console, then update the step.'}{status && <> {status}</>}{password}</span>;
+
+  // The step is then marked Completed through the usual route (never when it would finish the whole checklist); if that
+  // fails, the change in Google still stands.
+  async function completeStep(emailDone: string | undefined, notes: string[]) {
+    if (lastOpen) { notes.push('Done in Google. This is the checklist’s last step: mark it Completed with Update to finish.'); return; }
+    try { onSaved((await mutate(kind === 'setup' ? `it/onboarding/${requestId}/tasks/GOOGLE_WORKSPACE` : `it/removals/${requestId}/tasks/GOOGLE_WORKSPACE`, 'PATCH', { version, status: 'COMPLETED', ...(emailDone ? { emailDone } : {}) })) as unknown as T); }
+    catch { notes.push('Done in Google. The step couldn’t be marked Completed here: update it as usual.'); }
+  }
+  async function run(which: Kind) {
+    setBusy(true); setError(null); setNote(null);
+    const notes: string[] = [];
+    try {
+      if (which === 'create' || which === 'restore') {
+        const done = await mutate<{ email: string; password: string; unconfirmed?: boolean; recorded?: boolean }>(`google/actions/setup/${requestId}/${which}`, 'POST', which === 'create' ? { givenName: givenName.trim(), familyName: familyName.trim() } : {});
+        // Google never confirmed it: the password is shown (it's the account's if it appears) and the step stays as it is.
+        if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google now before trying again; if the account is there, the password shown is its password.');
+        else await completeStep(undefined, notes);
+        if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
+        setShown(done);
+      } else if (which === 'close') {
+        const done = await mutate<{ emailDone: string; forward?: boolean; recorded?: boolean }>(`google/actions/removal/${requestId}/close`, 'POST', { action: offers!.close!.action });
+        // Forwarding stays by hand: the step is left for IT to complete once the routing rule is set.
+        if (done.forward) notes.push('Done in Google. Now set the forwarding rule in the Admin console, then mark the step Completed with Update.');
+        else await completeStep(done.emailDone, notes);
+        if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
+      } else {
+        const done = await mutate<{ email: string; password: string; unconfirmed?: boolean; recorded?: boolean }>(`google/actions/removal/${requestId}/new-password`, 'POST', {});
+        if (done.unconfirmed) notes.push('Signed out. Google didn’t confirm the new password: if it doesn’t work, try again.');
+        if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
+        setShown(done);
+      }
+      setOpen(null);
+      setNote(notes.join(' ') || null);
+      router.refresh();
+    } catch (failure) { setError(errorMessage(failure, 'Google didn’t do it. Nothing was changed.')); router.refresh(); }
+    finally { setBusy(false); }
+  }
+  const close = offers.close, archive = close?.action === 'ARCHIVE';
+  const dialog = !open ? null : open === 'create' && offers.create ? { title: 'Create the account in Google', description: `${offers.create.email}, in ${offers.create.unit}. They change the password the first time they sign in.`, action: 'Create in Google',
+      body: <div className="grid gap-3 sm:grid-cols-2"><Input id="google-given" label="First name" value={givenName} maxLength={60} onChange={event => setGivenName(event.currentTarget.value)} /><Input id="google-family" label="Last name" value={familyName} maxLength={60} onChange={event => setFamilyName(event.currentTarget.value)} />
+        <p className="text-[13px] text-muted-foreground sm:col-span-2">A license comes with the unit. The Dispatch group stays by hand: add them in the Admin console and tick its step.</p></div> }
+    : open === 'restore' && offers.restore ? { title: 'Restore the account in Google', description: `${offers.restore.email} comes back to ${offers.restore.unit} with a new temporary password.`, action: 'Restore in Google',
+      body: <p className="text-[13px] text-muted-foreground">Apps they gave access to, and app passwords, stay removed: they grant access again. If their Drive files were moved to their manager, move them back by hand.</p> }
+    : open === 'close' && close ? { title: `${archive ? 'Archive' : 'Suspend'} ${close.email}?`, description: 'What the manager chose. This runs in Google now.', action: `${archive ? 'Archive' : 'Suspend'} in Google`,
+      body: <ul className="list-disc space-y-1 pl-5 text-[13px] text-muted-foreground"><li>Signs them out everywhere, removes app passwords and the apps they gave access to.</li><li>{archive ? 'Archives the account (email and files kept, an Archived User license)' : 'Suspends the account (email and files kept)'} and moves it to /Leavers.</li><li>{close.forward ? 'The manager asked to forward new email: set the routing rule in the Admin console afterwards, then complete the step.' : 'No forwarding was asked for.'}</li></ul> }
+    : open === 'reset' && offers.reset ? { title: 'Sign out and set a new password', description: `${offers.reset.email} stays active in its unit for whoever uses it now.`, action: 'Sign out and set a new password',
+      body: <p className="text-[13px] text-muted-foreground">Signs them out everywhere and sets a temporary password, changed at the next sign-in. Give it to the person it was handed to.</p> }
+    : null;
+  return <span className="mt-2 flex flex-wrap items-center gap-2">
+    {offers.create && <Button size="sm" variant="outline" onClick={() => { setError(null); setGivenName(offers.create!.givenName); setFamilyName(offers.create!.familyName); setOpen('create'); }}><UserPlus aria-hidden="true" className="size-4" />Create in Google</Button>}
+    {offers.restore && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('restore'); }}><RotateCcw aria-hidden="true" className="size-4" />Restore in Google</Button>}
+    {close && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('close'); }}>{archive ? <Archive aria-hidden="true" className="size-4" /> : <PauseCircle aria-hidden="true" className="size-4" />}{archive ? 'Archive in Google' : 'Suspend in Google'}</Button>}
+    {offers.reset && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('reset'); }}><KeyRound aria-hidden="true" className="size-4" />Sign out and set a new password</Button>}
+    {error && !open && <span role="alert" className="text-xs text-danger">{error}</span>}
+    {status}
+    {/* The step's line is a paragraph, so dialogs go to the page's body (only after a click, never in the server's HTML). */}
+    {dialog && createPortal(<Dialog open onClose={() => setOpen(null)} busy={busy} title={dialog.title} description={dialog.description}
+      actions={<Button disabled={busy || (open === 'create' && (!givenName.trim() || !familyName.trim()))} onClick={() => void run(open!)}>{busy ? 'Working in Google…' : dialog.action}</Button>}>
+      <div className="space-y-3">{dialog.body}{error && <Alert tone="danger" title="Google didn’t do it"><p>{error}</p></Alert>}</div>
+    </Dialog>, document.body)}
+    {password}
+  </span>;
+}
