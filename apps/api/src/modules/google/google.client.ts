@@ -13,7 +13,7 @@ import { GOOGLE_API, serviceAccountCredentials } from '../../config/environment'
 export const GOOGLE_SCOPES = ['https://www.googleapis.com/auth/admin.directory.user.readonly', 'https://www.googleapis.com/auth/admin.directory.group.member.readonly'];
 /** Part 3's actions (approved Dec 11, 2026): users, and their security settings (sign out, app passwords, app access). Never groups or Gmail. */
 export const GOOGLE_WRITE_SCOPES = ['https://www.googleapis.com/auth/admin.directory.user', 'https://www.googleapis.com/auth/admin.directory.user.security'];
-const USER_FIELDS ='id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime';
+const USER_FIELDS = 'id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime';
 const REQUEST_TIMEOUT_MS = 10_000;
 /** The most users one read pages through (500 a page); a domain larger than this needs a look before it is read. */
 const MAX_PAGES = 40;

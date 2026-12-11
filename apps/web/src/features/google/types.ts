@@ -10,7 +10,7 @@ export interface GoogleCheck {
 }
 export interface GoogleOffers {
   create?: { email: string; givenName: string; familyName: string; unit: string }; restore?: { email: string; unit: string };
-  close?: { email: string; action: 'ARCHIVE' | 'SUSPEND' }; reset?: { email: string }; waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE';
+  close?: { email: string; action: 'ARCHIVE' | 'SUSPEND'; forward?: boolean }; reset?: { email: string }; waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE';
 }
 export type CompareKind = 'LEFT_ACTIVE' | 'NOT_IN_GOOGLE' | 'NOBODY_HERE' | 'STAFF_SUSPENDED' | 'HELD_SUSPENDED' | 'GROUP_MISSING' | 'GROUP_EXTRA';
 export interface CompareRow {

@@ -130,6 +130,8 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     await expect(actions.create(itUser, id, { givenName: 'Robin', familyName: 'Actions' })).rejects.toThrow('turned off');
     expect((await checks.forChecklist(itUser, 'setup', id)).actions).toBeUndefined();
     const { version } = await checks.settings(admin);
+    // Actions need the checks on (they're offered from what the checks read).
+    await expect(checks.update(admin, { version, checksOn: false, actionsOn: true })).rejects.toThrow('read-only checks first');
     await checks.update(admin, { version, checksOn: true, actionsOn: true });
     // Create waits for the license confirmation.
     expect((await checks.forChecklist(itUser, 'setup', id)).actions).toEqual({ waiting: 'LICENSES' });
@@ -166,14 +168,16 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     directory.push({ id: 'g-casey', primaryEmail: 'casey.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
     appPasswords.set('casey.actions@example.test', [11, 12]); appAccess.set('casey.actions@example.test', ['client-a']);
     const id = await removal(await member('Casey', 'DISPATCHER', 'LEFT'), 'casey.actions@example.test', 'ARCHIVE');
-    expect((await checks.forChecklist(itUser, 'removal', id)).actions).toEqual({ close: { email: 'casey.actions@example.test', action: 'ARCHIVE' } });
+    expect((await checks.forChecklist(itUser, 'removal', id)).actions).toEqual({ close: { email: 'casey.actions@example.test', action: 'ARCHIVE', forward: false } });
     await expect(actions.close(itUser, id, { action: 'SUSPEND' })).rejects.toThrow('chose archive');
     // App passwords fail part way: what worked is said, and nothing is archived yet.
     refuse = { path: /^DELETE .*\/asps\//, status: 500 };
     await expect(actions.close(itUser, id, { action: 'ARCHIVE' })).rejects.toThrow('Done in part: signed out everywhere');
     expect(user('casey.actions@example.test')).toMatchObject({ archived: false, orgUnitPath: '/Dispatch' });
     // Try again repeats nothing that's done and finishes.
-    expect(await actions.close(itUser, id, { action: 'ARCHIVE' })).toEqual({ email: 'casey.actions@example.test', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED' });
+    expect(await actions.close(itUser, id, { action: 'ARCHIVE' })).toEqual({ email: 'casey.actions@example.test', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'ARCHIVED'], emailDone: 'ARCHIVED', forward: false, recorded: true });
+    // Signing out, done on the first try, wasn't repeated.
+    expect(writes.filter(write => write.endsWith('casey.actions%40example.test/signOut') || write.endsWith('casey.actions@example.test/signOut'))).toHaveLength(1);
     expect(user('casey.actions@example.test')).toMatchObject({ archived: true, orgUnitPath: '/Leavers' });
     expect(signedOut.has('casey.actions@example.test')).toBe(true);
     expect(appPasswords.get('casey.actions@example.test')).toEqual([]); expect(appAccess.get('casey.actions@example.test')).toEqual([]);
@@ -190,11 +194,32 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     const deleting = await removal(await member('Deleting', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'DELETE');
     expect((await checks.forChecklist(itUser, 'removal', deleting)).actions).toEqual({ waiting: 'DELETE' });
     const kept = await removal(await member('Kept', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'SUSPEND', 'CURRENT_DATE',
-      { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: null, handOverTo: null });
+      { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: '00000000-0000-4000-8000-000000000999', handOverTo: 'Pat Actions' });
     expect((await checks.forChecklist(itUser, 'removal', kept)).actions).toEqual({ reset: { email: 'jo.actions@example.test' } });
-    await expect(actions.close(itUser, kept, { action: 'SUSPEND' })).rejects.toThrow('Someone staying');
+    await expect(actions.close(itUser, kept, { action: 'SUSPEND' })).rejects.toThrow('handed over');
     const reset = await actions.reset(itUser, kept);
     expect(user('jo.actions@example.test')).toMatchObject({ suspended: false, orgUnitPath: '/Dispatch', password: reset.password, changePasswordAtNextLogin: true });
+    // Never before their last day, even when asked directly.
+    const keptLater = await removal(await member('KeptLater', 'DISPATCHER'), 'jo.actions@example.test', 'SUSPEND', 'CURRENT_DATE + 5',
+      { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: '00000000-0000-4000-8000-000000000999', handOverTo: 'Pat Actions' });
+    await expect(actions.reset(itUser, keptLater)).rejects.toThrow('isn’t due');
+    // Others used it without a hand-over: it closes as the manager chose (they stop using it).
+    const sharedOnly = await removal(await member('Shared', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'SUSPEND', 'CURRENT_DATE',
+      { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: null, handOverTo: null });
+    expect((await checks.forChecklist(itUser, 'removal', sharedOnly)).actions).toEqual({ close: { email: 'jo.actions@example.test', action: 'SUSPEND', forward: false } });
+  });
+
+  it('says Google didn’t confirm a create it couldn’t read back, and still shows the password', async () => {
+    const id = await setup('SUPPORT', await member('Unsure'), 'unsure.actions@example.test');
+    // Google answers with a server error and never shows the account: nobody can say whether it was made.
+    refuse = { path: /^POST \/admin\/directory\/v1\/users$/, status: 500 };
+    const made = await actions.create(itUser, id, { givenName: 'Robin', familyName: 'Actions' });
+    expect(made).toMatchObject({ email: 'unsure.actions@example.test', unconfirmed: true, password: expect.any(String) });
+    expect((await activity('it_onboarding_activity', id))[0]).toMatchObject({ action: 'CREATE', result: 'UNKNOWN' });
+  }, 30000);
+
+  it('leaves a handed-over email active after its new password', async () => {
+    expect(user('jo.actions@example.test')?.suspended).toBe(false);
   });
 
   it('restores someone coming back to their unit, and says when the account was deleted', async () => {
@@ -202,6 +227,8 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     const id = await setup('REHIRE', await member('Lee', 'DISPATCHER'), 'lee.actions@example.test');
     expect((await checks.forChecklist(itUser, 'setup', id)).actions).toEqual({ restore: { email: 'lee.actions@example.test', unit: '/Dispatch' } });
     const restored = await actions.restore(itUser, id);
+    // Pressed again: already active, so the password they were given stands.
+    await expect(actions.restore(itUser, id)).rejects.toThrow('already active');
     expect(user('lee.actions@example.test')).toMatchObject({ archived: false, suspended: false, orgUnitPath: '/Dispatch', password: restored.password, changePasswordAtNextLogin: true });
     expect((await activity('it_onboarding_activity', id))[0]).toMatchObject({ action: 'RESTORE', result: 'DONE', from: 'ARCHIVED' });
     const gone = await setup('REHIRE', await member('Gone', 'DISPATCHER'), 'gone.actions@example.test');

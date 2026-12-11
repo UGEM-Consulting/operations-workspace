@@ -148,7 +148,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       const signInOn = dto.signInOn ?? row.signInOn;
       // Only turning it on needs the OAuth client: a page that sends it unchanged (on, while the setup was removed) still saves.
       if (signInOn && !row.signInOn && !this.signInConfigured) throw new BadRequestException('Sign in with Google isn’t set up: add the OAuth client and the company domain in the API’s secret settings first.');
-      const actionsOn = dto.actionsOn ?? row.actionsOn;
+      // The actions are offered from the checks' read, so they need the checks on; turning the checks off turns them off too.
+      if (dto.actionsOn && !row.actionsOn && !dto.checksOn) throw new BadRequestException('Turn on the read-only checks first: the actions are offered from what they read.');
+      const actionsOn = dto.checksOn && (dto.actionsOn ?? row.actionsOn);
       if (actionsOn && !row.actionsOn && !this.google.connected) throw new BadRequestException('Google isn’t connected: add the service account key and the company domain in the API’s secret settings first.');
       // A confirmation left out keeps what was recorded; true records it now by this administrator (once), false clears it.
       const licenses = dto.licensesConfirmed === undefined ? !!row.licensesConfirmedAt : dto.licensesConfirmed;
