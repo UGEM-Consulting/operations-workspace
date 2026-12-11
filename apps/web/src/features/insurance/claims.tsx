@@ -42,7 +42,11 @@ export function ClaimsListView({ data, filters }: { data: ClaimList; filters: Re
     { key: 'ACTIVE', label: 'Open and filed', count: OPEN_CLAIM_STATUSES.reduce((sum, status) => sum + (c[status] ?? 0), 0) },
     ...(data.dueDays !== undefined ? [{ key: 'DUE', label: `Due in ${data.dueDays} days`, count: c.DUE ?? 0 }] : []),
     { key: 'STALE', label: 'No change in 30 days', count: c.STALE },
-    { key: 'SETTLED', label: 'Settled', count: c.SETTLED }, { key: 'CLOSED', label: 'Closed', count: c.CLOSED }, { key: 'DISMISSED', label: 'Dismissed', count: c.DISMISSED }, { key: 'ALL', label: 'All', count: c.ALL }];
+    // In suit, Recovering and Reopened show while any claim has them (or one is chosen); Denied always, as the other outcomes do (newer API only).
+    ...(data.dueDays !== undefined ? (['IN_SUIT', 'RECOVERING', 'REOPENED'] as const).filter(key => (c[key] ?? 0) > 0 || filters.status === key).map(key => ({ key, label: claimStatuses[key][0], count: c[key] ?? 0 })) : []),
+    { key: 'SETTLED', label: 'Settled', count: c.SETTLED }, { key: 'CLOSED', label: 'Closed', count: c.CLOSED },
+    ...(data.dueDays !== undefined ? [{ key: 'DENIED', label: claimStatuses.DENIED[0], count: c.DENIED ?? 0 }] : []),
+    { key: 'DISMISSED', label: 'Dismissed', count: c.DISMISSED }, { key: 'ALL', label: 'All', count: c.ALL }];
   return <div className="space-y-6">
     <PageHeader title="Claims" description="Cargo, auto liability and our own trucks and trailers: what happened, what it needs, who paid and whether the driver is charged."
       action={<div className="flex flex-wrap gap-2"><Button asChild variant="outline"><Link href="/insurance/claims/import"><FileSpreadsheet aria-hidden="true" className="size-4" />Add from a spreadsheet</Link></Button>

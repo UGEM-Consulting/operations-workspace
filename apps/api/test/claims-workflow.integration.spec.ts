@@ -271,6 +271,47 @@ integration('Claims workflow (disposable PostgreSQL)', () => {
   await post(`claims/${suit.id}/incident/ask`, { version: await version(suit.id) }, 400);
  });
 
+ it('after the second review: a filed claim keeps its footage mark, a new driver or kind takes Safety’s link off, and other checks', async () => {
+  // Taking the mark off a filed claim whose footage counted through it is refused, as removing a file is.
+  const filed = await newClaim({ kind: 'OWN_EQUIPMENT' });
+  await post(`claims/${filed.id}/footage`, { version: await version(filed.id), note: 'Samsara' }, 200);
+  await db.query(`UPDATE claims SET status = 'FILED', "insurerClaimNumber" = 'HM-1', adjuster = 'Fictional Adjuster', "evidenceNotNeeded" = ARRAY['PHOTOS','REPAIR_QUOTE','STATEMENT','FINAL_INVOICE','TOW_BILL','OTHER_PARTY','POLICE_REPORT'] WHERE id = $1`, [filed.id]);
+  const refused = await agents.manager.post(`/api/claims/${filed.id}/footage`).set(headers).send({ version: await version(filed.id), note: null });
+  expect(refused.status).toBe(409);
+  // Linking an incident says which one, or null to take it off.
+  await post(`claims/${filed.id}/incident`, { version: await version(filed.id) }, 400);
+  // A claim asked about driver A, then given driver B: the ask and the link come off, with a timeline entry.
+  const [a] = await db.query(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", email, "driverType", status, "clearedAt") VALUES ('Ana', 'Ray', '202 555 0173', '2025550173', 'ana.ray@example.test', 'COMPANY', 'CLEARED', now() - interval '90 days') RETURNING id`);
+  const [b] = await db.query(`INSERT INTO drivers ("firstName", "lastName", phone, "phoneKey", email, "driverType", status, "clearedAt") VALUES ('Ben', 'Ray', '202 555 0174', '2025550174', 'ben.ray@example.test', 'COMPANY', 'CLEARED', now() - interval '90 days') RETURNING id`);
+  const claim = await newClaim({ kind: 'AUTO_LIABILITY' });
+  await post(`claims/${claim.id}/link`, { version: await version(claim.id), driverId: a.id }, 200);
+  await post(`claims/${claim.id}/incident/ask`, { version: await version(claim.id) }, 200);
+  await post(`claims/${claim.id}/link`, { version: await version(claim.id), driverId: b.id }, 200);
+  expect((await db.query(`SELECT "incidentAskedAt", "incidentId" FROM claims WHERE id = $1`, [claim.id]))[0]).toEqual({ incidentAskedAt: null, incidentId: null });
+  expect((await db.query(`SELECT metadata FROM claim_events WHERE "claimId" = $1 AND event = 'INCIDENT_LINKED'`, [claim.id]))[0].metadata).toEqual({ linked: false, why: 'driver', incident: false, asked: true });
+  // The same when it stops being an accident.
+  await post(`claims/${claim.id}/incident/ask`, { version: await version(claim.id) }, 200);
+  await agents.manager.patch(`/api/claims/${claim.id}`).set(headers).send({ version: await version(claim.id), kind: 'CARGO' }).expect(200);
+  expect((await db.query(`SELECT "incidentAskedAt" FROM claims WHERE id = $1`, [claim.id]))[0].incidentAskedAt).toBeNull();
+  // A sheet's lawsuit or subrogation row comes in Open, marked to check.
+  const check = (await agents.manager.post('/api/claims/import/check').set(headers).send({ rows: [
+   { row: 2, kind: 'CARGO', mc: 'Northwind Freight', occurredOn: '11/02/26', driver: 'Sam 112', description: 'Wet load', status: 'Lawsuit' },
+   { row: 3, kind: 'CARGO', mc: 'Northwind Freight', occurredOn: '11/03/26', driver: 'Kai 61', description: 'Shortage', status: 'Subrogation' }] }).expect(200)).body;
+  expect(check.rows.map((row: { status: string; check: string[] }) => [row.status, row.check.some(line => line.includes('insurer’s number'))])).toEqual([['OPEN', true], ['OPEN', true]]);
+  // A correspondence copy removed from Photos and files no longer offers View.
+  const letter = await newClaim({ kind: 'CARGO' });
+  await post(`claims/${letter.id}/correspondence`, { version: await version(letter.id), direction: 'RECEIVED', on: usDay('latest'), party: 'BROKER', what: 'FORMAL_CLAIM', file: await pdf(), fileName: 'Demand.pdf' }, 200);
+  let detail = (await agents.manager.get(`/api/claims/${letter.id}`).set(headers).expect(200)).body;
+  await post(`claims/${letter.id}/files/${detail.files[0].id}/remove`, { version: detail.claim.version }, 200);
+  detail = (await agents.manager.get(`/api/claims/${letter.id}`).set(headers).expect(200)).body;
+  expect(detail.correspondence[0]).toMatchObject({ fileId: null, fileName: null });
+  // A rollback refuses while a value is recorded alone, here only a dispute note.
+  await db.query(`TRUNCATE claims, insurance_reminders, notification_deliveries, portal_notifications, telegram_group_deliveries CASCADE`);
+  const quiet = await newClaim({ kind: 'CARGO' });
+  await db.query(`UPDATE claims SET "disputeNote" = 'Fictional note' WHERE id = $1`, [quiet.id]);
+  await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+ });
+
  it('builds the loss run per MC and policy year, counting reserves of open claims only', async () => {
   const [policy] = await db.query(`INSERT INTO insurance_policies ("mcId", kind, insurer, "policyNumber", "effectiveOn", "expiresOn") VALUES ($1, 'CARGO', 'Harbor Mutual', 'HM-1', '2026-03-01', '2027-03-01') RETURNING id`, [mcId]);
   const open = await newClaim({ kind: 'CARGO', occurredOn: '2026-11-20', policyId: policy.id });

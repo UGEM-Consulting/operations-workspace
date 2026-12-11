@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
+import { OPEN_STATUSES_SQL } from '../insurance/insurance.dto';
 import { User } from '../users/user.entity';
 import { CLEARERS } from './clearance.service';
 import { Driver } from './safety.entity';
@@ -25,11 +26,14 @@ async function ownedLast(em: EntityManager, userId: string, driverId: string) {
 
 type Incident = { kind: string; preventable: string | null; disposition: string | null; voidedAt: Date | null };
 
+/** Section 56: a claim still asking Safety to record its accident: asked, not linked yet, open, and still an accident or our truck. */
+const ASKED_SQL = `c."incidentAskedAt" IS NOT NULL AND c."incidentId" IS NULL AND c.status IN ${OPEN_STATUSES_SQL} AND c.kind IN ('AUTO_LIABILITY','OWN_EQUIPMENT')`;
 /**
  * Accidents, violations and roadside inspections of cleared drivers. The owner, the Safety manager and administrators
  * record and settle them; only the Safety manager and administrators void an entry. Every Safety role reads them. An
  * accident with undetermined preventability or a violation still pending stays on the Safety follow-up list.
  */
+
 @Injectable()
 export class IncidentService {
  constructor(private readonly db: DataSource) {}
@@ -109,7 +113,7 @@ export class IncidentService {
   // Section 56: accidents the claims team asked Safety to record: the claim's day and place and a line, who asked and when; never amounts or charges.
   const toRecord = await this.db.query(`SELECT c.id AS "claimId", 'C-' || lpad(c.number::text, 4, '0') AS "claimNumber", to_char(c."occurredOn", 'YYYY-MM-DD') AS "occurredOn", c.location,
     left(split_part(c.description, '.', 1), 200) AS summary, c."incidentAskedAt" AS "askedAt", ${personName('u')} AS "askedBy"
-   FROM claims c LEFT JOIN users u ON u.id = c."incidentAskedBy" WHERE c."driverId" = $1 AND c."incidentAskedAt" IS NOT NULL AND c."incidentId" IS NULL ORDER BY c."incidentAskedAt"`, [id]);
+   FROM claims c LEFT JOIN users u ON u.id = c."incidentAskedBy" WHERE c."driverId" = $1 AND ${ASKED_SQL} ORDER BY c."incidentAskedAt"`, [id]);
   return { items, toRecord };
  }
 
@@ -117,7 +121,7 @@ export class IncidentService {
  async toRecord() {
   return await this.db.query(`SELECT d.id AS "driverId", d."firstName", d."lastName", to_char(c."occurredOn", 'YYYY-MM-DD') AS "occurredOn", c."incidentAskedAt" AS "askedAt",
     (SELECT o."ownerId" FROM driver_owners o WHERE o."driverId" = d.id ORDER BY o."endedAt" DESC NULLS FIRST, o."startedAt" DESC LIMIT 1) AS "ownerId"
-   FROM claims c JOIN drivers d ON d.id = c."driverId" WHERE c."incidentAskedAt" IS NOT NULL AND c."incidentId" IS NULL ORDER BY c."incidentAskedAt"`);
+   FROM claims c JOIN drivers d ON d.id = c."driverId" WHERE ${ASKED_SQL} ORDER BY c."incidentAskedAt"`);
  }
 
  /** Accidents not yet judged preventable or not, and violations still pending, for cleared drivers. */

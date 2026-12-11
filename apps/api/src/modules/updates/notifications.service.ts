@@ -224,7 +224,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
         FROM insurance_reminders r JOIN claims c ON c.id = r."recordId" WHERE r.id = $1`, [delivery.referenceId]) : [];
     if (delivery.kind === 'CLAIM_DUE' && !due?.current) return 'NO_LONGER_DUE';
     // Insurance's ask is no longer due once Safety linked an incident to the claim.
-    if (delivery.kind === 'INCIDENT_ASKED' && !(await this.db.query(`SELECT 1 FROM claims WHERE id = $1 AND "incidentAskedAt" IS NOT NULL AND "incidentId" IS NULL`, [delivery.referenceId])).length) return 'NO_LONGER_DUE';
+    if (delivery.kind === 'INCIDENT_ASKED' && !(await this.db.query(`SELECT 1 FROM claims c WHERE c.id = $1 AND c."incidentAskedAt" IS NOT NULL AND c."incidentId" IS NULL AND c.status IN ${OPEN_STATUSES_SQL} AND c.kind IN ('AUTO_LIABILITY','OWN_EQUIPMENT')`, [delivery.referenceId])).length) return 'NO_LONGER_DUE';
     // A seat request decided, cancelled (leaving cancels them) or done since it was queued: nobody needs the alert now.
     if ((delivery.kind === 'LB_SEAT_WAITING' || delivery.kind === 'LB_SEAT_ASKED') && !await seatRequestOpen(this.db, delivery.kind, delivery.referenceId)) return 'NO_LONGER_DUE';
     const link = await this.db.getRepository(StaffTelegramLink).findOneBy({ userId: user.id });

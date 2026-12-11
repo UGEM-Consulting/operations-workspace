@@ -209,7 +209,8 @@ export class HoldDto {
 }
 export class IncidentLinkDto {
  @IsInt() @Min(1) version!: number;
- @IsOptional() @ValidateIf((_o, v) => v !== null) @IsUUID() incidentId!: string | null;
+ // Required: an incident's id links it, null takes the link off (never just leaving it out).
+ @ValidateIf((_o, v) => v !== null) @IsUUID() incidentId!: string | null;
 }
 export class EvidenceDto {
  @IsInt() @Min(1) version!: number;

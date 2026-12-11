@@ -62,7 +62,11 @@ export class ClaimsWorkflow1793650000000 implements MigrationInterface {
  async down(q: QueryRunner): Promise<void> {
   const [row] = await q.query(`SELECT EXISTS(SELECT 1 FROM claims WHERE status IN ('DENIED','IN_SUIT','RECOVERING','REOPENED') OR "receivedOn" IS NOT NULL OR "insurerNotifiedOn" IS NOT NULL
     OR "respondBy" IS NOT NULL OR "footageSavedAt" IS NOT NULL OR "reserveAmount" IS NOT NULL OR "chargeBasis" IS NOT NULL OR "driverToldOn" IS NOT NULL OR disputed
-    OR "incidentId" IS NOT NULL OR "incidentAskedAt" IS NOT NULL OR "accidentAlertedAt" IS NOT NULL OR "holdAt" IS NOT NULL)
+    OR "incidentId" IS NOT NULL OR "incidentAskedAt" IS NOT NULL OR "accidentAlertedAt" IS NOT NULL OR "holdAt" IS NOT NULL
+    -- Every other new column it drops, even recorded alone (a "how" without its day, a note without its amount).
+    OR "footageAsked" OR "insurerNotifiedHow" IS NOT NULL OR "respondWhat" IS NOT NULL OR "nextRespondBy" IS NOT NULL OR "nextRespondWhat" IS NOT NULL
+    OR "footageNote" IS NOT NULL OR "reserveOn" IS NOT NULL OR "reserveSource" IS NOT NULL OR "chargeBasisDetail" IS NOT NULL OR "driverToldHow" IS NOT NULL
+    OR "disputeNote" IS NOT NULL OR "incidentAskedBy" IS NOT NULL OR "holdReason" IS NOT NULL)
    OR EXISTS(SELECT 1 FROM claim_reports WHERE "accidentAlertedAt" IS NOT NULL) OR EXISTS(SELECT 1 FROM claim_correspondence)
    OR EXISTS(SELECT 1 FROM insurance_reminders WHERE kind IN ('CLAIM_RESPOND','CLAIM_FOOTAGE'))
    OR EXISTS(SELECT 1 FROM notification_deliveries WHERE kind IN ('CLAIM_DUE','ACCIDENT_REPORTED','INCIDENT_ASKED'))

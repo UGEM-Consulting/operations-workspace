@@ -10,7 +10,7 @@ import { claimFileKey, StorageService } from '../storage/storage.service';
 import { askIncident } from '../updates/accident-alert';
 import { NotificationsService } from '../updates/notifications.service';
 import type { User } from '../users/user.entity';
-import { claimEvent, insertClaimFile, lockClaim, refuseWhileHeld } from './claims';
+import { claimEvent, filedGaps, insertClaimFile, keepFiled, lockClaim, refuseWhileHeld } from './claims';
 import { requireClaims } from './company-docs';
 import { CorrespondenceDto, FOOTAGE_KINDS, FootageDto, HoldDto, IncidentLinkDto, KeyDatesDto, OPEN_STATUSES_SQL, ReserveDto, VersionDto, type ClaimKind } from './insurance.dto';
 
@@ -76,7 +76,10 @@ export class ClaimWorkflowService {
    // Taking the mark off removes something from the claim: not while it is on litigation hold.
    const note = dto.note || null;
    if (!note) refuseWhileHeld(claim);
+   // A filed claim whose footage counted through the mark keeps it, as removing a file or Edit details would.
+   const before = note ? null : await filedGaps(em, id);
    const version = await this.bump(em, id, `"footageSavedAt" = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END, "footageSavedBy" = CASE WHEN $2::text IS NULL THEN NULL ELSE $3::uuid END, "footageNote" = $2`, [note, user.id]);
+   if (!note) await keepFiled(em, id, before);
    await claimEvent(em, user, id, 'FOOTAGE', note, { saved: !!note });
    return { id, version };
   });
@@ -185,7 +188,8 @@ export class ClaimWorkflowService {
    if (!claim.driverId) throw new BadRequestException('Link the claim to Safety’s driver first.');
    if (claim.incidentId) throw new ConflictException('An incident is already linked to this claim.');
    if (claim.incidentAskedAt) throw new ConflictException('Safety was already asked.');
-   const [driver]: { status: string }[] = await em.query(`SELECT status FROM drivers WHERE id = $1 FOR SHARE`, [claim.driverId]);
+   // Read without a lock: Safety's Record incident locks the driver and then the claim, so locking the driver after the claim here could deadlock.
+   const [driver]: { status: string }[] = await em.query(`SELECT status FROM drivers WHERE id = $1`, [claim.driverId]);
    if (!driver || !['CLEARED', 'LEFT'].includes(driver.status)) throw new ConflictException('Safety records incidents only for drivers who were cleared.');
    const version = await this.bump(em, id, `"incidentAskedAt" = now(), "incidentAskedBy" = $2`, [user.id]);
    alerts = await askIncident(em, id, claim.driverId as string);

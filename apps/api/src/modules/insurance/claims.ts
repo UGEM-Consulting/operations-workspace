@@ -112,7 +112,7 @@ export class ClaimsService {
   const mcs = await this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL OR id = $1 ORDER BY lower(name)`, [claim.mcId]);
   // Section 56: correspondence, the linked Safety incident (kind, day, state, line and preventability only) and the policy in force on the day.
   const [correspondence, incident, inForce] = await Promise.all([
-   this.db.query(`SELECT k.id, k.direction, to_char(k."on", 'YYYY-MM-DD') AS "on", k.party, k.what, k.amount::float AS amount, k.note, k."fileId", f.name AS "fileName", k."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
+   this.db.query(`SELECT k.id, k.direction, to_char(k."on", 'YYYY-MM-DD') AS "on", k.party, k.what, k.amount::float AS amount, k.note, f.id AS "fileId", f.name AS "fileName", k."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
     FROM claim_correspondence k LEFT JOIN claim_files f ON f.id = k."fileId" AND f."removedAt" IS NULL LEFT JOIN users u ON u.id = k."createdBy" WHERE k."claimId" = $1 AND k."removedAt" IS NULL ORDER BY k."on" DESC, k."createdAt" DESC`, [id]),
    claim.incidentId ? this.db.query(`SELECT id, kind, to_char("occurredOn", 'YYYY-MM-DD') AS "occurredOn", state, summary, preventable, "voidedAt" IS NOT NULL AS voided FROM driver_incidents WHERE id = $1`, [claim.incidentId]).then(rows => rows[0] ?? null) : null,
    policyInForce(this.db, claim.policyId as string | null, claim.occurredOn as string | null)]);
@@ -172,7 +172,7 @@ export class ClaimsService {
   const alerts: string[] = [];
   const saved = await this.db.transaction(async em => {
    const claim = await this.lock(em, id, dto.version!);
-   const before = await this.filedGaps(em, id);
+   const before = await filedGaps(em, id);
    await this.checkRefs(em, dto, claim);
    const sets: string[] = [], params: unknown[] = [id], changed: string[] = [];
    for (const field of DETAIL_FIELDS) {
@@ -185,9 +185,11 @@ export class ClaimsService {
    }
    if (!changed.length) return { id, version: claim.version };
    const [row] = await updatedRows(em, `UPDATE claims SET ${sets.join(', ')}, version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`, params);
-   await this.keepFiled(em, id, before);
+   await keepFiled(em, id, before);
    await claimEvent(em, user, id, 'UPDATED', null, { fields: changed });
    // Section 56: a claim that becomes an accident tells Safety once, and one that becomes an accident or our truck asks for the footage at once.
+   // Section 56: only an accident or our truck goes to Safety; another kind takes the incident link and the ask off.
+   if (changed.includes('kind') && !['AUTO_LIABILITY', 'OWN_EQUIPMENT'].includes(dto.kind!)) await clearSafetyLink(em, user, id, 'kind');
    if (changed.includes('kind') && dto.kind === 'AUTO_LIABILITY') alerts.push(...await alertAccident(em, { claimId: id }));
    if (changed.includes('kind') && FOOTAGE_KINDS.includes(dto.kind!) && !claim.footageAsked && claim.evidenceVersion === 2 && OPEN_CLAIM_STATUSES.includes(claim.status as ClaimStatus)) {
     await em.query(`UPDATE claims SET "footageAsked" = true WHERE id = $1`, [id]);
@@ -286,12 +288,12 @@ export class ClaimsService {
   requireClaims(user);
   return this.db.transaction(async em => {
    const claim = await this.lock(em, id, dto.version);
-   const before = await this.filedGaps(em, id);
+   const before = await filedGaps(em, id);
    const current = claim.evidenceNotNeeded as string[];
    if (!evidenceList(claim.kind as ClaimKind, claim.evidenceVersion as number).includes(dto.item)) throw new BadRequestException('This claim doesn’t need that item.');
    const next = dto.notNeeded ? [...new Set([...current, dto.item])] : current.filter(item => item !== dto.item);
    const [row] = await updatedRows(em, `UPDATE claims SET "evidenceNotNeeded" = $2, version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`, [id, next]);
-   await this.keepFiled(em, id, before);
+   await keepFiled(em, id, before);
    await claimEvent(em, user, id, 'EVIDENCE', null, { item: dto.item, notNeeded: dto.notNeeded });
    return { id, version: row.version as number };
   });
@@ -341,10 +343,10 @@ export class ClaimsService {
   return this.db.transaction(async em => {
    const claim = await this.lock(em, id, version);
    refuseWhileHeld(claim);
-   const before = await this.filedGaps(em, id);
+   const before = await filedGaps(em, id);
    const [file] = await updatedRows(em, `UPDATE claim_files SET "removedAt" = now() WHERE id = $1 AND "claimId" = $2 AND "removedAt" IS NULL RETURNING item`, [fileId, id]);
    if (!file) throw new NotFoundException('That file isn’t on the claim any more.');
-   await this.keepFiled(em, id, before);
+   await keepFiled(em, id, before);
    const [row] = await updatedRows(em, `UPDATE claims SET version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`, [id]);
    await claimEvent(em, user, id, 'FILE_REMOVED', null, { item: file.item });
    return { id, version: row.version as number };
@@ -355,7 +357,7 @@ export class ClaimsService {
  async link(user: User, id: string, dto: ClaimLinkDto) {
   requireClaims(user);
   return this.db.transaction(async em => {
-   await this.lock(em, id, dto.version);
+   const claim = await this.lock(em, id, dto.version);
    if (dto.driverId && !(await em.query(`SELECT 1 FROM drivers WHERE id = $1`, [dto.driverId])).length) throw new BadRequestException('That driver isn’t in Safety.');
    if (dto.unitId && !(await em.query(`SELECT 1 FROM driver_trucks WHERE id = $1`, [dto.unitId])).length) throw new BadRequestException('That unit isn’t in Safety.');
    const sets: string[] = [], params: unknown[] = [id];
@@ -364,6 +366,8 @@ export class ClaimsService {
    if (!sets.length) throw new BadRequestException('Choose a driver or a unit.');
    const [row] = await updatedRows(em, `UPDATE claims SET ${sets.join(', ')}, version = version + 1, "updatedAt" = now() WHERE id = $1 RETURNING version`, params);
    await claimEvent(em, user, id, 'LINKED', null, { driver: dto.driverId === undefined ? undefined : !!dto.driverId, unit: dto.unitId === undefined ? undefined : !!dto.unitId });
+   // Section 56: another driver (or none) isn't the one Safety's incident or ask was about.
+   if (dto.driverId !== undefined && dto.driverId !== claim.driverId) await clearSafetyLink(em, user, id, 'driver');
    // Their other claims and groups with the same typed name, in the same step; what was typed stays. A claim another write holds is left for later.
    let claims = 0, groups = 0;
    if (dto.everywhere && dto.driverId) {
@@ -423,31 +427,6 @@ export class ClaimsService {
    throw new BadRequestException({ message: `Policy ${policy.policyNumber} wasn’t in force on ${occurredOn}.${other ? ` ${other.policyNumber} was.` : ''}`, reason: 'NOT_IN_FORCE', inForce: other ?? null });
   }
  }
- /**
-  * A claim filed with the insurer keeps what filing needed (the insurer's claim number, the adjuster, and every item its kind
-  * needs or marked not needed): a change that leaves something missing that wasn't before is refused, inside the change's
-  * transaction. A claim filed before this check that already lacks something can still be edited in other ways.
-  */
- private async filedGaps(em: EntityManager, id: string): Promise<Set<string> | null> {
-  const [claim]: { status: string; kind: ClaimKind; insurerClaimNumber: string | null; adjuster: string | null; evidenceNotNeeded: string[] }[] = await em.query(`SELECT status, kind, "insurerClaimNumber", adjuster, "evidenceNotNeeded" FROM claims WHERE id = $1`, [id]);
-  if (!claim || !FILED_STATUSES.includes(claim.status as ClaimStatus)) return null;
-  const files = await em.query(`SELECT item, "contentType" FROM claim_files WHERE "claimId" = $1 AND "removedAt" IS NULL`, [id]);
-  const [{ evidenceVersion, footageSaved }] = await em.query(`SELECT "evidenceVersion", "footageSavedAt" IS NOT NULL AS "footageSaved" FROM claims WHERE id = $1`, [id]);
-  return new Set([...(claim.insurerClaimNumber ? [] : ['NUMBER']), ...(claim.adjuster ? [] : ['ADJUSTER']),
-   ...evidenceFor(claim.kind, files, claim.evidenceNotNeeded, evidenceVersion, footageSaved).filter(item => item.state === 'NEEDED').map(item => item.item)]);
- }
- private async keepFiled(em: EntityManager, id: string, before: Set<string> | null) {
-  const EVIDENCE_WORDS: Record<string, string> = { PHOTOS: 'photos', BOL: 'the BOL or delivery receipt', FORMAL_CLAIM: 'the formal claim', INVOICE: 'the invoice or value of the goods',
-   OTHER_PARTY: 'the other party’s details', POLICE_REPORT: 'the police report', REPAIR_QUOTE: 'the repair quote', OTHER: 'other', RATE_CONFIRMATION: 'the rate confirmation',
-   SEAL_NUMBERS: 'the seal numbers', REEFER_DOWNLOAD: 'the reefer temperature download', STATEMENT: 'the driver’s statement', FOOTAGE: 'the saved footage', TOW_BILL: 'the tow bill',
-   OTHER_ESTIMATE: 'the other vehicle’s repair estimate', FINAL_INVOICE: 'the final repair invoice' };
-  const after = await this.filedGaps(em, id);
-  if (!after) return;
-  const added = [...after].filter(gap => !before?.has(gap));
-  if (added.includes('NUMBER') || added.includes('ADJUSTER')) throw new BadRequestException('A filed claim keeps the insurer’s claim number and adjuster.');
-  const missing = added;
-  if (missing.length) throw new ConflictException({ message: `This change would leave the filed claim without ${missing.map(item => EVIDENCE_WORDS[item] ?? item).join(', ')}. Add it first, mark it not needed, or change the status.`, missing });
- }
  /** The claim row, locked, at the version the page had; 409 when it changed since. */
  private lock(em: EntityManager, id: string, version: number) { return lockClaim(em, id, version); }
 }
@@ -489,4 +468,37 @@ export async function insertClaimFile(q: Q, file: { id: string; claimId: string;
  const digest = 'digest' in file ? file.digest : { sha256: sha256(file.body), byteSize: file.body.length };
  await q.query(`INSERT INTO claim_files (id, "claimId", item, "contentType", name, "pageCount", sha256, "byteSize", source, "reportId", "uploadedBy", "durationSeconds") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
   [file.id, file.claimId, file.item, file.contentType, file.name, file.pageCount, digest.sha256, digest.byteSize, file.source, file.reportId, file.uploadedBy, file.durationSeconds ?? null]);
+}
+
+/**
+ * A claim filed with the insurer keeps what filing needed (the insurer's claim number, the adjuster, and every item its kind
+ * needs or marked not needed): a change that leaves something missing that wasn't before is refused, inside the change's
+ * transaction. A claim filed before this check that already lacks something can still be edited in other ways.
+ */
+export async function filedGaps(em: EntityManager, id: string): Promise<Set<string> | null> {
+ const [claim]: { status: string; kind: ClaimKind; insurerClaimNumber: string | null; adjuster: string | null; evidenceNotNeeded: string[] }[] = await em.query(`SELECT status, kind, "insurerClaimNumber", adjuster, "evidenceNotNeeded" FROM claims WHERE id = $1`, [id]);
+ if (!claim || !FILED_STATUSES.includes(claim.status as ClaimStatus)) return null;
+ const files = await em.query(`SELECT item, "contentType" FROM claim_files WHERE "claimId" = $1 AND "removedAt" IS NULL`, [id]);
+ const [{ evidenceVersion, footageSaved }] = await em.query(`SELECT "evidenceVersion", "footageSavedAt" IS NOT NULL AS "footageSaved" FROM claims WHERE id = $1`, [id]);
+ return new Set([...(claim.insurerClaimNumber ? [] : ['NUMBER']), ...(claim.adjuster ? [] : ['ADJUSTER']),
+  ...evidenceFor(claim.kind, files, claim.evidenceNotNeeded, evidenceVersion, footageSaved).filter(item => item.state === 'NEEDED').map(item => item.item)]);
+}
+export async function keepFiled(em: EntityManager, id: string, before: Set<string> | null) {
+ const EVIDENCE_WORDS: Record<string, string> = { PHOTOS: 'photos', BOL: 'the BOL or delivery receipt', FORMAL_CLAIM: 'the formal claim', INVOICE: 'the invoice or value of the goods',
+  OTHER_PARTY: 'the other party’s details', POLICE_REPORT: 'the police report', REPAIR_QUOTE: 'the repair quote', OTHER: 'other', RATE_CONFIRMATION: 'the rate confirmation',
+  SEAL_NUMBERS: 'the seal numbers', REEFER_DOWNLOAD: 'the reefer temperature download', STATEMENT: 'the driver’s statement', FOOTAGE: 'the saved footage', TOW_BILL: 'the tow bill',
+  OTHER_ESTIMATE: 'the other vehicle’s repair estimate', FINAL_INVOICE: 'the final repair invoice' };
+ const after = await filedGaps(em, id);
+ if (!after) return;
+ const added = [...after].filter(gap => !before?.has(gap));
+ if (added.includes('NUMBER') || added.includes('ADJUSTER')) throw new BadRequestException('A filed claim keeps the insurer’s claim number and adjuster.');
+ const missing = added;
+ if (missing.length) throw new ConflictException({ message: `This change would leave the filed claim without ${missing.map(item => EVIDENCE_WORDS[item] ?? item).join(', ')}. Add it first, mark it not needed, or change the status.`, missing });
+}
+/** Section 56: takes Safety's incident link and the ask to Safety off a claim whose driver or kind changed (the claim's version moves with the change that called it), with a timeline entry. */
+async function clearSafetyLink(em: EntityManager, user: User, id: string, why: 'driver' | 'kind') {
+ const [was] = await updatedRows<{ incident: boolean; asked: boolean }>(em, `UPDATE claims c SET "incidentId" = NULL, "incidentAskedAt" = NULL, "incidentAskedBy" = NULL
+  FROM (SELECT "incidentId" IS NOT NULL AS incident, "incidentAskedAt" IS NOT NULL AS asked FROM claims WHERE id = $1) old
+  WHERE c.id = $1 AND (old.incident OR old.asked) RETURNING old.incident, old.asked`, [id]);
+ if (was) await claimEvent(em, user, id, 'INCIDENT_LINKED', null, { linked: false, why, incident: was.incident, asked: was.asked });
 }

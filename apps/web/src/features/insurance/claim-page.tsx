@@ -54,7 +54,7 @@ function eventTitle(event: ClaimDetail['events'][number]) {
   // Section 56.
   if (event.event === 'FOOTAGE') return m.saved ? 'Dashcam and ELD footage marked saved' : 'Footage no longer marked saved';
   if (event.event === 'RESERVE') return m.amount === null ? 'Insurer’s reserve cleared' : `Insurer’s reserve: ${dollars(m.amount as number)}${typeof m.from === 'number' ? ` (was ${dollars(m.from)})` : ''}`;
-  if (event.event === 'INCIDENT_LINKED') return m.linked ? `Safety incident linked${m.bySafety ? ' by Safety' : ''}` : 'Safety incident link taken off';
+  if (event.event === 'INCIDENT_LINKED') return m.linked ? `Safety incident linked${m.bySafety ? ' by Safety' : ''}` : (m.why === 'driver' ? 'Safety incident link taken off: the driver changed' : m.why === 'kind' ? 'Safety incident link taken off: the claim is no longer an accident or our truck' : 'Safety incident link taken off');
   if (event.event === 'UPDATED' && Array.isArray(m.fields)) return `Details changed: ${(m.fields as string[]).length} ${(m.fields as string[]).length === 1 ? 'field' : 'fields'}`;
   return EVENT_WORDS[event.event] ?? event.event;
 }
@@ -278,17 +278,19 @@ function StatusDialog({ data, onClose }: { data: ClaimDetail; onClose: () => voi
   // Nothing chosen at first: Save waits for a choice.
   const [status, setStatus] = useState<ClaimStatus | ''>('');
   const needed = data.evidence.filter(item => item.state === 'NEEDED');
+  // Filing, and going straight to In suit or Recovering from a claim not filed, need the insurer's number, the adjuster and the evidence (section 56).
+  const FILED: ClaimStatus[] = ['FILED', 'IN_SUIT', 'RECOVERING'], filing = !!status && FILED.includes(status) && !FILED.includes(claim.status);
   return <Dialog open onClose={onClose} busy={pending} title="Change status" description={`${claim.numberLabel} is ${claimStatuses[claim.status][0].toLowerCase()}.`}
     actions={<Button type="submit" form="claim-status" disabled={pending || !status}>{pending ? 'Saving…' : 'Save'}</Button>}>
     <form id="claim-status" className="space-y-4" onSubmit={event => { event.preventDefault(); if (!status) return; const form = new FormData(event.currentTarget);
-      void run('status', { status, note: String(form.get('note') ?? ''), ...(status === 'FILED' ? { insurerClaimNumber: String(form.get('insurerClaimNumber') ?? ''), adjuster: String(form.get('adjuster') ?? '') } : {}) }, 'Status changed'); }}>
+      void run('status', { status, note: String(form.get('note') ?? ''), ...(filing ? { insurerClaimNumber: String(form.get('insurerClaimNumber') ?? ''), adjuster: String(form.get('adjuster') ?? '') } : {}) }, 'Status changed'); }}>
       {/* Reopened only for a claim that ended; the new outcomes only from an API that knows them (section 56). */}
       <RadioGroup name="status" label="Status" value={status} onChange={value => setStatus(value as ClaimStatus)} options={(Object.keys(claimStatuses) as ClaimStatus[]).filter(value => value !== claim.status)
         .filter(value => claim.receivedOn !== undefined || !['DENIED', 'IN_SUIT', 'RECOVERING', 'REOPENED'].includes(value))
         .filter(value => value !== 'REOPENED' || !OPEN_CLAIM_STATUSES.includes(claim.status))
         .map(value => ({ value, label: claimStatuses[value][0], description: STATUS_HINTS[value] }))} />
-      {status === 'FILED' && <>
-        {!!needed.length && <Alert tone="warning" title="Still needed before filing"><ul className="list-disc pl-4">{needed.map(item => <li key={item.item}>{evidenceNames[item.item]}</li>)}</ul></Alert>}
+      {filing && <>
+        {!!needed.length && <Alert tone="warning" title={status === 'FILED' ? 'Still needed before filing' : 'Still needed, as for filing'}><ul className="list-disc pl-4">{needed.map(item => <li key={item.item}>{evidenceNames[item.item]}</li>)}</ul></Alert>}
         <div className="grid gap-4 sm:grid-cols-2"><Input name="insurerClaimNumber" label="Insurer’s claim number" required maxLength={60} width="full" defaultValue={claim.insurerClaimNumber ?? ''} />
           <Input name="adjuster" label="Adjuster" required maxLength={160} width="full" defaultValue={claim.adjuster ?? ''} /></div></>}
       <Textarea name="note" label={status === 'DENIED' ? 'Why it was denied' : status === 'REOPENED' ? 'Why it is reopened' : 'Note'} optional={!NEEDS_REASON.includes(status as ClaimStatus)} required={NEEDS_REASON.includes(status as ClaimStatus)} maxLength={2000} rows={3} />

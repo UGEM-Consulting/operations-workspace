@@ -35,7 +35,8 @@ export function lossRunCsv(data: LossRun) {
  * the insurer's own loss run and for renewals. Reporting only: the workspace moves no money.
  */
 export function LossRunView({ data, base }: { data: LossRun; base: string }) {
-  const router = useRouter(), current = { mcId: data.mcId ?? '', from: data.period?.from ?? '', kind: data.kind ?? '' };
+  const router = useRouter(), current = { mcId: data.mcId ?? '', year: data.period?.from ?? '', kind: data.kind ?? '' };
+  // The policy year is year in the address: from belongs to the report's period.
   const go = (change: Record<string, string>) => router.push(`${base}${Object.entries({ ...current, ...change }).filter(([, value]) => value).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}`);
   function download() {
     const blob = new Blob([lossRunCsv(data)], { type: 'text/csv;charset=utf-8' }), url = URL.createObjectURL(blob), link = document.createElement('a');
@@ -45,8 +46,8 @@ export function LossRunView({ data, base }: { data: LossRun; base: string }) {
   const t = data.totals;
   return <div className="grid gap-6">
     <div className="grid gap-4 sm:grid-cols-3">
-      <Select label="MC" width="full" value={current.mcId} onChange={event => go({ mcId: event.target.value, from: '' })} options={data.mcs.map(mc => ({ value: mc.id, label: mc.name }))} />
-      <Select label="Policy year" width="full" value={current.from} onChange={event => go({ from: event.target.value })} placeholder={data.periods.length ? undefined : 'No policy for this MC'}
+      <Select label="MC" width="full" value={current.mcId} onChange={event => go({ mcId: event.target.value, year: '' })} options={data.mcs.map(mc => ({ value: mc.id, label: mc.name }))} />
+      <Select label="Policy year" width="full" value={current.year} onChange={event => go({ year: event.target.value })} placeholder={data.periods.length ? undefined : 'No policy for this MC'}
         options={data.periods.map((period, index) => ({ value: period.from, label: `${periodLabel(period)}${index === 0 ? ' (latest)' : ''}` }))} />
       <Select label="Kind" width="full" value={current.kind} onChange={event => go({ kind: event.target.value })} options={[{ value: '', label: 'All kinds' }, ...(Object.keys(claimKinds) as ClaimKind[]).map(kind => ({ value: kind, label: claimKinds[kind] }))]} />
     </div>
