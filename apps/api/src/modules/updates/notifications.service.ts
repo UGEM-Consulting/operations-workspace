@@ -8,7 +8,8 @@ import { EmailService } from '../email/email.service';
 import { DispatcherApplication, Invitation } from '../onboarding/entities';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { CLAIMS_ALERT_RECIPIENTS_SQL, EMERGENCY_ALERT_RECIPIENTS_SQL, GM_ESCALATION_SQL, IT_ALERT_RECIPIENTS_SQL, Role, SAFETY_LEADERS, User, UserStatus } from '../users/user.entity';
-import { overdueMessage, setupCompleteMessage, staffAlertMessage, type StaffAlertKind } from './notification-messages';
+import { claimDueMessage, overdueMessage, setupCompleteMessage, staffAlertMessage, type StaffAlertKind } from './notification-messages';
+import { accidentDriver } from './accident-alert';
 import { alertTargets, itPeople, queueGroupAlert, itRequestOpen, seatRequestOpen } from './groups';
 import { overdueRemovals } from './overdue';
 import { TelegramClient, TelegramError } from './telegram.client';
@@ -134,7 +135,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     return { kind, applicationId: recipient.applicationId ?? null, recipientId: recipient.recipientId ?? null, referenceId, channel, status: skipped ? 'SKIPPED' : 'PENDING', failureCode: skipped };
   }
   /** People, the department's group or both, as Admin › Telegram says (section 34). Returns the person rows to send now. */
-  private async routed(em: EntityManager, kind: Exclude<StaffAlertKind, 'CLAIM_REPORT' | 'INSURANCE_EXPIRING' | 'EMERGENCY_SIGN_IN'>, userIds: string[], referenceId: string) {
+  private async routed(em: EntityManager, kind: Exclude<StaffAlertKind, 'CLAIM_REPORT' | 'INSURANCE_EXPIRING' | 'EMERGENCY_SIGN_IN' | 'CLAIM_DUE' | 'INCIDENT_ASKED'>, userIds: string[], referenceId: string) {
     const targets = await alertTargets(em, kind);
     if (targets.groupId) await queueGroupAlert(em, targets.groupId, kind, referenceId);
     return targets.people ? this.insert(em, await this.staffRows(em, kind, userIds, referenceId)) : [];
@@ -192,7 +193,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     if (!user || user.status !== UserStatus.ACTIVE) return 'INACTIVE';
     // A claims alert only while they're still a recipient by the rule it was queued with (CLAIMS_ALERT_RECIPIENTS_SQL): the
     // claims manager, or a GM while there is no active claims manager. Their role, or who manages claims, may have changed.
-    if (delivery.kind === 'CLAIM_REPORT' || delivery.kind === 'INSURANCE_EXPIRING') {
+    if (delivery.kind === 'CLAIM_REPORT' || delivery.kind === 'INSURANCE_EXPIRING' || delivery.kind === 'CLAIM_DUE') {
       const [{ recipient }]: { recipient: boolean }[] = await this.db.query(`SELECT EXISTS(SELECT 1 FROM users u WHERE u.id = $1 AND ${CLAIMS_ALERT_RECIPIENTS_SQL}) AS recipient`, [user.id]);
       if (!recipient) return 'NOT_RECIPIENT';
     }
@@ -215,6 +216,15 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     if (!await itRequestOpen(this.db, delivery.kind, delivery.referenceId)) return 'NO_LONGER_DUE';
     // Renewed, archived or given a new date since it was queued: no longer due.
     if (delivery.kind === 'INSURANCE_EXPIRING' && !reminded?.current) return 'NO_LONGER_DUE';
+    // Section 56: a claim date still due (the claim open, the date unchanged and not marked done, the footage not saved), read now.
+    const [due]: { kind: 'CLAIM_RESPOND' | 'CLAIM_FOOTAGE'; claimId: string; number: number; dueOn: string; daysLeft: number; current: boolean }[] = delivery.kind === 'CLAIM_DUE'
+      ? await this.db.query(`SELECT r.kind, c.id AS "claimId", c.number, to_char(r."expiresOn", 'YYYY-MM-DD') AS "dueOn", (r."expiresOn" - (now() AT TIME ZONE 'America/New_York')::date) AS "daysLeft",
+        (c.status IN ('OPEN','FILED','IN_SUIT','RECOVERING','REOPENED') AND CASE WHEN r.kind = 'CLAIM_RESPOND' THEN c."respondBy" = r."expiresOn"
+          ELSE c."footageSavedAt" IS NULL AND NOT ('FOOTAGE' = ANY(c."evidenceNotNeeded")) AND NOT EXISTS(SELECT 1 FROM claim_files f WHERE f."claimId" = c.id AND f.item = 'FOOTAGE' AND f."removedAt" IS NULL) END) AS current
+        FROM insurance_reminders r JOIN claims c ON c.id = r."recordId" WHERE r.id = $1`, [delivery.referenceId]) : [];
+    if (delivery.kind === 'CLAIM_DUE' && !due?.current) return 'NO_LONGER_DUE';
+    // Insurance's ask is no longer due once Safety linked an incident to the claim.
+    if (delivery.kind === 'INCIDENT_ASKED' && !(await this.db.query(`SELECT 1 FROM claims WHERE id = $1 AND "incidentAskedAt" IS NOT NULL AND "incidentId" IS NULL`, [delivery.referenceId])).length) return 'NO_LONGER_DUE';
     // A seat request decided, cancelled (leaving cancels them) or done since it was queued: nobody needs the alert now.
     if ((delivery.kind === 'LB_SEAT_WAITING' || delivery.kind === 'LB_SEAT_ASKED') && !await seatRequestOpen(this.db, delivery.kind, delivery.referenceId)) return 'NO_LONGER_DUE';
     const link = await this.db.getRepository(StaffTelegramLink).findOneBy({ userId: user.id });
@@ -222,6 +232,11 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     const [asked]: { memberId: string }[] = delivery.kind === 'LB_SEAT_ASKED' ? await this.db.query(`SELECT "memberId" FROM load_board_seat_requests WHERE id = $1`, [delivery.referenceId]) : [];
     const path = delivery.kind === 'TRUCK_GROUP_CHANGE' ? `/safety/drivers/${delivery.referenceId}` : delivery.kind === 'REVIEW_WAITING' ? `/onboarding/applications/${delivery.referenceId}` : delivery.kind.startsWith('IT_REMOVAL') ? `/it/tasks/removals/${delivery.referenceId}` : delivery.kind.startsWith('IT_LEAVE') ? `/it/tasks/leave/${delivery.referenceId}` : delivery.kind === 'LB_SEAT_WAITING' ? `/it/tasks/seats/${delivery.referenceId}`
       : delivery.kind === 'LB_SEAT_ASKED' ? (asked ? `/dispatch/dispatchers/${asked.memberId}` : '/dispatch/dispatchers') : delivery.kind === 'CLAIM_REPORT' ? '/insurance/claims/reports' : delivery.kind === 'INSURANCE_EXPIRING' ? (reminded?.kind === 'POLICY' ? '/insurance/policies' : '/insurance/company-documents') : `/it/tasks/${delivery.referenceId}`;
+    if (due) return telegram(link.chatId, claimDueMessage({ kind: due.kind, number: `C-${String(due.number).padStart(4, '0')}`, dueOn: due.dueOn, daysLeft: Number(due.daysLeft) }, `${this.origin()}/insurance/claims/${due.claimId}`));
+    if (delivery.kind === 'ACCIDENT_REPORTED' || delivery.kind === 'INCIDENT_ASKED') {
+      const driverId = await accidentDriver(this.db, delivery.referenceId);
+      return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}${driverId ? `/safety/drivers/${driverId}` : '/safety'}`));
+    }
     if (overdue) return telegram(link.chatId, overdueMessage(delivery.kind as 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM', overdue, `${this.origin()}/it/tasks?view=removal`));
     if (delivery.kind === 'IT_HELP_WAITING' || delivery.kind === 'IT_HELP_URGENT') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks/help/${delivery.referenceId}`));
     if (delivery.kind === 'IT_ACCOUNT_WAITING') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks/accounts/${delivery.referenceId}`));
@@ -240,7 +255,9 @@ export function alertsFor(role: Role, claimsRecipient: boolean, itRecipient = ro
     ...(itRecipient ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT'] : []),
     ...(role === Role.GENERAL_MANAGER ? ['IT_OVERDUE_TO_GM'] : []), ...(role === Role.SYSTEM_ADMIN && !emergency ? ['EMERGENCY_SIGN_IN'] : []), ...(responsible ? ['LB_SEAT_ASKED'] : []),
     // Claims alerts: the claims manager's, and the GM's while there is no claims manager (CLAIMS_ALERT_RECIPIENTS_SQL, read by the caller).
-    ...(claimsRecipient ? ['CLAIM_REPORT', 'INSURANCE_EXPIRING'] : []),
+    ...(claimsRecipient ? ['CLAIM_REPORT', 'INSURANCE_EXPIRING', 'CLAIM_DUE'] : []),
+    // Section 56: Safety's accident alerts (the driver's Safety Manager, else the Safety Director and the GM).
+    ...(role === Role.SAFETY_STAFF || SAFETY_LEADERS.includes(role) ? ['ACCIDENT_REPORTED', 'INCIDENT_ASKED'] : []),
     // Safety reminders (safety/reminders.ts): the Safety contact's morning message, and the Safety Director's and GM's (for drivers and units with no contact) plus the Monday summary.
     ...(role === Role.SAFETY_STAFF ? ['SAFETY_REMINDER'] : []), ...(SAFETY_LEADERS.includes(role) ? ['SAFETY_REMINDER', 'SAFETY_WEEKLY'] : [])];
 }

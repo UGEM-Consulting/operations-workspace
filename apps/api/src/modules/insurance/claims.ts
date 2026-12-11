@@ -11,12 +11,18 @@ import { claimFileKey, LINK_SECONDS, StorageService, type StoredType } from '../
 import type { User } from '../users/user.entity';
 import { requireClaims } from './company-docs';
 import { ClaimReportsService } from './claim-reports';
-import { ChargeDto, ClaimDto, ClaimFileDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, EVIDENCE, EvidenceDto, MAX_UPLOAD_VIDEO_BYTES, MAX_UPLOADED_VIDEOS, type ClaimKind } from './insurance.dto';
+import { ChargeDto, ClaimDto, ClaimFileDto, ClaimLinkDto, ClaimNoteDto, ClaimPaymentDto, ClaimStatusDto, evidenceList, EvidenceDto, FILED_STATUSES, FOOTAGE_KINDS, MAX_UPLOAD_VIDEO_BYTES, MAX_UPLOADED_VIDEOS,
+ OPEN_CLAIM_STATUSES, OPEN_STATUSES_SQL, STATUS_NEEDS_REASON, type ClaimKind, type ClaimStatus } from './insurance.dto';
+import { NotificationsService } from '../updates/notifications.service';
+import { TelegramClient } from '../updates/telegram.client';
+import { alertAccident } from '../updates/accident-alert';
+import { FOOTAGE_NEEDED_SQL, queueClaimReminder } from './reminders';
 
 type Q = Pick<EntityManager, 'query'>;
 /** A claim with no change for this many days is flagged in the list (section 50 part 4). */
 export const STALE_DAYS = 30;
-const OPEN_STATUSES = ['OPEN', 'FILED'];
+/** Section 56: a respond-by date within this many days (or past) puts a claim in Due in 14 days. */
+export const DUE_DAYS = 14;
 /** Open claims by days since they were opened, as Reports › Insurance bands them (section 62): [from, before), before null for none. */
 export const AGE_DAYS: Record<string, [number, number | null]> = { UNDER_30_DAYS: [0, 30], '30_TO_60_DAYS': [30, 60], '60_TO_90_DAYS': [60, 90], OVER_90_DAYS: [90, null] };
 export const CLAIM_AGES = Object.keys(AGE_DAYS);
@@ -26,15 +32,22 @@ const DETAIL_FIELDS = ['kind', 'mcId', 'occurredOn', 'location', 'description', 
 const LIST_COLUMNS = `c.id, c.number, c.kind, c."mcId", m.name AS mc, to_char(c."occurredOn", 'YYYY-MM-DD') AS "occurredOn", c.location, c.description, c."driverName", c."truckNumber",
  c."driverId", c."unitId", c."dispatcherName", c."loadNumber", c.broker, c."brokerContact", c."amountClaimed"::float AS "amountClaimed", c."policyId", c."insurerClaimNumber", c.adjuster,
  c.status, c."chargeDecision", c."chargeAmount"::float AS "chargeAmount", c."chargeReason", c."chargeDecidedAt", c."evidenceNotNeeded", c.source, c."lastChangeAt", c.version,
- c."createdAt", c."updatedAt", (c.status IN ('OPEN','FILED') AND c."lastChangeAt" < now() - interval '${STALE_DAYS} days') AS stale,
+ c."createdAt", c."updatedAt", (c.status IN ${OPEN_STATUSES_SQL} AND c."lastChangeAt" < now() - interval '${STALE_DAYS} days') AS stale,
+ to_char(c."receivedOn", 'YYYY-MM-DD') AS "receivedOn", to_char(c."insurerNotifiedOn", 'YYYY-MM-DD') AS "insurerNotifiedOn", c."insurerNotifiedHow",
+ to_char(c."respondBy", 'YYYY-MM-DD') AS "respondBy", c."respondWhat", to_char(c."nextRespondBy", 'YYYY-MM-DD') AS "nextRespondBy", c."nextRespondWhat",
+ c."footageSavedAt", c."footageNote", c."reserveAmount"::float AS "reserveAmount", to_char(c."reserveOn", 'YYYY-MM-DD') AS "reserveOn", c."reserveSource",
+ c."chargeBasis", c."chargeBasisDetail", to_char(c."driverToldOn", 'YYYY-MM-DD') AS "driverToldOn", c."driverToldHow", c.disputed, c."disputeNote",
+ c."incidentId", c."incidentAskedAt", c."holdAt", c."holdReason", c."evidenceVersion",
+ (c.status IN ${OPEN_STATUSES_SQL} AND ${FOOTAGE_NEEDED_SQL}) AS "footageDue",
+ to_char(CASE WHEN c.status IN ${OPEN_STATUSES_SQL} THEN LEAST(c."respondBy", CASE WHEN ${FOOTAGE_NEEDED_SQL} THEN (c."createdAt" AT TIME ZONE 'America/New_York')::date + 1 END) END, 'YYYY-MM-DD') AS "dueOn",
  COALESCE((SELECT sum(p.amount) FROM claim_payments p WHERE p."claimId" = c.id AND p."removedAt" IS NULL AND p.payer = 'COMPANY'), 0)::float AS "companyCost"`;
 
 /** The evidence a kind needs and where each item is: files tagged with it, photos for PHOTOS, or marked not needed. */
-export function evidenceFor(kind: ClaimKind, files: { item: string | null; contentType: string }[], notNeeded: string[]) {
- return EVIDENCE[kind].map(item => {
-  // A photo or video (section 54) nobody tagged counts as photos.
+export function evidenceFor(kind: ClaimKind, files: { item: string | null; contentType: string }[], notNeeded: string[], version = 2, footageSaved = false) {
+ return evidenceList(kind, version).map(item => {
+  // A photo or video (section 54) nobody tagged counts as photos; the footage marked saved (section 56) counts as footage.
   const tagged = files.filter(file => file.item === item || (item === 'PHOTOS' && (file.contentType === 'image/jpeg' || file.contentType.startsWith('video/')) && !file.item)).length;
-  const state = tagged ? 'HAVE' : notNeeded.includes(item) ? 'NOT_NEEDED' : 'NEEDED';
+  const state = tagged || (item === 'FOOTAGE' && footageSaved) ? 'HAVE' : notNeeded.includes(item) ? 'NOT_NEEDED' : 'NEEDED';
   return { item, state, files: tagged };
  });
 }
@@ -46,7 +59,8 @@ export function evidenceFor(kind: ClaimKind, files: { item: string | null; conte
  */
 @Injectable()
 export class ClaimsService {
- constructor(private readonly db: DataSource, private readonly storage: StorageService, private readonly reports: ClaimReportsService) {}
+ constructor(private readonly db: DataSource, private readonly storage: StorageService, private readonly reports: ClaimReportsService,
+  private readonly notifications: NotificationsService, private readonly telegram: TelegramClient) {}
 
  async list(user: User, query: { status?: string; kind?: string; mcId?: string; search?: string; happened?: string; age?: string }) {
   requireClaims(user);
@@ -59,22 +73,30 @@ export class ClaimsService {
   if (query.age) { const [low, high] = AGE_DAYS[query.age]; add(`extract(epoch FROM now() - c."createdAt") / 86400 >= $?`, low); if (high !== null) add(`extract(epoch FROM now() - c."createdAt") / 86400 < $?`, high); }
   if (query.search) add(`concat_ws(' ', 'C-' || lpad(c.number::text, 4, '0'), c."driverName", c."truckNumber", c.broker, c."loadNumber", c."insurerClaimNumber", c.description) ILIKE $?`, `%${query.search.replace(/[\\%_]/g, '\\$&')}%`);
   const filters = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const rows: { status: string; stale: boolean }[] = await this.db.query(`SELECT ${LIST_COLUMNS} FROM claims c LEFT JOIN mcs m ON m.id = c."mcId" ${filters}
-   ORDER BY (c.status IN ('OPEN','FILED')) DESC, c."occurredOn" DESC NULLS LAST, c.number DESC`, params);
-  const counts = { ALL: rows.length, OPEN: 0, FILED: 0, SETTLED: 0, CLOSED: 0, DISMISSED: 0, STALE: rows.filter(row => row.stale).length } as Record<string, number>;
-  for (const row of rows) counts[row.status] += 1;
+  const rows: { status: string; stale: boolean; dueOn: string | null }[] = await this.db.query(`SELECT ${LIST_COLUMNS} FROM claims c LEFT JOIN mcs m ON m.id = c."mcId" ${filters}
+   ORDER BY (c.status IN ${OPEN_STATUSES_SQL}) DESC, c."occurredOn" DESC NULLS LAST, c.number DESC`, params);
+  // Section 56: Due in 14 days, a respond-by or footage date soon or past, soonest first.
+  const dueBy = addDays(usDay('latest'), DUE_DAYS), due = (row: { dueOn: string | null }) => !!row.dueOn && String(row.dueOn).slice(0, 10) <= dueBy;
+  const counts = { ALL: rows.length, OPEN: 0, FILED: 0, SETTLED: 0, CLOSED: 0, DISMISSED: 0, DENIED: 0, IN_SUIT: 0, RECOVERING: 0, REOPENED: 0,
+   STALE: rows.filter(row => row.stale).length, DUE: rows.filter(due).length } as Record<string, number>;
+  for (const row of rows) counts[row.status] = (counts[row.status] ?? 0) + 1;
   const status = query.status && query.status !== 'ALL' ? query.status : null;
-  const items = rows.filter(row => !status || (status === 'STALE' ? row.stale : status === 'ACTIVE' ? OPEN_STATUSES.includes(row.status) : row.status === status));
+  const items = rows.filter(row => !status || (status === 'STALE' ? row.stale : status === 'DUE' ? due(row) : status === 'ACTIVE' ? OPEN_CLAIM_STATUSES.includes(row.status as ClaimStatus) : row.status === status))
+   .map(row => ({ ...row, dueOn: row.dueOn ? String(row.dueOn).slice(0, 10) : null }));
+  if (status === 'DUE') items.sort((a, b) => (a.dueOn ?? '').localeCompare(b.dueOn ?? ''));
   const mcs = await this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL ORDER BY lower(name)`);
-  return { items, counts, mcs, staleDays: STALE_DAYS };
+  return { items, counts, mcs, staleDays: STALE_DAYS, dueDays: DUE_DAYS };
  }
 
  async detail(user: User, id: string) {
   requireClaims(user);
   const [claim] = await this.db.query(`SELECT ${LIST_COLUMNS}, u."firstName" || ' ' || u."lastName" AS "createdByName",
-   d."firstName" || ' ' || d."lastName" AS "linkedDriver", t.unit AS "linkedUnit"
+   d."firstName" || ' ' || d."lastName" AS "linkedDriver", t.unit AS "linkedUnit", d.status AS "linkedDriverStatus",
+   fu."firstName" || ' ' || fu."lastName" AS "footageSavedBy", hu."firstName" || ' ' || hu."lastName" AS "holdBy"
    FROM claims c LEFT JOIN mcs m ON m.id = c."mcId" LEFT JOIN users u ON u.id = c."createdBy" LEFT JOIN drivers d ON d.id = c."driverId" LEFT JOIN driver_trucks t ON t.id = c."unitId"
-   WHERE c.id = $1`, [id]) as (Record<string, unknown> & { kind: ClaimKind; evidenceNotNeeded: string[]; driverName: string | null; truckNumber: string | null; mcId: string | null; driverId: string | null; unitId: string | null })[];
+   LEFT JOIN users fu ON fu.id = c."footageSavedBy" LEFT JOIN users hu ON hu.id = c."holdBy"
+   WHERE c.id = $1`, [id]) as (Record<string, unknown> & { kind: ClaimKind; evidenceNotNeeded: string[]; driverName: string | null; truckNumber: string | null; mcId: string | null; driverId: string | null; unitId: string | null;
+    evidenceVersion: number; footageSavedAt: string | null; incidentId: string | null; dueOn: string | null })[];
   if (!claim) throw new NotFoundException();
   const [payments, files, events, policies] = await Promise.all([
    this.db.query(`SELECT p.id, p.payer, p.amount::float AS amount, to_char(p."paidOn", 'YYYY-MM-DD') AS "paidOn", p.note, p."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
@@ -88,8 +110,14 @@ export class ClaimsService {
   // Drivers and units Safety added that match what was typed, offered for linking (part 4, point 3).
   const suggestions = claim.driverId && (claim.unitId || !claim.truckNumber) ? { drivers: [], units: [] } : await this.suggestions(this.db, claim.driverName, claim.truckNumber, id);
   const mcs = await this.db.query(`SELECT id, name FROM mcs WHERE "archivedAt" IS NULL OR id = $1 ORDER BY lower(name)`, [claim.mcId]);
-  return { claim: { ...claim, numberLabel: claimNumber(claim.number as number) }, payments, files, events, policies, suggestions, mcs, storageEnabled: this.storage.enabled,
-   evidence: evidenceFor(claim.kind, files, claim.evidenceNotNeeded),
+  // Section 56: correspondence, the linked Safety incident (kind, day, state, line and preventability only) and the policy in force on the day.
+  const [correspondence, incident, inForce] = await Promise.all([
+   this.db.query(`SELECT k.id, k.direction, to_char(k."on", 'YYYY-MM-DD') AS "on", k.party, k.what, k.amount::float AS amount, k.note, k."fileId", f.name AS "fileName", k."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
+    FROM claim_correspondence k LEFT JOIN claim_files f ON f.id = k."fileId" AND f."removedAt" IS NULL LEFT JOIN users u ON u.id = k."createdBy" WHERE k."claimId" = $1 AND k."removedAt" IS NULL ORDER BY k."on" DESC, k."createdAt" DESC`, [id]),
+   claim.incidentId ? this.db.query(`SELECT id, kind, to_char("occurredOn", 'YYYY-MM-DD') AS "occurredOn", state, summary, preventable, "voidedAt" IS NOT NULL AS voided FROM driver_incidents WHERE id = $1`, [claim.incidentId]).then(rows => rows[0] ?? null) : null,
+   policyInForce(this.db, claim.policyId as string | null, claim.occurredOn as string | null)]);
+  return { claim: { ...claim, numberLabel: claimNumber(claim.number as number), dueOn: claim.dueOn ? String(claim.dueOn).slice(0, 10) : null }, payments, files, events, policies, suggestions, mcs, storageEnabled: this.storage.enabled,
+   evidence: evidenceFor(claim.kind, files, claim.evidenceNotNeeded, claim.evidenceVersion, !!claim.footageSavedAt), correspondence, incident, policyInForce: inForce,
    // Section 72: Add video's limits, and how many videos were added on the page (Telegram videos never count). An older API sends none and the page offers no Add video.
    videoUpload: { maxBytes: MAX_UPLOAD_VIDEO_BYTES, maxVideos: MAX_UPLOADED_VIDEOS, added: files.filter(file => file.source === 'UPLOAD' && file.contentType.startsWith('video/')).length } };
  }
@@ -121,12 +149,17 @@ export class ClaimsService {
      dto.loadNumber || null, dto.broker || null, dto.brokerContact || null, dto.amountClaimed ?? null, dto.policyId ?? null, dto.insurerClaimNumber || null, dto.adjuster || null, source, user.id, claimId]);
    await claimEvent(tx, user, row.id, 'CREATED', null, { kind: dto.kind, source });
    if (dto.reportId) await this.reports.takeInto(tx, user, dto.reportId, claimId, 'CLAIMED', null, photos);
+   // Section 56: Save the footage at once for an accident or our truck, and Safety's one Accident alert.
+   const alerts = FOOTAGE_KINDS.includes(dto.kind!) ? await queueClaimReminder(tx, this.telegram.enabled, 'CLAIM_FOOTAGE', claimId, addDays(usDay('latest'), 1), 0) : [];
+   if (dto.kind === 'AUTO_LIABILITY') await alertAccident(tx, { claimId });
    const [now]: { version: number }[] = await tx.query(`SELECT version FROM claims WHERE id = $1`, [claimId]);
-   return { id: row.id as string, number: claimNumber(row.number), version: now.version };
+   return { id: row.id as string, number: claimNumber(row.number), version: now.version, alerts };
   };
-  let created: Awaited<ReturnType<typeof run>>;
-  try { created = await this.db.transaction(run); }
+  let made: Awaited<ReturnType<typeof run>>;
+  try { made = await this.db.transaction(run); }
   catch (error) { await this.reports.forget(photos, claimId); throw error; }
+  const { alerts, ...created } = made;
+  this.notifications.dispatch(alerts);
   // The bot's message in the group says the claim was opened (section 53); its videos not fetched yet follow (section 54).
   if (dto.reportId) { this.reports.bot.refresh([dto.reportId]); this.reports.kickClaimVideos(); }
   return created;
@@ -152,6 +185,8 @@ export class ClaimsService {
    const [row] = await updatedRows(em, `UPDATE claims SET ${sets.join(', ')}, version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`, params);
    await this.keepFiled(em, id, before);
    await claimEvent(em, user, id, 'UPDATED', null, { fields: changed });
+   // Section 56: a claim that becomes an accident tells Safety once.
+   if (changed.includes('kind') && dto.kind === 'AUTO_LIABILITY') await alertAccident(em, { claimId: id });
    return { id, version: row.version as number };
   });
  }
@@ -162,15 +197,19 @@ export class ClaimsService {
   return this.db.transaction(async em => {
    const claim = await this.lock(em, id, dto.version);
    if (claim.status === dto.status) throw new BadRequestException('The claim already has that status.');
+   // Section 56: Denied and Reopened say why; only a claim that ended (settled, closed, denied or dismissed) can be reopened.
+   if (STATUS_NEEDS_REASON.includes(dto.status) && !dto.note?.trim()) throw new BadRequestException(dto.status === 'DENIED' ? 'Say why it was denied.' : 'Say why the claim is reopened.');
+   if (dto.status === 'REOPENED' && OPEN_CLAIM_STATUSES.includes(claim.status as ClaimStatus)) throw new BadRequestException('Only a settled, closed, denied or dismissed claim can be reopened.');
    const number = dto.insurerClaimNumber || claim.insurerClaimNumber, adjuster = dto.adjuster || claim.adjuster;
    if (dto.status === 'FILED') {
     if (!number || !adjuster) throw new BadRequestException('Enter the insurer’s claim number and the adjuster to file it.');
     const files = await em.query(`SELECT item, "contentType" FROM claim_files WHERE "claimId" = $1 AND "removedAt" IS NULL`, [id]);
-    const missing = evidenceFor(claim.kind as ClaimKind, files, claim.evidenceNotNeeded as string[]).filter(item => item.state === 'NEEDED').map(item => item.item);
+    const missing = evidenceFor(claim.kind as ClaimKind, files, claim.evidenceNotNeeded as string[], claim.evidenceVersion as number, !!claim.footageSavedAt).filter(item => item.state === 'NEEDED').map(item => item.item);
     if (missing.length) throw new ConflictException({ message: 'Add what the claim still needs, or mark it not needed, before filing.', missing });
    }
-   const [row] = await updatedRows(em, `UPDATE claims SET status = $2, "insurerClaimNumber" = $3, adjuster = $4, version = version + 1, "lastChangeAt" = now(), "updatedAt" = now()
-    WHERE id = $1 RETURNING version`, [id, dto.status, number ?? null, adjuster ?? null]);
+   // A reopened claim takes the fuller lists (section 56), like any claim not filed.
+   const [row] = await updatedRows(em, `UPDATE claims SET status = $2::varchar, "insurerClaimNumber" = $3, adjuster = $4, "evidenceVersion" = CASE WHEN $2::varchar = 'REOPENED' THEN 2 ELSE "evidenceVersion" END,
+    version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`, [id, dto.status, number ?? null, adjuster ?? null]);
    await claimEvent(em, user, id, 'STATUS', dto.note || null, { from: claim.status, to: dto.status });
    return { id, version: row.version as number };
   });
@@ -201,7 +240,8 @@ export class ClaimsService {
  async removePayment(user: User, id: string, paymentId: string, version: number) {
   requireClaims(user);
   return this.db.transaction(async em => {
-   await this.lock(em, id, version);
+   const claim = await this.lock(em, id, version);
+   refuseWhileHeld(claim);
    const [payment] = await updatedRows(em, `UPDATE claim_payments SET "removedAt" = now(), "removedBy" = $3 WHERE id = $1 AND "claimId" = $2 AND "removedAt" IS NULL RETURNING payer, amount::float AS amount`, [paymentId, id, user.id]);
    if (!payment) throw new NotFoundException('That payment isn’t on the claim any more.');
    const [row] = await updatedRows(em, `UPDATE claims SET version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`, [id]);
@@ -214,12 +254,20 @@ export class ClaimsService {
  async charge(user: User, id: string, dto: ChargeDto) {
   requireClaims(user);
   const reason = dto.decision === 'NO_CHARGE' ? dto.reason! : dto.decision === 'CANT_CHARGE' ? (dto.reason || 'The driver left.') : null;
+  if (dto.toldOn && dto.toldOn > usDay('latest')) throw new BadRequestException('When the driver was told can’t be in the future.');
   return this.db.transaction(async em => {
-   await this.lock(em, id, dto.version);
+   const claim = await this.lock(em, id, dto.version);
+   // Section 56: why, when and how the driver was told, and a dispute, for a charge only; an older page sends none and keeps them.
+   const charging = dto.decision === 'CHARGE';
+   const keep = <T>(value: T | undefined, current: unknown) => !charging ? null : value === undefined ? current : value === '' ? null : value;
+   const basis = keep(dto.basis, claim.chargeBasis), detail = keep(dto.basisDetail, claim.chargeBasisDetail), toldOn = keep(dto.toldOn, claim.driverToldOn), toldHow = keep(dto.toldHow, claim.driverToldHow);
+   const disputed = charging && (dto.disputed ?? claim.disputed) === true, disputeNote = disputed ? keep(dto.disputeNote, claim.disputeNote) : null;
+   if (toldHow && !toldOn) throw new BadRequestException('Enter when the driver was told.');
    const [row] = await updatedRows(em, `UPDATE claims SET "chargeDecision" = $2::varchar, "chargeAmount" = $3, "chargeReason" = $4, "chargeDecidedAt" = CASE WHEN $2::varchar = 'UNDECIDED' THEN NULL ELSE now() END,
-    "chargeDecidedBy" = CASE WHEN $2::varchar = 'UNDECIDED' THEN NULL ELSE $5::uuid END, version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`,
-    [id, dto.decision, dto.decision === 'CHARGE' ? dto.amount : null, reason, user.id]);
-   await claimEvent(em, user, id, 'CHARGE', reason, { decision: dto.decision, ...(dto.decision === 'CHARGE' ? { amount: dto.amount } : {}) });
+    "chargeDecidedBy" = CASE WHEN $2::varchar = 'UNDECIDED' THEN NULL ELSE $5::uuid END, "chargeBasis" = $6, "chargeBasisDetail" = $7, "driverToldOn" = $8, "driverToldHow" = $9,
+    disputed = $10, "disputeNote" = $11, version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`,
+    [id, dto.decision, charging ? dto.amount : null, reason, user.id, basis, detail, toldOn, toldHow, disputed, disputeNote]);
+   await claimEvent(em, user, id, 'CHARGE', reason, { decision: dto.decision, ...(charging ? { amount: dto.amount, basis, told: !!toldOn, disputed } : {}) });
    return { id, version: row.version as number };
   });
  }
@@ -231,6 +279,7 @@ export class ClaimsService {
    const claim = await this.lock(em, id, dto.version);
    const before = await this.filedGaps(em, id);
    const current = claim.evidenceNotNeeded as string[];
+   if (!evidenceList(claim.kind as ClaimKind, claim.evidenceVersion as number).includes(dto.item)) throw new BadRequestException('This claim doesn’t need that item.');
    const next = dto.notNeeded ? [...new Set([...current, dto.item])] : current.filter(item => item !== dto.item);
    const [row] = await updatedRows(em, `UPDATE claims SET "evidenceNotNeeded" = $2, version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`, [id, next]);
    await this.keepFiled(em, id, before);
@@ -281,7 +330,8 @@ export class ClaimsService {
  async removeFile(user: User, id: string, fileId: string, version: number) {
   requireClaims(user);
   return this.db.transaction(async em => {
-   await this.lock(em, id, version);
+   const claim = await this.lock(em, id, version);
+   refuseWhileHeld(claim);
    const before = await this.filedGaps(em, id);
    const [file] = await updatedRows(em, `UPDATE claim_files SET "removedAt" = now() WHERE id = $1 AND "claimId" = $2 AND "removedAt" IS NULL RETURNING item`, [fileId, id]);
    if (!file) throw new NotFoundException('That file isn’t on the claim any more.');
@@ -328,28 +378,41 @@ export class ClaimsService {
   const rows: { chargeDecision: string; chargeAmount: number | null; chargeDecidedAt: string | null }[] = await this.db.query(`SELECT c.id, c.number, c.kind, m.name AS mc,
    to_char(c."occurredOn", 'YYYY-MM-DD') AS "occurredOn", c."driverName", c."truckNumber", c."driverId", d."firstName" || ' ' || d."lastName" AS "linkedDriver",
    c."chargeDecision", c."chargeAmount"::float AS "chargeAmount", c."chargeReason", c."chargeDecidedAt", c.status,
+   c."chargeBasis", c."chargeBasisDetail", to_char(c."driverToldOn", 'YYYY-MM-DD') AS "driverToldOn", c."driverToldHow", c.disputed, c."disputeNote",
    COALESCE((SELECT sum(p.amount) FROM claim_payments p WHERE p."claimId" = c.id AND p."removedAt" IS NULL AND p.payer = 'DRIVER'), 0)::float AS "driverPaid",
    (SELECT pol.deductible::float FROM insurance_policies pol WHERE pol.id = c."policyId") AS deductible
    FROM claims c LEFT JOIN mcs m ON m.id = c."mcId" LEFT JOIN drivers d ON d.id = c."driverId"
    WHERE c.status <> 'DISMISSED' ORDER BY (c."chargeDecision" = 'UNDECIDED') DESC, c."occurredOn" DESC NULLS LAST, c.number DESC`);
   const year = usDay('latest').slice(0, 4);
   const thisYear = rows.filter(row => row.chargeDecision === 'CHARGE' && row.chargeDecidedAt && usDay('latest', new Date(row.chargeDecidedAt)).slice(0, 4) === year);
+  const charged = rows.filter(row => row.chargeDecision === 'CHARGE') as unknown as { driverToldOn: string | null; disputed: boolean }[];
   return { items: rows, year, chargedThisYear: thisYear.reduce((sum, row) => sum + (row.chargeAmount ?? 0), 0), chargedCount: thisYear.length,
-   undecided: rows.filter(row => row.chargeDecision === 'UNDECIDED').length };
+   undecided: rows.filter(row => row.chargeDecision === 'UNDECIDED').length,
+   // Section 56: charges the driver wasn't told about yet, and those they dispute.
+   notTold: charged.filter(row => !row.driverToldOn).length, disputed: charged.filter(row => row.disputed).length };
  }
 
  /** The MC and policy a claim would have: both on the lists, and the policy one of that MC's (an unchanged one included). */
  private async checkRefs(q: Q, dto: ClaimDto, current?: Record<string, unknown>) {
   if (dto.occurredOn && dto.occurredOn > usDay('latest')) throw new BadRequestException('When it happened can’t be in the future.');
   if (dto.mcId && !(await q.query(`SELECT 1 FROM mcs WHERE id = $1 AND ("archivedAt" IS NULL OR id = $2) FOR SHARE`, [dto.mcId, current?.mcId ?? null])).length) throw new BadRequestException('Choose an MC from the list.');
-  // An edit that leaves the policy and MC as they are isn't checked against them again.
-  if (current && (dto.mcId === undefined || dto.mcId === current.mcId) && (dto.policyId === undefined || dto.policyId === current.policyId)) return;
+  // An edit that leaves the policy, the MC and the day as they are isn't checked against them again.
+  if (current && (dto.mcId === undefined || dto.mcId === current.mcId) && (dto.policyId === undefined || dto.policyId === current.policyId)
+   && (dto.occurredOn === undefined || (dto.occurredOn || null) === (current.occurredOn ?? null))) return;
   const mcId = dto.mcId !== undefined ? dto.mcId : (current?.mcId as string | null | undefined) ?? null;
   const policyId = dto.policyId !== undefined ? dto.policyId : (current?.policyId as string | null | undefined) ?? null;
   if (!policyId) return;
-  const [policy]: { mcId: string }[] = await q.query(`SELECT "mcId" FROM insurance_policies WHERE id = $1 AND ("archivedAt" IS NULL OR id = $2) FOR SHARE`, [policyId, current?.policyId ?? null]);
+  const [policy]: { mcId: string; effectiveOn: string; expiresOn: string; policyNumber: string }[] = await q.query(`SELECT "mcId", to_char("effectiveOn", 'YYYY-MM-DD') AS "effectiveOn", to_char("expiresOn", 'YYYY-MM-DD') AS "expiresOn", "policyNumber"
+   FROM insurance_policies WHERE id = $1 AND ("archivedAt" IS NULL OR id = $2) FOR SHARE`, [policyId, current?.policyId ?? null]);
   if (!policy) throw new BadRequestException('Choose a policy from the list.');
   if (mcId && policy.mcId !== mcId) throw new BadRequestException('That policy is for another MC. Choose one of this MC’s policies.');
+  // Section 56: the policy must have been in force on the day it happened (any of the MC's policies while the day is blank).
+  const occurredOn = dto.occurredOn !== undefined ? (dto.occurredOn || null) : (current?.occurredOn as string | null | undefined) ?? null;
+  if (occurredOn && (occurredOn < policy.effectiveOn || occurredOn >= policy.expiresOn)) {
+   const [other]: { id: string; policyNumber: string }[] = await q.query(`SELECT id, "policyNumber" FROM insurance_policies WHERE "mcId" = $1 AND kind = (SELECT kind FROM insurance_policies WHERE id = $2)
+    AND "archivedAt" IS NULL AND "effectiveOn" <= $3::date AND "expiresOn" > $3::date ORDER BY "effectiveOn" DESC LIMIT 1`, [policy.mcId, policyId, occurredOn]);
+   throw new BadRequestException({ message: `Policy ${policy.policyNumber} wasn’t in force on ${occurredOn}.${other ? ` ${other.policyNumber} was.` : ''}`, reason: 'NOT_IN_FORCE', inForce: other ?? null });
+  }
  }
  /**
   * A claim filed with the insurer keeps what filing needed (the insurer's claim number, the adjuster, and every item its kind
@@ -358,14 +421,17 @@ export class ClaimsService {
   */
  private async filedGaps(em: EntityManager, id: string): Promise<Set<string> | null> {
   const [claim]: { status: string; kind: ClaimKind; insurerClaimNumber: string | null; adjuster: string | null; evidenceNotNeeded: string[] }[] = await em.query(`SELECT status, kind, "insurerClaimNumber", adjuster, "evidenceNotNeeded" FROM claims WHERE id = $1`, [id]);
-  if (claim?.status !== 'FILED') return null;
+  if (!claim || !FILED_STATUSES.includes(claim.status as ClaimStatus)) return null;
   const files = await em.query(`SELECT item, "contentType" FROM claim_files WHERE "claimId" = $1 AND "removedAt" IS NULL`, [id]);
+  const [{ evidenceVersion, footageSaved }] = await em.query(`SELECT "evidenceVersion", "footageSavedAt" IS NOT NULL AS "footageSaved" FROM claims WHERE id = $1`, [id]);
   return new Set([...(claim.insurerClaimNumber ? [] : ['NUMBER']), ...(claim.adjuster ? [] : ['ADJUSTER']),
-   ...evidenceFor(claim.kind, files, claim.evidenceNotNeeded).filter(item => item.state === 'NEEDED').map(item => item.item)]);
+   ...evidenceFor(claim.kind, files, claim.evidenceNotNeeded, evidenceVersion, footageSaved).filter(item => item.state === 'NEEDED').map(item => item.item)]);
  }
  private async keepFiled(em: EntityManager, id: string, before: Set<string> | null) {
   const EVIDENCE_WORDS: Record<string, string> = { PHOTOS: 'photos', BOL: 'the BOL or delivery receipt', FORMAL_CLAIM: 'the formal claim', INVOICE: 'the invoice or value of the goods',
-   OTHER_PARTY: 'the other party’s details', POLICE_REPORT: 'the police report', REPAIR_QUOTE: 'the repair quote', OTHER: 'other', RATE_CONFIRMATION: 'the rate confirmation' };
+   OTHER_PARTY: 'the other party’s details', POLICE_REPORT: 'the police report', REPAIR_QUOTE: 'the repair quote', OTHER: 'other', RATE_CONFIRMATION: 'the rate confirmation',
+   SEAL_NUMBERS: 'the seal numbers', REEFER_DOWNLOAD: 'the reefer temperature download', STATEMENT: 'the driver’s statement', FOOTAGE: 'the saved footage', TOW_BILL: 'the tow bill',
+   OTHER_ESTIMATE: 'the other vehicle’s repair estimate', FINAL_INVOICE: 'the final repair invoice' };
   const after = await this.filedGaps(em, id);
   if (!after) return;
   const added = [...after].filter(gap => !before?.has(gap));
@@ -374,12 +440,32 @@ export class ClaimsService {
   if (missing.length) throw new ConflictException({ message: `This change would leave the filed claim without ${missing.map(item => EVIDENCE_WORDS[item] ?? item).join(', ')}. Add it first, mark it not needed, or change the status.`, missing });
  }
  /** The claim row, locked, at the version the page had; 409 when it changed since. */
- private async lock(em: EntityManager, id: string, version: number): Promise<Record<string, unknown> & { version: number; status: string }> {
-  const [claim] = await em.query(`SELECT *, "amountClaimed"::float AS "amountClaimed", to_char("occurredOn", 'YYYY-MM-DD') AS "occurredOn" FROM claims WHERE id = $1 FOR UPDATE`, [id]);
-  if (!claim) throw new NotFoundException();
-  if (claim.version !== version) throw new ConflictException('This claim changed since you opened it. Reload the page and try again.');
-  return claim;
- }
+ private lock(em: EntityManager, id: string, version: number) { return lockClaim(em, id, version); }
+}
+
+/** The claim row, locked, at the version the page had; 409 when it changed since. Dates come back as days. */
+export async function lockClaim(em: Pick<EntityManager, 'query'>, id: string, version: number): Promise<Record<string, unknown> & { version: number; status: string; holdAt: Date | null }> {
+ const [claim] = await em.query(`SELECT *, "amountClaimed"::float AS "amountClaimed", to_char("occurredOn", 'YYYY-MM-DD') AS "occurredOn", to_char("driverToldOn", 'YYYY-MM-DD') AS "driverToldOn",
+  to_char("receivedOn", 'YYYY-MM-DD') AS "receivedOn", to_char("insurerNotifiedOn", 'YYYY-MM-DD') AS "insurerNotifiedOn", to_char("reserveOn", 'YYYY-MM-DD') AS "reserveOn", to_char("respondBy", 'YYYY-MM-DD') AS "respondBy", to_char("nextRespondBy", 'YYYY-MM-DD') AS "nextRespondBy" FROM claims WHERE id = $1 FOR UPDATE`, [id]);
+ if (!claim) throw new NotFoundException();
+ if (claim.version !== version) throw new ConflictException('This claim changed since you opened it. Reload the page and try again.');
+ return claim;
+}
+/** Section 56, F: nothing can be removed from a claim on litigation hold. */
+export function refuseWhileHeld(claim: { holdAt?: unknown }) {
+ if (claim.holdAt) throw new ConflictException({ message: 'This claim is on litigation hold: nothing can be removed from it until the hold ends.', reason: 'ON_HOLD' });
+}
+/** A US Eastern day plus some days, as YYYY-MM-DD. */
+export function addDays(day: string, days: number) {
+ const date = new Date(`${day}T12:00:00Z`);
+ date.setUTCDate(date.getUTCDate() + days);
+ return date.toISOString().slice(0, 10);
+}
+/** The policy and whether it was in force on the day (null with no policy or no day). */
+export async function policyInForce(q: Pick<EntityManager, 'query'>, policyId: string | null, occurredOn: string | null) {
+ if (!policyId || !occurredOn) return null;
+ const [row]: { inForce: boolean }[] = await q.query(`SELECT ("effectiveOn" <= $2::date AND "expiresOn" > $2::date) AS "inForce" FROM insurance_policies WHERE id = $1`, [policyId, occurredOn]);
+ return row ? row.inForce : null;
 }
 
 export async function claimEvent(q: Q, user: { id: string } | null, claimId: string, event: string, note: string | null, metadata: Record<string, unknown>) {

@@ -149,15 +149,15 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
     const [{ id: oldMc }] = await db.query(`INSERT INTO mcs (name, "nameKey", "archivedAt") VALUES ('Retired Freight', 'retired freight', now()) RETURNING id`);
     await agents.manager.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId: oldMc, description: 'Old MC' }).expect(400);
     let detail = (await agents.gm.get(`/api/claims/${claim.id}`).set(headers).expect(200)).body;
-    expect(detail.evidence.map((item: { item: string; state: string }) => `${item.item}:${item.state}`)).toEqual(['PHOTOS:NEEDED', 'BOL:NEEDED', 'FORMAL_CLAIM:NEEDED', 'INVOICE:NEEDED']);
+    expect(detail.evidence.map((item: { item: string; state: string }) => `${item.item}:${item.state}`)).toEqual(['PHOTOS:NEEDED', 'BOL:NEEDED', 'FORMAL_CLAIM:NEEDED', 'INVOICE:NEEDED', 'SEAL_NUMBERS:NEEDED', 'REEFER_DOWNLOAD:NEEDED']);
     let version = detail.claim.version;
     // Filing needs the insurer's number and adjuster, and every item the kind needs.
     await agents.manager.post(`/api/claims/${claim.id}/status`).set(headers).send({ version, status: 'FILED' }).expect(400);
     const refused = await agents.manager.post(`/api/claims/${claim.id}/status`).set(headers).send({ version, status: 'FILED', insurerClaimNumber: 'FM-77', adjuster: 'Pat Adjuster' }).expect(409);
-    expect(refused.body.missing).toEqual(['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE']);
+    expect(refused.body.missing).toEqual(['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE', 'SEAL_NUMBERS', 'REEFER_DOWNLOAD']);
     ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/files`).set(headers).send({ version, photo: jpeg().toString('base64') }).expect(200)).body);
     ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/files`).set(headers).send({ version, item: 'BOL', file: await pdf() }).expect(200)).body);
-    for (const item of ['FORMAL_CLAIM', 'INVOICE']) ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/evidence`).set(headers).send({ version, item, notNeeded: true }).expect(200)).body);
+    for (const item of ['FORMAL_CLAIM', 'INVOICE', 'SEAL_NUMBERS', 'REEFER_DOWNLOAD']) ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/evidence`).set(headers).send({ version, item, notNeeded: true }).expect(200)).body);
     ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/status`).set(headers).send({ version, status: 'FILED', insurerClaimNumber: 'FM-77', adjuster: 'Pat Adjuster', note: 'Sent the packet' }).expect(200)).body);
     // A file taken off the claim (a wrong upload) no longer opens from an old link.
     ({ version } = (await agents.manager.post(`/api/claims/${claim.id}/files`).set(headers).send({ version, photo: jpeg().toString('base64'), name: 'Wrong upload' }).expect(200)).body);
@@ -365,12 +365,12 @@ integration('Insurance, claims and company documents (disposable PostgreSQL)', (
   it('keeps what filing needed while a claim is filed', async () => {
     const claim = (await agents.manager.post('/api/claims').set(headers).send({ kind: 'OWN_EQUIPMENT', mcId, occurredOn: '2026-11-20', description: 'Mirror cracked (fictional)' }).expect(201)).body;
     const version = async () => (await db.query(`SELECT version FROM claims WHERE id = $1`, [claim.id]))[0].version as number;
-    for (const item of ['PHOTOS', 'REPAIR_QUOTE']) await agents.manager.post(`/api/claims/${claim.id}/evidence`).set(headers).send({ version: await version(), item, notNeeded: true }).expect(200);
+    for (const item of ['PHOTOS', 'REPAIR_QUOTE', 'STATEMENT', 'FOOTAGE', 'FINAL_INVOICE', 'TOW_BILL']) await agents.manager.post(`/api/claims/${claim.id}/evidence`).set(headers).send({ version: await version(), item, notNeeded: true }).expect(200);
     await agents.manager.post(`/api/claims/${claim.id}/status`).set(headers).send({ version: await version(), status: 'FILED', insurerClaimNumber: 'HM-1', adjuster: 'Lee Park' }).expect(200);
     // Clearing the adjuster, or needing an item again with nothing on file, would undo the filing.
     await agents.manager.patch(`/api/claims/${claim.id}`).set(headers).send({ version: await version(), adjuster: '' }).expect(400);
     expect((await agents.manager.post(`/api/claims/${claim.id}/evidence`).set(headers).send({ version: await version(), item: 'PHOTOS', notNeeded: false }).expect(409)).body.missing).toEqual(['PHOTOS']);
-    expect((await db.query(`SELECT adjuster, "evidenceNotNeeded" FROM claims WHERE id = $1`, [claim.id]))[0]).toEqual({ adjuster: 'Lee Park', evidenceNotNeeded: ['PHOTOS', 'REPAIR_QUOTE'] });
+    expect((await db.query(`SELECT adjuster, "evidenceNotNeeded" FROM claims WHERE id = $1`, [claim.id]))[0]).toEqual({ adjuster: 'Lee Park', evidenceNotNeeded: ['PHOTOS', 'REPAIR_QUOTE', 'STATEMENT', 'FOOTAGE', 'FINAL_INVOICE', 'TOW_BILL'] });
     // A claim filed before this rule that already lacks an item can still be edited otherwise.
     await db.query(`UPDATE claims SET "evidenceNotNeeded" = ARRAY['PHOTOS'] WHERE id = $1`, [claim.id]);
     await agents.manager.patch(`/api/claims/${claim.id}`).set(headers).send({ version: await version(), location: 'Joliet IL' }).expect(200);

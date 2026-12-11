@@ -41,17 +41,37 @@ export class VersionDto { @IsInt() @Min(1) version!: number; }
 
 export const CLAIM_KINDS = ['CARGO', 'AUTO_LIABILITY', 'OWN_EQUIPMENT'] as const;
 export type ClaimKind = typeof CLAIM_KINDS[number];
-export const CLAIM_STATUSES = ['OPEN', 'FILED', 'SETTLED', 'CLOSED', 'DISMISSED'] as const;
+export const CLAIM_STATUSES = ['OPEN', 'FILED', 'SETTLED', 'CLOSED', 'DISMISSED', 'DENIED', 'IN_SUIT', 'RECOVERING', 'REOPENED'] as const;
 export type ClaimStatus = typeof CLAIM_STATUSES[number];
+/**
+ * Section 56: the one list of statuses that count as open, used everywhere a claim is open (the list and its tab and sort, the
+ * 30-day no-change flag, From Telegram's Add to a claim, Reports › Insurance). Denied counts with the closed ones.
+ */
+export const OPEN_CLAIM_STATUSES: readonly ClaimStatus[] = ['OPEN', 'FILED', 'IN_SUIT', 'RECOVERING', 'REOPENED'];
+export const OPEN_STATUSES_SQL = `(${OPEN_CLAIM_STATUSES.map(status => `'${status}'`).join(',')})`;
+/** Statuses that keep what filing needed (keepFiled): a claim already filed, sued or being recovered. */
+export const FILED_STATUSES: readonly ClaimStatus[] = ['FILED', 'IN_SUIT', 'RECOVERING'];
+/** A status change that needs a reason: why it was denied, and why it came back. */
+export const STATUS_NEEDS_REASON: readonly ClaimStatus[] = ['DENIED', 'REOPENED'];
 export const PAYERS = ['INSURANCE', 'DRIVER', 'BROKER', 'COMPANY'] as const;
 export const CHARGE_DECISIONS = ['UNDECIDED', 'CHARGE', 'NO_CHARGE', 'CANT_CHARGE'] as const;
-/** What each kind needs before it can be filed (section 50, part 4). */
-export const EVIDENCE: Record<ClaimKind, readonly string[]> = {
+/** What each kind needed before it could be filed (section 50, part 4): kept by claims filed before section 56 (evidenceVersion 1). */
+export const EVIDENCE_V1: Record<ClaimKind, readonly string[]> = {
  CARGO: ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE'],
  AUTO_LIABILITY: ['PHOTOS', 'OTHER_PARTY', 'POLICE_REPORT'],
  OWN_EQUIPMENT: ['PHOTOS', 'REPAIR_QUOTE'],
 };
-export const EVIDENCE_ITEMS = ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE', 'OTHER_PARTY', 'POLICE_REPORT', 'REPAIR_QUOTE', 'OTHER'] as const;
+/** Section 56: the fuller lists, for every claim not filed before them. FOOTAGE is marked saved with a note, or a video tagged with it. */
+export const EVIDENCE: Record<ClaimKind, readonly string[]> = {
+ CARGO: ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE', 'SEAL_NUMBERS', 'REEFER_DOWNLOAD'],
+ AUTO_LIABILITY: ['PHOTOS', 'OTHER_PARTY', 'POLICE_REPORT', 'STATEMENT', 'FOOTAGE', 'TOW_BILL', 'OTHER_ESTIMATE'],
+ OWN_EQUIPMENT: ['PHOTOS', 'REPAIR_QUOTE', 'STATEMENT', 'FOOTAGE', 'FINAL_INVOICE', 'TOW_BILL'],
+};
+export const evidenceList = (kind: ClaimKind, version: number) => (version === 1 ? EVIDENCE_V1 : EVIDENCE)[kind];
+/** Kinds whose claims ask for the footage at once (an accident, or damage to our truck). */
+export const FOOTAGE_KINDS: readonly ClaimKind[] = ['AUTO_LIABILITY', 'OWN_EQUIPMENT'];
+export const EVIDENCE_ITEMS = ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE', 'OTHER_PARTY', 'POLICE_REPORT', 'REPAIR_QUOTE', 'OTHER',
+ 'SEAL_NUMBERS', 'REEFER_DOWNLOAD', 'STATEMENT', 'FOOTAGE', 'TOW_BILL', 'OTHER_ESTIMATE', 'FINAL_INVOICE'] as const;
 /** What a file may show (section 72): the evidence items, and a rate confirmation, which no kind needs before filing (the user's decision, Dec 10). */
 export const FILE_ITEMS = [...EVIDENCE_ITEMS, 'RATE_CONFIRMATION'] as const;
 /** Section 72: a video added on the claim page, MP4 or MOV, up to 250 MB (262,144,000 bytes). */
@@ -97,9 +117,19 @@ export class ClaimPaymentDto {
  @optionalDay('Enter the date as a full date.') paidOn?: string;
  @optionalText(300) note?: string;
 }
+export const CHARGE_BASES = ['PREVENTABLE', 'LEASE', 'PAPER', 'OTHER'] as const;
+export const TOLD_HOW = ['IN_PERSON', 'PHONE', 'WRITING'] as const;
+const optionalNullableDay = (message: string) => apply([IsOptional(), ValidateIf((_o, v) => v !== null && v !== ''), ...day(message)]);
 export class ChargeDto {
  @IsInt() @Min(1) version!: number;
  @IsIn(CHARGE_DECISIONS) decision!: typeof CHARGE_DECISIONS[number];
+ /** Section 56: why the driver is charged, when and how they were told, and a dispute. Omitted keeps what is recorded (an older page). */
+ @IsOptional() @ValidateIf((_o, v) => v !== null) @IsIn(CHARGE_BASES) basis?: typeof CHARGE_BASES[number] | null;
+ @IsOptional() @ValidateIf((_o, v) => v !== null && v !== '') @text() @IsString() @MaxLength(200) @NoSsn() basisDetail?: string | null;
+ @optionalNullableDay('Enter when the driver was told as a full date.') toldOn?: string | null;
+ @IsOptional() @ValidateIf((_o, v) => v !== null) @IsIn(TOLD_HOW) toldHow?: typeof TOLD_HOW[number] | null;
+ @IsOptional() @IsBoolean() disputed?: boolean;
+ @IsOptional() @ValidateIf((_o, v) => v !== null && v !== '') @text() @IsString() @MaxLength(1000) @NoSsn() disputeNote?: string | null;
  @ValidateIf(dto => dto.decision === 'CHARGE') @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01, { message: 'Enter the amount to charge.' }) @Max(99_999_999) amount?: number;
  @ValidateIf(dto => dto.decision === 'NO_CHARGE' || (dto.decision === 'CANT_CHARGE' && dto.reason !== undefined && dto.reason !== '')) @text() @IsString() @MinLength(1, { message: 'Say why the driver isn’t charged.' }) @MaxLength(500) @NoSsn() reason?: string;
 }
@@ -124,6 +154,53 @@ export class VideoUploadDto {
 export class VideoPieceDto {
  @IsInt() @Min(0) @Max(MAX_UPLOAD_VIDEO_BYTES) offset!: number;
  @IsString() @MaxLength(4_200_000) data!: string;
+}
+/** Section 56: a claim's key dates. Every field is optional; omitted keeps it, '' or null clears it. */
+export class KeyDatesDto {
+ @IsInt() @Min(1) version!: number;
+ @optionalNullableDay('Enter when the formal claim came as a full date.') receivedOn?: string | null;
+ @optionalNullableDay('Enter when the insurer was told as a full date.') insurerNotifiedOn?: string | null;
+ @optionalText(120) insurerNotifiedHow?: string | null;
+ @optionalNullableDay('Enter the respond-by date as a full date.') respondBy?: string | null;
+ @optionalText(160) respondWhat?: string | null;
+ @optionalNullableDay('Enter the next respond-by date as a full date.') nextRespondBy?: string | null;
+ @optionalText(160) nextRespondWhat?: string | null;
+}
+/** The footage marked saved, with where it is kept (a Samsara event, say); a null note takes the mark off. */
+export class FootageDto {
+ @IsInt() @Min(1) version!: number;
+ @IsOptional() @ValidateIf((_o, v) => v !== null) @oneLine() @IsString() @MinLength(1, { message: 'Say where the footage is kept.' }) @MaxLength(200) @NoSsn() note!: string | null;
+}
+export class ReserveDto {
+ @IsInt() @Min(1) version!: number;
+ @IsOptional() @ValidateIf((_o, v) => v !== null) @Type(() => Number) @IsNumber({ maxDecimalPlaces: 2 }, { message: 'Enter an amount in dollars and cents.' }) @Min(0) @Max(99_999_999) amount!: number | null;
+ @optionalNullableDay('Enter the date as a full date.') on?: string | null;
+ @optionalText(160) source?: string | null;
+}
+export const CORRESPONDENCE_PARTIES = ['SHIPPER', 'BROKER', 'OUR_INSURER', 'OTHER_INSURER', 'OTHER_PARTY', 'ATTORNEY', 'OTHER'] as const;
+export const CORRESPONDENCE_WHAT = ['FORMAL_CLAIM', 'ACKNOWLEDGEMENT', 'RESPONSE', 'DENIAL', 'DEMAND', 'COURT', 'OTHER'] as const;
+/** A letter or email sent or received outside the workspace, with an optional PDF (base64); nothing is sent from here. */
+export class CorrespondenceDto {
+ @IsInt() @Min(1) version!: number;
+ @IsIn(['RECEIVED', 'SENT']) direction!: 'RECEIVED' | 'SENT';
+ @requiredDay('Enter the date as a full date.') on!: string;
+ @IsIn(CORRESPONDENCE_PARTIES) party!: typeof CORRESPONDENCE_PARTIES[number];
+ @IsIn(CORRESPONDENCE_WHAT) what!: typeof CORRESPONDENCE_WHAT[number];
+ @money() amount?: number | null;
+ @IsOptional() @text() @IsString() @MaxLength(1000) @NoSsn() note?: string;
+ @IsOptional() @IsString() file?: string;
+ @optionalText(160) fileName?: string;
+ /** A formal claim may set Formal claim received while it is empty. */
+ @IsOptional() @IsBoolean() setReceived?: boolean;
+}
+export class HoldDto {
+ @IsInt() @Min(1) version!: number;
+ @IsBoolean() on!: boolean;
+ @ValidateIf(dto => dto.on) @text() @IsString() @MinLength(1, { message: 'Say why the claim is held.' }) @MaxLength(500) @NoSsn() reason?: string;
+}
+export class IncidentLinkDto {
+ @IsInt() @Min(1) version!: number;
+ @IsOptional() @ValidateIf((_o, v) => v !== null) @IsUUID() incidentId!: string | null;
 }
 export class EvidenceDto {
  @IsInt() @Min(1) version!: number;

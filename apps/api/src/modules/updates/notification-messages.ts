@@ -41,6 +41,11 @@ const STAFF_ALERTS = {
   IT_HELP_URGENT: 'Urgent: someone mentioned IT in Telegram and something is broken. It is waiting in UGEM Workspace.',
   // Section 67 (decided Dec 9, 2026): to every other active administrator, each time the emergency account signs in.
   EMERGENCY_SIGN_IN: 'The emergency administrator account just signed in to UGEM Workspace. If you didn’t expect that, check Security now.',
+  // Section 56: to Safety (the driver's Safety Manager, else the Safety Director and the GM, or Safety's group); they name no one.
+  ACCIDENT_REPORTED: 'An accident was reported from a truck’s Telegram group or a claim. Record it as an incident in UGEM Workspace if it is one.',
+  INCIDENT_ASKED: 'Insurance asks Safety to record an accident for a driver in UGEM Workspace.',
+  // Built when sent from the claim's number and date (claimDueMessage); never sent as it is.
+  CLAIM_DUE: 'A claim date is close in UGEM Workspace.',
   // Counted when sent (overdueMessage); these are never sent as they are.
   IT_REMOVAL_OVERDUE: 'Removals are past their day in UGEM Workspace.',
   IT_OVERDUE_TO_GM: 'Removals are a full day overdue in UGEM Workspace.',
@@ -58,5 +63,15 @@ export function overdueMessage(kind: 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM', 
   return `${text}
 
 ${url}`;
+}
+const shortDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+/**
+ * Section 56: the claims manager's reminders. Only the claim number and the date: never the driver, the other party, amounts or what
+ * happened. daysLeft is today's count (negative once past).
+ */
+export function claimDueMessage(due: { kind: 'CLAIM_RESPOND' | 'CLAIM_FOOTAGE'; number: string; dueOn: string; daysLeft: number }, url: string) {
+ if (due.kind === 'CLAIM_FOOTAGE') return `Save the footage: a new claim about an accident or our truck, ${due.number}. Save the dashcam and ELD footage before it is recorded over, then mark it saved on the claim in UGEM Workspace.\n\n${url}`;
+ const when = due.daysLeft > 1 ? `in ${due.daysLeft} days` : due.daysLeft === 1 ? 'tomorrow' : due.daysLeft === 0 ? 'today' : `${-due.daysLeft} ${due.daysLeft === -1 ? 'day' : 'days'} ago`;
+ return `${due.daysLeft <= 0 ? 'A claim date is today or past' : 'A claim date is close'} in UGEM Workspace.\n${due.number}: respond by ${shortDay(due.dueOn)} (${when}).\n\n${url}`;
 }
 export function staffAlertMessage(kind: StaffAlertKind, url: string) { return `${STAFF_ALERTS[kind]}\n\n${url}`; }

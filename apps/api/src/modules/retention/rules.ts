@@ -52,6 +52,11 @@ export const CANDIDATES_SQL = `
  FROM dispatch_members d LEFT JOIN existing_member_records e ON e."memberId" = d.id
  WHERE d.status = 'LEFT' AND d."leftAt" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dispatch_members n WHERE n."previousMemberId" = d.id)`;
 
-/** The candidates with their open hold, for a day ($1, US Eastern). A hold that ran out no longer holds. */
-export const WITH_HOLDS_SQL = `SELECT c.kind, c.subject, c.id, c.name, c.detail, c.what, c.basis, c."basisOn"::text AS "basisOn", c."dueOn"::text AS "dueOn", h.id AS "holdId", to_char(h.until, 'YYYY-MM-DD') AS "heldUntil", h.reason AS "holdReason"
- FROM (${CANDIDATES_SQL}) c LEFT JOIN retention_holds h ON h."subjectKind" = c.subject AND h."subjectId" = c.id AND h."endedAt" IS NULL AND h.until >= $1::date`;
+/**
+ * The candidates with their open hold, for a day ($1, US Eastern). A hold that ran out no longer holds. A driver linked to a claim on
+ * litigation hold (section 56) is held by that claim (heldByClaim), a rule of its own: only the claim ends it.
+ */
+export const WITH_HOLDS_SQL = `SELECT c.kind, c.subject, c.id, c.name, c.detail, c.what, c.basis, c."basisOn"::text AS "basisOn", c."dueOn"::text AS "dueOn", h.id AS "holdId", to_char(h.until, 'YYYY-MM-DD') AS "heldUntil", h.reason AS "holdReason", held.number AS "heldByClaim", held.since AS "claimHoldSince"
+ FROM (${CANDIDATES_SQL}) c LEFT JOIN retention_holds h ON h."subjectKind" = c.subject AND h."subjectId" = c.id AND h."endedAt" IS NULL AND h.until >= $1::date
+ LEFT JOIN LATERAL (SELECT 'C-' || lpad(cl.number::text, 4, '0') AS number, to_char(cl."holdAt" AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') AS since FROM claims cl
+  WHERE c.subject = 'DRIVER' AND cl."driverId" = c.id AND cl."holdAt" IS NOT NULL ORDER BY cl.number LIMIT 1) held ON true`;

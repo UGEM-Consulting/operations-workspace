@@ -27,6 +27,8 @@ import { UpdatesService } from '../updates/updates.service';
 import { ClaimBot } from '../updates/claim-bot';
 import type { User } from '../users/user.entity';
 import { claimEvent, claimNumber, insertClaimFile } from './claims';
+import { OPEN_CLAIM_STATUSES, OPEN_STATUSES_SQL, type ClaimStatus } from './insurance.dto';
+import { alertAccident } from '../updates/accident-alert';
 import { requireClaims } from './company-docs';
 
 /** At most this many of a report's photos are copied into a claim, fetched together (each waits at most 10 seconds). */
@@ -155,7 +157,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   // An open claim that looks like the same event: the same driver or truck, within two weeks of the report.
   const open: { id: string; number: number; driverName: string | null; truckNumber: string | null; occurredOn: string | null; near: string; kind: string }[] = tab === 'DONE' ? [] : await this.db.query(`SELECT id, number,
    "driverName", "truckNumber", to_char("occurredOn", 'YYYY-MM-DD') AS "occurredOn", to_char(COALESCE("occurredOn", "createdAt"::date), 'YYYY-MM-DD') AS "near", kind
-   FROM claims WHERE status IN ('OPEN','FILED')`);
+   FROM claims WHERE status IN ${OPEN_STATUSES_SQL}`);
   const counts = await this.counts();
   return { counts, telegramEnabled: this.telegram.enabled, items: reports.map(report => {
    const day = new Date(report.lastMessageAt).getTime(), near = (claim: typeof open[number]) => Math.abs(new Date(`${claim.near}T12:00:00Z`).getTime() - day) <= 14 * 86_400_000;
@@ -349,6 +351,8 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   // Only a report still waiting has a kind to choose: not a possible claim (nobody said it's one) or one already handled.
   if (!row && !(await this.exists(id))) throw new NotFoundException(GONE);
   if (!row) throw new ConflictException('This report was handled or changed since you opened it. Reload the page and try again.');
+  // Section 56: an accident chosen here tells Safety once, as a tap in the group does.
+  if (dto.kind === 'AUTO_LIABILITY') await alertAccident(this.db, { reportId: id });
   this.bot.refresh([id]);
   return row;
  }
@@ -498,7 +502,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
    await this.db.transaction(async em => {
     const [locked]: { status: string }[] = await em.query(`SELECT status FROM claims WHERE id = $1 FOR UPDATE`, [dto.claimId]);
     if (!locked) throw new BadRequestException('Choose a claim.');
-    if (!['OPEN', 'FILED'].includes(locked.status)) throw new ConflictException('That claim was settled, closed or dismissed meanwhile. Choose an open claim, or start a new one.');
+    if (!OPEN_CLAIM_STATUSES.includes(locked.status as ClaimStatus)) throw new ConflictException('That claim was settled, closed, denied or dismissed meanwhile. Choose an open claim, or start a new one.');
     await this.takeInto(em, user, id, dto.claimId, 'ADDED', dto.version, photos);
    });
   } catch (error) { await this.forget(photos, dto.claimId); throw error; }

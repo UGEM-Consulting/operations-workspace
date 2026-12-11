@@ -60,7 +60,9 @@ export function readMoney(value: string | undefined): number | null | 'BAD' {
  // Larger than any claim (a phone number typed in Amount, say): a problem, never a failed import.
  return Number(number) > 99_999_999 ? 'BAD' : Number(number);
 }
-const STATUS: Record<string, string> = { open: 'OPEN', pending: 'OPEN', filed: 'FILED', 'in progress': 'FILED', settled: 'SETTLED', paid: 'SETTLED', closed: 'CLOSED', denied: 'DISMISSED', dismissed: 'DISMISSED', 'no claim': 'DISMISSED' };
+const STATUS: Record<string, string> = { open: 'OPEN', pending: 'OPEN', filed: 'FILED', 'in progress': 'FILED', settled: 'SETTLED', paid: 'SETTLED', closed: 'CLOSED', denied: 'DENIED', dismissed: 'DISMISSED', 'no claim': 'DISMISSED',
+ // Section 56: the outcomes added then.
+ 'in suit': 'IN_SUIT', lawsuit: 'IN_SUIT', litigation: 'IN_SUIT', recovering: 'RECOVERING', subrogation: 'RECOVERING', reopened: 'REOPENED' };
 
 interface Parsed {
  row: number; kind: ClaimKind; mcId: string | null; mc: string | null; occurredOn: string | null; driverName: string | null; truckNumber: string | null; broker: string | null; brokerContact: string | null;

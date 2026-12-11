@@ -70,23 +70,37 @@ export function policiesForClaim<T extends { id: string; kind: PolicyKind; mcId:
 export const policyName =(policy: Pick<Policy, 'kind' | 'otherKind'>) => policy.kind === 'OTHER' ? policy.otherKind ?? 'Other' : policyKinds[policy.kind];
 
 export type ClaimKind = 'CARGO' | 'AUTO_LIABILITY' | 'OWN_EQUIPMENT';
-export type ClaimStatus = 'OPEN' | 'FILED' | 'SETTLED' | 'CLOSED' | 'DISMISSED';
+export type ClaimStatus = 'OPEN' | 'FILED' | 'SETTLED' | 'CLOSED' | 'DISMISSED' | 'DENIED' | 'IN_SUIT' | 'RECOVERING' | 'REOPENED';
+/** Section 56: the statuses that count as open, as the API's OPEN_CLAIM_STATUSES lists them (insurance.dto.ts). */
+export const OPEN_CLAIM_STATUSES: readonly ClaimStatus[] = ['OPEN', 'FILED', 'IN_SUIT', 'RECOVERING', 'REOPENED'];
 export type ChargeDecision = 'UNDECIDED' | 'CHARGE' | 'NO_CHARGE' | 'CANT_CHARGE';
 export const claimKinds: Record<ClaimKind, string> = withFallback({ CARGO: 'Cargo', AUTO_LIABILITY: 'Auto liability', OWN_EQUIPMENT: 'Our truck or trailer' }, key => readable(key));
 export const claimKindHints: Record<ClaimKind, string> = { CARGO: 'The load was damaged, wet, short or lost.', AUTO_LIABILITY: 'Damage to someone else: a car, a truck, a driveway.',
   OWN_EQUIPMENT: 'Damage to our own truck or trailer.' };
-export const claimStatuses: Record<ClaimStatus, [string, 'info' | 'warning' | 'success' | 'neutral']> = withFallback({ OPEN: ['Open', 'info'], FILED: ['Filed with insurer', 'warning'],
-  SETTLED: ['Settled', 'success'], CLOSED: ['Closed', 'neutral'], DISMISSED: ['Dismissed', 'neutral'] }, key => [readable(key), 'neutral']);
+export const claimStatuses: Record<ClaimStatus, [string, 'info' | 'warning' | 'success' | 'neutral' | 'danger']> = withFallback({ OPEN: ['Open', 'info'], FILED: ['Filed with insurer', 'warning'],
+  SETTLED: ['Settled', 'success'], CLOSED: ['Closed', 'neutral'], DISMISSED: ['Dismissed', 'neutral'],
+  // Section 56: more outcomes.
+  DENIED: ['Denied', 'neutral'], IN_SUIT: ['In suit', 'danger'], RECOVERING: ['Recovering', 'warning'], REOPENED: ['Reopened', 'info'] }, key => [readable(key), 'neutral']);
 export const chargeDecisions: Record<ChargeDecision, string> = withFallback({ UNDECIDED: 'Not decided', CHARGE: 'Charged', NO_CHARGE: 'Not charged', CANT_CHARGE: 'Can’t charge' }, key => readable(key));
 export const payers: Record<string, string> = withFallback({ INSURANCE: 'Insurance', DRIVER: 'Driver', BROKER: 'Rate cut', COMPANY: 'Company' }, key => readable(key));
 export const evidenceNames: Record<string, string> = withFallback({ PHOTOS: 'Photos', BOL: 'BOL or delivery receipt with the receiver’s notes', FORMAL_CLAIM: 'The formal claim with its amount',
   INVOICE: 'Invoice or value of the goods', OTHER_PARTY: 'The other party’s details', POLICE_REPORT: 'Police report, when there is one', REPAIR_QUOTE: 'Repair quote', OTHER: 'Other',
   // Section 72: offered in Add for every kind, never needed before filing.
-  RATE_CONFIRMATION: 'Rate confirmation' }, key => readable(key));
+  RATE_CONFIRMATION: 'Rate confirmation',
+  // Section 56: the fuller lists.
+  SEAL_NUMBERS: 'Seal number at pickup and delivery', REEFER_DOWNLOAD: 'Reefer temperature download, for a refrigerated load', STATEMENT: 'Driver’s written statement',
+  FOOTAGE: 'Dashcam and ELD footage, saved', TOW_BILL: 'Tow bill, when towed', OTHER_ESTIMATE: 'Repair estimate for the other vehicle', FINAL_INVOICE: 'Final repair invoice' }, key => readable(key));
 
 /** What each kind of claim needs before filing, as the API's EVIDENCE lists them (insurance.dto.ts); shown when Edit details changes the kind. */
-export const claimEvidence: Record<ClaimKind, readonly string[]> = { CARGO: ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE'], AUTO_LIABILITY: ['PHOTOS', 'OTHER_PARTY', 'POLICE_REPORT'],
-  OWN_EQUIPMENT: ['PHOTOS', 'REPAIR_QUOTE'] };
+export const claimEvidence: Record<ClaimKind, readonly string[]> = { CARGO: ['PHOTOS', 'BOL', 'FORMAL_CLAIM', 'INVOICE', 'SEAL_NUMBERS', 'REEFER_DOWNLOAD'],
+  AUTO_LIABILITY: ['PHOTOS', 'OTHER_PARTY', 'POLICE_REPORT', 'STATEMENT', 'FOOTAGE', 'TOW_BILL', 'OTHER_ESTIMATE'],
+  OWN_EQUIPMENT: ['PHOTOS', 'REPAIR_QUOTE', 'STATEMENT', 'FOOTAGE', 'FINAL_INVOICE', 'TOW_BILL'] };
+/** Section 56: why a driver is charged, how they were told, and correspondence's words. */
+export const chargeBases: Record<string, string> = withFallback({ PREVENTABLE: 'Preventable incident', LEASE: 'A clause in their lease or contract', PAPER: 'An agreement the driver signed on paper', OTHER: 'Other' }, key => readable(key));
+export const toldHow: Record<string, string> = withFallback({ IN_PERSON: 'In person', PHONE: 'By phone', WRITING: 'In writing' }, key => readable(key));
+export const correspondenceParties: Record<string, string> = withFallback({ SHIPPER: 'Shipper', BROKER: 'Broker', OUR_INSURER: 'Our insurer', OTHER_INSURER: 'The other party’s insurer', OTHER_PARTY: 'The other party', ATTORNEY: 'An attorney', OTHER: 'Other' }, key => readable(key));
+export const correspondenceWhat: Record<string, string> = withFallback({ FORMAL_CLAIM: 'Formal claim', ACKNOWLEDGEMENT: 'Acknowledgement', RESPONSE: 'Response or decision', DENIAL: 'Denial', DEMAND: 'Demand', COURT: 'Summons or other court paper', OTHER: 'Other' }, key => readable(key));
+export const preventableWords: Record<string, string> = withFallback({ YES: 'Yes', NO: 'No', UNDETERMINED: 'Not decided yet' }, key => readable(key));
 /** The driver charge in a few words, for a claim's card on a phone: "charge not decided", "charged $500". */
 export const chargeWords = (claim: { chargeDecision: ChargeDecision; chargeAmount: number | null }) => claim.chargeDecision === 'CHARGE' ? `charged ${dollars(claim.chargeAmount)}`
   : claim.chargeDecision === 'UNDECIDED' ? 'charge not decided' : chargeDecisions[claim.chargeDecision].toLowerCase();
@@ -97,10 +111,19 @@ export interface ClaimRow {
   broker: string | null; brokerContact: string | null; amountClaimed: number | null; policyId: string | null; insurerClaimNumber: string | null; adjuster: string | null;
   status: ClaimStatus; chargeDecision: ChargeDecision; chargeAmount: number | null; chargeReason: string | null; evidenceNotNeeded: string[]; source: string;
   lastChangeAt: string; version: number; stale: boolean; companyCost: number;
+  // Section 56; an older API sends none.
+  receivedOn?: string | null; insurerNotifiedOn?: string | null; insurerNotifiedHow?: string | null; respondBy?: string | null; respondWhat?: string | null;
+  nextRespondBy?: string | null; nextRespondWhat?: string | null; footageSavedAt?: string | null; footageNote?: string | null; footageDue?: boolean; dueOn?: string | null;
+  reserveAmount?: number | null; reserveOn?: string | null; reserveSource?: string | null;
+  chargeBasis?: string | null; chargeBasisDetail?: string | null; driverToldOn?: string | null; driverToldHow?: string | null; disputed?: boolean; disputeNote?: string | null;
+  incidentId?: string | null; incidentAskedAt?: string | null; holdAt?: string | null; holdReason?: string | null; evidenceVersion?: number;
 }
-export interface ClaimList { items: ClaimRow[]; counts: Record<string, number>; mcs: { id: string; name: string }[]; staleDays: number }
+export interface ClaimList { items: ClaimRow[]; counts: Record<string, number>; mcs: { id: string; name: string }[]; staleDays: number; /** Section 56. */ dueDays?: number }
+/** Section 56: Safety's accident linked to a claim, as much as the claims team sees. */
+export interface ClaimIncident { id: string; kind: string; occurredOn: string; state: string | null; summary: string; preventable: string | null; voided?: boolean }
+export interface Correspondence { id: string; direction: 'RECEIVED' | 'SENT'; on: string; party: string; what: string; amount: number | null; note: string | null; fileId: string | null; fileName: string | null; createdAt: string; by: string | null }
 export interface ClaimDetail {
-  claim: ClaimRow & { numberLabel: string; createdByName: string | null; linkedDriver: string | null; linkedUnit: string | null };
+  claim: ClaimRow & { numberLabel: string; createdByName: string | null; linkedDriver: string | null; linkedUnit: string | null; linkedDriverStatus?: string | null; footageSavedBy?: string | null; holdBy?: string | null };
   payments: { id: string; payer: string; amount: number; paidOn: string | null; note: string | null; createdAt: string; by: string | null }[];
   files: { id: string; item: string | null; contentType: string; name: string | null; pageCount: number | null; source: string; createdAt: string; by: string | null; durationSeconds?: number | null; byteSize?: number }[];
   events: { id: string; event: string; note: string | null; metadata: Record<string, unknown>; createdAt: string; by: string | null }[];
@@ -110,11 +133,15 @@ export interface ClaimDetail {
   storageEnabled: boolean; mcs: { id: string; name: string }[];
   /** Section 72: Add video's limits; an older API sends none and the page offers no Add video. */
   videoUpload?: { maxBytes: number; maxVideos: number; added: number };
+  /** Section 56: an older API sends none and the cards don't show. */
+  correspondence?: Correspondence[]; incident?: ClaimIncident | null; policyInForce?: boolean | null;
 }
 export interface ChargeList {
   items: { id: string; number: number; kind: ClaimKind; mc: string | null; occurredOn: string | null; driverName: string | null; truckNumber: string | null; linkedDriver: string | null;
-    chargeDecision: ChargeDecision; chargeAmount: number | null; chargeReason: string | null; status: ClaimStatus; driverPaid: number; deductible: number | null }[];
-  year: string; chargedThisYear: number; chargedCount: number; undecided: number;
+    chargeDecision: ChargeDecision; chargeAmount: number | null; chargeReason: string | null; status: ClaimStatus; driverPaid: number; deductible: number | null;
+    // Section 56; an older API sends none.
+    chargeBasis?: string | null; chargeBasisDetail?: string | null; driverToldOn?: string | null; driverToldHow?: string | null; disputed?: boolean; disputeNote?: string | null }[];
+  year: string; chargedThisYear: number; chargedCount: number; undecided: number; notTold?: number; disputed?: number;
 }
 /** The Claims list's filters with nothing chosen. Here, not in a 'use client' module, so the server page can read it. */
 // happened, age, mcId and kind come from Reports (section 62).

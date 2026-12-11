@@ -103,7 +103,9 @@ class SafetyController {
  @Post('drivers/:id/trucks/:truckId/documents') uploadOwnerDocument(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('truckId', ParseUUIDPipe) truckId: string, @Body() dto: OwnerDocumentDto) { return this.trucks.upload(req.currentUser, id, truckId, dto); }
  @Get('drivers/:id/trucks/:truckId/documents/:documentId/file') @FileResponse() async ownerDocument(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('truckId', ParseUUIDPipe) truckId: string, @Param('documentId', ParseUUIDPipe) documentId: string) { return send(await this.trucks.file(req.currentUser, id, truckId, documentId)); }
  // Yearly reviews due or overdue (and drivers found not qualified), open test results (only as this person may see them) and open incidents.
- @Get('due') async due(@Req() req: AuthRequest) { return { ...await this.annual.due(), tests: await this.testing.attentionFor(req.currentUser), incidents: await this.incidents.attention() }; }
+ @Get('due') async due(@Req() req: AuthRequest) { return { ...await this.annual.due(), tests: await this.testing.attentionFor(req.currentUser), incidents: await this.incidents.attention(),
+  // Section 56: accidents the claims team asked Safety to record, for Safety Home.
+  accidentsToRecord: await this.incidents.toRecord() }; }
  // Drug and alcohol test results (results only): the owner and Safety manager record; only the manager voids.
  @Post('drivers/:id/tests') recordTest(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RecordTestDto) { return this.testing.record(req.currentUser, id, dto); }
  // Accidents, violations and inspections: recorded by the owner or Safety manager; only the manager voids.

@@ -4,6 +4,7 @@ import { keywordMatch, maskText } from './keywords';
 import { addMark, appLanguage, groupLanguage, textLanguage, writeIn, type Lang, type ReportLang } from './language';
 import { MAX_TELEGRAM_PDF_BYTES, MAX_TELEGRAM_VIDEO_BYTES, type CallbackQuery, type TelegramMessage, type TelegramVideo } from './telegram.client';
 import { CLAIMS_ALERT_RECIPIENTS_SQL } from '../users/user.entity';
+import { alertAccident } from './accident-alert';
 
 /**
  * Claims from Telegram (Design System section 50 part 5, approved 2026-12-03). The bot reads every message in the groups it
@@ -509,6 +510,8 @@ export async function claimTap(em: Q, tap: CallbackQuery): Promise<TapResult> {
   const chosen = KIND_CODES[kind[2]], settings = await readSettings(em);
   await em.query(`UPDATE claim_reports SET kind = $2, "kindBy" = $3, "firstStepsShown" = $4, version = version + 1 WHERE id = $1`,
    [report.id, chosen, who, chosen === 'AUTO_LIABILITY' && hasAccidentSteps(settings, report.language)]);
+  // Section 56: Safety's one Accident alert, in the poll's transaction; the outbox sweepers send it.
+  if (chosen === 'AUTO_LIABILITY') await alertAccident(em, { reportId: report.id });
   return result(null, [{ kind: 'report', reportId: report.id }]);
  }
  const asked = /^q:([0-9a-f-]{36}):(n|x|a(\d))$/.exec(tap.data ?? '');

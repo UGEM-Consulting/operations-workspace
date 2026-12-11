@@ -73,7 +73,9 @@ export const NOTIFICATION_KINDS = ['SETUP_COMPLETE', 'REVIEW_WAITING', 'IT_SETUP
   // Section 69: IT help requests from Telegram.
   'IT_HELP_WAITING', 'IT_HELP_URGENT',
   // Section 67: the emergency administrator signed in (to every other active administrator).
-  'EMERGENCY_SIGN_IN'] as const;
+  'EMERGENCY_SIGN_IN',
+  // Section 56: a claim date close or due (to the claims manager), an accident reported, and Insurance asking Safety to record one.
+  'CLAIM_DUE', 'ACCIDENT_REPORTED', 'INCIDENT_ASKED'] as const;
 export type NotificationKind = typeof NOTIFICATION_KINDS[number];
 /**
  * Outbox for notifications other than applicant decisions: written in the transaction that causes them, sent after it

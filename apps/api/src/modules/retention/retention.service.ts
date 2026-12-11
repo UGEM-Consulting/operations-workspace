@@ -11,7 +11,9 @@ import { CANDIDATES_SQL, HOLD_MAX_DAYS, NOTICE_DAYS, RETENTION_KINDS, type Reten
 const RUN_LOCK = 42002042;
 const CHECK_EVERY_MS = 60 * 60000, FIRST_AFTER_MS = 5 * 60000;
 const PAGE_SIZE = 25;
-interface Candidate { kind: RetentionKind; subject: Subject; id: string; name: string; detail: string; what: string; basis: string; basisOn: string; dueOn: string; holdId: string | null; heldUntil: string | null; holdReason: string | null }
+/** A person hold, or a claim on litigation hold that names the driver (section 56). */
+const isHeld = (item: { holdId: string | null; heldByClaim?: string | null }) => !!item.holdId || !!item.heldByClaim;
+interface Candidate { kind: RetentionKind; subject: Subject; id: string; name: string; detail: string; what: string; basis: string; basisOn: string; dueOn: string; holdId: string | null; heldByClaim: string | null; heldUntil: string | null; holdReason: string | null }
 
 /**
  * Keeping records (section 34, approved 2026-11-16). Administrators see the schedule, what is due and the log, hold a
@@ -44,13 +46,13 @@ export class RetentionService implements OnApplicationBootstrap, BeforeApplicati
   /** The schedule: each kind with how many are past it (and not held), what is due within 14 days, holds and the last run. */
   async overview() {
     const today = usDay('latest'), all = await this.candidates(today);
-    const past = (kind: RetentionKind) => all.filter(item => item.kind === kind && !item.holdId && item.dueOn <= today).length;
+    const past = (kind: RetentionKind) => all.filter(item => item.kind === kind && !isHeld(item) && item.dueOn <= today).length;
     const [tests] = await this.db.query(`SELECT count(*)::integer AS n FROM driver_tests t JOIN drivers d ON d.id = t."driverId" WHERE d."closedAt" IS NOT NULL AND t."testedOn" + interval '5 years' <= $1::date`, [today]);
     const [last] = await this.db.query(`SELECT day::text AS day, "finishedAt" FROM retention_runs ORDER BY day DESC LIMIT 1`);
     const held = (await this.db.query(`SELECT count(*)::integer AS n FROM retention_holds WHERE "endedAt" IS NULL AND until >= $1::date`, [today]))[0].n as number;
     return { ...await this.settings(), today, noticeDays: NOTICE_DAYS,
       kinds: RETENTION_KINDS.map(item => ({ ...item, pastIt: item.kind === 'TESTS' ? tests.n as number : item.kind === 'FILES' ? 0 : past(item.kind) })),
-      dueSoon: all.filter(item => !item.holdId && item.dueOn <= addDays(today, NOTICE_DAYS)).length, held, lastRun: last ?? null, nextRun: nextMonday(today) };
+      dueSoon: all.filter(item => !isHeld(item) && item.dueOn <= addDays(today, NOTICE_DAYS)).length, held, lastRun: last ?? null, nextRun: nextMonday(today) };
   }
   /** What will be deleted and when, held ones included with their hold. */
   async due(page = 1) {
@@ -137,7 +139,7 @@ export class RetentionService implements OnApplicationBootstrap, BeforeApplicati
           await runner.query(`UPDATE retention_runs SET "finishedAt" = now(), failed = $2 WHERE id = $1`, [run.id, -1]);
           return { deleted: {}, held: 0, failed: -1 };
         }
-        const all = await this.candidates(today), due = all.filter(item => item.dueOn <= today && !item.holdId);
+        const all = await this.candidates(today), due = all.filter(item => item.dueOn <= today && !isHeld(item));
         const deleted: Record<string, { records: number; files: number }> = {};
         let failed = 0;
         for (const item of due) {
@@ -146,7 +148,7 @@ export class RetentionService implements OnApplicationBootstrap, BeforeApplicati
               await em.query(`SET LOCAL operations.retention = 'on'`);
               // Checked again inside: someone may have come back, been held or been reopened since the list was read.
               const [still] = await em.query(`${WITH_HOLDS_SQL} WHERE c.subject = $2 AND c.id = $3`, [today, item.subject, item.id]);
-              if (!still || still.holdId || still.dueOn > today) return null;
+              if (!still || isHeld(still) || still.dueOn > today) return null;
               return item.subject === 'APPLICATION' ? deleteApplication(em, item.id) : item.subject === 'INVITATION' ? deleteInvitation(em, item.id)
                 : item.subject === 'DRIVER' ? deleteDriver(em, item.id) : deleteMember(em, item.id);
             });
@@ -157,7 +159,7 @@ export class RetentionService implements OnApplicationBootstrap, BeforeApplicati
           // The record stays for the next run; the log names the database error code only.
           } catch (error) { failed += 1; noteJobFailure(error); this.logger.warn(`Retention: a ${item.subject.toLowerCase()} record failed (${(error as { code?: string }).code ?? "error"})`); }
         }
-        const held = all.filter(item => item.dueOn <= today && item.holdId).length;
+        const held = all.filter(item => item.dueOn <= today && isHeld(item)).length;
         await runner.query(`UPDATE retention_runs SET "finishedAt" = now(), deleted = $2, held = $3, failed = $4 WHERE id = $1`, [run.id, JSON.stringify(deleted), held, failed]);
         if (failed) this.logger.warn(`Retention: ${failed} records could not be deleted`);
         return { deleted, held, failed };
