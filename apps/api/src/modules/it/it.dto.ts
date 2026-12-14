@@ -79,6 +79,6 @@ export class ItTasksDto {
  // about, where it came from, and how it closed.
  @IsOptional() @Matches(DAY_RANGE) opened?:string;
  @IsOptional() @IsIn(['EMAIL','RINGCENTRAL','LOAD_BOARD','DEVICE','SIGN_IN','OTHER','NONE']) helpKind?:string;
- @IsOptional() @IsIn(['FORWARD','MANUAL','GROUP','MENTION','PRIVATE']) helpSource?:string;
+ @IsOptional() @IsIn(['FORWARD','MANUAL','GROUP','MENTION','PRIVATE','KEYWORD']) helpSource?:string;
  @IsOptional() @IsIn(['FIXED','AUTO','NOT_IT','NOTHING','MANAGER','OPEN']) helpClosed?:string;
 }

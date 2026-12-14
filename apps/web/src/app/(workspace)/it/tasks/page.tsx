@@ -19,8 +19,10 @@ import { SignInTaskButton } from '@/features/it/sign-in-task';
 import { ItReadOnlyNote, readsItOnly } from '@/features/it/read-only';
 import { waitingLabel } from '@/features/it/waiting';
 import { HELP_KIND as HELP_KIND_LABEL, HelpBoard, NewHelpRequest } from '@/features/it/help-actions';
+import { PossibleRequests } from '@/features/it/help-possible';
+import { helpPossibleSchema, type HelpPossible } from '@/lib/api-schemas';
 // Section 73: where a help request came from and how it closed, as Reports' help numbers name them.
-const HELP_SOURCE:Record<string,string>={FORWARD:'Forwarded',MANUAL:'Added by IT',GROUP:'/it in a group',MENTION:'Mentioning or tagging IT',PRIVATE:'Private chat'};
+const HELP_SOURCE:Record<string,string>={FORWARD:'Forwarded',MANUAL:'Added by IT',GROUP:'/it in a group',MENTION:'Mentioning or tagging IT',PRIVATE:'Private chat',KEYWORD:'An IT word in a group'};
 const HELP_CLOSED:Record<string,string>={FIXED:'Fixed',AUTO:'Closed for no answer',NOT_IT:'Not IT’s',NOTHING:'Nothing for IT',MANAGER:'Ask your manager',OPEN:'Still open'};
 /** Section 67: when an unfinished task is due, overdue ones in red (it/due.ts in the API decides the day). */
 function DueCell({task}:{task:ItTasks['items'][number]}){
@@ -82,6 +84,9 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   ...(filters.helpSource?[{label:'Came from',value:HELP_SOURCE[filters.helpSource],removeHref:without('helpSource')}]:[]),
   ...(filters.helpClosed?[{label:'Closed',value:HELP_CLOSED[filters.helpClosed],removeHref:without('helpClosed')}]:[])];
  const href=(view:string)=>queueHref('/it/tasks',filters,{view});
+ // Section 74: possible requests from group messages, at the top of Help and the board. An older API answers 404 and none show.
+ const possibleResponse=board||filters.view==='help'?await apiRequest('it/help-possible'):null;
+ const possible=possibleResponse?.ok?await readResponse<HelpPossible>(possibleResponse,'Possible requests',helpPossibleSchema).catch(()=>null):null;
  if(board){
   const only=(task:ItTasks['items'][number],key:string)=>key==='help'?task.kind==='HELP':key==='overdue'?!!task.overdue&&!task.completedAt:true;
   const cards=data.items.filter(task=>only(task,filters.only)).map(task=>({...task,href:taskHref(task),label:taskName(task.kind,task.purpose)}));
@@ -96,6 +101,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
     <p className="text-[13px] text-muted-foreground">The Open tab’s tasks, help requests waiting for the person, and everything finished in the last 7 days. Scheduled removals stay in the list’s Scheduled tab.</p>
    </Card>
    {data.total>data.items.length&&<Alert tone="warning" title={`Showing ${data.items.length} of ${data.total}`}><p>The board shows the first 200 tasks, finished ones last. Search, or use the list for the rest.</p></Alert>}
+   {possible&&<PossibleRequests data={possible}/>}
    <HelpBoard cards={cards} readOnly={readOnly}/>
   </div>;
  }
@@ -112,6 +118,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   <StatCard label="Blocked" value={stats.blocked} detail="Waiting on someone else" href={href('open')} tone="warning"/>
   <StatCard label="Scheduled removals" value={stats.scheduled} detail={stats.nextScheduled?<>Next: <LocalTime iso={middayIso(stats.nextScheduled)} format="date"/></>:'None coming up'} href={href('scheduled')} tone="info"/>
  </div>
+ {possible&&<PossibleRequests data={possible}/>}
  <Card>
   <FilterBar path="/it/tasks" filters={filters} defaults={IT_TASK_DEFAULTS} statusKey="view" searchLabel="Search name, email or MC" statuses={[
    ...(typeof stats.help==='number'?[{key:'help',label:'Help',count:stats.help}]:[]),...(typeof stats.overdue==='number'?[{key:'overdue',label:'Overdue',count:stats.overdue},{key:'today',label:'Due today',count:stats.dueToday??0}]:[]),{key:'open',label:'Open',count:stats.open},{key:'setup',label:'Setup',count:stats.setup},{key:'signin',label:'Sign-ins',count:stats.signIns??0},...(stats.leave!==undefined?[{key:'leave',label:'Leave',count:stats.leave}]:[]),...(stats.accounts!==undefined?[{key:'accounts',label:'Accounts',count:stats.accounts as number}]:[]),...(stats.seats!==undefined?[{key:'seats',label:'Load board seats',count:stats.seats as number}]:[]),{key:'removal',label:'Removal',count:stats.removal},{key:'scheduled',label:'Scheduled',count:stats.scheduled},

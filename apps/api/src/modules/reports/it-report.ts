@@ -15,10 +15,12 @@ interface RemovalRow { dueOn: string; removeNowAt: Date | null; completedAt: Dat
 /** Section 73: one help request, as counted (never who asked). source is read from its chat for tickets from before section 73. */
 interface HelpRow { createdAt: Date; closedAt: Date | null; closedHow: string | null; kind: string | null; source: string; itForwarded: boolean; askedAt: Date | null;
   firstAnswerAt: Date | null; addedFixed: boolean; urgent: boolean }
-export interface ItData { checklists: Done[]; removals: RemovalRow[]; blocked: { checklists: number; tasks: number }; help?: HelpRow[]; answerHours?: number }
+/** Section 74: what became of a possible request from a group message (counts only, never who or what). */
+interface PossibleRow { outcome: string; messageAt: Date; decidedAt: Date }
+export interface ItData { checklists: Done[]; removals: RemovalRow[]; blocked: { checklists: number; tasks: number }; help?: HelpRow[]; answerHours?: number; possible?: PossibleRow[] }
 
 export async function loadIt(db: DataSource): Promise<ItData> {
- const [setups, leave, accounts, seats, removals, help, [settings], [blocked]] = await Promise.all([
+ const [setups, leave, accounts, seats, removals, help, [settings], [blocked], possible] = await Promise.all([
   db.query(`SELECT CASE WHEN purpose = 'DISPATCHER' THEN 'DISPATCHER_SETUP' WHEN purpose = 'SUPPORT' THEN 'SUPPORT_SETUP' ELSE 'REHIRE_RESTORE' END AS kind,
     "createdAt" AS asked, "completedAt", ("cancelledAt" IS NOT NULL) AS cancelled FROM it_onboarding_requests`),
   db.query(`SELECT CASE WHEN r.kind = 'SUSPEND' THEN 'LEAVE_SUSPEND' ELSE 'LEAVE_RESTORE' END AS kind,
@@ -40,9 +42,10 @@ export async function loadIt(db: DataSource): Promise<ItData> {
     UNION ALL SELECT t."requestId" FROM it_removal_tasks t JOIN it_removal_requests r ON r.id = t."requestId" WHERE t.status = 'BLOCKED' AND r."completedAt" IS NULL AND r."cancelledAt" IS NULL
     UNION ALL SELECT t."requestId" FROM it_leave_tasks t JOIN it_leave_requests r ON r.id = t."requestId" WHERE t.status = 'BLOCKED' AND r."completedAt" IS NULL AND r."cancelledAt" IS NULL
     UNION ALL SELECT t."requestId" FROM it_account_tasks t JOIN it_account_requests r ON r.id = t."requestId" WHERE t.status = 'BLOCKED' AND r."completedAt" IS NULL AND r."cancelledAt" IS NULL) x`),
+  db.query(`SELECT outcome, "messageAt", "decidedAt" FROM help_possible_outcomes`),
  ]);
  const removalDone = (removals as RemovalRow[]).map(x => ({ kind: 'REMOVAL', asked: easternStart(x.dueOn), completedAt: x.completedAt, cancelled: x.cancelled }));
- return { checklists: [...setups, ...leave, ...accounts, ...seats, ...removalDone], removals, blocked, help, answerHours: settings?.answerHours ?? 4 };
+ return { checklists: [...setups, ...leave, ...accounts, ...seats, ...removalDone], removals, blocked, help, answerHours: settings?.answerHours ?? 4, possible };
 }
 
 export const IT_KINDS = ['DISPATCHER_SETUP', 'SUPPORT_SETUP', 'REHIRE_RESTORE', 'LEAVE_SUSPEND', 'LEAVE_RESTORE', 'ACCOUNT', 'SEAT'];
@@ -77,10 +80,21 @@ export function itReport(data: ItData, r: Range, compare: Range | null) {
   other: other(all), onTime: { ...current, previousShare: previous?.share ?? null, previousOnTime: previous?.onTime ?? null, previousTotal: previous?.total ?? null },
   pastDueNow: data.removals.filter(x => !x.cancelled && !x.completedAt && dueDay(x) < today).length,
   blocked: data.blocked,
-  help: data.help ? helpReport(data.help, data.answerHours ?? 4, r, compare, list, unit) : null,
+  help: data.help ? { ...helpReport(data.help, data.answerHours ?? 4, r, compare, list, unit), ...(data.possible ? { possible: possibleReport(data.possible, r) } : {}) } : null,
  };
 }
-export const HELP_SOURCES = ['FORWARD', 'MANUAL', 'GROUP', 'MENTION', 'PRIVATE'];
+export const HELP_SOURCES = ['FORWARD', 'MANUAL', 'GROUP', 'MENTION', 'PRIVATE', 'KEYWORD'];
+/**
+ * Section 74: possible requests from group messages that IT decided in the period: created, added to an open request, not IT's,
+ * and forgotten after 3 business days; the median time from the message to IT's decision in IT's hours. Counts only.
+ */
+export function possibleReport(rows: PossibleRow[], r: Range) {
+ const now = rows.filter(x => inRange(x.decidedAt, r));
+ const count = (outcome: string) => now.filter(x => x.outcome === outcome).length;
+ const decided = now.filter(x => ['CREATED', 'ADDED', 'NOT_IT'].includes(x.outcome));
+ return { created: count('CREATED'), added: count('ADDED'), notIt: count('NOT_IT'), forgotten: count('FORGOTTEN'), ignored: count('IGNORED'),
+  medianDecisionHours: median(decided.map(x => businessHoursBetween(new Date(x.messageAt), new Date(x.decidedAt)))) };
+}
 export const HELP_CLOSED = ['FIXED', 'AUTO', 'NOT_IT', 'NOTHING', 'MANAGER'];
 /**
  * Section 73: help requests in the period. The first answer is IT's first Send or Send and wait, a close the bot tells them

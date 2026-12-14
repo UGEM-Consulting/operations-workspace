@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, P
 import { AccountsRegisterController, AccountsRegisterService } from './accounts-register';
 import { ItTargetsController, ItTargetsService } from './targets';
 import { HelpController, HelpService } from './help';
+import { HelpPossibleController, HelpPossibleService } from './help-possible';
 import { Roles } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
 import { Role } from '../users/user.entity';
@@ -58,5 +59,5 @@ class NotificationController {
  @Post('read-all') @HttpCode(200) readAll(@Req() req:AuthRequest){return this.service.readAllNotifications(req.currentUser);}
  @Post(':id/read') read(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.service.readNotification(req.currentUser,id);}
 }
-@Module({imports:[UpdatesModule],controllers:[ItController,ItTasksController,AccountsRegisterController,ItTargetsController,HelpController,ItRemovalController,ItLeaveController,ItSignInsController,NotificationController],providers:[ItService,SignInsService,AccountsRegisterService,ItTargetsService,HelpService],exports:[ItService,AccountsRegisterService]})
+@Module({imports:[UpdatesModule],controllers:[ItController,ItTasksController,AccountsRegisterController,ItTargetsController,HelpController,HelpPossibleController,ItRemovalController,ItLeaveController,ItSignInsController,NotificationController],providers:[ItService,SignInsService,AccountsRegisterService,ItTargetsService,HelpService,HelpPossibleService],exports:[ItService,AccountsRegisterService]})
 export class ItModule {}

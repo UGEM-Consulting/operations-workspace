@@ -376,6 +376,8 @@ export class UpdatesService implements OnApplicationBootstrap, BeforeApplication
    const moved = message.migrate_to_chat_id ? [chatId, String(message.migrate_to_chat_id)] : message.migrate_from_chat_id ? [String(message.migrate_from_chat_id), chatId] : null;
    if (moved) await em.query(`UPDATE telegram_groups SET "chatId" = $2 WHERE "chatId" = $1 AND "unlinkedAt" IS NULL
     AND NOT EXISTS(SELECT 1 FROM telegram_groups g WHERE g."chatId" = $2 AND g."unlinkedAt" IS NULL)`, moved);
+   // Section 74: the notice a group got once stays given after the upgrade.
+   if (moved) await em.query(`UPDATE help_group_notices SET "chatId" = $2 WHERE "chatId" = $1 AND NOT EXISTS(SELECT 1 FROM help_group_notices n WHERE n."chatId" = $2)`, moved);
    const reply = await linkGroup(em, this.db, message.chat, text);
    if (reply) return [chatId, reply, topic];
    if (message.from?.is_bot && !!this.telegram.botUsername && message.from.username?.toLowerCase() === this.telegram.botUsername.toLowerCase()) return null;

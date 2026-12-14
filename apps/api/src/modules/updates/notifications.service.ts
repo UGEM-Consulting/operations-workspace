@@ -12,6 +12,7 @@ import { claimDueMessage, overdueMessage, setupCompleteMessage, staffAlertMessag
 import { accidentDriver, stillSafetyRecipient } from './accident-alert';
 import { FOOTAGE_NEEDED_SQL, OPEN_STATUSES_SQL } from '../insurance/insurance.dto';
 import { alertTargets, itPeople, queueGroupAlert, itRequestOpen, seatRequestOpen } from './groups';
+import { passwordNoticeText, possibleAlertText, possibleWaiting } from './help-keywords';
 import { overdueRemovals } from './overdue';
 import { TelegramClient, TelegramError } from './telegram.client';
 import { ApplicantUpdateSettings, NotificationDelivery, type NotificationKind, StaffTelegramLink, StaffTelegramLinkToken, type UpdateChannel } from './updates.entity';
@@ -136,7 +137,7 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
     return { kind, applicationId: recipient.applicationId ?? null, recipientId: recipient.recipientId ?? null, referenceId, channel, status: skipped ? 'SKIPPED' : 'PENDING', failureCode: skipped };
   }
   /** People, the department's group or both, as Admin › Telegram says (section 34). Returns the person rows to send now. */
-  private async routed(em: EntityManager, kind: Exclude<StaffAlertKind, 'CLAIM_REPORT' | 'INSURANCE_EXPIRING' | 'EMERGENCY_SIGN_IN' | 'CLAIM_DUE' | 'INCIDENT_ASKED'>, userIds: string[], referenceId: string) {
+  private async routed(em: EntityManager, kind: Exclude<StaffAlertKind, 'CLAIM_REPORT' | 'INSURANCE_EXPIRING' | 'EMERGENCY_SIGN_IN' | 'CLAIM_DUE' | 'INCIDENT_ASKED' | 'IT_HELP_PASSWORD'>, userIds: string[], referenceId: string) {
     const targets = await alertTargets(em, kind);
     if (targets.groupId) await queueGroupAlert(em, targets.groupId, kind, referenceId);
     return targets.people ? this.insert(em, await this.staffRows(em, kind, userIds, referenceId)) : [];
@@ -240,6 +241,12 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
       return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}${driverId ? `/safety/drivers/${driverId}` : '/safety'}`));
     }
     if (overdue) return telegram(link.chatId, overdueMessage(delivery.kind as 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM', overdue, `${this.origin()}/it/tasks?view=removal`));
+    // Section 74: counted when sent; a password notice names its group and counts since this person's last one about it.
+    if (delivery.kind === 'IT_HELP_POSSIBLE') return telegram(link.chatId, possibleAlertText(await possibleWaiting(this.db), `${this.origin()}/it/tasks?view=help`));
+    if (delivery.kind === 'IT_HELP_PASSWORD') {
+      const text = delivery.referenceId ? await passwordNoticeText(this.db, delivery.id, user.id, delivery.referenceId, `${this.origin()}/it/tasks?view=help`) : null;
+      return text ? telegram(link.chatId, text) : 'NO_LONGER_DUE';
+    }
     if (delivery.kind === 'IT_HELP_WAITING' || delivery.kind === 'IT_HELP_URGENT') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks/help/${delivery.referenceId}`));
     if (delivery.kind === 'IT_ACCOUNT_WAITING') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/it/tasks/accounts/${delivery.referenceId}`));
     if (delivery.kind === 'EMERGENCY_SIGN_IN') return telegram(link.chatId, staffAlertMessage(delivery.kind, `${this.origin()}/staff-security`));
@@ -248,13 +255,13 @@ export class NotificationsService implements OnApplicationBootstrap, BeforeAppli
   }
 }
 /** IT's people alerts: every active IT specialist, and every active administrator while none is on Telegram (IT_ALERT_RECIPIENTS_SQL). */
-const IT_KINDS = new Set<string>(['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_DUE', 'IT_REMOVAL_NOW', 'IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE', 'LB_SEAT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_ACCOUNT_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT']);
+const IT_KINDS = new Set<string>(['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_REMOVAL_SCHEDULED', 'IT_REMOVAL_DUE', 'IT_REMOVAL_NOW', 'IT_LEAVE_SUSPEND', 'IT_LEAVE_RESTORE', 'LB_SEAT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_ACCOUNT_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD']);
 /** Which alerts a role receives, for the Account security description. itRecipient: IT people now (an administrator only while no IT specialist is on Telegram). */
 export function alertsFor(role: Role, claimsRecipient: boolean, itRecipient = role === Role.IT_SPECIALIST, emergency = false): string[] {
   // The emergency administrator is never responsible for anything (section 67), so it gets neither review nor seat-ask alerts.
   const responsible = !emergency && (role === Role.DISPATCHER_MANAGER || role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER);
   return [...(responsible ? ['REVIEW_WAITING'] : []),
-    ...(itRecipient ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT'] : []),
+    ...(itRecipient ? ['IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD'] : []),
     ...(role === Role.GENERAL_MANAGER ? ['IT_OVERDUE_TO_GM'] : []), ...(role === Role.SYSTEM_ADMIN && !emergency ? ['EMERGENCY_SIGN_IN'] : []), ...(responsible ? ['LB_SEAT_ASKED'] : []),
     // Claims alerts: the claims manager's, and the GM's while there is no claims manager (CLAIMS_ALERT_RECIPIENTS_SQL, read by the caller).
     ...(claimsRecipient ? ['CLAIM_REPORT', 'INSURANCE_EXPIRING', 'CLAIM_DUE'] : []),

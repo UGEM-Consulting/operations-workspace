@@ -46,6 +46,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
   const group = ticket.chatKind === 'TEAM' ? `${ticket.teamName ?? ticket.groupTitle ?? 'Team'} group` : ticket.groupTitle ?? 'Department group';
   const where = ticket.source === 'MANUAL' ? `Added by IT · ${ASKED_HOW[ticket.askedHow ?? ''] ?? 'Another way'}`
     : ticket.source === 'FORWARD' ? `Forwarded to the bot by ${ticket.forwardedByName ?? 'someone here'}`
+    : ticket.source === 'KEYWORD' ? `${group} · found by an IT word, created by IT`
     : ticket.source === 'TAG' ? `${group} · flagged by ${ticket.flaggedByName ?? 'someone in the group'}`
     : ticket.chatKind === 'PRIVATE' ? 'Private chat with the bot' : group;
   const who = ticket.staffName ?? ticket.memberName ?? ticket.askerName ?? (ticket.askerUsername ? `@${ticket.askerUsername}` : 'Someone in Telegram');
@@ -102,7 +103,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
           </ol>
           {data.canWrite && quiet && <div className="space-y-3 border-t border-border pt-4">
             <Textarea id="help-note" label="Note" rows={4} maxLength={2000} value={text} onChange={event => setText(event.currentTarget.value)}
-              hint={ticket.source === 'MANUAL' ? 'Added by IT: nobody is messaged, so answers are notes. Never write passwords or codes.' : 'You forwarded it, so you’re already talking to them: answers are notes. Never write passwords or codes.'} />
+              hint={ticket.source === 'MANUAL' ? 'Added by IT: nobody is messaged, so answers are notes. Never write passwords or codes.' : ticket.source === 'KEYWORD' ? 'From a group message: nobody was told in the group, so answer them directly; answers are notes. Never write passwords or codes.' : 'You forwarded it, so you’re already talking to them: answers are notes. Never write passwords or codes.'} />
             <Checkbox label="I answered them directly" description="Counts as IT’s first answer." checked={direct} onChange={event => setDirect(event.currentTarget.checked)} />
             <Notice message={error} error />
             <div className="flex flex-wrap gap-2">

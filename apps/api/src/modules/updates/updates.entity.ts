@@ -72,6 +72,8 @@ export const NOTIFICATION_KINDS = ['SETUP_COMPLETE', 'REVIEW_WAITING', 'IT_SETUP
   'IT_SIGN_IN_WAITING', 'IT_ACCOUNT_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_OVERDUE_TO_GM',
   // Section 69: IT help requests from Telegram.
   'IT_HELP_WAITING', 'IT_HELP_URGENT',
+  // Section 74: possible requests from group messages, and a group message that looked like a password (IT people only).
+  'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD',
   // Section 67: the emergency administrator signed in (to every other active administrator).
   'EMERGENCY_SIGN_IN',
   // Section 56: a claim date close or due (to the claims manager), an accident reported, and Insurance asking Safety to record one.

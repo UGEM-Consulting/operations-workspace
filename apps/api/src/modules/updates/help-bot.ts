@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { decideMention, type HelpAction } from './help-intake';
+import { ALERT_GAP_MS, decidePossible } from './help-keywords';
 import { ClaudeClient } from './claude';
 import { TelegramClient, TelegramError } from './telegram.client';
 
@@ -11,6 +12,8 @@ import { TelegramClient, TelegramError } from './telegram.client';
  * undoes what was saved: an IT answer that couldn't be sent is marked FAILED on the ticket.
  */
 /** A Telegram code, a PostgreSQL error code, or FAILED: never a message, text or address. */
+/** Section 74: keyword checks sent to Claude at once (each up to its 10-second timeout). */
+const JUDGES_AT_ONCE = 3;
 const safeCode = (error: unknown) => error instanceof TelegramError ? error.code
   : typeof (error as { code?: unknown })?.code === 'string' && /^[0-9A-Z]{5}$/.test((error as { code: string }).code) ? (error as { code: string }).code : 'FAILED';
 
@@ -19,6 +22,8 @@ export class HelpBot {
   private readonly logger = new Logger('HelpBot');
   constructor(private readonly db: DataSource, private readonly telegram: TelegramClient, @Optional() private readonly claude?: ClaudeClient, @Optional() private readonly moduleRef?: ModuleRef) {}
   get claudeConnected() { return !!this.claude?.connected; }
+  /** Section 74: Settings' Try a message asks Claude as the bot would. */
+  judge(text: string) { return this.claude ? this.claude.judgeHelp(text) : Promise.resolve({ fallback: 'ERROR' as const }); }
   /** IT's alerts queued by the bot's own decisions, sent after they commit (NotificationsService sends them; its sweeper retries). */
   async dispatch(ids: string[]) {
     if (!ids.length) return;
@@ -29,10 +34,26 @@ export class HelpBot {
   get botUsername() { return this.telegram.botUsername; }
   // Claude's sortings run apart (up to its timeout each), so a password to delete or a tap never waits for them.
   private sorting: Promise<void> = Promise.resolve();
-  idle() { return this.sorting; }
+  // Section 74: keyword checks in their own queue, up to JUDGES_AT_ONCE at a time, so an outage's many messages never hold up
+  // mention sorting or one another past the 5 minutes after which a card is decided without Claude.
+  private judging = 0;
+  private readonly waitingJudges: (() => void)[] = [];
+  private judges = new Set<Promise<void>>();
+  idle() { return Promise.all([this.sorting, ...this.judges]).then(() => undefined); }
+  private queueJudge(action: Extract<HelpAction, { op: 'judge' }>) {
+    const run = (async () => {
+      if (this.judging >= JUDGES_AT_ONCE) await new Promise<void>(resolve => this.waitingJudges.push(resolve));
+      this.judging++;
+      try { await this.one(action); }
+      catch (error) { this.logger.warn(`Help bot judge failed: ${safeCode(error)}`); }
+      finally { this.judging--; this.waitingJudges.shift()?.(); }
+    })();
+    this.judges.add(run); void run.finally(() => this.judges.delete(run));
+  }
   async run(actions: HelpAction[]) {
     for (const action of actions) {
       // A failed sorting is logged with a safe code like the others (the sweep makes the ticket ordinary after 5 minutes).
+      if (action.op === 'judge') { this.queueJudge(action); continue; }
       if (action.op === 'sort') { this.sorting = this.sorting.then(() => this.one(action)).catch(error => this.logger.warn(`Help bot sort failed: ${safeCode(error)}`)); continue; }
       try { await this.one(action); }
       catch (error) { this.logger.warn(`Help bot ${action.op} failed: ${safeCode(error)}`); }
@@ -47,6 +68,18 @@ export class HelpBot {
       await this.dispatch(decided.alerts);
       return;
     }
+    if (action.op === 'judge') {
+      // Section 74: Claude judges a group message with a problem word; without an answer section 69's words decide.
+      // A check that waited in the queue past the sweep's 5 minutes finds the card already decided: Claude isn't asked (or paid).
+      const [checking] = await this.db.query(`SELECT 1 FROM help_possible WHERE id = $1 AND status = 'CHECKING'`, [action.possibleId]);
+      if (!checking) return;
+      const answer = this.claude && action.text ? await this.claude.judgeHelp(action.text) : { fallback: 'ERROR' as const };
+      const decided = await this.db.transaction(em => decidePossible(em, action.possibleId, answer, this.telegram.enabled));
+      await this.dispatch(decided.alerts);
+      for (const next of decided.actions) await this.one(next);
+      return;
+    }
+    if (action.op === 'later') { setTimeout(() => void this.dispatch(action.ids).catch(() => undefined), ALERT_GAP_MS).unref(); return; }
     if (action.op === 'answer') { await this.telegram.answerTap(action.callbackId, action.text ?? undefined); return; }
     if (action.op === 'buttons') { await this.telegram.editButtons(action.chatId, action.messageId, action.keyboard); return; }
     if (action.op === 'react') { await this.telegram.react(action.chatId, action.messageId); return; }
