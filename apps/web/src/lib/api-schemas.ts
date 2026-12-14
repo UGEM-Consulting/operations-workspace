@@ -301,15 +301,20 @@ export const itLeaveSchema = z.looseObject({
   activity: z.array(z.looseObject({ id: text, event: text, createdAt: text, metadata: z.record(z.string(), z.unknown()) })),
 });
 /** GET /it/removals/:id */
+const followUpSchema = z.looseObject({ id: text, kind: text, email: text, dueOn: text, due: z.boolean().optional().catch(undefined), returnedAt: nullableText, handedOverAt: nullableText, forwardToName: nullableText, doneAt: nullableText, doneByName: nullableText, cancelledAt: nullableText, version: z.number() });
 export const itRemovalSchema = z.looseObject({
   request: z.looseObject({ id: text, memberId: text, version: z.number(), status: text, scheduled: z.boolean(), dueOn: text, emailAfter: text, numberOutcome: nullableText, completedAt: nullableText, cancelledAt: nullableText, removeNowAt: nullableText,
     profile: z.looseObject({ displayName: text, companyEmail: nullableText, ringCentralNumber: nullableText, mcName: nullableText, teamName: nullableText, setUpAt: nullableText }) }),
   tasks: z.array(z.looseObject({ id: text, key: text, label: text, status: text, optional: z.boolean() })),
   activity: z.array(z.looseObject({ id: text, event: text, createdAt: text, metadata: z.record(z.string(), z.unknown()) })),
+  // Section 71 part B: follow-ups after the removal; an older API sends none, and a bad answer hides the card.
+  followUps: z.array(followUpSchema).optional().catch(undefined),
 });
 /** GET /it/onboarding/:id */
 export const itDetailSchema = z.looseObject({
   request: z.looseObject({ id: text, version: z.number(), status: text, profile: z.looseObject({ mcName: text, teamLead: text, jobTitle: text }), completedAt: nullableText }),
+  // Section 71 part B: a forwarding rule from the removal their return reversed; an older API sends none.
+  removalFollowUps: z.looseObject({ removalId: text, items: z.array(followUpSchema) }).nullable().optional().catch(undefined),
   tasks: z.array(z.looseObject({ id: text, key: text, label: text, status: text, optional: z.boolean() })),
   activity: z.array(z.looseObject({ id: text, event: text, createdAt: text, metadata: z.record(z.string(), z.unknown()) })),
 });
@@ -435,7 +440,9 @@ export const needsYouSchema = z.looseObject({
   tasks: z.array(z.looseObject({ kind: text, id: text, name: nullableText, purpose: nullableText.optional(), status: text, dueDay: nullableText, overdue: z.boolean().nullable(), overdueDays: z.number().nullable() })),
   messages: z.array(z.looseObject({ outbox: text, failed: z.number(), stuck: z.number() })).nullable(),
   // Section 74: possible requests from group messages waiting for IT; an older API sends none.
-  possible: z.looseObject({ count: z.number(), urgent: z.number(), overdue: z.number() }).optional().catch(undefined) });
+  possible: z.looseObject({ count: z.number(), urgent: z.number(), overdue: z.number() }).optional().catch(undefined),
+  // Section 71 part B: follow-ups after removals, from their day; an older API sends none.
+  followUps: z.array(followUpSchema.extend({ removalId: text, name: nullableText })).optional().catch(undefined) });
 export type NeedsYou = z.infer<typeof needsYouSchema>;
 
 /** GET system-health (section 67 part 2): undelivered messages, background jobs and what is set up. Administrators only. */

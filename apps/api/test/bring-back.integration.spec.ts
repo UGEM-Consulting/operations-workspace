@@ -17,6 +17,7 @@ import { ItModule } from '../src/modules/it/it.module';
 import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { LeavingSweeper } from '../src/modules/dispatch/leaving-sweeper';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
+import { catchUpFollowUps } from '../src/modules/it/follow-ups';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'other' | 'it';
@@ -155,6 +156,32 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     // Leaving again opens a new removal: the reversed one no longer counts as theirs.
     await leave(taylor.memberId, { emailAction: 'SUSPEND' });
     expect((await removalOf(taylor.memberId)).id).not.toBe(removalId);
+  });
+
+  it('makes removing a forwarding rule due at once when someone comes back, by Undo leaving or a rehire (section 71 part B)', async () => {
+    const taylor = await dispatcher('Taylor'), casey = await dispatcher('Casey');
+    for (const person of [taylor, casey]) await leave(person.memberId, { emailAfter: 'FORWARD', emailAction: 'ARCHIVE' });
+    const ids = [await finishRemoval(taylor.memberId), await finishRemoval(casey.memberId)];
+    // The follow-up a finished removal with forwarding has, due weeks from now.
+    for (const id of ids) await db.query(`INSERT INTO removal_follow_ups ("removalId", kind, email, "forwardTo", "dueOn") VALUES ($1, 'REMOVE_FORWARDING', 'someone.work@example.test', $2, CURRENT_DATE + 25)`, [id, users.manager.id]);
+    await act(taylor.memberId, 'undo-leaving', { reason: 'Taylor decided to stay.' });
+    await leftDaysAgo(casey.memberId, 3);
+    const [title] = await db.query(`INSERT INTO job_titles (name, "nameKey") VALUES ('Senior dispatcher', 'senior dispatcher') RETURNING id`);
+    await act(casey.memberId, 'rehire', { firstDay: ahead(7), position: 'DISPATCHER', mcId: (await options(casey.memberId)).rehire.previous.mcId, jobTitleId: title.id, email: 'NEW', ringCentral: 'NONE', businessSoftware: false, equipment: false });
+    const rows = await db.query(`SELECT "removalId", "dueOn"::text AS "dueOn", "returnedAt" IS NOT NULL AS back, "doneAt" FROM removal_follow_ups ORDER BY "removalId" = $1 DESC`, [ids[0]]);
+    expect(rows).toEqual(ids.map(removalId => ({ removalId, dueOn: usDay('latest'), back: true, doneAt: null })));
+    expect(await db.query(`SELECT "requestId", metadata FROM it_removal_activity WHERE event = 'FOLLOW_UP_DUE_NOW' ORDER BY "requestId" = $1 DESC`, [ids[0]])).toEqual(ids.map(requestId => ({ requestId, metadata: { kind: 'REMOVE_FORWARDING' } })));
+    expect((await agents.it.get('/api/it/tasks/needs-you').set(headers).expect(200)).body.followUps).toHaveLength(2);
+    // Their return checklist shows it too, and ticking it there is the same follow-up.
+    const back = (await agents.it.get(`/api/it/onboarding/${(await returnSetup(taylor.memberId)).id}`).set(headers).expect(200)).body.removalFollowUps;
+    expect(back).toEqual({ removalId: ids[0], items: [expect.objectContaining({ kind: 'REMOVE_FORWARDING', due: true, returnedAt: expect.any(String) })] });
+    await agents.it.post(`/api/it/removals/${ids[0]}/follow-ups/${back.items[0].id}/done`).set(headers).send({ version: back.items[0].version }).expect(200);
+    expect((await agents.it.get(`/api/it/onboarding/${(await returnSetup(taylor.memberId)).id}`).set(headers).expect(200)).body.removalFollowUps).toBeNull();
+    // A removal finished by an older API and reversed before the catch-up ran still gets it, due today, as back.
+    await db.query(`DELETE FROM removal_follow_ups WHERE "removalId" = $1`, [ids[1]]);
+    await db.query(`UPDATE it_removal_requests SET "emailAfter" = 'FORWARD', profile = profile || '{"companyEmail":"casey.work@example.test"}'::jsonb WHERE id = $1`, [ids[1]]);
+    await catchUpFollowUps(db.manager);
+    expect(await db.query(`SELECT "dueOn"::text AS "dueOn", "returnedAt" IS NOT NULL AS back FROM removal_follow_ups WHERE "removalId" = $1`, [ids[1]])).toEqual([{ dueOn: usDay('latest'), back: true }]);
   });
 
   it('cancels a removal still open, restores only what IT had done, and lists what doesn’t come back by itself', async () => {
