@@ -1,5 +1,5 @@
 // IT answers (phase 3): IT tasks (setups, removals, leave, account and seat requests) for the people in world.ts.
-import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, RemovalDetail, TaskOutcome, TaskStatus } from '@/features/it/types';
+import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, RemovalDetail, RemovalFollowUp, TaskOutcome, TaskStatus } from '@/features/it/types';
 import type { AccountRequestDetail } from '@/features/it/accounts';
 import type { HelpPossible, HelpSettings, HelpTicket, NeedsYou } from '@/lib/api-schemas';
 import type { SeatRequestDetail } from '@/features/it/seat-request';
@@ -62,18 +62,25 @@ export function itQueue(status: string): ItQueue {
 export const REMOVALS = [
   { id: uid(19, 5), person: uid(5, 5), due: 9, statuses: ['IN_PROGRESS'] as TaskOutcome[], scheduled: true },
   { id: uid(19, 12), person: uid(5, 12), due: -40, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false },
+  // Section 71 part B: someone who left and came back; the forwarding rule from their removal is due at once ("They're back").
+  { id: uid(19, 9), person: uid(5, 9), due: -12, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false, returned: true },
 ];
 export function removalDetail(id: string): RemovalDetail | null {
   const removal = REMOVALS.find(entry => entry.id === id);
   if (!removal) return null;
   const item = byId(removal.person)!, { mc, team } = placeOf(item), list = tasks(id, REMOVAL_TASKS, removal.statuses), done = statusOf(list) === 'COMPLETED';
   return { photos: { profile: true, id: true }, seats: [],
-    request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), emailAfter: done ? 'SUSPEND' : 'FORWARD',
-      forwardToName: done ? null : staffName('manager2'), managerName: staffName(item.managerKey ?? 'manager'), recordedByName: staffName(item.managerKey ?? 'manager'), leftAt: item.left !== undefined ? midday(item.left) : null, note: null,
+    request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), emailAfter: 'FORWARD',
+      forwardToName: staffName(done ? (item.managerKey ?? 'manager') : 'manager2'), managerName: staffName(item.managerKey ?? 'manager'), recordedByName: staffName(item.managerKey ?? 'manager'), leftAt: item.left !== undefined ? midday(item.left) : null, note: null,
       numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : [],
       handedOver: { email: false, number: false },
       profile: { displayName: fullName(item), position: item.position, companyEmail: item.companyEmail ?? null, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: [] } },
-    tasks: list, activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} }] };
+    tasks: list, activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} }],
+    // Section 71 part B: a finished removal whose forwarding rule (30 days after the last day) is due.
+    followUps: done && item.companyEmail ? [{ ...forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day('returned' in removal ? 0 : removal.due + 30)), ...('returned' in removal ? { returnedAt: at(0, -2) } : {}) }] : [] };
+}
+function forwardingFollowUp(id: string, email: string, forwardToName: string, dueOn: string): RemovalFollowUp {
+  return { id: `${id.slice(0, -4)}f001`, kind: 'REMOVE_FORWARDING', email, dueOn, due: true, returnedAt: null, handedOverAt: null, forwardToName, doneAt: null, doneByName: null, cancelledAt: null, version: 1 };
 }
 
 const LEAVE_ID = uid(20, 3);
@@ -162,7 +169,8 @@ export function needsYou(role: string): NeedsYou {
   const rows = itTasks(new URLSearchParams({ view: 'open' })).items.filter(row => !row.completedAt).slice(0, 3);
   const tasks = rows.map((row, index) => ({ kind: row.kind, id: row.id, name: row.name ?? null, purpose: row.purpose ?? null, status: row.status,
     dueDay: day(index === 0 ? -2 : 0), overdue: index === 0, overdueDays: index === 0 ? 2 : null }));
-  return { tasks, messages: role === 'SYSTEM_ADMIN' ? [{ outbox: 'GROUPS', failed: 1, stuck: 0 }, { outbox: 'STAFF', failed: 0, stuck: 0 }] : null, possible: { count: 2, urgent: 1, overdue: 1 } };
+  const followUps = REMOVALS.flatMap(entry => { const detail = removalDetail(entry.id)!; return (detail.followUps ?? []).map(followUp => ({ ...followUp, removalId: entry.id, name: detail.request.profile.displayName })); });
+  return { tasks, messages: role === 'SYSTEM_ADMIN' ? [{ outbox: 'GROUPS', failed: 1, stuck: 0 }, { outbox: 'STAFF', failed: 0, stuck: 0 }] : null, possible: { count: 2, urgent: 1, overdue: 1 }, followUps };
 }
 
 // Section 69: one help request's page, with fictional words only.

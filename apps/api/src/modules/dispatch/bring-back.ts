@@ -7,6 +7,7 @@ import { JobTitle, Mc } from '../lists/lists.entity';
 import { addDays, usDay } from '../safety/screening-rules';
 import { NotificationsService } from '../updates/notifications.service';
 import { lockSetupRequests, sameSetups } from '../it/removal';
+import { followUpsOnReturn } from '../it/follow-ups';
 import { askToCloseAccount, mainAccounts, seatsUsing } from '../company-accounts/account-requests';
 import { CompanyAccount } from '../company-accounts/company-accounts.entity';
 import { createReturnSetup } from '../it/support-setup';
@@ -119,6 +120,8 @@ export class BringBackService {
    if (removal) {
     removal.cancelledAt = new Date(); if (removal.completedAt) removal.reversedAt = removal.cancelledAt; removal.version += 1; await em.save(removal);
     await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId: user.id, event: removal.completedAt ? 'REMOVAL_REVERSED' : 'REMOVAL_CANCELLED', metadata: { leavingUndone: true } });
+    // Section 71 part B: a forwarding rule still sends their mail away, so removing it is due at once.
+    await followUpsOnReturn(em, removal.id, user.id);
    }
    // Every setup the leaving cancelled before it finished carries on.
    if (plan.revived.length) await em.query(`UPDATE it_onboarding_requests SET "cancelledAt" = NULL, version = version + 1, "updatedAt" = now() WHERE id = ANY($1)`, [plan.revived.map(row => row.id)]);
@@ -218,6 +221,8 @@ export class BringBackService {
    if (removal) {
     removal.cancelledAt = new Date(); removal.reversedAt = removal.cancelledAt; removal.version += 1; await em.save(removal);
     await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId: user.id, event: 'REMOVAL_REVERSED', metadata: { rehired: true } });
+    // Section 71 part B: a forwarding rule still sends their mail away, so removing it is due at once.
+    await followUpsOnReturn(em, removal.id, user.id);
    }
    // An old email or number they don't get back stops being theirs, on every earlier setup and the manager's record (kept as retired).
    await this.retireOldAccounts(em, id, setups.map(row => row.id), { email: dto.email !== 'RESTORE', number: dto.ringCentral !== 'RESTORE' });

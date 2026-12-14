@@ -29,6 +29,7 @@ import { GoogleActionButtons, googleActionTitle } from '@/features/google/action
 import type { GoogleCheck } from '@/features/google/types';
 import { accountLabel } from '@/features/load-boards/requests';
 import { PROVIDER, type LoadBoardAccount } from '@/features/load-boards/seats';
+import { RemovalFollowUps } from './follow-ups';
 const RINGCENTRAL=['RINGCENTRAL','SMS','CALL_RECORDING'];
 const GROUPS=[{heading:'Google Workspace',keys:['GOOGLE_WORKSPACE','DISPATCH_GROUP']},{heading:'RingCentral',keys:RINGCENTRAL}];
 // SMS and call recording are ticks inside the RingCentral step (section 47, as the removal checklist's Turned off), while each
@@ -159,6 +160,8 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
     :closed?<Alert tone="success" title="Setup complete"><p>Finished <LocalTime iso={request.completedAt}/>. The manager was notified and this checklist is read-only.</p></Alert>
     :blocked.length>0&&<Alert tone="warning" title={blocked.length===1?'1 task is blocked':`${blocked.length} tasks are blocked`}><ul className="space-y-1">{blocked.map(task=><li key={task.key}><span className="font-medium">{task.label}:</span> {task.notes}</li>)}</ul></Alert>}
    <GoogleCheckAlerts check={google}/>
+   {/* Section 71 part B: someone back whose mail a forwarding rule still sends away. */}
+   {data.removalFollowUps&&<RemovalFollowUps removalId={data.removalFollowUps.removalId} initial={data.removalFollowUps.items} readOnly={readOnly} title="Follow-ups from their removal"/>}
    <Card>
     <CardHeader title="Setup checklist" description={closed?'Every task is finished.':'Finishing the last task completes setup and lets the manager know.'}
      actions={<Progress className="w-44" label="Progress" value={rowsDone} max={shown.length}/>}/>

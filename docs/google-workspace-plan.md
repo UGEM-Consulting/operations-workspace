@@ -1,4 +1,4 @@
-# Google Workspace integration — plan (read-only checks and Sign in with Google built Dec 10, 2026; one-click actions part A built Dec 11, 2026; Delete with a Drive transfer and auto-reply waiting)
+# Google Workspace integration — plan (read-only checks and Sign in with Google built Dec 10, 2026; one-click actions part A built Dec 11, 2026; part B (Delete with a Drive transfer, follow-ups) approved Dec 14, 2026, slice 1 built; auto-reply waiting)
 
 Designed Dec 9, 2026 as Design System section 71 ("Google Workspace: sign-in, checks and one-click actions"), revised the
 same day after three reviews, and on Dec 10 after a fourth and a fifth. On Dec 10, 2026 the user chose the suggested

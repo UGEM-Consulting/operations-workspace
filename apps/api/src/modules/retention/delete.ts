@@ -46,6 +46,7 @@ async function deleteChecklists(em: Q, memberId: string) {
     if (!requestIds.length) continue;
     const prefix = table.replace(/_requests$/, '');
     await em.query(`DELETE FROM portal_notifications WHERE "${notify}" = ANY($1)`, [requestIds]);
+    if (table === 'it_removal_requests') await em.query(`DELETE FROM removal_follow_ups WHERE "removalId" = ANY($1)`, [requestIds]);
     await em.query(`DELETE FROM ${prefix}_activity WHERE "requestId" = ANY($1)`, [requestIds]);
     await em.query(`DELETE FROM ${prefix}_tasks WHERE "requestId" = ANY($1)`, [requestIds]);
     await em.query(`DELETE FROM ${table} WHERE id = ANY($1)`, [requestIds]);
@@ -129,7 +130,7 @@ export const KNOWN_REFERENCES = new Set([
   'member_support_links.dispatcherId', 'member_returns.memberId', 'member_returns.removalId', 'member_returns.setupRequestId', 'promotion_requests.supportId', 'team_lead_sign_ins.memberId', 'teams.leadMemberId', 'telegram_group_changes.addMemberId', 'telegram_group_changes.removeMemberId',
   'it_account_activity.requestId', 'it_account_tasks.requestId', 'portal_notifications.accountRequestId', 'portal_notifications.driverId', 'it_leave_activity.requestId', 'it_leave_tasks.requestId', 'portal_notifications.leaveRequestId',
   'it_onboarding_activity.requestId', 'it_onboarding_tasks.requestId', 'it_removal_requests.setupRequestId', 'portal_notifications.requestId', 'promotion_requests.itRequestId',
-  'it_removal_activity.requestId', 'it_removal_tasks.requestId', 'portal_notifications.removalId', 'it_account_requests.accountId', 'driver_leave_covers.leaveId', 'it_leave_requests.leaveId',
+  'it_removal_activity.requestId', 'it_removal_tasks.requestId', 'removal_follow_ups.removalId', 'portal_notifications.removalId', 'it_account_requests.accountId', 'driver_leave_covers.leaveId', 'it_leave_requests.leaveId',
   // drivers and their trucks
   'driver_annual_reviews.driverId', 'driver_applications.driverId', 'driver_assignments.driverId', 'driver_clearance_items.driverId', 'driver_consent_signatures.driverId', 'driver_consent_views.driverId',
   'driver_contracts.driverId', 'driver_documents.driverId', 'driver_events.driverId', 'driver_incidents.driverId', 'driver_leave_covers.driverId', 'driver_links.driverId', 'driver_owner_documents.driverId',
