@@ -5,6 +5,7 @@ import { alertTargets, queueGroupAlert, type GroupAlertKind } from './groups';
 import { addBusinessHours, businessDaysPassed, inBusinessHours } from './help-hours';
 import { reserveHelpSort } from './claude';
 import { maskText } from './keywords';
+import { keywordIntake } from './help-keywords';
 import { HELP_KINDS, KIND_LABEL, helpLanguage, mentionRules, secretIn, suggestKind, type HelpKind } from './help-words';
 import type { TelegramMessage } from './telegram.client';
 
@@ -26,7 +27,9 @@ export type HelpAction =
   | { op: 'buttons'; chatId: string; messageId: number; keyboard: HelpKey[][] }
   | { op: 'delete'; chatId: string; messageId: number; ticketId: string | null; privateChatId: string | null }
   // Section 69: Claude sorts a mention the rules couldn't (masked text only); HelpBot decides it after the update commits.
-  | { op: 'sort'; ticketId: string; text: string };
+  | { op: 'sort'; ticketId: string; text: string }
+  // Section 74: Claude judges a group message with a problem word (its masked text with the context lines); HelpBot applies it.
+  | { op: 'judge'; possibleId: string; text: string };
 // also: a mention was read, and the message still goes on to the claims bot (a group on for both).
 export interface HelpResult { handled: boolean; actions: HelpAction[]; alerts: string[]; also?: boolean }
 const NONE: HelpResult = { handled: false, actions: [], alerts: [] };
@@ -60,7 +63,7 @@ export function ticketText(ticket: Pick<Ticket, 'number' | 'kind' | 'status'> & 
 }
 
 /** Who asked, matched by their Telegram account number, never by username alone. */
-async function matchAsker(q: Q, from: Asker) {
+export async function matchAsker(q: Q, from: Asker) {
   if (from.id == null) return { askerUserId: null, askerMemberId: null, matchedBy: 'NONE' };
   // Only an active account counts: someone who left may still have Telegram connected.
   const [staff] = await q.query(`SELECT l."userId" FROM staff_telegram_links l JOIN users u ON u.id = l."userId" WHERE l."chatId" = $1 AND u.status = 'ACTIVE'`, [String(from.id)]);
@@ -187,7 +190,12 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
   if (command?.[1] && command[1].toLowerCase() !== botUsername?.toLowerCase()) return NONE;
   const replied = message.reply_to_message;
   const toBot = !!replied?.from?.is_bot && !!botUsername && replied.from.username?.toLowerCase() === botUsername.toLowerCase();
-  if (!command && !toBot) return isPrivate ? forwardComment(q, message, text) : mentionIntake(q, message, text, telegramEnabled, claudeConnected);
+  if (!command && !toBot) {
+    if (isPrivate) return forwardComment(q, message, text);
+    // Section 74: a message no mention took may still name a problem (never read twice).
+    const mentioned = await mentionIntake(q, message, text, telegramEnabled, claudeConnected);
+    return mentioned.handled ? mentioned : keywordIntake(q, message, telegramEnabled, claudeConnected);
+  }
   let group: Group | null = null;
   if (!isPrivate) {
     [group] = await q.query(`SELECT id, purpose FROM telegram_groups WHERE "chatId" = $1 AND "unlinkedAt" IS NULL AND "lostAt" IS NULL AND "helpOn"`, [chatId]);

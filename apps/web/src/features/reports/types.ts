@@ -42,6 +42,8 @@ export interface ItReport {
   help?: HelpReport | null;
 }
 export interface HelpReport {
+  // Section 74: possible requests from group messages decided in the period; an older API sends none.
+  possible?: { created: number; added: number; notIt: number; forgotten: number; ignored: number; medianDecisionHours: number | null };
   opened: Pair<number>; fixed: number; closed: Record<string, number>; medianFirstAnswerHours: number | null; answerHours: number;
   withinTarget: { inTime: number; total: number; share: number | null };
   byKind: { kind: string; opened: number; fixed: number; medianHoursToFixed: number | null }[]; bySource: { source: string; opened: number }[];

@@ -20,7 +20,9 @@ export type GroupAlertKind = 'IT_SETUP_WAITING' | 'IT_REMOVAL_WAITING' | 'IT_REM
   // The user's decision 2026-12-09: company account requests, and the daily count of removals past their day (and its escalation to the GM, people only).
   | 'IT_ACCOUNT_WAITING' | 'IT_REMOVAL_OVERDUE' | 'IT_OVERDUE_TO_GM'
   // Section 69: someone asked IT for help in Telegram, and an urgent one (an @mention that needs help).
-  | 'IT_HELP_WAITING' | 'IT_HELP_URGENT';
+  | 'IT_HELP_WAITING' | 'IT_HELP_URGENT'
+  // Section 74: a possible request for IT from a group message.
+  | 'IT_HELP_POSSIBLE';
 /** The onboarding and offboarding group's updates (section 48), each naming the person at send time. */
 export const ONBOARDING_KINDS = ['ONB_REVIEW', 'ONB_APPROVED', 'ONB_SETUP_DONE', 'ONB_LEAVING', 'ONB_LAST_DAY', 'ONB_REMOVED'] as const;
 export type OnboardingKind = typeof ONBOARDING_KINDS[number];
@@ -45,7 +47,7 @@ export const ALERT_ROUTES: readonly Route[] = [
   { alert: 'IT_SEAT', label: 'Load board seat to add, move or end', kinds: ['LB_SEAT_WAITING'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
   { alert: 'SEAT_ASK', label: 'A team lead asks for a load board seat', kinds: ['LB_SEAT_ASKED'], group: 'DISPATCH_MANAGERS', people: 'Their dispatch manager', default: 'PEOPLE', choices: SEND_TO },
   // The user's decision 2026-12-09: company account requests to IT, and removals still open after their day.
-  { alert: 'IT_HELP', label: 'Someone asked IT for help in Telegram', kinds: ['IT_HELP_WAITING', 'IT_HELP_URGENT'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
+  { alert: 'IT_HELP', label: 'Someone asked IT for help in Telegram', kinds: ['IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
   { alert: 'IT_ACCOUNT', label: 'Company account to close, or a move’s new accounts', kinds: ['IT_ACCOUNT_WAITING'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
   { alert: 'IT_OVERDUE', label: 'Removals past their day (each business morning)', kinds: ['IT_REMOVAL_OVERDUE'], group: 'IT', people: IT_PEOPLE, default: 'BOTH', choices: SEND_TO },
   { alert: 'IT_OVERDUE_GM', label: 'Removals a full day overdue (each business morning)', kinds: ['IT_OVERDUE_TO_GM'], group: 'IT', people: 'Every GM', default: 'PEOPLE', choices: ['PEOPLE'] },
@@ -121,6 +123,7 @@ export function groupLine(kind: GroupAlertKind, count: number): string {
     case 'IT_ACCOUNT_WAITING': return `${plural(count, 'company account request')} waiting.`;
     case 'IT_HELP_WAITING': return `${plural(count, 'help request')} from Telegram waiting.`;
     case 'IT_HELP_URGENT': return `${plural(count, 'urgent help request')} from Telegram.`;
+    case 'IT_HELP_POSSIBLE': return 'Possible requests for IT from group messages are waiting.';
     // Built at send time with the current count (TelegramGroupsService.message); these are its fallback.
     case 'IT_REMOVAL_OVERDUE': return 'Removals are past their day.';
     case 'IT_OVERDUE_TO_GM': return 'Removals are a full day overdue.';
@@ -138,7 +141,7 @@ export function groupLine(kind: GroupAlertKind, count: number): string {
 export function groupButton(kind: GroupAlertKind): { text: string; path: string } {
   if (kind === 'LB_SEAT_WAITING') return { text: 'Open IT tasks', path: '/it/tasks?view=seats' };
   if (kind === 'IT_ACCOUNT_WAITING') return { text: 'Open IT tasks', path: '/it/tasks?view=accounts' };
-  if (kind === 'IT_HELP_WAITING' || kind === 'IT_HELP_URGENT') return { text: 'Open IT tasks', path: '/it/tasks?view=help' };
+  if (kind === 'IT_HELP_WAITING' || kind === 'IT_HELP_URGENT' || kind === 'IT_HELP_POSSIBLE') return { text: 'Open IT tasks', path: '/it/tasks?view=help' };
   if (kind === 'IT_REMOVAL_OVERDUE' || kind === 'IT_OVERDUE_TO_GM') return { text: 'Open IT tasks', path: '/it/tasks?view=removal' };
   if (kind === 'LB_SEAT_ASKED' || kind.startsWith('ONB_')) return { text: 'Open dispatchers', path: '/dispatch/dispatchers' };
   if (kind.startsWith('IT_')) return { text: 'Open IT tasks', path: '/it/tasks' };
@@ -180,6 +183,8 @@ const OPEN_SQL: Record<string, string> = {
   IT_HELP_WAITING: `SELECT 1 FROM help_tickets WHERE id = $1 AND status = 'WAITING_IT'`,
   IT_HELP_URGENT: `SELECT 1 FROM help_tickets t WHERE t.id = $1 AND t.status = 'WAITING_IT' AND t.urgent
     AND NOT EXISTS(SELECT 1 FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'IT')`,
+  // Section 74: any possible request still waiting for IT (the alert counts them when it is sent).
+  IT_HELP_POSSIBLE: `SELECT 1 FROM help_possible WHERE status = 'WAITING' AND $1::uuid IS NOT NULL LIMIT 1`,
 };
 /**
  * Whether the request an IT alert is about still waits (the user's decision 2026-12-09): a team lead sign-in not done or

@@ -39,6 +39,9 @@ const STAFF_ALERTS = {
   // Section 69: help requests from Telegram; names no one and quotes nothing.
   IT_HELP_WAITING: 'Someone asked IT for help in Telegram. It is waiting in UGEM Workspace.',
   IT_HELP_URGENT: 'Urgent: someone mentioned IT in Telegram and something is broken. It is waiting in UGEM Workspace.',
+  // Section 74: counted (and the group named) when sent; these are never sent as they are.
+  IT_HELP_POSSIBLE: 'A possible request for IT from a group message is waiting in UGEM Workspace.',
+  IT_HELP_PASSWORD: 'A group message looked like a password. The bot didn’t keep it.',
   // Section 67 (decided Dec 9, 2026): to every other active administrator, each time the emergency account signs in.
   EMERGENCY_SIGN_IN: 'The emergency administrator account just signed in to UGEM Workspace. If you didn’t expect that, check Security now.',
   // Counted when sent (overdueMessage); these are never sent as they are.

@@ -45,7 +45,7 @@ export const mfaStatusSchema = z.looseObject({ enabled: z.boolean(), required: z
 export const staffTelegramSchema = z.looseObject({ available: z.boolean(), connected: z.boolean(), username: nullableText, alerts: z.array(z.string()).transform(list => list.filter((kind): kind is StaffAlert => (STAFF_ALERTS as readonly string[]).includes(kind))) });
 /** Staff alert kinds this page can describe; an unknown kind from a newer API is left out. */
 // IT_LEAVE, IT_ACCOUNT_WAITING, IT_SIGN_IN_WAITING, IT_REMOVAL_OVERDUE and IT_OVERDUE_TO_GM: IT people (an IT specialist, else an administrator) and the GM's escalation, 2026-12-09.
-export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_OVERDUE_TO_GM', 'EMERGENCY_SIGN_IN', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
+export const STAFF_ALERTS = ['REVIEW_WAITING', 'IT_SETUP_WAITING', 'IT_REMOVAL_WAITING', 'IT_LEAVE', 'LB_SEAT_WAITING', 'IT_ACCOUNT_WAITING', 'IT_SIGN_IN_WAITING', 'IT_REMOVAL_OVERDUE', 'IT_HELP_WAITING', 'IT_HELP_URGENT', 'IT_HELP_POSSIBLE', 'IT_HELP_PASSWORD', 'IT_OVERDUE_TO_GM', 'EMERGENCY_SIGN_IN', 'LB_SEAT_ASKED', 'CLAIM_REPORT', 'INSURANCE_EXPIRING', 'SAFETY_REMINDER', 'SAFETY_WEEKLY'] as const;
 export type StaffAlert = typeof STAFF_ALERTS[number];
 
 /** GET /onboarding/applications/:id/returning (section 42) */
@@ -428,7 +428,9 @@ export type StaffSecurity = z.infer<typeof staffSecuritySchema>;
 /** GET it/tasks/needs-you (section 67): IT work overdue, due today or blocked; for administrators, failed or stuck messages per outbox. */
 export const needsYouSchema = z.looseObject({
   tasks: z.array(z.looseObject({ kind: text, id: text, name: nullableText, purpose: nullableText.optional(), status: text, dueDay: nullableText, overdue: z.boolean().nullable(), overdueDays: z.number().nullable() })),
-  messages: z.array(z.looseObject({ outbox: text, failed: z.number(), stuck: z.number() })).nullable() });
+  messages: z.array(z.looseObject({ outbox: text, failed: z.number(), stuck: z.number() })).nullable(),
+  // Section 74: possible requests from group messages waiting for IT; an older API sends none.
+  possible: z.looseObject({ count: z.number(), urgent: z.number(), overdue: z.number() }).optional().catch(undefined) });
 export type NeedsYou = z.infer<typeof needsYouSchema>;
 
 /** GET system-health (section 67 part 2): undelivered messages, background jobs and what is set up. Administrators only. */
@@ -481,8 +483,19 @@ export type HelpTicket = z.infer<typeof helpTicketSchema>;
 /** GET settings/help (section 69): help request settings and each linked group's switch. Administrators. */
 export const helpSettingsSchema = z.looseObject({
   settings: z.looseObject({ answerHours: z.number(), privateOn: z.boolean(), perHour: z.number(), mentionsOn: z.boolean(), claudeSorts: z.boolean(), version: z.number(), updatedAt: nullableText,
-    claudeLimit: z.number().optional().catch(undefined), claudeUsed: z.number().optional().catch(undefined) }), claudeConnected: z.boolean().optional().catch(undefined),
+    claudeLimit: z.number().optional().catch(undefined), claudeUsed: z.number().optional().catch(undefined),
+    // Section 74: an older API sends none, and the page leaves out IT words in group messages.
+    keywordsOn: z.boolean().optional().catch(undefined), problemWords: z.array(z.string()).optional().catch(undefined), keywordLimit: z.number().optional().catch(undefined) }),
+  claudeConnected: z.boolean().optional().catch(undefined),
+  keywords: z.looseObject({ checked: z.number(), ignored: z.number(), dropped: z.number(), created: z.number(), added: z.number(), notIt: z.number(), forgotten: z.number(), waiting: z.number() }).optional().catch(undefined),
   groups: z.array(z.looseObject({ id: text, purpose: text, title: nullableText, helpOn: z.boolean(), team: nullableText })) });
+/** Section 74: possible requests from group messages (GET it/help-possible). */
+export const helpPossibleSchema = z.looseObject({
+  possible: z.array(z.looseObject({ id: text, version: z.number(), text, aiSentText: nullableText, foundWord: text, aiVerdict: nullableText, aiSure: nullableText, aiKind: nullableText,
+    aiSummary: nullableText, aiFallback: nullableText, decidedBy: nullableText, urgent: z.boolean(), messageAt: text, dueAt: nullableText, overdue: z.boolean().nullable(),
+    matchedBy: text, name: text, role: nullableText, group: nullableText.optional().catch(null), addTo: z.looseObject({ id: text, number: text, version: z.number() }).nullable() })),
+  canWrite: z.boolean() });
+export type HelpPossible = z.infer<typeof helpPossibleSchema>;
 export type HelpSettings = z.infer<typeof helpSettingsSchema>;
 /** Section 71 part 2: what Google says on a checklist (GET google/checks/:kind/:id). Unknown verdicts or states drop the line. */
 const googleState = z.enum(['ACTIVE', 'SUSPENDED', 'ARCHIVED', 'NOT_FOUND']);

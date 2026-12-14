@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { decideMention, type HelpAction } from './help-intake';
+import { decidePossible } from './help-keywords';
 import { ClaudeClient } from './claude';
 import { TelegramClient, TelegramError } from './telegram.client';
 
@@ -19,6 +20,8 @@ export class HelpBot {
   private readonly logger = new Logger('HelpBot');
   constructor(private readonly db: DataSource, private readonly telegram: TelegramClient, @Optional() private readonly claude?: ClaudeClient, @Optional() private readonly moduleRef?: ModuleRef) {}
   get claudeConnected() { return !!this.claude?.connected; }
+  /** Section 74: Settings' Try a message asks Claude as the bot would. */
+  judge(text: string) { return this.claude ? this.claude.judgeHelp(text) : Promise.resolve({ fallback: 'ERROR' as const }); }
   /** IT's alerts queued by the bot's own decisions, sent after they commit (NotificationsService sends them; its sweeper retries). */
   async dispatch(ids: string[]) {
     if (!ids.length) return;
@@ -33,7 +36,7 @@ export class HelpBot {
   async run(actions: HelpAction[]) {
     for (const action of actions) {
       // A failed sorting is logged with a safe code like the others (the sweep makes the ticket ordinary after 5 minutes).
-      if (action.op === 'sort') { this.sorting = this.sorting.then(() => this.one(action)).catch(error => this.logger.warn(`Help bot sort failed: ${safeCode(error)}`)); continue; }
+      if (action.op === 'sort' || action.op === 'judge') { this.sorting = this.sorting.then(() => this.one(action)).catch(error => this.logger.warn(`Help bot sort failed: ${safeCode(error)}`)); continue; }
       try { await this.one(action); }
       catch (error) { this.logger.warn(`Help bot ${action.op} failed: ${safeCode(error)}`); }
     }
@@ -44,6 +47,13 @@ export class HelpBot {
       const answer = this.claude && action.text ? await this.claude.sortHelp(action.text) : { fallback: 'ERROR' as const };
       const decided = await this.db.transaction(em => decideMention(em, action.ticketId, 'verdict' in answer ? answer.verdict : 'REQUEST', 'verdict' in answer ? 'CLAUDE' : 'RULES', this.telegram.enabled));
       await this.run(decided.actions);
+      await this.dispatch(decided.alerts);
+      return;
+    }
+    if (action.op === 'judge') {
+      // Section 74: Claude judges a group message with a problem word; without an answer section 69's words decide.
+      const answer = this.claude && action.text ? await this.claude.judgeHelp(action.text) : { fallback: 'ERROR' as const };
+      const decided = await this.db.transaction(em => decidePossible(em, action.possibleId, answer, this.telegram.enabled));
       await this.dispatch(decided.alerts);
       return;
     }

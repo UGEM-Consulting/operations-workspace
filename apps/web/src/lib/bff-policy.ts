@@ -58,6 +58,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && ['system-health/retry', 'accounts-register/mailboxes', 'accounts-register/paid-seats'].includes(path)) ||
     // IT help requests from Telegram (section 69).
     (method === 'GET' && match(`it/help/${ID}`, path)) || (method === 'POST' && (match(`it/help/${ID}/(reply|close|kind|urgent|link|move|person)`, path) || match(`it/help`, path) || match(`settings/help/groups/${ID}`, path))) ||
+    // Section 74: possible requests from group messages, and Try a message.
+    (method === 'GET' && path === 'it/help-possible') || (method === 'POST' && (match(`it/help-possible/${ID}/(create|add|not-it)`, path) || path === 'settings/help/keywords/try')) ||
     // Section 71 part 2: Google read-only checks (settings, Test connection, Read Google now, Mark as known, Check Google now).
     (method === 'PATCH' && path === 'google/settings') || (method === 'POST' && ['google/settings/test', 'google/read', 'google/known', 'google/known/remove'].includes(path)) ||
     (method === 'POST' && /^google\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||

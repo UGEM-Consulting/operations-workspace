@@ -293,7 +293,7 @@ export function ItView({ data }: { data: ItReport }) {
 // Rates show from 10 requests, as Reports decided (section 62).
 const RATE_MINIMUM = 10;
 const HELP_KIND: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in or password', OTHER: 'Something else', NONE: 'Not sorted' };
-const HELP_SOURCE: Record<string, string> = { FORWARD: 'Forwarded to the bot', MANUAL: 'Added by IT', GROUP: '/it in a group', MENTION: 'Mentioning or tagging IT', PRIVATE: 'Private chat with the bot' };
+const HELP_SOURCE: Record<string, string> = { FORWARD: 'Forwarded to the bot', MANUAL: 'Added by IT', GROUP: '/it in a group', MENTION: 'Mentioning or tagging IT', PRIVATE: 'Private chat with the bot', KEYWORD: 'An IT word in a group' };
 const HELP_CLOSED: Record<string, string> = { FIXED: 'Fixed', AUTO: 'Closed for no answer', NOT_IT: 'Not IT’s', MANAGER: 'Ask your manager', NOTHING: 'Nothing for IT', OPEN: 'Still open' };
 const hours = (value: number | null) => value === null ? '—' : value < 1 ? `${Math.max(1, Math.round(value * 60))} min` : `${Math.round(value * 10) / 10} h`;
 /**
@@ -322,6 +322,12 @@ function HelpPart({ help, period }: { help: HelpReport; period: ItReport['period
         <Rows rows={help.bySource.map(row => ({ label: HELP_SOURCE[row.source] ?? row.source, value: row.opened, href: row.opened ? list({ helpSource: row.source }) : undefined }))} />
         <h3 className="mt-4 text-sm font-medium">How it was closed</h3>
         <Rows rows={Object.entries(HELP_CLOSED).map(([key, name]) => ({ label: name, value: help.closed[key] ?? 0, href: help.closed[key] ? list({ helpClosed: key }) : undefined }))} />
+        {help.possible && <>
+          <h3 className="mt-4 text-sm font-medium">Possible requests from group messages</h3>
+          <Rows rows={[{ label: 'Created as requests', value: help.possible.created }, { label: 'Added to an open request', value: help.possible.added }, { label: 'Not IT’s', value: help.possible.notIt },
+            { label: 'Forgotten after 3 business days', value: help.possible.forgotten }, { label: 'Ignored by Claude', value: help.possible.ignored }]} />
+          <p className="mt-2 text-[13px] text-muted-foreground">From the message to IT’s decision: {hours(help.possible.medianDecisionHours)} (median, in IT’s hours).</p>
+        </>}
       </CardBody></Card>
     </Grid>
     <ChartCard title="Help requests each week" description="Opened and fixed, on one scale" context={ctx}

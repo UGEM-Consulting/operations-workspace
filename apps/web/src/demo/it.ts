@@ -1,7 +1,7 @@
 // IT answers (phase 3): IT tasks (setups, removals, leave, account and seat requests) for the people in world.ts.
 import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, RemovalDetail, TaskOutcome, TaskStatus } from '@/features/it/types';
 import type { AccountRequestDetail } from '@/features/it/accounts';
-import type { HelpSettings, HelpTicket, NeedsYou } from '@/lib/api-schemas';
+import type { HelpPossible, HelpSettings, HelpTicket, NeedsYou } from '@/lib/api-schemas';
 import type { SeatRequestDetail } from '@/features/it/seat-request';
 import { at, byId, day, fullName, midday, placeOf, staffName, uid, type Person } from './world.ts';
 
@@ -162,7 +162,7 @@ export function needsYou(role: string): NeedsYou {
   const rows = itTasks(new URLSearchParams({ view: 'open' })).items.filter(row => !row.completedAt).slice(0, 3);
   const tasks = rows.map((row, index) => ({ kind: row.kind, id: row.id, name: row.name ?? null, purpose: row.purpose ?? null, status: row.status,
     dueDay: day(index === 0 ? -2 : 0), overdue: index === 0, overdueDays: index === 0 ? 2 : null }));
-  return { tasks, messages: role === 'SYSTEM_ADMIN' ? [{ outbox: 'GROUPS', failed: 1, stuck: 0 }, { outbox: 'STAFF', failed: 0, stuck: 0 }] : null };
+  return { tasks, messages: role === 'SYSTEM_ADMIN' ? [{ outbox: 'GROUPS', failed: 1, stuck: 0 }, { outbox: 'STAFF', failed: 0, stuck: 0 }] : null, possible: { count: 2, urgent: 1, overdue: 1 } };
 }
 
 // Section 69: one help request's page, with fictional words only.
@@ -197,6 +197,18 @@ export function helpTicket(id: string): HelpTicket | null {
       { id: '00000000-0000-4000-8000-000000069103', author: 'NOTE', text: 'Probably the expired session again; call them first.', hidden: null, delivery: null, createdAt: at(0, 0), byName: 'Morgan Diaz', files: [] },
     ] };
 }
-export const helpSettings = (): HelpSettings => ({ settings: { answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, version: 1, updatedAt: null },
+export const helpSettings = (): HelpSettings => ({ settings: { answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, version: 1, updatedAt: null, claudeLimit: 300, claudeUsed: 12,
+    keywordsOn: false, problemWords: ['не работает', 'не открывается', 'ошибк*', 'not working', "can't log in", "won't load"], keywordLimit: 300 }, claudeConnected: true,
+  keywords: { checked: 41, ignored: 18, dropped: 0, created: 14, added: 1, notIt: 6, forgotten: 2, waiting: 2 },
   groups: [{ id: '00000000-0000-4000-8000-000000069201', purpose: 'DISPATCH_MANAGERS', title: 'Dispatch managers', helpOn: true, team: null },
     { id: '00000000-0000-4000-8000-000000069202', purpose: 'TEAM', title: 'Avery team', helpOn: true, team: 'Avery team' }] });
+
+/** Section 74: possible requests from group messages (GET it/help-possible), fictional words only. */
+export const helpPossible = (role: string): HelpPossible => ({ canWrite: role !== 'GENERAL_MANAGER', possible: [
+  { id: '00000000-0000-4000-8000-000000074001', version: 1, text: 'RingCentral не звонит вообще, клиенты не могут дозвониться', aiSentText: "Sent by: a dispatcher, support or updater\nForwarded: no\nIt replies to: (nothing)\nMessage:\nRingCentral не звонит вообще, клиенты не могут дозвониться",
+    foundWord: 'не звонит', aiVerdict: 'IT', aiSure: 'HIGH', aiKind: 'RINGCENTRAL', aiSummary: 'RingCentral is down', aiFallback: null, decidedBy: 'CLAUDE', urgent: true, messageAt: at(0, -1), dueAt: at(0, -0.3), overdue: true,
+    matchedBy: 'USERNAME', name: 'Avery Quinn', role: 'Dispatcher', group: 'Avery team (team group)', addTo: null },
+  { id: '00000000-0000-4000-8000-000000074002', version: 1, text: 'почта не открывается с утра, пишет неверный пароль', aiSentText: "Sent by: staff\nForwarded: no\nIt replies to: (nothing)\nMessage:\nпочта не открывается с утра, пишет неверный пароль",
+    foundWord: 'не открывается', aiVerdict: 'IT', aiSure: 'HIGH', aiKind: 'EMAIL', aiSummary: 'An email sign-in problem', aiFallback: null, decidedBy: 'CLAUDE', urgent: false, messageAt: at(0, -2), dueAt: null, overdue: null,
+    matchedBy: 'STAFF', name: 'Casey Morgan', role: 'Dispatcher', group: 'Dispatch managers', addTo: { id: '00000000-0000-4000-8000-000000069001', number: 'H-0012', version: 2 } },
+] });
