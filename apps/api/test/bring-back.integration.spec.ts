@@ -17,6 +17,7 @@ import { ItModule } from '../src/modules/it/it.module';
 import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { LeavingSweeper } from '../src/modules/dispatch/leaving-sweeper';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
+import { catchUpFollowUps } from '../src/modules/it/follow-ups';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'other' | 'it';
@@ -176,6 +177,11 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     expect(back).toEqual({ removalId: ids[0], items: [expect.objectContaining({ kind: 'REMOVE_FORWARDING', due: true, returnedAt: expect.any(String) })] });
     await agents.it.post(`/api/it/removals/${ids[0]}/follow-ups/${back.items[0].id}/done`).set(headers).send({ version: back.items[0].version }).expect(200);
     expect((await agents.it.get(`/api/it/onboarding/${(await returnSetup(taylor.memberId)).id}`).set(headers).expect(200)).body.removalFollowUps).toBeNull();
+    // A removal finished by an older API and reversed before the catch-up ran still gets it, due today, as back.
+    await db.query(`DELETE FROM removal_follow_ups WHERE "removalId" = $1`, [ids[1]]);
+    await db.query(`UPDATE it_removal_requests SET "emailAfter" = 'FORWARD', profile = profile || '{"companyEmail":"casey.work@example.test"}'::jsonb WHERE id = $1`, [ids[1]]);
+    await catchUpFollowUps(db.manager);
+    expect(await db.query(`SELECT "dueOn"::text AS "dueOn", "returnedAt" IS NOT NULL AS back FROM removal_follow_ups WHERE "removalId" = $1`, [ids[1]])).toEqual([{ dueOn: usDay('latest'), back: true }]);
   });
 
   it('cancels a removal still open, restores only what IT had done, and lists what doesn’t come back by itself', async () => {

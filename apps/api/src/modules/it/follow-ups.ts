@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException, type BeforeApplicatio
 import { ConfigService } from '@nestjs/config';
 import { DataSource, type EntityManager } from 'typeorm';
 import { usDay } from '../safety/screening-rules';
+import { trackJob } from '../health/job-runs';
 import { handedOver, type ItRemovalRequest } from './it.entity';
 
 /**
@@ -41,6 +42,8 @@ export async function forwardingTo(em: Pick<EntityManager, 'query'>, userId: str
 
 /** A manager hand-over: open forwarding follow-ups that send mail to `fromId` now say to change the rule to `toId`. */
 export async function moveFollowUps(em: Pick<EntityManager, 'query'>, fromId: string, toId: string, actorId: string) {
+ // Rows the catch-up hasn't made yet would otherwise keep the old manager.
+ await catchUpFollowUps(em);
  // Their removals first, in id order (the lock order above).
  await em.query(`SELECT r.id FROM it_removal_requests r WHERE r.id IN (SELECT "removalId" FROM removal_follow_ups WHERE "forwardTo" = $1 AND ${OPEN}) ORDER BY r.id FOR UPDATE OF r`, [fromId]);
  const [rows] = await em.query(`UPDATE removal_follow_ups SET "forwardTo" = $2, "handedOverAt" = now(), version = version + 1
@@ -87,12 +90,14 @@ export async function markFollowUpDone(em: EntityManager, removalId: string, fol
 
 /**
  * Forwarding rules from removals finished before follow-ups existed, or by an older API during a deploy: the same follow-up,
- * while its 30 days haven't passed. Idempotent (one per removal and kind), so it runs at start and every hour.
+ * while its 30 days haven't passed. A removal since reversed (they came back) gets it due today, as followUpsOnReturn would
+ * have made it. Idempotent (one per removal and kind), so it runs at start, every hour and before a manager hand-over.
  */
 export async function catchUpFollowUps(em: Pick<EntityManager, 'query'>) {
- await em.query(`INSERT INTO removal_follow_ups ("removalId", kind, email, "forwardTo", "dueOn")
-  SELECT r.id, 'REMOVE_FORWARDING', r.profile->>'companyEmail', r."forwardTo", r."dueOn" + $2::integer FROM it_removal_requests r
-  WHERE r."completedAt" IS NOT NULL AND r."cancelledAt" IS NULL AND r."emailAfter" = 'FORWARD' AND coalesce(r.profile->>'companyEmail', '') <> ''
+ await em.query(`INSERT INTO removal_follow_ups ("removalId", kind, email, "forwardTo", "dueOn", "returnedAt")
+  SELECT r.id, 'REMOVE_FORWARDING', r.profile->>'companyEmail', r."forwardTo", CASE WHEN r."reversedAt" IS NULL THEN r."dueOn" + $2::integer ELSE LEAST(r."dueOn" + $2::integer, $1::date) END, r."reversedAt"
+  FROM it_removal_requests r
+  WHERE r."completedAt" IS NOT NULL AND (r."cancelledAt" IS NULL OR r."reversedAt" IS NOT NULL) AND r."emailAfter" = 'FORWARD' AND coalesce(r.profile->>'companyEmail', '') <> ''
    AND r."dueOn" + $2::integer >= $1::date
    AND NOT (r.profile->'shared'->>'handOverToId' IS NOT NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(r.profile->'shared'->'usedBy', '[]'::jsonb)) u WHERE u->>'kind' = 'EMAIL'))
   ON CONFLICT ("removalId", kind) DO NOTHING`, [usDay('latest'), FORWARDING_DAYS]);
@@ -114,7 +119,7 @@ export class FollowUpsCatchUp implements OnApplicationBootstrap, BeforeApplicati
  constructor(private readonly db: DataSource, private readonly config: ConfigService) {}
  onApplicationBootstrap() {
   if (this.config.get('NODE_ENV') === 'test') return;
-  const tick = () => void catchUpFollowUps(this.db.manager).catch(() => undefined);
+  const tick = () => void trackJob(this.db, 'REMOVAL_FOLLOW_UPS', () => catchUpFollowUps(this.db.manager)).catch(() => undefined);
   this.timer = setInterval(tick, 60 * 60_000); this.timer.unref();
   setTimeout(tick, 120_000).unref();
  }

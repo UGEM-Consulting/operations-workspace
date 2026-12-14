@@ -495,7 +495,10 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await db.query(`UPDATE it_removal_requests SET "completedAt" = now(), "numberOutcome" = 'KEPT' WHERE id = $1`, [doneRemoval.id]);
     expect((await agents.admin.get(`/api/users/${users.manager.id}/open-records`).set(headers).expect(200)).body).toEqual({ invitations: 0, applications: 0, changes: 0, itSetup: 0, removals: 2, leave: 0, forwarding: 0, total: 2 });
     await agents.admin.patch(`/api/users/${users.manager.id}`).set(headers).send({ status: 'INACTIVE' }).expect(409);
-    expect((await agents.admin.patch(`/api/users/${users.manager.id}`).set(headers).send({ status: 'INACTIVE', handOverTo: users.other.id }).expect(200)).body.handedOver).toBe(2);
+    // Two open removals, and the finished one's forwarding follow-up (section 71 part B: finished here outside the API, so the
+    // hand-over's catch-up makes it first) moves to the new manager too.
+    expect((await agents.admin.patch(`/api/users/${users.manager.id}`).set(headers).send({ status: 'INACTIVE', handOverTo: users.other.id }).expect(200)).body.handedOver).toBe(3);
+    expect(await db.query(`SELECT "forwardTo", "handedOverAt" IS NOT NULL AS moved FROM removal_follow_ups WHERE "removalId" = $1`, [doneRemoval.id])).toEqual([{ forwardTo: users.other.id, moved: true }]);
     const detail = (await agents.it.get(`/api/it/removals/${startedRemoval.id}`).set(headers).expect(200)).body;
     expect(detail.request).toMatchObject({ managerId: users.other.id, forwardTo: users.other.id, createdBy: users.manager.id, forwardToName: 'Fictional other', recordedByName: 'Fictional manager', version: startedRemoval.version + 2 });
     expect(detail.activity.at(-1)).toMatchObject({ event: 'MANAGER_HANDED_OVER', actorId: users.admin.id, metadata: { forwardChanged: true, forwardingStarted: true } });
