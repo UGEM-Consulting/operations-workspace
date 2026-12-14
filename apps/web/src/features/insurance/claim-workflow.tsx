@@ -96,11 +96,12 @@ export function KeyDatesDialog({ data, onClose }: { data: ClaimDetail; onClose: 
       <div className="grid gap-4 sm:grid-cols-2">
         <Input label="Next respond-by date" type="date" optional width="full" value={nextBy} onChange={event => setNextBy(event.target.value)} hint="Takes the first one’s place when it is marked done." />
         <Input label="What is due then" optional maxLength={160} width="full" value={nextWhat} onChange={event => setNextWhat(event.target.value)} /></div>
+      {/* A refusal shows by the dates it is about, not under the suggestion, where it may be out of view. */}
+      <Notice message={error} error /><PendingHint pending={pending} />
       {claim.kind === 'CARGO' && <Alert tone="info" title="Cargo claims: the usual dates">
         <p>Under 49 CFR 370, a carrier acknowledges a written cargo claim within 30 days and pays or declines it within 120 days.{received ? <> From {day(received)}: acknowledge by {day(ack)} and answer by {day(answer)}.</> : ' Enter when the formal claim came to see them.'}</p>
         {received && <Button className="mt-2" size="sm" variant="outline" type="button" onClick={() => { setRespondBy(ack); setRespondWhat('Acknowledge the claim in writing'); setNextBy(answer); setNextWhat('Pay or decline the claim'); }}>Use these dates</Button>}
         <p className="mt-2 text-[13px] text-muted-foreground">A suggestion only; your adviser and the policy decide.</p></Alert>}
-      <Notice message={error} error /><PendingHint pending={pending} />
     </form>
   </Dialog>;
 }
@@ -192,7 +193,7 @@ export function HoldAlert({ data, onEnd, busy }: { data: ClaimDetail; onEnd: () 
   const { claim } = data;
   if (!claim.holdAt) return null;
   return <Alert tone="warning" title={<>Litigation hold since <LocalTime iso={claim.holdAt} format="date" /></>} action={<Button size="sm" variant="outline" disabled={busy} onClick={onEnd}>End hold</Button>}>
-    <p>{claim.holdReason} Nothing can be removed from this claim{claim.driverId ? <>, and Keeping records won’t delete {claim.linkedDriver ?? 'the linked driver'}’s records</> : ''} while the hold lasts.{claim.holdBy ? ` Put on by ${claim.holdBy}.` : ''}</p>
+    <p className="whitespace-pre-wrap">{claim.holdReason}</p><p className="mt-1">Nothing can be removed from this claim{claim.driverId ? <>, and Keeping records won’t delete {claim.linkedDriver ?? 'the linked driver'}’s records</> : ''} while the hold lasts.{claim.holdBy ? ` Put on by ${claim.holdBy}.` : ''}</p>
   </Alert>;
 }
 /** Putting a claim on hold, or ending it (CwHoldScreen). */
@@ -203,7 +204,7 @@ export function HoldDialog({ data, onClose }: { data: ClaimDetail; onClose: () =
     actions={<Button type="submit" form="claim-hold" disabled={pending}>{pending ? 'Saving…' : on ? 'Put on hold' : 'End hold'}</Button>}>
     <form id="claim-hold" className="space-y-4" onSubmit={event => { event.preventDefault(); void run('hold', on ? { on, reason: String(new FormData(event.currentTarget).get('reason') ?? '') } : { on }, on ? 'Claim on hold' : 'Hold ended'); }}>
       {on && <><Textarea name="reason" label="Reason" required maxLength={500} rows={2} />
-        <ul className="list-disc space-y-1 pl-5 text-sm"><li>Nothing can be removed from this claim: photos, files and videos, payments or correspondence.</li>
+        <ul className="list-disc space-y-1 pl-5 text-sm"><li>Nothing can be removed from this claim: photos, files and videos, payments or correspondence.</li><li>The claim’s Safety driver can’t be changed or unlinked.</li>
           <li>Keeping records won’t delete {claim.linkedDriver ? `${claim.linkedDriver}’s` : 'the linked driver’s'} records, including an owner-operator’s trucks and their papers, even past their period.</li></ul></>}
       <Notice message={error} error /><PendingHint pending={pending} />
     </form>
