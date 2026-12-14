@@ -1,5 +1,6 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
-import type { EntityManager } from 'typeorm';
+import { ConflictException, Injectable, NotFoundException, type BeforeApplicationShutdown, type OnApplicationBootstrap } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { DataSource, type EntityManager } from 'typeorm';
 import { usDay } from '../safety/screening-rules';
 import { handedOver, type ItRemovalRequest } from './it.entity';
 
@@ -9,6 +10,8 @@ import { handedOver, type ItRemovalRequest } from './it.entity';
  * Admin console routing rule sending the leaver's new mail to the manager), due 30 days after the last day.
  * - Someone comes back (rehire or Undo leaving): the rule would keep sending their mail away, so it is due at once.
  * - A manager hand-over: the rule's receiver changes; the follow-up says to change the rule to the new person.
+ * Lock order, as everywhere a removal changes: the removal row first, then its follow-ups (bring-back locks the removal and
+ * then updates them; marking done and the hand-over do the same), so the two never wait on each other.
  */
 export type FollowUpKind = 'REMOVE_FORWARDING';
 /** Days after the last day that forwarded mail keeps going to the manager (the removal page's "for 30 days"). */
@@ -38,6 +41,8 @@ export async function forwardingTo(em: Pick<EntityManager, 'query'>, userId: str
 
 /** A manager hand-over: open forwarding follow-ups that send mail to `fromId` now say to change the rule to `toId`. */
 export async function moveFollowUps(em: Pick<EntityManager, 'query'>, fromId: string, toId: string, actorId: string) {
+ // Their removals first, in id order (the lock order above).
+ await em.query(`SELECT r.id FROM it_removal_requests r WHERE r.id IN (SELECT "removalId" FROM removal_follow_ups WHERE "forwardTo" = $1 AND ${OPEN}) ORDER BY r.id FOR UPDATE OF r`, [fromId]);
  const [rows] = await em.query(`UPDATE removal_follow_ups SET "forwardTo" = $2, "handedOverAt" = now(), version = version + 1
   WHERE "forwardTo" = $1 AND ${OPEN} RETURNING "removalId", kind`, [fromId, toId]) as [{ removalId: string; kind: FollowUpKind }[], number];
  for (const row of rows) await em.query(`INSERT INTO it_removal_activity ("requestId","actorId",event,metadata) VALUES ($1,$2,'FOLLOW_UP_HANDED_OVER',$3)`, [row.removalId, actorId, { kind: row.kind }]);
@@ -66,12 +71,52 @@ export async function dueFollowUpCount(em: Pick<EntityManager, 'query'>): Promis
 
 /** Mark as done: by IT or an administrator, at any time (early is fine: the rule was removed). Version-checked. */
 export async function markFollowUpDone(em: EntityManager, removalId: string, followUpId: string, version: number, actorId: string) {
- const [row]: { version: number; doneAt: Date | null; cancelledAt: Date | null; kind: FollowUpKind }[] = await em.query(`SELECT version, "doneAt", "cancelledAt", kind FROM removal_follow_ups WHERE id = $1 AND "removalId" = $2 FOR UPDATE`, [followUpId, removalId]);
+ // The removal first (the lock order above), then the follow-up.
+ if (!(await em.query(`SELECT id FROM it_removal_requests WHERE id = $1 FOR UPDATE`, [removalId])).length) throw new NotFoundException();
+ const [row]: { version: number; doneAt: Date | null; doneBy: string | null; cancelledAt: Date | null; kind: FollowUpKind }[] = await em.query(`SELECT version, "doneAt", "doneBy", "cancelledAt", kind FROM removal_follow_ups WHERE id = $1 AND "removalId" = $2 FOR UPDATE`, [followUpId, removalId]);
  if (!row) throw new NotFoundException();
+ // Pressed again by the same person after an answer that never arrived: it is saved, so say so.
+ if (row.doneAt && row.doneBy === actorId && row.version === version + 1) return removalFollowUps(em, removalId);
  if (row.doneAt) throw new ConflictException('Someone already marked this done. Reload the page.');
  if (row.cancelledAt) throw new ConflictException('This follow-up was cancelled. Reload the page.');
  if (row.version !== version) throw new ConflictException('This follow-up changed. Reload before saving.');
  await em.query(`UPDATE removal_follow_ups SET "doneAt" = now(), "doneBy" = $2, version = version + 1 WHERE id = $1`, [followUpId, actorId]);
  await em.query(`INSERT INTO it_removal_activity ("requestId","actorId",event,metadata) VALUES ($1,$2,'FOLLOW_UP_DONE',$3)`, [removalId, actorId, { kind: row.kind }]);
  return removalFollowUps(em, removalId);
+}
+
+/**
+ * Forwarding rules from removals finished before follow-ups existed, or by an older API during a deploy: the same follow-up,
+ * while its 30 days haven't passed. Idempotent (one per removal and kind), so it runs at start and every hour.
+ */
+export async function catchUpFollowUps(em: Pick<EntityManager, 'query'>) {
+ await em.query(`INSERT INTO removal_follow_ups ("removalId", kind, email, "forwardTo", "dueOn")
+  SELECT r.id, 'REMOVE_FORWARDING', r.profile->>'companyEmail', r."forwardTo", r."dueOn" + $2::integer FROM it_removal_requests r
+  WHERE r."completedAt" IS NOT NULL AND r."cancelledAt" IS NULL AND r."emailAfter" = 'FORWARD' AND coalesce(r.profile->>'companyEmail', '') <> ''
+   AND r."dueOn" + $2::integer >= $1::date
+   AND NOT (r.profile->'shared'->>'handOverToId' IS NOT NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(r.profile->'shared'->'usedBy', '[]'::jsonb)) u WHERE u->>'kind' = 'EMAIL'))
+  ON CONFLICT ("removalId", kind) DO NOTHING`, [usDay('latest'), FORWARDING_DAYS]);
+}
+
+/** Someone coming back (a rehire or restore checklist): the open follow-ups of the removal their return reversed. */
+export async function returnFollowUps(em: Pick<EntityManager, 'query'>, memberId: string | null) {
+ if (!memberId) return null;
+ const [removal]: { id: string }[] = await em.query(`SELECT id FROM it_removal_requests WHERE "memberId" = $1 AND "reversedAt" IS NOT NULL ORDER BY "reversedAt" DESC LIMIT 1`, [memberId]);
+ if (!removal) return null;
+ const items = (await removalFollowUps(em, removal.id)).filter(item => !item.doneAt && !item.cancelledAt);
+ return items.length ? { removalId: removal.id, items } : null;
+}
+
+/** Runs catchUpFollowUps two minutes after start and every hour (never in tests, which call it directly). */
+@Injectable()
+export class FollowUpsCatchUp implements OnApplicationBootstrap, BeforeApplicationShutdown {
+ private timer: NodeJS.Timeout | null = null;
+ constructor(private readonly db: DataSource, private readonly config: ConfigService) {}
+ onApplicationBootstrap() {
+  if (this.config.get('NODE_ENV') === 'test') return;
+  const tick = () => void catchUpFollowUps(this.db.manager).catch(() => undefined);
+  this.timer = setInterval(tick, 60 * 60_000); this.timer.unref();
+  setTimeout(tick, 120_000).unref();
+ }
+ beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); }
 }

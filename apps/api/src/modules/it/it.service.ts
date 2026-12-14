@@ -18,7 +18,7 @@ import { photoFor } from '../documents/requirements';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { ItContactDto, ItQueueDto, ItTasksDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
 import { FORWARDING_NOT_DELETED } from './removal';
-import { dueFollowUpCount, dueFollowUps, markFollowUpDone, openFollowUps, removalFollowUps } from './follow-ups';
+import { dueFollowUpCount, dueFollowUps, markFollowUpDone, openFollowUps, removalFollowUps, returnFollowUps } from './follow-ups';
 import { accountOwners, formerOwners, previousOwnerConflict, sharedKey } from '../dispatch/shared-accounts';
 import { checkEmailFree } from '../company-accounts/accounts';
 import { usDay } from '../safety/screening-rules';
@@ -169,7 +169,9 @@ export class ItService {
   const [former]:{changes:{field:string;from:string|null}[]}[]=request.memberId?await em.query(`SELECT c.changes FROM member_detail_corrections c JOIN it_onboarding_requests r ON r.id = $1 AND r."memberId" = c."memberId" AND r."createdAt" = c."createdAt" WHERE c.kind = 'NEW_NAME' LIMIT 1`,[request.id]):[];
   const memberId=await setupMemberId(em,request);
   const seats=memberId?(await memberSeats(em,memberId,true)).filter(seat=>seat.status!=='ENDED').map(seat=>({id:seat.id,accountId:seat.accountId,account:seat.account,provider:seat.provider,placeholder:seat.placeholder,mc:seat.mc,signInEmail:seat.signInEmail,status:seat.status})):[];
-  return {seats,request:{...request,status:itStatus(request,tasks),profilePhoto,formerName:former?nameBefore(former.changes):null,requestedByName:(loaded.raw[0]?.asker as string|null|undefined)??null},tasks:IT_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);// Someone coming back (section 41): a task that restores an old account says so.
+  // Section 71 part B: someone back whose removal had a forwarding rule still to remove (shown on their return checklist).
+  const removalFollowUps=memberSetup(request)?await returnFollowUps(em,memberId):null;
+  return {seats,removalFollowUps,request:{...request,status:itStatus(request,tasks),profilePhoto,formerName:former?nameBefore(former.changes):null,requestedByName:(loaded.raw[0]?.asker as string|null|undefined)??null},tasks:IT_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);// Someone coming back (section 41): a task that restores an old account says so.
    return task?[{...task,label:template.label,description:request.restoreKeys?.includes(template.key)?(unclosed(template.key)?RESTORE_UNCLOSED[template.key]:RESTORE_TASKS[template.key]):template.description,optional:!!template.optional}]:[];}),activity};
  }
   // Every required task must exist on a new dispatcher's setup. An optional task added later is missing only on requests created
@@ -395,6 +397,7 @@ export class ItService {
  }
  /** Section 71 part B: a follow-up after a removal marked done (IT and administrators; the controller checks the role). */
  async removalFollowUpDone(user:User,id:string,followUpId:string,version:number){
+  this.allowIt(user);await onboardingLimit(this.db,'it-task:'+user.id,120,60);
   return this.db.transaction(em=>markFollowUpDone(em,id,followUpId,version,user.id));
  }
  async getRemoval(user:User,id:string){

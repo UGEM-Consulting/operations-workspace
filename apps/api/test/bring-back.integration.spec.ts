@@ -171,6 +171,11 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     expect(rows).toEqual(ids.map(removalId => ({ removalId, dueOn: usDay('latest'), back: true, doneAt: null })));
     expect(await db.query(`SELECT "requestId", metadata FROM it_removal_activity WHERE event = 'FOLLOW_UP_DUE_NOW' ORDER BY "requestId" = $1 DESC`, [ids[0]])).toEqual(ids.map(requestId => ({ requestId, metadata: { kind: 'REMOVE_FORWARDING' } })));
     expect((await agents.it.get('/api/it/tasks/needs-you').set(headers).expect(200)).body.followUps).toHaveLength(2);
+    // Their return checklist shows it too, and ticking it there is the same follow-up.
+    const back = (await agents.it.get(`/api/it/onboarding/${(await returnSetup(taylor.memberId)).id}`).set(headers).expect(200)).body.removalFollowUps;
+    expect(back).toEqual({ removalId: ids[0], items: [expect.objectContaining({ kind: 'REMOVE_FORWARDING', due: true, returnedAt: expect.any(String) })] });
+    await agents.it.post(`/api/it/removals/${ids[0]}/follow-ups/${back.items[0].id}/done`).set(headers).send({ version: back.items[0].version }).expect(200);
+    expect((await agents.it.get(`/api/it/onboarding/${(await returnSetup(taylor.memberId)).id}`).set(headers).expect(200)).body.removalFollowUps).toBeNull();
   });
 
   it('cancels a removal still open, restores only what IT had done, and lists what doesn’t come back by itself', async () => {

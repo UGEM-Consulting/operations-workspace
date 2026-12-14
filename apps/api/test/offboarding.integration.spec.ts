@@ -18,6 +18,7 @@ import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { LeavingSweeper } from '../src/modules/dispatch/leaving-sweeper';
 import { DispatchService } from '../src/modules/dispatch/dispatch.service';
 import { ItService } from '../src/modules/it/it.service';
+import { catchUpFollowUps } from '../src/modules/it/follow-ups';
 import { SystemHealthModule } from '../src/modules/health/system-health';
 import { recordRun } from '../src/modules/health/job-runs';
 import { ReviewService } from '../src/modules/onboarding/review.service';
@@ -717,6 +718,9 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await done({ version: 7 }).expect(409);
     await done({}).expect(400);
     expect((await done({ version: 1 }).expect(200)).body).toEqual([expect.objectContaining({ id: followUp.id, doneByName: 'Fictional it', version: 2 })]);
+    // Pressed again by the same person after an answer that never arrived: saved, so 200; anyone else is told it's done.
+    expect((await done({ version: 1 }).expect(200)).body).toEqual([expect.objectContaining({ id: followUp.id, version: 2 })]);
+    expect((await done({ version: 1 }, agents.admin).expect(409)).body.message).toMatch(/already marked/);
     expect((await done({ version: 2 }).expect(409)).body.message).toMatch(/already marked/);
     expect(await needs()).toEqual([]);
     expect((await db.query(`SELECT metadata FROM it_removal_activity WHERE event = 'FOLLOW_UP_DONE' AND "requestId" = $1`, [detail.request.id]))[0].metadata).toEqual({ kind: 'REMOVE_FORWARDING' });
@@ -730,6 +734,14 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(moved.activity.at(-1)).toMatchObject({ event: 'FOLLOW_UP_HANDED_OVER', actorId: users.admin.id, metadata: { kind: 'REMOVE_FORWARDING' } });
     // The finished removal itself stays as it was.
     expect(await removalOf(sky.memberId)).toMatchObject({ managerId: users.manager.id, forwardTo: users.manager.id });
+    // A removal finished before follow-ups existed (or by an older API during a deploy) gets one by the catch-up, once, while its 30 days last.
+    await db.query(`DELETE FROM removal_follow_ups WHERE "removalId" = $1`, [skyRemoval.id]);
+    await catchUpFollowUps(db.manager); await catchUpFollowUps(db.manager);
+    expect(await db.query(`SELECT "removalId", "forwardTo" FROM removal_follow_ups WHERE "removalId" <> $1`, [detail.request.id])).toEqual([{ removalId: skyRemoval.id, forwardTo: users.manager.id }]);
+    await db.query(`DELETE FROM removal_follow_ups WHERE "removalId" = $1`, [skyRemoval.id]);
+    await db.query(`UPDATE it_removal_requests SET "dueOn" = "dueOn" - 31 WHERE id = $1`, [skyRemoval.id]);
+    await catchUpFollowUps(db.manager);
+    expect(await db.query(`SELECT 1 FROM removal_follow_ups WHERE "removalId" = $1`, [skyRemoval.id])).toEqual([]);
   });
 
   it('refuses to roll back while offboarding or hand-over history exists', async () => {

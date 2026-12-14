@@ -8,6 +8,7 @@ import { AuthRequest } from '../auth/session';
 import { Role } from '../users/user.entity';
 import { FollowUpDoneDto, ItContactDto, ItQueueDto, ItTasksDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
 import { ItService, NOTICE_ROLES } from './it.service';
+import { FollowUpsCatchUp } from './follow-ups';
 import { SignInDto, SignInsService } from './sign-ins';
 import { UpdatesModule } from '../updates/updates.module';
 @Controller('it/onboarding')
@@ -61,5 +62,5 @@ class NotificationController {
  @Post('read-all') @HttpCode(200) readAll(@Req() req:AuthRequest){return this.service.readAllNotifications(req.currentUser);}
  @Post(':id/read') read(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.service.readNotification(req.currentUser,id);}
 }
-@Module({imports:[UpdatesModule],controllers:[ItController,ItTasksController,AccountsRegisterController,ItTargetsController,HelpController,HelpPossibleController,ItRemovalController,ItLeaveController,ItSignInsController,NotificationController],providers:[ItService,SignInsService,AccountsRegisterService,ItTargetsService,HelpService,HelpPossibleService],exports:[ItService,AccountsRegisterService]})
+@Module({imports:[UpdatesModule],controllers:[ItController,ItTasksController,AccountsRegisterController,ItTargetsController,HelpController,HelpPossibleController,ItRemovalController,ItLeaveController,ItSignInsController,NotificationController],providers:[ItService,SignInsService,AccountsRegisterService,ItTargetsService,HelpService,HelpPossibleService,FollowUpsCatchUp],exports:[ItService,AccountsRegisterService]})
 export class ItModule {}

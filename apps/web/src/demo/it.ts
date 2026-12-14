@@ -62,6 +62,8 @@ export function itQueue(status: string): ItQueue {
 export const REMOVALS = [
   { id: uid(19, 5), person: uid(5, 5), due: 9, statuses: ['IN_PROGRESS'] as TaskOutcome[], scheduled: true },
   { id: uid(19, 12), person: uid(5, 12), due: -40, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false },
+  // Section 71 part B: someone who left and came back; the forwarding rule from their removal is due at once ("They're back").
+  { id: uid(19, 9), person: uid(5, 9), due: -12, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false, returned: true },
 ];
 export function removalDetail(id: string): RemovalDetail | null {
   const removal = REMOVALS.find(entry => entry.id === id);
@@ -75,7 +77,7 @@ export function removalDetail(id: string): RemovalDetail | null {
       profile: { displayName: fullName(item), position: item.position, companyEmail: item.companyEmail ?? null, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: [] } },
     tasks: list, activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} }],
     // Section 71 part B: a finished removal whose forwarding rule (30 days after the last day) is due.
-    followUps: done && item.companyEmail ? [forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day(removal.due + 30))] : [] };
+    followUps: done && item.companyEmail ? [{ ...forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day('returned' in removal ? 0 : removal.due + 30)), ...('returned' in removal ? { returnedAt: at(0, -2) } : {}) }] : [] };
 }
 function forwardingFollowUp(id: string, email: string, forwardToName: string, dueOn: string): RemovalFollowUp {
   return { id: `${id.slice(0, -4)}f001`, kind: 'REMOVE_FORWARDING', email, dueOn, due: true, returnedAt: null, handedOverAt: null, forwardToName, doneAt: null, doneByName: null, cancelledAt: null, version: 1 };

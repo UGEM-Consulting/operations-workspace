@@ -133,6 +133,8 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
     :blocked.length>0?<Alert tone="warning" title={blocked.length===1?'1 task is blocked':`${blocked.length} tasks are blocked`}><ul className="space-y-1">{blocked.map(task=><li key={task.key}><span className="font-medium">{task.label}:</span> {task.notes}</li>)}</ul></Alert>
     :due&&<Alert tone="warning" title={request.dueOn<today()?'Overdue':'Due today'}><p>Their last day has come. Remove sign-in first: email, then RingCentral.</p></Alert>}
    <GoogleCheckAlerts check={google}/>
+   {/* Section 71 part B: above the checklist, so a phone shows it near the top. */}
+   <RemovalFollowUps removalId={request.id} initial={data.followUps} readOnly={readOnly}/>
    <Card>
     <CardHeader title="Removal checklist" description={closed?'Every task is finished.':'Finishing the last task closes the request and lets the manager know.'}
      actions={<Progress className="w-44" label="Progress" value={completed} max={tasks.length}/>}/>
@@ -145,7 +147,6 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
    <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event=>({id:event.id,tone:activityTone(event),title:activityTitle(event),meta:<LocalTime iso={event.createdAt}/>}))}/></CardBody></Card>
   </div>
   <div className="min-w-0 space-y-6 xl:sticky xl:top-20">
-   <RemovalFollowUps removalId={request.id} initial={data.followUps} readOnly={readOnly}/>
    <WhoThisIs memberId={request.memberId} name={profile.displayName} photos={data.photos}/>
    <Card><CardHeader title="Accounts to remove"/><CardBody className="space-y-4">
     <div className="flex items-center gap-3"><Avatar name={profile.displayName} size="lg"/>
