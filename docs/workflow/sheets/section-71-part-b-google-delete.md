@@ -1,6 +1,6 @@
 # Rules sheet: section 71 part B, Delete in Google with a Drive transfer, and the follow-ups
 
-**Status:** approved by the user Dec 14, 2026. Slice 1 built Dec 14 (branch claude/google-delete); slices 2 and 3 not built. Screens: GoogleDeleteConfirmScreen, GoogleRemovalActionsScreen (forwarding follow-up), GoogleRestoreFilesMovedScreen (drawn Dec 10), and GoogleDeleteRunningScreen, GoogleDeleteNowScreen, GoogleTransferFailedScreen, GoogleFollowUpsNeedsYouScreen (new, Dec 14).
+**Status:** approved by the user Dec 14, 2026. Slice 1 built Dec 14 and on dev; slice 2 built Dec 14 (branch claude/google-delete-2); slice 3 not built. Screens: GoogleDeleteConfirmScreen, GoogleRemovalActionsScreen (forwarding follow-up), GoogleRestoreFilesMovedScreen (drawn Dec 10), and GoogleDeleteRunningScreen, GoogleDeleteNowScreen, GoogleTransferFailedScreen, GoogleFollowUpsNeedsYouScreen (new, Dec 14).
 
 **Why:** today a removal whose manager chose Delete waits ("Delete: by hand"), and IT moves the Drive files and deletes the account in the Admin console. Forwarding rules set by hand are never removed unless someone remembers. The user chose part B after part A went to production (Dec 14, 2026). Plan: docs/google-workspace-plan.md, decision 8 (move Drive files before Delete: yes) and decision 7 (Delete never from a phone).
 

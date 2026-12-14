@@ -4,7 +4,7 @@ import type { AuthRequest } from '../auth/session';
 import { ItModule } from '../it/it.module';
 import { Role } from '../users/user.entity';
 import { GoogleClient } from './google.client';
-import { GoogleActionsService, GoogleCloseDto, GoogleCreateDto } from './google-actions';
+import { GoogleActionsService, GoogleCloseDto, GoogleCreateDto, GoogleDeleteDto } from './google-actions';
 import { GoogleChecksService, GoogleSettingsDto, KnownDto, UnknownDto } from './google.service';
 
 /**
@@ -35,6 +35,9 @@ export class GoogleController {
   restore(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.actions.restore(req.currentUser, id); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/close') @HttpCode(200)
   close(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleCloseDto) { return this.actions.close(req.currentUser, id, dto); }
+  // Section 71 part B, slice 2: Delete in Google, with the email typed.
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/delete') @HttpCode(200)
+  remove(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleDeleteDto) { return this.actions.remove(req.currentUser, id, dto); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/new-password') @HttpCode(200)
   reset(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.actions.reset(req.currentUser, id); }
 }

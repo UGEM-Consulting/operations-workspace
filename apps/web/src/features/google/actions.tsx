@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Archive, KeyRound, PauseCircle, RotateCcw, UserPlus } from 'lucide-react';
+import { Archive, KeyRound, PauseCircle, RotateCcw, Trash2, UserPlus } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
@@ -19,11 +19,11 @@ import type { GoogleCheck } from './types';
  * is then marked Completed through the usual task route (a kept email's step stays IT's to update). Temporary passwords are
  * shown once, here only, and never stored.
  */
-type Kind = 'create' | 'restore' | 'close' | 'reset';
+type Kind = 'create' | 'restore' | 'close' | 'reset' | 'delete';
 const WARNING = 'Leave without copying this password? It can’t be shown again.';
-const ACTION_WORDS: Record<string, string> = { CREATE: 'Created in Google', RESTORE: 'Restored in Google', ARCHIVE: 'Archived in Google', SUSPEND: 'Suspended in Google', NEW_PASSWORD: 'Signed out and given a new password in Google' };
+const ACTION_WORDS: Record<string, string> = { CREATE: 'Created in Google', RESTORE: 'Restored in Google', ARCHIVE: 'Archived in Google', SUSPEND: 'Suspended in Google', NEW_PASSWORD: 'Signed out and given a new password in Google', DELETE: 'Deleted in Google, with their email and Drive files' };
 /** What was tried, for entries where it didn't happen (never "Archived in Google: didn't work", which reads as archived). */
-const TRIED_WORDS: Record<string, string> = { CREATE: 'Create in Google', RESTORE: 'Restore in Google', ARCHIVE: 'Archive in Google', SUSPEND: 'Suspend in Google', NEW_PASSWORD: 'New password in Google' };
+const TRIED_WORDS: Record<string, string> = { CREATE: 'Create in Google', RESTORE: 'Restore in Google', ARCHIVE: 'Archive in Google', SUSPEND: 'Suspend in Google', NEW_PASSWORD: 'New password in Google', DELETE: 'Delete in Google' };
 const SKIPPED_WORDS: Record<string, string> = { SIGNED_OUT: 'sign-out', APP_PASSWORDS: 'app passwords', APP_ACCESS: 'app access' };
 
 /** A GOOGLE_ACTION entry in a checklist's activity. */
@@ -60,13 +60,13 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   const router = useRouter();
   const offers = check?.actions;
   const [open, setOpen] = useState<Kind | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
-  const [givenName, setGivenName] = useState(''), [familyName, setFamilyName] = useState('');
+  const [givenName, setGivenName] = useState(''), [familyName, setFamilyName] = useState(''), [typed, setTyped] = useState('');
   const [shown, setShown] = useState<{ email: string; password: string } | null>(null), [note, setNote] = useState<string | null>(null);
   // The one-time password is drawn whatever the step offers now: after Create or Restore the step is completed and the page
   // refreshed, so nothing is offered any more, and the password must not go with the buttons before it is copied.
   const password = shown && createPortal(<PasswordOnce email={shown.email} password={shown.password} onClose={() => { setShown(null); router.refresh(); }} />, document.body);
   const status = note && <span role="status" className="text-xs text-muted-foreground">{note}</span>;
-  if (!offers || (!offers.waiting && !offers.create && !offers.restore && !offers.close && !offers.reset)) return password || status ? <span className="mt-2 flex flex-wrap items-center gap-2">{status}{password}</span> : null;
+  if (!offers || (!offers.waiting && !offers.create && !offers.restore && !offers.close && !offers.reset && !offers.delete)) return password || status ? <span className="mt-2 flex flex-wrap items-center gap-2">{status}{password}</span> : null;
   if (offers.waiting) return <span className="mt-1.5 block text-[13px] text-muted-foreground">{offers.waiting === 'LICENSES' ? 'Create in Google waits for an administrator to confirm licenses in Settings › Google Workspace.'
     : offers.waiting === 'SCHEDULED' ? 'The Google buttons appear on their last day.'
     : offers.waiting === 'DELETED' ? 'Google no longer has this account. Restore it in the Admin console (Users › Recently deleted, within 20 days of deleting), then check Google again. Creating it again would lose its email and files.'
@@ -104,6 +104,11 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         if (done.forward) notes.push('Done in Google. Now set the forwarding rule in the Admin console, then mark the step Completed with Update.');
         else saved = await completeStep(done.emailDone, notes);
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
+      } else if (which === 'delete') {
+        const done = await mutate<{ emailDone: string; unconfirmed?: boolean; recorded?: boolean }>(`google/actions/removal/${requestId}/delete`, 'POST', { confirm: typed.trim() });
+        if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google now before trying again.');
+        else saved = await completeStep(done.emailDone, notes);
+        if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
       } else {
         const done = await mutate<{ email: string; password: string; unconfirmed?: boolean; skipped?: string[]; recorded?: boolean }>(`google/actions/removal/${requestId}/new-password`, 'POST', {});
         if (done.skipped?.length) notes.push(`Google refused ${done.skipped.join(' and ')}: skipped. Sign them out in the Admin console.`);
@@ -126,6 +131,10 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
       body: <p className="text-[13px] text-muted-foreground">Apps they gave access to, and app passwords, stay removed: they grant access again. If their Drive files were moved to their manager, move them back by hand.</p> }
     : open === 'close' && close ? { title: `${archive ? 'Archive' : 'Suspend'} ${close.email}?`, description: 'What the manager chose. This runs in Google now.', action: `${archive ? 'Archive' : 'Suspend'} in Google`,
       body: <ul className="list-disc space-y-1 pl-5 text-[13px] text-muted-foreground"><li>Signs them out everywhere, removes app passwords and the apps they gave access to.</li><li>{archive ? 'Archives the account (email and files kept, an Archived User license)' : 'Suspends the account (email and files kept)'} and moves it to /Leavers.</li><li>{close.forward ? 'The manager asked to forward new email: set the routing rule in the Admin console afterwards, then complete the step.' : 'No forwarding was asked for.'}</li></ul> }
+    : open === 'delete' && offers.delete ? { title: `Delete ${offers.delete.email}?`, description: 'Only because the manager chose Delete. This runs in Google now.', action: 'Delete in Google', destructive: true,
+      body: <div className="space-y-3"><Alert tone="danger" title="Deleting removes their email and Drive files too"><p>Archive keeps both; Delete doesn’t. Google keeps a deleted user for 20 days only, then everything is gone for good.</p></Alert>
+        <p className="text-[13px] text-muted-foreground">If someone needs their Drive files, move them first in the Admin console (Data transfer). Moving them from here comes later.</p>
+        <Input id="google-delete-confirm" label="Type the email to confirm" value={typed} maxLength={320} autoComplete="off" onChange={event => setTyped(event.currentTarget.value)} hint="Delete waits until it matches." /></div> }
     : open === 'reset' && offers.reset ? { title: 'Sign out and set a new password', description: `${offers.reset.email} stays active in its unit for whoever uses it now.`, action: 'Sign out and set a new password',
       body: <p className="text-[13px] text-muted-foreground">Signs them out everywhere and sets a temporary password, changed at the next sign-in. Give it to the person it was handed to.</p> }
     : null;
@@ -134,11 +143,14 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
     {offers.restore && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('restore'); }}><RotateCcw aria-hidden="true" className="size-4" />Restore in Google</Button>}
     {close && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('close'); }}>{archive ? <Archive aria-hidden="true" className="size-4" /> : <PauseCircle aria-hidden="true" className="size-4" />}{archive ? 'Archive in Google' : 'Suspend in Google'}</Button>}
     {offers.reset && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('reset'); }}><KeyRound aria-hidden="true" className="size-4" />Sign out and set a new password</Button>}
+    {/* Delete is offered on a computer only (decision 7): a phone says so instead. */}
+    {offers.delete && <><Button size="sm" variant="outline" className="hidden md:inline-flex" onClick={() => { setError(null); setTyped(''); setOpen('delete'); }}><Trash2 aria-hidden="true" className="size-4" />Delete in Google</Button>
+      <span className="text-[13px] text-muted-foreground md:hidden">Delete in Google: open this on a computer.</span></>}
     {error && !open && <span role="alert" className="text-xs text-danger">{error}</span>}
     {status}
     {/* The step's line is a paragraph, so dialogs go to the page's body (only after a click, never in the server's HTML). */}
     {dialog && createPortal(<Dialog open onClose={() => setOpen(null)} busy={busy} title={dialog.title} description={dialog.description}
-      actions={<Button disabled={busy || (open === 'create' && (!givenName.trim() || !familyName.trim()))} onClick={() => void run(open!)}>{busy ? 'Working in Google…' : dialog.action}</Button>}>
+      actions={<Button variant={'destructive' in dialog ? 'destructive' : 'default'} disabled={busy || (open === 'create' && (!givenName.trim() || !familyName.trim())) || (open === 'delete' && typed.trim().toLowerCase() !== offers.delete?.email.toLowerCase())} onClick={() => void run(open!)}>{busy ? 'Working in Google…' : dialog.action}</Button>}>
       <div className="space-y-3">{dialog.body}{error && <Alert tone="danger" title="Google didn’t do it"><p>{error}</p></Alert>}</div>
     </Dialog>, document.body)}
     {password}

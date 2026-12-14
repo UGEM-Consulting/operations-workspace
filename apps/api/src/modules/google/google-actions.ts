@@ -33,6 +33,10 @@ export class GoogleCreateDto {
 export class GoogleCloseDto {
   @IsIn(['ARCHIVE', 'SUSPEND']) action!: 'ARCHIVE' | 'SUSPEND';
 }
+/** Section 71 part B, slice 2: Delete asks for the email typed, as the dialog does. */
+export class GoogleDeleteDto {
+  @IsString() @MaxLength(320) confirm!: string;
+}
 /** What a checklist's Google Workspace step offers now (computed for IT and administrators only). */
 export interface GoogleOffers {
   create?: { email: string; givenName: string; familyName: string; unit: string };
@@ -40,6 +44,8 @@ export interface GoogleOffers {
   /** forward: the manager asked to forward new email, which stays by hand (the step is completed once it is set up). */
   close?: { email: string; action: 'ARCHIVE' | 'SUSPEND'; forward: boolean };
   reset?: { email: string };
+  /** Section 71 part B, slice 2: Delete, when the manager chose it (their email and Drive files go with the account). */
+  delete?: { email: string };
   /**
    * Why a button that would be expected isn't offered: LICENSES (not confirmed), SCHEDULED (removal not due), DELETE (part B),
    * DELETED (an email to restore that Google no longer has: restored by hand from Recently deleted, never created again,
@@ -137,7 +143,8 @@ export class GoogleActionsService {
     if (!removal?.open || removal.step === null || removal.step === 'COMPLETED' || !email || !this.inDomain(email) || state === 'NOT_FOUND') return {};
     if (removalScheduled(removal, usDay('latest'))) return { waiting: 'SCHEDULED' };
     if (this.kept(removal.profile)) return state === 'ACTIVE' ? { reset: { email } } : {};
-    if (removal.emailAction === 'DELETE') return { waiting: 'DELETE' };
+    // Section 71 part B, slice 2: Delete in Google (the files go too; moving them first is slice 3).
+    if (removal.emailAction === 'DELETE') return { delete: { email } };
     return isClosed(state) ? {} : { close: { email, action: removal.emailAction, forward: removal.emailAfter === 'FORWARD' } };
   }
 
@@ -294,6 +301,50 @@ export class GoogleActionsService {
     const recorded = await this.record('it_removal_activity', id, user.id, { action: dto.action, step: 'GOOGLE_WORKSPACE', result: 'DONE', done: parts, skipped, skippedWhy: why, requestIds });
     // Forwarding stays by hand: the page leaves the step for IT to complete once the routing rule is set.
     return { email, done: parts, emailDone, forward: removal.emailAfter === 'FORWARD', skipped: skipped.map(part => `${SKIP_WORDS[part]} (${why[skipped.indexOf(part)]})`), recorded };
+  }
+
+  /**
+   * Section 71 part B, slice 2: Delete, only when the manager chose it, with the email typed to confirm. Google deletes the
+   * account with its mail and Drive files and keeps it 20 days (restored by hand from Recently deleted). Deleted by Google's
+   * ID read just now, so a renamed account is never the wrong one; Try again finds it gone and says so. Computer only (the
+   * page offers it there; the API doesn't know the device).
+   */
+  async remove(user: User, id: string, dto: GoogleDeleteDto) {
+    await this.allowed(user);
+    const removal = await this.removal(id);
+    if (!removal) throw new NotFoundException();
+    const email = removal.profile.companyEmail;
+    if (!removal.open || removal.step === null || removal.step === 'COMPLETED') throw new ConflictException('This removal has no open Google Workspace step.');
+    if (removalScheduled(removal, usDay('latest'))) throw new ConflictException('This removal isn’t due yet.');
+    if (!email || !this.inDomain(email)) throw new BadRequestException('Delete this account by hand.');
+    if (this.kept(removal.profile)) throw new ConflictException('This email is handed over to someone staying: it isn’t deleted. Use Sign out and set a new password.');
+    if (removal.emailAction !== 'DELETE') throw new ConflictException(`The manager chose ${removal.emailAction.toLowerCase()} for this email.`);
+    // A deleted account can't forward (refused when the manager chose, and again here).
+    if (removal.emailAfter === 'FORWARD') throw new ConflictException('A deleted account can’t forward new email.');
+    if (dto.confirm.trim().toLowerCase() !== email.toLowerCase()) throw new BadRequestException('Type the email exactly to confirm.');
+    const found = await this.live(email);
+    if (!found) throw new ConflictException({ message: `${email} isn’t in Google: it may be deleted already. Check Google now, then update the step.`, reason: 'NOT_FOUND' });
+    let requestId: string | null = null, unconfirmed = false;
+    try { ({ requestId } = await this.google.deleteUser(found.googleId)); }
+    catch (error) {
+      if (!mayHaveLanded(error)) {
+        const recorded = await this.record('it_removal_activity', id, user.id, { action: 'DELETE', step: 'GOOGLE_WORKSPACE', result: 'FAILED', code: codeOf(error), reason: reasonOf(error) });
+        refused(error, { recorded });
+      }
+      unconfirmed = !await this.readBack(email, again => again === null);
+    }
+    if (!unconfirmed) await this.forget(found);
+    const recorded = await this.record('it_removal_activity', id, user.id, { action: 'DELETE', step: 'GOOGLE_WORKSPACE', result: unconfirmed ? 'UNKNOWN' : 'DONE', from: stateOf(found), files: 'DELETED', requestId });
+    return { email, emailDone: 'DELETED' as const, unconfirmed, recorded };
+  }
+  /** A confirmed delete leaves the saved reading at once (as remember does for other changes), so the checklist says so. */
+  private async forget(user: DirectoryUser) {
+    try {
+      await this.db.transaction(async em => {
+        await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);
+        await em.query(`DELETE FROM google_directory_users WHERE "googleId" = $1`, [user.googleId]);
+      });
+    } catch (error) { this.logger.warn(`Saving a Google action's result failed: ${(error as { code?: string })?.code ?? 'FAILED'}`); }
   }
 
   /** An email handed over to someone staying: signed out everywhere and a new temporary password; it stays active in its unit. */

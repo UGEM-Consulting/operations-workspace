@@ -164,6 +164,8 @@ export class GoogleClient {
   async updateUser(email: string, fields: { archived?: boolean; suspended?: boolean; orgUnitPath?: string; password?: string; changePasswordAtNextLogin?: boolean }) {
     return this.write('PUT', `/admin/directory/v1/users/${encodeURIComponent(email)}?fields=id`, fields);
   }
+  /** Deletes the user, by Google's own ID so a renamed account is never the wrong one (section 71 part B). Google keeps it 20 days. */
+  async deleteUser(googleId: string) { return this.write('DELETE', `/admin/directory/v1/users/${encodeURIComponent(googleId)}`); }
   /** Signs them out of every session and device. */
   async signOut(email: string) { return this.write('POST', `/admin/directory/v1/users/${encodeURIComponent(email)}/signOut`); }
   /** Removes every app password. */
