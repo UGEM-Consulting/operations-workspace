@@ -92,7 +92,7 @@ Adding a key in the demo says that the demo keeps nothing.
 ### Not included
 - Moving the main connection's key out of Render: it stays where it is.
 - Secondary or alias domains of one MC account: one domain per connection.
-- Delete with a Drive transfer, auto-reply, forwarding, and group changes by button: these follow the main connection's own approvals, never ahead of them.
+- Delete (section 71 part B, slices 2 and 3), auto-reply, forwarding, and group changes by button: these follow the main connection's own approvals and slices, never ahead of them. Part B's forwarding follow-up after a removal (built on dev Dec 14) doesn't need Google, so it already works for MC emails and nothing changes there.
 - An MC we don't have super admin for: it stays by hand.
 - One key shared by several MCs.
 - Domain-wide delegation.
