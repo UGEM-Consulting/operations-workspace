@@ -1,0 +1,164 @@
+# UX/UI review of staging (Dec 14, 2026)
+
+A read-only review of the staging web app (deployed from `dev` at 613182e). Nothing was changed. Each finding names the page, the width and the role, what is wrong, the likely cause and a suggested fix. Findings that come from one shared component are grouped, worst first.
+
+**How it was checked**
+- Staging, signed in as the Stage administrator (sees every menu), dark appearance, at 1366×800, 1920×1080 and 390×844.
+- Every menu page plus one detail page of each kind: a dispatcher, a Safety driver, a claim, an IT removal and a help request.
+- A script on each page measured sideways overflow, clipped and wrapped elements, badge heights, button heights, heading sizes and table widths. Screenshots confirmed what it found.
+- Role homes that the administrator doesn't see (the GM's home, the Safety home and the team lead's My team) were checked in the local live demo. The demo renders the same pages with fictional records.
+- Compared with the approved Design System screens in `harness/index.html`: DashboardScreen, AdminItHomeScreen (section 67), ItTasksDuePhoneScreen, and sections 58 and 59 for the phone Show select.
+- **Not covered:** light appearance, tablet width (768), and signing in to staging as each of the other roles (the demo stood in for their homes).
+
+---
+
+## P1: broken or seen on many pages
+
+### 1. Status tabs run off the edge with no sign that more exist (shared: `components/ui/tabs.tsx`, `components/ui/filter-bar.tsx`)
+| Page | Width | Role | What happens |
+| --- | --- | --- | --- |
+| IT tasks | 1366 | Admin, IT | 12 tabs. About 410px of tabs is hidden: *Removal, Scheduled, Finished, All* can't be seen. Still cut off at 1920 (1392px of tabs in a 1078px box). |
+| IT tasks | 390 | Admin, IT | Only 2½ of the 12 tabs show. |
+| Claims | 1366 | Admin, Claims manager | 9 tabs. *All 9* is cut off. |
+| Safety › Drivers | 1366 | Admin, Safety | 8 tabs. *Closed* is cut in half and *All* is hidden. |
+| Invitations | 390 | Admin, Dispatch manager | The tab strip opens scrolled to *All*, so the first tabs are hidden on the left. |
+| Lists (side menu) | 390 | Admin | *Load board accounts* is cut off. |
+
+**Cause:** the segment list is `overflow-x-auto` with `[scrollbar-width:none]`, so it scrolls but shows no scrollbar, fade or arrow. On phones, the `phoneSelect` "Show" select (approved in sections 58 and 59) is switched on only for Dispatchers and Safety › Drivers. Claims has its own version.
+
+**Suggested fix:**
+- Phones: turn `phoneSelect` on for every FilterBar with more than 4 statuses. That covers IT tasks, Invitations, Applications, Teams, Staff accounts and Lists. It could also become the default.
+- Desktop: either let the segment list wrap onto a second line (`flex-wrap`) or use the Show select below `2xl` when there are more than 6 statuses. **Needs a quick design check.**
+
+### 2. The admin and IT home doesn't match the approved design (`app/(workspace)/dashboard/page.tsx`, `features/dashboard/needs-you.tsx`)
+- **Where:** Dashboard at all widths, for the administrator and IT specialist.
+- **On staging:**
+  - "Needs you" is a full-width card **above the page heading**, with no limit on its rows. On staging it has about 50 rows, so "Welcome back" starts about 2,100px down at 1366 and about 2,800px down on a phone.
+  - The four tiles are missing. Below the list comes the older dispatch-manager dashboard.
+- **Approved design** (AdminItHomeScreen and AdminItHomePhoneScreen, section 67): the heading, then four tiles (Overdue, Due today, Blocked, Alerts not delivered), then Needs you **beside** the department cards. On a phone: four tiles, then Needs you.
+- **Also:** a second, screen-reader-only `<h2>Needs you</h2>` is rendered after the card, so the heading is announced twice.
+- **Suggested fix:**
+  - Build the section 67 layout: PageHeader first, then a tile row, then a two-column grid with Needs you and the department cards.
+  - Cap Needs you at about 8 rows, with "Show all N" linking to IT tasks › Overdue.
+  - Remove the duplicate sr-only heading.
+
+### 3. The sidebar menu scrolls sideways on every page (`components/sidebar.tsx:63`)
+- **Where:** every page from 1280px up, for every role with an Insurance section. It shows on Windows, where scrollbars take up space.
+- **What:** the menu shows a horizontal scrollbar above the account button, because the content is 8px wider than the menu.
+- **Cause:** each section's `<ul className="grid gap-0.5">` has an `auto` column that grows to the items' min-content width. The Insurance items (with count pills) measure 232px against 216px of room, and the vertical scrollbar takes 15px more.
+- **Suggested fix:** `grid grid-cols-[minmax(0,1fr)] gap-0.5` on the `<ul>`, or `min-w-0` on each `<li>`. Adding `overflow-x-hidden` to the nav as well is a safety net.
+
+### 4. Status badges wrap onto two lines (`components/ui/status-badge.tsx:16`)
+- **Where:**
+  - "To acknowledge" in a dispatcher's Paperwork card (1366, admin and dispatch manager): the badge is 44px tall instead of 24.
+  - "Waiting for IT" in the IT tasks table (1366).
+- **Cause:** `Badge` has `max-w-full` but no `whitespace-nowrap`, so a narrow table cell breaks the label.
+- **Suggested fix:** add `whitespace-nowrap` to `Badge`. If a badge must shrink, `truncate` it with a title rather than wrapping.
+
+### 5. Tables squeezed or spilling at 1366 (shared: `components/ui/table.tsx` and each page's columns)
+At 1366 the content area is about 1,021px, and `hideBelow: 'xl'` (1280px) never hides anything at that width.
+
+| Page | Problem at 1366 |
+| --- | --- |
+| Onboarding › Invitations | 7 columns need 1,086px in 1,021px, so the table scrolls sideways. *Employment* is squeezed to 4 lines ("Dispatcher · Stage Freight · Avery Stage"), while *Expires or decided* runs off the right edge. |
+| Lists › MCs | *Used by* is about 50px wide: "35 dispatchers · 1 load board account · 3 accounts at other companies" takes 7 lines, so each row is about 100px tall. |
+| Dispatch › Dispatchers | 10 columns. MC names wrap to 3 lines ("QA Haulers Qatb7"), and *Helped by* stacks 3 names with roles, so rows are 80–90px tall. |
+| Dispatch › Drivers | *Type* wraps to 3 lines ("Company driver · CDL Class A") while the other columns have room to spare. |
+| Safety › Expiring documents | Driver names and the Safety Manager wrap to 2 lines. |
+| My team (team lead, demo) | The dispatchers table sits in the 2/3 column and needs 761px in 637px, so it scrolls sideways and cuts off *Request promotion*. Emails are truncated. |
+
+**Suggested fix:**
+- Mark short values `nowrap`: MC, dates, type and counts.
+- Add a `2xl` (1536px) option to `hideBelow`, and hide the lower-priority columns below it. For example: Invitations' *Created*, Dispatchers' *Helped by* and *Drivers*, and Lists' *DOT number*.
+- On Lists, shorten *Used by* to "35 dispatchers +2" with the full text in a tooltip.
+- On My team, let the table use the full width at 1366 (the requests column goes under it below `2xl`).
+
+---
+
+## P2: inconsistent from page to page
+
+### 6. Header buttons drop under the description on some pages (`components/workspace-ui.tsx:8`, PageHeader)
+- **Where (1366):** Claims, Safety › Drivers and Insurance › From Telegram. These have two buttons and a long description, so the buttons sit on their own line below the text, on the left. One-button pages (Units, Policies, Teams) keep the button on the right.
+- **Cause:** `flex flex-wrap items-end justify-between` with a text block that is `min-w-0` but not `flex-1`. The description is `max-w-2xl` (672px), plus about 340px of buttons, which is more than 1,021px, so the row wraps. `items-end` also lines the buttons up with the description's last line instead of the title.
+- **Suggested fix:** `<div className="min-w-0 flex-1 basis-80">` for the text, and align the buttons to the top or centre as in DashboardScreen. **Needs a quick design check.**
+
+### 7. Some workspace headings use the display font (Anton) (`app/globals.css:221` styles every `h1` with Anton)
+- **Where:**
+  - IT › Help request (1366, admin and IT): "H-0005" is in Anton at 20px *semibold*, which renders as a heavy faux-bold, and it sits 28px lower than other pages' titles.
+  - The page also uses a "← IT tasks" back link and its own header, where every other detail page uses PageHeader and breadcrumbs. Its breadcrumb says "Details" instead of the number.
+- **Same pattern in:**
+  - `app/(workspace)/view/no-access/page.tsx:17`
+  - `features/drivers/history-section.tsx:162` (the dispatcher History page; check whether Anton is intended there)
+  - The applicant pages use Anton on purpose.
+- **Suggested fix:** use `PageHeader` in `features/it/help-ticket.tsx:70-77`, with title = number, badge = the status badges and meta = the "From … · …" line. Add `font-sans` to the other workspace `h1`s.
+
+### 8. "No value" is shown in six different ways
+- **Examples:**
+  - *Not recorded* (italic, claim Details)
+  - *Not set* (italic, Lists and the Safety lead)
+  - *Not provided*, *Not known yet* and *None yet* (Safety driver)
+  - a muted "–" (claim Who pays, Units)
+  - a **bold** "–" beside the muted ones (claim › Who pays › Insurer's reserve), with an inline "Record" link floating at the far right
+- **Design:** section 58's DispatchersNothingRecordedScreen settled on "one quiet dash".
+- **Suggested fix:** a small shared `<NotSet />` that renders a muted "–" with an sr-only reason. Use it in DescriptionList-style rows, and keep words only where the reason matters ("Assigned after approval").
+
+### 9. Heading sizes don't follow one scale
+- **Settings:**
+  - The group heading "Security" is 16px.
+  - The next heading, "Two-step verification", is **18px**, larger than its group.
+  - Card titles are 15px.
+- **Dashboard:** "IT setup" is 18px, "Dispatch" is 16px, and the cards are 15px.
+- **Suggested fix:** page title 22px, section heading 16px semibold, card title 15px. Change the Settings page (`app/(workspace)/settings`, `features/settings`) and `features/dashboard/work-queues.tsx:151` (`text-lg`) to match.
+
+### 10. Phone card rows: action buttons squeeze the title, and labels show in the code font (`components/ui/table.tsx:22-24`)
+- **Code font:** on phones, columns marked `mono` show their *label* in the monospace font, for example "MC number" and "DOT number" on Lists › MCs. The `before:` label inherits `font-mono` from the cell.
+  - Fix: add `max-sm:before:font-sans max-sm:before:text-[13px]` to `stack`.
+- **Squeezed titles:** when a row has 2–3 actions, they share the title row and squeeze the name.
+  - Lists: Edit, Accounts only and Archive beside "Ozon".
+  - Settings › Staff: Unlink Google and Reset, so the email is cut to "itmanager@…".
+  - Fix: on phones, put a row with more than one action on its own last line, or behind a "…" menu.
+
+---
+
+## P3: small polish
+
+11. **System health › Messages not delivered, empty state** (all widths): "Nothing undelivered." touches the card's left edge and bottom, with no padding. Cause: `features/health/system-health.tsx:52`, a bare `<p className="mt-3 …">` inside the Card. Fix: wrap it in `CardBody`, or use `px-4 pb-4 sm:px-5`.
+12. **Onboarding › Documents** (1366): the eyebrow "Dispatcher onboarding" above the title puts this page's title 16px lower than every other list page. Drop the eyebrow; the breadcrumb already says where you are.
+13. **Accounts register:** the search box is a labelled field *outside* the card. Every other list page has search inside the card's filter bar. Move it into the FilterBar.
+14. **Dashboard, "Ready for your review" beside "Updates"** (1366): the two cards end at different heights. Fix: let both cards stretch (drop `items-start` on the grid). The approved DashboardScreen has the same uneven cards; the build follows best practice anyway.
+15. **Staging banner** (390): the text wraps to two lines and takes about 40px. Use a shorter phone text, for example "Staging: test data only".
+16. **IT tasks › Help request rows** (1366): "Help request" and "Urgent" stack as two badges in the *Task* column, making the row taller than the others. Put them on one line (`flex-wrap gap-1`), or show *Urgent* only as the red due date.
+
+---
+
+## Fix plan, if approved
+
+Each item is small and can be its own slice. The user decided (Dec 14) that the live app follows UI best practice even where an approved screen has the same flaw. So polish fixes (alignment, spacing, wrapping, overflow, consistency) go straight to the build, and the report names any approved screen that shares the flaw. Only real layout changes get a design check first: the admin home (2) and how tabs and header buttons behave on desktop (1, 6).
+
+| Slice | Files | Design check |
+| --- | --- | --- |
+| A. Sidebar overflow (3), badge nowrap (4), phone label font (10a), System health padding (11), card heights (14) | sidebar.tsx, status-badge.tsx, table.tsx, system-health.tsx, work-queues.tsx | No |
+| B. Phone Show select everywhere (1, phones) | filter-bar.tsx and its callers | No (approved in sections 58 and 59) |
+| C. Desktop tabs that fit (1, desktop) and PageHeader actions (6) | tabs.tsx, workspace-ui.tsx | Yes |
+| D. Admin and IT home as designed (2) | dashboard/page.tsx, needs-you.tsx | No (AdminItHomeScreen approved); confirm the cap |
+| E. Table columns at 1366 (5) | table.tsx (`2xl`), invitations, dispatchers, lists, dispatch drivers, expiring, team | Light: which columns hide |
+| F. Headings and empty values (7, 8, 9, 12, 13) | help-ticket.tsx, a new NotSet, settings, documents, accounts register | Light |
+
+## Slice A: built (Dec 14)
+
+Items 3, 4, 10a, 11 and 14, on `claude/admiring-hypatia-2129a9`:
+- **Sidebar (3):** each section's list is `grid-cols-[minmax(0,1fr)]`, so nothing pushes the menu sideways.
+  - That alone left "Expiring documents" and "Company documents" cut off beside their counts, because Windows' 15px scrollbar took the room.
+  - So the menu also gets a thin scrollbar, with a reserved gutter that stands in for its right padding (full width only; the rail is unchanged), and the sidebar is **256px instead of 248px**. Every label now fits beside a one-digit count. A longer count falls back to an ellipsis, with the full label on hover.
+  - The approved shell screens still show 248px.
+- **Badges (4):** `whitespace-nowrap`, so "To acknowledge" and "Waiting for IT" stay on one line.
+- **Phone card rows (10a):** labels use the normal font, even in `mono` columns.
+- **System health (11):** "Nothing undelivered." has the card's padding.
+- **Dashboard (14):** "Ready for your review" and "Updates" stretch to the same height. DashboardScreen has the same uneven cards; the build follows best practice.
+
+**Staging test list**
+1. At 1366 and 1920 on Windows: the sidebar shows no sideways scrollbar, and "Expiring documents", "Company documents" and "From Telegram" show in full beside their counts. Below 1280, and when collapsed, the icon rail looks as before.
+2. Open a dispatcher who started before the workspace (Paperwork card): "To acknowledge" and "To sign" are one-line badges. IT tasks: "Waiting for IT" is one line.
+3. On a phone, Lists › MCs: "MC number" and "DOT number" are in the same font as "Used by".
+4. System health with nothing undelivered: the sentence sits inside the card with even padding.
+5. Dashboard as the administrator or a dispatch manager at 1366: the review and Updates cards end on one line.

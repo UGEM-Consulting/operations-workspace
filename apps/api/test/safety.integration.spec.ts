@@ -1334,7 +1334,8 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     expect(page).toMatchObject({ number: '233', kind: 'SEMI', ownerKind: 'OWNER', owner: 'Yemba Invest LLC', plate: 'TXR7731', plateState: 'TX', responsible: 'Fictional staff', version: 2,
       registrationExpiresOn: addDays(today(), 20), permits: [{ kind: 'NM', expiresOn: '2030-01-01' }], permitsNeeded: ['NY_HUT', 'KYU', 'NM', 'OR', 'IFTA'] });
     expect(page.events.map((row: { event: string; metadata: unknown }) => [row.event, row.metadata])).toEqual([['DATES_RECORDED', { fields: ['registration', 'permits'], permits: 1 }], ['ADDED', { kind: 'SEMI', owner: 'owner' }]]);
-    expect(JSON.stringify(page.events)).not.toMatch(/2030|TXR/);
+    // Only what each event keeps, not its random id: an id can contain "2030" by chance.
+    expect(JSON.stringify(page.events.map((row: { event: string; metadata: unknown; actor: unknown }) => [row.event, row.metadata, row.actor]))).not.toMatch(/2030|TXR/);
     // Expiring documents lists the registration and the inspection due within 60 days; year-end permits are counted apart.
     const expiring = (await agents.staff.get('/api/safety/expiring').set(headers).expect(200)).body.units;
     expect(expiring.items.map((row: { number: string; document: string }) => [row.number, row.document])).toEqual([['233', 'REGISTRATION'], ['233', 'INSPECTION']]);

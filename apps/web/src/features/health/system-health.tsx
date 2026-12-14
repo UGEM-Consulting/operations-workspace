@@ -49,7 +49,7 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
         { key: 'why', label: 'Why', cell: row => row.status === 'SENDING' ? <Badge label="Stuck sending" tone="warning" /> : <span className="flex flex-col"><Badge label="Not delivered" tone="danger" /><span className="text-xs text-muted-foreground">{word(WHY, row.failureCode)}</span></span> },
         { key: 'action', label: 'Try again', cell: row => row.canRetry ? <Button size="sm" variant="outline" onClick={() => { setRetry(row); setError(''); }}>Try again</Button>
           : <span className="text-xs text-muted-foreground">{row.retriedAt ? 'Tried again already' : row.outbox === 'STAFF' || row.outbox === 'APPLICANT' ? row.status === 'FAILED' ? 'Too old, or no longer applies' : '—' : 'Not offered'}</span> },
-      ]} /> : <p className="mt-3 text-sm text-muted-foreground">Nothing undelivered.</p>}
+      ]} /> : <p className="px-4 pb-4 pt-3 text-sm text-muted-foreground sm:px-5 sm:pb-5">Nothing undelivered.</p>}
     </Card>
     <div className="grid gap-6 lg:grid-cols-2">
       <Card>
