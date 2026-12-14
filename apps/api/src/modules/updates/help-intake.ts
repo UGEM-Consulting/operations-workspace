@@ -213,7 +213,12 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
     const [ticket]: Ticket[] = found ? await q.query(`SELECT ${COLS}
       FROM help_tickets WHERE id = $1 FOR UPDATE`, [found.id]) : [];
     // Not about a request (a reply to the notice or a test message): still read for problem words in a group (section 74).
-    if (!ticket) return isPrivate ? NONE : keywordIntake(q, message, telegramEnabled, claudeConnected);
+    if (!ticket) {
+      if (isPrivate) return NONE;
+      // As for any group message: a mention or tag of IT first, then the problem words.
+      const mentioned = await mentionIntake(q, message, text, telegramEnabled, claudeConnected);
+      return mentioned.handled ? mentioned : keywordIntake(q, message, telegramEnabled, claudeConnected);
+    }
     const asker = String(message.from.id) === String(ticket.askerTelegramId);
     if (ticket.status === 'ASKING') {
       // Words or a screenshot answer the question; nothing else does.

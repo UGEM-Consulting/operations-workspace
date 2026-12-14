@@ -803,10 +803,13 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     expect((await db.query(`SELECT kind FROM notification_deliveries WHERE "referenceId" = $1`, [open.id])).map((row: { kind: string }) => row.kind)).toEqual(['IT_HELP_WAITING']);
     // An urgent one makes an ordinary request urgent, due by the earlier time.
     await db.query(`UPDATE help_tickets SET status = 'WAITING_IT', urgent = false, "dueAt" = now() + interval '3 days' WHERE id = $1`, [open.id]);
+    // IT already wrote on it, so the urgent alert's checks would skip it: IT is told it's waiting again instead.
+    await db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'IT', 'Try signing out and in again')`, [open.id]);
     const urgent = await insert();
     await db.query(`UPDATE help_possible SET urgent = true, "dueAt" = now() + interval '1 hour' WHERE id = $1`, [urgent]);
     await agents.it.post(`/api/it/help-possible/${urgent}/add`).set(headers).send({ version: 1 }).expect(200);
     expect(await db.query(`SELECT status, urgent, "dueAt" < now() + interval '2 hours' AS sooner FROM help_tickets WHERE id = $1`, [open.id])).toEqual([{ status: 'WAITING_IT', urgent: true, sooner: true }]);
+    expect((await db.query(`SELECT kind FROM notification_deliveries WHERE "referenceId" = $1 ORDER BY "createdAt"`, [open.id])).map((row: { kind: string }) => row.kind)).toEqual(['IT_HELP_WAITING', 'IT_HELP_WAITING']);
     // Closed meanwhile: refused, and the possible request stays.
     const second = await insert();
     await db.query(`UPDATE help_tickets SET status = 'DONE', "closedHow" = 'FIXED', "closedAt" = now() WHERE id = $1`, [open.id]);

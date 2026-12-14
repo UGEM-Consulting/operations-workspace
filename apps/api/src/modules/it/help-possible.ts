@@ -120,10 +120,13 @@ export class HelpPossibleService {
         // Urgent: the request is urgent too, due by the earlier of the two times (the possible one's is from the message), and IT
         // gets the urgent alert now in IT's hours, else at 8 AM (the help sweep), as for an urgent mention.
         const due = [open.status === 'WAITING_IT' ? open.dueAt : null, possible.dueAt ?? addBusinessHours(now, 1)].filter((at): at is Date => !!at).map(at => new Date(at)).sort((a, b) => a.getTime() - b.getTime())[0];
-        const working = inBusinessHours(now);
+        // The urgent alert is only sent while IT hasn't written on the request (its send-time check and the 8 AM sweep); when IT
+        // already has, IT is told it's waiting again (IT_HELP_WAITING) at once instead, so an urgent addition is never silent.
+        const [{ answered }] = await em.query(`SELECT EXISTS(SELECT 1 FROM help_messages WHERE "ticketId" = $1 AND author = 'IT') AS answered`, [addTo.id]);
+        const working = inBusinessHours(now) || answered;
         await em.query(`UPDATE help_tickets SET status = 'WAITING_IT', urgent = true, "startedAt" = CASE WHEN status = 'WAITING_THEM' THEN NULL ELSE "startedAt" END, "waitingSince" = NULL, "dueAt" = $2,
           "alertAt" = $3, "alertedAt" = $4 WHERE id = $1`, [addTo.id, due, working ? null : addBusinessHours(now, 0), working ? now : null]);
-        if (working) alerts.push(...await queueHelpAlert(em, 'IT_HELP_URGENT', addTo.id, this.telegram.enabled));
+        if (working) alerts.push(...await queueHelpAlert(em, answered ? 'IT_HELP_WAITING' : 'IT_HELP_URGENT', addTo.id, this.telegram.enabled));
       } else if (open.status === 'WAITING_THEM') {
         // A request waiting for them: they wrote again, so it is IT's again, due again, and IT is told, as for other answers.
         const hours = open.urgent ? 1 : (await em.query(`SELECT "answerHours" FROM help_settings WHERE id = 1`))[0]?.answerHours ?? 4;

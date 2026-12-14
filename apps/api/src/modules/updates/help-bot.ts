@@ -70,6 +70,9 @@ export class HelpBot {
     }
     if (action.op === 'judge') {
       // Section 74: Claude judges a group message with a problem word; without an answer section 69's words decide.
+      // A check that waited in the queue past the sweep's 5 minutes finds the card already decided: Claude isn't asked (or paid).
+      const [checking] = await this.db.query(`SELECT 1 FROM help_possible WHERE id = $1 AND status = 'CHECKING'`, [action.possibleId]);
+      if (!checking) return;
       const answer = this.claude && action.text ? await this.claude.judgeHelp(action.text) : { fallback: 'ERROR' as const };
       const decided = await this.db.transaction(em => decidePossible(em, action.possibleId, answer, this.telegram.enabled));
       await this.dispatch(decided.alerts);
