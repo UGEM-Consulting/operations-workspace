@@ -26,6 +26,7 @@ import { accidentDriver } from '../src/modules/updates/accident-alert';
 import { claimDueMessage } from '../src/modules/updates/notification-messages';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { jpeg } from './documents.fixtures';
+import { undoTo } from './migrations';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'manager' | 'gm' | 'director' | 'staff';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -310,8 +311,7 @@ integration('Claims workflow (disposable PostgreSQL)', () => {
   await db.query(`TRUNCATE claims, insurance_reminders, notification_deliveries, portal_notifications, telegram_group_deliveries CASCADE`);
   const quiet = await newClaim({ kind: 'CARGO' });
   await db.query(`UPDATE claims SET "disputeNote" = 'Fictional note' WHERE id = $1`, [quiet.id]);
-  await db.undoLastMigration(); // HelpKeywords, with nothing recorded
-  await db.undoLastMigration(); // GoogleActions, with nothing recorded
+  await undoTo(db, 'ClaimsWorkflow1793660000000'); // every newer migration, with nothing recorded
   await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
   await db.runMigrations();
  });

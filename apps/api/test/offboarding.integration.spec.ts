@@ -24,6 +24,7 @@ import { ReviewService } from '../src/modules/onboarding/review.service';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { attemptKey, lockKey } from '../src/modules/auth/attempts';
+import { newestMigration, undoTo } from './migrations';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'other' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -361,7 +362,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(health.messages.find((row: { id: string }) => row.id === old.id)).toMatchObject({ canRetry: false });
     expect(health.jobs.find((job: { job: string }) => job.job === 'RETENTION')).toMatchObject({ failureCode: '57014', lastOkAt: null });
     expect(health.jobs.find((job: { job: string }) => job.job === 'LEAVING').lastOkAt).toEqual(expect.any(String));
-    expect(health.database.migration).toBe('HelpKeywords1793680000000');
+    expect(health.database.migration).toBe(newestMigration(db));
     expect(JSON.stringify(health)).not.toMatch(/@example\.test/);
     await agents.it.get('/api/system-health').set(headers).expect(403);
     await agents.admin.post('/api/system-health/retry').set(headers).send({ outbox: 'STAFF', id: old.id }).expect(409);
@@ -687,13 +688,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
   it('refuses to roll back while offboarding or hand-over history exists', async () => {
     const taylor = await dispatcher('Taylor');
     await leave(taylor.memberId);
-    await db.undoLastMigration(); // HelpKeywords, with nothing recorded
-    await db.undoLastMigration(); // GoogleActions, with nothing recorded
-    await db.undoLastMigration(); // ClaimsWorkflow (section 56), with nothing recorded here
-    await db.undoLastMigration(); // HelpEverywhere, with nothing recorded
-    await db.undoLastMigration(); // GoogleSignIn, with nobody linked
-    await db.undoLastMigration(); // ClaimVideoUploads, with nothing uploaded here
-    await db.undoLastMigration(); // HelpRequests, with nothing recorded
+    await undoTo(db, 'GoogleChecks1793610000000'); // every newer migration, with nothing recorded
     // GoogleChecks refuses while company mailbox history is recorded.
     await db.query(`INSERT INTO list_events (list, "itemId", event, metadata) VALUES ('COMPANY_MAILBOX', gen_random_uuid(), 'CREATED', '{"kind":"EMAIL"}')`);
     await expect(db.undoLastMigration()).rejects.toThrow('company mailbox history');

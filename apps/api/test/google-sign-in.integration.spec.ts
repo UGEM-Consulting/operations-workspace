@@ -15,6 +15,7 @@ import { installSessions } from '../src/modules/auth/session';
 import { hashPassword } from '../src/modules/auth/password';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { enrolForTest, totpCode } from './mfa-helpers';
+import { undoTo } from './migrations';
 
 // Section 71 part 1, Sign in with Google (the user asked to build it Dec 10, 2026), against a local fake of Google's token
 // endpoint and signing keys, in a dedicated *_test database. Fictional people and emails only.
@@ -326,10 +327,7 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
 
   it('refuses a rollback while anyone is linked or sign-in is on', async () => {
     await db.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, 'sub-it-2', $3) ON CONFLICT DO NOTHING`, [users.it.id, base, users.it.email]);
-    await db.undoLastMigration(); // HelpKeywords, with nothing recorded
-    await db.undoLastMigration(); // GoogleActions, with nothing recorded
-    await db.undoLastMigration(); // ClaimsWorkflow (section 56), with nothing recorded here
-    await db.undoLastMigration(); // HelpEverywhere (section 73), with nothing recorded
+    await undoTo(db, 'GoogleSignIn1793640000000'); // every newer migration, with nothing recorded
     await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
     await db.query(`DELETE FROM staff_google_links`);
     await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);

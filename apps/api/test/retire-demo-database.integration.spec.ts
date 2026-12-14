@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { retireDemoDatabase } from '../src/database/retire-demo-database';
+import { newestMigration, undoTo } from './migrations';
 const integration=process.env.TEST_DATABASE_URL?describe:describe.skip;
 integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
  let db:DataSource;
@@ -11,12 +12,7 @@ integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
  const count=async(table:string)=>Number((await db.query(`SELECT count(*)::integer AS n FROM ${table}`))[0].n);
  // Recreates the state of a starter database converted to the demo: real operator email, fictional staff and data.
  async function convertedStarter(extraUsers:string[]=[]){
- if(await latest()==='HelpKeywords1793680000000')await db.undoLastMigration();
- if(await latest()==='GoogleActions1793670000000')await db.undoLastMigration();
- if(await latest()==='ClaimsWorkflow1793660000000')await db.undoLastMigration();
- if(await latest()==='HelpEverywhere1793650000000')await db.undoLastMigration();
- if(await latest()==='GoogleSignIn1793640000000')await db.undoLastMigration();
- if(await latest()==='ClaimVideoUploads1793630000000')await db.undoLastMigration();
+ await undoTo(db,'HelpRequests1793620000000'); // every newer migration that is applied
  if(await latest()==='HelpRequests1793620000000')await db.undoLastMigration(); // HelpRequests, with nothing recorded
  if(await latest()==='GoogleChecks1793610000000')await db.undoLastMigration();
  if(await latest()==='ClaudeIgnores1793600000000')await db.undoLastMigration();
@@ -153,7 +149,7 @@ integration('Retiring a converted demo database (disposable PostgreSQL)',()=>{
   // Real addresses are accepted again once unmarked, and the deploy migration drops the demo schema.
   await db.query(`INSERT INTO users ("firstName","lastName",email,role,status) VALUES ('Real','Manager','manager@company.example','DISPATCHER_MANAGER','ACTIVE')`);
   await db.runMigrations();
-  expect(await latest()).toBe('HelpKeywords1793680000000');
+  expect(await latest()).toBe(newestMigration(db));
   await expect(retireDemoDatabase(db,false)).rejects.toThrow('no demo marking');
  });
  it('refuses to delete a non-fictional staff account and changes nothing',async()=>{

@@ -28,7 +28,9 @@
     "postinstall": "node scripts/repair-native.cjs",
     "repair:native": "node scripts/repair-native.cjs",
     "setup:dependencies": "node scripts/repair-native.cjs --install",
-    "demo:retire-database": "npm run demo:retire-database --workspace=@operations/api --"
+    "demo:retire-database": "npm run demo:retire-database --workspace=@operations/api --",
+    "test:api": "node scripts/test-api.mjs",
+    "release:list": "node scripts/release-list.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
