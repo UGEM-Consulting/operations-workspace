@@ -139,7 +139,10 @@ Written 2026-12-14 at the user's request. This is a proposal only: nothing has c
 Its records are already checked against the page schemas (`demo-records.test.ts`), so a missing field fails the tests. With CI (item 5) that check runs on every push, so nothing more is needed.
 
 ## Status
-Items 1, 2 and 7 were approved 2026-12-14 and started: docs/workflow/rules-sheet.md, docs/workflow/review.md, docs/workflow/staging-test-list.md and a Workflow section in AGENTS.md.
+- Items 1, 2 and 7 approved and started 2026-12-14: docs/workflow/rules-sheet.md, review.md, staging-test-list.md.
+- Items 3, 4, 5, 8 and 9 built the same day after the user said "work on them": the Workflow section in AGENTS.md (slices, worktree per session, migrations, CI, releases), AGENTS.md split into docs/areas/ (422 KB to about 22 KB, every line kept), .github/workflows/ci.yml, npm run release:list, npm run test:api (a free local *_test database per run) and undoTo/newestMigration in apps/api/test/migrations.ts (24 hand-kept chains in 12 test files replaced).
+- Item 6 has a rules sheet only (docs/workflow/sheets/deploy-overlap.md), waiting for approval before building.
+- The full API suite took 24.6 minutes locally (63 suites, 995 tests); CI runs it on every push.
 
 ## Suggested order
 1. Items 1, 2 and 7 (habits: rules sheet, review cap, test list) start with the next section.

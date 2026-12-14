@@ -34,6 +34,7 @@ import { completeMfa, enrolForTest } from './mfa-helpers';
 import { ReminderService } from '../src/modules/safety/reminders';
 import { askGroupChange } from '../src/modules/safety/road-ready';
 import { UpdatesService } from '../src/modules/updates/updates.service';
+import { newestMigration, undoTo } from './migrations';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'lead' | 'staff' | 'staff2' | 'dispatch';
 const ROLES: Record<Key, Role> = { admin: Role.SYSTEM_ADMIN, manager: Role.SAFETY_MANAGER, lead: Role.SAFETY_LEAD, staff: Role.SAFETY_STAFF, staff2: Role.SAFETY_STAFF, dispatch: Role.DISPATCHER_MANAGER };
@@ -2263,15 +2264,7 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     await publish(agents.manager, 'CLEARINGHOUSE_CONSENT', 201);
     // Ready for the road (or an acknowledgement, an owner's contract, a group change or their events) keeps RoadReady.
     await db.query(`INSERT INTO driver_road_ready ("driverId") VALUES ($1)`, [id]);
-    await db.undoLastMigration(); // GoogleActions, with nothing recorded
-    await db.undoLastMigration(); // ClaimsWorkflow (section 56), with nothing recorded here
-    await db.undoLastMigration(); // HelpEverywhere, with nothing recorded
-    await db.undoLastMigration(); // GoogleSignIn, with nobody linked
-    await db.undoLastMigration(); // ClaimVideoUploads, with nothing uploaded here
-    await db.undoLastMigration(); // HelpRequests, with nothing recorded
-    await db.undoLastMigration(); // GoogleChecks, with nothing recorded
-    await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
-    await db.undoLastMigration(); // AdminItPart2, with nothing recorded
+    await undoTo(db, 'EmergencyAdministrator1793570000000'); // every newer migration, with nothing recorded
     await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked
     await db.query(`DELETE FROM notification_deliveries WHERE kind IN ('IT_SIGN_IN_WAITING','IT_ACCOUNT_WAITING','IT_REMOVAL_OVERDUE','IT_OVERDUE_TO_GM'); DELETE FROM it_overdue_runs`); await db.undoLastMigration(); // ItPeopleAlerts, with its alerts removed
     await db.undoLastMigration(); // ClaimLanguages, with nothing learned here
@@ -2422,6 +2415,6 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
       expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('SafetyDrivers1792860000000');
     } finally { await db.runMigrations(); }
     } finally { await db.runMigrations(); }
-    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('GoogleActions1793670000000');
+    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe(newestMigration(db));
   });
 });

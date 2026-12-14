@@ -11,6 +11,7 @@ import { GoogleModule } from '../src/modules/google/google.module';
 import { GoogleActionsService } from '../src/modules/google/google-actions';
 import { GoogleChecksService } from '../src/modules/google/google.service';
 import { Role, type User } from '../src/modules/users/user.entity';
+import { newestMigration } from './migrations';
 
 // Section 71 part 3, one-click actions (approved Dec 11, 2026), against a local fake of Google's token endpoint and
 // Directory API that also accepts writes, in a dedicated *_test database. Fictional people and emails only.
@@ -303,7 +304,7 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
 
   it('refuses a rollback once actions were turned on', async () => {
     const latest = async () => (await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name;
-    expect(await latest()).toBe('GoogleActions1793670000000');
+    expect(await latest()).toBe(newestMigration(db));
     await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
   });
 });

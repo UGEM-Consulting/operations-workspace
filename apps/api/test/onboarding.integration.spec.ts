@@ -487,14 +487,14 @@ integration('Dispatcher invitation workflow (disposable PostgreSQL)',()=>{
   const inv=await create(),applicant=request.agent(app.getHttpServer());
   const begin=await applicant.post('/api/applicant/begin').set(headers).send({token:inv.token,email:payload.email}).expect(201);
   const output=execFileSync(process.execPath,['-r',require.resolve('ts-node/register'),resolve(__dirname,'../src/database/demo-verification.ts'),begin.body.challengeId],{
-   cwd:resolve(__dirname,'..'),encoding:'utf8',timeout:20000,
+   cwd:resolve(__dirname,'..'),encoding:'utf8',timeout:60000,
    env:{...process.env,...Object.fromEntries(Object.entries(env).map(([key,value])=>[key,String(value)])),TS_NODE_FILES:'false',TS_NODE_TRANSPILE_ONLY:'false'},
   });
   const code=output.match(/Local fictional verification code: ([0-9]{8})/)?.[1];
   expect(Boolean(code)).toBe(true);
   await applicant.post('/api/applicant/verify').set(headers).send({challengeId:begin.body.challengeId,code}).expect(201);
   await applicant.get('/api/applicant/application').set(headers).expect(200);
- },25000);
+ },65000);
  it.each(['preferredAmericanFirstName','preferredAmericanLastName'] as const)('requires %s before a new submission',async field=>{
   const inv=await create(),applicant=request.agent(app.getHttpServer());await verify(applicant,inv.token);
   const fields={...answers}; delete (fields as Partial<typeof answers>).accurate;

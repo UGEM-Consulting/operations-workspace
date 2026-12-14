@@ -17,6 +17,7 @@ import { ItModule } from '../src/modules/it/it.module';
 import { WorkspaceModule } from '../src/modules/workspace/workspace.module';
 import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { LoadBoardsModule } from '../src/modules/load-boards/load-boards.module';
+import { undoTo } from './migrations';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'manager' | 'it';
 type Row = Record<string, unknown>;
@@ -202,15 +203,7 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
   it('turns the sign-ins recorded before it into seats when the migration runs', async () => {
     const riley = await addOne('Riley', { datEmail: 'riley.dat@example.test' }), gone = await addOne('Gone', { personalEmail: 'gone.home@example.test', truckstopEmail: 'gone.ts@example.test' });
     await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [gone]);
-    await db.undoLastMigration(); // GoogleActions, with nothing recorded
-    await db.undoLastMigration(); // ClaimsWorkflow (section 56), with nothing recorded here
-    await db.undoLastMigration(); // HelpEverywhere, with nothing recorded
-    await db.undoLastMigration(); // GoogleSignIn, with nobody linked
-    await db.undoLastMigration(); // ClaimVideoUploads, with nothing uploaded here
-    await db.undoLastMigration(); // HelpRequests, with nothing recorded
-    await db.undoLastMigration(); // GoogleChecks, with nothing recorded
-    await db.undoLastMigration(); // ClaudeIgnores, with nothing ignored here
-    await db.undoLastMigration(); // AdminItPart2, with nothing recorded
+    await undoTo(db, 'EmergencyAdministrator1793570000000'); // every newer migration, with nothing recorded
     await db.query(`UPDATE users SET emergency = false; DELETE FROM notification_deliveries WHERE kind = 'EMERGENCY_SIGN_IN'`); await db.undoLastMigration(); // EmergencyAdministrator, with none marked
     await db.query(`DELETE FROM notification_deliveries WHERE kind IN ('IT_SIGN_IN_WAITING','IT_ACCOUNT_WAITING','IT_REMOVAL_OVERDUE','IT_OVERDUE_TO_GM'); DELETE FROM it_overdue_runs`); await db.undoLastMigration(); // ItPeopleAlerts, with its alerts removed
     await db.undoLastMigration(); // ClaimLanguages, with nothing learned here

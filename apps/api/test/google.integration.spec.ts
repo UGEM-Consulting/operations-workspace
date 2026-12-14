@@ -10,6 +10,7 @@ import { databaseOptions } from '../src/database/options';
 import { GoogleModule } from '../src/modules/google/google.module';
 import { GoogleChecksService } from '../src/modules/google/google.service';
 import { Role, type User } from '../src/modules/users/user.entity';
+import { undoTo } from './migrations';
 
 // Section 71 part 2 (read-only Google checks, approved to build Dec 10, 2026) against a local fake of Google's token
 // endpoint and Directory API, in a dedicated *_test database. Fictional people and emails only.
@@ -386,12 +387,7 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
   it('refuses to roll back once the checks were set up, and drops everything when nothing was', async () => {
     await db.query(`DELETE FROM staff_google_links`);
     await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);
-    await db.undoLastMigration(); // GoogleActions, with nothing recorded
-    await db.undoLastMigration(); // ClaimsWorkflow (section 56), with nothing recorded here
-    await db.undoLastMigration(); // HelpEverywhere, with nothing recorded
-    await db.undoLastMigration(); // GoogleSignIn, with nobody linked
-    await db.undoLastMigration(); // ClaimVideoUploads, with nothing uploaded here
-    await db.undoLastMigration(); // HelpRequests (section 69), with nothing recorded
+    await undoTo(db, 'GoogleChecks1793610000000'); // every newer migration, with nothing recorded
     await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
     await db.query(`TRUNCATE google_known`);
     await db.query(`UPDATE google_settings SET "checksOn" = false, version = 1 WHERE id = 1`);
