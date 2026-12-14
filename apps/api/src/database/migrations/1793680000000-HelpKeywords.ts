@@ -38,7 +38,9 @@ export class HelpKeywords1793680000000 implements MigrationInterface {
    outcome varchar(10) NOT NULL CHECK (outcome IN ('CREATED','ADDED','NOT_IT','FORGOTTEN','IGNORED','DROPPED')), urgent boolean NOT NULL DEFAULT false,
    "messageAt" timestamptz NOT NULL, "decidedAt" timestamptz NOT NULL DEFAULT now(), "ticketId" uuid REFERENCES help_tickets(id) ON DELETE SET NULL)`);
   await q.query(`CREATE INDEX "IDX_help_possible_outcomes_decided" ON help_possible_outcomes ("decidedAt")`);
-  await q.query(`CREATE TABLE help_password_seen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "groupId" uuid NOT NULL REFERENCES telegram_groups(id), "seenAt" timestamptz NOT NULL DEFAULT now())`);
+  // messageId: the message that held it, so a reply to it never counts it again (UQ_help_password_seen).
+  await q.query(`CREATE TABLE help_password_seen (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "groupId" uuid NOT NULL REFERENCES telegram_groups(id), "messageId" bigint,
+   "seenAt" timestamptz NOT NULL DEFAULT now(), CONSTRAINT "UQ_help_password_seen" UNIQUE ("groupId", "messageId"))`);
   await q.query(`CREATE INDEX "IDX_help_password_seen_group" ON help_password_seen ("groupId", "seenAt")`);
   // languages: those Telegram took (en, ru, and ky once checked); failedAt: the last post that failed, tried again after an hour; sendingAt: a post under way.
   await q.query(`CREATE TABLE help_group_notices ("chatId" varchar(32) PRIMARY KEY, languages varchar(2)[] NOT NULL DEFAULT '{}', "postedAt" timestamptz, "failedAt" timestamptz, "sendingAt" timestamptz)`);

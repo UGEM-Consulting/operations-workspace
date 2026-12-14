@@ -68,8 +68,8 @@ export async function keywordIntake(q: Q, message: TelegramMessage, telegramEnab
   // A password is never kept or sent to Claude: only the group and the time are recorded, and IT is told which group.
   const secret = secretIn(text);
   if (secret === 'PASSWORD') {
-    await q.query(`INSERT INTO help_password_seen ("groupId") VALUES ($1)`, [group.id]);
-    return { handled: true, actions: [], alerts: await queuePasswordNotice(q, group.id, telegramEnabled), also: true };
+    const seen = await passwordSeen(q, group.id, message.message_id, telegramEnabled);
+    return { handled: true, actions: seen.actions, alerts: seen.alerts, also: true };
   }
   // A possible code isn't kept either (its words aren't needed to tell IT there's a problem).
   if (secret) return NONE;
@@ -77,15 +77,16 @@ export async function keywordIntake(q: Q, message: TelegramMessage, telegramEnab
   // sent (the reply line is left out) and IT is told the group, as for the message itself.
   const replied = (message.reply_to_message?.text ?? message.reply_to_message?.caption ?? '').trim();
   const repliedSecret = !!replied && secretIn(replied) === 'PASSWORD';
-  const alerts: string[] = [];
-  if (repliedSecret) { await q.query(`INSERT INTO help_password_seen ("groupId") VALUES ($1)`, [group.id]); alerts.push(...await queuePasswordNotice(q, group.id, telegramEnabled)); }
+  const alerts: string[] = [], actions: HelpAction[] = [];
+  if (repliedSecret) { const seen = await passwordSeen(q, group.id, message.reply_to_message?.message_id, telegramEnabled); alerts.push(...seen.alerts); actions.push(...seen.actions); }
   const now = new Date(), messageAt = message.date ? new Date(message.date * 1000) : now;
   // More from the same person in the same group within 30 minutes joins their card; nothing new is sent to Claude.
-  const [joined]: { id: string; text: string }[] = await q.query(`SELECT id, text FROM help_possible WHERE "chatId" = $1 AND "senderTelegramId" = $2
+  // Only a card already waiting for IT takes more: one Claude is still checking may yet be ignored, which would delete the new words unjudged.
+  const [joined]: { id: string; text: string }[] = await q.query(`SELECT id, text FROM help_possible WHERE "chatId" = $1 AND "senderTelegramId" = $2 AND status = 'WAITING'
     AND "lastMessageAt" > now() - interval '${JOIN_MINUTES} minutes' ORDER BY "createdAt" DESC LIMIT 1 FOR UPDATE`, [chatId, from.id]);
   if (joined) {
     await q.query(`UPDATE help_possible SET text = left($2, 4000), "lastMessageAt" = now(), version = version + 1 WHERE id = $1`, [joined.id, `${joined.text}\n${text}`]);
-    return { handled: true, actions: [], alerts, also: true };
+    return { handled: true, actions, alerts, also: true };
   }
   const who = await matchAsker(q, from);
   const [possible]: { id: string }[] = await q.query(`INSERT INTO help_possible (status, "groupId", "chatId", "threadId", "telegramMessageId", "senderTelegramId", "senderUsername", "senderName",
@@ -94,21 +95,30 @@ export async function keywordIntake(q: Q, message: TelegramMessage, telegramEnab
     [group.id, chatId, message.is_topic_message ? message.message_thread_id ?? null : null, message.message_id ?? null, from.id, from.username?.slice(0, 32) ?? null,
       [from.first_name, from.last_name].filter(Boolean).join(' ').slice(0, 120) || null, who.askerUserId, who.askerMemberId, who.matchedBy, text.slice(0, 4000),
       found.keyword.slice(0, 60), found.word.slice(0, 60), suggestKind(text), messageAt]);
-  if (claudeConnected && set.claudeSorts && await withinCaps(q, chatId, from.id) && await reserveHelpKeyword(q, set.keywordLimit)) {
-    const sent = await claudeContext(q, repliedSecret ? { ...message, reply_to_message: undefined } : message, text);
+  if (claudeConnected && await withinCaps(q, chatId, from.id) && await reserveHelpKeyword(q, set.keywordLimit)) {
+    const sent = await claudeContext(q, repliedSecret ? { ...message, reply_to_message: undefined } : message, text, UNKNOWN_IN_STAFF_GROUP);
     await q.query(`UPDATE help_possible SET "aiSentText" = $2 WHERE id = $1`, [possible.id, sent]);
-    return { handled: true, actions: [{ op: 'judge', possibleId: possible.id, text: sent }], alerts, also: true };
+    return { handled: true, actions: [...actions, { op: 'judge', possibleId: possible.id, text: sent }], alerts, also: true };
   }
-  const decided = await decidePossible(q, possible.id, { fallback: claudeConnected && set.claudeSorts ? 'LIMIT' : 'ERROR' }, telegramEnabled, now);
-  return { handled: true, actions: decided.actions, alerts: [...alerts, ...decided.alerts], also: true };
+  const decided = await decidePossible(q, possible.id, { fallback: claudeConnected ? 'LIMIT' : 'ERROR' }, telegramEnabled, now);
+  return { handled: true, actions: [...actions, ...decided.actions], alerts: [...alerts, ...decided.alerts], also: true };
+}
+/** Who sent it, for a sender the bot doesn't know, in staff groups (the claims wording says the driver). */
+export const UNKNOWN_IN_STAFF_GROUP = 'someone in the group the bot doesn’t know';
+/** A password sighting, once per message (a reply to it with a problem word doesn't count it again); IT is told the group. */
+async function passwordSeen(q: Q, groupId: string, messageId: number | undefined, telegramEnabled: boolean): Promise<{ alerts: string[]; actions: HelpAction[] }> {
+  const rows: unknown[] = await q.query(`INSERT INTO help_password_seen ("groupId", "messageId") VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING id`, [groupId, messageId ?? null]);
+  if (!rows.length) return { alerts: [], actions: [] };
+  const queued = await queuePasswordNotice(q, groupId, telegramEnabled);
+  return { alerts: queued.now, actions: queued.later.length ? [{ op: 'later', ids: queued.later }] : [] };
 }
 /** Claude's keyword checks an hour: per person and per group, so one outage complained about all morning can't use up the month. */
 export const CHECKS_PER_SENDER_HOUR = 3, CHECKS_PER_GROUP_HOUR = 12;
 async function withinCaps(q: Q, chatId: string, senderId: number) {
   const em = q as EntityManager;
-  const sender = await countAttempt(em, attemptKey('help-keyword', `sender:${senderId}`), 3600);
-  const group = await countAttempt(em, attemptKey('help-keyword', `group:${chatId}`), 3600);
-  return sender <= CHECKS_PER_SENDER_HOUR && group <= CHECKS_PER_GROUP_HOUR;
+  // The group counts only checks the person was allowed, so one person past their own limit never uses up the group's.
+  if (await countAttempt(em, attemptKey('help-keyword', `sender:${senderId}`), 3600) > CHECKS_PER_SENDER_HOUR) return false;
+  return await countAttempt(em, attemptKey('help-keyword', `group:${chatId}`), 3600) <= CHECKS_PER_GROUP_HOUR;
 }
 /**
  * Without Claude the words are stricter than for messages addressed to IT: something broken (NEEDS_HELP), or a request that names
@@ -144,7 +154,9 @@ export async function decidePossible(q: Q, id: string, answer: HelpKeywordAnswer
   const working = inBusinessHours(now);
   await q.query(`UPDATE help_possible SET status = 'WAITING', urgent = $2, "dueAt" = $3, "alertAt" = $4, "alertedAt" = $5, version = version + 1 WHERE id = $1`,
     [id, urgent, urgent ? addBusinessHours(new Date(possible.messageAt), 1) : null, urgent && !working ? addBusinessHours(now, 0) : null, !urgent || working ? now : null]);
-  return { actions: [], alerts: !urgent || working ? await queuePossibleAlert(q, id, urgent, telegramEnabled) : [] };
+  if (urgent && !working) return { actions: [], alerts: [] };
+  const queued = await queuePossibleAlert(q, id, urgent, telegramEnabled);
+  return { actions: queued.later.length ? [{ op: 'later', ids: queued.later }] : [], alerts: queued.now };
 }
 async function forget(q: Q, possible: { id: string; messageAt: Date }, outcome: 'IGNORED' | 'DROPPED') {
   await q.query(`INSERT INTO help_possible_outcomes (outcome, "messageAt") VALUES ($1, $2)`, [outcome, possible.messageAt]);
@@ -154,35 +166,39 @@ async function forget(q: Q, possible: { id: string; messageAt: Date }, outcome: 
 
 /**
  * IT people and IT's group, by the help alerts' route. The group sender combines what arrives together. A person gets one alert
- * at a time: while one waits to be sent nothing is added, and within 5 minutes of the last one a new one waits for the outbox
- * sweeper, so several go as one, counted when it is sent. An urgent one goes at once.
+ * at a time: while one waits to be sent nothing is added, and within 5 minutes of the last one a new one is sent 5 minutes later
+ * (HelpBot's later action; the outbox sweeper sends it if this instance stopped), so several go as one, counted when it is sent.
+ * An urgent one goes at once.
  */
-export async function queuePossibleAlert(q: Q, possibleId: string, urgent: boolean, telegramEnabled = true): Promise<string[]> {
+export async function queuePossibleAlert(q: Q, possibleId: string, urgent: boolean, telegramEnabled = true): Promise<Queued> {
   const targets = await alertTargets(q, 'IT_HELP_POSSIBLE');
   if (targets.groupId) await queueGroupAlert(q, targets.groupId, 'IT_HELP_POSSIBLE', possibleId);
-  if (!targets.people) return [];
+  if (!targets.people) return { now: [], later: [] };
   return queueBatched(q, 'IT_HELP_POSSIBLE', possibleId, urgent, telegramEnabled, false);
 }
 /** The password notice: IT people only (it names a group), one per group at a time, batched the same way. */
-export async function queuePasswordNotice(q: Q, groupId: string, telegramEnabled = true): Promise<string[]> {
+export async function queuePasswordNotice(q: Q, groupId: string, telegramEnabled = true): Promise<Queued> {
   return queueBatched(q, 'IT_HELP_PASSWORD', groupId, false, telegramEnabled, true);
 }
-async function queueBatched(q: Q, kind: 'IT_HELP_POSSIBLE' | 'IT_HELP_PASSWORD', referenceId: string, urgent: boolean, telegramEnabled: boolean, perReference: boolean) {
+/** Alerts to send now, and those that wait (ALERT_GAP_MINUTES) so several go as one; HelpBot sends the waiting ones then. */
+export type Queued = { now: string[]; later: string[] };
+async function queueBatched(q: Q, kind: 'IT_HELP_POSSIBLE' | 'IT_HELP_PASSWORD', referenceId: string, urgent: boolean, telegramEnabled: boolean, perReference: boolean): Promise<Queued> {
   const same = perReference ? `AND d."referenceId" = $2` : '';
   const people: { id: string; linked: boolean; waiting: boolean; recent: boolean }[] = await q.query(`SELECT u.id, EXISTS(SELECT 1 FROM staff_telegram_links l WHERE l."userId" = u.id) AS linked,
     EXISTS(SELECT 1 FROM notification_deliveries d WHERE d.kind = $1 AND d."recipientId" = u.id AND d.status IN ('PENDING','SENDING') ${same}) AS waiting,
     EXISTS(SELECT 1 FROM notification_deliveries d WHERE d.kind = $1 AND d."recipientId" = u.id AND d."createdAt" > now() - interval '${ALERT_GAP_MINUTES} minutes' ${same}) AS recent
     FROM users u WHERE ${IT_ALERT_RECIPIENTS_SQL}`, perReference ? [kind, referenceId] : [kind]);
-  const ids: string[] = [];
+  const ids: string[] = [], later: string[] = [];
   for (const person of people) {
     if (person.waiting && !urgent) continue;
     const skipped = !telegramEnabled ? 'DISABLED' : person.linked ? null : 'NOT_CONNECTED';
     const [row]: { id: string }[] = await q.query(`INSERT INTO notification_deliveries (kind, "recipientId", "referenceId", channel, status, "failureCode") VALUES ($1, $2, $3, 'TELEGRAM', $4, $5) RETURNING id`,
       [kind, person.id, referenceId, skipped ? 'SKIPPED' : 'PENDING', skipped]);
-    if (!skipped && (urgent || !person.recent)) ids.push(row.id);
+    if (!skipped) (urgent || !person.recent ? ids : later).push(row.id);
   }
-  return ids;
+  return { now: ids, later };
 }
+export const ALERT_GAP_MS = ALERT_GAP_MINUTES * 60_000;
 
 /** How many possible requests wait for IT now (the alert's count, read when it is sent). */
 export async function possibleWaiting(q: Q): Promise<number> {
@@ -211,13 +227,13 @@ export const possibleAlertText = (count: number, url: string) =>
 
 /**
  * The one notice each group gets (the user's decisions, Dec 14): IT reads messages that mention a problem, an AI service outside
- * the company reads them first with numbers and emails hidden, nothing else is saved, never post passwords, /it asks straight away.
+ * the company may read them first with numbers and emails hidden (true whether or not Claude is connected or used at the time), nothing else is saved, never post passwords, /it asks straight away.
  * The bot learns no language in team and department groups, so English and Russian (Kyrgyz once its words are checked: the Kyrgyz line below hasn't been checked by someone who writes it yet).
  */
 export const NOTICE_WORDS: { language: string; text: string }[] = [
-  { language: 'en', text: 'ℹ️ IT now reads messages in this group that mention a problem (like “не работает” or “can’t log in”), so IT can help without being asked. They are first read by IT’s assistant, an AI service outside the company, with numbers and emails hidden. Nothing else is saved or sent. Never post passwords here. To ask IT straight away, write /it and your problem.' },
-  { language: 'ru', text: 'ℹ️ IT теперь читает сообщения в этой группе, где говорится о проблеме (например, «не работает» или «не могу войти»), чтобы помочь, даже если вы не просили. Сначала их читает помощник IT — сервис ИИ вне компании, со скрытыми номерами и email. Ничего другого не сохраняется и не отправляется. Никогда не пишите здесь пароли. Чтобы сразу обратиться в IT, напишите /it и опишите проблему.' },
-  ...(KYRGYZ_CHECKED ? [{ language: 'ky', text: 'ℹ️ IT бул топтогу көйгөй тууралуу билдирүүлөрдү окуйт. Алгач аларды IT жардамчысы — компаниядан тышкаркы ИИ кызматы — номерлер жана email жашырылган түрдө окуйт. Башка эч нерсе сакталбайт. Сырсөздөрдү бул жерге жазбаңыз. IT га дароо кайрылуу үчүн /it жана көйгөйүңүздү жазыңыз.' }] : []),
+  { language: 'en', text: 'ℹ️ IT now reads messages in this group that mention a problem (like “не работает” or “can’t log in”), so IT can help without being asked. IT’s assistant, an AI service outside the company, may read them first, with numbers and emails hidden. Nothing else is saved or sent. Never post passwords here. To ask IT straight away, write /it and your problem.' },
+  { language: 'ru', text: 'ℹ️ IT теперь читает сообщения в этой группе, где говорится о проблеме (например, «не работает» или «не могу войти»), чтобы помочь, даже если вы не просили. Сначала их может прочитать помощник IT — сервис ИИ вне компании, со скрытыми номерами и email. Ничего другого не сохраняется и не отправляется. Никогда не пишите здесь пароли. Чтобы сразу обратиться в IT, напишите /it и опишите проблему.' },
+  ...(KYRGYZ_CHECKED ? [{ language: 'ky', text: 'ℹ️ IT бул топтогу көйгөй тууралуу билдирүүлөрдү окуйт. Алгач аларды IT жардамчысы — компаниядан тышкаркы ИИ кызматы — номерлер жана email жашырылган түрдө окушу мүмкүн. Башка эч нерсе сакталбайт. Сырсөздөрдү бул жерге жазбаңыз. IT га дароо кайрылуу үчүн /it жана көйгөйүңүздү жазыңыз.' }] : []),
 ];
 /** A notice that couldn't be posted is tried again after this long, as the claims how-to (PIN_RETRY_HOURS). */
 export const NOTICE_RETRY_HOURS = 1;

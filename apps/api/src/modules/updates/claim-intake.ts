@@ -410,10 +410,11 @@ export const TRY_FRAME = `Sent by: the driver, or someone the bot doesn’t know
  * the bot recognises, or the driver or someone it doesn't know; never a name), whether it was forwarded, the one message it replies to,
  * and the message. Never the rest of the chat. What Claude read shows exactly this.
  */
-export async function claudeContext(q: Q, message: TelegramMessage, text: string): Promise<string> {
+export async function claudeContext(q: Q, message: TelegramMessage, text: string, unknown = 'the driver, or someone the bot doesn’t know'): Promise<string> {
  const from = message.from;
  const [staff] = from?.id ? await q.query(`SELECT 1 FROM staff_telegram_links WHERE "chatId" = $1`, [String(from.id)]) : [];
- const role = staff ? 'staff' : (await senderMember(q, from?.username)) ? 'a dispatcher, support or updater' : 'the driver, or someone the bot doesn’t know';
+ // Section 74 reads staff groups, where an unknown sender isn't a driver (its own wording, unknown).
+ const role = staff ? 'staff' : (await senderMember(q, from?.username)) ? 'a dispatcher, support or updater' : unknown;
  const forwarded = !!(message.forward_origin || message.forward_date || message.forward_from || message.forward_from_chat);
  // The message replied to is one line (so "Message:" only ever starts the message itself) and at most 1,000 characters.
  const replied = repliedMessage(message) ? (message.reply_to_message?.text ?? message.reply_to_message?.caption ?? '').trim() : '';

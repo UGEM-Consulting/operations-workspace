@@ -9,8 +9,8 @@ import { TRY_FRAME } from '../updates/claim-intake';
 import { reserveHelpKeyword } from '../updates/claude';
 import { HelpBot } from '../updates/help-bot';
 import { addBusinessHours, businessDaysPassed } from '../updates/help-hours';
-import { ticketNumber } from '../updates/help-intake';
-import { checkedProblemWords, decidePossible, keywordRules, groupName, groupsToTell, keywordSettings, NOTICE_WORDS, problemWord, queuePossibleAlert } from '../updates/help-keywords';
+import { queueHelpAlert, ticketNumber } from '../updates/help-intake';
+import { checkedProblemWords, decidePossible, keywordRules, UNKNOWN_IN_STAFF_GROUP, groupName, groupsToTell, keywordSettings, NOTICE_WORDS, problemWord, queuePossibleAlert } from '../updates/help-keywords';
 import { helpLanguage, secretIn } from '../updates/help-words';
 import { maskText } from '../updates/keywords';
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
@@ -101,18 +101,28 @@ export class HelpPossibleService {
   /** Add to: joins it to the same person's open request (matched by their Telegram account), as their words. */
   async add(user: User, id: string, dto: PossibleDecisionDto) {
     this.allow(user, WRITERS);
-    return this.db.transaction(async em => {
+    const alerts: string[] = [];
+    const result = await this.db.transaction(async em => {
       const possible = await this.locked(em, id, dto.version);
       const [{ addTo }] = await em.query(`SELECT ${ADD_TO_SQL} AS "addTo" FROM help_possible p WHERE p.id = $1`, [id]);
       if (!addTo) throw new ConflictException('They have no open request to add it to now. Create a request instead.');
-      await em.query(`SELECT id FROM help_tickets WHERE id = $1 FOR UPDATE`, [addTo.id]);
+      const [open]: { status: string; urgent: boolean }[] = await em.query(`SELECT status, urgent FROM help_tickets WHERE id = $1 AND status IN ('WAITING_IT','WAITING_THEM') FOR UPDATE`, [addTo.id]);
+      if (!open) throw new ConflictException('Their request closed meanwhile. Create a request instead.');
       await em.query(`INSERT INTO help_messages ("ticketId", author, "senderTelegramId", text, "telegramMessageId", "telegramChatId") VALUES ($1, 'ASKER', $2, $3, $4, $5)`,
         [addTo.id, possible.senderTelegramId, possible.text, possible.telegramMessageId, possible.chatId]);
       await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'BOT', $2, $3)`, [addTo.id, user.id, `Added by IT from a message in ${await groupName(em, possible.groupId)}.`]);
       await em.query(`UPDATE help_tickets SET version = version + 1, "updatedAt" = now(), "lastActivityAt" = now() WHERE id = $1`, [addTo.id]);
       await this.decided(em, possible, 'ADDED', addTo.id);
+      // A request waiting for them: they wrote again, so it is IT's again, due again, and IT is told, as for other answers.
+      if (open.status === 'WAITING_THEM') {
+        const hours = open.urgent ? 1 : (await em.query(`SELECT "answerHours" FROM help_settings WHERE id = 1`))[0]?.answerHours ?? 4;
+        await em.query(`UPDATE help_tickets SET status = 'WAITING_IT', "startedAt" = NULL, "waitingSince" = NULL, "dueAt" = $2 WHERE id = $1`, [addTo.id, addBusinessHours(new Date(), hours)]);
+        alerts.push(...await queueHelpAlert(em, 'IT_HELP_WAITING', addTo.id, this.telegram.enabled));
+      }
       return { id: addTo.id, number: ticketNumber(addTo.number) };
     });
+    await this.bot.dispatch(alerts);
+    return result;
   }
   /** Not IT's: forgotten, its words deleted; only a count stays. */
   async notIt(user: User, id: string, dto: PossibleDecisionDto) {
@@ -132,12 +142,14 @@ export class HelpPossibleService {
     if ('problem' in checked) throw new BadRequestException(checked.problem);
     const found = problemWord(text, checked.keywords);
     if (!found) return { result: 'NONE' as const };
-    if (secretIn(text) === 'PASSWORD') return { result: 'PASSWORD' as const, word: found.word };
+    const secret = secretIn(text);
+    if (secret === 'PASSWORD') return { result: 'PASSWORD' as const, word: found.word };
+    if (secret) return { result: 'CODE' as const, word: found.word };
     const rules = keywordRules(text);
-    if (!this.bot.claudeConnected || !set.claudeSorts || !await reserveHelpKeyword(this.db, set.keywordLimit))
+    if (!this.bot.claudeConnected || !await reserveHelpKeyword(this.db, set.keywordLimit))
       return { result: rules ? 'POSSIBLE' as const : 'DROPPED' as const, word: found.word, urgent: rules === 'NEEDS_HELP',
-        fallback: !this.bot.claudeConnected ? 'NO_CLAUDE' : !set.claudeSorts ? 'OFF' : 'LIMIT' };
-    const answer = await this.bot.judge(`${TRY_FRAME.replace('the driver, or someone the bot doesn’t know', 'staff')}${maskText(text)}`);
+        fallback: !this.bot.claudeConnected ? 'NO_CLAUDE' : 'LIMIT' };
+    const answer = await this.bot.judge(`${TRY_FRAME.replace('the driver, or someone the bot doesn’t know', UNKNOWN_IN_STAFF_GROUP)}${maskText(text)}`);
     if (!('verdict' in answer)) return { result: rules ? 'POSSIBLE' as const : 'DROPPED' as const, word: found.word, urgent: rules === 'NEEDS_HELP', fallback: answer.fallback };
     if (answer.verdict === 'NOT' && answer.sure === 'HIGH') return { result: 'IGNORED' as const, word: found.word, claude: answer };
     return { result: 'POSSIBLE' as const, word: found.word, urgent: answer.broken && answer.verdict !== 'NOT', claude: answer };
@@ -176,8 +188,9 @@ export class HelpPossibleService {
           }
           posted++;
         } catch (error) {
-          // Tried again after NOTICE_RETRY_HOURS (the bot may not be allowed to post there yet); never logged with the chat.
-          void (error instanceof TelegramError ? error.code : 'FAILED');
+          // Tried again after NOTICE_RETRY_HOURS (the bot may not be allowed to post there yet); never logged with the chat. A group
+          // that removed the bot (403) is lost, as group alerts mark it, and is never tried again.
+          if (error instanceof TelegramError && error.code === 'FORBIDDEN') await this.db.query(`UPDATE telegram_groups SET "lostAt" = now() WHERE "chatId" = $1 AND "unlinkedAt" IS NULL AND "lostAt" IS NULL`, [chatId]);
           await this.db.query(`UPDATE help_group_notices SET "failedAt" = now() WHERE "chatId" = $1`, [chatId]);
         } finally { await this.db.query(`UPDATE help_group_notices SET "sendingAt" = NULL WHERE "chatId" = $1`, [chatId]); }
       }
@@ -192,11 +205,14 @@ export class HelpPossibleService {
   async sweep(now = new Date()) {
     const alerts: string[] = [];
     const lost: { id: string }[] = await this.db.query(`SELECT id FROM help_possible WHERE status = 'CHECKING' AND "createdAt" < now() - interval '5 minutes'`);
-    for (const { id } of lost) alerts.push(...(await this.db.transaction(em => decidePossible(em, id, { fallback: 'LOST' }, this.telegram.enabled, now))).alerts);
+    for (const { id } of lost) {
+      const decided = await this.db.transaction(em => decidePossible(em, id, { fallback: 'LOST' }, this.telegram.enabled, now));
+      alerts.push(...decided.alerts); await this.bot.run(decided.actions);
+    }
     const morning: { id: string }[] = await this.db.query(`SELECT id FROM help_possible WHERE status = 'WAITING' AND urgent AND "alertAt" <= $1 AND "alertedAt" IS NULL`, [now]);
     for (const { id } of morning) alerts.push(...await this.db.transaction(async em => {
       const [rows] = await em.query(`UPDATE help_possible SET "alertedAt" = now() WHERE id = $1 AND "alertedAt" IS NULL RETURNING id`, [id]);
-      return rows.length ? queuePossibleAlert(em, id, true, this.telegram.enabled) : [];
+      return rows.length ? (await queuePossibleAlert(em, id, true, this.telegram.enabled)).now : [];
     }));
     const waiting: { id: string; createdAt: Date }[] = await this.db.query(`SELECT id, "createdAt" FROM help_possible WHERE status = 'WAITING' AND NOT urgent`);
     for (const row of waiting) {
@@ -207,7 +223,6 @@ export class HelpPossibleService {
       });
     }
     await this.db.query(`DELETE FROM help_password_seen WHERE "seenAt" < now() - interval '7 days'`);
-    await this.postNotices();
     await this.bot.dispatch(alerts);
   }
 }

@@ -17,6 +17,7 @@ import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { OnboardingModule } from '../src/modules/onboarding/onboarding.module';
 import { ItModule } from '../src/modules/it/it.module';
 import { HelpService } from '../src/modules/it/help';
+import { HelpPossibleService } from '../src/modules/it/help-possible';
 import { EmailService } from '../src/modules/email/email.service';
 import { UpdatesService } from '../src/modules/updates/updates.service';
 import { completeMfa, enrolForTest } from './mfa-helpers';
@@ -729,7 +730,7 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     // Linked again later (a new row for the same chat): never posted twice.
     await db.query(`UPDATE telegram_groups SET "unlinkedAt" = now() WHERE "chatId" = $1`, [String(dispatch.id)]);
     await db.query(`INSERT INTO telegram_groups ("chatId", title, purpose, "linkedBy") VALUES ($1, 'Dispatch managers', 'DISPATCH_MANAGERS', $2)`, [String(dispatch.id), users.admin.id]);
-    await app.get(HelpService).sweep();
+    await app.get(HelpPossibleService).postNotices();
     expect(sent.filter(item => item.text?.startsWith('ℹ️'))).toEqual([]);
     const body = (await agents.admin.get('/api/settings/help').set(headers).expect(200)).body;
     expect(body.settings).toMatchObject({ keywordsOn: true, problemWords: ['не работает', "can't log in", 'not working'], keywordLimit: 300 });
@@ -774,10 +775,30 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
       say(dispatch, 'Outlook не работает', from(86));
       // In the team group: a reply to a message holding a password is still read, the password is counted, never kept.
       say(team, 'still not working', from(87), { reply_to_message: { message_id: 1, chat: team, from: from(88), text: 'new login: jsmith password hunter!pass' } });
+      // A second reply to the same message doesn't count the password again.
+      say(team, 'also not working for me', from(90), { reply_to_message: { message_id: 1, chat: team, from: from(88), text: 'new login: jsmith password hunter!pass' } });
       await read();
-      expect(await db.query(`SELECT "chatId", text FROM help_possible ORDER BY "createdAt"`)).toEqual([{ chatId: String(team.id), text: 'still not working' }]);
+      expect(await db.query(`SELECT "chatId", text FROM help_possible ORDER BY "createdAt"`)).toEqual([{ chatId: String(team.id), text: 'still not working' }, { chatId: String(team.id), text: 'also not working for me' }]);
       expect(await db.query(`SELECT count(*)::integer AS n FROM help_password_seen`)).toEqual([{ n: 1 }]);
     } finally { await db.query(`DELETE FROM claim_chats WHERE "chatId" = $1`, [String(dispatch.id)]); }
+  });
+  it('adds a possible request to their open request, bringing one that waited for them back to IT, and never to a closed one', async () => {
+    await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", username, "linkedAt") VALUES ($1, '905', 'fictional_admin', now())`, [users.admin.id]);
+    const [open] = await db.query(`INSERT INTO help_tickets (status, "chatId", "chatKind", "askerTelegramId", "askerUserId", "matchedBy", "privateChatId", "waitingSince", source)
+      VALUES ('WAITING_THEM', '905', 'PRIVATE', 905, $1, 'STAFF', '905', now(), 'PRIVATE') RETURNING id`, [users.admin.id]);
+    const [group] = await db.query(`SELECT id FROM telegram_groups WHERE "chatId" = $1`, [String(dispatch.id)]);
+    const insert = async () => (await db.query(`INSERT INTO help_possible (status, "groupId", "chatId", "senderTelegramId", "askerUserId", "matchedBy", text, "foundKeyword", "foundWord", "messageAt", "lastMessageAt")
+      VALUES ('WAITING', $1, $2, 905, $3, 'STAFF', 'Outlook not working again', 'not working', 'not working', now(), now()) RETURNING id`, [group.id, String(dispatch.id), users.admin.id]))[0].id;
+    const first = await insert();
+    expect((await agents.it.get('/api/it/help-possible').set(headers).expect(200)).body.possible[0].addTo).toMatchObject({ id: open.id });
+    await agents.it.post(`/api/it/help-possible/${first}/add`).set(headers).send({ version: 1 }).expect(200);
+    expect(await db.query(`SELECT status, "waitingSince", "dueAt" IS NOT NULL AS due FROM help_tickets WHERE id = $1`, [open.id])).toEqual([{ status: 'WAITING_IT', waitingSince: null, due: true }]);
+    expect((await db.query(`SELECT kind FROM notification_deliveries WHERE "referenceId" = $1`, [open.id])).map((row: { kind: string }) => row.kind)).toEqual(['IT_HELP_WAITING']);
+    // Closed meanwhile: refused, and the possible request stays.
+    const second = await insert();
+    await db.query(`UPDATE help_tickets SET status = 'DONE', "closedHow" = 'FIXED', "closedAt" = now() WHERE id = $1`, [open.id]);
+    await agents.it.post(`/api/it/help-possible/${second}/add`).set(headers).send({ version: 1 }).expect(409);
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_possible`)).toEqual([{ n: 1 }]);
   });
   it('creates a request from a possible one without posting in the group, and forgets an ordinary one after 3 business days', async () => {
     await turnOn();

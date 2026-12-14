@@ -9,7 +9,7 @@ import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { cleanJpeg } from '../documents/images';
 import { inspectPdf } from '../documents/certificate';
-import { trackJob } from '../health/job-runs';
+import { noteJobFailure, trackJob } from '../health/job-runs';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { NoSsn } from '../safety/pii';
 import { Role, User, UserStatus } from '../users/user.entity';
@@ -108,9 +108,12 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
     this.timer = setInterval(tick, 10 * 60_000); this.timer.unref();
     setTimeout(tick, 90_000).unref();
     this.comments = setInterval(() => void this.expireComments().catch(() => undefined), 15_000); this.comments.unref();
+    // Section 74: the one notice per group, on its own timer, apart from the sweep (Telegram posts can be slow).
+    this.notices = setInterval(() => void this.possible.postNotices().catch(() => undefined), 10 * 60_000); this.notices.unref();
   }
   private comments: NodeJS.Timeout | null = null;
-  beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); this.timer = null; if (this.comments) clearInterval(this.comments); this.comments = null; }
+  private notices: NodeJS.Timeout | null = null;
+  beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); this.timer = null; if (this.comments) clearInterval(this.comments); this.comments = null; if (this.notices) clearInterval(this.notices); this.notices = null; }
   /**
    * Section 73: a plain message from connected staff is held as a comment for forwards; when none followed within 2 minutes, it
    * was a message on its own, so it gets the how-to line (every minute; each comment once, whichever instance deletes it).
@@ -465,8 +468,6 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
     await this.db.query(`DELETE FROM help_tickets WHERE status = 'ASKING' AND NOT mentioned AND "createdAt" < now() - interval '1 day'`);
     // Section 73: comments no forward followed (expireComments runs every minute; this catches any it missed).
     await this.expireComments();
-    // Section 74: possible requests from group messages, and the notice each group gets once.
-    await this.possible.sweep(now);
     const waiting: Ticket[] = await this.db.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt", quiet OR "chatKind" = 'NONE' AS quiet,
       -- A team group's asker who never opened the private chat counts from IT's latest answer, so the ticket can't wait forever.
       coalesce("waitingSince", (SELECT max(m."createdAt") FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'IT')) AS "waitingSince"
@@ -488,6 +489,9 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
     }
     await this.bot.run(actions);
     await this.bot.dispatch(alerts);
+    // Section 74: possible requests from group messages, after the tickets' own work, so a failure there never holds up the
+    // 3-business-day closes or the 8 AM alerts; it still marks the run failed.
+    try { await this.possible.sweep(now); } catch (error) { noteJobFailure(error); }
     return actions.length;
   }
 }

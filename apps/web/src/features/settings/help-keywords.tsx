@@ -17,11 +17,11 @@ export const SUGGESTED_PROBLEM_WORDS = ['не работает', 'не рабо�
   'кире албай', 'иштебей жатат', 'ачылбай жатат', 'иштебей'];
 export interface KeywordState { on: boolean; words: string; limit: string }
 export const wordLines = (words: string) => words.split('\n').map(line => line.trim()).filter(Boolean);
-type TryResult = { result: 'NONE' | 'COMMAND' | 'PASSWORD' | 'POSSIBLE' | 'IGNORED' | 'DROPPED'; word?: string; urgent?: boolean; fallback?: string;
+type TryResult = { result: 'NONE' | 'COMMAND' | 'PASSWORD' | 'CODE' | 'POSSIBLE' | 'IGNORED' | 'DROPPED'; word?: string; urgent?: boolean; fallback?: string;
   claude?: { verdict: string; sure: string; kind: string | null; broken: boolean; summary: string } };
 const RESULT: Record<TryResult['result'], { label: string; tone: 'warning' | 'danger' | 'neutral' | 'success' }> = {
   NONE: { label: 'Not kept: no problem word', tone: 'neutral' }, COMMAND: { label: 'A request, as now (/it)', tone: 'success' },
-  PASSWORD: { label: 'Not kept: looks like a password; IT is told the group', tone: 'neutral' }, POSSIBLE: { label: 'A possible request for IT', tone: 'warning' },
+  PASSWORD: { label: 'Not kept: looks like a password; IT is told the group', tone: 'neutral' }, CODE: { label: 'Not kept: may hold a code', tone: 'neutral' }, POSSIBLE: { label: 'A possible request for IT', tone: 'warning' },
   IGNORED: { label: 'Ignored (Claude: not a problem for IT)', tone: 'neutral' }, DROPPED: { label: 'Dropped (the words say it needs nothing)', tone: 'neutral' },
 };
 
@@ -47,7 +47,7 @@ export function KeywordFields({ data, state, onChange }: { data: HelpSettings; s
       <Button variant="outline" size="sm" onClick={suggest}>Add suggested words</Button>
     </div>
     <Checkbox label="Look for IT problems in group messages" description="Off to start: try the words below first. Off: only /it, mentions of IT, tags and replies to the bot are read, as before." checked={state.on} onChange={event => onChange({ ...state, on: event.currentTarget.checked })} />
-    {state.on && <Alert tone="info" title="Telling the groups"><p>Turning this on posts one short notice, in English and Russian, in each group with /it on, and in any group linked or turned on later (once per group, ever): IT reads messages about problems, an AI service outside the company reads them first with numbers and emails hidden, and never to post passwords.</p></Alert>}
+    {state.on && <Alert tone="info" title="Telling the groups"><p>Turning this on posts one short notice, in English and Russian, in each group with /it on, and in any group linked or turned on later (once per group, ever): IT reads messages about problems, an AI service outside the company may read them first, with numbers and emails hidden, and never to post passwords.</p></Alert>}
     <Textarea id="help-problem-words" label="Problem words (one needed)" rows={8} value={state.words} onChange={event => onChange({ ...state, words: event.currentTarget.value })}
       hint="One a line. A message needs one of these to be read. Add * to find every ending; can't and can’t are the same. What it’s about comes from Claude, so there is no list of product words. The Kyrgyz suggestions should be checked by someone who writes it." />
     <Input id="help-keyword-limit" label="Keyword checks a month" inputMode="numeric" width="full" value={state.limit} onChange={event => onChange({ ...state, limit: event.currentTarget.value })}
@@ -61,7 +61,7 @@ export function KeywordFields({ data, state, onChange }: { data: HelpSettings; s
       {tried && <div className="space-y-1">
         <Badge label={tried.result === 'POSSIBLE' && tried.urgent ? 'A possible request, urgent' : RESULT[tried.result]?.label ?? tried.result} tone={tried.result === 'POSSIBLE' && tried.urgent ? 'danger' : RESULT[tried.result]?.tone ?? 'neutral'} />
         <p className="text-[13px] text-muted-foreground">{[tried.word ? `Finds ${tried.word}.` : '', tried.claude ? `Claude: ${tried.claude.summary} (${tried.claude.sure.toLowerCase()}).` : '',
-          tried.fallback ? (tried.fallback === 'LIMIT' ? 'Claude’s month limit is reached, so the words decided.' : tried.fallback === 'NO_CLAUDE' ? 'Claude isn’t connected here, so the words decided.' : tried.fallback === 'OFF' ? 'Claude is turned off for help, so the words decided.' : 'Claude couldn’t answer, so the words decided.') : ''].filter(Boolean).join(' ')}</p>
+          tried.fallback ? (tried.fallback === 'LIMIT' ? 'Claude’s month limit is reached, so the words decided.' : tried.fallback === 'NO_CLAUDE' ? 'Claude isn’t connected here, so the words decided.' : 'Claude couldn’t answer, so the words decided.') : ''].filter(Boolean).join(' ')}</p>
       </div>}
       <Notice message={error} error />
     </div>

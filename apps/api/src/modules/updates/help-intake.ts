@@ -29,7 +29,9 @@ export type HelpAction =
   // Section 69: Claude sorts a mention the rules couldn't (masked text only); HelpBot decides it after the update commits.
   | { op: 'sort'; ticketId: string; text: string }
   // Section 74: Claude judges a group message with a problem word (its masked text with the context lines); HelpBot applies it.
-  | { op: 'judge'; possibleId: string; text: string };
+  | { op: 'judge'; possibleId: string; text: string }
+  // Section 74: alerts that wait a few minutes so several go as one (the outbox sweeper sends them if this instance stops).
+  | { op: 'later'; ids: string[] };
 // also: a mention was read, and the message still goes on to the claims bot (a group on for both).
 export interface HelpResult { handled: boolean; actions: HelpAction[]; alerts: string[]; also?: boolean }
 const NONE: HelpResult = { handled: false, actions: [], alerts: [] };

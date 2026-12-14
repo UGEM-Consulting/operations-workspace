@@ -2,7 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { DataSource } from 'typeorm';
 import { decideMention, type HelpAction } from './help-intake';
-import { decidePossible } from './help-keywords';
+import { ALERT_GAP_MS, decidePossible } from './help-keywords';
 import { ClaudeClient } from './claude';
 import { TelegramClient, TelegramError } from './telegram.client';
 
@@ -55,8 +55,10 @@ export class HelpBot {
       const answer = this.claude && action.text ? await this.claude.judgeHelp(action.text) : { fallback: 'ERROR' as const };
       const decided = await this.db.transaction(em => decidePossible(em, action.possibleId, answer, this.telegram.enabled));
       await this.dispatch(decided.alerts);
+      for (const next of decided.actions) await this.one(next);
       return;
     }
+    if (action.op === 'later') { setTimeout(() => void this.dispatch(action.ids).catch(() => undefined), ALERT_GAP_MS).unref(); return; }
     if (action.op === 'answer') { await this.telegram.answerTap(action.callbackId, action.text ?? undefined); return; }
     if (action.op === 'buttons') { await this.telegram.editButtons(action.chatId, action.messageId, action.keyboard); return; }
     if (action.op === 'react') { await this.telegram.react(action.chatId, action.messageId); return; }
