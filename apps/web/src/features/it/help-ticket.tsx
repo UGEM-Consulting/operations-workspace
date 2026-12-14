@@ -84,7 +84,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
     </Alert>
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <Card>
-        <CardHeader title="Conversation" description="Only messages to the bot are kept. A message that looked like a password is never stored." />
+        <CardHeader title="Conversation" description={ticket.source === 'KEYWORD' ? 'Their group message that looked like a problem for IT, and what IT adds. A message that looked like a password is never stored.' : 'Only messages to the bot are kept. A message that looked like a password is never stored.'} />
         <CardBody className="space-y-4">
           <ol className="space-y-3">
             {data.messages.map(message => <li key={message.id} className={`rounded-md border p-3 text-sm ${message.author === 'NOTE' ? 'border-dashed bg-muted/40' : message.author === 'IT' ? 'border-info/40' : 'border-border'}`}>
