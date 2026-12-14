@@ -494,7 +494,7 @@ export const helpPossibleSchema = z.looseObject({
   possible: z.array(z.looseObject({ id: text, version: z.number(), text, aiSentText: nullableText, foundWord: text, aiVerdict: nullableText, aiSure: nullableText, aiKind: nullableText,
     aiSummary: nullableText, aiFallback: nullableText, decidedBy: nullableText, urgent: z.boolean(), messageAt: text, dueAt: nullableText, overdue: z.boolean().nullable(),
     matchedBy: text, name: text, role: nullableText, group: nullableText.optional().catch(null), addTo: z.looseObject({ id: text, number: text, version: z.number() }).nullable() })),
-  canWrite: z.boolean() });
+  canWrite: z.boolean(), total: z.number().optional().catch(undefined) });
 export type HelpPossible = z.infer<typeof helpPossibleSchema>;
 export type HelpSettings = z.infer<typeof helpSettingsSchema>;
 /** Section 71 part 2: what Google says on a checklist (GET google/checks/:kind/:id). Unknown verdicts or states drop the line. */

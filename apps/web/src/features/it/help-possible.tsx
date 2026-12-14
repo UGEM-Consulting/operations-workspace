@@ -14,9 +14,11 @@ import { HELP_KIND } from './help-actions';
 
 type Item = HelpPossible['possible'][number];
 const SURE: Record<string, string> = { HIGH: 'sure', MEDIUM: 'fairly sure', LOW: 'not sure' };
+// Why the words decided: a cap or the limit (raising the month's limit helps only for LIMIT), Claude not connected, or a failure.
+const FALLBACK: Record<string, string> = { LIMIT: 'Claude’s month limit reached', CAP: 'the hourly cap for this person or group', NO_CLAUDE: 'Claude isn’t connected', LOST: 'Claude’s answer didn’t come' };
 /** What Claude said, in a line: what it's about and how sure; or that section 69's words decided. */
 function claudeLine(item: Item) {
-  if (item.decidedBy === 'RULES') return { label: item.aiFallback === 'LIMIT' ? 'Words decided (Claude’s month limit reached)' : 'Words decided (Claude couldn’t answer)', tone: 'neutral' as const };
+  if (item.decidedBy === 'RULES') return { label: `Words decided (${FALLBACK[item.aiFallback ?? ''] ?? 'Claude couldn’t answer'})`, tone: 'neutral' as const };
   const about = item.aiSummary ?? (item.aiKind ? HELP_KIND[item.aiKind] : null) ?? 'a problem for IT';
   return { label: `Claude: ${about}${item.aiSure ? ` · ${SURE[item.aiSure] ?? item.aiSure}` : ''}`, tone: item.aiVerdict === 'UNSURE' ? 'warning' as const : 'info' as const };
 }
@@ -28,8 +30,8 @@ function claudeLine(item: Item) {
 export function PossibleRequests({ data }: { data: HelpPossible }) {
   if (!data.possible.length) return null;
   return <Card>
-    <CardHeader title={`Possible requests (${data.possible.length})`} description="Group messages with a problem word that look like problems for IT. Nobody was told anything. Create a request, add it to their open one, or mark it not IT’s." />
-    <CardBody><ul className="grid gap-3">{data.possible.map(item => <li key={item.id}><PossibleCard item={item} canWrite={data.canWrite} /></li>)}</ul>
+    <CardHeader title={`Possible requests (${data.total ?? data.possible.length})`} description="Group messages with a problem word that look like problems for IT. Nobody was told anything. Create a request, add it to their open one, or mark it not IT’s." />
+    <CardBody>{(data.total ?? 0) > data.possible.length && <p className="mb-3 text-[13px] text-muted-foreground">Showing {data.possible.length} of {data.total}, urgent and oldest first. Decide these to see the rest.</p>}<ul className="grid gap-3">{data.possible.map(item => <li key={item.id}><PossibleCard item={item} canWrite={data.canWrite} /></li>)}</ul>
       <p className="mt-3 text-[13px] text-muted-foreground">An ordinary one nobody acts on is forgotten after 3 business days. An urgent one stays until IT decides.</p></CardBody>
   </Card>;
 }

@@ -732,9 +732,16 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     await db.query(`INSERT INTO telegram_groups ("chatId", title, purpose, "linkedBy") VALUES ($1, 'Dispatch managers', 'DISPATCH_MANAGERS', $2)`, [String(dispatch.id), users.admin.id]);
     await app.get(HelpPossibleService).postNotices();
     expect(sent.filter(item => item.text?.startsWith('ℹ️'))).toEqual([]);
+    // A reply to the bot's notice is still read for problem words.
+    replyTo(team, 1, 'Outlook не работает после обновления', from(91));
+    await read();
+    expect(await db.query(`SELECT text FROM help_possible`)).toEqual([{ text: 'Outlook не работает после обновления' }]);
+    // Reading can't stay on with no words, whichever field a save leaves out.
+    const saved = (await agents.admin.get('/api/settings/help').set(headers).expect(200)).body.settings;
+    await agents.admin.patch('/api/settings/help').set(headers).send({ version: saved.version, answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, problemWords: [] }).expect(400);
     const body = (await agents.admin.get('/api/settings/help').set(headers).expect(200)).body;
     expect(body.settings).toMatchObject({ keywordsOn: true, problemWords: ['не работает', "can't log in", 'not working'], keywordLimit: 300 });
-    expect(body.keywords).toMatchObject({ waiting: 0, created: 0 });
+    expect(body.keywords).toMatchObject({ waiting: 1, created: 0 });
   });
   it('keeps a group message with a problem word as a possible request, and drops everything else', async () => {
     await turnOn();
@@ -746,8 +753,8 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     // Typed with a straight apostrophe, the word saved with a curly one.
     say(dispatch, "can't log in, my password is Summer2026!", from(83));
     await read();
-    const possible = await db.query(`SELECT status, urgent, "foundWord", text, "decidedBy", "telegramMessageId", "dueAt" IS NOT NULL AS due FROM help_possible`);
-    expect(possible).toEqual([{ status: 'WAITING', urgent: true, foundWord: 'не работает', text: 'DAT не работает с утра', decidedBy: 'RULES', telegramMessageId: String(asked), due: true }]);
+    const possible = await db.query(`SELECT status, urgent, "foundWord", text, "decidedBy", "aiFallback", "telegramMessageId", "dueAt" IS NOT NULL AS due FROM help_possible`);
+    expect(possible).toEqual([{ status: 'WAITING', urgent: true, foundWord: 'не работает', text: 'DAT не работает с утра', decidedBy: 'RULES', aiFallback: 'NO_CLAUDE', telegramMessageId: String(asked), due: true }]);
     // The password: never kept; IT is told which group, nothing more.
     expect(await db.query(`SELECT count(*)::integer AS n FROM help_password_seen`)).toEqual([{ n: 1 }]);
     expect((await db.query(`SELECT kind FROM notification_deliveries ORDER BY kind`)).map((row: { kind: string }) => row.kind)).toEqual(expect.arrayContaining(['IT_HELP_PASSWORD']));
@@ -794,6 +801,12 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     await agents.it.post(`/api/it/help-possible/${first}/add`).set(headers).send({ version: 1 }).expect(200);
     expect(await db.query(`SELECT status, "waitingSince", "dueAt" IS NOT NULL AS due FROM help_tickets WHERE id = $1`, [open.id])).toEqual([{ status: 'WAITING_IT', waitingSince: null, due: true }]);
     expect((await db.query(`SELECT kind FROM notification_deliveries WHERE "referenceId" = $1`, [open.id])).map((row: { kind: string }) => row.kind)).toEqual(['IT_HELP_WAITING']);
+    // An urgent one makes an ordinary request urgent, due by the earlier time.
+    await db.query(`UPDATE help_tickets SET status = 'WAITING_IT', urgent = false, "dueAt" = now() + interval '3 days' WHERE id = $1`, [open.id]);
+    const urgent = await insert();
+    await db.query(`UPDATE help_possible SET urgent = true, "dueAt" = now() + interval '1 hour' WHERE id = $1`, [urgent]);
+    await agents.it.post(`/api/it/help-possible/${urgent}/add`).set(headers).send({ version: 1 }).expect(200);
+    expect(await db.query(`SELECT status, urgent, "dueAt" < now() + interval '2 hours' AS sooner FROM help_tickets WHERE id = $1`, [open.id])).toEqual([{ status: 'WAITING_IT', urgent: true, sooner: true }]);
     // Closed meanwhile: refused, and the possible request stays.
     const second = await insert();
     await db.query(`UPDATE help_tickets SET status = 'DONE', "closedHow" = 'FIXED', "closedAt" = now() WHERE id = $1`, [open.id]);
@@ -815,7 +828,11 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     // Send is refused (IT answers them directly); a note is fine.
     await agents.it.post(`/api/it/help/${created.id}/reply`).set(headers).send({ version: 1, text: 'On it', mode: 'SEND' }).expect(409);
     // The other one, ordinary, is forgotten after 3 business days; an urgent one never is.
+    // A card with a recent message stays; forgetting counts from its last message.
     await db.query(`UPDATE help_possible SET "createdAt" = now() - interval '8 days', urgent = false`);
+    await app.get(HelpService).sweep();
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_possible`)).toEqual([{ n: 1 }]);
+    await db.query(`UPDATE help_possible SET "lastMessageAt" = now() - interval '8 days'`);
     await app.get(HelpService).sweep();
     expect(await db.query(`SELECT count(*)::integer AS n FROM help_possible`)).toEqual([{ n: 0 }]);
     expect((await db.query(`SELECT outcome FROM help_possible_outcomes ORDER BY outcome`)).map((row: { outcome: string }) => row.outcome)).toEqual(['CREATED', 'FORGOTTEN']);

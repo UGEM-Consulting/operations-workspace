@@ -29,10 +29,10 @@ export function checkedProblemWords(lines: readonly string[]) { return checkedKe
 /** The first problem word a message has, with the word as written, or null. */
 export const problemWord = (text: string, words: readonly string[]) => keywordMatch(sameApostrophe(text), words.map(sameApostrophe));
 
-export interface KeywordSettings { keywordsOn: boolean; problemWords: string[]; keywordLimit: number; claudeSorts: boolean }
+export interface KeywordSettings { keywordsOn: boolean; problemWords: string[]; keywordLimit: number }
 export async function keywordSettings(q: Q): Promise<KeywordSettings> {
-  const [row] = await q.query(`SELECT "keywordsOn", "problemWords", "keywordLimit", "claudeSorts" FROM help_settings WHERE id = 1`);
-  return row ?? { keywordsOn: false, problemWords: [], keywordLimit: 300, claudeSorts: true };
+  const [row] = await q.query(`SELECT "keywordsOn", "problemWords", "keywordLimit" FROM help_settings WHERE id = 1`);
+  return row ?? { keywordsOn: false, problemWords: [], keywordLimit: 300 };
 }
 
 /** Joining: more from the same person in the same group within this many minutes joins their card. */
@@ -95,12 +95,13 @@ export async function keywordIntake(q: Q, message: TelegramMessage, telegramEnab
     [group.id, chatId, message.is_topic_message ? message.message_thread_id ?? null : null, message.message_id ?? null, from.id, from.username?.slice(0, 32) ?? null,
       [from.first_name, from.last_name].filter(Boolean).join(' ').slice(0, 120) || null, who.askerUserId, who.askerMemberId, who.matchedBy, text.slice(0, 4000),
       found.keyword.slice(0, 60), found.word.slice(0, 60), suggestKind(text), messageAt]);
-  if (claudeConnected && await withinCaps(q, chatId, from.id) && await reserveHelpKeyword(q, set.keywordLimit)) {
+  const capped = claudeConnected && !await withinCaps(q, chatId, from.id);
+  if (claudeConnected && !capped && await reserveHelpKeyword(q, set.keywordLimit)) {
     const sent = await claudeContext(q, repliedSecret ? { ...message, reply_to_message: undefined } : message, text, UNKNOWN_IN_STAFF_GROUP);
     await q.query(`UPDATE help_possible SET "aiSentText" = $2 WHERE id = $1`, [possible.id, sent]);
     return { handled: true, actions: [...actions, { op: 'judge', possibleId: possible.id, text: sent }], alerts, also: true };
   }
-  const decided = await decidePossible(q, possible.id, { fallback: claudeConnected ? 'LIMIT' : 'ERROR' }, telegramEnabled, now);
+  const decided = await decidePossible(q, possible.id, { fallback: !claudeConnected ? 'NO_CLAUDE' : capped ? 'CAP' : 'LIMIT' }, telegramEnabled, now);
   return { handled: true, actions: [...actions, ...decided.actions], alerts: [...alerts, ...decided.alerts], also: true };
 }
 /** Who sent it, for a sender the bot doesn't know, in staff groups (the claims wording says the driver). */
@@ -135,7 +136,9 @@ export function keywordRules(text: string): 'NEEDS_HELP' | 'REQUEST' | null {
  * possible request waiting for IT (urgent when broken: due within 1 of IT's hours from the message, alerted at once in IT's hours,
  * else at 8 AM). Only a possible request still being checked changes.
  */
-export async function decidePossible(q: Q, id: string, answer: HelpKeywordAnswer | { fallback: ClaudeFallback }, telegramEnabled = true, now = new Date()):
+/** Why the words decided: Claude's failures, or NO_CLAUDE (not connected) and CAP (the hourly cap per person or group). */
+export type KeywordFallback = ClaudeFallback | 'NO_CLAUDE' | 'CAP';
+export async function decidePossible(q: Q, id: string, answer: HelpKeywordAnswer | { fallback: KeywordFallback }, telegramEnabled = true, now = new Date()):
   Promise<{ actions: HelpAction[]; alerts: string[] }> {
   const [possible]: { id: string; text: string; messageAt: Date }[] = await q.query(`SELECT id, text, "messageAt" FROM help_possible WHERE id = $1 AND status = 'CHECKING' FOR UPDATE`, [id]);
   if (!possible) return { actions: [], alerts: [] };

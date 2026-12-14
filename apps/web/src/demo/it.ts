@@ -204,7 +204,7 @@ export const helpSettings = (): HelpSettings => ({ settings: { answerHours: 4, p
     { id: '00000000-0000-4000-8000-000000069202', purpose: 'TEAM', title: 'Avery team', helpOn: true, team: 'Avery team' }] });
 
 /** Section 74: possible requests from group messages (GET it/help-possible), fictional words only. */
-export const helpPossible = (role: string): HelpPossible => ({ canWrite: role !== 'GENERAL_MANAGER', possible: [
+export const helpPossible = (role: string): HelpPossible => ({ canWrite: role !== 'GENERAL_MANAGER', total: 2, possible: [
   { id: '00000000-0000-4000-8000-000000074001', version: 1, text: 'RingCentral не звонит вообще, клиенты не могут дозвониться', aiSentText: "Sent by: a dispatcher, support or updater\nForwarded: no\nIt replies to: (nothing)\nMessage:\nRingCentral не звонит вообще, клиенты не могут дозвониться",
     foundWord: 'не звонит', aiVerdict: 'IT', aiSure: 'HIGH', aiKind: 'RINGCENTRAL', aiSummary: 'RingCentral is down', aiFallback: null, decidedBy: 'CLAUDE', urgent: true, messageAt: at(0, -1), dueAt: at(0, -0.3), overdue: true,
     matchedBy: 'USERNAME', name: 'Avery Quinn', role: 'Dispatcher', group: 'Avery team (team group)', addTo: null },

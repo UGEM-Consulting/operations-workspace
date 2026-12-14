@@ -425,8 +425,9 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
     this.allow(user, [Role.SYSTEM_ADMIN]);
     const words = dto.problemWords ? checkedProblemWords(dto.problemWords) : null;
     if (words && 'problem' in words) throw new BadRequestException(words.problem);
-    const wordCount = words ? words.keywords.length : (await this.db.query('SELECT cardinality("problemWords") AS n FROM help_settings WHERE id = 1'))[0]?.n ?? 0;
-    if (dto.keywordsOn && !wordCount) throw new BadRequestException('Add at least one problem word before turning this on.');
+    const [stored] = await this.db.query('SELECT "keywordsOn", cardinality("problemWords") AS n FROM help_settings WHERE id = 1');
+    const wordCount = words ? words.keywords.length : stored?.n ?? 0, on = dto.keywordsOn ?? !!stored?.keywordsOn;
+    if (on && !wordCount) throw new BadRequestException('Add at least one problem word, or turn off looking for IT problems.');
     await this.db.query(`INSERT INTO help_settings (id, version) VALUES (1, 0) ON CONFLICT (id) DO NOTHING`);
     const [rows] = await this.db.query(`UPDATE help_settings SET "answerHours" = $2, "privateOn" = $3, "perHour" = $4, "mentionsOn" = $5, "claudeSorts" = $6, version = version + 1,
       "updatedBy" = $7, "updatedAt" = now(), "claudeLimit" = coalesce($8, "claudeLimit"), "keywordsOn" = coalesce($9, "keywordsOn"), "problemWords" = coalesce($10, "problemWords"),

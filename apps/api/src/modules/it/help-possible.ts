@@ -8,7 +8,8 @@ import { Role, User, UserStatus } from '../users/user.entity';
 import { TRY_FRAME } from '../updates/claim-intake';
 import { reserveHelpKeyword } from '../updates/claude';
 import { HelpBot } from '../updates/help-bot';
-import { addBusinessHours, businessDaysPassed } from '../updates/help-hours';
+import { addBusinessHours, businessDaysPassed, inBusinessHours } from '../updates/help-hours';
+import { noteJobFailure } from '../health/job-runs';
 import { queueHelpAlert, ticketNumber } from '../updates/help-intake';
 import { checkedProblemWords, decidePossible, keywordRules, UNKNOWN_IN_STAFF_GROUP, groupName, groupsToTell, keywordSettings, NOTICE_WORDS, problemWord, queuePossibleAlert } from '../updates/help-keywords';
 import { helpLanguage, secretIn } from '../updates/help-words';
@@ -57,7 +58,8 @@ export class HelpPossibleService {
       WHERE p.status = 'WAITING' ORDER BY p.urgent DESC, p."messageAt" ASC LIMIT 100`);
     const names = new Map<string, string>();
     for (const row of rows) if (!names.has(row.groupId)) names.set(row.groupId, await groupName(this.db, row.groupId));
-    return { possible: rows.map((row: Record<string, unknown> & { groupId: string; addTo: { id: string; number: number; version: number } | null }) => {
+    const [{ total }] = await this.db.query(`SELECT count(*)::integer AS total FROM help_possible WHERE status = 'WAITING'`);
+    return { total, possible: rows.map((row: Record<string, unknown> & { groupId: string; addTo: { id: string; number: number; version: number } | null }) => {
       const { groupId, ...rest } = row;
       return { ...rest, group: names.get(groupId), addTo: row.addTo ? { ...row.addTo, number: ticketNumber(row.addTo.number) } : null };
     }), canWrite: WRITERS.includes(user.role) };
@@ -106,17 +108,26 @@ export class HelpPossibleService {
       const possible = await this.locked(em, id, dto.version);
       const [{ addTo }] = await em.query(`SELECT ${ADD_TO_SQL} AS "addTo" FROM help_possible p WHERE p.id = $1`, [id]);
       if (!addTo) throw new ConflictException('They have no open request to add it to now. Create a request instead.');
-      const [open]: { status: string; urgent: boolean }[] = await em.query(`SELECT status, urgent FROM help_tickets WHERE id = $1 AND status IN ('WAITING_IT','WAITING_THEM') FOR UPDATE`, [addTo.id]);
+      const [open]: { status: string; urgent: boolean; dueAt: Date | null }[] = await em.query(`SELECT status, urgent, "dueAt" FROM help_tickets WHERE id = $1 AND status IN ('WAITING_IT','WAITING_THEM') FOR UPDATE`, [addTo.id]);
       if (!open) throw new ConflictException('Their request closed meanwhile. Create a request instead.');
       await em.query(`INSERT INTO help_messages ("ticketId", author, "senderTelegramId", text, "telegramMessageId", "telegramChatId") VALUES ($1, 'ASKER', $2, $3, $4, $5)`,
         [addTo.id, possible.senderTelegramId, possible.text, possible.telegramMessageId, possible.chatId]);
       await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'BOT', $2, $3)`, [addTo.id, user.id, `Added by IT from a message in ${await groupName(em, possible.groupId)}.`]);
       await em.query(`UPDATE help_tickets SET version = version + 1, "updatedAt" = now(), "lastActivityAt" = now() WHERE id = $1`, [addTo.id]);
       await this.decided(em, possible, 'ADDED', addTo.id);
-      // A request waiting for them: they wrote again, so it is IT's again, due again, and IT is told, as for other answers.
-      if (open.status === 'WAITING_THEM') {
+      const now = new Date();
+      if (possible.urgent) {
+        // Urgent: the request is urgent too, due by the earlier of the two times (the possible one's is from the message), and IT
+        // gets the urgent alert now in IT's hours, else at 8 AM (the help sweep), as for an urgent mention.
+        const due = [open.status === 'WAITING_IT' ? open.dueAt : null, possible.dueAt ?? addBusinessHours(now, 1)].filter((at): at is Date => !!at).map(at => new Date(at)).sort((a, b) => a.getTime() - b.getTime())[0];
+        const working = inBusinessHours(now);
+        await em.query(`UPDATE help_tickets SET status = 'WAITING_IT', urgent = true, "startedAt" = CASE WHEN status = 'WAITING_THEM' THEN NULL ELSE "startedAt" END, "waitingSince" = NULL, "dueAt" = $2,
+          "alertAt" = $3, "alertedAt" = $4 WHERE id = $1`, [addTo.id, due, working ? null : addBusinessHours(now, 0), working ? now : null]);
+        if (working) alerts.push(...await queueHelpAlert(em, 'IT_HELP_URGENT', addTo.id, this.telegram.enabled));
+      } else if (open.status === 'WAITING_THEM') {
+        // A request waiting for them: they wrote again, so it is IT's again, due again, and IT is told, as for other answers.
         const hours = open.urgent ? 1 : (await em.query(`SELECT "answerHours" FROM help_settings WHERE id = 1`))[0]?.answerHours ?? 4;
-        await em.query(`UPDATE help_tickets SET status = 'WAITING_IT', "startedAt" = NULL, "waitingSince" = NULL, "dueAt" = $2 WHERE id = $1`, [addTo.id, addBusinessHours(new Date(), hours)]);
+        await em.query(`UPDATE help_tickets SET status = 'WAITING_IT', "startedAt" = NULL, "waitingSince" = NULL, "dueAt" = $2 WHERE id = $1`, [addTo.id, addBusinessHours(now, hours)]);
         alerts.push(...await queueHelpAlert(em, 'IT_HELP_WAITING', addTo.id, this.telegram.enabled));
       }
       return { id: addTo.id, number: ticketNumber(addTo.number) };
@@ -176,10 +187,13 @@ export class HelpPossibleService {
     this.posting = true;
     let posted = 0;
     try {
-      for (const { chatId, missing } of await groupsToTell(this.db)) {
+      for (const { chatId } of await groupsToTell(this.db)) {
         const claimed: unknown[] = await this.db.query(`INSERT INTO help_group_notices ("chatId", "sendingAt") VALUES ($1, now())
           ON CONFLICT ("chatId") DO UPDATE SET "sendingAt" = now() WHERE help_group_notices."sendingAt" IS NULL OR help_group_notices."sendingAt" < now() - interval '5 minutes' RETURNING "chatId"`, [chatId]);
         if (!claimed.length) continue;
+        // Read after the claim: another run may have posted and released it since groupsToTell listed it.
+        const [current]: { languages: string[] }[] = await this.db.query(`SELECT languages FROM help_group_notices WHERE "chatId" = $1`, [chatId]);
+        const missing = NOTICE_WORDS.map(words => words.language).filter(language => !(current?.languages ?? []).includes(language));
         try {
           for (const words of NOTICE_WORDS.filter(item => missing.includes(item.language))) {
             await this.telegram.sendMessage(chatId, words.text);
@@ -198,32 +212,36 @@ export class HelpPossibleService {
     return posted;
   }
   /**
-   * Every 10 minutes (HelpService.sweep): a possible request Claude never answered (the API stopped mid-call) is decided by section
-   * 69's words; an urgent one from outside IT's hours is alerted at 8 AM; an ordinary one nobody acted on for 3 business days is
-   * forgotten (an urgent one never is); password sightings older than a week go; notices still owed are posted.
+   * Every 10 minutes (HelpService.sweep, after the tickets' own work): a possible request Claude never answered (the API stopped
+   * mid-call) is decided by the words; an urgent one from outside IT's hours is alerted at 8 AM; an ordinary one with no new message
+   * for 3 business days is forgotten (an urgent one never is); password sightings older than a week go. Notices aren't posted here.
    */
   async sweep(now = new Date()) {
     const alerts: string[] = [];
-    const lost: { id: string }[] = await this.db.query(`SELECT id FROM help_possible WHERE status = 'CHECKING' AND "createdAt" < now() - interval '5 minutes'`);
-    for (const { id } of lost) {
-      const decided = await this.db.transaction(em => decidePossible(em, id, { fallback: 'LOST' }, this.telegram.enabled, now));
-      alerts.push(...decided.alerts); await this.bot.run(decided.actions);
-    }
-    const morning: { id: string }[] = await this.db.query(`SELECT id FROM help_possible WHERE status = 'WAITING' AND urgent AND "alertAt" <= $1 AND "alertedAt" IS NULL`, [now]);
-    for (const { id } of morning) alerts.push(...await this.db.transaction(async em => {
-      const [rows] = await em.query(`UPDATE help_possible SET "alertedAt" = now() WHERE id = $1 AND "alertedAt" IS NULL RETURNING id`, [id]);
-      return rows.length ? (await queuePossibleAlert(em, id, true, this.telegram.enabled)).now : [];
-    }));
-    const waiting: { id: string; createdAt: Date }[] = await this.db.query(`SELECT id, "createdAt" FROM help_possible WHERE status = 'WAITING' AND NOT urgent`);
-    for (const row of waiting) {
-      if (!businessDaysPassed(row.createdAt, 3, now)) continue;
-      await this.db.transaction(async em => {
-        const [gone]: [{ messageAt: Date }[], number] = await em.query(`DELETE FROM help_possible WHERE id = $1 AND status = 'WAITING' AND NOT urgent RETURNING "messageAt"`, [row.id]);
-        if (gone.length) await em.query(`INSERT INTO help_possible_outcomes (outcome, "messageAt") VALUES ('FORGOTTEN', $1)`, [gone[0].messageAt]);
+    // Each row on its own: one that fails is noted (the run shows failed) and the rest, and the alerts, still go.
+    const each = async (work: () => Promise<void>) => { try { await work(); } catch (error) { noteJobFailure(error); } };
+    try {
+      const lost: { id: string }[] = await this.db.query(`SELECT id FROM help_possible WHERE status = 'CHECKING' AND "createdAt" < now() - interval '5 minutes'`);
+      for (const { id } of lost) await each(async () => {
+        const decided = await this.db.transaction(em => decidePossible(em, id, { fallback: 'LOST' }, this.telegram.enabled, now));
+        alerts.push(...decided.alerts); await this.bot.run(decided.actions);
       });
-    }
-    await this.db.query(`DELETE FROM help_password_seen WHERE "seenAt" < now() - interval '7 days'`);
-    await this.bot.dispatch(alerts);
+      const morning: { id: string }[] = await this.db.query(`SELECT id FROM help_possible WHERE status = 'WAITING' AND urgent AND "alertAt" <= $1 AND "alertedAt" IS NULL`, [now]);
+      for (const { id } of morning) await each(async () => { alerts.push(...await this.db.transaction(async em => {
+        const [rows] = await em.query(`UPDATE help_possible SET "alertedAt" = now() WHERE id = $1 AND "alertedAt" IS NULL RETURNING id`, [id]);
+        return rows.length ? (await queuePossibleAlert(em, id, true, this.telegram.enabled)).now : [];
+      })); });
+      // Forgotten 3 business days after the card's last message, so words just added never go with it.
+      const waiting: { id: string; lastMessageAt: Date }[] = await this.db.query(`SELECT id, "lastMessageAt" FROM help_possible WHERE status = 'WAITING' AND NOT urgent`);
+      for (const row of waiting) {
+        if (!businessDaysPassed(row.lastMessageAt, 3, now)) continue;
+        await each(() => this.db.transaction(async em => {
+          const [gone]: [{ messageAt: Date }[], number] = await em.query(`DELETE FROM help_possible WHERE id = $1 AND status = 'WAITING' AND NOT urgent AND "lastMessageAt" < $2::timestamptz + interval '1 millisecond' RETURNING "messageAt"`, [row.id, row.lastMessageAt]);
+          if (gone.length) await em.query(`INSERT INTO help_possible_outcomes (outcome, "messageAt") VALUES ('FORGOTTEN', $1)`, [gone[0].messageAt]);
+        }));
+      }
+      await each(async () => { await this.db.query(`DELETE FROM help_password_seen WHERE "seenAt" < now() - interval '7 days'`); });
+    } finally { await this.bot.dispatch(alerts); }
   }
 }
 

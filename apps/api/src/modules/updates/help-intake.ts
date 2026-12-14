@@ -212,7 +212,8 @@ export async function helpIntake(q: Q, message: TelegramMessage, botUsername: st
       UNION ALL SELECT "ticketId" FROM help_messages WHERE "telegramChatId" = $1 AND "telegramMessageId" = $2 AND author IN ('BOT','IT') LIMIT 1`, [chatId, replied!.message_id]);
     const [ticket]: Ticket[] = found ? await q.query(`SELECT ${COLS}
       FROM help_tickets WHERE id = $1 FOR UPDATE`, [found.id]) : [];
-    if (!ticket) return NONE;
+    // Not about a request (a reply to the notice or a test message): still read for problem words in a group (section 74).
+    if (!ticket) return isPrivate ? NONE : keywordIntake(q, message, telegramEnabled, claudeConnected);
     const asker = String(message.from.id) === String(ticket.askerTelegramId);
     if (ticket.status === 'ASKING') {
       // Words or a screenshot answer the question; nothing else does.
