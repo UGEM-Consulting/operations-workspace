@@ -130,6 +130,8 @@ describe('offboarding and manager hand-over through the BFF', () => {
     assert.equal(allowedEndpoint('GET', `onboarding/applications/${ID}/manager`), false);
     assert.equal(allowedEndpoint('GET', `users/${ID}/open-records`), true);
     assert.equal(allowedEndpoint('POST', `it/removals/${ID}/follow-ups/${ID}/done`), true);
+    assert.equal(allowedEndpoint('POST', `google/actions/removal/${ID}/delete`), true);
+    assert.equal(allowedEndpoint('GET', `google/actions/removal/${ID}/delete`), false);
     assert.equal(allowedEndpoint('GET', `it/removals/${ID}/follow-ups/${ID}/done`), false);
     assert.equal(allowedEndpoint('POST', `users/${ID}/open-records`), false);
     for (const action of ['last-day', 'cancel-notice', 'remove-access']) assert.equal(allowedEndpoint('POST', `dispatch/members/${ID}/${action}`), true, action);

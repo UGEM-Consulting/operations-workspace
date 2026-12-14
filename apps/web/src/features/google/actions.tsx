@@ -70,6 +70,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   if (offers.waiting) return <span className="mt-1.5 block text-[13px] text-muted-foreground">{offers.waiting === 'LICENSES' ? 'Create in Google waits for an administrator to confirm licenses in Settings › Google Workspace.'
     : offers.waiting === 'SCHEDULED' ? 'The Google buttons appear on their last day.'
     : offers.waiting === 'DELETED' ? 'Google no longer has this account. Restore it in the Admin console (Users › Recently deleted, within 20 days of deleting), then check Google again. Creating it again would lose its email and files.'
+    : offers.waiting === 'SHARED' ? 'Others here still use this email, so it isn’t deleted from here: delete it in the Admin console once they don’t, then update the step.'
     : 'Delete stays by hand for now: do it in the Admin console, then update the step.'}{status && <> {status}</>}{password}</span>;
 
   // The step is then marked Completed through the usual route (never when it would finish the whole checklist); if that
@@ -131,8 +132,8 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
       body: <p className="text-[13px] text-muted-foreground">Apps they gave access to, and app passwords, stay removed: they grant access again. If their Drive files were moved to their manager, move them back by hand.</p> }
     : open === 'close' && close ? { title: `${archive ? 'Archive' : 'Suspend'} ${close.email}?`, description: 'What the manager chose. This runs in Google now.', action: `${archive ? 'Archive' : 'Suspend'} in Google`,
       body: <ul className="list-disc space-y-1 pl-5 text-[13px] text-muted-foreground"><li>Signs them out everywhere, removes app passwords and the apps they gave access to.</li><li>{archive ? 'Archives the account (email and files kept, an Archived User license)' : 'Suspends the account (email and files kept)'} and moves it to /Leavers.</li><li>{close.forward ? 'The manager asked to forward new email: set the routing rule in the Admin console afterwards, then complete the step.' : 'No forwarding was asked for.'}</li></ul> }
-    : open === 'delete' && offers.delete ? { title: `Delete ${offers.delete.email}?`, description: 'Only because the manager chose Delete. This runs in Google now.', action: 'Delete in Google', destructive: true,
-      body: <div className="space-y-3"><Alert tone="danger" title="Deleting removes their email and Drive files too"><p>Archive keeps both; Delete doesn’t. Google keeps a deleted user for 20 days only, then everything is gone for good.</p></Alert>
+    : open === 'delete' && offers.delete ? { title: `Delete ${offers.delete.email}?`, description: `Only because ${offers.delete.manager ?? 'the manager'} chose Delete. This runs in Google now.`, action: 'Delete in Google', destructive: true,
+      body: <div className="space-y-3"><Alert tone="danger" title="Deleting removes their email and Drive files too"><p>Archive keeps both; Delete doesn’t. Google restores a deleted user for 20 days only: after {new Date(Date.now() + 20 * 86_400_000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })} everything is gone for good.</p></Alert>
         <p className="text-[13px] text-muted-foreground">If someone needs their Drive files, move them first in the Admin console (Data transfer). Moving them from here comes later.</p>
         <Input id="google-delete-confirm" label="Type the email to confirm" value={typed} maxLength={320} autoComplete="off" onChange={event => setTyped(event.currentTarget.value)} hint="Delete waits until it matches." /></div> }
     : open === 'reset' && offers.reset ? { title: 'Sign out and set a new password', description: `${offers.reset.email} stays active in its unit for whoever uses it now.`, action: 'Sign out and set a new password',
@@ -145,7 +146,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
     {offers.reset && <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen('reset'); }}><KeyRound aria-hidden="true" className="size-4" />Sign out and set a new password</Button>}
     {/* Delete is offered on a computer only (decision 7): a phone says so instead. */}
     {offers.delete && <><Button size="sm" variant="outline" className="hidden md:inline-flex" onClick={() => { setError(null); setTyped(''); setOpen('delete'); }}><Trash2 aria-hidden="true" className="size-4" />Delete in Google</Button>
-      <span className="text-[13px] text-muted-foreground md:hidden">Delete in Google: open this on a computer.</span></>}
+      <span className="text-[13px] text-muted-foreground md:hidden">Open on a computer to delete.</span></>}
     {error && !open && <span role="alert" className="text-xs text-danger">{error}</span>}
     {status}
     {/* The step's line is a paragraph, so dialogs go to the page's body (only after a click, never in the server's HTML). */}

@@ -45,13 +45,14 @@ export interface GoogleOffers {
   close?: { email: string; action: 'ARCHIVE' | 'SUSPEND'; forward: boolean };
   reset?: { email: string };
   /** Section 71 part B, slice 2: Delete, when the manager chose it (their email and Drive files go with the account). */
-  delete?: { email: string };
+  delete?: { email: string; manager: string | null };
   /**
    * Why a button that would be expected isn't offered: LICENSES (not confirmed), SCHEDULED (removal not due), DELETE (part B),
    * DELETED (an email to restore that Google no longer has: restored by hand from Recently deleted, never created again,
-   * which would take the address from the deleted account and its mail and files).
+   * which would take the address from the deleted account and its mail and files), SHARED (Delete chosen for an email
+   * others here still use: deleted by hand once they don't).
    */
-  waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED';
+  waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED' | 'SHARED';
 }
 type State = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' | 'NOT_FOUND';
 const stateOf = (user: Pick<DirectoryUser, 'suspended' | 'archived'> | null): State => !user ? 'NOT_FOUND' : user.archived ? 'ARCHIVED' : user.suspended ? 'SUSPENDED' : 'ACTIVE';
@@ -112,8 +113,9 @@ export class GoogleActionsService {
   private workspaceOpen(setup: { open: boolean; step: string | null }) { return setup.open && setup.step !== null && setup.step !== 'COMPLETED'; }
   private async removal(id: string) {
     const [row] = await this.db.query(`SELECT id, profile, "emailAction", "emailAfter", "dueOn"::text AS "dueOn", "removeNowAt", "completedAt", "completedAt" IS NULL AND "cancelledAt" IS NULL AND "reversedAt" IS NULL AS open,
-      (SELECT status FROM it_removal_tasks t WHERE t."requestId" = r.id AND t.key = 'GOOGLE_WORKSPACE') AS step FROM it_removal_requests r WHERE id = $1`, [id]) as
-      { id: string; profile: RemovalProfile; emailAction: EmailAction; emailAfter: string; dueOn: string; removeNowAt: Date | null; completedAt: Date | null; open: boolean; step: string | null }[];
+      (SELECT status FROM it_removal_tasks t WHERE t."requestId" = r.id AND t.key = 'GOOGLE_WORKSPACE') AS step,
+      (SELECT "firstName" || ' ' || "lastName" FROM users u WHERE u.id = r."managerId") AS manager FROM it_removal_requests r WHERE id = $1`, [id]) as
+      { manager: string | null; id: string; profile: RemovalProfile; emailAction: EmailAction; emailAfter: string; dueOn: string; removeNowAt: Date | null; completedAt: Date | null; open: boolean; step: string | null }[];
     return row ?? null;
   }
   /**
@@ -121,6 +123,8 @@ export class GoogleActionsService {
    * hand-over closes as the manager chose (they stop using it, as the removal page says).
    */
   private kept(profile: RemovalProfile) { return handedOver(profile, 'EMAIL'); }
+  /** Others here use this email (with or without a hand-over): never deleted by a button, since Delete can't be undone after 20 days. */
+  private shared(profile: RemovalProfile) { return !!profile.shared?.usedBy?.some(item => item.kind === 'EMAIL'); }
 
   /** What the Google Workspace step offers, from the checklist and what Google says now (the checks' read). */
   async offers(user: User, kind: 'setup' | 'removal' | 'leave', id: string, state: State | null): Promise<GoogleOffers | null> {
@@ -144,7 +148,7 @@ export class GoogleActionsService {
     if (removalScheduled(removal, usDay('latest'))) return { waiting: 'SCHEDULED' };
     if (this.kept(removal.profile)) return state === 'ACTIVE' ? { reset: { email } } : {};
     // Section 71 part B, slice 2: Delete in Google (the files go too; moving them first is slice 3).
-    if (removal.emailAction === 'DELETE') return { delete: { email } };
+    if (removal.emailAction === 'DELETE') return removal.emailAfter === 'FORWARD' ? {} : this.shared(removal.profile) ? { waiting: 'SHARED' } : { delete: { email, manager: removal.manager } };
     return isClosed(state) ? {} : { close: { email, action: removal.emailAction, forward: removal.emailAfter === 'FORWARD' } };
   }
 
@@ -321,9 +325,12 @@ export class GoogleActionsService {
     if (removal.emailAction !== 'DELETE') throw new ConflictException(`The manager chose ${removal.emailAction.toLowerCase()} for this email.`);
     // A deleted account can't forward (refused when the manager chose, and again here).
     if (removal.emailAfter === 'FORWARD') throw new ConflictException('A deleted account can’t forward new email.');
+    if (this.shared(removal.profile)) throw new ConflictException('Others here still use this email: delete it by hand in the Admin console once they don’t.');
     if (dto.confirm.trim().toLowerCase() !== email.toLowerCase()) throw new BadRequestException('Type the email exactly to confirm.');
     const found = await this.live(email);
     if (!found) throw new ConflictException({ message: `${email} isn’t in Google: it may be deleted already. Check Google now, then update the step.`, reason: 'NOT_FOUND' });
+    // Google finds an account by an alias too: an email that is only another account's alias never deletes that account.
+    if (found.primaryEmail.toLowerCase() !== email.toLowerCase()) throw new ConflictException({ message: `${email} is an alias of another Google account: delete it by hand in the Admin console. Nothing was deleted.`, reason: 'ALIAS' });
     let requestId: string | null = null, unconfirmed = false;
     try { ({ requestId } = await this.google.deleteUser(found.googleId)); }
     catch (error) {

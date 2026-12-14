@@ -48,6 +48,8 @@ The API goes first. An older web doesn't ask for follow-ups and keeps showing "D
 
 Slice 1, found in the review: removals finished before the deploy, or by an older API while both run, get their forwarding follow-up from a catch-up the new API runs two minutes after start and every hour (idempotent; only while the 30 days last). While both run, an older API doesn't make a follow-up due on a return or move it in a hand-over; an older web asked to deactivate a manager who has only forwarding follow-ups shows an open-records count with no row (the hand-over still works); an older API's retention job refuses to run until it is gone (it doesn't know the new reference). All end with the deploy.
 
+Slice 2: an older web with the newer API gets offers.delete, which it doesn't know, and shows nothing on a Delete step (it used to say "Delete stays by hand") until the web deploys; a newer web with an older API still shows that line.
+
 ### Live demo
 A removal with Delete chosen (the confirm dialog), one with the transfer running, one Due with Delete now, one with a failed transfer, a forwarding follow-up due in Needs you, and a rehire with "They're back: remove the forwarding rule". Fictional names and example.test emails only.
 

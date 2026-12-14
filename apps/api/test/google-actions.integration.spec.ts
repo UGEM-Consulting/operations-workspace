@@ -63,7 +63,7 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
         }
         const one = url.pathname.match(/^\/admin\/directory\/v1\/users\/(.+)$/);
         if (one) {
-          const key = decodeURIComponent(one[1]).toLowerCase(), found = user(key) ?? directory.find(item => item.id === key);
+          const key = decodeURIComponent(one[1]).toLowerCase(), found = user(key) ?? directory.find(item => item.id === key || (item as { aliases?: string[] }).aliases?.includes(key));
           if (!found) return send(unknownAs403 ? 403 : 404, { error: { message: unknownAs403 ? 'Not Authorized to access this resource/api' : 'no such user' } });
           if (req.method === 'PUT') Object.assign(found, input);
           if (req.method === 'DELETE') { directory.splice(directory.indexOf(found), 1); return send(204); }
@@ -218,7 +218,12 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     expect((await checks.forChecklist(itUser, 'removal', later)).actions).toEqual({ waiting: 'SCHEDULED' });
     await expect(actions.close(itUser, later, { action: 'SUSPEND' })).rejects.toThrow('isn’t due');
     const deleting = await removal(await member('Deleting', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'DELETE');
-    expect((await checks.forChecklist(itUser, 'removal', deleting)).actions).toEqual({ delete: { email: 'jo.actions@example.test' } });
+    expect((await checks.forChecklist(itUser, 'removal', deleting)).actions).toEqual({ delete: { email: 'jo.actions@example.test', manager: 'Fictional Staff' } });
+    // Others here still use it (no hand-over): Delete stays by hand, since it can't be undone after 20 days.
+    const sharedDelete = await removal(await member('SharedDel', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'DELETE', 'CURRENT_DATE',
+      { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: null, handOverTo: null });
+    expect((await checks.forChecklist(itUser, 'removal', sharedDelete)).actions).toEqual({ waiting: 'SHARED' });
+    await expect(actions.remove(itUser, sharedDelete, { confirm: 'jo.actions@example.test' })).rejects.toThrow('still use');
     await expect(actions.remove(itUser, later, { confirm: 'jo.actions@example.test' })).rejects.toThrow('isn’t due');
     const kept = await removal(await member('Kept', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'SUSPEND', 'CURRENT_DATE',
       { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: '00000000-0000-4000-8000-000000000999', handOverTo: 'Pat Actions' });
@@ -254,6 +259,11 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     // Gone from the saved reading at once; Try again finds nothing to delete.
     expect((await checks.forChecklist(itUser, 'removal', id)).user).toBeNull();
     await expect(actions.remove(itUser, id, { confirm: 'del.actions@example.test' })).rejects.toThrow('isn’t in Google');
+    // An email that is only another account's alias never deletes that account.
+    directory.push({ id: 'g-owner', primaryEmail: 'owner.actions@example.test', aliases: ['alias.actions@example.test'], orgUnitPath: '/Leavers', suspended: true, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' } as never);
+    const alias = await removal(await member('Alias', 'DISPATCHER', 'LEFT'), 'alias.actions@example.test', 'DELETE');
+    await expect(actions.remove(itUser, alias, { confirm: 'alias.actions@example.test' })).rejects.toThrow('alias of another');
+    expect(user('owner.actions@example.test')).toBeDefined();
   });
 
   it('says Google didn’t confirm a create it couldn’t read back, and still shows the password', async () => {
