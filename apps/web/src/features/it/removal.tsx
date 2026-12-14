@@ -4,6 +4,7 @@ import { GoogleActionButtons, googleActionTitle } from '@/features/google/action
 import type { GoogleCheck } from '@/features/google/types';
 import { useRouter } from 'next/navigation';
 import { WhoThisIs } from './who';
+import { RemovalFollowUps } from './follow-ups';
 import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { PageCrumb } from '@/components/shell-context';
@@ -106,7 +107,8 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
  // The forwarding target changed after IT started on the email task, so what they set up may point at the wrong person.
  const forwardingMoved=!closed&&!cancelled&&request.emailAfter==='FORWARD'&&data.activity.some(event=>event.event==='MANAGER_HANDED_OVER'&&event.metadata.forwardingStarted===true);
  const activityTitle=(event:RemovalDetail['activity'][number])=>event.event==='REMOVAL_REQUEST_CREATED'?`Removal request created${recordedBy?` · recorded by ${recordedBy}`:''}`
-  :event.event==='MANAGER_HANDED_OVER'?'Handed over to another manager':event.event==='IT_REMOVAL_COMPLETED'?'Access removed':event.event==='LAST_DAY_CHANGED'?'Last day changed':event.event==='ACCOUNTS_CORRECTED'?'Manager corrected the recorded accounts':event.event==='REMOVAL_CANCELLED'?'Notice cancelled: the dispatcher is staying':event.event==='ACCESS_REMOVAL_REQUESTED'?'Manager asked to remove access now':event.event==='GOOGLE_ACTION'?googleActionTitle(event.metadata):`Task updated · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`;
+  :event.event==='MANAGER_HANDED_OVER'?'Handed over to another manager':event.event==='IT_REMOVAL_COMPLETED'?'Access removed':event.event==='LAST_DAY_CHANGED'?'Last day changed':event.event==='ACCOUNTS_CORRECTED'?'Manager corrected the recorded accounts':event.event==='REMOVAL_CANCELLED'?'Notice cancelled: the dispatcher is staying':event.event==='ACCESS_REMOVAL_REQUESTED'?'Manager asked to remove access now':event.event==='GOOGLE_ACTION'?googleActionTitle(event.metadata)
+  :event.event==='FOLLOW_UP_DONE'?'Forwarding rule removed':event.event==='FOLLOW_UP_DUE_NOW'?'They’re back: removing the forwarding rule is due now':event.event==='FOLLOW_UP_HANDED_OVER'?'Forwarding moved to the new manager: change the rule':`Task updated · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`;
  const activityTone=(event:RemovalDetail['activity'][number])=>event.event==='IT_REMOVAL_COMPLETED'||event.metadata.newStatus==='COMPLETED'?'success' as const:event.metadata.newStatus==='BLOCKED'?'warning' as const:'neutral' as const;
  return <div className="space-y-6">
  <PageCrumb label={profile.displayName}/>
@@ -143,6 +145,7 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
    <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event=>({id:event.id,tone:activityTone(event),title:activityTitle(event),meta:<LocalTime iso={event.createdAt}/>}))}/></CardBody></Card>
   </div>
   <div className="min-w-0 space-y-6 xl:sticky xl:top-20">
+   <RemovalFollowUps removalId={request.id} initial={data.followUps} readOnly={readOnly}/>
    <WhoThisIs memberId={request.memberId} name={profile.displayName} photos={data.photos}/>
    <Card><CardHeader title="Accounts to remove"/><CardBody className="space-y-4">
     <div className="flex items-center gap-3"><Avatar name={profile.displayName} size="lg"/>

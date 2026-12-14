@@ -157,6 +157,22 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     expect((await removalOf(taylor.memberId)).id).not.toBe(removalId);
   });
 
+  it('makes removing a forwarding rule due at once when someone comes back, by Undo leaving or a rehire (section 71 part B)', async () => {
+    const taylor = await dispatcher('Taylor'), casey = await dispatcher('Casey');
+    for (const person of [taylor, casey]) await leave(person.memberId, { emailAfter: 'FORWARD', emailAction: 'ARCHIVE' });
+    const ids = [await finishRemoval(taylor.memberId), await finishRemoval(casey.memberId)];
+    // The follow-up a finished removal with forwarding has, due weeks from now.
+    for (const id of ids) await db.query(`INSERT INTO removal_follow_ups ("removalId", kind, email, "forwardTo", "dueOn") VALUES ($1, 'REMOVE_FORWARDING', 'someone.work@example.test', $2, CURRENT_DATE + 25)`, [id, users.manager.id]);
+    await act(taylor.memberId, 'undo-leaving', { reason: 'Taylor decided to stay.' });
+    await leftDaysAgo(casey.memberId, 3);
+    const [title] = await db.query(`INSERT INTO job_titles (name, "nameKey") VALUES ('Senior dispatcher', 'senior dispatcher') RETURNING id`);
+    await act(casey.memberId, 'rehire', { firstDay: ahead(7), position: 'DISPATCHER', mcId: (await options(casey.memberId)).rehire.previous.mcId, jobTitleId: title.id, email: 'NEW', ringCentral: 'NONE', businessSoftware: false, equipment: false });
+    const rows = await db.query(`SELECT "removalId", "dueOn"::text AS "dueOn", "returnedAt" IS NOT NULL AS back, "doneAt" FROM removal_follow_ups ORDER BY "removalId" = $1 DESC`, [ids[0]]);
+    expect(rows).toEqual(ids.map(removalId => ({ removalId, dueOn: usDay('latest'), back: true, doneAt: null })));
+    expect(await db.query(`SELECT "requestId", metadata FROM it_removal_activity WHERE event = 'FOLLOW_UP_DUE_NOW' ORDER BY "requestId" = $1 DESC`, [ids[0]])).toEqual(ids.map(requestId => ({ requestId, metadata: { kind: 'REMOVE_FORWARDING' } })));
+    expect((await agents.it.get('/api/it/tasks/needs-you').set(headers).expect(200)).body.followUps).toHaveLength(2);
+  });
+
   it('cancels a removal still open, restores only what IT had done, and lists what doesn’t come back by itself', async () => {
     const casey = await dispatcher('Casey');
     const sky = await supportOf(casey.memberId);

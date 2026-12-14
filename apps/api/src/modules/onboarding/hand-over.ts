@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { ApplicationActivity, ApplicationManagerChange, DispatcherApplication, Invitation } from './entities';
+import { forwardingTo, moveFollowUps } from '../it/follow-ups';
 
 /** Roles that can be responsible for an invitation and its application. */
 export const RESPONSIBLE_ROLES = [Role.DISPATCHER_MANAGER, Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER];
@@ -49,8 +50,10 @@ export async function openRecords(em: EntityManager, userId: string) {
  const [{ accountRequests }]: { accountRequests: number }[] = await em.query(`SELECT count(*)::integer AS "accountRequests" ${OPEN_ACCOUNT_REQUESTS}`, [userId]);
  // One person away counts once, whether it's their leave, its checklist or both.
  const [{ leave }]: { leave: number }[] = await em.query(`SELECT count(DISTINCT x."leaveId")::integer AS leave FROM (SELECT r."leaveId" ${OPEN_LEAVE_REQUESTS} UNION ALL SELECT l.id ${OPEN_LEAVES}) x`, [userId]);
+ // Section 71 part B: forwarding rules (set by hand after a removal) that send a leaver's mail to them until removed.
+ const forwarding = await forwardingTo(em, userId);
  const count = (bucket: string) => rows.filter(row => row.bucket === bucket).length;
- return { rows, counts: { invitations: count('invitations'), applications: count('applications'), changes: count('changes'), itSetup: count('itSetup') + supportSetups + accountRequests, removals, leave, total: rows.length + removals + supportSetups + accountRequests + leave } };
+ return { rows, counts: { invitations: count('invitations'), applications: count('applications'), changes: count('changes'), itSetup: count('itSetup') + supportSetups + accountRequests, removals, leave, forwarding, total: rows.length + removals + supportSetups + accountRequests + leave + forwarding } };
 }
 
 /**
@@ -78,7 +81,8 @@ export async function handOver(em: EntityManager, fromId: string, toId: string, 
  // Re-read under the locks: only records still owned and open move.
  const open = (await openRecords(em, fromId)).rows;
  for (const row of open) await moveApplication(em, { applicationId: row.id, invitationId: row.invitationId, fromId, toId, actorId, reason: 'HANDED_OVER', note: null });
- return open.length + await moveRemovals(em, fromId, toId, actorId) + await moveSupportSetups(em, fromId, toId, actorId, 'MANAGER_HANDED_OVER') + await moveLeaves(em, fromId, toId, actorId) + await moveAccountRequests(em, fromId, toId, actorId);
+ return open.length + await moveRemovals(em, fromId, toId, actorId) + await moveSupportSetups(em, fromId, toId, actorId, 'MANAGER_HANDED_OVER') + await moveLeaves(em, fromId, toId, actorId) + await moveAccountRequests(em, fromId, toId, actorId)
+  + await moveFollowUps(em, fromId, toId, actorId);
 }
 /** Requests about company accounts follow too: the notice and any forwarded mail go to the new manager. */
 async function moveAccountRequests(em: EntityManager, fromId: string, toId: string, actorId: string) {

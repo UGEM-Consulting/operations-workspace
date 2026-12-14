@@ -1,6 +1,6 @@
 # Rules sheet: section 71 part B, Delete in Google with a Drive transfer, and the follow-ups
 
-**Status:** waiting for the user's approval; nothing is built. Screens: GoogleDeleteConfirmScreen, GoogleRemovalActionsScreen (forwarding follow-up), GoogleRestoreFilesMovedScreen (drawn Dec 10), and GoogleDeleteRunningScreen, GoogleDeleteNowScreen, GoogleTransferFailedScreen, GoogleFollowUpsNeedsYouScreen (new, Dec 14).
+**Status:** approved by the user Dec 14, 2026. Slice 1 built Dec 14 (branch claude/google-delete); slices 2 and 3 not built. Screens: GoogleDeleteConfirmScreen, GoogleRemovalActionsScreen (forwarding follow-up), GoogleRestoreFilesMovedScreen (drawn Dec 10), and GoogleDeleteRunningScreen, GoogleDeleteNowScreen, GoogleTransferFailedScreen, GoogleFollowUpsNeedsYouScreen (new, Dec 14).
 
 **Why:** today a removal whose manager chose Delete waits ("Delete: by hand"), and IT moves the Drive files and deletes the account in the Admin console. Forwarding rules set by hand are never removed unless someone remembers. The user chose part B after part A went to production (Dec 14, 2026). Plan: docs/google-workspace-plan.md, decision 8 (move Drive files before Delete: yes) and decision 7 (Delete never from a phone).
 
@@ -41,7 +41,7 @@ The routes answer 403 to every other role. Delete and Delete now are offered on 
 No Telegram or email. Follow-ups show in IT's **Needs you** (section 67) on their due day, to IT specialists and administrators: "Delete now: <name>'s files were moved to <manager>", "The transfer for <name> failed: nothing was deleted", "Remove the forwarding rule for <email>", "They're back: remove the forwarding rule". The sidebar's IT count includes Due follow-ups.
 
 ### Migration and rollback
-One additive migration: a new table `google_follow_ups` (removal, member, kind DELETE_NOW or REMOVE_FORWARDING, dueOn, state, transferId, transferStatus, timestamps and who). No changes to existing columns. Its rollback refuses once any follow-up exists. Google side, by the user, before slice 3: add the **Data Transfer** privilege to the service account (decided after the test below) and nothing else.
+One additive migration per slice. Slice 1: a new table `removal_follow_ups` (removal, kind, email, forwardTo, dueOn, returnedAt, handedOverAt, done, cancelled, version), deleted with its removal; slice 3 adds DELETE_NOW and the transfer's ID and status. No changes to existing columns. Its rollback refuses once any follow-up exists. Google side, by the user, before slice 3: add the **Data Transfer** privilege to the service account (decided after the test below) and nothing else.
 
 ### During the deploy
 The API goes first. An older web doesn't ask for follow-ups and keeps showing "Delete: by hand". An older API answers 404 to the follow-up routes, and the new web hides the follow-ups card. The 15-minute transfer check runs only in the new API (it knows the table); an older instance never touches it. No quiet time needed.

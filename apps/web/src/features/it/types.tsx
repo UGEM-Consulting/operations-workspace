@@ -60,7 +60,11 @@ export interface RemovalRequest {id:string;memberId:string;version:number;status
 export interface LeaveProfile {displayName:string;position:string;companyEmail:string|null;ringCentralNumber:string|null;mcName:string|null;teamName:string|null;firstDay:string;backOn:string;emailWhileAway:'FORWARD'|'AUTO_REPLY'|null;callsWhileAway:'FORWARD'|'VOICEMAIL'|null;forwardToName:string|null;datEmail:string|null;truckstopEmail:string|null;teamLead?:boolean;sharedWith?:{email:string[];number:string[]};}
 export interface LeaveRequest {id:string;memberId:string;kind:'SUSPEND'|'RESTORE';version:number;status:TaskStatus;scheduled:boolean;dueOn:string;completedAt:string|null;cancelledAt:string|null;managerName:string|null;profile:LeaveProfile;suspended?:{by:string|null;at:string}|null;signInWaiting?:boolean;leaveEnded?:'RETURNED'|'CANCELLED'|'LEAVING'|null;}
 export interface LeaveDetail {seats?:{id:string;account:string;provider:'DAT'|'TRUCKSTOP';mc?:string|null;signInEmail:string;status:string;sharedWith:{name:string}[]}[];photos?:{profile:boolean;id:boolean};request:LeaveRequest;tasks:ItTask[];activity:ItDetail['activity'];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};}
-export interface RemovalDetail {photos?:{profile:boolean;id:boolean};request:RemovalRequest;tasks:ItTask[];activity:ItDetail['activity'];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};
+/** Section 71 part B: a follow-up after a removal (removing a forwarding rule set by hand). */
+export interface RemovalFollowUp {id:string;kind:'REMOVE_FORWARDING';email:string;dueOn:string;due:boolean;returnedAt:string|null;handedOverAt:string|null;forwardToName:string|null;doneAt:string|null;doneByName:string|null;cancelledAt:string|null;version:number}
+export interface RemovalDetail {photos?:{profile:boolean;id:boolean};request:RemovalRequest;tasks:ItTask[];activity:ItDetail['activity'];
+ /** Section 71 part B: follow-ups after the removal. An older API sends none. */
+ followUps?:RemovalFollowUp[];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};
  /** Their load board seats (section 33): live while open, as they were once finished. An older API sends none. */
  seats?:RemovalSeat[];}
 /** An account at another company, as the removal kept it (section 33). */

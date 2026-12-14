@@ -18,6 +18,7 @@ import { photoFor } from '../documents/requirements';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { ItContactDto, ItQueueDto, ItTasksDto, RemovalTaskDto, SetupSeatsDto, TaskUpdateDto } from './it.dto';
 import { FORWARDING_NOT_DELETED } from './removal';
+import { dueFollowUpCount, dueFollowUps, markFollowUpDone, openFollowUps, removalFollowUps } from './follow-ups';
 import { accountOwners, formerOwners, previousOwnerConflict, sharedKey } from '../dispatch/shared-accounts';
 import { checkEmailFree } from '../company-accounts/accounts';
 import { usDay } from '../safety/screening-rules';
@@ -342,12 +343,14 @@ export class ItService {
     WHERE "completedAt" IS NULL AND NOT ${scheduledSql('$1')} AND ("dueDay"::date <= $1::date OR status = 'BLOCKED') ORDER BY "dueDay" ASC NULLS LAST, id LIMIT 30`,[today,holidays]);
   // Section 74: possible requests from group messages waiting for IT to decide (an urgent one past its hour is overdue).
   const [possible]=await this.db.query(`SELECT count(*)::integer AS count, count(*) FILTER (WHERE urgent)::integer AS urgent, count(*) FILTER (WHERE "dueAt" < now())::integer AS overdue FROM help_possible WHERE status = 'WAITING'`);
-  if(user.role!==Role.SYSTEM_ADMIN)return {tasks,messages:null,possible};
+  // Section 71 part B: follow-ups after removals, from their day (a forwarding rule to remove).
+  const followUps=await dueFollowUps(this.db.manager);
+  if(user.role!==Role.SYSTEM_ADMIN)return {tasks,messages:null,possible,followUps};
   const outbox=(table:string,label:string)=>`SELECT '${label}' AS outbox, count(*) FILTER (WHERE status = 'FAILED' AND "createdAt" > now() - interval '7 days')::integer AS failed,
     count(*) FILTER (WHERE status = 'SENDING' AND "claimedAt" < now() - interval '10 minutes')::integer AS stuck FROM ${table}`;
   const messages=await this.db.query([outbox('notification_deliveries','STAFF'),outbox('applicant_update_deliveries','APPLICANT'),outbox('telegram_group_deliveries','GROUPS'),
    outbox('safety_reminder_deliveries','SAFETY'),outbox('team_announcement_deliveries','ANNOUNCEMENTS')].join(' UNION ALL '));
-  return {tasks,messages,possible};
+  return {tasks,messages,possible,followUps};
  }
   /**
   * Open work waiting for IT (the sidebar count): the same as IT tasks' Open view, so scheduled removals that aren't due yet
@@ -368,7 +371,9 @@ export class ItService {
   const [{removals}]=await this.db.query(`SELECT count(*)::integer AS removals FROM it_removal_requests WHERE "completedAt" IS NULL AND "cancelledAt" IS NULL AND ("removeNowAt" IS NOT NULL OR "dueOn" <= $1::date)`,[usDay('latest')]);
   // Section 74: possible requests from group messages, waiting for IT to decide.
   const [{possible}]=await this.db.query(`SELECT count(*)::integer AS possible FROM help_possible WHERE status = 'WAITING'`);
-  return setups+signIns+leave+accounts+seats+removals+help+possible;
+  // Section 71 part B: follow-ups after removals, due today or earlier.
+  const followUps=await dueFollowUpCount(this.db.manager);
+  return setups+signIns+leave+accounts+seats+removals+help+possible+followUps;
  }
 
  // ── Removal: the reverse of setup, opened when a dispatcher who had IT setup is marked as left ──
@@ -383,8 +388,14 @@ export class ItService {
   const seats=removal.completedAt?((removal.profile as unknown as {seats?:unknown[]}).seats??[]):await removalSeats(em,removal.memberId);
   // Who this is (HandPhotosItScreen): which photos IT can open, through member-photos.
   const photos=await photoPresence(em,removal.memberId);
-  return {photos,sharedSignIns:shared,seats,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),handedOver:{email:handedOver(removal.profile,'EMAIL'),number:handedOver(removal.profile,'RINGCENTRAL')},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
+  // Section 71 part B: follow-ups after the removal (an older page ignores them).
+  const followUps=await removalFollowUps(em,removal.id);
+  return {photos,sharedSignIns:shared,seats,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),handedOver:{email:handedOver(removal.profile,'EMAIL'),number:handedOver(removal.profile,'RINGCENTRAL')},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
    tasks:REMOVAL_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:template.description,optional:!!template.optional}]:[];}),activity};
+ }
+ /** Section 71 part B: a follow-up after a removal marked done (IT and administrators; the controller checks the role). */
+ async removalFollowUpDone(user:User,id:string,followUpId:string,version:number){
+  return this.db.transaction(em=>markFollowUpDone(em,id,followUpId,version,user.id));
  }
  async getRemoval(user:User,id:string){
   this.allowRead(user);const removal=await this.db.getRepository(ItRemovalRequest).findOneBy({id});if(!removal)throw new NotFoundException();
@@ -431,6 +442,8 @@ export class ItService {
     await em.getRepository(PortalNotification).save({recipientId:removal.managerId,requestId:null,removalId:id,kind:'IT_REMOVAL_COMPLETED'});
     await em.getRepository(ItRemovalActivity).save({requestId:id,actorId:user.id,event:'IT_REMOVAL_COMPLETED',metadata:{}});
     await queueOnboarding(em,'ONB_REMOVED',removal.memberId);
+    // Section 71 part B: a forwarding rule set by hand gets a dated follow-up to remove it (never holding the removal open).
+    await openFollowUps(em,removal);
    }
    removal.version+=1;await em.save(removal);return this.removalDetail(em,removal);
   });

@@ -184,6 +184,9 @@ function written(path: string, body: Record<string, unknown>) {
   const google = match('google/actions/:id/:id/:id', path);
   if (google) return google[2] === 'close' ? json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED' })
     : json({ email: 'the account (demo)', unit: '/Dispatch', password: 'DEMO-NOTA-REAL-PASS' });
+  // Section 71 part B: Mark as done answers the removal's follow-ups with that one done (nothing is kept).
+  const followUp = match('it/removals/:id/follow-ups/:id/done', path);
+  if (followUp) return json((removalDetail(followUp[0])?.followUps ?? []).map(item => item.id === followUp[1] ? { ...item, doneAt: at(0), doneByName: 'You (demo)', version: item.version + 1 } : item));
   const recheck = match('google/checks/:id/:id', path);
   if (recheck) return googleCheck(recheck[0], recheck[1]) ? json(googleCheck(recheck[0], recheck[1])) : notFound();
   // Section 66: Draft with Claude, with made-up words (the demo doesn't ask Claude).

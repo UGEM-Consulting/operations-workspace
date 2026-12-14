@@ -46,6 +46,10 @@ export class AccountTaskDto extends TaskUpdateDto {
  @IsOptional() @IsIn(EMAIL_DONE) emailDone?:EmailDone;
 }
 /** A removal task. Google Workspace records what IT did with the account; RingCentral what was turned off (section 40). */
+/** Section 71 part B: ticking a follow-up after a removal, against the version the page showed. */
+export class FollowUpDoneDto {
+ @IsInt() @Min(0) version!:number;
+}
 export class RemovalTaskDto extends TaskUpdateDto {
  @IsOptional() @IsIn(EMAIL_DONE) emailDone?:EmailDone;
  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(RINGCENTRAL_OFF,{each:true}) ringCentralOff?:RingCentralOff[];

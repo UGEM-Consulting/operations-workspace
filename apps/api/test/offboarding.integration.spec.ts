@@ -468,10 +468,10 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const setup = await dispatcher('Setup', { setupDone: false });
     const finished = await dispatcher('Finished');
     await dispatcher('Rejected', { status: 'REJECTED' });
-    expect((await agents.admin.get(`/api/users/${users.manager.id}/open-records`).set(headers).expect(200)).body).toEqual({ invitations: 1, applications: 1, changes: 1, itSetup: 1, removals: 0, leave: 0, total: 4 });
+    expect((await agents.admin.get(`/api/users/${users.manager.id}/open-records`).set(headers).expect(200)).body).toEqual({ invitations: 1, applications: 1, changes: 1, itSetup: 1, removals: 0, leave: 0, forwarding: 0, total: 4 });
     await agents.manager.get(`/api/users/${users.manager.id}/open-records`).set(headers).expect(403);
     const refused = await agents.admin.patch(`/api/users/${users.manager.id}`).set(headers).send({ status: 'INACTIVE' }).expect(409);
-    expect(refused.body.openRecords).toEqual({ invitations: 1, applications: 1, changes: 1, itSetup: 1, removals: 0, leave: 0, total: 4 });
+    expect(refused.body.openRecords).toEqual({ invitations: 1, applications: 1, changes: 1, itSetup: 1, removals: 0, leave: 0, forwarding: 0, total: 4 });
     expect((await db.getRepository(User).findOneByOrFail({ id: users.manager.id })).status).toBe(UserStatus.ACTIVE);
     await agents.admin.patch(`/api/users/${users.manager.id}`).set(headers).send({ status: 'INACTIVE', handOverTo: users.manager.id }).expect(400);
     await agents.admin.patch(`/api/users/${users.manager.id}`).set(headers).send({ status: 'INACTIVE', handOverTo: users.it.id }).expect(400);
@@ -492,7 +492,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const [startedRemoval, untouchedRemoval, doneRemoval] = await Promise.all([started, untouched, done].map(person => removalOf(person.memberId)));
     await agents.it.patch(`/api/it/removals/${startedRemoval.id}/tasks/GOOGLE_WORKSPACE`).set(headers).send({ version: startedRemoval.version, status: 'COMPLETED', emailDone: 'SUSPENDED' }).expect(200);
     await db.query(`UPDATE it_removal_requests SET "completedAt" = now(), "numberOutcome" = 'KEPT' WHERE id = $1`, [doneRemoval.id]);
-    expect((await agents.admin.get(`/api/users/${users.manager.id}/open-records`).set(headers).expect(200)).body).toEqual({ invitations: 0, applications: 0, changes: 0, itSetup: 0, removals: 2, leave: 0, total: 2 });
+    expect((await agents.admin.get(`/api/users/${users.manager.id}/open-records`).set(headers).expect(200)).body).toEqual({ invitations: 0, applications: 0, changes: 0, itSetup: 0, removals: 2, leave: 0, forwarding: 0, total: 2 });
     await agents.admin.patch(`/api/users/${users.manager.id}`).set(headers).send({ status: 'INACTIVE' }).expect(409);
     expect((await agents.admin.patch(`/api/users/${users.manager.id}`).set(headers).send({ status: 'INACTIVE', handOverTo: users.other.id }).expect(200)).body.handedOver).toBe(2);
     const detail = (await agents.it.get(`/api/it/removals/${startedRemoval.id}`).set(headers).expect(200)).body;
@@ -685,9 +685,60 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(await sweeper.run()).toEqual({ alerted: 0, left: 0, failed: 0, started: 0, returned: 0, rehired: 0 });
   });
 
+  it('gives a forwarding rule set by hand a dated follow-up after the removal: Needs you from its day, ticked once, moved in a hand-over (section 71 part B)', async () => {
+    const taylor = await dispatcher('Taylor'), sky = await dispatcher('Sky'), casey = await dispatcher('Casey');
+    await leave(taylor.memberId, { emailAfter: 'FORWARD', emailAction: 'ARCHIVE' });
+    await leave(sky.memberId, { emailAfter: 'FORWARD', emailAction: 'ARCHIVE' });
+    await leave(casey.memberId, { emailAfter: 'SUSPEND', emailAction: 'ARCHIVE' });
+    /** Every task but Equipment done, then Equipment through the route, so the removal finishes as IT finishes it. */
+    const finish = async (memberId: string) => {
+      const removal = await removalOf(memberId);
+      await db.query(`UPDATE it_removal_tasks SET status = 'COMPLETED' WHERE "requestId" = $1 AND key <> 'EQUIPMENT'`, [removal.id]);
+      await db.query(`UPDATE it_removal_requests SET "emailDone" = 'ARCHIVED', "ringCentralOff" = '{USER,SMS,INBOUND_RECORDING,OUTBOUND_RECORDING}' WHERE id = $1`, [removal.id]);
+      return (await agents.it.patch(`/api/it/removals/${removal.id}/tasks/EQUIPMENT`).set(headers).send({ version: removal.version, status: 'NOT_NEEDED' }).expect(200)).body;
+    };
+    const detail = await finish(taylor.memberId);
+    expect(detail.request.completedAt).not.toBeNull();
+    const dueOn = (await db.query(`SELECT ("dueOn" + 30)::text AS due FROM it_removal_requests WHERE id = $1`, [detail.request.id]))[0].due;
+    expect(detail.followUps).toEqual([expect.objectContaining({ kind: 'REMOVE_FORWARDING', email: detail.request.profile.companyEmail, dueOn, due: false, forwardToName: 'Fictional manager', doneAt: null, returnedAt: null, handedOverAt: null, version: 1 })]);
+    // Without forwarding there's nothing to remove later.
+    expect((await finish(casey.memberId)).followUps).toEqual([]);
+    // Not in Needs you or the sidebar count before its day.
+    const needs = async () => (await agents.it.get('/api/it/tasks/needs-you').set(headers).expect(200)).body.followUps;
+    const before = await app.get(ItService).openCount(users.it);
+    expect(await needs()).toEqual([]);
+    await db.query(`UPDATE removal_follow_ups SET "dueOn" = CURRENT_DATE - 1`);
+    expect(await needs()).toEqual([expect.objectContaining({ removalId: detail.request.id, name: 'Taylor Fictional', due: true })]);
+    expect(await app.get(ItService).openCount(users.it)).toBe(before + 1);
+    // Ticked by IT or an administrator, once, against the version shown; a manager can't.
+    const followUp = detail.followUps[0];
+    const done = (body: Record<string, unknown>, agent = agents.it) => agent.post(`/api/it/removals/${detail.request.id}/follow-ups/${followUp.id}/done`).set(headers).send(body);
+    await done({ version: 1 }, agents.manager).expect(403);
+    await done({ version: 7 }).expect(409);
+    await done({}).expect(400);
+    expect((await done({ version: 1 }).expect(200)).body).toEqual([expect.objectContaining({ id: followUp.id, doneByName: 'Fictional it', version: 2 })]);
+    expect((await done({ version: 2 }).expect(409)).body.message).toMatch(/already marked/);
+    expect(await needs()).toEqual([]);
+    expect((await db.query(`SELECT metadata FROM it_removal_activity WHERE event = 'FOLLOW_UP_DONE' AND "requestId" = $1`, [detail.request.id]))[0].metadata).toEqual({ kind: 'REMOVE_FORWARDING' });
+    // A manager whose leaver's mail still goes to them hands it over with their account: the rule is changed to the new person.
+    const skyRemoval = (await finish(sky.memberId)).request;
+    expect((await agents.admin.get(`/api/users/${users.manager.id}/open-records`).set(headers).expect(200)).body).toMatchObject({ removals: 0, forwarding: 1, total: 1 });
+    await agents.admin.patch(`/api/users/${users.manager.id}`).set(headers).send({ status: 'INACTIVE' }).expect(409);
+    expect((await agents.admin.patch(`/api/users/${users.manager.id}`).set(headers).send({ status: 'INACTIVE', handOverTo: users.other.id }).expect(200)).body.handedOver).toBe(1);
+    const moved = (await agents.it.get(`/api/it/removals/${skyRemoval.id}`).set(headers).expect(200)).body;
+    expect(moved.followUps).toEqual([expect.objectContaining({ forwardToName: 'Fictional other', handedOverAt: expect.any(String), version: 2 })]);
+    expect(moved.activity.at(-1)).toMatchObject({ event: 'FOLLOW_UP_HANDED_OVER', actorId: users.admin.id, metadata: { kind: 'REMOVE_FORWARDING' } });
+    // The finished removal itself stays as it was.
+    expect(await removalOf(sky.memberId)).toMatchObject({ managerId: users.manager.id, forwardTo: users.manager.id });
+  });
+
   it('refuses to roll back while offboarding or hand-over history exists', async () => {
     const taylor = await dispatcher('Taylor');
     await leave(taylor.memberId);
+    // RemovalFollowUps (section 71 part B) refuses while a follow-up is recorded.
+    await db.query(`INSERT INTO removal_follow_ups ("removalId", kind, email, "dueOn") VALUES ($1, 'REMOVE_FORWARDING', 'taylor.rollback@example.test', CURRENT_DATE)`, [(await removalOf(taylor.memberId)).id]);
+    await expect(undoTo(db, 'HelpKeywords1793680000000')).rejects.toThrow('removal follow-ups');
+    await db.query('DELETE FROM removal_follow_ups');
     await undoTo(db, 'GoogleChecks1793610000000'); // every newer migration, with nothing recorded
     // GoogleChecks refuses while company mailbox history is recorded.
     await db.query(`INSERT INTO list_events (list, "itemId", event, metadata) VALUES ('COMPANY_MAILBOX', gen_random_uuid(), 'CREATED', '{"kind":"EMAIL"}')`);
