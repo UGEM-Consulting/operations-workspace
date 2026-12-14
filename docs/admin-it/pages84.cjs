@@ -4,7 +4,7 @@
 // possible request IT confirms, the bot stays silent in the group, department and team groups with help on, alerts to IT
 // people as other help alerts. Revised again after the second review (Dec 14): passwords checked only on messages already read,
 // a seat problem is IT's, no product list (Claude names the topic, help-words.ts when it can't), password notices batched, an
-// urgent one keeps its first due time, possible requests outside perHour, and a decision on telling the groups. Fictional people only; the signed-in IT person is Morgan Ellis throughout.
+// urgent one keeps its first due time, possible requests outside perHour, and the bot posts one notice in each group when the switch is turned on (the user's decision, Dec 14). Fictional people only; the signed-in IT person is Morgan Ellis throughout.
 const sec69 = require('./pages78.cjs')[0];
 const G = 'IT keywords in group messages';
 const KW_STYLE = ''
@@ -58,7 +58,7 @@ const GROUP_SCREEN = SCREEN([
     NOTE('3. What doesn’t become a possible request', 'Claude reads the masked text with the same few context lines as for claims (the sender’s role, whether it was forwarded, the one message it replies to): thanks, news, things already handled and load paperwork are ignored like any other message, nothing kept, only counted. Load board seats are IT’s, so “her DAT seat is not working yet” is a possible request. When Claude can’t answer, isn’t connected, or the keyword checks’ own month limit is reached, section 69’s words decide instead: something broken or a request for IT makes a possible request, anything else is dropped. /it, mentions and replies to the bot work as before and are never read twice.')),
   EACH(GROUP('Blue team', [
     MSG(BOT, TXT('ℹ️ IT now reads messages in this group that mention a problem (like “не работает” or “can’t log in”), so IT can help without being asked. Nothing else is saved. Never post passwords here. To ask IT straight away, write /it and your problem.'), '8:00')]),
-    NOTE('4. Telling the groups: your decision', 'Until now the help bot only read /it, mentions and replies to it, so people may not expect it to read ordinary group messages, and a casual message can now bring a private message from the bot. Two ways: (a, suggested) when an administrator turns Look for IT problems on, the bot posts this once in each group with help on, and once in a group whose help is turned on later; nothing else is ever posted; or (b) nothing is posted, and Settings reminds the administrator to tell the groups themselves. The words would be in the group’s language, as the claims how-to is.')),
+    NOTE('4. Telling the groups (decided Dec 14)', 'Until now the help bot only read /it, mentions and replies to it, so people may not expect it to read ordinary group messages, and a casual message can now bring a private message from the bot. When an administrator turns Look for IT problems on, the bot posts this once in each group with help on, and once in a group whose help is turned on later while it is on. It is never posted twice in a group, even if the switch is turned off and on again, and nothing else is ever posted. The words are in the group’s language, as the claims how-to is.')),
 ]);
 
 // 2. IT tasks › Help: Possible requests ----------------------------------------------------------------------------------------
@@ -89,7 +89,7 @@ const SETTINGS = shell('settings', crumbs('Admin', 'Settings', 'IT', 'Help reque
     h(U.Card, { title: 'IT words in group messages', description: 'In groups where help is on, a message with a problem word is read by Claude and, if it’s a problem for IT, becomes a possible request. The bot says nothing in the group.', actions: h(U.Button, { size: 'sm', variant: 'outline' }, 'Add suggested words') },
       h('div', { className: 'stack' },
         h(U.Switch, { label: 'Look for IT problems in group messages', checked: false, description: 'Off to start: try the words below on real messages first. Off: only /it, mentions of IT and replies to the bot are read, as before.' }),
-        h(U.Alert, { tone: 'info', title: 'Telling the groups' }, 'Turning this on posts one short notice in each group with help on, saying IT reads messages about problems and to never post passwords (decision 4, suggested).'),
+        h(U.Alert, { tone: 'info', title: 'Telling the groups' }, 'Turning this on posts one short notice in each group with help on (once per group, ever), saying IT reads messages about problems and to never post passwords.'),
         h(U.Textarea, { label: 'Problem words (one needed)', rows: 9, value: '${esc(PROBLEM.join('\\n'))}', hint: 'A message needs one of these to be read. Add * to find every ending. What it’s about is Claude’s answer (the fixed product lists of section 69 when Claude can’t answer), so there is no list of product words.' }))),
     h('div', { className: 'stack' },
       h(U.Card, { title: 'Try a message', description: 'Checks a message against the words above, saved or not, and asks Claude as the bot would. Nothing is kept; a try sent to Claude counts toward the keyword checks’ month.' },
@@ -122,7 +122,7 @@ const PHONE = shell('it', crumbs('IT tasks', 'Help'), `h('div', { className: 'ps
     h('p', { className: 'dnote' }, 'The same card as on a computer: who, role, group and time, their words, the word and Claude’s answer, Create request, Not IT’s and Add to.'))`);
 
 module.exports = [
-  page('TgHelpKeywordScreen', 1440, 1500, 'A problem written in a group with no /it or mention: a problem word is needed, Claude judges it, the bot stays silent and IT is told privately; telling the groups is your decision', GROUP_SCREEN),
+  page('TgHelpKeywordScreen', 1440, 1500, 'A problem written in a group with no /it or mention: a problem word is needed, Claude judges it, the bot stays silent and IT is told privately; the bot tells each group once when it is turned on', GROUP_SCREEN),
   page('HelpPossibleScreen', 1440, 1300, 'IT tasks › Help: possible requests from group messages; IT answers them directly; urgent ones never drop off', POSSIBLE),
   page('HelpKeywordsSettingsScreen', 1440, 2200, 'Settings › IT › Help requests: problem words, starting off, their own Claude limit and what became of the checks, Try a message', SETTINGS),
   page('HelpPossiblePhoneScreen', 390, 1000, 'Possible requests on a phone: the same card', PHONE),
