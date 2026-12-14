@@ -1,5 +1,7 @@
-# Checks every push and pull request: typecheck, lint, unit tests and builds, then the API integration suites against a
-# throwaway PostgreSQL. It deploys nothing and needs no secrets (fictional data only, generated keys inside the tests).
+# Checks every commit pushed to any branch, and every pull request. Sessions push each commit as they make it, so every
+# commit gets the quick checks (typecheck, lint, unit tests, builds), which are never cancelled. The API integration suites
+# (about 25 minutes, against a throwaway PostgreSQL) run on the newest commit of a branch: a newer push cancels an older run.
+# It deploys nothing and needs no secrets (fictional data only, generated keys inside the tests).
 name: CI
 
 on:
@@ -8,10 +10,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
 
 env:
   NEXT_TELEMETRY_DISABLED: '1'
@@ -37,6 +35,9 @@ jobs:
     name: API integration tests (PostgreSQL)
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    concurrency:
+      group: integration-${{ github.ref }}
+      cancel-in-progress: true
     services:
       postgres:
         image: postgres:16-alpine
