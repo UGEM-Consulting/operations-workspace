@@ -28,6 +28,8 @@ export const addDays = (value: string, days: number) => { const date = new Date(
 /** Days from today (US Eastern) to a day: 0 today, negative once past. */
 export const daysUntil = (value: string, today = easternToday()) => Math.round((Date.parse(`${value}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000);
 /** A due day in words with its tone: In 4 days, Tomorrow, Today, 2 days ago. */
+/** A picked day (YYYY-MM-DD) as words for plain-text places such as a dialog's description: Apr 13, 2027. */
+export const dayText = (value: string) => new Date(`${value}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 export function dueWords(value: string, today = easternToday()): [string, 'danger' | 'warning' | 'neutral'] {
   const left = daysUntil(value, today);
   if (left < 0) return [`${-left} ${left === -1 ? 'day' : 'days'} ago`, 'danger'];
@@ -81,7 +83,7 @@ export function KeyDatesDialog({ data, onClose }: { data: ClaimDetail; onClose: 
   const [received, setReceived] = useState(claim.receivedOn ?? ''), [respondBy, setRespondBy] = useState(claim.respondBy ?? ''), [respondWhat, setRespondWhat] = useState(claim.respondWhat ?? '');
   const [nextBy, setNextBy] = useState(claim.nextRespondBy ?? ''), [nextWhat, setNextWhat] = useState(claim.nextRespondWhat ?? '');
   const today = easternToday(), ack = received ? addDays(received, 30) : '', answer = received ? addDays(received, 120) : '';
-  return <Dialog open onClose={onClose} busy={pending} title={`Key dates for ${claim.numberLabel}`} description={claim.occurredOn ? `Happened ${claim.occurredOn}` : undefined}
+  return <Dialog open onClose={onClose} busy={pending} title={`Key dates for ${claim.numberLabel}`} description={claim.occurredOn ? `Happened ${dayText(claim.occurredOn)}` : undefined}
     actions={<Button type="submit" form="claim-dates" disabled={pending}>{pending ? 'Saving…' : 'Save'}</Button>}>
     <form id="claim-dates" className="space-y-4" onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget);
       void run('dates', { receivedOn: received, insurerNotifiedOn: String(form.get('insurerNotifiedOn') ?? ''), insurerNotifiedHow: String(form.get('insurerNotifiedHow') ?? ''),
@@ -238,7 +240,7 @@ export function IncidentDialog({ data, onClose }: { data: ClaimDetail; onClose: 
   const options = [...(found?.items ?? []).map(item => ({ value: item.id, label: incidentLine(item), description: `Preventable: ${preventableWords[item.preventable ?? 'UNDETERMINED'].toLowerCase()}.` })),
     ...(found?.canAsk && !claim.incidentId ? [{ value: 'ask', label: 'None of these: ask Safety to record it', description: 'The driver’s Safety Manager (else the Safety Director and the GM) gets a notice in the bell and a Telegram alert, with this claim’s day and place.' }] : []),
     ...(claim.incidentId ? [{ value: 'none', label: 'Take the link off' }] : [])];
-  return <Dialog open onClose={onClose} busy={pending} title={`Safety incident for ${claim.numberLabel}`} description={`${claim.linkedDriver ?? 'The driver'}${claim.occurredOn ? ` · ${claim.occurredOn}` : ''}`}
+  return <Dialog open onClose={onClose} busy={pending} title={`Safety incident for ${claim.numberLabel}`} description={`${claim.linkedDriver ?? 'The driver'}${claim.occurredOn ? ` · ${dayText(claim.occurredOn)}` : ''}`}
     actions={<Button disabled={pending || !choice} onClick={() => void (choice === 'ask' ? run('incident/ask', {}, 'Safety asked') : run('incident', { incidentId: choice === 'none' ? null : choice }, choice === 'none' ? 'Link taken off' : 'Incident linked'))}>
       {pending ? 'Saving…' : choice === 'ask' ? 'Ask Safety' : choice === 'none' ? 'Take off' : 'Link incident'}</Button>}>
     <div className="space-y-4">
