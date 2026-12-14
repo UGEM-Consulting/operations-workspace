@@ -14,6 +14,12 @@ Milestone 5 adds manual IT onboarding requests/checklists and manager portal com
 - `apps/api/src/modules`: bounded NestJS modules; health, identity, authentication, internal user management and onboarding.
 - `packages/shared`: reserved for future transport contracts, not business logic or entities.
 
+## Workflow
+Approved by the user 2026-12-14 (docs/workflow-review.md, items 1, 2 and 7).
+- **Rules sheet first:** every Design System section starts with a one-page rules sheet (docs/workflow/rules-sheet.md: roles, states, refusals, what is kept and never kept, messages, migration, deploy overlap, demo, not included, slices), approved together with the screens.
+- **Build and review:** build against the sheet. Review once with every angle in parallel, then check only the fixes; a third pass only for a serious finding (docs/workflow/review.md).
+- **Staging test list:** after the review, write a staging test list (docs/workflow/staging-test-list.md) in the final report or PR, so the user can test.
+
 ## Conventions
 Use strict TypeScript, small cohesive modules, clear names, and existing patterns. Keep Client Components limited to interactivity. Use npm workspaces and one root package-lock.json. Run npm installation at the repository root. Avoid unnecessary abstractions and dependencies. No Prisma, Firebase, Supabase, or Turborepo. Support Node 22.12+ (22.x) for local development and Node 24 LTS for deployment. Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` after meaningful changes. Test behavior and failure boundaries rather than implementation details.
 

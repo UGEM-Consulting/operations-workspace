@@ -138,6 +138,9 @@ Written 2026-12-14 at the user's request. This is a proposal only: nothing has c
 ### 10. The live demo stays as it is
 Its records are already checked against the page schemas (`demo-records.test.ts`), so a missing field fails the tests. With CI (item 5) that check runs on every push, so nothing more is needed.
 
+## Status
+Items 1, 2 and 7 were approved 2026-12-14 and started: docs/workflow/rules-sheet.md, docs/workflow/review.md, docs/workflow/staging-test-list.md and a Workflow section in AGENTS.md.
+
 ## Suggested order
 1. Items 1, 2 and 7 (habits: rules sheet, review cap, test list) start with the next section.
 2. Item 3 (slices) starts with the next build.
