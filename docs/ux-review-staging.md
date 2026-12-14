@@ -125,7 +125,7 @@ At 1366 the content area is about 1,021px, and `hideBelow: 'xl'` (1280px) never 
 11. **System health › Messages not delivered, empty state** (all widths): "Nothing undelivered." touches the card's left edge and bottom, with no padding. Cause: `features/health/system-health.tsx:52`, a bare `<p className="mt-3 …">` inside the Card. Fix: wrap it in `CardBody`, or use `px-4 pb-4 sm:px-5`.
 12. **Onboarding › Documents** (1366): the eyebrow "Dispatcher onboarding" above the title puts this page's title 16px lower than every other list page. Drop the eyebrow; the breadcrumb already says where you are.
 13. **Accounts register:** the search box is a labelled field *outside* the card. Every other list page has search inside the card's filter bar. Move it into the FilterBar.
-14. **Dashboard, "Ready for your review" beside "Updates"** (1366): the two cards end at different heights. Use `h-full` on both cards in the grid.
+14. **Dashboard, "Ready for your review" beside "Updates"** (1366): the two cards end at different heights. Fix: let both cards stretch (drop `items-start` on the grid). The approved DashboardScreen has the same uneven cards; the build follows best practice anyway.
 15. **Staging banner** (390): the text wraps to two lines and takes about 40px. Use a shorter phone text, for example "Staging: test data only".
 16. **IT tasks › Help request rows** (1366): "Help request" and "Urgent" stack as two badges in the *Task* column, making the row taller than the others. Put them on one line (`flex-wrap gap-1`), or show *Urgent* only as the red due date.
 
@@ -133,7 +133,7 @@ At 1366 the content area is about 1,021px, and `hideBelow: 'xl'` (1280px) never 
 
 ## Fix plan, if approved
 
-Each item is small and can be its own slice. Items 1, 2 and 6 change what pages look like, so they get a quick Design System check first (the memory note *design-first*). The rest are fixes to match designs already approved.
+Each item is small and can be its own slice. The user decided (Dec 14) that the live app follows UI best practice even where an approved screen has the same flaw. So polish fixes (alignment, spacing, wrapping, overflow, consistency) go straight to the build, and the report names any approved screen that shares the flaw. Only real layout changes get a design check first: the admin home (2) and how tabs and header buttons behave on desktop (1, 6).
 
 | Slice | Files | Design check |
 | --- | --- | --- |
@@ -143,3 +143,22 @@ Each item is small and can be its own slice. Items 1, 2 and 6 change what pages 
 | D. Admin and IT home as designed (2) | dashboard/page.tsx, needs-you.tsx | No (AdminItHomeScreen approved); confirm the cap |
 | E. Table columns at 1366 (5) | table.tsx (`2xl`), invitations, dispatchers, lists, dispatch drivers, expiring, team | Light: which columns hide |
 | F. Headings and empty values (7, 8, 9, 12, 13) | help-ticket.tsx, a new NotSet, settings, documents, accounts register | Light |
+
+## Slice A: built (Dec 14)
+
+Items 3, 4, 10a, 11 and 14, on `claude/admiring-hypatia-2129a9`:
+- **Sidebar (3):** each section's list is `grid-cols-[minmax(0,1fr)]`, so nothing pushes the menu sideways.
+  - That alone left "Expiring documents" and "Company documents" cut off beside their counts, because Windows' 15px scrollbar took the room.
+  - So the menu also gets a thin scrollbar, with a reserved gutter that stands in for its right padding (full width only; the rail is unchanged), and the sidebar is **256px instead of 248px**. Every label now fits beside a one-digit count. A longer count falls back to an ellipsis, with the full label on hover.
+  - The approved shell screens still show 248px.
+- **Badges (4):** `whitespace-nowrap`, so "To acknowledge" and "Waiting for IT" stay on one line.
+- **Phone card rows (10a):** labels use the normal font, even in `mono` columns.
+- **System health (11):** "Nothing undelivered." has the card's padding.
+- **Dashboard (14):** "Ready for your review" and "Updates" stretch to the same height. DashboardScreen has the same uneven cards; the build follows best practice.
+
+**Staging test list**
+1. At 1366 and 1920 on Windows: the sidebar shows no sideways scrollbar, and "Expiring documents", "Company documents" and "From Telegram" show in full beside their counts. Below 1280, and when collapsed, the icon rail looks as before.
+2. Open a dispatcher who started before the workspace (Paperwork card): "To acknowledge" and "To sign" are one-line badges. IT tasks: "Waiting for IT" is one line.
+3. On a phone, Lists › MCs: "MC number" and "DOT number" are in the same font as "Used by".
+4. System health with nothing undelivered: the sentence sits inside the card with even padding.
+5. Dashboard as the administrator or a dispatch manager at 1366: the review and Updates cards end on one line.

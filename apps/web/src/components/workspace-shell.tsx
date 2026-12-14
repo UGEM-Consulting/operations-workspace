@@ -60,7 +60,7 @@ function Shell({ identity, counts, initiallyCollapsed, children }: { identity: I
   const navigationCounts = counts?.navigation ?? {};
   return <div data-density="compact" className="min-h-dvh bg-background lg:flex">
     <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-card focus:p-4">Skip to content</a>
-    <aside aria-label="Workspace" className={cn('sticky top-0 hidden h-dvh shrink-0 flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar lg:flex lg:w-16', !collapsed && 'xl:w-62')}>
+    <aside aria-label="Workspace" className={cn('sticky top-0 hidden h-dvh shrink-0 flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar lg:flex lg:w-16', !collapsed && 'xl:w-64')}>
       <Sidebar identity={identity} counts={navigationCounts} collapsed={collapsed} onToggle={toggleCollapsed} />
     </aside>
     <div className="flex min-w-0 flex-1 flex-col">
