@@ -12,8 +12,12 @@ if (!commits.length) { console.log(`Nothing to release: ${to} has no commits tha
 const files = git('diff', '--name-status', `${from}...${to}`).split('\n').filter(Boolean).map(line => line.split('\t'));
 const touched = prefix => files.some(([, path]) => path.startsWith(prefix));
 const migrations = files.filter(([status, path]) => status === 'A' && /apps\/api\/src\/database\/migrations\/\d{13}-/.test(path)).map(([, path]) => path.split('/').pop());
-const notes = git('diff', `${from}...${to}`, '--', 'AGENTS.md', 'docs').split('\n')
-  .filter(line => line.startsWith('+') && !line.startsWith('+++'))
+const docDiff = git('diff', `${from}...${to}`, '--', 'AGENTS.md', 'docs').split('\n');
+// A line removed in one file and added in another was only moved (AGENTS.md into docs/areas), not a new note.
+const removed = new Set(docDiff.filter(line => line.startsWith('-') && !line.startsWith('---')).map(line => line.slice(1).trim()));
+const notes = docDiff
+  .filter(line => line.startsWith('+') && !line.startsWith('+++') && !removed.has(line.slice(1).trim()))
+  .filter(line => !/^\+\s*(#|\*\*Problem|\*\*Why|- \*\*The first release|What an older API|After that release|What still needs|\d+\. \*\*Merge|Deploys need|- \*\*A release to main)/.test(line))
   .filter(line => /deploy (the )?(api|web)|residual risk|quiet time|overlapping deploy/i.test(line))
   .map(line => line.slice(1).trim().replace(/^[-*]\s+/, ''));
 
