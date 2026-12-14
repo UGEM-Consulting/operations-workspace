@@ -759,7 +759,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Production on Dec 4, 2026: the new bot's token went live on the older version, so the stored position is the old bot's
     // and nothing says so. The migration leaves the bot unrecorded; the first check sees an unread update far below the
     // position and starts over, instead of skipping the new bot's messages.
-    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('GoogleActions1793670000000');
+    expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('HelpKeywords1793680000000');
+    await db.undoLastMigration(); // HelpKeywords, with nothing recorded
     await db.undoLastMigration(); // GoogleActions, with nothing recorded
     expect((await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name).toBe('ClaimsWorkflow1793660000000');
     // Section 56: a tap on Accident earlier in this file told Safety; those alerts go first.
@@ -1738,6 +1739,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       .toEqual({ askKind: true, askKeyword: false, accidentSteps: 'Call 911 first.', photoLists: { CARGO: ['The damage'], AUTO_LIABILITY: ['Plates'], OWN_EQUIPMENT: [] } });
     // The migration's rollback refuses while a setting differs from how it started (HelpRequests with nothing recorded, ClaudeIgnores with nothing ignored, AdminItPart2, EmergencyAdministrator and ItPeopleAlerts with nothing recorded, ClaimLanguages with no language learned, LeavingReasons, ClaimGroupReturns, ClaimKeywordsClaude, SafetyNotices, ClaimMessageRetry and ClaimVideos, with nothing recorded, go first).
     await db.query(`UPDATE claim_chats SET language = NULL, "languageMarks" = '', "languageUserId" = NULL, "languageUserFrom" = NULL, "languageHadText" = false`);
+    await db.undoLastMigration(); // HelpKeywords, with nothing recorded
     await db.undoLastMigration(); // GoogleActions, with nothing recorded
     // Section 56: a tap on Accident earlier in this file told Safety; those alerts go first.
     await db.query(`UPDATE claim_reports SET "accidentAlertedAt" = NULL; UPDATE claims SET "accidentAlertedAt" = NULL; DELETE FROM notification_deliveries WHERE kind IN ('ACCIDENT_REPORTED','CLAIM_DUE','INCIDENT_ASKED'); DELETE FROM telegram_group_deliveries WHERE kind = 'ACCIDENT_REPORTED'; DELETE FROM insurance_reminders WHERE kind IN ('CLAIM_RESPOND','CLAIM_FOOTAGE')`);

@@ -6,7 +6,7 @@ import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
-import { accountRequest, helpSettings, helpPeople, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
+import { accountRequest, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
 import { charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
@@ -89,6 +89,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['it/help/people', IT, ({ query }) => helpPeople(query.get('q') ?? '')],
   ['it/help/:id', IT, ({ params }) => helpTicket(params[0])],
   ['settings/help', ['SYSTEM_ADMIN'], () => helpSettings()],
+  // Section 74: possible requests from group messages.
+  ['it/help-possible', IT, ({ role }) => helpPossible(role)],
   ['it/onboarding/:id', IT, ({ params }) => itDetail(params[0])],
   ['it/onboarding/:id/photo', IT, ({ params }) => portrait(setupPerson(params[0]) ?? params[0])],
   ['it/removals/:id', IT, ({ params }) => removalDetail(params[0])],
@@ -175,6 +177,9 @@ function written(path: string, body: Record<string, unknown>) {
   if (path === 'google/read') return json({ read: true, users: 64, members: 23, at: at(0) });
   // Section 73: a help request added by hand opens the demo's own one (nothing is kept).
   if (path === 'it/help') return json({ id: '00000000-0000-4000-8000-000000073002', number: 'H-0014' });
+  // Section 74: deciding a possible request opens the demo's own request; Try a message answers with made-up words.
+  if (match('it/help-possible/:id/:id', path)) return json({ id: '00000000-0000-4000-8000-000000069001', number: 'H-0012', forgotten: true });
+  if (path === 'settings/help/keywords/try') return json({ result: 'POSSIBLE', word: 'не работает', urgent: false, claude: { verdict: 'IT', sure: 'HIGH', kind: 'EMAIL', broken: false, summary: 'Demo: an email problem' } });
   // Part 3: a one-click action answers as Google would; nothing is created or changed, and the password is made up.
   const google = match('google/actions/:id/:id/:id', path);
   if (google) return google[2] === 'close' ? json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED' })

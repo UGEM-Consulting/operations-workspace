@@ -8,6 +8,7 @@ import { Checkbox, Input } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast';
 import { mutate } from '@/lib/client-api';
 import type { HelpSettings } from '@/lib/api-schemas';
+import { KeywordFields, wordLines, type KeywordState } from './help-keywords';
 
 const PURPOSE: Record<string, string> = { IT: 'IT', SAFETY: 'Safety', DISPATCH_MANAGERS: 'Dispatch managers', ONBOARDING: 'Onboarding and offboarding' };
 
@@ -23,13 +24,21 @@ export function HelpSettingsCard({ data }: { data: HelpSettings }) {
   const [privateOn, setPrivateOn] = useState(start.privateOn), [mentionsOn, setMentionsOn] = useState(start.mentionsOn), [claudeSorts, setClaudeSorts] = useState(start.claudeSorts);
   const [limit, setLimit] = useState(String(start.claudeLimit ?? 300));
   const [pending, setPending] = useState(false), [error, setError] = useState('');
-  const valid = /^\d{1,2}$/.test(hours) && +hours >= 1 && +hours <= 40 && /^\d{1,2}$/.test(perHour) && +perHour >= 1 && +perHour <= 50 && /^\d{1,5}$/.test(limit) && +limit <= 10000;
+  // Section 74: an older API sends no keyword settings, and the part doesn't show.
+  const keywordsSent = start.keywordsOn !== undefined && start.problemWords !== undefined;
+  const startWords = (start.problemWords ?? []).join('\n');
+  const [keywords, setKeywords] = useState<KeywordState>({ on: !!start.keywordsOn, words: startWords, limit: String(start.keywordLimit ?? 300) });
+  const keywordsValid = /^\d{1,5}$/.test(keywords.limit) && +keywords.limit <= 10000 && (!keywords.on || wordLines(keywords.words).length > 0);
+  const keywordsChanged = keywordsSent && (keywords.on !== start.keywordsOn || keywords.words.trim() !== startWords || keywords.limit !== String(start.keywordLimit ?? 300));
+  const fieldsValid = /^\d{1,2}$/.test(hours) && +hours >= 1 && +hours <= 40 && /^\d{1,2}$/.test(perHour) && +perHour >= 1 && +perHour <= 50 && /^\d{1,5}$/.test(limit) && +limit <= 10000;
   const changed = hours !== String(start.answerHours) || perHour !== String(start.perHour) || privateOn !== start.privateOn || mentionsOn !== start.mentionsOn || claudeSorts !== start.claudeSorts
-    || (start.claudeLimit !== undefined && limit !== String(start.claudeLimit));
+    || (start.claudeLimit !== undefined && limit !== String(start.claudeLimit)) || keywordsChanged;
+  const valid = fieldsValid && (!keywordsSent || keywordsValid);
   async function save() {
     setPending(true); setError('');
     // An older API takes no Claude limit, so it is sent only when the API sent one.
-    try { await mutate('settings/help', 'PATCH', { version: start.version, answerHours: +hours, privateOn, perHour: +perHour, mentionsOn, claudeSorts, ...(start.claudeLimit !== undefined ? { claudeLimit: +limit } : {}) }); toast({ title: 'Help request settings saved' }); router.refresh(); }
+    try { await mutate('settings/help', 'PATCH', { version: start.version, answerHours: +hours, privateOn, perHour: +perHour, mentionsOn, claudeSorts, ...(start.claudeLimit !== undefined ? { claudeLimit: +limit } : {}),
+      ...(keywordsSent ? { keywordsOn: keywords.on, problemWords: wordLines(keywords.words), keywordLimit: +keywords.limit } : {}) }); toast({ title: 'Help request settings saved' }); router.refresh(); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
     finally { setPending(false); }
   }
@@ -39,7 +48,7 @@ export function HelpSettingsCard({ data }: { data: HelpSettings }) {
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
   }
   return <Card>
-    <CardHeader title="Help requests from Telegram" description="People write /it in a linked group, or in a private chat with the bot if they work here, and IT answers from IT tasks. Only messages to the bot are kept." />
+    <CardHeader title="Help requests from Telegram" description="People write /it in a linked group, or in a private chat with the bot if they work here, and IT answers from IT tasks. Only messages to the bot are kept, and, while IT words are on, group messages that look like problems for IT." />
     <CardBody className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2">
         <Input id="help-hours" label="Answer within (IT’s hours)" hint="Monday to Friday, 8 AM to 6 PM Eastern" inputMode="numeric" width="full" value={hours} onChange={event => setHours(event.currentTarget.value)} />
@@ -52,7 +61,9 @@ export function HelpSettingsCard({ data }: { data: HelpSettings }) {
           checked={claudeSorts} onChange={event => setClaudeSorts(event.currentTarget.checked)} />
         {start.claudeLimit !== undefined && <Input id="help-claude-limit" label="Claude’s sortings a month" hint={`${start.claudeUsed ?? 0} used this month`} inputMode="numeric" width="sm" value={limit} onChange={event => setLimit(event.currentTarget.value)} />}
       </div>
-      {!valid && <p className="text-[13px] text-danger">Answer within 1 to 40 hours, 1 to 50 requests an hour, and 0 to 10,000 Claude sortings a month.</p>}
+      {keywordsSent && <KeywordFields data={data} state={keywords} onChange={setKeywords} />}
+      {!fieldsValid && <p className="text-[13px] text-danger">Answer within 1 to 40 hours, 1 to 50 requests an hour, and 0 to 10,000 Claude sortings a month.</p>}
+      {keywordsSent && !keywordsValid && <p className="text-[13px] text-danger">Keyword checks must be 0 to 10,000 a month, and turning it on needs at least one problem word.</p>}
       <Notice message={error} error />
       <div className="flex justify-end"><Button disabled={!changed || !valid || pending} onClick={() => void save()}>{pending ? 'Saving…' : 'Save'}</Button></div>
       <div className="border-t border-border pt-4">

@@ -110,7 +110,7 @@ const HELP_SOURCE_SQL:Record<string,string>={
  MENTION:`h.source IN ('MENTION','TAG') OR (h.source IS NULL AND h.mentioned)`,
  GROUP:`h.source = 'GROUP' OR (h.source IS NULL AND NOT h.mentioned AND h."chatKind" <> 'PRIVATE')`,
  PRIVATE:`h.source = 'PRIVATE' OR (h.source IS NULL AND NOT h.mentioned AND h."chatKind" = 'PRIVATE')`,
- FORWARD:`h.source = 'FORWARD'`,MANUAL:`h.source = 'MANUAL'`};
+ FORWARD:`h.source = 'FORWARD'`,MANUAL:`h.source = 'MANUAL'`,KEYWORD:`h.source = 'KEYWORD'`};
 const VIEW_SQL:Record<ItTasksDto['view'],string>={board:BOARD_SQL,help:`kind = 'HELP' AND status <> 'COMPLETED'`,today:`"dueDay"::date = $2::date`,overdue:`"dueDay"::date < $2::date`,open:`status <> 'COMPLETED' AND NOT ${SCHEDULED} AND ${WITH_IT}`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,seats:`kind = 'SEAT' AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED' AND kind <> 'HELP'`,all:'true'};
 /**
  * IT access requires the approved application and the APPROVE review a new dispatcher's request was created from. A
@@ -340,12 +340,14 @@ export class ItService {
   const tasks=await this.db.query(`WITH rows AS (${taskRows(true,true,true,true,'$2::text[]',true)}) SELECT kind, id, name, purpose, status, team, "dueDay", ("dueDay"::date < $1::date) AS overdue,
     CASE WHEN "dueDay"::date < $1::date THEN $1::date - "dueDay"::date END AS "overdueDays" FROM rows
     WHERE "completedAt" IS NULL AND NOT ${scheduledSql('$1')} AND ("dueDay"::date <= $1::date OR status = 'BLOCKED') ORDER BY "dueDay" ASC NULLS LAST, id LIMIT 30`,[today,holidays]);
-  if(user.role!==Role.SYSTEM_ADMIN)return {tasks,messages:null};
+  // Section 74: possible requests from group messages waiting for IT to decide (an urgent one past its hour is overdue).
+  const [possible]=await this.db.query(`SELECT count(*)::integer AS count, count(*) FILTER (WHERE urgent)::integer AS urgent, count(*) FILTER (WHERE "dueAt" < now())::integer AS overdue FROM help_possible WHERE status = 'WAITING'`);
+  if(user.role!==Role.SYSTEM_ADMIN)return {tasks,messages:null,possible};
   const outbox=(table:string,label:string)=>`SELECT '${label}' AS outbox, count(*) FILTER (WHERE status = 'FAILED' AND "createdAt" > now() - interval '7 days')::integer AS failed,
     count(*) FILTER (WHERE status = 'SENDING' AND "claimedAt" < now() - interval '10 minutes')::integer AS stuck FROM ${table}`;
   const messages=await this.db.query([outbox('notification_deliveries','STAFF'),outbox('applicant_update_deliveries','APPLICANT'),outbox('telegram_group_deliveries','GROUPS'),
    outbox('safety_reminder_deliveries','SAFETY'),outbox('team_announcement_deliveries','ANNOUNCEMENTS')].join(' UNION ALL '));
-  return {tasks,messages};
+  return {tasks,messages,possible};
  }
   /**
   * Open work waiting for IT (the sidebar count): the same as IT tasks' Open view, so scheduled removals that aren't due yet
@@ -364,7 +366,9 @@ export class ItService {
   // Help requests from Telegram waiting for IT (section 69).
   const [{help}]=await this.db.query(`SELECT count(*)::integer AS help FROM help_tickets WHERE status = 'WAITING_IT'`);
   const [{removals}]=await this.db.query(`SELECT count(*)::integer AS removals FROM it_removal_requests WHERE "completedAt" IS NULL AND "cancelledAt" IS NULL AND ("removeNowAt" IS NOT NULL OR "dueOn" <= $1::date)`,[usDay('latest')]);
-  return setups+signIns+leave+accounts+seats+removals+help;
+  // Section 74: possible requests from group messages, waiting for IT to decide.
+  const [{possible}]=await this.db.query(`SELECT count(*)::integer AS possible FROM help_possible WHERE status = 'WAITING'`);
+  return setups+signIns+leave+accounts+seats+removals+help+possible;
  }
 
  // ── Removal: the reverse of setup, opened when a dispatcher who had IT setup is marked as left ──

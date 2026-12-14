@@ -2,14 +2,14 @@ import { BadRequestException, BeforeApplicationShutdown, Body, ConflictException
   ParseUUIDPipe, Patch, PayloadTooLargeException, Post, Query, Req, Res, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsDate, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDate, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
 import { DataSource, type EntityManager } from 'typeorm';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { cleanJpeg } from '../documents/images';
 import { inspectPdf } from '../documents/certificate';
-import { trackJob } from '../health/job-runs';
+import { noteJobFailure, trackJob } from '../health/job-runs';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { NoSsn } from '../safety/pii';
 import { Role, User, UserStatus } from '../users/user.entity';
@@ -17,6 +17,8 @@ import { HelpBot } from '../updates/help-bot';
 import { addBusinessHours, businessDaysPassed } from '../updates/help-hours';
 import { decideMention, forwardText, privateHelpLine, privateLink, queueHelpAlert, statusKeyboard, ticketNumber, ticketText, type HelpAction } from '../updates/help-intake';
 import { HELP_KINDS, secretIn } from '../updates/help-words';
+import { checkedProblemWords } from '../updates/help-keywords';
+import { HelpPossibleService } from './help-possible';
 import { MAX_TELEGRAM_PDF_BYTES, TelegramClient } from '../updates/telegram.client';
 
 /** Section 69: IT's side of help requests from Telegram. IT and administrators work them; the GM reads them, as IT tasks. */
@@ -75,6 +77,10 @@ export class HelpSettingsDto {
   @IsBoolean() claudeSorts!: boolean;
   // Claude's sortings a month (its own limit, apart from claims); omitted keeps it, for a page from before it.
   @IsOptional() @IsInt() @Min(0) @Max(10000) claudeLimit?: number;
+  // Section 74: Look for IT problems in group messages, the problem words and the keyword checks' own limit; omitted keeps them.
+  @IsOptional() @IsBoolean() keywordsOn?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsString({ each: true }) @MaxLength(200, { each: true }) problemWords?: string[];
+  @IsOptional() @IsInt() @Min(0) @Max(10000) keywordLimit?: number;
 }
 export class HelpGroupDto { @IsBoolean() helpOn!: boolean; }
 
@@ -95,16 +101,19 @@ async function pickable(em: Pick<EntityManager, 'query'>, dto: { memberId?: stri
 @Injectable()
 export class HelpService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private timer: NodeJS.Timeout | null = null;
-  constructor(private readonly db: DataSource, private readonly bot: HelpBot, private readonly telegram: TelegramClient, private readonly config: ConfigService) {}
+  constructor(private readonly db: DataSource, private readonly bot: HelpBot, private readonly telegram: TelegramClient, private readonly config: ConfigService, private readonly possible: HelpPossibleService) {}
   onApplicationBootstrap() {
     if (this.config.get('NODE_ENV') === 'test') return;
     const tick = () => void trackJob(this.db, 'HELP_REQUESTS', () => this.sweep()).catch(() => undefined);
     this.timer = setInterval(tick, 10 * 60_000); this.timer.unref();
     setTimeout(tick, 90_000).unref();
     this.comments = setInterval(() => void this.expireComments().catch(() => undefined), 15_000); this.comments.unref();
+    // Section 74: the one notice per group, on its own timer, apart from the sweep (Telegram posts can be slow).
+    this.notices = setInterval(() => void this.possible.postNotices().catch(() => undefined), 10 * 60_000); this.notices.unref();
   }
   private comments: NodeJS.Timeout | null = null;
-  beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); this.timer = null; if (this.comments) clearInterval(this.comments); this.comments = null; }
+  private notices: NodeJS.Timeout | null = null;
+  beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); this.timer = null; if (this.comments) clearInterval(this.comments); this.comments = null; if (this.notices) clearInterval(this.notices); this.notices = null; }
   /**
    * Section 73: a plain message from connected staff is held as a comment for forwards; when none followed within 2 minutes, it
    * was a message on its own, so it gets the how-to line (every minute; each comment once, whichever instance deletes it).
@@ -405,25 +414,36 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
   /** Settings › IT: help requests (administrators). */
   async settings(user: User) {
     this.allow(user, [Role.SYSTEM_ADMIN]);
-    const [row] = await this.db.query(`SELECT "answerHours", "privateOn", "perHour", "mentionsOn", "claudeSorts", "claudeLimit", version, "updatedAt",
+    const [row] = await this.db.query(`SELECT "answerHours", "privateOn", "perHour", "mentionsOn", "claudeSorts", "claudeLimit", "keywordsOn", "problemWords", "keywordLimit", version, "updatedAt",
       coalesce((SELECT "helpSorted" FROM claude_usage WHERE month = date_trunc('month', now() AT TIME ZONE 'America/New_York')::date), 0)::integer AS "claudeUsed" FROM help_settings WHERE id = 1`);
     const groups = await this.db.query(`SELECT g.id, g.purpose, g.title, g."helpOn", t.name AS team FROM telegram_groups g LEFT JOIN teams t ON t.id = g."teamId"
       WHERE g."unlinkedAt" IS NULL ORDER BY g.purpose, lower(coalesce(t.name, g.title, ''))`);
-    return { settings: row ?? { answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, claudeLimit: 300, claudeUsed: 0, version: 0, updatedAt: null }, groups,
-      claudeConnected: this.bot.claudeConnected };
+    return { settings: row ?? { answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, claudeLimit: 300, claudeUsed: 0, keywordsOn: false, problemWords: [], keywordLimit: 300, version: 0, updatedAt: null }, groups,
+      claudeConnected: this.bot.claudeConnected, keywords: await this.possible.month(this.db) };
   }
   async saveSettings(user: User, dto: HelpSettingsDto) {
     this.allow(user, [Role.SYSTEM_ADMIN]);
+    const words = dto.problemWords ? checkedProblemWords(dto.problemWords) : null;
+    if (words && 'problem' in words) throw new BadRequestException(words.problem);
+    const [stored] = await this.db.query('SELECT "keywordsOn", cardinality("problemWords") AS n FROM help_settings WHERE id = 1');
+    const wordCount = words ? words.keywords.length : stored?.n ?? 0, on = dto.keywordsOn ?? !!stored?.keywordsOn;
+    if (on && !wordCount) throw new BadRequestException('Add at least one problem word, or turn off looking for IT problems.');
     await this.db.query(`INSERT INTO help_settings (id, version) VALUES (1, 0) ON CONFLICT (id) DO NOTHING`);
     const [rows] = await this.db.query(`UPDATE help_settings SET "answerHours" = $2, "privateOn" = $3, "perHour" = $4, "mentionsOn" = $5, "claudeSorts" = $6, version = version + 1,
-      "updatedBy" = $7, "updatedAt" = now(), "claudeLimit" = coalesce($8, "claudeLimit") WHERE id = 1 AND version = $1 RETURNING version`, [dto.version, dto.answerHours, dto.privateOn, dto.perHour, dto.mentionsOn, dto.claudeSorts, user.id, dto.claudeLimit ?? null]);
+      "updatedBy" = $7, "updatedAt" = now(), "claudeLimit" = coalesce($8, "claudeLimit"), "keywordsOn" = coalesce($9, "keywordsOn"), "problemWords" = coalesce($10, "problemWords"),
+      "keywordLimit" = coalesce($11, "keywordLimit") WHERE id = 1 AND version = $1 RETURNING version, "keywordsOn", cardinality("problemWords") AS words`, [dto.version, dto.answerHours, dto.privateOn, dto.perHour, dto.mentionsOn, dto.claudeSorts, user.id, dto.claudeLimit ?? null,
+      dto.keywordsOn ?? null, words ? words.keywords : null, dto.keywordLimit ?? null]);
     if (!rows.length) throw new ConflictException('Someone changed these settings meanwhile. Reload and try again.');
+    // Section 74: turning it on tells each group with help on, once (the user's decision, Dec 14).
+    if (rows[0].keywordsOn) await this.possible.postNotices().catch(() => undefined);
     return this.settings(user);
   }
   async groupHelp(user: User, id: string, dto: HelpGroupDto) {
     this.allow(user, [Role.SYSTEM_ADMIN]);
     const [rows] = await this.db.query(`UPDATE telegram_groups SET "helpOn" = $2 WHERE id = $1 AND "unlinkedAt" IS NULL RETURNING id`, [id, dto.helpOn]);
     if (!rows.length) throw new NotFoundException();
+    // Section 74: a group whose help is turned on while keyword reading is on gets the notice too, once.
+    if (dto.helpOn) await this.possible.postNotices().catch(() => undefined);
     return { helpOn: dto.helpOn };
   }
   /**
@@ -470,6 +490,9 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
     }
     await this.bot.run(actions);
     await this.bot.dispatch(alerts);
+    // Section 74: possible requests from group messages, after the tickets' own work, so a failure there never holds up the
+    // 3-business-day closes or the 8 AM alerts; it still marks the run failed.
+    try { await this.possible.sweep(now); } catch (error) { noteJobFailure(error); }
     return actions.length;
   }
 }

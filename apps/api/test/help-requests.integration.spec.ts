@@ -17,6 +17,7 @@ import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { OnboardingModule } from '../src/modules/onboarding/onboarding.module';
 import { ItModule } from '../src/modules/it/it.module';
 import { HelpService } from '../src/modules/it/help';
+import { HelpPossibleService } from '../src/modules/it/help-possible';
 import { EmailService } from '../src/modules/email/email.service';
 import { UpdatesService } from '../src/modules/updates/updates.service';
 import { completeMfa, enrolForTest } from './mfa-helpers';
@@ -73,7 +74,9 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
   }, 30000);
   beforeEach(async () => {
     sent.length = 0; cannotDelete.clear();
-    await db.query('TRUNCATE users, staff_sessions, login_attempts, mcs, teams, telegram_groups, telegram_group_deliveries, notification_deliveries, help_tickets, staff_telegram_links, help_pending_comments CASCADE');
+    await db.query('TRUNCATE users, staff_sessions, login_attempts, mcs, teams, telegram_groups, telegram_group_deliveries, notification_deliveries, help_tickets, staff_telegram_links, help_pending_comments, help_possible, help_possible_outcomes, help_password_seen, help_group_notices CASCADE');
+    await db.query(`UPDATE help_settings SET "keywordsOn" = false, "problemWords" = '{}', "keywordLimit" = 300`);
+    await db.query(`UPDATE claude_usage SET "helpKeywords" = 0`);
     await db.query(`UPDATE telegram_poll_state SET "updateOffset" = $1`, [nextUpdate]);
     await db.query(`ALTER SEQUENCE help_tickets_number_seq RESTART WITH 1`);
     await db.query(`UPDATE help_settings SET "answerHours" = 4, "privateOn" = true, "perHour" = 5, "mentionsOn" = true, "claudeSorts" = true, version = 1, "updatedBy" = NULL, "updatedAt" = NULL`);
@@ -94,7 +97,8 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
   });
   afterAll(async () => { await Promise.all(tasks); if (closeSessions) await closeSessions(); if (app) await app.close();
     // Leaves nothing behind that would stop the migration's rollback in other suites.
-    if (db?.isInitialized) { await db.query('TRUNCATE help_tickets, help_private_links, help_pending_comments, telegram_groups, telegram_group_deliveries, notification_deliveries, users CASCADE');
+    if (db?.isInitialized) { await db.query('TRUNCATE help_tickets, help_private_links, help_pending_comments, help_possible, help_possible_outcomes, help_password_seen, help_group_notices, telegram_groups, telegram_group_deliveries, notification_deliveries, users CASCADE');
+      await db.query(`UPDATE help_settings SET "keywordsOn" = false, "problemWords" = '{}', "keywordLimit" = 300`); await db.query(`UPDATE claude_usage SET "helpKeywords" = 0`);
       await db.query(`UPDATE help_settings SET "answerHours" = 4, "privateOn" = true, "perHour" = 5, "mentionsOn" = true, "claudeSorts" = true, version = 1, "updatedBy" = NULL, "updatedAt" = NULL`); await db.destroy(); } await new Promise<void>(resolve => telegram.close(() => resolve())); });
 
   it('opens a ticket from /it in a department group, asks what it is about, and keeps only messages to the bot', async () => {
@@ -700,5 +704,140 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     await read();
     expect(await db.query(`SELECT quiet FROM help_tickets WHERE "contactTelegramId" = 904`)).toEqual([{ quiet: true }]);
     expect((await db.query(`SELECT count(*)::integer AS n FROM notification_deliveries`))[0].n).toBe(alertsBefore);
+  });
+
+  // Section 74: IT keywords in group messages. Claude isn't connected in tests, so section 69's words decide.
+  const turnOn = async (words = ['не работает', 'can’t log in', 'not working']) => {
+    const settings = (await agents.admin.get('/api/settings/help').set(headers).expect(200)).body.settings;
+    return agents.admin.patch('/api/settings/help').set(headers).send({ version: settings.version, answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true,
+      keywordsOn: true, problemWords: words, keywordLimit: 300 });
+  };
+  it('reads nothing while IT words are off, and tells each group once when they are turned on', async () => {
+    say(dispatch, 'DAT не работает с утра');
+    await read();
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_possible`)).toEqual([{ n: 0 }]);
+    // Turning it on needs a word.
+    const settings = (await agents.admin.get('/api/settings/help').set(headers).expect(200)).body.settings;
+    await agents.admin.patch('/api/settings/help').set(headers).send({ version: settings.version, answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, keywordsOn: true }).expect(400);
+    await agents.admin.patch('/api/settings/help').set(headers).send({ version: settings.version, answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, keywordsOn: true, problemWords: ['a*'] }).expect(400);
+    await (await turnOn()).ok;
+    const notices = sent.filter(item => item.method === 'sendMessage' && item.text?.startsWith('ℹ️'));
+    // Both groups with help on, in English and Russian; naming the AI service outside the company.
+    expect(notices.map(item => item.chat_id).sort()).toEqual([String(dispatch.id), String(dispatch.id), String(team.id), String(team.id)]);
+    expect(notices[0].text).toContain('an AI service outside the company');
+    sent.length = 0;
+    await turnOn();
+    // Linked again later (a new row for the same chat): never posted twice.
+    await db.query(`UPDATE telegram_groups SET "unlinkedAt" = now() WHERE "chatId" = $1`, [String(dispatch.id)]);
+    await db.query(`INSERT INTO telegram_groups ("chatId", title, purpose, "linkedBy") VALUES ($1, 'Dispatch managers', 'DISPATCH_MANAGERS', $2)`, [String(dispatch.id), users.admin.id]);
+    await app.get(HelpPossibleService).postNotices();
+    expect(sent.filter(item => item.text?.startsWith('ℹ️'))).toEqual([]);
+    // A reply to the bot's notice is still read for problem words.
+    replyTo(team, 1, 'Outlook не работает после обновления', from(91));
+    await read();
+    expect(await db.query(`SELECT text FROM help_possible`)).toEqual([{ text: 'Outlook не работает после обновления' }]);
+    // Reading can't stay on with no words, whichever field a save leaves out.
+    const saved = (await agents.admin.get('/api/settings/help').set(headers).expect(200)).body.settings;
+    await agents.admin.patch('/api/settings/help').set(headers).send({ version: saved.version, answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, problemWords: [] }).expect(400);
+    const body = (await agents.admin.get('/api/settings/help').set(headers).expect(200)).body;
+    expect(body.settings).toMatchObject({ keywordsOn: true, problemWords: ['не работает', "can't log in", 'not working'], keywordLimit: 300 });
+    expect(body.keywords).toMatchObject({ waiting: 1, created: 0 });
+  });
+  it('keeps a group message with a problem word as a possible request, and drops everything else', async () => {
+    await turnOn();
+    sent.length = 0;
+    say(dispatch, 'posted the Dallas load on DAT, rate con sent to your email', from(81));
+    // IT writing about a problem is IT's own work.
+    say(dispatch, 'RingCentral не работает у всех', from(900, 'fictional_it'));
+    const asked = say(team, 'DAT не работает с утра', from(82));
+    // Typed with a straight apostrophe, the word saved with a curly one.
+    say(dispatch, "can't log in, my password is Summer2026!", from(83));
+    await read();
+    const possible = await db.query(`SELECT status, urgent, "foundWord", text, "decidedBy", "aiFallback", "telegramMessageId", "dueAt" IS NOT NULL AS due FROM help_possible`);
+    expect(possible).toEqual([{ status: 'WAITING', urgent: true, foundWord: 'не работает', text: 'DAT не работает с утра', decidedBy: 'RULES', aiFallback: 'NO_CLAUDE', telegramMessageId: String(asked), due: true }]);
+    // The password: never kept; IT is told which group, nothing more.
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_password_seen`)).toEqual([{ n: 1 }]);
+    expect((await db.query(`SELECT kind FROM notification_deliveries ORDER BY kind`)).map((row: { kind: string }) => row.kind)).toEqual(expect.arrayContaining(['IT_HELP_PASSWORD']));
+    // The bot said nothing in either group about what it read.
+    expect(sent.filter(item => item.method === 'sendMessage' && [String(dispatch.id), String(team.id)].includes(item.chat_id))).toEqual([]);
+    // More from the same person in the same group joins their card.
+    say(team, 'и почта тоже не работает', from(82));
+    await read();
+    expect(await db.query(`SELECT text FROM help_possible`)).toEqual([{ text: 'DAT не работает с утра\nи почта тоже не работает' }]);
+    // IT sees it, the GM-free list says who and where; Not IT's forgets it with a count.
+    const list = (await agents.it.get('/api/it/help-possible').set(headers).expect(200)).body;
+    expect(list.possible).toHaveLength(1);
+    expect(list.possible[0]).toMatchObject({ foundWord: 'не работает', urgent: true, group: 'Avery team (team group)', addTo: null });
+    await agents.it.post(`/api/it/help-possible/${list.possible[0].id}/not-it`).set(headers).send({ version: list.possible[0].version + 1 }).expect(409);
+    await agents.it.post(`/api/it/help-possible/${list.possible[0].id}/not-it`).set(headers).send({ version: list.possible[0].version }).expect(200);
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_possible`)).toEqual([{ n: 0 }]);
+    expect(await db.query(`SELECT outcome, urgent FROM help_possible_outcomes`)).toEqual([{ outcome: 'NOT_IT', urgent: true }]);
+  });
+  it('never reads a group on for claims, and keeps a replied password from Claude', async () => {
+    await db.query(`INSERT INTO claim_chats ("chatId", title, enabled) VALUES ($1, 'Dispatch managers', true)`, [String(dispatch.id)]);
+    try {
+      await turnOn();
+      // A group on for claims gets no notice and isn't read for IT words.
+      expect(sent.filter(item => item.text?.startsWith('ℹ️')).map(item => item.chat_id).sort()).toEqual([String(team.id), String(team.id)]);
+      say(dispatch, 'Outlook не работает', from(86));
+      // In the team group: a reply to a message holding a password is still read, the password is counted, never kept.
+      say(team, 'still not working', from(87), { reply_to_message: { message_id: 1, chat: team, from: from(88), text: 'new login: jsmith password hunter!pass' } });
+      // A second reply to the same message doesn't count the password again.
+      say(team, 'also not working for me', from(90), { reply_to_message: { message_id: 1, chat: team, from: from(88), text: 'new login: jsmith password hunter!pass' } });
+      await read();
+      expect(await db.query(`SELECT "chatId", text FROM help_possible ORDER BY "createdAt"`)).toEqual([{ chatId: String(team.id), text: 'still not working' }, { chatId: String(team.id), text: 'also not working for me' }]);
+      expect(await db.query(`SELECT count(*)::integer AS n FROM help_password_seen`)).toEqual([{ n: 1 }]);
+    } finally { await db.query(`DELETE FROM claim_chats WHERE "chatId" = $1`, [String(dispatch.id)]); }
+  });
+  it('adds a possible request to their open request, bringing one that waited for them back to IT, and never to a closed one', async () => {
+    await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId", username, "linkedAt") VALUES ($1, '905', 'fictional_admin', now())`, [users.admin.id]);
+    const [open] = await db.query(`INSERT INTO help_tickets (status, "chatId", "chatKind", "askerTelegramId", "askerUserId", "matchedBy", "privateChatId", "waitingSince", source)
+      VALUES ('WAITING_THEM', '905', 'PRIVATE', 905, $1, 'STAFF', '905', now(), 'PRIVATE') RETURNING id`, [users.admin.id]);
+    const [group] = await db.query(`SELECT id FROM telegram_groups WHERE "chatId" = $1`, [String(dispatch.id)]);
+    const insert = async () => (await db.query(`INSERT INTO help_possible (status, "groupId", "chatId", "senderTelegramId", "askerUserId", "matchedBy", text, "foundKeyword", "foundWord", "messageAt", "lastMessageAt")
+      VALUES ('WAITING', $1, $2, 905, $3, 'STAFF', 'Outlook not working again', 'not working', 'not working', now(), now()) RETURNING id`, [group.id, String(dispatch.id), users.admin.id]))[0].id;
+    const first = await insert();
+    expect((await agents.it.get('/api/it/help-possible').set(headers).expect(200)).body.possible[0].addTo).toMatchObject({ id: open.id });
+    await agents.it.post(`/api/it/help-possible/${first}/add`).set(headers).send({ version: 1 }).expect(200);
+    expect(await db.query(`SELECT status, "waitingSince", "dueAt" IS NOT NULL AS due FROM help_tickets WHERE id = $1`, [open.id])).toEqual([{ status: 'WAITING_IT', waitingSince: null, due: true }]);
+    expect((await db.query(`SELECT kind FROM notification_deliveries WHERE "referenceId" = $1`, [open.id])).map((row: { kind: string }) => row.kind)).toEqual(['IT_HELP_WAITING']);
+    // An urgent one makes an ordinary request urgent, due by the earlier time.
+    await db.query(`UPDATE help_tickets SET status = 'WAITING_IT', urgent = false, "dueAt" = now() + interval '3 days' WHERE id = $1`, [open.id]);
+    // IT already wrote on it, so the urgent alert's checks would skip it: IT is told it's waiting again instead.
+    await db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'IT', 'Try signing out and in again')`, [open.id]);
+    const urgent = await insert();
+    await db.query(`UPDATE help_possible SET urgent = true, "dueAt" = now() + interval '1 hour' WHERE id = $1`, [urgent]);
+    await agents.it.post(`/api/it/help-possible/${urgent}/add`).set(headers).send({ version: 1 }).expect(200);
+    expect(await db.query(`SELECT status, urgent, "dueAt" < now() + interval '2 hours' AS sooner FROM help_tickets WHERE id = $1`, [open.id])).toEqual([{ status: 'WAITING_IT', urgent: true, sooner: true }]);
+    expect((await db.query(`SELECT kind FROM notification_deliveries WHERE "referenceId" = $1 ORDER BY "createdAt"`, [open.id])).map((row: { kind: string }) => row.kind)).toEqual(['IT_HELP_WAITING', 'IT_HELP_WAITING']);
+    // Closed meanwhile: refused, and the possible request stays.
+    const second = await insert();
+    await db.query(`UPDATE help_tickets SET status = 'DONE', "closedHow" = 'FIXED', "closedAt" = now() WHERE id = $1`, [open.id]);
+    await agents.it.post(`/api/it/help-possible/${second}/add`).set(headers).send({ version: 1 }).expect(409);
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_possible`)).toEqual([{ n: 1 }]);
+  });
+  it('creates a request from a possible one without posting in the group, and forgets an ordinary one after 3 business days', async () => {
+    await turnOn();
+    sent.length = 0;
+    say(dispatch, 'not working: can you add the new printer please', from(84));
+    say(team, 'Outlook not working since update, please help', from(85));
+    await read();
+    const rows = (await agents.it.get('/api/it/help-possible').set(headers).expect(200)).body.possible;
+    expect(rows).toHaveLength(2);
+    const created = (await agents.it.post(`/api/it/help-possible/${rows[0].id}/create`).set(headers).send({ version: rows[0].version }).expect(200)).body;
+    const made = (await db.query(`SELECT source, quiet, "chatKind", "chatId", status, "askedAt" IS NOT NULL AS asked FROM help_tickets WHERE id = $1`, [created.id]))[0];
+    expect(made).toEqual({ source: 'KEYWORD', quiet: true, chatKind: 'NONE', chatId: null, status: 'WAITING_IT', asked: true });
+    expect(sent.filter(item => item.method === 'sendMessage' && [String(dispatch.id), String(team.id)].includes(item.chat_id))).toEqual([]);
+    // Send is refused (IT answers them directly); a note is fine.
+    await agents.it.post(`/api/it/help/${created.id}/reply`).set(headers).send({ version: 1, text: 'On it', mode: 'SEND' }).expect(409);
+    // The other one, ordinary, is forgotten after 3 business days; an urgent one never is.
+    // A card with a recent message stays; forgetting counts from its last message.
+    await db.query(`UPDATE help_possible SET "createdAt" = now() - interval '8 days', urgent = false`);
+    await app.get(HelpService).sweep();
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_possible`)).toEqual([{ n: 1 }]);
+    await db.query(`UPDATE help_possible SET "lastMessageAt" = now() - interval '8 days'`);
+    await app.get(HelpService).sweep();
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_possible`)).toEqual([{ n: 0 }]);
+    expect((await db.query(`SELECT outcome FROM help_possible_outcomes ORDER BY outcome`)).map((row: { outcome: string }) => row.outcome)).toEqual(['CREATED', 'FORGOTTEN']);
   });
 });

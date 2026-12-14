@@ -303,7 +303,10 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
 
   it('refuses a rollback once actions were turned on', async () => {
     const latest = async () => (await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name;
-    expect(await latest()).toBe('GoogleActions1793670000000');
-    await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+    await db.undoLastMigration(); // HelpKeywords, with nothing recorded
+    try {
+      expect(await latest()).toBe('GoogleActions1793670000000');
+      await expect(db.undoLastMigration()).rejects.toThrow('Refusing to roll back');
+    } finally { await db.runMigrations(); }
   });
 });
