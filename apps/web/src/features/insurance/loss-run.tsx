@@ -58,7 +58,7 @@ export function LossRunView({ data, base }: { data: LossRun; base: string }) {
       </div>
       <Card>
         <Table caption="Claims in this policy year" rows={data.items} rowKey={item => item.id} columns={[
-          { key: 'claim', label: 'Claim', primary: true, cell: item => <Link href={`/insurance/claims/${item.id}`} className="font-medium hover:underline">{item.number}</Link> },
+          { key: 'claim', label: 'Claim', primary: true, nowrap: true, cell: item => <Link href={`/insurance/claims/${item.id}`} className="font-medium hover:underline">{item.number}</Link> },
           { key: 'kind', label: 'Kind', cell: item => claimKinds[item.kind] },
           { key: 'day', label: 'Happened', nowrap: true, cell: item => item.occurredOn ? shortDay(item.occurredOn) : 'Not recorded' },
           { key: 'status', label: 'Status', cell: item => <Badge label={claimStatuses[item.status][0]} tone={claimStatuses[item.status][1]} /> },

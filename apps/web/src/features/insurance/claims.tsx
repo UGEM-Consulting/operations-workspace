@@ -29,7 +29,7 @@ function Section({ value }: { value: 'claims' | 'charges' }) {
 }
 export function StatusChip({ claim }: { claim: Pick<ClaimRow, 'status' | 'stale'> }) {
   const [label, tone] = claimStatuses[claim.status];
-  return <span className="inline-flex flex-wrap items-center gap-1.5"><Badge label={label} tone={tone} />{claim.stale && <Badge label="No change in 30 days" tone="warning" />}</span>;
+  return <span className="inline-flex flex-wrap items-center gap-1.5 max-sm:flex-col max-sm:items-end"><Badge label={label} tone={tone} />{claim.stale && <Badge label="No change in 30 days" tone="warning" />}</span>;
 }
 export const driverAndTruck = (claim: Pick<ClaimRow, 'driverName' | 'truckNumber'>) => [claim.driverName, claim.truckNumber ? `Truck ${claim.truckNumber}` : null].filter(Boolean).join(' · ') || 'Not recorded';
 
@@ -72,10 +72,12 @@ export function ClaimsListView({ data, filters }: { data: ClaimList; filters: Re
         { key: 'claim', label: 'Claim', primary: true, cell: claim => <Link href={`/insurance/claims/${claim.id}`} className="block max-w-xs hover:underline"><span className="font-medium">{claimLabel(claim.number)}</span> · {claimKinds[claim.kind]}
           <span className="block truncate text-[13px] text-muted-foreground max-sm:hidden">{claim.description}</span>
           <span className="block text-[13px] font-normal text-muted-foreground sm:hidden">{[driverAndTruck(claim), claim.mc].filter(Boolean).join(' · ')}</span>
-          <span className="block text-[13px] font-normal text-muted-foreground sm:hidden">{claim.occurredOn ? <>Happened {day(claim.occurredOn)}</> : 'Date not recorded'} · {chargeWords(claim)}</span></Link> },
+          {filters.status === 'DUE' && claim.dueOn
+            ? <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-normal sm:hidden"><span>Due {day(claim.dueOn)}</span><Badge label={dueWords(claim.dueOn)[0]} tone={dueWords(claim.dueOn)[1]} /><span className="basis-full text-muted-foreground">{whatIsDue(claim)}</span></span>
+            : <span className="block text-[13px] font-normal text-muted-foreground sm:hidden">{claim.occurredOn ? <>Happened {day(claim.occurredOn)}</> : 'Date not recorded'} · {chargeWords(claim)}</span>}</Link> },
         // Section 56 (CwDueListScreen): on Due in 14 days, the date due and what it is instead of when it happened.
         ...(filters.status === 'DUE' ? [{ key: 'due', label: 'Due', nowrap: true, stacked: false as const, cell: (claim: ClaimRow) => claim.dueOn ? <><span className="block">{day(claim.dueOn)}</span><Badge label={dueWords(claim.dueOn)[0]} tone={dueWords(claim.dueOn)[1]} /></> : null },
-          { key: 'what', label: 'What is due', stacked: false as const, cell: (claim: ClaimRow) => <span className="block min-w-48 text-[13px]">{claim.respondBy && claim.dueOn === claim.respondBy ? claim.respondWhat ?? 'A respond-by date' : 'Save the dashcam and ELD footage'}</span> }]
+          { key: 'what', label: 'What is due', stacked: false as const, cell: (claim: ClaimRow) => <span className="block min-w-48 text-[13px]">{whatIsDue(claim)}</span> }]
           : [{ key: 'when', label: 'When', nowrap: true, hideBelow: 'md' as const, stacked: false as const, cell: (claim: ClaimRow) => claim.occurredOn ? day(claim.occurredOn) : <span className="text-muted-foreground">Not recorded</span> }]),
         { key: 'driver', label: 'Driver and truck', nowrap: true, stacked: false, cell: claim => <>{driverAndTruck(claim)}{claim.mc ? <span className="block text-[13px] text-muted-foreground">{claim.mc}</span> : null}</> },
         // Due in 14 days leaves out Claimed and Driver so the date and what is due fit (CwDueListScreen).
@@ -90,6 +92,8 @@ export function ClaimsListView({ data, filters }: { data: ClaimList; filters: Re
   </div>;
 }
 
+/** What a claim on Due in 14 days is due for: its respond-by date's task, or saving the footage. */
+const whatIsDue = (claim: ClaimRow) => claim.respondBy && claim.dueOn === claim.respondBy ? claim.respondWhat ?? 'A respond-by date' : 'Save the dashcam and ELD footage';
 /** A StatCard that opens nothing: a total, or the filter already shown. */
 function SummaryCard({ label, value, detail }: { label: string; value: number; detail: React.ReactNode }) {
   return <div className="rounded-lg border bg-card p-5 shadow-xs"><p className="text-xs font-medium text-muted-foreground">{label}</p>

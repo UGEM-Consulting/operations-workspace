@@ -209,7 +209,7 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
     {removing && <RemoveDialog data={data} removing={removing} onClose={() => setRemoving(null)} />}
     {dialog === 'dates' && <KeyDatesDialog data={data} onClose={() => setDialog(null)} />}
     {dialog === 'respondDone' && claim.respondBy && <ConfirmDialog data={data} title="Mark the respond-by date done?" path="respond-done" body={{}} done="Marked done" label="Mark done" onClose={() => setDialog(null)}
-      description={claim.nextRespondBy ? `${claim.respondWhat ?? 'It'} is done. The next date, ${claim.nextRespondBy}, takes its place.` : `${claim.respondWhat ?? 'It'} is done. No other date is written.`} />}
+      description={claim.nextRespondBy ? `${claim.respondWhat ?? 'It'} is done. The next date, ${new Date(`${claim.nextRespondBy}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}, takes its place.` : `${claim.respondWhat ?? 'It'} is done. No other date is written.`} />}
     {dialog === 'footage' && <FootageDialog data={data} onClose={() => setDialog(null)} />}
     {dialog === 'reserve' && <ReserveDialog data={data} onClose={() => setDialog(null)} />}
     {dialog === 'correspondence' && <CorrespondenceDialog data={data} onClose={() => setDialog(null)} />}
