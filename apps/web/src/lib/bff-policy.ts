@@ -65,7 +65,7 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'PATCH' && path === 'google/settings') || (method === 'POST' && ['google/settings/test', 'google/read', 'google/known', 'google/known/remove'].includes(path)) ||
     (method === 'POST' && /^google\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
     // Section 71 part 3: one-click actions (Create, Restore, Archive or Suspend, Sign out and set a new password).
-    (method === 'POST' && /^google\/actions\/(setup\/[0-9a-f-]{36}\/(create|restore)|removal\/[0-9a-f-]{36}\/(close|new-password|delete))$/.test(path)) ||
+    (method === 'POST' && /^google\/actions\/(setup\/[0-9a-f-]{36}\/(create|restore)|removal\/[0-9a-f-]{36}\/(close|new-password|delete|delete-now|transfer|transfer-check))$/.test(path)) ||
     // Section 71 part 1, Sign in with Google: start and finish a sign-in, link and unlink their own Google account, and an
     // administrator's unlink in Staff accounts. Google's code arrives on /login/google and is sent here as JSON.
     (method === 'POST' && ['auth/google/start', 'auth/google/callback', 'auth/google/link', 'auth/google/unlink'].includes(path)) ||

@@ -161,7 +161,9 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
     :blocked.length>0&&<Alert tone="warning" title={blocked.length===1?'1 task is blocked':`${blocked.length} tasks are blocked`}><ul className="space-y-1">{blocked.map(task=><li key={task.key}><span className="font-medium">{task.label}:</span> {task.notes}</li>)}</ul></Alert>}
    <GoogleCheckAlerts check={google}/>
    {/* Section 71 part B: someone back whose mail a forwarding rule still sends away. */}
-   {data.removalFollowUps&&<RemovalFollowUps removalId={data.removalFollowUps.removalId} initial={data.removalFollowUps.items} readOnly={readOnly} title="Follow-ups from their removal"/>}
+   {/* Section 71 part B, slice 3 (GoogleRestoreFilesMovedScreen): their files went to the manager before a deletion; Google can't reverse it. */}
+   {data.removalFollowUps?.moved&&!closed&&<Alert tone="warning" title={`Their Drive files ${data.removalFollowUps.moved.running?'are being moved':'were moved'} to ${data.removalFollowUps.moved.to??'their manager'}`}><p>Move them back by hand: the account comes back with an empty Drive. Google can’t stop or reverse a transfer, so the files stay with {data.removalFollowUps.moved.to??'the manager'} until then.</p></Alert>}
+   {data.removalFollowUps&&data.removalFollowUps.items.length>0&&<RemovalFollowUps removalId={data.removalFollowUps.removalId} initial={data.removalFollowUps.items} readOnly={readOnly} title="Follow-ups from their removal"/>}
    <Card>
     <CardHeader title="Setup checklist" description={closed?'Every task is finished.':'Finishing the last task completes setup and lets the manager know.'}
      actions={<Progress className="w-44" label="Progress" value={rowsDone} max={shown.length}/>}/>

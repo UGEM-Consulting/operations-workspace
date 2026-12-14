@@ -1,10 +1,13 @@
-import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Injectable, Module, Param, ParseUUIDPipe, Patch, Post, Req, type BeforeApplicationShutdown, type OnApplicationBootstrap } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { DataSource } from 'typeorm';
+import { trackJob } from '../health/job-runs';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { ItModule } from '../it/it.module';
 import { Role } from '../users/user.entity';
 import { GoogleClient } from './google.client';
-import { GoogleActionsService, GoogleCloseDto, GoogleCreateDto, GoogleDeleteDto } from './google-actions';
+import { GoogleActionsService, GoogleCloseDto, GoogleCreateDto, GoogleDeleteDto, GoogleDeleteNowDto } from './google-actions';
 import { GoogleChecksService, GoogleSettingsDto, KnownDto, UnknownDto } from './google.service';
 
 /**
@@ -38,9 +41,33 @@ export class GoogleController {
   // Section 71 part B, slice 2: Delete in Google, with the email typed.
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/delete') @HttpCode(200)
   remove(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleDeleteDto) { return this.actions.remove(req.currentUser, id, dto); }
+  // Slice 3: after the Drive transfer, Delete now; Try the transfer again; Check Google now on a transfer.
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/delete-now') @HttpCode(200)
+  deleteNow(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleDeleteNowDto) { return this.actions.deleteNow(req.currentUser, id, dto); }
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/transfer') @HttpCode(200)
+  retryTransfer(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.actions.retryTransfer(req.currentUser, id); }
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/transfer-check') @HttpCode(200)
+  checkTransfer(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.actions.checkTransferNow(req.currentUser, id); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/new-password') @HttpCode(200)
   reset(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.actions.reset(req.currentUser, id); }
 }
 
-@Module({ imports: [ItModule], controllers: [GoogleController], providers: [GoogleClient, GoogleChecksService, GoogleActionsService] })
+/** Slice 3: Google's Drive transfers checked every 15 minutes from 7 AM to 7 PM Eastern (never in tests, which call it directly). */
+@Injectable()
+export class GoogleTransfersJob implements OnApplicationBootstrap, BeforeApplicationShutdown {
+  private timer: NodeJS.Timeout | null = null;
+  constructor(private readonly db: DataSource, private readonly actions: GoogleActionsService, private readonly config: ConfigService) {}
+  onApplicationBootstrap() {
+    if (this.config.get('NODE_ENV') === 'test') return;
+    const tick = () => {
+      const hour = Number(new Date().toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false }));
+      if (hour < 7 || hour >= 19) return;
+      void trackJob(this.db, 'GOOGLE_TRANSFERS', () => this.actions.checkTransfers()).catch(() => undefined);
+    };
+    this.timer = setInterval(tick, 15 * 60_000); this.timer.unref();
+  }
+  beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); }
+}
+
+@Module({ imports: [ItModule], controllers: [GoogleController], providers: [GoogleClient, GoogleChecksService, GoogleActionsService, GoogleTransfersJob] })
 export class GoogleModule {}

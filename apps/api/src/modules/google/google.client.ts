@@ -13,6 +13,8 @@ import { GOOGLE_API, serviceAccountCredentials } from '../../config/environment'
 export const GOOGLE_SCOPES = ['https://www.googleapis.com/auth/admin.directory.user.readonly', 'https://www.googleapis.com/auth/admin.directory.group.member.readonly'];
 /** Part 3's actions (approved Dec 11, 2026): users, and their security settings (sign out, app passwords, app access). Never groups or Gmail. */
 export const GOOGLE_WRITE_SCOPES = ['https://www.googleapis.com/auth/admin.directory.user', 'https://www.googleapis.com/auth/admin.directory.user.security'];
+/** Section 71 part B, slice 3: moving a leaver's Drive files to the manager before a deletion (its own token, so the other actions never hold it). */
+export const GOOGLE_TRANSFER_SCOPES = ['https://www.googleapis.com/auth/admin.datatransfer'];
 const USER_FIELDS = 'id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime';
 const REQUEST_TIMEOUT_MS = 10_000;
 /** The most users one read pages through (500 a page); a domain larger than this needs a look before it is read. */
@@ -55,6 +57,9 @@ export class GoogleClient {
   private token: { value: string; until: number } | null = null;
   /** The actions' token (write scopes), kept apart so the hourly read never holds one. */
   private writeToken: { value: string; until: number } | null = null;
+  private transferToken: { value: string; until: number } | null = null;
+  /** Google's ID for Drive in Data Transfer, read once. */
+  private driveApp: string | null = null;
 
   constructor(config: ConfigService) {
     const encoded = config.get<string>('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64');
@@ -166,6 +171,32 @@ export class GoogleClient {
   }
   /** Deletes the user, by Google's own ID so a renamed account is never the wrong one (section 71 part B). Google keeps it 20 days. */
   async deleteUser(googleId: string) { return this.write('DELETE', `/admin/directory/v1/users/${encodeURIComponent(googleId)}`); }
+  /**
+   * Section 71 part B, slice 3: Google's Data Transfer moves the user's Drive files (shared and private) to another user,
+   * by Google IDs. It runs in the background, often for hours, and can't be stopped or reversed. Answers Google's transfer ID.
+   */
+  async startDriveTransfer(fromId: string, toId: string) {
+    const applicationId = await this.driveApplication();
+    const answer = await this.write('POST', '/admin/datatransfer/v1/transfers', { oldOwnerUserId: fromId, newOwnerUserId: toId,
+      applicationDataTransfers: [{ applicationId, applicationTransferParams: [{ key: 'PRIVACY_LEVEL', value: ['SHARED', 'PRIVATE'] }] }] }, false, true);
+    const id = (answer.body as { id?: unknown }).id;
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(id)) throw new GoogleError('BAD_ANSWER');
+    return { transferId: id, requestId: answer.requestId };
+  }
+  /** A transfer's state: DONE, FAILED or RUNNING (anything Google hasn't finished). */
+  async driveTransferStatus(transferId: string): Promise<'DONE' | 'FAILED' | 'RUNNING'> {
+    const answer = await this.write('GET', `/admin/datatransfer/v1/transfers/${encodeURIComponent(transferId)}?fields=overallTransferStatusCode`, undefined, false, true);
+    const code = String((answer.body as { overallTransferStatusCode?: unknown }).overallTransferStatusCode ?? '').toLowerCase();
+    return code === 'completed' ? 'DONE' : code === 'failed' ? 'FAILED' : 'RUNNING';
+  }
+  private async driveApplication() {
+    if (this.driveApp) return this.driveApp;
+    const answer = await this.write('GET', '/admin/datatransfer/v1/applications?customerId=my_customer&maxResults=50&fields=applications(id,name)', undefined, false, true);
+    const found = ((answer.body as { applications?: { id?: unknown; name?: unknown }[] }).applications ?? []).find(app => /drive/i.test(String(app.name ?? '')));
+    if (!found || (typeof found.id !== 'string' && typeof found.id !== 'number')) throw new GoogleError('NO_DRIVE_TRANSFER');
+    this.driveApp = String(found.id);
+    return this.driveApp;
+  }
   /** Signs them out of every session and device. */
   async signOut(email: string) { return this.write('POST', `/admin/directory/v1/users/${encodeURIComponent(email)}/signOut`); }
   /** Removes every app password. */
@@ -183,13 +214,13 @@ export class GoogleClient {
     return { requestId: answer.requestId, count: ids.length };
   }
 
-  private async write(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: object, retried = false): Promise<{ body: unknown; requestId: string | null }> {
-    const token = await this.accessToken(true);
+  private async write(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: object, retried = false, transfer = false): Promise<{ body: unknown; requestId: string | null }> {
+    const token = await this.accessToken(transfer ? 'transfer' : true);
     const response = await this.fetch(`${this.base}${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     if (response.status === 401 && !retried) {
-      this.writeToken = null;
+      if (transfer) this.transferToken = null; else this.writeToken = null;
       await response.body?.cancel().catch(() => undefined);
-      return this.write(method, path, body, true);
+      return this.write(method, path, body, true, transfer);
     }
     const requestId = (response.headers.get('x-goog-request-id') ?? response.headers.get('x-request-id'))?.slice(0, 100) ?? null;
     // signOut and deletes answer with no body.
@@ -216,13 +247,13 @@ export class GoogleClient {
     return this.read(response);
   }
   /** A short-lived access token from a signed assertion (RS256), kept until a minute before it runs out. */
-  private async accessToken(write = false) {
+  private async accessToken(write: boolean | 'transfer' = false) {
     if (!this.key) throw new GoogleError('NOT_SET_UP');
-    const held = write ? this.writeToken : this.token;
+    const held = write === 'transfer' ? this.transferToken : write ? this.writeToken : this.token;
     if (held && held.until > Date.now() + 60_000) return held.value;
     const now = Math.floor(Date.now() / 1000);
     const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
-    const unsigned = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({ iss: this.key.client_email, scope: (write ? GOOGLE_WRITE_SCOPES : GOOGLE_SCOPES).join(' '), aud: this.tokenUrl, iat: now, exp: now + 3600 })}`;
+    const unsigned = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({ iss: this.key.client_email, scope: (write === 'transfer' ? GOOGLE_TRANSFER_SCOPES : write ? GOOGLE_WRITE_SCOPES : GOOGLE_SCOPES).join(' '), aud: this.tokenUrl, iat: now, exp: now + 3600 })}`;
     let signature: string;
     try { signature = createSign('RSA-SHA256').update(unsigned).sign(this.key.private_key, 'base64url'); } catch { throw new GoogleError('BAD_KEY'); }
     const response = await this.fetch(this.tokenUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -231,7 +262,7 @@ export class GoogleClient {
     const value = (answer as { access_token?: unknown }).access_token, expires = (answer as { expires_in?: unknown }).expires_in;
     if (typeof value !== 'string') throw new GoogleError('BAD_ANSWER');
     const kept = { value, until: Date.now() + (typeof expires === 'number' ? expires : 3600) * 1000 };
-    if (write) this.writeToken = kept; else this.token = kept;
+    if (write === 'transfer') this.transferToken = kept; else if (write) this.writeToken = kept; else this.token = kept;
     return value;
   }
   private async fetch(url: string, init: RequestInit) {
