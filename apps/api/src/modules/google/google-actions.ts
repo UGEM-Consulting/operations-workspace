@@ -124,7 +124,11 @@ export class GoogleActionsService {
    */
   private kept(profile: RemovalProfile) { return handedOver(profile, 'EMAIL'); }
   /** Others here use this email (with or without a hand-over): never deleted by a button, since Delete can't be undone after 20 days. */
-  private shared(profile: RemovalProfile) { return !!profile.shared?.usedBy?.some(item => item.kind === 'EMAIL'); }
+  private shared(profile: RemovalProfile) {
+    const email = profile.companyEmail?.toLowerCase();
+    // Also an email they only used, owned by someone else (never deleted for the person leaving).
+    return !!profile.shared?.usedBy?.some(item => item.kind === 'EMAIL') || !!profile.shared?.uses?.some(item => item.kind === 'EMAIL' && item.value.toLowerCase() === email);
+  }
 
   /** What the Google Workspace step offers, from the checklist and what Google says now (the checks' read). */
   async offers(user: User, kind: 'setup' | 'removal' | 'leave', id: string, state: State | null): Promise<GoogleOffers | null> {
