@@ -52,7 +52,7 @@ export class CoDriverNoteDto {
 export class CoDriverStateQuery { @IsOptional() @IsUUID() ticketId?: string; }
 
 type Similar = { letter: string; id: string; number: string; closedAt: Date; first: string; closed: string };
-interface Gathered { page: 'TICKET' | 'NONE'; ticketId: string | null; version: number | null; lines: string[]; similar: Similar[]; read: string[] }
+interface Gathered { page: 'TICKET' | 'NONE'; ticketId: string | null; version: number | null; lines: string[]; similar: Similar[]; read: string[]; known: { staff: string[]; groups: string[]; asker: string[] } }
 const CLOSED_HOW: Record<string, string> = { FIXED: 'Fixed', AUTO: 'Closed: no answer', NOT_IT: 'Not IT’s', NOTHING: 'Nothing for IT', MANAGER: 'Ask your manager' };
 const AUTHOR: Record<string, string> = { ASKER: 'The person who asked', OTHER: 'Someone else', IT: 'IT', BOT: 'The bot', NOTE: 'IT note' };
 const GROUP: Record<string, string> = { DEPARTMENT: 'a department group', TEAM: 'a team group', PRIVATE: 'a private chat with the bot', NONE: 'added by IT (a call, an email or in person)' };
@@ -81,7 +81,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
  * what Claude reads stays readable. Everything else is masked whatever its case (Telegram messages are often all lower case).
  */
 const COMMON_WORDS = new Set(['a', 'an', 'and', 'the', 'to', 'of', 'in', 'on', 'at', 'by', 'or', 'is', 'it', 'be', 'me', 'my', 'we', 'he', 'do', 'go', 'no', 'so', 'up', 'us', 'as', 'if',
-  'admin', 'manager', 'gm', 'it', 'team', 'support', 'dispatch', 'office', 'safety', 'claims', 'driver', 'group', 'help', 'new', 'old', 'day', 'may', 'will', 'mark', 'bill', 'grant', 'long',
+  'admin', 'manager', 'dispatcher', 'dispatchers', 'ugem', 'gm', 'it', 'team', 'support', 'dispatch', 'office', 'safety', 'claims', 'driver', 'group', 'help', 'new', 'old', 'day', 'may', 'will', 'mark', 'bill', 'grant', 'long',
   'young', 'king', 'hall', 'white', 'black', 'brown', 'green', 'gray', 'grey', 'rose', 'joy', 'hope', 'page', 'case', 'lane', 'price', 'ward', 'chase', 'park', 'dean', 'frank', 'guy', 'ray',
   'june', 'august', 'april', 'summer', 'sunny', 'best', 'rich', 'major', 'love', 'faith', 'star', 'can', 'don', 'van', 'art', 'max', 'sam']);
 const splitName = (names: string[]) => [...new Set(names.flatMap(name => name.split(/[\s,\-'’.]+/)).map(word => word.replace(/^@/, '').trim()).filter(word => word.length >= 2))].sort((a, b) => b.length - a.length);
@@ -94,10 +94,14 @@ const wordPattern = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\
 export function maskForCoDriver(text: string, asker: string[], others: string[], groups: string[] = []): string {
   let masked = maskText(text);
   const titles = [...new Set(groups.map(title => title.trim()).filter(title => title.length >= 3))].sort((a, b) => b.length - a.length);
-  if (titles.length) masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${titles.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, 'giu'), '[group]');
+  // A title of several words or with a digit ("Dispatch 3") is masked whatever its case; a one-word title ("Safety") only as written.
+  const loose = titles.filter(title => /\s|\d/.test(title)), exact = titles.filter(title => !/\s|\d/.test(title));
+  for (const [list, flags] of [[loose, 'giu'], [exact, 'gu']] as const)
+    if (list.length) masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${list.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags), '[group]');
   const replace = (names: string[], mark: string) => {
     const words = splitName(names);
-    const plain = words.filter(word => !COMMON_WORDS.has(word.toLowerCase())), common = words.filter(word => COMMON_WORDS.has(word.toLowerCase()));
+    // A common word of 3 letters or fewer (The, It, May) is never masked: it would take the first word of many sentences.
+    const plain = words.filter(word => !COMMON_WORDS.has(word.toLowerCase())), common = words.filter(word => COMMON_WORDS.has(word.toLowerCase()) && word.length > 3);
     if (plain.length) masked = masked.replace(wordPattern(plain, 'giu'), mark);
     const capitalised = common.map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
     if (capitalised.length) masked = masked.replace(wordPattern(capitalised, 'gu'), mark);
@@ -215,7 +219,7 @@ export class CoDriverService {
       const guides = await this.guides(null, dto.question);
       for (const guide of guides) lines.push(`Our checked guide “${guide.label}”: ${maskForCoDriver(guide.body, [], staff, groups)}`);
       if (guides.length) read.push(`${guides.length} guide${guides.length === 1 ? '' : 's'}`);
-      return { page: 'NONE', ticketId: null, version: null, lines, similar, read };
+      return { page: 'NONE', ticketId: null, version: null, lines, similar, read, known: { staff, groups, asker: [] } };
     }
     const [ticket] = await this.db.query(`SELECT id, number, kind, status, urgent, "chatKind", "createdAt", "closedAt", version, "askerUserId", "askerMemberId"
       FROM help_tickets WHERE id = $1 AND status <> 'ASKING'`, [dto.ticketId]);
@@ -254,7 +258,7 @@ export class CoDriverService {
       read.push(`${similar.length} similar ticket${similar.length === 1 ? '' : 's'}`);
     }
     read.unshift('the ticket');
-    return { page: 'TICKET', ticketId: ticket.id, version: ticket.version, lines, similar, read };
+    return { page: 'TICKET', ticketId: ticket.id, version: ticket.version, lines, similar, read, known: { staff, groups, asker: mine } };
   }
 
   /**
@@ -267,15 +271,14 @@ export class CoDriverService {
     if (!this.claude.connected) throw new ServiceUnavailableException('Claude isn’t connected, so Co-driver can’t answer.');
     if (dto.history.length >= CO_DRIVER_PER_CONVERSATION) throw new BadRequestException('Start a new conversation to ask more.');
     // The earlier turns are checked too: what the page sends back is never trusted to be clean.
-    if (secretIn(dto.question) || dto.history.some(turn => secretIn(turn.question) || secretIn(turn.answer))) throw new BadRequestException('This looks like a password. Remove it first; nothing was sent.');
+    if (secretIn(dto.question) || dto.history.some(turn => secretIn(turn.question) || secretIn(turn.answer) === 'PASSWORD')) throw new BadRequestException('This looks like a password. Remove it first; nothing was sent.');
     await onboardingLimit(this.db, 'co-driver:' + user.id, 20, 900).catch((error: unknown) => {
       throw error instanceof HttpException && error.getStatus() === 429 ? new HttpException('Too many questions at once. Wait a few minutes.', 429) : error;
     });
     await this.cleanUp();
     const now = new Date();
     const gathered = await this.gather(dto, now);
-    const { staff, groups } = await this.names([]);
-    const asker = gathered.ticketId ? (await this.names([gathered.ticketId])).askers.get(gathered.ticketId) ?? [] : [];
+    const { staff, groups, asker } = gathered.known;
     const earlier = dto.history.flatMap((turn, i) => [`Earlier question ${i + 1}: ${maskForCoDriver(turn.question, asker, staff, groups)}`, `Your earlier answer ${i + 1}: ${maskForCoDriver(turn.answer, asker, staff, groups)}`]);
     const sent = [...gathered.lines, ...(earlier.length ? ['', ...earlier] : []), '', `Question: ${maskForCoDriver(dto.question, asker, staff, groups)}`].join('\n').trim();
 

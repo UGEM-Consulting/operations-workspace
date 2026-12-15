@@ -24,6 +24,8 @@ interface PanelTicket { id: string; number: string; about: string | null; closed
 interface PanelState { connected: boolean; usedToday: number; daily: number; monthFull: boolean; monthLimit: number; perConversation: number; canSettings: boolean; ticket: PanelTicket | null }
 interface Turn {
   key: string; question: string; status: 'thinking' | 'answered' | 'failed' | 'refused' | 'stopped';
+  /** The ticket this question read (none once its chip was removed): Save as a note goes there only. */
+  readTicket?: { id: string; number: string } | null;
   useId?: string; answer?: Answer; similar?: Similar[]; checkWho?: boolean; changed?: boolean; sent?: string; read?: string[]; cost?: number; message?: string; useful?: boolean | null;
 }
 interface Conversation { ticket: { id: string; number: string } | null; reading: boolean; turns: Turn[] }
@@ -113,7 +115,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
     const key = crypto.randomUUID();
     const history = answered.map(turn => ({ question: turn.question, answer: answerText(turn.answer!, turn.checkWho) }));
     // The first question fixes which ticket this conversation is about.
-    setConversation(current => ({ ...current, ticket: current.turns.length ? current.ticket : ticket, turns: [...current.turns, { key, question: text, status: 'thinking' }] }));
+    setConversation(current => ({ ...current, ticket: current.turns.length ? current.ticket : ticket, turns: [...current.turns, { key, question: text, status: 'thinking', readTicket: reading }] }));
     setQuestion('');
     const controller = new AbortController(); stop.current = controller;
     try {
@@ -168,7 +170,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         <p className="text-sm">Hi {firstName}, I’m your Co-driver. Ask me {reading ? `about ${reading.number}, or ` : ''}anything IT. I suggest; you keep the wheel.</p>
         {reading && <div className="flex flex-wrap gap-1.5">{SUGGESTIONS.map(item => <Button key={item} variant="outline" size="sm" className="rounded-full" disabled={boxOff} onClick={() => void ask(item)}>{item}</Button>)}</div>}
       </div>}
-      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} ticket={conversation.ticket} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} canRetry={!boxOff}
+      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} ticket={turn.readTicket ?? null} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} canRetry={!boxOff}
         onUseful={useful => { update(turn.key, { useful }); void mutate(`co-driver/uses/${turn.useId}/useful`, 'POST', { useful }).catch(() => update(turn.key, { useful: turn.useful ?? null })); }} />)}
       {full && <Notice badge="Conversation is full" tone="neutral" text={`That was the ${state?.perConversation ?? 10}th question here. Start a new conversation to ask more.`}
         action={<Button variant="outline" size="sm" onClick={startOver}><RotateCcw aria-hidden="true" className="size-4" />New conversation</Button>} />}
