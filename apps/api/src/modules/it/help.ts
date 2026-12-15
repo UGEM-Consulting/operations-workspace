@@ -155,7 +155,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
       FROM help_tickets h LEFT JOIN users fw ON fw.id = h."forwardedBy" LEFT JOIN users cf ON cf.id = h."confirmedBy" LEFT JOIN telegram_groups g ON g.id = h."groupId" LEFT JOIN teams t ON t.id = g."teamId" LEFT JOIN users u ON u.id = h."askerUserId"
       LEFT JOIN dispatch_members d ON d.id = h."askerMemberId" LEFT JOIN users c ON c.id = h."closedBy" WHERE h.id = $1 AND h.status <> 'ASKING'`, [id]);
     if (!ticket) throw new NotFoundException();
-    const messages = await this.db.query(`SELECT m.id, m.author, m.text, m.hidden, m.delivery, m.direct, m."createdAt", u."firstName" || ' ' || u."lastName" AS "byName",
+    const messages = await this.db.query(`SELECT m.id, m.author, m.text, m.hidden, m.delivery, m.direct, m."fromCoDriver", m."createdAt", u."firstName" || ' ' || u."lastName" AS "byName",
       coalesce(json_agg(json_build_object('id', f.id, 'contentType', f."contentType", 'fileName', f."fileName") ORDER BY f."createdAt") FILTER (WHERE f.id IS NOT NULL), '[]') AS files
       FROM help_messages m LEFT JOIN users u ON u.id = m."userId" LEFT JOIN help_files f ON f."messageId" = m.id WHERE m."ticketId" = $1 GROUP BY m.id, u.id ORDER BY m."createdAt"`, [id]);
     // Never the Telegram account number or chat ids: names, usernames and how sure the match is only.

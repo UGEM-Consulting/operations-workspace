@@ -1,0 +1,231 @@
+import { randomBytes } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { validateEnvironment } from '../src/config/environment';
+import { databaseOptions } from '../src/database/options';
+import { configureApp } from '../src/common/configure-app';
+import { AuthModule } from '../src/modules/auth/auth.module';
+import { installSessions } from '../src/modules/auth/session';
+import { hashPassword } from '../src/modules/auth/password';
+import { User, Role, UserStatus } from '../src/modules/users/user.entity';
+import { ItModule } from '../src/modules/it/it.module';
+import { InsuranceModule } from '../src/modules/insurance/insurance.module';
+import { EmailService } from '../src/modules/email/email.service';
+import { completeMfa, enrolForTest } from './mfa-helpers';
+import { latestApplied, undoTo } from './migrations';
+type Agent = ReturnType<typeof request.agent>;
+type Key = 'admin' | 'it' | 'gm' | 'manager';
+const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+const LOCKED = { answer: '', causes: [{ text: 'Their RingCentral sign-in is locked after too many tries.', sure: 'MOST_LIKELY' }], steps: ['RingCentral Admin › Users › the user › Security: Unlock.'], look: ['RingCentral Admin › Users'], similar: ['A', 'Z'] };
+const HOW_TO = { answer: 'From our checked guide: remove them from the seat.', causes: [], steps: ['DAT › Users › the person › Remove from seat.'], look: [], similar: [] };
+
+// Section 76 slice 2: the Co-driver chat. Claude is a local fake that records exactly what it was sent; every person is fictional.
+integration('Co-driver (disposable PostgreSQL)', () => {
+  let app: INestApplication, db: DataSource, closeSessions: () => Promise<void>, claude: Server;
+  let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>;
+  let claudeAnswer: object | number = LOCKED, beforeAnswer: (() => Promise<void>) | null = null;
+  const claudeAsked: string[] = [];
+  const password = randomBytes(24).toString('base64url');
+  const users: Record<Key, User> = {} as never, agents: Record<Key, Agent> = {} as never;
+  const email = { enabled: false, staffCodesEnabled: false, onModuleInit: () => undefined, onApplicationShutdown: async () => undefined,
+    sendVerificationCode: async () => true, sendStatusUpdate: async () => true as const, runInBackground: () => undefined };
+  const reset = async () => {
+    await db.query('DELETE FROM co_driver_uses');
+    await db.query('DELETE FROM it_guides');
+    await db.query(`UPDATE claude_usage SET "coDriver" = 0, "coDriverFailed" = 0`);
+    await db.query(`UPDATE claude_settings SET "coDriverOn" = false, "coDriverImages" = false, "coDriverLimit" = 300, "coDriverDaily" = 40, "coDriverVersion" = 1`);
+  };
+  const turnOn = () => db.query(`UPDATE claude_settings SET "coDriverOn" = true`);
+  const used = async () => (await db.query(`SELECT COALESCE(sum("coDriver"), 0)::integer AS used, COALESCE(sum("coDriverFailed"), 0)::integer AS failed FROM claude_usage`))[0];
+  const ask = (key: Key, body: object) => agents[key].post('/api/co-driver/ask').set(headers).send({ history: [], ...body });
+  /** A RingCentral ticket from the manager (a staff asker), with a hidden password, an IT note naming them, and one closed ticket like it. */
+  async function tickets() {
+    const [open] = await db.query(`INSERT INTO help_tickets (status, kind, "chatId", "chatKind", "askerTelegramId", "askerUserId", "askerName", "askerUsername", "matchedBy", source, "createdAt")
+      VALUES ('WAITING_IT', 'RINGCENTRAL', '-100', 'TEAM', 901, $1, 'Jordan Lee', 'jordanlee', 'STAFF', 'GROUP', now() - interval '25 minutes') RETURNING id, number`, [users.manager.id]);
+    await db.query(`INSERT INTO help_messages ("ticketId", author, text, "createdAt") VALUES ($1, 'ASKER', 'jordan here: rc app says too many attempts, write to jordan.lee@example.test or 555-0142 0199', now() - interval '25 minutes')`, [open.id]);
+    await db.query(`INSERT INTO help_messages ("ticketId", author, hidden, "createdAt") VALUES ($1, 'ASKER', 'PASSWORD', now() - interval '24 minutes')`, [open.id]);
+    await db.query(`INSERT INTO help_messages ("ticketId", author, "userId", text, "createdAt") VALUES ($1, 'NOTE', $2, 'Called Jordan and Fictional manager at 9:30, confirmed it was them.', now() - interval '20 minutes')`, [open.id, users.it.id]);
+    const [done] = await db.query(`INSERT INTO help_tickets (status, "closedHow", "closedAt", kind, "chatId", "chatKind", "askerTelegramId", "askerName", "matchedBy", source)
+      VALUES ('DONE', 'FIXED', now() - interval '3 days', 'RINGCENTRAL', '-100', 'TEAM', 902, 'Riley Shaw', 'NONE', 'GROUP') RETURNING id, number`);
+    await db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'ASKER', 'riley: ringcentral says too many attempts'), ($1, 'IT', 'Unlocked it in Admin, Riley.')`, [done.id]);
+    return { open, done };
+  }
+
+  beforeAll(async () => {
+    claude = createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => void (async () => {
+      const input = JSON.parse(body || '{}');
+      claudeAsked.push(String(input.messages?.[0]?.content ?? ''));
+      if (beforeAnswer) await beforeAnswer();
+      if (res.destroyed) return;
+      res.writeHead(typeof claudeAnswer === 'number' ? claudeAnswer : 200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(typeof claudeAnswer === 'number' ? { type: 'error', error: { type: 'api_error', message: 'fake' } }
+        : { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [{ type: 'text', text: JSON.stringify(claudeAnswer) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } }));
+    })()); });
+    await new Promise<void>(resolve => claude.listen(0, '127.0.0.1', resolve));
+    env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
+      WEB_ORIGIN: 'http://localhost:3000', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+      ANTHROPIC_API_KEY: 'test-key-for-the-fake-claude-api', ANTHROPIC_API_BASE: `http://127.0.0.1:${(claude.address() as AddressInfo).port}` });
+    headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: env.WEB_ORIGIN, 'x-csrf-protection': '1' };
+    if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
+    db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
+    const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), AuthModule, ItModule, InsuranceModule] })
+      .overrideProvider(EmailService).useValue(email).compile();
+    app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
+  }, 30000);
+  beforeEach(async () => {
+    claudeAsked.length = 0; claudeAnswer = LOCKED; beforeAnswer = null;
+    await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE');
+    await reset();
+    const passwordHash = await hashPassword(password);
+    for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['it', Role.IT_SPECIALIST], ['gm', Role.GENERAL_MANAGER], ['manager', Role.DISPATCHER_MANAGER]] as const) {
+      users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: key, email: `codriver.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
+      agents[key] = request.agent(app.getHttpServer());
+      const secret = key === 'admin' || key === 'gm' ? await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users[key].id) : null;
+      await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password }).expect(200);
+      if (secret) expect((await completeMfa(agents[key], headers, db, users[key].id, secret)).status).toBe(200);
+    }
+  });
+  afterAll(async () => {
+    if (closeSessions) await closeSessions(); if (app) await app.close();
+    // Leaves nothing behind that would stop the migrations' rollback in other suites.
+    if (db?.isInitialized) { await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE'); await reset(); await db.destroy(); }
+    await new Promise<void>(resolve => claude.close(() => resolve()));
+  });
+
+  it('shows only to IT and everyday administrators while it is on; everyone else is refused', async () => {
+    expect((await agents.it.get('/api/auth/me').set(headers).expect(200)).body.coDriver).toBe(false);
+    await agents.it.get('/api/co-driver').set(headers).expect(409);
+    await ask('it', { question: 'How do I free a DAT seat?' }).expect(409);
+    expect(claudeAsked).toEqual([]);
+    await turnOn();
+    expect((await agents.it.get('/api/auth/me').set(headers).expect(200)).body.coDriver).toBe(true);
+    expect((await agents.admin.get('/api/auth/me').set(headers).expect(200)).body.coDriver).toBe(true);
+    expect((await agents.gm.get('/api/auth/me').set(headers).expect(200)).body.coDriver).toBe(false);
+    expect((await agents.it.get('/api/co-driver').set(headers).expect(200)).body).toMatchObject({ connected: true, usedToday: 0, daily: 40, monthFull: false, perConversation: 10, canSettings: false, ticket: null });
+    await agents.gm.get('/api/co-driver').set(headers).expect(403);
+    await agents.manager.get('/api/co-driver').set(headers).expect(403);
+    await ask('gm', { question: 'Hello?' }).expect(403);
+    // The emergency administrator has no Co-driver.
+    await db.query('UPDATE users SET emergency = true WHERE id = $1', [users.admin.id]);
+    try { await agents.admin.get('/api/co-driver').set(headers).expect(403); } finally { await db.query('UPDATE users SET emergency = false WHERE id = $1', [users.admin.id]); }
+    expect(claudeAsked).toEqual([]);
+  });
+
+  it('answers a question with no page from the checked guides only, records the use, and takes Useful on your own answer', async () => {
+    await turnOn();
+    await db.query(`INSERT INTO it_guides (checklist, "stepKey", body, "checkedAt", "checkedBy") VALUES ('REMOVAL', 'SHARED_PASSWORDS', 'Change the DAT password. Ask Fictional admin.', now(), $1)`, [users.admin.id]);
+    await db.query(`INSERT INTO it_guides (checklist, "stepKey", body) VALUES ('SETUP', 'RINGCENTRAL', 'An unchecked draft about DAT seats')`);
+    claudeAnswer = HOW_TO;
+    const answer = (await ask('it', { question: 'How do I free a DAT seat when someone leaves?' }).expect(200)).body;
+    expect(answer).toMatchObject({ outcome: 'ANSWERED', answer: HOW_TO, similar: [], changed: false, checkWho: false, usedToday: 1, daily: 40, cost: 0.05 });
+    expect(answer.sent).toBe(claudeAsked[0]);
+    expect(answer.sent).toContain('Our checked guide “Removal · Shared passwords”: Change the DAT password. Ask [name] [name].');
+    expect(answer.sent).not.toContain('unchecked draft');
+    expect(answer.sent).toMatch(/Question: How do I free a DAT seat when someone leaves\?$/);
+    expect(await db.query(`SELECT page, "ticketId", outcome, useful, cost::float AS cost FROM co_driver_uses`)).toEqual([{ page: 'NONE', ticketId: null, outcome: 'ANSWERED', useful: null, cost: 0.05 }]);
+    expect(await used()).toEqual({ used: 1, failed: 0 });
+    expect((await agents.it.post(`/api/co-driver/uses/${answer.useId}/useful`).set(headers).send({ useful: true }).expect(200)).body).toEqual({ useful: true });
+    await agents.admin.post(`/api/co-driver/uses/${answer.useId}/useful`).set(headers).send({ useful: false }).expect(404);
+    expect((await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver).toMatchObject({ on: true, used: 1, failed: 0, useful: 1, notUseful: 0 });
+    // The conversation's earlier turns go along, masked; the 11th question is refused before anything is sent.
+    claudeAsked.length = 0;
+    await ask('it', { question: 'And for Truckstop?', history: [{ question: 'Email codriver.gm@example.test?', answer: 'Ask Fictional gm.' }] }).expect(200);
+    expect(claudeAsked[0]).toContain('Earlier question 1: Email [email]?\nYour earlier answer 1: Ask [name] gm.');
+    const full = Array.from({ length: 10 }, () => ({ question: 'q', answer: 'a' }));
+    expect((await ask('it', { question: 'One more?', history: full }).expect(400)).body.message).toBe('Start a new conversation to ask more.');
+  });
+
+  it('reads the ticket on the page masked: senders as roles, names replaced, no hidden password, account states and similar closed tickets as letters', async () => {
+    await turnOn();
+    const { open, done } = await tickets();
+    const state = (await agents.it.get(`/api/co-driver?ticketId=${open.id}`).set(headers).expect(200)).body;
+    expect(state.ticket).toMatchObject({ id: open.id, number: `H-${String(open.number).padStart(4, '0')}`, about: 'RingCentral', closed: false });
+    const answer = (await ask('it', { question: 'What might be wrong with Jordan?', ticketId: open.id }).expect(200)).body;
+    const sent: string = answer.sent;
+    expect(sent).toBe(claudeAsked[0]);
+    expect(sent).toMatch(/^Ticket about: RingCentral · open 25 minutes · not urgent\nGroup: a team group\n/);
+    expect(sent).toContain('The person who asked (');
+    expect(sent).toContain('[the person] here: rc app says too many attempts, write to [email] or');
+    expect(sent).toContain('IT note (');
+    expect(sent).toContain('Called [the person] and [name] [name] at 9:30, confirmed it was them.');
+    expect(sent).toContain('Accounts of the person who asked: Google: not checked here');
+    expect(sent).toContain('Similar closed tickets:\nA (');
+    expect(sent).toContain('): [name]: ringcentral says too many attempts · IT closed it: Fixed: Unlocked it in Admin, [name].');
+    expect(sent).toContain('Question: What might be wrong with [the person]?');
+    expect(sent).not.toMatch(/Jordan|jordan|Riley|Fictional|example\.test|0142|0199/);
+    expect(sent.match(/The person who asked/g)).toHaveLength(1);
+    // The workspace links only the letters it sent (Z is invented), and adds Check who it is first above an unlock.
+    expect(answer).toMatchObject({ outcome: 'ANSWERED', checkWho: true, changed: false, similar: [{ id: done.id, number: `H-${String(done.number).padStart(4, '0')}` }] });
+    expect(answer.similar).toHaveLength(1);
+    expect(await db.query(`SELECT page, "ticketId" FROM co_driver_uses`)).toEqual([{ page: 'TICKET', ticketId: open.id }]);
+    // A message arriving while Claude answers: the answer shows, saying the ticket changed.
+    beforeAnswer = async () => { await db.query(`UPDATE help_tickets SET version = version + 1 WHERE id = $1`, [open.id]); };
+    expect((await ask('it', { question: 'Steps to fix it', ticketId: open.id }).expect(200)).body.changed).toBe(true);
+    await ask('it', { question: 'Anything?', ticketId: '00000000-0000-4000-8000-000000000000' }).expect(404);
+  });
+
+  it('refuses before sending: a password, the daily and monthly limits; a failure counts, a Stop gives the use back', async () => {
+    await turnOn();
+    expect((await ask('it', { question: 'tried password: Xy7!pq9Lm still locked' }).expect(400)).body.message).toBe('This looks like a password. Remove it first; nothing was sent.');
+    expect(claudeAsked).toEqual([]);
+    // Claude fails: Couldn't answer, counted as a failed use.
+    claudeAnswer = 500;
+    expect((await ask('it', { question: 'Why is Google slow?' }).expect(200)).body).toMatchObject({ outcome: 'ERROR', usedToday: 1 });
+    expect(await used()).toEqual({ used: 1, failed: 1 });
+    // The person's day: 1 question.
+    await db.query(`UPDATE claude_settings SET "coDriverDaily" = 1`);
+    claudeAsked.length = 0; claudeAnswer = HOW_TO;
+    expect((await ask('it', { question: 'Again?' }).expect(409)).body.message).toBe('You’ve asked today’s 1. It resets at midnight US Eastern. Nothing was sent.');
+    // The month: 1 question, used already (another person is refused too).
+    await db.query(`UPDATE claude_settings SET "coDriverDaily" = 40, "coDriverLimit" = 1`);
+    expect((await ask('admin', { question: 'Again?' }).expect(409)).body.message).toBe('This month’s 1 Co-driver questions are used. Ask an administrator to raise the limit in Settings › Claude. Nothing was sent.');
+    expect((await agents.admin.get('/api/co-driver').set(headers).expect(200)).body).toMatchObject({ monthFull: true, canSettings: true });
+    expect(claudeAsked).toEqual([]);
+    expect(await db.query(`SELECT outcome, count(*)::integer AS n FROM co_driver_uses GROUP BY outcome ORDER BY outcome`)).toEqual([{ outcome: 'ERROR', n: 1 }, { outcome: 'LIMIT', n: 2 }]);
+    // Stop: the request closes before Claude answers, so the use comes back and the row says STOPPED.
+    await db.query(`UPDATE claude_settings SET "coDriverLimit" = 300`);
+    beforeAnswer = () => new Promise(resolve => setTimeout(resolve, 1500));
+    await expect(ask('admin', { question: 'Slow one?' }).timeout(300)).rejects.toThrow();
+    let stopped: { outcome: string }[] = [];
+    for (let i = 0; i < 40 && !stopped.length; i++) { await new Promise(resolve => setTimeout(resolve, 100)); stopped = await db.query(`SELECT outcome FROM co_driver_uses WHERE outcome = 'STOPPED'`); }
+    expect(stopped).toEqual([{ outcome: 'STOPPED' }]);
+    expect(await used()).toEqual({ used: 1, failed: 1 });
+  });
+
+  it('saves an answer as an internal note marked as from the Co-driver, on the ticket’s current version only', async () => {
+    await turnOn();
+    const { open } = await tickets();
+    const before = (await agents.it.get(`/api/it/help/${open.id}`).set(headers).expect(200)).body;
+    const version = before.ticket.version;
+    await agents.gm.post('/api/co-driver/note').set(headers).send({ ticketId: open.id, version, text: 'Unlock in RingCentral Admin.' }).expect(403);
+    await agents.it.post('/api/co-driver/note').set(headers).send({ ticketId: open.id, version: version + 1, text: 'Unlock in RingCentral Admin.' }).expect(409);
+    expect((await agents.it.post('/api/co-driver/note').set(headers).send({ ticketId: open.id, version, text: '  Unlock in RingCentral Admin.  ' }).expect(200)).body).toEqual({ version: version + 1 });
+    const after = (await agents.it.get(`/api/it/help/${open.id}`).set(headers).expect(200)).body;
+    expect(after.messages.at(-1)).toMatchObject({ author: 'NOTE', text: 'Unlock in RingCentral Admin.', fromCoDriver: true, byName: 'Fictional it' });
+    // Nothing goes to Telegram and Claude isn't asked.
+    expect(claudeAsked).toEqual([]);
+  });
+
+  it('refuses a rollback once a question was recorded or a note saved from an answer', async () => {
+    const latest = await latestApplied(db);
+    try {
+      await turnOn();
+      claudeAnswer = HOW_TO;
+      await ask('it', { question: 'How do I free a DAT seat?' }).expect(200);
+      await expect(undoTo(db, 'CoDriverGuides1793710000000')).rejects.toThrow('a Co-driver question was recorded');
+      await reset();
+      const { open } = await tickets();
+      await db.query(`INSERT INTO help_messages ("ticketId", author, text, "fromCoDriver") VALUES ($1, 'NOTE', 'Saved', true)`, [open.id]);
+      await expect(undoTo(db, 'CoDriverGuides1793710000000')).rejects.toThrow('a note was saved from a Co-driver answer');
+      await db.query('TRUNCATE help_tickets CASCADE');
+      await undoTo(db, 'CoDriverGuides1793710000000');
+      expect(await latestApplied(db)).toBe('CoDriverGuides1793710000000');
+    } finally { await db.runMigrations(); expect(await latestApplied(db)).toBe(latest); }
+  });
+});

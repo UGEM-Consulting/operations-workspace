@@ -4,7 +4,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches,
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAUDE_COST_PER_DRAFT, CLAUDE_COST_PER_GUIDE, CLAUDE_COST_PER_MESSAGE, CLAUDE_COST_PER_TRANSLATION, CLAUDE_MODEL, CO_DRIVER_COST_PER_QUESTION, ClaudeClient, claudeFellBack, claudeIgnored, claudeState, coDriverState, countClaude, itAdminState, reserveClaude, translateState } from '../updates/claude';
+import { CLAUDE_COST_PER_DRAFT, CLAUDE_COST_PER_GUIDE, CLAUDE_COST_PER_MESSAGE, CLAUDE_COST_PER_TRANSLATION, CLAUDE_MODEL, CO_DRIVER_COST_PER_QUESTION, ClaudeClient, claudeFellBack, claudeIgnored, claudeState, coDriverState, coDriverUsage, countClaude, itAdminState, reserveClaude, translateState } from '../updates/claude';
 import { checkedKeywords, keywordKey, keywordMatch, maskText, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
 import { hashtagClaim, hashtagReport, readCommand, TRY_FRAME } from '../updates/claim-intake';
 import { TelegramClient } from '../updates/telegram.client';
@@ -69,7 +69,7 @@ export class ClaudeSettingsService {
    translate: { on: translate.on, limit: translate.limit, version: translate.version, translated: translate.translated, drafted: translate.drafted, costPerTranslation: CLAUDE_COST_PER_TRANSLATION, costPerDraft: CLAUDE_COST_PER_DRAFT },
    // Section 68 and section 76 (slice 1): IT guide drafts under the IT and admin limit, and Co-driver's switches and limits.
    itAdmin: { ...await itAdminState(this.db), costPerGuide: CLAUDE_COST_PER_GUIDE },
-   coDriver: { ...await coDriverState(this.db), used: 0, costPerQuestion: CO_DRIVER_COST_PER_QUESTION } };
+   coDriver: { ...await coDriverState(this.db), ...await coDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION } };
  }
  /** Section 68: IT guide drafts and the IT and admin limit, with their own version (a card of their own, a save of their own). */
  async updateItAdmin(user: User, dto: ItAdminSettingsDto) {

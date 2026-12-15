@@ -1,0 +1,32 @@
+import { answerAsText, maskForCoDriver, needsIdentityCheck } from '../src/modules/it/co-driver';
+import { readCoDriverAnswer } from '../src/modules/updates/claude';
+
+// Section 76 slice 2: what Co-driver sends is masked, and what Claude answers is checked before the chat shows it.
+describe('Co-driver masking and answers', () => {
+  it('masks emails, long numbers and every name it knows, the asker apart, as whole words only', () => {
+    const masked = maskForCoDriver('@jordanlee Jordan wrote to jordan.lee@example.test from 555-0142 0199; Morgan and Jordanna called', ['Jordan Lee', 'jordanlee'], ['Morgan', 'Ellis']);
+    expect(masked).not.toMatch(/Jordan\b|jordanlee|example\.test|Morgan|0142|0199/);
+    expect(masked).toContain('[the person] [the person] wrote to [email]');
+    expect(masked).toContain('[name] and Jordanna called');
+  });
+  it('leaves one-letter names alone, so ordinary words survive', () => {
+    expect(maskForCoDriver('A load board seat', ['A'], [])).toBe('A load board seat');
+  });
+  it('keeps only an answer in the agreed form, trimmed, and refuses an empty one', () => {
+    expect(readCoDriverAnswer('not json')).toBeNull();
+    expect(readCoDriverAnswer(JSON.stringify({ answer: '', causes: [], steps: [], look: [], similar: [] }))).toBeNull();
+    expect(readCoDriverAnswer(JSON.stringify({ answer: 'x', causes: 'no', steps: [], look: [], similar: [] }))).toBeNull();
+    const answer = readCoDriverAnswer(JSON.stringify({ answer: ' Try this. ', causes: [{ text: 'Locked', sure: 'MOST_LIKELY' }, { text: 'Odd', sure: 'MAYBE' }], steps: [' Unlock ', ''], look: [], similar: ['a', 7] }));
+    expect(answer).toEqual({ answer: 'Try this.', causes: [{ text: 'Locked', sure: 'MOST_LIKELY' }], steps: ['Unlock'], look: [], similar: ['A'] });
+  });
+  it('adds Check who it is first above steps that unlock, reset or change a sign-in', () => {
+    const base = { answer: '', causes: [], look: [], similar: [] };
+    expect(needsIdentityCheck({ ...base, steps: ['RingCentral Admin › Security: Unlock.'] })).toBe(true);
+    expect(needsIdentityCheck({ ...base, steps: ['Reset their 2-step verification.'] })).toBe(true);
+    expect(needsIdentityCheck({ ...base, steps: ['Order a new headset.'] })).toBe(false);
+  });
+  it('turns an answer into the plain lines the next question sends back', () => {
+    expect(answerAsText({ answer: 'Likely a lock.', causes: [{ text: 'Locked', sure: 'POSSIBLE' }], steps: ['Unlock', 'Sign in'], look: ['Admin'], similar: [] }))
+      .toBe('Likely a lock.\nMight be (possible): Locked\n1. Unlock\n2. Sign in\nLook: Admin');
+  });
+});
