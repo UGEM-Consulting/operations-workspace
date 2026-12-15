@@ -162,3 +162,6 @@ Items 3, 4, 10a, 11 and 14, on `claude/admiring-hypatia-2129a9`:
 3. On a phone, Lists › MCs: "MC number" and "DOT number" are in the same font as "Used by".
 4. System health with nothing undelivered: the sentence sits inside the card with even padding.
 5. Dashboard as the administrator or a dispatch manager at 1366: the review and Updates cards end on one line.
+
+**Staging test, Dec 15:** all five tests passed at 1366, 1920 and 390; the icon rail is unchanged.
+The test also found a missed gap: System health's **Set up** card had its rows flush against the card's left edge (1px in, against the title's 21px). Its list now has the card's side and bottom padding, and long values (a migration name) wrap instead of running past the card. To check: System health › Set up, rows line up with the title at 1366 and 390.
