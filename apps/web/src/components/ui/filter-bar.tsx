@@ -17,12 +17,13 @@ export interface SortOption { value: string; label: string }
  * so the server renders the filtered list and links can be shared. Sort values are "field:direction"; without sortOptions
  * there is no sort menu.
  */
-export function FilterBar({ path, filters, statuses, statusKey = 'status', searchLabel, sortOptions, defaults, wideSearch, suggest, phoneSelect = false, children }: {
+export function FilterBar({ path, filters, statuses, statusKey = 'status', searchLabel, sortOptions, defaults, wideSearch, suggest, phoneSelect, children }: {
   path: string; filters: Record<string, string>; statuses: (TabItem & { key: string })[]; statusKey?: string; searchLabel: string;
   sortOptions?: SortOption[]; defaults: Record<string, string>;
   /** Every search box sizes to its hint, 288 to 360px (section 58); 'widest' makes it at least 352px (Safety Drivers, section 59); 360px is every box's maximum. */
   wideSearch?: 'widest';
-  /** Below 640px the tabs become one Show select with each count, so none is hidden off the side (sections 57 to 59). */
+  /** Below 640px the tabs become one Show select with each count, so none is hidden off the side (sections 57 to 59). On by itself
+   *  when the tabs wouldn't fit on a 390px phone (UX review of staging, slice B); true or false decides it for a page. */
   phoneSelect?: boolean;
   /** More controls after the search box (a select or a box, as on Units). */
   children?: React.ReactNode;
@@ -30,6 +31,8 @@ export function FilterBar({ path, filters, statuses, statusKey = 'status', searc
   suggest?: 'dispatchers';
 }) {
   const router = useRouter();
+  // About 7px a character, 24px of padding a tab and 26px a count: past the 320px a 390px phone leaves, some tabs would be hidden.
+  const showSelect = phoneSelect ?? statuses.reduce((width, status) => width + status.label.length * 7 + 24 + (status.count !== undefined ? 26 : 0), 0) > 320;
   // A filter that leaves this page (another path) asks first when the page has unsaved changes; the same page never asks.
   const push = (href: string) => guardedPush(next => router.push(next), href);
   const [query, setQuery] = useState(filters.search ?? '');
@@ -48,11 +51,11 @@ export function FilterBar({ path, filters, statuses, statusKey = 'status', searc
   const filtered = (filters.search ?? '') !== '' || filters.sort !== defaults.sort || filters.direction !== defaults.direction;
   // Tabs and controls share a row only on very wide screens; otherwise the controls sit below the tabs, which scroll sideways if needed.
   return <div className="flex flex-col gap-3 px-4 pb-3 pt-4 sm:px-5 2xl:flex-row 2xl:items-center 2xl:justify-between">
-    {phoneSelect && <label className="grid gap-1.5 text-sm font-medium sm:hidden">Show
+    {showSelect && <label className="grid gap-1.5 text-sm font-medium sm:hidden">Show
       <select value={filters[statusKey]} className={cn(inputClass, 'mt-0 w-full')} onChange={event => push(queueHref(path, filters, { [statusKey]: event.target.value }))}>
         {statuses.map(status => <option key={status.key} value={status.key}>{status.label}{status.count !== undefined ? ` (${status.count})` : ''}</option>)}
       </select></label>}
-    <TabLinks className={cn('min-w-0 self-start', phoneSelect && 'max-sm:hidden')} variant="segmented" label="Status" value={filters[statusKey]} items={statuses.map(status => ({ ...status, href: queueHref(path, filters, { [statusKey]: status.key }) }))} />
+    <TabLinks className={cn('min-w-0 self-start', showSelect && 'max-sm:hidden')} variant="segmented" label="Status" value={filters[statusKey]} items={statuses.map(status => ({ ...status, href: queueHref(path, filters, { [statusKey]: status.key }) }))} />
     <div className="flex flex-wrap items-center gap-2 2xl:shrink-0 2xl:flex-nowrap">
       {suggest ? <SearchSuggest source={suggest} label={searchLabel} value={query} onChange={setQuery} onClear={clearSearch} className={cn('min-w-0 basis-full sm:basis-auto sm:flex-none', 'sm:w-(--search-width) sm:text-sm')} style={hintWidth}
         onSubmit={search => push(queueHref(path, filters, { search }))} filterHref={changes => queueHref(path, filters, changes)} />
