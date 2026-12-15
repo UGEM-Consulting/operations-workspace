@@ -99,9 +99,9 @@ function ConnectionRow({ connection }: { connection: GoogleConnection }) {
     : <>Key stored encrypted · added <LocalTime iso={connection.keyAddedAt}/>{connection.keyAddedBy ? ` by ${connection.keyAddedBy}` : ''}{connection.replaceBy && connection.state === 'CONNECTED' ? <> · replace by <LocalTime iso={connection.replaceBy}/></> : null}</>;
   const href = `/settings/google/${connection.id}`;
   return <li className="grid gap-3 border-t border-border px-5 py-4 first:border-t-0 lg:grid-cols-[minmax(0,1.3fr)_auto_minmax(0,1.4fr)_auto] lg:items-center">
-    <div className="min-w-0"><Link href={href} className="font-medium hover:underline">{connection.mc.name}</Link><span className="block break-words text-[13px] text-muted-foreground">{mcLine(connection)}</span></div>
+    <div className="min-w-0"><Link href={href} className="font-medium hover:underline">{connection.mc.name}</Link><span className="block break-words text-sm text-muted-foreground">{mcLine(connection)}</span></div>
     <div><ConnectionStateBadge state={connection.state}/></div>
-    <div className="min-w-0 space-y-1"><Parts parts={connection.parts} paused={paused}/><span className="block text-[13px] text-muted-foreground">{keyLine}</span></div>
+    <div className="min-w-0 space-y-1"><Parts parts={connection.parts} paused={paused}/><span className="block text-sm text-muted-foreground">{keyLine}</span></div>
     <div className="flex flex-wrap items-center gap-2 lg:justify-end">
       {/* The one main button follows what the connection needs; replacing a key needs the key file, so it's on a computer only. */}
       {connection.state === 'NEEDS_KEY' ? <><Button size="sm" className="hidden sm:inline-flex" onClick={actions.openKey}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Button>
@@ -128,9 +128,9 @@ export function GoogleConnectionsCard({ data }: { data: GoogleConnections }) {
     <Card><CardHeader title="Connections" description="The main company first, then MCs that need you. An email is checked against the connection for its domain; other domains stay checked by hand."/>
       <ul>
         <li className="grid gap-3 px-5 py-4 lg:grid-cols-[minmax(0,1.3fr)_auto_minmax(0,1.4fr)_auto] lg:items-center">
-          <div className="min-w-0"><span className="font-medium">Main company</span><span className="block break-words text-[13px] text-muted-foreground">{data.main.domain ?? 'No domain set'} · from Render’s settings</span></div>
+          <div className="min-w-0"><span className="font-medium">Main company</span><span className="block break-words text-sm text-muted-foreground">{data.main.domain ?? 'No domain set'} · from Render’s settings</span></div>
           <div>{data.main.connected ? <Badge label="Connected" tone="success"/> : <Badge label="Not connected" tone="neutral"/>}</div>
-          <div className="min-w-0 space-y-1"><Parts parts={data.main.parts}/><span className="block text-[13px] text-muted-foreground">Key in Render’s settings{data.main.lastReadAt ? <> · last read <LocalTime iso={data.main.lastReadAt}/></> : null}</span></div>
+          <div className="min-w-0 space-y-1"><Parts parts={data.main.parts}/><span className="block text-sm text-muted-foreground">Key in Render’s settings{data.main.lastReadAt ? <> · last read <LocalTime iso={data.main.lastReadAt}/></> : null}</span></div>
           <div className="flex lg:justify-end"><Button size="sm" variant="outline" asChild><a href="#main">Settings below</a></Button></div>
         </li>
         {sorted.map(connection => <ConnectionRow key={connection.id} connection={connection}/>)}
@@ -140,8 +140,8 @@ export function GoogleConnectionsCard({ data }: { data: GoogleConnections }) {
     <p className="text-sm text-muted-foreground sm:hidden">Adding an MC and replacing a key need a key file, so they’re on a computer only.</p>
     {!data.mcs.length && data.encryptionReady && <p className="text-sm text-muted-foreground">Every MC in Lists has a connection already.</p>}
     <div className="grid gap-6 lg:grid-cols-2">
-      <div><h3 className="text-sm font-semibold">Why one key per MC</h3><p className="mt-1 text-[13px] leading-5 text-muted-foreground">Each MC is a separate Google account. Its own service account and key mean a leaked key reaches one company only, and each can be removed alone. The same service account twice is refused.</p></div>
-      <div><h3 className="text-sm font-semibold">Where the keys live</h3><p className="mt-1 text-[13px] leading-5 text-muted-foreground">The main key stays in Render’s settings. MC keys are pasted here once, stored encrypted and never shown again: this page shows only the service account, the key’s ID and when it was added. Set Google’s 90-day key expiry in each MC’s Cloud project.</p></div>
+      <div><h3 className="text-sm font-semibold">Why one key per MC</h3><p className="mt-1 text-sm leading-5 text-muted-foreground">Each MC is a separate Google account. Its own service account and key mean a leaked key reaches one company only, and each can be removed alone. The same service account twice is refused.</p></div>
+      <div><h3 className="text-sm font-semibold">Where the keys live</h3><p className="mt-1 text-sm leading-5 text-muted-foreground">The main key stays in Render’s settings. MC keys are pasted here once, stored encrypted and never shown again: this page shows only the service account, the key’s ID and when it was added. Set Google’s 90-day key expiry in each MC’s Cloud project.</p></div>
     </div>
   </div>;
 }
@@ -185,7 +185,7 @@ function AddConnectionDialog({ data, onClose }: { data: GoogleConnections; onClo
         <Input id="mc-google-domain" label="Its Google domain" value={domain} onChange={event => setDomain(event.currentTarget.value)} width="full" placeholder="lakeside.example" autoComplete="off"
           hint="One domain; not the main company’s." error={domain && !domainOk ? (domain.trim().toLowerCase() === data.mainDomain ? 'That’s the main company’s domain.' : 'Enter a domain like lakeside.example.') : undefined}/>
       </div>
-      <ol className="list-decimal space-y-3 pl-5 text-[13px] leading-5">
+      <ol className="list-decimal space-y-3 pl-5 text-sm leading-5">
         <li><b>A Google Cloud project in {mc?.name ?? 'the MC'}’s account</b> with the Admin SDK API. Allow key creation in that project only, and set key expiry to 90 days.</li>
         <li><b>A service account</b> in it, and one JSON key. Never the main one or another MC’s: that is refused.</li>
         <li><b>Two custom admin roles</b> on the service account in that MC’s Admin console: Users and Groups read (whole domain), and Users create, update, archive, suspend and security settings limited to <code>/Dispatch</code>, <code>/Support</code> and <code>/Leavers</code>. No domain-wide delegation.</li>
@@ -204,7 +204,7 @@ function AddConnectionDialog({ data, onClose }: { data: GoogleConnections; onClo
         <Input id="mc-google-client" label="Sign-in client ID" optional value={clientId} onChange={event => setClientId(event.currentTarget.value)} width="full" autoComplete="off"/>
         <Input id="mc-google-secret" label="Sign-in client secret" optional type="password" value={secret} onChange={event => setSecret(event.currentTarget.value)} width="full" autoComplete="off" hint="Only for Sign in with Google; you can add it later."/>
       </div>
-      {!!data.redirectUris?.length && <div className="space-y-1 text-[13px]"><p className="font-medium">Redirect URIs to register on the client</p>
+      {!!data.redirectUris?.length && <div className="space-y-1 text-sm"><p className="font-medium">Redirect URIs to register on the client</p>
         {data.redirectUris.map(uri => <div key={uri} className="flex flex-wrap items-center gap-2"><code className="break-all">{uri}</code><CopyButton text={uri} label="Copy" size="sm"/></div>)}</div>}
       <Input id="mc-google-code" label="Your authenticator code" value={code} onChange={event => setCode(event.currentTarget.value)} inputMode="numeric" autoComplete="one-time-code" width="sm" hint="A key is a secret, so adding one asks for your code."/>
       <Notice message={error} error/>
