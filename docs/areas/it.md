@@ -72,5 +72,33 @@ Section 74 (designed in the Design System, section 74: TgHelpKeywordScreen, Help
 - **Pages:** Settings › IT › Help requests adds IT words in group messages (KeywordFields in features/settings/help-keywords.tsx: the switch (never on with no problem words, whichever field a save sends), the problem words with Add suggested words, the keyword checks' limit, this month's outcomes, and Try a message: POST settings/help/keywords/try, administrators, 60 per 15 minutes, nothing kept, a Claude try counts, a possible code stops it as it stops the bot). IT tasks' Help view and the board show the Possible requests card first (features/it/help-possible.tsx; the first 100, urgent and oldest first, with the total; not cards inside the board's columns); the sidebar count (openCount) and Needs you (possible) add them. Reports › IT's help part adds source KEYWORD and possibleReport (created, added, not IT's, forgotten, ignored, and the median from the message to IT's decision in IT's hours). The live demo answers these routes.
 - Residual risk: during an overlapping deploy an older API's sweeper could claim an IT_HELP_POSSIBLE or IT_HELP_PASSWORD row and send a blank message, and an older poll drops group messages a newer one would read; deploy at a quiet time. Deploy the API first (new routes, kinds and tables); an older API answers 404 and the pages show nothing extra.
 
+## IT guides and Co-driver
+Section 76, Co-driver: a floating assistant for IT first. Deploy the API before the web: the IT guides links answer 404 until the API has its routes. The user approved it on Dec 15, 2026, with every suggested default; the rules sheet is docs/workflow/sheets/section-76-co-driver.md and the Design System screens are CoDriver*Screen. Section 68 (approved Dec 9) is built with it, in the sheet's five slices. Slice 1 is built: IT guides and the settings. The chat, screenshots, steps and patterns, and section 68's morning plan and drafts come in later slices.
+
+CoDriverGuides1793710000000 adds:
+- to claude_settings: "guidesOn" (off), "itAdminLimit" (200) and "itAdminVersion" for section 68's IT and admin uses, and "coDriverOn", "coDriverImages" (both off), "coDriverLimit" (300), "coDriverDaily" (40) and "coDriverVersion";
+- claude_usage."guidesDrafted";
+- it_guides: one guide per checklist step and choice, UQ_it_guides_step.
+
+The migration is additive. Its rollback refuses once a guide was written, a draft made, or any of these settings changed.
+
+- **IT guides** (it/guides.ts; AiGuidesSettingsScreen, AiGuideScreen):
+  - **Steps:** guideSteps() lists setup's checklist (IT_CHECKLIST) and removal's (REMOVAL_CHECKLIST). Removal's GOOGLE_WORKSPACE step appears once per manager's choice (EMAIL_ACTIONS: ARCHIVE, SUSPEND, DELETE); every other step has choice ''.
+  - **Reading:** GET it/guides answers each step with its guide, canEdit and draftOn. IT specialists, administrators and the GM may read; the GM reads only.
+  - **Saving:** PATCH it/guides takes { checklist, stepKey, choice, version, body, fromClaude }. version is left out for a step with no guide; a mismatch answers 409. An empty body removes the guide. Saving always leaves it Not checked.
+  - **Checking:** POST it/guides/check takes the version and marks the guide as it is.
+  - **Drafting:** POST it/guides/draft asks Claude (ClaudeClient.guide, GUIDE_SYSTEM) to draft a guide.
+    - What is sent: only the checklist kind, the step's label and description, and the manager's choice. Never a person, an address or a record.
+    - Limits: needs guidesOn and the key, and reserves one of the IT and admin uses (reserveGuide). A failed draft gives its use back (releaseGuide). 30 drafts per 15 minutes per person.
+    - The draft is returned with what was sent, and is never saved by the route.
+  - **On checklists:** setup and removal tasks carry guide (checkedGuides), the checked one only. A setup's restore steps get none. Removal's email step gets the guide for removal.emailAction. The web shows it as a fold-out How to do it, in ChecklistItem.extra.
+  - **Where to find them:** IT tasks has an IT guides button, and Settings › IT has a card.
+- **Settings › Claude:**
+  - GET claude-settings adds itAdmin (guidesOn, limit, version, guidesDrafted, costPerGuide) and coDriver (on, images, limit, daily, version, used, costPerQuestion).
+  - Each saves apart with its own version: PATCH claude-settings/it-admin and PATCH claude-settings/co-driver. Administrators only. Turning a switch on without the key is 400.
+  - Prices: CLAUDE_COST_PER_GUIDE $0.03 and CO_DRIVER_COST_PER_QUESTION $0.05, estimates until measured.
+  - The page adds the IT and admin card, the Co-driver card (its switch changes nothing until slice 2) and a card on how Anthropic handles what is sent.
+- **Live demo:** demo/it.ts has three guides: two checked, one drafted by Claude and not checked. It also answers it/guides/draft with made-up steps, and claudeSettings() carries both new cards.
+
 ## Optional applicant work phone
 OptionalApplicantWorkPhone1792680000000 replaces the original IT completion CHECK so absent applicant work phones do not require a fictitious verification timestamp. Assigned RingCentral number remains mandatory. Preserve the verification actor/timestamp consistency CHECK; rollback must refuse completed requests without legacy work-phone verification rather than inventing data. Preserve historical completed requests and all task IDs.

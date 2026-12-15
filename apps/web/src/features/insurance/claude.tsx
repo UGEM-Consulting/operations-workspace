@@ -12,11 +12,13 @@ import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
 import { Switch } from '@/components/ui/switch';
+import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
-import { readable, withFallback, type ClaudeResults, type ClaudeSettings, type ClaudeState, type TranslateSettings, type TryAnswer } from './types';
+import { readable, withFallback, type ClaudeResults, type ClaudeSettings, type ClaudeState, type CoDriverSettings, type ItAdminSettings, type TranslateSettings, type TryAnswer } from './types';
+import { CoDriverIcon } from '@/components/ui/co-driver-icon';
 import { ClaudeHelpingCards } from './claude-results';
 
 const KIND_WORDS: Record<string, string> = withFallback({ CARGO: 'Cargo', AUTO_LIABILITY: 'Accident', OWN_EQUIPMENT: 'Our truck' } as Record<string, string>, readable);
@@ -175,7 +177,8 @@ export function ClaudeSettingsView({ settings, keywords, keywordsOn = true, help
   const cost = perMessage === null ? null : (settings.used * perMessage).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return <div className="space-y-6">
     <PageCrumb label="Claude" />
-    <PageHeader title="Claude" description="What Claude reads for the claims bot. Only administrators change this." />
+    <PageHeader title="Claude" description={settings.coDriver ? 'Every use of Claude, what each sends and its monthly limit. Only administrators change this.' : 'What Claude reads for the claims bot. Only administrators change this.'} />
+    {settings.itAdmin && <UsesCard settings={settings} />}
     {helping && <ClaudeHelpingCards results={helping} periods={periods} />}
     <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
       <Card><CardHeader title="Claude reads flagged messages" description={settings.connected ? `Connected · ${settings.model ?? 'Claude'} by Anthropic` : 'Not connected'} />
@@ -192,8 +195,120 @@ export function ClaudeSettingsView({ settings, keywords, keywordsOn = true, help
         </form></CardBody></Card>
       {keywords && <TryMessageCard keywords={() => keywords} claude={settings.on} keywordsOn={() => keywordsOn} />}
       {settings.translate && <TranslateCard settings={settings} translate={settings.translate} />}
+      {settings.itAdmin && <ItGuidesCard settings={settings} itAdmin={settings.itAdmin} />}
+      {settings.coDriver && <CoDriverCard settings={settings} coDriver={settings.coDriver} />}
     </div>
+    {(settings.itAdmin || settings.coDriver) && <Card><CardHeader title="How Anthropic handles what is sent" /><CardBody>
+      <p className="text-sm">Claude is Anthropic’s service, outside the company. Under Anthropic’s commercial terms, what the workspace sends isn’t used to train its models and is deleted within 30 days (longer only if it’s flagged for a safety review). Check this against the company’s agreement with Anthropic before turning a use on. The workspace keeps only counts of what was sent, never the text, except where a page says so.</p>
+    </CardBody></Card>}
   </div>;
+}
+/**
+ * Section 68 part 5 (AiSettingsScreen): every use of Claude in one table, what each sends, how sensitive that is, about what each
+ * costs and whether it's on. Read only; each use is switched on its own card (the help uses on Settings › IT).
+ */
+function UsesCard({ settings }: { settings: ClaudeSettings }) {
+  type Use = { area: string; use: string; sends: string; level: 'Low' | 'Medium'; cost: string; on: boolean | null };
+  const uses: Use[] = [
+    { area: 'Claims', use: 'Keyword checks', sends: 'The masked text of claims-group messages the keywords flag', level: 'Medium', cost: settings.costPerMessage === null ? '—' : `$${settings.costPerMessage}`, on: settings.on },
+    ...(settings.translate ? [{ area: 'Claims', use: 'Translations and drafts', sends: 'The masked text of messages kept in a report; the claims manager’s English words', level: 'Medium' as const, cost: `$${settings.translate.costPerTranslation} / $${settings.translate.costPerDraft}`, on: settings.translate.on }] : []),
+    { area: 'IT', use: 'Sorting help mentions and IT keywords', sends: 'The masked text of the one group message, with role-only context lines', level: 'Medium', cost: '$0.005', on: null },
+    ...(settings.itAdmin ? [{ area: 'IT and admin', use: 'Draft IT guides', sends: 'The checklist step’s words and the manager’s choice', level: 'Low' as const, cost: `$${settings.itAdmin.costPerGuide}`, on: settings.itAdmin.guidesOn }] : []),
+    ...(settings.coDriver ? [{ area: 'IT', use: 'Co-driver', sends: 'The question and the page’s ticket or step, masked, no names; screenshots only when ticked', level: 'Medium' as const, cost: `$${settings.coDriver.costPerQuestion}`, on: settings.coDriver.on }] : []),
+  ];
+  return <Card><CardHeader title="Every use" description="What each use sends to Anthropic. Each is switched on its own card below; the help uses on Settings › IT." />
+    <Table<Use> caption="Claude uses" className="mt-3 border-t border-border" rows={uses} rowKey={use => use.use} columns={[
+      { key: 'use', label: 'Use', primary: true, cell: use => <span className="flex flex-col"><span className="font-medium">{use.use}</span><span className="text-xs text-muted-foreground">{use.area}</span></span> },
+      { key: 'sends', label: 'What is sent', cell: use => use.sends, muted: true },
+      { key: 'level', label: 'Sensitivity', cell: use => <Badge label={use.level} tone={use.level === 'Low' ? 'success' : 'warning'} /> },
+      { key: 'cost', label: 'About each', cell: use => use.cost, nowrap: true },
+      { key: 'on', label: 'State', cell: use => use.on === null ? <span className="text-muted-foreground">On Settings › IT</span> : <Badge label={use.on ? 'On' : 'Off'} tone={use.on ? 'info' : 'neutral'} /> },
+    ]} />
+  </Card>;
+}
+/** A whole number from 0 to max, as typed in a limit box. */
+const wholeUpTo = (value: string, max: number) => /^\d+$/.test(value.trim()) && Number(value) <= max;
+/**
+ * Section 68 part 3 (AiSettingsScreen's IT and admin row; built as section 76 slice 1): Draft with Claude on IT guides, under the
+ * IT and admin limit, apart from the claims and help uses. Only administrators change it.
+ */
+function ItGuidesCard({ settings, itAdmin }: { settings: ClaudeSettings; itAdmin: ItAdminSettings }) {
+  const router = useRouter(), toast = useToast();
+  const [on, setOn] = useState(itAdmin.guidesOn), [limit, setLimit] = useState(String(itAdmin.limit)), [pending, setPending] = useState(false), [error, setError] = useState('');
+  const [savedAs, setSavedAs] = useState<{ from: ItAdminSettings; guidesOn: boolean; limit: number; version: number } | null>(null);
+  const base = savedAs?.from === itAdmin ? savedAs : itAdmin;
+  const changed = on !== base.guidesOn || Number(limit) !== base.limit;
+  useUnsavedChanges(changed && !pending, 'Leave without saving the Claude settings?');
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (pending) return;
+    if (!wholeUpTo(limit, 100_000)) { setError('Write a whole number from 0 to 100,000.'); return; }
+    setPending(true); setError('');
+    // A second save before the page refreshes sends the version the first one got back, so it isn't refused as stale.
+    try { const saved = await mutate<{ version: number }>('claude-settings/it-admin', 'PATCH', { version: base.version, guidesOn: on, limit: Number(limit) });
+      setSavedAs({ from: itAdmin, guidesOn: on, limit: Number(limit), version: saved.version }); toast({ title: 'IT and admin settings saved' }); router.refresh(); }
+    catch (failure) { setError(errorMessage(failure, 'Unable to save the settings.')); }
+    finally { setPending(false); }
+  }
+  return <Card><CardHeader title="IT and admin" description="Its own monthly limit, apart from the claims and help uses." />
+    <CardBody><form onSubmit={save} className="space-y-5">
+      <Switch id="claude-guides" label="Draft IT guides with Claude" checked={on} disabled={!settings.connected && !on} onCheckedChange={setOn} />
+      <p className="text-sm text-muted-foreground">On IT tasks › IT guides, Claude drafts how to do a checklist step from the step’s words and the manager’s choice only, never anything about a person. A draft shows on checklists only after someone edits it as needed and marks it checked.</p>
+      <Input label="IT and admin uses a month" type="number" inputMode="numeric" min={0} max={100000} step={1} required value={limit} onChange={event => setLimit(event.target.value)}
+        hint={`After that, Draft with Claude waits until the 1st. About $${itAdmin.costPerGuide} a guide.`} />
+      <p className="text-sm text-muted-foreground">This month: {itAdmin.guidesDrafted.toLocaleString('en-US')} {itAdmin.guidesDrafted === 1 ? 'guide' : 'guides'} drafted of {itAdmin.limit.toLocaleString('en-US')} · about {dollars(itAdmin.guidesDrafted * itAdmin.costPerGuide)}</p>
+      <Notice message={error} error /><PendingHint pending={pending} />
+      <Button type="submit" disabled={pending || !changed}>{pending ? 'Saving…' : 'Save'}</Button>
+    </form></CardBody></Card>;
+}
+/**
+ * Section 76 (CoDriverSettingsScreen): Co-driver, the floating assistant for IT specialists and administrators. Its switches and limits,
+ * off to start; the chat itself arrives in the next part, so turning it on changes nothing yet.
+ */
+function CoDriverCard({ settings, coDriver }: { settings: ClaudeSettings; coDriver: CoDriverSettings }) {
+  const router = useRouter(), toast = useToast();
+  const [on, setOn] = useState(coDriver.on), [images, setImages] = useState(coDriver.images), [limit, setLimit] = useState(String(coDriver.limit)), [daily, setDaily] = useState(String(coDriver.daily));
+  const [pending, setPending] = useState(false), [error, setError] = useState('');
+  const [savedAs, setSavedAs] = useState<{ from: CoDriverSettings; on: boolean; images: boolean; limit: number; daily: number; version: number } | null>(null);
+  const base = savedAs?.from === coDriver ? savedAs : coDriver;
+  const changed = on !== base.on || images !== base.images || Number(limit) !== base.limit || Number(daily) !== base.daily;
+  useUnsavedChanges(changed && !pending, 'Leave without saving the Claude settings?');
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (pending) return;
+    if (!wholeUpTo(limit, 100_000)) { setError('Write a whole number from 0 to 100,000 for the month.'); return; }
+    if (!wholeUpTo(daily, 1000)) { setError('Write a whole number from 0 to 1,000 for each person’s day.'); return; }
+    setPending(true); setError('');
+    try { const saved = await mutate<{ version: number }>('claude-settings/co-driver', 'PATCH', { version: base.version, on, images, limit: Number(limit), daily: Number(daily) });
+      setSavedAs({ from: coDriver, on, images, limit: Number(limit), daily: Number(daily), version: saved.version }); toast({ title: 'Co-driver settings saved' }); router.refresh(); }
+    catch (failure) { setError(errorMessage(failure, 'Unable to save the settings.')); }
+    finally { setPending(false); }
+  }
+  return <Card><CardHeader title={<span className="inline-flex items-center gap-2"><span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground"><CoDriverIcon /></span>Co-driver</span>}
+    description="The floating assistant. For IT specialists and administrators; other roles only with a future approval." />
+    <CardBody><form onSubmit={save} className="space-y-5">
+      <Switch id="co-driver-on" label="Co-driver" checked={on} disabled={!settings.connected && !on} onCheckedChange={setOn} />
+      <p className="text-sm text-muted-foreground">Off to start. The Co-driver button and chat arrive in the next update; until then this switch changes nothing.</p>
+      <Switch id="co-driver-images" label="Screenshots" checked={images} onCheckedChange={setImages} />
+      <p className="text-sm text-muted-foreground">Lets IT tick a ticket’s screenshot, or paste one, for one question. Masking can’t hide what a picture shows.</p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input label="Questions a month" type="number" inputMode="numeric" min={0} max={100000} step={1} required value={limit} onChange={event => setLimit(event.target.value)} hint="Apart from the other Claude limits." />
+        <Input label="Each person, each day" type="number" inputMode="numeric" min={0} max={1000} step={1} required value={daily} onChange={event => setDaily(event.target.value)} hint="Resets at midnight US Eastern." />
+      </div>
+      <p className="text-sm text-muted-foreground">This month: {coDriver.used.toLocaleString('en-US')} of {coDriver.limit.toLocaleString('en-US')} questions · about ${coDriver.costPerQuestion} a question (an estimate until measured)</p>
+      <div className="space-y-1.5 text-sm">
+        <p className="font-semibold">What Co-driver sends to Anthropic</p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>The question, masked.</li>
+          <li>On a ticket or checklist step: its messages and notes masked, senders as roles only, the group as a kind, and account states only (Active, Suspended, Assigned, a seat).</li>
+          <li>Checked IT guides, and up to 5 similar closed tickets without names.</li>
+          <li>A screenshot only when IT ticks or pastes it and Screenshots is on.</li>
+          <li>Never names, usernames, group names, emails, phone numbers, extensions, passwords, codes, SSNs, test results, medical details, ID photos or anything from Dispatch, Safety, Insurance or Onboarding.</li>
+        </ul>
+      </div>
+      <Notice message={error} error /><PendingHint pending={pending} />
+      <Button type="submit" disabled={pending || !changed}>{pending ? 'Saving…' : 'Save'}</Button>
+    </form></CardBody></Card>;
 }
 const dollars = (value: number) => value.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /**

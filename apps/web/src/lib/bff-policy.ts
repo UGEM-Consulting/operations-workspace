@@ -158,7 +158,9 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 56: Safety’s accidents near a claim’s day, and possible duplicates while a new claim is typed.
     (method === 'GET' && (match(`claims/${ID}/incidents`, path) || path === 'claims/duplicates')) ||
     // Sections 60 and 61: Try a message (nothing kept), and an administrator's Claude settings.
-    (method === 'POST' && path === 'claim-reports/keywords/try') || ((method === 'GET' || method === 'PATCH') && path === 'claude-settings') || (method === 'PATCH' && path === 'claude-settings/translate') ||
+    (method === 'POST' && path === 'claim-reports/keywords/try') || ((method === 'GET' || method === 'PATCH') && path === 'claude-settings') || (method === 'PATCH' && ['claude-settings/translate', 'claude-settings/it-admin', 'claude-settings/co-driver'].includes(path)) ||
+    // Section 68 part 3 (section 76 slice 1): IT guides, saved, checked and drafted on IT tasks › IT guides.
+    (method === 'PATCH' && path === 'it/guides') || (method === 'POST' && (path === 'it/guides/check' || path === 'it/guides/draft')) ||
     (method === 'POST' && (path === 'claim-reports/refresh' || path === 'claim-reports/settings/draft' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/(pin|separate|continue|not-same)`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
     // Section 54: a link that plays or downloads a video for a few minutes (JSON; the video itself comes from private storage). A
     // POST, since the first one fetches the video from Telegram and stores it.
