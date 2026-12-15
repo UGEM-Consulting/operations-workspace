@@ -56,7 +56,7 @@ async function readKeyFile(file: File | undefined) { return file ? (file.size > 
 function TestResult({ result, name, ticks, onClose }: { result: GoogleConnectionTest; name: string; ticks: string[]; onClose: () => void }) {
   // The change role is its own step: the key works (Connected) even while the actions can't be turned on yet.
   const passed = result.steps.filter(step => step.key !== 'CHANGE_ROLE').every(step => step.ok);
-  return <Dialog open size="sm" onClose={onClose} protectChanges={false} closeLabel="Close" title={`Test connection: ${name}`} description="Asked that MC’s Google as its own service account. Nothing was changed.">
+  return <Dialog open size="sm" onClose={onClose} protectChanges={false} closeLabel="Close" title={`Test connection: ${name}`} description="Asked that MC’s Google as its own service account. Nobody was changed (the change role is checked with an empty update).">
     <ul className="space-y-3">
       {result.steps.map(step => <li key={step.key} className="flex gap-3">
         {step.ok ? <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success"/> : <X aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger"/>}
@@ -305,7 +305,7 @@ export function GoogleConnectionView({ connection, openReplace = false }: { conn
         { label: 'Service account', value: <span className="break-all">{connection.serviceAccount}</span> },
         { label: 'Key', value: <>{connection.keyId ? `ID ${connection.keyId} · ` : ''}stored encrypted · added <LocalTime iso={connection.keyAddedAt}/>{connection.keyAddedBy ? ` by ${connection.keyAddedBy}` : ''}{connection.replaceBy ? <> · replace by <LocalTime iso={connection.replaceBy}/></> : null}</> },
         { label: 'Sign-in client', value: connection.signInClient ? <span className="break-all">{connection.signInClient.clientId} · secret {connection.signInClient.secretStored ? 'stored encrypted' : 'not stored'}</span> : 'Not added (optional)' },
-        { label: 'Last test', value: connection.lastTestAt ? <><LocalTime iso={connection.lastTestAt}/> · {test?.steps.every(step => step.ok) ? 'everything worked' : 'something failed'}</> : 'Not tested yet' },
+        { label: 'Last test', value: connection.lastTestAt ? <><LocalTime iso={connection.lastTestAt}/> · {!test?.steps.filter(step => step.key !== 'CHANGE_ROLE').every(step => step.ok) ? 'something failed' : test.steps.every(step => step.ok) ? 'everything worked' : 'key works; change role not confirmed'}</> : 'Not tested yet' },
         ...(connection.checks ? [{ label: 'Last read', value: connection.checks.lastGoodReadAt ? <><LocalTime iso={connection.checks.lastGoodReadAt}/>{connection.checks.users !== null ? ` · ${connection.checks.users} users` : ''}</> : connection.parts.checks ? 'Within the hour, in business hours' : 'Checks are off' }] : []),
       ]}/></CardBody></Card>
       {connection.checks ? <ChecksCard connection={connection}/> : <Card><CardHeader title="Parts" description="Each comes with a later update and stays off until then."/><CardBody className="space-y-3">

@@ -249,7 +249,7 @@ export class GoogleConnectionsService {
         // Slice 3: the change role, on one user in its units, changing nothing. Its own step: it never makes the key fail,
         // and the actions can be turned on only once it passed. Nobody in the units yet means it can't be checked.
         if (steps[1]?.ok) {
-          const target = inUnits.find(one => !one.archived) ?? inUnits[0];
+          const target = ['/Dispatch', '/Support', '/Leavers'].map(unit => inUnits.find(one => !one.archived && (one.orgUnitPath === unit || one.orgUnitPath.startsWith(unit + '/')))).find(Boolean) ?? inUnits[0];
           if (!target) steps.push({ key: 'CHANGE_ROLE', ok: false, code: 'NO_USER_IN_UNITS' });
           else {
             try { await client.checkChangeRole(target.primaryEmail); steps.push({ key: 'CHANGE_ROLE', ok: true }); }
@@ -258,7 +258,7 @@ export class GoogleConnectionsService {
         }
       }
       // Slice 2: the MC's Dispatch group, when one is set. Its own step: a mistyped group never makes the key fail.
-      if (row.dispatchGroup && steps.every(step => step.ok)) {
+      if (row.dispatchGroup && steps.filter(step => step.key !== 'CHANGE_ROLE').every(step => step.ok)) {
         try { steps.push({ key: 'READ_GROUP', ok: true, count: (await client.groupMembers(row.dispatchGroup)).length }); }
         catch (error) { steps.push({ key: 'READ_GROUP', ok: false, code: codeOf(error) }); }
       }
@@ -267,7 +267,7 @@ export class GoogleConnectionsService {
     // The change role: a pass records it; a refusal clears it (the actions stop until a test passes again); Google not
     // answering, or the step not reached, leaves what was recorded.
     const role = steps.find(step => step.key === 'CHANGE_ROLE');
-    const roleState = !role ? null : role.ok ? 'PASSED' : UNANSWERED.includes(role.code ?? '') ? null : 'FAILED';
+    const roleState = !role ? null : role.ok ? 'PASSED' : UNANSWERED.includes(role.code ?? '') || role.code === 'NO_USER_IN_UNITS' ? null : 'FAILED';
     const refused = steps.find(step => step.key === 'SIGN_IN' && !step.ok && (KEY_REFUSED.test(step.code ?? '') || step.code === 'KEY_UNREADABLE'));
     const result = { at: new Date().toISOString(), steps, signInClient: !!row.oauthClientId };
     // A passed test makes it Connected; Google refusing the key makes it Needs a new key; anything else (Google unreachable) leaves the state.

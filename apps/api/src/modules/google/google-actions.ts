@@ -120,6 +120,8 @@ export class GoogleActionsService {
   }
   /** Whether the main company's actions run: switched on, with the checks (the offers come from their read), and connected. */
   async on() { const row = await this.settings(); return this.google.connected && !!row?.actionsOn && !!row.checksOn; }
+  /** Refuses (400) while the main company's actions are off, for the paths that only ever use its client (Drive transfers). */
+  private async mainOn() { if (!await this.on()) throw new BadRequestException('Google actions are turned off. Do it in the Admin console and update the step.'); }
   /** Whether any account's actions run: the main company's, or a live MC connection's (section 75). */
   private async anyOn() {
     return await this.on() || (await this.db.query(`SELECT 1 FROM google_connections WHERE "removedAt" IS NULL AND "actionsOn" AND "checksOn" LIMIT 1`)).length > 0;
@@ -543,6 +545,8 @@ export class GoogleActionsService {
    */
   async deleteNow(user: User, id: string, dto: GoogleDeleteNowDto) {
     await this.allowed(user);
+    // Main connection only: its own switch, never another account's (section 75).
+    await this.mainOn();
     const removal = await this.removal(id);
     if (!removal) throw new NotFoundException();
     if (removal.reversedAt) throw new ConflictException({ message: 'They’re back: nothing to delete.', reason: 'BACK' });
@@ -594,6 +598,7 @@ export class GoogleActionsService {
   /** Slice 3: Try the transfer again after Google reported it failed (files already moved stay with the manager). */
   async retryTransfer(user: User, id: string) {
     await this.allowed(user);
+    await this.mainOn();
     const removal = await this.removal(id);
     if (!removal) throw new NotFoundException();
     if (removal.reversedAt) throw new ConflictException({ message: 'They’re back: nothing to move.', reason: 'BACK' });

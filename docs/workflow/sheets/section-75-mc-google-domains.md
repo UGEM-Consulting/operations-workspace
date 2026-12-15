@@ -72,6 +72,8 @@ It is additive. The main connection's read changes to delete and replace only th
 
 GoogleMcChecks (slice 2, 1793740000000) adds each connection's read state to google_connections (its Dispatch group, the read lease, the last read and failure, the group's read), and makes a stored group member unique per connection rather than per email (an outside member can be in two groups). Its rollback refuses once an MC's checks were used (a Dispatch group set, or members or marks stored for an MC): it would lose the group setting and could not restore the email-only key. A known mark stays one per kind and email (older instances upsert on that key), so a mark another account holds is never moved (409).
 
+GoogleMcActions (slice 3, 1793750000000) adds each connection's two Admin console ticks with who and when, and changeRolePassedAt (its test's last change-role pass). Additive; its rollback refuses once an MC's actions were turned on, ticked or their change role tested. Don't replace an MC key during this deploy: an older instance's Replace key doesn't clear changeRolePassedAt.
+
 ### During the deploy
 - Deploy the API first. An older API answers 404 for the new routes, and Settings shows only the main card, as today.
 - An older API's main read replaces every row in google_directory_users. That would delete MC rows, but there are none until an administrator adds a connection after the deploy. **Add the first connection only once the deploy has finished.** Later deploys are safe, since both versions read per connection.

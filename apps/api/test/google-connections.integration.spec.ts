@@ -268,6 +268,9 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     expect(on).toMatchObject({ parts: { checks: true, actions: true }, actions: { licensesConfirmedBy: 'Fictional Staff', forwardingOffConfirmedAt: null } });
     const [event] = await db.query(`SELECT metadata FROM staff_security_events WHERE type = 'GOOGLE_CONNECTION_CHANGED' AND "actorId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [admin.id]);
     expect(event.metadata).toMatchObject({ fields: ['actionsOn', 'licensesConfirmed'], actionsOn: true, licensesConfirmed: true });
+    // The main connection's own paths (Delete now, retrying a Drive transfer) keep its own switch: off here, so refused.
+    await expect(actions.deleteNow(itUser, id, { confirm: 'x@example.test', withoutFiles: true })).rejects.toMatchObject({ status: 400 });
+    await expect(actions.retryTransfer(itUser, id)).rejects.toMatchObject({ status: 400 });
     // A tick alone needs no code.
     expect((await connections.update(admin, id, { version: await version(), checksOn: true, forwardingOffConfirmed: true })).actions!.forwardingOffConfirmedAt).not.toBeNull();
 
@@ -329,6 +332,10 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
   it('rolls back only while no connection exists', async () => {
     const before = newestMigration(db), names = migrationNames(db), previous = names[names.indexOf('GoogleMcConnections1793720000000') - 1];
     await expect(undoTo(db, previous)).rejects.toThrow(/Refusing to roll back/);
+    await db.query(`DELETE FROM google_connections`);
+    // Slice 3's own rollback refuses once an MC's actions were set up (here: a tick kept on a removed connection's history row).
+    await db.query(`INSERT INTO google_connections (domain, "mcId", "serviceAccount", "keyCiphertext", "removedAt", "licensesConfirmedAt") VALUES ('history.example.test', $1, 'old@history.example.test', NULL, now(), now())`, [lakeside]);
+    await expect(undoTo(db, names[names.indexOf('GoogleMcActions1793750000000') - 1])).rejects.toThrow(/actions were set up/);
     await db.query(`DELETE FROM google_connections`);
     await undoTo(db, previous);
     await db.runMigrations();
