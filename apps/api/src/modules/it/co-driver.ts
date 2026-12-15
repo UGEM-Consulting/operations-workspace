@@ -165,7 +165,8 @@ export class CoDriverService {
       coalesce((SELECT array_agg(n) FROM (SELECT "firstName"::text AS n FROM users UNION SELECT "lastName" FROM users UNION SELECT "firstName" FROM dispatch_members
         UNION SELECT "lastName" FROM dispatch_members UNION SELECT name FROM member_other_names UNION SELECT "nameUsed" FROM member_company_accounts WHERE "nameUsed" IS NOT NULL
         UNION SELECT "askerName" FROM help_tickets WHERE "askerName" IS NOT NULL UNION SELECT "askerUsername" FROM help_tickets WHERE "askerUsername" IS NOT NULL) x WHERE n IS NOT NULL), '{}') AS people,
-      coalesce((SELECT array_agg(title::text) FROM telegram_groups WHERE title IS NOT NULL), '{}') AS groups`);
+      -- Group titles and team names (the bot's own lines name the team a message came from: "a message in Stage Red").
+      coalesce((SELECT array_agg(g) FROM (SELECT title::text AS g FROM telegram_groups WHERE title IS NOT NULL UNION SELECT name FROM teams) t), '{}') AS groups`);
     // The asker's names: as Telegram gave them, their record's, other names (an American name, a name at another MC) and names used on accounts.
     const people: { id: string; names: (string | null)[] }[] = ticketIds.length ? await this.db.query(`SELECT h.id, ARRAY[h."askerName", h."askerUsername", u."firstName", u."lastName", d."firstName", d."lastName"]::text[]
       || coalesce((SELECT array_agg(o.name::text) FROM member_other_names o WHERE o."memberId" = d.id), '{}')

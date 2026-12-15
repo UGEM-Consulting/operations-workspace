@@ -8,7 +8,8 @@ import { ItModule } from '../it/it.module';
 import { Role } from '../users/user.entity';
 import { GoogleClient } from './google.client';
 import { GoogleActionsService, GoogleCloseDto, GoogleCreateDto, GoogleDeleteDto, GoogleDeleteNowDto } from './google-actions';
-import { GoogleChecksService, GoogleSettingsDto, KnownDto, UnknownDto } from './google.service';
+import { GoogleChecksService, GoogleSettingsDto, KnownDto, ReadNowDto, UnknownDto } from './google.service';
+import { GoogleSources } from './google-sources';
 
 /**
  * Section 71 part 2: Google Workspace read-only checks. Settings are administrators' (the service answers 404 to others);
@@ -23,7 +24,7 @@ export class GoogleController {
   @Roles(Role.SYSTEM_ADMIN) @Post('settings/test') @HttpCode(200) test(@Req() req: AuthRequest) { return this.checks.test(req.currentUser); }
   @Roles(Role.SYSTEM_ADMIN) @Get('staff') staff(@Req() req: AuthRequest) { return this.checks.staffFlags(req.currentUser); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Get('compare') compare(@Req() req: AuthRequest) { return this.checks.compare(req.currentUser); }
-  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('read') @HttpCode(200) read(@Req() req: AuthRequest) { return this.checks.readNow(req.currentUser); }
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('read') @HttpCode(200) read(@Req() req: AuthRequest, @Body() dto: ReadNowDto) { return this.checks.readNow(req.currentUser, dto.connectionId); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('known') @HttpCode(200) known(@Req() req: AuthRequest, @Body() dto: KnownDto) { return this.checks.markKnown(req.currentUser, dto); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('known/remove') @HttpCode(200) unknown(@Req() req: AuthRequest, @Body() dto: UnknownDto) { return this.checks.unmarkKnown(req.currentUser, dto); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER) @Get('checks/:kind/:id')
@@ -69,5 +70,5 @@ export class GoogleTransfersJob implements OnApplicationBootstrap, BeforeApplica
   beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); }
 }
 
-@Module({ imports: [ItModule], controllers: [GoogleController], providers: [GoogleClient, GoogleChecksService, GoogleActionsService, GoogleTransfersJob], exports: [GoogleClient] })
+@Module({ imports: [ItModule], controllers: [GoogleController], providers: [GoogleClient, GoogleSources, GoogleChecksService, GoogleActionsService, GoogleTransfersJob], exports: [GoogleClient, GoogleSources, GoogleChecksService] })
 export class GoogleModule {}

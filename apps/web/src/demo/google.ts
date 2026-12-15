@@ -51,7 +51,8 @@ export function googleCompare(): GoogleCompare {
     const holder = account.holders[0];
     const here = holder ? { memberId: holder.memberId, name: holder.name, status: holder.status, removalId: null, setupId: null } : null;
     const google = { state: 'ACTIVE' as const, orgUnitPath: '/Dispatch', lastLoginDay: at(-1).slice(0, 10), member: true };
-    if (!account.value.endsWith(`@${DOMAIN}`)) rows.push({ kind: 'OTHER_DOMAIN', email: account.value, here, google: null, known: null });
+    if (account.value.endsWith('@bluebird.example.test')) rows.push({ account: uid(75, 1), kind: 'MATCHING', email: account.value, here, google: { ...google, member: null }, known: null });
+    else if (!account.value.endsWith(`@${DOMAIN}`)) rows.push({ account: 'other', kind: 'OTHER_DOMAIN', email: account.value, here, google: null, known: null });
     else if (account.state === 'LEFT_OPEN') rows.push({ kind: 'LEFT_ACTIVE', email: account.value, here, google: { ...google, lastLoginDay: at(-9).slice(0, 10) }, known: null });
     else if (account.state === 'MAILBOX') rows.push({ kind: 'MATCHING', email: account.value, here: null, google, known: null });
     else rows.push({ kind: 'MATCHING', email: account.value, here, google, known: null });
@@ -62,8 +63,16 @@ export function googleCompare(): GoogleCompare {
     { kind: 'NOBODY_HERE', email: `old.temp@${DOMAIN}`, here: null, google: { state: 'SUSPENDED', orgUnitPath: '/', lastLoginDay: '2025-03-04', member: false }, known: null },
     { kind: 'GROUP_EXTRA', email: `printer@${DOMAIN}`, here: null, google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: null, member: true },
       known: { note: 'The office printer sends scans to the group.', by: 'Morgan Ellis', at: at(-20) } });
+  // Section 75: Bluebird's own Google account says someone who left is still active there.
+  rows.push({ account: uid(75, 1), kind: 'LEFT_ACTIVE', email: 'taylor.brooks@bluebird.example.test', here: { name: 'Taylor Brooks', status: 'LEFT' }, google: { state: 'ACTIVE', orgUnitPath: '/Dispatch', lastLoginDay: at(-3).slice(0, 10), member: null }, known: null });
+  for (const row of rows) row.account ??= 'main';
+  const countsOf = (list: typeof rows) => { const differs = list.filter(row => row.kind !== 'MATCHING' && row.kind !== 'OTHER_DOMAIN');
+    return { needsLook: differs.filter(row => !row.known).length, known: differs.filter(row => row.known).length, matching: list.filter(row => row.kind === 'MATCHING').length, otherDomain: list.filter(row => row.kind === 'OTHER_DOMAIN').length }; };
+  const accounts = [{ key: 'main', connectionId: null, mcName: null, domain: DOMAIN, lastReadAt: at(0, -0.4), lastGoodReadAt: at(0, -0.4), failureCode: null, users: 64, readMs: 2100, groupFailureCode: null, hasGroup: true },
+    { key: uid(75, 1), connectionId: uid(75, 1), mcName: BLUEBIRD.name, domain: 'bluebird.example.test', lastReadAt: at(0, -0.3), lastGoodReadAt: at(0, -0.3), failureCode: null, users: 18, readMs: 900, groupFailureCode: null, hasGroup: false }]
+    .map(account => ({ ...account, counts: countsOf(rows.filter(row => row.account === account.key)) }));
   const differs = rows.filter(row => row.kind !== 'MATCHING' && row.kind !== 'OTHER_DOMAIN');
-  return { on: true, domain: DOMAIN, lastReadAt: at(0, -0.4), lastGoodReadAt: at(0, -0.4), failureCode: null, users: 64, readMs: 2100, hasGroup: true, rows,
+  return { accounts, notChecked: [{ connectionId: uid(75, 2), mcName: CEDAR.name, domain: 'cedar.example.test', reason: 'NEEDS_KEY' }], on: true, domain: DOMAIN, lastReadAt: at(0, -0.4), lastGoodReadAt: at(0, -0.4), failureCode: null, users: 64, readMs: 2100, hasGroup: true, rows,
     counts: { needsLook: differs.filter(row => !row.known).length, known: differs.filter(row => row.known).length, matching: rows.filter(row => row.kind === 'MATCHING').length,
       otherDomain: rows.filter(row => row.kind === 'OTHER_DOMAIN').length } };
 }
@@ -85,13 +94,17 @@ const PARTS_OFF = { checks: false, actions: false, signIn: false };
 const DEMO_CONNECTIONS = (): GoogleConnection[] => [
   { id: uid(75, 1), domain: 'bluebird.example.test', mc: { id: BLUEBIRD.id, name: BLUEBIRD.name, mcNumber: BLUEBIRD.number, accountsOnly: false }, state: 'CONNECTED', version: 3,
     serviceAccount: 'ugem-checks@bluebird-ws.iam.gserviceaccount.example.test', keyId: '…4f2a91', keyAddedAt: at(-2), keyAddedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}`, replaceBy: at(88),
-    signInClient: { clientId: '7741-demo.apps.googleusercontent.example.test', secretStored: true }, parts: PARTS_OFF,
+    signInClient: { clientId: '7741-demo.apps.googleusercontent.example.test', secretStored: true }, parts: { ...PARTS_OFF, checks: true },
     lastTestAt: at(-2, 0.1), lastTest: { at: at(-2, 0.1), steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 18, inUnits: 12 }] },
-    keyRefusedAt: null, keyRefusedCode: null, createdAt: at(-2), removedAt: null },
+    keyRefusedAt: null, keyRefusedCode: null, createdAt: at(-2), removedAt: null,
+    // Slice 2: its checks are on, read every hour; no Dispatch group set for Bluebird.
+    checks: { dispatchGroup: null, lastReadAt: at(0, -0.3), lastGoodReadAt: at(0, -0.3), failureCode: null, users: 18, groupFailureCode: null } },
   { id: uid(75, 2), domain: 'cedar.example.test', mc: { id: CEDAR.id, name: CEDAR.name, mcNumber: CEDAR.number, accountsOnly: false }, state: 'NEEDS_KEY', version: 2,
     serviceAccount: 'ugem-checks@cedar-ws.iam.gserviceaccount.example.test', keyId: '…b77c02', keyAddedAt: at(-92), keyAddedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}`, replaceBy: at(-2),
-    signInClient: null, parts: PARTS_OFF, lastTestAt: at(0, -0.2), lastTest: { at: at(0, -0.2), steps: [{ key: 'SIGN_IN', ok: false, code: 'TOKEN_HTTP_400' }] },
-    keyRefusedAt: at(0, -0.2), keyRefusedCode: 'TOKEN_HTTP_400', createdAt: at(-92), removedAt: null },
+    signInClient: null, parts: { ...PARTS_OFF, checks: true }, lastTestAt: at(0, -0.2), lastTest: { at: at(0, -0.2), steps: [{ key: 'SIGN_IN', ok: false, code: 'TOKEN_HTTP_400' }] },
+    keyRefusedAt: at(0, -0.2), keyRefusedCode: 'TOKEN_HTTP_400', createdAt: at(-92), removedAt: null,
+    // Its checks stay switched on, paused until a new key passes the test.
+    checks: { dispatchGroup: null, lastReadAt: at(0, -0.2), lastGoodReadAt: at(-1), failureCode: 'TOKEN_HTTP_400', users: 9, groupFailureCode: null } },
 ];
 export const googleConnections = (): GoogleConnections => ({ encryptionReady: true, mainDomain: DOMAIN, redirectUris: ['http://localhost:3100/login/google'],
   main: { connected: true, domain: DOMAIN, serviceAccount: googleSettings().serviceAccount, parts: { checks: true, actions: true, signIn: true }, lastReadAt: at(0, -0.1) },

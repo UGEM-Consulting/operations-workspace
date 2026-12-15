@@ -1,6 +1,6 @@
 # Rules sheet: Section 75, Google Workspace for other MCs' domains
 
-**Status:** drawn Dec 14, 2026; **approved by the user Dec 15, 2026 with every suggested default** (decisions 1–6 and every "(default, confirm)" below), together with the screens (Design System section 75, group "Google Workspace": the McGoogle… screens, revised after a UX review Dec 14). Nothing is built yet; build in the four slices below. AGENTS.md's scope line is updated in slice 1.
+**Status:** drawn Dec 14, 2026; **approved by the user Dec 15, 2026 with every suggested default** (decisions 1–6 and every "(default, confirm)" below), together with the screens (Design System section 75, group "Google Workspace": the McGoogle… screens, revised after a UX review Dec 14). Slices 1 (connections) and 2 (checks) built Dec 15; 3 and 4 not yet. AGENTS.md's scope line is updated in slice 1.
 
 **Why:** many dispatchers' company emails are at other MCs' own domains. Each of those MCs has its own Google Workspace account, separate from the main one (docs/google-workspace-plan.md, decision 13). Today those emails show as "checked by hand", and IT does every step in each MC's Admin console. The user decided on Dec 10 to connect the main account first and the others later, one at a time. On Dec 14 the user answered this section's four questions:
 - Design for any number of MCs.
@@ -70,10 +70,12 @@ GoogleMcConnections (next free timestamp above dev's newest) adds:
 
 It is additive. The main connection's read changes to delete and replace only the rows where connectionId IS NULL. Its rollback refuses while any connection exists, removed ones included.
 
+GoogleMcChecks (slice 2, 1793740000000) adds each connection's read state to google_connections (its Dispatch group, the read lease, the last read and failure, the group's read), and makes a stored group member unique per connection rather than per email (an outside member can be in two groups). Its rollback refuses once an MC's checks were used (a Dispatch group set, or members or marks stored for an MC): it would lose the group setting and could not restore the email-only key. A known mark stays one per kind and email (older instances upsert on that key), so a mark another account holds is never moved (409).
+
 ### During the deploy
 - Deploy the API first. An older API answers 404 for the new routes, and Settings shows only the main card, as today.
 - An older API's main read replaces every row in google_directory_users. That would delete MC rows, but there are none until an administrator adds a connection after the deploy. **Add the first connection only once the deploy has finished.** Later deploys are safe, since both versions read per connection.
-- An older web ignores the domain picker and the new fields, and shows MC emails as "checked by hand".
+- An older web ignores the domain picker and the new fields. Once an MC's checks are on, an older web (only during a deploy) shows that MC's checklist lines and its rows in Compared with Google without the account picker.
 
 ### Live demo
 Settings needs:

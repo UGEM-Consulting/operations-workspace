@@ -177,7 +177,9 @@ export function needsYou(role: string): NeedsYou {
   const tasks = rows.map((row, index) => ({ kind: row.kind, id: row.id, name: row.name ?? null, purpose: row.purpose ?? null, status: row.status,
     dueDay: day(index === 0 ? -2 : 0), overdue: index === 0, overdueDays: index === 0 ? 2 : null }));
   const followUps = REMOVALS.flatMap(entry => { const detail = removalDetail(entry.id)!; return (detail.followUps ?? []).filter(followUp => followUp.due !== false).map(followUp => ({ ...followUp, removalId: entry.id, name: detail.request.profile.displayName })); });
-  return { tasks, messages: role === 'SYSTEM_ADMIN' ? [{ outbox: 'GROUPS', failed: 1, stuck: 0 }, { outbox: 'STAFF', failed: 0, stuck: 0 }] : null, possible: { count: 2, urgent: 1, overdue: 1 }, followUps };
+  return { tasks, messages: role === 'SYSTEM_ADMIN' ? [{ outbox: 'GROUPS', failed: 1, stuck: 0 }, { outbox: 'STAFF', failed: 0, stuck: 0 }] : null, possible: { count: 2, urgent: 1, overdue: 1 }, followUps,
+    // Section 75: Google refused Cedar Line's key (administrators).
+    ...(role === 'SYSTEM_ADMIN' ? { googleKeys: [{ id: uid(75, 2), mcName: 'Cedar Line Carriers', domain: 'cedar.example.test', keyRefusedAt: at(0, -0.2), replaceBy: at(-2) }] } : {}) };
 }
 
 // Section 69: one help request's page, with fictional words only.

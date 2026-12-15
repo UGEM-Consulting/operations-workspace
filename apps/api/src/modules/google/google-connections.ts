@@ -1,17 +1,17 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, PayloadTooLargeException,
   Post, Req, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import { DataSource, type EntityManager } from 'typeorm';
 import { serviceAccountKey, webOrigins, type ServiceAccountKey } from '../../config/environment';
 import { AuthModule } from '../auth/auth.module';
-import { SecretBox } from '../auth/mfa-crypto';
 import { MfaService } from '../auth/mfa.service';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { Role, type User } from '../users/user.entity';
 import { GoogleClient, GoogleError } from './google.client';
 import { GoogleModule } from './google.module';
+import { GoogleSources, KEY_REFUSED } from './google-sources';
 
 /**
  * Section 75, slice 1 (approved Dec 15, 2026; docs/workflow/sheets/section-75-mc-google-domains.md): one connection per
@@ -24,8 +24,6 @@ import { GoogleModule } from './google.module';
 const KEY_MAX_BYTES = 8 * 1024;
 const DOMAIN = /^([a-z0-9-]+\.)+[a-z]{2,}$/;
 const CODE = /^[\s0-9A-Za-z-]{6,20}$/;
-/** Token failures mean Google refused the key itself (expired, disabled or deleted): the connection then needs a new one. */
-const KEY_REFUSED = /^(TOKEN_HTTP_(400|401|403)|BAD_KEY)$/;
 /** Units the change role is limited to; the test counts users in them (slice 3's actions change only those). */
 const UNITS = ['/Dispatch', '/Support', '/Leavers'];
 
@@ -47,6 +45,12 @@ export class ReplaceKeyDto {
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9._-]{10,200}$/) oauthClientSecret?: string;
   @IsString() @Matches(CODE) code!: string;
 }
+/** Slice 2: the checks switch and the MC's optional Dispatch group (left out keeps it; null or empty clears it). */
+export class ConnectionSettingsDto {
+  @IsInt() @Min(1) version!: number;
+  @IsBoolean() checksOn!: boolean;
+  @ValidateIf((_, value) => value !== null && value !== undefined) @IsString() @MaxLength(254) dispatchGroup?: string | null;
+}
 export class RemoveConnectionDto {
   @IsInt() @Min(1) version!: number;
   /** The domain typed again, as the dialog asks. */
@@ -56,17 +60,15 @@ export class RemoveConnectionDto {
 interface Row { id: string; domain: string; mcId: string; mcName: string; mcNumber: string | null; accountsOnly: boolean; serviceAccount: string; keyId: string | null;
   keyCiphertext: string | null; keyAddedAt: Date; keyAddedBy: string | null; oauthClientId: string | null; oauthSecretCiphertext: string | null; checksOn: boolean; actionsOn: boolean;
   signInOn: boolean; lastTestAt: Date | null; lastTest: unknown; testPassedAt: Date | null; keyRefusedAt: Date | null; keyRefusedCode: string | null; createdAt: Date;
-  removedAt: Date | null; version: number }
+  removedAt: Date | null; version: number; dispatchGroup: string | null; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastFailureCode: string | null;
+  lastReadUsers: number | null; groupReadAt: Date | null; groupFailureCode: string | null }
 type TestStep = { key: string; ok: boolean; count?: number; inUnits?: number; code?: string };
 
 @Injectable()
 export class GoogleConnectionsService {
-  private readonly box: SecretBox | null;
-
-  constructor(private readonly db: DataSource, private readonly google: GoogleClient, private readonly mfa: MfaService, private readonly config: ConfigService) {
-    const key = config.get<string>('GOOGLE_KEYS_ENCRYPTION_KEY');
-    this.box = key ? new SecretBox(key) : null;
-  }
+  constructor(private readonly db: DataSource, private readonly google: GoogleClient, private readonly mfa: MfaService, private readonly config: ConfigService,
+    private readonly sources: GoogleSources) {}
+  private get box() { return this.sources.box; }
 
   /** Administrators only; 404 for everyone else, as the main Google settings. */
   private admin(user: User) { if (user.role !== Role.SYSTEM_ADMIN || user.emergency) throw new NotFoundException(); }
@@ -90,9 +92,6 @@ export class GoogleConnectionsService {
     if (!this.box) throw new ServiceUnavailableException('Add GOOGLE_KEYS_ENCRYPTION_KEY in the API’s settings first: MC keys are stored encrypted with it.');
     return this.box;
   }
-  /** Associated data: a ciphertext opens only in its own connection, for its own domain. */
-  private static aad(id: string, domain: string, what: 'key' | 'oauth') { return `google-connection:${what}:${id}:${domain}`; }
-
   private async rows(where: string, params: unknown[] = [], em: EntityManager | DataSource = this.db, lock = false): Promise<Row[]> {
     return em.query(`SELECT c.*, m.name AS "mcName", m."mcNumber", m."accountsOnly" FROM google_connections c JOIN mcs m ON m.id = c."mcId" WHERE ${where}
       ORDER BY m.name${lock ? ' FOR UPDATE OF c' : ''}`, params);
@@ -109,7 +108,10 @@ export class GoogleConnectionsService {
       replaceBy: row.removedAt ? null : new Date(row.keyAddedAt.getTime() + 90 * 86_400_000),
       signInClient: row.oauthClientId ? { clientId: row.oauthClientId, secretStored: !!row.oauthSecretCiphertext } : null,
       parts: { checks: row.checksOn, actions: row.actionsOn, signIn: row.signInOn },
-      lastTestAt: row.lastTestAt, lastTest: row.lastTest, keyRefusedAt: row.keyRefusedAt, keyRefusedCode: row.keyRefusedCode, createdAt: row.createdAt, removedAt: row.removedAt };
+      lastTestAt: row.lastTestAt, lastTest: row.lastTest, keyRefusedAt: row.keyRefusedAt, keyRefusedCode: row.keyRefusedCode, createdAt: row.createdAt, removedAt: row.removedAt,
+      // Slice 2: the read-only checks for this MC (its own Dispatch group and last read).
+      checks: { dispatchGroup: row.dispatchGroup, lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, failureCode: row.lastFailureCode, users: row.lastReadUsers,
+        groupFailureCode: row.dispatchGroup ? row.groupFailureCode : null } };
   }
 
   /** Settings › Google Workspace: the main connection (from Render's settings) and every MC connection that isn't removed. */
@@ -169,8 +171,8 @@ export class GoogleConnectionsService {
       const [{ id }] = await em.query(`SELECT gen_random_uuid() AS id`) as { id: string }[];
       await em.query(`INSERT INTO google_connections (id, domain, "mcId", "serviceAccount", "keyId", "keyCiphertext", "keyAddedBy", "oauthClientId", "oauthSecretCiphertext", "createdBy", "updatedBy")
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $7, $7)`,
-      [id, domain, dto.mcId, key.client_email.slice(0, 254), key.private_key_id?.slice(0, 100) ?? null, box.seal(JSON.stringify({ type: 'service_account', ...key }), GoogleConnectionsService.aad(id, domain, 'key')), user.id,
-        dto.oauthClientId ?? null, dto.oauthClientSecret ? box.seal(dto.oauthClientSecret, GoogleConnectionsService.aad(id, domain, 'oauth')) : null]);
+      [id, domain, dto.mcId, key.client_email.slice(0, 254), key.private_key_id?.slice(0, 100) ?? null, box.seal(JSON.stringify({ type: 'service_account', ...key }), GoogleSources.aad(id, domain, 'key')), user.id,
+        dto.oauthClientId ?? null, dto.oauthClientSecret ? box.seal(dto.oauthClientSecret, GoogleSources.aad(id, domain, 'oauth')) : null]);
       await this.event(em, user, 'GOOGLE_CONNECTION_ADDED', { connectionId: id, domain, signInClient: !!dto.oauthClientId });
       const [row] = await this.rows(`c.id = $1`, [id], em);
       return this.view(row);
@@ -203,23 +205,22 @@ export class GoogleConnectionsService {
         "testPassedAt" = CASE WHEN $5::text IS NULL THEN "testPassedAt" END, "keyRefusedAt" = CASE WHEN $5::text IS NULL THEN "keyRefusedAt" END,
         "keyRefusedCode" = CASE WHEN $5::text IS NULL THEN "keyRefusedCode" END,
         "oauthClientId" = coalesce($6, "oauthClientId"), "oauthSecretCiphertext" = coalesce($7, "oauthSecretCiphertext") WHERE id = $1`,
-      [id, user.id, key?.client_email.slice(0, 254) ?? null, key?.private_key_id?.slice(0, 100) ?? null, key ? box.seal(JSON.stringify({ type: 'service_account', ...key }), GoogleConnectionsService.aad(id, row.domain, 'key')) : null,
-        dto.oauthClientId ?? null, dto.oauthClientSecret ? box.seal(dto.oauthClientSecret, GoogleConnectionsService.aad(id, row.domain, 'oauth')) : null]);
+      [id, user.id, key?.client_email.slice(0, 254) ?? null, key?.private_key_id?.slice(0, 100) ?? null, key ? box.seal(JSON.stringify({ type: 'service_account', ...key }), GoogleSources.aad(id, row.domain, 'key')) : null,
+        dto.oauthClientId ?? null, dto.oauthClientSecret ? box.seal(dto.oauthClientSecret, GoogleSources.aad(id, row.domain, 'oauth')) : null]);
       await this.event(em, user, 'GOOGLE_CONNECTION_KEY_REPLACED', { connectionId: id, domain: row.domain, fields: [...(key ? ['key'] : []), ...(dto.oauthClientId ? ['signInClient'] : [])],
         ...(key?.private_key_id ? { keyId: `…${key.private_key_id.slice(-6)}` } : {}) });
       const [saved] = await this.rows(`c.id = $1`, [id], em);
       return this.view(saved);
-    });
+    }).finally(() => this.sources.forget(id));
   }
 
   /** Test connection: signs in with the MC's own key and reads its domain, changing nothing. Only counts and safe codes are kept. */
   async test(user: User, id: string) {
     this.admin(user);
-    const box = this.requireBox();
+    this.requireBox();
     const [row] = await this.rows(`c.id = $1`, [id]);
     if (!row || row.removedAt || !row.keyCiphertext) throw new NotFoundException();
-    let key: ServiceAccountKey | null = null;
-    try { key = serviceAccountKey(box.open(row.keyCiphertext, GoogleConnectionsService.aad(row.id, row.domain, 'key'))); } catch { key = null; }
+    const key: ServiceAccountKey | null = this.sources.openKey(row);
     const steps: TestStep[] = [];
     const codeOf = (error: unknown) => error instanceof GoogleError ? error.code : 'FAILED';
     // A key that no longer opens (a different GOOGLE_KEYS_ENCRYPTION_KEY) is a key to replace, never sent anywhere.
@@ -233,8 +234,13 @@ export class GoogleConnectionsService {
           steps.push({ key: 'READ_USERS', ok: true, count: users.length, inUnits: users.filter(one => UNITS.some(unit => one.orgUnitPath === unit || one.orgUnitPath.startsWith(`${unit}/`))).length });
         } catch (error) { steps.push({ key: 'READ_USERS', ok: false, code: codeOf(error) }); }
       }
+      // Slice 2: the MC's Dispatch group, when one is set. Its own step: a mistyped group never makes the key fail.
+      if (row.dispatchGroup && steps.every(step => step.ok)) {
+        try { steps.push({ key: 'READ_GROUP', ok: true, count: (await client.groupMembers(row.dispatchGroup)).length }); }
+        catch (error) { steps.push({ key: 'READ_GROUP', ok: false, code: codeOf(error) }); }
+      }
     }
-    const passed = steps.every(step => step.ok);
+    const passed = steps.filter(step => step.key !== 'READ_GROUP').every(step => step.ok);
     const refused = steps.find(step => step.key === 'SIGN_IN' && !step.ok && (KEY_REFUSED.test(step.code ?? '') || step.code === 'KEY_UNREADABLE'));
     const result = { at: new Date().toISOString(), steps, signInClient: !!row.oauthClientId };
     // A passed test makes it Connected; Google refusing the key makes it Needs a new key; anything else (Google unreachable) leaves the state.
@@ -246,6 +252,38 @@ export class GoogleConnectionsService {
     // The key was replaced or the connection removed while Google answered: this result is the old key's.
     if (!updated) throw new ConflictException('This connection changed while it was being tested. Reload and test again.');
     return result;
+  }
+
+  /**
+   * Slice 2: the read-only checks for one MC, and its optional Dispatch group. Turning the checks on needs a passed test and a
+   * key Google hasn't refused (409); turning them off turns the actions and sign-in off too, as for the main connection, and
+   * is never refused. A new group drops the stored members (someone else's); the next read fills them.
+   */
+  async update(user: User, id: string, dto: ConnectionSettingsDto) {
+    this.admin(user);
+    return this.db.transaction(async em => {
+      const [row] = await this.rows(`c.id = $1`, [id], em, true);
+      if (!row || row.removedAt) throw new NotFoundException();
+      if (row.version !== dto.version) throw new ConflictException('This connection was changed by someone else. Reload to see it.');
+      const given = dto.dispatchGroup === undefined ? undefined : dto.dispatchGroup?.trim().toLowerCase() || null;
+      const group = given === undefined ? row.dispatchGroup : given;
+      if (given && (!/^[^\s@]+@[^\s@]+$/.test(given) || given.split('@')[1] !== row.domain)) throw new BadRequestException(`Enter the Dispatch group’s email at ${row.domain}, or leave it empty.`);
+      if (dto.checksOn && !row.checksOn) {
+        if (row.keyRefusedAt) throw new ConflictException('Google refused this connection’s key. Replace the key and test it first.');
+        if (!row.testPassedAt) throw new ConflictException('Test the connection first: the checks start once a test passes.');
+      }
+      const fields = [...(row.checksOn !== dto.checksOn ? ['checksOn'] : []), ...(row.dispatchGroup !== group ? ['dispatchGroup'] : []),
+        ...(!dto.checksOn && row.actionsOn ? ['actionsOn'] : []), ...(!dto.checksOn && row.signInOn ? ['signInOn'] : [])];
+      if (!fields.length) return this.view(row);
+      if (fields.includes('dispatchGroup')) await em.query(`DELETE FROM google_group_members WHERE "connectionId" = $1`, [id]);
+      await em.query(`UPDATE google_connections SET "checksOn" = $2, "dispatchGroup" = $3, "actionsOn" = "actionsOn" AND $2, "signInOn" = "signInOn" AND $2,
+        "groupReadAt" = CASE WHEN $4 THEN NULL ELSE "groupReadAt" END, "groupFailureCode" = CASE WHEN $4 THEN NULL ELSE "groupFailureCode" END,
+        version = version + 1, "updatedAt" = now(), "updatedBy" = $5 WHERE id = $1`, [id, dto.checksOn, group, fields.includes('dispatchGroup'), user.id]);
+      // Field names only, never the group's address.
+      await this.event(em, user, 'GOOGLE_CONNECTION_CHANGED', { connectionId: id, domain: row.domain, fields, checksOn: dto.checksOn });
+      const [saved] = await this.rows(`c.id = $1`, [id], em);
+      return this.view(saved);
+    });
   }
 
   /** Remove: the key, the sign-in secret, the readings, marks and sign-in links for that domain go now; the row stays as history. */
@@ -262,10 +300,12 @@ export class GoogleConnectionsService {
         counts[table] = deleted;
       }
       await em.query(`UPDATE google_connections SET "removedAt" = now(), "removedBy" = $2, "keyCiphertext" = NULL, "oauthSecretCiphertext" = NULL,
-        "checksOn" = false, "actionsOn" = false, "signInOn" = false, version = version + 1, "updatedAt" = now(), "updatedBy" = $2 WHERE id = $1`, [id, user.id]);
+        "checksOn" = false, "actionsOn" = false, "signInOn" = false, version = version + 1, "updatedAt" = now(), "updatedBy" = $2,
+        "dispatchGroup" = NULL, "readingUntil" = NULL, "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL, "groupReadAt" = NULL, "groupFailureCode" = NULL, "lastTest" = NULL
+        WHERE id = $1`, [id, user.id]);
       await this.event(em, user, 'GOOGLE_CONNECTION_REMOVED', { connectionId: id, domain: row.domain, readings: counts.google_directory_users, known: counts.google_known, links: counts.staff_google_links });
       return { removed: true, readings: counts.google_directory_users, known: counts.google_known, links: counts.staff_google_links };
-    });
+    }).finally(() => this.sources.forget(id));
   }
 }
 
@@ -279,6 +319,8 @@ export class GoogleConnectionsController {
   @Roles(Role.SYSTEM_ADMIN) @Post(':id/test') @HttpCode(200) test(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.connections.test(req.currentUser, id); }
   @Roles(Role.SYSTEM_ADMIN) @Post(':id/key') @HttpCode(200)
   replaceKey(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReplaceKeyDto) { return this.connections.replaceKey(req.currentUser, id, dto); }
+  @Roles(Role.SYSTEM_ADMIN) @Post(':id/settings') @HttpCode(200)
+  update(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ConnectionSettingsDto) { return this.connections.update(req.currentUser, id, dto); }
   @Roles(Role.SYSTEM_ADMIN) @Post(':id/remove') @HttpCode(200)
   remove(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RemoveConnectionDto) { return this.connections.remove(req.currentUser, id, dto); }
 }

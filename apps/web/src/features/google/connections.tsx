@@ -13,8 +13,9 @@ import { DropdownMenu, type MenuEntry } from '@/components/ui/dropdown-menu';
 import { Input, Select, Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
+import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/toast';
-import { errorMessage, mutate } from '@/lib/client-api';
+import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { failureWords, type GoogleConnection, type GoogleConnections, type GoogleConnectionTest } from './types';
 
 /**
@@ -39,7 +40,8 @@ function Parts({ parts, paused }: { parts: { checks: boolean; actions: boolean; 
 const mcLine = (connection: GoogleConnection) => [connection.domain, connection.mc.mcNumber ? `MC ${connection.mc.mcNumber}` : null, connection.mc.accountsOnly ? 'accounts only' : null].filter(Boolean).join(' · ');
 /** MCs that need someone first (a refused key, then untested), then by name. */
 const ORDER: Record<string, number> = { NEEDS_KEY: 0, NOT_TESTED: 1 };
-const STEP: Record<string, [string, string]> = { SIGN_IN: ['Signed in to Google', 'The MC’s own key was accepted.'], READ_USERS: ['Read users in the domain', 'Only the fields the checks use.'] };
+const STEP: Record<string, [string, string]> = { SIGN_IN: ['Signed in to Google', 'The MC’s own key was accepted.'], READ_USERS: ['Read users in the domain', 'Only the fields the checks use.'],
+  READ_GROUP: ['Read the Dispatch group', 'Its members, for the group checks.'] };
 const TEST_WORDS: Record<string, string> = { KEY_UNREADABLE: 'The stored key can’t be opened with this server’s GOOGLE_KEYS_ENCRYPTION_KEY: replace the key' };
 
 /** Reads the key file the browser picked (a JSON file of a few kilobytes) as text; it goes to the API once and is never kept here. */
@@ -282,6 +284,7 @@ export function GoogleConnectionView({ connection, openReplace = false }: { conn
     <div className="flex flex-wrap items-center gap-2">
       {needsKey && <Button className="hidden sm:inline-flex" onClick={actions.openKey}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Button>}
       <Button variant="outline" className={needsKey ? 'sm:hidden' : undefined} disabled={actions.busy} onClick={() => void actions.test()}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>
+      {connection.parts.checks && !needsKey && <ReadNowButton connectionId={connection.id}/>}
       <DropdownMenu label="More" triggerIcon={Ellipsis} align="end" items={actions.withRemove(needsKey && actions.wide ? [actions.testItem] : actions.keyItems)}/>
     </div>
     <Notice message={actions.error} error/>
@@ -294,17 +297,71 @@ export function GoogleConnectionView({ connection, openReplace = false }: { conn
         { label: 'Key', value: <>{connection.keyId ? `ID ${connection.keyId} · ` : ''}stored encrypted · added <LocalTime iso={connection.keyAddedAt}/>{connection.keyAddedBy ? ` by ${connection.keyAddedBy}` : ''}{connection.replaceBy ? <> · replace by <LocalTime iso={connection.replaceBy}/></> : null}</> },
         { label: 'Sign-in client', value: connection.signInClient ? <span className="break-all">{connection.signInClient.clientId} · secret {connection.signInClient.secretStored ? 'stored encrypted' : 'not stored'}</span> : 'Not added (optional)' },
         { label: 'Last test', value: connection.lastTestAt ? <><LocalTime iso={connection.lastTestAt}/> · {test?.steps.every(step => step.ok) ? 'everything worked' : 'something failed'}</> : 'Not tested yet' },
+        ...(connection.checks ? [{ label: 'Last read', value: connection.checks.lastGoodReadAt ? <><LocalTime iso={connection.checks.lastGoodReadAt}/>{connection.checks.users !== null ? ` · ${connection.checks.users} users` : ''}</> : connection.parts.checks ? 'Within the hour, in business hours' : 'Checks are off' }] : []),
       ]}/></CardBody></Card>
-      <Card><CardHeader title="Parts" description="Each comes with a later update and stays off until then."/><CardBody className="space-y-3">
+      {connection.checks ? <ChecksCard connection={connection}/> : <Card><CardHeader title="Parts" description="Each comes with a later update and stays off until then."/><CardBody className="space-y-3">
         <Parts parts={connection.parts}/>
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
           <li>Read-only checks: what this MC’s Google says on IT’s checklists and in Compared with Google.</li>
           <li>One-click actions: Create, Restore, Archive or Suspend, in this MC’s /Dispatch, /Support and /Leavers.</li>
           <li>Sign in with Google for staff whose email is at {connection.domain}, with this MC’s own sign-in client.</li>
         </ul>
-      </CardBody></Card>
+      </CardBody></Card>}
     </div>
     <p className="text-sm text-muted-foreground">Only administrators change this. Adding or replacing a key asks for your authenticator code; every change is in the security history, never with the key.</p>
     {actions.dialogs}
   </div>;
+}
+
+/** Read Google now for one MC (slice 2): a full read of its Google account, unless one ran in the last minute. */
+function ReadNowButton({ connectionId }: { connectionId: string }) {
+  const router = useRouter(), toast = useToast();
+  const [busy, setBusy] = useState(false);
+  return <Button variant="outline" disabled={busy} onClick={async () => {
+    setBusy(true);
+    try {
+      const result = await mutate<{ read: boolean; failureCode?: string; reading?: boolean }>('google/read', 'POST', { connectionId });
+      toast(result.read ? { title: 'Google read' } : result.reading ? { title: 'Google is being read now', description: 'Refresh in a minute to see it.' }
+        : result.failureCode ? { title: 'Couldn’t read Google', description: failureWords(result.failureCode) ?? undefined } : { title: 'Read less than a minute ago' });
+      router.refresh();
+    } catch (failure) { toast({ title: 'Couldn’t read Google', description: errorMessage(failure, 'Try again.') }); }
+    finally { setBusy(false); }
+  }}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Reading…' : 'Read Google now'}</Button>;
+}
+
+/**
+ * Slice 2's Parts card (McGoogleConnectionScreen): the read-only checks switch, which applies at once, and the MC's optional
+ * Dispatch group. The checks start once a test passes; turning them off turns the actions and sign-in off too.
+ */
+function ChecksCard({ connection }: { connection: GoogleConnection }) {
+  const router = useRouter(), toast = useToast();
+  const checks = connection.checks!;
+  const [group, setGroup] = useState(checks.dispatchGroup ?? '');
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const ready = connection.state === 'CONNECTED';
+  async function save(body: { checksOn: boolean; dispatchGroup?: string | null }, done: string) {
+    setBusy(true); setError('');
+    try { await mutate(`google/connections/${connection.id}/settings`, 'POST', { version: connection.version, ...body }); toast({ title: done }); router.refresh(); }
+    catch (failure) {
+      setError(errorMessage(failure, 'That didn’t save. Try again.'));
+      // Someone else changed this connection (a stale version) or its state: the page reloads to show it.
+      if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh();
+    }
+    finally { setBusy(false); }
+  }
+  const groupChanged = (group.trim().toLowerCase() || null) !== checks.dispatchGroup;
+  return <Card><CardHeader title="Parts" description="Each part has its own switch. One-click actions and Sign in with Google come with later updates."/><CardBody className="space-y-4">
+    <Switch id="mc-google-checks" label="Read-only checks" checked={connection.parts.checks} disabled={busy || (!connection.parts.checks && !ready)}
+      description={ready || connection.parts.checks ? 'Every hour 7 AM to 7 PM Eastern, and when a checklist opens. Shows what this MC’s Google says; never changes a step or Google.' : 'Starts once a test passes.'}
+      onCheckedChange={on => void save({ checksOn: on }, on ? 'Checks on' : 'Checks off')}/>
+    {checks.failureCode && connection.parts.checks && <Notice message={`The last read failed: ${failureWords(checks.failureCode)}. The workspace tries again in 15 minutes.`} error/>}
+    <div className="space-y-2 border-t border-border pt-4">
+      <Input id="mc-google-group" label="Dispatch group" optional placeholder={`dispatch@${connection.domain}`} value={group} maxLength={254} disabled={busy}
+        hint={`The group at ${connection.domain} that holds this MC’s dispatchers. Empty: no group checks for ${connection.mc.name}.`} onChange={event => setGroup(event.currentTarget.value)}/>
+      {checks.groupFailureCode && <Notice message={`The last read couldn’t read this group: ${failureWords(checks.groupFailureCode)}. Users were still read.`} error/>}
+      {groupChanged && <Button size="sm" disabled={busy} onClick={() => void save({ checksOn: connection.parts.checks, dispatchGroup: group.trim() || null }, 'Dispatch group saved')}>{busy ? 'Saving…' : 'Save group'}</Button>}
+    </div>
+    <Notice message={error} error/>
+    <p className="text-sm text-muted-foreground">Not offered for any MC yet: one-click actions and Sign in with Google (later updates). Never offered: Delete with a Drive transfer, auto-reply, forwarding and group changes.</p>
+  </CardBody></Card>;
 }

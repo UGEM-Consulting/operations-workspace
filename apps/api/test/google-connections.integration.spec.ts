@@ -11,6 +11,8 @@ import { databaseOptions } from '../src/database/options';
 import { MfaService } from '../src/modules/auth/mfa.service';
 import { GoogleConnectionsModule, GoogleConnectionsService } from '../src/modules/google/google-connections';
 import { GoogleChecksService } from '../src/modules/google/google.service';
+import { GoogleSources } from '../src/modules/google/google-sources';
+import type { INestApplication } from '@nestjs/common';
 import { Role, type User } from '../src/modules/users/user.entity';
 import { migrationNames, newestMigration, undoTo } from './migrations';
 
@@ -21,7 +23,7 @@ const pem = () => generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey
 const keyFile = (account: string, id = 'abcdef123456') => JSON.stringify({ type: 'service_account', client_email: account, private_key_id: id, private_key: pem() });
 integration('MC Google connections (disposable PostgreSQL)', () => {
   let db: DataSource, server: Server, connections: GoogleConnectionsService, checks: GoogleChecksService, close: () => Promise<void>;
-  let tokenStatus = 200;
+  let tokenStatus = 200, connectionsApp: INestApplication;
   const issued: string[] = [];
   let admin: User, itUser: User, lakeside: string, ridgeline: string, archived: string;
 
@@ -42,8 +44,8 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
       if (url.pathname === '/admin/directory/v1/users') {
         const domain = url.searchParams.get('domain');
         return send(200, { users: [
-          { id: '1', primaryEmail: `jess.moreno@${domain}`, orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-10T14:00:00.000Z' },
-          { id: '2', primaryEmail: `owner@${domain}`, orgUnitPath: '/', suspended: false, archived: false, lastLoginTime: '2026-12-10T14:00:00.000Z' }] });
+          { id: `${domain}-1`, primaryEmail: `jess.moreno@${domain}`, orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-10T14:00:00.000Z' },
+          { id: `${domain}-2`, primaryEmail: `owner@${domain}`, orgUnitPath: '/', suspended: false, archived: false, lastLoginTime: '2026-12-10T14:00:00.000Z' }] });
       }
       if (/\/groups\/[^/]+\/members$/.test(url.pathname)) return send(200, { members: [] });
       return send(404, {});
@@ -58,7 +60,7 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     // The administrator's authenticator code: MfaService is tested on its own; here "123456" is the right code.
     const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), GoogleConnectionsModule] })
       .overrideProvider(MfaService).useValue({ checkManageCode: async (_user: User, code: string) => { if (code !== '123456') throw new UnauthorizedException('Invalid verification code'); } }).compile();
-    const app = module.createNestApplication(); await app.init();
+    const app = module.createNestApplication(); await app.init(); connectionsApp = app;
     connections = app.get(GoogleConnectionsService); checks = app.get(GoogleChecksService);
     close = async () => { await app.close(); };
     await db.query(`DELETE FROM google_directory_users; DELETE FROM google_known; DELETE FROM google_connections`);
@@ -145,9 +147,83 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     await db.query(`UPDATE google_settings SET "checksOn" = false WHERE id = 1`);
   });
 
+  it('slice 2: reads an MC’s own Google into its own rows, compares it apart, and stops when Google refuses the key', async () => {
+    const [{ id }] = await db.query(`SELECT id FROM google_connections WHERE "removedAt" IS NULL`);
+    const version = async () => (await connections.one(admin, id)).version;
+    // The checks start once a test passes; the group must be at the MC's own domain.
+    await expect(connections.update(admin, id, { version: await version(), checksOn: true })).rejects.toMatchObject({ status: 409 });
+    await connections.test(admin, id);
+    await expect(connections.update(admin, id, { version: await version(), checksOn: true, dispatchGroup: 'dispatch@example.test' })).rejects.toMatchObject({ status: 400 });
+    await expect(connections.update(itUser, id, { version: await version(), checksOn: true })).rejects.toMatchObject({ status: 404 });
+    const on = await connections.update(admin, id, { version: await version(), checksOn: true, dispatchGroup: 'Dispatch@Lakeside.example.test' });
+    expect(on).toMatchObject({ parts: { checks: true }, checks: { dispatchGroup: 'dispatch@lakeside.example.test' } });
+    const [changed] = await db.query(`SELECT metadata FROM staff_security_events WHERE type = 'GOOGLE_CONNECTION_CHANGED' AND "actorId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [admin.id]);
+    expect(changed.metadata).toMatchObject({ fields: ['checksOn', 'dispatchGroup'] }); expect(JSON.stringify(changed.metadata)).not.toContain('dispatch@');
+
+    // A main company row stays as it is: an MC's read replaces only its own rows.
+    await db.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "readAt") VALUES ('main-1', 'kept.main@example.test', '{}', '/Dispatch', false, false, now())`);
+    issued.length = 0;
+    expect(await checks.readNow(itUser, id)).toMatchObject({ read: true, users: 2, members: 0 });
+    expect(issued.every(account => account === 'ugem@lakeside-ws.iam.gserviceaccount.example.test')).toBe(true);
+    expect((await db.query(`SELECT "primaryEmail" FROM google_directory_users WHERE "connectionId" = $1 ORDER BY 1`, [id])).map((row: { primaryEmail: string }) => row.primaryEmail))
+      .toEqual(['jess.moreno@lakeside.example.test', 'owner@lakeside.example.test']);
+    expect((await db.query(`SELECT count(*)::int AS n FROM google_directory_users WHERE "connectionId" IS NULL AND "primaryEmail" = 'kept.main@example.test'`))[0].n).toBe(1);
+    expect((await connections.one(admin, id)).checks).toMatchObject({ users: 2, failureCode: null });
+    // Read Google now waits a minute after any read of that connection.
+    expect(await checks.readNow(itUser, id)).toMatchObject({ read: false });
+
+    // A checklist's person is read from the Google account for their domain; another domain is by hand.
+    expect(await checks.person('JESS.MORENO@lakeside.example.test')).toMatchObject({ reachable: true, user: { primaryEmail: 'jess.moreno@lakeside.example.test' } });
+    expect(await checks.person('someone@elsewhere.example.test')).toMatchObject({ reachable: false, user: null });
+
+    // Compared with Google: the MC's account on its own, with its own counts; marks belong to the connection.
+    const compared = await checks.compare(itUser);
+    expect(compared.accounts).toEqual([expect.objectContaining({ key: id, connectionId: id, domain: 'lakeside.example.test', users: 2, hasGroup: true })]);
+    const mine = compared.rows.filter(row => row.account === id);
+    expect(mine.map(row => [row.kind, row.email])).toEqual([['NOBODY_HERE', 'jess.moreno@lakeside.example.test'], ['NOBODY_HERE', 'owner@lakeside.example.test']]);
+    expect(compared.rows.some(row => row.email === 'kept.main@example.test')).toBe(false);
+    await checks.markKnown(itUser, { kind: 'NOBODY_HERE', email: 'owner@lakeside.example.test', note: 'The MC owner’s own account.', account: id });
+    expect((await db.query(`SELECT "connectionId" FROM google_known WHERE "valueKey" = 'owner@lakeside.example.test'`))[0].connectionId).toBe(id);
+    expect((await checks.compare(itUser)).accounts![0].counts).toMatchObject({ needsLook: 1, known: 1 });
+
+    // Google refuses the key on a read: Needs a new key, reads stop, the checks stay switched on.
+    tokenStatus = 400;
+    (connectionsApp.get(GoogleSources) as unknown as { clients: Map<string, unknown> }).clients.clear();
+    await db.query(`UPDATE google_connections SET "lastReadAt" = now() - interval '2 hours' WHERE id = $1`, [id]);
+    expect(await checks.readNow(itUser, id)).toMatchObject({ read: false, failureCode: 'TOKEN_HTTP_400' });
+    expect(await connections.one(admin, id)).toMatchObject({ state: 'NEEDS_KEY', keyRefusedCode: 'TOKEN_HTTP_400', parts: { checks: true } });
+    await expect(checks.readNow(itUser, id)).rejects.toMatchObject({ status: 409 });
+    expect((await checks.compare(itUser)).notChecked).toEqual([expect.objectContaining({ connectionId: id, reason: 'NEEDS_KEY' })]);
+    // A checklist read that Google refuses doesn't wait for the hourly read either (checked on a refused key above via readNow).
+    // A replaced key doesn't read until its test passes; then reads resume with the switch still on.
+    tokenStatus = 200;
+    const replaced = await connections.replaceKey(admin, id, { version: await version(), key: keyFile('ugem@lakeside-ws.iam.gserviceaccount.example.test', 'slice2key001'), code: '123456' });
+    expect(replaced).toMatchObject({ state: 'NOT_TESTED', parts: { checks: true } });
+    await expect(checks.readNow(itUser, id)).rejects.toMatchObject({ status: 409 });
+    expect(await checks.person('jess.moreno@lakeside.example.test')).toMatchObject({ reachable: false });
+    await connections.test(admin, id);
+    await db.query(`UPDATE google_connections SET "lastReadAt" = now() - interval '2 hours' WHERE id = $1`, [id]);
+    expect(await checks.readNow(itUser, id)).toMatchObject({ read: true });
+    // The same outside member in the main group and the MC's: each account keeps its own row.
+    await db.query(`INSERT INTO google_group_members (email, "readAt") VALUES ('shared@outside.example.test', now())`);
+    await db.query(`INSERT INTO google_group_members (email, "readAt", "connectionId") VALUES ('shared@outside.example.test', now(), $1)`, [id]);
+    await db.query(`DELETE FROM google_group_members WHERE email = 'shared@outside.example.test' AND "connectionId" IS NULL`);
+    // Turning the checks on again needs a new key that passes; turning them off is never refused.
+    const off = await connections.update(admin, id, { version: await version(), checksOn: false });
+    expect(off.parts).toEqual({ checks: false, actions: false, signIn: false });
+    await connections.test(admin, id);
+    // Removing deletes what the reads kept and the marks.
+    await connections.remove(admin, id, { version: await version(), domain: 'lakeside.example.test' });
+    expect((await db.query(`SELECT "dispatchGroup", "lastReadUsers", "lastTest" FROM google_connections WHERE id = $1`, [id]))[0]).toEqual({ dispatchGroup: null, lastReadUsers: null, lastTest: null });
+    expect((await db.query(`SELECT count(*)::int AS n FROM google_group_members WHERE "connectionId" = $1`, [id]))[0].n).toBe(0);
+    expect((await db.query(`SELECT count(*)::int AS n FROM google_directory_users WHERE "connectionId" = $1`, [id]))[0].n).toBe(0);
+    expect((await db.query(`SELECT count(*)::int AS n FROM google_known WHERE "connectionId" = $1`, [id]))[0].n).toBe(0);
+    await db.query(`DELETE FROM google_directory_users WHERE "googleId" = 'main-1'`);
+  });
+
   it('rolls back only while no connection exists', async () => {
     const before = newestMigration(db), names = migrationNames(db), previous = names[names.indexOf('GoogleMcConnections1793720000000') - 1];
-    await expect(undoTo(db, previous)).rejects.toThrow(/MC Google connection exists/);
+    await expect(undoTo(db, previous)).rejects.toThrow(/Refusing to roll back/);
     await db.query(`DELETE FROM google_connections`);
     await undoTo(db, previous);
     await db.runMigrations();

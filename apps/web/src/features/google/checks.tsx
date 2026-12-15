@@ -44,7 +44,7 @@ export function googleLine(check: GoogleCheck | null | undefined, key: string) {
 /** Above the checklist: Google couldn't be reached, a step doesn't match Google, or the email is another company's. */
 export function GoogleCheckAlerts({ check }: { check: GoogleCheck | null | undefined }) {
   if (!check?.on || !check.email) return null;
-  if (check.otherDomain) return <Alert tone="info" title="Checked by hand">{check.email} is at another company’s Google account; only {check.domain} is read.</Alert>;
+  if (check.otherDomain) return <Alert tone="info" title="Checked by hand">{check.email} is at a Google account the workspace doesn’t read: no connection with its checks on for that domain.</Alert>;
   const differs = Object.values(check.lines ?? {}).some(line => line?.verdict === 'DIFFERS');
   return <>
     {!check.reachable && <Alert tone="warning" title="Couldn’t reach Google">{check.user

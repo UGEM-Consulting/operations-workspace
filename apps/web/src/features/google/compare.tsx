@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
-import { Input, Textarea } from '@/components/ui/field';
+import { Input, Select, Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
@@ -16,7 +16,7 @@ import { Tabs } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
 import { StatCard } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
-import { failureWords, type CompareKind, type CompareRow, type GoogleCompare } from './types';
+import { failureWords, type CompareAccount, type CompareKind, type CompareRow, type GoogleCompare } from './types';
 
 /**
  * Accounts register › Compared with Google (section 71 part 2: GoogleMismatchScreen, GoogleMismatchPhoneScreen). Read only:
@@ -43,19 +43,28 @@ const googleSays = (row: CompareRow): ReactNode => {
 };
 /** An email that may wrap only after its dots and the @ (a hidden break opportunity), never in the middle of a word. */
 const wrapEmail = (email: string) => email.split(/(?<=[.@])/).map((part, index) => <span key={index} className="whitespace-nowrap">{part}<wbr/></span>);
+const accountName = (account: CompareAccount) => account.mcName ?? 'Main company';
+const NOT_CHECKED: Record<string, string> = { NEEDS_KEY: 'needs a new key', NOT_TESTED: 'not tested yet', CHECKS_OFF: 'checks off', KEY_UNREADABLE: 'key can’t be opened' };
 const hereWords = (row: CompareRow) => row.here ? `${row.here.name} · ${STATUS[row.here.status] ?? 'Recorded'}` : 'No record here';
 
 export function GoogleComparePage({ data }: { data: GoogleCompare }) {
   const router = useRouter(), toast = useToast();
   const [tab, setTab] = useState('look'), [search, setSearch] = useState('');
+  // Section 75: one comparison per Google account (the main company's and each MC's whose checks are on); All shows every one.
+  const accounts = data.accounts ?? [];
+  const [account, setAccount] = useState(accounts.length === 1 ? accounts[0].key : 'all');
+  const chosen = accounts.find(entry => entry.key === account) ?? null;
+  // The read shown at the top: the chosen account's, or the main company's (an older API, or All with the main company only).
+  const head = chosen ?? (accounts.length ? null : { ...data, connectionId: null, mcName: null });
+  const rowsShown = data.rows.filter(row => account === 'all' || row.account === undefined || row.account === account);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [marking, setMarking] = useState<CompareRow | null>(null), [note, setNote] = useState('');
   const [mailbox, setMailbox] = useState<CompareRow | null>(null);
   const q = search.trim().toLowerCase();
   const match = (row: CompareRow) => !q || row.email.includes(q) || (row.here?.name.toLowerCase().includes(q) ?? false);
-  const differs = data.rows.filter(row => row.kind !== 'MATCHING' && row.kind !== 'OTHER_DOMAIN');
+  const differs = rowsShown.filter(row => row.kind !== 'MATCHING' && row.kind !== 'OTHER_DOMAIN');
   const lists: Record<string, CompareRow[]> = { look: differs.filter(row => !row.known), known: differs.filter(row => row.known),
-    matching: data.rows.filter(row => row.kind === 'MATCHING'), other: data.rows.filter(row => row.kind === 'OTHER_DOMAIN') };
+    matching: rowsShown.filter(row => row.kind === 'MATCHING'), other: rowsShown.filter(row => row.kind === 'OTHER_DOMAIN') };
   const count = (...kinds: CompareKind[]) => lists.look.filter(row => kinds.includes(row.kind as CompareKind)).length;
   async function run(path: string, body: unknown, done: string) {
     setBusy(true); setError('');
@@ -66,7 +75,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
   async function readNow() {
     setBusy(true);
     try {
-      const result = await mutate<{ read: boolean; failureCode?: string; reading?: boolean }>('google/read', 'POST');
+      const result = await mutate<{ read: boolean; failureCode?: string; reading?: boolean }>('google/read', 'POST', head?.connectionId ? { connectionId: head.connectionId } : undefined);
       toast(result.read ? { title: 'Google read' } : result.reading ? { title: 'Google is being read now', description: 'Refresh in a minute to see it.' } : result.failureCode ? { title: 'Couldn’t read Google', description: failureWords(result.failureCode) ?? undefined } : { title: 'Read less than a minute ago' });
       router.refresh();
     } catch (failure) { toast({ title: 'Couldn’t read Google', description: errorMessage(failure, 'Try again.') }); }
@@ -77,18 +86,18 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
       : row.here?.setupId ? <Button asChild size="sm" variant="outline"><Link href={`/it/tasks/${row.here.setupId}`}>Open setup</Link></Button> : null;
     if (row.kind === 'MATCHING' || row.kind === 'OTHER_DOMAIN') return null;
     const items = [
-      ...(row.known ? [{ label: 'Not known any more', icon: Undo2, onSelect: () => void run('google/known/remove', { kind: row.kind, email: row.email }, 'Back in Needs a look') }]
+      ...(row.known ? [{ label: 'Not known any more', icon: Undo2, onSelect: () => void run('google/known/remove', { kind: row.kind, email: row.email, ...(row.account ? { account: row.account } : {}) }, 'Back in Needs a look') }]
         : [{ label: 'Mark as known', icon: Check, onSelect: () => { setMarking(row); setNote(''); setError(''); } }]),
       ...(row.kind === 'NOBODY_HERE' ? [{ label: 'Record as company mailbox', icon: Mail, onSelect: () => { setMailbox(row); setNote(''); setError(''); } }] : []),
     ];
     return <span className="flex items-center justify-end gap-2">{open}<DropdownMenu label={`Actions for ${row.email}`} triggerIcon={Ellipsis} align="end" items={items}/></span>;
   };
-  const table = (rows: CompareRow[], caption: string) => <Table caption={caption} rows={rows.filter(match)} rowKey={row => `${row.kind}:${row.email}`} className="border-t border-border"
+  const table = (rows: CompareRow[], caption: string) => <Table caption={caption} rows={rows.filter(match)} rowKey={row => `${row.account ?? ''}:${row.kind}:${row.email}`} className="border-t border-border"
     empty={<p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>} columns={[
       { key: 'what', label: 'What', cell: row => <Badge label={KIND[row.kind]?.[0] ?? 'Difference'} tone={KIND[row.kind]?.[1] ?? 'neutral'}/> },
       { key: 'email', label: 'Email', primary: true, cell: row => <span className="[overflow-wrap:anywhere]">{wrapEmail(row.email)}</span> },
       { key: 'here', label: 'Here', cell: row => <span className="flex flex-col">{hereWords(row)}{row.known && <span className="text-xs text-muted-foreground">Known: {row.known.note}{row.known.by ? ` · ${row.known.by}` : ''}, <LocalTime iso={row.known.at} format="date"/></span>}</span> },
-      { key: 'google', label: 'Google says', cell: row => googleSays(row) },
+      { key: 'google', label: chosen?.mcName ? `${chosen.mcName}’s Google says` : 'Google says', cell: row => googleSays(row) },
       { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: row => action(row) },
     ]}/>;
   if (!data.on) return <Alert tone="info" title="Google checks are turned off">An administrator turns them on in Settings › Google Workspace, once the service account is set up.</Alert>;
@@ -97,19 +106,37 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     ['Recorded, not in Google', count('NOT_IN_GOOGLE'), 'A typo, or deleted in Google', 'warning'],
     ['In Google, nobody here', count('NOBODY_HERE'), 'Or a company mailbox to record', 'warning'],
     ['Suspended in Google, still here', count('STAFF_SUSPENDED', 'HELD_SUSPENDED'), 'Staff sign-ins and people working here', 'warning'],
-    ...(data.hasGroup ? [['Dispatch group differs', count('GROUP_MISSING', 'GROUP_EXTRA'), 'Missing, or shouldn’t be there', 'info'] as [string, number, string, StatusTone]] : []),
+    ...((head ? head.hasGroup : accounts.some(entry => entry.hasGroup)) ? [['Dispatch group differs', count('GROUP_MISSING', 'GROUP_EXTRA'), 'Missing, or shouldn’t be there', 'info'] as [string, number, string, StatusTone]] : []),
   ];
+  // The accounts whose read failed or whose group couldn't be read: the chosen one, or every one under All.
+  const shown = head ? [head] : accounts;
+  const named = (entry: { mcName: string | null }) => accounts.length > 1 ? `${entry.mcName ?? 'Main company'}: ` : '';
+  const read = shown.some(entry => entry.lastGoodReadAt);
+  const notChecked = data.notChecked ?? [];
+  // MC connections not read are named where every account shows: All, or the one account there is.
+  const overview = account === 'all' || accounts.length <= 1;
   return <div className="space-y-6">
+    {accounts.length > 1 && <div>
+      <Select id="google-account" label="Google account" width="full" className="sm:hidden" value={account} onChange={event => setAccount(event.currentTarget.value)}
+        options={[{ value: 'all', label: `All · ${data.counts.needsLook}` }, ...accounts.map(entry => ({ value: entry.key, label: `${accountName(entry)} · ${entry.counts.needsLook}` }))]}/>
+      <div role="group" aria-label="Google account" className="hidden flex-wrap gap-2 sm:flex">
+        {[{ key: 'all', label: 'All', count: data.counts.needsLook }, ...accounts.map(entry => ({ key: entry.key, label: accountName(entry), count: entry.counts.needsLook }))].map(item =>
+          <Button key={item.key} size="sm" variant={account === item.key ? 'secondary' : 'outline'} aria-pressed={account === item.key} onClick={() => setAccount(item.key)}>{item.label} · {item.count}</Button>)}
+      </div>
+    </div>}
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <p className="text-sm text-muted-foreground">{data.lastGoodReadAt ? <>Last read <LocalTime iso={data.lastGoodReadAt}/>{data.users !== null ? ` (${data.users} Google users${data.readMs !== null ? `, ${(data.readMs / 1000).toFixed(1)} seconds` : ''})` : ''}. </> : 'Not read yet. '}
+      <p className="text-sm text-muted-foreground">{head ? <>{accounts.length > 1 ? `${head.domain ?? ''} · ` : ''}{head.lastGoodReadAt ? <>Last read <LocalTime iso={head.lastGoodReadAt}/>{head.users !== null ? ` (${head.users} Google users${head.readMs !== null ? `, ${(head.readMs / 1000).toFixed(1)} seconds` : ''})` : ''}. </> : 'Not read yet. '}</>
+        : accounts.map(entry => <span key={entry.key} className="block">{accountName(entry)} · {entry.domain}: {entry.lastGoodReadAt ? <>read <LocalTime iso={entry.lastGoodReadAt}/></> : 'not read yet'}</span>)}
         Reads every hour from 7 AM to 7 PM Eastern, on Read Google now, and when a checklist opens.</p>
-      <Button variant="outline" disabled={busy} onClick={() => void readNow()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Reading…' : 'Read Google now'}</Button>
+      {head && <Button variant="outline" disabled={busy} onClick={() => void readNow()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Reading…' : accounts.length > 1 ? `Read ${accountName(head as CompareAccount)} now` : 'Read Google now'}</Button>}
     </div>
-    {data.groupFailureCode && <Alert tone="warning" title="Couldn’t read the Dispatch group">{failureWords(data.groupFailureCode)}. Users were still read; the group’s differences wait until it can be read. Check the group’s email in Settings › Google Workspace.</Alert>}
-    {data.failureCode && <Alert tone="warning" title="The last read failed">{failureWords(data.failureCode)}. {data.lastGoodReadAt ? 'What’s shown is from the last good read.' : ''} The workspace tries again in 15 minutes.</Alert>}
-    {!data.lastGoodReadAt ? <Alert tone="info" title="Nothing read yet">The first read runs within the hour in business hours, or now with Read Google now.</Alert> : <>
+    {shown.filter(entry => entry.groupFailureCode).map(entry => <Alert key={`g-${entry.connectionId ?? 'main'}`} tone="warning" title={`${named(entry)}Couldn’t read the Dispatch group`}>{failureWords(entry.groupFailureCode)}. Users were still read; the group’s differences wait until it can be read. Check the group’s email in Settings › Google Workspace.</Alert>)}
+    {shown.filter(entry => entry.failureCode).map(entry => <Alert key={`f-${entry.connectionId ?? 'main'}`} tone="warning" title={`${named(entry)}The last read failed`}>{failureWords(entry.failureCode)}. {entry.lastGoodReadAt ? 'What’s shown is from the last good read.' : ''} The workspace tries again in 15 minutes.</Alert>)}
+    {!read ? <Alert tone="info" title="Nothing read yet">The first read runs within the hour in business hours, or now with Read Google now.</Alert> : <>
       <div className={`grid gap-4 sm:grid-cols-2 ${tiles.length > 4 ? 'lg:grid-cols-3 xl:grid-cols-5' : 'xl:grid-cols-4'}`}>{tiles.map(([label, value, detail, tone]) => <StatCard key={label} label={label} value={value} detail={detail} tone={tone} href="#google-differences"/>)}</div>
-      {lists.other.length > 0 && <Alert tone="info" title={`Checks ${data.domain ?? 'the company domain'} only`}>{lists.other.length} {lists.other.length === 1 ? 'email is' : 'emails are'} at other companies’ domains, in separate Google accounts. They’re listed under Not checked, never as missing from Google; their steps stay by hand.</Alert>}
+      {(lists.other.length > 0 || (overview && notChecked.length > 0)) && <Alert tone="info" title={`Checks ${accounts.length ? accounts.map(entry => entry.domain).join(', ') : data.domain ?? 'the company domain'} only`}>
+        {lists.other.length > 0 && <>{lists.other.length} {lists.other.length === 1 ? 'email is' : 'emails are'} at other domains, in Google accounts the workspace doesn’t read. They’re listed under Not checked, never as missing from Google; their steps stay by hand. </>}
+        {overview && notChecked.length > 0 && <>Not read now: {notChecked.map(entry => `${entry.mcName} (${NOT_CHECKED[entry.reason] ?? 'not read'})`).join(', ')}.</>}</Alert>}
       <Card>
         <div id="google-differences" className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
           <Input id="google-search" label="Search" placeholder="Email or person" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)}/>
@@ -127,7 +154,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     </div>
     {marking && <Dialog open size="sm" onClose={() => setMarking(null)} busy={busy} protectChanges={false} title="Mark as known?"
       description={`${marking.email} leaves Needs a look until Google or the record changes. Nothing changes in Google or here.`}
-      actions={<Button disabled={busy || !note.trim()} onClick={() => void run('google/known', { kind: marking.kind, email: marking.email, note: note.trim() }, 'Marked as known')}>{busy ? 'Saving…' : 'Mark as known'}</Button>}>
+      actions={<Button disabled={busy || !note.trim()} onClick={() => void run('google/known', { kind: marking.kind, email: marking.email, note: note.trim(), ...(marking.account ? { account: marking.account } : {}) }, 'Marked as known')}>{busy ? 'Saving…' : 'Mark as known'}</Button>}>
       <div className="space-y-3"><Textarea id="known-note" label="Why" rows={3} maxLength={500} value={note} onChange={event => setNote(event.currentTarget.value)} hint="Staff text, shown to IT and administrators. Never passwords."/><Notice message={error} error/></div>
     </Dialog>}
     {mailbox && <Dialog open size="sm" onClose={() => setMailbox(null)} busy={busy} protectChanges={false} title="Record as a company mailbox?"
