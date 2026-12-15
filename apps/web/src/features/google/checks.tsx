@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { errorMessage, mutate } from '@/lib/client-api';
-import type { GoogleCheck, GoogleLine } from './types';
+import { possessive, type GoogleCheck, type GoogleLine } from './types';
 
 /**
  * Section 71 part 2 (GoogleCheckedSetupScreen, GoogleCheckedRemovalScreen, GoogleUnreachableScreen): what Google says under
@@ -34,7 +34,9 @@ const detail = (check: GoogleCheck, line: GoogleLine) => {
 export function googleLine(check: GoogleCheck | null | undefined, key: string) {
   const line = check?.lines?.[key];
   if (!check || !line) return null;
-  const [tone, label] = lineWords(line);
+  const [tone, words] = lineWords(line);
+  // Section 75 (McGoogleSetupCheckScreen): an MC's email names its own Google ("Not in Lakeside’s Google yet").
+  const label = check.account?.mcName ? words.replace(/\bGoogle\b/, `${possessive(check.account.mcName)} Google`) : words;
   return <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
     <Badge tone={tone} label={label}/>
     <span>{detail(check, line)} · {check.reachable ? 'checked' : 'as of'} <LocalTime iso={check.checkedAt} format="datetime"/>{check.reachable ? '' : ' (couldn’t check again)'}</span>

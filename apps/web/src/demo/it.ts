@@ -32,17 +32,19 @@ const profile = (item: Person) => { const { mc, team } = placeOf(item), lead = t
   return { legalFirstName: item.legalFirstName ?? item.firstName, legalLastName: item.legalLastName ?? item.lastName, preferredAmericanFirstName: item.firstName, preferredAmericanLastName: item.lastName, proposedDisplayName: fullName(item),
     personalPhoneNumber: item.personalPhone, workPhoneNumber: null, personalEmail: item.personalEmail, mcName: mc?.name ?? '', teamLead: lead ? fullName(lead) : 'Independent', jobTitle: item.jobTitle?.name ?? '' }; };
 
-/** The setups: Nina's under way (one task blocked), Riley's support setup not started, and two finished. */
+/** The setups: Nina's under way (one task blocked), Riley's and Kai's support setups not started (Kai's email at Bluebird's own Google), and two finished. */
 const SETUPS = [
   { id: uid(14, 6), person: uid(5, 6), statuses: ['COMPLETED', 'COMPLETED', 'IN_PROGRESS', 'PENDING', 'PENDING', 'PENDING', 'BLOCKED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -3 },
   { id: uid(14, 10), person: uid(5, 10), statuses: ['PENDING'] as TaskOutcome[], purpose: 'SUPPORT' as const, created: -1, only: ['GOOGLE_WORKSPACE'] },
+  // Section 75, slice 3: a support whose email is at Bluebird's own Google account (connected, actions on): Create offered there.
+  { id: uid(14, 16), person: uid(5, 16), statuses: ['PENDING'] as TaskOutcome[], purpose: 'SUPPORT' as const, created: -1, only: ['GOOGLE_WORKSPACE'], email: 'kai.morales@bluebird.example.test' },
   { id: uid(14, 1), person: uid(5, 9), statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -200 },
   { id: uid(14, 2), person: uid(5, 14), statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -350 },
 ];
 function setupRequest(setup: typeof SETUPS[number]): { request: ItRequest; list: ItTask[] } {
   const item = byId(setup.person)!, list = tasks(setup.id, SETUP_TASKS.filter(([key]) => !setup.only || setup.only.includes(key)), setup.statuses), status = statusOf(list), done = status === 'COMPLETED';
   return { list, request: { id: setup.id, applicationId: setup.purpose === 'DISPATCHER' ? item.applicationId ?? null : null, purpose: setup.purpose, profile: { ...profile(item), assists: setup.purpose === 'SUPPORT' ? 'Support for Sam Rivera' : null },
-    version: 4, status, assignedRingCentralPhoneNumber: done ? item.ringCentral ?? null : null, companyEmail: done || setup.statuses[0] === 'COMPLETED' ? item.companyEmail ?? `${item.firstName.toLowerCase()}.${item.lastName.toLowerCase()}@northwind.example.test` : null,
+    version: 4, status, assignedRingCentralPhoneNumber: done ? item.ringCentral ?? null : null, companyEmail: 'email' in setup ? setup.email ?? null : done || setup.statuses[0] === 'COMPLETED' ? item.companyEmail ?? `${item.firstName.toLowerCase()}.${item.lastName.toLowerCase()}@northwind.example.test` : null,
     ringCentralExtension: done ? item.extension ?? null : null, profilePhoto: true, workPhoneVerifiedAt: null, completedAt: done ? at(setup.created + 3) : null, cancelledAt: null, updatedAt: at(done ? setup.created + 3 : -1),
     note: setup.purpose === 'SUPPORT' ? 'A company email only, for load board sign-ins.' : null, requestedByName: setup.purpose === 'SUPPORT' ? staffName('manager') : null } };
 }

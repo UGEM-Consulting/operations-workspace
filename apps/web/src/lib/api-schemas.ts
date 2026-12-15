@@ -568,7 +568,10 @@ export const googleConnectionSchema = z.looseObject({ id: text, domain: text, mc
   lastTestAt: nullableText, lastTest: z.looseObject({ at: text, steps: z.array(z.looseObject({ key: text, ok: z.boolean(), count: z.number().optional(), inUnits: z.number().optional(), code: text.optional() })) }).nullable().catch(null),
   keyRefusedAt: nullableText, keyRefusedCode: nullableText, createdAt: text, removedAt: nullableText,
   // Slice 2: the read-only checks for this MC; an older API sends none.
-  checks: z.looseObject({ dispatchGroup: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText, users: z.number().nullable(), groupFailureCode: nullableText }).optional().catch(undefined) });
+  checks: z.looseObject({ dispatchGroup: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText, users: z.number().nullable(), groupFailureCode: nullableText }).optional().catch(undefined),
+  // Slice 3: the change role's last pass and the two Admin console ticks; an older API sends none.
+  actions: z.looseObject({ changeRolePassedAt: nullableText, licensesConfirmedAt: nullableText, licensesConfirmedBy: nullableText, forwardingOffConfirmedAt: nullableText,
+    forwardingOffConfirmedBy: nullableText }).optional().catch(undefined) });
 /** GET google/connections: the main connection and every MC connection (section 75; an older API answers 404). */
 export const googleConnectionsSchema = z.looseObject({ encryptionReady: z.boolean(), mainDomain: nullableText, redirectUris: z.array(text).optional().catch(undefined),
   main: z.looseObject({ connected: z.boolean(), domain: nullableText, serviceAccount: nullableText, parts: googleParts, lastReadAt: nullableText }),

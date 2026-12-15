@@ -20,6 +20,8 @@ export interface GoogleSource {
   /** The stored key this source signed in with (MC connections): a read saves only while it is still the connection's key. */
   cipher: string | null;
 }
+/** An MC's name as an owner (“Lakeside’s”, “Bluebird Logistics’”), for messages. */
+export const possessive = (name: string) => /s$/i.test(name) ? `${name}’` : `${name}’s`;
 /** Token failures mean Google refused the key itself (expired, disabled or deleted): the connection then needs a new one. */
 export const KEY_REFUSED = /^(TOKEN_HTTP_(400|401|403)|BAD_KEY)$/;
 export interface ConnectionKeyRow { id: string; domain: string; mcName?: string | null; keyCiphertext: string | null }

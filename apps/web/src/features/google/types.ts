@@ -52,6 +52,8 @@ export const FAILURE_WORDS: Record<string, string> = {
   HTTP_401: 'Google refused the sign-in', HTTP_403: 'The service account isn’t allowed to read this (check its admin role)', HTTP_404: 'Not found in Google (check the domain or the group’s email)',
   HTTP_429: 'Google asked us to slow down', HTTP_5XX: 'Google had a problem', TOO_MANY_USERS: 'More users than one read covers', TOO_MANY_MEMBERS: 'More group members than one read covers', FAILED: 'The read failed',
 };
+/** Section 75: an MC's name as an owner (“Lakeside’s”, “Bluebird Logistics’”). */
+export const possessive = (name: string) => /s$/i.test(name) ? `${name}’` : `${name}’s`;
 export const failureWords = (code: string | null | undefined) => code ? FAILURE_WORDS[code] ?? code : null;
 
 /** Section 75: one MC's own Google Workspace account, as GET google/connections sends it (administrators). Never a key. */
@@ -64,6 +66,8 @@ export interface GoogleConnection {
   lastTestAt: string | null; lastTest: GoogleConnectionTest | null; keyRefusedAt: string | null; keyRefusedCode: string | null; createdAt: string; removedAt: string | null;
   /** Slice 2: the read-only checks for this MC; an older API sends none. */
   checks?: { dispatchGroup: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; groupFailureCode: string | null };
+  /** Slice 3: the change role's last passed test and the two Admin console ticks; an older API sends none. */
+  actions?: { changeRolePassedAt: string | null; licensesConfirmedAt: string | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: string | null; forwardingOffConfirmedBy: string | null };
 }
 export interface GoogleConnections {
   encryptionReady: boolean; mainDomain: string | null; redirectUris?: string[];

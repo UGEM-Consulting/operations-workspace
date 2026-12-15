@@ -9,9 +9,9 @@ import { MfaService } from '../auth/mfa.service';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { Role, type User } from '../users/user.entity';
-import { GoogleClient, GoogleError } from './google.client';
+import { GoogleClient, GoogleError, type DirectoryUser } from './google.client';
 import { GoogleModule } from './google.module';
-import { GoogleSources, KEY_REFUSED } from './google-sources';
+import { GoogleSources, KEY_REFUSED, possessive } from './google-sources';
 
 /**
  * Section 75, slice 1 (approved Dec 15, 2026; docs/workflow/sheets/section-75-mc-google-domains.md): one connection per
@@ -26,6 +26,8 @@ const DOMAIN = /^([a-z0-9-]+\.)+[a-z]{2,}$/;
 const CODE = /^[\s0-9A-Za-z-]{6,20}$/;
 /** Units the change role is limited to; the test counts users in them (slice 3's actions change only those). */
 const UNITS = ['/Dispatch', '/Support', '/Leavers'];
+/** Codes that mean Google didn't answer: a test step failing with one says nothing about the key or the role. */
+const UNANSWERED = ['TIMEOUT', 'NETWORK', 'HTTP_5XX', 'BAD_ANSWER', 'HTTP_429'];
 
 export class AddConnectionDto {
   @IsUUID() mcId!: string;
@@ -50,6 +52,11 @@ export class ConnectionSettingsDto {
   @IsInt() @Min(1) version!: number;
   @IsBoolean() checksOn!: boolean;
   @ValidateIf((_, value) => value !== null && value !== undefined) @IsString() @MaxLength(254) dispatchGroup?: string | null;
+  /** Slice 3: the actions switch (left out keeps it; turning it on needs the code) and the two Admin console ticks (true records who and when, false clears, left out keeps). */
+  @IsOptional() @IsBoolean() actionsOn?: boolean;
+  @IsOptional() @IsBoolean() licensesConfirmed?: boolean;
+  @IsOptional() @IsBoolean() forwardingOffConfirmed?: boolean;
+  @IsOptional() @IsString() @Matches(CODE) code?: string;
 }
 export class RemoveConnectionDto {
   @IsInt() @Min(1) version!: number;
@@ -61,7 +68,8 @@ interface Row { id: string; domain: string; mcId: string; mcName: string; mcNumb
   keyCiphertext: string | null; keyAddedAt: Date; keyAddedBy: string | null; oauthClientId: string | null; oauthSecretCiphertext: string | null; checksOn: boolean; actionsOn: boolean;
   signInOn: boolean; lastTestAt: Date | null; lastTest: unknown; testPassedAt: Date | null; keyRefusedAt: Date | null; keyRefusedCode: string | null; createdAt: Date;
   removedAt: Date | null; version: number; dispatchGroup: string | null; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastFailureCode: string | null;
-  lastReadUsers: number | null; groupReadAt: Date | null; groupFailureCode: string | null }
+  lastReadUsers: number | null; groupReadAt: Date | null; groupFailureCode: string | null;
+  licensesConfirmedAt: Date | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: Date | null; forwardingOffConfirmedBy: string | null; changeRolePassedAt: Date | null }
 type TestStep = { key: string; ok: boolean; count?: number; inUnits?: number; code?: string };
 
 @Injectable()
@@ -111,7 +119,10 @@ export class GoogleConnectionsService {
       lastTestAt: row.lastTestAt, lastTest: row.lastTest, keyRefusedAt: row.keyRefusedAt, keyRefusedCode: row.keyRefusedCode, createdAt: row.createdAt, removedAt: row.removedAt,
       // Slice 2: the read-only checks for this MC (its own Dispatch group and last read).
       checks: { dispatchGroup: row.dispatchGroup, lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, failureCode: row.lastFailureCode, users: row.lastReadUsers,
-        groupFailureCode: row.dispatchGroup ? row.groupFailureCode : null } };
+        groupFailureCode: row.dispatchGroup ? row.groupFailureCode : null },
+      // Slice 3: what the actions need besides the switch: the change role's last pass and the two Admin console ticks.
+      actions: { changeRolePassedAt: row.changeRolePassedAt, licensesConfirmedAt: row.licensesConfirmedAt, licensesConfirmedBy: await this.nameOf(row.licensesConfirmedBy),
+        forwardingOffConfirmedAt: row.forwardingOffConfirmedAt, forwardingOffConfirmedBy: await this.nameOf(row.forwardingOffConfirmedBy) } };
   }
 
   /** Settings › Google Workspace: the main connection (from Render's settings) and every MC connection that isn't removed. */
@@ -203,7 +214,7 @@ export class GoogleConnectionsService {
         "serviceAccount" = coalesce($3, "serviceAccount"), "keyId" = CASE WHEN $5::text IS NULL THEN "keyId" ELSE $4 END, "keyCiphertext" = coalesce($5, "keyCiphertext"),
         "keyAddedAt" = CASE WHEN $5::text IS NULL THEN "keyAddedAt" ELSE now() END, "keyAddedBy" = CASE WHEN $5::text IS NULL THEN "keyAddedBy" ELSE $2 END,
         "testPassedAt" = CASE WHEN $5::text IS NULL THEN "testPassedAt" END, "keyRefusedAt" = CASE WHEN $5::text IS NULL THEN "keyRefusedAt" END,
-        "keyRefusedCode" = CASE WHEN $5::text IS NULL THEN "keyRefusedCode" END,
+        "keyRefusedCode" = CASE WHEN $5::text IS NULL THEN "keyRefusedCode" END, "changeRolePassedAt" = CASE WHEN $5::text IS NULL THEN "changeRolePassedAt" END,
         "oauthClientId" = coalesce($6, "oauthClientId"), "oauthSecretCiphertext" = coalesce($7, "oauthSecretCiphertext") WHERE id = $1`,
       [id, user.id, key?.client_email.slice(0, 254) ?? null, key?.private_key_id?.slice(0, 100) ?? null, key ? box.seal(JSON.stringify({ type: 'service_account', ...key }), GoogleSources.aad(id, row.domain, 'key')) : null,
         dto.oauthClientId ?? null, dto.oauthClientSecret ? box.seal(dto.oauthClientSecret, GoogleSources.aad(id, row.domain, 'oauth')) : null]);
@@ -229,10 +240,22 @@ export class GoogleConnectionsService {
       const client = this.google.forConnection(key, row.domain);
       try { await client.signIn(); steps.push({ key: 'SIGN_IN', ok: true }); } catch (error) { steps.push({ key: 'SIGN_IN', ok: false, code: codeOf(error) }); }
       if (steps[0].ok) {
+        let inUnits: DirectoryUser[] = [];
         try {
           const users = await client.listUsers();
-          steps.push({ key: 'READ_USERS', ok: true, count: users.length, inUnits: users.filter(one => UNITS.some(unit => one.orgUnitPath === unit || one.orgUnitPath.startsWith(`${unit}/`))).length });
+          inUnits = users.filter(one => UNITS.some(unit => one.orgUnitPath === unit || one.orgUnitPath.startsWith(`${unit}/`)));
+          steps.push({ key: 'READ_USERS', ok: true, count: users.length, inUnits: inUnits.length });
         } catch (error) { steps.push({ key: 'READ_USERS', ok: false, code: codeOf(error) }); }
+        // Slice 3: the change role, on one user in its units, changing nothing. Its own step: it never makes the key fail,
+        // and the actions can be turned on only once it passed. Nobody in the units yet means it can't be checked.
+        if (steps[1]?.ok) {
+          const target = inUnits.find(one => !one.archived) ?? inUnits[0];
+          if (!target) steps.push({ key: 'CHANGE_ROLE', ok: false, code: 'NO_USER_IN_UNITS' });
+          else {
+            try { await client.checkChangeRole(target.primaryEmail); steps.push({ key: 'CHANGE_ROLE', ok: true }); }
+            catch (error) { steps.push({ key: 'CHANGE_ROLE', ok: false, code: codeOf(error) }); }
+          }
+        }
       }
       // Slice 2: the MC's Dispatch group, when one is set. Its own step: a mistyped group never makes the key fail.
       if (row.dispatchGroup && steps.every(step => step.ok)) {
@@ -240,15 +263,20 @@ export class GoogleConnectionsService {
         catch (error) { steps.push({ key: 'READ_GROUP', ok: false, code: codeOf(error) }); }
       }
     }
-    const passed = steps.filter(step => step.key !== 'READ_GROUP').every(step => step.ok);
+    const passed = steps.filter(step => step.key !== 'READ_GROUP' && step.key !== 'CHANGE_ROLE').every(step => step.ok);
+    // The change role: a pass records it; a refusal clears it (the actions stop until a test passes again); Google not
+    // answering, or the step not reached, leaves what was recorded.
+    const role = steps.find(step => step.key === 'CHANGE_ROLE');
+    const roleState = !role ? null : role.ok ? 'PASSED' : UNANSWERED.includes(role.code ?? '') ? null : 'FAILED';
     const refused = steps.find(step => step.key === 'SIGN_IN' && !step.ok && (KEY_REFUSED.test(step.code ?? '') || step.code === 'KEY_UNREADABLE'));
     const result = { at: new Date().toISOString(), steps, signInClient: !!row.oauthClientId };
     // A passed test makes it Connected; Google refusing the key makes it Needs a new key; anything else (Google unreachable) leaves the state.
     const [, updated] = await this.db.query(`UPDATE google_connections SET "lastTestAt" = now(), "lastTest" = $2,
       "testPassedAt" = CASE WHEN $3 THEN now() ELSE "testPassedAt" END,
       "keyRefusedAt" = CASE WHEN $3 THEN NULL WHEN $4::varchar IS NOT NULL THEN coalesce("keyRefusedAt", now()) ELSE "keyRefusedAt" END,
-      "keyRefusedCode" = CASE WHEN $3 THEN NULL WHEN $4::varchar IS NOT NULL THEN $4::varchar ELSE "keyRefusedCode" END
-      WHERE id = $1 AND "removedAt" IS NULL AND "keyCiphertext" = $5`, [id, JSON.stringify(result), passed, refused?.code ?? null, row.keyCiphertext]);
+      "keyRefusedCode" = CASE WHEN $3 THEN NULL WHEN $4::varchar IS NOT NULL THEN $4::varchar ELSE "keyRefusedCode" END,
+      "changeRolePassedAt" = CASE $6::varchar WHEN 'PASSED' THEN now() WHEN 'FAILED' THEN NULL ELSE "changeRolePassedAt" END
+      WHERE id = $1 AND "removedAt" IS NULL AND "keyCiphertext" = $5`, [id, JSON.stringify(result), passed, refused?.code ?? null, row.keyCiphertext, roleState]);
     // The key was replaced or the connection removed while Google answered: this result is the old key's.
     if (!updated) throw new ConflictException('This connection changed while it was being tested. Reload and test again.');
     return result;
@@ -258,9 +286,22 @@ export class GoogleConnectionsService {
    * Slice 2: the read-only checks for one MC, and its optional Dispatch group. Turning the checks on needs a passed test and a
    * key Google hasn't refused (409); turning them off turns the actions and sign-in off too, as for the main connection, and
    * is never refused. A new group drops the stored members (someone else's); the next read fills them.
+   * Slice 3: the actions switch and the two Admin console ticks. Turning the actions on needs the checks on, a key Google
+   * hasn't refused, a test that showed the change role working and that MC's license tick (409), then the administrator's
+   * current code (403 asks again); turning them off, and either tick, never needs one.
    */
   async update(user: User, id: string, dto: ConnectionSettingsDto) {
     this.admin(user);
+    // Every refusal first, then the code, so a refusal doesn't spend it; all are checked again under the row's lock.
+    const [before] = await this.rows(`c.id = $1`, [id]);
+    if (!before || before.removedAt) throw new NotFoundException();
+    if (before.version !== dto.version) throw new ConflictException('This connection was changed by someone else. Reload to see it.');
+    const turnsOnActions = (row: Row) => dto.checksOn && dto.actionsOn === true && !row.actionsOn;
+    if (turnsOnActions(before)) {
+      this.refuseActions(before, dto);
+      if (!dto.code) throw new ForbiddenException('Enter the current code from your authenticator app to turn on the actions.');
+      await this.checkCode(user, dto.code);
+    }
     return this.db.transaction(async em => {
       const [row] = await this.rows(`c.id = $1`, [id], em, true);
       if (!row || row.removedAt) throw new NotFoundException();
@@ -272,18 +313,40 @@ export class GoogleConnectionsService {
         if (row.keyRefusedAt) throw new ConflictException('Google refused this connection’s key. Replace the key and test it first.');
         if (!row.testPassedAt) throw new ConflictException('Test the connection first: the checks start once a test passes.');
       }
+      if (dto.actionsOn && !dto.checksOn && !row.actionsOn) throw new ConflictException('Turn on the read-only checks first: the actions are offered from what they read.');
+      // Turning the checks off turns the actions off; left out keeps the switch (an older page).
+      const actionsOn = dto.checksOn && (dto.actionsOn ?? row.actionsOn);
+      // The code was checked above only for a switch that was off then: one turned on meanwhile needs no second code.
+      if (actionsOn && !row.actionsOn) {
+        if (!turnsOnActions(before)) throw new ConflictException('This connection was changed by someone else. Reload to see it.');
+        this.refuseActions(row, dto);
+      }
+      const licenses = dto.licensesConfirmed ?? !!row.licensesConfirmedAt;
+      const forwardingOff = dto.forwardingOffConfirmed ?? !!row.forwardingOffConfirmedAt;
       const fields = [...(row.checksOn !== dto.checksOn ? ['checksOn'] : []), ...(row.dispatchGroup !== group ? ['dispatchGroup'] : []),
-        ...(!dto.checksOn && row.actionsOn ? ['actionsOn'] : []), ...(!dto.checksOn && row.signInOn ? ['signInOn'] : [])];
+        ...(row.actionsOn !== actionsOn ? ['actionsOn'] : []), ...(!dto.checksOn && row.signInOn ? ['signInOn'] : []),
+        ...(!!row.licensesConfirmedAt !== licenses ? ['licensesConfirmed'] : []), ...(!!row.forwardingOffConfirmedAt !== forwardingOff ? ['forwardingOffConfirmed'] : [])];
       if (!fields.length) return this.view(row);
       if (fields.includes('dispatchGroup')) await em.query(`DELETE FROM google_group_members WHERE "connectionId" = $1`, [id]);
-      await em.query(`UPDATE google_connections SET "checksOn" = $2, "dispatchGroup" = $3, "actionsOn" = "actionsOn" AND $2, "signInOn" = "signInOn" AND $2,
+      // A tick records who and when (once); unticking clears both.
+      await em.query(`UPDATE google_connections SET "checksOn" = $2, "dispatchGroup" = $3, "actionsOn" = $6, "signInOn" = "signInOn" AND $2,
         "groupReadAt" = CASE WHEN $4 THEN NULL ELSE "groupReadAt" END, "groupFailureCode" = CASE WHEN $4 THEN NULL ELSE "groupFailureCode" END,
-        version = version + 1, "updatedAt" = now(), "updatedBy" = $5 WHERE id = $1`, [id, dto.checksOn, group, fields.includes('dispatchGroup'), user.id]);
-      // Field names only, never the group's address.
-      await this.event(em, user, 'GOOGLE_CONNECTION_CHANGED', { connectionId: id, domain: row.domain, fields, checksOn: dto.checksOn });
+        "licensesConfirmedAt" = CASE WHEN NOT $7 THEN NULL ELSE coalesce("licensesConfirmedAt", now()) END, "licensesConfirmedBy" = CASE WHEN NOT $7 THEN NULL WHEN "licensesConfirmedAt" IS NULL THEN $5 ELSE "licensesConfirmedBy" END,
+        "forwardingOffConfirmedAt" = CASE WHEN NOT $8 THEN NULL ELSE coalesce("forwardingOffConfirmedAt", now()) END, "forwardingOffConfirmedBy" = CASE WHEN NOT $8 THEN NULL WHEN "forwardingOffConfirmedAt" IS NULL THEN $5 ELSE "forwardingOffConfirmedBy" END,
+        version = version + 1, "updatedAt" = now(), "updatedBy" = $5 WHERE id = $1`, [id, dto.checksOn, group, fields.includes('dispatchGroup'), user.id, actionsOn, licenses, forwardingOff]);
+      // Field names and switches only, never the group's address.
+      await this.event(em, user, 'GOOGLE_CONNECTION_CHANGED', { connectionId: id, domain: row.domain, fields, checksOn: dto.checksOn, ...(fields.includes('actionsOn') ? { actionsOn } : {}),
+        ...(fields.includes('licensesConfirmed') ? { licensesConfirmed: licenses } : {}), ...(fields.includes('forwardingOffConfirmed') ? { forwardingOffConfirmed: forwardingOff } : {}) });
       const [saved] = await this.rows(`c.id = $1`, [id], em);
       return this.view(saved);
     });
+  }
+  /** What turning on an MC's actions needs (409 each): the checks, a key Google accepts, the change role tested, the license tick. */
+  private refuseActions(row: Row, dto: ConnectionSettingsDto) {
+    if (!dto.checksOn) throw new ConflictException('Turn on the read-only checks first: the actions are offered from what they read.');
+    if (row.keyRefusedAt) throw new ConflictException('Google refused this connection’s key. Replace the key and test it first.');
+    if (!row.testPassedAt || !row.changeRolePassedAt) throw new ConflictException(`Test the connection first: the actions start once a test shows the change role working in ${possessive(row.mcName)} /Dispatch, /Support and /Leavers.`);
+    if (!(dto.licensesConfirmed ?? !!row.licensesConfirmedAt)) throw new ConflictException(`Tick that licenses are assigned automatically in ${possessive(row.mcName)} /Dispatch and /Support first.`);
   }
 
   /** Remove: the key, the sign-in secret, the readings, marks and sign-in links for that domain go now; the row stays as history. */

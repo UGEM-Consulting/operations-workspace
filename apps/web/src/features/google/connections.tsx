@@ -10,19 +10,20 @@ import { CopyButton } from '@/components/ui/copy-button';
 import { DescriptionList } from '@/components/ui/description-list';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu, type MenuEntry } from '@/components/ui/dropdown-menu';
-import { Input, Select, Textarea } from '@/components/ui/field';
+import { Checkbox, Input, Select, Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
-import { failureWords, type GoogleConnection, type GoogleConnections, type GoogleConnectionTest } from './types';
+import { failureWords, possessive, type GoogleConnection, type GoogleConnections, type GoogleConnectionTest } from './types';
 
 /**
  * Section 75, slice 1 (approved Dec 15, 2026): other MCs' own Google Workspace accounts in Settings › Google Workspace
  * (McGoogleConnectionsScreen, McGoogleConnectionScreen, McGoogleAddStepsScreen, McGoogleAddKeyScreen, McGoogleTestScreen,
  * McGoogleNeedsKeyScreen, McGoogleRemoveScreen). Each MC has its own service account key, stored encrypted by the API and
- * never shown again. Every part stays off in this slice; the checks, actions and sign-in come in the next ones.
+ * never shown again. Slice 2 added each MC's checks, slice 3 its one-click actions (the switch, asking for a code, the
+ * change role from the test and the two Admin console ticks); sign-in comes in slice 4.
  */
 const STATE: Record<string, [string, StatusTone]> = { CONNECTED: ['Connected', 'success'], NOT_TESTED: ['Not tested', 'neutral'], NEEDS_KEY: ['Needs a new key', 'danger'], REMOVED: ['Removed', 'neutral'] };
 export function ConnectionStateBadge({ state }: { state: string }) { const [label, tone] = STATE[state] ?? [state, 'neutral' as StatusTone]; return <Badge label={label} tone={tone}/>; }
@@ -41,14 +42,20 @@ const mcLine = (connection: GoogleConnection) => [connection.domain, connection.
 /** MCs that need someone first (a refused key, then untested), then by name. */
 const ORDER: Record<string, number> = { NEEDS_KEY: 0, NOT_TESTED: 1 };
 const STEP: Record<string, [string, string]> = { SIGN_IN: ['Signed in to Google', 'The MC’s own key was accepted.'], READ_USERS: ['Read users in the domain', 'Only the fields the checks use.'],
-  READ_GROUP: ['Read the Dispatch group', 'Its members, for the group checks.'] };
-const TEST_WORDS: Record<string, string> = { KEY_UNREADABLE: 'The stored key can’t be opened with this server’s GOOGLE_KEYS_ENCRYPTION_KEY: replace the key' };
+  READ_GROUP: ['Read the Dispatch group', 'Its members, for the group checks.'],
+  CHANGE_ROLE: ['Change role in /Dispatch, /Support and /Leavers', 'Checked on one user there without changing anyone: the one-click actions can be turned on.'] };
+const TEST_WORDS: Record<string, string> = { KEY_UNREADABLE: 'The stored key can’t be opened with this server’s GOOGLE_KEYS_ENCRYPTION_KEY: replace the key',
+  NO_USER_IN_UNITS: 'Nobody is in /Dispatch, /Support or /Leavers yet, so the change role couldn’t be checked. Move someone there on purpose, then test again',
+  HTTP_403: 'The service account’s change role is missing or doesn’t reach these units: check its second admin role in the MC’s Admin console' };
+/** Admin console ticks not given yet, for the test's to-do lines (an older API sends none: nothing shown). */
+const unticked = (connection: GoogleConnection) => !connection.actions ? [] : [...(!connection.actions.licensesConfirmedAt ? ['licenses'] : []), ...(!connection.actions.forwardingOffConfirmedAt ? ['forwarding'] : [])];
 
 /** Reads the key file the browser picked (a JSON file of a few kilobytes) as text; it goes to the API once and is never kept here. */
 async function readKeyFile(file: File | undefined) { return file ? (file.size > 8 * 1024 ? null : await file.text()) : ''; }
 
-function TestResult({ result, name, onClose }: { result: GoogleConnectionTest; name: string; onClose: () => void }) {
-  const passed = result.steps.every(step => step.ok);
+function TestResult({ result, name, ticks, onClose }: { result: GoogleConnectionTest; name: string; ticks: string[]; onClose: () => void }) {
+  // The change role is its own step: the key works (Connected) even while the actions can't be turned on yet.
+  const passed = result.steps.filter(step => step.key !== 'CHANGE_ROLE').every(step => step.ok);
   return <Dialog open size="sm" onClose={onClose} protectChanges={false} closeLabel="Close" title={`Test connection: ${name}`} description="Asked that MC’s Google as its own service account. Nothing was changed.">
     <ul className="space-y-3">
       {result.steps.map(step => <li key={step.key} className="flex gap-3">
@@ -57,8 +64,10 @@ function TestResult({ result, name, onClose }: { result: GoogleConnectionTest; n
           <span className="block text-muted-foreground">{step.ok ? `${STEP[step.key]?.[1] ?? ''}${step.count !== undefined ? ` ${step.count} users${step.inUnits !== undefined ? `, ${step.inUnits} in /Dispatch, /Support or /Leavers` : ''}.` : ''}` : TEST_WORDS[step.code ?? ''] ?? failureWords(step.code)}</span></span></li>)}
       {result.signInClient === false && <li className="flex gap-3"><CircleDashed aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>
         <span className="text-sm"><span className="font-medium">Not added yet: sign-in client</span><span className="block text-muted-foreground">Sign in with Google stays off for this domain until it is.</span></span></li>}
+      {passed && ticks.length > 0 && <li className="flex gap-3"><CircleDashed aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>
+        <span className="text-sm"><span className="font-medium">Not ticked yet: {possessive(name)} Admin console</span><span className="block text-muted-foreground">{ticks.length === 2 ? 'Licenses and forwarding' : ticks[0] === 'licenses' ? 'Licenses' : 'Forwarding'}, on the connection’s page. The actions need the license tick.</span></span></li>}
     </ul>
-    <p className="mt-4 text-sm text-muted-foreground">{passed ? 'The connection is Connected. Its checks, actions and sign-in come with the next updates and stay off until then.' : 'Nothing changed in Google or here. Fix it in the MC’s Admin console or Cloud project, then test again.'}</p>
+    <p className="mt-4 text-sm text-muted-foreground">{passed ? 'The connection is Connected. Its parts stay off until you turn them on.' : 'Nothing changed in Google or here. Fix it in the MC’s Admin console or Cloud project, then test again.'}</p>
   </Dialog>;
 }
 
@@ -82,7 +91,7 @@ function useConnectionActions(connection: GoogleConnection, onRemoved?: () => vo
     finally { setBusy(false); }
   }
   const dialogs = <>
-    {result && <TestResult result={result} name={connection.mc.name} onClose={() => setResult(null)}/>}
+    {result && <TestResult result={result} name={connection.mc.name} ticks={unticked(connection)} onClose={() => setResult(null)}/>}
     {dialog === 'key' && <ReplaceKeyDialog connection={connection} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); toast({ title: 'Saved. Testing the new key…' }); void test(); }}/>}
     {dialog === 'remove' && <RemoveDialog connection={connection} onClose={() => setDialog(null)} onRemoved={() => { setDialog(null); toast({ title: `${connection.domain} is no longer connected` }); if (onRemoved) onRemoved(); else router.refresh(); }}/>}
   </>;
@@ -173,7 +182,7 @@ function AddConnectionDialog({ data, onClose }: { data: GoogleConnections; onClo
         ...(clientId.trim() ? { oauthClientId: clientId.trim(), oauthClientSecret: secret.trim() } : {}) });
       // Tested at once, as the design's Save and test: the page then shows the result and its state.
       const tested = await mutate<GoogleConnectionTest>(`google/connections/${saved.id}/test`, 'POST').catch(() => null);
-      toast({ title: !tested ? `${saved.mc.name} added. Test it on its page.` : tested.steps.every(step => step.ok) ? `${saved.mc.name} added and connected` : `${saved.mc.name} added, but the test failed: see its page` });
+      toast({ title: !tested ? `${saved.mc.name} added. Test it on its page.` : tested.steps.filter(step => step.key !== 'CHANGE_ROLE').every(step => step.ok) ? `${saved.mc.name} added and connected` : `${saved.mc.name} added, but the test failed: see its page` });
       onClose(); router.push(`/settings/google/${saved.id}`);
     } catch (failure) { setError(errorMessage(failure, 'Couldn’t add the connection. Try again.')); }
     finally { setBusy(false); }
@@ -260,7 +269,7 @@ function RemoveDialog({ connection, onClose, onRemoved }: { connection: GoogleCo
     catch (failure) { setError(errorMessage(failure, 'Couldn’t remove the connection. Try again.')); }
     finally { setBusy(false); }
   }
-  return <Dialog open size="sm" tone="danger" onClose={onClose} busy={busy} title={`Remove ${connection.mc.name}’s connection?`} description={`${connection.domain} goes back to checked by hand.`}
+  return <Dialog open size="sm" tone="danger" onClose={onClose} busy={busy} title={`Remove ${possessive(connection.mc.name)} connection?`} description={`${connection.domain} goes back to checked by hand.`}
     actions={<Button variant="destructive" disabled={busy || !matches} onClick={() => void remove()}><Trash2 aria-hidden="true" className="size-4"/>{busy ? 'Removing…' : 'Remove connection'}</Button>}>
     <div className="space-y-4">
       <ul className="list-disc space-y-2 pl-5 text-sm">
@@ -307,8 +316,10 @@ export function GoogleConnectionView({ connection, openReplace = false }: { conn
           <li>Sign in with Google for staff whose email is at {connection.domain}, with this MC’s own sign-in client.</li>
         </ul>
       </CardBody></Card>}
+      {connection.actions && <RolesCard connection={connection}/>}
+      {connection.actions && <AdminConsoleCard connection={connection}/>}
     </div>
-    <p className="text-sm text-muted-foreground">Only administrators change this. Adding or replacing a key asks for your authenticator code; every change is in the security history, never with the key.</p>
+    <p className="text-sm text-muted-foreground">Only administrators change this. Adding or replacing a key and turning on the actions ask for your authenticator code; every change is in the security history, never with the key.</p>
     {actions.dialogs}
   </div>;
 }
@@ -337,9 +348,9 @@ function ChecksCard({ connection }: { connection: GoogleConnection }) {
   const router = useRouter(), toast = useToast();
   const checks = connection.checks!;
   const [group, setGroup] = useState(checks.dispatchGroup ?? '');
-  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [asking, setAsking] = useState(false);
   const ready = connection.state === 'CONNECTED';
-  async function save(body: { checksOn: boolean; dispatchGroup?: string | null }, done: string) {
+  async function save(body: { checksOn: boolean; dispatchGroup?: string | null; actionsOn?: boolean }, done: string) {
     setBusy(true); setError('');
     try { await mutate(`google/connections/${connection.id}/settings`, 'POST', { version: connection.version, ...body }); toast({ title: done }); router.refresh(); }
     catch (failure) {
@@ -350,11 +361,20 @@ function ChecksCard({ connection }: { connection: GoogleConnection }) {
     finally { setBusy(false); }
   }
   const groupChanged = (group.trim().toLowerCase() || null) !== checks.dispatchGroup;
-  return <Card><CardHeader title="Parts" description="Each part has its own switch. One-click actions and Sign in with Google come with later updates."/><CardBody className="space-y-4">
+  const actions = connection.actions;
+  // Slice 3: what turning the actions on still needs (the API refuses the same, 409), in the switch's words.
+  const actionsNeed = !connection.parts.checks ? 'Turn on the read-only checks first.' : !ready ? 'Starts once a test passes.'
+    : !actions?.changeRolePassedAt ? 'Test the connection: the change role in /Dispatch, /Support and /Leavers must pass first.'
+      : !actions.licensesConfirmedAt ? `Tick that licenses are assigned automatically in ${possessive(connection.mc.name)} Admin console first.` : null;
+  return <Card><CardHeader title="Parts" description="Each part has its own switch. Sign in with Google comes with a later update."/><CardBody className="space-y-4">
     <Switch id="mc-google-checks" label="Read-only checks" checked={connection.parts.checks} disabled={busy || (!connection.parts.checks && !ready)}
-      description={ready || connection.parts.checks ? 'Every hour 7 AM to 7 PM Eastern, and when a checklist opens. Shows what this MC’s Google says; never changes a step or Google.' : 'Starts once a test passes.'}
+      description={ready || connection.parts.checks ? 'Every hour 7 AM to 7 PM Eastern, and when a checklist opens. Turning it off turns the actions off too.' : 'Starts once a test passes.'}
       onCheckedChange={on => void save({ checksOn: on }, on ? 'Checks on' : 'Checks off')}/>
     {checks.failureCode && connection.parts.checks && <Notice message={`The last read failed: ${failureWords(checks.failureCode)}. The workspace tries again in 15 minutes.`} error/>}
+    {actions && <Switch id="mc-google-actions" label="One-click actions on IT checklists" checked={connection.parts.actions} disabled={busy || (!connection.parts.actions && !!actionsNeed)}
+      description={!connection.parts.actions && actionsNeed ? actionsNeed : `Create, restore, archive or suspend, new password: in ${possessive(connection.mc.name)} /Dispatch, /Support and /Leavers only. Turning it on asks for your code.`}
+      onCheckedChange={on => { if (on) setAsking(true); else void save({ checksOn: connection.parts.checks, actionsOn: false }, 'Actions off'); }}/>}
+    {asking && <ActionsCodeDialog connection={connection} onClose={() => setAsking(false)} onSaved={() => { setAsking(false); toast({ title: 'Actions on' }); router.refresh(); }}/>}
     <div className="space-y-2 border-t border-border pt-4">
       <Input id="mc-google-group" label="Dispatch group" optional placeholder={`dispatch@${connection.domain}`} value={group} maxLength={254} disabled={busy}
         hint={`The group at ${connection.domain} that holds this MC’s dispatchers. Empty: no group checks for ${connection.mc.name}.`} onChange={event => setGroup(event.currentTarget.value)}/>
@@ -362,6 +382,68 @@ function ChecksCard({ connection }: { connection: GoogleConnection }) {
       {groupChanged && <Button size="sm" disabled={busy} onClick={() => void save({ checksOn: connection.parts.checks, dispatchGroup: group.trim() || null }, 'Dispatch group saved')}>{busy ? 'Saving…' : 'Save group'}</Button>}
     </div>
     <Notice message={error} error/>
-    <p className="text-sm text-muted-foreground">Not offered for any MC yet: one-click actions and Sign in with Google (later updates). Never offered: Delete with a Drive transfer, auto-reply, forwarding and group changes.</p>
+    <p className="text-sm text-muted-foreground">Not offered for any MC: Delete, auto-reply, forwarding and group changes (done by hand in the MC’s Admin console). Sign in with Google comes with a later update.</p>
+  </CardBody></Card>;
+}
+
+/** Turning on an MC's actions asks for the administrator's current code (McGoogleConnectionScreen: "Needs a fresh code"). */
+function ActionsCodeDialog({ connection, onClose, onSaved }: { connection: GoogleConnection; onClose: () => void; onSaved: () => void }) {
+  const router = useRouter();
+  const [code, setCode] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  async function save() {
+    setBusy(true); setError('');
+    try { await mutate(`google/connections/${connection.id}/settings`, 'POST', { version: connection.version, checksOn: connection.parts.checks, actionsOn: true, code: code.trim() }); onSaved(); }
+    catch (failure) {
+      setError(errorMessage(failure, 'That didn’t save. Try again.'));
+      if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh();
+    }
+    finally { setBusy(false); }
+  }
+  return <Dialog open size="sm" onClose={onClose} busy={busy} title={`Turn on one-click actions for ${connection.mc.name}`}
+    description={`IT’s buttons will change accounts in ${possessive(connection.mc.name)} Google: create, restore, archive or suspend, and new passwords, in /Dispatch, /Support and /Leavers only.`}
+    actions={<Button disabled={busy || !code.trim()} onClick={() => void save()}>{busy ? 'Turning on…' : 'Turn on actions'}</Button>}>
+    <div className="space-y-4">
+      <Input id="mc-google-actions-code" label="Your authenticator code" value={code} onChange={event => setCode(event.currentTarget.value)} inputMode="numeric" autoComplete="one-time-code" width="sm"/>
+      <Notice message={error} error/>
+    </div>
+  </Dialog>;
+}
+
+/** Slice 3: what the MC's service account may do, from the last test (McGoogleConnectionScreen). */
+function RolesCard({ connection }: { connection: GoogleConnection }) {
+  const steps = connection.lastTest?.steps ?? [];
+  const read = steps.some(step => step.key === 'READ_USERS' && step.ok), change = steps.find(step => step.key === 'CHANGE_ROLE');
+  const line = (ok: boolean | null, title: string, what: string) => <li className="flex gap-3">
+    {ok ? <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success"/> : ok === false ? <X aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger"/> : <CircleDashed aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>}
+    <span className="text-sm"><span className="font-medium">{title}</span><span className="block text-muted-foreground">{what}</span></span></li>;
+  const changeWhy = change && !change.ok ? TEST_WORDS[change.code ?? ''] ?? failureWords(change.code) : null;
+  return <Card><CardHeader title={`What ${possessive(connection.mc.name)} service account may do`} description={`From the last test. Granted in ${possessive(connection.mc.name)} Admin console by its super admin.`}/><CardBody>
+    <ul className="space-y-3">
+      {line(connection.lastTest ? read : null, 'Role 1 · Users: read · Groups: read · whole domain', `Checks for everyone at ${connection.domain}`)}
+      {line(change ? change.ok : null, 'Role 2 · Users: create, update, archive, suspend · 3 units', changeWhy ?? 'One-click actions in /Dispatch, /Support and /Leavers')}
+      {line(change ? change.ok : null, 'Role 2 · Users: security settings · 3 units', changeWhy ?? 'Sign out everywhere; remove app passwords and app access')}
+    </ul>
+    {!change && <p className="mt-3 text-sm text-muted-foreground">Not tested yet: Test connection checks the change role without changing anyone.</p>}
+  </CardBody></Card>;
+}
+
+/** Slice 3: the two settings Google's Directory can't show, ticked by an administrator; each tick saves at once with their name. */
+function AdminConsoleCard({ connection }: { connection: GoogleConnection }) {
+  const router = useRouter(), toast = useToast();
+  const actions = connection.actions!;
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  async function tick(body: { licensesConfirmed?: boolean; forwardingOffConfirmed?: boolean }) {
+    setBusy(true); setError('');
+    try { await mutate(`google/connections/${connection.id}/settings`, 'POST', { version: connection.version, checksOn: connection.parts.checks, ...body }); toast({ title: 'Saved' }); router.refresh(); }
+    catch (failure) { setError(errorMessage(failure, 'That didn’t save. Try again.')); if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh(); }
+    finally { setBusy(false); }
+  }
+  const by = (at: string | null, who: string | null, otherwise: string) => at ? <>Ticked{who ? ` by ${who}` : ''}, <LocalTime iso={at}/></> : otherwise;
+  return <Card><CardHeader title={`Confirmed in ${possessive(connection.mc.name)} Admin console`} description="Google’s Directory can’t show these. Each tick saves at once, with your name."/><CardBody className="space-y-3">
+    <Checkbox id="mc-google-forwarding" label={`Automatic forwarding to outside addresses is off for ${connection.domain}`} checked={!!actions.forwardingOffConfirmedAt} disabled={busy}
+      description={by(actions.forwardingOffConfirmedAt, actions.forwardingOffConfirmedBy, 'Admin console › Apps › Gmail › End user access.')} onChange={event => void tick({ forwardingOffConfirmed: event.currentTarget.checked })}/>
+    <Checkbox id="mc-google-licenses" label="Licenses are assigned automatically in /Dispatch and /Support" checked={!!actions.licensesConfirmedAt} disabled={busy}
+      description={by(actions.licensesConfirmedAt, actions.licensesConfirmedBy, 'The actions need this; Create in Google waits for it.')} onChange={event => void tick({ licensesConfirmed: event.currentTarget.checked })}/>
+    <Notice message={error} error/>
   </CardBody></Card>;
 }

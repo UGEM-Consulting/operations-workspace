@@ -218,7 +218,17 @@ export class DirectoryClient {
     return { requestId: answer.requestId, count: ids.length };
   }
 
-  private async write(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: object, retried = false, transfer = false): Promise<{ body: unknown; requestId: string | null }> {
+  /**
+   * Section 75, slice 3: Test connection's change-role step, for one user in /Dispatch, /Support or /Leavers, changing
+   * nothing: lists their app passwords (the role's security settings) and updates them with no fields (the role's update
+   * right; Google applies an empty update as no change). A refusal is the role missing or not reaching that unit.
+   */
+  async checkChangeRole(email: string) {
+    await this.write('GET', `/admin/directory/v1/users/${encodeURIComponent(email)}/asps?fields=items(codeId)`);
+    await this.write('PUT', `/admin/directory/v1/users/${encodeURIComponent(email)}?fields=id`, {});
+  }
+
+  private async write(method:'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: object, retried = false, transfer = false): Promise<{ body: unknown; requestId: string | null }> {
     const token = await this.accessToken(transfer ? 'transfer' : true);
     const response = await this.fetch(`${this.base}${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     if (response.status === 401 && !retried) {

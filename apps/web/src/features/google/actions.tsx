@@ -10,7 +10,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input, RadioGroup } from '@/components/ui/field';
 import { useUnsavedChanges } from '@/components/shell-context';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
-import type { GoogleCheck } from './types';
+import { possessive, type GoogleCheck } from './types';
 
 /**
  * Section 71 part 3, one-click actions on IT's checklists (GoogleCreateUserScreen, GooglePasswordOnceScreen,
@@ -28,6 +28,13 @@ const SKIPPED_WORDS: Record<string, string> = { SIGNED_OUT: 'sign-out', APP_PASS
 
 /** A GOOGLE_ACTION entry in a checklist's activity. */
 export function googleActionTitle(metadata: Record<string, unknown>) {
+  // Section 75: History names the Google account's domain (an MC's own Google, or the main company's); older entries have none.
+  const domain = typeof metadata.domain === 'string' ? metadata.domain : null, mc = typeof metadata.mc === 'string' ? metadata.mc : null;
+  const account = mc ? `${possessive(mc)} Google (${domain})` : `Google (${domain})`;
+  const where = (words: string) => !domain ? words : words.includes(' in Google') ? words.replace(' in Google', ` in ${account}`) : `${words}, ${account}`;
+  return where(actionTitle(metadata));
+}
+function actionTitle(metadata: Record<string, unknown>) {
   const what = ACTION_WORDS[String(metadata.action)] ?? 'Changed in Google', tried = TRIED_WORDS[String(metadata.action)] ?? 'A change in Google';
   const code = `${String(metadata.code ?? 'failed')}${metadata.reason ? `, ${String(metadata.reason)}` : ''}`;
   // Google gave no readable answer and didn't show the change when read again: nobody can say whether it was done.
@@ -66,13 +73,15 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   // refreshed, so nothing is offered any more, and the password must not go with the buttons before it is copied.
   const password = shown && createPortal(<PasswordOnce email={shown.email} password={shown.password} onClose={() => { setShown(null); router.refresh(); }} />, document.body);
   const status = note && <span role="status" className="text-xs text-muted-foreground">{note}</span>;
+  // Section 75: an MC's email acts in that MC's own Google account, and the dialogs say so.
+  const mc = check?.account?.mcName ?? null, google = mc ? `${possessive(mc)} Google` : 'Google';
   if (!offers || (!offers.waiting && !offers.create && !offers.restore && !offers.close && !offers.reset && !offers.delete)) return password || status ? <span className="mt-2 flex flex-wrap items-center gap-2">{status}{password}</span> : null;
-  if (offers.waiting) return <span className="mt-1.5 block text-[13px] text-muted-foreground">{offers.waiting === 'LICENSES' ? 'Create in Google waits for an administrator to confirm licenses in Settings › Google Workspace.'
+  if (offers.waiting) return <span className="mt-1.5 block text-[13px] text-muted-foreground">{offers.waiting === 'LICENSES' ? `Create in Google waits for an administrator to confirm licenses in Settings › Google Workspace${mc ? ` (${possessive(mc)} connection)` : ''}.`
     : offers.waiting === 'SCHEDULED' ? 'The Google buttons appear on their last day.'
     : offers.waiting === 'DELETED' ? 'Google no longer has this account. Restore it in the Admin console (Users › Recently deleted, within 20 days of deleting), then check Google again. Creating it again would lose its email and files.'
     : offers.waiting === 'MOVING' ? 'Google is moving their Drive files to the manager: Delete now follows on the follow-up when it’s finished.'
     : offers.waiting === 'SHARED' ? 'Others here still use this email, so it isn’t deleted from here: delete it in the Admin console once they don’t, then update the step.'
-    : 'Delete stays by hand for now: do it in the Admin console, then update the step.'}{status && <> {status}</>}{password}</span>;
+    : `Delete stays by hand: do it in ${mc ? `${possessive(mc)}` : 'the'} Admin console, then update the step.`}{status && <> {status}</>}{password}</span>;
 
   // The step is then marked Completed through the usual route (never when it would finish the whole checklist); if that
   // fails, the change in Google still stands.
@@ -128,12 +137,14 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
     finally { setBusy(false); }
   }
   const close = offers.close, archive = close?.action === 'ARCHIVE';
-  const dialog = !open ? null : open === 'create' && offers.create ? { title: 'Create the account in Google', description: `${offers.create.email}, in ${offers.create.unit}. They change the password the first time they sign in.`, action: 'Create in Google',
-      body: <div className="grid gap-3 sm:grid-cols-2"><Input id="google-given" label="First name" value={givenName} maxLength={60} onChange={event => setGivenName(event.currentTarget.value)} /><Input id="google-family" label="Last name" value={familyName} maxLength={60} onChange={event => setFamilyName(event.currentTarget.value)} />
-        <p className="text-[13px] text-muted-foreground sm:col-span-2">A license comes with the unit. The Dispatch group stays by hand: add them in the Admin console and tick its step.</p></div> }
-    : open === 'restore' && offers.restore ? { title: 'Restore the account in Google', description: `${offers.restore.email} comes back to ${offers.restore.unit} with a new temporary password.`, action: 'Restore in Google',
+  // McGoogleCreateScreen: the dialog names the Google account ("Lakeside Carriers (lakeside.example.test)").
+  const accountLine = mc && <p className="text-[13px] sm:col-span-2"><span className="text-muted-foreground">Google account: </span>{mc} ({check?.domain})</p>;
+  const dialog = !open ? null : open === 'create' && offers.create ? { title: `Create the account in ${google}`, description: `${offers.create.email}, in ${offers.create.unit}. They change the password the first time they sign in.`, action: 'Create in Google',
+      body: <div className="grid gap-3 sm:grid-cols-2">{accountLine}<Input id="google-given" label="First name" value={givenName} maxLength={60} onChange={event => setGivenName(event.currentTarget.value)} /><Input id="google-family" label="Last name" value={familyName} maxLength={60} onChange={event => setFamilyName(event.currentTarget.value)} />
+        <p className="text-[13px] text-muted-foreground sm:col-span-2">A license comes with the unit. The Dispatch group stays by hand: add them in {mc ? `${possessive(mc)}` : 'the'} Admin console and tick its step. The temporary password is shown once, never stored, logged or emailed.</p></div> }
+    : open === 'restore' && offers.restore ? { title: `Restore the account in ${google}`, description: `${offers.restore.email} comes back to ${offers.restore.unit} with a new temporary password.`, action: 'Restore in Google',
       body: <p className="text-[13px] text-muted-foreground">Apps they gave access to, and app passwords, stay removed: they grant access again. If their Drive files were moved to their manager, move them back by hand.</p> }
-    : open === 'close' && close ? { title: `${archive ? 'Archive' : 'Suspend'} ${close.email}?`, description: 'What the manager chose. This runs in Google now.', action: `${archive ? 'Archive' : 'Suspend'} in Google`,
+    : open === 'close' && close ? { title: `${archive ? 'Archive' : 'Suspend'} ${close.email}?`, description: `What the manager chose. This runs in ${google} now.`, action: `${archive ? 'Archive' : 'Suspend'} in Google`,
       body: <ul className="list-disc space-y-1 pl-5 text-[13px] text-muted-foreground"><li>Signs them out everywhere, removes app passwords and the apps they gave access to.</li><li>{archive ? 'Archives the account (email and files kept, an Archived User license)' : 'Suspends the account (email and files kept)'} and moves it to /Leavers.</li><li>{close.forward ? 'The manager asked to forward new email: set the routing rule in the Admin console afterwards, then complete the step.' : 'No forwarding was asked for.'}</li></ul> }
     : open === 'delete' && offers.delete ? { title: `Delete ${offers.delete.email}?`, description: `Only because ${offers.delete.manager ?? 'the manager'} chose Delete. This runs in Google now.`, action: offers.delete.moveTo && files === 'MOVE' ? 'Suspend, move files, then delete' : 'Delete in Google', destructive: true,
       body: <div className="space-y-3"><Alert tone="danger" title="Deleting removes their email and Drive files too"><p>Archive keeps both; Delete doesn’t. Google restores a deleted user for 20 days only: after {restoreBy} everything is gone for good.</p></Alert>
@@ -142,7 +153,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
           { value: 'DELETE', label: 'Nobody needs them, delete them too' }]} />
           : <p className="text-[13px] text-muted-foreground">Their Drive files are deleted with the account. If someone needs them, move them first in the Admin console (Data transfer).</p>}
         <Input id="google-delete-confirm" label="Type the email to confirm" value={typed} maxLength={320} autoComplete="off" onChange={event => setTyped(event.currentTarget.value)} hint="Delete waits until it matches." /></div> }
-    : open === 'reset' && offers.reset ? { title: 'Sign out and set a new password', description: `${offers.reset.email} stays active in its unit for whoever uses it now.`, action: 'Sign out and set a new password',
+    : open === 'reset' && offers.reset ? { title: 'Sign out and set a new password', description: `${offers.reset.email} stays active in its unit in ${google} for whoever uses it now.`, action: 'Sign out and set a new password',
       body: <p className="text-[13px] text-muted-foreground">Signs them out everywhere and sets a temporary password, changed at the next sign-in. Give it to the person it was handed to.</p> }
     : null;
   return <span className="mt-2 flex flex-wrap items-center gap-2">

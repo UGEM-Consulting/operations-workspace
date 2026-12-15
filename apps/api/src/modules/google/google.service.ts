@@ -443,9 +443,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     line('GOOGLE_WORKSPACE', state, loaded.expect);
     if (read.member !== null && read.user && loaded.group !== undefined) line('DISPATCH_GROUP', read.member ? 'MEMBER' : 'NOT_MEMBER', loaded.group);
     const shown = read.user ? { primaryEmail: read.user.primaryEmail, orgUnitPath: read.user.orgUnitPath, lastLoginDay: read.user.lastLoginDay, state } : null;
-    // Part 3: what the Google Workspace step offers now, only from a read that reached Google (never from an old one). An
-    // MC's actions come in section 75's slice 3: until then its steps are done by hand in that MC's Admin console.
-    const actions = read.reachable && !source.id ? await this.actions.offers(user, kind, id, state) : null;
+    // Part 3: what the Google Workspace step offers now, only from a read that reached Google (never from an old one). Section
+    // 75, slice 3: an MC's email gets them through its own connection, when that connection's actions are on.
+    const actions = read.reachable ? await this.actions.offers(user, kind, id, state) : null;
     return { ...base, otherDomain: false, reachable: read.reachable, checkedAt: read.checkedAt, user: shown, member: read.user ? read.member : null, lines, ...(actions ? { actions } : {}) };
   }
 

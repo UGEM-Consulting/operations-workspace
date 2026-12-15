@@ -183,7 +183,8 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     expect(after.actions).toEqual({});
     expect(after.user).toMatchObject({ state: 'ACTIVE', orgUnitPath: '/Support' });
     const recorded = await activity('it_onboarding_activity', id);
-    expect(recorded).toEqual([{ action: 'CREATE', step: 'GOOGLE_WORKSPACE', result: 'DONE', unit: '/Support', requestId: expect.any(String) }]);
+    // Section 75: History names the Google account's domain.
+    expect(recorded).toEqual([{ action: 'CREATE', step: 'GOOGLE_WORKSPACE', result: 'DONE', unit: '/Support', requestId: expect.any(String), domain: 'example.test' }]);
     expect(JSON.stringify(recorded)).not.toContain(made.password);
     // Another company's domain stays by hand.
     const other = await setup('SUPPORT', await member('Elsewhere'), 'robin@bluebird.example.test');

@@ -11,6 +11,7 @@ import { databaseOptions } from '../src/database/options';
 import { MfaService } from '../src/modules/auth/mfa.service';
 import { GoogleConnectionsModule, GoogleConnectionsService } from '../src/modules/google/google-connections';
 import { GoogleChecksService } from '../src/modules/google/google.service';
+import { GoogleActionsService } from '../src/modules/google/google-actions';
 import { GoogleSources } from '../src/modules/google/google-sources';
 import type { INestApplication } from '@nestjs/common';
 import { Role, type User } from '../src/modules/users/user.entity';
@@ -24,31 +25,53 @@ const keyFile = (account: string, id = 'abcdef123456') => JSON.stringify({ type:
 integration('MC Google connections (disposable PostgreSQL)', () => {
   let db: DataSource, server: Server, connections: GoogleConnectionsService, checks: GoogleChecksService, close: () => Promise<void>;
   let tokenStatus = 200, connectionsApp: INestApplication;
-  const issued: string[] = [];
+  const issued: string[] = [], writes: string[] = [];
+  // Slice 3: what the fake Google lists for a domain (fixed), the users the actions made, and whether the change role refuses.
+  type FakeUser = { id: string; primaryEmail: string; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginTime: string };
+  const created: FakeUser[] = [];
+  let refuseChange = false;
+  const fixed = new Map<string, FakeUser[]>();
+  const listed = (domain: string) => { if (!fixed.has(domain)) fixed.set(domain, [
+    { id: `${domain}-1`, primaryEmail: `jess.moreno@${domain}`, orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-10T14:00:00.000Z' },
+    { id: `${domain}-2`, primaryEmail: `owner@${domain}`, orgUnitPath: '/', suspended: false, archived: false, lastLoginTime: '2026-12-10T14:00:00.000Z' }]); return fixed.get(domain)!; };
   let admin: User, itUser: User, lakeside: string, ridgeline: string, archived: string;
 
   beforeAll(async () => {
     server = createServer((req, res) => {
       const url = new URL(req.url ?? '/', 'http://fake');
       const send = (status: number, body: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
-      if (url.pathname === '/token') {
-        let body = '';
-        req.on('data', chunk => { body += chunk; });
-        return void req.on('end', () => {
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        if (url.pathname === '/token') {
           // Which service account asked: the assertion's issuer, so the test can tell the main key from an MC's.
           const assertion = new URLSearchParams(body).get('assertion') ?? '';
           issued.push((JSON.parse(Buffer.from(assertion.split('.')[1] ?? '', 'base64url').toString('utf8') || '{}') as { iss?: string }).iss ?? '');
           return tokenStatus === 200 ? send(200, { access_token: 'fake-token', expires_in: 3600 }) : send(tokenStatus, { error: 'invalid_grant' });
-        });
-      }
-      if (url.pathname === '/admin/directory/v1/users') {
-        const domain = url.searchParams.get('domain');
-        return send(200, { users: [
-          { id: `${domain}-1`, primaryEmail: `jess.moreno@${domain}`, orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-10T14:00:00.000Z' },
-          { id: `${domain}-2`, primaryEmail: `owner@${domain}`, orgUnitPath: '/', suspended: false, archived: false, lastLoginTime: '2026-12-10T14:00:00.000Z' }] });
-      }
-      if (/\/groups\/[^/]+\/members$/.test(url.pathname)) return send(200, { members: [] });
-      return send(404, {});
+        }
+        // Slice 3: the change role (refuseChange makes it refuse) and the writes the actions make.
+        if (req.method !== 'GET') writes.push(`${req.method} ${url.pathname}`);
+        if (url.pathname === '/admin/directory/v1/users' && req.method === 'POST') {
+          const input = JSON.parse(body) as { primaryEmail: string; orgUnitPath: string };
+          created.push({ id: `made-${created.length + 1}`, primaryEmail: input.primaryEmail.toLowerCase(), orgUnitPath: input.orgUnitPath, suspended: false, archived: false, lastLoginTime: '1970-01-01T00:00:00.000Z' });
+          return send(200, { id: `made-${created.length}` });
+        }
+        if (url.pathname === '/admin/directory/v1/users') {
+          const domain = url.searchParams.get('domain'), wanted = url.searchParams.get('query')?.replace(/^email:/, '');
+          const users = [...listed(domain ?? ''), ...created.filter(user => user.primaryEmail.endsWith(`@${domain}`))];
+          return send(200, { users: wanted ? users.filter(user => user.primaryEmail === wanted) : users });
+        }
+        if (/\/users\/[^/]+\/asps$/.test(url.pathname)) return refuseChange ? send(403, { error: { errors: [{ reason: 'forbidden' }] } }) : send(200, { items: [] });
+        const one = url.pathname.match(/^\/admin\/directory\/v1\/users\/([^/]+)$/);
+        if (one) {
+          const email = decodeURIComponent(one[1]).toLowerCase();
+          const found = [...listed(email.split('@')[1] ?? ''), ...created].find(user => user.primaryEmail === email);
+          if (req.method === 'PUT') return refuseChange ? send(403, { error: { errors: [{ reason: 'forbidden' }] } }) : found ? (Object.assign(found, JSON.parse(body || '{}')), send(200, { id: found.id })) : send(404, {});
+          return found ? send(200, found) : send(404, {});
+        }
+        if (/\/groups\/[^/]+\/members$/.test(url.pathname)) return send(200, { members: [] });
+        return send(404, {});
+      });
     });
     await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
     const env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL, CORS_ORIGINS: 'http://localhost:3000', WEB_ORIGIN: 'http://localhost:3000',
@@ -113,8 +136,9 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     const [{ id }] = await db.query(`SELECT id FROM google_connections WHERE "removedAt" IS NULL`);
     issued.length = 0;
     const passed = await connections.test(admin, id);
-    expect(passed.steps).toEqual([{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 2, inUnits: 1 }]);
-    expect(issued).toEqual(['ugem@lakeside-ws.iam.gserviceaccount.example.test']);
+    // Slice 3: the change role is checked on the one user in its units, changing nothing (an empty update).
+    expect(passed.steps).toEqual([{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 2, inUnits: 1 }, { key: 'CHANGE_ROLE', ok: true }]);
+    expect(issued.every(account => account === 'ugem@lakeside-ws.iam.gserviceaccount.example.test')).toBe(true);
     expect((await connections.one(admin, id)).state).toBe('CONNECTED');
     tokenStatus = 400;
     const refused = await connections.test(admin, id);
@@ -219,6 +243,87 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     expect((await db.query(`SELECT count(*)::int AS n FROM google_directory_users WHERE "connectionId" = $1`, [id]))[0].n).toBe(0);
     expect((await db.query(`SELECT count(*)::int AS n FROM google_known WHERE "connectionId" = $1`, [id]))[0].n).toBe(0);
     await db.query(`DELETE FROM google_directory_users WHERE "googleId" = 'main-1'`);
+  });
+
+  it('slice 3: an MC’s actions go through its own Google, with its own ticks, and stop when it can’t act', async () => {
+    const actions = connectionsApp.get(GoogleActionsService);
+    const { id } = await add();
+    const version = async () => (await connections.one(admin, id)).version;
+    // The change role: a refusal in the test clears it, a pass records it.
+    refuseChange = true;
+    expect((await connections.test(admin, id)).steps).toContainEqual({ key: 'CHANGE_ROLE', ok: false, code: 'HTTP_403' });
+    expect(await connections.one(admin, id)).toMatchObject({ state: 'CONNECTED', actions: { changeRolePassedAt: null } });
+    refuseChange = false;
+    await connections.test(admin, id);
+    expect((await connections.one(admin, id)).actions!.changeRolePassedAt).not.toBeNull();
+
+    // Turning the actions on: checks first, then the license tick (409, before the code), then a fresh code (403).
+    await expect(connections.update(admin, id, { version: await version(), checksOn: false, actionsOn: true, code: '123456' })).rejects.toMatchObject({ status: 409 });
+    await connections.update(admin, id, { version: await version(), checksOn: true });
+    await expect(connections.update(admin, id, { version: await version(), checksOn: true, actionsOn: true, code: '123456' })).rejects.toMatchObject({ status: 409 });
+    await expect(connections.update(admin, id, { version: await version(), checksOn: true, actionsOn: true, licensesConfirmed: true })).rejects.toMatchObject({ status: 403 });
+    await expect(connections.update(admin, id, { version: await version(), checksOn: true, actionsOn: true, licensesConfirmed: true, code: '000000' })).rejects.toMatchObject({ status: 403 });
+    expect((await connections.one(admin, id)).parts.actions).toBe(false);
+    const on = await connections.update(admin, id, { version: await version(), checksOn: true, actionsOn: true, licensesConfirmed: true, code: '123456' });
+    expect(on).toMatchObject({ parts: { checks: true, actions: true }, actions: { licensesConfirmedBy: 'Fictional Staff', forwardingOffConfirmedAt: null } });
+    const [event] = await db.query(`SELECT metadata FROM staff_security_events WHERE type = 'GOOGLE_CONNECTION_CHANGED' AND "actorId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [admin.id]);
+    expect(event.metadata).toMatchObject({ fields: ['actionsOn', 'licensesConfirmed'], actionsOn: true, licensesConfirmed: true });
+    // A tick alone needs no code.
+    expect((await connections.update(admin, id, { version: await version(), checksOn: true, forwardingOffConfirmed: true })).actions!.forwardingOffConfirmedAt).not.toBeNull();
+
+    // A support's setup with an email at Lakeside's domain: Create in Lakeside's own Google, in its /Support.
+    const [{ id: memberId }] = await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt") VALUES ('Robin','SliceThree','ACTIVE','SUPPORT',now()) RETURNING id`);
+    const [{ id: setupId }] = await db.query(`INSERT INTO it_onboarding_requests (purpose, "memberId", "managerId", "requestedBy", profile, "companyEmail") VALUES ('SUPPORT', $1, $2, $2, $3, 'robin.s3@lakeside.example.test') RETURNING id`,
+      [memberId, admin.id, JSON.stringify({ preferredAmericanFirstName: 'Robin', preferredAmericanLastName: 'SliceThree', proposedDisplayName: 'Robin SliceThree', mcName: 'Lakeside', teamLead: '', jobTitle: '' })]);
+    await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key) VALUES ($1, 'GOOGLE_WORKSPACE')`, [setupId]);
+    const check = await checks.forChecklist(itUser, 'setup', setupId);
+    expect(check).toMatchObject({ account: { connectionId: id }, actions: { create: { email: 'robin.s3@lakeside.example.test', unit: '/Support' } } });
+    // The GM sees the line but no buttons.
+    expect((await checks.forChecklist({ ...itUser, role: Role.GENERAL_MANAGER } as User, 'setup', setupId)).actions).toBeUndefined();
+    issued.length = 0; writes.length = 0;
+    const made = await actions.create(itUser, setupId, { givenName: 'Robin', familyName: 'SliceThree' });
+    expect(made).toMatchObject({ email: 'robin.s3@lakeside.example.test', unit: '/Support', unconfirmed: false, recorded: true });
+    expect(writes).toEqual(['POST /admin/directory/v1/users']);
+    expect(issued.length).toBeGreaterThan(0); expect(issued.every(account => account === 'ugem@lakeside-ws.iam.gserviceaccount.example.test')).toBe(true);
+    // History names the domain and the MC; the saved reading is the MC's own row.
+    const [history] = await db.query(`SELECT metadata FROM it_onboarding_activity WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION'`, [setupId]);
+    expect(history.metadata).toMatchObject({ action: 'CREATE', result: 'DONE', domain: 'lakeside.example.test', mc: 'Lakeside Connections Test' });
+    expect(JSON.stringify(history.metadata)).not.toContain(made.password);
+    expect((await db.query(`SELECT "connectionId" FROM google_directory_users WHERE "primaryEmail" = 'robin.s3@lakeside.example.test'`))[0].connectionId).toBe(id);
+    // Without the license tick, Create waits (and is refused) for this MC.
+    await connections.update(admin, id, { version: await version(), checksOn: true, licensesConfirmed: false });
+    await expect(actions.create(itUser, setupId, { givenName: 'Robin', familyName: 'SliceThree' })).rejects.toMatchObject({ status: 400 });
+    await connections.update(admin, id, { version: await version(), checksOn: true, licensesConfirmed: true });
+    // Already in Google: Try again never makes a second account.
+    await expect(actions.create(itUser, setupId, { givenName: 'Robin', familyName: 'SliceThree' })).rejects.toMatchObject({ status: 409, response: { reason: 'EXISTS' } });
+
+    // Google refused the key, or the change role failed since: done by hand in the MC's Admin console (409), no buttons.
+    await db.query(`UPDATE google_connections SET "keyRefusedAt" = now(), "keyRefusedCode" = 'TOKEN_HTTP_400' WHERE id = $1`, [id]);
+    await expect(actions.create(itUser, setupId, { givenName: 'Robin', familyName: 'SliceThree' })).rejects.toMatchObject({ status: 409, response: { reason: 'BY_HAND' } });
+    expect((await checks.forChecklist(itUser, 'setup', setupId)).actions).toBeUndefined();
+    await db.query(`UPDATE google_connections SET "keyRefusedAt" = NULL, "keyRefusedCode" = NULL, "changeRolePassedAt" = NULL WHERE id = $1`, [id]);
+    await expect(actions.create(itUser, setupId, { givenName: 'Robin', familyName: 'SliceThree' })).rejects.toMatchObject({ status: 409, response: { reason: 'BY_HAND' } });
+    await connections.test(admin, id);
+
+    // A removal at the MC's domain: Archive or Suspend there; Delete stays by hand.
+    const [{ id: removalId }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'DELETE', CURRENT_DATE) RETURNING id`,
+      [memberId, admin.id, JSON.stringify({ displayName: 'Robin SliceThree', position: 'SUPPORT', companyEmail: 'robin.s3@lakeside.example.test' })]);
+    await db.query(`INSERT INTO it_removal_tasks ("requestId", key) VALUES ($1, 'GOOGLE_WORKSPACE')`, [removalId]);
+    expect((await checks.forChecklist(itUser, 'removal', removalId, true)).actions).toEqual({ waiting: 'DELETE' });
+    await expect(actions.remove(itUser, removalId, { confirm: 'robin.s3@lakeside.example.test' })).rejects.toMatchObject({ status: 409, response: { reason: 'BY_HAND' } });
+    await db.query(`UPDATE it_removal_requests SET "emailAction" = 'SUSPEND' WHERE id = $1`, [removalId]);
+    const closed = await actions.close(itUser, removalId, { action: 'SUSPEND' });
+    expect(closed).toMatchObject({ emailDone: 'SUSPENDED' });
+    expect(created.find(user => user.primaryEmail === 'robin.s3@lakeside.example.test')).toMatchObject({ suspended: true, orgUnitPath: '/Leavers' });
+
+    // Turning the checks off turns the actions off; a new key clears the change role until it is tested again.
+    expect((await connections.update(admin, id, { version: await version(), checksOn: false })).parts).toMatchObject({ checks: false, actions: false });
+    const replaced = await connections.replaceKey(admin, id, { version: await version(), key: keyFile('ugem@lakeside-ws.iam.gserviceaccount.example.test', 'slice3key001'), code: '123456' });
+    expect(replaced.actions!.changeRolePassedAt).toBeNull();
+    for (const table of ['it_onboarding_activity', 'it_onboarding_tasks']) await db.query(`DELETE FROM ${table} WHERE "requestId" = $1`, [setupId]);
+    for (const table of ['it_removal_activity', 'it_removal_tasks']) await db.query(`DELETE FROM ${table} WHERE "requestId" = $1`, [removalId]);
+    await db.query(`DELETE FROM it_onboarding_requests WHERE id = $1`, [setupId]); await db.query(`DELETE FROM it_removal_requests WHERE id = $1`, [removalId]);
+    await db.query(`DELETE FROM dispatch_members WHERE id = $1`, [memberId]);
   });
 
   it('rolls back only while no connection exists', async () => {
