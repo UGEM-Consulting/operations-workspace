@@ -1,6 +1,6 @@
 # Rules sheet: Section 75, Google Workspace for other MCs' domains
 
-**Status:** drawn Dec 14, 2026. Waiting for the user's approval together with the screens (Design System section 75, group "Google Workspace": the McGoogle… screens). Nothing is built.
+**Status:** drawn Dec 14, 2026; **approved by the user Dec 15, 2026 with every suggested default** (decisions 1–6 and every "(default, confirm)" below), together with the screens (Design System section 75, group "Google Workspace": the McGoogle… screens, revised after a UX review Dec 14). Nothing is built yet; build in the four slices below. AGENTS.md's scope line is updated in slice 1.
 
 **Why:** many dispatchers' company emails are at other MCs' own domains. Each of those MCs has its own Google Workspace account, separate from the main one (docs/google-workspace-plan.md, decision 13). Today those emails show as "checked by hand", and IT does every step in each MC's Admin console. The user decided on Dec 10 to connect the main account first and the others later, one at a time. On Dec 14 the user answered this section's four questions:
 - Design for any number of MCs.

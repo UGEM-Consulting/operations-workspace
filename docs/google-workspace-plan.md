@@ -206,6 +206,7 @@ these are different domains in separate Google Workspace accounts**, not extra d
    would list each connection. Before that, check that a service account from our project can be given admin roles in
    another company's Google account, and how Sign in with Google would accept their domains (the main OAuth client is
    "Internal"). Until then, everything in this section stays as it is.
+   **Designed and approved Dec 15, 2026 as Design System section 75** (docs/workflow/sheets/section-75-mc-google-domains.md): one connection per MC Google account, each with its own service account, key and OAuth client stored encrypted (GOOGLE_KEYS_ENCRYPTION_KEY), with checks, actions and Sign in with Google per MC; not built yet.
 
 ## Decisions (made Dec 10, 2026: the suggested defaults)
 
