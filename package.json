@@ -32,7 +32,8 @@
     "test:api": "node scripts/test-api.mjs",
     "release:list": "node scripts/release-list.mjs",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "check:styles": "node scripts/check-styles.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
