@@ -9,6 +9,10 @@ describe('Co-driver masking and answers', () => {
     expect(masked).toContain('[the person] [the person] wrote to [email]');
     expect(masked).toContain('[name] and Jordanna called');
   });
+  it('masks group titles, any @username and hyphenated names, and everyday-word names only when written as a name', () => {
+    const masked = maskForCoDriver('In Dispatch 3 group @aziz_k said Anna and Will will call; the manager asked Mark to mark it, email a@b.co', [], ['Anna-Maria Diaz', 'Will Grant', 'Mark Okafor'], ['Dispatch 3 group']);
+    expect(masked).toBe('In [group] [name] said [name] and [name] will call; the manager asked [name] to mark it, email [email]');
+  });
   it('leaves one-letter names alone, so ordinary words survive', () => {
     expect(maskForCoDriver('A load board seat', ['A'], [])).toBe('A load board seat');
   });

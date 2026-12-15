@@ -35,7 +35,7 @@ const FAILED: Record<string, string> = {
   ERROR: 'Claude couldn’t answer this time. Nothing was saved. Ask again; this try counts as a failed use.',
   REFUSED: 'Claude declined to answer this one. Ask it another way.',
   CUT_OFF: 'The answer came back cut off. Ask a narrower question.',
-  STOPPED: 'Stopped before Claude answered, so this question doesn’t count.',
+  STOPPED: 'Stopped. If Claude hadn’t answered yet, this question doesn’t count.',
 };
 const SUGGESTIONS = ['What might be wrong?', 'Steps to fix it', 'Similar tickets'];
 const TICKET_PAGE = /^\/it\/tasks\/help\/([0-9a-f-]{36})$/;
@@ -121,8 +121,11 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
       setState(current => current && { ...current, usedToday: result.usedToday, daily: result.daily });
       if (result.outcome === 'ANSWERED' && result.answer) update(key, { status: 'answered', useId: result.useId, answer: result.answer, similar: result.similar ?? [], checkWho: !!result.checkWho, changed: !!result.changed, sent: result.sent, read: result.read, cost: result.cost, useful: null });
       else update(key, { status: 'failed', sent: result.sent, read: result.read, message: FAILED[result.outcome] ?? FAILED.ERROR });
+      // The chip follows the ticket (closed meanwhile), and the limits follow the month.
+      void load();
     } catch (error) {
-      if (controller.signal.aborted) { update(key, { status: 'stopped', message: FAILED.STOPPED }); return; }
+      // Today's count and the ticket's chip as they are now, whether or not Claude had answered.
+      if (controller.signal.aborted) { update(key, { status: 'stopped', message: FAILED.STOPPED }); void load(); return; }
       update(key, { status: 'refused', message: errorMessage(error) });
       // A limit or an off switch shows on the box too.
       if (error instanceof ApiError && (error.kind === 'conflict' || error.kind === 'unavailable')) void load();
@@ -241,7 +244,7 @@ function TurnView({ turn, ticket, onStop, onRetry, canRetry, onUseful }: { turn:
       <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs">{turn.sent}</pre>
       <p className="mt-3 text-sm text-muted-foreground">No names, usernames, group names, emails, phone numbers or extensions. Names the workspace knows are replaced before sending.</p>
     </Dialog>}
-    {saving && ticket && turn.answer && <SaveNote ticket={ticket} text={answerText(turn.answer, turn.checkWho)} onClose={() => setSaving(false)} />}
+    {saving && ticket && turn.answer && turn.useId && <SaveNote ticket={ticket} useId={turn.useId} text={answerText(turn.answer, turn.checkWho)} onClose={() => setSaving(false)} />}
   </>;
 }
 
@@ -250,7 +253,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 /** Save as a note: IT picks or edits the part to keep; it goes on the ticket as an internal note, never to Telegram. */
-function SaveNote({ ticket, text, onClose }: { ticket: { id: string; number: string }; text: string; onClose: () => void }) {
+function SaveNote({ ticket, useId, text, onClose }: { ticket: { id: string; number: string }; useId: string; text: string; onClose: () => void }) {
   const router = useRouter(), toast = useToast();
   const [value, setValue] = useState(text);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
@@ -259,7 +262,7 @@ function SaveNote({ ticket, text, onClose }: { ticket: { id: string; number: str
     try {
       const current = await readApi<PanelState>(`co-driver?ticketId=${ticket.id}`);
       if (!current.ticket) throw new ApiError('This ticket isn’t here any more.', 'request');
-      await mutate('co-driver/note', 'POST', { ticketId: ticket.id, version: current.ticket.version, text: value });
+      await mutate('co-driver/note', 'POST', { useId, ticketId: ticket.id, version: current.ticket.version, text: value });
       toast({ title: `Saved as a note on ${ticket.number}` }); router.refresh(); onClose();
     } catch (failure) { setError(errorMessage(failure)); setBusy(false); }
   }

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/field';
 import { mutate } from '@/lib/client-api';
+import { forgetCoDriver } from '@/features/co-driver/co-driver';
 export function LoginForm() {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -10,6 +11,8 @@ export function LoginForm() {
   const password = useRef<HTMLInputElement>(null);
   // After the error is rendered, so the field's description (the message) is read when it gains focus.
   useEffect(() => { if (failures) { password.current?.select(); password.current?.focus(); } }, [failures]);
+  // Section 76: a session that ended without Sign out (expired, revoked) leaves no Co-driver conversation in the tab.
+  useEffect(() => { forgetCoDriver(); }, []);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(''); setPending(true);
     const form = new FormData(event.currentTarget);

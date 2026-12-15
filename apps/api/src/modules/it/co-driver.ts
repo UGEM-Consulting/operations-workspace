@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req,
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpException, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req,
   Res, ServiceUnavailableException } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
@@ -30,9 +30,9 @@ const SIMILAR_DAYS = 90, SIMILAR_MAX = 5, GUIDES_MAX = 3;
 const KEEP_MONTHS = 13;
 
 export class CoDriverTurnDto {
-  @IsString() @MaxLength(2000) question!: string;
-  // Claude's earlier answer as the chat shows it; sent back masked, never stored.
-  @IsString() @MaxLength(6000) answer!: string;
+  @IsString() @MaxLength(2000) @NoSsn() question!: string;
+  // Claude's earlier answer as the chat shows it (up to about 17,000 characters), sent back masked, never stored.
+  @IsString() @MaxLength(20000) @NoSsn() answer!: string;
 }
 export class CoDriverAskDto {
   @IsString() @Matches(/\S/, { message: 'Write a question.' }) @MaxLength(2000) @NoSsn() question!: string;
@@ -43,6 +43,8 @@ export class CoDriverAskDto {
 }
 export class CoDriverUsefulDto { @IsBoolean() useful!: boolean; }
 export class CoDriverNoteDto {
+  /** The answered question it comes from: yours, about this ticket. */
+  @IsUUID() useId!: string;
   @IsUUID() ticketId!: string;
   @IsInt() @Min(1) version!: number;
   @IsString() @Matches(/\S/, { message: 'Pick what to save.' }) @MaxLength(4000) @NoSsn() text!: string;
@@ -75,18 +77,35 @@ function openFor(since: Date, until: Date) {
 }
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /**
- * Masks text for Claude: maskText (emails, long numbers, codes), then every name the workspace knows here. The asker's names become
- * [the person], anyone else's [name]. Whole words only, case ignored; names under 2 letters are left (they'd catch ordinary words).
+ * Names that are also everyday English words: masked only when written capitalised as a name ("Will called", not "it will"), so
+ * what Claude reads stays readable. Everything else is masked whatever its case (Telegram messages are often all lower case).
  */
-export function maskForCoDriver(text: string, asker: string[], others: string[]): string {
+const COMMON_WORDS = new Set(['a', 'an', 'and', 'the', 'to', 'of', 'in', 'on', 'at', 'by', 'or', 'is', 'it', 'be', 'me', 'my', 'we', 'he', 'do', 'go', 'no', 'so', 'up', 'us', 'as', 'if',
+  'admin', 'manager', 'gm', 'it', 'team', 'support', 'dispatch', 'office', 'safety', 'claims', 'driver', 'group', 'help', 'new', 'old', 'day', 'may', 'will', 'mark', 'bill', 'grant', 'long',
+  'young', 'king', 'hall', 'white', 'black', 'brown', 'green', 'gray', 'grey', 'rose', 'joy', 'hope', 'page', 'case', 'lane', 'price', 'ward', 'chase', 'park', 'dean', 'frank', 'guy', 'ray',
+  'june', 'august', 'april', 'summer', 'sunny', 'best', 'rich', 'major', 'love', 'faith', 'star', 'can', 'don', 'van', 'art', 'max', 'sam']);
+const splitName = (names: string[]) => [...new Set(names.flatMap(name => name.split(/[\s,\-'’.]+/)).map(word => word.replace(/^@/, '').trim()).filter(word => word.length >= 2))].sort((a, b) => b.length - a.length);
+const wordPattern = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\\p{N}_])@?(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags);
+/**
+ * Masks text for Claude: maskText (emails, long numbers, codes), then group titles as [group], then the asker's names as [the person]
+ * and every other name the workspace knows as [name] (staff, dispatchers and supports, other names, names on accounts, people who
+ * asked IT before), and last any @username left as [name]. Whole words only; a name that is an everyday word only when capitalised.
+ */
+export function maskForCoDriver(text: string, asker: string[], others: string[], groups: string[] = []): string {
   let masked = maskText(text);
+  const titles = [...new Set(groups.map(title => title.trim()).filter(title => title.length >= 3))].sort((a, b) => b.length - a.length);
+  if (titles.length) masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${titles.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, 'giu'), '[group]');
   const replace = (names: string[], mark: string) => {
-    const words = [...new Set(names.flatMap(name => name.split(/[\s,]+/)).map(word => word.replace(/^@/, '').trim()).filter(word => word.length >= 2))].sort((a, b) => b.length - a.length);
-    if (words.length) masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}_])@?(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, 'giu'), mark);
+    const words = splitName(names);
+    const plain = words.filter(word => !COMMON_WORDS.has(word.toLowerCase())), common = words.filter(word => COMMON_WORDS.has(word.toLowerCase()));
+    if (plain.length) masked = masked.replace(wordPattern(plain, 'giu'), mark);
+    const capitalised = common.map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
+    if (capitalised.length) masked = masked.replace(wordPattern(capitalised, 'gu'), mark);
   };
   replace(asker, '[the person]');
   replace(others, '[name]');
-  return masked;
+  // A Telegram @username nobody recorded is still someone's: never sent.
+  return masked.replace(/(?<![\p{L}\p{N}_@.])@[\p{L}\p{N}_]{3,}/gu, '[name]');
 }
 /** The workspace adds Check who it is first above steps that unlock, reset or change a sign-in (section 69's rule), never Claude. */
 export function needsIdentityCheck(answer: CoDriverAnswer): boolean {
@@ -133,15 +152,22 @@ export class CoDriverService {
       perConversation: CO_DRIVER_PER_CONVERSATION, canSettings: user.role === Role.SYSTEM_ADMIN, ticket };
   }
 
-  /** Staff names for masking, and the people on the tickets involved (the asker's own names apart). */
+  /**
+   * Every name the workspace knows, for masking (staff, dispatchers and supports, their other names and names on accounts, the people
+   * who asked IT before), the Telegram groups' titles, and the asker's own names on each ticket involved.
+   */
   private async names(ticketIds: string[]) {
-    const staff: { first: string; last: string }[] = await this.db.query(`SELECT "firstName" AS first, "lastName" AS last FROM users`);
+    const [known]: { people: string[]; groups: string[] }[] = await this.db.query(`SELECT
+      coalesce((SELECT array_agg(n) FROM (SELECT "firstName"::text AS n FROM users UNION SELECT "lastName" FROM users UNION SELECT "firstName" FROM dispatch_members
+        UNION SELECT "lastName" FROM dispatch_members UNION SELECT name FROM member_other_names UNION SELECT "nameUsed" FROM member_company_accounts WHERE "nameUsed" IS NOT NULL
+        UNION SELECT "askerName" FROM help_tickets WHERE "askerName" IS NOT NULL UNION SELECT "askerUsername" FROM help_tickets WHERE "askerUsername" IS NOT NULL) x WHERE n IS NOT NULL), '{}') AS people,
+      coalesce((SELECT array_agg(title::text) FROM telegram_groups WHERE title IS NOT NULL), '{}') AS groups`);
     // The asker's names: as Telegram gave them, their record's, other names (an American name, a name at another MC) and names used on accounts.
     const people: { id: string; names: (string | null)[] }[] = ticketIds.length ? await this.db.query(`SELECT h.id, ARRAY[h."askerName", h."askerUsername", u."firstName", u."lastName", d."firstName", d."lastName"]::text[]
       || coalesce((SELECT array_agg(o.name::text) FROM member_other_names o WHERE o."memberId" = d.id), '{}')
       || coalesce((SELECT array_agg(c."nameUsed"::text) FROM member_company_accounts c WHERE c."memberId" = d.id AND c."nameUsed" IS NOT NULL), '{}') AS names
       FROM help_tickets h LEFT JOIN users u ON u.id = h."askerUserId" LEFT JOIN dispatch_members d ON d.id = h."askerMemberId" WHERE h.id = ANY($1)`, [ticketIds]) : [];
-    return { staff: staff.flatMap(person => [person.first, person.last]), askers: new Map(people.map(row => [row.id, row.names.filter((name): name is string => !!name)])) };
+    return { staff: known?.people ?? [], groups: known?.groups ?? [], askers: new Map(people.map(row => [row.id, row.names.filter((name): name is string => !!name)])) };
   }
 
   /** Account states for the person who asked: the words IT already sees, never an address, number or extension. */
@@ -185,9 +211,9 @@ export class CoDriverService {
     const lines: string[] = [], read: string[] = ['your question'];
     let similar: Similar[] = [];
     if (!dto.ticketId) {
-      const { staff } = await this.names([]);
+      const { staff, groups } = await this.names([]);
       const guides = await this.guides(null, dto.question);
-      for (const guide of guides) lines.push(`Our checked guide “${guide.label}”: ${maskForCoDriver(guide.body, [], staff)}`);
+      for (const guide of guides) lines.push(`Our checked guide “${guide.label}”: ${maskForCoDriver(guide.body, [], staff, groups)}`);
       if (guides.length) read.push(`${guides.length} guide${guides.length === 1 ? '' : 's'}`);
       return { page: 'NONE', ticketId: null, version: null, lines, similar, read };
     }
@@ -199,7 +225,7 @@ export class CoDriverService {
       (SELECT m.text FROM help_messages m WHERE m."ticketId" = h.id AND m.author IN ('IT','NOTE') AND m.text IS NOT NULL AND NOT m.deleted ORDER BY m."createdAt" DESC LIMIT 1) AS last
       FROM help_tickets h WHERE h.kind = $1 AND h.id <> $2 AND h.status IN ('DONE','CLOSED') AND h."closedAt" > now() - make_interval(days => ${SIMILAR_DAYS})
       ORDER BY h."closedAt" DESC LIMIT ${SIMILAR_MAX}`, [ticket.kind, ticket.id]) : [];
-    const { staff, askers } = await this.names([ticket.id, ...found.map(row => row.id)]);
+    const { staff, groups, askers } = await this.names([ticket.id, ...found.map(row => row.id)]);
     const mine = askers.get(ticket.id) ?? [];
     const messages: { author: string; text: string | null; createdAt: Date; files: number }[] = await this.db.query(`SELECT m.author, m.text, m."createdAt",
       (SELECT count(*)::integer FROM help_files f WHERE f."messageId" = m.id) AS files
@@ -209,19 +235,19 @@ export class CoDriverService {
     lines.push(`Group: ${GROUP[ticket.chatKind] ?? 'unknown'}`);
     // A message hidden as a password or code is never sent, nor anything next to it (its text is gone already).
     for (const message of messages) {
-      const words = message.text ? maskForCoDriver(message.text, mine, staff) : '';
+      const words = message.text ? maskForCoDriver(message.text, mine, staff, groups) : '';
       const files = message.files ? `[${message.files === 1 ? 'a screenshot or PDF' : `${message.files} screenshots or PDFs`}, not sent]` : '';
       if (words || files) lines.push(`${AUTHOR[message.author] ?? 'Someone'} (${eastern(message.createdAt)}): ${[words, files].filter(Boolean).join(' ')}`);
     }
     const accounts = await this.accounts(ticket);
     if (accounts) { lines.push(accounts); read.push('account states'); }
     const guides = await this.guides(ticket.kind, dto.question);
-    for (const guide of guides) lines.push(`Our checked guide “${guide.label}”: ${maskForCoDriver(guide.body, mine, staff)}`);
+    for (const guide of guides) lines.push(`Our checked guide “${guide.label}”: ${maskForCoDriver(guide.body, mine, staff, groups)}`);
     if (guides.length) read.push(`${guides.length} guide${guides.length === 1 ? '' : 's'}`);
     similar = found.map((row, i) => {
       const own = askers.get(row.id) ?? [];
       return { letter: String.fromCharCode(65 + i), id: row.id, number: ticketNumber(row.number), closedAt: row.closedAt,
-        first: maskForCoDriver((row.first ?? '').slice(0, 300), own, [...staff, ...mine]), closed: `${CLOSED_HOW[row.closedHow ?? ''] ?? 'Closed'}${row.last ? `: ${maskForCoDriver(row.last.slice(0, 300), own, [...staff, ...mine])}` : ''}` };
+        first: maskForCoDriver((row.first ?? '').slice(0, 300), own, [...staff, ...mine], groups), closed: `${CLOSED_HOW[row.closedHow ?? ''] ?? 'Closed'}${row.last ? `: ${maskForCoDriver(row.last.slice(0, 300), own, [...staff, ...mine], groups)}` : ''}` };
     });
     if (similar.length) {
       lines.push('Similar closed tickets:', ...similar.map(row => `${row.letter} (${day(row.closedAt)}): ${row.first || '(no text)'} · IT closed it: ${row.closed}`));
@@ -240,15 +266,18 @@ export class CoDriverService {
     const settings = await this.on();
     if (!this.claude.connected) throw new ServiceUnavailableException('Claude isn’t connected, so Co-driver can’t answer.');
     if (dto.history.length >= CO_DRIVER_PER_CONVERSATION) throw new BadRequestException('Start a new conversation to ask more.');
-    if (secretIn(dto.question)) throw new BadRequestException('This looks like a password. Remove it first; nothing was sent.');
-    await onboardingLimit(this.db, 'co-driver:' + user.id, 20, 900);
+    // The earlier turns are checked too: what the page sends back is never trusted to be clean.
+    if (secretIn(dto.question) || dto.history.some(turn => secretIn(turn.question) || secretIn(turn.answer))) throw new BadRequestException('This looks like a password. Remove it first; nothing was sent.');
+    await onboardingLimit(this.db, 'co-driver:' + user.id, 20, 900).catch((error: unknown) => {
+      throw error instanceof HttpException && error.getStatus() === 429 ? new HttpException('Too many questions at once. Wait a few minutes.', 429) : error;
+    });
     await this.cleanUp();
     const now = new Date();
     const gathered = await this.gather(dto, now);
-    const { staff } = await this.names([]);
+    const { staff, groups } = await this.names([]);
     const asker = gathered.ticketId ? (await this.names([gathered.ticketId])).askers.get(gathered.ticketId) ?? [] : [];
-    const earlier = dto.history.flatMap((turn, i) => [`Earlier question ${i + 1}: ${maskForCoDriver(turn.question, asker, staff)}`, `Your earlier answer ${i + 1}: ${maskForCoDriver(turn.answer, asker, staff)}`]);
-    const sent = [...gathered.lines, ...(earlier.length ? ['', ...earlier] : []), '', `Question: ${maskForCoDriver(dto.question, asker, staff)}`].join('\n').trim();
+    const earlier = dto.history.flatMap((turn, i) => [`Earlier question ${i + 1}: ${maskForCoDriver(turn.question, asker, staff, groups)}`, `Your earlier answer ${i + 1}: ${maskForCoDriver(turn.answer, asker, staff, groups)}`]);
+    const sent = [...gathered.lines, ...(earlier.length ? ['', ...earlier] : []), '', `Question: ${maskForCoDriver(dto.question, asker, staff, groups)}`].join('\n').trim();
 
     // The person's daily limit and the month's, counted together under a per-person lock so two tabs can't both pass.
     const reserved = await this.db.transaction(async em => {
@@ -281,6 +310,7 @@ export class CoDriverService {
   /** Useful or Not useful on one of your own answers. */
   async useful(user: User, id: string, dto: CoDriverUsefulDto) {
     this.allow(user);
+    await this.on();
     const rows = await updatedRows(this.db, `UPDATE co_driver_uses SET useful = $3 WHERE id = $1 AND "userId" = $2 AND outcome = 'ANSWERED' RETURNING id`, [id, user.id, dto.useful]);
     if (!rows.length) throw new NotFoundException();
     return { useful: dto.useful };
@@ -289,6 +319,10 @@ export class CoDriverService {
   /** Save as a note: the answer, or the part IT picked, as an internal note on the ticket, marked as from the Co-driver and checked by them. */
   async note(user: User, dto: CoDriverNoteDto) {
     this.allow(user);
+    await this.on();
+    // Only an answer Claude gave you about this ticket can be saved as from the Co-driver.
+    const [use] = await this.db.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND "ticketId" = $3 AND outcome = 'ANSWERED'`, [dto.useId, user.id, dto.ticketId]);
+    if (!use) throw new NotFoundException();
     if (secretIn(dto.text)) throw new BadRequestException('This looks like a password or code. Remove it before saving.');
     await onboardingLimit(this.db, 'co-driver-note:' + user.id, 60, 900);
     return this.db.transaction(async em => {

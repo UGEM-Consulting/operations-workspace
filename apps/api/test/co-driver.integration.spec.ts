@@ -22,6 +22,8 @@ import { latestApplied, migrationNames, undoTo } from './migrations';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'it' | 'gm' | 'manager';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+// Surnames that are no English word, so masking them never touches the rest of a sentence.
+const SURNAME: Record<Key, string> = { admin: 'Okafor', it: 'Vance', gm: 'Brandt', manager: 'Lindqvist' };
 const LOCKED = { answer: '', causes: [{ text: 'Their RingCentral sign-in is locked after too many tries.', sure: 'MOST_LIKELY' }], steps: ['RingCentral Admin › Users › the user › Security: Unlock.'], look: ['RingCentral Admin › Users'], similar: ['A', 'Z'] };
 const HOW_TO = { answer: 'From our checked guide: remove them from the seat.', causes: [], steps: ['DAT › Users › the person › Remove from seat.'], look: [], similar: [] };
 
@@ -48,12 +50,15 @@ integration('Co-driver (disposable PostgreSQL)', () => {
   async function tickets() {
     const [open] = await db.query(`INSERT INTO help_tickets (status, kind, "chatId", "chatKind", "askerTelegramId", "askerUserId", "askerName", "askerUsername", "matchedBy", source, "createdAt")
       VALUES ('WAITING_IT', 'RINGCENTRAL', '-100', 'TEAM', 901, $1, 'Jordan Lee', 'jordanlee', 'STAFF', 'GROUP', now() - interval '25 minutes') RETURNING id, number`, [users.manager.id]);
-    await db.query(`INSERT INTO help_messages ("ticketId", author, text, "createdAt") VALUES ($1, 'ASKER', 'jordan here: rc app says too many attempts, write to jordan.lee@example.test or 555-0142 0199', now() - interval '25 minutes')`, [open.id]);
+    await db.query(`INSERT INTO help_messages ("ticketId", author, text, "createdAt") VALUES ($1, 'ASKER', 'jordan here: rc app says too many attempts, cc @bakyt_k and Nurlan, write to jordan.lee@example.test or 555-0142 0199', now() - interval '25 minutes')`, [open.id]);
     await db.query(`INSERT INTO help_messages ("ticketId", author, hidden, "createdAt") VALUES ($1, 'ASKER', 'PASSWORD', now() - interval '24 minutes')`, [open.id]);
-    await db.query(`INSERT INTO help_messages ("ticketId", author, "userId", text, "createdAt") VALUES ($1, 'NOTE', $2, 'Called Jordan and Fictional manager at 9:30, confirmed it was them.', now() - interval '20 minutes')`, [open.id, users.it.id]);
+    await db.query(`INSERT INTO help_messages ("ticketId", author, "userId", text, "createdAt") VALUES ($1, 'NOTE', $2, 'Called Jordan and Okafor at 9:30, confirmed it was them. Riley had it too.', now() - interval '20 minutes')`, [open.id, users.it.id]);
     const [done] = await db.query(`INSERT INTO help_tickets (status, "closedHow", "closedAt", kind, "chatId", "chatKind", "askerTelegramId", "askerName", "matchedBy", source)
       VALUES ('DONE', 'FIXED', now() - interval '3 days', 'RINGCENTRAL', '-100', 'TEAM', 902, 'Riley Shaw', 'NONE', 'GROUP') RETURNING id, number`);
     await db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'ASKER', 'riley: ringcentral says too many attempts'), ($1, 'IT', 'Unlocked it in Admin, Riley.')`, [done.id]);
+    // A dispatcher with no sign-in, named in the ticket: masked like staff.
+    await db.query(`INSERT INTO help_tickets (status, "closedHow", "closedAt", kind, "chatId", "chatKind", "askerTelegramId", "askerName", "matchedBy", source)
+      VALUES ('CLOSED', 'NOTHING', now() - interval '200 days', 'OTHER', '-100', 'TEAM', 903, 'Nurlan Asanov', 'NONE', 'GROUP')`);
     return { open, done };
   }
 
@@ -84,7 +89,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     await reset();
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['it', Role.IT_SPECIALIST], ['gm', Role.GENERAL_MANAGER], ['manager', Role.DISPATCHER_MANAGER]] as const) {
-      users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: key, email: `codriver.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
+      users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: SURNAME[key], email: `codriver.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
       agents[key] = request.agent(app.getHttpServer());
       const secret = key === 'admin' || key === 'gm' ? await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users[key].id) : null;
       await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password }).expect(200);
@@ -119,7 +124,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
 
   it('answers a question with no page from the checked guides only, records the use, and takes Useful on your own answer', async () => {
     await turnOn();
-    await db.query(`INSERT INTO it_guides (checklist, "stepKey", body, "checkedAt", "checkedBy") VALUES ('REMOVAL', 'SHARED_PASSWORDS', 'Change the DAT password. Ask Fictional admin.', now(), $1)`, [users.admin.id]);
+    await db.query(`INSERT INTO it_guides (checklist, "stepKey", body, "checkedAt", "checkedBy") VALUES ('REMOVAL', 'SHARED_PASSWORDS', 'Change the DAT password. Ask Fictional Okafor.', now(), $1)`, [users.admin.id]);
     await db.query(`INSERT INTO it_guides (checklist, "stepKey", body) VALUES ('SETUP', 'RINGCENTRAL', 'An unchecked draft about DAT seats')`);
     claudeAnswer = HOW_TO;
     const answer = (await ask('it', { question: 'How do I free a DAT seat when someone leaves?' }).expect(200)).body;
@@ -135,8 +140,10 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect((await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver).toMatchObject({ on: true, used: 1, failed: 0, useful: 1, notUseful: 0 });
     // The conversation's earlier turns go along, masked; the 11th question is refused before anything is sent.
     claudeAsked.length = 0;
-    await ask('it', { question: 'And for Truckstop?', history: [{ question: 'Email codriver.gm@example.test?', answer: 'Ask Fictional gm.' }] }).expect(200);
-    expect(claudeAsked[0]).toContain('Earlier question 1: Email [email]?\nYour earlier answer 1: Ask [name] gm.');
+    await ask('it', { question: 'And for Truckstop?', history: [{ question: 'Email codriver.gm@example.test?', answer: 'Ask Fictional Brandt.' }] }).expect(200);
+    expect(claudeAsked[0]).toContain('Earlier question 1: Email [email]?\nYour earlier answer 1: Ask [name] [name].');
+    // A password in an earlier turn is refused too.
+    await ask('it', { question: 'And now?', history: [{ question: 'my password: Xy7!pq9Lm', answer: 'ok' }] }).expect(400);
     const full = Array.from({ length: 10 }, () => ({ question: 'q', answer: 'a' }));
     expect((await ask('it', { question: 'One more?', history: full }).expect(400)).body.message).toBe('Start a new conversation to ask more.');
   });
@@ -151,14 +158,14 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect(sent).toBe(claudeAsked[0]);
     expect(sent).toMatch(/^Ticket about: RingCentral · open 25 minutes · not urgent\nGroup: a team group\n/);
     expect(sent).toContain('The person who asked (');
-    expect(sent).toContain('[the person] here: rc app says too many attempts, write to [email] or');
+    expect(sent).toContain('[the person] here: rc app says too many attempts, cc [name] and [name], write to [email] or');
     expect(sent).toContain('IT note (');
-    expect(sent).toContain('Called [the person] and [name] [name] at 9:30, confirmed it was them.');
+    expect(sent).toContain('Called [the person] and [name] at 9:30, confirmed it was them. [name] had it too.');
     expect(sent).toContain('Accounts of the person who asked: Google: not checked here');
     expect(sent).toContain('Similar closed tickets:\nA (');
-    expect(sent).toContain('): [name]: ringcentral says too many attempts · IT closed it: Fixed: Unlocked it in Admin, [name].');
+    expect(sent).toContain('): [the person]: ringcentral says too many attempts · IT closed it: Fixed: Unlocked it in Admin, [the person].');
     expect(sent).toContain('Question: What might be wrong with [the person]?');
-    expect(sent).not.toMatch(/Jordan|jordan|Riley|Fictional|example\.test|0142|0199/);
+    expect(sent).not.toMatch(/Jordan|jordan|Riley|Fictional|Okafor|Nurlan|bakyt|riley|example\.test|0142|0199/);
     expect(sent.match(/The person who asked/g)).toHaveLength(1);
     // The workspace links only the letters it sent (Z is invented), and adds Check who it is first above an unlock.
     expect(answer).toMatchObject({ outcome: 'ANSWERED', checkWho: true, changed: false, similar: [{ id: done.id, number: `H-${String(done.number).padStart(4, '0')}` }] });
@@ -201,13 +208,22 @@ integration('Co-driver (disposable PostgreSQL)', () => {
   it('saves an answer as an internal note marked as from the Co-driver, on the ticket’s current version only', async () => {
     await turnOn();
     const { open } = await tickets();
+    const { useId } = (await ask('it', { question: 'What might be wrong?', ticketId: open.id }).expect(200)).body;
+    claudeAsked.length = 0;
     const before = (await agents.it.get(`/api/it/help/${open.id}`).set(headers).expect(200)).body;
     const version = before.ticket.version;
-    await agents.gm.post('/api/co-driver/note').set(headers).send({ ticketId: open.id, version, text: 'Unlock in RingCentral Admin.' }).expect(403);
-    await agents.it.post('/api/co-driver/note').set(headers).send({ ticketId: open.id, version: version + 1, text: 'Unlock in RingCentral Admin.' }).expect(409);
-    expect((await agents.it.post('/api/co-driver/note').set(headers).send({ ticketId: open.id, version, text: '  Unlock in RingCentral Admin.  ' }).expect(200)).body).toEqual({ version: version + 1 });
+    const note = (body: object) => ({ useId, ticketId: open.id, version, ...body });
+    await agents.gm.post('/api/co-driver/note').set(headers).send(note({ text: 'Unlock in RingCentral Admin.' })).expect(403);
+    // Only your own answer about this ticket: not another person's, not made up.
+    await agents.admin.post('/api/co-driver/note').set(headers).send(note({ text: 'Unlock in RingCentral Admin.' })).expect(404);
+    await agents.it.post('/api/co-driver/note').set(headers).send(note({ useId: '00000000-0000-4000-8000-000000000000', text: 'x' })).expect(404);
+    await agents.it.post('/api/co-driver/note').set(headers).send(note({ version: version + 1, text: 'Unlock in RingCentral Admin.' })).expect(409);
+    expect((await agents.it.post('/api/co-driver/note').set(headers).send(note({ text: '  Unlock in RingCentral Admin.  ' })).expect(200)).body).toEqual({ version: version + 1 });
     const after = (await agents.it.get(`/api/it/help/${open.id}`).set(headers).expect(200)).body;
-    expect(after.messages.at(-1)).toMatchObject({ author: 'NOTE', text: 'Unlock in RingCentral Admin.', fromCoDriver: true, byName: 'Fictional it' });
+    expect(after.messages.at(-1)).toMatchObject({ author: 'NOTE', text: 'Unlock in RingCentral Admin.', fromCoDriver: true, byName: 'Fictional Vance' });
+    // With Co-driver off, nothing more is saved as from it.
+    await db.query(`UPDATE claude_settings SET "coDriverOn" = false`);
+    await agents.it.post('/api/co-driver/note').set(headers).send(note({ version: version + 1, text: 'Again' })).expect(409);
     // Nothing goes to Telegram and Claude isn't asked.
     expect(claudeAsked).toEqual([]);
   });
