@@ -19,7 +19,7 @@ export interface Column<T> {
 }
 const hidden = { md: 'max-md:hidden', lg: 'max-lg:hidden', xl: 'max-xl:hidden' };
 // Under 640px each row becomes a small card: the primary cell as title, the action top right, the rest as "label · value".
-const stack = 'max-sm:col-span-full max-sm:flex max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-3 max-sm:p-0 max-sm:text-left max-sm:whitespace-normal max-sm:before:w-28 max-sm:before:shrink-0 max-sm:before:text-[13px] max-sm:before:font-normal max-sm:before:text-muted-foreground max-sm:before:content-[attr(data-label)]';
+const stack = 'max-sm:col-span-full max-sm:flex max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-3 max-sm:p-0 max-sm:text-left max-sm:whitespace-normal max-sm:before:w-28 max-sm:before:shrink-0 max-sm:before:text-[13px] max-sm:before:font-sans max-sm:before:font-normal max-sm:before:text-muted-foreground max-sm:before:content-[attr(data-label)]';
 const stackTitle = 'max-sm:col-span-1 max-sm:row-start-1 max-sm:pb-1 max-sm:before:hidden';
 const stackAction = 'max-sm:col-span-1 max-sm:col-start-2 max-sm:row-start-1 max-sm:justify-end max-sm:before:hidden';
 

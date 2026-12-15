@@ -25,7 +25,7 @@ function useWide() {
 }
 
 /**
- * Grouped destinations from /auth/me with counts of waiting work, and the account menu. On the desktop it is 248px wide
+ * Grouped destinations from /auth/me with counts of waiting work, and the account menu. On the desktop it is 256px wide (248px in the design; widened so the longest labels fit beside a count and a Windows scrollbar)
  * from 1280px and an icon rail below that (or when collapsed), with labels kept for screen readers; in the drawer it is
  * always full width and the account actions are listed inline.
  */
@@ -57,10 +57,11 @@ export function Sidebar({ identity, counts, drawer = false, collapsed = false, o
       <span className="grid size-7 shrink-0 place-items-center rounded-sm bg-brand-orange text-brand-ink"><Layers aria-hidden="true" className="size-4" /></span>
       <div className={railHide}><p className="font-display text-[17px] leading-5 tracking-[.06em] text-sidebar-active-foreground">WORKSPACE</p><p className="text-[11px] font-medium leading-3.5 text-sidebar-muted">{brand.companyName}</p></div>
     </div>
-    <nav aria-label="Main navigation" className="flex-1 overflow-y-auto px-2 py-3">
+    {/* A thin scrollbar; the full-width sidebar keeps a gutter for it (so nothing shifts) and lets it stand in for right padding. */}
+    <nav aria-label="Main navigation" className={cn('flex-1 overflow-y-auto px-2 py-3 [scrollbar-width:thin]', !drawer && !collapsed && 'xl:pr-1 xl:[scrollbar-gutter:stable]')}>
       {navigationSections(identity.navigation).map((section, index) => <div key={section.label ?? index} className={cn(index > 0 && 'mt-4')}>
         {section.label && <p className={cn('px-3 pb-1.5 pt-1 text-[11px] font-semibold uppercase leading-4 tracking-[.08em] text-sidebar-muted', railHide)}>{section.label}</p>}
-        <ul className="grid gap-0.5">{section.items.map(({ key, href, label }) => {
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-0.5">{section.items.map(({ key, href, label }) => {
           const Icon = icons[key] ?? LayoutDashboard, active = activeHref === href, count = counts[key] ?? 0;
           // Safety › Drivers' count opens the drivers it counts (Waiting for you).
           const target = key === 'drivers' && count > 0 ? `${href}?status=WAITING` : href;
@@ -69,7 +70,7 @@ export function Sidebar({ identity, counts, drawer = false, collapsed = false, o
               className={cn('relative flex items-center gap-3 rounded-sm px-3 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-hover hover:text-sidebar-active-foreground focus-visible:outline-sidebar-accent',
                 drawer ? 'min-h-11' : 'h-9', active && 'bg-sidebar-active font-medium text-sidebar-active-foreground', railCenter)}>
               <Icon aria-hidden="true" className={cn('size-[18px] shrink-0', active && 'text-sidebar-accent')} />
-              <span className={cn('flex-1 truncate', railHide)}>{label}{count > 0 && <span className="sr-only">, {count} waiting</span>}</span>
+              <span title={label} className={cn('flex-1 truncate', railHide)}>{label}{count > 0 && <span className="sr-only">, {count} waiting</span>}</span>
               {count > 0 && <span aria-hidden="true" className={cn('min-w-5 rounded-full bg-sidebar-active px-1.5 text-center text-[11px] font-semibold leading-5 text-sidebar-active-foreground tabular-nums', railHide)}>{count}</span>}
               {count > 0 && <span aria-hidden="true" className={cn('absolute right-2.5 top-1.5 size-[7px] rounded-full bg-sidebar-accent', railOnly)} />}
             </Link>

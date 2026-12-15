@@ -176,7 +176,7 @@ integration('Applicant status updates by email and Telegram (disposable PostgreS
   expect(emails).toHaveLength(1);expect((await deliveries(id)).map(row=>[row.status,row.attempts])).toEqual([['SENT',2]]);
   // The startup sweep runs the same recovery.
   emails.length=0;await db.query(`UPDATE applicant_update_deliveries SET status='PENDING',"sentAt"=NULL WHERE "applicationId"=$1`,[id]);await age(id,'claimedAt',11);
-  updatesService().onApplicationBootstrap();updatesService().beforeApplicationShutdown();await settle();
+  void updatesService().onApplicationBootstrap();void updatesService().beforeApplicationShutdown();await settle();
   expect(emails).toHaveLength(1);
  });
  it('never sends a delivery twice when dispatch, sweeps and instances race',async()=>{

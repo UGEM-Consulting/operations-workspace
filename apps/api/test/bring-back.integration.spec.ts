@@ -174,7 +174,7 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     expect((await agents.it.get('/api/it/tasks/needs-you').set(headers).expect(200)).body.followUps).toHaveLength(2);
     // Their return checklist shows it too, and ticking it there is the same follow-up.
     const back = (await agents.it.get(`/api/it/onboarding/${(await returnSetup(taylor.memberId)).id}`).set(headers).expect(200)).body.removalFollowUps;
-    expect(back).toEqual({ removalId: ids[0], items: [expect.objectContaining({ kind: 'REMOVE_FORWARDING', due: true, returnedAt: expect.any(String) })] });
+    expect(back).toEqual({ removalId: ids[0], items: [expect.objectContaining({ kind: 'REMOVE_FORWARDING', due: true, returnedAt: expect.any(String) })], moved: null });
     await agents.it.post(`/api/it/removals/${ids[0]}/follow-ups/${back.items[0].id}/done`).set(headers).send({ version: back.items[0].version }).expect(200);
     expect((await agents.it.get(`/api/it/onboarding/${(await returnSetup(taylor.memberId)).id}`).set(headers).expect(200)).body.removalFollowUps).toBeNull();
     // A removal finished by an older API and reversed before the catch-up ran still gets it, due today, as back.

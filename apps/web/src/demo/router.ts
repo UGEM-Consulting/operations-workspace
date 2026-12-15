@@ -192,6 +192,9 @@ function written(path: string, body: Record<string, unknown>) {
   // Part 3: a one-click action answers as Google would; nothing is created or changed, and the password is made up.
   const google = match('google/actions/:id/:id/:id', path);
   if (google) return google[2] === 'close' ? json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED' })
+    : google[2] === 'delete' ? json(body.files === 'MOVE' ? { email: 'demo', emailDone: 'SUSPENDED', moving: true, to: 'the manager (demo)', unconfirmed: false, skipped: [] } : { email: 'demo', emailDone: 'DELETED', unconfirmed: false })
+    // Section 71 part B, slice 3: the transfer's buttons answer the removal's follow-ups as they are (nothing changes in the demo).
+    : ['delete-now', 'transfer', 'transfer-check'].includes(google[2]) ? json(removalDetail(google[1])?.followUps ?? [])
     : json({ email: 'the account (demo)', unit: '/Dispatch', password: 'DEMO-NOTA-REAL-PASS' });
   // Section 71 part B: Mark as done answers the removal's follow-ups with that one done (nothing is kept).
   const followUp = match('it/removals/:id/follow-ups/:id/done', path);

@@ -12,6 +12,7 @@ import { GoogleActionsService } from '../src/modules/google/google-actions';
 import { GoogleChecksService } from '../src/modules/google/google.service';
 import { Role, type User } from '../src/modules/users/user.entity';
 import { undoTo } from './migrations';
+import { followUpsOnReturn, markFollowUpDone } from '../src/modules/it/follow-ups';
 
 // Section 71 part 3, one-click actions (approved Dec 11, 2026), against a local fake of Google's token endpoint and
 // Directory API that also accepts writes, in a dedicated *_test database. Fictional people and emails only.
@@ -24,6 +25,7 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
   let refuse: { path: RegExp; status: number; reason?: string } | null = null;
   // Real Google answers 403, not 404, to a custom-role admin asking for a user that doesn't exist (seen on staging).
   let unknownAs403 = false;
+  const transfers = new Map<string, string>();
   const signedOut = new Set<string>(), appPasswords = new Map<string, number[]>(), appAccess = new Map<string, string[]>();
   const admin = { id: '', role: Role.SYSTEM_ADMIN } as User, itUser = { id: '', role: Role.IT_SPECIALIST } as User, gm = { id: '', role: Role.GENERAL_MANAGER } as User;
   const user = (email: string) => directory.find(item => item.primaryEmail === email);
@@ -53,6 +55,15 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
             password: String(input.password), changePasswordAtNextLogin: input.changePasswordAtNextLogin === true, name: input.name });
           return send(200, { id: `g${directory.length}` });
         }
+        // Section 71 part B, slice 3: Google's Data Transfer.
+        if (url.pathname === '/admin/datatransfer/v1/applications') return send(200, { applications: [{ id: '55656082996', name: 'Drive and Docs' }, { id: '435070579839', name: 'Calendar' }] });
+        if (url.pathname === '/admin/datatransfer/v1/transfers' && req.method === 'POST') {
+          const id = `t${transfers.size + 1}`; transfers.set(id, 'new');
+          expect(input).toMatchObject({ applicationDataTransfers: [{ applicationId: '55656082996', applicationTransferParams: [{ key: 'PRIVACY_LEVEL', value: ['SHARED', 'PRIVATE'] }] }] });
+          return send(200, { id, oldOwnerUserId: input.oldOwnerUserId, newOwnerUserId: input.newOwnerUserId });
+        }
+        const transfer = url.pathname.match(/^\/admin\/datatransfer\/v1\/transfers\/(.+)$/);
+        if (transfer) return transfers.has(transfer[1]) ? send(200, { overallTransferStatusCode: transfers.get(transfer[1]) }) : send(404, {});
         const sub = url.pathname.match(/^\/admin\/directory\/v1\/users\/([^/]+)\/(signOut|asps|tokens)(?:\/(.+))?$/);
         if (sub) {
           const email = decodeURIComponent(sub[1]);
@@ -63,9 +74,10 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
         }
         const one = url.pathname.match(/^\/admin\/directory\/v1\/users\/(.+)$/);
         if (one) {
-          const found = user(decodeURIComponent(one[1]).toLowerCase());
+          const key = decodeURIComponent(one[1]).toLowerCase(), found = user(key) ?? directory.find(item => item.id === key || (item as { aliases?: string[] }).aliases?.includes(key));
           if (!found) return send(unknownAs403 ? 403 : 404, { error: { message: unknownAs403 ? 'Not Authorized to access this resource/api' : 'no such user' } });
           if (req.method === 'PUT') Object.assign(found, input);
+          if (req.method === 'DELETE') { directory.splice(directory.indexOf(found), 1); return send(204); }
           return send(200, found);
         }
         return send(404, {});
@@ -211,13 +223,19 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     expect((await activity('it_removal_activity', id))[0]).toMatchObject({ result: 'DONE', skipped: ['SIGNED_OUT'], skippedWhy: ['HTTP_400, failedPrecondition'] });
   });
 
-  it('waits for the last day, leaves Delete by hand, and only signs out and resets a kept email', async () => {
+  it('waits for the last day, offers Delete when the manager chose it, and only signs out and resets a kept email', async () => {
     directory.push({ id: 'g-jo', primaryEmail: 'jo.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
     const later = await removal(await member('Later', 'DISPATCHER'), 'jo.actions@example.test', 'SUSPEND', `CURRENT_DATE + 5`);
     expect((await checks.forChecklist(itUser, 'removal', later)).actions).toEqual({ waiting: 'SCHEDULED' });
     await expect(actions.close(itUser, later, { action: 'SUSPEND' })).rejects.toThrow('isn’t due');
     const deleting = await removal(await member('Deleting', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'DELETE');
-    expect((await checks.forChecklist(itUser, 'removal', deleting)).actions).toEqual({ waiting: 'DELETE' });
+    expect((await checks.forChecklist(itUser, 'removal', deleting)).actions).toEqual({ delete: { email: 'jo.actions@example.test', manager: 'Fictional Staff', moveTo: 'Fictional Staff' } });
+    // Others here still use it (no hand-over): Delete stays by hand, since it can't be undone after 20 days.
+    const sharedDelete = await removal(await member('SharedDel', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'DELETE', 'CURRENT_DATE',
+      { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: null, handOverTo: null });
+    expect((await checks.forChecklist(itUser, 'removal', sharedDelete)).actions).toEqual({ waiting: 'SHARED' });
+    await expect(actions.remove(itUser, sharedDelete, { confirm: 'jo.actions@example.test' })).rejects.toThrow('still use');
+    await expect(actions.remove(itUser, later, { confirm: 'jo.actions@example.test' })).rejects.toThrow('isn’t due');
     const kept = await removal(await member('Kept', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'SUSPEND', 'CURRENT_DATE',
       { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: '00000000-0000-4000-8000-000000000999', handOverTo: 'Pat Actions' });
     expect((await checks.forChecklist(itUser, 'removal', kept)).actions).toEqual({ reset: { email: 'jo.actions@example.test' } });
@@ -232,6 +250,90 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     const sharedOnly = await removal(await member('Shared', 'DISPATCHER', 'LEFT'), 'jo.actions@example.test', 'SUSPEND', 'CURRENT_DATE',
       { uses: [], usedBy: [{ kind: 'EMAIL', value: 'jo.actions@example.test', users: ['Pat Actions'] }], handOverToId: null, handOverTo: null });
     expect((await checks.forChecklist(itUser, 'removal', sharedOnly)).actions).toEqual({ close: { email: 'jo.actions@example.test', action: 'SUSPEND', forward: false } });
+  });
+
+  it('deletes only what the manager chose to delete, with the email typed, by Google’s ID, and says so when it is gone already (section 71 part B)', async () => {
+    directory.push({ id: 'g-del', primaryEmail: 'del.actions@example.test', orgUnitPath: '/Leavers', suspended: true, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    const archiving = await removal(await member('Archiving', 'DISPATCHER', 'LEFT'), 'del.actions@example.test', 'ARCHIVE');
+    await expect(actions.remove(itUser, archiving, { confirm: 'del.actions@example.test' })).rejects.toThrow('chose archive');
+    const id = await removal(await member('Del', 'DISPATCHER', 'LEFT'), 'del.actions@example.test', 'DELETE');
+    await expect(actions.remove(gm, id, { confirm: 'del.actions@example.test' })).rejects.toThrow();
+    await expect(actions.remove(itUser, id, { confirm: 'del.actions@example.test.' })).rejects.toThrow('exactly');
+    // Google refuses: nothing deleted, and the history says why.
+    refuse = { path: new RegExp("^DELETE .*/users/g-del$"), status: 403 };
+    await expect(actions.remove(itUser, id, { confirm: 'del.actions@example.test' })).rejects.toThrow('Nothing was changed');
+    expect(user('del.actions@example.test')).toBeDefined();
+    expect(await actions.remove(itUser, id, { confirm: ' DEL.actions@example.test ' })).toEqual({ email: 'del.actions@example.test', emailDone: 'DELETED', unconfirmed: false, recorded: true });
+    expect(user('del.actions@example.test')).toBeUndefined();
+    expect(writes).toContain('DELETE /admin/directory/v1/users/g-del');
+    expect((await activity('it_removal_activity', id)).map(row => [row.action, row.result, row.from ?? null])).toEqual([['DELETE', 'FAILED', null], ['DELETE', 'DONE', 'SUSPENDED']]);
+    // Gone from the saved reading at once; Try again finds nothing to delete.
+    expect((await checks.forChecklist(itUser, 'removal', id)).user).toBeNull();
+    await expect(actions.remove(itUser, id, { confirm: 'del.actions@example.test' })).rejects.toThrow('isn’t in Google');
+    // An email that is only another account's alias never deletes that account.
+    directory.push({ id: 'g-owner', primaryEmail: 'owner.actions@example.test', aliases: ['alias.actions@example.test'], orgUnitPath: '/Leavers', suspended: true, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' } as never);
+    const alias = await removal(await member('Alias', 'DISPATCHER', 'LEFT'), 'alias.actions@example.test', 'DELETE');
+    await expect(actions.remove(itUser, alias, { confirm: 'alias.actions@example.test' })).rejects.toThrow('alias of another');
+    expect(user('owner.actions@example.test')).toBeDefined();
+  });
+
+  it('moves the Drive files to the manager first: suspends now, waits for Google, then Delete now; a failed transfer deletes nothing (section 71 part B, slice 3)', async () => {
+    await db.query(`DELETE FROM login_attempts`); // the actions' hourly limit, per person
+    directory.push({ id: 'g-boss', primaryEmail: 'actions.admin@example.test', orgUnitPath: '/', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    directory.push({ id: 'g-mov', primaryEmail: 'mov.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    const id = await removal(await member('Mov', 'DISPATCHER', 'LEFT'), 'mov.actions@example.test', 'DELETE');
+    expect((await checks.forChecklist(itUser, 'removal', id)).actions).toEqual({ delete: { email: 'mov.actions@example.test', manager: 'Fictional Staff', moveTo: 'Fictional Staff' } });
+    const moved = await actions.remove(itUser, id, { confirm: 'mov.actions@example.test', files: 'MOVE' });
+    expect(moved).toMatchObject({ emailDone: 'SUSPENDED', moving: true, to: 'Fictional Staff', skipped: [] });
+    expect(user('mov.actions@example.test')).toMatchObject({ suspended: true, orgUnitPath: '/Leavers' });
+    expect(signedOut.has('mov.actions@example.test')).toBe(true);
+    const followUp = async () => (await db.query(`SELECT kind, "transferId", "transferStatus", "doneAt" IS NOT NULL AS done, "cancelledAt" IS NOT NULL AS cancelled FROM removal_follow_ups WHERE "removalId" = $1`, [id]))[0];
+    expect(await followUp()).toEqual({ kind: 'DELETE_NOW', transferId: 't1', transferStatus: 'RUNNING', done: false, cancelled: false });
+    // Never started twice, never deleted while Google is moving the files.
+    await expect(actions.remove(itUser, id, { confirm: 'mov.actions@example.test', files: 'MOVE' })).rejects.toThrow();
+    await expect(actions.deleteNow(itUser, id, { confirm: 'mov.actions@example.test' })).rejects.toThrow('still moving');
+    // Nor by a plain Delete (a step left open), nor ticked by hand while Google is moving the files.
+    expect((await checks.forChecklist(itUser, 'removal', id)).actions).toEqual({ waiting: 'MOVING' });
+    await expect(actions.remove(itUser, id, { confirm: 'mov.actions@example.test', files: 'DELETE' })).rejects.toThrow('use Delete now');
+    const [row] = await db.query(`SELECT id, version FROM removal_follow_ups WHERE "removalId" = $1`, [id]);
+    await expect(db.transaction(em => markFollowUpDone(em, id, row.id, row.version, itUser.id))).rejects.toThrow('still moving');
+    transfers.set('t1', 'inProgress');
+    expect(await actions.checkTransfers()).toBe(0);
+    transfers.set('t1', 'completed');
+    expect(await actions.checkTransfers()).toBe(1);
+    expect((await followUp()).transferStatus).toBe('DONE');
+    expect((await activity('it_removal_activity', id)).map(row => [row.action, row.result])).toEqual([['MOVE_FILES', 'DONE'], ['TRANSFER', 'DONE']]);
+    await expect(actions.deleteNow(itUser, id, { confirm: 'mov.actions@example.test.' })).rejects.toThrow('exactly');
+    const after = await actions.deleteNow(itUser, id, { confirm: 'mov.actions@example.test' });
+    expect(after).toEqual([expect.objectContaining({ kind: 'DELETE_NOW', transferStatus: 'DONE', transferToName: 'Fictional Staff', doneAt: expect.anything() })]);
+    expect(user('mov.actions@example.test')).toBeUndefined();
+    expect((await db.query(`SELECT "emailDone" FROM it_removal_requests WHERE id = $1`, [id]))[0].emailDone).toBe('DELETED');
+    expect((await activity('it_removal_activity', id)).at(-1)).toMatchObject({ action: 'DELETE', result: 'DONE', files: 'MOVED' });
+
+    // A transfer Google reports failed: nothing deleted; Try again, then delete without the files when IT chooses.
+    directory.push({ id: 'g-fail', primaryEmail: 'fail.actions@example.test', orgUnitPath: '/Leavers', suspended: true, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    const failing = await removal(await member('Fail', 'DISPATCHER', 'LEFT'), 'fail.actions@example.test', 'DELETE');
+    await actions.remove(itUser, failing, { confirm: 'fail.actions@example.test', files: 'MOVE' });
+    transfers.set('t2', 'failed'); await actions.checkTransfers();
+    await expect(actions.deleteNow(itUser, failing, { confirm: 'fail.actions@example.test' })).rejects.toThrow('transfer failed');
+    expect((await actions.retryTransfer(itUser, failing))[0]).toMatchObject({ transferStatus: 'RUNNING', transferStarted: true });
+    await expect(actions.retryTransfer(itUser, failing)).rejects.toThrow('Only a failed transfer');
+    transfers.set('t3', 'failed'); await actions.checkTransfers();
+    await actions.deleteNow(itUser, failing, { confirm: 'fail.actions@example.test', withoutFiles: true });
+    expect(user('fail.actions@example.test')).toBeUndefined();
+    expect((await db.query(`SELECT "emailDone" FROM it_removal_requests WHERE id = $1`, [failing]))[0].emailDone).toBe('DELETED');
+    expect((await activity('it_removal_activity', failing)).at(-1)).toMatchObject({ action: 'DELETE', files: 'DELETED', from: 'SUSPENDED' });
+
+    // They came back while Google was moving the files: Delete now is cancelled and nothing can be deleted.
+    directory.push({ id: 'g-back', primaryEmail: 'back.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    const back = await removal(await member('Back', 'DISPATCHER', 'LEFT'), 'back.actions@example.test', 'DELETE');
+    await actions.remove(itUser, back, { confirm: 'back.actions@example.test', files: 'MOVE' });
+    await followUpsOnReturn(db.manager, back, itUser.id);
+    await db.query(`UPDATE it_removal_requests SET "completedAt" = now(), "cancelledAt" = now(), "reversedAt" = now() WHERE id = $1`, [back]);
+    expect((await db.query(`SELECT "cancelledAt" IS NOT NULL AS cancelled FROM removal_follow_ups WHERE "removalId" = $1`, [back]))[0].cancelled).toBe(true);
+    await expect(actions.deleteNow(itUser, back, { confirm: 'back.actions@example.test' })).rejects.toThrow('They’re back');
+    expect(user('back.actions@example.test')).toBeDefined();
+    await db.query(`DELETE FROM login_attempts`);
   });
 
   it('says Google didn’t confirm a create it couldn’t read back, and still shows the password', async () => {
@@ -304,6 +406,9 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
 
   it('refuses a rollback once actions were turned on', async () => {
     const latest = async () => (await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name;
+    // DeleteNowFollowUps and RemovalFollowUps refuse while follow-ups are recorded (this file's Drive transfers).
+    await expect(undoTo(db, 'GoogleActions1793670000000')).rejects.toThrow('Delete now follow-up');
+    await db.query(`DELETE FROM removal_follow_ups WHERE "removalId" IN (SELECT id FROM it_removal_requests WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = 'Actions'))`);
     await undoTo(db, 'GoogleActions1793670000000'); // every newer migration, with nothing recorded
     try {
       expect(await latest()).toBe('GoogleActions1793670000000');
