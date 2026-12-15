@@ -364,7 +364,7 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.equal(allowedEndpoint('GET', 'co-driver/ask'), false);
     assert.equal(allowedEndpoint('PATCH', 'co-driver'), false);
     assert.deepEqual(forwardedQuery('co-driver'), ['ticketId']);
-    assert.equal(bodyLimit('co-driver/ask'), 200_000);
+    assert.equal(bodyLimit('co-driver/ask'), 4_400_000);
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/it-admin'), true);
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/co-driver'), true);
     assert.equal(allowedEndpoint('POST', 'claude-settings/co-driver'), false);
