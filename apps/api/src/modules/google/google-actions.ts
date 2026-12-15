@@ -410,7 +410,10 @@ export class GoogleActionsService {
     try { const started = await this.google.startDriveTransfer(found.googleId, to.googleId); transferId = started.transferId; if (started.requestId) requestIds.push(started.requestId); }
     catch (error) {
       const maybe = mayHaveLanded(error);
-      const recorded = await this.record('it_removal_activity', id, user.id, { action: 'MOVE_FILES', step: 'GOOGLE_WORKSPACE', result: 'PARTLY', code: codeOf(error), reason: reasonOf(error), done: parts.length ? parts : ['SUSPENDED'], failed: 'TRANSFER', skipped, requestIds });
+      // No answer: it may have started, so a Delete now waits "Check by hand" (running, no ID) and nothing can delete the account meanwhile.
+      if (maybe) await this.db.query(`INSERT INTO removal_follow_ups ("removalId", kind, email, "dueOn", "transferId", "transferStatus", "transferTo") VALUES ($1, 'DELETE_NOW', $2, $3::date, NULL, 'RUNNING', $4)
+        ON CONFLICT ("removalId", kind) DO UPDATE SET "transferId" = NULL, "transferStatus" = 'RUNNING', "transferTo" = EXCLUDED."transferTo", "cancelledAt" = NULL, "returnedAt" = NULL, version = removal_follow_ups.version + 1`, [id, email, usDay('latest'), removal.managerId]);
+      const recorded = await this.record('it_removal_activity', id, user.id, { action: 'MOVE_FILES', step: 'GOOGLE_WORKSPACE', result: maybe ? 'UNKNOWN' : 'PARTLY', code: codeOf(error), reason: reasonOf(error), done: parts.length ? parts : ['SUSPENDED'], failed: 'TRANSFER', skipped, requestIds });
       throw new ConflictException({ message: `The account is suspended in /Leavers, but Google didn’t start moving the files (${codeWords(error)})${maybe ? ', or it may have started anyway: check the Admin console (Data transfer) before trying again' : ''}. Nothing is deleted. Try again.`, reason: codeOf(error), emailDone: 'SUSPENDED', recorded });
     }
     await this.db.query(`INSERT INTO removal_follow_ups ("removalId", kind, email, "dueOn", "transferId", "transferStatus", "transferTo") VALUES ($1, 'DELETE_NOW', $2, $3::date, $4, 'RUNNING', $5)
@@ -476,8 +479,8 @@ export class GoogleActionsService {
     const email = pending.email;
     if (dto.confirm.trim().toLowerCase() !== email.toLowerCase()) throw new BadRequestException('Type the email exactly to confirm.');
     const found = await this.live(email);
-    // Gone already (a delete whose saving failed, or done by hand): the workspace's side is finished, nothing more in Google.
-    if (!found) { await this.finishDeleteNow(id, user.id); await this.record('it_removal_activity', id, user.id, { action: 'DELETE', step: 'GOOGLE_WORKSPACE', result: 'DONE', from: 'NOT_FOUND', files: pending.transferStatus === 'DONE' ? 'MOVED' : 'DELETED' }); return removalFollowUps(this.db, id); }
+    // Not found isn't proof of a deletion (Google may just not show it to the workspace): IT checks and ticks it by hand.
+    if (!found) throw new ConflictException({ message: `Google doesn’t show ${email} to the workspace. If it was deleted already, use I did it by hand; nothing was deleted now.`, reason: 'NOT_FOUND' });
     if (found.primaryEmail.toLowerCase() !== email.toLowerCase()) throw new ConflictException({ message: `${email} is an alias of another Google account: delete it by hand. Nothing was deleted.`, reason: 'ALIAS' });
     if (!isClosed(stateOf(found)) || found.orgUnitPath !== UNITS.LEAVERS) throw new ConflictException({ message: `Google shows ${email} ${isClosed(stateOf(found)) ? `in ${found.orgUnitPath}` : 'active'}, not suspended in /Leavers. Nothing was deleted.`, reason: 'NOT_CLOSED' });
     // Read again right before deleting: a rehire or Undo leaving in the meantime cancels it.

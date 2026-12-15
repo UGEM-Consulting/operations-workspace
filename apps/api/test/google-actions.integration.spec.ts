@@ -319,11 +319,10 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     expect((await actions.retryTransfer(itUser, failing))[0]).toMatchObject({ transferStatus: 'RUNNING', transferStarted: true });
     await expect(actions.retryTransfer(itUser, failing)).rejects.toThrow('Only a failed transfer');
     transfers.set('t3', 'failed'); await actions.checkTransfers();
-    // Deleted in Google but the saving failed (simulated: gone from Google first): Delete now finishes the workspace's side.
-    directory.splice(directory.findIndex(item => item.id === 'g-fail'), 1);
     await actions.deleteNow(itUser, failing, { confirm: 'fail.actions@example.test', withoutFiles: true });
+    expect(user('fail.actions@example.test')).toBeUndefined();
     expect((await db.query(`SELECT "emailDone" FROM it_removal_requests WHERE id = $1`, [failing]))[0].emailDone).toBe('DELETED');
-    expect((await activity('it_removal_activity', failing)).at(-1)).toMatchObject({ action: 'DELETE', files: 'DELETED', from: 'NOT_FOUND' });
+    expect((await activity('it_removal_activity', failing)).at(-1)).toMatchObject({ action: 'DELETE', files: 'DELETED', from: 'SUSPENDED' });
 
     // They came back while Google was moving the files: Delete now is cancelled and nothing can be deleted.
     directory.push({ id: 'g-back', primaryEmail: 'back.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
