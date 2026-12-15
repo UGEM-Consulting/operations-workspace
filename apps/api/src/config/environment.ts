@@ -15,6 +15,8 @@ export interface Environment {
   GOOGLE_OAUTH_CLIENT_ID?: string; GOOGLE_OAUTH_CLIENT_SECRET?: string; GOOGLE_OIDC_BASE: string;
   /** Section 75: 32 random bytes (base64) that encrypt each MC connection's service account key and OAuth secret at rest. Without it, MC connections can't be added. */
   GOOGLE_KEYS_ENCRYPTION_KEY?: string;
+  /** Section 71 part B: Delete may move the Drive files to the manager first (Google's Data Transfer, an admin role for the whole organization). Off: Delete deletes the files with the account. */
+  GOOGLE_DRIVE_TRANSFER: boolean;
 }
 /** Decodes the base64 service-account key; null when it is not a usable service-account JSON. Never logs it. */
 export function serviceAccountCredentials(encoded: string): ServiceAccountKey | null {
@@ -108,6 +110,7 @@ const schema = Joi.object({
   GOOGLE_OIDC_BASE: Joi.string().uri({ scheme: ['http', 'https'] }).default(GOOGLE_OIDC),
   // 32 random bytes, base64. Encrypts MC connections' Google keys and OAuth secrets (section 75); without it, adding one is refused.
   GOOGLE_KEYS_ENCRYPTION_KEY: Joi.string().base64().empty(''),
+  GOOGLE_DRIVE_TRANSFER: Joi.boolean().default(false),
   DEPLOYMENT_PURPOSE: Joi.string().valid('local', 'staging', 'production'),
   SESSION_SECRET: Joi.string().min(32).required(),
   BFF_SHARED_SECRET: Joi.string().min(32).required(),

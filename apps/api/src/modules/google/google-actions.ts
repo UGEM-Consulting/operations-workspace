@@ -99,6 +99,8 @@ const SKIP_WORDS: Record<string, string> = { SIGNED_OUT: 'signing out everywhere
 export class GoogleActionsService {
   private readonly logger = new Logger('GoogleActions');
   constructor(private readonly db: DataSource, private readonly google: GoogleClient, private readonly config: ConfigService) {}
+  /** Section 71 part B: moving the Drive files to the manager before Delete, only with GOOGLE_DRIVE_TRANSFER on (off by default). */
+  private get driveTransfer() { return this.config.get<boolean>('GOOGLE_DRIVE_TRANSFER') === true; }
 
   private inDomain(email: string) { return !!this.google.domain && email.toLowerCase().endsWith(`@${this.google.domain}`); }
   private async settings() {
@@ -163,7 +165,7 @@ export class GoogleActionsService {
     if (this.kept(removal.profile)) return state === 'ACTIVE' ? { reset: { email } } : {};
     // Section 71 part B, slice 2: Delete in Google (the files go too; moving them first is slice 3).
     if (removal.emailAction === 'DELETE' && await this.moving(id)) return { waiting: 'MOVING' };
-    if (removal.emailAction === 'DELETE') return removal.emailAfter === 'FORWARD' ? {} : this.shared(removal.profile) ? { waiting: 'SHARED' } : { delete: { email, manager: removal.manager, moveTo: removal.managerEmail && this.inDomain(removal.managerEmail) ? removal.manager : null } };
+    if (removal.emailAction === 'DELETE') return removal.emailAfter === 'FORWARD' ? {} : this.shared(removal.profile) ? { waiting: 'SHARED' } : { delete: { email, manager: removal.manager, moveTo: this.driveTransfer && removal.managerEmail && this.inDomain(removal.managerEmail) ? removal.manager : null } };
     return isClosed(state) ? {} : { close: { email, action: removal.emailAction, forward: removal.emailAfter === 'FORWARD' } };
   }
 
@@ -352,7 +354,11 @@ export class GoogleActionsService {
     if (found.primaryEmail.toLowerCase() !== email.toLowerCase()) throw new ConflictException({ message: `${email} is an alias of another Google account: delete it by hand in the Admin console. Nothing was deleted.`, reason: 'ALIAS' });
     // A transfer running or done: deleting now would lose files on their way (Delete now follows instead).
     if (await this.moving(id)) throw new ConflictException({ message: 'Google is moving (or has moved) their files: use Delete now on the follow-up instead.', reason: 'MOVING' });
-    if (dto.files === 'MOVE') return this.suspendAndMove(user, removal, email, found);
+    if (dto.files === 'MOVE') {
+      // The user decided against Google's Data Transfer (Dec 15, 2026): it needs an admin role for the whole organization.
+      if (!this.driveTransfer) throw new ConflictException({ message: 'Moving Drive files isn’t set up here: if someone needs them, move them in the Admin console first, then delete. Nothing was changed.', reason: 'NO_TRANSFER' });
+      return this.suspendAndMove(user, removal, email, found);
+    }
     let requestId: string | null = null, unconfirmed = false;
     try { ({ requestId } = await this.google.deleteUser(found.googleId)); }
     catch (error) {
@@ -372,6 +378,8 @@ export class GoogleActionsService {
       await this.db.transaction(async em => {
         await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);
         await em.query(`DELETE FROM google_directory_users WHERE "googleId" = $1 AND "connectionId" IS NULL`, [user.googleId]);
+        // Google's reads lag a delete by a minute or so: the checklist reads this instead of asking Google straight away.
+        await em.query(`INSERT INTO google_missed (email, "missedAt") VALUES ($1, now()) ON CONFLICT (email) DO UPDATE SET "missedAt" = now()`, [user.primaryEmail.toLowerCase()]);
       });
     } catch (error) { this.logger.warn(`Saving a Google action's result failed: ${(error as { code?: string })?.code ?? 'FAILED'}`); }
   }
