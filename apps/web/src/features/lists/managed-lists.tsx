@@ -86,7 +86,7 @@ export function ManagedLists({ list, data, counts, filters, lists, content, canA
       action={canAdd && !content && <Button onClick={() => open('new')}><Plus aria-hidden="true" className="size-4" />Add {one}</Button>} />
     <div className="grid items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
       <Card className="p-2">
-        <nav aria-label="Lists" className="flex gap-1 overflow-x-auto lg:grid">
+        <nav aria-label="Lists" className="flex flex-wrap gap-1 lg:grid">
           {lists.map(key => <Link key={key} href={`/lists/${key}`} aria-current={key === list ? 'page' : undefined}
             className={cn('flex h-9 shrink-0 items-center justify-between gap-3 rounded-sm px-3 text-sm', key === list ? 'bg-accent font-medium text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground')}>
             {LISTS[key].title}<span className="text-xs tabular-nums text-muted-foreground">{counts[key]}</span></Link>)}
