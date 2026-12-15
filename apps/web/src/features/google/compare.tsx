@@ -97,7 +97,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
       { key: 'what', label: 'What', cell: row => <Badge label={KIND[row.kind]?.[0] ?? 'Difference'} tone={KIND[row.kind]?.[1] ?? 'neutral'}/> },
       { key: 'email', label: 'Email', primary: true, cell: row => <span className="[overflow-wrap:anywhere]">{wrapEmail(row.email)}</span> },
       { key: 'here', label: 'Here', cell: row => <span className="flex flex-col">{hereWords(row)}{row.known && <span className="text-xs text-muted-foreground">Known: {row.known.note}{row.known.by ? ` · ${row.known.by}` : ''}, <LocalTime iso={row.known.at} format="date"/></span>}</span> },
-      { key: 'google', label: 'Google says', cell: row => googleSays(row) },
+      { key: 'google', label: chosen?.mcName ? `${chosen.mcName}’s Google says` : 'Google says', cell: row => googleSays(row) },
       { key: 'action', label: 'Actions', srOnly: true, align: 'right', cell: row => action(row) },
     ]}/>;
   if (!data.on) return <Alert tone="info" title="Google checks are turned off">An administrator turns them on in Settings › Google Workspace, once the service account is set up.</Alert>;

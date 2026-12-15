@@ -211,7 +211,7 @@ export class GoogleConnectionsService {
         ...(key?.private_key_id ? { keyId: `…${key.private_key_id.slice(-6)}` } : {}) });
       const [saved] = await this.rows(`c.id = $1`, [id], em);
       return this.view(saved);
-    });
+    }).finally(() => this.sources.forget(id));
   }
 
   /** Test connection: signs in with the MC's own key and reads its domain, changing nothing. Only counts and safe codes are kept. */
@@ -300,10 +300,12 @@ export class GoogleConnectionsService {
         counts[table] = deleted;
       }
       await em.query(`UPDATE google_connections SET "removedAt" = now(), "removedBy" = $2, "keyCiphertext" = NULL, "oauthSecretCiphertext" = NULL,
-        "checksOn" = false, "actionsOn" = false, "signInOn" = false, version = version + 1, "updatedAt" = now(), "updatedBy" = $2 WHERE id = $1`, [id, user.id]);
+        "checksOn" = false, "actionsOn" = false, "signInOn" = false, version = version + 1, "updatedAt" = now(), "updatedBy" = $2,
+        "dispatchGroup" = NULL, "readingUntil" = NULL, "lastReadUsers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL, "groupReadAt" = NULL, "groupFailureCode" = NULL, "lastTest" = NULL
+        WHERE id = $1`, [id, user.id]);
       await this.event(em, user, 'GOOGLE_CONNECTION_REMOVED', { connectionId: id, domain: row.domain, readings: counts.google_directory_users, known: counts.google_known, links: counts.staff_google_links });
       return { removed: true, readings: counts.google_directory_users, known: counts.google_known, links: counts.staff_google_links };
-    });
+    }).finally(() => this.sources.forget(id));
   }
 }
 

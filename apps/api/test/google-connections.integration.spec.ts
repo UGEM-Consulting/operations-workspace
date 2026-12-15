@@ -192,15 +192,30 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     await db.query(`UPDATE google_connections SET "lastReadAt" = now() - interval '2 hours' WHERE id = $1`, [id]);
     expect(await checks.readNow(itUser, id)).toMatchObject({ read: false, failureCode: 'TOKEN_HTTP_400' });
     expect(await connections.one(admin, id)).toMatchObject({ state: 'NEEDS_KEY', keyRefusedCode: 'TOKEN_HTTP_400', parts: { checks: true } });
-    await expect(checks.readNow(itUser, id)).rejects.toMatchObject({ status: 400 });
+    await expect(checks.readNow(itUser, id)).rejects.toMatchObject({ status: 409 });
     expect((await checks.compare(itUser)).notChecked).toEqual([expect.objectContaining({ connectionId: id, reason: 'NEEDS_KEY' })]);
-    // Turning the checks on again needs a new key that passes; turning them off is never refused.
+    // A checklist read that Google refuses doesn't wait for the hourly read either (checked on a refused key above via readNow).
+    // A replaced key doesn't read until its test passes; then reads resume with the switch still on.
     tokenStatus = 200;
+    const replaced = await connections.replaceKey(admin, id, { version: await version(), key: keyFile('ugem@lakeside-ws.iam.gserviceaccount.example.test', 'slice2key001'), code: '123456' });
+    expect(replaced).toMatchObject({ state: 'NOT_TESTED', parts: { checks: true } });
+    await expect(checks.readNow(itUser, id)).rejects.toMatchObject({ status: 409 });
+    expect(await checks.person('jess.moreno@lakeside.example.test')).toMatchObject({ reachable: false });
+    await connections.test(admin, id);
+    await db.query(`UPDATE google_connections SET "lastReadAt" = now() - interval '2 hours' WHERE id = $1`, [id]);
+    expect(await checks.readNow(itUser, id)).toMatchObject({ read: true });
+    // The same outside member in the main group and the MC's: each account keeps its own row.
+    await db.query(`INSERT INTO google_group_members (email, "readAt") VALUES ('shared@outside.example.test', now())`);
+    await db.query(`INSERT INTO google_group_members (email, "readAt", "connectionId") VALUES ('shared@outside.example.test', now(), $1)`, [id]);
+    await db.query(`DELETE FROM google_group_members WHERE email = 'shared@outside.example.test' AND "connectionId" IS NULL`);
+    // Turning the checks on again needs a new key that passes; turning them off is never refused.
     const off = await connections.update(admin, id, { version: await version(), checksOn: false });
     expect(off.parts).toEqual({ checks: false, actions: false, signIn: false });
-    await expect(connections.update(admin, id, { version: off.version, checksOn: true })).rejects.toMatchObject({ status: 409 });
+    await connections.test(admin, id);
     // Removing deletes what the reads kept and the marks.
-    await connections.remove(admin, id, { version: off.version, domain: 'lakeside.example.test' });
+    await connections.remove(admin, id, { version: await version(), domain: 'lakeside.example.test' });
+    expect((await db.query(`SELECT "dispatchGroup", "lastReadUsers", "lastTest" FROM google_connections WHERE id = $1`, [id]))[0]).toEqual({ dispatchGroup: null, lastReadUsers: null, lastTest: null });
+    expect((await db.query(`SELECT count(*)::int AS n FROM google_group_members WHERE "connectionId" = $1`, [id]))[0].n).toBe(0);
     expect((await db.query(`SELECT count(*)::int AS n FROM google_directory_users WHERE "connectionId" = $1`, [id]))[0].n).toBe(0);
     expect((await db.query(`SELECT count(*)::int AS n FROM google_known WHERE "connectionId" = $1`, [id]))[0].n).toBe(0);
     await db.query(`DELETE FROM google_directory_users WHERE "googleId" = 'main-1'`);
@@ -208,7 +223,7 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
 
   it('rolls back only while no connection exists', async () => {
     const before = newestMigration(db), names = migrationNames(db), previous = names[names.indexOf('GoogleMcConnections1793720000000') - 1];
-    await expect(undoTo(db, previous)).rejects.toThrow(/MC Google connection exists/);
+    await expect(undoTo(db, previous)).rejects.toThrow(/Refusing to roll back/);
     await db.query(`DELETE FROM google_connections`);
     await undoTo(db, previous);
     await db.runMigrations();

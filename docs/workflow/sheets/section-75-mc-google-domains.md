@@ -70,10 +70,12 @@ GoogleMcConnections (next free timestamp above dev's newest) adds:
 
 It is additive. The main connection's read changes to delete and replace only the rows where connectionId IS NULL. Its rollback refuses while any connection exists, removed ones included.
 
+GoogleMcChecks (slice 2, 1793740000000) adds each connection's read state to google_connections (its Dispatch group, the read lease, the last read and failure, the group's read), and makes a stored group member unique per connection rather than per email (an outside member can be in two groups). Its rollback refuses once an MC's checks were used (a Dispatch group set, or members or marks stored for an MC): it would lose the group setting and could not restore the email-only key. A known mark stays one per kind and email (older instances upsert on that key), so a mark another account holds is never moved (409).
+
 ### During the deploy
 - Deploy the API first. An older API answers 404 for the new routes, and Settings shows only the main card, as today.
 - An older API's main read replaces every row in google_directory_users. That would delete MC rows, but there are none until an administrator adds a connection after the deploy. **Add the first connection only once the deploy has finished.** Later deploys are safe, since both versions read per connection.
-- An older web ignores the domain picker and the new fields, and shows MC emails as "checked by hand".
+- An older web ignores the domain picker and the new fields. Once an MC's checks are on, an older web (only during a deploy) shows that MC's checklist lines and its rows in Compared with Google without the account picker.
 
 ### Live demo
 Settings needs:

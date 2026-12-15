@@ -38,6 +38,9 @@ export class GoogleSources {
   /** Associated data: a ciphertext opens only in its own connection, for its own domain. */
   static aad(id: string, domain: string, what: 'key' | 'oauth') { return `google-connection:${what}:${id}:${domain}`; }
 
+  /** Drops a connection's opened key and client (Remove, Replace key), so a key that is gone isn't kept in memory. */
+  forget(id: string) { this.clients.delete(id); }
+
   /** The main company's connection, when Render's settings have the key and the domain. */
   main(): GoogleSource | null {
     return this.google.connected && this.google.domain ? { id: null, domain: this.google.domain, mcName: null, client: this.google, cipher: null } : null;
@@ -62,12 +65,14 @@ export class GoogleSources {
   }
 
   /**
-   * MC connections whose checks may read Google: live, checks on, and not waiting for a new key (Google refused the key:
-   * reads stop until Replace key and a passed test).
+   * MC connections whose checks may read Google: live, checks on, the key's test passed and not refused (after Google refuses a
+   * key, or a key is replaced, reads stop until a test of the new key passes).
    */
   async checking(): Promise<GoogleSource[]> {
     const rows: ConnectionKeyRow[] = await this.db.query(`SELECT c.id, c.domain, m.name AS "mcName", c."keyCiphertext" FROM google_connections c JOIN mcs m ON m.id = c."mcId"
-      WHERE c."removedAt" IS NULL AND c."checksOn" AND c."keyRefusedAt" IS NULL AND c."keyCiphertext" IS NOT NULL ORDER BY m.name`);
+      WHERE c."removedAt" IS NULL AND c."checksOn" AND c."keyRefusedAt" IS NULL AND c."testPassedAt" IS NOT NULL AND c."keyCiphertext" IS NOT NULL ORDER BY m.name`);
+    // A connection removed, or no longer checking, has its opened key dropped here too (on every instance, at its next read).
+    for (const id of this.clients.keys()) if (!rows.some(row => row.id === id)) this.clients.delete(id);
     return rows.map(row => this.source(row)).filter((source): source is GoogleSource => source !== null);
   }
 
@@ -77,7 +82,7 @@ export class GoogleSources {
     if (main && domain === main.domain) return mainOn ? main : null;
     if (!domain) return null;
     const [row] = await this.db.query(`SELECT c.id, c.domain, m.name AS "mcName", c."keyCiphertext" FROM google_connections c JOIN mcs m ON m.id = c."mcId"
-      WHERE c.domain = $1 AND c."removedAt" IS NULL AND c."checksOn" AND c."keyRefusedAt" IS NULL AND c."keyCiphertext" IS NOT NULL`, [domain]) as ConnectionKeyRow[];
+      WHERE c.domain = $1 AND c."removedAt" IS NULL AND c."checksOn" AND c."keyRefusedAt" IS NULL AND c."testPassedAt" IS NOT NULL AND c."keyCiphertext" IS NOT NULL`, [domain]) as ConnectionKeyRow[];
     return row ? this.source(row) : null;
   }
 }

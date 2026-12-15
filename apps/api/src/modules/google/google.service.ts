@@ -236,6 +236,12 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     // Section 75: one MC's connection, when its checks are on and Google hasn't refused its key; else the main company's.
     const source = connectionId ? (await this.sources.checking()).find(one => one.id === connectionId) ?? null : this.sources.main();
     const settings = source ? await this.state(source) : null;
+    if (!source && connectionId) {
+      // An MC connection that isn't read now: say why (a refused key, an untested key, or one that can't be opened here).
+      const [row] = await this.db.query(`SELECT "checksOn", "keyRefusedAt", "testPassedAt" FROM google_connections WHERE id = $1 AND "removedAt" IS NULL`, [connectionId]) as { checksOn: boolean; keyRefusedAt: Date | null; testPassedAt: Date | null }[];
+      if (row?.checksOn) throw new ConflictException(row.keyRefusedAt ? 'Google refused this connection’s key. Replace the key and test it first.'
+        : !row.testPassedAt ? 'Test the connection first: reads start once a test of its key passes.' : 'This connection’s key can’t be opened on this server. Replace the key.');
+    }
     if (!source || !settings?.checksOn) throw new BadRequestException('Google checks are turned off.');
     if (settings.lastReadAt && Date.now() - settings.lastReadAt.getTime() < READ_NOW_GAP_MS) return { read: false, at: settings.lastReadAt };
     // A read already running is waited for, never tracked a second time (System health shows it once).
@@ -386,7 +392,11 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       user = live ? { ...live, readAt: at } : null;
       return { reachable: true, checkedAt: at, user, member, hasGroup: !!settings.dispatchGroup };
     } catch (error) {
-      this.logger.warn(`Google person read failed: ${error instanceof GoogleError ? error.code : 'FAILED'}`);
+      const code = (error instanceof GoogleError ? error.code : 'FAILED').slice(0, 40);
+      this.logger.warn(`Google person read failed: ${code}`);
+      // Google refused an MC's key: Needs a new key at once, as a full read does (only while it is still that key).
+      if (source.id && KEY_REFUSED.test(code)) await this.db.query(`UPDATE google_connections SET "keyRefusedAt" = coalesce("keyRefusedAt", now()), "keyRefusedCode" = $1
+        WHERE id = $2 AND "removedAt" IS NULL AND "keyCiphertext" = $3`, [code, source.id, source.cipher]).catch(() => undefined);
       return { reachable: false, checkedAt: user ? new Date(user.readAt) : settings.lastGoodReadAt, user, member: await memberOf(user), hasGroup: !!settings.dispatchGroup };
     }
   }
@@ -499,10 +509,10 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const { accounts: recordedAccounts } = await this.register.register();
     const staff: { id: string; email: string; name: string; role: string; status: string }[] = await this.db.query(`SELECT id, lower(email) AS email, "firstName" || ' ' || "lastName" AS name, role::text AS role, status::text AS status FROM users`);
     const staffBy = new Map(staff.map(person => [person.email, person]));
-    const known: { kind: string; valueKey: string; fingerprint: string; note: string; markedAt: Date; by: string | null }[] = await this.db.query(`SELECT k.kind, k."valueKey", k.fingerprint, k.note, k."markedAt",
+    const known: { connectionId: string | null; kind: string; valueKey: string; fingerprint: string; note: string; markedAt: Date; by: string | null }[] = await this.db.query(`SELECT k."connectionId", k.kind, k."valueKey", k.fingerprint, k.note, k."markedAt",
       u."firstName" || ' ' || u."lastName" AS by FROM google_known k LEFT JOIN users u ON u.id = k."markedBy"`);
-    // Emails at different domains never meet, so one mark per kind and email serves every connection.
-    const knownBy = new Map(known.map(entry => [`${entry.kind}:${entry.valueKey}`, entry]));
+    // A mark belongs to the account that read it (an outside member can be in the main group and an MC's).
+    const knownBy = new Map(known.map(entry => [`${entry.connectionId ?? 'main'}:${entry.kind}:${entry.valueKey}`, entry]));
     const openWork: OpenWork[] = await this.db.query(`SELECT d.id AS "memberId",
       (SELECT x.id FROM it_removal_requests x WHERE x."memberId" = d.id AND x."cancelledAt" IS NULL AND x."completedAt" IS NULL LIMIT 1) AS "removalId",
       EXISTS(SELECT 1 FROM it_removal_requests x WHERE x."memberId" = d.id AND x."cancelledAt" IS NULL AND x."completedAt" IS NULL
@@ -528,7 +538,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const due = (holder: Holder) => belongs(holder) && holder.status === 'ACTIVE' && !work.get(holder.memberId)?.groupPending;
     const rows: CompareRow[] = [];
     const add = (account: string, kind: CompareRow['kind'], email: string, here: Here, google: CompareRow['google'], hereState: string) => {
-      const mark = kind === 'MATCHING' || kind === 'OTHER_DOMAIN' ? undefined : knownBy.get(`${kind}:${email}`);
+      const mark = kind === 'MATCHING' || kind === 'OTHER_DOMAIN' ? undefined : knownBy.get(`${account}:${kind}:${email}`);
       // Marked as known holds until Google or the record changes (a new fingerprint).
       const fingerprint = `${google?.state ?? 'NOT_FOUND'}:${google?.member ?? null}:${hereState}`;
       rows.push({ account, kind, email, here, google: kind === 'OTHER_DOMAIN' ? null : google, known: mark && mark.fingerprint === fingerprint ? { note: mark.note, by: mark.by, at: mark.markedAt } : null, fingerprint });
@@ -636,8 +646,11 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     // The same fingerprint the comparison worked out, so the mark holds until Google or the record changes. It belongs to the
     // connection that read it, so removing an MC's connection removes its marks.
     const fingerprint = row.fingerprint, owner = row.account === 'main' ? null : row.account;
-    await this.db.query(`INSERT INTO google_known (kind, "valueKey", fingerprint, note, "markedBy", "connectionId") VALUES ($1, $2, $3, $4, $5, $6)
-      ON CONFLICT (kind, "valueKey") DO UPDATE SET fingerprint = $3, note = $4, "markedBy" = $5, "markedAt" = now(), "connectionId" = $6`, [dto.kind, email, fingerprint, note, user.id, owner]);
+    // One mark per kind and email (the key older API instances use): a mark another account holds is never moved.
+    const [saved] = await this.db.query(`INSERT INTO google_known (kind, "valueKey", fingerprint, note, "markedBy", "connectionId") VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT (kind, "valueKey") DO UPDATE SET fingerprint = $3, note = $4, "markedBy" = $5, "markedAt" = now() WHERE google_known."connectionId" IS NOT DISTINCT FROM $6::uuid RETURNING id`,
+    [dto.kind, email, fingerprint, note, user.id, owner]) as { id: string }[];
+    if (!saved) throw new ConflictException('This email is already marked as known for another Google account’s difference.');
     return { marked: true };
   }
   async unmarkKnown(user: User, dto: UnknownDto) {

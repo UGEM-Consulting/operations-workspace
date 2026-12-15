@@ -15,7 +15,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/toast';
-import { errorMessage, mutate } from '@/lib/client-api';
+import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { failureWords, type GoogleConnection, type GoogleConnections, type GoogleConnectionTest } from './types';
 
 /**
@@ -342,7 +342,11 @@ function ChecksCard({ connection }: { connection: GoogleConnection }) {
   async function save(body: { checksOn: boolean; dispatchGroup?: string | null }, done: string) {
     setBusy(true); setError('');
     try { await mutate(`google/connections/${connection.id}/settings`, 'POST', { version: connection.version, ...body }); toast({ title: done }); router.refresh(); }
-    catch (failure) { setError(errorMessage(failure, 'That didn’t save. Try again.')); }
+    catch (failure) {
+      setError(errorMessage(failure, 'That didn’t save. Try again.'));
+      // Someone else changed this connection (a stale version) or its state: the page reloads to show it.
+      if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh();
+    }
     finally { setBusy(false); }
   }
   const groupChanged = (group.trim().toLowerCase() || null) !== checks.dispatchGroup;
