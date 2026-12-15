@@ -1,4 +1,4 @@
-## 76. Co-driver: a floating assistant, for IT first — drawn Dec 15, 2026, redrawn as a floating chat and named Co-driver the same day, waiting for approval
+## 76. Co-driver: a floating assistant, for IT first — drawn Dec 15, 2026, redrawn as a floating chat and named Co-driver the same day, approved Dec 15 with every suggested default
 
 Asked for by the user on Dec 15, 2026: help for IT with resolving requests (suggestions, steps, where to look, what might be the issue, patterns, reading screenshots), "something like a floating bot", named Co-driver by the user (in trucking the co-driver helps but never takes the wheel; its icon is a steering wheel with a spark, co-driver in icons.json). A general name, so other roles can get it later, each with its own approval. The staff assistant for other roles waits. Section 68 (morning plan, note and vendor drafts, IT guides; approved Dec 9, never built) is built with it. Rules sheet: docs/workflow/sheets/section-76-it-helper.md.
 

@@ -1,10 +1,10 @@
-## Section 76: Co-driver — a floating assistant, for IT first (with section 68)
+## Section 76: Co-driver — a floating assistant, for IT first (with section 68) — approved Dec 15, 2026 with every suggested default
 
 **Why:** the user asked for this on Dec 15, 2026: a helper for IT's own work. It suggests what might be wrong, the steps to try and where to look, finds patterns across requests and reads screenshots. The same day the user said it should be "something like a floating bot". The staff assistant for everyone else waits (the user's decision the same day). Section 68 (morning plan, note and vendor drafts, IT guides; approved Dec 9, never built) is built with it, because the checked IT guides are what the helper answers from.
 
 **Name and icon:** Co-driver, chosen by the user on Dec 15. In trucking the co-driver rides along and helps but never takes the wheel, which is the rule here: it suggests, a person acts. The icon is a steering wheel with a small spark (co-driver in the Design System icons; the web gets the same SVG as a small icon component). The name is general on purpose: other roles can get Co-driver later, each only with its own approval of what it reads.
 
-Approving this sheet authorizes sending to Anthropic exactly what "What is sent" lists, and nothing else. Every default marked **(default, confirm)** can be accepted in one reply.
+**Approved by the user on Dec 15, 2026, with every suggested default** (marked "accepted Dec 15" below). The approval authorizes sending to Anthropic exactly what "What is sent" lists, and nothing else. It also authorizes building section 68 as approved on Dec 9. AGENTS.md's AI line gains each use in the slice that builds it.
 
 ### Who can see and do what
 | Role | Sees | Can do |
@@ -12,7 +12,7 @@ Approving this sheet authorizes sending to Anthropic exactly what "What is sent"
 | IT specialist | the Co-driver button on every page they open | open the chat, ask, tick or paste a screenshot, remove the page from what it reads, save an answer as an internal note on the ticket or step, mark Useful or Not useful, start a new conversation |
 | Administrator (everyday) | the same | the same, and Settings › Claude › Co-driver (switches, limits, this month's use) |
 | Emergency administrator | no button | 403, as for other work it doesn't exist for |
-| GM | no button; IT tasks stay read only **(default, confirm)** | — |
+| GM | no button; IT tasks stay read only **(default, accepted Dec 15)** | — |
 | Everyone else (managers, Safety, claims, team leads, View only), applicants, drivers | no button | the routes answer 403 |
 
 Co-driver never acts. It never sends a message to the asker, never changes a ticket, task or account, and never presses a Google or Telegram action. A person reads, decides and acts.
@@ -23,17 +23,17 @@ Co-driver never acts. It never sends a message to the asker, never changes a tic
 - **The page it reads:** on a ticket, a checklist step, or IT tasks › Help (for patterns), a chip says what it reads, for example "Reading H-0021". × removes it, and then only your words and the checked guides are read. On any other page there is no chip.
 - **Another ticket:** a conversation stays with the page it began on. Opening another ticket offers "Ask about H-0022", which starts a new conversation.
 - **Suggestions:** an empty conversation offers What might be wrong?, Steps to fix it, Similar tickets and Any patterns this week?. Each is a question like any typed one.
-- **Size:** up to 10 questions per conversation **(default, confirm)**.
+- **Size:** up to 10 questions per conversation **(default, accepted Dec 15)**.
 
 ### What is sent (per question)
 - **Your question,** masked with maskText, and the earlier questions and answers of this conversation.
 - **The ticket on the page:** each message's text after maskText (emails, numbers of 4 or more digits, codes) and IT's internal notes, masked. Each sender appears only as a role (the person who asked, IT, someone else) and the group only as a kind (department, team, private chat). Names the workspace knows are replaced. Also its About, how long it has been open and whether it is urgent. A message the bot hid as a password is never sent.
 - **The step on the page:** the step, the manager's choice, the reason IT typed (masked) and other open IT tasks as kinds and steps only. The person being set up is never named.
-- **Account states, no addresses** **(default, confirm):** for the person who asked, only the words the workspace already shows IT: Google account Active / Suspended / Not found, 2-step on or off; RingCentral Assigned / None; load board seat Yes / No and which board. Never the address, number, extension or name.
+- **Account states, no addresses** **(default, accepted Dec 15):** for the person who asked, only the words the workspace already shows IT: Google account Active / Suspended / Not found, 2-step on or off; RingCentral Assigned / None; load board seat Yes / No and which board. Never the address, number, extension or name.
 - **Checked IT guides** that match the question, ticket or step (section 68). Unchecked guides are never sent.
 - **Similar closed tickets:** up to 5 from the last 90 days with the same About, found by the workspace (not Claude). Each is sent as its first message (masked) and IT's closing words, with no names.
 - **Patterns:** on IT tasks › Help, up to 60 requests of the last 7 days, sent as Ticket 1, 2… with each one's About, group kind, time and first line (masked). Claude answers with ticket numbers and the chat links the real tickets, so it can't invent one.
-- **Screenshots, only while Settings › Claude › Screenshots is on** **(default: off, confirm):**
+- **Screenshots, only while Settings › Claude › Screenshots is on** **(default off, accepted Dec 15):**
   - A ticket's screenshot is sent only when IT ticks it in the chip area, for the next question only.
   - IT can also paste one into the chat (Ctrl V or the picture button). It is sent for that question only and never stored.
   - JPEG or PNG up to 5 MB.
@@ -52,7 +52,7 @@ Co-driver never acts. It never sends a message to the asker, never changes a tic
 - **Co-driver off:** no button. An older page that still calls the route gets 409 "Co-driver is off".
 - **Claude not connected (no key):** "Claude isn't connected". Administrators see Open Settings.
 - **The month's Co-driver limit reached:** no call. "This month's 300 Co-driver questions are used. Ask an administrator to raise the limit in Settings › Claude." The typing box is off until the limit is raised or the month turns.
-- **Your daily limit (40 questions a day) reached:** "You've asked today's 40. It resets at midnight US Eastern." **(default, confirm)**
+- **Your daily limit (40 questions a day) reached:** "You've asked today's 40. It resets at midnight US Eastern." **(default, accepted Dec 15)**
 - **More than 20 questions in 15 minutes by one person:** 429, "Wait a few minutes."
 - **The 11th question in a conversation:** "Start a new conversation to ask more."
 - **A question that looks like a password** (the help bot's password check): refused before sending, "This looks like a password. Remove it first."
@@ -99,8 +99,8 @@ Each use has its own switch, off to start. Section 68's IT and admin limit cover
 ### Settings › Claude › Co-driver (administrators)
 - the Co-driver switch (off to start; while off, no button shows);
 - the Screenshots switch (off to start);
-- a monthly limit (300 questions **default, confirm**);
-- a limit per person per day (40 **default, confirm**);
+- a monthly limit (300 questions **default, accepted Dec 15**);
+- a limit per person per day (40 **default, accepted Dec 15**);
 - this month's questions, failures and cost: about $0.03–0.06 a question, $0.01 more with a screenshot, $0.04 for patterns (estimates until measured);
 - Useful and Not useful counts;
 - how Anthropic handles what is sent.
