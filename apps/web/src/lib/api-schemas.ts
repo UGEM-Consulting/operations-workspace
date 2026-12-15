@@ -456,7 +456,9 @@ export const needsYouSchema = z.looseObject({
   // Section 74: possible requests from group messages waiting for IT; an older API sends none.
   possible: z.looseObject({ count: z.number(), urgent: z.number(), overdue: z.number() }).optional().catch(undefined),
   // Section 71 part B: follow-ups after removals, from their day; an older API sends none.
-  followUps: z.array(followUpSchema.extend({ removalId: text, name: nullableText })).optional().catch(undefined) });
+  followUps: z.array(followUpSchema.extend({ removalId: text, name: nullableText })).optional().catch(undefined),
+  // Section 75: MC Google keys to replace (administrators); an older API sends none.
+  googleKeys: z.array(z.looseObject({ id: text, mcName: text, domain: text, keyRefusedAt: nullableText, replaceBy: text })).optional().catch(undefined) });
 export type NeedsYou = z.infer<typeof needsYouSchema>;
 
 /** GET system-health (section 67 part 2): undelivered messages, background jobs and what is set up. Administrators only. */
@@ -464,7 +466,8 @@ export const systemHealthSchema = z.looseObject({
   messages: z.array(z.looseObject({ outbox: text, id: text, kind: text, to: text, channel: text, status: text, failureCode: nullableText, attempts: z.number(),
     createdAt: text, claimedAt: nullableText, retriedAt: nullableText, canRetry: z.boolean() })),
   counts: z.looseObject({ failed: z.number(), stuck: z.number() }),
-  jobs: z.array(z.looseObject({ job: text, lastRunAt: nullableText, lastOkAt: nullableText, lastFailedAt: nullableText, failureCode: nullableText })),
+  // Section 75: an MC connection's read has its domain and MC name.
+  jobs: z.array(z.looseObject({ job: text, lastRunAt: nullableText, lastOkAt: nullableText, lastFailedAt: nullableText, failureCode: nullableText, domain: text.optional(), mcName: text.optional() })),
   setup: z.looseObject({ storage: text, email: z.boolean(), telegram: z.boolean(), claude: z.boolean(), google: z.boolean().optional().catch(undefined), googleChecks: z.boolean().optional().catch(undefined) }),
   database: z.looseObject({ version: text, migration: nullableText }),
   claude: z.looseObject({ on: z.boolean(), asked: z.number(), monthlyLimit: z.number() }).nullable() });
@@ -533,14 +536,21 @@ export const googleCheckSchema = z.looseObject({ on: z.boolean(), domain: nullab
   user: z.looseObject({ primaryEmail: text, orgUnitPath: text, lastLoginDay: nullableText, state: googleState }).nullable().catch(null), member: z.boolean().nullable(),
   lines: z.record(z.string(), googleLineSchema.optional().catch(undefined)),
   // Part 3: what the Google Workspace step offers; a bad value is dropped, never failing the checklist.
-  actions: z.looseObject({}).optional().catch(undefined) });
+  actions: z.looseObject({}).optional().catch(undefined),
+  // Section 75: the Google account the email was read from.
+  account: z.looseObject({ connectionId: nullableText, mcName: nullableText }).nullable().optional().catch(undefined) });
 /** GET google/compare (IT and administrators). */
 export const googleCompareSchema = z.looseObject({ on: z.boolean(), domain: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText,
   users: z.number().nullable(), readMs: z.number().nullable(), hasGroup: z.boolean(), groupFailureCode: nullableText.optional(),
-  rows: z.array(z.looseObject({ kind: text, email: text, here: z.looseObject({ name: text, status: text }).nullable(),
+  rows: z.array(z.looseObject({ account: text.optional(), kind: text, email: text, here: z.looseObject({ name: text, status: text }).nullable(),
     google: z.looseObject({ state: googleState, orgUnitPath: nullableText, lastLoginDay: nullableText, member: z.boolean().nullable() }).nullable(),
     known: z.looseObject({ note: text, by: nullableText, at: text }).nullable() })),
-  counts: z.looseObject({ needsLook: z.number(), known: z.number(), matching: z.number(), otherDomain: z.number() }) });
+  counts: z.looseObject({ needsLook: z.number(), known: z.number(), matching: z.number(), otherDomain: z.number() }),
+  // Section 75: one per Google account whose checks are on, and MC connections not read; an older API sends none.
+  accounts: z.array(z.looseObject({ key: text, connectionId: nullableText, mcName: nullableText, domain: text, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText,
+    users: z.number().nullable(), readMs: z.number().nullable(), groupFailureCode: nullableText, hasGroup: z.boolean(),
+    counts: z.looseObject({ needsLook: z.number(), known: z.number(), matching: z.number(), otherDomain: z.number() }) })).optional().catch(undefined),
+  notChecked: z.array(z.looseObject({ connectionId: text, mcName: text, domain: text, reason: text })).optional().catch(undefined) });
 /** GET google/settings (administrators). */
 /** Staff accounts' warning: active staff suspended in Google (section 71). */
 export const googleStaffSchema = z.looseObject({ on: z.boolean(), suspended: z.array(text) });
@@ -556,7 +566,9 @@ export const googleConnectionSchema = z.looseObject({ id: text, domain: text, mc
   state: z.enum(['NOT_TESTED', 'CONNECTED', 'NEEDS_KEY', 'REMOVED']).catch('NOT_TESTED'), version: z.number(), serviceAccount: text, keyId: nullableText, keyAddedAt: text, keyAddedBy: nullableText,
   replaceBy: nullableText, signInClient: z.looseObject({ clientId: text, secretStored: z.boolean() }).nullable(), parts: googleParts,
   lastTestAt: nullableText, lastTest: z.looseObject({ at: text, steps: z.array(z.looseObject({ key: text, ok: z.boolean(), count: z.number().optional(), inUnits: z.number().optional(), code: text.optional() })) }).nullable().catch(null),
-  keyRefusedAt: nullableText, keyRefusedCode: nullableText, createdAt: text, removedAt: nullableText });
+  keyRefusedAt: nullableText, keyRefusedCode: nullableText, createdAt: text, removedAt: nullableText,
+  // Slice 2: the read-only checks for this MC; an older API sends none.
+  checks: z.looseObject({ dispatchGroup: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText, users: z.number().nullable(), groupFailureCode: nullableText }).optional().catch(undefined) });
 /** GET google/connections: the main connection and every MC connection (section 75; an older API answers 404). */
 export const googleConnectionsSchema = z.looseObject({ encryptionReady: z.boolean(), mainDomain: nullableText, redirectUris: z.array(text).optional().catch(undefined),
   main: z.looseObject({ connected: z.boolean(), domain: nullableText, serviceAccount: nullableText, parts: googleParts, lastReadAt: nullableText }),

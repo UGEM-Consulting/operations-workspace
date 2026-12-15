@@ -98,7 +98,9 @@ export function systemHealth(): SystemHealth {
       { outbox: 'GROUPS', id: uid(31, 3), kind: 'IT_REMOVAL_DUE', to: 'GROUP_IT', channel: 'TELEGRAM', status: 'FAILED', failureCode: 'FORBIDDEN', attempts: 1, createdAt: at(-9), claimedAt: at(-9), retriedAt: null, canRetry: false },
     ],
     counts: { failed: 3, stuck: 0 },
-    jobs: jobs.map((job, index) => ({ job, lastRunAt: at(0, -(index % 3)), lastOkAt: job === 'TELEGRAM_GROUPS' ? at(-1) : at(0, -(index % 3)), lastFailedAt: job === 'TELEGRAM_GROUPS' ? at(0) : null, failureCode: job === 'TELEGRAM_GROUPS' ? 'NETWORK' : null })),
+    jobs: [...jobs.map((job, index) => ({ job, lastRunAt: at(0, -(index % 3)), lastOkAt: job === 'TELEGRAM_GROUPS' ? at(-1) : at(0, -(index % 3)), lastFailedAt: job === 'TELEGRAM_GROUPS' ? at(0) : null, failureCode: job === 'TELEGRAM_GROUPS' ? 'NETWORK' : null })),
+      // Section 75: Bluebird's own read (its checks are on).
+      { job: 'GOOGLE_READ', domain: 'bluebird.example.test', mcName: 'Bluebird Logistics', lastRunAt: at(0, -0.3), lastOkAt: at(0, -0.3), lastFailedAt: null, failureCode: null }],
     setup: { storage: 'gcs', email: true, telegram: true, claude: true, google: true, googleChecks: true },
     database: { version: '17.2', migration: 'AdminItPart21793580000000' },
     claude: { on: true, asked: 214, monthlyLimit: 2000 },

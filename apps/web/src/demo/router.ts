@@ -187,6 +187,7 @@ function written(path: string, body: Record<string, unknown>) {
   if (connection?.[1] === 'test') return json(googleConnection(connection[0])?.lastTest ?? { at: at(0), steps: [] });
   if (connection?.[1] === 'remove') return json({ removed: true, readings: 0, known: 0, links: 0 });
   if (connection?.[1] === 'key') return json(googleConnection(connection[0]));
+  if (connection?.[1] === 'settings') { const one = googleConnection(connection[0]); return one ? json({ ...one, version: one.version + 1 }) : notFound(); }
   // Section 73: a help request added by hand opens the demo's own one (nothing is kept).
   if (path === 'it/help') return json({ id: '00000000-0000-4000-8000-000000073002', number: 'H-0014' });
   // Section 74: deciding a possible request opens the demo's own request; Try a message answers with made-up words.

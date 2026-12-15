@@ -7,6 +7,8 @@ export interface GoogleCheck {
   member: boolean | null; lines: Partial<Record<string, GoogleLine>>;
   /** Part 3: what the Google Workspace step offers now (IT and administrators, actions on, a fresh read); an older API sends none. */
   actions?: GoogleOffers;
+  /** Section 75: the Google account the email was read from (an MC's, or the main company's: connectionId null); an older API sends none. */
+  account?: { connectionId: string | null; mcName: string | null } | null;
 }
 export interface GoogleOffers {
   create?: { email: string; givenName: string; familyName: string; unit: string }; restore?: { email: string; unit: string };
@@ -16,6 +18,8 @@ export interface GoogleOffers {
 }
 export type CompareKind = 'LEFT_ACTIVE' | 'NOT_IN_GOOGLE' | 'NOBODY_HERE' | 'STAFF_SUSPENDED' | 'HELD_SUSPENDED' | 'GROUP_MISSING' | 'GROUP_EXTRA';
 export interface CompareRow {
+  /** Section 75: 'main', an MC connection's id, or 'other' (a domain no connection reads); an older API sends none. */
+  account?: string;
   kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string;
   here: { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
   google: { state: GoogleUserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null } | null;
@@ -24,6 +28,12 @@ export interface CompareRow {
 export interface GoogleCompare {
   on: boolean; domain: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; readMs: number | null; hasGroup: boolean; groupFailureCode?: string | null;
   rows: CompareRow[]; counts: { needsLook: number; known: number; matching: number; otherDomain: number };
+  /** Section 75: one per Google account whose checks are on, the main company first, and MC connections not read; an older API sends none. */
+  accounts?: CompareAccount[]; notChecked?: { connectionId: string; mcName: string; domain: string; reason: string }[];
+}
+export interface CompareAccount {
+  key: string; connectionId: string | null; mcName: string | null; domain: string; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null;
+  users: number | null; readMs: number | null; groupFailureCode: string | null; hasGroup: boolean; counts: { needsLook: number; known: number; matching: number; otherDomain: number };
 }
 export interface GoogleSettings {
   version: number; checksOn: boolean; dispatchGroup: string | null; connected: boolean; domain: string | null; serviceAccount: string | null;
@@ -52,6 +62,8 @@ export interface GoogleConnection {
   serviceAccount: string; keyId: string | null; keyAddedAt: string; keyAddedBy: string | null; replaceBy: string | null;
   signInClient: { clientId: string; secretStored: boolean } | null; parts: { checks: boolean; actions: boolean; signIn: boolean };
   lastTestAt: string | null; lastTest: GoogleConnectionTest | null; keyRefusedAt: string | null; keyRefusedCode: string | null; createdAt: string; removedAt: string | null;
+  /** Slice 2: the read-only checks for this MC; an older API sends none. */
+  checks?: { dispatchGroup: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; groupFailureCode: string | null };
 }
 export interface GoogleConnections {
   encryptionReady: boolean; mainDomain: string | null; redirectUris?: string[];

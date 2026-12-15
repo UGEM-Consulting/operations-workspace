@@ -1,7 +1,7 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, MaxLength, Min, ValidateIf } from 'class-validator';
-import { DataSource } from 'typeorm';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateIf } from 'class-validator';
+import { DataSource, type EntityManager } from 'typeorm';
 import { skipJobRun, trackJob } from '../health/job-runs';
 import { webOrigins } from '../../config/environment';
 import { onboardingLimit } from '../onboarding/rate-limit';
@@ -11,6 +11,7 @@ import { NoSsn } from '../safety/pii';
 import { Role, type User } from '../users/user.entity';
 import { GoogleClient, GoogleError, type DirectoryUser } from './google.client';
 import { GoogleActionsService } from './google-actions';
+import { GoogleSources, KEY_REFUSED, type GoogleSource } from './google-sources';
 
 export class GoogleSettingsDto {
   @IsInt() @Min(1) version!: number;
@@ -30,6 +31,10 @@ export class KnownDto {
   @IsIn(COMPARE_KINDS) kind!: CompareKind;
   @IsString() @MaxLength(254) email!: string;
   @IsString() @MaxLength(500) @NoSsn() note!: string;
+}
+/** Read Google now: one MC's connection (section 75), or the main company's when left out. */
+export class ReadNowDto {
+  @IsOptional() @IsUUID() connectionId?: string;
 }
 export class UnknownDto {
   @IsIn(COMPARE_KINDS) kind!: CompareKind;
@@ -63,7 +68,8 @@ export function readingHours(at: Date) {
   return hour >= 7 && hour < 19;
 }
 
-type FullRead = { read: true; users: number; members: number | null; at: Date } | { read: false; reading: true };
+/** reading: another instance has the read; gone: the MC's connection was removed or its key replaced meanwhile (nothing saved). */
+type FullRead = { read: true; users: number; members: number | null; at: Date } | { read: false; reading: true } | { read: false; gone: true };
 interface Stored { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: string | null; readAt: Date }
 interface Settings { checksOn: boolean; dispatchGroup: string | null; version: number; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastFailureCode: string | null;
   lastReadUsers: number | null; lastReadMs: number | null; groupReadAt: Date | null; groupFailureCode: string | null; signInOn: boolean; lastTestAt: Date | null; lastTest: unknown; updatedAt: Date | null; updatedBy: string | null;
@@ -78,10 +84,11 @@ interface Settings { checksOn: boolean; dispatchGroup: string | null; version: n
 export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger('GoogleChecks');
   private timer: NodeJS.Timeout | null = null;
-  private reading: Promise<FullRead> | null = null;
+  /** The full read running on this instance, per connection ('main', or the MC connection's id). */
+  private readonly reading = new Map<string, Promise<FullRead>>();
 
   constructor(private readonly db: DataSource, private readonly google: GoogleClient, private readonly register: AccountsRegisterService, private readonly config: ConfigService,
-    private readonly actions: GoogleActionsService) {}
+    private readonly actions: GoogleActionsService, private readonly sources: GoogleSources) {}
 
   onApplicationBootstrap() {
     if (this.config.get('NODE_ENV') === 'test') return;
@@ -93,21 +100,51 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   }
   beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); this.timer = null; }
 
-  /** The hourly read: in business hours, once an hour, or 15 minutes after a failed read. */
+  /**
+   * The hourly read: in business hours, once an hour, or 15 minutes after a failed read, for the main company's connection
+   * (System health's GOOGLE_READ job) and then each MC connection with its checks on (its own line, from its own row).
+   */
   async tick(now = new Date()) {
-    const settings = await this.settingsRow();
-    if (!settings.checksOn || !this.google.connected || !readingHours(now)) return;
-    const last = settings.lastReadAt?.getTime() ?? 0, failed = settings.lastFailureCode !== null;
-    if (now.getTime() - last < (failed ? RETRY_MS : HOURLY_MS)) return;
+    if (!readingHours(now)) return;
+    const due = (settings: Settings) => now.getTime() - (settings.lastReadAt?.getTime() ?? 0) >= (settings.lastFailureCode !== null ? RETRY_MS : HOURLY_MS);
+    const main = this.sources.main();
     // A read already running here (Read Google now) isn't tracked a second time.
-    if (this.reading) return;
-    await trackJob(this.db, 'GOOGLE_READ', () => this.read()).catch(error => this.logger.warn(`Google read failed: ${error instanceof GoogleError ? error.code : 'FAILED'}`));
+    if (main && !this.reading.has('main')) {
+      const settings = await this.settingsRow();
+      if (settings.checksOn && due(settings)) await trackJob(this.db, 'GOOGLE_READ', () => this.read(main)).catch(error => this.logger.warn(`Google read failed: ${error instanceof GoogleError ? error.code : 'FAILED'}`));
+    }
+    // One MC at a time: each read is a few pages, and a failure at one MC never stops the others.
+    for (const source of await this.sources.checking()) {
+      if (this.reading.has(source.id!) || !due(await this.state(source))) continue;
+      await this.read(source).catch(error => this.logger.warn(`Google read failed at an MC: ${error instanceof GoogleError ? error.code : 'FAILED'}`));
+    }
   }
 
   private async settingsRow(): Promise<Settings> {
     const [row] = await this.db.query(`SELECT * FROM google_settings WHERE id = 1`);
     return row;
   }
+  /** A connection's read state: google_settings for the main company, its own google_connections row for an MC (the same column names). */
+  private async state(source: GoogleSource, em: EntityManager | DataSource = this.db, lock = ''): Promise<Settings> {
+    const [row] = source.id ? await em.query(`SELECT * FROM google_connections WHERE id = $1${lock}`, [source.id]) : await em.query(`SELECT * FROM google_settings WHERE id = 1${lock}`);
+    return row;
+  }
+  /** Writes a connection's read state; set uses $1…$n from params, and the connection's id follows them. */
+  private setState(em: EntityManager | DataSource, source: GoogleSource, set: string, params: unknown[] = [], extra = '') {
+    return source.id ? em.query(`UPDATE google_connections SET ${set} WHERE id = $${params.length + 1}${extra} RETURNING id`, [...params, source.id])
+      : em.query(`UPDATE google_settings SET ${set} WHERE id = 1${extra} RETURNING id`, params);
+  }
+  /**
+   * An MC's connection is still the one this read started with: not removed, the same key. Locks its row, so Remove (which
+   * locks it too) waits until what was read is saved, then deletes it. Always true for the main company.
+   */
+  private async stillLive(em: EntityManager, source: GoogleSource) {
+    if (!source.id) return true;
+    const [row] = await em.query(`SELECT 1 FROM google_connections WHERE id = $1 AND "removedAt" IS NULL AND "keyCiphertext" = $2 FOR UPDATE`, [source.id, source.cipher]);
+    return !!row;
+  }
+  /** The rows one connection owns: "connectionId" NULL for the main company. */
+  private static owned(n: number, alias = '') { return `${alias}"connectionId" IS NOT DISTINCT FROM $${n}::uuid`; }
   /** Sign in with Google's OAuth client and the company domain are set (the API's secret settings). */
   private get signInConfigured() { return !!this.config.get<string>('GOOGLE_OAUTH_CLIENT_ID') && !!this.config.get<string>('GOOGLE_OAUTH_CLIENT_SECRET') && !!this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN'); }
   private domainOf(email: string) { return emailKey(email).split('@')[1] ?? ''; }
@@ -194,79 +231,94 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   }
 
   /** Read Google now (IT and administrators): a full read, unless one ran within the last minute. */
-  async readNow(user: User) {
+  async readNow(user: User, connectionId?: string) {
     if (!READERS.includes(user.role)) throw new NotFoundException();
-    const settings = await this.settingsRow();
-    if (!settings.checksOn || !this.google.connected) throw new BadRequestException('Google checks are turned off.');
+    // Section 75: one MC's connection, when its checks are on and Google hasn't refused its key; else the main company's.
+    const source = connectionId ? (await this.sources.checking()).find(one => one.id === connectionId) ?? null : this.sources.main();
+    const settings = source ? await this.state(source) : null;
+    if (!source || !settings?.checksOn) throw new BadRequestException('Google checks are turned off.');
     if (settings.lastReadAt && Date.now() - settings.lastReadAt.getTime() < READ_NOW_GAP_MS) return { read: false, at: settings.lastReadAt };
     // A read already running is waited for, never tracked a second time (System health shows it once).
-    try { return await (this.reading ? this.read() : trackJob(this.db, 'GOOGLE_READ', () => this.read())); }
+    try { return await (source.id || this.reading.has('main') ? this.read(source) : trackJob(this.db, 'GOOGLE_READ', () => this.read(source))); }
     catch (error) { return { read: false, failureCode: error instanceof GoogleError ? error.code : 'FAILED' }; }
   }
 
   /**
-   * One full read: every user and the Dispatch group's members, replacing the last read in one transaction. One API instance
-   * at a time (the readingUntil lease, held by no database connection): another instance's running read answers reading.
+   * One full read of one connection: every user and the Dispatch group's members, replacing that connection's last read in
+   * one transaction. One API instance at a time per connection (its readingUntil lease, held by no database connection):
+   * another instance's running read answers reading.
    */
-  async read(): Promise<FullRead> {
-    if (this.reading) return this.reading;
+  async read(source: GoogleSource | null = this.sources.main()): Promise<FullRead> {
+    if (!source) throw new GoogleError('NOT_CONNECTED');
+    const key = source.id ?? 'main';
+    const running = this.reading.get(key);
+    if (running) return running;
     const work = (async (): Promise<FullRead> => {
       // The lease's time is set here, whole milliseconds, so releasing it compares exactly what was written.
       const until = new Date(Date.now() + READ_LEASE_MS);
-      const [claimed] = await this.db.query(`UPDATE google_settings SET "readingUntil" = $1 WHERE id = 1 AND ("readingUntil" IS NULL OR "readingUntil" < now()) RETURNING id`, [until]) as [unknown[], number];
+      const [claimed] = await this.setState(this.db, source, `"readingUntil" = $1`, [until], ` AND ("readingUntil" IS NULL OR "readingUntil" < now())${source.id ? ` AND "removedAt" IS NULL` : ''}`) as [unknown[], number];
       if (!claimed.length) { skipJobRun(); return { read: false, reading: true }; }
-      try { return await this.readAll(); }
-      finally { await this.db.query(`UPDATE google_settings SET "readingUntil" = NULL WHERE id = 1 AND "readingUntil" = $1`, [until]).catch(() => undefined); }
+      try { return await this.readAll(source); }
+      finally { await this.setState(this.db, source, `"readingUntil" = NULL`, [until], ` AND "readingUntil" = $1`).catch(() => undefined); }
     })();
-    this.reading = work;
-    try { return await work; } finally { this.reading = null; }
+    this.reading.set(key, work);
+    try { return await work; } finally { this.reading.delete(key); }
   }
-  private async readAll(): Promise<FullRead> {
-    {
-      const started = Date.now();
-      // Stamped with when the listing started: a person a checklist read meanwhile (after this time) keeps that newer read.
-      const at = new Date(started);
-      const { dispatchGroup } = await this.settingsRow();
-      try {
-        const users = await this.google.listUsers();
-        // The group on its own: a mistyped or deleted Dispatch group (or a failure reading it) never stops the users being saved.
-        let groupFailure: string | null = null;
-        const members = dispatchGroup ? await this.google.groupMembers(dispatchGroup).catch((error: unknown) => { groupFailure = error instanceof GoogleError ? error.code : 'FAILED'; return null; }) : null;
-        let membersSaved = false;
-        await this.db.transaction(async em => {
-          await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);
-          // The read can take minutes: members of a group an administrator replaced meanwhile are someone else's, so they aren't saved.
-          const [now]: Settings[] = await em.query(`SELECT "dispatchGroup" FROM google_settings WHERE id = 1 FOR UPDATE`);
-          membersSaved = !!members && now.dispatchGroup === dispatchGroup;
-          await em.query(`DELETE FROM google_directory_users WHERE "readAt" <= $1 AND "connectionId" IS NULL`, [at]);
-          // Anyone a checklist found in no Google user after this read started stays gone.
-          const missed = (await em.query(`DELETE FROM google_missed WHERE "missedAt" <= $1 AND "connectionId" IS NULL`, [at]), await em.query(`SELECT email FROM google_missed WHERE "connectionId" IS NULL`) as { email: string }[]).map(row => row.email);
-          for (let i = 0; i < users.length; i += 500) {
-            const batch = users.slice(i, i + 500);
-            await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt")
-              SELECT x.id, x.email, coalesce((SELECT array_agg(a) FROM jsonb_array_elements_text(x.aliases) a), '{}'), x.unit, x.suspended, x.archived, x.login, $2::timestamptz
-              FROM jsonb_to_recordset($1::jsonb) AS x(id text, email text, aliases jsonb, unit text, suspended boolean, archived boolean, login date)
-              WHERE NOT (x.email = ANY($3::varchar[])) ON CONFLICT DO NOTHING`, [JSON.stringify(batch.filter(user => !user.aliases.some(alias => missed.includes(alias))).map(user => ({ id: user.googleId, email: user.primaryEmail, aliases: user.aliases, unit: user.orgUnitPath,
-              suspended: user.suspended, archived: user.archived, login: user.lastLoginDay }))), at, missed]);
-          }
-          if (membersSaved) {
-            // Membership a checklist read after the listing started stays as it read it.
-            await em.query(`DELETE FROM google_group_members m WHERE m."connectionId" IS NULL AND NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE u."connectionId" IS NULL AND u."readAt" > $1 AND (u."primaryEmail" = m.email OR u.aliases @> ARRAY[m.email]::varchar[]))`, [at]);
-            await em.query(`INSERT INTO google_group_members (email, "readAt") SELECT DISTINCT e, $2::timestamptz FROM unnest($1::varchar[]) AS e
-              WHERE NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE u."connectionId" IS NULL AND u."readAt" > $2 AND (u."primaryEmail" = e OR u.aliases @> ARRAY[e]::varchar[])) ON CONFLICT DO NOTHING`, [members, at]);
-          }
-          // Stamped when it finishes (Read Google now's one-minute gap counts from here); the rows keep the start time.
-          await em.query(`UPDATE google_settings SET "lastReadAt" = now(), "lastGoodReadAt" = now(), "lastFailureCode" = NULL, "lastReadUsers" = $2, "lastReadMs" = $3,
-            "groupFailureCode" = $4::varchar, "groupReadAt" = CASE WHEN $5 THEN $1::timestamptz WHEN $4::varchar IS NOT NULL THEN NULL ELSE "groupReadAt" END WHERE id = 1`,
-            [at, users.length, Date.now() - started, groupFailure, membersSaved]);
-          // A group that couldn't be read is unknown (groupReadAt NULL), so nothing claims who is or isn't in it meanwhile.
-        });
-        return { read: true as const, users: users.length, members: membersSaved ? members!.length : null, at };
-      } catch (error) {
-        const code = error instanceof GoogleError ? error.code : 'FAILED';
-        await this.db.query(`UPDATE google_settings SET "lastReadAt" = now(), "lastFailureCode" = $1 WHERE id = 1`, [code.slice(0, 40)]).catch(() => undefined);
-        throw error;
-      }
+  private async readAll(source: GoogleSource): Promise<FullRead> {
+    const started = Date.now();
+    // Stamped with when the listing started: a person a checklist read meanwhile (after this time) keeps that newer read.
+    const at = new Date(started);
+    const { dispatchGroup } = await this.state(source);
+    const owner = source.id;
+    try {
+      const users = await source.client.listUsers();
+      // The group on its own: a mistyped or deleted Dispatch group (or a failure reading it) never stops the users being saved.
+      let groupFailure: string | null = null;
+      const members = dispatchGroup ? await source.client.groupMembers(dispatchGroup).catch((error: unknown) => { groupFailure = error instanceof GoogleError ? error.code : 'FAILED'; return null; }) : null;
+      let membersSaved = false, saved = true;
+      await this.db.transaction(async em => {
+        await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);
+        // An MC's connection removed (or its key replaced) while Google answered: nothing of this read is kept.
+        if (!await this.stillLive(em, source)) { saved = false; return; }
+        // The read can take minutes: members of a group an administrator replaced meanwhile are someone else's, so they aren't saved.
+        const now = await this.state(source, em, ' FOR UPDATE');
+        membersSaved = !!members && now.dispatchGroup === dispatchGroup;
+        await em.query(`DELETE FROM google_directory_users WHERE "readAt" <= $1 AND ${GoogleChecksService.owned(2)}`, [at, owner]);
+        // Anyone a checklist found in no Google user after this read started stays gone.
+        await em.query(`DELETE FROM google_missed WHERE "missedAt" <= $1 AND ${GoogleChecksService.owned(2)}`, [at, owner]);
+        const missed = (await em.query(`SELECT email FROM google_missed WHERE ${GoogleChecksService.owned(1)}`, [owner]) as { email: string }[]).map(row => row.email);
+        for (let i = 0; i < users.length; i += 500) {
+          const batch = users.slice(i, i + 500);
+          await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId")
+            SELECT x.id, x.email, coalesce((SELECT array_agg(a) FROM jsonb_array_elements_text(x.aliases) a), '{}'), x.unit, x.suspended, x.archived, x.login, $2::timestamptz, $4::uuid
+            FROM jsonb_to_recordset($1::jsonb) AS x(id text, email text, aliases jsonb, unit text, suspended boolean, archived boolean, login date)
+            WHERE NOT (x.email = ANY($3::varchar[])) ON CONFLICT DO NOTHING`, [JSON.stringify(batch.filter(user => !user.aliases.some(alias => missed.includes(alias))).map(user => ({ id: user.googleId, email: user.primaryEmail, aliases: user.aliases, unit: user.orgUnitPath,
+            suspended: user.suspended, archived: user.archived, login: user.lastLoginDay }))), at, missed, owner]);
+        }
+        if (membersSaved) {
+          // Membership a checklist read after the listing started stays as it read it.
+          await em.query(`DELETE FROM google_group_members m WHERE ${GoogleChecksService.owned(2, 'm.')} AND NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE ${GoogleChecksService.owned(2, 'u.')} AND u."readAt" > $1 AND (u."primaryEmail" = m.email OR u.aliases @> ARRAY[m.email]::varchar[]))`, [at, owner]);
+          await em.query(`INSERT INTO google_group_members (email, "readAt", "connectionId") SELECT DISTINCT e, $2::timestamptz, $3::uuid FROM unnest($1::varchar[]) AS e
+            WHERE NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE ${GoogleChecksService.owned(3, 'u.')} AND u."readAt" > $2 AND (u."primaryEmail" = e OR u.aliases @> ARRAY[e]::varchar[])) ON CONFLICT DO NOTHING`, [members, at, owner]);
+        }
+        // Stamped when it finishes (Read Google now's one-minute gap counts from here); the rows keep the start time.
+        await this.setState(em, source, `"lastReadAt" = now(), "lastGoodReadAt" = now(), "lastFailureCode" = NULL, "lastReadUsers" = $2, "lastReadMs" = $3,
+          "groupFailureCode" = $4::varchar, "groupReadAt" = CASE WHEN $5 THEN $1::timestamptz WHEN $4::varchar IS NOT NULL THEN NULL ELSE "groupReadAt" END`,
+        [at, users.length, Date.now() - started, groupFailure, membersSaved]);
+        // A group that couldn't be read is unknown (groupReadAt NULL), so nothing claims who is or isn't in it meanwhile.
+      });
+      if (!saved) return { read: false, gone: true };
+      return { read: true as const, users: users.length, members: membersSaved ? members!.length : null, at };
+    } catch (error) {
+      const code = (error instanceof GoogleError ? error.code : 'FAILED').slice(0, 40);
+      // Google refused an MC's key (expired, disabled or deleted): Needs a new key. Reads stop until Replace key and a passed
+      // test; the parts stay switched on. Only while it is still the key this read used.
+      const failed = source.id
+        ? this.db.query(`UPDATE google_connections SET "lastReadAt" = now(), "lastFailureCode" = $1${KEY_REFUSED.test(code) ? `, "keyRefusedAt" = coalesce("keyRefusedAt", now()), "keyRefusedCode" = $1` : ''}
+          WHERE id = $2 AND "removedAt" IS NULL AND "keyCiphertext" = $3`, [code, source.id, source.cipher])
+        : this.db.query(`UPDATE google_settings SET "lastReadAt" = now(), "lastFailureCode" = $1 WHERE id = 1`, [code]);
+      await failed.catch(() => undefined);
+      throw error;
     }
   }
 
@@ -274,29 +326,33 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
    * One person, as a checklist shows them: the stored read when it is under 5 minutes old, else a fresh read of that user
    * (and whether they are in the Dispatch group). When Google can't be reached, the stored read is shown "as of" its time.
    */
-  async person(email: string, force = false, since: Date | null = null) {
+  async person(email: string, force = false, since: Date | null = null, from?: GoogleSource) {
     const key = emailKey(email);
-    const settings = await this.settingsRow();
-    const stored = async () => (await this.db.query(`SELECT * FROM google_directory_users WHERE "connectionId" IS NULL AND ("primaryEmail" = $1 OR aliases @> ARRAY[$1]::varchar[]) LIMIT 1`, [key]) as Stored[])[0] ?? null;
+    // The connection for the email's domain (section 75): the main company's, or that MC's own.
+    const source = from ?? await this.sources.forDomain(this.domainOf(key), true);
+    if (!source) return { reachable: false, checkedAt: null, user: null, member: null, hasGroup: false };
+    const owner = source.id;
+    const settings = await this.state(source);
+    const stored = async () => (await this.db.query(`SELECT * FROM google_directory_users WHERE ${GoogleChecksService.owned(2)} AND ("primaryEmail" = $1 OR aliases @> ARRAY[$1]::varchar[]) LIMIT 1`, [key, owner]) as Stored[])[0] ?? null;
     const memberOf = async (user: Stored | null) => {
       // A group never read (just set, or its read failed) is unknown, never "nobody is a member".
       if (!settings.dispatchGroup || !settings.groupReadAt || !user) return null;
-      const [found] = await this.db.query(`SELECT 1 FROM google_group_members WHERE "connectionId" IS NULL AND (email = $1 OR email = ANY($2::varchar[]))`, [user.primaryEmail, user.aliases]);
+      const [found] = await this.db.query(`SELECT 1 FROM google_group_members WHERE ${GoogleChecksService.owned(3)} AND (email = $1 OR email = ANY($2::varchar[]))`, [user.primaryEmail, user.aliases, owner]);
       return !!found;
     };
     let user: Stored | null = await stored();
     // Found in no Google user lately: kept in google_missed, so every instance knows, and a full read that started earlier never brings them back.
-    const missedAt = user ? undefined : ((await this.db.query(`SELECT "missedAt" FROM google_missed WHERE email = $1 AND "connectionId" IS NULL`, [key]) as { missedAt: Date }[])[0]?.missedAt.getTime());
+    const missedAt = user ? undefined : ((await this.db.query(`SELECT "missedAt" FROM google_missed WHERE email = $1 AND ${GoogleChecksService.owned(2)}`, [key, owner]) as { missedAt: Date }[])[0]?.missedAt.getTime());
     // since: a one-click action changed this account then, so a read from before it is never shown as current.
     const readAt = user ? new Date(user.readAt).getTime() : missedAt;
     const fresh = readAt !== undefined && Date.now() - readAt < PERSON_FRESH_MS && (!since || readAt > since.getTime());
     if (fresh && !force) return { reachable: true, checkedAt: user ? new Date(user.readAt) : new Date(missedAt!), user, member: await memberOf(user), hasGroup: !!settings.dispatchGroup };
     try {
       const ask = (async () => {
-        const found = await this.google.getUser(key);
+        const found = await source.client.getUser(key);
         // The group on its own: a mistyped or deleted Dispatch group (null) or a failed group lookup leaves membership
         // unknown, never the person's account.
-        const member = found && settings.dispatchGroup ? await this.google.directMember(settings.dispatchGroup, found.primaryEmail).catch(() => null) : null;
+        const member = found && settings.dispatchGroup ? await source.client.directMember(settings.dispatchGroup, found.primaryEmail).catch(() => null) : null;
         return { found, member };
       })();
       let timer: NodeJS.Timeout | undefined;
@@ -307,20 +363,23 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       await this.db.transaction(async em => {
         // The full read's lock: two checklists, or a checklist and the full read, write this row one after another.
         await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);
-        const [gone] = await em.query(`DELETE FROM google_directory_users WHERE "connectionId" IS NULL AND ("primaryEmail" = $1 OR aliases @> ARRAY[$1]::varchar[]${live ? ` OR "googleId" = $2 OR "primaryEmail" = $3` : ''}) RETURNING "primaryEmail", aliases`, live ? [key, live.googleId, live.primaryEmail] : [key]) as [{ primaryEmail: string; aliases: string[] }[], number];
+        // An MC's connection removed (or its key replaced) meanwhile: what was read is shown, never saved.
+        if (!await this.stillLive(em, source)) return;
+        const [gone] = await em.query(`DELETE FROM google_directory_users WHERE ${GoogleChecksService.owned(2)} AND ("primaryEmail" = $1 OR aliases @> ARRAY[$1]::varchar[]${live ? ` OR "googleId" = $3 OR "primaryEmail" = $4` : ''}) RETURNING "primaryEmail", aliases`, live ? [key, owner, live.googleId, live.primaryEmail] : [key, owner]) as [{ primaryEmail: string; aliases: string[] }[], number];
         if (!live) {
           // Not in Google: out of the stored group too (never "in the group, shouldn't be"), and remembered as missed.
-          await em.query(`DELETE FROM google_group_members WHERE "connectionId" IS NULL AND (email = $1 OR email = ANY($2::varchar[]))`, [key, gone.flatMap(row => [row.primaryEmail, ...row.aliases])]);
-          await em.query(`INSERT INTO google_missed (email, "missedAt") VALUES ($1, $2) ON CONFLICT (email) DO UPDATE SET "missedAt" = $2`, [key, at]);
+          await em.query(`DELETE FROM google_group_members WHERE ${GoogleChecksService.owned(3)} AND (email = $1 OR email = ANY($2::varchar[]))`, [key, gone.flatMap(row => [row.primaryEmail, ...row.aliases]), owner]);
+          // Emails at different domains never meet, so one missed row per email serves every connection.
+          await em.query(`INSERT INTO google_missed (email, "missedAt", "connectionId") VALUES ($1, $2, $3) ON CONFLICT (email) DO UPDATE SET "missedAt" = $2, "connectionId" = $3`, [key, at, owner]);
         } else {
-          await em.query(`DELETE FROM google_missed WHERE "connectionId" IS NULL AND (email = $1 OR email = $2 OR email = ANY($3::varchar[]))`, [key, live.primaryEmail, live.aliases]);
-          await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt") VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-            [live.googleId, live.primaryEmail, live.aliases, live.orgUnitPath, live.suspended, live.archived, live.lastLoginDay, at]);
+          await em.query(`DELETE FROM google_missed WHERE ${GoogleChecksService.owned(4)} AND (email = $1 OR email = $2 OR email = ANY($3::varchar[]))`, [key, live.primaryEmail, live.aliases, owner]);
+          await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [live.googleId, live.primaryEmail, live.aliases, live.orgUnitPath, live.suspended, live.archived, live.lastLoginDay, at, owner]);
           // Saved only for the group read last, and only while it is still the Dispatch group (an administrator may have changed it meanwhile).
-          const [current] = member !== null ? await em.query(`SELECT "dispatchGroup", "groupReadAt" FROM google_settings WHERE id = 1 FOR SHARE`) as Settings[] : [];
+          const current = member !== null ? await this.state(source, em, ' FOR SHARE') : null;
           if (member !== null && current?.groupReadAt && current.dispatchGroup === settings.dispatchGroup) {
-            await em.query(`DELETE FROM google_group_members WHERE "connectionId" IS NULL AND (email = $1 OR email = ANY($2::varchar[]))`, [live.primaryEmail, live.aliases]);
-            if (member) await em.query(`INSERT INTO google_group_members (email, "readAt") VALUES ($1, $2) ON CONFLICT DO NOTHING`, [live.primaryEmail, at]);
+            await em.query(`DELETE FROM google_group_members WHERE ${GoogleChecksService.owned(3)} AND (email = $1 OR email = ANY($2::varchar[]))`, [live.primaryEmail, live.aliases, owner]);
+            if (member) await em.query(`INSERT INTO google_group_members (email, "readAt", "connectionId") VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, [live.primaryEmail, at, owner]);
           }
         }
       });
@@ -341,16 +400,21 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const settings = await this.settingsRow();
     const loaded = await this.checklist(kind, id);
     if (!loaded) throw new NotFoundException();
-    const base = { on: settings.checksOn && this.google.connected, domain: this.google.domain, email: loaded.email };
+    const mainOn = settings.checksOn && this.google.connected;
+    // Section 75: the email's own Google account, the main company's or a connected MC's with its checks on.
+    const source = loaded.email ? await this.sources.forDomain(this.domainOf(loaded.email), mainOn) : null;
+    const others = !source && !mainOn ? (await this.sources.checking()).length > 0 : false;
+    const base = { on: mainOn || !!source || others, domain: source?.domain ?? this.google.domain, email: loaded.email,
+      account: source ? { connectionId: source.id, mcName: source.mcName } : null };
     if (!base.on || !loaded.email) return { ...base, otherDomain: false, reachable: true, checkedAt: null, user: null, member: null, lines: {} };
-    if (!this.inDomain(loaded.email)) return { ...base, otherDomain: true, reachable: true, checkedAt: null, user: null, member: null, lines: {} };
+    if (!source) return { ...base, otherDomain: true, reachable: true, checkedAt: null, user: null, member: null, lines: {} };
     // Check Google now: 60 fresh reads per person in 15 minutes is plenty for one person working through checklists.
     if (force) await onboardingLimit(this.db, `google-check:${user.id}`, 60, 900);
     // After a one-click action on this checklist that wasn't confirmed (failed, done in part, unknown), Google is read again
     // (once), so the line and the buttons follow. A confirmed one wrote its result into the saved reading itself
     // (GoogleActionsService.remember), since reading Google straight after a Create can miss the new account.
     const [acted] = kind === 'leave' ? [] : await this.db.query(`SELECT max("createdAt") AS at FROM ${kind === 'setup' ? 'it_onboarding_activity' : 'it_removal_activity'} WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION' AND metadata->>'result' IS DISTINCT FROM 'DONE'`, [id]) as { at: Date | null }[];
-    const read = await this.person(loaded.email, force, acted?.at ? new Date(acted.at) : null);
+    const read = await this.person(loaded.email, force, acted?.at ? new Date(acted.at) : null, source);
     // Google couldn't be reached and the person isn't in the last read: nothing was checked, so no verdict.
     if (!read.reachable && !read.user) return { ...base, otherDomain: false, reachable: false, checkedAt: read.checkedAt, user: null, member: null, lines: {} };
     const state = stateOf(read.user);
@@ -365,8 +429,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     line('GOOGLE_WORKSPACE', state, loaded.expect);
     if (read.member !== null && read.user && loaded.group !== undefined) line('DISPATCH_GROUP', read.member ? 'MEMBER' : 'NOT_MEMBER', loaded.group);
     const shown = read.user ? { primaryEmail: read.user.primaryEmail, orgUnitPath: read.user.orgUnitPath, lastLoginDay: read.user.lastLoginDay, state } : null;
-    // Part 3: what the Google Workspace step offers now, only from a read that reached Google (never from an old one).
-    const actions = read.reachable ? await this.actions.offers(user, kind, id, state) : null;
+    // Part 3: what the Google Workspace step offers now, only from a read that reached Google (never from an old one). An
+    // MC's actions come in section 75's slice 3: until then its steps are done by hand in that MC's Admin console.
+    const actions = read.reachable && !source.id ? await this.actions.offers(user, kind, id, state) : null;
     return { ...base, otherDomain: false, reachable: read.reachable, checkedAt: read.checkedAt, user: shown, member: read.user ? read.member : null, lines, ...(actions ? { actions } : {}) };
   }
 
@@ -399,34 +464,46 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   async staffFlags(user: User) {
     if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException();
     const settings = await this.settingsRow();
-    if (!settings.checksOn || !this.google.connected) return { on: false, suspended: [] };
-    const rows: { id: string }[] = await this.db.query(`SELECT u.id FROM users u JOIN google_directory_users g ON g."connectionId" IS NULL AND (g."primaryEmail" = lower(u.email) OR lower(u.email) = ANY(g.aliases))
-      WHERE u.status = 'ACTIVE' AND (g.suspended OR g.archived)`);
+    const mainOn = settings.checksOn && this.google.connected;
+    // Section 75: every connection whose checks are on, each for its own domain.
+    const mcs = (await this.sources.checking()).map(source => source.id!);
+    if (!mainOn && !mcs.length) return { on: false, suspended: [] };
+    const rows: { id: string }[] = await this.db.query(`SELECT DISTINCT u.id FROM users u JOIN google_directory_users g ON ((g."connectionId" IS NULL AND $1) OR g."connectionId" = ANY($2::uuid[]))
+      AND (g."primaryEmail" = lower(u.email) OR lower(u.email) = ANY(g.aliases)) WHERE u.status = 'ACTIVE' AND (g.suspended OR g.archived)`, [mainOn, mcs]);
     return { on: true, suspended: rows.map(row => row.id) };
   }
 
-  /** Accounts register › Compared with Google: every recorded company email against Google's users (IT and administrators). */
+  /**
+   * Accounts register › Compared with Google: every recorded company email against the Google account of its domain (IT and
+   * administrators). Section 75: one comparison per connection whose checks are on (the main company's and each MC's), each
+   * with its own read time and counts; emails at any other domain are listed as Not checked.
+   */
   async compare(user: User) {
     if (!READERS.includes(user.role)) throw new NotFoundException();
     const settings = await this.settingsRow();
-    const on = settings.checksOn && this.google.connected;
-    const head = { on, domain: this.google.domain, lastReadAt: settings.lastReadAt, lastGoodReadAt: settings.lastGoodReadAt, failureCode: settings.lastFailureCode,
-      users: settings.lastReadUsers, readMs: settings.lastReadMs, groupFailureCode: settings.dispatchGroup ? settings.groupFailureCode : null, hasGroup: !!settings.dispatchGroup && !!settings.groupReadAt };
-    // A Dispatch group not read yet (just set, or its read failed) is unknown: no group rows, never "nobody is a member".
-    const groupKnown = head.hasGroup;
-    if (!on || !settings.lastGoodReadAt) return { ...head, rows: [], counts: { needsLook: 0, known: 0, matching: 0, otherDomain: 0 } };
-    const directory: Stored[] = await this.db.query(`SELECT * FROM google_directory_users WHERE "connectionId" IS NULL`);
-    const byEmail = new Map<string, Stored>();
-    for (const entry of directory) for (const email of [entry.primaryEmail, ...entry.aliases]) byEmail.set(email, entry);
-    const groupEmails = new Set<string>((await this.db.query(`SELECT email FROM google_group_members WHERE "connectionId" IS NULL`) as { email: string }[]).map(row => row.email));
-    const inGroup = (entry: Stored) => [entry.primaryEmail, ...entry.aliases].some(email => groupEmails.has(email));
-    const { accounts } = await this.register.register();
+    const main = this.sources.main();
+    const mainOn = settings.checksOn && !!main;
+    const checking = await this.sources.checking();
+    const accounts = [...(mainOn ? [{ source: main!, settings }] : []), ...await Promise.all(checking.map(async source => ({ source, settings: await this.state(source) })))];
+    const headOf = (state: Settings) => ({ lastReadAt: state.lastReadAt, lastGoodReadAt: state.lastGoodReadAt, failureCode: state.lastFailureCode, users: state.lastReadUsers,
+      readMs: state.lastReadMs, groupFailureCode: state.dispatchGroup ? state.groupFailureCode : null, hasGroup: !!state.dispatchGroup && !!state.groupReadAt });
+    // The main company's read, as before (an older page shows only these); section 75's accounts follow.
+    const head = { on: accounts.length > 0, domain: this.google.domain, ...headOf(settings) };
+    // MC connections that aren't read: Google refused the key, not tested yet, or the checks are off.
+    const notChecked: { connectionId: string; mcName: string; domain: string; reason: string }[] = (await this.db.query(`SELECT c.id AS "connectionId", m.name AS "mcName", c.domain,
+      CASE WHEN c."keyRefusedAt" IS NOT NULL THEN 'NEEDS_KEY' WHEN c."testPassedAt" IS NULL THEN 'NOT_TESTED' WHEN NOT c."checksOn" THEN 'CHECKS_OFF' ELSE 'KEY_UNREADABLE' END AS reason
+      FROM google_connections c JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL ORDER BY m.name`) as { connectionId: string; mcName: string; domain: string; reason: string }[])
+      .filter(row => !checking.some(source => source.id === row.connectionId));
+    const none = { needsLook: 0, known: 0, matching: 0, otherDomain: 0 };
+    if (!accounts.length) return { ...head, rows: [], counts: none, accounts: [], notChecked };
+    const { accounts: recordedAccounts } = await this.register.register();
     const staff: { id: string; email: string; name: string; role: string; status: string }[] = await this.db.query(`SELECT id, lower(email) AS email, "firstName" || ' ' || "lastName" AS name, role::text AS role, status::text AS status FROM users`);
     const staffBy = new Map(staff.map(person => [person.email, person]));
     const known: { kind: string; valueKey: string; fingerprint: string; note: string; markedAt: Date; by: string | null }[] = await this.db.query(`SELECT k.kind, k."valueKey", k.fingerprint, k.note, k."markedAt",
-      u."firstName" || ' ' || u."lastName" AS by FROM google_known k LEFT JOIN users u ON u.id = k."markedBy" WHERE k."connectionId" IS NULL`);
+      u."firstName" || ' ' || u."lastName" AS by FROM google_known k LEFT JOIN users u ON u.id = k."markedBy"`);
+    // Emails at different domains never meet, so one mark per kind and email serves every connection.
     const knownBy = new Map(known.map(entry => [`${entry.kind}:${entry.valueKey}`, entry]));
-    const openWork: { memberId: string; removalId: string | null; removing: boolean; removed: boolean; setupId: string | null; googlePending: boolean; groupPending: boolean }[] = await this.db.query(`SELECT d.id AS "memberId",
+    const openWork: OpenWork[] = await this.db.query(`SELECT d.id AS "memberId",
       (SELECT x.id FROM it_removal_requests x WHERE x."memberId" = d.id AND x."cancelledAt" IS NULL AND x."completedAt" IS NULL LIMIT 1) AS "removalId",
       EXISTS(SELECT 1 FROM it_removal_requests x WHERE x."memberId" = d.id AND x."cancelledAt" IS NULL AND x."completedAt" IS NULL
         AND (x."removeNowAt" IS NOT NULL OR x."dueOn" <= (now() AT TIME ZONE 'America/New_York')::date)) AS "removing",
@@ -441,83 +518,111 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       FROM dispatch_members d`);
     const work = new Map(openWork.map(row => [row.memberId, row]));
     const positions = new Map((await this.db.query(`SELECT id, position::text AS position FROM dispatch_members`) as { id: string; position: string }[]).map(row => [row.id, row.position]));
-    type Holder = (typeof accounts)[number]['holders'][number];
+    // A company mailbox (a desk address nobody holds) counts as recorded here, even when no record names it.
+    const mailboxes = (await this.db.query(`SELECT "valueKey" FROM company_mailboxes WHERE kind = 'EMAIL'`) as { valueKey: string }[]).map(row => row.valueKey);
+    type Holder = (typeof recordedAccounts)[number]['holders'][number];
     // The Dispatch group's one rule: dispatchers who haven't left, for their main company account (never an account at
     // another company). Supports and updaters never get that step. Missing counts only once IT finished their setup (ACTIVE);
     // a new hire still onboarding may already be in it, which isn't extra.
     const belongs = (holder: Holder) => holder.status !== 'LEFT' && positions.get(holder.memberId) === 'DISPATCHER' && holder.sources.some(source => source !== 'OTHER_COMPANY');
     const due = (holder: Holder) => belongs(holder) && holder.status === 'ACTIVE' && !work.get(holder.memberId)?.groupPending;
-    type Here = { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
-    const rows: { kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string; here: Here; google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null } | null;
-      known: { note: string; by: string | null; at: Date } | null; fingerprint: string }[] = [];
-    const googleOf = (entry: Stored | undefined) => entry ? { state: stateOf(entry), orgUnitPath: entry.orgUnitPath, lastLoginDay: entry.lastLoginDay, member: groupKnown ? inGroup(entry) : null }
-      : { state: 'NOT_FOUND' as const, orgUnitPath: null, lastLoginDay: null, member: null };
-    const add = (kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN', email: string, here: Here, entry: Stored | undefined, hereState: string) => {
-      const google = googleOf(entry);
+    const rows: CompareRow[] = [];
+    const add = (account: string, kind: CompareRow['kind'], email: string, here: Here, google: CompareRow['google'], hereState: string) => {
       const mark = kind === 'MATCHING' || kind === 'OTHER_DOMAIN' ? undefined : knownBy.get(`${kind}:${email}`);
       // Marked as known holds until Google or the record changes (a new fingerprint).
-      const fingerprint = `${google.state}:${google.member}:${hereState}`;
-      rows.push({ kind, email, here, google: kind === 'OTHER_DOMAIN' ? null : google, known: mark && mark.fingerprint === fingerprint ? { note: mark.note, by: mark.by, at: mark.markedAt } : null, fingerprint });
+      const fingerprint = `${google?.state ?? 'NOT_FOUND'}:${google?.member ?? null}:${hereState}`;
+      rows.push({ account, kind, email, here, google: kind === 'OTHER_DOMAIN' ? null : google, known: mark && mark.fingerprint === fingerprint ? { note: mark.note, by: mark.by, at: mark.markedAt } : null, fingerprint });
     };
-    // A company mailbox (a desk address nobody holds) counts as recorded here, even when no record names it.
-    const recorded = new Set<string>((await this.db.query(`SELECT "valueKey" FROM company_mailboxes WHERE kind = 'EMAIL'`) as { valueKey: string }[]).map(row => row.valueKey));
-    const workingHere = new Set<string>();
-    for (const account of accounts.filter(entry => entry.kind === 'EMAIL')) {
-      const email = emailKey(account.value);
-      recorded.add(email);
-      const holders = account.holders.filter(holder => holder.status !== 'LEFT'), left = account.holders.filter(holder => holder.status === 'LEFT');
-      if (holders.length) workingHere.add(email);
-      const person = holders[0] ?? left[0] ?? account.users[0];
-      const here: Here = person ? { memberId: person.memberId, name: person.name, status: 'status' in person ? person.status : 'ACTIVE',
+    const hereOf = (holders: Holder[], left: Holder[], users: (typeof recordedAccounts)[number]['users']): Here => {
+      const person = holders[0] ?? left[0] ?? users[0];
+      return person ? { memberId: person.memberId, name: person.name, status: 'status' in person ? person.status : 'ACTIVE',
         removalId: work.get(person.memberId)?.removalId ?? null, setupId: work.get(person.memberId)?.setupId ?? null } : null;
-      const open = account.state !== 'CLOSED';
-      if (!this.inDomain(email)) { if (open) add('OTHER_DOMAIN', email, here, undefined, account.state); continue; }
-      const entry = byEmail.get(email);
-      const active = entry && !entry.suspended && !entry.archived;
-      const staffHere = staffBy.get(email);
-      const fingerprint = account.state;
-      if (!holders.length && active && !(staffHere && staffHere.status === 'ACTIVE') && account.state !== 'MAILBOX' && (account.state === 'LEFT_OPEN' || account.state === 'CLOSED')) add('LEFT_ACTIVE', email, here, entry, fingerprint);
-      // A new hire's email IT records before making the account isn't missing while their setup's Google step is open.
-      else if (open && !entry && !holders.some(holder => work.get(holder.memberId)?.googlePending)) add('NOT_IN_GOOGLE', email, here, entry, fingerprint);
-      // Someone still working here whose account is suspended or archived (by mistake, or ahead of a removal not asked for):
-      // never Matching. Expected: IT removing it now (due today or asked for now; a removal weeks away doesn't count), IT has
-      // removed it (a last day waiting for drivers, Remove access now), or IT is restoring it (a rehire's Google step open).
-      else if (holders.length && entry && !active && !holders.some(holder => { const w = work.get(holder.memberId); return w?.removing || w?.removed || w?.googlePending; })) add('HELD_SUSPENDED', email, here, entry, fingerprint);
-      else if (active && groupKnown && !inGroup(entry!) && holders.some(due)) add('GROUP_MISSING', email, here, entry, fingerprint);
-      else if (entry && open) add('MATCHING', email, here, entry, fingerprint);
-    }
-    for (const person of staff) {
-      if (person.status !== 'ACTIVE' || !this.inDomain(person.email)) continue;
-      const entry = byEmail.get(person.email);
-      // A team lead's sign-in is their company email: judged once, as someone working here (HELD_SUSPENDED, or expected
-      // while IT removes or restores it), never again as a staff sign-in.
-      if (workingHere.has(person.email)) continue;
-      if (entry && (entry.suspended || entry.archived)) add('STAFF_SUSPENDED', person.email, { userId: person.id, name: person.name, status: person.role }, entry, 'ACTIVE');
-    }
-    for (const entry of directory) {
-      const emails = [entry.primaryEmail, ...entry.aliases];
-      // Only active staff count as here: a former staff member whose Google account is still active is flagged, named.
-      const formerStaff = emails.map(email => staffBy.get(email)).find(person => person && person.status !== 'ACTIVE');
-      const here = emails.some(email => recorded.has(email) || staffBy.get(email)?.status === 'ACTIVE');
-      if (!here && formerStaff) { if (!entry.suspended && !entry.archived) add('NOBODY_HERE', entry.primaryEmail, { userId: formerStaff.id, name: formerStaff.name, status: 'INACTIVE' }, entry, 'INACTIVE'); }
-      else if (!here) add('NOBODY_HERE', entry.primaryEmail, null, entry, 'NONE');
-    }
-    if (groupKnown) {
-      // Who may be in the Dispatch group: the same rule as Missing, without waiting for IT's setup to finish.
-      const wanted = new Set(accounts.filter(account => account.kind === 'EMAIL' && account.holders.some(belongs)).map(account => emailKey(account.value)));
-      for (const email of groupEmails) {
+    };
+    const summaries = [];
+    for (const { source, settings: state } of accounts) {
+      const key = source.id ?? 'main';
+      const summary = { key, connectionId: source.id, mcName: source.mcName, domain: source.domain, ...headOf(state) };
+      summaries.push(summary);
+      // Nothing read from this Google account yet: no rows, never "not in Google".
+      if (!state.lastGoodReadAt) continue;
+      const groupKnown = summary.hasGroup;
+      const inThis = (email: string) => this.domainOf(email) === source.domain;
+      const directory: Stored[] = await this.db.query(`SELECT * FROM google_directory_users WHERE ${GoogleChecksService.owned(1)}`, [source.id]);
+      const byEmail = new Map<string, Stored>();
+      for (const entry of directory) for (const email of [entry.primaryEmail, ...entry.aliases]) byEmail.set(email, entry);
+      const groupEmails = new Set<string>((await this.db.query(`SELECT email FROM google_group_members WHERE ${GoogleChecksService.owned(1)}`, [source.id]) as { email: string }[]).map(row => row.email));
+      const inGroup = (entry: Stored) => [entry.primaryEmail, ...entry.aliases].some(email => groupEmails.has(email));
+      const googleOf = (entry: Stored | undefined) => entry ? { state: stateOf(entry), orgUnitPath: entry.orgUnitPath, lastLoginDay: entry.lastLoginDay, member: groupKnown ? inGroup(entry) : null }
+        : { state: 'NOT_FOUND' as const, orgUnitPath: null, lastLoginDay: null, member: null };
+      const put = (kind: CompareRow['kind'], email: string, here: Here, entry: Stored | undefined, hereState: string) => add(key, kind, email, here, googleOf(entry), hereState);
+      const recorded = new Set<string>(mailboxes);
+      const workingHere = new Set<string>();
+      for (const account of recordedAccounts.filter(entry => entry.kind === 'EMAIL')) {
+        const email = emailKey(account.value);
+        recorded.add(email);
+        if (!inThis(email)) continue;
+        const holders = account.holders.filter(holder => holder.status !== 'LEFT'), left = account.holders.filter(holder => holder.status === 'LEFT');
+        if (holders.length) workingHere.add(email);
+        const here = hereOf(holders, left, account.users);
+        const open = account.state !== 'CLOSED';
         const entry = byEmail.get(email);
-        const emails = entry ? [entry.primaryEmail, ...entry.aliases] : [email];
-        if (emails.some(value => wanted.has(value))) continue;
-        const staffHere = emails.map(value => staffBy.get(value)).find(Boolean);
-        add('GROUP_EXTRA', entry?.primaryEmail ?? email, staffHere ? { userId: staffHere.id, name: staffHere.name, status: staffHere.role } : null, entry, 'NONE');
+        const active = entry && !entry.suspended && !entry.archived;
+        const staffHere = staffBy.get(email);
+        const fingerprint = account.state;
+        if (!holders.length && active && !(staffHere && staffHere.status === 'ACTIVE') && account.state !== 'MAILBOX' && (account.state === 'LEFT_OPEN' || account.state === 'CLOSED')) put('LEFT_ACTIVE', email, here, entry, fingerprint);
+        // A new hire's email IT records before making the account isn't missing while their setup's Google step is open.
+        else if (open && !entry && !holders.some(holder => work.get(holder.memberId)?.googlePending)) put('NOT_IN_GOOGLE', email, here, entry, fingerprint);
+        // Someone still working here whose account is suspended or archived (by mistake, or ahead of a removal not asked for):
+        // never Matching. Expected: IT removing it now (due today or asked for now; a removal weeks away doesn't count), IT has
+        // removed it (a last day waiting for drivers, Remove access now), or IT is restoring it (a rehire's Google step open).
+        else if (holders.length && entry && !active && !holders.some(holder => { const w = work.get(holder.memberId); return w?.removing || w?.removed || w?.googlePending; })) put('HELD_SUSPENDED', email, here, entry, fingerprint);
+        else if (active && groupKnown && !inGroup(entry!) && holders.some(due)) put('GROUP_MISSING', email, here, entry, fingerprint);
+        else if (entry && open) put('MATCHING', email, here, entry, fingerprint);
       }
+      for (const person of staff) {
+        if (person.status !== 'ACTIVE' || !inThis(person.email)) continue;
+        const entry = byEmail.get(person.email);
+        // A team lead's sign-in is their company email: judged once, as someone working here (HELD_SUSPENDED, or expected
+        // while IT removes or restores it), never again as a staff sign-in.
+        if (workingHere.has(person.email)) continue;
+        if (entry && (entry.suspended || entry.archived)) put('STAFF_SUSPENDED', person.email, { userId: person.id, name: person.name, status: person.role }, entry, 'ACTIVE');
+      }
+      for (const entry of directory) {
+        const emails = [entry.primaryEmail, ...entry.aliases];
+        // Only active staff count as here: a former staff member whose Google account is still active is flagged, named.
+        const formerStaff = emails.map(email => staffBy.get(email)).find(person => person && person.status !== 'ACTIVE');
+        const here = emails.some(email => recorded.has(email) || staffBy.get(email)?.status === 'ACTIVE');
+        if (!here && formerStaff) { if (!entry.suspended && !entry.archived) put('NOBODY_HERE', entry.primaryEmail, { userId: formerStaff.id, name: formerStaff.name, status: 'INACTIVE' }, entry, 'INACTIVE'); }
+        else if (!here) put('NOBODY_HERE', entry.primaryEmail, null, entry, 'NONE');
+      }
+      if (groupKnown) {
+        // Who may be in the Dispatch group: the same rule as Missing, without waiting for IT's setup to finish.
+        const wanted = new Set(recordedAccounts.filter(account => account.kind === 'EMAIL' && account.holders.some(belongs)).map(account => emailKey(account.value)));
+        for (const email of groupEmails) {
+          const entry = byEmail.get(email);
+          const emails = entry ? [entry.primaryEmail, ...entry.aliases] : [email];
+          if (emails.some(value => wanted.has(value))) continue;
+          const staffHere = emails.map(value => staffBy.get(value)).find(Boolean);
+          put('GROUP_EXTRA', entry?.primaryEmail ?? email, staffHere ? { userId: staffHere.id, name: staffHere.name, status: staffHere.role } : null, entry, 'NONE');
+        }
+      }
+    }
+    // Emails at a domain no connection reads: listed as Not checked, never as missing from Google; their steps stay by hand.
+    const checked = new Set(accounts.map(account => account.source.domain));
+    for (const account of recordedAccounts.filter(entry => entry.kind === 'EMAIL' && entry.state !== 'CLOSED')) {
+      const email = emailKey(account.value);
+      if (checked.has(this.domainOf(email))) continue;
+      const holders = account.holders.filter(holder => holder.status !== 'LEFT'), left = account.holders.filter(holder => holder.status === 'LEFT');
+      add('other', 'OTHER_DOMAIN', email, hereOf(holders, left, account.users), null, account.state);
     }
     const order: Record<string, number> = { LEFT_ACTIVE: 0, STAFF_SUSPENDED: 1, HELD_SUSPENDED: 2, NOT_IN_GOOGLE: 3, NOBODY_HERE: 4, GROUP_MISSING: 5, GROUP_EXTRA: 6, OTHER_DOMAIN: 7, MATCHING: 8 };
     rows.sort((a, b) => order[a.kind] - order[b.kind] || a.email.localeCompare(b.email));
-    const differs = rows.filter(row => row.kind !== 'MATCHING' && row.kind !== 'OTHER_DOMAIN');
-    return { ...head, rows, counts: { needsLook: differs.filter(row => !row.known).length, known: differs.filter(row => row.known).length,
-      matching: rows.filter(row => row.kind === 'MATCHING').length, otherDomain: rows.filter(row => row.kind === 'OTHER_DOMAIN').length } };
+    const countsOf = (list: CompareRow[]) => {
+      const differs = list.filter(row => row.kind !== 'MATCHING' && row.kind !== 'OTHER_DOMAIN');
+      return { needsLook: differs.filter(row => !row.known).length, known: differs.filter(row => row.known).length,
+        matching: list.filter(row => row.kind === 'MATCHING').length, otherDomain: list.filter(row => row.kind === 'OTHER_DOMAIN').length };
+    };
+    return { ...head, rows, counts: countsOf(rows), accounts: summaries.map(summary => ({ ...summary, counts: countsOf(rows.filter(row => row.account === summary.key)) })), notChecked };
   }
 
   /** Mark as known: keeps a difference out of Needs a look, with why, until Google or the record changes. */
@@ -528,15 +633,22 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const { rows } = await this.compare(user);
     const row = rows.find(entry => entry.kind === dto.kind && entry.email === email);
     if (!row || !row.google) throw new ConflictException('This difference isn’t there any more. Reload to see the latest.');
-    // The same fingerprint the comparison worked out, so the mark holds until Google or the record changes.
-    const fingerprint = row.fingerprint;
-    await this.db.query(`INSERT INTO google_known (kind, "valueKey", fingerprint, note, "markedBy") VALUES ($1, $2, $3, $4, $5)
-      ON CONFLICT (kind, "valueKey") DO UPDATE SET fingerprint = $3, note = $4, "markedBy" = $5, "markedAt" = now()`, [dto.kind, email, fingerprint, note, user.id]);
+    // The same fingerprint the comparison worked out, so the mark holds until Google or the record changes. It belongs to the
+    // connection that read it, so removing an MC's connection removes its marks.
+    const fingerprint = row.fingerprint, owner = row.account === 'main' ? null : row.account;
+    await this.db.query(`INSERT INTO google_known (kind, "valueKey", fingerprint, note, "markedBy", "connectionId") VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT (kind, "valueKey") DO UPDATE SET fingerprint = $3, note = $4, "markedBy" = $5, "markedAt" = now(), "connectionId" = $6`, [dto.kind, email, fingerprint, note, user.id, owner]);
     return { marked: true };
   }
   async unmarkKnown(user: User, dto: UnknownDto) {
     if (!READERS.includes(user.role)) throw new NotFoundException();
-    await this.db.query(`DELETE FROM google_known WHERE kind = $1 AND "valueKey" = $2 AND "connectionId" IS NULL`, [dto.kind, emailKey(dto.email)]);
+    await this.db.query(`DELETE FROM google_known WHERE kind = $1 AND "valueKey" = $2`, [dto.kind, emailKey(dto.email)]);
     return { marked: false };
   }
 }
+
+type OpenWork = { memberId: string; removalId: string | null; removing: boolean; removed: boolean; setupId: string | null; googlePending: boolean; groupPending: boolean };
+export type Here = { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
+/** One row of Compared with Google; account: 'main', an MC connection's id, or 'other' (a domain no connection reads). */
+export interface CompareRow { account: string; kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string; here: Here;
+  google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null } | null; known: { note: string; by: string | null; at: Date } | null; fingerprint: string }

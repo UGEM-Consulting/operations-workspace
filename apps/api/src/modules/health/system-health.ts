@@ -59,7 +59,11 @@ export class SystemHealthService {
       FROM (SELECT * FROM (${ROWS}) x WHERE (x.status = 'FAILED' AND x."createdAt" > now() - interval '${SHOWN_DAYS} days') OR (x.status = 'SENDING' AND x."claimedAt" < now() - interval '10 minutes')) y`);
     return {
       messages, counts,
-      jobs: JOBS.map(job => ({ lastRunAt: null, lastOkAt: null, lastFailedAt: null, failureCode: null, ...byJob.get(job), job })),
+      jobs: [...JOBS.map(job => ({ lastRunAt: null, lastOkAt: null, lastFailedAt: null, failureCode: null, ...byJob.get(job), job })),
+        // Section 75: one Reading Google Workspace line per MC connection with its checks on, from its own read state.
+        ...await this.db.query(`SELECT 'GOOGLE_READ' AS job, c.domain, m.name AS "mcName", c."lastReadAt" AS "lastRunAt", c."lastGoodReadAt" AS "lastOkAt",
+          CASE WHEN c."lastFailureCode" IS NOT NULL THEN c."lastReadAt" END AS "lastFailedAt", c."lastFailureCode" AS "failureCode"
+          FROM google_connections c JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL AND c."checksOn" ORDER BY m.name`) as { job: string }[]],
       setup: {
         storage: this.config.get<string>('STORAGE_DRIVER') ?? 'none',
         email: this.config.get<string>('EMAIL_DELIVERY') === 'smtp',
