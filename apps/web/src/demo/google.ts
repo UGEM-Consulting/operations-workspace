@@ -3,7 +3,7 @@
 import type { GoogleCheck, GoogleCompare, GoogleLine, GoogleSettings } from '../features/google/types.ts';
 import { itDetail, leaveDetail, removalDetail } from './it.ts';
 import { accountsRegister } from './admin.ts';
-import { at, uid } from './world.ts';
+import { at, staffName, uid } from './world.ts';
 
 const DOMAIN = 'northwind.example.test';
 const line = (status: string | undefined, state: GoogleLine['state'], expected: GoogleLine['expected']): GoogleLine | undefined =>
@@ -36,7 +36,7 @@ export function googleCheck(kind: string, id: string): GoogleCheck | null {
       lines: { GOOGLE_WORKSPACE: line(workspace, state, 'SUSPENDED'), DISPATCH_GROUP: line(group, group === 'COMPLETED' ? 'NOT_MEMBER' : 'MEMBER', 'NOT_MEMBER') },
       // Part 3: an account still active offers what the manager chose, once the removal is due (as the API does).
       actions: state !== 'ACTIVE' ? {} : (detail.request as { scheduled?: boolean }).scheduled ? { waiting: 'SCHEDULED' as const }
-        : (detail.request as { emailAction?: string }).emailAction === 'DELETE' ? { waiting: 'DELETE' as const }
+        : (detail.request as { emailAction?: string }).emailAction === 'DELETE' ? { delete: { email, manager: staffName('manager'), moveTo: staffName('manager') } }
         : { close: { email, action: (detail.request as { emailAction?: string }).emailAction === 'ARCHIVE' ? 'ARCHIVE' as const : 'SUSPEND' as const } } };
   }
   // The demo leave chose an auto-reply, so the account stays active (it needs mail for the auto-reply).

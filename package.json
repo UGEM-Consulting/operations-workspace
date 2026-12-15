@@ -30,14 +30,18 @@
     "setup:dependencies": "node scripts/repair-native.cjs --install",
     "demo:retire-database": "npm run demo:retire-database --workspace=@operations/api --",
     "test:api": "node scripts/test-api.mjs",
-    "release:list": "node scripts/release-list.mjs"
+    "release:list": "node scripts/release-list.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:styles": "node scripts/check-styles.mjs"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.0",
     "concurrently": "^9.2.1",
-    "typescript": "~5.9.3",
     "eslint": "^9.39.0",
-    "typescript-eslint": "^8.46.0",
-    "@eslint/js": "^9.39.0"
+    "prettier": "^3.10.3",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.46.0"
   },
   "overrides": {
     "multer": "^2.5.0",

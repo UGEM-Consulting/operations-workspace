@@ -28,6 +28,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      - run: npm run check:styles
       - run: npm test
       - run: npm run build
 
@@ -61,3 +62,31 @@ jobs:
       - run: npm ci
       - run: npx jest --runInBand --forceExit
         working-directory: apps/api
+
+  dependency-audit:
+    name: Dependency audit (report only until fixed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Report only while known issues wait for their upgrade; remove continue-on-error to make it a gate.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm audit --omit=dev --audit-level=high
+
+  unused-code:
+    name: Unused code report (knip)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # A report in the run's summary, never a failure.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx -y knip@5 --no-exit-code --reporter markdown >> "$GITHUB_STEP_SUMMARY"

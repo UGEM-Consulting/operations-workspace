@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { AlertTriangle, CalendarClock, KeyRound, Lock, Mail, Pause, Send } from 'lucide-react';
+import { AlertTriangle, CalendarClock, KeyRound, Lock, Mail, Pause, Send, Trash2 } from 'lucide-react';
 import { followUpTitle } from '@/features/it/follow-up-words';
 import { apiRequest } from '@/lib/auth';
 import { needsYouSchema, readResponse, staffSecuritySchema, type NeedsYou as NeedsYouData, type StaffSecurity } from '@/lib/api-schemas';
@@ -35,7 +35,10 @@ export async function NeedsYou({ admin }: { admin: boolean }) {
     detail: 'Create a request, add it to their open one, or mark it not IT’s', href: '/it/tasks?view=help', action: 'Open' });
   for (const person of security?.people.filter(person => person.lockedUntil) ?? []) rows.push({ key: `lock-${person.id}`, tone: 'danger', icon: Lock, title: `Locked out after wrong codes: ${person.firstName} ${person.lastName}`, detail: 'Unlock after checking with them', href: '/staff-security', action: 'Open Security' });
   // Section 71 part B: follow-ups after removals, from their day (someone back first).
-  for (const followUp of data.followUps ?? []) rows.push({ key: `fu-${followUp.id}`, tone: 'warning', icon: Mail, title: `${followUpTitle(followUp)} for ${followUp.email}`,
+  for (const followUp of data.followUps ?? []) rows.push(followUp.kind === 'DELETE_NOW' ? { key: `fu-${followUp.id}`, tone: followUp.transferStatus === 'FAILED' ? 'danger' : 'warning', icon: followUp.transferStatus === 'FAILED' ? AlertTriangle : Trash2,
+    title: followUp.transferStatus === 'FAILED' ? `The transfer for ${followUp.name ?? followUp.email} failed: nothing was deleted` : `Delete now: ${followUp.name ?? followUp.email}’s files were moved to ${followUp.transferToName ?? 'the manager'}`,
+    detail: `${followUp.transferStatus === 'FAILED' ? 'Google stopped' : 'Transfer finished'}${followUp.transferDoneAt ? ` ${dayLabel(followUp.transferDoneAt.slice(0, 10), false)}` : ''} · ${followUp.transferStatus === 'FAILED' ? 'account still suspended with all its files' : 'account suspended in /Leavers'}`, href: `/it/tasks/removals/${followUp.removalId}`, action: 'Open removal' }
+    : { key: `fu-${followUp.id}`, tone: 'warning', icon: Mail, title: `${followUpTitle(followUp)} for ${followUp.email}`,
     detail: followUp.returnedAt ? `${followUp.name ?? 'They'} came back · the rule still sends their mail to ${followUp.forwardToName ?? 'the manager'}` : `${followUp.name ?? 'Someone who left'} · due ${dayLabel(followUp.dueOn)}`, href: `/it/tasks/removals/${followUp.removalId}`, action: 'Open removal' });
   for (const task of data.tasks.filter(task => !task.overdue && task.dueDay && task.status !== 'BLOCKED')) rows.push({ key: task.id, tone: 'warning', icon: CalendarClock, title: `Due today: ${TASK[task.kind] ?? 'IT task'} for ${task.name ?? 'someone'}`, detail: 'Due by the end of today', href: taskHref(task.kind, task.id), action: 'Open' });
   for (const task of data.tasks.filter(task => !task.overdue && task.status === 'BLOCKED')) rows.push({ key: task.id, tone: 'warning', icon: Pause, title: `Blocked: ${TASK[task.kind] ?? 'IT task'} for ${task.name ?? 'someone'}`, detail: task.dueDay ? `Due ${dayLabel(task.dueDay)}` : 'Waiting on someone else', href: taskHref(task.kind, task.id), action: 'Open' });

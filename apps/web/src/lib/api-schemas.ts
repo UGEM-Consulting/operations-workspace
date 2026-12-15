@@ -301,7 +301,8 @@ export const itLeaveSchema = z.looseObject({
   activity: z.array(z.looseObject({ id: text, event: text, createdAt: text, metadata: z.record(z.string(), z.unknown()) })),
 });
 /** GET /it/removals/:id */
-const followUpSchema = z.looseObject({ id: text, kind: text, email: text, dueOn: text, due: z.boolean().optional().catch(undefined), returnedAt: nullableText, handedOverAt: nullableText, forwardToName: nullableText, doneAt: nullableText, doneByName: nullableText, cancelledAt: nullableText, version: z.number() });
+const followUpSchema = z.looseObject({ id: text, kind: text, email: text, dueOn: text, due: z.boolean().optional().catch(undefined),
+  transferStatus: z.enum(['RUNNING', 'DONE', 'FAILED']).nullable().optional().catch(undefined), transferStarted: z.boolean().optional().catch(undefined), transferDoneAt: nullableText.optional().catch(undefined), transferToName: nullableText.optional().catch(undefined), returnedAt: nullableText, handedOverAt: nullableText, forwardToName: nullableText, doneAt: nullableText, doneByName: nullableText, cancelledAt: nullableText, version: z.number() });
 export const itRemovalSchema = z.looseObject({
   request: z.looseObject({ id: text, memberId: text, version: z.number(), status: text, scheduled: z.boolean(), dueOn: text, emailAfter: text, numberOutcome: nullableText, completedAt: nullableText, cancelledAt: nullableText, removeNowAt: nullableText,
     profile: z.looseObject({ displayName: text, companyEmail: nullableText, ringCentralNumber: nullableText, mcName: nullableText, teamName: nullableText, setUpAt: nullableText }) }),
@@ -314,7 +315,7 @@ export const itRemovalSchema = z.looseObject({
 export const itDetailSchema = z.looseObject({
   request: z.looseObject({ id: text, version: z.number(), status: text, profile: z.looseObject({ mcName: text, teamLead: text, jobTitle: text }), completedAt: nullableText }),
   // Section 71 part B: a forwarding rule from the removal their return reversed; an older API sends none.
-  removalFollowUps: z.looseObject({ removalId: text, items: z.array(followUpSchema) }).nullable().optional().catch(undefined),
+  removalFollowUps: z.looseObject({ removalId: text, items: z.array(followUpSchema), moved: z.looseObject({ to: nullableText, on: text, running: z.boolean() }).nullable().optional().catch(undefined) }).nullable().optional().catch(undefined),
   tasks: z.array(z.looseObject({ id: text, key: text, label: text, status: text, optional: z.boolean() })),
   activity: z.array(z.looseObject({ id: text, event: text, createdAt: text, metadata: z.record(z.string(), z.unknown()) })),
 });
