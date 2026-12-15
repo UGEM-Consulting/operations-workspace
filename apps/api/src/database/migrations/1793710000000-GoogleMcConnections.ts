@@ -26,6 +26,8 @@ export class GoogleMcConnections1793710000000 implements MigrationInterface {
    CONSTRAINT "CHK_google_connections_removed" CHECK ("removedAt" IS NULL OR ("keyCiphertext" IS NULL AND "oauthSecretCiphertext" IS NULL AND NOT "checksOn" AND NOT "actionsOn" AND NOT "signInOn")))`);
   await q.query(`CREATE UNIQUE INDEX "UQ_google_connections_domain" ON google_connections (domain) WHERE "removedAt" IS NULL`);
   await q.query(`CREATE UNIQUE INDEX "UQ_google_connections_mc" ON google_connections ("mcId") WHERE "removedAt" IS NULL`);
+  // Each MC its own service account (a leaked key reaches one company only), even when two are added at the same moment.
+  await q.query(`CREATE UNIQUE INDEX "UQ_google_connections_account" ON google_connections (lower("serviceAccount")) WHERE "removedAt" IS NULL`);
   for (const table of ['google_directory_users', 'google_group_members', 'google_known', 'google_missed', 'staff_google_links']) {
    await q.query(`ALTER TABLE ${table} ADD "connectionId" uuid NULL REFERENCES google_connections(id) ON DELETE CASCADE`);
    await q.query(`CREATE INDEX "IDX_${table}_connection" ON ${table} ("connectionId") WHERE "connectionId" IS NOT NULL`);

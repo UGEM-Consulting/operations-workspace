@@ -65,7 +65,14 @@ function useConnectionActions(connection: GoogleConnection, onRemoved?: () => vo
   const router = useRouter(), toast = useToast(), wide = useWide();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [result, setResult] = useState<GoogleConnectionTest | null>(null);
-  const [dialog, setDialog] = useState<'key' | 'remove' | null>(openReplace ? 'key' : null);
+  // ?replace=1 opens Replace key until it is closed, on a computer only. Worked out from useWide, so the server and the
+  // browser agree on the first render; closing it leaves the address, so a reload doesn't open it again.
+  const [chosen, setChosen] = useState<'key' | 'remove' | null>(null), [asked, setAsked] = useState(openReplace);
+  const dialog = chosen ?? (asked && wide ? 'key' : null);
+  const setDialog = (next: 'key' | 'remove' | null) => {
+    setChosen(next);
+    if (asked) { setAsked(false); if (!next || next === 'remove') router.replace(window.location.pathname, { scroll: false }); }
+  };
   async function test() {
     setBusy(true); setError('');
     try { setResult(await mutate<GoogleConnectionTest>(`google/connections/${connection.id}/test`, 'POST')); router.refresh(); }
@@ -97,7 +104,8 @@ function ConnectionRow({ connection }: { connection: GoogleConnection }) {
     <div className="min-w-0 space-y-1"><Parts parts={connection.parts} paused={paused}/><span className="block text-[13px] text-muted-foreground">{keyLine}</span></div>
     <div className="flex flex-wrap items-center gap-2 lg:justify-end">
       {/* The one main button follows what the connection needs; replacing a key needs the key file, so it's on a computer only. */}
-      {connection.state === 'NEEDS_KEY' && actions.wide ? <Button size="sm" onClick={actions.openKey}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Button>
+      {connection.state === 'NEEDS_KEY' ? <><Button size="sm" className="hidden sm:inline-flex" onClick={actions.openKey}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Button>
+          <Button size="sm" variant="outline" className="sm:hidden" asChild><Link href={href}>Open</Link></Button></>
         : connection.state === 'NOT_TESTED' ? <Button size="sm" disabled={actions.busy} onClick={() => void actions.test()}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>
           : <Button size="sm" variant="outline" asChild><Link href={href}>Open</Link></Button>}
       <DropdownMenu label={`More for ${connection.mc.name}`} triggerIcon={Ellipsis} align="end" items={actions.withRemove([{ label: 'Open', icon: ArrowRight, onSelect: () => router.push(href) }, actions.testItem, ...actions.keyItems])}/>
@@ -268,13 +276,13 @@ function RemoveDialog({ connection, onClose, onRemoved }: { connection: GoogleCo
 export function GoogleConnectionView({ connection, openReplace = false }: { connection: GoogleConnection; openReplace?: boolean }) {
   const router = useRouter();
   const actions = useConnectionActions(connection, () => router.push('/settings/google'), openReplace);
-  const needsKey = connection.state === 'NEEDS_KEY' && actions.wide;
+  const needsKey = connection.state === 'NEEDS_KEY';
   const test = connection.lastTest;
   return <div className="space-y-6">
     <div className="flex flex-wrap items-center gap-2">
-      {needsKey ? <Button onClick={actions.openKey}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Button>
-        : <Button variant="outline" disabled={actions.busy} onClick={() => void actions.test()}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>}
-      <DropdownMenu label="More" triggerIcon={Ellipsis} align="end" items={actions.withRemove(needsKey ? [actions.testItem] : actions.keyItems)}/>
+      {needsKey && <Button className="hidden sm:inline-flex" onClick={actions.openKey}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Button>}
+      <Button variant="outline" className={needsKey ? 'sm:hidden' : undefined} disabled={actions.busy} onClick={() => void actions.test()}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>
+      <DropdownMenu label="More" triggerIcon={Ellipsis} align="end" items={actions.withRemove(needsKey && actions.wide ? [actions.testItem] : actions.keyItems)}/>
     </div>
     <Notice message={actions.error} error/>
     {connection.state === 'NEEDS_KEY' && <Alert tone="danger" title="Google refused the key">Its emails stay checked by hand until a new key passes the test. Replace the key from a computer: it needs the key file.</Alert>}

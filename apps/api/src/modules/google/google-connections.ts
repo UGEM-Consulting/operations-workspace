@@ -80,7 +80,7 @@ export class GoogleConnectionsService {
   }
   /** What refuses an add before anything is kept; run before the code (so a refusal doesn't spend it) and again in the transaction. */
   private async refuseAdd(em: EntityManager | DataSource, mcId: string, domain: string, account: string, lock: boolean) {
-    const [mc] = await em.query(`SELECT id, "archivedAt" FROM mcs WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [mcId]) as { id: string; archivedAt: Date | null }[];
+    const [mc] = await em.query(`SELECT id, "archivedAt" FROM mcs WHERE id = $1${lock ? ' FOR NO KEY UPDATE' : ''}`, [mcId]) as { id: string; archivedAt: Date | null }[];
     if (!mc || mc.archivedAt) throw new BadRequestException('Choose an MC from the list: that one is archived or no longer exists.');
     if ((await em.query(`SELECT 1 FROM google_connections WHERE "mcId" = $1 AND "removedAt" IS NULL`, [mcId])).length) throw new ConflictException('That MC already has a Google connection: one Google account per MC.');
     if ((await em.query(`SELECT 1 FROM google_connections WHERE domain = $1 AND "removedAt" IS NULL`, [domain])).length) throw new ConflictException('That domain is already connected.');
@@ -175,8 +175,8 @@ export class GoogleConnectionsService {
       const [row] = await this.rows(`c.id = $1`, [id], em);
       return this.view(row);
     }).catch((error: unknown) => {
-      // Another administrator added the same domain for a different MC at the same moment: the unique index decides.
-      if ((error as { driverError?: { code?: string } })?.driverError?.code === '23505') throw new ConflictException('That domain or MC was just connected by someone else. Reload to see it.');
+      // Another administrator added the same domain, MC or service account at the same moment: the unique indexes decide.
+      if ((error as { driverError?: { code?: string } })?.driverError?.code === '23505') throw new ConflictException('That domain, MC or service account was just connected by someone else. Reload to see it.');
       throw error;
     });
   }
@@ -242,7 +242,7 @@ export class GoogleConnectionsService {
       "testPassedAt" = CASE WHEN $3 THEN now() ELSE "testPassedAt" END,
       "keyRefusedAt" = CASE WHEN $3 THEN NULL WHEN $4::varchar IS NOT NULL THEN coalesce("keyRefusedAt", now()) ELSE "keyRefusedAt" END,
       "keyRefusedCode" = CASE WHEN $3 THEN NULL WHEN $4::varchar IS NOT NULL THEN $4::varchar ELSE "keyRefusedCode" END
-      WHERE id = $1 AND "removedAt" IS NULL AND version = $5`, [id, JSON.stringify(result), passed, refused?.code ?? null, row.version]);
+      WHERE id = $1 AND "removedAt" IS NULL AND "keyCiphertext" = $5`, [id, JSON.stringify(result), passed, refused?.code ?? null, row.keyCiphertext]);
     // The key was replaced or the connection removed while Google answered: this result is the old key's.
     if (!updated) throw new ConflictException('This connection changed while it was being tested. Reload and test again.');
     return result;
