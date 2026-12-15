@@ -21,7 +21,8 @@ async function read<T>(path: string, schema?: Parameters<typeof readResponse>[2]
 }
 interface DispatchSummary { leaving: number; nextLastDay: string | null; setups: number; removals: number; promotions: number }
 const change = (value: number | null, previous: number | null) => value !== null && previous !== null ? value - previous : null;
-function Panel({ title, href, link, rows }: { title: string; href: string; link: string; rows: { label: string; value: number; detail?: string; href?: string }[] }) {
+/** A department card: a title with one link, and counts that each open their list. Shared with the admin and IT home (section 67). */
+export function Panel({ title, href, link, rows }: { title: string; href: string; link: string; rows: { label: string; value: number; detail?: string; href?: string }[] }) {
   return <Card><CardHeader title={title} actions={<Link href={href} className="inline-flex items-center gap-1 text-sm text-primary underline-offset-4 hover:underline">{link}<ArrowRight aria-hidden="true" className="size-4" /></Link>} />
     <CardBody><Rows rows={rows} /></CardBody></Card>;
 }

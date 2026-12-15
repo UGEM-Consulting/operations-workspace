@@ -140,7 +140,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         {offers.delete.moveTo ? <RadioGroup name="google-delete-files" label="Their Drive files" value={files} onChange={value => setFiles(value as 'MOVE' | 'DELETE')} options={[
           { value: 'MOVE', label: `Move them to ${offers.delete.moveTo} first`, description: 'Now: the account is suspended (signed out, app access removed, moved to /Leavers) and Google starts moving the files, so the step is completed as Suspended. It often takes hours; Delete now then shows in Needs you. If it fails, nothing is deleted.' },
           { value: 'DELETE', label: 'Nobody needs them, delete them too' }]} />
-          : <p className="text-[13px] text-muted-foreground">The manager has no Google account here to receive the Drive files: if someone needs them, move them first in the Admin console (Data transfer).</p>}
+          : <p className="text-[13px] text-muted-foreground">Their Drive files are deleted with the account. If someone needs them, move them first in the Admin console (Data transfer).</p>}
         <Input id="google-delete-confirm" label="Type the email to confirm" value={typed} maxLength={320} autoComplete="off" onChange={event => setTyped(event.currentTarget.value)} hint="Delete waits until it matches." /></div> }
     : open === 'reset' && offers.reset ? { title: 'Sign out and set a new password', description: `${offers.reset.email} stays active in its unit for whoever uses it now.`, action: 'Sign out and set a new password',
       body: <p className="text-[13px] text-muted-foreground">Signs them out everywhere and sets a temporary password, changed at the next sign-in. Give it to the person it was handed to.</p> }

@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
@@ -19,7 +19,7 @@ import { followUpsOnReturn, markFollowUpDone } from '../src/modules/it/follow-up
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 interface FakeUser { id: string; primaryEmail: string; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginTime: string; password?: string; changePasswordAtNextLogin?: boolean; name?: unknown }
 integration('Google one-click actions (disposable PostgreSQL)', () => {
-  let db: DataSource, server: Server, actions: GoogleActionsService, checks: GoogleChecksService, close: () => Promise<void>;
+  let db: DataSource, server: Server, actions: GoogleActionsService, checks: GoogleChecksService, config: ConfigService, close: () => Promise<void>;
   const writes: string[] = [], scopes: string[] = [];
   const directory: FakeUser[] = [];
   let refuse: { path: RegExp; status: number; reason?: string } | null = null;
@@ -88,12 +88,12 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
       private_key: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) })).toString('base64');
     const env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL, CORS_ORIGINS: 'http://localhost:3000', WEB_ORIGIN: 'http://localhost:3000',
       SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600,
-      GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: key, GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_API_BASE: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
+      GOOGLE_SERVICE_ACCOUNT_KEY_BASE64: key, GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_DRIVE_TRANSFER: 'true', GOOGLE_API_BASE: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
     const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), GoogleModule] }).compile();
     const app = module.createNestApplication(); await app.init();
-    actions = app.get(GoogleActionsService); checks = app.get(GoogleChecksService);
+    actions = app.get(GoogleActionsService); checks = app.get(GoogleChecksService); config = app.get(ConfigService);
     close = async () => { await app.close(); };
     await db.query(`TRUNCATE google_known, google_group_members, google_directory_users, google_missed`);
     await db.query(`UPDATE google_settings SET "checksOn" = true, "actionsOn" = false, "licensesConfirmedAt" = NULL, "licensesConfirmedBy" = NULL, "forwardingOffConfirmedAt" = NULL, "forwardingOffConfirmedBy" = NULL,
@@ -267,14 +267,35 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     expect(user('del.actions@example.test')).toBeUndefined();
     expect(writes).toContain('DELETE /admin/directory/v1/users/g-del');
     expect((await activity('it_removal_activity', id)).map(row => [row.action, row.result, row.from ?? null])).toEqual([['DELETE', 'FAILED', null], ['DELETE', 'DONE', 'SUSPENDED']]);
-    // Gone from the saved reading at once; Try again finds nothing to delete.
-    expect((await checks.forChecklist(itUser, 'removal', id)).user).toBeNull();
+    // Gone from the saved reading at once, even while Google's reads still show the account (they lag a delete by a minute or so).
+    directory.push({ id: 'g-del', primaryEmail: 'del.actions@example.test', orgUnitPath: '/Leavers', suspended: true, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    const after = await checks.forChecklist(itUser, 'removal', id);
+    expect(after.user).toBeNull();
+    expect(after.lines.GOOGLE_WORKSPACE).toMatchObject({ state: 'NOT_FOUND', expected: 'NOT_FOUND' });
+    directory.splice(directory.findIndex(entry => entry.id === 'g-del'), 1);
+    // Try again finds nothing to delete.
     await expect(actions.remove(itUser, id, { confirm: 'del.actions@example.test' })).rejects.toThrow('isn’t in Google');
     // An email that is only another account's alias never deletes that account.
     directory.push({ id: 'g-owner', primaryEmail: 'owner.actions@example.test', aliases: ['alias.actions@example.test'], orgUnitPath: '/Leavers', suspended: true, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' } as never);
     const alias = await removal(await member('Alias', 'DISPATCHER', 'LEFT'), 'alias.actions@example.test', 'DELETE');
     await expect(actions.remove(itUser, alias, { confirm: 'alias.actions@example.test' })).rejects.toThrow('alias of another');
     expect(user('owner.actions@example.test')).toBeDefined();
+  });
+
+  it('offers no move and refuses one without GOOGLE_DRIVE_TRANSFER: the files go with the account (the user’s decision, Dec 15)', async () => {
+    await db.query(`DELETE FROM login_attempts`);
+    directory.push({ id: 'g-boss', primaryEmail: 'actions.admin@example.test', orgUnitPath: '/', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    directory.push({ id: 'g-nomove', primaryEmail: 'keepnone.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    const id = await removal(await member('Nomove', 'DISPATCHER', 'LEFT'), 'keepnone.actions@example.test', 'DELETE');
+    config.set('GOOGLE_DRIVE_TRANSFER', false);
+    try {
+      expect((await checks.forChecklist(itUser, 'removal', id)).actions).toEqual({ delete: { email: 'keepnone.actions@example.test', manager: 'Fictional Staff', moveTo: null } });
+      await expect(actions.remove(itUser, id, { confirm: 'keepnone.actions@example.test', files: 'MOVE' })).rejects.toThrow('isn’t set up here');
+      expect(user('keepnone.actions@example.test')).toMatchObject({ suspended: false, orgUnitPath: '/Dispatch' });
+      expect(signedOut.has('keepnone.actions@example.test')).toBe(false);
+      expect(await actions.remove(itUser, id, { confirm: 'keepnone.actions@example.test', files: 'DELETE' })).toMatchObject({ emailDone: 'DELETED' });
+      expect(user('keepnone.actions@example.test')).toBeUndefined();
+    } finally { config.set('GOOGLE_DRIVE_TRANSFER', true); directory.splice(directory.findIndex(entry => entry.id === 'g-boss'), 1); }
   });
 
   it('moves the Drive files to the manager first: suspends now, waits for Google, then Delete now; a failed transfer deletes nothing (section 71 part B, slice 3)', async () => {

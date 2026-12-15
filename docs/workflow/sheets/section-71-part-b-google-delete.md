@@ -2,6 +2,8 @@
 
 **Status:** approved by the user Dec 14, 2026. Slice 1 built Dec 14 and on dev; slice 2 built Dec 14 (branch claude/google-delete-2); slice 3 built Dec 14 (branch claude/google-delete-3); the Data Transfer privilege under a unit-limited role is checked in the combined staging test (a refusal deletes nothing). Screens: GoogleDeleteConfirmScreen, GoogleRemovalActionsScreen (forwarding follow-up), GoogleRestoreFilesMovedScreen (drawn Dec 10), and GoogleDeleteRunningScreen, GoogleDeleteNowScreen, GoogleTransferFailedScreen, GoogleFollowUpsNeedsYouScreen (new, Dec 14).
 
+**Dec 15, 2026, staging test:** Delete (files deleted) worked against the real ugemconsulting.com. Google refused to give the Data Transfer privilege to a role limited to units, and the user decided against a role for the whole organization: moving the files first is off (GOOGLE_DRIVE_TRANSFER, off by default) and the dialog says to move them in the Admin console first if someone needs them. Slice 3's code stays behind that setting.
+
 **Why:** today a removal whose manager chose Delete waits ("Delete: by hand"), and IT moves the Drive files and deletes the account in the Admin console. Forwarding rules set by hand are never removed unless someone remembers. The user chose part B after part A went to production (Dec 14, 2026). Plan: docs/google-workspace-plan.md, decision 8 (move Drive files before Delete: yes) and decision 7 (Delete never from a phone).
 
 ### Who can see and do what
