@@ -11,7 +11,7 @@ import { onboardingLimit } from '../onboarding/rate-limit';
 import { NoSsn } from '../safety/pii';
 import { cleanJpeg } from '../documents/images';
 import { ClaudeClient, CO_DRIVER_COST_PER_QUESTION, CO_DRIVER_COST_PER_SCREENSHOT, coDriverState, reserveCoDriver, settleCoDriver, type CoDriverAnswer } from '../updates/claude';
-import { MAX_TELEGRAM_PDF_BYTES, TelegramClient } from '../updates/telegram.client';
+import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { ticketNumber } from '../updates/help-intake';
 import { KIND_LABEL, secretIn, type HelpKind } from '../updates/help-words';
 import { maskText } from '../updates/keywords';
@@ -33,11 +33,13 @@ const KEEP_MONTHS = 13;
 /**
  * Slice 3: screenshots. Up to 3 of the ticket's ticked and 1 pasted per question. The browser re-encodes a pasted JPEG or PNG
  * (up to 5 MB) as a JPEG of at most 1568 pixels a side, so what arrives is far below 2.5 MB; a ticket's screenshot is Telegram's
- * JPEG, up to 4 MB as when IT opens it. A screenshot its sender sent within 10 minutes after a message hidden as a password may
+ * JPEG, up to 3.75 MB (Claude's 5 MB once in base64). A screenshot its sender sent within 10 minutes after a message hidden as a password may
  * show that password, so it is never offered.
  */
 export const SCREENSHOTS_TICKED_MAX = 3;
 const PASTED_MAX_BYTES = 2_500_000, NEXT_TO_HIDDEN_MINUTES = 10;
+/** Claude takes an image up to 5 MB as base64: a JPEG of 3.75 MB at most (a ticket's larger one is not offered). */
+const SCREENSHOT_MAX_BYTES = 3_750_000;
 const PICTURE_REFUSED = 'Only a JPEG or PNG up to 5 MB, and only while Screenshots is on. Nothing was sent.';
 
 export class CoDriverTurnDto {
@@ -195,15 +197,16 @@ export class CoDriverService {
 
   /**
    * Slice 3: the ticket's screenshots (JPEGs; a PDF is never sent), oldest first. Not offered: one in a message hidden as a password,
-   * one sent within 10 minutes after any hidden message on the ticket (it may show the password), or one too large to fetch.
+   * one sent within 10 minutes after any hidden message on the ticket (it may show the password), or one too large for Claude.
    * A message Keeping records deleted is left out.
    */
   private async screenshots(ticketId: string) {
     const rows: { id: string; fileId: string; messageId: string; at: Date; byteSize: number | null; hidden: boolean }[] = await this.db.query(`SELECT f.id, f."fileId", f."messageId", m."createdAt" AS at, f."byteSize",
       (m.hidden IS NOT NULL OR EXISTS (SELECT 1 FROM help_messages p WHERE p."ticketId" = m."ticketId" AND p.hidden IS NOT NULL AND p."createdAt" <= m."createdAt"
         AND p."createdAt" > m."createdAt" - make_interval(mins => ${NEXT_TO_HIDDEN_MINUTES}))) AS hidden
-      FROM help_files f JOIN help_messages m ON m.id = f."messageId" WHERE f."ticketId" = $1 AND f."contentType" = 'image/jpeg' AND NOT m.deleted ORDER BY m."createdAt", f.id`, [ticketId]);
-    return rows.map(row => ({ ...row, offered: !row.hidden && !(row.byteSize && row.byteSize > MAX_TELEGRAM_PDF_BYTES) }));
+      FROM help_files f JOIN help_messages m ON m.id = f."messageId" JOIN help_tickets h ON h.id = f."ticketId" AND h.status <> 'ASKING'
+      WHERE f."ticketId" = $1 AND f."contentType" = 'image/jpeg' AND NOT m.deleted ORDER BY m."createdAt", f.id`, [ticketId]);
+    return rows.map(row => ({ ...row, offered: !row.hidden && !(row.byteSize && row.byteSize > SCREENSHOT_MAX_BYTES) }));
   }
 
   /** Account states for the person who asked: the words IT already sees, never an address, number or extension. */
@@ -297,20 +300,21 @@ export class CoDriverService {
 
   /**
    * Slice 3: the screenshots for this question, in the ticket's order, then the pasted one: each a JPEG with its metadata stripped.
-   * Refused before anything is sent: Screenshots off, a ticked one not offered (or not on this ticket), a pasted picture that isn't
-   * a clean JPEG up to 2.5 MB after the browser re-encoded it. Each fetch from Telegram counts as opening the file (60 per 15 minutes).
+   * checkPictures refuses first, before the rate limit: Screenshots off, a ticked one with no ticket, a pasted picture that isn't a
+   * clean JPEG up to 2.5 MB after the browser re-encoded it. Then a ticked one not offered (or not on this ticket). Each fetch from
+   * Telegram counts as opening the file (60 per 15 minutes).
    */
-  private async pictures(user: User, dto: CoDriverAskDto, on: boolean): Promise<{ id: string | null; at: Date | null; jpeg: Buffer }[]> {
-    const ids = [...new Set(dto.screenshots ?? [])];
-    if (!ids.length && !dto.pasted) return [];
+  private checkPictures(dto: CoDriverAskDto, on: boolean): Buffer | null {
+    if (!dto.screenshots?.length && !dto.pasted) return null;
     if (!on) throw new BadRequestException(PICTURE_REFUSED);
-    if (ids.length && !dto.ticketId) throw new BadRequestException('A ticket’s screenshot goes only with a question about that ticket. Nothing was sent.');
-    let pasted: Buffer | null = null;
-    if (dto.pasted) {
-      const body = Buffer.from(dto.pasted, 'base64');
-      if (body.length < 100 || body.length > PASTED_MAX_BYTES) throw new BadRequestException(PICTURE_REFUSED);
-      try { pasted = cleanJpeg(body); } catch { throw new BadRequestException(PICTURE_REFUSED); }
-    }
+    if (dto.screenshots?.length && !dto.ticketId) throw new BadRequestException('A ticket’s screenshot goes only with a question about that ticket. Nothing was sent.');
+    if (!dto.pasted) return null;
+    const body = Buffer.from(dto.pasted, 'base64');
+    if (body.length < 100 || body.length > PASTED_MAX_BYTES) throw new BadRequestException(PICTURE_REFUSED);
+    try { return cleanJpeg(body); } catch { throw new BadRequestException(PICTURE_REFUSED); }
+  }
+  private async pictures(user: User, dto: CoDriverAskDto, pasted: Buffer | null): Promise<{ id: string | null; at: Date | null; jpeg: Buffer }[]> {
+    const ids = [...new Set(dto.screenshots ?? [])];
     const offered = ids.length ? await this.screenshots(dto.ticketId!) : [];
     const chosen = offered.filter(shot => ids.includes(shot.id));
     if (chosen.length !== ids.length || chosen.some(shot => !shot.offered))
@@ -318,9 +322,14 @@ export class CoDriverService {
     const shots: { id: string | null; at: Date | null; jpeg: Buffer }[] = [];
     for (const shot of chosen) {
       await onboardingLimit(this.db, 'help-file:' + user.id, 60, 900);
-      const body = await this.telegram.downloadFile(shot.fileId, MAX_TELEGRAM_PDF_BYTES).catch(() => { throw new ServiceUnavailableException('Telegram didn’t send the screenshot. Try again; nothing was sent.'); });
+      const body = await this.telegram.downloadFile(shot.fileId, SCREENSHOT_MAX_BYTES).catch((error: unknown) => {
+        // Too large never works on a retry: said as such, not as Telegram being down.
+        throw error instanceof TelegramError && error.code === 'TOO_LARGE' ? new BadRequestException('That screenshot is too large to send. Untick it; nothing was sent.')
+          : new ServiceUnavailableException('Telegram didn’t send the screenshot. Try again; nothing was sent.');
+      });
       let jpeg: Buffer;
       try { jpeg = cleanJpeg(body); } catch { throw new BadRequestException('That screenshot isn’t a readable picture, so it can’t be sent. Untick it; nothing was sent.'); }
+      if (jpeg.length > SCREENSHOT_MAX_BYTES) throw new BadRequestException('That screenshot is too large to send. Untick it; nothing was sent.');
       shots.push({ id: shot.id, at: shot.at, jpeg });
     }
     if (pasted) shots.push({ id: null, at: null, jpeg: pasted });
@@ -338,12 +347,13 @@ export class CoDriverService {
     if (dto.history.length >= CO_DRIVER_PER_CONVERSATION) throw new BadRequestException('Start a new conversation to ask more.');
     // The earlier turns are checked too: what the page sends back is never trusted to be clean.
     if (secretIn(dto.question) || dto.history.some(turn => secretIn(turn.question) || secretIn(turn.answer) === 'PASSWORD')) throw new BadRequestException('This looks like a password. Remove it first; nothing was sent.');
+    const pasted = this.checkPictures(dto, settings.images);
     await onboardingLimit(this.db, 'co-driver:' + user.id, 20, 900).catch((error: unknown) => {
       throw error instanceof HttpException && error.getStatus() === 429 ? new HttpException('Too many questions at once. Wait a few minutes.', 429) : error;
     });
     await this.cleanUp();
     // Slice 3: the screenshots are fetched and cleaned before anything counts, so one that fails costs nothing.
-    const shots = await this.pictures(user, dto, settings.images);
+    const shots = await this.pictures(user, dto, pasted);
     const ticked = new Map(shots.flatMap((shot, i) => shot.id ? [[shot.id, i + 1] as const] : []));
     const now = new Date();
     const gathered = await this.gather(dto, now, ticked);

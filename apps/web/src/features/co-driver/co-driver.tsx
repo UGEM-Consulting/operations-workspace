@@ -48,6 +48,10 @@ const SUGGESTIONS = ['What might be wrong?', 'Steps to fix it', 'Similar tickets
 const PICTURE_REFUSED = 'Only a JPEG or PNG up to 5 MB, and only while Screenshots is on. Nothing was sent.';
 /** Claude reads a picture at up to about 1568 pixels a side: larger ones are scaled down here, which also drops their metadata. */
 const PICTURE_SIDE = 1568, PICTURE_MAX_BYTES = 5 * 1024 * 1024, TICKED_MAX = 3;
+/** The API takes a re-encoded picture up to 2.5 MB; a busy screenshot that comes out larger is redrawn at a lower quality first. */
+const SENT_MAX_BYTES = 2_400_000;
+/** The API's refusals about a picture: the question stays in the box and the pictures stay, with the reason above it. */
+const PICTURE_WORDS = /screenshot|picture|JPEG/i;
 const easternTime = (at: string) => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
 /** A JPEG or PNG up to 5 MB, redrawn as a JPEG (no EXIF or location), as base64 for the question and a preview URL. */
 export async function reencodePicture(file: Blob): Promise<Pasted> {
@@ -61,8 +65,12 @@ export async function reencodePicture(file: Blob): Promise<Pasted> {
   // A transparent PNG goes on white, as JPEG has no transparency.
   context.fillStyle = 'white'; context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
-  const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.85));
-  if (!blob) throw new Error(PICTURE_REFUSED);
+  let blob: Blob | null = null;
+  for (const quality of [0.85, 0.6, 0.4]) {
+    blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', quality));
+    if (!blob || blob.size <= SENT_MAX_BYTES) break;
+  }
+  if (!blob || blob.size > SENT_MAX_BYTES) throw new Error(PICTURE_REFUSED);
   const bytes = new Uint8Array(await blob.arrayBuffer());
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -114,6 +122,14 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   const [ticked, setTicked] = useState<string[]>([]);
   const [pasted, setPasted] = useState<Pasted | null>(null);
   const [pictureProblem, setPictureProblem] = useState('');
+  const [preparing, setPreparing] = useState(false);
+  // Ticks belong to the ticket on the page: another page starts with none (set while rendering, not in an effect).
+  const [tickedFor, setTickedFor] = useState(pageTicketId);
+  if (tickedFor !== pageTicketId) { setTickedFor(pageTicketId); setTicked([]); }
+  // The preview's object URL goes with the chat (sign-out unmounts it).
+  const heldUrl = useRef<string | null>(null);
+  useEffect(() => { heldUrl.current = pasted?.url ?? null; }, [pasted]);
+  useEffect(() => () => { if (heldUrl.current) URL.revokeObjectURL(heldUrl.current); }, []);
 
   // The conversation outlives page changes and reloads in this tab, never the tab itself.
   useEffect(() => {
@@ -138,13 +154,17 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
 
   const shots = state?.images && reading && pageTicket?.id === reading.id ? pageTicket.screenshots ?? [] : [];
   const sending = shots.filter(shot => shot.offered && ticked.includes(shot.id));
+  // A picture held when Screenshots was turned off meanwhile is neither shown nor sent.
+  const held = state?.images ? pasted : null;
   function dropPasted() { setPasted(current => { if (current) URL.revokeObjectURL(current.url); return null; }); }
   async function addPicture(file: Blob | null | undefined) {
     setPictureProblem('');
     if (!file) return;
     if (!state?.images) { setPictureProblem(PICTURE_REFUSED); return; }
+    setPreparing(true);
     try { const next = await reencodePicture(file); dropPasted(); setPasted(next); }
     catch (error) { setPictureProblem(error instanceof Error ? error.message : PICTURE_REFUSED); }
+    finally { setPreparing(false); }
   }
   function update(key: string, change: Partial<Turn>) { setConversation(current => ({ ...current, turns: current.turns.map(turn => turn.key === key ? { ...turn, ...change } : turn) })); }
   function startOver() {
@@ -154,13 +174,14 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   }
   async function ask(words: string) {
     const text = words.trim();
-    if (!text || boxOff) return;
+    if (!text || boxOff || preparing) return;
     const key = crypto.randomUUID();
     const history = answered.map(turn => ({ question: turn.question, answer: answerText(turn.answer!, turn.checkWho) }));
-    // The pictures go with this question only: ticks are cleared and the pasted one dropped as it is sent.
-    const screenshots = sending.map(shot => shot.id), picture = pasted?.data;
+    // The pictures go with this question only: ticks are cleared and the pasted one let go as it is sent (back if it is refused).
+    const screenshots = sending.map(shot => shot.id), sentPicture = held, picture = sentPicture?.data;
     const pictures = screenshots.length + (picture ? 1 : 0);
-    setTicked([]); dropPasted(); setPictureProblem('');
+    setTicked([]); setPasted(null); setPictureProblem('');
+    let keepPicture = false;
     // The first question fixes which ticket this conversation is about.
     setConversation(current => ({ ...current, ticket: current.turns.length ? current.ticket : ticket, turns: [...current.turns, { key, question: text, status: 'thinking', readTicket: reading, pictures }] }));
     setQuestion('');
@@ -175,11 +196,20 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
     } catch (error) {
       // Today's count and the ticket's chip as they are now, whether or not Claude had answered.
       if (controller.signal.aborted) { update(key, { status: 'stopped', message: FAILED.STOPPED }); void load(); return; }
+      // A picture refused before sending: the question goes back in the box with its pictures, and the reason shows above it.
+      if (error instanceof ApiError && error.status === 400 && pictures && PICTURE_WORDS.test(errorMessage(error))) {
+        setConversation(current => ({ ...current, turns: current.turns.filter(turn => turn.key !== key) }));
+        setQuestion(text); setTicked(screenshots); setPasted(sentPicture); setPictureProblem(errorMessage(error)); keepPicture = true;
+        return;
+      }
       // A question refused before sending keeps no copy in the chat (or this tab's storage): it may hold a password.
       update(key, { status: 'refused', question: error instanceof ApiError && error.status === 400 ? '(Not kept: refused before sending.)' : text, message: errorMessage(error) });
       // A limit or an off switch shows on the box too.
       if (error instanceof ApiError && (error.kind === 'conflict' || error.kind === 'unavailable')) void load();
-    } finally { if (stop.current === controller) stop.current = null; }
+    } finally {
+      if (stop.current === controller) stop.current = null;
+      if (sentPicture && !keepPicture) URL.revokeObjectURL(sentPicture.url);
+    }
   }
   function submit(event: FormEvent) { event.preventDefault(); void ask(question); }
   function keys(event: KeyboardEvent<HTMLTextAreaElement>) { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(question); } }
@@ -205,7 +235,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         <button type="button" aria-label="Don’t read this ticket" title="Don’t read this ticket" onClick={() => setConversation(current => ({ ...current, reading: false }))} className="grid size-6 place-items-center rounded-full hover:bg-accent"><X aria-hidden="true" className="size-3.5" /></button>
       </span></div>
       <p className="text-xs text-muted-foreground">Its messages and notes masked, names left out; account states only; checked guides; similar closed tickets. Never a message hidden as a password.</p>
-      {shots.length > 0 && <fieldset className="grid gap-1.5 pt-1">
+      {shots.length > 0 && <fieldset className="grid max-h-40 gap-1.5 overflow-y-auto pt-1">
         <legend className="mb-1 text-xs font-medium">Screenshots on {reading.number}: tick one to read it with your next question only</legend>
         {shots.map(shot => <div key={shot.id} className="flex items-start gap-2.5">
           <span className="grid size-10 shrink-0 place-items-center rounded-md border border-border bg-card text-muted-foreground">{shot.offered ? <ImageIcon aria-hidden="true" className="size-4" /> : <EyeOff aria-hidden="true" className="size-4" />}</span>
@@ -215,7 +245,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         </div>)}
       </fieldset>}
     </div>}
-    {!reading && ticket && <p className="border-b border-border bg-muted px-4 py-2 text-xs text-muted-foreground">Not reading {ticket.number}: only your words (masked) and the checked IT guides are read.</p>}
+    {!reading && ticket && <p className="border-b border-border bg-muted px-4 py-2 text-xs text-muted-foreground">Not reading {ticket.number}: only your words (masked){state?.images ? ', the checked IT guides and what you paste are' : ' and the checked IT guides are'} read.</p>}
 
     <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 py-3.5" aria-live="polite">
       {problem && <Notice badge="Couldn’t open" tone="warning" text={problem} />}
@@ -236,28 +266,33 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
 
     <form onSubmit={submit} className="grid gap-1.5 border-t border-border px-3 pb-3 pt-2.5">
       {pictureProblem && <p role="alert" className="rounded-md bg-warning/15 px-2.5 py-1.5 text-xs"><span className="font-semibold">Picture refused. </span>{pictureProblem}</p>}
-      {(pasted || sending.length > 0) && <div className="flex items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-xs">
-        {pasted && <span className="relative shrink-0">
+      {preparing && <p role="status" className="text-xs text-muted-foreground">Preparing the picture…</p>}
+      {(held || sending.length > 0) && <div className="flex items-center gap-2 rounded-md bg-muted px-2 py-1.5 text-xs">
+        {held && <span className="relative shrink-0">
           {/* eslint-disable-next-line @next/next/no-img-element -- a local blob preview, never a remote image */}
-          <img src={pasted.url} alt="The pasted picture" className="size-10 rounded border border-border object-cover" />
+          <img src={held.url} alt="The pasted picture" className="size-10 rounded border border-border object-cover" />
           <button type="button" aria-label="Remove the pasted picture" title="Remove" onClick={dropPasted} className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full border border-border bg-card hover:bg-accent"><X aria-hidden="true" className="size-3" /></button>
         </span>}
-        <span className="text-muted-foreground">{[sending.length ? `${sending.length} screenshot${sending.length === 1 ? '' : 's'} ticked` : '', pasted ? `a pasted picture (${pasted.kb} KB, not kept)` : ''].filter(Boolean).join(' and ')} go with your next question. Masking can’t hide what a picture shows.</span>
+        <span className="text-muted-foreground">{[sending.length ? `${sending.length} screenshot${sending.length === 1 ? '' : 's'} ticked` : '', held ? `a pasted picture (${held.kb} KB, not kept)` : ''].filter(Boolean).join(' and ')} {sending.length + (held ? 1 : 0) === 1 ? 'goes' : 'go'} with your next question. Masking can’t hide what a picture shows.</span>
       </div>}
       <div className={cn('flex items-end gap-1.5 rounded-xl border border-input bg-background py-2 pl-3 pr-2', boxOff && 'opacity-60')}>
         <label htmlFor="co-driver-question" className="sr-only">Your question</label>
         <textarea ref={box} id="co-driver-question" rows={2} maxLength={2000} value={question} disabled={boxOff} placeholder={placeholder} onChange={event => setQuestion(event.target.value)} onKeyDown={keys}
-          onPaste={event => { const file = [...event.clipboardData.files].find(item => item.type.startsWith('image/')); if (file) { event.preventDefault(); void addPicture(file); } }}
+          onPaste={event => {
+            // Text copied from a sheet or a page often carries a picture of itself too: then the text pastes as usual.
+            const file = state?.images && !event.clipboardData.getData('text/plain') ? [...event.clipboardData.files].find(item => item.type.startsWith('image/')) : undefined;
+            if (file) { event.preventDefault(); void addPicture(file); }
+          }}
           className="max-h-40 min-h-10 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed" />
         {state?.images && <>
           <input ref={picker} type="file" accept="image/jpeg,image/png" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={event => { void addPicture(event.target.files?.[0]); event.target.value = ''; }} />
           <Button type="button" variant="ghost" size="icon" aria-label="Paste or add a screenshot" title="Paste (Ctrl V) or add a screenshot" disabled={boxOff} onClick={() => picker.current?.click()}><ImageIcon aria-hidden="true" className="size-4" /></Button>
         </>}
-        <Button type="submit" size="icon" aria-label="Ask" disabled={boxOff || !question.trim()}><Send aria-hidden="true" className="size-4" /></Button>
+        <Button type="submit" size="icon" aria-label="Ask" disabled={boxOff || preparing || !question.trim()}><Send aria-hidden="true" className="size-4" /></Button>
       </div>
       <p className="text-xs text-muted-foreground">{state?.monthFull ? 'The box stays off until the limit is raised or the month turns.'
         : dailyUsed ? `You’ve asked today’s ${state?.daily}. It resets at midnight US Eastern.`
-        : `${state?.images ? 'Paste a screenshot with Ctrl V or the picture button: read for that question only, never kept' : 'Masked before sending · never type passwords'}${state ? ` · ${state.usedToday} of ${state.daily} today` : ''}`}</p>
+        : `${state?.images && !reading ? 'Paste a screenshot with Ctrl V or the picture button: read for that question only, never kept' : 'Masked before sending · never type passwords'}${state ? ` · ${state.usedToday} of ${state.daily} today` : ''}`}</p>
     </form>
   </section>;
 }
