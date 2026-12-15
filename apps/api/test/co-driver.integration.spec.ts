@@ -39,6 +39,8 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     sendVerificationCode: async () => true, sendStatusUpdate: async () => true as const, runInBackground: () => undefined };
   const reset = async () => {
     await db.query('DELETE FROM co_driver_uses');
+    await db.query(`DELETE FROM teams WHERE "nameKey" = 'stage red'`);
+    await db.query(`DELETE FROM mcs WHERE "nameKey" = 'co-driver test freight'`);
     await db.query('DELETE FROM it_guides');
     await db.query(`UPDATE claude_usage SET "coDriver" = 0, "coDriverFailed" = 0`);
     await db.query(`UPDATE claude_settings SET "coDriverOn" = false, "coDriverImages" = false, "coDriverLimit" = 300, "coDriverDaily" = 40, "coDriverVersion" = 1`);
@@ -53,6 +55,10 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     await db.query(`INSERT INTO help_messages ("ticketId", author, text, "createdAt") VALUES ($1, 'ASKER', 'jordan here: rc app says too many attempts, cc @bakyt_k and Nurlan, write to jordan.lee@example.test or 555-0142 0199', now() - interval '25 minutes')`, [open.id]);
     await db.query(`INSERT INTO help_messages ("ticketId", author, hidden, "createdAt") VALUES ($1, 'ASKER', 'PASSWORD', now() - interval '24 minutes')`, [open.id]);
     await db.query(`INSERT INTO help_messages ("ticketId", author, "userId", text, "createdAt") VALUES ($1, 'NOTE', $2, 'Called Jordan and Okafor at 9:30, confirmed it was them. Riley had it too.', now() - interval '20 minutes')`, [open.id, users.it.id]);
+    // The bot's own line names the team a message came from: a team name is never sent.
+    const [mc] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Co-driver Test Freight', 'co-driver test freight') RETURNING id`);
+    await db.query(`INSERT INTO teams (name, "nameKey", "mcId") VALUES ('Stage Red', 'stage red', $1)`, [mc.id]);
+    await db.query(`INSERT INTO help_messages ("ticketId", author, text, "createdAt") VALUES ($1, 'BOT', 'Created by IT from a message in Stage Red (team group).', now() - interval '19 minutes')`, [open.id]);
     const [done] = await db.query(`INSERT INTO help_tickets (status, "closedHow", "closedAt", kind, "chatId", "chatKind", "askerTelegramId", "askerName", "matchedBy", source)
       VALUES ('DONE', 'FIXED', now() - interval '3 days', 'RINGCENTRAL', '-100', 'TEAM', 902, 'Riley Shaw', 'NONE', 'GROUP') RETURNING id, number`);
     await db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'ASKER', 'riley: ringcentral says too many attempts'), ($1, 'IT', 'Unlocked it in Admin, Riley.')`, [done.id]);
@@ -161,11 +167,13 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect(sent).toContain('[the person] here: rc app says too many attempts, cc [name] and [name], write to [email] or');
     expect(sent).toContain('IT note (');
     expect(sent).toContain('Called [the person] and [name] at 9:30, confirmed it was them. [name] had it too.');
+    expect(sent).toContain('The bot (');
+    expect(sent).toContain('Created by IT from a message in [group] (team group).');
     expect(sent).toContain('Accounts of the person who asked: Google: not checked here');
     expect(sent).toContain('Similar closed tickets:\nA (');
     expect(sent).toContain('): [the person]: ringcentral says too many attempts · IT closed it: Fixed: Unlocked it in Admin, [the person].');
     expect(sent).toContain('Question: What might be wrong with [the person]?');
-    expect(sent).not.toMatch(/Jordan|jordan|Riley|Fictional|Okafor|Nurlan|bakyt|riley|example\.test|0142|0199/);
+    expect(sent).not.toMatch(/Jordan|jordan|Riley|Fictional|Okafor|Nurlan|bakyt|riley|example\.test|0142|0199|Stage Red/);
     expect(sent.match(/The person who asked/g)).toHaveLength(1);
     // The workspace links only the letters it sent (Z is invented), and adds Check who it is first above an unlock.
     expect(answer).toMatchObject({ outcome: 'ANSWERED', checkWho: true, changed: false, similar: [{ id: done.id, number: `H-${String(done.number).padStart(4, '0')}` }] });
