@@ -138,7 +138,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   }
   const close = offers.close, archive = close?.action === 'ARCHIVE';
   // McGoogleCreateScreen: the dialog names the Google account ("Lakeside Carriers (lakeside.example.test)").
-  const accountLine = mc && <p className="text-[13px] sm:col-span-2"><span className="text-muted-foreground">Google account: </span>{mc} ({check?.domain})</p>;
+  const accountLine = mc && <p className="text-sm sm:col-span-2"><span className="text-muted-foreground">Google account: </span>{mc} ({check?.domain})</p>;
   const dialog = !open ? null : open === 'create' && offers.create ? { title: `Create the account in ${google}`, description: `${offers.create.email}, in ${offers.create.unit}. They change the password the first time they sign in.`, action: 'Create in Google',
       body: <div className="grid gap-3 sm:grid-cols-2">{accountLine}<Input id="google-given" label="First name" value={givenName} maxLength={60} onChange={event => setGivenName(event.currentTarget.value)} /><Input id="google-family" label="Last name" value={familyName} maxLength={60} onChange={event => setFamilyName(event.currentTarget.value)} />
         <p className="text-[13px] text-muted-foreground sm:col-span-2">A license comes with the unit. The Dispatch group stays by hand: add them in {mc ? `${possessive(mc)}` : 'the'} Admin console and tick its step. The temporary password is shown once, never stored, logged or emailed.</p></div> }
