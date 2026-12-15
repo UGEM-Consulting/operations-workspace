@@ -99,7 +99,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
   afterAll(async () => {
     if (closeSessions) await closeSessions(); if (app) await app.close();
     // Leaves nothing behind that would stop the migrations' rollback in other suites.
-    if (db?.isInitialized) { await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE'); await reset(); await db.destroy(); }
+    if (db?.isInitialized) { await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE'); await reset(); /* Any month's usage row stops the Claude migration's rollback in later suites (retire-demo-database). */ await db.query('DELETE FROM claude_usage'); await db.destroy(); }
     await new Promise<void>(resolve => claude.close(() => resolve()));
   });
 
