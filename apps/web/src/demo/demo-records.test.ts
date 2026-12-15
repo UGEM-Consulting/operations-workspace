@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import type { z } from 'zod';
 import { announcementDetailSchema, announcementListSchema, announcementOptionsSchema, dispatchDriverListSchema, dispatchDriverOptionsSchema, identitySchema, invitationListSchema, loadBoardAccountsSchema,
   existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
-  itTasksSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
+  itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
@@ -110,6 +110,11 @@ describe('live demo records', () => {
     assert.equal((await read(`safety/drivers/${other}`, 'SAFETY_MANAGER') as Profile).testing.hidden, undefined);
   });
   it('reads every IT, Lists and admin answer with its page’s schema', async () => {
+    // Section 68 part 3: IT guides for IT and the GM (read only), and at least one checked guide on a checklist.
+    const guides = itGuidesSchema.parse(await read('it/guides'));
+    assert.ok(guides.items.some(step => step.guide?.checked) && guides.items.some(step => step.guide && !step.guide.checked) && guides.items.some(step => !step.guide), 'every guide state');
+    assert.equal(itGuidesSchema.parse(await (await demoResponse('GET', 'it/guides', 'GENERAL_MANAGER')).json()).canEdit, false);
+    assert.equal((await demoResponse('GET', 'it/guides', 'DISPATCHER_MANAGER')).status, 403);
     const detail: Record<string, [string, z.ZodType]> = { SETUP: ['it/onboarding', itDetailSchema], REMOVAL: ['it/removals', itRemovalSchema], SUSPEND: ['it/leave', itLeaveSchema], RESTORE: ['it/leave', itLeaveSchema],
       CLOSE_ACCOUNT: ['it/accounts', itAccountRequestSchema], MOVE_ACCOUNTS: ['it/accounts', itAccountRequestSchema], SEAT: ['load-board-requests', seatRequestDetailSchema], HELP: ['it/help', helpTicketSchema] };
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST']) {
@@ -168,6 +173,9 @@ describe('live demo records', () => {
     for (const role of ['DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'IT_SPECIALIST']) assert.equal((await demoResponse('GET', 'claims', role)).status, 403, role);
     // Section 61: Claude's settings (administrators only) and Try a message.
     valid(claudeSettingsSchema, await read('claude-settings'), 'Claude settings');
+    // Section 76 slice 1: the IT and admin card and Co-driver's card come with the settings.
+    const settings = claudeSettingsSchema.parse(await read('claude-settings'));
+    assert.ok(settings.itAdmin && settings.coDriver, 'IT and admin and Co-driver settings');
     assert.equal((await demoResponse('GET', 'claude-settings', 'INSURANCE_CLAIMS_MANAGER')).status, 403);
     // Section 64: Is Claude helping? for this month, a month by name and the last 3 months (administrators only).
     for (const period of ['', '?period=2026-11', '?period=last3']) valid(claudeResultsSchema, await read(`claude-settings/results${period}`), `Claude results ${period}`);

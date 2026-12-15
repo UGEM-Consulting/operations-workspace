@@ -24,6 +24,7 @@ import { PageHeader } from '@/components/workspace-ui';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { readApi } from '@/features/onboarding/types';
 import { ItDetail, ItTask, taskDone, taskOutcomes, TaskOutcome, type SetupSeat } from './types';
+import { TaskGuide } from './guides';
 import { CheckGoogleButton, GoogleCheckAlerts, googleLine } from '@/features/google/checks';
 import { GoogleActionButtons, googleActionTitle } from '@/features/google/actions';
 import type { GoogleCheck } from '@/features/google/types';
@@ -131,6 +132,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
   return {id:task.key,title:task.label,optional:task.optional,status,note:task.notes||undefined,
   description:own.length?`${task.description} ${own.map(part=>`${RC_PARTS.find(item=>item.key===part.key)!.label} ${part.status==='COMPLETED'?'on':part.status==='BLOCKED'?'blocked':'not on yet'}`).join(' · ')}.`:task.description,
   meta:(status!=='PENDING'||googleLine(google,task.key))&&<>{status!=='PENDING'&&<>Updated <LocalTime iso={updatedAt}/></>}{googleLine(google,task.key)}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<ItDetail> check={google} kind="setup" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(item=>taskDone(item))} onSaved={setData}/>}</>,
+  extra:task.guide?<TaskGuide guide={task.guide}/>:undefined,
   action:!closed&&!readOnly&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>Update<span className="sr-only">: {task.label}</span></Button>};};
  // RingCentral, SMS and call recording are one group, and the company email with the Dispatch group (a Google group) another
  // (section 47); each shows where the first of its tasks falls in the checklist.

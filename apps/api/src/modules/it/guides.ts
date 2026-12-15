@@ -1,0 +1,141 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { DataSource, type EntityManager } from 'typeorm';
+import { onboardingLimit } from '../onboarding/rate-limit';
+import { ClaudeClient, itAdminState, releaseGuide, reserveGuide } from '../updates/claude';
+import { Role, UserStatus, type User } from '../users/user.entity';
+import { EMAIL_ACTIONS, IT_CHECKLIST, REMOVAL_CHECKLIST, type EmailAction } from './it.entity';
+
+/**
+ * IT guides (section 68 part 3, approved Dec 9, 2026; built as section 76 slice 1, approved Dec 15). One guide per checklist
+ * step and, where the manager makes a choice for it, per choice: how to do it in Google Admin, RingCentral or a load board.
+ * Claude may draft one from the step's own words and the choice only (company text; never a person or a record), and a draft
+ * is never shown on a checklist until someone edits it as needed and marks it checked. Editing a checked guide unchecks it.
+ */
+export const GUIDE_CHECKLISTS = ['SETUP', 'REMOVAL'] as const;
+export type GuideChecklist = typeof GUIDE_CHECKLISTS[number];
+export const GUIDE_MAX = 4000;
+const CHOICE_WORDS: Record<EmailAction, string> = { ARCHIVE: 'Archive the account', SUSPEND: 'Suspend the account', DELETE: 'Delete the account' };
+/** Every step a guide can be written for: setup's and removal's checklists, and removal's email step once per manager's choice. */
+export function guideSteps() {
+ return [
+  ...IT_CHECKLIST.map(step => ({ checklist: 'SETUP' as const, stepKey: step.key, choice: '', label: step.label, description: step.description, choiceLabel: null as string | null })),
+  ...REMOVAL_CHECKLIST.flatMap(step => step.key === 'GOOGLE_WORKSPACE'
+   ? EMAIL_ACTIONS.map(action => ({ checklist: 'REMOVAL' as const, stepKey: step.key, choice: action as string, label: step.label, description: step.description, choiceLabel: CHOICE_WORDS[action] as string | null }))
+   : [{ checklist: 'REMOVAL' as const, stepKey: step.key, choice: '', label: step.label, description: step.description, choiceLabel: null as string | null }]),
+ ];
+}
+const findStep = (checklist: string, stepKey: string, choice: string) => guideSteps().find(step => step.checklist === checklist && step.stepKey === stepKey && step.choice === choice);
+
+export class GuideStepDto {
+ @IsIn(GUIDE_CHECKLISTS) checklist!: GuideChecklist;
+ @IsString() @MaxLength(40) stepKey!: string;
+ @IsOptional() @IsString() @MaxLength(20) choice?: string;
+}
+export class GuideSaveDto extends GuideStepDto {
+ /** The guide's version when it was opened; left out for a step that has none yet. */
+ @IsOptional() @IsInt() @Min(1) version?: number;
+ /** Empty removes the guide. */
+ @IsString() @MaxLength(GUIDE_MAX) body!: string;
+ /** The words kept are Claude's draft, maybe edited (shown as Drafted by Claude until checked). */
+ @IsBoolean() fromClaude!: boolean;
+}
+export class GuideCheckDto extends GuideStepDto {
+ @IsInt() @Min(1) version!: number;
+}
+
+interface GuideRow { checklist: GuideChecklist; stepKey: string; choice: string; body: string; fromClaude: boolean; checkedAt: Date | null; checkedByName: string | null; updatedAt: Date; updatedByName: string | null; version: number }
+const GUIDE_SELECT = `SELECT g.checklist, g."stepKey", g.choice, g.body, g."fromClaude", g."checkedAt", g."updatedAt", g.version,
+ (SELECT "firstName" || ' ' || "lastName" FROM users WHERE id = g."checkedBy") AS "checkedByName", (SELECT "firstName" || ' ' || "lastName" FROM users WHERE id = g."updatedBy") AS "updatedByName"
+ FROM it_guides g`;
+
+/** The checked guides of one checklist, keyed by step and choice, for IT's checklist pages (only checked ones ever show there). */
+export async function checkedGuides(q: Pick<EntityManager, 'query'>, checklist: GuideChecklist) {
+ const rows: { stepKey: string; choice: string; body: string; checkedAt: Date; checkedByName: string | null }[] = await q.query(`SELECT g."stepKey", g.choice, g.body, g."checkedAt",
+  (SELECT "firstName" || ' ' || "lastName" FROM users WHERE id = g."checkedBy") AS "checkedByName" FROM it_guides g WHERE g.checklist = $1 AND g."checkedAt" IS NOT NULL`, [checklist]);
+ return (stepKey: string, choice = '') => { const row = rows.find(item => item.stepKey === stepKey && item.choice === choice);
+  return row ? { body: row.body, checkedAt: row.checkedAt, checkedByName: row.checkedByName } : null; };
+}
+
+@Injectable()
+export class ItGuidesService {
+ constructor(private readonly db: DataSource, private readonly claude: ClaudeClient) {}
+ private allowRead(user: User) { if (user.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN, Role.IT_SPECIALIST, Role.GENERAL_MANAGER].includes(user.role)) throw new ForbiddenException(); }
+ private allowWrite(user: User) { if (user.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN, Role.IT_SPECIALIST].includes(user.role)) throw new ForbiddenException(); }
+ private step(dto: GuideStepDto) {
+  const step = findStep(dto.checklist, dto.stepKey, dto.choice ?? '');
+  if (!step) throw new NotFoundException('That checklist step has no guide.');
+  return step;
+ }
+
+ /** Every step with its guide (if any), and whether Draft with Claude is offered now. The GM reads; IT and administrators write. */
+ async list(user: User) {
+  this.allowRead(user);
+  const rows: GuideRow[] = await this.db.query(GUIDE_SELECT);
+  const admin = await itAdminState(this.db);
+  return {
+   canEdit: user.role !== Role.GENERAL_MANAGER,
+   draftOn: admin.guidesOn && this.claude.connected,
+   items: guideSteps().map(step => {
+    const row = rows.find(item => item.checklist === step.checklist && item.stepKey === step.stepKey && item.choice === step.choice);
+    return { ...step, guide: row ? { body: row.body, fromClaude: row.fromClaude, checked: !!row.checkedAt, checkedAt: row.checkedAt, checkedByName: row.checkedByName, updatedAt: row.updatedAt, updatedByName: row.updatedByName, version: row.version } : null };
+   }),
+  };
+ }
+
+ /** Saves a guide as written (empty removes it). A saved guide is never checked: someone presses Mark as checked after reading it. */
+ async save(user: User, dto: GuideSaveDto) {
+  this.allowWrite(user);
+  await onboardingLimit(this.db, 'it-guide:' + user.id, 120, 60);
+  const step = this.step(dto), body = dto.body.trim(), choice = step.choice;
+  if (body.length > GUIDE_MAX) throw new BadRequestException(`Keep the guide under ${GUIDE_MAX.toLocaleString('en-US')} characters.`);
+  return this.db.transaction(async em => {
+   const [current]: { version: number }[] = await em.query(`SELECT version FROM it_guides WHERE checklist = $1 AND "stepKey" = $2 AND choice = $3 FOR UPDATE`, [step.checklist, step.stepKey, choice]);
+   // Someone else saved or wrote one meanwhile: the page reloads rather than overwrite it.
+   if ((current?.version ?? null) !== (dto.version ?? null)) throw new ConflictException('This guide changed since you opened it. Reload the page and try again.');
+   if (!body) {
+    if (current) await em.query(`DELETE FROM it_guides WHERE checklist = $1 AND "stepKey" = $2 AND choice = $3`, [step.checklist, step.stepKey, choice]);
+    return { removed: true };
+   }
+   const [row]: { version: number }[] = await em.query(`INSERT INTO it_guides (checklist, "stepKey", choice, body, "fromClaude", "updatedBy") VALUES ($1, $2, $3, $4, $5, $6)
+    ON CONFLICT (checklist, "stepKey", choice) DO UPDATE SET body = EXCLUDED.body, "fromClaude" = EXCLUDED."fromClaude", "updatedBy" = EXCLUDED."updatedBy", "updatedAt" = now(),
+     "checkedBy" = NULL, "checkedAt" = NULL, version = it_guides.version + 1 RETURNING version`, [step.checklist, step.stepKey, choice, body, dto.fromClaude, user.id]);
+   return { removed: false, version: row.version };
+  });
+ }
+
+ /** Mark as checked: the guide as it is now shows on checklists for that step and choice. */
+ async check(user: User, dto: GuideCheckDto) {
+  this.allowWrite(user);
+  await onboardingLimit(this.db, 'it-guide:' + user.id, 120, 60);
+  const step = this.step(dto);
+  const [row]: { version: number }[] = await this.db.query(`UPDATE it_guides SET "checkedBy" = $5, "checkedAt" = now(), version = version + 1
+   WHERE checklist = $1 AND "stepKey" = $2 AND choice = $3 AND version = $4 RETURNING version`, [step.checklist, step.stepKey, step.choice, dto.version, user.id]);
+  if (!row) throw new ConflictException('This guide changed since you opened it. Reload the page and try again.');
+  return { version: row.version };
+ }
+
+ /**
+  * Draft with Claude: the step's own words and the manager's choice, never anything about a person. Returned for the page to put in
+  * the box, never saved here. It counts toward the IT and admin limit; a draft Claude couldn't make gives its use back.
+  */
+ async draft(user: User, dto: GuideStepDto) {
+  this.allowWrite(user);
+  await onboardingLimit(this.db, 'it-guide-draft:' + user.id, 30, 900);
+  const step = this.step(dto);
+  const admin = await itAdminState(this.db);
+  if (!admin.guidesOn) throw new ConflictException('Draft with Claude is off. An administrator turns it on in Settings › Claude.');
+  if (!this.claude.connected) throw new ServiceUnavailableException('Claude isn’t connected, so it can’t draft a guide. Write it yourself.');
+  if (!(await reserveGuide(this.db, admin.limit))) throw new ConflictException(`This month’s ${admin.limit.toLocaleString('en-US')} IT and admin uses of Claude are used. An administrator can raise the limit in Settings › Claude.`);
+  const words = [`Checklist: ${step.checklist === 'SETUP' ? 'setting up a new staff member' : 'removing someone who left'}`, `Step: ${step.label}`, `What the step asks: ${step.description}`,
+   ...(step.choiceLabel ? [`The manager's choice: ${step.choiceLabel}`] : [])].join('\n');
+  const answer = await this.claude.guide(words);
+  if ('fallback' in answer) {
+   await releaseGuide(this.db);
+   throw new ServiceUnavailableException(answer.fallback === 'TIMEOUT' ? 'Claude didn’t answer in time. Try again.' : 'Claude couldn’t draft this guide. Try again, or write it yourself.');
+  }
+  const text = answer.text.slice(0, GUIDE_MAX);
+  // What Claude read is exactly the step's words: shown with the draft, never stored.
+  return { text, sent: words, shortened: answer.text.length > GUIDE_MAX };
+ }
+}

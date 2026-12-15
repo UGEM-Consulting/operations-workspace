@@ -3,7 +3,9 @@ import { CircleCheck, CircleDashed, CircleMinus, Clock3, Lock, TriangleAlert } f
 import { cn } from '@/lib/utils';
 import { Badge, StatusBadge } from './status-badge';
 
-export interface ChecklistItem { id: string; title: string; optional?: boolean; description?: string; status: string; note?: string; meta?: ReactNode; action?: ReactNode }
+export interface ChecklistItem { id: string; title: string; optional?: boolean; description?: string; status: string; note?: string; meta?: ReactNode; action?: ReactNode;
+  /** Block content under the step, such as its checked IT guide (section 68): it may hold a fold-out, so it isn’t inside the meta paragraph. */
+  extra?: ReactNode }
 const icons: Record<string, [typeof CircleCheck, string]> = {
   PENDING: [CircleDashed, 'text-subtle-foreground'], IN_PROGRESS: [Clock3, 'text-info'], BLOCKED: [TriangleAlert, 'text-warning'],
   COMPLETED: [CircleCheck, 'text-success'], NOT_NEEDED: [CircleMinus, 'text-muted-foreground'], RESTRICTED: [Lock, 'text-muted-foreground'],
@@ -31,6 +33,7 @@ export function Checklist({ items, heading, titleAs: Title = 'h3', className }: 
             {item.description && <p className="mt-0.5 text-[13px] leading-5 text-muted-foreground">{item.description}</p>}
             {item.note && <p className={cn('mt-2 whitespace-pre-wrap rounded-md px-3 py-2 text-[13px] leading-5 [overflow-wrap:anywhere]', item.status === 'BLOCKED' ? 'bg-warning-background' : 'bg-muted')}>{item.status === 'BLOCKED' && <strong className="text-warning">Blocked: </strong>}{item.note}</p>}
             {item.meta && <p className="mt-1.5 text-xs text-muted-foreground">{item.meta}</p>}
+            {item.extra && <div className="mt-1.5">{item.extra}</div>}
           </div>
           {item.action && <div className="shrink-0">{item.action}</div>}
         </li>;
