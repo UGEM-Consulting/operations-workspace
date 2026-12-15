@@ -9,12 +9,13 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 //   as history, with its secrets and the readings it owned deleted.
 // - "connectionId" on the tables the checks and sign-in fill, NULL for the main connection, so the main read replaces only
 //   its own rows. Emails at different domains never collide, so the existing unique keys stay.
-// No key to users (as google_settings): a TRUNCATE users CASCADE must never empty the connections.
+// No key to users or mcs (as google_settings): a TRUNCATE users or mcs CASCADE (as tests do) must never reach the
+// connections and the five tables below; MCs are archived, never deleted, and the service checks the MC exists.
 // The rollback refuses while any connection exists, removed ones included.
 export class GoogleMcConnections1793710000000 implements MigrationInterface {
  async up(q: QueryRunner): Promise<void> {
   await q.query(`CREATE TABLE google_connections (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-   domain varchar(200) NOT NULL, "mcId" uuid NOT NULL REFERENCES mcs(id),
+   domain varchar(200) NOT NULL, "mcId" uuid NOT NULL,
    "serviceAccount" varchar(254) NOT NULL, "keyId" varchar(100) NULL, "keyCiphertext" text NULL, "keyAddedAt" timestamptz NOT NULL DEFAULT now(), "keyAddedBy" uuid NULL,
    "oauthClientId" varchar(200) NULL, "oauthSecretCiphertext" text NULL,
    "checksOn" boolean NOT NULL DEFAULT false, "actionsOn" boolean NOT NULL DEFAULT false, "signInOn" boolean NOT NULL DEFAULT false,
