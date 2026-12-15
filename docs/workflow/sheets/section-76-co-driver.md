@@ -1,19 +1,21 @@
-## Section 76: IT helper — a floating chat for IT (with section 68)
+## Section 76: Co-driver — a floating assistant, for IT first (with section 68)
 
 **Why:** the user asked for this on Dec 15, 2026: a helper for IT's own work. It suggests what might be wrong, the steps to try and where to look, finds patterns across requests and reads screenshots. The same day the user said it should be "something like a floating bot". The staff assistant for everyone else waits (the user's decision the same day). Section 68 (morning plan, note and vendor drafts, IT guides; approved Dec 9, never built) is built with it, because the checked IT guides are what the helper answers from.
+
+**Name and icon:** Co-driver, chosen by the user on Dec 15. In trucking the co-driver rides along and helps but never takes the wheel, which is the rule here: it suggests, a person acts. The icon is a steering wheel with a small spark (co-driver in the Design System icons; the web gets the same SVG as a small icon component). The name is general on purpose: other roles can get Co-driver later, each only with its own approval of what it reads.
 
 Approving this sheet authorizes sending to Anthropic exactly what "What is sent" lists, and nothing else. Every default marked **(default, confirm)** can be accepted in one reply.
 
 ### Who can see and do what
 | Role | Sees | Can do |
 |---|---|---|
-| IT specialist | the IT helper button on every page they open | open the chat, ask, tick or paste a screenshot, remove the page from what it reads, save an answer as an internal note on the ticket or step, mark Useful or Not useful, start a new conversation |
-| Administrator (everyday) | the same | the same, and Settings › Claude › IT helper (switches, limits, this month's use) |
+| IT specialist | the Co-driver button on every page they open | open the chat, ask, tick or paste a screenshot, remove the page from what it reads, save an answer as an internal note on the ticket or step, mark Useful or Not useful, start a new conversation |
+| Administrator (everyday) | the same | the same, and Settings › Claude › Co-driver (switches, limits, this month's use) |
 | Emergency administrator | no button | 403, as for other work it doesn't exist for |
 | GM | no button; IT tasks stay read only **(default, confirm)** | — |
 | Everyone else (managers, Safety, claims, team leads, View only), applicants, drivers | no button | the routes answer 403 |
 
-The helper never acts. It never sends a message to the asker, never changes a ticket, task or account, and never presses a Google or Telegram action. A person reads, decides and acts.
+Co-driver never acts. It never sends a message to the asker, never changes a ticket, task or account, and never presses a Google or Telegram action. A person reads, decides and acts.
 
 ### The chat
 - **The button:** it floats in the bottom-right corner. On a phone it is a round icon. Pages leave room for it at the bottom, so it never covers their own buttons. Opening it reads and costs nothing.
@@ -47,9 +49,9 @@ The helper never acts. It never sends a message to the asker, never changes a ti
 - **Couldn't answer:** timeout, error, refused or cut off.
 
 ### Refused, and why
-- **Helper off:** no button. An older page that still calls the route gets 409 "The IT helper is off".
+- **Co-driver off:** no button. An older page that still calls the route gets 409 "Co-driver is off".
 - **Claude not connected (no key):** "Claude isn't connected". Administrators see Open Settings.
-- **The month's IT helper limit reached:** no call. "This month's 300 IT helper questions are used. Ask an administrator to raise the limit in Settings › Claude." The typing box is off until the limit is raised or the month turns.
+- **The month's Co-driver limit reached:** no call. "This month's 300 Co-driver questions are used. Ask an administrator to raise the limit in Settings › Claude." The typing box is off until the limit is raised or the month turns.
 - **Your daily limit (40 questions a day) reached:** "You've asked today's 40. It resets at midnight US Eastern." **(default, confirm)**
 - **More than 20 questions in 15 minutes by one person:** 429, "Wait a few minutes."
 - **The 11th question in a conversation:** "Start a new conversation to ask more."
@@ -61,7 +63,7 @@ The helper never acts. It never sends a message to the asker, never changes a ti
 - **Claude's answer in the wrong shape, or empty:** Couldn't answer (ERROR). The use counts as failed.
 
 ### Kept, and never kept
-- **Kept:** one it_helper_uses row per question, kept 13 months for Settings and Reports, then deleted. It holds:
+- **Kept:** one co_driver_uses row per question, kept 13 months for Settings and Reports, then deleted. It holds:
   - who and when;
   - the page kind (TICKET, STEP, HELP_LIST, NONE) and the ticket or task, if any;
   - screenshots sent (a count) and pasted (a count);
@@ -69,8 +71,8 @@ The helper never acts. It never sends a message to the asker, never changes a ti
   - Useful yes or no;
   - the cost.
 
-  claude_usage gains itHelper and itHelperFailed per US Eastern month.
-- **Saved by a person:** Save as a note puts the answer, or the part IT picks, on the ticket or step as an internal note marked "From the IT helper, checked by Morgan Ellis". It is kept as long as the ticket is.
+  claude_usage gains coDriver and coDriverFailed per US Eastern month.
+- **Saved by a person:** Save as a note puts the answer, or the part IT picks, on the ticket or step as an internal note marked "From the Co-driver, checked by Morgan Ellis". It is kept as long as the ticket is.
 - **Never kept:**
   - the conversation, which lives only in the browser tab;
   - the masked text sent;
@@ -82,7 +84,7 @@ The helper never acts. It never sends a message to the asker, never changes a ti
 - **Anthropic:** under its commercial API terms, what is sent isn't used to train models and is deleted within 30 days (kept longer only if flagged for a safety review). Settings › Claude says so. The user checks this against the company's agreement with Anthropic before switching it on.
 
 ### Messages and alerts
-None. The helper sends nothing to Telegram, email or the bell. It never writes in a group or to the asker.
+None. Co-driver sends nothing to Telegram, email or the bell. It never writes in a group or to the asker.
 
 ### Section 68, built here as approved
 Section 68 is built here unchanged:
@@ -92,10 +94,10 @@ Section 68 is built here unchanged:
 - failure words (no Claude);
 - the single Settings › Claude table.
 
-Each use has its own switch, off to start. Section 68's IT and admin limit covers the morning plan and drafts. The IT helper has its own limit, so the chat can't use up the drafts.
+Each use has its own switch, off to start. Section 68's IT and admin limit covers the morning plan and drafts. The Co-driver has its own limit, so the chat can't use up the drafts.
 
-### Settings › Claude › IT helper (administrators)
-- the IT helper switch (off to start; while off, no button shows);
+### Settings › Claude › Co-driver (administrators)
+- the Co-driver switch (off to start; while off, no button shows);
 - the Screenshots switch (off to start);
 - a monthly limit (300 questions **default, confirm**);
 - a limit per person per day (40 **default, confirm**);
@@ -104,38 +106,38 @@ Each use has its own switch, off to start. Section 68's IT and admin limit cover
 - how Anthropic handles what is sent.
 
 ### Migration and rollback
-ItHelper1793700000000 (renumbered above dev's newest when built):
-- claude_settings gains itHelperOn, itHelperImages, itHelperLimit, itHelperDaily and itHelperVersion;
-- claude_usage gains itHelper and itHelperFailed;
-- a new table, it_helper_uses (user and ticket or task columns ON DELETE SET NULL);
+CoDriver1793700000000 (renumbered above dev's newest when built):
+- claude_settings gains coDriverOn, coDriverImages, coDriverLimit, coDriverDaily and coDriverVersion;
+- claude_usage gains coDriver and coDriverFailed;
+- a new table, co_driver_uses (user and ticket or task columns ON DELETE SET NULL);
 - section 68's it_guides table and its switches.
 
 All additive. The rollback refuses once a question was recorded, a guide written or a setting changed.
 
 ### During the deploy
-The API goes first. An older API sends no itHelper in auth/me, so the web shows no button. An older web never calls the new routes. No quiet time is needed.
+The API goes first. An older API sends no coDriver in auth/me, so the web shows no button. An older web never calls the new routes. No quiet time is needed.
 
 ### Live demo
-demo/it.ts answers the helper routes with fixed fictional answers:
+demo/it.ts answers the Co-driver routes with fixed fictional answers:
 - for H-0021 (locked out);
 - for the blocked RingCentral step;
 - for a how-to question;
 - for Any patterns this week? on the Help list.
 
-Settings › Claude › IT helper shows fictional counts. The demo never calls Claude, and the button shows for the IT and administrator roles in the switcher.
+Settings › Claude › Co-driver shows fictional counts. The demo never calls Claude, and the button shows for the IT and administrator roles in the switcher.
 
 ### Not included
 - The staff assistant for other roles (later, the user's decision Dec 15).
 - Drafting the reply to the asker: there is only Save as a note and section 68's drafts.
 - Web search of vendor status pages.
 - Reading PDFs.
-- Anything automatic: the helper only answers a question.
+- Anything automatic: Co-driver only answers a question.
 - Questions about records outside IT.
 - Keeping conversations on the server or sharing them between IT people.
 - Voice.
 
 ### Slices
-1. **Settings › Claude table and IT guides** (section 68 part 3), with the IT helper switches and limits, all off (2 days).
+1. **Settings › Claude table and IT guides** (section 68 part 3), with the Co-driver switches and limits, all off (2 days).
 2. **The floating chat:** the button, the panel, questions with no page and on a ticket, What Claude read, Save as a note, Useful (3 days).
 3. **Screenshots:** ticking a ticket's and pasting one, behind their own switch (1–2 days).
 4. **Checklist steps and patterns** on IT tasks › Help (2 days).

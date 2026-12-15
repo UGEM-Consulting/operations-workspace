@@ -1,4 +1,4 @@
-// Section 76 (drawn Dec 15, 2026, redrawn the same day as a floating chat, for approval): IT helper — a floating chat for IT
+// Section 76 (drawn Dec 15, 2026, redrawn the same day as a floating chat, for approval): Co-driver — a floating chat for IT
 // and administrators, built together with section 68. Asked for by the user on Dec 15: suggestions, steps, where to look, what
 // might be the issue, patterns, reading images; "something like a floating bot". It reads the ticket or step on the page (masked,
 // no names), only the screenshots IT ticks or pastes, and never acts. Fictional people only; the signed-in IT person is Morgan Ellis.
@@ -6,6 +6,7 @@ const sec68 = require('./pages77.cjs')[0];
 const PRE = sec68.pre;
 const STYLE = sec68.style
   + '.fab{position:fixed;right:24px;bottom:24px;z-index:50;display:inline-flex;align-items:center;gap:8px;height:48px;padding:0 18px 0 14px;border-radius:999px;background:var(--primary);color:var(--primary-foreground);box-shadow:0 8px 24px rgba(0,0,0,.22);font:600 14px/20px var(--font-sans)}'
+  + '.mark{flex:none;width:34px;height:34px;border-radius:50%;background:var(--primary);color:var(--primary-foreground);display:grid;place-items:center}.mark svg,.fab.round svg{width:22px;height:22px}.fab svg{width:20px;height:20px}'
   + '.fab.round{width:56px;height:56px;padding:0;justify-content:center}.fab .ctx{font-weight:400;opacity:.85}'
   + '.chat{position:fixed;right:24px;bottom:24px;z-index:50;width:440px;height:calc(100vh - 160px);max-height:820px;display:flex;flex-direction:column;background:var(--card);color:var(--card-foreground);border:1px solid var(--border);border-radius:16px;box-shadow:0 18px 48px rgba(0,0,0,.25);overflow:hidden}'
   + '.chat.phone{position:fixed;inset:0;width:auto;height:auto;max-height:none;border-radius:0;border:0;box-shadow:none}'
@@ -25,7 +26,7 @@ const STYLE = sec68.style
   + '.pat{display:grid;gap:6px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--card)}.pat .top{display:flex;justify-content:space-between;gap:8px;align-items:center}.pat .top b{font:600 13px/18px var(--font-sans)}.pat .tix{display:flex;gap:6px;flex-wrap:wrap}'
   + '.states{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4);align-items:start}'
   + '.pstack{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);min-width:0;max-width:100%;box-sizing:border-box}';
-const G = 'IT helper';
+const G = 'Co-driver';
 const page = (name, width, height, subtitle, body) => ({ name, group: G, width, height, subtitle, body, style: STYLE, pre: PRE });
 const esc = text => String(text).replace(/'/g, '’');
 const crumbs = (...labels) => `[${labels.map(label => `{ label: '${esc(label)}' }`).join(', ')}]`;
@@ -49,12 +50,12 @@ const BOT = (body, { meta, acts = true, save } = {}) => `h('div', { className: '
 const THUMB = (label, note, off) => `h('div', { className: 'thumb${off ? ' off' : ''}' }, h('div', { className: 'img' }, h(U.Icon, { name: '${off ? 'eye-off' : 'image'}' })), h(U.Checkbox, { label: '${esc(label)}', checked: ${!off && note.startsWith('Ticked')}${off ? ', disabled: true' : ''}, description: '${esc(note)}' }))`;
 const CTX = (chip, note, extra) => `h('div', { className: 'chat__ctx' }, ${chip ? `h('div', null, h('span', { className: 'chip' }, h(U.Icon, { name: 'eye' }), h('span', null, '${esc(chip)}'), h('span', { className: 'chipx', role: 'button', tabIndex: 0, 'aria-label': 'Don’t read this page' }, h(U.Icon, { name: 'x' })))), ` : ''}h('p', null, '${esc(note)}')${extra ? ', ' + extra : ''})`;
 const FOOT = (note, { off, placeholder = 'Ask about this ticket, or anything IT…' } = {}) => `h('div', { className: 'chat__foot' }, h('div', { className: 'compose${off ? ' off' : ''}' }, h('span', { className: 'ph' }, '${esc(placeholder)}'), ${ICONBTN('image', 'Paste or add a screenshot')}, h(U.Button, { size: 'sm', icon: 'send', 'aria-label': 'Ask', disabled: ${!!off} })), h('p', null, '${esc(note)}'))`;
-const CHAT = (ctx, messages, foot, phone) => `h('section', { className: 'chat${phone ? ' phone' : ''}', 'aria-label': 'IT helper' },
-  h('div', { className: 'chat__head' }, h(U.Icon, { name: 'wrench' }), h('div', { className: 't' }, h('b', null, 'IT helper'), h('span', null, 'Claude · suggestions only')), ${ICONBTN('rotate-ccw', 'New conversation')}, ${phone ? '' : `${ICONBTN('chevron-down', 'Minimise')}, `}${ICONBTN('x', 'Close')}),
+const CHAT = (ctx, messages, foot, phone) => `h('section', { className: 'chat${phone ? ' phone' : ''}', 'aria-label': 'Co-driver' },
+  h('div', { className: 'chat__head' }, h('span', { className: 'mark' }, h(U.Icon, { name: 'co-driver' })), h('div', { className: 't' }, h('b', null, 'Co-driver'), h('span', null, 'Claude · suggests, you decide')), ${ICONBTN('rotate-ccw', 'New conversation')}, ${phone ? '' : `${ICONBTN('chevron-down', 'Minimise')}, `}${ICONBTN('x', 'Close')}),
   ${ctx},
   h('div', { className: 'chat__body' }, ${messages.join(', ')}),
   ${foot})`;
-const FAB = (ctx, round) => `h('button', { className: 'fab${round ? ' round' : ''}', type: 'button', 'aria-label': 'IT helper' }, h(U.Icon, { name: 'wrench' })${round ? '' : `, 'IT helper'${ctx ? `, h('span', { className: 'ctx' }, '· ${esc(ctx)}')` : ''}`})`;
+const FAB = (ctx, round) => `h('button', { className: 'fab${round ? ' round' : ''}', type: 'button', 'aria-label': 'Co-driver' }, h(U.Icon, { name: 'co-driver' })${round ? '' : `, 'Co-driver'${ctx ? `, h('span', { className: 'ctx' }, '· ${esc(ctx)}')` : ''}`})`;
 
 // The answer for H-0021, shared by the desktop and phone screens.
 const ANSWER = `${SECT('What might be wrong', `h('div', { className: 'stack-sm' },
@@ -78,7 +79,7 @@ const H21 = TICKET_PAGE('H-0021', 'RingCentral app won’t sign in', 'Jordan Lee
 const BUBBLE = shell('it', crumbs('IT', 'IT tasks', 'Help'), `h(U.PageHeader, { title: 'IT tasks', description: 'Help · 9 open requests' }),
   h(U.Card, { flush: true }, h(U.Table, { caption: 'Help requests', columns: [{ key: 'n', label: 'Number' }, { key: 'w', label: 'Who' }, { key: 'a', label: 'About' }, { key: 's', label: 'Status' }],
     rows: [{ n: 'H-0026', w: 'Sam Rivera', a: 'Load board', s: ${BADGE('warning', 'Waiting for IT')} }, { n: 'H-0025', w: 'Drew Park', a: 'Load board', s: ${BADGE('warning', 'Waiting for IT')} }, { n: 'H-0022', w: 'Riley Shaw', a: 'Load board', s: ${BADGE('warning', 'Waiting for IT')} }, { n: 'H-0021', w: 'Jordan Lee', a: 'RingCentral', s: ${BADGE('warning', 'Waiting for IT')} }] })),
-  ${NOTE('Always one click away', 'The IT helper button floats in the bottom-right corner of every page an IT specialist or everyday administrator opens, and nowhere else: other roles, the emergency administrator, applicants and drivers never see it. It stays out of the way of a page’s own buttons, and pages leave room for it at the bottom. On a ticket or checklist page it says which one it will read.')},
+  ${NOTE('Always one click away', 'The Co-driver button floats in the bottom-right corner of every page an IT specialist or everyday administrator opens, and nowhere else: other roles, the emergency administrator, applicants and drivers never see it. It stays out of the way of a page’s own buttons, and pages leave room for it at the bottom. On a ticket or checklist page it says which one it will read.')},
   ${NOTE('Only when you ask', 'Nothing is read or sent until you type a question or press a suggestion. Opening the chat costs nothing.')},
   ${FAB()}`);
 
@@ -86,7 +87,7 @@ const BUBBLE = shell('it', crumbs('IT', 'IT tasks', 'Help'), `h(U.PageHeader, { 
 const OPEN = shell('it', crumbs('IT', 'IT tasks', 'H-0022'), `${TICKET_PAGE('H-0022', 'Can’t open load board', 'Riley Shaw', 'Team Hawk', [['Riley Shaw in Team Hawk', 'dat keeps logging me out, sent a pic', '10:02 AM'], ['Riley Shaw', 'Screenshot', '10:02 AM'], ['Riley Shaw', 'Hidden: looked like a password. The bot told them not to send passwords.', '10:04 AM'], ['Riley Shaw', 'Screenshot', '10:05 AM']], 'Load board')},
   ${CHAT(CTX('Reading H-0022 · Can’t open load board', 'Its messages and notes masked, names left out; account states only; checked guides; similar closed tickets. Never the message hidden as a password.',
     `h('div', { className: 'thumbs' }, ${THUMB('Screenshot · 10:02 AM', 'Ticked: read with your next question only')}, ${THUMB('Screenshot · 10:05 AM', 'Not offered: next to a hidden password', true)})`),
-    [`h('div', { className: 'bot' }, ${P('Hi Morgan. Ask me about H-0022, or anything IT. I suggest; you decide and act.')}, h('div', { className: 'sugg' }, h('span', null, 'What might be wrong?'), h('span', null, 'Steps to fix it'), h('span', null, 'Similar tickets'), h('span', null, 'Any patterns this week?')))`],
+    [`h('div', { className: 'bot' }, ${P('Hi Morgan, I’m your Co-driver. Ask me about H-0022, or anything IT. I suggest; you keep the wheel.')}, h('div', { className: 'sugg' }, h('span', null, 'What might be wrong?'), h('span', null, 'Steps to fix it'), h('span', null, 'Similar tickets'), h('span', null, 'Any patterns this week?')))`],
     FOOT('Masked before sending · never type passwords · each question is 1 of your 40 today'))}`);
 
 // 3. A ticket, answered ----------------------------------------------------------------------------------------------------
@@ -146,16 +147,16 @@ const WHAT = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'What Claude
   h('pre', { className: 'sent' }, '${esc(SENT).replace(/\n/g, '\\n')}'),
   h('p', { className: 'small muted', style: { margin: 0 } }, 'No names, usernames, group names, emails, phone numbers or extensions. Names the workspace knows (Jordan, in the note) are replaced before sending.')))`;
 
-// 8. Settings › Claude › IT helper --------------------------------------------------------------------------------------------
+// 8. Settings › Claude › Co-driver --------------------------------------------------------------------------------------------
 const SETTINGS = shell('settings', crumbs('Admin', 'Settings', 'Claude'), `h(U.PageHeader, { title: 'Claude', description: 'Every use of Claude, what each sends and its monthly limit. Only administrators change this.' }),
-  h(U.Card, { title: 'IT helper', description: 'The floating chat for IT specialists and administrators.' },
+  h(U.Card, { title: 'Co-driver', description: 'The floating assistant. For IT specialists and administrators now; other roles only with a future approval.' },
     h('div', { className: 'stack' },
-      h(U.Switch, { label: 'IT helper', description: 'Off to start. While off, the button doesn’t show.', checked: true }),
+      h(U.Switch, { label: 'Co-driver', description: 'Off to start. While off, the button doesn’t show.', checked: true }),
       h(U.Switch, { label: 'Screenshots', description: 'Lets IT tick a ticket’s screenshot or paste one into the chat, for one question. Masking can’t hide what a picture shows.', checked: false }),
       h('div', { className: 'half' }, h(U.Input, { label: 'Monthly limit', value: '300', description: 'Questions a month, apart from the other Claude limits.' }), h(U.Input, { label: 'Each person, each day', value: '40' })),
       h(U.DescriptionList, { layout: 'rows', items: [{ label: 'This month', value: '112 of 300 questions · 3 couldn’t answer · about $4.70' }, { label: 'Useful', value: '61 useful · 9 not useful · 42 not marked' }, { label: 'About each', value: 'question $0.03–0.06 · with a screenshot +$0.01 · patterns $0.04 (estimates until measured)' }] }),
       h('div', { className: 'row' }, h(U.Button, null, 'Save')))),
-  h(U.Card, { title: 'What the IT helper sends', description: 'Exactly this, and nothing else.' },
+  h(U.Card, { title: 'What the Co-driver sends', description: 'Exactly this, and nothing else.' },
     h('ul', { className: 'bullets small' }, ${[
       'Your question, masked.',
       'On a ticket or step: its messages and notes masked, senders as roles, the group as a kind, account states only (Active, Suspended, Assigned, a seat).',
@@ -164,23 +165,23 @@ const SETTINGS = shell('settings', crumbs('Admin', 'Settings', 'Claude'), `h(U.P
       'Never: names, usernames, group names, emails, phone numbers, extensions, passwords, codes, SSNs, test results, medical details, ID photos or anything from Dispatch, Safety, Insurance or Onboarding.'].map(i => `h('li', null, '${esc(i)}')`).join(', ')})),
   h(U.Card, { title: 'How Anthropic handles it' },
     h('p', { className: 'small', style: { margin: 0 } }, 'Claude is Anthropic’s service, outside the company. Under Anthropic’s commercial terms, what the workspace sends isn’t used to train its models and is deleted within 30 days (longer only if flagged for a safety review). The workspace keeps only the fact of each question: who, when, which page, the outcome and the cost.')),
-  ${NOTE('Section 68 in the same table', 'The morning plan, note and vendor drafts and IT guides keep their own switches and the IT and admin limit, so the helper can’t use up the drafts.')}`);
+  ${NOTE('Section 68 in the same table', 'The morning plan, note and vendor drafts and IT guides keep their own switches and the IT and admin limit, so Co-driver can’t use up the drafts.')}`);
 
 // 9. Every state, as it shows in the chat -----------------------------------------------------------------------------------
-const STATE = (badge, tone, body, acts) => `h('div', { className: 'bot' }, h('div', { className: 'row', style: { justifyContent: 'space-between' } }, h('b', { className: 'small' }, 'IT helper'), ${BADGE(tone, badge)}), ${body}${acts ? `, h('div', { className: 'acts' }, ${acts})` : ''})`;
-const STATES = shell('it', crumbs('IT', 'IT tasks', 'H-0021'), `h(U.PageHeader, { title: 'The helper’s states', description: 'Each as it shows in the chat.' }),
+const STATE = (badge, tone, body, acts) => `h('div', { className: 'bot' }, h('div', { className: 'row', style: { justifyContent: 'space-between' } }, h('b', { className: 'small' }, 'Co-driver'), ${BADGE(tone, badge)}), ${body}${acts ? `, h('div', { className: 'acts' }, ${acts})` : ''})`;
+const STATES = shell('it', crumbs('IT', 'IT tasks', 'H-0021'), `h(U.PageHeader, { title: 'Co-driver’s states', description: 'Each as it shows in the chat.' }),
   h('div', { className: 'states' },
     ${STATE('Thinking', 'info', `h('div', { className: 'stack-sm' }, h(U.Skeleton, { width: '80%' }), h(U.Skeleton, { width: '60%' }), h('p', { className: 'small muted' }, 'Up to a minute. Stop gives the use back only if Claude hasn’t answered yet.'))`, BTN('Stop', 'ghost', 'x'))},
     ${STATE('Couldn’t answer', 'warning', P('Claude didn’t answer in time. Nothing was saved. Ask again; this try counts as a failed use.'), BTN('Ask again', 'outline', 'rotate-ccw'))},
-    ${STATE('Month’s limit reached', 'warning', P('This month’s 300 IT helper questions are used. Ask an administrator to raise the limit in Settings › Claude. Nothing was sent.'))},
+    ${STATE('Month’s limit reached', 'warning', P('This month’s 300 Co-driver questions are used. Ask an administrator to raise the limit in Settings › Claude. Nothing was sent.'))},
     ${STATE('Your limit for today', 'warning', P('You’ve asked today’s 40. It resets at midnight US Eastern. Nothing was sent.'))},
-    ${STATE('Not connected', 'neutral', P('Claude isn’t connected, so the helper can’t answer. Everything else works as before.'), BTN('Open Settings', 'ghost', 'settings'))},
+    ${STATE('Not connected', 'neutral', P('Claude isn’t connected, so Co-driver can’t answer. Everything else works as before.'), BTN('Open Settings', 'ghost', 'settings'))},
     ${STATE('The ticket changed', 'info', P('Jordan wrote again while Claude was answering. This answer doesn’t include it.'), BTN('Ask again', 'outline', 'rotate-ccw'))},
     ${STATE('Password refused', 'warning', `h('div', { className: 'stack-sm' }, ${ME('tried with ••••••••, still locked')}, ${P('This looks like a password. Remove it first; nothing was sent.')})`)},
     ${STATE('Conversation is full', 'neutral', P('That was the 10th question here. Start a new conversation to ask more.'), BTN('New conversation', 'outline', 'rotate-ccw'))},
     ${STATE('Another ticket', 'info', P('You opened H-0022. This conversation is about H-0021. Start a new one to read H-0022.'), BTN('Ask about H-0022', 'outline', 'arrow-right'))},
     ${STATE('Picture refused', 'warning', P('Only JPEG or PNG up to 5 MB, and only while Screenshots is on. Nothing was sent.'))}),
-  ${NOTE('When the helper is off', 'The button doesn’t show. An older page that still calls the helper gets “The IT helper is off” and nothing is sent. Every refusal above is decided before anything goes to Claude, except Couldn’t answer.')}`);
+  ${NOTE('When Co-driver is off', 'The button doesn’t show. An older page that still calls it gets “Co-driver is off” and nothing is sent. Every refusal above is decided before anything goes to Claude, except Couldn’t answer.')}`);
 
 // 10–12. Phone: the button, the chat full screen, the limit -----------------------------------------------------------------
 const PHONE_BUBBLE = shell('it', crumbs('IT tasks', 'Help'), `h('div', { className: 'pstack' },
@@ -196,20 +197,20 @@ const PHONE = CHAT(CTX('Reading H-0021', 'Masked, no names · 1 screenshot ticke
     ${SECT('Similar tickets', SIM('H-0009', 'Dec 3', 'rc app says too many attempts', 'Fixed: unlocked'))}`, { meta: 'about $0.06', save: 'Save as a note' })],
   FOOT('Masked · never type passwords · 3 of 40 today'), true);
 const PHONE_LIMIT = CHAT(CTX('Reading H-0021', 'Masked, no names'),
-  [ME('What might be wrong?'), STATE('Month’s limit reached', 'warning', P('This month’s 300 IT helper questions are used. Ask an administrator to raise the limit in Settings › Claude. Nothing was sent.'))],
+  [ME('What might be wrong?'), STATE('Month’s limit reached', 'warning', P('This month’s 300 Co-driver questions are used. Ask an administrator to raise the limit in Settings › Claude. Nothing was sent.'))],
   FOOT('The box stays off until the limit is raised or the month turns', { off: true }), true);
 
 module.exports = [
-  page('ItHelperBubbleScreen', 1440, 900, 'The IT helper button floats in the corner of every page IT and administrators open; nothing is read until you ask', BUBBLE),
-  page('ItHelperAskScreen', 1440, 1000, 'Opened on a ticket: what it will read, suggestions, and the ticket’s screenshots ticked one at a time', OPEN),
-  page('ItHelperTicketScreen', 1440, 1000, 'Answered on a ticket: what might be wrong, steps (with Check who it is first), where to look, similar tickets, a follow-up', TICKET),
-  page('ItHelperGeneralScreen', 1440, 1000, 'No ticket open: a how-to answered from the checked guides, and a pasted screenshot read for that question only', GENERAL),
-  page('ItHelperStepScreen', 1440, 1000, 'On a blocked checklist step: reads the step and the masked reason, never the person’s name', STEP),
-  page('ItHelperPatternsScreen', 1440, 1000, 'Any patterns this week? from requests numbered 1, 2… with no names, linked back to the real tickets', PATTERNS),
-  page('ItHelperWhatReadScreen', 1440, 820, 'What Claude read: the exact masked text, no names, never stored', WHAT),
-  page('ItHelperSettingsScreen', 1440, 1250, 'Settings › Claude › IT helper: off to start, screenshots apart, monthly and daily limits, use, cost and how Anthropic handles it', SETTINGS),
-  page('ItHelperStatesScreen', 1440, 1250, 'Every state in the chat: thinking, couldn’t answer, limits, not connected, the ticket changed, a password, full, another ticket, a picture refused', STATES),
-  page('ItHelperPhoneBubbleScreen', 390, 900, 'On a phone: a round button above the page’s own buttons', PHONE_BUBBLE),
-  page('ItHelperPhoneScreen', 390, 900, 'On a phone the chat opens full screen', PHONE),
-  page('ItHelperPhoneLimitScreen', 390, 700, 'On a phone: the month’s limit reached, the box off', PHONE_LIMIT),
+  page('CoDriverBubbleScreen', 1440, 900, 'The Co-driver button floats in the corner of every page IT and administrators open; nothing is read until you ask', BUBBLE),
+  page('CoDriverAskScreen', 1440, 1000, 'Opened on a ticket: what it will read, suggestions, and the ticket’s screenshots ticked one at a time', OPEN),
+  page('CoDriverTicketScreen', 1440, 1000, 'Answered on a ticket: what might be wrong, steps (with Check who it is first), where to look, similar tickets, a follow-up', TICKET),
+  page('CoDriverGeneralScreen', 1440, 1000, 'No ticket open: a how-to answered from the checked guides, and a pasted screenshot read for that question only', GENERAL),
+  page('CoDriverStepScreen', 1440, 1000, 'On a blocked checklist step: reads the step and the masked reason, never the person’s name', STEP),
+  page('CoDriverPatternsScreen', 1440, 1000, 'Any patterns this week? from requests numbered 1, 2… with no names, linked back to the real tickets', PATTERNS),
+  page('CoDriverWhatReadScreen', 1440, 820, 'What Claude read: the exact masked text, no names, never stored', WHAT),
+  page('CoDriverSettingsScreen', 1440, 1250, 'Settings › Claude › Co-driver: off to start, screenshots apart, monthly and daily limits, use, cost and how Anthropic handles it', SETTINGS),
+  page('CoDriverStatesScreen', 1440, 1250, 'Every state in the chat: thinking, couldn’t answer, limits, not connected, the ticket changed, a password, full, another ticket, a picture refused', STATES),
+  page('CoDriverPhoneBubbleScreen', 390, 900, 'On a phone: a round button above the page’s own buttons', PHONE_BUBBLE),
+  page('CoDriverPhoneScreen', 390, 900, 'On a phone the chat opens full screen', PHONE),
+  page('CoDriverPhoneLimitScreen', 390, 700, 'On a phone: the month’s limit reached, the box off', PHONE_LIMIT),
 ];
