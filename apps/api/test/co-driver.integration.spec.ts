@@ -17,6 +17,7 @@ import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { ItModule } from '../src/modules/it/it.module';
 import { InsuranceModule } from '../src/modules/insurance/insurance.module';
 import { EmailService } from '../src/modules/email/email.service';
+import { TelegramClient } from '../src/modules/updates/telegram.client';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { latestApplied, migrationNames, undoTo } from './migrations';
 type Agent = ReturnType<typeof request.agent>;
@@ -25,6 +26,9 @@ const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 // Surnames that are no English word, so masking them never touches the rest of a sentence.
 const SURNAME: Record<Key, string> = { admin: 'Okafor', it: 'Vance', gm: 'Brandt', manager: 'Lindqvist' };
 const LOCKED = { answer: '', causes: [{ text: 'Their RingCentral sign-in is locked after too many tries.', sure: 'MOST_LIKELY' }], steps: ['RingCentral Admin › Users › the user › Security: Unlock.'], look: ['RingCentral Admin › Users'], similar: ['A', 'Z'] };
+/** A tiny JPEG with an EXIF block (stripped before Claude sees it): SOI, APP1, SOF0 (2 x 2), SOS, two bytes of data, EOI. */
+const jpeg = (marker: string) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x82]), Buffer.from('Exif\0\0' + marker.padEnd(122, '.')),
+  Buffer.from([0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x02, 0x00, 0x02, 0x01, 0x01, 0x11, 0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x12, 0x34, 0xff, 0xd9])]);
 const HOW_TO = { answer: 'From our checked guide: remove them from the seat.', causes: [], steps: ['DAT › Users › the person › Remove from seat.'], look: [], similar: [] };
 
 // Section 76 slice 2: the Co-driver chat. Claude is a local fake that records exactly what it was sent; every person is fictional.
@@ -33,6 +37,8 @@ integration('Co-driver (disposable PostgreSQL)', () => {
   let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>;
   let claudeAnswer: object | number = LOCKED, beforeAnswer: (() => Promise<void>) | null = null;
   const claudeAsked: string[] = [];
+  /** Slice 3: what came before the words, as the fake received it: each label and image (decoded). */
+  const claudePictures: (string | Buffer)[][] = [];
   const password = randomBytes(24).toString('base64url');
   const users: Record<Key, User> = {} as never, agents: Record<Key, Agent> = {} as never;
   const email = { enabled: false, staffCodesEnabled: false, onModuleInit: () => undefined, onApplicationShutdown: async () => undefined,
@@ -71,7 +77,10 @@ integration('Co-driver (disposable PostgreSQL)', () => {
   beforeAll(async () => {
     claude = createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => void (async () => {
       const input = JSON.parse(body || '{}');
-      claudeAsked.push(String(input.messages?.[0]?.content ?? ''));
+      const content = input.messages?.[0]?.content ?? '';
+      const blocks: { type: string; text?: string; source?: { media_type: string; data: string } }[] = Array.isArray(content) ? content : [];
+      claudeAsked.push(Array.isArray(content) ? String(blocks.at(-1)?.text ?? '') : String(content));
+      claudePictures.push(blocks.slice(0, -1).map(block => block.type === 'image' ? Buffer.from(block.source!.data, 'base64') : String(block.text)));
       if (beforeAnswer) await beforeAnswer();
       if (res.destroyed) return;
       res.writeHead(typeof claudeAnswer === 'number' ? claudeAnswer : 200, { 'content-type': 'application/json' });
@@ -90,7 +99,8 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    claudeAsked.length = 0; claudeAnswer = LOCKED; beforeAnswer = null;
+    claudeAsked.length = 0; claudePictures.length = 0; claudeAnswer = LOCKED; beforeAnswer = null;
+    jest.restoreAllMocks();
     await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE');
     await reset();
     const passwordHash = await hashPassword(password);
@@ -234,6 +244,53 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     await agents.it.post('/api/co-driver/note').set(headers).send(note({ version: version + 1, text: 'Again' })).expect(409);
     // Nothing goes to Telegram and Claude isn't asked.
     expect(claudeAsked).toEqual([]);
+  });
+
+  it('sends a ticked screenshot and a pasted picture only while Screenshots is on, never one next to a hidden password', async () => {
+    const { open } = await tickets();
+    // One screenshot sent before the hidden password (offered) and one 2 minutes after it (never offered).
+    const [early] = await db.query(`INSERT INTO help_messages ("ticketId", author, "createdAt") VALUES ($1, 'ASKER', now() - interval '25 minutes') RETURNING id`, [open.id]);
+    const [late] = await db.query(`INSERT INTO help_messages ("ticketId", author, "createdAt") VALUES ($1, 'ASKER', now() - interval '22 minutes') RETURNING id`, [open.id]);
+    const [shown] = await db.query(`INSERT INTO help_files ("ticketId", "messageId", "fileId", "contentType", "byteSize") VALUES ($1, $2, 'tg-early', 'image/jpeg', 300) RETURNING id`, [open.id, early.id]);
+    const [next] = await db.query(`INSERT INTO help_files ("ticketId", "messageId", "fileId", "contentType", "byteSize") VALUES ($1, $2, 'tg-late', 'image/jpeg', 300) RETURNING id`, [open.id, late.id]);
+    const download = jest.spyOn(app.get(TelegramClient), 'downloadFile').mockImplementation(async fileId => jpeg(`telegram ${fileId}`));
+    const pasted = jpeg('pasted').toString('base64');
+    await turnOn();
+    // Screenshots off: none listed, and a picture is refused before anything is sent or counted.
+    expect((await agents.it.get(`/api/co-driver?ticketId=${open.id}`).set(headers).expect(200)).body).toMatchObject({ images: false, ticket: { screenshots: [] } });
+    expect((await ask('it', { question: 'What is on it?', pasted }).expect(400)).body.message).toMatch(/Only a JPEG or PNG up to 5 MB, and only while Screenshots is on/);
+    expect((await ask('it', { question: 'What is on it?', ticketId: open.id, screenshots: [shown.id] }).expect(400)).body.message).toMatch(/only while Screenshots is on/);
+    await db.query(`UPDATE claude_settings SET "coDriverImages" = true`);
+    const panel = (await agents.it.get(`/api/co-driver?ticketId=${open.id}`).set(headers).expect(200)).body;
+    expect(panel.images).toBe(true);
+    expect(panel.ticket.screenshots).toEqual([expect.objectContaining({ id: shown.id, offered: true, why: null }), expect.objectContaining({ id: next.id, offered: false, why: 'HIDDEN' })]);
+    // Refused before sending: the one next to the hidden password, one with no ticket, a picture that isn't a JPEG.
+    await ask('it', { question: 'What is on it?', ticketId: open.id, screenshots: [next.id] }).expect(400);
+    await ask('it', { question: 'What is on it?', screenshots: [shown.id] }).expect(400);
+    await ask('it', { question: 'What is on it?', pasted: Buffer.from('\x89PNG\r\n\x1a\n'.padEnd(200, 'x')).toString('base64') }).expect(400);
+    expect(download).not.toHaveBeenCalled();
+    // Telegram won't send it: nothing counts.
+    download.mockRejectedValueOnce(new Error('telegram down'));
+    expect((await ask('it', { question: 'What is on it?', ticketId: open.id, screenshots: [shown.id] }).expect(503)).body.message).toMatch(/Telegram didn’t send the screenshot/);
+    expect(claudeAsked).toEqual([]);
+    expect(await used()).toEqual({ used: 0, failed: 0 });
+
+    const answer = (await ask('it', { question: 'What is on it?', ticketId: open.id, screenshots: [shown.id], pasted }).expect(200)).body;
+    expect(download).toHaveBeenLastCalledWith('tg-early', expect.any(Number));
+    // Claude gets each picture before the words, labelled, cleaned of its EXIF block.
+    expect(claudePictures[0]).toHaveLength(4);
+    expect(claudePictures[0][0]).toMatch(/^Screenshot 1 \(from the ticket, sent .+\):$/);
+    expect(claudePictures[0][2]).toBe('Screenshot 2 (pasted by IT):');
+    for (const image of [claudePictures[0][1], claudePictures[0][3]] as Buffer[]) { expect(image.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8])); expect(image.includes('Exif')).toBe(false); }
+    expect(answer.sent).toBe(claudeAsked[0]);
+    expect(answer.sent).toMatch(/The person who asked \(.+\): \[screenshot 1\]/);
+    expect(answer.sent).toMatch(/\[screenshot 1: from the ticket, sent .+, image, 1 KB\]\n\[screenshot 2: pasted by you, not kept, image, 1 KB\]$/);
+    expect(answer.read).toEqual(expect.arrayContaining(['1 screenshot', 'the pasted picture (not kept)']));
+    expect(answer.cost).toBe(0.07);
+    expect(await db.query(`SELECT "screenshotsTicked", "screenshotsPasted", outcome FROM co_driver_uses WHERE id = $1`, [answer.useId])).toEqual([{ screenshotsTicked: 1, screenshotsPasted: 1, outcome: 'ANSWERED' }]);
+    // A question with no picture sends words only.
+    await ask('it', { question: 'And now?', ticketId: open.id }).expect(200);
+    expect(claudePictures[1]).toEqual([]);
   });
 
   it('refuses a rollback once a question was recorded or a note saved from an answer', async () => {

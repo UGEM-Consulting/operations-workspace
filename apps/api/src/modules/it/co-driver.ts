@@ -9,7 +9,9 @@ import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { NoSsn } from '../safety/pii';
-import { ClaudeClient, CO_DRIVER_COST_PER_QUESTION, coDriverState, reserveCoDriver, settleCoDriver, type CoDriverAnswer } from '../updates/claude';
+import { cleanJpeg } from '../documents/images';
+import { ClaudeClient, CO_DRIVER_COST_PER_QUESTION, CO_DRIVER_COST_PER_SCREENSHOT, coDriverState, reserveCoDriver, settleCoDriver, type CoDriverAnswer } from '../updates/claude';
+import { MAX_TELEGRAM_PDF_BYTES, TelegramClient } from '../updates/telegram.client';
 import { ticketNumber } from '../updates/help-intake';
 import { KIND_LABEL, secretIn, type HelpKind } from '../updates/help-words';
 import { maskText } from '../updates/keywords';
@@ -28,6 +30,15 @@ export const CO_DRIVER_PER_CONVERSATION = 10;
 const SIMILAR_DAYS = 90, SIMILAR_MAX = 5, GUIDES_MAX = 3;
 /** Rows are kept 13 months for Settings and Reports, then deleted. */
 const KEEP_MONTHS = 13;
+/**
+ * Slice 3: screenshots. Up to 3 of the ticket's ticked and 1 pasted per question. The browser re-encodes a pasted JPEG or PNG
+ * (up to 5 MB) as a JPEG of at most 1568 pixels a side, so what arrives is far below 2.5 MB; a ticket's screenshot is Telegram's
+ * JPEG, up to 4 MB as when IT opens it. A screenshot its sender sent within 10 minutes after a message hidden as a password may
+ * show that password, so it is never offered.
+ */
+export const SCREENSHOTS_TICKED_MAX = 3;
+const PASTED_MAX_BYTES = 2_500_000, NEXT_TO_HIDDEN_MINUTES = 10;
+const PICTURE_REFUSED = 'Only a JPEG or PNG up to 5 MB, and only while Screenshots is on. Nothing was sent.';
 
 export class CoDriverTurnDto {
   @IsString() @MaxLength(2000) @NoSsn() question!: string;
@@ -40,6 +51,10 @@ export class CoDriverAskDto {
   @IsOptional() @IsUUID() ticketId?: string;
   // Checked against the 10-question limit in the service, so it gets its own message.
   @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => CoDriverTurnDto) history!: CoDriverTurnDto[];
+  /** Slice 3: the ticket's screenshots IT ticked for this question only (while Screenshots is on). */
+  @IsOptional() @IsArray() @ArrayMaxSize(SCREENSHOTS_TICKED_MAX, { message: `Tick up to ${SCREENSHOTS_TICKED_MAX} screenshots.` }) @IsUUID('all', { each: true }) screenshots?: string[];
+  /** Slice 3: one pasted picture, re-encoded by the browser as a JPEG (base64), for this question only and never stored. */
+  @IsOptional() @IsString() @MaxLength(Math.ceil(PASTED_MAX_BYTES / 3) * 4, { message: PICTURE_REFUSED }) @Matches(/^[A-Za-z0-9+/]+={0,2}$/, { message: PICTURE_REFUSED }) pasted?: string;
 }
 export class CoDriverUsefulDto { @IsBoolean() useful!: boolean; }
 export class CoDriverNoteDto {
@@ -125,7 +140,7 @@ export function answerAsText(answer: CoDriverAnswer): string {
 @Injectable()
 export class CoDriverService {
   private cleanedOn = '';
-  constructor(private readonly db: DataSource, private readonly claude: ClaudeClient) {}
+  constructor(private readonly db: DataSource, private readonly claude: ClaudeClient, private readonly telegram: TelegramClient) {}
   private allow(user: User) {
     // The emergency administrator has no Co-driver, as for the other work it doesn't exist for.
     if (user.status !== UserStatus.ACTIVE || !ASKERS.includes(user.role) || user.emergency) throw new ForbiddenException();
@@ -150,9 +165,12 @@ export class CoDriverService {
     let ticket = null;
     if (ticketId) {
       const [row] = await this.db.query(`SELECT id, number, kind, status, version FROM help_tickets WHERE id = $1 AND status <> 'ASKING'`, [ticketId]);
-      if (row) ticket = { id: row.id, number: ticketNumber(row.number), about: row.kind ? KIND_LABEL[row.kind as HelpKind] : null, closed: row.status === 'DONE' || row.status === 'CLOSED', version: row.version };
+      if (row) ticket = { id: row.id, number: ticketNumber(row.number), about: row.kind ? KIND_LABEL[row.kind as HelpKind] : null, closed: row.status === 'DONE' || row.status === 'CLOSED', version: row.version,
+        // Slice 3: the ticket's screenshots to tick, only while Screenshots is on (none is read until a question goes with it).
+        screenshots: settings.images ? (await this.screenshots(row.id)).map(shot => ({ id: shot.id, at: shot.at, offered: shot.offered,
+          why: shot.offered ? null : shot.hidden ? 'HIDDEN' : 'TOO_LARGE' })) : [] };
     }
-    return { connected: this.claude.connected, usedToday: await this.askedToday(this.db, user.id), daily: settings.daily, monthFull: month.used >= settings.limit, monthLimit: settings.limit,
+    return { connected: this.claude.connected, usedToday: await this.askedToday(this.db, user.id), daily: settings.daily, monthFull: month.used >= settings.limit, monthLimit: settings.limit, images: settings.images,
       perConversation: CO_DRIVER_PER_CONVERSATION, canSettings: user.role === Role.SYSTEM_ADMIN, ticket };
   }
 
@@ -173,6 +191,19 @@ export class CoDriverService {
       || coalesce((SELECT array_agg(c."nameUsed"::text) FROM member_company_accounts c WHERE c."memberId" = d.id AND c."nameUsed" IS NOT NULL), '{}') AS names
       FROM help_tickets h LEFT JOIN users u ON u.id = h."askerUserId" LEFT JOIN dispatch_members d ON d.id = h."askerMemberId" WHERE h.id = ANY($1)`, [ticketIds]) : [];
     return { staff: known?.people ?? [], groups: known?.groups ?? [], askers: new Map(people.map(row => [row.id, row.names.filter((name): name is string => !!name)])) };
+  }
+
+  /**
+   * Slice 3: the ticket's screenshots (JPEGs; a PDF is never sent), oldest first. Not offered: one in a message hidden as a password,
+   * one sent within 10 minutes after any hidden message on the ticket (it may show the password), or one too large to fetch.
+   * A message Keeping records deleted is left out.
+   */
+  private async screenshots(ticketId: string) {
+    const rows: { id: string; fileId: string; messageId: string; at: Date; byteSize: number | null; hidden: boolean }[] = await this.db.query(`SELECT f.id, f."fileId", f."messageId", m."createdAt" AS at, f."byteSize",
+      (m.hidden IS NOT NULL OR EXISTS (SELECT 1 FROM help_messages p WHERE p."ticketId" = m."ticketId" AND p.hidden IS NOT NULL AND p."createdAt" <= m."createdAt"
+        AND p."createdAt" > m."createdAt" - make_interval(mins => ${NEXT_TO_HIDDEN_MINUTES}))) AS hidden
+      FROM help_files f JOIN help_messages m ON m.id = f."messageId" WHERE f."ticketId" = $1 AND f."contentType" = 'image/jpeg' AND NOT m.deleted ORDER BY m."createdAt", f.id`, [ticketId]);
+    return rows.map(row => ({ ...row, offered: !row.hidden && !(row.byteSize && row.byteSize > MAX_TELEGRAM_PDF_BYTES) }));
   }
 
   /** Account states for the person who asked: the words IT already sees, never an address, number or extension. */
@@ -212,7 +243,7 @@ export class CoDriverService {
   }
 
   /** Gathers and masks what this question sends: the ticket (if read), account states, checked guides, similar closed tickets. */
-  private async gather(dto: CoDriverAskDto, now: Date): Promise<Gathered> {
+  private async gather(dto: CoDriverAskDto, now: Date, ticked = new Map<string, number>()): Promise<Gathered> {
     const lines: string[] = [], read: string[] = ['your question'];
     let similar: Similar[] = [];
     if (!dto.ticketId) {
@@ -232,8 +263,8 @@ export class CoDriverService {
       ORDER BY h."closedAt" DESC LIMIT ${SIMILAR_MAX}`, [ticket.kind, ticket.id]) : [];
     const { staff, groups, askers } = await this.names([ticket.id, ...found.map(row => row.id)]);
     const mine = askers.get(ticket.id) ?? [];
-    const messages: { author: string; text: string | null; createdAt: Date; files: number }[] = await this.db.query(`SELECT m.author, m.text, m."createdAt",
-      (SELECT count(*)::integer FROM help_files f WHERE f."messageId" = m.id) AS files
+    const messages: { author: string; text: string | null; createdAt: Date; files: string[] }[] = await this.db.query(`SELECT m.author, m.text, m."createdAt",
+      coalesce((SELECT array_agg(f.id::text ORDER BY f.id) FROM help_files f WHERE f."messageId" = m.id), '{}') AS files
       FROM help_messages m WHERE m."ticketId" = $1 AND m.hidden IS NULL AND NOT m.deleted ORDER BY m."createdAt"`, [ticket.id]);
     const closed = ticket.status === 'DONE' || ticket.status === 'CLOSED';
     lines.push(`Ticket about: ${ticket.kind ? KIND_LABEL[ticket.kind as HelpKind] : 'not sorted yet'} · open ${openFor(ticket.createdAt, closed && ticket.closedAt ? ticket.closedAt : now)} · ${ticket.urgent ? 'urgent' : 'not urgent'}${closed ? ' · closed' : ''}`);
@@ -241,7 +272,9 @@ export class CoDriverService {
     // A message hidden as a password or code is never sent, nor anything next to it (its text is gone already).
     for (const message of messages) {
       const words = message.text ? maskForCoDriver(message.text, mine, staff, groups) : '';
-      const files = message.files ? `[${message.files === 1 ? 'a screenshot or PDF' : `${message.files} screenshots or PDFs`}, not sent]` : '';
+      // A ticked screenshot is named where it was sent ([screenshot 1]), the picture itself going before the words; others aren't sent.
+      const sentHere = message.files.flatMap(id => ticked.has(id) ? [`[screenshot ${ticked.get(id)}]`] : []), rest = message.files.length - sentHere.length;
+      const files = [...sentHere, ...(rest ? [`[${rest === 1 ? 'a screenshot or PDF' : `${rest} screenshots or PDFs`}, not sent]`] : [])].join(' ');
       if (words || files) lines.push(`${AUTHOR[message.author] ?? 'Someone'} (${eastern(message.createdAt)}): ${[words, files].filter(Boolean).join(' ')}`);
     }
     const accounts = await this.accounts(ticket);
@@ -263,6 +296,38 @@ export class CoDriverService {
   }
 
   /**
+   * Slice 3: the screenshots for this question, in the ticket's order, then the pasted one: each a JPEG with its metadata stripped.
+   * Refused before anything is sent: Screenshots off, a ticked one not offered (or not on this ticket), a pasted picture that isn't
+   * a clean JPEG up to 2.5 MB after the browser re-encoded it. Each fetch from Telegram counts as opening the file (60 per 15 minutes).
+   */
+  private async pictures(user: User, dto: CoDriverAskDto, on: boolean): Promise<{ id: string | null; at: Date | null; jpeg: Buffer }[]> {
+    const ids = [...new Set(dto.screenshots ?? [])];
+    if (!ids.length && !dto.pasted) return [];
+    if (!on) throw new BadRequestException(PICTURE_REFUSED);
+    if (ids.length && !dto.ticketId) throw new BadRequestException('A ticket’s screenshot goes only with a question about that ticket. Nothing was sent.');
+    let pasted: Buffer | null = null;
+    if (dto.pasted) {
+      const body = Buffer.from(dto.pasted, 'base64');
+      if (body.length < 100 || body.length > PASTED_MAX_BYTES) throw new BadRequestException(PICTURE_REFUSED);
+      try { pasted = cleanJpeg(body); } catch { throw new BadRequestException(PICTURE_REFUSED); }
+    }
+    const offered = ids.length ? await this.screenshots(dto.ticketId!) : [];
+    const chosen = offered.filter(shot => ids.includes(shot.id));
+    if (chosen.length !== ids.length || chosen.some(shot => !shot.offered))
+      throw new BadRequestException('That screenshot can’t be sent: it was removed, or it is next to a message hidden as a password. Nothing was sent.');
+    const shots: { id: string | null; at: Date | null; jpeg: Buffer }[] = [];
+    for (const shot of chosen) {
+      await onboardingLimit(this.db, 'help-file:' + user.id, 60, 900);
+      const body = await this.telegram.downloadFile(shot.fileId, MAX_TELEGRAM_PDF_BYTES).catch(() => { throw new ServiceUnavailableException('Telegram didn’t send the screenshot. Try again; nothing was sent.'); });
+      let jpeg: Buffer;
+      try { jpeg = cleanJpeg(body); } catch { throw new BadRequestException('That screenshot isn’t a readable picture, so it can’t be sent. Untick it; nothing was sent.'); }
+      shots.push({ id: shot.id, at: shot.at, jpeg });
+    }
+    if (pasted) shots.push({ id: null, at: null, jpeg: pasted });
+    return shots;
+  }
+
+  /**
    * One question. Refusals come first and send nothing: off, not connected, the conversation full, a password, the person's daily
    * limit, the month's limit, too many at once. Then Claude, with Stop: a question stopped before Claude answered gives its use back.
    */
@@ -277,16 +342,24 @@ export class CoDriverService {
       throw error instanceof HttpException && error.getStatus() === 429 ? new HttpException('Too many questions at once. Wait a few minutes.', 429) : error;
     });
     await this.cleanUp();
+    // Slice 3: the screenshots are fetched and cleaned before anything counts, so one that fails costs nothing.
+    const shots = await this.pictures(user, dto, settings.images);
+    const ticked = new Map(shots.flatMap((shot, i) => shot.id ? [[shot.id, i + 1] as const] : []));
     const now = new Date();
-    const gathered = await this.gather(dto, now);
+    const gathered = await this.gather(dto, now, ticked);
     const { staff, groups, asker } = gathered.known;
     const earlier = dto.history.flatMap((turn, i) => [`Earlier question ${i + 1}: ${maskForCoDriver(turn.question, asker, staff, groups)}`, `Your earlier answer ${i + 1}: ${maskForCoDriver(turn.answer, asker, staff, groups)}`]);
-    const sent = [...gathered.lines, ...(earlier.length ? ['', ...earlier] : []), '', `Question: ${maskForCoDriver(dto.question, asker, staff, groups)}`].join('\n').trim();
+    const sent = [...gathered.lines, ...(earlier.length ? ['', ...earlier] : []), '', `Question: ${maskForCoDriver(dto.question, asker, staff, groups)}`,
+      ...shots.map((shot, i) => `[screenshot ${i + 1}: ${shot.id ? `from the ticket, sent ${eastern(shot.at!)}` : 'pasted by you, not kept'}, image, ${Math.max(1, Math.round(shot.jpeg.length / 1024))} KB]`)].join('\n').trim();
+    const tickedCount = shots.filter(shot => shot.id).length, pastedCount = shots.length - tickedCount;
+    if (tickedCount) gathered.read.push(`${tickedCount} screenshot${tickedCount === 1 ? '' : 's'}`);
+    if (pastedCount) gathered.read.push('the pasted picture (not kept)');
 
     // The person's daily limit and the month's, counted together under a per-person lock so two tabs can't both pass.
     const reserved = await this.db.transaction(async em => {
       await em.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, ['co-driver:' + user.id]);
-      const record = (outcome: string | null) => em.query(`INSERT INTO co_driver_uses ("userId", page, "ticketId", outcome) VALUES ($1, $2, $3, $4) RETURNING id`, [user.id, gathered.page, gathered.ticketId, outcome]) as Promise<{ id: string }[]>;
+      const record = (outcome: string | null) => em.query(`INSERT INTO co_driver_uses ("userId", page, "ticketId", outcome, "screenshotsTicked", "screenshotsPasted") VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [user.id, gathered.page, gathered.ticketId, outcome, outcome ? 0 : tickedCount, outcome ? 0 : pastedCount]) as Promise<{ id: string }[]>;
       if (await this.askedToday(em, user.id) >= settings.daily) { await record('LIMIT'); return { refused: 'DAILY' as const }; }
       const month = await reserveCoDriver(em, settings.limit);
       if (!month) { await record('LIMIT'); return { refused: 'MONTH' as const }; }
@@ -297,11 +370,12 @@ export class CoDriverService {
       ? `You’ve asked today’s ${settings.daily}. It resets at midnight US Eastern. Nothing was sent.`
       : `This month’s ${settings.limit} Co-driver questions are used. Ask an administrator to raise the limit in Settings › Claude. Nothing was sent.`);
 
-    const result = await this.claude.coDriver(sent, signal);
+    const result = await this.claude.coDriver(sent, signal, shots.map((shot, i) => ({ jpeg: shot.jpeg,
+      label: `Screenshot ${i + 1} (${shot.id ? `from the ticket, sent ${eastern(shot.at!)}` : 'pasted by IT'}):` })));
     const outcome = 'fallback' in result ? result.fallback : 'ANSWERED';
     if (outcome === 'STOPPED') await settleCoDriver(this.db, reserved.month, 'STOPPED');
     else if (outcome !== 'ANSWERED') await settleCoDriver(this.db, reserved.month, 'FAILED');
-    const cost = outcome === 'ANSWERED' ? CO_DRIVER_COST_PER_QUESTION : 0;
+    const cost = outcome === 'ANSWERED' ? Math.round((CO_DRIVER_COST_PER_QUESTION + shots.length * CO_DRIVER_COST_PER_SCREENSHOT) * 1000) / 1000 : 0;
     await this.db.query(`UPDATE co_driver_uses SET outcome = $2, cost = $3 WHERE id = $1`, [reserved.useId, outcome, cost]);
     const usedToday = await this.askedToday(this.db, user.id);
     if ('fallback' in result) return { useId: reserved.useId, outcome, sent, read: gathered.read, usedToday, daily: settings.daily };

@@ -61,4 +61,4 @@ Keep Fluid Compute on, as in production. Vercel Deployment Protection may stay o
 
 ## Deploying
 
-Nothing deploys automatically from this repository. After merging into `dev` and pushing, deploy the staging API in Render (migrations run on start), then redeploy the staging web app.
+Staging deploys itself from `dev`: after a merge into `dev` is pushed, Vercel deploys the staging web (GitHub shows its check on the commit) and Render deploys the staging API (migrations run on start). Nothing needs a manual redeploy; production deploys from `main` only.

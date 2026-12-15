@@ -196,8 +196,9 @@ export function bodyLimit(path: string): number {
   if (match(`applicant/documents/${ID}/sign`, path) || match(`driver/consents/${ID}/sign`, path) || path === 'driver/contract/sign' || match(`onboarding/applications/${ID}/reviews`, path) || path === 'staff/signature') return 400_000;
   // Try a message (section 60): up to 4,000 characters and 100 keywords, Cyrillic taking two bytes a letter.
   if (path === 'claim-reports/keywords/try') return 64_000;
-  // Section 76: a Co-driver question carries the conversation's earlier questions and answers (up to 9, the chat's own text).
-  if (path === 'co-driver/ask') return 200_000;
+  // Section 76: a Co-driver question carries the conversation's earlier questions and answers (up to 9, the chat's own text) and, from slice 3,
+  // one pasted screenshot the browser re-encoded as a JPEG of at most 2.5 MB.
+  if (path === 'co-driver/ask') return 4_400_000;
   return 16384;
 }
 export function validMutation(headers: Headers, origins: string[]): boolean {

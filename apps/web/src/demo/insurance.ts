@@ -220,7 +220,7 @@ export const claudeSettings = (): ClaudeSettings => ({ on: true, askOnlyClaims: 
   // Section 68 and section 76: IT guide drafts under the IT and admin limit.
   itAdmin: { guidesOn: true, limit: 200, version: 2, guidesDrafted: 6, costPerGuide: 0.03 },
   // Section 76 slice 2: Co-driver on, with this month's questions, failures and Useful marks.
-  coDriver: { on: true, images: false, limit: 300, daily: 40, version: 2, used: 112, failed: 3, useful: 61, notUseful: 9, costPerQuestion: 0.05 } });
+  coDriver: { on: true, images: true, limit: 300, daily: 40, version: 2, used: 112, failed: 3, useful: 61, notUseful: 9, costPerQuestion: 0.05 } });
 /** POST claim-reports/keywords/try: the keywords as the API reads them (* finds every ending), and a made-up answer from Claude. */
 export function tryKeywords(body: Record<string, unknown>): TryAnswer {
   const text = typeof body.text === 'string' ? body.text : '', keywords = Array.isArray(body.keywords) ? body.keywords.filter((word): word is string => typeof word === 'string') : [];

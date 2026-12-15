@@ -195,7 +195,8 @@ export function helpTicket(id: string): HelpTicket | null {
     askerMemberId: '00000000-0000-4000-8000-000000073101', dueAt: null, waitingSince: at(0, -3), closedAt: null, closedHow: null, closedByName: null, linkedKind: null, linkedId: null, version: 3, createdAt: at(0, -4), privateChat: true,
     source: 'FORWARD', quiet: true, forwardedByName: 'Kai Morgan', forwardedByRole: 'IT_SPECIALIST', flaggedByName: null, askedHow: null, askedAt: at(0, -5), startedAt: null, addedFixed: false,
     confirmedByName: null, confirmedAt: null, canRemember: true, remembered: false, hiddenAccount: false, memberPosition: 'DISPATCHER', memberSupportType: 'SUPPORT' },
-    messages: [{ id: '00000000-0000-4000-8000-000000073201', author: 'ASKER', text: 'DAT keeps logging me out', hidden: null, delivery: null, createdAt: at(0, -4), byName: null, files: [] },
+    messages: [{ id: '00000000-0000-4000-8000-000000073201', author: 'ASKER', text: 'DAT keeps logging me out', hidden: null, delivery: null, createdAt: at(0, -4), byName: null,
+        files: [{ id: '00000000-0000-4000-8000-000000073291', contentType: 'image/jpeg', fileName: null }] },
       { id: '00000000-0000-4000-8000-000000073202', author: 'NOTE', text: 'Asked them to sign out on the other computer and try again.', hidden: null, delivery: null, direct: true, createdAt: at(0, -3), byName: 'Kai Morgan', files: [] }] };
   if (id === HELP_MANUAL_ID) return { canWrite: true, ticket: { id, number: 'H-0014', status: 'DONE', kind: 'DEVICE', suggestedKind: 'DEVICE', language: null, urgent: false, mentioned: false, sortedBy: null,
     chatKind: 'NONE', groupPurpose: null, groupTitle: null, teamName: null, askerUsername: null, askerName: 'Taylor Brooks', matchedBy: 'NONE', staffName: null, staffRole: null, memberName: null,
@@ -211,6 +212,9 @@ export function helpTicket(id: string): HelpTicket | null {
     messages: [
       { id: '00000000-0000-4000-8000-000000069101', author: 'ASKER', text: 'Почта не открывается с утра', hidden: null, delivery: null, createdAt: at(0, -1), byName: null, files: [] },
       { id: '00000000-0000-4000-8000-000000069102', author: 'ASKER', text: null, hidden: 'PASSWORD', delivery: null, createdAt: at(0, -1), byName: null, files: [] },
+      // A screenshot sent right after the hidden password: Co-driver never offers it (it may show the password).
+      { id: '00000000-0000-4000-8000-000000069104', author: 'ASKER', text: null, hidden: null, delivery: null, createdAt: at(0, -1), byName: null,
+        files: [{ id: '00000000-0000-4000-8000-000000069191', contentType: 'image/jpeg', fileName: null }] },
       { id: '00000000-0000-4000-8000-000000069103', author: 'NOTE', text: 'Probably the expired session again; call them first.', hidden: null, delivery: null, createdAt: at(0, 0), byName: 'Morgan Diaz', files: [] },
     ] };
 }
@@ -259,26 +263,37 @@ export function itGuides(role: string) {
 const CO_DRIVER_ABOUT: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in', OTHER: 'Something else' };
 export function coDriverPanel(ticketId: string | null, role: string) {
   const found = ticketId ? helpTicket(ticketId) : null;
-  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN',
-    ticket: found ? { id: found.ticket.id, number: found.ticket.number, about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version } : null };
+  // Slice 3: the ticket's screenshots to tick; one within 10 minutes after a hidden password is never offered.
+  const messages = found?.messages ?? [];
+  const screenshots = messages.flatMap(message => message.files.filter(file => file.contentType === 'image/jpeg').map(file => {
+    const sent = new Date(message.createdAt).getTime();
+    const hidden = !!message.hidden || messages.some(other => other.hidden && new Date(other.createdAt).getTime() <= sent && new Date(other.createdAt).getTime() > sent - 600_000);
+    return { id: file.id, at: message.createdAt, offered: !hidden, why: hidden ? 'HIDDEN' : null };
+  }));
+  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true,
+    ticket: found ? { id: found.ticket.id, number: found.ticket.number, about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version, screenshots } : null };
 }
 export function coDriverAnswer(body: Record<string, unknown>) {
   const question = typeof body.question === 'string' ? body.question.trim() : '', ticketId = typeof body.ticketId === 'string' ? body.ticketId : null;
   const found = ticketId ? helpTicket(ticketId) : null, kind = found?.ticket.kind;
-  const base = { useId: uid(76, Date.now() % 1e8), outcome: 'ANSWERED', changed: false, cost: 0.05, usedToday: 4, daily: 40 };
-  if (kind === 'EMAIL') return { ...base, checkWho: true, similar: [{ id: HELP_MANUAL_ID, number: 'H-0014', closedAt: at(-1), first: 'Monitor stayed black after the weekend.', closed: 'Fixed: reconnected the cable' }],
+  // Slice 3: a ticked or pasted screenshot shows in What Claude read too; nothing is sent anywhere.
+  const pictures = (Array.isArray(body.screenshots) ? body.screenshots.length : 0) + (typeof body.pasted === 'string' ? 1 : 0);
+  const base = { useId: uid(76, Date.now() % 1e8), outcome: 'ANSWERED', changed: false, cost: Math.round((0.05 + pictures * 0.01) * 100) / 100, usedToday: 4, daily: 40 };
+  const withPictures = <T extends { read: string[]; sent: string }>(answer: T): T => !pictures ? answer : { ...answer, read: [...answer.read, `${pictures} screenshot${pictures === 1 ? '' : 's'}`],
+    sent: answer.sent + Array.from({ length: pictures }, (_, i) => `\n[screenshot ${i + 1}: image, 212 KB]`).join('') };
+  if (kind === 'EMAIL') return withPictures({ ...base, checkWho: true, similar: [{ id: HELP_MANUAL_ID, number: 'H-0014', closedAt: at(-1), first: 'Monitor stayed black after the weekend.', closed: 'Fixed: reconnected the cable' }],
     read: ['the ticket', 'account states', '1 guide'],
     answer: { answer: '', similar: ['A'], look: ['Admin console › Users › the user › Security', 'Accounts register › the person (Google Active)'],
       causes: [{ text: 'Their Google session expired after a password change, so the mail app keeps asking again (the hidden message was a password they tried).', sure: 'MOST_LIKELY' },
         { text: 'The account was suspended by mistake with a removal.', sure: 'POSSIBLE' }, { text: 'A Google outage: no other ticket about email today.', sure: 'UNLIKELY' }],
       steps: ['Admin console › Users › the user: check it says Active.', 'Security › Sign-in cookies › Reset.', 'Ask them to sign in again at mail.google.com in a private window, with Sign in with Google.'] },
-    sent: `Ticket about: Email · open 1 hour · urgent\nGroup: a department group\nThe person who asked (9:12 AM): Почта не открывается с утра\nIT note (10:02 AM): Probably the expired session again; call them first.\nAccounts of the person who asked: Google Active · RingCentral Assigned · Load board seat No\nOur checked guide “Setup · Google Workspace”: 1. Admin console › Users › Add new user…\nSimilar closed tickets:\nA (Dec 14): Monitor stayed black after the weekend. · IT closed it: Fixed\n\nQuestion: ${question} (demo: nothing was sent)` };
-  if (kind === 'LOAD_BOARD') return { ...base, checkWho: false, similar: [], read: ['the ticket', 'account states'],
+    sent: `Ticket about: Email · open 1 hour · urgent\nGroup: a department group\nThe person who asked (9:12 AM): Почта не открывается с утра\nIT note (10:02 AM): Probably the expired session again; call them first.\nAccounts of the person who asked: Google Active · RingCentral Assigned · Load board seat No\nOur checked guide “Setup · Google Workspace”: 1. Admin console › Users › Add new user…\nSimilar closed tickets:\nA (Dec 14): Monitor stayed black after the weekend. · IT closed it: Fixed\n\nQuestion: ${question} (demo: nothing was sent)` });
+  if (kind === 'LOAD_BOARD') return withPictures({ ...base, checkWho: false, similar: [], read: ['the ticket', 'account states'],
     answer: { answer: 'DAT signs a seat out when the same seat is used on two computers at once.', causes: [{ text: 'The seat is open on another computer (a support or the old laptop).', sure: 'MOST_LIKELY' }, { text: 'The seat was suspended in the Accounts register.', sure: 'POSSIBLE' }],
       steps: ['Ask them to sign out of DAT on every other computer.', 'Accounts register › DAT seats: check whose seat it is.', 'Sign in again on one computer only.'], look: ['Accounts register › DAT seats'], similar: [] },
-    sent: `Ticket about: Load board · open 4 hours · not urgent\nGroup: a private chat with the bot\nThe person who asked (8:40 AM): DAT keeps logging me out\nIT note (9:00 AM): Asked them to sign out on the other computer and try again.\nAccounts of the person who asked: Google Active · RingCentral Assigned · Load board seat Yes (DAT)\n\nQuestion: ${question} (demo: nothing was sent)` };
-  return { ...base, checkWho: false, similar: [], read: ['your question', '1 guide'],
+    sent: `Ticket about: Load board · open 4 hours · not urgent\nGroup: a private chat with the bot\nThe person who asked (8:40 AM): DAT keeps logging me out\nIT note (9:00 AM): Asked them to sign out on the other computer and try again.\nAccounts of the person who asked: Google Active · RingCentral Assigned · Load board seat Yes (DAT)\n\nQuestion: ${question} (demo: nothing was sent)` });
+  return withPictures({ ...base, checkWho: false, similar: [], read: ['your question', '1 guide'],
     answer: { answer: 'From our checked guide “Removal · Google Workspace (archive)”:', causes: [], look: [],
       steps: ['Admin console › Users › the user › Reset sign-in cookies, then Reset password.', 'More options › Archive user (their mail and Drive stay with the company).', 'Back here: mark the removal step Completed.'], similar: [] },
-    sent: `Our checked guide “Removal · Google Workspace (archive)”: 1. Admin console › Users › the user › Reset sign-in cookies…\n\nQuestion: ${question} (demo: nothing was sent)` };
+    sent: `Our checked guide “Removal · Google Workspace (archive)”: 1. Admin console › Users › the user › Reset sign-in cookies…\n\nQuestion: ${question} (demo: nothing was sent)` });
 }
