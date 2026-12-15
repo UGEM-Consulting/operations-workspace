@@ -1,7 +1,7 @@
 "use client";
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { ExternalLink, Unlink } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Unlink } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -34,25 +34,41 @@ export function GoogleMark() {
   </svg>;
 }
 
-/** The login page's button, above the password form. */
-export function GoogleSignInButton({ domain }: { domain: string | null }) {
+/**
+ * The login page's button, above the password form (its children). Section 75, slice 4 (McGoogleSignInEmailScreen): when
+ * more than one company's sign-in is on, it asks for the work email first, which picks the company's Google; the page
+ * never says which companies are connected.
+ */
+export function GoogleSignInButton({ domain, emailFirst = false, children }: { domain: string | null; emailFirst?: boolean; children?: ReactNode }) {
   const [pending, setPending] = useState(false), [error, setError] = useState('');
-  async function start() {
+  const [asking, setAsking] = useState(false), [email, setEmail] = useState('');
+  async function start(work?: string) {
     // A sign-in, never a link: whatever an earlier link in this tab left is cleared before anything else.
     window.sessionStorage.removeItem(LINKING);
     setPending(true); setError('');
-    try { const { url } = await mutate<{ url: string }>('auth/google/start', 'POST', {}); window.location.assign(url); }
+    try { const { url } = await mutate<{ url: string }>('auth/google/start', 'POST', work ? { email: work } : {}); window.location.assign(url); }
     catch (failure) { setError(errorMessage(failure, 'Google sign-in isn’t available right now. Sign in with your password.')); setPending(false); }
   }
-  return <div className="mt-6 space-y-3">
-    <Button type="button" variant="outline" size="lg" className="w-full gap-3" disabled={pending} onClick={() => void start()}><GoogleMark />{pending ? 'Opening Google…' : 'Sign in with Google'}</Button>
-    <p className="text-center text-[13px] leading-5 text-muted-foreground">Your company Google account{domain ? ` (@${domain})` : ''}, once you’ve linked it in Account security.</p>
+  if (asking) return <form className="mt-6 space-y-4" onSubmit={event => { event.preventDefault(); void start(email.trim()); }}>
+    <div><h2 className="text-lg font-semibold">Sign in with Google</h2><p className="text-sm text-muted-foreground">Your work email decides which company’s Google you go to.</p></div>
+    <Input id="google-work-email" label="Work email" type="email" autoComplete="email" inputMode="email" maxLength={254} required value={email} onChange={event => setEmail(event.currentTarget.value)} />
+    <Button type="submit" size="lg" className="w-full" disabled={pending || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())}>{pending ? 'Opening Google…' : 'Continue to Google'}<ExternalLink aria-hidden="true" className="size-4" /></Button>
+    <p className="text-center text-sm text-muted-foreground">Link your Google account first in Account security. If Google turns you away, sign in with your password.</p>
     {error && <p role="alert" className="text-center text-sm text-destructive">{error}</p>}
-    <div className="flex items-center gap-3 text-[13px] text-muted-foreground" aria-hidden="true"><span className="h-px flex-1 bg-border" />or with your password<span className="h-px flex-1 bg-border" /></div>
-  </div>;
+    <Button type="button" variant="ghost" size="lg" className="w-full" disabled={pending} onClick={() => { setAsking(false); setError(''); }}><ArrowLeft aria-hidden="true" className="size-4" />Back to sign in</Button>
+  </form>;
+  return <>
+    <div className="mt-6 space-y-3">
+      <Button type="button" variant="outline" size="lg" className="w-full gap-3" disabled={pending} onClick={() => emailFirst ? setAsking(true) : void start()}><GoogleMark />{pending ? 'Opening Google…' : 'Sign in with Google'}</Button>
+      <p className="text-center text-[13px] leading-5 text-muted-foreground">Your company Google account{domain ? ` (@${domain})` : ''}, once you’ve linked it in Account security.</p>
+      {error && <p role="alert" className="text-center text-sm text-destructive">{error}</p>}
+      <div className="flex items-center gap-3 text-[13px] text-muted-foreground" aria-hidden="true"><span className="h-px flex-1 bg-border" />or with your password<span className="h-px flex-1 bg-border" /></div>
+    </div>
+    {children}
+  </>;
 }
 
-const REFUSED_TITLE: Record<string, string> = { NOT_LINKED: 'This Google account isn’t linked to the workspace', INACTIVE: 'This account can’t sign in', OTHER_DOMAIN: 'Use your company Google account',
+const REFUSED_TITLE: Record<string, string> = { DOMAIN_OFF: 'Sign in with Google is turned off for your company', NOT_LINKED: 'This Google account isn’t linked to the workspace', INACTIVE: 'This account can’t sign in', OTHER_DOMAIN: 'Use your company Google account',
   EMAIL_DIFFERS: 'That’s a different Google account', EMAIL_NOT_VERIFIED: 'Google hasn’t verified this account' };
 
 /** /login/google: Google sent the browser back. The code goes to the API once; the address bar is cleaned first. */

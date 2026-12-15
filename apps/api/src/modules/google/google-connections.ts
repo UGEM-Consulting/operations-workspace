@@ -54,6 +54,8 @@ export class ConnectionSettingsDto {
   @ValidateIf((_, value) => value !== null && value !== undefined) @IsString() @MaxLength(254) dispatchGroup?: string | null;
   /** Slice 3: the actions switch (left out keeps it; turning it on needs the code) and the two Admin console ticks (true records who and when, false clears, left out keeps). */
   @IsOptional() @IsBoolean() actionsOn?: boolean;
+  /** Slice 4: the Sign in with Google switch (left out keeps it; turning it on needs the code). */
+  @IsOptional() @IsBoolean() signInOn?: boolean;
   @IsOptional() @IsBoolean() licensesConfirmed?: boolean;
   @IsOptional() @IsBoolean() forwardingOffConfirmed?: boolean;
   @IsOptional() @IsString() @Matches(CODE) code?: string;
@@ -122,7 +124,9 @@ export class GoogleConnectionsService {
         groupFailureCode: row.dispatchGroup ? row.groupFailureCode : null },
       // Slice 3: what the actions need besides the switch: the change role's last pass and the two Admin console ticks.
       actions: { changeRolePassedAt: row.changeRolePassedAt, licensesConfirmedAt: row.licensesConfirmedAt, licensesConfirmedBy: await this.nameOf(row.licensesConfirmedBy),
-        forwardingOffConfirmedAt: row.forwardingOffConfirmedAt, forwardingOffConfirmedBy: await this.nameOf(row.forwardingOffConfirmedBy) } };
+        forwardingOffConfirmedAt: row.forwardingOffConfirmedAt, forwardingOffConfirmedBy: await this.nameOf(row.forwardingOffConfirmedBy) },
+      // Slice 4: how many staff linked their Google account at this MC (removed with the connection).
+      signIn: { linked: Number((await this.db.query(`SELECT count(*)::int AS n FROM staff_google_links WHERE "connectionId" = $1`, [row.id]))[0]?.n ?? 0) } };
   }
 
   /** Settings › Google Workspace: the main connection (from Render's settings) and every MC connection that isn't removed. */
@@ -297,9 +301,11 @@ export class GoogleConnectionsService {
     if (!before || before.removedAt) throw new NotFoundException();
     if (before.version !== dto.version) throw new ConflictException('This connection was changed by someone else. Reload to see it.');
     const turnsOnActions = (row: Row) => dto.checksOn && dto.actionsOn === true && !row.actionsOn;
-    if (turnsOnActions(before)) {
-      this.refuseActions(before, dto);
-      if (!dto.code) throw new ForbiddenException('Enter the current code from your authenticator app to turn on the actions.');
+    const turnsOnSignIn = (row: Row) => dto.checksOn && dto.signInOn === true && !row.signInOn;
+    if (turnsOnActions(before)) this.refuseActions(before, dto);
+    if (turnsOnSignIn(before)) this.refuseSignIn(before, dto);
+    if (turnsOnActions(before) || turnsOnSignIn(before)) {
+      if (!dto.code) throw new ForbiddenException(`Enter the current code from your authenticator app to turn on ${turnsOnActions(before) ? 'the actions' : 'Sign in with Google'}.`);
       await this.checkCode(user, dto.code);
     }
     return this.db.transaction(async em => {
@@ -321,21 +327,28 @@ export class GoogleConnectionsService {
         if (!turnsOnActions(before)) throw new ConflictException('This connection was changed by someone else. Reload to see it.');
         this.refuseActions(row, dto);
       }
+      if (dto.signInOn && !dto.checksOn && !row.signInOn) throw new ConflictException('Turn on the read-only checks first: Sign in with Google needs them on.');
+      // Slice 4: the same for sign-in; turning the checks off turns it off.
+      const signInOn = dto.checksOn && (dto.signInOn ?? row.signInOn);
+      if (signInOn && !row.signInOn) {
+        if (!turnsOnSignIn(before)) throw new ConflictException('This connection was changed by someone else. Reload to see it.');
+        this.refuseSignIn(row, dto);
+      }
       const licenses = dto.licensesConfirmed ?? !!row.licensesConfirmedAt;
       const forwardingOff = dto.forwardingOffConfirmed ?? !!row.forwardingOffConfirmedAt;
       const fields = [...(row.checksOn !== dto.checksOn ? ['checksOn'] : []), ...(row.dispatchGroup !== group ? ['dispatchGroup'] : []),
-        ...(row.actionsOn !== actionsOn ? ['actionsOn'] : []), ...(!dto.checksOn && row.signInOn ? ['signInOn'] : []),
+        ...(row.actionsOn !== actionsOn ? ['actionsOn'] : []), ...(row.signInOn !== signInOn ? ['signInOn'] : []),
         ...(!!row.licensesConfirmedAt !== licenses ? ['licensesConfirmed'] : []), ...(!!row.forwardingOffConfirmedAt !== forwardingOff ? ['forwardingOffConfirmed'] : [])];
       if (!fields.length) return this.view(row);
       if (fields.includes('dispatchGroup')) await em.query(`DELETE FROM google_group_members WHERE "connectionId" = $1`, [id]);
       // A tick records who and when (once); unticking clears both.
-      await em.query(`UPDATE google_connections SET "checksOn" = $2, "dispatchGroup" = $3, "actionsOn" = $6, "signInOn" = "signInOn" AND $2,
+      await em.query(`UPDATE google_connections SET "checksOn" = $2, "dispatchGroup" = $3, "actionsOn" = $6, "signInOn" = $9,
         "groupReadAt" = CASE WHEN $4 THEN NULL ELSE "groupReadAt" END, "groupFailureCode" = CASE WHEN $4 THEN NULL ELSE "groupFailureCode" END,
         "licensesConfirmedAt" = CASE WHEN NOT $7 THEN NULL ELSE coalesce("licensesConfirmedAt", now()) END, "licensesConfirmedBy" = CASE WHEN NOT $7 THEN NULL WHEN "licensesConfirmedAt" IS NULL THEN $5 ELSE "licensesConfirmedBy" END,
         "forwardingOffConfirmedAt" = CASE WHEN NOT $8 THEN NULL ELSE coalesce("forwardingOffConfirmedAt", now()) END, "forwardingOffConfirmedBy" = CASE WHEN NOT $8 THEN NULL WHEN "forwardingOffConfirmedAt" IS NULL THEN $5 ELSE "forwardingOffConfirmedBy" END,
-        version = version + 1, "updatedAt" = now(), "updatedBy" = $5 WHERE id = $1`, [id, dto.checksOn, group, fields.includes('dispatchGroup'), user.id, actionsOn, licenses, forwardingOff]);
+        version = version + 1, "updatedAt" = now(), "updatedBy" = $5 WHERE id = $1`, [id, dto.checksOn, group, fields.includes('dispatchGroup'), user.id, actionsOn, licenses, forwardingOff, signInOn]);
       // Field names and switches only, never the group's address.
-      await this.event(em, user, 'GOOGLE_CONNECTION_CHANGED', { connectionId: id, domain: row.domain, fields, checksOn: dto.checksOn, ...(fields.includes('actionsOn') ? { actionsOn } : {}),
+      await this.event(em, user, 'GOOGLE_CONNECTION_CHANGED', { connectionId: id, domain: row.domain, fields, checksOn: dto.checksOn, ...(fields.includes('actionsOn') ? { actionsOn } : {}), ...(fields.includes('signInOn') ? { signInOn } : {}),
         ...(fields.includes('licensesConfirmed') ? { licensesConfirmed: licenses } : {}), ...(fields.includes('forwardingOffConfirmed') ? { forwardingOffConfirmed: forwardingOff } : {}) });
       const [saved] = await this.rows(`c.id = $1`, [id], em);
       return this.view(saved);
@@ -347,6 +360,17 @@ export class GoogleConnectionsService {
     if (row.keyRefusedAt) throw new ConflictException('Google refused this connection’s key. Replace the key and test it first.');
     if (!row.testPassedAt || !row.changeRolePassedAt) throw new ConflictException(`Test the connection first: the actions start once a test shows the change role working in ${possessive(row.mcName)} /Dispatch, /Support and /Leavers.`);
     if (!(dto.licensesConfirmed ?? !!row.licensesConfirmedAt)) throw new ConflictException(`Tick that licenses are assigned automatically in ${possessive(row.mcName)} /Dispatch and /Support first.`);
+  }
+
+  /**
+   * Slice 4: what turning on an MC's Sign in with Google needs (409 each): the checks, its own sign-in client and secret, and
+   * a key that passed its test and wasn't refused (a connection that needs a new key pauses every part).
+   */
+  private refuseSignIn(row: Row, dto: ConnectionSettingsDto) {
+    if (!dto.checksOn) throw new ConflictException('Turn on the read-only checks first: Sign in with Google needs them on.');
+    if (!row.oauthClientId || !row.oauthSecretCiphertext) throw new ConflictException(`Add ${possessive(row.mcName)} sign-in client first (Replace key › Sign-in client): it needs its own Internal OAuth client.`);
+    if (row.keyRefusedAt) throw new ConflictException('Google refused this connection’s key. Replace the key and test it first.');
+    if (!row.testPassedAt) throw new ConflictException('Test the connection first.');
   }
 
   /** Remove: the key, the sign-in secret, the readings, marks and sign-in links for that domain go now; the row stays as history. */

@@ -1,4 +1,4 @@
-import { createHash, createSign, generateKeyPairSync, randomBytes, type KeyObject } from 'node:crypto';
+import { createHash, createSign, generateKeyPairSync, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { INestApplication } from '@nestjs/common';
@@ -16,6 +16,8 @@ import { hashPassword } from '../src/modules/auth/password';
 import { Role, User, UserStatus } from '../src/modules/users/user.entity';
 import { enrolForTest, totpCode } from './mfa-helpers';
 import { undoTo } from './migrations';
+import { SecretBox } from '../src/modules/auth/mfa-crypto';
+import { GoogleSources } from '../src/modules/google/google-sources';
 
 // Section 71 part 1, Sign in with Google (the user asked to build it Dec 10, 2026), against a local fake of Google's token
 // endpoint and signing keys, in a dedicated *_test database. Fictional people and emails only.
@@ -25,6 +27,8 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
   let app: INestApplication, db: DataSource, server: Server, closeSessions: () => Promise<void>, base = '';
   const password = randomBytes(24).toString('base64url');
   const clientId = 'fake-client-1234.apps.example.test';
+  // Section 75, slice 4: Lakeside's own Internal client (its secret stored encrypted on its connection).
+  const mcClient = 'lakeside-client-1234.apps.example.test', mcSecret = 'lakeside-secret-5678', mcDomain = 'lakeside.example.test';
   const keys = { good: generateKeyPairSync('rsa', { modulusLength: 2048 }), other: generateKeyPairSync('rsa', { modulusLength: 2048 }) };
   /** What the fake Google says about the next sign-in: who, and anything to change in the ID token. */
   /** The fake Google's key service is down (before the API cached the keys). */
@@ -43,10 +47,10 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     return `${unsigned}.${createSign('RSA-SHA256').update(unsigned).sign(key, 'base64url')}`;
   };
   /** Starts (sign-in or link), "visits Google" and comes back with a code, as the browser would. */
-  async function viaGoogle(client: Agent, start: Promise<request.Response>, who: typeof next, status = 200) {
+  async function viaGoogle(client: Agent, start: Promise<request.Response>, who: typeof next, status = 200, hd = 'example.test') {
     const { url } = (await start).body as { url: string };
     const query = new URL(url).searchParams;
-    expect(query.get('hd')).toBe('example.test');
+    expect(query.get('hd')).toBe(hd);
     expect(query.get('code_challenge_method')).toBe('S256');
     const code = randomBytes(12).toString('hex');
     issued.set(code, { challenge: query.get('code_challenge')!, nonce: query.get('nonce')!, redirect: query.get('redirect_uri')! });
@@ -70,16 +74,19 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
         issued.delete(code);
         // The fake checks PKCE and the client as Google does: a code works once, with its verifier and our secret.
         if (!found || createHash('sha256').update(form.get('code_verifier') ?? '').digest('base64url') !== found.challenge
-          || form.get('client_id') !== clientId || form.get('client_secret') !== 'fake-secret-5678' || form.get('redirect_uri') !== found.redirect) return send(400, { error: 'invalid_grant' });
+          || form.get('redirect_uri') !== found.redirect) return send(400, { error: 'invalid_grant' });
+        // Each client its own secret; an Internal client signs in only its own Google account's users (its hd).
+        const mc = form.get('client_id') === mcClient;
+        if (mc ? form.get('client_secret') !== mcSecret : form.get('client_id') !== clientId || form.get('client_secret') !== 'fake-secret-5678') return send(400, { error: 'invalid_client' });
         const now = Math.floor(Date.now() / 1000);
-        send(200, { access_token: 'unused', id_token: jwt({ iss: base, aud: clientId, sub: next.sub, email: next.email, email_verified: true, hd: 'example.test',
+        send(200, { access_token: 'unused', id_token: jwt({ iss: base, aud: mc ? mcClient : clientId, sub: next.sub, email: next.email, email_verified: true, hd: mc ? mcDomain : 'example.test',
           nonce: found.nonce, iat: now, exp: now + 300, ...next.claims }, next.signWith ?? keys.good.privateKey) });
       });
     });
     await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL, CORS_ORIGINS: 'http://localhost:3000,http://localhost:3001', WEB_ORIGIN: 'http://localhost:3000,http://localhost:3001',
-      SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+      SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64'), GOOGLE_KEYS_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
       GOOGLE_OAUTH_CLIENT_ID: clientId, GOOGLE_OAUTH_CLIENT_SECRET: 'fake-secret-5678', GOOGLE_WORKSPACE_DOMAIN: 'example.test', GOOGLE_OIDC_BASE: base });
     headers = { 'x-workspace-key': env.BFF_SHARED_SECRET, origin: 'http://localhost:3000', 'x-csrf-protection': '1' };
     if (!new URL(env.DATABASE_URL).pathname.endsWith('_test')) throw new Error('Dedicated _test database required');
@@ -99,15 +106,16 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
   afterAll(async () => {
     await db?.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`).catch(() => undefined);
     await db?.query('DELETE FROM staff_google_links').catch(() => undefined);
+    await db?.query(`DELETE FROM google_connections WHERE domain = '${mcDomain}'`).catch(() => undefined);
     if (closeSessions) await closeSessions(); if (app) await app.close(); if (db?.isInitialized) await db.destroy(); await new Promise(done => server?.close(done));
   });
 
   it('is offered only once an administrator turns it on', async () => {
     await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);
-    expect((await agent().get('/api/auth/google/available').set(headers).expect(200)).body).toEqual({ available: false, domain: null });
+    expect((await agent().get('/api/auth/google/available').set(headers).expect(200)).body).toEqual({ available: false, domain: null, emailFirst: false });
     await agent().post('/api/auth/google/start').set(headers).send({}).expect(404);
     await db.query(`UPDATE google_settings SET "signInOn" = true WHERE id = 1`);
-    expect((await agent().get('/api/auth/google/available').set(headers).expect(200)).body).toEqual({ available: true, domain: 'example.test' });
+    expect((await agent().get('/api/auth/google/available').set(headers).expect(200)).body).toEqual({ available: true, domain: 'example.test', emailFirst: false });
   });
 
   it('says Google couldn’t be reached when its keys can’t be fetched, not that the token was bad', async () => {
@@ -323,6 +331,47 @@ integration('Sign in with Google (disposable PostgreSQL)', () => {
     expect((await events(users.it.id)).map(event => [event.type, event.metadata])).toEqual([['GOOGLE_UNLINKED', {}], ['GOOGLE_UNLINKED', { reason: 'email-changed' }]]);
     await db.query(`UPDATE users SET email = $2 WHERE id = $1`, [users.it.id, users.it.email]);
     await db.query(`DELETE FROM staff_google_links WHERE "userId" = $1`, [users.admin.id]);
+  });
+
+  it('section 75: an MC’s own client signs its staff in, asks for the work email first, and keeps links per company', async () => {
+    await db.query(`DELETE FROM staff_google_links`);
+    const [{ id: mcId }] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Lakeside SignIn Test', 'lakeside signin test') ON CONFLICT ("nameKey") DO UPDATE SET name = EXCLUDED.name RETURNING id`);
+    const connectionId = randomUUID();
+    await db.query(`INSERT INTO google_connections (id, domain, "mcId", "serviceAccount", "keyCiphertext", "oauthClientId", "oauthSecretCiphertext", "checksOn", "signInOn", "testPassedAt")
+      VALUES ($1, $2, $3, 'ugem@lakeside-signin.example.test', 'not-opened-here', $4, $5, true, true, now())`,
+    [connectionId, mcDomain, mcId, mcClient, new SecretBox(env.GOOGLE_KEYS_ENCRYPTION_KEY!).seal(mcSecret, GoogleSources.aad(connectionId, mcDomain, 'oauth'))]);
+    const jess = await db.getRepository(User).save({ firstName: 'Fictional', lastName: 'Lakeside', email: `jess.signin@${mcDomain}`, role: Role.DISPATCHER_MANAGER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
+    try {
+      // Two companies' sign-in on: the button asks for the work email first and names no domain.
+      expect((await agent().get('/api/auth/google/available').set(headers).expect(200)).body).toEqual({ available: true, domain: null, emailFirst: true });
+      expect((await agent().post('/api/auth/google/start').set(headers).send({}).expect(400)).body.reason).toBe('EMAIL_FIRST');
+      // Linking from Account security goes to Lakeside's own client, and the link belongs to its connection.
+      const client = agent();
+      await login(client, jess).expect(200);
+      expect((await client.get('/api/auth/google').set(headers).expect(200)).body).toMatchObject({ available: true, linked: null });
+      await viaGoogle(client, client.post('/api/auth/google/link').set(headers).send({ password }).expect(200), { sub: 'sub-jess', email: jess.email }, 200, mcDomain);
+      expect(await db.query(`SELECT "connectionId" FROM staff_google_links WHERE "userId" = $1`, [jess.id])).toEqual([{ connectionId }]);
+      // The work email picks Lakeside's client; Jess signs in.
+      const start = (email: string) => (fresh: Agent) => fresh.post('/api/auth/google/start').set(headers).send({ email });
+      const fresh = agent();
+      await viaGoogle(fresh, start(jess.email)(fresh), { sub: 'sub-jess', email: jess.email }, 200, mcDomain);
+      // A domain with no connection goes to the main company's client (Google turns it away there); nothing says which are connected.
+      const unknown = agent();
+      const { url } = (await start('someone@elsewhere.example.test')(unknown).expect(200)).body as { url: string };
+      expect(new URL(url).searchParams.get('hd')).toBe('example.test');
+      // Lakeside's Google account through the main client: its link isn't the main company's, so it isn't linked there.
+      const crossed = agent();
+      expect((await viaGoogle(crossed, start(users.manager.email)(crossed), { sub: 'sub-jess', email: jess.email }, 403)).body.reason).toBe('NOT_LINKED');
+      // Sign-in turned off for Lakeside while someone is at Google: refused as DOMAIN_OFF, never another company's client.
+      const late = agent();
+      const begun = (await start(jess.email)(late).expect(200)).body as { url: string };
+      await db.query(`UPDATE google_connections SET "signInOn" = false WHERE id = $1`, [connectionId]);
+      expect((await viaGoogle(late, Promise.resolve({ body: begun } as request.Response), { sub: 'sub-jess', email: jess.email }, 403, mcDomain)).body.reason).toBe('DOMAIN_OFF');
+      expect((await agent().get('/api/auth/google/available').set(headers).expect(200)).body).toEqual({ available: true, domain: 'example.test', emailFirst: false });
+    } finally {
+      await db.query(`DELETE FROM staff_google_links WHERE "userId" = $1`, [jess.id]);
+      await db.query(`DELETE FROM google_connections WHERE id = $1`, [connectionId]);
+    }
   });
 
   it('refuses a rollback while anyone is linked or sign-in is on', async () => {

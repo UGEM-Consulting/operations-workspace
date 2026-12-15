@@ -15,8 +15,17 @@ export const withinSetupLink = (at: number | undefined, now = Date.now()) => !!a
 /** The one rule for how long the step is shown at all. */
 export const withinSetupShown = (at: number | undefined, now = Date.now()) => !!at && now - at < SETUP_SHOWN_MS;
 
-/** What Sign in with Google needs from the OAuth client (GoogleOidc). */
-export interface GoogleClientSetup { configured: boolean; domain: string | null }
+/**
+ * Section 75, slice 4: an MC connection's sign-in may be used while it is live, its switch and its checks are on, its sign-in
+ * client and secret are stored, and its service account key passed its test and wasn't refused since (a connection that
+ * needs a new key pauses every part, sign-in included). The one rule, for SQL on google_connections aliased c.
+ */
+export const MC_SIGN_IN_READY = `c."removedAt" IS NULL AND c."signInOn" AND c."checksOn" AND c."oauthClientId" IS NOT NULL AND c."oauthSecretCiphertext" IS NOT NULL
+  AND c."keyRefusedAt" IS NULL AND c."testPassedAt" IS NOT NULL`;
+/** What the setup offer needs from GoogleOidc: the client for an email's domain while its sign-in is on. */
+export interface GoogleClientSetup { forDomain(domain: string): Promise<{ connectionId: string | null } | null> }
+/** An email's domain, lower case. */
+export const domainOf = (email: string) => email.trim().toLowerCase().split('@')[1] ?? '';
 
 /** The one rule for whether Sign in with Google is offered: the client is set up (GoogleOidc.configured) and the switch is on. */
 export async function signInAvailable(db: DataSource, configured: boolean) {
@@ -31,9 +40,12 @@ export async function signInAvailable(db: DataSource, configured: boolean) {
  */
 export const inCompanyDomain = (email: string, domain: string | null) => !!domain && email.toLowerCase().endsWith(`@${domain.toLowerCase()}`);
 
-/** Offered while Sign in with Google is available, their email is in the company domain, and they aren't linked yet. */
+/**
+ * Offered while Sign in with Google is on for their email's domain (the company's, or a connected MC's since section 75's
+ * slice 4) and they aren't linked yet.
+ */
 export async function googleSetupOffered(db: DataSource, client: GoogleClientSetup, user: { id: string; email: string }) {
-  if (!inCompanyDomain(user.email, client.domain) || !await signInAvailable(db, client.configured)) return false;
+  if (!await client.forDomain(domainOf(user.email))) return false;
   const [linked] = await db.query(`SELECT 1 FROM staff_google_links WHERE "userId" = $1`, [user.id]) as unknown[];
   return !linked;
 }

@@ -571,13 +571,17 @@ export const googleConnectionSchema = z.looseObject({ id: text, domain: text, mc
   checks: z.looseObject({ dispatchGroup: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText, users: z.number().nullable(), groupFailureCode: nullableText }).optional().catch(undefined),
   // Slice 3: the change role's last pass and the two Admin console ticks; an older API sends none.
   actions: z.looseObject({ changeRolePassedAt: nullableText, licensesConfirmedAt: nullableText, licensesConfirmedBy: nullableText, forwardingOffConfirmedAt: nullableText,
-    forwardingOffConfirmedBy: nullableText }).optional().catch(undefined) });
+    forwardingOffConfirmedBy: nullableText }).optional().catch(undefined),
+  // Slice 4: how many staff linked their Google account at this MC; an older API sends none.
+  signIn: z.looseObject({ linked: z.number() }).optional().catch(undefined) });
 /** GET google/connections: the main connection and every MC connection (section 75; an older API answers 404). */
 export const googleConnectionsSchema = z.looseObject({ encryptionReady: z.boolean(), mainDomain: nullableText, redirectUris: z.array(text).optional().catch(undefined),
   main: z.looseObject({ connected: z.boolean(), domain: nullableText, serviceAccount: nullableText, parts: googleParts, lastReadAt: nullableText }),
   connections: z.array(googleConnectionSchema), mcs: z.array(z.looseObject({ id: text, name: text, mcNumber: nullableText, accountsOnly: z.boolean() })) });
 /** Section 71 part 1: whether the login page offers Sign in with Google, and the company domain for its hint. */
-export const googleAvailableSchema = z.looseObject({ available: z.boolean(), domain: nullableText.catch(null) });
+export const googleAvailableSchema = z.looseObject({ available: z.boolean(), domain: nullableText.catch(null),
+  // Section 75, slice 4: more than one company's sign-in is on, so the button asks for the work email first; an older API sends none.
+  emailFirst: z.boolean().optional().catch(undefined) });
 /** The last step of setting up an account: whether linking Google is offered (section 71, GoogleSetupOfferScreen). */
 export const googleSetupSchema = z.looseObject({ state: z.enum(['OFFER', 'LATE', 'LINKED', 'NONE']).catch('NONE'), email: text, twoStep: z.boolean(), viaEmail: z.boolean(), landingPage: text });
 /** Account security: Sign in with Google, and their own link. */

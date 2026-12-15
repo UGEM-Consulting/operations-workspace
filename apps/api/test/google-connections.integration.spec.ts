@@ -329,6 +329,25 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     await db.query(`DELETE FROM dispatch_members WHERE id = $1`, [memberId]);
   });
 
+  it('slice 4: an MC’s Sign in with Google needs its own client, the checks and a fresh code', async () => {
+    const [{ id }] = await db.query(`SELECT id FROM google_connections WHERE "removedAt" IS NULL`);
+    const version = async () => (await connections.one(admin, id)).version;
+    await connections.test(admin, id);
+    await connections.update(admin, id, { version: await version(), checksOn: true });
+    // No sign-in client stored yet: refused before the code.
+    await expect(connections.update(admin, id, { version: await version(), checksOn: true, signInOn: true, code: '123456' })).rejects.toMatchObject({ status: 409 });
+    await connections.replaceKey(admin, id, { version: await version(), oauthClientId: 'lakeside-client-1234', oauthClientSecret: 'lakeside-secret-5678', code: '123456' });
+    expect((await connections.one(admin, id)).state).toBe('CONNECTED');
+    await expect(connections.update(admin, id, { version: await version(), checksOn: true, signInOn: true })).rejects.toMatchObject({ status: 403 });
+    await expect(connections.update(admin, id, { version: await version(), checksOn: true, signInOn: true, code: '000000' })).rejects.toMatchObject({ status: 403 });
+    const on = await connections.update(admin, id, { version: await version(), checksOn: true, signInOn: true, code: '123456' });
+    expect(on).toMatchObject({ parts: { checks: true, signIn: true }, signIn: { linked: 0 } });
+    const [event] = await db.query(`SELECT metadata FROM staff_security_events WHERE type = 'GOOGLE_CONNECTION_CHANGED' AND "actorId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [admin.id]);
+    expect(event.metadata).toMatchObject({ fields: ['signInOn'], signInOn: true });
+    // Turning the checks off turns sign-in off; turning it off needs no code.
+    expect((await connections.update(admin, id, { version: await version(), checksOn: false })).parts).toMatchObject({ checks: false, signIn: false });
+  });
+
   it('rolls back only while no connection exists', async () => {
     const before = newestMigration(db), names = migrationNames(db), previous = names[names.indexOf('GoogleMcConnections1793720000000') - 1];
     await expect(undoTo(db, previous)).rejects.toThrow(/Refusing to roll back/);

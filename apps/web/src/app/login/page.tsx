@@ -12,7 +12,8 @@ export default async function LoginPage() {
   // Section 71 part 1: Sign in with Google above the password form, once an administrator turned it on. An older API (404)
   // or one that can't be reached leaves it out; the password form always works.
   const google = await apiRequest('auth/google/available')
-    .then(response => response.ok ? readResponse<{ available: boolean; domain: string | null }>(response, 'Google sign-in', googleAvailableSchema) : null).catch(() => null);
+    .then(response => response.ok ? readResponse<{ available: boolean; domain: string | null; emailFirst?: boolean }>(response, 'Google sign-in', googleAvailableSchema) : null).catch(() => null);
   return <SignInShell><SignInHeading title="Sign in" description={`Use your ${brand.companyName} work email.`} />
-    {google?.available && <GoogleSignInButton domain={google.domain} />}<LoginForm /></SignInShell>;
+    {/* Section 75: with more than one company's sign-in on, the button asks for the work email first and hides the password form meanwhile. */}
+    {google?.available ? <GoogleSignInButton domain={google.domain} emailFirst={!!google.emailFirst}><LoginForm /></GoogleSignInButton> : <LoginForm />}</SignInShell>;
 }

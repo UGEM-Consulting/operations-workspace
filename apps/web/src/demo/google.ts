@@ -101,20 +101,22 @@ const PARTS_OFF = { checks: false, actions: false, signIn: false };
 const DEMO_CONNECTIONS = (): GoogleConnection[] => [
   { id: uid(75, 1), domain: 'bluebird.example.test', mc: { id: BLUEBIRD.id, name: BLUEBIRD.name, mcNumber: BLUEBIRD.number, accountsOnly: false }, state: 'CONNECTED', version: 3,
     serviceAccount: 'ugem-checks@bluebird-ws.iam.gserviceaccount.example.test', keyId: '…4f2a91', keyAddedAt: at(-2), keyAddedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}`, replaceBy: at(88),
-    signInClient: { clientId: '7741-demo.apps.googleusercontent.example.test', secretStored: true }, parts: { ...PARTS_OFF, checks: true, actions: true },
+    signInClient: { clientId: '7741-demo.apps.googleusercontent.example.test', secretStored: true }, parts: { checks: true, actions: true, signIn: true },
     lastTestAt: at(-2, 0.1), lastTest: { at: at(-2, 0.1), steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 18, inUnits: 12 }, { key: 'CHANGE_ROLE', ok: true }] },
     keyRefusedAt: null, keyRefusedCode: null, createdAt: at(-2), removedAt: null,
     // Slice 2: its checks are on, read every hour; no Dispatch group set for Bluebird.
     checks: { dispatchGroup: null, lastReadAt: at(0, -0.3), lastGoodReadAt: at(0, -0.3), failureCode: null, users: 18, groupFailureCode: null },
     // Slice 3: its actions are on: the change role passed the test and both Admin console ticks are given.
-    actions: { changeRolePassedAt: at(-2, 0.1), licensesConfirmedAt: at(-2, 0.2), licensesConfirmedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}`, forwardingOffConfirmedAt: at(-2, 0.2), forwardingOffConfirmedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}` } },
+    actions: { changeRolePassedAt: at(-2, 0.1), licensesConfirmedAt: at(-2, 0.2), licensesConfirmedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}`, forwardingOffConfirmedAt: at(-2, 0.2), forwardingOffConfirmedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}` },
+    // Slice 4: Sign in with Google is on for bluebird.example.test, with its own sign-in client; two staff linked it.
+    signIn: { linked: 2 } },
   { id: uid(75, 2), domain: 'cedar.example.test', mc: { id: CEDAR.id, name: CEDAR.name, mcNumber: CEDAR.number, accountsOnly: false }, state: 'NEEDS_KEY', version: 2,
     serviceAccount: 'ugem-checks@cedar-ws.iam.gserviceaccount.example.test', keyId: '…b77c02', keyAddedAt: at(-92), keyAddedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}`, replaceBy: at(-2),
     signInClient: null, parts: { ...PARTS_OFF, checks: true }, lastTestAt: at(0, -0.2), lastTest: { at: at(0, -0.2), steps: [{ key: 'SIGN_IN', ok: false, code: 'TOKEN_HTTP_400' }] },
     keyRefusedAt: at(0, -0.2), keyRefusedCode: 'TOKEN_HTTP_400', createdAt: at(-92), removedAt: null,
     // Its checks stay switched on, paused until a new key passes the test.
     checks: { dispatchGroup: null, lastReadAt: at(0, -0.2), lastGoodReadAt: at(-1), failureCode: 'TOKEN_HTTP_400', users: 9, groupFailureCode: null },
-    actions: { changeRolePassedAt: null, licensesConfirmedAt: null, licensesConfirmedBy: null, forwardingOffConfirmedAt: null, forwardingOffConfirmedBy: null } },
+    actions: { changeRolePassedAt: null, licensesConfirmedAt: null, licensesConfirmedBy: null, forwardingOffConfirmedAt: null, forwardingOffConfirmedBy: null }, signIn: { linked: 0 } },
 ];
 export const googleConnections = (): GoogleConnections => ({ encryptionReady: true, mainDomain: DOMAIN, redirectUris: ['http://localhost:3100/login/google'],
   main: { connected: true, domain: DOMAIN, serviceAccount: googleSettings().serviceAccount, parts: { checks: true, actions: true, signIn: true }, lastReadAt: at(0, -0.1) },

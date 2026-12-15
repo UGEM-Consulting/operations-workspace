@@ -67,6 +67,8 @@ export interface GoogleConnection {
   /** Slice 2: the read-only checks for this MC; an older API sends none. */
   checks?: { dispatchGroup: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; groupFailureCode: string | null };
   /** Slice 3: the change role's last passed test and the two Admin console ticks; an older API sends none. */
+  /** Slice 4: how many staff linked their Google account at this MC; an older API sends none. */
+  signIn?: { linked: number };
   actions?: { changeRolePassedAt: string | null; licensesConfirmedAt: string | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: string | null; forwardingOffConfirmedBy: string | null };
 }
 export interface GoogleConnections {

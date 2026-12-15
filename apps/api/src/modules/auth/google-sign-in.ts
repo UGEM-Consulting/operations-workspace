@@ -1,13 +1,13 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpException, Injectable, Logger, NotFoundException, Param, ParseUUIDPipe, Post, Req, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
-import { IsBoolean, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { DataSource, type EntityManager } from 'typeorm';
 import { Role, User, UserStatus } from '../users/user.entity';
 import { clientContext } from '../documents/client-context';
 import { attemptKey, clearAttempts, countAttempt, readAttempts } from './attempts';
-import { GoogleOidc, GoogleSignInError, type GoogleIdentity } from './google-oidc';
+import { GoogleOidc, GoogleSignInError, type GoogleIdentity, type OidcClient } from './google-oidc';
 import { MfaService } from './mfa.service';
 import { MfaMethod, SecurityEventType, StaffSecurityEvent } from './mfa.entity';
-import { GOOGLE_SETUP_PAGE, inCompanyDomain, signInAvailable, withinSetupLink, withinSetupShown } from './google-setup';
+import { domainOf, GOOGLE_SETUP_PAGE, withinSetupLink, withinSetupShown } from './google-setup';
 import { verifyPassword } from './password';
 import { accessFor, Public, Roles, STAFF } from './policy';
 import { viewGrants } from '../users/view-access';
@@ -17,6 +17,10 @@ import { type AuthRequest, regenerateSession, saveSession } from './session';
 export class GoogleCallbackDto {
   @IsString() @MaxLength(2000) @Matches(/^[\x21-\x7e]+$/) code!: string;
   @IsString() @MaxLength(100) @Matches(/^[A-Za-z0-9_-]+$/) state!: string;
+}
+/** Section 75, slice 4: the work email, when more than one company's sign-in is on (it picks the company's Google). */
+export class GoogleStartDto {
+  @IsOptional() @IsEmail() @MaxLength(254) email?: string;
 }
 /** Linking asks for the password and, when two-step verification is on, a current code (or recovery code). */
 export class GoogleLinkDto {
@@ -41,6 +45,7 @@ const REFUSED: Record<string, string> = {
   OTHER_DOMAIN: 'Use your company Google account.',
   EMAIL_NOT_VERIFIED: 'Google hasn’t verified this account’s email.',
   EMAIL_CHANGED: 'This Google account’s email no longer matches your workspace account. Sign in with your password, then link Google again in Account security.',
+  DOMAIN_OFF: 'Sign in with Google is turned off for your company’s Google account. Sign in with your password.',
 };
 
 /**
@@ -55,29 +60,41 @@ export class GoogleSignInService {
   private readonly logger = new Logger('GoogleSignIn');
   constructor(private readonly db: DataSource, private readonly oidc: GoogleOidc, private readonly mfa: MfaService) {}
 
-  /** Whether the login page offers the button: the OAuth client is set up and an administrator turned it on. */
+  /**
+   * Whether the login page offers the button: some company's sign-in is on. Section 75: with more than one on, the button
+   * asks for the work email first (emailFirst) and no domain is named, so the page never says which companies are connected;
+   * with only the main company's, its domain is the hint.
+   */
   async available() {
-    return signInAvailable(this.db, this.oidc.configured);
+    const enabled = await this.oidc.enabled();
+    return { available: enabled.length > 0, domain: enabled.length === 1 && enabled[0].connectionId === null ? enabled[0].domain : null, emailFirst: enabled.length > 1 };
   }
-  /** The company domain (not secret), for the login page's hint. */
-  get domain() { return this.oidc.domain; }
-  private async requireAvailable() { if (!await this.available()) throw new NotFoundException(); }
+  private async requireAvailable() { if (!(await this.oidc.enabled()).length) throw new NotFoundException(); }
   private async limitAddress(req: AuthRequest, scope: string) {
     const ip = clientContext(req).ipAddress ?? 'unknown';
     if (await countAttempt(this.db, attemptKey(scope, ip), WINDOW_S) > PER_IP) throw tooMany();
   }
 
-  /** Sign in with Google: a new attempt kept in the session, and where the browser goes. */
-  async start(req: AuthRequest) {
-    await this.requireAvailable();
+  /**
+   * Sign in with Google: a new attempt kept in the session, and where the browser goes. Section 75: the work email's domain
+   * picks the company's client; a domain with none goes to the main company's client (or, without one, any client on), where
+   * Google turns it away, so the answer never says which domains are connected.
+   */
+  async start(req: AuthRequest, dto: GoogleStartDto = {}) {
+    const enabled = await this.oidc.enabled();
+    if (!enabled.length) throw new NotFoundException();
     await this.limitAddress(req, 'google-start');
+    let client: OidcClient;
+    if (dto.email) client = await this.oidc.forDomain(domainOf(dto.email)) ?? this.oidc.main ?? enabled[0];
+    else if (enabled.length === 1) client = enabled[0];
+    else throw new BadRequestException({ message: 'Enter your work email first.', reason: 'EMAIL_FIRST' });
     // A sign-in starts from a fresh session, as a password sign-in replaces the one before: someone else signed in in this
     // browser is signed out here, and the sign-in that follows is counted as one.
     await regenerateSession(req);
     // Google sends the browser back to the web address it started on (each one is registered on the OAuth client).
     const redirectUri = this.oidc.redirectFor(req.get('origin'));
-    const begun = this.oidc.begin(redirectUri);
-    req.session.googleOidc = { state: begun.state, nonce: begun.nonce, verifier: begun.verifier, redirectUri, purpose: 'SIGN_IN', expiresAt: Date.now() + ATTEMPT_MS };
+    const begun = this.oidc.begin(redirectUri, dto.email?.trim().toLowerCase(), client);
+    req.session.googleOidc = { state: begun.state, nonce: begun.nonce, verifier: begun.verifier, redirectUri, purpose: 'SIGN_IN', connectionId: client.connectionId, expiresAt: Date.now() + ATTEMPT_MS };
     await saveSession(req);
     return { url: begun.url };
   }
@@ -85,7 +102,9 @@ export class GoogleSignInService {
   /** Account security › Link Google: the password and a code first, then Google, suggesting the account's own email. */
   async startLink(req: AuthRequest, dto: GoogleLinkDto) {
     const user = this.mfa.fullSessionUser(req);
-    await this.requireAvailable();
+    // Section 75: their email's own company's client (the main company's, or a connected MC's with sign-in on).
+    const client = await this.oidc.forDomain(domainOf(user.email));
+    if (!client) throw new NotFoundException();
     if (await this.linkOf(user.id)) throw new ConflictException('Your Google account is already linked.');
     // Just after setting up their account they typed the password and a code minutes ago, so neither is asked again.
     // The setup step's later form sends the password with setup, and returns to that step afterwards too.
@@ -109,8 +128,8 @@ export class GoogleSignInService {
       }
     }
     const redirectUri = this.oidc.redirectFor(req.get('origin'));
-    const begun = this.oidc.begin(redirectUri, user.email);
-    req.session.googleOidc = { state: begun.state, nonce: begun.nonce, verifier: begun.verifier, redirectUri, purpose: 'LINK', userId: user.id, authVersion: user.authVersion, ...(fromSetup ? { fromSetup: true as const } : {}), expiresAt: Date.now() + ATTEMPT_MS };
+    const begun = this.oidc.begin(redirectUri, user.email, client);
+    req.session.googleOidc = { state: begun.state, nonce: begun.nonce, verifier: begun.verifier, redirectUri, purpose: 'LINK', connectionId: client.connectionId, userId: user.id, authVersion: user.authVersion, ...(fromSetup ? { fromSetup: true as const } : {}), expiresAt: Date.now() + ATTEMPT_MS };
     await saveSession(req);
     return { url: begun.url };
   }
@@ -121,9 +140,14 @@ export class GoogleSignInService {
     const pending = req.session.googleOidc;
     if (pending) { delete req.session.googleOidc; await saveSession(req); }
     if (!pending || pending.expiresAt <= Date.now() || !sameText(pending.state, dto.state)) throw new BadRequestException('Your Google sign-in expired. Try again.');
-    await this.requireAvailable();
+    // The client the attempt started with, while its sign-in is still on (an older session's attempt is the main company's).
+    const client = await this.oidc.byConnection(pending.connectionId ?? null);
+    if (!client) {
+      if (!(await this.oidc.enabled()).length) throw new NotFoundException();
+      throw new ForbiddenException({ message: REFUSED.DOMAIN_OFF, reason: 'DOMAIN_OFF' });
+    }
     let identity: GoogleIdentity;
-    try { identity = await this.oidc.finish(dto.code, pending.verifier, pending.nonce, pending.redirectUri); }
+    try { identity = await this.oidc.finish(dto.code, pending.verifier, pending.nonce, pending.redirectUri, client); }
     catch (error) {
       const code = error instanceof GoogleSignInError ? error.code : 'FAILED';
       this.logger.warn(`Google sign-in failed: ${code}`);
@@ -131,11 +155,13 @@ export class GoogleSignInService {
       if (code === 'TIMEOUT' || code === 'NETWORK' || code.endsWith('_5XX')) throw new ServiceUnavailableException('Google couldn’t be reached. Try again, or sign in with your password.');
       throw new BadRequestException('Google sign-in didn’t work. Try again, or sign in with your password.');
     }
-    return pending.purpose === 'LINK' ? this.link(req, pending, identity) : this.signIn(req, identity);
+    return pending.purpose === 'LINK' ? this.link(req, pending, identity, client) : this.signIn(req, identity, client);
   }
 
-  private async signIn(req: AuthRequest, identity: GoogleIdentity) {
-    const [link] = await this.db.query(`SELECT "userId" FROM staff_google_links WHERE issuer = $1 AND subject = $2`, [identity.issuer, identity.subject]) as { userId: string }[];
+  private async signIn(req: AuthRequest, identity: GoogleIdentity, client: OidcClient) {
+    // Section 75: a link counts only for the company's Google account it was made with.
+    const [link] = await this.db.query(`SELECT "userId" FROM staff_google_links WHERE issuer = $1 AND subject = $2 AND "connectionId" IS NOT DISTINCT FROM $3::uuid`,
+      [identity.issuer, identity.subject, client.connectionId]) as { userId: string }[];
     if (!link) {
       // Nobody linked this Google account. Recorded on the workspace account with that email, if there is one.
       const [owner] = await this.db.query(`SELECT id FROM users WHERE lower(email) = $1`, [identity.email]) as { id: string }[];
@@ -163,7 +189,7 @@ export class GoogleSignInService {
     return this.mfa.startSession(user, req, 'GOOGLE');
   }
 
-  private async link(req: AuthRequest, pending: NonNullable<AuthRequest['session']['googleOidc']>, identity: GoogleIdentity) {
+  private async link(req: AuthRequest, pending: NonNullable<AuthRequest['session']['googleOidc']>, identity: GoogleIdentity, client: OidcClient) {
     // Still the same person in the same session: nothing about the account changed while they were at Google.
     // The callback is public, so the checks the guard makes on every signed-in route are made here: the session hasn't
     // run out, no password change is required, and a second step that became required meanwhile was done.
@@ -189,7 +215,9 @@ export class GoogleSignInService {
       const [taken] = await manager.query(`SELECT 1 FROM staff_google_links WHERE issuer = $1 AND subject = $2`, [identity.issuer, identity.subject]);
       if (taken) throw new ConflictException('That Google account is already linked to another workspace account.');
       // Two people linking the same Google account at the same moment: the unique rule stops the second, with the same answer.
-      await manager.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email) VALUES ($1, $2, $3, $4)`, [user.id, identity.issuer, identity.subject, identity.email])
+      // Section 75: the link belongs to the company's Google account it was made with (removed with that connection).
+      if (domainOf(user.email) !== client.domain) throw changed();
+      await manager.query(`INSERT INTO staff_google_links ("userId", issuer, subject, email, "connectionId") VALUES ($1, $2, $3, $4, $5)`, [user.id, identity.issuer, identity.subject, identity.email, client.connectionId])
         .catch((error: unknown) => { if ((error as { driverError?: { code?: string } }).driverError?.code === '23505') throw new ConflictException('That Google account is already linked to another workspace account.'); throw error; });
       await this.event(manager, user.id, user.id, SecurityEventType.GOOGLE_LINKED, {});
       // A new way in: every other session ends (trusted devices too), and this one continues.
@@ -216,7 +244,7 @@ export class GoogleSignInService {
     const linked = !!await this.linkOf(user.id);
     // Only within the setup window, and only for an email Google can sign in (the company domain).
     const shown = withinSetupShown(at);
-    const offered = shown && inCompanyDomain(user.email, this.oidc.domain) && await this.available();
+    const offered = shown && !!await this.oidc.forDomain(domainOf(user.email));
     const state = !shown ? 'NONE' : linked ? 'LINKED' : !offered ? 'NONE' : withinSetupLink(at) ? 'OFFER' : 'LATE';
     return { state, email: user.email, twoStep: enrolled, viaEmail: method === MfaMethod.EMAIL, landingPage };
   }
@@ -225,8 +253,8 @@ export class GoogleSignInService {
   async status(req: AuthRequest) {
     const user = this.mfa.fullSessionUser(req);
     const link = await this.linkOf(user.id);
-    // Someone whose email is at another MC's Google domain can never link here, so it isn't offered to them.
-    return { available: inCompanyDomain(user.email, this.oidc.domain) && await this.available(), linked: link ? { email: link.email, emailDiffers: link.email !== user.email.toLowerCase(), linkedAt: link.linkedAt, lastSignInAt: link.lastSignInAt } : null };
+    // Offered for an email at a domain whose sign-in is on: the company's, or a connected MC's (section 75); any other never.
+    return { available: !!await this.oidc.forDomain(domainOf(user.email)), linked: link ? { email: link.email, emailDiffers: link.email !== user.email.toLowerCase(), linkedAt: link.linkedAt, lastSignInAt: link.lastSignInAt } : null };
   }
 
   /** Unlinking their own Google account: other sessions end, this one continues; the password still works. */
@@ -278,10 +306,10 @@ export class GoogleSignInController {
   constructor(private readonly google: GoogleSignInService) {}
   // Public: the login page asks before anyone is signed in (the BFF secret still applies).
   @Public() @Get('auth/google/available')
-  async available() { const available = await this.google.available(); return { available, domain: available ? this.google.domain : null }; }
+  available() { return this.google.available(); }
   // Public: starting and finishing a sign-in happen before a session exists. BFF, Origin and CSRF checks still apply.
   @Public() @Post('auth/google/start') @HttpCode(200)
-  start(@Req() req: AuthRequest) { return this.google.start(req); }
+  start(@Req() req: AuthRequest, @Body() dto: GoogleStartDto) { return this.google.start(req, dto); }
   @Public() @Post('auth/google/callback') @HttpCode(200)
   callback(@Req() req: AuthRequest, @Body() dto: GoogleCallbackDto) { return this.google.callback(req, dto); }
   @Roles(...STAFF) @Get('auth/google/setup')
