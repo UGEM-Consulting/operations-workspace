@@ -355,6 +355,16 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.equal(allowedEndpoint('POST', 'it/guides/draft'), true);
     assert.equal(allowedEndpoint('DELETE', 'it/guides'), false);
     assert.equal(allowedEndpoint('POST', 'it/guides/other'), false);
+    // Section 76 slice 2: Co-driver's panel, a question, Useful and Save as a note; the ticket is the only query passed on.
+    assert.equal(allowedEndpoint('GET', 'co-driver'), true);
+    assert.equal(allowedEndpoint('POST', 'co-driver/ask'), true);
+    assert.equal(allowedEndpoint('POST', 'co-driver/note'), true);
+    assert.equal(allowedEndpoint('POST', 'co-driver/uses/00000000-0000-4000-8000-000000000001/useful'), true);
+    assert.equal(allowedEndpoint('POST', 'co-driver/uses/not-an-id/useful'), false);
+    assert.equal(allowedEndpoint('GET', 'co-driver/ask'), false);
+    assert.equal(allowedEndpoint('PATCH', 'co-driver'), false);
+    assert.deepEqual(forwardedQuery('co-driver'), ['ticketId']);
+    assert.equal(bodyLimit('co-driver/ask'), 200_000);
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/it-admin'), true);
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/co-driver'), true);
     assert.equal(allowedEndpoint('POST', 'claude-settings/co-driver'), false);

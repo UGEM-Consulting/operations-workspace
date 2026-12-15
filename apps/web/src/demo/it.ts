@@ -254,3 +254,32 @@ export function itGuides(role: string) {
   return { canEdit: role !== 'GENERAL_MANAGER', draftOn: true, items: steps.map(step => { const guide = guideFor(step.checklist, step.stepKey, step.choice);
     return { ...step, guide: guide ? { body: guide.body, fromClaude: guide.fromClaude, checked: guide.checked, checkedAt: guide.checked ? at(-6) : null, checkedByName: guide.checked ? staffName('it') : null, updatedAt: at(-6), updatedByName: staffName('it'), version: guide.checked ? 2 : 1 } : null }; }) };
 }
+
+// Section 76 slice 2: the Co-driver chat, answered from fixed fictional words (the demo never asks Claude). The help ticket on the
+// page is read as the API would; questions about H-0012 (email, locked out), H-0013 (DAT signing out) or none get their own answer.
+const CO_DRIVER_ABOUT: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in', OTHER: 'Something else' };
+export function coDriverPanel(ticketId: string | null, role: string) {
+  const found = ticketId ? helpTicket(ticketId) : null;
+  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN',
+    ticket: found ? { id: found.ticket.id, number: found.ticket.number, about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version } : null };
+}
+export function coDriverAnswer(body: Record<string, unknown>) {
+  const question = typeof body.question === 'string' ? body.question.trim() : '', ticketId = typeof body.ticketId === 'string' ? body.ticketId : null;
+  const found = ticketId ? helpTicket(ticketId) : null, kind = found?.ticket.kind;
+  const base = { useId: uid(76, Date.now() % 1e8), outcome: 'ANSWERED', changed: false, cost: 0.05, usedToday: 4, daily: 40 };
+  if (kind === 'EMAIL') return { ...base, checkWho: true, similar: [{ id: HELP_MANUAL_ID, number: 'H-0014', closedAt: at(-1), first: 'Monitor stayed black after the weekend.', closed: 'Fixed: reconnected the cable' }],
+    read: ['the ticket', 'account states', '1 guide'],
+    answer: { answer: '', similar: ['A'], look: ['Admin console › Users › the user › Security', 'Accounts register › the person (Google Active)'],
+      causes: [{ text: 'Their Google session expired after a password change, so the mail app keeps asking again (the hidden message was a password they tried).', sure: 'MOST_LIKELY' },
+        { text: 'The account was suspended by mistake with a removal.', sure: 'POSSIBLE' }, { text: 'A Google outage: no other ticket about email today.', sure: 'UNLIKELY' }],
+      steps: ['Admin console › Users › the user: check it says Active.', 'Security › Sign-in cookies › Reset.', 'Ask them to sign in again at mail.google.com in a private window, with Sign in with Google.'] },
+    sent: `Ticket about: Email · open 1 hour · urgent\nGroup: a department group\nThe person who asked (9:12 AM): Почта не открывается с утра\nIT note (10:02 AM): Probably the expired session again; call them first.\nAccounts of the person who asked: Google Active · RingCentral Assigned · Load board seat No\nOur checked guide “Setup · Google Workspace”: 1. Admin console › Users › Add new user…\nSimilar closed tickets:\nA (Dec 14): Monitor stayed black after the weekend. · IT closed it: Fixed\n\nQuestion: ${question} (demo: nothing was sent)` };
+  if (kind === 'LOAD_BOARD') return { ...base, checkWho: false, similar: [], read: ['the ticket', 'account states'],
+    answer: { answer: 'DAT signs a seat out when the same seat is used on two computers at once.', causes: [{ text: 'The seat is open on another computer (a support or the old laptop).', sure: 'MOST_LIKELY' }, { text: 'The seat was suspended in the Accounts register.', sure: 'POSSIBLE' }],
+      steps: ['Ask them to sign out of DAT on every other computer.', 'Accounts register › DAT seats: check whose seat it is.', 'Sign in again on one computer only.'], look: ['Accounts register › DAT seats'], similar: [] },
+    sent: `Ticket about: Load board · open 4 hours · not urgent\nGroup: a private chat with the bot\nThe person who asked (8:40 AM): DAT keeps logging me out\nIT note (9:00 AM): Asked them to sign out on the other computer and try again.\nAccounts of the person who asked: Google Active · RingCentral Assigned · Load board seat Yes (DAT)\n\nQuestion: ${question} (demo: nothing was sent)` };
+  return { ...base, checkWho: false, similar: [], read: ['your question', '1 guide'],
+    answer: { answer: 'From our checked guide “Removal · Google Workspace (archive)”:', causes: [], look: [],
+      steps: ['Admin console › Users › the user › Reset sign-in cookies, then Reset password.', 'More options › Archive user (their mail and Drive stay with the company).', 'Back here: mark the removal step Completed.'], similar: [] },
+    sent: `Our checked guide “Removal · Google Workspace (archive)”: 1. Admin console › Users › the user › Reset sign-in cookies…\n\nQuestion: ${question} (demo: nothing was sent)` };
+}

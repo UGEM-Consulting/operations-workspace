@@ -95,7 +95,8 @@ function serverMissing(data: unknown): string[] {
 async function request<T>(path: string, init: RequestInit): Promise<T> {
   let response: Response;
   try { response = await fetch(`/api/backend/${path}`, init); }
-  catch { throw new ApiError(apiMessages.network, 'network'); }
+  // A request the page stopped itself (Co-driver's Stop) says so, rather than Connection lost.
+  catch { throw init.signal?.aborted ? new ApiError('Stopped.', 'request') : new ApiError(apiMessages.network, 'network'); }
   if (response.status === 204) return null as T;
   const body = await readJson(response);
   if (!response.ok) throw responseError(path, response.status, body.ok ? body.data : undefined, body.ok);
@@ -114,8 +115,8 @@ export interface KnownResponses {
 type Result<T, P extends string> = [T] extends [never] ? P extends keyof KnownResponses ? KnownResponses[P] : unknown : T;
 
 /** A JSON mutation through the BFF with the CSRF header. Never retried automatically. Name the result type: mutate<Record>(…). */
-export function mutate<T = never, P extends string = string>(path: P, method: 'POST' | 'PATCH', body: unknown = {}): Promise<Result<T, P>> {
-  return request<Result<T, P>>(path, { method, headers: { 'content-type': 'application/json', 'x-csrf-protection': '1' }, body: JSON.stringify(body) });
+export function mutate<T = never, P extends string = string>(path: P, method: 'POST' | 'PATCH', body: unknown = {}, options: { signal?: AbortSignal } = {}): Promise<Result<T, P>> {
+  return request<Result<T, P>>(path, { method, headers: { 'content-type': 'application/json', 'x-csrf-protection': '1' }, body: JSON.stringify(body), signal: options.signal });
 }
 
 /** A JSON read through the BFF. */

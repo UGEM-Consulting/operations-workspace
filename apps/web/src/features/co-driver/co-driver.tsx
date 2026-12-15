@@ -1,0 +1,271 @@
+'use client';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { ArrowRight, Check, ChevronDown, Eye, FilePenLine, RotateCcw, Send, Settings, ShieldAlert, Square, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { CoDriverIcon } from '@/components/ui/co-driver-icon';
+import { Dialog } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/field';
+import { Badge } from '@/components/ui/status-badge';
+import { useToast } from '@/components/ui/toast';
+import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';
+import { cn } from '@/lib/utils';
+
+/**
+ * Section 76 slice 2: Co-driver, the floating assistant for IT and everyday administrators. The button floats bottom-right on every
+ * page; the chat docks there (full screen on a phone). It reads the help ticket on the page only when asked, never acts, and keeps
+ * the conversation in this browser tab only (sessionStorage), until New conversation, sign-out or the tab closes.
+ */
+type Sure = 'MOST_LIKELY' | 'POSSIBLE' | 'UNLIKELY';
+interface Answer { answer: string; causes: { text: string; sure: Sure }[]; steps: string[]; look: string[]; similar: string[] }
+interface Similar { id: string; number: string; closedAt: string; first: string; closed: string }
+interface PanelTicket { id: string; number: string; about: string | null; closed: boolean; version: number }
+interface PanelState { connected: boolean; usedToday: number; daily: number; monthFull: boolean; monthLimit: number; perConversation: number; canSettings: boolean; ticket: PanelTicket | null }
+interface Turn {
+  key: string; question: string; status: 'thinking' | 'answered' | 'failed' | 'refused' | 'stopped';
+  useId?: string; answer?: Answer; similar?: Similar[]; checkWho?: boolean; changed?: boolean; sent?: string; read?: string[]; cost?: number; message?: string; useful?: boolean | null;
+}
+interface Conversation { ticket: { id: string; number: string } | null; reading: boolean; turns: Turn[] }
+interface AskResult { useId: string; outcome: string; answer?: Answer; similar?: Similar[]; checkWho?: boolean; changed?: boolean; sent: string; read: string[]; cost?: number; usedToday: number; daily: number }
+
+const SURE: Record<Sure, { label: string; tone: 'warning' | 'neutral' }> = { MOST_LIKELY: { label: 'Most likely', tone: 'warning' }, POSSIBLE: { label: 'Possible', tone: 'neutral' }, UNLIKELY: { label: 'Unlikely', tone: 'neutral' } };
+const FAILED: Record<string, string> = {
+  TIMEOUT: 'Claude didn’t answer in time. Nothing was saved. Ask again; this try counts as a failed use.',
+  ERROR: 'Claude couldn’t answer this time. Nothing was saved. Ask again; this try counts as a failed use.',
+  REFUSED: 'Claude declined to answer this one. Ask it another way.',
+  CUT_OFF: 'The answer came back cut off. Ask a narrower question.',
+  STOPPED: 'Stopped before Claude answered, so this question doesn’t count.',
+};
+const SUGGESTIONS = ['What might be wrong?', 'Steps to fix it', 'Similar tickets'];
+const TICKET_PAGE = /^\/it\/tasks\/help\/([0-9a-f-]{36})$/;
+const storageKey = (userId: string) => `co-driver:${userId}`;
+const empty = (): Conversation => ({ ticket: null, reading: true, turns: [] });
+const sureWords: Record<Sure, string> = { MOST_LIKELY: 'most likely', POSSIBLE: 'possible', UNLIKELY: 'unlikely' };
+/** The answer as the chat showed it, in plain lines: sent back with the next question, and offered for Save as a note. */
+export function answerText(answer: Answer, checkWho = false): string {
+  return [answer.answer, ...answer.causes.map(cause => `Might be (${sureWords[cause.sure]}): ${cause.text}`),
+    ...(checkWho && answer.steps.length ? ['Check who it is first: call them on the number in their record before you unlock or reset anything.'] : []),
+    ...answer.steps.map((step, i) => `${i + 1}. ${step}`), ...answer.look.map(where => `Look: ${where}`)].filter(Boolean).join('\n');
+}
+/** Clears every Co-driver conversation kept in this tab (sign-out). */
+export function forgetCoDriver() {
+  try { for (const key of Object.keys(sessionStorage)) if (key.startsWith('co-driver:')) sessionStorage.removeItem(key); } catch { /* storage unavailable */ }
+}
+
+/** Mounts the chat only in the browser: the conversation kept in this tab is read before its first render. */
+export function CoDriver({ userId, firstName }: { userId: string; firstName: string }) {
+  const browser = useSyncExternalStore(subscribeNothing, () => true, () => false);
+  return browser ? <Chat userId={userId} firstName={firstName} /> : null;
+}
+const subscribeNothing = () => () => undefined;
+function kept(userId: string): { open: boolean; conversation: Conversation } {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey(userId)) ?? 'null') as { open: boolean; conversation: Conversation } | null;
+    // A question still thinking when the page reloaded was cut off with it.
+    if (saved?.conversation) return { open: !!saved.open, conversation: { ...saved.conversation, turns: saved.conversation.turns.map(turn => turn.status === 'thinking' ? { ...turn, status: 'stopped', message: FAILED.STOPPED } : turn) } };
+  } catch { /* a broken or missing copy starts afresh */ }
+  return { open: false, conversation: empty() };
+}
+
+function Chat({ userId, firstName }: { userId: string; firstName: string }) {
+  const pathname = usePathname();
+  const pageTicketId = pathname.match(TICKET_PAGE)?.[1] ?? null;
+  const [open, setOpen] = useState(() => kept(userId).open);
+  const [conversation, setConversation] = useState<Conversation>(() => kept(userId).conversation);
+  const [state, setState] = useState<PanelState | null>(null);
+  const [problem, setProblem] = useState('');
+  const [question, setQuestion] = useState('');
+  const stop = useRef<AbortController | null>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+
+  // The conversation outlives page changes and reloads in this tab, never the tab itself.
+  useEffect(() => {
+    try { sessionStorage.setItem(storageKey(userId), JSON.stringify({ open, conversation })); } catch { /* storage full or off: the chat still works */ }
+  }, [open, conversation, userId]);
+  const load = useCallback(() => readApi<PanelState>(`co-driver${pageTicketId ? `?ticketId=${pageTicketId}` : ''}`)
+    .then(next => { setState(next); setProblem(''); }, error => setProblem(errorMessage(error, 'Co-driver couldn’t open. Try again.'))), [pageTicketId]);
+  // Read when the chat opens and when the page changes under it; nothing goes to Claude until a question.
+  useEffect(() => { if (open) void load(); }, [open, load]);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [conversation.turns.length, open]);
+
+  // A fresh conversation reads the ticket on the page; one under way stays with the ticket it began on.
+  const pageTicket = state?.ticket && state.ticket.id === pageTicketId ? state.ticket : null;
+  const ticket = conversation.turns.length ? conversation.ticket : pageTicket && { id: pageTicket.id, number: pageTicket.number };
+  const answered = conversation.turns.filter(turn => turn.status === 'answered');
+  const thinking = conversation.turns.some(turn => turn.status === 'thinking');
+  const full = answered.length >= (state?.perConversation ?? 10);
+  const dailyUsed = !!state && state.usedToday >= state.daily;
+  const boxOff = !state || !state.connected || state.monthFull || full || dailyUsed || thinking;
+  const otherTicket = pageTicket && conversation.turns.length && conversation.ticket?.id !== pageTicket.id ? pageTicket : null;
+  const reading = conversation.reading && ticket ? ticket : null;
+
+  function update(key: string, change: Partial<Turn>) { setConversation(current => ({ ...current, turns: current.turns.map(turn => turn.key === key ? { ...turn, ...change } : turn) })); }
+  function startOver() {
+    stop.current?.abort();
+    setConversation(empty()); setQuestion('');
+    requestAnimationFrame(() => box.current?.focus());
+  }
+  async function ask(words: string) {
+    const text = words.trim();
+    if (!text || boxOff) return;
+    const key = crypto.randomUUID();
+    const history = answered.map(turn => ({ question: turn.question, answer: answerText(turn.answer!, turn.checkWho) }));
+    // The first question fixes which ticket this conversation is about.
+    setConversation(current => ({ ...current, ticket: current.turns.length ? current.ticket : ticket, turns: [...current.turns, { key, question: text, status: 'thinking' }] }));
+    setQuestion('');
+    const controller = new AbortController(); stop.current = controller;
+    try {
+      const result = await mutate<AskResult>('co-driver/ask', 'POST', { question: text, ticketId: reading?.id, history }, { signal: controller.signal });
+      setState(current => current && { ...current, usedToday: result.usedToday, daily: result.daily });
+      if (result.outcome === 'ANSWERED' && result.answer) update(key, { status: 'answered', useId: result.useId, answer: result.answer, similar: result.similar ?? [], checkWho: !!result.checkWho, changed: !!result.changed, sent: result.sent, read: result.read, cost: result.cost, useful: null });
+      else update(key, { status: 'failed', sent: result.sent, read: result.read, message: FAILED[result.outcome] ?? FAILED.ERROR });
+    } catch (error) {
+      if (controller.signal.aborted) { update(key, { status: 'stopped', message: FAILED.STOPPED }); return; }
+      update(key, { status: 'refused', message: errorMessage(error) });
+      // A limit or an off switch shows on the box too.
+      if (error instanceof ApiError && (error.kind === 'conflict' || error.kind === 'unavailable')) void load();
+    } finally { if (stop.current === controller) stop.current = null; }
+  }
+  function submit(event: FormEvent) { event.preventDefault(); void ask(question); }
+  function keys(event: KeyboardEvent<HTMLTextAreaElement>) { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(question); } }
+
+  if (!open) return <button type="button" onClick={() => setOpen(true)} aria-label={pageTicketId ? 'Co-driver, about this ticket' : 'Co-driver'}
+    className="fixed bottom-6 right-6 z-40 inline-flex size-14 items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-primary-foreground shadow-lg hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:h-12 sm:w-auto sm:pl-3.5 sm:pr-4.5">
+    <CoDriverIcon className="size-6 sm:size-5" /><span className="hidden sm:inline">Co-driver</span>
+    {conversation.turns.length > 0 && <span className="hidden font-normal opacity-85 sm:inline">· {conversation.ticket?.number ?? 'open'}</span>}
+  </button>;
+
+  const placeholder = reading ? `Ask about ${reading.number}, or anything IT…` : 'Ask anything IT…';
+  return <section aria-label="Co-driver" className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-card text-card-foreground sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[calc(100dvh-10rem)] sm:max-h-205 sm:w-110 sm:rounded-2xl sm:border sm:border-border sm:shadow-xl">
+    <header className="flex items-center gap-2.5 border-b border-border py-3 pl-4 pr-2">
+      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"><CoDriverIcon className="size-5" /></span>
+      <div className="min-w-0 flex-1"><h2 className="text-sm font-semibold">Co-driver</h2><p className="text-xs text-muted-foreground">Claude · suggests, you decide</p></div>
+      <Button variant="ghost" size="icon" aria-label="New conversation" title="New conversation" onClick={startOver}><RotateCcw aria-hidden="true" className="size-4" /></Button>
+      <Button variant="ghost" size="icon" aria-label="Close (the conversation stays until New conversation)" title="Close" onClick={() => setOpen(false)}><span className="sm:hidden"><X aria-hidden="true" className="size-4" /></span><ChevronDown aria-hidden="true" className="hidden size-4 sm:block" /></Button>
+    </header>
+
+    {reading && <div className="grid gap-1.5 border-b border-border bg-muted px-4 py-2.5">
+      <div><span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-card py-1 pl-2.5 pr-1 text-sm font-medium">
+        <Eye aria-hidden="true" className="size-3.5 shrink-0" /><span className="truncate">Reading {reading.number}{pageTicket?.id === reading.id && pageTicket.about ? ` · ${pageTicket.about}` : ''}{pageTicket?.id === reading.id && pageTicket.closed ? ' · Closed' : ''}</span>
+        <button type="button" aria-label="Don’t read this ticket" title="Don’t read this ticket" onClick={() => setConversation(current => ({ ...current, reading: false }))} className="grid size-6 place-items-center rounded-full hover:bg-accent"><X aria-hidden="true" className="size-3.5" /></button>
+      </span></div>
+      <p className="text-xs text-muted-foreground">Its messages and notes masked, names left out; account states only; checked guides; similar closed tickets. Never a message hidden as a password.</p>
+    </div>}
+    {!reading && ticket && <p className="border-b border-border bg-muted px-4 py-2 text-xs text-muted-foreground">Not reading {ticket.number}: only your words (masked) and the checked IT guides are read.</p>}
+
+    <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 py-3.5" aria-live="polite">
+      {problem && <Notice badge="Couldn’t open" tone="warning" text={problem} />}
+      {state && !state.connected && <Notice badge="Not connected" tone="neutral" text="Claude isn’t connected, so Co-driver can’t answer. Everything else works as before."
+        action={state.canSettings ? <Button asChild variant="ghost" size="sm"><Link href="/settings/claude"><Settings aria-hidden="true" className="size-4" />Open Settings</Link></Button> : undefined} />}
+      {otherTicket && <Notice badge="Another ticket" tone="info" text={`You opened ${otherTicket.number}. This conversation is about ${conversation.ticket?.number ?? 'no ticket'}. Start a new one to read ${otherTicket.number}.`}
+        action={<Button variant="outline" size="sm" onClick={startOver}><ArrowRight aria-hidden="true" className="size-4" />Ask about {otherTicket.number}</Button>} />}
+      {!conversation.turns.length && <div className="grid gap-2.5 rounded-2xl rounded-bl-sm border border-primary/20 bg-primary/5 p-3">
+        <p className="text-sm">Hi {firstName}, I’m your Co-driver. Ask me {reading ? `about ${reading.number}, or ` : ''}anything IT. I suggest; you keep the wheel.</p>
+        {reading && <div className="flex flex-wrap gap-1.5">{SUGGESTIONS.map(item => <Button key={item} variant="outline" size="sm" className="rounded-full" disabled={boxOff} onClick={() => void ask(item)}>{item}</Button>)}</div>}
+      </div>}
+      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} ticket={conversation.ticket} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} canRetry={!boxOff}
+        onUseful={useful => { update(turn.key, { useful }); void mutate(`co-driver/uses/${turn.useId}/useful`, 'POST', { useful }).catch(() => update(turn.key, { useful: turn.useful ?? null })); }} />)}
+      {full && <Notice badge="Conversation is full" tone="neutral" text={`That was the ${state?.perConversation ?? 10}th question here. Start a new conversation to ask more.`}
+        action={<Button variant="outline" size="sm" onClick={startOver}><RotateCcw aria-hidden="true" className="size-4" />New conversation</Button>} />}
+      <div ref={end} />
+    </div>
+
+    <form onSubmit={submit} className="grid gap-1.5 border-t border-border px-3 pb-3 pt-2.5">
+      <div className={cn('flex items-end gap-1.5 rounded-xl border border-input bg-background py-2 pl-3 pr-2', boxOff && 'opacity-60')}>
+        <label htmlFor="co-driver-question" className="sr-only">Your question</label>
+        <textarea ref={box} id="co-driver-question" rows={2} maxLength={2000} value={question} disabled={boxOff} placeholder={placeholder} onChange={event => setQuestion(event.target.value)} onKeyDown={keys}
+          className="max-h-40 min-h-10 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed" />
+        <Button type="submit" size="icon" aria-label="Ask" disabled={boxOff || !question.trim()}><Send aria-hidden="true" className="size-4" /></Button>
+      </div>
+      <p className="text-xs text-muted-foreground">{state?.monthFull ? 'The box stays off until the limit is raised or the month turns.'
+        : dailyUsed ? `You’ve asked today’s ${state?.daily}. It resets at midnight US Eastern.`
+        : `Masked before sending · never type passwords${state ? ` · ${state.usedToday} of ${state.daily} today` : ''}`}</p>
+    </form>
+  </section>;
+}
+
+function Notice({ badge, tone, text, action }: { badge: string; tone: 'info' | 'warning' | 'neutral'; text: string; action?: React.ReactNode }) {
+  return <div className="grid gap-2 rounded-2xl rounded-bl-sm border border-border bg-card p-3">
+    <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold">Co-driver</span><Badge label={badge} tone={tone} /></div>
+    <p className="text-sm">{text}</p>
+    {action && <div>{action}</div>}
+  </div>;
+}
+
+function TurnView({ turn, ticket, onStop, onRetry, canRetry, onUseful }: { turn: Turn; ticket: { id: string; number: string } | null; onStop: () => void; onRetry: () => void; canRetry: boolean; onUseful: (useful: boolean) => void }) {
+  const [what, setWhat] = useState(false), [saving, setSaving] = useState(false);
+  return <>
+    <p className="max-w-[85%] self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-primary/15 px-3 py-2 text-sm">{turn.question}</p>
+    {turn.status === 'thinking' && <div className="grid gap-2 rounded-2xl rounded-bl-sm border border-border bg-card p-3" role="status">
+      <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold">Co-driver</span><Badge label="Thinking" tone="info" /></div>
+      <div className="h-3 w-4/5 animate-pulse rounded bg-muted" /><div className="h-3 w-3/5 animate-pulse rounded bg-muted" />
+      <p className="text-xs text-muted-foreground">Up to a minute. Stop gives the use back only if Claude hasn’t answered yet.</p>
+      <div><Button variant="ghost" size="sm" onClick={onStop}><Square aria-hidden="true" className="size-3.5" />Stop</Button></div>
+    </div>}
+    {(turn.status === 'failed' || turn.status === 'refused' || turn.status === 'stopped') && <div className="grid gap-2 rounded-2xl rounded-bl-sm border border-border bg-card p-3">
+      <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold">Co-driver</span><Badge label={turn.status === 'stopped' ? 'Stopped' : turn.status === 'failed' ? 'Couldn’t answer' : 'Not sent'} tone={turn.status === 'stopped' ? 'neutral' : 'warning'} /></div>
+      <p className="text-sm">{turn.message}</p>
+      {turn.status === 'failed' && <div className="flex flex-wrap gap-1">
+        <Button variant="outline" size="sm" disabled={!canRetry} onClick={onRetry}><RotateCcw aria-hidden="true" className="size-4" />Ask again</Button>
+        {turn.sent && <Button variant="ghost" size="sm" onClick={() => setWhat(true)}><Eye aria-hidden="true" className="size-4" />What Claude read</Button>}
+      </div>}
+    </div>}
+    {turn.status === 'answered' && turn.answer && <div className="grid gap-2.5 rounded-2xl rounded-bl-sm border border-primary/20 bg-primary/5 p-3 text-sm">
+      {turn.changed && <p className="rounded-md bg-info/10 px-2.5 py-1.5 text-xs">The ticket changed since you asked. Ask again to include it.</p>}
+      {turn.answer.answer && <p className="whitespace-pre-wrap">{turn.answer.answer}</p>}
+      {turn.answer.causes.length > 0 && <Section title="What might be wrong">
+        <ul className="grid gap-1.5">{turn.answer.causes.map((cause, i) => <li key={i} className="flex items-start justify-between gap-2"><span>{cause.text}</span><Badge label={SURE[cause.sure].label} tone={SURE[cause.sure].tone} /></li>)}</ul>
+      </Section>}
+      {turn.answer.steps.length > 0 && <Section title="Steps to try">
+        {turn.checkWho && <p className="flex items-start gap-1.5 rounded-md bg-warning/15 px-2.5 py-1.5 text-sm font-medium"><ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />Check who it is first: call them on the number in their record before you unlock or reset anything.</p>}
+        <ol className="grid list-decimal gap-1 pl-5">{turn.answer.steps.map((step, i) => <li key={i}>{step}</li>)}</ol>
+      </Section>}
+      {turn.answer.look.length > 0 && <Section title="Where to look"><ul className="grid list-disc gap-1 pl-5">{turn.answer.look.map((where, i) => <li key={i}>{where}</li>)}</ul></Section>}
+      {!!turn.similar?.length && <Section title="Similar tickets IT closed">
+        <div className="grid gap-1.5">{turn.similar.map(row => <Link key={row.id} href={`/it/tasks/help/${row.id}`} className="grid gap-0.5 rounded-md border border-border bg-card px-2.5 py-1.5 hover:bg-accent">
+          <span className="font-semibold">{row.number} · {new Date(row.closedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</span>
+          <span className="text-muted-foreground">{row.first ? `“${row.first}” · ` : ''}{row.closed}</span>
+        </Link>)}</div>
+      </Section>}
+      <p className="text-xs text-muted-foreground">Read {turn.read?.join(', ') ?? 'your question'}{turn.cost ? ` · about $${turn.cost.toFixed(2)}` : ''}</p>
+      <div className="-mx-1.5 -mb-1 flex flex-wrap items-center gap-0.5">
+        {ticket && <Button variant="ghost" size="sm" onClick={() => setSaving(true)}><FilePenLine aria-hidden="true" className="size-4" />Save as a note on {ticket.number}</Button>}
+        <Button variant="ghost" size="icon" aria-label="Useful" title="Useful" aria-pressed={turn.useful === true} className={cn(turn.useful === true && 'bg-accent')} onClick={() => onUseful(true)}><Check aria-hidden="true" className="size-4" /></Button>
+        <Button variant="ghost" size="icon" aria-label="Not useful" title="Not useful" aria-pressed={turn.useful === false} className={cn(turn.useful === false && 'bg-accent')} onClick={() => onUseful(false)}><X aria-hidden="true" className="size-4" /></Button>
+        <Button variant="ghost" size="sm" onClick={() => setWhat(true)}><Eye aria-hidden="true" className="size-4" />What Claude read</Button>
+      </div>
+    </div>}
+    {what && <Dialog open onClose={() => setWhat(false)} title="What Claude read" description="Exactly what was sent for this answer. Not stored: it is gone when the conversation ends." size="lg" closeLabel="Close" protectChanges={false}>
+      <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs">{turn.sent}</pre>
+      <p className="mt-3 text-sm text-muted-foreground">No names, usernames, group names, emails, phone numbers or extensions. Names the workspace knows are replaced before sending.</p>
+    </Dialog>}
+    {saving && ticket && turn.answer && <SaveNote ticket={ticket} text={answerText(turn.answer, turn.checkWho)} onClose={() => setSaving(false)} />}
+  </>;
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return <div className="grid gap-1.5"><h3 className="text-sm font-semibold">{title}</h3>{children}</div>;
+}
+
+/** Save as a note: IT picks or edits the part to keep; it goes on the ticket as an internal note, never to Telegram. */
+function SaveNote({ ticket, text, onClose }: { ticket: { id: string; number: string }; text: string; onClose: () => void }) {
+  const router = useRouter(), toast = useToast();
+  const [value, setValue] = useState(text);
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  async function save() {
+    setBusy(true); setError('');
+    try {
+      const current = await readApi<PanelState>(`co-driver?ticketId=${ticket.id}`);
+      if (!current.ticket) throw new ApiError('This ticket isn’t here any more.', 'request');
+      await mutate('co-driver/note', 'POST', { ticketId: ticket.id, version: current.ticket.version, text: value });
+      toast({ title: `Saved as a note on ${ticket.number}` }); router.refresh(); onClose();
+    } catch (failure) { setError(errorMessage(failure)); setBusy(false); }
+  }
+  return <Dialog open onClose={onClose} title={`Save as a note on ${ticket.number}`} description="An internal note, marked as from the Co-driver and checked by you. It is never sent to Telegram." busy={busy}
+    actions={<Button disabled={busy || !value.trim()} onClick={() => void save()}>{busy ? 'Saving…' : 'Save note'}</Button>}>
+    <Textarea id="co-driver-note" label="Note" hint="Keep only what helps: edit or cut it as needed." rows={10} maxLength={4000} value={value} onChange={event => setValue(event.target.value)} />
+    {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
+  </Dialog>;
+}
