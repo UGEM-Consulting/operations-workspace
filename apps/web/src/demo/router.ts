@@ -87,6 +87,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['it/tasks', IT, ({ query }) => itTasks(query)],
   // Section 73: before it/help/:id, so people is never read as an id.
   ['it/help/people', IT, ({ query }) => helpPeople(query.get('q') ?? '')],
+  // Section 76 slice 3: a help ticket's screenshot is a drawn placeholder, never a real picture.
+  ['it/help/:id/files/:id', IT, () => placeholderPhoto('Screenshot')],
   ['it/help/:id', IT, ({ params }) => helpTicket(params[0])],
   ['settings/help', ['SYSTEM_ADMIN'], () => helpSettings()],
   // Section 74: possible requests from group messages.
