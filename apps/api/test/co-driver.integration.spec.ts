@@ -18,7 +18,7 @@ import { ItModule } from '../src/modules/it/it.module';
 import { InsuranceModule } from '../src/modules/insurance/insurance.module';
 import { EmailService } from '../src/modules/email/email.service';
 import { completeMfa, enrolForTest } from './mfa-helpers';
-import { latestApplied, undoTo } from './migrations';
+import { latestApplied, migrationNames, undoTo } from './migrations';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'it' | 'gm' | 'manager';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -213,19 +213,19 @@ integration('Co-driver (disposable PostgreSQL)', () => {
   });
 
   it('refuses a rollback once a question was recorded or a note saved from an answer', async () => {
-    const latest = await latestApplied(db);
+    const latest = await latestApplied(db), names = migrationNames(db), previous = names[names.indexOf('CoDriverUses1793730000000') - 1];
     try {
       await turnOn();
       claudeAnswer = HOW_TO;
       await ask('it', { question: 'How do I free a DAT seat?' }).expect(200);
-      await expect(undoTo(db, 'CoDriverGuides1793710000000')).rejects.toThrow('a Co-driver question was recorded');
+      await expect(undoTo(db, previous)).rejects.toThrow('a Co-driver question was recorded');
       await reset();
       const { open } = await tickets();
       await db.query(`INSERT INTO help_messages ("ticketId", author, text, "fromCoDriver") VALUES ($1, 'NOTE', 'Saved', true)`, [open.id]);
-      await expect(undoTo(db, 'CoDriverGuides1793710000000')).rejects.toThrow('a note was saved from a Co-driver answer');
+      await expect(undoTo(db, previous)).rejects.toThrow('a note was saved from a Co-driver answer');
       await db.query('TRUNCATE help_tickets CASCADE');
-      await undoTo(db, 'CoDriverGuides1793710000000');
-      expect(await latestApplied(db)).toBe('CoDriverGuides1793710000000');
+      await undoTo(db, previous);
+      expect(await latestApplied(db)).toBe(previous);
     } finally { await db.runMigrations(); expect(await latestApplied(db)).toBe(latest); }
   });
 });

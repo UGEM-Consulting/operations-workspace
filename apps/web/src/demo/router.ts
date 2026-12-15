@@ -11,7 +11,7 @@ import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccoun
 import { charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
-import { googleCheck, googleCompare, googleSettings, googleStatus } from './google.ts';
+import { googleCheck, googleCompare, googleConnection, googleConnections, googleSettings, googleStatus } from './google.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
 interface Ask { role: string; userId: string; query: URLSearchParams; params: string[]; body: Record<string, unknown> }
@@ -135,6 +135,9 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   // Section 71 part 2: Google Workspace read-only checks.
   ['google/settings', ['SYSTEM_ADMIN'], () => googleSettings()],
   ['google/staff', ['SYSTEM_ADMIN'], () => ({ on: true, suspended: [] })],
+  // Section 75: other MCs' own Google accounts.
+  ['google/connections', ['SYSTEM_ADMIN'], () => googleConnections()],
+  ['google/connections/:id', ['SYSTEM_ADMIN'], ({ params }) => googleConnection(params[0])],
   ['google/compare', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], () => googleCompare()],
   ['google/checks/:id/:id', IT, ({ params }) => googleCheck(params[0], params[1])],
   ['settings/it-targets', ['SYSTEM_ADMIN', 'IT_SPECIALIST', 'GENERAL_MANAGER'], () => itTargets()],
@@ -178,6 +181,12 @@ function written(path: string, body: Record<string, unknown>) {
   if (path === 'claim-reports/keywords/try') return json(tryKeywords(body));
   if (path === 'google/settings/test') return json(googleSettings().lastTest);
   if (path === 'google/read') return json({ read: true, users: 64, members: 23, at: at(0) });
+  // Section 75: adding a connection opens the demo's connected one; a test answers as the stored one; nothing is kept.
+  if (path === 'google/connections') return json(googleConnections().connections[0], 201);
+  const connection = match('google/connections/:id/:id', path);
+  if (connection?.[1] === 'test') return json(googleConnection(connection[0])?.lastTest ?? { at: at(0), steps: [] });
+  if (connection?.[1] === 'remove') return json({ removed: true, readings: 0, known: 0, links: 0 });
+  if (connection?.[1] === 'key') return json(googleConnection(connection[0]));
   // Section 73: a help request added by hand opens the demo's own one (nothing is kept).
   if (path === 'it/help') return json({ id: '00000000-0000-4000-8000-000000073002', number: 'H-0014' });
   // Section 74: deciding a possible request opens the demo's own request; Try a message answers with made-up words.

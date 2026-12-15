@@ -47,9 +47,12 @@ export function readUser(value: unknown): DirectoryUser | null {
     lastLoginDay: login && /^\d{4}-\d{2}-\d{2}$/.test(login) ? login : null };
 }
 
-@Injectable()
-export class GoogleClient {
-  private readonly logger = new Logger('GoogleClient');
+/**
+ * One Google account's Directory, as one service account. The main company's is GoogleClient (Render's settings); section
+ * 75 makes one for each MC connection from its own key (forConnection), so an MC's calls never use the main key.
+ */
+export class DirectoryClient {
+  private readonly logger: Logger;
   private readonly key: { client_email: string; private_key: string } | null;
   private readonly base: string;
   private readonly tokenUrl: string;
@@ -61,11 +64,12 @@ export class GoogleClient {
   /** Google's ID for Drive in Data Transfer, read once. */
   private driveApp: string | null = null;
 
-  constructor(config: ConfigService) {
-    const encoded = config.get<string>('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64');
-    this.key = encoded ? serviceAccountCredentials(encoded) : null;
-    this.domain = config.get<string>('GOOGLE_WORKSPACE_DOMAIN')?.toLowerCase() ?? null;
-    this.base = (config.get<string>('GOOGLE_API_BASE') ?? GOOGLE_API).replace(/\/$/, '');
+  constructor(key: { client_email: string; private_key: string } | null, domain: string | null, apiBase: string | undefined, logName = 'GoogleClient') {
+    // An MC connection logs under its own domain, so its failures are never read as the main connection's.
+    this.logger = new Logger(logName);
+    this.key = key;
+    this.domain = domain?.toLowerCase() ?? null;
+    this.base = (apiBase ?? GOOGLE_API).replace(/\/$/, '');
     // Production reads Google's own token endpoint; the local fake serves its own.
     this.tokenUrl = this.base === GOOGLE_API ? 'https://oauth2.googleapis.com/token' : `${this.base}/token`;
   }
@@ -282,4 +286,17 @@ export class GoogleClient {
     }
     try { return await response.json() as unknown; } catch { throw new GoogleError('BAD_ANSWER'); }
   }
+}
+
+/** The main company's connection: the key and domain in Render's settings. */
+@Injectable()
+export class GoogleClient extends DirectoryClient {
+  private readonly apiBase: string | undefined;
+  constructor(config: ConfigService) {
+    const encoded = config.get<string>('GOOGLE_SERVICE_ACCOUNT_KEY_BASE64');
+    super(encoded ? serviceAccountCredentials(encoded) : null, config.get<string>('GOOGLE_WORKSPACE_DOMAIN') ?? null, config.get<string>('GOOGLE_API_BASE'));
+    this.apiBase = config.get<string>('GOOGLE_API_BASE');
+  }
+  /** Section 75: a client for one MC connection, with its own key and domain, on the same Google API (or the local fake). */
+  forConnection(key: { client_email: string; private_key: string }, domain: string) { return new DirectoryClient(key, domain, this.apiBase, `GoogleClient:${domain}`); }
 }

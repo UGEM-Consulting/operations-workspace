@@ -66,6 +66,10 @@ services:
       # Keep a private backup: changing or losing it makes stored SSNs unreadable.
       - key: PII_ENCRYPTION_KEY
         sync: false
+      # Section 75: MC Google keys and sign-in secrets, 32 random bytes as base64, different from the other keys.
+      # Changing or losing it makes stored MC keys unreadable: each MC then needs Replace key.
+      - key: GOOGLE_KEYS_ENCRYPTION_KEY
+        sync: false
 databases:
   - name: operations-postgres
     plan: basic-256mb

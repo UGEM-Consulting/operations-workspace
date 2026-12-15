@@ -4,7 +4,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 // rows go after 13 months. claude_usage counts this month's Co-driver questions and failures apart from the other uses.
 // help_messages marks an internal note saved from a Co-driver answer ("From the Co-driver, checked by …").
 // Additive. The rollback refuses once a question was recorded or a note saved from an answer.
-export class CoDriverUses1793720000000 implements MigrationInterface {
+export class CoDriverUses1793730000000 implements MigrationInterface {
  async up(q: QueryRunner): Promise<void> {
   await q.query(`CREATE TABLE co_driver_uses (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), "userId" uuid REFERENCES users(id) ON DELETE SET NULL,
    "createdAt" timestamptz NOT NULL DEFAULT now(), page varchar(10) NOT NULL CHECK (page IN ('TICKET','STEP','HELP_LIST','NONE')),

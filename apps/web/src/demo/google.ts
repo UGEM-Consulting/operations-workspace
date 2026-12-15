@@ -1,9 +1,9 @@
 // Section 71 part 2 in the live demo: what a fictional Google Workspace (northwind.example.test) says. Worked out from each
 // demo checklist's own tasks, so a step's line agrees with its status; one open setup shows a step that doesn't match Google.
-import type { GoogleCheck, GoogleCompare, GoogleLine, GoogleSettings } from '../features/google/types.ts';
+import type { GoogleCheck, GoogleCompare, GoogleConnection, GoogleConnections, GoogleLine, GoogleSettings } from '../features/google/types.ts';
 import { itDetail, leaveDetail, removalDetail } from './it.ts';
 import { accountsRegister } from './admin.ts';
-import { at, staffName, uid } from './world.ts';
+import { at, BLUEBIRD, CEDAR, NORTHWIND, staffName, STAFF, uid } from './world.ts';
 
 const DOMAIN = 'northwind.example.test';
 const line = (status: string | undefined, state: GoogleLine['state'], expected: GoogleLine['expected']): GoogleLine | undefined =>
@@ -78,3 +78,22 @@ export const googleSettings = (): GoogleSettings => ({ version: 2, checksOn: tru
   actions: { on: true, licensesConfirmedAt: at(-2), licensesConfirmedBy: 'Morgan Ellis', forwardingOffConfirmedAt: at(-2), forwardingOffConfirmedBy: 'Morgan Ellis' } });
 /** Account security's Sign in with Google card: offered, and linked for administrators (to show both states). */
 export const googleStatus = (role: string | undefined) => ({ available: true, linked: role === 'SYSTEM_ADMIN' ? { email: 'morgan.ellis@example.test', emailDiffers: false, linkedAt: at(-30), lastSignInAt: at(0, -2) } : null });
+
+// Section 75 in the live demo: two other MCs' own Google accounts, one connected and one whose key Google refused.
+// Fictional domains and service accounts; no key is ever in the demo (the API never sends one).
+const PARTS_OFF = { checks: false, actions: false, signIn: false };
+const DEMO_CONNECTIONS = (): GoogleConnection[] => [
+  { id: uid(75, 1), domain: 'bluebird.example.test', mc: { id: BLUEBIRD.id, name: BLUEBIRD.name, mcNumber: BLUEBIRD.number, accountsOnly: false }, state: 'CONNECTED', version: 3,
+    serviceAccount: 'ugem-checks@bluebird-ws.iam.gserviceaccount.example.test', keyId: '…4f2a91', keyAddedAt: at(-2), keyAddedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}`, replaceBy: at(88),
+    signInClient: { clientId: '7741-demo.apps.googleusercontent.example.test', secretStored: true }, parts: PARTS_OFF,
+    lastTestAt: at(-2, 0.1), lastTest: { at: at(-2, 0.1), steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 18, inUnits: 12 }] },
+    keyRefusedAt: null, keyRefusedCode: null, createdAt: at(-2), removedAt: null },
+  { id: uid(75, 2), domain: 'cedar.example.test', mc: { id: CEDAR.id, name: CEDAR.name, mcNumber: CEDAR.number, accountsOnly: false }, state: 'NEEDS_KEY', version: 2,
+    serviceAccount: 'ugem-checks@cedar-ws.iam.gserviceaccount.example.test', keyId: '…b77c02', keyAddedAt: at(-92), keyAddedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}`, replaceBy: at(-2),
+    signInClient: null, parts: PARTS_OFF, lastTestAt: at(0, -0.2), lastTest: { at: at(0, -0.2), steps: [{ key: 'SIGN_IN', ok: false, code: 'TOKEN_HTTP_400' }] },
+    keyRefusedAt: at(0, -0.2), keyRefusedCode: 'TOKEN_HTTP_400', createdAt: at(-92), removedAt: null },
+];
+export const googleConnections = (): GoogleConnections => ({ encryptionReady: true, mainDomain: DOMAIN, redirectUris: ['http://localhost:3100/login/google'],
+  main: { connected: true, domain: DOMAIN, serviceAccount: googleSettings().serviceAccount, parts: { checks: true, actions: true, signIn: true }, lastReadAt: at(0, -0.1) },
+  connections: DEMO_CONNECTIONS(), mcs: [{ id: NORTHWIND.id, name: NORTHWIND.name, mcNumber: NORTHWIND.number, accountsOnly: false }] });
+export const googleConnection = (id: string) => DEMO_CONNECTIONS().find(connection => connection.id === id) ?? null;

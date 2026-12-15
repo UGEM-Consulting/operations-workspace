@@ -69,5 +69,5 @@ export class GoogleTransfersJob implements OnApplicationBootstrap, BeforeApplica
   beforeApplicationShutdown() { if (this.timer) clearInterval(this.timer); }
 }
 
-@Module({ imports: [ItModule], controllers: [GoogleController], providers: [GoogleClient, GoogleChecksService, GoogleActionsService, GoogleTransfersJob] })
+@Module({ imports: [ItModule], controllers: [GoogleController], providers: [GoogleClient, GoogleChecksService, GoogleActionsService, GoogleTransfersJob], exports: [GoogleClient] })
 export class GoogleModule {}

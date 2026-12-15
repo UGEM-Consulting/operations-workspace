@@ -198,8 +198,8 @@ export class GoogleActionsService {
     try {
       await this.db.transaction(async em => {
         await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);
-        await em.query(`DELETE FROM google_directory_users WHERE "googleId" = $1 OR "primaryEmail" = $2 OR aliases @> ARRAY[$2]::varchar[]`, [user.googleId, user.primaryEmail]);
-        await em.query(`DELETE FROM google_missed WHERE email = $1 OR email = ANY($2::varchar[])`, [user.primaryEmail, user.aliases]);
+        await em.query(`DELETE FROM google_directory_users WHERE "connectionId" IS NULL AND ("googleId" = $1 OR "primaryEmail" = $2 OR aliases @> ARRAY[$2]::varchar[])`, [user.googleId, user.primaryEmail]);
+        await em.query(`DELETE FROM google_missed WHERE "connectionId" IS NULL AND (email = $1 OR email = ANY($2::varchar[]))`, [user.primaryEmail, user.aliases]);
         await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt") VALUES ($1, $2, $3, $4, $5, $6, $7, now())`,
           [user.googleId, user.primaryEmail, user.aliases, user.orgUnitPath, user.suspended, user.archived, user.lastLoginDay]);
       });
@@ -371,7 +371,7 @@ export class GoogleActionsService {
     try {
       await this.db.transaction(async em => {
         await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);
-        await em.query(`DELETE FROM google_directory_users WHERE "googleId" = $1`, [user.googleId]);
+        await em.query(`DELETE FROM google_directory_users WHERE "googleId" = $1 AND "connectionId" IS NULL`, [user.googleId]);
       });
     } catch (error) { this.logger.warn(`Saving a Google action's result failed: ${(error as { code?: string })?.code ?? 'FAILED'}`); }
   }

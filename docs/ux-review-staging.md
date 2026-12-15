@@ -165,3 +165,17 @@ Items 3, 4, 10a, 11 and 14, on `claude/admiring-hypatia-2129a9`:
 
 **Staging test, Dec 15:** all five tests passed at 1366, 1920 and 390; the icon rail is unchanged.
 The test also found a missed gap: System health's **Set up** card had its rows flush against the card's left edge (1px in, against the title's 21px). Its list now has the card's side and bottom padding, and long values (a migration name) wrap instead of running past the card. To check: System health › Set up, rows line up with the title at 1366 and 390.
+
+## Slice B: built (Dec 15)
+
+- **Phone Show select wherever tabs wouldn't fit (1, phones):** FilterBar switches to its Show select below 640px by itself when the tabs' estimated width passes the 320px a 390px phone leaves (about 7px a character, 24px of padding a tab and 26px a count). `phoneSelect` true or false still decides it for a page.
+  - Checked in the demo at 390: IT tasks, Invitations, Applications, Promotions and Dispatch › Drivers now get the select, and Dispatchers and Safety › Drivers keep theirs.
+  - Teams, Staff accounts, Lists and Expiring documents keep their tabs, because they fit.
+  - No page scrolls sideways. Desktop is unchanged (the desktop tabs are slice C).
+- **Lists side menu (1, phones):** it wraps onto a second line instead of scrolling with "Load board accounts" cut off.
+
+**Staging test list** (390 wide)
+1. IT tasks, Invitations, Applications, Promotions and Dispatch › Drivers: a "Show" select with every status and its count replaces the tabs, and picking one opens that list.
+2. Teams and Staff accounts: the tabs show in full, with no select.
+3. Lists: MCs, Job titles and Load board accounts all show in full, wrapping onto two lines.
+4. At 1366 the same pages show tabs, not the select.

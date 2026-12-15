@@ -550,6 +550,17 @@ export const googleSettingsSchema = z.looseObject({ version: z.number(), checksO
   updatedAt: nullableText, updatedBy: nullableText,
   // Section 71 part 1: Sign in with Google (an older API sends none).
   signIn: z.looseObject({ on: z.boolean(), configured: z.boolean(), redirectUris: z.array(text), linked: z.number() }).optional().catch(undefined) });
+/** Section 75: one MC's Google connection (administrators). The API never sends a key or secret, only whether one is stored. */
+const googleParts = z.looseObject({ checks: z.boolean(), actions: z.boolean(), signIn: z.boolean() });
+export const googleConnectionSchema = z.looseObject({ id: text, domain: text, mc: z.looseObject({ id: text, name: text, mcNumber: nullableText, accountsOnly: z.boolean() }),
+  state: z.enum(['NOT_TESTED', 'CONNECTED', 'NEEDS_KEY', 'REMOVED']).catch('NOT_TESTED'), version: z.number(), serviceAccount: text, keyId: nullableText, keyAddedAt: text, keyAddedBy: nullableText,
+  replaceBy: nullableText, signInClient: z.looseObject({ clientId: text, secretStored: z.boolean() }).nullable(), parts: googleParts,
+  lastTestAt: nullableText, lastTest: z.looseObject({ at: text, steps: z.array(z.looseObject({ key: text, ok: z.boolean(), count: z.number().optional(), inUnits: z.number().optional(), code: text.optional() })) }).nullable().catch(null),
+  keyRefusedAt: nullableText, keyRefusedCode: nullableText, createdAt: text, removedAt: nullableText });
+/** GET google/connections: the main connection and every MC connection (section 75; an older API answers 404). */
+export const googleConnectionsSchema = z.looseObject({ encryptionReady: z.boolean(), mainDomain: nullableText, redirectUris: z.array(text).optional().catch(undefined),
+  main: z.looseObject({ connected: z.boolean(), domain: nullableText, serviceAccount: nullableText, parts: googleParts, lastReadAt: nullableText }),
+  connections: z.array(googleConnectionSchema), mcs: z.array(z.looseObject({ id: text, name: text, mcNumber: nullableText, accountsOnly: z.boolean() })) });
 /** Section 71 part 1: whether the login page offers Sign in with Google, and the company domain for its hint. */
 export const googleAvailableSchema = z.looseObject({ available: z.boolean(), domain: nullableText.catch(null) });
 /** The last step of setting up an account: whether linking Google is offered (section 71, GoogleSetupOfferScreen). */

@@ -43,3 +43,18 @@ export const FAILURE_WORDS: Record<string, string> = {
   HTTP_429: 'Google asked us to slow down', HTTP_5XX: 'Google had a problem', TOO_MANY_USERS: 'More users than one read covers', TOO_MANY_MEMBERS: 'More group members than one read covers', FAILED: 'The read failed',
 };
 export const failureWords = (code: string | null | undefined) => code ? FAILURE_WORDS[code] ?? code : null;
+
+/** Section 75: one MC's own Google Workspace account, as GET google/connections sends it (administrators). Never a key. */
+export type GoogleConnectionState = 'NOT_TESTED' | 'CONNECTED' | 'NEEDS_KEY' | 'REMOVED';
+export interface GoogleConnectionTest { at: string; steps: { key: string; ok: boolean; count?: number; inUnits?: number; code?: string }[]; signInClient?: boolean }
+export interface GoogleConnection {
+  id: string; domain: string; mc: { id: string; name: string; mcNumber: string | null; accountsOnly: boolean }; state: GoogleConnectionState; version: number;
+  serviceAccount: string; keyId: string | null; keyAddedAt: string; keyAddedBy: string | null; replaceBy: string | null;
+  signInClient: { clientId: string; secretStored: boolean } | null; parts: { checks: boolean; actions: boolean; signIn: boolean };
+  lastTestAt: string | null; lastTest: GoogleConnectionTest | null; keyRefusedAt: string | null; keyRefusedCode: string | null; createdAt: string; removedAt: string | null;
+}
+export interface GoogleConnections {
+  encryptionReady: boolean; mainDomain: string | null; redirectUris?: string[];
+  main: { connected: boolean; domain: string | null; serviceAccount: string | null; parts: { checks: boolean; actions: boolean; signIn: boolean }; lastReadAt: string | null };
+  connections: GoogleConnection[]; mcs: { id: string; name: string; mcNumber: string | null; accountsOnly: boolean }[];
+}

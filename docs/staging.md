@@ -37,6 +37,7 @@ Same build and start commands as production (`render.yaml`):
 | `STORAGE_DRIVER` | `none`, or `gcs` with a staging-only `GCS_BUCKET` and `GCS_CREDENTIALS_BASE64` |
 | `MFA_ENCRYPTION_KEY` | New value (once two-step verification is deployed); never the production key |
 | `PII_ENCRYPTION_KEY` | New value (once driver applications are deployed); never the production key |
+| `GOOGLE_KEYS_ENCRYPTION_KEY` | New value (section 75, MC Google connections); never the production key. A key copied from production then can't be opened on staging. |
 | `TELEGRAM_*` | Once applicant Telegram updates are deployed: a **separate test bot** (for example *UGEM Hiring Staging*). Staging and production must not share one bot, because each reads the bot's pending messages and would take the other's. |
 
 Generate a random secret locally with:
