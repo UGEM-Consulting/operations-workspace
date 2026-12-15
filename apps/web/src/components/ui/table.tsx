@@ -29,7 +29,8 @@ export function Table<T>({ caption, columns, rows, rowKey, rowClassName, dense =
   dense?: boolean; empty?: ReactNode; footer?: ReactNode; className?: string;
 }) {
   return <div className={cn('min-w-0', className)}>
-    <div className="overflow-x-auto max-sm:overflow-visible">
+    {/* relative: hidden labels (sr-only, absolutely positioned) stay inside this scroll box instead of widening the page. */}
+    <div className="relative overflow-x-auto max-sm:overflow-visible">
       <table className="w-full border-collapse text-left text-sm max-sm:block">
         <caption className="sr-only">{caption}</caption>
         <thead className="max-sm:hidden"><tr>{columns.map(column => {

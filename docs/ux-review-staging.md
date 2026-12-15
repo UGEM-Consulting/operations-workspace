@@ -179,3 +179,9 @@ The test also found a missed gap: System health's **Set up** card had its rows f
 2. Teams and Staff accounts: the tabs show in full, with no select.
 3. Lists: MCs, Job titles and Load board accounts all show in full, wrapping onto two lines.
 4. At 1366 the same pages show tabs, not the select.
+
+**Staging test, Dec 15:** slice B passed all four tests; picking "Removal" in IT tasks' Show select opened that list.
+The test also found a missed bug: at 1366 the **Invitations page scrolled 71px sideways**. It was 8px before slice A, and the 8px wider sidebar made it worse.
+- **Cause:** the Table's screen-reader-only "Action" header (absolutely positioned) had no positioned ancestor inside the table's scroll box, so it escaped the clipping and widened the page.
+- **Fix:** the scroll box is `relative` (`components/ui/table.tsx`); every wide table is covered.
+- **To check:** Invitations at 1366 has no page scrollbar at the bottom, and only the table scrolls sideways.
