@@ -2,11 +2,12 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Archive, ArchiveRestore, Ellipsis, Plus, Tag } from 'lucide-react';
 import { PageCrumb } from '@/components/shell-context';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
+import { DropdownMenu, type MenuEntry } from '@/components/ui/dropdown-menu';
 import { Notice } from '@/components/ui/alert';
 import { EmptyState } from '@/components/ui/feedback';
 import { Input } from '@/components/ui/field';
@@ -104,10 +105,15 @@ export function ManagedLists({ list, data, counts, filters, lists, content, canA
             { key: 'dot', label: 'DOT number', mono: true, nowrap: true, hideBelow: '2xl' as const, cell: (item: ListItem) => item.dotNumber ?? <span className="font-sans italic text-muted-foreground">Not set</span> }] : []),
           { key: 'usage', label: 'Used by', muted: true, hideBelow: 'md', cell: usedBy },
           { key: 'status', label: 'Status', cell: item => <Badge label={item.archived ? 'Archived' : item.accountsOnly ? 'Accounts only' : 'Active'} tone={item.archived ? 'neutral' : item.accountsOnly ? 'info' : 'success'} /> },
-          { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: item => <span className="flex justify-end gap-1">
-            <Button variant="outline" size="sm" disabled={!!pending} onClick={() => open(item)}>Edit<span className="sr-only"> {item.name}</span></Button>
-            {numbers && item.accountsOnly !== undefined && !item.archived && <Button variant="ghost" size="sm" disabled={!!pending} onClick={() => void accountsOnly(item)}>{item.accountsOnly ? 'Make active' : 'Accounts only'}<span className="sr-only"> {item.name}</span></Button>}
-            <Button variant="ghost" size="sm" disabled={!!pending} onClick={() => void archive(item)}>{pending === item.id ? 'Saving…' : item.archived ? 'Restore' : 'Archive'}<span className="sr-only"> {item.name}</span></Button></span> },
+          // One button and a menu (UX review of staging): Edit stays in sight; Accounts only and Archive go in "…", so Used by has room at 1366.
+          { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: item => {
+            const more: MenuEntry[] = [
+              ...(numbers && item.accountsOnly !== undefined && !item.archived ? [{ label: item.accountsOnly ? 'Make active' : 'Accounts only', icon: Tag, disabled: !!pending, onSelect: () => void accountsOnly(item) }] : []),
+              { label: item.archived ? 'Restore' : 'Archive', icon: item.archived ? ArchiveRestore : Archive, disabled: !!pending, onSelect: () => void archive(item) }];
+            return <span className="flex items-center justify-end gap-1">
+              <Button variant="outline" size="sm" disabled={!!pending} onClick={() => open(item)}>{pending === item.id ? 'Saving…' : 'Edit'}<span className="sr-only"> {item.name}</span></Button>
+              <DropdownMenu label={`More actions for ${item.name}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={more} /></span>;
+          } },
         ]} empty={filtered ? <EmptyState compact title="Nothing matches these filters" description="Try another status or search." />
           : <EmptyState compact title={`No ${title.toLowerCase()} yet`} description={`Add the first ${one}; it appears in every picker straight away.`} action={<Button onClick={() => open('new')}><Plus aria-hidden="true" className="size-4" />Add {one}</Button>} />}
           footer={<p className="text-[13px] text-muted-foreground">Archived {title === 'MCs' ? 'MCs' : 'job titles'} stay on existing records but can’t be picked.{numbers ? ' An MC for accounts only is kept for load board accounts and emails; dispatchers are never placed there.' : ''}</p>} />}
