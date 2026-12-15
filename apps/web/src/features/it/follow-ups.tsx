@@ -2,13 +2,14 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
-import { RefreshCw, Trash2 } from 'lucide-react';
+import { MoreHorizontal, RefreshCw, Trash2 } from 'lucide-react';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/status-badge';
 import { Alert } from '@/components/ui/alert';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/field';
+import { DropdownMenu } from '@/components/ui/dropdown-menu';
 import { LocalTime } from '@/components/ui/local-time';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';
@@ -22,7 +23,8 @@ function followUpText(followUp: RemovalFollowUp) {
   if (followUp.kind === 'DELETE_NOW') {
     const to = followUp.transferToName ?? 'the manager';
     if (followUp.cancelledAt) return 'Cancelled: they came back, so nothing is deleted.';
-    if (followUp.transferStatus === 'DONE') return `Google finished moving their Drive files to ${to}. The account is suspended in /Leavers until you delete it.`;
+    if (followUp.transferStatus === 'DONE') return `Google finished moving their Drive files to ${to}${followUp.transferDoneAt ? ` on ${new Date(followUp.transferDoneAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}` : ''}. The account is suspended in /Leavers until you delete it.`;
+    if (followUp.transferStatus === 'RUNNING' && followUp.transferStarted === false) return `Google didn’t answer when the transfer to ${to} was started, so it may or may not be running. Check the Admin console (Data transfer): if it isn’t there, do it by hand and mark it done.`;
     if (followUp.transferStatus === 'FAILED') return `Google stopped moving their Drive files to ${to}. The account is still suspended with all its files. Try again (files already moved stay with ${to}), delete without the files, or do it in the Admin console and mark it done.`;
     return `Google is moving their Drive files to ${to}. It often takes hours; the workspace checks every 15 minutes from 7 AM to 7 PM Eastern. Until then the account stays suspended in /Leavers.`;
   }
@@ -43,7 +45,7 @@ export function RemovalFollowUps({ removalId, initial, readOnly, title }: { remo
   const router = useRouter();
   const [followUps, setFollowUps] = useState(initial ?? []);
   const [busy, setBusy] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<{ followUp: RemovalFollowUp; withoutFiles: boolean } | null>(null), [typed, setTyped] = useState(''), [dialogError, setDialogError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<{ followUp: RemovalFollowUp; withoutFiles: boolean; restoreBy: string } | null>(null), [typed, setTyped] = useState(''), [dialogError, setDialogError] = useState<string | null>(null);
   if (!followUps.length) return null;
   /** Reads what is saved now, after a refusal (someone else ticked it, or Google's state moved on). */
   async function reload() { const saved = await readApi<RemovalDetail>(`it/removals/${removalId}`).then(detail => detail.followUps ?? null, () => null); if (saved) setFollowUps(saved); return saved; }
@@ -78,7 +80,7 @@ export function RemovalFollowUps({ removalId, initial, readOnly, title }: { remo
     } catch (error) { setDialogError(errorMessage(error, 'Google didn’t delete it.')); await reload(); }
     finally { setBusy(null); }
   }
-  const openDelete = (followUp: RemovalFollowUp, withoutFiles: boolean) => { setTyped(''); setDialogError(null); setDeleting({ followUp, withoutFiles }); };
+  const openDelete = (followUp: RemovalFollowUp, withoutFiles: boolean) => { setTyped(''); setDialogError(null); setDeleting({ followUp, withoutFiles, restoreBy: new Date(Date.now() + 20 * 86_400_000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }) }); };
   return <Card>
     <CardHeader title={title ?? (followUps.length === 1 ? 'Follow-up after the removal' : 'Follow-ups after the removal')} description="Doesn’t hold the removal open: IT or an administrator ticks it when it’s done."/>
     <CardBody>
@@ -87,7 +89,7 @@ export function RemovalFollowUps({ removalId, initial, readOnly, title }: { remo
         const open = !followUp.doneAt && !followUp.cancelledAt, due = open && (followUp.due ?? followUp.dueOn <= today());
         const transfer = followUp.kind === 'DELETE_NOW' ? followUp.transferStatus ?? 'RUNNING' : null;
         const badge = followUp.doneAt ? <Badge label="Done" tone="success"/> : followUp.cancelledAt ? <Badge label="Cancelled" tone="neutral"/>
-          : transfer === 'RUNNING' ? <Badge label="Waiting for Google" tone="info"/> : transfer === 'FAILED' ? <Badge label="Due now" tone="danger"/>
+          : transfer === 'RUNNING' && followUp.transferStarted === false ? <Badge label="Check by hand" tone="warning"/> : transfer === 'RUNNING' ? <Badge label="Waiting for Google" tone="info"/> : transfer === 'FAILED' ? <Badge label="Due now" tone="danger"/>
           : due ? <Badge label="Due now" tone="warning"/> : <Badge label={`Due ${dayLabel(followUp.dueOn)}`} tone="neutral"/>;
         const label = <span className="sr-only">: {followUpTitle(followUp)}</span>;
         return <li key={followUp.id} className="grid gap-2 py-3 first:pt-0 last:pb-0">
@@ -96,21 +98,23 @@ export function RemovalFollowUps({ removalId, initial, readOnly, title }: { remo
             {transfer === 'RUNNING' && followUp.transferCheckedAt && <> Last checked <LocalTime iso={followUp.transferCheckedAt}/>.</>}</p>
             : followUp.doneAt && <p className="text-[13px] leading-5 text-muted-foreground">Done by {followUp.doneByName ?? 'someone'} <LocalTime iso={followUp.doneAt}/>.</p>}
           {open && !readOnly && <div className="flex flex-wrap gap-2">
-            {transfer === 'RUNNING' && <Button size="sm" variant="outline" className="w-full sm:w-auto" disabled={!!busy} onClick={() => void google(followUp, 'transfer-check', { ok: 'Checked with Google', failed: 'Google not checked' })}><RefreshCw aria-hidden="true" className="size-4"/>Check Google now{label}</Button>}
+            {transfer === 'RUNNING' && followUp.transferStarted !== false && <Button size="sm" variant="outline" className="w-full sm:w-auto" disabled={!!busy} onClick={() => void google(followUp, 'transfer-check', { ok: 'Checked with Google', failed: 'Google not checked' })}><RefreshCw aria-hidden="true" className="size-4"/>Check Google now{label}</Button>}
             {transfer === 'DONE' && <><Button size="sm" variant="destructive" className="hidden md:inline-flex" disabled={!!busy} onClick={() => openDelete(followUp, false)}><Trash2 aria-hidden="true" className="size-4"/>Delete now{label}</Button>
               <span className="text-[13px] text-muted-foreground md:hidden">Open on a computer to delete.</span></>}
-            {transfer === 'FAILED' && <><Button size="sm" variant="outline" className="w-full sm:w-auto" disabled={!!busy} onClick={() => void google(followUp, 'transfer', { ok: 'Google is moving the files again', failed: 'The transfer didn’t start' })}><RefreshCw aria-hidden="true" className="size-4"/>Try the transfer again{label}</Button>
-              <Button size="sm" variant="outline" className="hidden md:inline-flex" disabled={!!busy} onClick={() => openDelete(followUp, true)}><Trash2 aria-hidden="true" className="size-4"/>Delete without the files{label}</Button></>}
-            {transfer !== 'RUNNING' && <Button size="sm" variant="outline" className="w-full sm:w-auto" disabled={!!busy} onClick={() => void done(followUp)}>{busy === followUp.id ? 'Saving…' : transfer ? 'I did it by hand' : 'Mark as done'}{label}</Button>}
+            {/* GoogleTransferFailedScreen: one main button and a menu (Delete without the files on a computer only). */}
+            {transfer === 'FAILED' && <><Button size="sm" className="w-full sm:w-auto" disabled={!!busy} onClick={() => void google(followUp, 'transfer', { ok: 'Google is moving the files again', failed: 'The transfer didn’t start' })}><RefreshCw aria-hidden="true" className="size-4"/>Try the transfer again{label}</Button>
+              <span className="hidden md:inline-flex"><DropdownMenu label="More" triggerIcon={MoreHorizontal} align="end" items={[{ label: 'Delete without the files', icon: Trash2, danger: true, onSelect: () => openDelete(followUp, true) }, { label: 'I did it by hand', onSelect: () => void done(followUp) }]}/></span>
+              <Button size="sm" variant="outline" className="w-full md:hidden" disabled={!!busy} onClick={() => void done(followUp)}>I did it by hand{label}</Button></>}
+            {(!transfer || (transfer === 'RUNNING' && followUp.transferStarted === false)) && <Button size="sm" variant="outline" className="w-full sm:w-auto" disabled={!!busy} onClick={() => void done(followUp)}>{busy === followUp.id ? 'Saving…' : transfer ? 'I did it by hand' : 'Mark as done'}{label}</Button>}
           </div>}
         </li>;
       })}</ul>
     </CardBody>
     {deleting && createPortal(<Dialog open onClose={() => setDeleting(null)} busy={!!busy} title={`Delete ${deleting.followUp.email} now?`}
-      description={deleting.withoutFiles ? 'The transfer failed, so their Drive files go with the account.' : `Google finished moving the Drive files to ${deleting.followUp.transferToName ?? 'the manager'}.`}
+      description={deleting.withoutFiles ? 'The transfer failed, so their Drive files go with the account.' : `Google finished moving the Drive files to ${deleting.followUp.transferToName ?? 'the manager'}${deleting.followUp.transferDoneAt ? ` on ${new Date(deleting.followUp.transferDoneAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}` : ''}.`}
       actions={<Button variant="destructive" disabled={!!busy || typed.trim().toLowerCase() !== deleting.followUp.email.toLowerCase()} onClick={() => void deleteNow()}>{busy ? 'Working in Google…' : 'Delete in Google'}</Button>}>
       <div className="space-y-3">
-        <Alert tone="danger" title={deleting.withoutFiles ? 'This deletes their email and Drive files' : 'This deletes their email too'}><p>{deleting.withoutFiles ? 'Nothing was moved.' : `The files are in ${deleting.followUp.transferToName ?? 'the manager'}’s Drive; their mail isn’t moved.`} Google restores a deleted user for 20 days only.</p></Alert>
+        <Alert tone="danger" title={deleting.withoutFiles ? 'This deletes their email and Drive files' : 'This deletes their email too'}><p>{deleting.withoutFiles ? 'Nothing was moved.' : `The files are in ${deleting.followUp.transferToName ?? 'the manager'}’s Drive; their mail isn’t moved.`} Google restores a deleted user for 20 days only: after {deleting.restoreBy} it is gone for good.</p></Alert>
         <Input id="google-delete-now-confirm" label="Type the email to confirm" value={typed} maxLength={320} autoComplete="off" onChange={event => setTyped(event.currentTarget.value)} hint="Delete waits until it matches." />
         <p className="text-[13px] text-muted-foreground">Refused if they came back, or if Google shows the account active or outside /Leavers: nothing is deleted then.</p>
         {dialogError && <Alert tone="danger" title="Google didn’t do it"><p>{dialogError}</p></Alert>}

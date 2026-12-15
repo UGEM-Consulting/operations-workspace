@@ -69,9 +69,9 @@ export async function moveFollowUps(em: Pick<EntityManager, 'query'>, fromId: st
 export interface FollowUp { id: string; kind: FollowUpKind; email: string; dueOn: string; due: boolean; returnedAt: Date | null; handedOverAt: Date | null; forwardToName: string | null;
  doneAt: Date | null; doneByName: string | null; cancelledAt: Date | null; version: number;
  /** DELETE_NOW: Google's transfer (never its ID), who receives the files and when it finished. */
- transferStatus: TransferStatus | null; transferToName: string | null; transferCheckedAt: Date | null; transferDoneAt: Date | null; createdAt: Date }
+ transferStatus: TransferStatus | null; transferStarted: boolean; transferToName: string | null; transferCheckedAt: Date | null; transferDoneAt: Date | null; createdAt: Date }
 const COLUMNS = `f.id, f.kind, f.email, f."dueOn"::text AS "dueOn", ${DUE('f.', '$2')} AS due, f."returnedAt", f."handedOverAt", f."doneAt", f."cancelledAt", f.version,
- f."transferStatus", f."transferCheckedAt", f."transferDoneAt", f."createdAt",
+ f."transferStatus", f."transferId" IS NOT NULL AS "transferStarted", f."transferCheckedAt", f."transferDoneAt", f."createdAt",
  (SELECT "firstName" || ' ' || "lastName" FROM users WHERE id = f."forwardTo") AS "forwardToName", (SELECT "firstName" || ' ' || "lastName" FROM users WHERE id = f."doneBy") AS "doneByName",
  (SELECT "firstName" || ' ' || "lastName" FROM users WHERE id = f."transferTo") AS "transferToName"`;
 
@@ -94,13 +94,16 @@ export async function dueFollowUpCount(em: Pick<EntityManager, 'query'>): Promis
 export async function markFollowUpDone(em: EntityManager, removalId: string, followUpId: string, version: number, actorId: string) {
  // The removal first (the lock order above), then the follow-up.
  if (!(await em.query(`SELECT id FROM it_removal_requests WHERE id = $1 FOR UPDATE`, [removalId])).length) throw new NotFoundException();
- const [row]: { version: number; doneAt: Date | null; doneBy: string | null; cancelledAt: Date | null; kind: FollowUpKind }[] = await em.query(`SELECT version, "doneAt", "doneBy", "cancelledAt", kind FROM removal_follow_ups WHERE id = $1 AND "removalId" = $2 FOR UPDATE`, [followUpId, removalId]);
+ const [row]: { version: number; doneAt: Date | null; doneBy: string | null; cancelledAt: Date | null; kind: FollowUpKind; transferStatus: TransferStatus | null; transferId: string | null }[] = await em.query(`SELECT version, "doneAt", "doneBy", "cancelledAt", kind, "transferStatus", "transferId" FROM removal_follow_ups WHERE id = $1 AND "removalId" = $2 FOR UPDATE`, [followUpId, removalId]);
  if (!row) throw new NotFoundException();
  // Pressed again by the same person after an answer that never arrived: it is saved, so say so.
  if (row.doneAt && row.doneBy === actorId && row.version === version + 1) return removalFollowUps(em, removalId);
  if (row.doneAt) throw new ConflictException('Someone already marked this done. Reload the page.');
  if (row.cancelledAt) throw new ConflictException('This follow-up was cancelled. Reload the page.');
  if (row.version !== version) throw new ConflictException('This follow-up changed. Reload before saving.');
+ // A Delete now isn't ticked while Google is moving the files (an older page might call it a forwarding rule). One whose start
+ // got no answer (running, no ID) can be: IT checked the Admin console.
+ if (row.kind === 'DELETE_NOW' && row.transferStatus === 'RUNNING' && row.transferId) throw new ConflictException('Google is still moving the files: wait for it, or check Google now.');
  await em.query(`UPDATE removal_follow_ups SET "doneAt" = now(), "doneBy" = $2, version = version + 1 WHERE id = $1`, [followUpId, actorId]);
  await em.query(`INSERT INTO it_removal_activity ("requestId","actorId",event,metadata) VALUES ($1,$2,'FOLLOW_UP_DONE',$3)`, [removalId, actorId, { kind: row.kind }]);
  return removalFollowUps(em, removalId);
@@ -131,8 +134,9 @@ export async function returnFollowUps(em: Pick<EntityManager, 'query'>, memberId
  if (!removal) return null;
  const all = await removalFollowUps(em, removal.id);
  const items = all.filter(item => !item.doneAt && !item.cancelledAt);
- const transfer = all.find(item => item.kind === 'DELETE_NOW' && (item.transferStatus === 'DONE' || item.transferStatus === 'RUNNING'));
- const moved = transfer ? { to: transfer.transferToName, on: transfer.transferDoneAt ?? transfer.createdAt, running: transfer.transferStatus === 'RUNNING' } : null;
+ // Any transfer: a failed one may have moved some files before it stopped.
+ const transfer = all.find(item => item.kind === 'DELETE_NOW' && item.transferStatus);
+ const moved = transfer ? { to: transfer.transferToName, on: transfer.transferDoneAt ?? transfer.createdAt, running: transfer.transferStatus === 'RUNNING', partly: transfer.transferStatus === 'FAILED' } : null;
  return items.length || moved ? { removalId: removal.id, items, moved } : null;
 }
 

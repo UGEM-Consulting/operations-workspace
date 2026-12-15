@@ -12,7 +12,7 @@ import { GoogleActionsService } from '../src/modules/google/google-actions';
 import { GoogleChecksService } from '../src/modules/google/google.service';
 import { Role, type User } from '../src/modules/users/user.entity';
 import { undoTo } from './migrations';
-import { followUpsOnReturn } from '../src/modules/it/follow-ups';
+import { followUpsOnReturn, markFollowUpDone } from '../src/modules/it/follow-ups';
 
 // Section 71 part 3, one-click actions (approved Dec 11, 2026), against a local fake of Google's token endpoint and
 // Directory API that also accepts writes, in a dedicated *_test database. Fictional people and emails only.
@@ -292,6 +292,11 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     // Never started twice, never deleted while Google is moving the files.
     await expect(actions.remove(itUser, id, { confirm: 'mov.actions@example.test', files: 'MOVE' })).rejects.toThrow();
     await expect(actions.deleteNow(itUser, id, { confirm: 'mov.actions@example.test' })).rejects.toThrow('still moving');
+    // Nor by a plain Delete (a step left open), nor ticked by hand while Google is moving the files.
+    expect((await checks.forChecklist(itUser, 'removal', id)).actions).toEqual({ waiting: 'MOVING' });
+    await expect(actions.remove(itUser, id, { confirm: 'mov.actions@example.test', files: 'DELETE' })).rejects.toThrow('use Delete now');
+    const [row] = await db.query(`SELECT id, version FROM removal_follow_ups WHERE "removalId" = $1`, [id]);
+    await expect(db.transaction(em => markFollowUpDone(em, id, row.id, row.version, itUser.id))).rejects.toThrow('still moving');
     transfers.set('t1', 'inProgress');
     expect(await actions.checkTransfers()).toBe(0);
     transfers.set('t1', 'completed');
@@ -311,11 +316,14 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     await actions.remove(itUser, failing, { confirm: 'fail.actions@example.test', files: 'MOVE' });
     transfers.set('t2', 'failed'); await actions.checkTransfers();
     await expect(actions.deleteNow(itUser, failing, { confirm: 'fail.actions@example.test' })).rejects.toThrow('transfer failed');
-    expect((await actions.retryTransfer(itUser, failing))[0]).toMatchObject({ transferStatus: 'RUNNING' });
+    expect((await actions.retryTransfer(itUser, failing))[0]).toMatchObject({ transferStatus: 'RUNNING', transferStarted: true });
+    await expect(actions.retryTransfer(itUser, failing)).rejects.toThrow('Only a failed transfer');
     transfers.set('t3', 'failed'); await actions.checkTransfers();
+    // Deleted in Google but the saving failed (simulated: gone from Google first): Delete now finishes the workspace's side.
+    directory.splice(directory.findIndex(item => item.id === 'g-fail'), 1);
     await actions.deleteNow(itUser, failing, { confirm: 'fail.actions@example.test', withoutFiles: true });
-    expect(user('fail.actions@example.test')).toBeUndefined();
-    expect((await activity('it_removal_activity', failing)).at(-1)).toMatchObject({ action: 'DELETE', files: 'DELETED' });
+    expect((await db.query(`SELECT "emailDone" FROM it_removal_requests WHERE id = $1`, [failing]))[0].emailDone).toBe('DELETED');
+    expect((await activity('it_removal_activity', failing)).at(-1)).toMatchObject({ action: 'DELETE', files: 'DELETED', from: 'NOT_FOUND' });
 
     // They came back while Google was moving the files: Delete now is cancelled and nothing can be deleted.
     directory.push({ id: 'g-back', primaryEmail: 'back.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });

@@ -17,7 +17,7 @@ The routes answer 403 to every other role. Delete and Delete now are offered on 
 ### States
 - **The removal's Google step** (no new step states): Delete with files moved → the account is suspended now and the step is **Completed** as "Suspended, deletion follows" (emailDone SUSPENDED). Delete with files deleted → the step is **Completed** as Deleted. The removal finishes on its day as today; nothing here holds it open.
 - **A follow-up** (new): **Waiting** (Delete now while the transfer runs; it isn't offered yet) → **Due** (the transfer finished, or the forwarding date came) → **Done** (who, when; for Delete now, Google confirmed the deletion). **Cancelled** is final: Delete now is cancelled when the person comes back. A transfer that failed makes Delete now **Due** with "The transfer failed: nothing was deleted".
-- **The transfer** (Google's): checked every 15 minutes from 7 AM to 7 PM Eastern, and when the removal page opens. Google can't stop or reverse a transfer.
+- **The transfer** (Google's): checked every 15 minutes from 7 AM to 7 PM Eastern, and with Check Google now on the follow-up. Google can't stop or reverse a transfer.
 - **Remove the forwarding rule** (by hand): created when a removal with forwarding finishes; due 30 days after the last day; due at once if the person comes back; moves to the new manager in a manager hand-over (its words say to change the rule to them).
 
 ### Refused, and why
@@ -33,7 +33,7 @@ The routes answer 403 to every other role. Delete and Delete now are offered on 
 - Google refuses (no Data Transfer permission, user outside the units) → 409 with Google's reason word; nothing deleted. A call that may have landed is read back from Google, as part A.
 
 ### Kept, and never kept
-- **Kept:** each follow-up (kind, removal, member, due day, state, Google's transfer ID and status, who and when for done or cancelled). Retention deletes follow-ups with the member's records (KNOWN_REFERENCES). Every Google call is a GOOGLE_ACTION in the removal's activity: DELETE, TRANSFER_STARTED, TRANSFER_DONE or TRANSFER_FAILED, with result, safe code, reason word and Google's request ID.
+- **Kept:** each follow-up (kind, removal, member, due day, state, Google's transfer ID and status, who and when for done or cancelled). Retention deletes follow-ups with the member's records (KNOWN_REFERENCES). Every Google call is a GOOGLE_ACTION in the removal's activity: MOVE_FILES (suspended and the transfer started), TRANSFER (Google reported it DONE or FAILED) or DELETE (with files MOVED or DELETED), with result, safe code, reason word and Google's request ID.
 - **Never kept:** file names, file counts, mail, anything from inside the Drive; Google's messages; passwords.
 - **Sent to Google:** the user's ID and the manager's ID for the transfer; nothing about applicants or drivers.
 
@@ -47,6 +47,8 @@ One additive migration per slice. Slice 1: a new table `removal_follow_ups` (rem
 The API goes first. An older web doesn't ask for follow-ups and keeps showing "Delete: by hand". An older API answers 404 to the follow-up routes, and the new web hides the follow-ups card. The 15-minute transfer check runs only in the new API (it knows the table); an older instance never touches it. No quiet time needed.
 
 Slice 1, found in the review: removals finished before the deploy, or by an older API while both run, get their forwarding follow-up from a catch-up the new API runs two minutes after start and every hour (idempotent; only while the 30 days last). While both run, an older API doesn't make a follow-up due on a return or move it in a hand-over; an older web asked to deactivate a manager who has only forwarding follow-ups shows an open-records count with no row (the hand-over still works); an older API's retention job refuses to run until it is gone (it doesn't know the new reference). All end with the deploy.
+
+Slice 3 (review, Dec 15): while both run, an older API shows a running Delete now as due in Needs you worded "Remove the forwarding rule", and an older web can tick a finished or failed one as if it were; the new API refuses ticking one while Google is moving the files. A transfer whose start got no answer stays running without an ID ("Check by hand"): IT checks the Admin console and marks it done; Delete without the files isn't offered until then.
 
 Slice 2: an older web with the newer API gets offers.delete, which it doesn't know, and shows nothing on a Delete step (it used to say "Delete stays by hand") until the web deploys; a newer web with an older API still shows that line.
 

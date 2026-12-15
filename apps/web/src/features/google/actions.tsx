@@ -70,6 +70,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
   if (offers.waiting) return <span className="mt-1.5 block text-[13px] text-muted-foreground">{offers.waiting === 'LICENSES' ? 'Create in Google waits for an administrator to confirm licenses in Settings › Google Workspace.'
     : offers.waiting === 'SCHEDULED' ? 'The Google buttons appear on their last day.'
     : offers.waiting === 'DELETED' ? 'Google no longer has this account. Restore it in the Admin console (Users › Recently deleted, within 20 days of deleting), then check Google again. Creating it again would lose its email and files.'
+    : offers.waiting === 'MOVING' ? 'Google is moving their Drive files to the manager: Delete now follows on the follow-up when it’s finished.'
     : offers.waiting === 'SHARED' ? 'Others here still use this email, so it isn’t deleted from here: delete it in the Admin console once they don’t, then update the step.'
     : 'Delete stays by hand for now: do it in the Admin console, then update the step.'}{status && <> {status}</>}{password}</span>;
 

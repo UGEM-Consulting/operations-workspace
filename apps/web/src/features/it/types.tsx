@@ -15,7 +15,7 @@ export function taskDone(task:Pick<ItTask,'status'>){return task.status==='COMPL
 export interface SetupSeat {id:string;accountId:string;account:string;provider:'DAT'|'TRUCKSTOP';placeholder:boolean;mc:string|null;signInEmail:string;status:string}
 export interface ItDetail {seats?:SetupSeat[];
  /** Section 71 part B: someone back whose removal still has a follow-up (a forwarding rule to remove). An older API sends none. */
- removalFollowUps?:{removalId:string;items:RemovalFollowUp[];moved?:{to:string|null;on:string;running:boolean}|null}|null;request:ItRequest;tasks:ItTask[];activity:{id:string;event:string;createdAt:string;metadata:Record<string,string|boolean|null>}[];}
+ removalFollowUps?:{removalId:string;items:RemovalFollowUp[];moved?:{to:string|null;on:string;running:boolean;partly?:boolean}|null}|null;request:ItRequest;tasks:ItTask[];activity:{id:string;event:string;createdAt:string;metadata:Record<string,string|boolean|null>}[];}
 export interface ItQueue {items:ItRequest[];total:number;page:number;pageCount:number;pageSize:number;}
 // A notice is IT_ONBOARDING_COMPLETED (an application) or IT_REMOVAL_COMPLETED (a dispatcher who left); an older API sends only the first, without kind.
 export interface Notifications {items:{seat?:{status:string;kind:string}|null;id:string;kind?:string;driverId?:string|null;requestId:string|null;applicationId:string|null;memberId?:string|null;displayName:string|null;createdAt:string;readAt:string|null}[];unread:number;}
@@ -65,7 +65,7 @@ export interface LeaveDetail {seats?:{id:string;account:string;provider:'DAT'|'T
 /** Section 71 part B: a follow-up after a removal (removing a forwarding rule set by hand). */
 export interface RemovalFollowUp {id:string;kind:'REMOVE_FORWARDING'|'DELETE_NOW';
  /** DELETE_NOW (slice 3): Google's Drive transfer to the manager. An older API sends none. */
- transferStatus?:'RUNNING'|'DONE'|'FAILED'|null;transferToName?:string|null;transferCheckedAt?:string|null;transferDoneAt?:string|null;email:string;dueOn:string;due?:boolean;returnedAt:string|null;handedOverAt:string|null;forwardToName:string|null;doneAt:string|null;doneByName:string|null;cancelledAt:string|null;version:number}
+ transferStatus?:'RUNNING'|'DONE'|'FAILED'|null;transferStarted?:boolean;transferToName?:string|null;transferCheckedAt?:string|null;transferDoneAt?:string|null;email:string;dueOn:string;due?:boolean;returnedAt:string|null;handedOverAt:string|null;forwardToName:string|null;doneAt:string|null;doneByName:string|null;cancelledAt:string|null;version:number}
 export interface RemovalDetail {photos?:{profile:boolean;id:boolean};request:RemovalRequest;tasks:ItTask[];activity:ItDetail['activity'];
  /** Section 71 part B: follow-ups after the removal. An older API sends none. */
  followUps?:RemovalFollowUp[];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};

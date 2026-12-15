@@ -64,20 +64,30 @@ export const REMOVALS = [
   { id: uid(19, 12), person: uid(5, 12), due: -40, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false },
   // Section 71 part B: someone who left and came back; the forwarding rule from their removal is due at once ("They're back").
   { id: uid(19, 9), person: uid(5, 9), due: -12, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false, returned: true },
+  // Section 71 part B, slice 3: Delete with the Drive files moved to the manager first — moving, done (Delete now) and failed.
+  { id: uid(19, 14), person: uid(5, 14), due: -1, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false, transfer: 'RUNNING' as const },
+  { id: uid(19, 8), person: uid(5, 8), due: -3, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false, transfer: 'DONE' as const },
+  { id: uid(19, 13), person: uid(5, 13), due: -2, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false, transfer: 'FAILED' as const },
 ];
 export function removalDetail(id: string): RemovalDetail | null {
   const removal = REMOVALS.find(entry => entry.id === id);
   if (!removal) return null;
   const item = byId(removal.person)!, { mc, team } = placeOf(item), list = tasks(id, REMOVAL_TASKS, removal.statuses), done = statusOf(list) === 'COMPLETED';
+  const transfer = 'transfer' in removal ? removal.transfer : null;
   return { photos: { profile: true, id: true }, seats: [],
-    request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), emailAfter: 'FORWARD',
+    request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), emailAfter: transfer ? 'SUSPEND' : 'FORWARD',
       forwardToName: staffName(done ? (item.managerKey ?? 'manager') : 'manager2'), managerName: staffName(item.managerKey ?? 'manager'), recordedByName: staffName(item.managerKey ?? 'manager'), leftAt: item.left !== undefined ? midday(item.left) : null, note: null,
-      numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : [],
+      numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: transfer ? 'DELETE' : 'ARCHIVE', emailDone: transfer ? 'SUSPENDED' : done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : [],
       handedOver: { email: false, number: false },
       profile: { displayName: fullName(item), position: item.position, companyEmail: item.companyEmail ?? null, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: [] } },
     tasks: list, activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} }],
     // Section 71 part B: a finished removal whose forwarding rule (30 days after the last day) is due.
-    followUps: done && item.companyEmail ? [{ ...forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day('returned' in removal ? 0 : removal.due + 30)), ...('returned' in removal ? { returnedAt: at(0, -2) } : {}) }] : [] };
+    followUps: transfer && item.companyEmail ? [deleteNowFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), transfer, removal.due)]
+      : done && item.companyEmail ? [{ ...forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day('returned' in removal ? 0 : removal.due + 30)), ...('returned' in removal ? { returnedAt: at(0, -2) } : {}) }] : [] };
+}
+function deleteNowFollowUp(id: string, email: string, to: string, transferStatus: 'RUNNING' | 'DONE' | 'FAILED', due: number): RemovalFollowUp {
+  return { id: `${id.slice(0, -4)}f002`, kind: 'DELETE_NOW', email, dueOn: day(due), due: transferStatus !== 'RUNNING', returnedAt: null, handedOverAt: null, forwardToName: null, doneAt: null, doneByName: null, cancelledAt: null, version: 2,
+    transferStatus, transferStarted: true, transferToName: to, transferCheckedAt: at(0, -1), transferDoneAt: transferStatus === 'RUNNING' ? null : at(-1) };
 }
 function forwardingFollowUp(id: string, email: string, forwardToName: string, dueOn: string): RemovalFollowUp {
   return { id: `${id.slice(0, -4)}f001`, kind: 'REMOVE_FORWARDING', email, dueOn, due: true, returnedAt: null, handedOverAt: null, forwardToName, doneAt: null, doneByName: null, cancelledAt: null, version: 1 };
@@ -169,7 +179,7 @@ export function needsYou(role: string): NeedsYou {
   const rows = itTasks(new URLSearchParams({ view: 'open' })).items.filter(row => !row.completedAt).slice(0, 3);
   const tasks = rows.map((row, index) => ({ kind: row.kind, id: row.id, name: row.name ?? null, purpose: row.purpose ?? null, status: row.status,
     dueDay: day(index === 0 ? -2 : 0), overdue: index === 0, overdueDays: index === 0 ? 2 : null }));
-  const followUps = REMOVALS.flatMap(entry => { const detail = removalDetail(entry.id)!; return (detail.followUps ?? []).map(followUp => ({ ...followUp, removalId: entry.id, name: detail.request.profile.displayName })); });
+  const followUps = REMOVALS.flatMap(entry => { const detail = removalDetail(entry.id)!; return (detail.followUps ?? []).filter(followUp => followUp.due !== false).map(followUp => ({ ...followUp, removalId: entry.id, name: detail.request.profile.displayName })); });
   return { tasks, messages: role === 'SYSTEM_ADMIN' ? [{ outbox: 'GROUPS', failed: 1, stuck: 0 }, { outbox: 'STAFF', failed: 0, stuck: 0 }] : null, possible: { count: 2, urgent: 1, overdue: 1 }, followUps };
 }
 

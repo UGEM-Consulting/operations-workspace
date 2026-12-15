@@ -12,7 +12,7 @@ export interface GoogleOffers {
   create?: { email: string; givenName: string; familyName: string; unit: string }; restore?: { email: string; unit: string };
   close?: { email: string; action: 'ARCHIVE' | 'SUSPEND'; forward?: boolean }; reset?: { email: string };
   /** Section 71 part B, slice 2: Delete, when the manager chose it. An older API sends waiting DELETE instead. */
-  delete?: { email: string; manager?: string | null; moveTo?: string | null }; waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED' | 'SHARED';
+  delete?: { email: string; manager?: string | null; moveTo?: string | null }; waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED' | 'SHARED' | 'MOVING';
 }
 export type CompareKind = 'LEFT_ACTIVE' | 'NOT_IN_GOOGLE' | 'NOBODY_HERE' | 'STAFF_SUSPENDED' | 'HELD_SUSPENDED' | 'GROUP_MISSING' | 'GROUP_EXTRA';
 export interface CompareRow {

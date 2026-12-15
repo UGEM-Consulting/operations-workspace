@@ -61,7 +61,7 @@ export interface GoogleOffers {
    * which would take the address from the deleted account and its mail and files), SHARED (Delete chosen for an email
    * others here still use: deleted by hand once they don't).
    */
-  waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED' | 'SHARED';
+  waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED' | 'SHARED' | 'MOVING';
 }
 type State = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' | 'NOT_FOUND';
 const stateOf = (user: Pick<DirectoryUser, 'suspended' | 'archived'> | null): State => !user ? 'NOT_FOUND' : user.archived ? 'ARCHIVED' : user.suspended ? 'SUSPENDED' : 'ACTIVE';
@@ -162,10 +162,15 @@ export class GoogleActionsService {
     if (removalScheduled(removal, usDay('latest'))) return { waiting: 'SCHEDULED' };
     if (this.kept(removal.profile)) return state === 'ACTIVE' ? { reset: { email } } : {};
     // Section 71 part B, slice 2: Delete in Google (the files go too; moving them first is slice 3).
+    if (removal.emailAction === 'DELETE' && await this.moving(id)) return { waiting: 'MOVING' };
     if (removal.emailAction === 'DELETE') return removal.emailAfter === 'FORWARD' ? {} : this.shared(removal.profile) ? { waiting: 'SHARED' } : { delete: { email, manager: removal.manager, moveTo: removal.managerEmail && this.inDomain(removal.managerEmail) ? removal.manager : null } };
     return isClosed(state) ? {} : { close: { email, action: removal.emailAction, forward: removal.emailAfter === 'FORWARD' } };
   }
 
+  /** Slice 3: Google is moving (or has moved) this removal's Drive files: never deleted except by Delete now. */
+  private async moving(removalId: string) {
+    return (await this.db.query(`SELECT 1 FROM removal_follow_ups WHERE "removalId" = $1 AND kind = 'DELETE_NOW' AND "cancelledAt" IS NULL AND "doneAt" IS NULL AND "transferStatus" IN ('RUNNING','DONE')`, [removalId])).length > 0;
+  }
   private async allowed(user: User) {
     if (!ACTORS.includes(user.role)) throw new NotFoundException();
     if (!await this.on()) throw new BadRequestException('Google actions are turned off. Do it in the Admin console and update the step.');
@@ -345,6 +350,8 @@ export class GoogleActionsService {
     if (!found) throw new ConflictException({ message: `${email} isn’t in Google: it may be deleted already. Check Google now, then update the step.`, reason: 'NOT_FOUND' });
     // Google finds an account by an alias too: an email that is only another account's alias never deletes that account.
     if (found.primaryEmail.toLowerCase() !== email.toLowerCase()) throw new ConflictException({ message: `${email} is an alias of another Google account: delete it by hand in the Admin console. Nothing was deleted.`, reason: 'ALIAS' });
+    // A transfer running or done: deleting now would lose files on their way (Delete now follows instead).
+    if (await this.moving(id)) throw new ConflictException({ message: 'Google is moving (or has moved) their files: use Delete now on the follow-up instead.', reason: 'MOVING' });
     if (dto.files === 'MOVE') return this.suspendAndMove(user, removal, email, found);
     let requestId: string | null = null, unconfirmed = false;
     try { ({ requestId } = await this.google.deleteUser(found.googleId)); }
@@ -469,9 +476,13 @@ export class GoogleActionsService {
     const email = pending.email;
     if (dto.confirm.trim().toLowerCase() !== email.toLowerCase()) throw new BadRequestException('Type the email exactly to confirm.');
     const found = await this.live(email);
-    if (!found) throw new ConflictException({ message: `${email} isn’t in Google: it may be deleted already. Mark the follow-up done if so.`, reason: 'NOT_FOUND' });
+    // Gone already (a delete whose saving failed, or done by hand): the workspace's side is finished, nothing more in Google.
+    if (!found) { await this.finishDeleteNow(id, user.id); await this.record('it_removal_activity', id, user.id, { action: 'DELETE', step: 'GOOGLE_WORKSPACE', result: 'DONE', from: 'NOT_FOUND', files: pending.transferStatus === 'DONE' ? 'MOVED' : 'DELETED' }); return removalFollowUps(this.db, id); }
     if (found.primaryEmail.toLowerCase() !== email.toLowerCase()) throw new ConflictException({ message: `${email} is an alias of another Google account: delete it by hand. Nothing was deleted.`, reason: 'ALIAS' });
     if (!isClosed(stateOf(found)) || found.orgUnitPath !== UNITS.LEAVERS) throw new ConflictException({ message: `Google shows ${email} ${isClosed(stateOf(found)) ? `in ${found.orgUnitPath}` : 'active'}, not suspended in /Leavers. Nothing was deleted.`, reason: 'NOT_CLOSED' });
+    // Read again right before deleting: a rehire or Undo leaving in the meantime cancels it.
+    const [still] = await this.db.query(`SELECT r."reversedAt" IS NULL AND f."cancelledAt" IS NULL AND f."doneAt" IS NULL AS ok FROM it_removal_requests r JOIN removal_follow_ups f ON f."removalId" = r.id AND f.kind = 'DELETE_NOW' WHERE r.id = $1`, [id]) as { ok: boolean }[];
+    if (!still?.ok) throw new ConflictException({ message: 'They’re back, or this was just done: nothing was deleted. Reload the page.', reason: 'BACK' });
     let requestId: string | null = null, unconfirmed = false;
     try { ({ requestId } = await this.google.deleteUser(found.googleId)); }
     catch (error) {
@@ -487,14 +498,20 @@ export class GoogleActionsService {
     }
     await this.forget(found);
     const files = pending.transferStatus === 'DONE' ? 'MOVED' : 'DELETED';
-    await this.db.transaction(async em => {
-      const row = await this.deleteNowRow(em, id);
-      if (row && !row.doneAt) await em.query(`UPDATE removal_follow_ups SET "doneAt" = now(), "doneBy" = $2, version = version + 1 WHERE id = $1`, [row.id, user.id]);
-      await em.query(`UPDATE it_removal_requests SET "emailDone" = 'DELETED', version = version + 1, "updatedAt" = now() WHERE id = $1`, [id]);
-      await em.query(`INSERT INTO it_removal_activity ("requestId","actorId",event,metadata) VALUES ($1,$2,'FOLLOW_UP_DONE',$3)`, [id, user.id, { kind: 'DELETE_NOW' }]);
-    });
+    await this.finishDeleteNow(id, user.id);
     await this.record('it_removal_activity', id, user.id, { action: 'DELETE', step: 'GOOGLE_WORKSPACE', result: 'DONE', from: stateOf(found), files, requestId });
     return removalFollowUps(this.db, id);
+  }
+
+  /** The workspace's side of a deletion after the transfer: the follow-up done and the email recorded as deleted (idempotent). */
+  private async finishDeleteNow(id: string, actorId: string) {
+    await this.db.transaction(async em => {
+      const row = await this.deleteNowRow(em, id);
+      if (!row || row.doneAt) return;
+      await em.query(`UPDATE removal_follow_ups SET "doneAt" = now(), "doneBy" = $2, version = version + 1 WHERE id = $1`, [row.id, actorId]);
+      await em.query(`UPDATE it_removal_requests SET "emailDone" = 'DELETED', version = version + 1, "updatedAt" = now() WHERE id = $1`, [id]);
+      await em.query(`INSERT INTO it_removal_activity ("requestId","actorId",event,metadata) VALUES ($1,$2,'FOLLOW_UP_DONE',$3)`, [id, actorId, { kind: 'DELETE_NOW', deleted: true }]);
+    });
   }
 
   /** Slice 3: Try the transfer again after Google reported it failed (files already moved stay with the manager). */
@@ -508,13 +525,19 @@ export class GoogleActionsService {
     const from = await this.live(pending.email), to = pending.toEmail ? await this.live(pending.toEmail) : null;
     if (!from || from.primaryEmail.toLowerCase() !== pending.email.toLowerCase()) throw new ConflictException({ message: `${pending.email} isn’t in Google any more.`, reason: 'NOT_FOUND' });
     if (!to || stateOf(to) !== 'ACTIVE') throw new ConflictException({ message: 'The receiving manager’s Google account isn’t active, so the files can’t go there.', reason: 'NO_RECEIVER' });
+    // Claimed first (FAILED → RUNNING with no ID), so a second press finds it taken; a start Google refuses puts it back.
+    const [[claimed]] = await this.db.query(`UPDATE removal_follow_ups SET "transferStatus" = 'RUNNING', "transferId" = NULL, "transferCheckedAt" = NULL, "transferDoneAt" = NULL, version = version + 1
+      WHERE id = $1 AND "transferStatus" = 'FAILED' AND "doneAt" IS NULL AND "cancelledAt" IS NULL RETURNING id`, [pending.id]) as [{ id: string }[], number];
+    if (!claimed) throw new ConflictException('Someone already tried it again. Reload the page.');
     let transferId: string;
     try { ({ transferId } = await this.google.startDriveTransfer(from.googleId, to.googleId)); }
     catch (error) {
-      const recorded = await this.record('it_removal_activity', id, user.id, { action: 'MOVE_FILES', step: 'GOOGLE_WORKSPACE', result: 'FAILED', code: codeOf(error), reason: reasonOf(error) });
+      // Refused for sure: back to FAILED. No answer: it may have started, so it stays running without an ID until IT checks the Admin console.
+      if (!mayHaveLanded(error)) await this.db.query(`UPDATE removal_follow_ups SET "transferStatus" = 'FAILED', version = version + 1 WHERE id = $1`, [pending.id]);
+      const recorded = await this.record('it_removal_activity', id, user.id, { action: 'MOVE_FILES', step: 'GOOGLE_WORKSPACE', result: mayHaveLanded(error) ? 'UNKNOWN' : 'FAILED', code: codeOf(error), reason: reasonOf(error) });
       refused(error, { recorded });
     }
-    await this.db.query(`UPDATE removal_follow_ups SET "transferId" = $2, "transferStatus" = 'RUNNING', "transferCheckedAt" = NULL, "transferDoneAt" = NULL, version = version + 1 WHERE id = $1`, [pending.id, transferId]);
+    await this.db.query(`UPDATE removal_follow_ups SET "transferId" = $2 WHERE id = $1`, [pending.id, transferId]);
     await this.record('it_removal_activity', id, user.id, { action: 'MOVE_FILES', step: 'GOOGLE_WORKSPACE', result: 'DONE', done: ['TRANSFER_STARTED'] });
     return removalFollowUps(this.db, id);
   }

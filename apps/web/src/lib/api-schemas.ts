@@ -302,7 +302,7 @@ export const itLeaveSchema = z.looseObject({
 });
 /** GET /it/removals/:id */
 const followUpSchema = z.looseObject({ id: text, kind: text, email: text, dueOn: text, due: z.boolean().optional().catch(undefined),
-  transferStatus: z.enum(['RUNNING', 'DONE', 'FAILED']).nullable().optional().catch(undefined), transferToName: nullableText.optional().catch(undefined), returnedAt: nullableText, handedOverAt: nullableText, forwardToName: nullableText, doneAt: nullableText, doneByName: nullableText, cancelledAt: nullableText, version: z.number() });
+  transferStatus: z.enum(['RUNNING', 'DONE', 'FAILED']).nullable().optional().catch(undefined), transferStarted: z.boolean().optional().catch(undefined), transferDoneAt: nullableText.optional().catch(undefined), transferToName: nullableText.optional().catch(undefined), returnedAt: nullableText, handedOverAt: nullableText, forwardToName: nullableText, doneAt: nullableText, doneByName: nullableText, cancelledAt: nullableText, version: z.number() });
 export const itRemovalSchema = z.looseObject({
   request: z.looseObject({ id: text, memberId: text, version: z.number(), status: text, scheduled: z.boolean(), dueOn: text, emailAfter: text, numberOutcome: nullableText, completedAt: nullableText, cancelledAt: nullableText, removeNowAt: nullableText,
     profile: z.looseObject({ displayName: text, companyEmail: nullableText, ringCentralNumber: nullableText, mcName: nullableText, teamName: nullableText, setUpAt: nullableText }) }),

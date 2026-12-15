@@ -162,7 +162,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
    <GoogleCheckAlerts check={google}/>
    {/* Section 71 part B: someone back whose mail a forwarding rule still sends away. */}
    {/* Section 71 part B, slice 3 (GoogleRestoreFilesMovedScreen): their files went to the manager before a deletion; Google can't reverse it. */}
-   {data.removalFollowUps?.moved&&!closed&&<Alert tone="warning" title={`Their Drive files ${data.removalFollowUps.moved.running?'are being moved':'were moved'} to ${data.removalFollowUps.moved.to??'their manager'}`}><p>Move them back by hand: the account comes back with an empty Drive. Google can’t stop or reverse a transfer, so the files stay with {data.removalFollowUps.moved.to??'the manager'} until then.</p></Alert>}
+   {data.removalFollowUps?.moved&&!closed&&<Alert tone="warning" title={`Their Drive files ${data.removalFollowUps.moved.running?'are being moved':data.removalFollowUps.moved.partly?'may have been partly moved':'were moved'} to ${data.removalFollowUps.moved.to??'their manager'}`}><p>Move them back by hand: the account comes back with an empty Drive. Google can’t stop or reverse a transfer, so the files stay with {data.removalFollowUps.moved.to??'the manager'} until then.</p></Alert>}
    {data.removalFollowUps&&data.removalFollowUps.items.length>0&&<RemovalFollowUps removalId={data.removalFollowUps.removalId} initial={data.removalFollowUps.items} readOnly={readOnly} title="Follow-ups from their removal"/>}
    <Card>
     <CardHeader title="Setup checklist" description={closed?'Every task is finished.':'Finishing the last task completes setup and lets the manager know.'}
