@@ -53,5 +53,6 @@ export function identityFor(role: string | undefined) {
   const own = NAVIGATION.filter(item => item.roles.includes(chosen.role)).map(({ key, href, label, section }) => ({ key, href, label, section }));
   const navigation = [...own.filter(item => item.section !== 'Account'), ...own.filter(item => item.section === 'Account')];
   const landingPage = chosen.role === IT ? '/it/tasks' : chosen.role === CLAIMS ? '/insurance/claims' : chosen.role === TL ? '/team' : [SD, SL, SM].includes(chosen.role) ? '/safety' : '/dashboard';
-  return { user: { ...user, status: 'ACTIVE', mfaEnabled: true, mfaMethod: 'TOTP' as const }, navigation, viewAccess: [], landingPage };
+  // Section 76: the Co-driver button, on in the demo for IT and everyday administrators.
+  return { user: { ...user, status: 'ACTIVE', mfaEnabled: true, mfaMethod: 'TOTP' as const }, navigation, viewAccess: [], landingPage, coDriver: chosen.role === IT || chosen.role === ADMIN };
 }

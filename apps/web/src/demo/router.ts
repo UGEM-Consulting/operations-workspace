@@ -6,7 +6,7 @@ import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
-import { accountRequest, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
+import { accountRequest, coDriverAnswer, coDriverPanel, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
 import { charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
@@ -124,6 +124,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['telegram/groups', ['SYSTEM_ADMIN', 'GENERAL_MANAGER'], () => telegramGroups()],
   ['users', ['SYSTEM_ADMIN'], () => users()],
   ['it/guides', IT, ({ role }) => itGuides(role)],
+  // Section 76 slice 2: the Co-driver panel, for IT and everyday administrators only.
+  ['co-driver', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ query, role }) => coDriverPanel(query.get('ticketId'), role)],
   ['claude-settings', ['SYSTEM_ADMIN'], () => claudeSettings()],
   ['claude-settings/results', ['SYSTEM_ADMIN'], ({ query }) => claudeResults(query.get('period'))],
   ['settings/security', ['SYSTEM_ADMIN'], () => securitySettings()],
@@ -202,6 +204,10 @@ function written(path: string, body: Record<string, unknown>) {
   if (followUp) return json((removalDetail(followUp[0])?.followUps ?? []).map(item => item.id === followUp[1] ? { ...item, doneAt: at(0), doneByName: 'You (demo)', version: item.version + 1 } : item));
   const recheck = match('google/checks/:id/:id', path);
   if (recheck) return googleCheck(recheck[0], recheck[1]) ? json(googleCheck(recheck[0], recheck[1])) : notFound();
+  // Section 76 slice 2: a Co-driver question answers fixed fictional words; Useful and Save as a note keep nothing.
+  if (path === 'co-driver/ask') return json(coDriverAnswer(body));
+  if (path === 'co-driver/note') return json({ version: (typeof body.version === 'number' ? body.version : 1) + 1 });
+  if (match('co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true });
   // Section 68 part 3: Draft with Claude on an IT guide, with made-up steps (the demo doesn't ask Claude).
   if (path === 'it/guides/draft') return json({ text: '1. Demo: open the admin console for this step.\n2. Demo: do what the step asks.\n3. Back here: mark the step Completed.', sent: 'Demo: the step’s words and the manager’s choice', shortened: false });
   // Section 66: Draft with Claude, with made-up words (the demo doesn't ask Claude).

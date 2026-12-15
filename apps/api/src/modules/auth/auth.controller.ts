@@ -5,7 +5,8 @@ import { AuthService } from './auth.service';
 import { ChangePasswordDto, LoginDto } from './auth.dto';
 import { AuthRequest, cookieName } from './session';
 import { AllowPendingPasswordChange, Public, Roles, STAFF, accessFor, requirePage } from './policy';
-import { publicUser } from '../users/user.entity';
+import { publicUser, Role, UserStatus } from '../users/user.entity';
+import { coDriverState } from '../updates/claude';
 import { viewGrants } from '../users/view-access';
 import { DataSource } from 'typeorm';
 @Controller()
@@ -18,7 +19,12 @@ export class AuthController {
   @Roles(...STAFF) @AllowPendingPasswordChange() @Post('auth/password') @HttpCode(200)
   changePassword(@Body() input: ChangePasswordDto, @Req() req: AuthRequest) { return this.auth.changePassword(input, req); }
   @Roles(...STAFF) @Get('auth/me')
-  async me(@Req() req: AuthRequest) { return { user: publicUser(req.currentUser), ...accessFor(req.currentUser, await viewGrants(this.db, req.currentUser)) }; }
+  async me(@Req() req: AuthRequest) {
+    const user = req.currentUser;
+    // Section 76: the Co-driver button shows for IT and everyday administrators while an administrator has it on.
+    const coDriver = user.status === UserStatus.ACTIVE && !user.emergency && (user.role === Role.IT_SPECIALIST || user.role === Role.SYSTEM_ADMIN) && (await coDriverState(this.db)).on;
+    return { user: publicUser(user), ...accessFor(user, await viewGrants(this.db, user)), coDriver };
+  }
   // Public to the session guard so an expired or disabled session can still be cleared. BFF and CSRF remain required.
   @Public() @Post('auth/logout') @HttpCode(204)
   async logout(@Req() req: AuthRequest, @Res({ passthrough: true }) res: Response) {

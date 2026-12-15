@@ -288,14 +288,15 @@ function CoDriverCard({ settings, coDriver }: { settings: ClaudeSettings; coDriv
     description="The floating assistant. For IT specialists and administrators; other roles only with a future approval." />
     <CardBody><form onSubmit={save} className="space-y-5">
       <Switch id="co-driver-on" label="Co-driver" checked={on} disabled={!settings.connected && !on} onCheckedChange={setOn} />
-      <p className="text-sm text-muted-foreground">Off to start. The Co-driver button and chat arrive in the next update; until then this switch changes nothing.</p>
+      <p className="text-sm text-muted-foreground">Off to start. While on, IT specialists and everyday administrators see the Co-driver button on every page; while off, it doesn’t show.</p>
       <Switch id="co-driver-images" label="Screenshots" checked={images} onCheckedChange={setImages} />
-      <p className="text-sm text-muted-foreground">Lets IT tick a ticket’s screenshot, or paste one, for one question. Masking can’t hide what a picture shows.</p>
+      <p className="text-sm text-muted-foreground">Lets IT tick a ticket’s screenshot, or paste one, for one question. Masking can’t hide what a picture shows. Screenshots come in a later update; until then this changes nothing.</p>
       <div className="grid gap-4 sm:grid-cols-2">
         <Input label="Questions a month" type="number" inputMode="numeric" min={0} max={100000} step={1} required value={limit} onChange={event => setLimit(event.target.value)} hint="Apart from the other Claude limits." />
         <Input label="Each person, each day" type="number" inputMode="numeric" min={0} max={1000} step={1} required value={daily} onChange={event => setDaily(event.target.value)} hint="Resets at midnight US Eastern." />
       </div>
-      <p className="text-sm text-muted-foreground">This month: {coDriver.used.toLocaleString('en-US')} of {coDriver.limit.toLocaleString('en-US')} questions · about ${coDriver.costPerQuestion} a question (an estimate until measured)</p>
+      <p className="text-sm text-muted-foreground">This month: {coDriver.used.toLocaleString('en-US')} of {coDriver.limit.toLocaleString('en-US')} questions{coDriver.failed ? ` · ${coDriver.failed.toLocaleString('en-US')} couldn’t answer` : ''} · about ${(coDriver.used * coDriver.costPerQuestion).toFixed(2)} · about ${coDriver.costPerQuestion} a question (an estimate until measured)</p>
+      {(coDriver.useful > 0 || coDriver.notUseful > 0) && <p className="text-sm text-muted-foreground">Marked this month: {coDriver.useful.toLocaleString('en-US')} useful · {coDriver.notUseful.toLocaleString('en-US')} not useful</p>}
       <div className="space-y-1.5 text-sm">
         <p className="font-semibold">What Co-driver sends to Anthropic</p>
         <ul className="list-disc space-y-1 pl-5">

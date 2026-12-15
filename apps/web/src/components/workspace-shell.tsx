@@ -14,6 +14,7 @@ import { Sidebar } from './sidebar';
 import { ShellProvider, useGuardedLink, useShell } from './shell-context';
 import { Breadcrumbs } from './ui/breadcrumbs';
 import { Button } from './ui/button';
+import { CoDriver } from '@/features/co-driver/co-driver';
 
 /** Sidebar, top bar (breadcrumbs, notifications, appearance) and page. Counts are null when they could not be loaded. */
 export function WorkspaceShell({ identity, counts, collapsed = false, children }: { identity: Identity; counts: WorkspaceCounts | null; collapsed?: boolean; children: ReactNode }) {
@@ -76,7 +77,9 @@ function Shell({ identity, counts, initiallyCollapsed, children }: { identity: I
         </div>
       </header>
       <main ref={main} id="main" tabIndex={-1} className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-6 outline-none sm:px-8 sm:py-8 xl:px-10"><SessionEndedAlert />{children}</main>
-      <footer className="mx-4 border-t py-5 text-xs text-muted-foreground sm:mx-8 xl:mx-10">{brand.displayName} · Internal workspace</footer>
+      {/* Room under the page for the Co-driver button, so it never covers a page's own buttons at the bottom. */}
+      <footer className={cn('mx-4 border-t py-5 text-xs text-muted-foreground sm:mx-8 xl:mx-10', identity.coDriver && 'pb-24')}>{brand.displayName} · Internal workspace</footer>
+      {identity.coDriver && <CoDriver userId={identity.user.id} firstName={identity.user.firstName} />}
     </div>
     <dialog ref={drawer} id="workspace-drawer" aria-label="Workspace navigation" onClose={() => setOpen(false)} className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-dvh w-[min(320px,90vw)] max-w-none border-0 bg-sidebar p-0 backdrop:bg-overlay">
       <div className="relative flex min-h-full flex-col">

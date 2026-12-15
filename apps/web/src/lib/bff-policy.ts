@@ -163,6 +163,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && path === 'claim-reports/keywords/try') || ((method === 'GET' || method === 'PATCH') && path === 'claude-settings') || (method === 'PATCH' && ['claude-settings/translate', 'claude-settings/it-admin', 'claude-settings/co-driver'].includes(path)) ||
     // Section 68 part 3 (section 76 slice 1): IT guides, saved, checked and drafted on IT tasks › IT guides.
     (method === 'PATCH' && path === 'it/guides') || (method === 'POST' && (path === 'it/guides/check' || path === 'it/guides/draft')) ||
+    // Section 76 slice 2: Co-driver's panel state, a question, Useful or Not useful, and Save as a note.
+    (method === 'GET' && path === 'co-driver') || (method === 'POST' && (path === 'co-driver/ask' || path === 'co-driver/note' || match(`co-driver/uses/${ID}/useful`, path))) ||
     (method === 'POST' && (path === 'claim-reports/refresh' || path === 'claim-reports/settings/draft' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/(pin|separate|continue|not-same)`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
     // Section 54: a link that plays or downloads a video for a few minutes (JSON; the video itself comes from private storage). A
     // POST, since the first one fetches the video from Telegram and stores it.
@@ -176,6 +178,8 @@ export function forwardedQuery(path: string): string[] {
   // Section 56: what a new claim was typed with, to find a possible duplicate.
   if (path === 'claims/duplicates') return ['driverName', 'truckNumber', 'loadNumber', 'occurredOn', 'excludeId'];
   // Keeping records: the hold dialog's name search (section 34).
+  // Section 76: the help ticket on the page, for the Co-driver chip.
+  if (path === 'co-driver') return ['ticketId'];
   if (path === 'retention/people' || path === 'dispatch/members/suggest' || path === 'search' || path === 'claim-reports/drivers' || path === 'it/help/people') return ['q'];
   if (path === 'dispatch/members') return [...LIST_QUERY, 'mcId', 'teamId', 'leadId', 'jobTitleId', 'position', 'source', 'drivers', 'only', 'loadBoardAccountId', 'joined', 'joinedHow', 'left', 'leftDecision', 'leftCategory', 'starting'];
   return [];
@@ -192,6 +196,8 @@ export function bodyLimit(path: string): number {
   if (match(`applicant/documents/${ID}/sign`, path) || match(`driver/consents/${ID}/sign`, path) || path === 'driver/contract/sign' || match(`onboarding/applications/${ID}/reviews`, path) || path === 'staff/signature') return 400_000;
   // Try a message (section 60): up to 4,000 characters and 100 keywords, Cyrillic taking two bytes a letter.
   if (path === 'claim-reports/keywords/try') return 64_000;
+  // Section 76: a Co-driver question carries the conversation's earlier questions and answers (up to 9, the chat's own text).
+  if (path === 'co-driver/ask') return 200_000;
   return 16384;
 }
 export function validMutation(headers: Headers, origins: string[]): boolean {

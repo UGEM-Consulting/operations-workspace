@@ -12,6 +12,7 @@ import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
 import { demoResponse } from './router.ts';
+import { HELP_ID } from './it.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
 
 async function read(path: string, role = 'SYSTEM_ADMIN') {
@@ -115,6 +116,14 @@ describe('live demo records', () => {
     assert.ok(guides.items.some(step => step.guide?.checked) && guides.items.some(step => step.guide && !step.guide.checked) && guides.items.some(step => !step.guide), 'every guide state');
     assert.equal(itGuidesSchema.parse(await (await demoResponse('GET', 'it/guides', 'GENERAL_MANAGER')).json()).canEdit, false);
     assert.equal((await demoResponse('GET', 'it/guides', 'DISPATCHER_MANAGER')).status, 403);
+    // Section 76 slice 2: the Co-driver button for IT and everyday administrators only, the panel with a ticket's chip, and an answer.
+    assert.equal(identitySchema.parse(await (await demoResponse('GET', 'auth/me', 'IT_SPECIALIST')).json()).coDriver, true);
+    assert.equal(identitySchema.parse(await (await demoResponse('GET', 'auth/me', 'GENERAL_MANAGER')).json()).coDriver, false);
+    assert.equal((await demoResponse('GET', 'co-driver', 'GENERAL_MANAGER')).status, 403);
+    const panel = await (await demoResponse('GET', `co-driver?ticketId=${HELP_ID}`, 'IT_SPECIALIST')).json() as { ticket: { number: string; about: string } | null };
+    assert.deepEqual([panel.ticket?.number, panel.ticket?.about], ['H-0012', 'Email']);
+    const answer = await (await demoResponse('POST', 'co-driver/ask', 'IT_SPECIALIST', JSON.stringify({ question: 'What might be wrong?', ticketId: HELP_ID, history: [] }))).json() as { outcome: string; checkWho: boolean; answer: { causes: unknown[] } };
+    assert.equal(answer.outcome, 'ANSWERED'); assert.equal(answer.checkWho, true); assert.ok(answer.answer.causes.length > 0);
     const detail: Record<string, [string, z.ZodType]> = { SETUP: ['it/onboarding', itDetailSchema], REMOVAL: ['it/removals', itRemovalSchema], SUSPEND: ['it/leave', itLeaveSchema], RESTORE: ['it/leave', itLeaveSchema],
       CLOSE_ACCOUNT: ['it/accounts', itAccountRequestSchema], MOVE_ACCOUNTS: ['it/accounts', itAccountRequestSchema], SEAT: ['load-board-requests', seatRequestDetailSchema], HELP: ['it/help', helpTicketSchema] };
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST']) {

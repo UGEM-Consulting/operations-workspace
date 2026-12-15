@@ -27,6 +27,8 @@ export const identitySchema = z.looseObject({
   user: z.looseObject({ id: text, firstName: text, lastName: text, email: text, role: text, status: text, mfaEnabled: z.boolean().optional() }),
   navigation: z.array(z.looseObject({ key: text, href: text.startsWith('/'), label: text, section: text.nullable().optional() })),
   landingPage: text.startsWith('/'),
+  // Section 76: whether the Co-driver button shows; a bad value is dropped (no button).
+  coDriver: z.boolean().optional().catch(undefined),
 });
 /** GET /workspace/counts: sidebar counts and unread notifications (null when the role has none). */
 // GET notifications: the bell's list (IT and, since section 59, Safety notices). Unknown kinds keep the neutral wording.
@@ -409,7 +411,8 @@ export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClai
   translate: z.looseObject({ on: z.boolean(), limit: z.number(), version: z.number(), translated: z.number(), drafted: z.number(), costPerTranslation: z.number(), costPerDraft: z.number() }).optional().catch(undefined),
   // Section 68 (IT guide drafts and the IT and admin limit) and section 76 (Co-driver); an older API sends neither and their cards don't show.
   itAdmin: z.looseObject({ guidesOn: z.boolean(), limit: z.number(), version: z.number(), guidesDrafted: z.number(), costPerGuide: z.number() }).optional().catch(undefined),
-  coDriver: z.looseObject({ on: z.boolean(), images: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), used: z.number().catch(0), costPerQuestion: z.number() }).optional().catch(undefined) });
+  coDriver: z.looseObject({ on: z.boolean(), images: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), used: z.number().catch(0),
+    failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number() }).optional().catch(undefined) });
 /** GET /claude-settings/results (administrators; section 64). A value an older or newer API words differently is dropped. */
 export const claudeResultsSchema = z.looseObject({ period: text,
   matrix: z.looseObject({ claimClaim: z.number(), claimNot: z.number(), notClaim: z.number(), notNot: z.number(), unsureClaim: z.number(), unsureNot: z.number() }),
@@ -499,6 +502,8 @@ export const helpTicketSchema = z.looseObject({
     remembered: z.boolean().optional().catch(undefined), reopenable: z.boolean().optional().catch(undefined), hiddenAccount: z.boolean().optional().catch(undefined), askerUserId: nullableText.optional().catch(undefined),
     memberPosition: nullableText.optional().catch(undefined), memberSupportType: nullableText.optional().catch(undefined) }),
   messages: z.array(z.looseObject({ id: text, author: text, text: nullableText, hidden: nullableText, delivery: nullableText, createdAt: text, byName: nullableText, direct: z.boolean().optional().catch(undefined),
+    // Section 76: a note saved from a Co-driver answer, checked by the person who saved it.
+    fromCoDriver: z.boolean().optional().catch(undefined),
     files: z.array(z.looseObject({ id: text, contentType: text, fileName: nullableText })) })),
   canWrite: z.boolean(), canOpenMember: z.boolean().optional().catch(undefined) });
 export type HelpTicket = z.infer<typeof helpTicketSchema>;
