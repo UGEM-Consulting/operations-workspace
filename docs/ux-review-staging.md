@@ -210,3 +210,24 @@ The admin and IT home (item 2) is built as AdminItHomeScreen and AdminItHomePhon
 3. As the IT specialist: the fourth tile is Scheduled removals, and only the IT tasks card shows.
 4. On a phone: title, tiles two by two, Needs you, then the cards; no sideways scroll.
 5. As the dispatch manager and the GM: their homes are unchanged.
+
+## Slice E: built (Dec 15)
+
+Tables at 1366 (item 5). The Table has a `2xl` option (1536px) for `hideBelow`. These columns leave the table below 1536px wide; they still show on wider screens and in the phone cards:
+
+| Page | Hidden below 1536 | Checked in the demo at 1366 |
+| --- | --- | --- |
+| Onboarding › Invitations | Application reference, Created | Fits its card (was 1,086px in 1,013px); Employment has room |
+| Dispatch › Dispatchers | Helped by, Load boards | Fits; the tallest row is someone with three status badges |
+| Lists › MCs | DOT number | Fits; "Used by" gets room (it wrapped to 7 lines) |
+| Dispatch › Drivers | Truck, Cleared | Fits; the tallest row went from 138px to 82px |
+| Safety › Expiring documents | Driver reminded | Every table fits |
+| My team (team lead) | n/a: "Your requests" goes under the table below 1536 instead of beside it | Fits |
+
+Keeping Dispatch › Drivers' Type on one line was tried and dropped: it widened the table to 1,120px.
+
+**Staging test list**
+1. At 1366, these pages have no sideways scrolling inside their tables: Invitations, Dispatchers, Lists › MCs, Dispatch › Drivers (All), Expiring documents.
+2. At 1920, the hidden columns are back: Invitations shows Application reference and Created, and Dispatchers shows Helped by.
+3. On a phone, an invitation's card still shows Application reference and Created.
+4. As the team lead at 1366: My team's table fits, with Your requests below it; at 1920 Your requests sits beside it.
