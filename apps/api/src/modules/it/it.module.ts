@@ -11,6 +11,7 @@ import { ItService, NOTICE_ROLES } from './it.service';
 import { FollowUpsCatchUp } from './follow-ups';
 import { SignInDto, SignInsService } from './sign-ins';
 import { UpdatesModule } from '../updates/updates.module';
+import { GuideCheckDto, GuideSaveDto, GuideStepDto, ItGuidesService } from './guides';
 @Controller('it/onboarding')
 @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST)
 class ItController {
@@ -47,6 +48,16 @@ class ItLeaveController {
  @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST,Role.GENERAL_MANAGER) @Get(':id') get(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.service.getLeave(req.currentUser,id);}
  @Patch(':id/tasks/:key') task(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string,@Param('key') key:string,@Body() input:TaskUpdateDto){return this.service.leaveTask(req.currentUser,id,key,input);}
 }
+// Section 68 part 3 (built as section 76 slice 1): IT guides. The GM reads them; IT and administrators write, check and draft.
+@Controller('it/guides')
+@Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST)
+class ItGuidesController {
+ constructor(private readonly guides:ItGuidesService){}
+ @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST,Role.GENERAL_MANAGER) @Get() list(@Req() req:AuthRequest){return this.guides.list(req.currentUser);}
+ @Patch() save(@Req() req:AuthRequest,@Body() input:GuideSaveDto){return this.guides.save(req.currentUser,input);}
+ @Post('check') @HttpCode(200) check(@Req() req:AuthRequest,@Body() input:GuideCheckDto){return this.guides.check(req.currentUser,input);}
+ @Post('draft') @HttpCode(200) draft(@Req() req:AuthRequest,@Body() input:GuideStepDto){return this.guides.draft(req.currentUser,input);}
+}
 // A team lead's sign-in: IT or an administrator creates it with the company email, turns it back on or turns it off.
 @Controller('it/sign-ins')
 @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST)
@@ -62,5 +73,5 @@ class NotificationController {
  @Post('read-all') @HttpCode(200) readAll(@Req() req:AuthRequest){return this.service.readAllNotifications(req.currentUser);}
  @Post(':id/read') read(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.service.readNotification(req.currentUser,id);}
 }
-@Module({imports:[UpdatesModule],controllers:[ItController,ItTasksController,AccountsRegisterController,ItTargetsController,HelpController,HelpPossibleController,ItRemovalController,ItLeaveController,ItSignInsController,NotificationController],providers:[ItService,SignInsService,AccountsRegisterService,ItTargetsService,HelpService,HelpPossibleService,FollowUpsCatchUp],exports:[ItService,AccountsRegisterService]})
+@Module({imports:[UpdatesModule],controllers:[ItController,ItGuidesController,ItTasksController,AccountsRegisterController,ItTargetsController,HelpController,HelpPossibleController,ItRemovalController,ItLeaveController,ItSignInsController,NotificationController],providers:[ItService,ItGuidesService,SignInsService,AccountsRegisterService,ItTargetsService,HelpService,HelpPossibleService,FollowUpsCatchUp],exports:[ItService,AccountsRegisterService]})
 export class ItModule {}

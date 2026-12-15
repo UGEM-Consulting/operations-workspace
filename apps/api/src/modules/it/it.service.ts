@@ -28,6 +28,7 @@ import { memberSetup, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { nameBefore } from '../dispatch/corrections';
 import { handedOver, IT_CHECKLIST, isOptionalTask, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, itStatus, itStatusSql, PortalNotification, REMOVAL_CHECKLIST, RINGCENTRAL_OFF, removalScheduled, removalTaskDone, taskDone } from './it.entity';
 import { queueOnboarding } from '../updates/onboarding-group';
+import { checkedGuides } from './guides';
 
 const statusSql=itStatusSql('r');
 // Setups (approved, not cancelled) and removals as one list for IT tasks; each row's progress uses the shared rule.
@@ -171,8 +172,10 @@ export class ItService {
   const seats=memberId?(await memberSeats(em,memberId,true)).filter(seat=>seat.status!=='ENDED').map(seat=>({id:seat.id,accountId:seat.accountId,account:seat.account,provider:seat.provider,placeholder:seat.placeholder,mc:seat.mc,signInEmail:seat.signInEmail,status:seat.status})):[];
   // Section 71 part B: someone back whose removal had a forwarding rule still to remove (shown on their return checklist).
   const removalFollowUps=memberSetup(request)?await returnFollowUps(em,memberId):null;
+  // Section 68 part 3: the checked IT guide for each step (a restore step gets none: its words differ from the guide's step).
+  const guide=await checkedGuides(em,'SETUP');
   return {seats,removalFollowUps,request:{...request,status:itStatus(request,tasks),profilePhoto,formerName:former?nameBefore(former.changes):null,requestedByName:(loaded.raw[0]?.asker as string|null|undefined)??null},tasks:IT_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);// Someone coming back (section 41): a task that restores an old account says so.
-   return task?[{...task,label:template.label,description:request.restoreKeys?.includes(template.key)?(unclosed(template.key)?RESTORE_UNCLOSED[template.key]:RESTORE_TASKS[template.key]):template.description,optional:!!template.optional}]:[];}),activity};
+   return task?[{...task,label:template.label,description:request.restoreKeys?.includes(template.key)?(unclosed(template.key)?RESTORE_UNCLOSED[template.key]:RESTORE_TASKS[template.key]):template.description,optional:!!template.optional,guide:request.restoreKeys?.includes(template.key)?null:guide(template.key)}]:[];}),activity};
  }
   // Every required task must exist on a new dispatcher's setup. An optional task added later is missing only on requests created
  // before it existed. A setup that names the person has only the tasks asked for.
@@ -392,8 +395,10 @@ export class ItService {
   const photos=await photoPresence(em,removal.memberId);
   // Section 71 part B: follow-ups after the removal (an older page ignores them).
   const followUps=await removalFollowUps(em,removal.id);
+  // Section 68 part 3: the checked IT guide for each step; the email step's is the one for the manager's choice.
+  const guide=await checkedGuides(em,'REMOVAL');
   return {photos,sharedSignIns:shared,seats,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),handedOver:{email:handedOver(removal.profile,'EMAIL'),number:handedOver(removal.profile,'RINGCENTRAL')},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
-   tasks:REMOVAL_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:template.description,optional:!!template.optional}]:[];}),activity};
+   tasks:REMOVAL_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:template.description,optional:!!template.optional,guide:guide(template.key,template.key==='GOOGLE_WORKSPACE'?removal.emailAction:'')}]:[];}),activity};
  }
  /** Section 71 part B: a follow-up after a removal marked done (IT and administrators; the controller checks the role). */
  async removalFollowUpDone(user:User,id:string,followUpId:string,version:number){

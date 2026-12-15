@@ -49,10 +49,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {claudeSettings && <ClaudeSettingsLink settings={claudeSettings} />}
       {has('systemhealth') && <LinkCard title="System health" description="Messages that weren’t delivered, and the background jobs." href="/system-health" />}
     </Group>
-    {(itTargets || itCover || google || helpSettings) && <Group title="IT" description="When IT’s work is due, who covers when IT is away, and the Google Workspace checks.">
+    {(itTargets || itCover || google || helpSettings || has('it')) && <Group title="IT" description="When IT’s work is due, who covers when IT is away, and the Google Workspace checks.">
       {itTargets && <ItTargetsCard targets={itTargets} />}
       {itCover && <ItCoverCard cover={itCover} />}
       {helpSettings && <HelpSettingsCard data={helpSettings} />}
+      {/* Section 68 part 3: how to do each checklist step; checked guides show on checklists. */}
+      {has('it') && <LinkCard title="IT guides" description="How to do each checklist step. Checked guides show on IT’s checklists." href="/it/guides" />}
       {google && <LinkCard title="Google Workspace" description="Read-only checks: what Google says on IT’s checklists and Compared with Google." href="/settings/google" />}
     </Group>}
     {has('retention') && <Group title="Records" description="How long records are kept, and deleting them when their time is up.">

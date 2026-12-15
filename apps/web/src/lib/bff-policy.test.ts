@@ -347,3 +347,17 @@ describe('Add one person from Dispatchers through the BFF', () => {
     assert.equal(allowedEndpoint('GET', 'dispatch/existing/check'), false);
   });
 });
+
+describe('IT guides and the Co-driver settings through the BFF (section 76 slice 1)', () => {
+  it('lets the guides be saved, checked and drafted, and the two new Claude cards be saved, and nothing else under them', () => {
+    assert.equal(allowedEndpoint('PATCH', 'it/guides'), true);
+    assert.equal(allowedEndpoint('POST', 'it/guides/check'), true);
+    assert.equal(allowedEndpoint('POST', 'it/guides/draft'), true);
+    assert.equal(allowedEndpoint('DELETE', 'it/guides'), false);
+    assert.equal(allowedEndpoint('POST', 'it/guides/other'), false);
+    assert.equal(allowedEndpoint('PATCH', 'claude-settings/it-admin'), true);
+    assert.equal(allowedEndpoint('PATCH', 'claude-settings/co-driver'), true);
+    assert.equal(allowedEndpoint('POST', 'claude-settings/co-driver'), false);
+    assert.equal(allowedEndpoint('PATCH', 'claude-settings/other'), false);
+  });
+});
