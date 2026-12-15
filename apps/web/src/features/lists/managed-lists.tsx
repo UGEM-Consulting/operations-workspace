@@ -101,7 +101,7 @@ export function ManagedLists({ list, data, counts, filters, lists, content, canA
           { key: 'name', label: numbers ? 'MC' : 'Job title', primary: true, cell: item => <span className="font-medium">{item.name}</span> },
           ...(numbers ? [
             { key: 'mc', label: 'MC number', mono: true, nowrap: true, cell: (item: ListItem) => item.mcNumber ?? <span className="font-sans italic text-muted-foreground">Not set</span> },
-            { key: 'dot', label: 'DOT number', mono: true, nowrap: true, hideBelow: 'lg' as const, cell: (item: ListItem) => item.dotNumber ?? <span className="font-sans italic text-muted-foreground">Not set</span> }] : []),
+            { key: 'dot', label: 'DOT number', mono: true, nowrap: true, hideBelow: '2xl' as const, cell: (item: ListItem) => item.dotNumber ?? <span className="font-sans italic text-muted-foreground">Not set</span> }] : []),
           { key: 'usage', label: 'Used by', muted: true, hideBelow: 'md', cell: usedBy },
           { key: 'status', label: 'Status', cell: item => <Badge label={item.archived ? 'Archived' : item.accountsOnly ? 'Accounts only' : 'Active'} tone={item.archived ? 'neutral' : item.accountsOnly ? 'info' : 'success'} /> },
           { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: item => <span className="flex justify-end gap-1">

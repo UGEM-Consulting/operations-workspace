@@ -87,7 +87,7 @@ export function MyTeam({ data, seatAsks, seatAccounts = [] }: { data: TeamView; 
   return <div className="space-y-6">
     <PageHeader title={one?.name ?? 'My team'} meta={one ? [one.mc, `${dispatcherCount} ${dispatcherCount === 1 ? 'dispatcher' : 'dispatchers'}`] : data.teams.map(team => `${team.name} · ${team.mc}`)}
       action={seatAsks && seatAccounts.length > 0 && <Button variant="outline" onClick={() => setAsking(true)}>Ask for a load board seat</Button>} />
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
+    <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_360px] 2xl:items-start">
       <div className="min-w-0 space-y-6">
         {data.teams.map(team => {
           const wholeTeam = data.supports.filter(support => support.teamId === team.id);
@@ -111,7 +111,7 @@ export function MyTeam({ data, seatAsks, seatAccounts = [] }: { data: TeamView; 
           </section>;
         })}
       </div>
-      <Card className="xl:sticky xl:top-20">
+      <Card className="2xl:sticky 2xl:top-20">
         <CardHeader title="Your requests" />
         {data.requests.length ? <ul className="mt-3 divide-y divide-border border-t border-border">{data.requests.map(row => <li key={row.id} className="space-y-1 px-4 py-3 text-sm sm:px-5">
           <div className="flex items-center justify-between gap-2"><span className="font-medium">{row.support}</span><StatusBadge status={row.status} /></div>

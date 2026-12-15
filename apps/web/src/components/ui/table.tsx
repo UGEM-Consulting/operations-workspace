@@ -10,14 +10,15 @@ export interface Column<T> {
   /** The one visible row action; top right of each stacked row on phones. */
   action?: boolean;
   align?: 'right'; nowrap?: boolean; mono?: boolean; muted?: boolean; srOnly?: boolean;
-  /** Lower-priority columns leave the table below this width (they still show in stacked rows). */
-  hideBelow?: 'md' | 'lg' | 'xl';
+  /** Lower-priority columns leave the table below this width (they still show in stacked rows). 2xl (1536px) keeps a laptop's
+   *  table inside its card (UX review of staging, slice E). */
+  hideBelow?: 'md' | 'lg' | 'xl' | '2xl';
   /** false leaves the column out of stacked rows on phones too, when the primary cell already says it. */
   stacked?: false;
   /** Server-side sorting: the URL that sorts by this column, and the current direction when sorted. */
   sort?: { href: string; direction?: 'asc' | 'desc' };
 }
-const hidden = { md: 'max-md:hidden', lg: 'max-lg:hidden', xl: 'max-xl:hidden' };
+const hidden = { md: 'max-md:hidden', lg: 'max-lg:hidden', xl: 'max-xl:hidden', '2xl': 'max-2xl:hidden' };
 // Under 640px each row becomes a small card: the primary cell as title, the action top right, the rest as "label · value".
 const stack = 'max-sm:col-span-full max-sm:flex max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-3 max-sm:p-0 max-sm:text-left max-sm:whitespace-normal max-sm:before:w-28 max-sm:before:shrink-0 max-sm:before:text-[13px] max-sm:before:font-sans max-sm:before:font-normal max-sm:before:text-muted-foreground max-sm:before:content-[attr(data-label)]';
 const stackTitle = 'max-sm:col-span-1 max-sm:row-start-1 max-sm:pb-1 max-sm:before:hidden';

@@ -148,7 +148,7 @@ export function ExpiringDocuments({ data, reviews, meId, screener, ownsDrivers =
           { key: 'expires', label: 'Expires', nowrap: true, cell: item => <>{day(item.expiresOn)} <Badge label={item.expired ? 'Expired' : 'Expiring'} tone={item.expired ? 'danger' : 'warning'} /></> },
           { key: 'renewal', label: 'Renewal', hideBelow: 'md', cell: renewalState },
           // Drivers are reminded about their license and medical card only; the rest go to Safety (ReminderStaffScreen).
-          ...(data.items.some(item => item.reminded !== undefined) ? [{ key: 'reminded', label: 'Driver reminded', hideBelow: 'lg' as const, cell: (item: ExpiringItem) => item.reminded
+          ...(data.items.some(item => item.reminded !== undefined) ? [{ key: 'reminded', label: 'Driver reminded', hideBelow: '2xl' as const, cell: (item: ExpiringItem) => item.reminded
             ? <>{reminderOutcome({ ...item.reminded, failureCode: item.reminded.failureCode ?? null })} · <LocalTime iso={item.reminded.at} format="date" /></>
             : item.truck || !['LICENSE', 'MEDICAL_CARD'].includes(item.kind) ? <span className="text-muted-foreground">Not sent to drivers: only staff are reminded about {item.truck ? 'truck papers' : 'this document'}</span> : '—' }] : []),
           { key: 'owner', label: 'Safety Manager', hideBelow: 'lg', cell: item => item.owner?.name ?? '—' },
