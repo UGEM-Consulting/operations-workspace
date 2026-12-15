@@ -106,7 +106,7 @@ Each use has its own switch, off to start. Section 68's IT and admin limit cover
 - how Anthropic handles what is sent.
 
 ### Migration and rollback
-CoDriver1793700000000 (renumbered above dev's newest when built):
+Each slice adds its own migration, numbered above dev's newest when it is built. Slice 1 is CoDriverGuides1793710000000: section 68's guides and IT and admin columns, and Co-driver's settings columns. Slice 2 adds co_driver_uses and the usage counts. Together they add:
 - claude_settings gains coDriverOn, coDriverImages, coDriverLimit, coDriverDaily and coDriverVersion;
 - claude_usage gains coDriver and coDriverFailed;
 - a new table, co_driver_uses (user and ticket or task columns ON DELETE SET NULL);
@@ -115,7 +115,7 @@ CoDriver1793700000000 (renumbered above dev's newest when built):
 All additive. The rollback refuses once a question was recorded, a guide written or a setting changed.
 
 ### During the deploy
-The API goes first. An older API sends no coDriver in auth/me, so the web shows no button. An older web never calls the new routes. No quiet time is needed.
+The API goes first. Slice 1's IT guides links (IT tasks and Settings) open a page that answers 404 until the API has its routes, so the web deploys after the API. An older API sends no coDriver in auth/me, so the web shows no button. An older web never calls the new routes. No quiet time is needed.
 
 ### Live demo
 demo/it.ts answers the Co-driver routes with fixed fictional answers:

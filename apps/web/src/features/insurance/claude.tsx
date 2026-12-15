@@ -12,6 +12,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
 import { Switch } from '@/components/ui/switch';
+import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
@@ -177,6 +178,7 @@ export function ClaudeSettingsView({ settings, keywords, keywordsOn = true, help
   return <div className="space-y-6">
     <PageCrumb label="Claude" />
     <PageHeader title="Claude" description={settings.coDriver ? 'Every use of Claude, what each sends and its monthly limit. Only administrators change this.' : 'What Claude reads for the claims bot. Only administrators change this.'} />
+    {settings.itAdmin && <UsesCard settings={settings} />}
     {helping && <ClaudeHelpingCards results={helping} periods={periods} />}
     <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
       <Card><CardHeader title="Claude reads flagged messages" description={settings.connected ? `Connected · ${settings.model ?? 'Claude'} by Anthropic` : 'Not connected'} />
@@ -201,6 +203,29 @@ export function ClaudeSettingsView({ settings, keywords, keywordsOn = true, help
     </CardBody></Card>}
   </div>;
 }
+/**
+ * Section 68 part 5 (AiSettingsScreen): every use of Claude in one table, what each sends, how sensitive that is, about what each
+ * costs and whether it's on. Read only; each use is switched on its own card (the help uses on Settings › IT).
+ */
+function UsesCard({ settings }: { settings: ClaudeSettings }) {
+  type Use = { area: string; use: string; sends: string; level: 'Low' | 'Medium'; cost: string; on: boolean | null };
+  const uses: Use[] = [
+    { area: 'Claims', use: 'Keyword checks', sends: 'The masked text of claims-group messages the keywords flag', level: 'Medium', cost: settings.costPerMessage === null ? '—' : `$${settings.costPerMessage}`, on: settings.on },
+    ...(settings.translate ? [{ area: 'Claims', use: 'Translations and drafts', sends: 'The masked text of messages kept in a report; the claims manager’s English words', level: 'Medium' as const, cost: `$${settings.translate.costPerTranslation} / $${settings.translate.costPerDraft}`, on: settings.translate.on }] : []),
+    { area: 'IT', use: 'Sorting help mentions and IT keywords', sends: 'The masked text of the one group message, with role-only context lines', level: 'Medium', cost: '$0.005', on: null },
+    ...(settings.itAdmin ? [{ area: 'IT and admin', use: 'Draft IT guides', sends: 'The checklist step’s words and the manager’s choice', level: 'Low' as const, cost: `$${settings.itAdmin.costPerGuide}`, on: settings.itAdmin.guidesOn }] : []),
+    ...(settings.coDriver ? [{ area: 'IT', use: 'Co-driver', sends: 'The question and the page’s ticket or step, masked, no names; screenshots only when ticked', level: 'Medium' as const, cost: `$${settings.coDriver.costPerQuestion}`, on: settings.coDriver.on }] : []),
+  ];
+  return <Card><CardHeader title="Every use" description="What each use sends to Anthropic. Each is switched on its own card below; the help uses on Settings › IT." />
+    <Table<Use> caption="Claude uses" className="mt-3 border-t border-border" rows={uses} rowKey={use => use.use} columns={[
+      { key: 'use', label: 'Use', primary: true, cell: use => <span className="flex flex-col"><span className="font-medium">{use.use}</span><span className="text-xs text-muted-foreground">{use.area}</span></span> },
+      { key: 'sends', label: 'What is sent', cell: use => use.sends, muted: true },
+      { key: 'level', label: 'Sensitivity', cell: use => <Badge label={use.level} tone={use.level === 'Low' ? 'success' : 'warning'} /> },
+      { key: 'cost', label: 'About each', cell: use => use.cost, nowrap: true },
+      { key: 'on', label: 'State', cell: use => use.on === null ? <span className="text-muted-foreground">On Settings › IT</span> : <Badge label={use.on ? 'On' : 'Off'} tone={use.on ? 'info' : 'neutral'} /> },
+    ]} />
+  </Card>;
+}
 /** A whole number from 0 to max, as typed in a limit box. */
 const wholeUpTo = (value: string, max: number) => /^\d+$/.test(value.trim()) && Number(value) <= max;
 /**
@@ -210,7 +235,7 @@ const wholeUpTo = (value: string, max: number) => /^\d+$/.test(value.trim()) && 
 function ItGuidesCard({ settings, itAdmin }: { settings: ClaudeSettings; itAdmin: ItAdminSettings }) {
   const router = useRouter(), toast = useToast();
   const [on, setOn] = useState(itAdmin.guidesOn), [limit, setLimit] = useState(String(itAdmin.limit)), [pending, setPending] = useState(false), [error, setError] = useState('');
-  const [savedAs, setSavedAs] = useState<{ from: ItAdminSettings; guidesOn: boolean; limit: number } | null>(null);
+  const [savedAs, setSavedAs] = useState<{ from: ItAdminSettings; guidesOn: boolean; limit: number; version: number } | null>(null);
   const base = savedAs?.from === itAdmin ? savedAs : itAdmin;
   const changed = on !== base.guidesOn || Number(limit) !== base.limit;
   useUnsavedChanges(changed && !pending, 'Leave without saving the Claude settings?');
@@ -219,8 +244,9 @@ function ItGuidesCard({ settings, itAdmin }: { settings: ClaudeSettings; itAdmin
     if (pending) return;
     if (!wholeUpTo(limit, 100_000)) { setError('Write a whole number from 0 to 100,000.'); return; }
     setPending(true); setError('');
-    try { await mutate('claude-settings/it-admin', 'PATCH', { version: itAdmin.version, guidesOn: on, limit: Number(limit) });
-      setSavedAs({ from: itAdmin, guidesOn: on, limit: Number(limit) }); toast({ title: 'IT and admin settings saved' }); router.refresh(); }
+    // A second save before the page refreshes sends the version the first one got back, so it isn't refused as stale.
+    try { const saved = await mutate<{ version: number }>('claude-settings/it-admin', 'PATCH', { version: base.version, guidesOn: on, limit: Number(limit) });
+      setSavedAs({ from: itAdmin, guidesOn: on, limit: Number(limit), version: saved.version }); toast({ title: 'IT and admin settings saved' }); router.refresh(); }
     catch (failure) { setError(errorMessage(failure, 'Unable to save the settings.')); }
     finally { setPending(false); }
   }
@@ -243,7 +269,7 @@ function CoDriverCard({ settings, coDriver }: { settings: ClaudeSettings; coDriv
   const router = useRouter(), toast = useToast();
   const [on, setOn] = useState(coDriver.on), [images, setImages] = useState(coDriver.images), [limit, setLimit] = useState(String(coDriver.limit)), [daily, setDaily] = useState(String(coDriver.daily));
   const [pending, setPending] = useState(false), [error, setError] = useState('');
-  const [savedAs, setSavedAs] = useState<{ from: CoDriverSettings; on: boolean; images: boolean; limit: number; daily: number } | null>(null);
+  const [savedAs, setSavedAs] = useState<{ from: CoDriverSettings; on: boolean; images: boolean; limit: number; daily: number; version: number } | null>(null);
   const base = savedAs?.from === coDriver ? savedAs : coDriver;
   const changed = on !== base.on || images !== base.images || Number(limit) !== base.limit || Number(daily) !== base.daily;
   useUnsavedChanges(changed && !pending, 'Leave without saving the Claude settings?');
@@ -253,8 +279,8 @@ function CoDriverCard({ settings, coDriver }: { settings: ClaudeSettings; coDriv
     if (!wholeUpTo(limit, 100_000)) { setError('Write a whole number from 0 to 100,000 for the month.'); return; }
     if (!wholeUpTo(daily, 1000)) { setError('Write a whole number from 0 to 1,000 for each person’s day.'); return; }
     setPending(true); setError('');
-    try { await mutate('claude-settings/co-driver', 'PATCH', { version: coDriver.version, on, images, limit: Number(limit), daily: Number(daily) });
-      setSavedAs({ from: coDriver, on, images, limit: Number(limit), daily: Number(daily) }); toast({ title: 'Co-driver settings saved' }); router.refresh(); }
+    try { const saved = await mutate<{ version: number }>('claude-settings/co-driver', 'PATCH', { version: base.version, on, images, limit: Number(limit), daily: Number(daily) });
+      setSavedAs({ from: coDriver, on, images, limit: Number(limit), daily: Number(daily), version: saved.version }); toast({ title: 'Co-driver settings saved' }); router.refresh(); }
     catch (failure) { setError(errorMessage(failure, 'Unable to save the settings.')); }
     finally { setPending(false); }
   }

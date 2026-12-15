@@ -61,7 +61,9 @@ export async function checkedGuides(q: Pick<EntityManager, 'query'>, checklist: 
 export class ItGuidesService {
  constructor(private readonly db: DataSource, private readonly claude: ClaudeClient) {}
  private allowRead(user: User) { if (user.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN, Role.IT_SPECIALIST, Role.GENERAL_MANAGER].includes(user.role)) throw new ForbiddenException(); }
- private allowWrite(user: User) { if (user.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN, Role.IT_SPECIALIST].includes(user.role)) throw new ForbiddenException(); }
+ // The emergency administrator never writes, checks or drafts a guide (section 76's rules sheet). The guard lets it reach
+ // POST it/guides/check, since that path ends in /check like the read-only checks it may run, so this refuses it here.
+ private allowWrite(user: User) { if (user.status !== UserStatus.ACTIVE || user.emergency || ![Role.SYSTEM_ADMIN, Role.IT_SPECIALIST].includes(user.role)) throw new ForbiddenException(); }
  private step(dto: GuideStepDto) {
   const step = findStep(dto.checklist, dto.stepKey, dto.choice ?? '');
   if (!step) throw new NotFoundException('That checklist step has no guide.');
@@ -75,7 +77,8 @@ export class ItGuidesService {
   const admin = await itAdminState(this.db);
   return {
    canEdit: user.role !== Role.GENERAL_MANAGER,
-   draftOn: admin.guidesOn && this.claude.connected,
+   // Offered only while a draft could be made: on, connected and with uses left this month.
+   draftOn: admin.guidesOn && this.claude.connected && admin.guidesDrafted < admin.limit,
    items: guideSteps().map(step => {
     const row = rows.find(item => item.checklist === step.checklist && item.stepKey === step.stepKey && item.choice === step.choice);
     return { ...step, guide: row ? { body: row.body, fromClaude: row.fromClaude, checked: !!row.checkedAt, checkedAt: row.checkedAt, checkedByName: row.checkedByName, updatedAt: row.updatedAt, updatedByName: row.updatedByName, version: row.version } : null };
@@ -97,9 +100,14 @@ export class ItGuidesService {
     if (current) await em.query(`DELETE FROM it_guides WHERE checklist = $1 AND "stepKey" = $2 AND choice = $3`, [step.checklist, step.stepKey, choice]);
     return { removed: true };
    }
-   const [row]: { version: number }[] = await em.query(`INSERT INTO it_guides (checklist, "stepKey", choice, body, "fromClaude", "updatedBy") VALUES ($1, $2, $3, $4, $5, $6)
-    ON CONFLICT (checklist, "stepKey", choice) DO UPDATE SET body = EXCLUDED.body, "fromClaude" = EXCLUDED."fromClaude", "updatedBy" = EXCLUDED."updatedBy", "updatedAt" = now(),
-     "checkedBy" = NULL, "checkedAt" = NULL, version = it_guides.version + 1 RETURNING version`, [step.checklist, step.stepKey, choice, body, dto.fromClaude, user.id]);
+   // A step's first guide: two people saving it at once can't both pass the check above (no row to lock yet), so the second
+   // insert finds the first one's row and is refused rather than overwrite it.
+   const [row]: { version: number }[] = current
+    ? await em.query(`UPDATE it_guides SET body = $4, "fromClaude" = $5, "updatedBy" = $6, "updatedAt" = now(), "checkedBy" = NULL, "checkedAt" = NULL, version = version + 1
+      WHERE checklist = $1 AND "stepKey" = $2 AND choice = $3 AND version = $7 RETURNING version`, [step.checklist, step.stepKey, choice, body, dto.fromClaude, user.id, current.version])
+    : await em.query(`INSERT INTO it_guides (checklist, "stepKey", choice, body, "fromClaude", "updatedBy") VALUES ($1, $2, $3, $4, $5, $6)
+      ON CONFLICT (checklist, "stepKey", choice) DO NOTHING RETURNING version`, [step.checklist, step.stepKey, choice, body, dto.fromClaude, user.id]);
+   if (!row) throw new ConflictException('This guide changed since you opened it. Reload the page and try again.');
    return { removed: false, version: row.version };
   });
  }
@@ -121,17 +129,18 @@ export class ItGuidesService {
   */
  async draft(user: User, dto: GuideStepDto) {
   this.allowWrite(user);
-  await onboardingLimit(this.db, 'it-guide-draft:' + user.id, 30, 900);
   const step = this.step(dto);
   const admin = await itAdminState(this.db);
   if (!admin.guidesOn) throw new ConflictException('Draft with Claude is off. An administrator turns it on in Settings › Claude.');
   if (!this.claude.connected) throw new ServiceUnavailableException('Claude isn’t connected, so it can’t draft a guide. Write it yourself.');
-  if (!(await reserveGuide(this.db, admin.limit))) throw new ConflictException(`This month’s ${admin.limit.toLocaleString('en-US')} IT and admin uses of Claude are used. An administrator can raise the limit in Settings › Claude.`);
+  await onboardingLimit(this.db, 'it-guide-draft:' + user.id, 30, 900);
+  const month = await reserveGuide(this.db, admin.limit);
+  if (!month) throw new ConflictException(`This month’s ${admin.limit.toLocaleString('en-US')} IT and admin uses of Claude are used. An administrator can raise the limit in Settings › Claude.`);
   const words = [`Checklist: ${step.checklist === 'SETUP' ? 'setting up a new staff member' : 'removing someone who left'}`, `Step: ${step.label}`, `What the step asks: ${step.description}`,
    ...(step.choiceLabel ? [`The manager's choice: ${step.choiceLabel}`] : [])].join('\n');
   const answer = await this.claude.guide(words);
   if ('fallback' in answer) {
-   await releaseGuide(this.db);
+   await releaseGuide(this.db, month);
    throw new ServiceUnavailableException(answer.fallback === 'TIMEOUT' ? 'Claude didn’t answer in time. Try again.' : 'Claude couldn’t draft this guide. Try again, or write it yourself.');
   }
   const text = answer.text.slice(0, GUIDE_MAX);

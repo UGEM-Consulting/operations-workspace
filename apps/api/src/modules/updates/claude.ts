@@ -185,9 +185,9 @@ export class ClaudeClient {
   }
   /** The masked text of a report message, in English (section 66). */
   translate(maskedText: string): Promise<TranslateResult> { return this.text(TRANSLATE_SYSTEM, maskedText.slice(0, 4000)); }
-  /** The claims manager's English words in Russian or Kyrgyz, as a draft for someone to check (section 66). */
   /** Section 68 part 3: a draft guide for one IT checklist step, from the step's words and the manager's choice only. */
   guide(step: string): Promise<TranslateResult> { return this.text(GUIDE_SYSTEM, step.slice(0, 1500)); }
+  /** The claims manager's English words in Russian or Kyrgyz, as a draft for someone to check (section 66). */
   draft(english: string, language: 'ru' | 'ky'): Promise<TranslateResult> { return this.text(DRAFT_SYSTEM.replace('{language}', LANGUAGE_NAMES[language]), english.slice(0, 1200)); }
   private async text(system: string, content: string): Promise<TranslateResult> {
     if (!this.client) return { fallback: 'ERROR' };
@@ -302,15 +302,16 @@ export async function releaseDraft(q: Q): Promise<void> {
  * Section 68 (IT and admin work, built from section 76 slice 1): IT guide drafts count toward the IT and admin limit
  * (claude_settings.itAdminLimit), apart from the claims and help uses; false once it's reached.
  */
-export async function reserveGuide(q: Q, limit: number): Promise<boolean> {
-  if (limit <= 0) return false;
-  const rows: unknown[] = await q.query(`INSERT INTO claude_usage (month, "guidesDrafted") VALUES (${MONTH_KEY}, 1) ON CONFLICT (month) DO UPDATE SET "guidesDrafted" = claude_usage."guidesDrafted" + 1
-   WHERE claude_usage."guidesDrafted" < $1 RETURNING month`, [limit]);
-  return rows.length > 0;
+export async function reserveGuide(q: Q, limit: number): Promise<string | null> {
+  if (limit <= 0) return null;
+  // The month it was counted in, as text, so a draft that fails after midnight gives its use back to that month.
+  const rows: { month: string }[] = await q.query(`INSERT INTO claude_usage (month, "guidesDrafted") VALUES (${MONTH_KEY}, 1) ON CONFLICT (month) DO UPDATE SET "guidesDrafted" = claude_usage."guidesDrafted" + 1
+   WHERE claude_usage."guidesDrafted" < $1 RETURNING month::text AS month`, [limit]);
+  return rows[0]?.month ?? null;
 }
-/** Gives back a guide draft Claude couldn't make, so retries don't run the limit down. */
-export async function releaseGuide(q: Q): Promise<void> {
-  await q.query(`UPDATE claude_usage SET "guidesDrafted" = "guidesDrafted" - 1 WHERE month = ${MONTH_KEY} AND "guidesDrafted" > 0`);
+/** Gives back a guide draft Claude couldn't make, in the month it was counted in, so retries don't run the limit down. */
+export async function releaseGuide(q: Q, month: string): Promise<void> {
+  await q.query(`UPDATE claude_usage SET "guidesDrafted" = "guidesDrafted" - 1 WHERE month = $1::date AND "guidesDrafted" > 0`, [month]);
 }
 /** About what one IT guide draft and one Co-driver question cost (US dollars; estimates until measured, section 76). */
 export const CLAUDE_COST_PER_GUIDE = 0.03;

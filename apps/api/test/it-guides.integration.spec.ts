@@ -100,6 +100,10 @@ integration('IT guides and the Co-driver settings (disposable PostgreSQL)', () =
     // A second writer who opened the step before it had a guide doesn't overwrite it.
     await agents.admin.patch('/api/it/guides').set(headers).send({ ...removalStep, body: 'Other words', fromClaude: false }).expect(409);
     await agents.it.post('/api/it/guides/check').set(headers).send({ ...removalStep, version: 2 }).expect(409);
+    // The emergency administrator never checks a guide, although its path ends in /check like the reads it may run.
+    await db.query('UPDATE users SET emergency = true WHERE id = $1', [users.admin.id]);
+    try { await agents.admin.post('/api/it/guides/check').set(headers).send({ ...removalStep, version: 1 }).expect(403); }
+    finally { await db.query('UPDATE users SET emergency = false WHERE id = $1', [users.admin.id]); }
     expect((await agents.admin.post('/api/it/guides/check').set(headers).send({ ...removalStep, version: 1 }).expect(200)).body).toEqual({ version: 2 });
     const shown = (await checkedGuides(db, 'REMOVAL'))('GOOGLE_WORKSPACE', 'ARCHIVE');
     expect(shown).toMatchObject({ body: '1. Archive.\n2. Mark Completed.', checkedByName: 'Fictional admin' });
@@ -112,6 +116,17 @@ integration('IT guides and the Co-driver settings (disposable PostgreSQL)', () =
     // Empty removes it.
     expect((await agents.it.patch('/api/it/guides').set(headers).send({ ...removalStep, version: 3, body: '   ', fromClaude: false }).expect(200)).body).toEqual({ removed: true });
     expect(await db.query('SELECT count(*)::integer AS n FROM it_guides')).toEqual([{ n: 0 }]);
+  });
+
+  it('keeps the first of two first guides saved at once and refuses the other', async () => {
+    const step = { checklist: 'SETUP', stepKey: 'SMS' };
+    const answers = await Promise.all([
+      agents.it.patch('/api/it/guides').set(headers).send({ ...step, body: 'From IT', fromClaude: false }),
+      agents.admin.patch('/api/it/guides').set(headers).send({ ...step, body: 'From the administrator', fromClaude: false }),
+    ]);
+    expect(answers.map(answer => answer.status).sort()).toEqual([200, 409]);
+    const kept = answers[0].status === 200 ? 'From IT' : 'From the administrator';
+    expect(await db.query(`SELECT body, version FROM it_guides WHERE "stepKey" = 'SMS'`)).toEqual([{ body: kept, version: 1 }]);
   });
 
   it('drafts with Claude from the step’s words only, under the IT and admin limit, and gives a failed draft back', async () => {
@@ -160,6 +175,10 @@ integration('IT guides and the Co-driver settings (disposable PostgreSQL)', () =
       await agents.it.patch('/api/it/guides').set(headers).send({ ...removalStep, body: '1. Archive.', fromClaude: false }).expect(200);
       await expect(undoTo(db, 'DeleteNowFollowUps1793700000000')).rejects.toThrow('an IT guide was written');
       await db.query('DELETE FROM it_guides');
+      await db.query(`UPDATE claude_usage SET "guidesDrafted" = 1 WHERE month = (SELECT max(month) FROM claude_usage)`);
+      await db.query(`INSERT INTO claude_usage (month, "guidesDrafted") SELECT date '2026-01-01', 1 WHERE NOT EXISTS (SELECT 1 FROM claude_usage)`);
+      await expect(undoTo(db, 'DeleteNowFollowUps1793700000000')).rejects.toThrow('Claude drafted an IT guide');
+      await db.query(`UPDATE claude_usage SET "guidesDrafted" = 0`);
       await db.query(`UPDATE claude_settings SET "coDriverVersion" = 2`);
       await expect(undoTo(db, 'DeleteNowFollowUps1793700000000')).rejects.toThrow('settings were changed');
       await reset();

@@ -73,7 +73,7 @@ Section 74 (designed in the Design System, section 74: TgHelpKeywordScreen, Help
 - Residual risk: during an overlapping deploy an older API's sweeper could claim an IT_HELP_POSSIBLE or IT_HELP_PASSWORD row and send a blank message, and an older poll drops group messages a newer one would read; deploy at a quiet time. Deploy the API first (new routes, kinds and tables); an older API answers 404 and the pages show nothing extra.
 
 ## IT guides and Co-driver
-Section 76, Co-driver: a floating assistant for IT first. The user approved it on Dec 15, 2026, with every suggested default; the rules sheet is docs/workflow/sheets/section-76-co-driver.md and the Design System screens are CoDriver*Screen. Section 68 (approved Dec 9) is built with it, in the sheet's five slices. Slice 1 is built: IT guides and the settings. The chat, screenshots, steps and patterns, and section 68's morning plan and drafts come in later slices.
+Section 76, Co-driver: a floating assistant for IT first. Deploy the API before the web: the IT guides links answer 404 until the API has its routes. The user approved it on Dec 15, 2026, with every suggested default; the rules sheet is docs/workflow/sheets/section-76-co-driver.md and the Design System screens are CoDriver*Screen. Section 68 (approved Dec 9) is built with it, in the sheet's five slices. Slice 1 is built: IT guides and the settings. The chat, screenshots, steps and patterns, and section 68's morning plan and drafts come in later slices.
 
 CoDriverGuides1793710000000 adds:
 - to claude_settings: "guidesOn" (off), "itAdminLimit" (200) and "itAdminVersion" for section 68's IT and admin uses, and "coDriverOn", "coDriverImages" (both off), "coDriverLimit" (300), "coDriverDaily" (40) and "coDriverVersion";
