@@ -185,3 +185,28 @@ The test also found a missed bug: at 1366 the **Invitations page scrolled 71px s
 - **Cause:** the Table's screen-reader-only "Action" header (absolutely positioned) had no positioned ancestor inside the table's scroll box, so it escaped the clipping and widened the page.
 - **Fix:** the scroll box is `relative` (`components/ui/table.tsx`); every wide table is covered.
 - **To check:** Invitations at 1366 has no page scrollbar at the bottom, and only the table scrolls sideways.
+
+## Slice D: built (Dec 15)
+
+The admin and IT home (item 2) is built as AdminItHomeScreen and AdminItHomePhoneScreen (section 67):
+- **Layout:** "Welcome back" with the design's subtitle, then four tiles, each opening its list in IT tasks: Overdue, Due today, Blocked, and Alerts not delivered. An IT specialist, who can't see message failures, gets Scheduled removals instead.
+- **Needs you** sits beside the department cards. It shows the 8 most urgent rows, and the rest open in place behind "Show N more". The duplicate screen-reader heading is gone.
+- **Department cards** use the GM home's existing card style, each only for a role with that menu:
+  - Onboarding: waiting for review; approved, sent to IT setup.
+  - Dispatch: leaving and on leave, with their dates, and seat asks from team leads.
+  - IT tasks: open, scheduled removals and finished this month.
+- **Phones:** title, tiles, Needs you, then the cards.
+- **What goes:** the administrator's old sections under it (the review list, Updates, Dispatch tiles, Leaving soon and IT setup), as the design says. Updates stay in the bell.
+- **What stays:** the dispatch manager's home and the GM's home.
+
+**Differences from the screen, and why:**
+- The greeting is "Welcome back", not "Good morning": the server doesn't know the reader's time of day.
+- The third card is "IT tasks", not "IT this week": it counts the month's finished tasks.
+- The cards' links use the GM home's "Open applications →" style instead of an "Open" button, so the workspace has one card style.
+
+**Staging test list**
+1. As the administrator at 1366: title and four tiles first, then Needs you (8 rows and "Show N more") beside Onboarding, Dispatch and IT tasks. "Show N more" opens the rest, and "Show fewer" closes them.
+2. Each tile and count opens its list, for example Overdue opens IT tasks › Overdue.
+3. As the IT specialist: the fourth tile is Scheduled removals, and only the IT tasks card shows.
+4. On a phone: title, tiles two by two, Needs you, then the cards; no sideways scroll.
+5. As the dispatch manager and the GM: their homes are unchanged.
