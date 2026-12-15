@@ -13,15 +13,23 @@ export interface Environment {
   GOOGLE_SERVICE_ACCOUNT_KEY_BASE64?: string; GOOGLE_WORKSPACE_DOMAIN?: string; GOOGLE_API_BASE: string;
   /** Section 71 part 1: Sign in with Google for staff, an OAuth client (Web application, Internal) of the company domain. Without both, it is off. */
   GOOGLE_OAUTH_CLIENT_ID?: string; GOOGLE_OAUTH_CLIENT_SECRET?: string; GOOGLE_OIDC_BASE: string;
+  /** Section 75: 32 random bytes (base64) that encrypt each MC connection's service account key and OAuth secret at rest. Without it, MC connections can't be added. */
+  GOOGLE_KEYS_ENCRYPTION_KEY?: string;
 }
 /** Decodes the base64 service-account key; null when it is not a usable service-account JSON. Never logs it. */
-export function serviceAccountCredentials(encoded: string): { client_email: string; private_key: string; project_id?: string } | null {
+export function serviceAccountCredentials(encoded: string): ServiceAccountKey | null {
+  return serviceAccountKey(Buffer.from(encoded, 'base64').toString('utf8'));
+}
+export interface ServiceAccountKey { client_email: string; private_key: string; project_id?: string; private_key_id?: string }
+/** The same, from the key file's JSON text (section 75: an MC's key pasted or uploaded in Settings). Never logs it. */
+export function serviceAccountKey(json: string): ServiceAccountKey | null {
   try {
-    const parsed: unknown = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
+    const parsed: unknown = JSON.parse(json);
     if (typeof parsed !== 'object' || parsed === null) return null;
     const key = parsed as Record<string, unknown>;
     return key.type === 'service_account' && typeof key.client_email === 'string' && typeof key.private_key === 'string'
-      ? { client_email: key.client_email, private_key: key.private_key, ...(typeof key.project_id === 'string' ? { project_id: key.project_id } : {}) } : null;
+      ? { client_email: key.client_email, private_key: key.private_key, ...(typeof key.project_id === 'string' ? { project_id: key.project_id } : {}),
+        ...(typeof key.private_key_id === 'string' ? { private_key_id: key.private_key_id } : {}) } : null;
   } catch { return null; }
 }
 // Messages name settings and rules only, never values, so operators can safely see them in deploy logs.
@@ -93,6 +101,8 @@ const schema = Joi.object({
   GOOGLE_OAUTH_CLIENT_ID: Joi.string().pattern(/^[A-Za-z0-9._-]{10,200}$/).empty(''),
   GOOGLE_OAUTH_CLIENT_SECRET: Joi.string().pattern(/^[A-Za-z0-9._-]{10,200}$/).empty(''),
   GOOGLE_OIDC_BASE: Joi.string().uri({ scheme: ['http', 'https'] }).default(GOOGLE_OIDC),
+  // 32 random bytes, base64. Encrypts MC connections' Google keys and OAuth secrets (section 75); without it, adding one is refused.
+  GOOGLE_KEYS_ENCRYPTION_KEY: Joi.string().base64().empty(''),
   DEPLOYMENT_PURPOSE: Joi.string().valid('local', 'staging', 'production'),
   SESSION_SECRET: Joi.string().min(32).required(),
   BFF_SHARED_SECRET: Joi.string().min(32).required(),
@@ -146,6 +156,8 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
   if (env.MFA_ENCRYPTION_KEY && [env.SESSION_SECRET, env.BFF_SHARED_SECRET].includes(env.MFA_ENCRYPTION_KEY)) throw new EnvironmentError('MFA_ENCRYPTION_KEY must differ from the session and BFF secrets');
   if (env.PII_ENCRYPTION_KEY && Buffer.from(env.PII_ENCRYPTION_KEY, 'base64').length !== 32) throw new EnvironmentError('PII_ENCRYPTION_KEY must be 32 random bytes encoded as base64');
   if (env.PII_ENCRYPTION_KEY && [env.SESSION_SECRET, env.BFF_SHARED_SECRET, env.MFA_ENCRYPTION_KEY].includes(env.PII_ENCRYPTION_KEY)) throw new EnvironmentError('PII_ENCRYPTION_KEY must differ from the session, BFF and MFA secrets');
+  if (env.GOOGLE_KEYS_ENCRYPTION_KEY && Buffer.from(env.GOOGLE_KEYS_ENCRYPTION_KEY, 'base64').length !== 32) throw new EnvironmentError('GOOGLE_KEYS_ENCRYPTION_KEY must be 32 random bytes encoded as base64');
+  if (env.GOOGLE_KEYS_ENCRYPTION_KEY && [env.SESSION_SECRET, env.BFF_SHARED_SECRET, env.MFA_ENCRYPTION_KEY, env.PII_ENCRYPTION_KEY].includes(env.GOOGLE_KEYS_ENCRYPTION_KEY)) throw new EnvironmentError('GOOGLE_KEYS_ENCRYPTION_KEY must differ from the session, BFF, MFA and PII secrets');
   if (env.STORAGE_DRIVER === 'local' && !env.STORAGE_LOCAL_DIR) throw new EnvironmentError('STORAGE_DRIVER=local requires STORAGE_LOCAL_DIR');
   if (env.TELEGRAM_DELIVERY === 'bot') {
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_BOT_USERNAME) throw new EnvironmentError('TELEGRAM_DELIVERY=bot requires TELEGRAM_BOT_TOKEN and TELEGRAM_BOT_USERNAME');

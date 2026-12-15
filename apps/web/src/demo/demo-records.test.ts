@@ -9,7 +9,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
-import { googleCheckSchema, googleCompareSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema } from '../lib/api-schemas.ts';
+import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
 import { demoResponse } from './router.ts';
 import { DRIVERS, PEOPLE, TEAMS, uid } from './world.ts';
@@ -136,6 +136,11 @@ describe('live demo records', () => {
       if (kind) valid(googleCheckSchema, await read(`google/checks/${kind}/${item.id}`), `Google check ${kind} ${item.id}`);
     }
     assert.equal((await demoResponse('GET', 'google/settings', 'IT_SPECIALIST')).status, 403);
+    // Section 75: other MCs' own Google accounts, each with its page.
+    const connections = await read('google/connections') as { connections: { id: string }[] };
+    valid(googleConnectionsSchema, connections, 'Google connections');
+    for (const connection of connections.connections) valid(googleConnectionSchema, await read(`google/connections/${connection.id}`), `Google connection ${connection.id}`);
+    assert.equal((await demoResponse('GET', 'google/connections', 'IT_SPECIALIST')).status, 403);
     valid(itTargetsSchema, await read('settings/it-targets'), 'IT targets');
     valid(itCoverSchema, await read('settings/it-cover'), 'IT cover');
     valid(helpSettingsSchema, await read('settings/help'), 'help settings');

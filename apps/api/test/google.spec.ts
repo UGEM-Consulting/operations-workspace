@@ -44,3 +44,14 @@ describe('Google Workspace checks', () => {
     expect(validateEnvironment(base).GOOGLE_SERVICE_ACCOUNT_KEY_BASE64).toBeUndefined();
   });
 });
+
+// Section 75: the key that encrypts other MCs' Google keys at rest.
+describe('MC Google connections settings', () => {
+  it('accepts 32 random bytes that no other secret uses, and nothing else', () => {
+    const encryption = randomBytes(32).toString('base64');
+    expect(validateEnvironment({ ...base, GOOGLE_KEYS_ENCRYPTION_KEY: encryption }).GOOGLE_KEYS_ENCRYPTION_KEY).toBe(encryption);
+    expect(() => validateEnvironment({ ...base, GOOGLE_KEYS_ENCRYPTION_KEY: randomBytes(16).toString('base64') })).toThrow('32 random bytes');
+    expect(() => validateEnvironment({ ...base, MFA_ENCRYPTION_KEY: encryption, GOOGLE_KEYS_ENCRYPTION_KEY: encryption })).toThrow('must differ');
+    expect(() => validateEnvironment({ ...base, PII_ENCRYPTION_KEY: encryption, GOOGLE_KEYS_ENCRYPTION_KEY: encryption })).toThrow('must differ');
+  });
+});

@@ -10,5 +10,5 @@ import { UsersController } from '../users/users.controller';
 import { UsersService } from '../users/users.service';
 import { GoogleOidc } from './google-oidc';
 import { GoogleSignInController, GoogleSignInService } from './google-sign-in';
-@Module({ imports: [EmailModule], controllers: [AuthController, MfaController, UsersController, GoogleSignInController], providers: [AuthService, MfaService, UsersService, GoogleOidc, GoogleSignInService, { provide: APP_GUARD, useClass: AuthGuard }] })
+@Module({ imports: [EmailModule], controllers: [AuthController, MfaController, UsersController, GoogleSignInController], providers: [AuthService, MfaService, UsersService, GoogleOidc, GoogleSignInService, { provide: APP_GUARD, useClass: AuthGuard }], exports: [MfaService] })
 export class AuthModule {}

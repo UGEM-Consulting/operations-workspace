@@ -64,6 +64,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 71 part 2: Google read-only checks (settings, Test connection, Read Google now, Mark as known, Check Google now).
     (method === 'PATCH' && path === 'google/settings') || (method === 'POST' && ['google/settings/test', 'google/read', 'google/known', 'google/known/remove'].includes(path)) ||
     (method === 'POST' && /^google\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
+    // Section 75: MC Google connections (add, test, replace the key, remove; administrators, the API checks).
+    (method === 'POST' && (path === 'google/connections' || /^google\/connections\/[0-9a-f-]{36}\/(test|key|remove)$/.test(path))) ||
     // Section 71 part 3: one-click actions (Create, Restore, Archive or Suspend, Sign out and set a new password).
     (method === 'POST' && /^google\/actions\/(setup\/[0-9a-f-]{36}\/(create|restore)|removal\/[0-9a-f-]{36}\/(close|new-password))$/.test(path)) ||
     // Section 71 part 1, Sign in with Google: start and finish a sign-in, link and unlink their own Google account, and an

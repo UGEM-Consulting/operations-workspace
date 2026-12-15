@@ -117,7 +117,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   async settings(user: User) {
     if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException();
     const row = await this.settingsRow();
-    const [{ users }] = await this.db.query(`SELECT count(*)::integer AS users FROM google_directory_users`);
+    const [{ users }] = await this.db.query(`SELECT count(*)::integer AS users FROM google_directory_users WHERE "connectionId" IS NULL`);
     return { version: row.version, checksOn: row.checksOn, dispatchGroup: row.dispatchGroup, connected: this.google.connected, domain: this.google.domain,
       serviceAccount: this.google.accountEmail, lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, lastFailureCode: row.lastFailureCode,
       lastReadUsers: row.lastReadUsers, lastReadMs: row.lastReadMs, groupFailureCode: row.groupFailureCode, users, lastTestAt: row.lastTestAt, lastTest: row.lastTest, updatedAt: row.updatedAt,
@@ -159,7 +159,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         ...(row.actionsOn !== actionsOn ? ['actionsOn'] : []), ...(!!row.licensesConfirmedAt !== licenses ? ['licensesConfirmed'] : []), ...(!!row.forwardingOffConfirmedAt !== forwardingOff ? ['forwardingOffConfirmed'] : [])];
       if (!fields.length) return { version: row.version };
       // A new group means the stored members are someone else's: they go, and the next read fills them.
-      if (fields.includes('dispatchGroup')) await em.query(`DELETE FROM google_group_members`);
+      if (fields.includes('dispatchGroup')) await em.query(`DELETE FROM google_group_members WHERE "connectionId" IS NULL`);
       const confirm = (field: string, column: string) => !fields.includes(field) ? '' : `, "${column}At" = ${field === 'licensesConfirmed' ? (licenses ? 'now()' : 'NULL') : (forwardingOff ? 'now()' : 'NULL')}, "${column}By" = ${(field === 'licensesConfirmed' ? licenses : forwardingOff) ? '$3' : 'NULL'}`;
       const [[saved]] = await em.query(`UPDATE google_settings SET "checksOn" = $1, "dispatchGroup" = $2, "signInOn" = $4, "actionsOn" = $5, version = version + 1, "updatedBy" = $3, "updatedAt" = now()
         ${fields.includes('dispatchGroup') ? ', "groupReadAt" = NULL' : ''}${confirm('licensesConfirmed', 'licensesConfirmed')}${confirm('forwardingOffConfirmed', 'forwardingOffConfirmed')} WHERE id = 1 RETURNING version`,
@@ -238,9 +238,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
           // The read can take minutes: members of a group an administrator replaced meanwhile are someone else's, so they aren't saved.
           const [now]: Settings[] = await em.query(`SELECT "dispatchGroup" FROM google_settings WHERE id = 1 FOR UPDATE`);
           membersSaved = !!members && now.dispatchGroup === dispatchGroup;
-          await em.query(`DELETE FROM google_directory_users WHERE "readAt" <= $1`, [at]);
+          await em.query(`DELETE FROM google_directory_users WHERE "readAt" <= $1 AND "connectionId" IS NULL`, [at]);
           // Anyone a checklist found in no Google user after this read started stays gone.
-          const missed = (await em.query(`DELETE FROM google_missed WHERE "missedAt" <= $1`, [at]), await em.query(`SELECT email FROM google_missed`) as { email: string }[]).map(row => row.email);
+          const missed = (await em.query(`DELETE FROM google_missed WHERE "missedAt" <= $1 AND "connectionId" IS NULL`, [at]), await em.query(`SELECT email FROM google_missed WHERE "connectionId" IS NULL`) as { email: string }[]).map(row => row.email);
           for (let i = 0; i < users.length; i += 500) {
             const batch = users.slice(i, i + 500);
             await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt")
@@ -251,7 +251,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
           }
           if (membersSaved) {
             // Membership a checklist read after the listing started stays as it read it.
-            await em.query(`DELETE FROM google_group_members m WHERE NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE u."readAt" > $1 AND (u."primaryEmail" = m.email OR u.aliases @> ARRAY[m.email]::varchar[]))`, [at]);
+            await em.query(`DELETE FROM google_group_members m WHERE m."connectionId" IS NULL AND NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE u."connectionId" IS NULL AND u."readAt" > $1 AND (u."primaryEmail" = m.email OR u.aliases @> ARRAY[m.email]::varchar[]))`, [at]);
             await em.query(`INSERT INTO google_group_members (email, "readAt") SELECT DISTINCT e, $2::timestamptz FROM unnest($1::varchar[]) AS e
               WHERE NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE u."readAt" > $2 AND (u."primaryEmail" = e OR u.aliases @> ARRAY[e]::varchar[])) ON CONFLICT DO NOTHING`, [members, at]);
           }
@@ -400,7 +400,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException();
     const settings = await this.settingsRow();
     if (!settings.checksOn || !this.google.connected) return { on: false, suspended: [] };
-    const rows: { id: string }[] = await this.db.query(`SELECT u.id FROM users u JOIN google_directory_users g ON g."primaryEmail" = lower(u.email) OR lower(u.email) = ANY(g.aliases)
+    const rows: { id: string }[] = await this.db.query(`SELECT u.id FROM users u JOIN google_directory_users g ON g."connectionId" IS NULL AND (g."primaryEmail" = lower(u.email) OR lower(u.email) = ANY(g.aliases))
       WHERE u.status = 'ACTIVE' AND (g.suspended OR g.archived)`);
     return { on: true, suspended: rows.map(row => row.id) };
   }
@@ -415,16 +415,16 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     // A Dispatch group not read yet (just set, or its read failed) is unknown: no group rows, never "nobody is a member".
     const groupKnown = head.hasGroup;
     if (!on || !settings.lastGoodReadAt) return { ...head, rows: [], counts: { needsLook: 0, known: 0, matching: 0, otherDomain: 0 } };
-    const directory: Stored[] = await this.db.query(`SELECT * FROM google_directory_users`);
+    const directory: Stored[] = await this.db.query(`SELECT * FROM google_directory_users WHERE "connectionId" IS NULL`);
     const byEmail = new Map<string, Stored>();
     for (const entry of directory) for (const email of [entry.primaryEmail, ...entry.aliases]) byEmail.set(email, entry);
-    const groupEmails = new Set<string>((await this.db.query(`SELECT email FROM google_group_members`) as { email: string }[]).map(row => row.email));
+    const groupEmails = new Set<string>((await this.db.query(`SELECT email FROM google_group_members WHERE "connectionId" IS NULL`) as { email: string }[]).map(row => row.email));
     const inGroup = (entry: Stored) => [entry.primaryEmail, ...entry.aliases].some(email => groupEmails.has(email));
     const { accounts } = await this.register.register();
     const staff: { id: string; email: string; name: string; role: string; status: string }[] = await this.db.query(`SELECT id, lower(email) AS email, "firstName" || ' ' || "lastName" AS name, role::text AS role, status::text AS status FROM users`);
     const staffBy = new Map(staff.map(person => [person.email, person]));
     const known: { kind: string; valueKey: string; fingerprint: string; note: string; markedAt: Date; by: string | null }[] = await this.db.query(`SELECT k.kind, k."valueKey", k.fingerprint, k.note, k."markedAt",
-      u."firstName" || ' ' || u."lastName" AS by FROM google_known k LEFT JOIN users u ON u.id = k."markedBy"`);
+      u."firstName" || ' ' || u."lastName" AS by FROM google_known k LEFT JOIN users u ON u.id = k."markedBy" WHERE k."connectionId" IS NULL`);
     const knownBy = new Map(known.map(entry => [`${entry.kind}:${entry.valueKey}`, entry]));
     const openWork: { memberId: string; removalId: string | null; removing: boolean; removed: boolean; setupId: string | null; googlePending: boolean; groupPending: boolean }[] = await this.db.query(`SELECT d.id AS "memberId",
       (SELECT x.id FROM it_removal_requests x WHERE x."memberId" = d.id AND x."cancelledAt" IS NULL AND x."completedAt" IS NULL LIMIT 1) AS "removalId",
