@@ -57,7 +57,8 @@ export async function ReviewWork({ firstName }: { firstName: string }) {
       <StatCard label="Approved" value={summary.value.approved} tone="success" detail="Sent to IT setup" href="/onboarding/applications?status=APPROVED" />
       <StatCard label="Rejected" value={summary.value.rejected} tone="danger" detail="Closed applications" href="/onboarding/applications?status=REJECTED" />
     </section> : <Unavailable title="Application summary unavailable" />}
-    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+    {/* Both cards stretch to the taller one, so the row ends on one line (UX review of staging, item 14). */}
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <Card>
         <CardHeader title="Ready for your review" description="Oldest first" actions={viewAll('/onboarding/applications')} />
         {queue.status === 'rejected' ? <div className="p-4 sm:p-5"><Unavailable title="Review queue unavailable" /></div>
