@@ -128,7 +128,8 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
     } catch (error) {
       // Today's count and the ticket's chip as they are now, whether or not Claude had answered.
       if (controller.signal.aborted) { update(key, { status: 'stopped', message: FAILED.STOPPED }); void load(); return; }
-      update(key, { status: 'refused', message: errorMessage(error) });
+      // A question refused before sending keeps no copy in the chat (or this tab's storage): it may hold a password.
+      update(key, { status: 'refused', question: error instanceof ApiError && error.status === 400 ? '(Not kept: refused before sending.)' : text, message: errorMessage(error) });
       // A limit or an off switch shows on the box too.
       if (error instanceof ApiError && (error.kind === 'conflict' || error.kind === 'unavailable')) void load();
     } finally { if (stop.current === controller) stop.current = null; }
