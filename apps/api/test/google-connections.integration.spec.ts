@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { BadRequestException } from '@nestjs/common';
+import { UnauthorizedException } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -57,7 +57,7 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
     // The administrator's authenticator code: MfaService is tested on its own; here "123456" is the right code.
     const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), GoogleConnectionsModule] })
-      .overrideProvider(MfaService).useValue({ checkManageCode: async (_user: User, code: string) => { if (code !== '123456') throw new BadRequestException('That code didn’t work'); } }).compile();
+      .overrideProvider(MfaService).useValue({ checkManageCode: async (_user: User, code: string) => { if (code !== '123456') throw new UnauthorizedException('Invalid verification code'); } }).compile();
     const app = module.createNestApplication(); await app.init();
     connections = app.get(GoogleConnectionsService); checks = app.get(GoogleChecksService);
     close = async () => { await app.close(); };
@@ -73,6 +73,7 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
 
   it('lets only administrators see or change connections', async () => {
     await expect(connections.list(itUser)).rejects.toMatchObject({ status: 404 });
+    await expect(connections.list({ ...admin, emergency: true } as User)).rejects.toMatchObject({ status: 404 });
     await expect(connections.add(itUser, { mcId: lakeside, domain: 'lakeside.example.test', key: '{}', code: '123456' })).rejects.toMatchObject({ status: 404 });
   });
 
@@ -83,7 +84,8 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     await expect(add({ key: `{"pad":"${'x'.repeat(9000)}"}` })).rejects.toMatchObject({ status: 413 });
     await expect(add({ key: keyFile('main@project.iam.gserviceaccount.example.test') })).rejects.toMatchObject({ status: 400 });
     await expect(add({ mcId: archived })).rejects.toMatchObject({ status: 400 });
-    await expect(add({ code: '000000' })).rejects.toMatchObject({ status: 400 });
+    // A wrong code is 403 (the web would read a 401 as a session that ended), and asks again.
+    await expect(add({ code: '000000' })).rejects.toMatchObject({ status: 403 });
     await expect(add({ oauthClientId: 'client-id-1234' })).rejects.toMatchObject({ status: 400 });
     expect((await db.query(`SELECT count(*)::int AS n FROM google_connections`))[0].n).toBe(0);
   });

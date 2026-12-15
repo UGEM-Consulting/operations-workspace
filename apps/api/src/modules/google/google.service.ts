@@ -125,7 +125,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       // redirect URI to register on it and how many staff linked their Google account.
       // One redirect URI per web address: Google sends the browser back to the one the sign-in started on.
       signIn: { on: row.signInOn, configured: this.signInConfigured, redirectUris: webOrigins({ WEB_ORIGIN: this.config.get<string>('WEB_ORIGIN')! }).map(origin => `${origin}/login/google`),
-        linked: (await this.db.query(`SELECT count(*)::integer AS n FROM staff_google_links`))[0].n as number },
+        linked: (await this.db.query(`SELECT count(*)::integer AS n FROM staff_google_links WHERE "connectionId" IS NULL`))[0].n as number },
       // Part 3: the actions switch and what an administrator confirmed (the Directory API can't show either setting).
       actions: { on: row.actionsOn, licensesConfirmedAt: row.licensesConfirmedAt, licensesConfirmedBy: await this.nameOf(row.licensesConfirmedBy),
         forwardingOffConfirmedAt: row.forwardingOffConfirmedAt, forwardingOffConfirmedBy: await this.nameOf(row.forwardingOffConfirmedBy) },
@@ -253,7 +253,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
             // Membership a checklist read after the listing started stays as it read it.
             await em.query(`DELETE FROM google_group_members m WHERE m."connectionId" IS NULL AND NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE u."connectionId" IS NULL AND u."readAt" > $1 AND (u."primaryEmail" = m.email OR u.aliases @> ARRAY[m.email]::varchar[]))`, [at]);
             await em.query(`INSERT INTO google_group_members (email, "readAt") SELECT DISTINCT e, $2::timestamptz FROM unnest($1::varchar[]) AS e
-              WHERE NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE u."readAt" > $2 AND (u."primaryEmail" = e OR u.aliases @> ARRAY[e]::varchar[])) ON CONFLICT DO NOTHING`, [members, at]);
+              WHERE NOT EXISTS (SELECT 1 FROM google_directory_users u WHERE u."connectionId" IS NULL AND u."readAt" > $2 AND (u."primaryEmail" = e OR u.aliases @> ARRAY[e]::varchar[])) ON CONFLICT DO NOTHING`, [members, at]);
           }
           // Stamped when it finishes (Read Google now's one-minute gap counts from here); the rows keep the start time.
           await em.query(`UPDATE google_settings SET "lastReadAt" = now(), "lastGoodReadAt" = now(), "lastFailureCode" = NULL, "lastReadUsers" = $2, "lastReadMs" = $3,
@@ -277,16 +277,16 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   async person(email: string, force = false, since: Date | null = null) {
     const key = emailKey(email);
     const settings = await this.settingsRow();
-    const stored = async () => (await this.db.query(`SELECT * FROM google_directory_users WHERE "primaryEmail" = $1 OR aliases @> ARRAY[$1]::varchar[] LIMIT 1`, [key]) as Stored[])[0] ?? null;
+    const stored = async () => (await this.db.query(`SELECT * FROM google_directory_users WHERE "connectionId" IS NULL AND ("primaryEmail" = $1 OR aliases @> ARRAY[$1]::varchar[]) LIMIT 1`, [key]) as Stored[])[0] ?? null;
     const memberOf = async (user: Stored | null) => {
       // A group never read (just set, or its read failed) is unknown, never "nobody is a member".
       if (!settings.dispatchGroup || !settings.groupReadAt || !user) return null;
-      const [found] = await this.db.query(`SELECT 1 FROM google_group_members WHERE email = $1 OR email = ANY($2::varchar[])`, [user.primaryEmail, user.aliases]);
+      const [found] = await this.db.query(`SELECT 1 FROM google_group_members WHERE "connectionId" IS NULL AND (email = $1 OR email = ANY($2::varchar[]))`, [user.primaryEmail, user.aliases]);
       return !!found;
     };
     let user: Stored | null = await stored();
     // Found in no Google user lately: kept in google_missed, so every instance knows, and a full read that started earlier never brings them back.
-    const missedAt = user ? undefined : ((await this.db.query(`SELECT "missedAt" FROM google_missed WHERE email = $1`, [key]) as { missedAt: Date }[])[0]?.missedAt.getTime());
+    const missedAt = user ? undefined : ((await this.db.query(`SELECT "missedAt" FROM google_missed WHERE email = $1 AND "connectionId" IS NULL`, [key]) as { missedAt: Date }[])[0]?.missedAt.getTime());
     // since: a one-click action changed this account then, so a read from before it is never shown as current.
     const readAt = user ? new Date(user.readAt).getTime() : missedAt;
     const fresh = readAt !== undefined && Date.now() - readAt < PERSON_FRESH_MS && (!since || readAt > since.getTime());
@@ -307,19 +307,19 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       await this.db.transaction(async em => {
         // The full read's lock: two checklists, or a checklist and the full read, write this row one after another.
         await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);
-        const [gone] = await em.query(`DELETE FROM google_directory_users WHERE "primaryEmail" = $1 OR aliases @> ARRAY[$1]::varchar[]${live ? ` OR "googleId" = $2 OR "primaryEmail" = $3` : ''} RETURNING "primaryEmail", aliases`, live ? [key, live.googleId, live.primaryEmail] : [key]) as [{ primaryEmail: string; aliases: string[] }[], number];
+        const [gone] = await em.query(`DELETE FROM google_directory_users WHERE "connectionId" IS NULL AND ("primaryEmail" = $1 OR aliases @> ARRAY[$1]::varchar[]${live ? ` OR "googleId" = $2 OR "primaryEmail" = $3` : ''}) RETURNING "primaryEmail", aliases`, live ? [key, live.googleId, live.primaryEmail] : [key]) as [{ primaryEmail: string; aliases: string[] }[], number];
         if (!live) {
           // Not in Google: out of the stored group too (never "in the group, shouldn't be"), and remembered as missed.
-          await em.query(`DELETE FROM google_group_members WHERE email = $1 OR email = ANY($2::varchar[])`, [key, gone.flatMap(row => [row.primaryEmail, ...row.aliases])]);
+          await em.query(`DELETE FROM google_group_members WHERE "connectionId" IS NULL AND (email = $1 OR email = ANY($2::varchar[]))`, [key, gone.flatMap(row => [row.primaryEmail, ...row.aliases])]);
           await em.query(`INSERT INTO google_missed (email, "missedAt") VALUES ($1, $2) ON CONFLICT (email) DO UPDATE SET "missedAt" = $2`, [key, at]);
         } else {
-          await em.query(`DELETE FROM google_missed WHERE email = $1 OR email = $2 OR email = ANY($3::varchar[])`, [key, live.primaryEmail, live.aliases]);
+          await em.query(`DELETE FROM google_missed WHERE "connectionId" IS NULL AND (email = $1 OR email = $2 OR email = ANY($3::varchar[]))`, [key, live.primaryEmail, live.aliases]);
           await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt") VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
             [live.googleId, live.primaryEmail, live.aliases, live.orgUnitPath, live.suspended, live.archived, live.lastLoginDay, at]);
           // Saved only for the group read last, and only while it is still the Dispatch group (an administrator may have changed it meanwhile).
           const [current] = member !== null ? await em.query(`SELECT "dispatchGroup", "groupReadAt" FROM google_settings WHERE id = 1 FOR SHARE`) as Settings[] : [];
           if (member !== null && current?.groupReadAt && current.dispatchGroup === settings.dispatchGroup) {
-            await em.query(`DELETE FROM google_group_members WHERE email = $1 OR email = ANY($2::varchar[])`, [live.primaryEmail, live.aliases]);
+            await em.query(`DELETE FROM google_group_members WHERE "connectionId" IS NULL AND (email = $1 OR email = ANY($2::varchar[]))`, [live.primaryEmail, live.aliases]);
             if (member) await em.query(`INSERT INTO google_group_members (email, "readAt") VALUES ($1, $2) ON CONFLICT DO NOTHING`, [live.primaryEmail, at]);
           }
         }
@@ -536,7 +536,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   }
   async unmarkKnown(user: User, dto: UnknownDto) {
     if (!READERS.includes(user.role)) throw new NotFoundException();
-    await this.db.query(`DELETE FROM google_known WHERE kind = $1 AND "valueKey" = $2`, [dto.kind, emailKey(dto.email)]);
+    await this.db.query(`DELETE FROM google_known WHERE kind = $1 AND "valueKey" = $2 AND "connectionId" IS NULL`, [dto.kind, emailKey(dto.email)]);
     return { marked: false };
   }
 }

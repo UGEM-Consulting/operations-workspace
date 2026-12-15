@@ -50,7 +50,7 @@ export function readUser(value: unknown): DirectoryUser | null {
  * 75 makes one for each MC connection from its own key (forConnection), so an MC's calls never use the main key.
  */
 export class DirectoryClient {
-  private readonly logger = new Logger('GoogleClient');
+  private readonly logger: Logger;
   private readonly key: { client_email: string; private_key: string } | null;
   private readonly base: string;
   private readonly tokenUrl: string;
@@ -59,7 +59,9 @@ export class DirectoryClient {
   /** The actions' token (write scopes), kept apart so the hourly read never holds one. */
   private writeToken: { value: string; until: number } | null = null;
 
-  constructor(key: { client_email: string; private_key: string } | null, domain: string | null, apiBase: string | undefined) {
+  constructor(key: { client_email: string; private_key: string } | null, domain: string | null, apiBase: string | undefined, logName = 'GoogleClient') {
+    // An MC connection logs under its own domain, so its failures are never read as the main connection's.
+    this.logger = new Logger(logName);
     this.key = key;
     this.domain = domain?.toLowerCase() ?? null;
     this.base = (apiBase ?? GOOGLE_API).replace(/\/$/, '');
@@ -263,5 +265,5 @@ export class GoogleClient extends DirectoryClient {
     this.apiBase = config.get<string>('GOOGLE_API_BASE');
   }
   /** Section 75: a client for one MC connection, with its own key and domain, on the same Google API (or the local fake). */
-  forConnection(key: { client_email: string; private_key: string }, domain: string) { return new DirectoryClient(key, domain, this.apiBase); }
+  forConnection(key: { client_email: string; private_key: string }, domain: string) { return new DirectoryClient(key, domain, this.apiBase, `GoogleClient:${domain}`); }
 }

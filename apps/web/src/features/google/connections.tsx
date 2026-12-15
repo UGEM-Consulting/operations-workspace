@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { ArrowRight, CircleCheck, CircleDashed, Ellipsis, KeyRound, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -24,7 +24,13 @@ import { failureWords, type GoogleConnection, type GoogleConnections, type Googl
  * never shown again. Every part stays off in this slice; the checks, actions and sign-in come in the next ones.
  */
 const STATE: Record<string, [string, StatusTone]> = { CONNECTED: ['Connected', 'success'], NOT_TESTED: ['Not tested', 'neutral'], NEEDS_KEY: ['Needs a new key', 'danger'], REMOVED: ['Removed', 'neutral'] };
-const stateBadge = (state: string) => { const [label, tone] = STATE[state] ?? [state, 'neutral' as StatusTone]; return <Badge label={label} tone={tone}/>; };
+export function ConnectionStateBadge({ state }: { state: string }) { const [label, tone] = STATE[state] ?? [state, 'neutral' as StatusTone]; return <Badge label={label} tone={tone}/>; }
+/** Wide enough for a key file (640px and up): adding an MC and replacing a key are on a computer only. */
+const WIDE = '(min-width: 640px)';
+function useWide() {
+  return useSyncExternalStore(change => { const query = window.matchMedia(WIDE); query.addEventListener('change', change); return () => query.removeEventListener('change', change); },
+    () => window.matchMedia(WIDE).matches, () => true);
+}
 /** Checks, Actions, Sign-in: green when on, grey with "off" when off, amber "paused" while the key is refused. */
 function Parts({ parts, paused }: { parts: { checks: boolean; actions: boolean; signIn: boolean }; paused?: boolean }) {
   const one = (label: string, on: boolean) => <Badge key={label} label={on ? (paused ? `${label} paused` : label) : `${label} off`} tone={on ? (paused ? 'warning' : 'success') : 'neutral'}/>;
@@ -39,9 +45,9 @@ const TEST_WORDS: Record<string, string> = { KEY_UNREADABLE: 'The stored key can
 /** Reads the key file the browser picked (a JSON file of a few kilobytes) as text; it goes to the API once and is never kept here. */
 async function readKeyFile(file: File | undefined) { return file ? (file.size > 8 * 1024 ? null : await file.text()) : ''; }
 
-function TestResult({ result, domain, onClose }: { result: GoogleConnectionTest; domain: string; onClose: () => void }) {
+function TestResult({ result, name, onClose }: { result: GoogleConnectionTest; name: string; onClose: () => void }) {
   const passed = result.steps.every(step => step.ok);
-  return <Dialog open size="sm" onClose={onClose} protectChanges={false} closeLabel="Close" title={`Test connection: ${domain}`} description="Asked that MC’s Google as its own service account. Nothing was changed.">
+  return <Dialog open size="sm" onClose={onClose} protectChanges={false} closeLabel="Close" title={`Test connection: ${name}`} description="Asked that MC’s Google as its own service account. Nothing was changed.">
     <ul className="space-y-3">
       {result.steps.map(step => <li key={step.key} className="flex gap-3">
         {step.ok ? <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success"/> : <X aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger"/>}
@@ -55,11 +61,11 @@ function TestResult({ result, domain, onClose }: { result: GoogleConnectionTest;
 }
 
 /** One MC connection's buttons and dialogs (Test, Replace key, Remove), for its row in the list and its own page. */
-function useConnectionActions(connection: GoogleConnection, onRemoved?: () => void) {
-  const router = useRouter(), toast = useToast();
+function useConnectionActions(connection: GoogleConnection, onRemoved?: () => void, openReplace = false) {
+  const router = useRouter(), toast = useToast(), wide = useWide();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [result, setResult] = useState<GoogleConnectionTest | null>(null);
-  const [dialog, setDialog] = useState<'key' | 'remove' | null>(null);
+  const [dialog, setDialog] = useState<'key' | 'remove' | null>(openReplace ? 'key' : null);
   async function test() {
     setBusy(true); setError('');
     try { setResult(await mutate<GoogleConnectionTest>(`google/connections/${connection.id}/test`, 'POST')); router.refresh(); }
@@ -67,13 +73,15 @@ function useConnectionActions(connection: GoogleConnection, onRemoved?: () => vo
     finally { setBusy(false); }
   }
   const dialogs = <>
-    {result && <TestResult result={result} domain={connection.domain} onClose={() => setResult(null)}/>}
+    {result && <TestResult result={result} name={connection.mc.name} onClose={() => setResult(null)}/>}
     {dialog === 'key' && <ReplaceKeyDialog connection={connection} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); toast({ title: 'Saved. Testing the new key…' }); void test(); }}/>}
     {dialog === 'remove' && <RemoveDialog connection={connection} onClose={() => setDialog(null)} onRemoved={() => { setDialog(null); toast({ title: `${connection.domain} is no longer connected` }); if (onRemoved) onRemoved(); else router.refresh(); }}/>}
   </>;
-  const menu: MenuEntry[] = [{ label: 'Test connection', icon: RefreshCw, onSelect: () => void test(), disabled: busy },
-    { label: 'Replace key', icon: KeyRound, onSelect: () => setDialog('key') }, { separator: true }, { label: 'Remove connection', icon: Trash2, onSelect: () => setDialog('remove'), danger: true }];
-  return { busy, error, test, openKey: () => setDialog('key'), menu, dialogs };
+  const testItem: MenuEntry = { label: 'Test connection', icon: RefreshCw, onSelect: () => void test(), disabled: busy };
+  const keyItems: MenuEntry[] = wide ? [{ label: 'Replace key', icon: KeyRound, onSelect: () => setDialog('key') }] : [];
+  // Destructive last, after a line (never a menu that starts with one).
+  const withRemove = (items: MenuEntry[]): MenuEntry[] => [...items, ...(items.length ? [{ separator: true } as const] : []), { label: 'Remove connection', icon: Trash2, onSelect: () => setDialog('remove'), danger: true }];
+  return { busy, error, test, wide, openKey: () => setDialog('key'), testItem, keyItems, withRemove, dialogs };
 }
 
 function ConnectionRow({ connection }: { connection: GoogleConnection }) {
@@ -85,14 +93,14 @@ function ConnectionRow({ connection }: { connection: GoogleConnection }) {
   const href = `/settings/google/${connection.id}`;
   return <li className="grid gap-3 border-t border-border px-5 py-4 first:border-t-0 lg:grid-cols-[minmax(0,1.3fr)_auto_minmax(0,1.4fr)_auto] lg:items-center">
     <div className="min-w-0"><Link href={href} className="font-medium hover:underline">{connection.mc.name}</Link><span className="block break-words text-[13px] text-muted-foreground">{mcLine(connection)}</span></div>
-    <div>{stateBadge(connection.state)}</div>
+    <div><ConnectionStateBadge state={connection.state}/></div>
     <div className="min-w-0 space-y-1"><Parts parts={connection.parts} paused={paused}/><span className="block text-[13px] text-muted-foreground">{keyLine}</span></div>
     <div className="flex flex-wrap items-center gap-2 lg:justify-end">
       {/* The one main button follows what the connection needs; replacing a key needs the key file, so it's on a computer only. */}
-      {connection.state === 'NEEDS_KEY' ? <Button size="sm" className="hidden sm:inline-flex" onClick={actions.openKey}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Button>
+      {connection.state === 'NEEDS_KEY' && actions.wide ? <Button size="sm" onClick={actions.openKey}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Button>
         : connection.state === 'NOT_TESTED' ? <Button size="sm" disabled={actions.busy} onClick={() => void actions.test()}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>
           : <Button size="sm" variant="outline" asChild><Link href={href}>Open</Link></Button>}
-      <DropdownMenu label={`More for ${connection.mc.name}`} triggerIcon={Ellipsis} align="end" items={[{ label: 'Open', icon: ArrowRight, onSelect: () => router.push(href) }, ...actions.menu]}/>
+      <DropdownMenu label={`More for ${connection.mc.name}`} triggerIcon={Ellipsis} align="end" items={actions.withRemove([{ label: 'Open', icon: ArrowRight, onSelect: () => router.push(href) }, actions.testItem, ...actions.keyItems])}/>
     </div>
     {actions.error && <div className="lg:col-span-4"><Notice message={actions.error} error/></div>}
     {actions.dialogs}
@@ -101,16 +109,15 @@ function ConnectionRow({ connection }: { connection: GoogleConnection }) {
 
 /** Settings › Google Workspace's Connections card: the main company first, then each MC, the ones that need someone first. */
 export function GoogleConnectionsCard({ data }: { data: GoogleConnections }) {
-  const [adding, setAdding] = useState(false);
   const refused = data.connections.filter(connection => connection.state === 'NEEDS_KEY');
   const sorted = [...data.connections].sort((a, b) => (ORDER[a.state] ?? 2) - (ORDER[b.state] ?? 2) || a.mc.name.localeCompare(b.mc.name));
-  const canAdd = data.encryptionReady && data.mcs.length > 0;
   return <div className="space-y-4">
     {refused.map(connection => <Alert key={connection.id} tone="danger" title={`${connection.mc.name}: Google refused the key`}>
-      Its emails stay checked by hand until a new key passes the test. Replace the key from a computer: it needs the key file.</Alert>)}
+      <span className="block">Its emails stay checked by hand until a new key passes the test.</span>
+      <span className="mt-2 hidden sm:block"><Button size="sm" asChild><Link href={`/settings/google/${connection.id}?replace=1`}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Link></Button></span>
+      <span className="block sm:hidden">Replace the key from a computer: it needs the key file.</span></Alert>)}
     {!data.encryptionReady && <Alert tone="info" title="MC connections need an encryption key">Add GOOGLE_KEYS_ENCRYPTION_KEY (32 random bytes, base64, different from the other keys) in the API’s settings on Render, then deploy. MC keys are stored encrypted with it.</Alert>}
-    <Card><CardHeader title="Connections" description="One per Google account: the main company’s, then each MC’s own. An email is checked against the connection for its domain; other domains stay checked by hand."
-      actions={<Button size="sm" className="hidden sm:inline-flex" disabled={!canAdd} onClick={() => setAdding(true)}><Plus aria-hidden="true" className="size-4"/>Add an MC’s Google account</Button>}/>
+    <Card><CardHeader title="Connections" description="The main company first, then MCs that need you. An email is checked against the connection for its domain; other domains stay checked by hand."/>
       <ul>
         <li className="grid gap-3 px-5 py-4 lg:grid-cols-[minmax(0,1.3fr)_auto_minmax(0,1.4fr)_auto] lg:items-center">
           <div className="min-w-0"><span className="font-medium">Main company</span><span className="block break-words text-[13px] text-muted-foreground">{data.main.domain ?? 'No domain set'} · from Render’s settings</span></div>
@@ -124,8 +131,20 @@ export function GoogleConnectionsCard({ data }: { data: GoogleConnections }) {
     </Card>
     <p className="text-sm text-muted-foreground sm:hidden">Adding an MC and replacing a key need a key file, so they’re on a computer only.</p>
     {!data.mcs.length && data.encryptionReady && <p className="text-sm text-muted-foreground">Every MC in Lists has a connection already.</p>}
-    {adding && <AddConnectionDialog data={data} onClose={() => setAdding(false)}/>}
+    <div className="grid gap-6 lg:grid-cols-2">
+      <div><h3 className="text-sm font-semibold">Why one key per MC</h3><p className="mt-1 text-[13px] leading-5 text-muted-foreground">Each MC is a separate Google account. Its own service account and key mean a leaked key reaches one company only, and each can be removed alone. The same service account twice is refused.</p></div>
+      <div><h3 className="text-sm font-semibold">Where the keys live</h3><p className="mt-1 text-[13px] leading-5 text-muted-foreground">The main key stays in Render’s settings. MC keys are pasted here once, stored encrypted and never shown again: this page shows only the service account, the key’s ID and when it was added. Set Google’s 90-day key expiry in each MC’s Cloud project.</p></div>
+    </div>
   </div>;
+}
+
+/** The page header's main button: Add an MC's Google account (a computer only: it needs the key file). */
+export function AddConnectionButton({ data }: { data: GoogleConnections }) {
+  const [adding, setAdding] = useState(false);
+  return <>
+    <Button className="hidden sm:inline-flex" disabled={!data.encryptionReady || !data.mcs.length} onClick={() => setAdding(true)}><Plus aria-hidden="true" className="size-4"/>Add an MC’s Google account</Button>
+    {adding && <AddConnectionDialog data={data} onClose={() => setAdding(false)}/>}
+  </>;
 }
 
 /** Add an MC's Google account: step 1 the Google-side steps (done in that MC's account), step 2 the key, the sign-in client and a code. */
@@ -142,7 +161,9 @@ function AddConnectionDialog({ data, onClose }: { data: GoogleConnections; onClo
     try {
       const saved = await mutate<GoogleConnection>('google/connections', 'POST', { mcId, domain: domain.trim().toLowerCase(), key: keyText, code: code.trim(),
         ...(clientId.trim() ? { oauthClientId: clientId.trim(), oauthClientSecret: secret.trim() } : {}) });
-      toast({ title: `${saved.mc.name} added. Test it next.` });
+      // Tested at once, as the design's Save and test: the page then shows the result and its state.
+      const tested = await mutate<GoogleConnectionTest>(`google/connections/${saved.id}/test`, 'POST').catch(() => null);
+      toast({ title: !tested ? `${saved.mc.name} added. Test it on its page.` : tested.steps.every(step => step.ok) ? `${saved.mc.name} added and connected` : `${saved.mc.name} added, but the test failed: see its page` });
       onClose(); router.push(`/settings/google/${saved.id}`);
     } catch (failure) { setError(errorMessage(failure, 'Couldn’t add the connection. Try again.')); }
     finally { setBusy(false); }
@@ -154,7 +175,7 @@ function AddConnectionDialog({ data, onClose }: { data: GoogleConnections; onClo
         <Select id="mc-google-mc" label="MC" value={mcId} onChange={event => setMcId(event.currentTarget.value)} width="full" hint="One connection per MC. Accounts-only MCs are listed too."
           options={data.mcs.map(one => ({ value: one.id, label: `${one.name}${one.mcNumber ? ` · MC ${one.mcNumber}` : ''}` }))}/>
         <Input id="mc-google-domain" label="Its Google domain" value={domain} onChange={event => setDomain(event.currentTarget.value)} width="full" placeholder="lakeside.example" autoComplete="off"
-          hint={domain && !domainOk ? (domain.trim().toLowerCase() === data.mainDomain ? 'That’s the main company’s domain.' : 'Enter a domain like lakeside.example.') : 'One domain; not the main company’s.'} error={domain && !domainOk ? ' ' : undefined}/>
+          hint="One domain; not the main company’s." error={domain && !domainOk ? (domain.trim().toLowerCase() === data.mainDomain ? 'That’s the main company’s domain.' : 'Enter a domain like lakeside.example.') : undefined}/>
       </div>
       <ol className="list-decimal space-y-3 pl-5 text-[13px] leading-5">
         <li><b>A Google Cloud project in {mc?.name ?? 'the MC'}’s account</b> with the Admin SDK API. Allow key creation in that project only, and set key expiry to 90 days.</li>
@@ -167,7 +188,7 @@ function AddConnectionDialog({ data, onClose }: { data: GoogleConnections; onClo
     </div>
   </Dialog>;
   return <Dialog open size="lg" onClose={onClose} busy={busy} title={`${mc?.name ?? 'MC'}: key and sign-in client`} description="Step 2 of 2 · stored encrypted and never shown again."
-    actions={<><Button variant="ghost" disabled={busy} onClick={() => setStep(1)}>Back</Button><Button disabled={busy || !keyText.trim() || !code.trim() || (!!clientId.trim() !== !!secret.trim())} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</Button></>}>
+    actions={<><Button variant="ghost" disabled={busy} onClick={() => { setFileName(''); setKeyText(''); setStep(1); }}>Back</Button><Button disabled={busy || !keyText.trim() || !code.trim() || (!!clientId.trim() !== !!secret.trim())} onClick={() => void save()}>{busy ? 'Saving and testing…' : 'Save and test'}</Button></>}>
     <div className="space-y-4">
       <KeyFields fileName={fileName} keyText={keyText} onFile={async file => { const text = await readKeyFile(file); if (text === null) { setError('That file is larger than a service account key (8 KB at most).'); return; } setError(''); setFileName(file?.name ?? ''); setKeyText(text); }}
         onPaste={text => { setFileName(''); setKeyText(text); }}/>
@@ -205,7 +226,7 @@ function ReplaceKeyDialog({ connection, onClose, onSaved }: { connection: Google
   const refused = connection.state === 'NEEDS_KEY';
   return <Dialog open size="md" onClose={onClose} busy={busy} title={`Replace the key for ${connection.mc.name}`}
     description={refused ? `Google refused the stored key (${failureWords(connection.keyRefusedCode) ?? 'refused'}). Usually it expired after 90 days or was deleted in the MC’s Cloud project.` : 'A new key file, a sign-in client, or both.'}
-    actions={<Button disabled={busy || (!keyText.trim() && !clientId.trim()) || !code.trim() || (!!clientId.trim() !== !!secret.trim())} onClick={() => void save()}>{busy ? 'Saving…' : 'Save and test'}</Button>}>
+    actions={<Button disabled={busy || (!keyText.trim() && !clientId.trim()) || !code.trim() || (!!clientId.trim() !== !!secret.trim())} onClick={() => void save()}>{busy ? 'Saving…' : 'Replace and test'}</Button>}>
     <div className="space-y-4">
       <KeyFields fileName={fileName} keyText={keyText} onFile={async file => { const text = await readKeyFile(file); if (text === null) { setError('That file is larger than a service account key (8 KB at most).'); return; } setError(''); setFileName(file?.name ?? ''); setKeyText(text); }}
         onPaste={text => { setFileName(''); setKeyText(text); }}/>
@@ -244,20 +265,21 @@ function RemoveDialog({ connection, onClose, onRemoved }: { connection: GoogleCo
 }
 
 /** One MC connection's page (McGoogleConnectionScreen). */
-export function GoogleConnectionView({ connection }: { connection: GoogleConnection }) {
+export function GoogleConnectionView({ connection, openReplace = false }: { connection: GoogleConnection; openReplace?: boolean }) {
   const router = useRouter();
-  const actions = useConnectionActions(connection, () => router.push('/settings/google'));
+  const actions = useConnectionActions(connection, () => router.push('/settings/google'), openReplace);
+  const needsKey = connection.state === 'NEEDS_KEY' && actions.wide;
   const test = connection.lastTest;
   return <div className="space-y-6">
     <div className="flex flex-wrap items-center gap-2">
-      <Button variant="outline" disabled={actions.busy} onClick={() => void actions.test()}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>
-      <Button variant="outline" className="hidden sm:inline-flex" onClick={actions.openKey}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Button>
-      <DropdownMenu label="More" triggerIcon={Ellipsis} align="end" items={actions.menu.slice(3)}/>
+      {needsKey ? <Button onClick={actions.openKey}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Button>
+        : <Button variant="outline" disabled={actions.busy} onClick={() => void actions.test()}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>}
+      <DropdownMenu label="More" triggerIcon={Ellipsis} align="end" items={actions.withRemove(needsKey ? [actions.testItem] : actions.keyItems)}/>
     </div>
     <Notice message={actions.error} error/>
     {connection.state === 'NEEDS_KEY' && <Alert tone="danger" title="Google refused the key">Its emails stay checked by hand until a new key passes the test. Replace the key from a computer: it needs the key file.</Alert>}
     <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
-      <Card><CardHeader title="Connection" actions={stateBadge(connection.state)}/><CardBody><DescriptionList layout="rows" items={[
+      <Card><CardHeader title="Connection"/><CardBody><DescriptionList layout="rows" items={[
         { label: 'Domain', value: `${connection.domain} only` },
         { label: 'MC', value: `${connection.mc.name}${connection.mc.mcNumber ? ` · MC ${connection.mc.mcNumber}` : ''}${connection.mc.accountsOnly ? ' · accounts only' : ''}` },
         { label: 'Service account', value: <span className="break-all">{connection.serviceAccount}</span> },

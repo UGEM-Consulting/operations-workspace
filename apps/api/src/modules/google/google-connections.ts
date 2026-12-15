@@ -1,5 +1,5 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, PayloadTooLargeException, Post, Req,
-  ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, PayloadTooLargeException,
+  Post, Req, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength } from 'class-validator';
 import { DataSource, type EntityManager } from 'typeorm';
@@ -69,7 +69,23 @@ export class GoogleConnectionsService {
   }
 
   /** Administrators only; 404 for everyone else, as the main Google settings. */
-  private admin(user: User) { if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException(); }
+  private admin(user: User) { if (user.role !== Role.SYSTEM_ADMIN || user.emergency) throw new NotFoundException(); }
+  /**
+   * The administrator's current code. MfaService answers a wrong one with 401, which the web reads as a session that ended;
+   * here it is a 403 with words, and the dialog asks again.
+   */
+  private async checkCode(user: User, code: string) {
+    try { await this.mfa.checkManageCode(user, code); }
+    catch (error) { if (error instanceof UnauthorizedException) throw new ForbiddenException('That code didn’t work. Enter the current code from your authenticator app.'); throw error; }
+  }
+  /** What refuses an add before anything is kept; run before the code (so a refusal doesn't spend it) and again in the transaction. */
+  private async refuseAdd(em: EntityManager | DataSource, mcId: string, domain: string, account: string, lock: boolean) {
+    const [mc] = await em.query(`SELECT id, "archivedAt" FROM mcs WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [mcId]) as { id: string; archivedAt: Date | null }[];
+    if (!mc || mc.archivedAt) throw new BadRequestException('Choose an MC from the list: that one is archived or no longer exists.');
+    if ((await em.query(`SELECT 1 FROM google_connections WHERE "mcId" = $1 AND "removedAt" IS NULL`, [mcId])).length) throw new ConflictException('That MC already has a Google connection: one Google account per MC.');
+    if ((await em.query(`SELECT 1 FROM google_connections WHERE domain = $1 AND "removedAt" IS NULL`, [domain])).length) throw new ConflictException('That domain is already connected.');
+    await this.refuseSharedAccount(em, account, null);
+  }
   private requireBox() {
     if (!this.box) throw new ServiceUnavailableException('Add GOOGLE_KEYS_ENCRYPTION_KEY in the API’s settings first: MC keys are stored encrypted with it.');
     return this.box;
@@ -126,7 +142,7 @@ export class GoogleConnectionsService {
     return key;
   }
   /** Each MC has its own service account, so a leaked key reaches one company only. */
-  private async refuseSharedAccount(em: EntityManager, account: string, except: string | null) {
+  private async refuseSharedAccount(em: EntityManager | DataSource, account: string, except: string | null) {
     const email = account.toLowerCase();
     if (this.google.accountEmail?.toLowerCase() === email) throw new BadRequestException('That is the main connection’s service account. Each MC needs its own, so a leaked key reaches one company only.');
     const [taken] = await em.query(`SELECT 1 FROM google_connections WHERE lower("serviceAccount") = $1 AND "removedAt" IS NULL${except ? ' AND id <> $2' : ''}`, except ? [email, except] : [email]);
@@ -144,14 +160,12 @@ export class GoogleConnectionsService {
     if (domain === this.google.domain) throw new BadRequestException('That’s the main company’s domain: its connection is set in the API’s settings.');
     if (!!dto.oauthClientId !== !!dto.oauthClientSecret) throw new BadRequestException('Enter the sign-in client’s ID and secret together, or neither.');
     const key = this.parseKey(dto.key);
-    // The code last, so a mistyped file doesn't spend an attempt.
-    await this.mfa.checkManageCode(user, dto.code);
+    // Every refusal first, then the code: a mistyped file or a taken MC doesn't spend it.
+    await this.refuseAdd(this.db, dto.mcId, domain, key.client_email, false);
+    await this.checkCode(user, dto.code);
     return this.db.transaction(async em => {
-      const [mc] = await em.query(`SELECT id, "archivedAt" FROM mcs WHERE id = $1 FOR SHARE`, [dto.mcId]) as { id: string; archivedAt: Date | null }[];
-      if (!mc || mc.archivedAt) throw new BadRequestException('Choose an MC from the list: that one is archived or no longer exists.');
-      if ((await em.query(`SELECT 1 FROM google_connections WHERE "mcId" = $1 AND "removedAt" IS NULL`, [dto.mcId])).length) throw new ConflictException('That MC already has a Google connection: one Google account per MC.');
-      if ((await em.query(`SELECT 1 FROM google_connections WHERE domain = $1 AND "removedAt" IS NULL`, [domain])).length) throw new ConflictException('That domain is already connected.');
-      await this.refuseSharedAccount(em, key.client_email, null);
+      // Again under the MC's lock: two administrators adding at once get 409, not a unique-index failure.
+      await this.refuseAdd(em, dto.mcId, domain, key.client_email, true);
       const [{ id }] = await em.query(`SELECT gen_random_uuid() AS id`) as { id: string }[];
       await em.query(`INSERT INTO google_connections (id, domain, "mcId", "serviceAccount", "keyId", "keyCiphertext", "keyAddedBy", "oauthClientId", "oauthSecretCiphertext", "createdBy", "updatedBy")
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $7, $7)`,
@@ -160,6 +174,10 @@ export class GoogleConnectionsService {
       await this.event(em, user, 'GOOGLE_CONNECTION_ADDED', { connectionId: id, domain, signInClient: !!dto.oauthClientId });
       const [row] = await this.rows(`c.id = $1`, [id], em);
       return this.view(row);
+    }).catch((error: unknown) => {
+      // Another administrator added the same domain for a different MC at the same moment: the unique index decides.
+      if ((error as { driverError?: { code?: string } })?.driverError?.code === '23505') throw new ConflictException('That domain or MC was just connected by someone else. Reload to see it.');
+      throw error;
     });
   }
 
@@ -170,7 +188,8 @@ export class GoogleConnectionsService {
     if (!dto.key && !dto.oauthClientId) throw new BadRequestException('Upload a new key, or enter the sign-in client.');
     if (!!dto.oauthClientId !== !!dto.oauthClientSecret) throw new BadRequestException('Enter the sign-in client’s ID and secret together, or neither.');
     const key = dto.key ? this.parseKey(dto.key) : null;
-    await this.mfa.checkManageCode(user, dto.code);
+    if (key) await this.refuseSharedAccount(this.db, key.client_email, id);
+    await this.checkCode(user, dto.code);
     return this.db.transaction(async em => {
       const [row] = await this.rows(`c.id = $1`, [id], em, true);
       if (!row || row.removedAt) throw new NotFoundException();
@@ -219,11 +238,13 @@ export class GoogleConnectionsService {
     const refused = steps.find(step => step.key === 'SIGN_IN' && !step.ok && (KEY_REFUSED.test(step.code ?? '') || step.code === 'KEY_UNREADABLE'));
     const result = { at: new Date().toISOString(), steps, signInClient: !!row.oauthClientId };
     // A passed test makes it Connected; Google refusing the key makes it Needs a new key; anything else (Google unreachable) leaves the state.
-    await this.db.query(`UPDATE google_connections SET "lastTestAt" = now(), "lastTest" = $2,
+    const [, updated] = await this.db.query(`UPDATE google_connections SET "lastTestAt" = now(), "lastTest" = $2,
       "testPassedAt" = CASE WHEN $3 THEN now() ELSE "testPassedAt" END,
       "keyRefusedAt" = CASE WHEN $3 THEN NULL WHEN $4::varchar IS NOT NULL THEN coalesce("keyRefusedAt", now()) ELSE "keyRefusedAt" END,
       "keyRefusedCode" = CASE WHEN $3 THEN NULL WHEN $4::varchar IS NOT NULL THEN $4::varchar ELSE "keyRefusedCode" END
-      WHERE id = $1 AND "removedAt" IS NULL`, [id, JSON.stringify(result), passed, refused?.code ?? null]);
+      WHERE id = $1 AND "removedAt" IS NULL AND version = $5`, [id, JSON.stringify(result), passed, refused?.code ?? null, row.version]);
+    // The key was replaced or the connection removed while Google answered: this result is the old key's.
+    if (!updated) throw new ConflictException('This connection changed while it was being tested. Reload and test again.');
     return result;
   }
 

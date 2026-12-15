@@ -32,6 +32,11 @@ export function serviceAccountKey(json: string): ServiceAccountKey | null {
         ...(typeof key.private_key_id === 'string' ? { private_key_id: key.private_key_id } : {}) } : null;
   } catch { return null; }
 }
+/** Whether a base64 key's bytes equal any of the other secrets, read as text or as base64. */
+function sameKey(key: string, others: (string | undefined)[]) {
+  const bytes = Buffer.from(key, 'base64');
+  return others.some(other => !!other && (other === key || Buffer.from(other, 'base64').equals(bytes)));
+}
 // Messages name settings and rules only, never values, so operators can safely see them in deploy logs.
 export class EnvironmentError extends Error {}
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1'];
@@ -157,7 +162,8 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
   if (env.PII_ENCRYPTION_KEY && Buffer.from(env.PII_ENCRYPTION_KEY, 'base64').length !== 32) throw new EnvironmentError('PII_ENCRYPTION_KEY must be 32 random bytes encoded as base64');
   if (env.PII_ENCRYPTION_KEY && [env.SESSION_SECRET, env.BFF_SHARED_SECRET, env.MFA_ENCRYPTION_KEY].includes(env.PII_ENCRYPTION_KEY)) throw new EnvironmentError('PII_ENCRYPTION_KEY must differ from the session, BFF and MFA secrets');
   if (env.GOOGLE_KEYS_ENCRYPTION_KEY && Buffer.from(env.GOOGLE_KEYS_ENCRYPTION_KEY, 'base64').length !== 32) throw new EnvironmentError('GOOGLE_KEYS_ENCRYPTION_KEY must be 32 random bytes encoded as base64');
-  if (env.GOOGLE_KEYS_ENCRYPTION_KEY && [env.SESSION_SECRET, env.BFF_SHARED_SECRET, env.MFA_ENCRYPTION_KEY, env.PII_ENCRYPTION_KEY].includes(env.GOOGLE_KEYS_ENCRYPTION_KEY)) throw new EnvironmentError('GOOGLE_KEYS_ENCRYPTION_KEY must differ from the session, BFF, MFA and PII secrets');
+  // Compared as bytes, so the same key written another way (no padding) still counts as the same.
+  if (env.GOOGLE_KEYS_ENCRYPTION_KEY && sameKey(env.GOOGLE_KEYS_ENCRYPTION_KEY, [env.SESSION_SECRET, env.BFF_SHARED_SECRET, env.MFA_ENCRYPTION_KEY, env.PII_ENCRYPTION_KEY])) throw new EnvironmentError('GOOGLE_KEYS_ENCRYPTION_KEY must differ from the session, BFF, MFA and PII secrets');
   if (env.STORAGE_DRIVER === 'local' && !env.STORAGE_LOCAL_DIR) throw new EnvironmentError('STORAGE_DRIVER=local requires STORAGE_LOCAL_DIR');
   if (env.TELEGRAM_DELIVERY === 'bot') {
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_BOT_USERNAME) throw new EnvironmentError('TELEGRAM_DELIVERY=bot requires TELEGRAM_BOT_TOKEN and TELEGRAM_BOT_USERNAME');
