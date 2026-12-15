@@ -182,7 +182,7 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     const mine = compared.rows.filter(row => row.account === id);
     expect(mine.map(row => [row.kind, row.email])).toEqual([['NOBODY_HERE', 'jess.moreno@lakeside.example.test'], ['NOBODY_HERE', 'owner@lakeside.example.test']]);
     expect(compared.rows.some(row => row.email === 'kept.main@example.test')).toBe(false);
-    await checks.markKnown(itUser, { kind: 'NOBODY_HERE', email: 'owner@lakeside.example.test', note: 'The MC owner’s own account.' });
+    await checks.markKnown(itUser, { kind: 'NOBODY_HERE', email: 'owner@lakeside.example.test', note: 'The MC owner’s own account.', account: id });
     expect((await db.query(`SELECT "connectionId" FROM google_known WHERE "valueKey" = 'owner@lakeside.example.test'`))[0].connectionId).toBe(id);
     expect((await checks.compare(itUser)).accounts![0].counts).toMatchObject({ needsLook: 1, known: 1 });
 

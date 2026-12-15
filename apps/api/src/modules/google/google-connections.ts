@@ -301,7 +301,7 @@ export class GoogleConnectionsService {
       }
       await em.query(`UPDATE google_connections SET "removedAt" = now(), "removedBy" = $2, "keyCiphertext" = NULL, "oauthSecretCiphertext" = NULL,
         "checksOn" = false, "actionsOn" = false, "signInOn" = false, version = version + 1, "updatedAt" = now(), "updatedBy" = $2,
-        "dispatchGroup" = NULL, "readingUntil" = NULL, "lastReadUsers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL, "groupReadAt" = NULL, "groupFailureCode" = NULL, "lastTest" = NULL
+        "dispatchGroup" = NULL, "readingUntil" = NULL, "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL, "groupReadAt" = NULL, "groupFailureCode" = NULL, "lastTest" = NULL
         WHERE id = $1`, [id, user.id]);
       await this.event(em, user, 'GOOGLE_CONNECTION_REMOVED', { connectionId: id, domain: row.domain, readings: counts.google_directory_users, known: counts.google_known, links: counts.staff_google_links });
       return { removed: true, readings: counts.google_directory_users, known: counts.google_known, links: counts.staff_google_links };

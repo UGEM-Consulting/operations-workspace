@@ -86,13 +86,13 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
       : row.here?.setupId ? <Button asChild size="sm" variant="outline"><Link href={`/it/tasks/${row.here.setupId}`}>Open setup</Link></Button> : null;
     if (row.kind === 'MATCHING' || row.kind === 'OTHER_DOMAIN') return null;
     const items = [
-      ...(row.known ? [{ label: 'Not known any more', icon: Undo2, onSelect: () => void run('google/known/remove', { kind: row.kind, email: row.email }, 'Back in Needs a look') }]
+      ...(row.known ? [{ label: 'Not known any more', icon: Undo2, onSelect: () => void run('google/known/remove', { kind: row.kind, email: row.email, ...(row.account ? { account: row.account } : {}) }, 'Back in Needs a look') }]
         : [{ label: 'Mark as known', icon: Check, onSelect: () => { setMarking(row); setNote(''); setError(''); } }]),
       ...(row.kind === 'NOBODY_HERE' ? [{ label: 'Record as company mailbox', icon: Mail, onSelect: () => { setMailbox(row); setNote(''); setError(''); } }] : []),
     ];
     return <span className="flex items-center justify-end gap-2">{open}<DropdownMenu label={`Actions for ${row.email}`} triggerIcon={Ellipsis} align="end" items={items}/></span>;
   };
-  const table = (rows: CompareRow[], caption: string) => <Table caption={caption} rows={rows.filter(match)} rowKey={row => `${row.kind}:${row.email}`} className="border-t border-border"
+  const table = (rows: CompareRow[], caption: string) => <Table caption={caption} rows={rows.filter(match)} rowKey={row => `${row.account ?? ''}:${row.kind}:${row.email}`} className="border-t border-border"
     empty={<p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>} columns={[
       { key: 'what', label: 'What', cell: row => <Badge label={KIND[row.kind]?.[0] ?? 'Difference'} tone={KIND[row.kind]?.[1] ?? 'neutral'}/> },
       { key: 'email', label: 'Email', primary: true, cell: row => <span className="[overflow-wrap:anywhere]">{wrapEmail(row.email)}</span> },
@@ -154,7 +154,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     </div>
     {marking && <Dialog open size="sm" onClose={() => setMarking(null)} busy={busy} protectChanges={false} title="Mark as known?"
       description={`${marking.email} leaves Needs a look until Google or the record changes. Nothing changes in Google or here.`}
-      actions={<Button disabled={busy || !note.trim()} onClick={() => void run('google/known', { kind: marking.kind, email: marking.email, note: note.trim() }, 'Marked as known')}>{busy ? 'Saving…' : 'Mark as known'}</Button>}>
+      actions={<Button disabled={busy || !note.trim()} onClick={() => void run('google/known', { kind: marking.kind, email: marking.email, note: note.trim(), ...(marking.account ? { account: marking.account } : {}) }, 'Marked as known')}>{busy ? 'Saving…' : 'Mark as known'}</Button>}>
       <div className="space-y-3"><Textarea id="known-note" label="Why" rows={3} maxLength={500} value={note} onChange={event => setNote(event.currentTarget.value)} hint="Staff text, shown to IT and administrators. Never passwords."/><Notice message={error} error/></div>
     </Dialog>}
     {mailbox && <Dialog open size="sm" onClose={() => setMailbox(null)} busy={busy} protectChanges={false} title="Record as a company mailbox?"

@@ -1,6 +1,6 @@
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf } from 'class-validator';
 import { DataSource, type EntityManager } from 'typeorm';
 import { skipJobRun, trackJob } from '../health/job-runs';
 import { webOrigins } from '../../config/environment';
@@ -27,10 +27,13 @@ export class GoogleSettingsDto {
 }
 export const COMPARE_KINDS = ['LEFT_ACTIVE', 'NOT_IN_GOOGLE', 'NOBODY_HERE', 'STAFF_SUSPENDED', 'HELD_SUSPENDED', 'GROUP_MISSING', 'GROUP_EXTRA'] as const;
 export type CompareKind = (typeof COMPARE_KINDS)[number];
+const ACCOUNT = /^(main|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 export class KnownDto {
   @IsIn(COMPARE_KINDS) kind!: CompareKind;
   @IsString() @MaxLength(254) email!: string;
   @IsString() @MaxLength(500) @NoSsn() note!: string;
+  /** Section 75: the Google account the row belongs to ('main' or an MC connection's id); an older page sends none. */
+  @IsOptional() @IsString() @Matches(ACCOUNT) account?: string;
 }
 /** Read Google now: one MC's connection (section 75), or the main company's when left out. */
 export class ReadNowDto {
@@ -39,6 +42,7 @@ export class ReadNowDto {
 export class UnknownDto {
   @IsIn(COMPARE_KINDS) kind!: CompareKind;
   @IsString() @MaxLength(254) email!: string;
+  @IsOptional() @IsString() @Matches(ACCOUNT) account?: string;
 }
 
 /** What Google says about one person: their account's state, and whether they are in the Dispatch group. */
@@ -641,7 +645,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const email = emailKey(dto.email), note = dto.note.trim();
     if (!note) throw new BadRequestException('Say why this is known.');
     const { rows } = await this.compare(user);
-    const row = rows.find(entry => entry.kind === dto.kind && entry.email === email);
+    // The same outside member can differ in two accounts' groups: the page says which row it means.
+    const row = rows.find(entry => entry.kind === dto.kind && entry.email === email && (!dto.account || entry.account === dto.account));
     if (!row || !row.google) throw new ConflictException('This difference isn’t there any more. Reload to see the latest.');
     // The same fingerprint the comparison worked out, so the mark holds until Google or the record changes. It belongs to the
     // connection that read it, so removing an MC's connection removes its marks.
@@ -655,7 +660,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
   }
   async unmarkKnown(user: User, dto: UnknownDto) {
     if (!READERS.includes(user.role)) throw new NotFoundException();
-    await this.db.query(`DELETE FROM google_known WHERE kind = $1 AND "valueKey" = $2`, [dto.kind, emailKey(dto.email)]);
+    await this.db.query(`DELETE FROM google_known WHERE kind = $1 AND "valueKey" = $2${dto.account ? ' AND "connectionId" IS NOT DISTINCT FROM $3::uuid' : ''}`,
+      dto.account ? [dto.kind, emailKey(dto.email), dto.account === 'main' ? null : dto.account] : [dto.kind, emailKey(dto.email)]);
     return { marked: false };
   }
 }
