@@ -146,7 +146,7 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
   });
 
   it('rolls back only while no connection exists', async () => {
-    const before = newestMigration(db), names = migrationNames(db), previous = names[names.indexOf('GoogleMcConnections1793710000000') - 1];
+    const before = newestMigration(db), names = migrationNames(db), previous = names[names.indexOf('GoogleMcConnections1793720000000') - 1];
     await expect(undoTo(db, previous)).rejects.toThrow(/MC Google connection exists/);
     await db.query(`DELETE FROM google_connections`);
     await undoTo(db, previous);

@@ -50,7 +50,7 @@ export function itDetail(id: string): ItDetail | null {
   const setup = SETUPS.find(entry => entry.id === id);
   if (!setup) return null;
   const { request, list } = setupRequest(setup);
-  return { request, tasks: list, seats: [], activity: [{ id: `${id}-a1`, event: 'IT_REQUEST_CREATED', createdAt: at(setup.created), metadata: {} },
+  return { request, tasks: list.map(task => ({ ...task, guide: checkedGuide('SETUP', task.key) })), seats: [], activity: [{ id: `${id}-a1`, event: 'IT_REQUEST_CREATED', createdAt: at(setup.created), metadata: {} },
     ...list.filter(task => task.status !== 'PENDING').map((task, index) => ({ id: `${id}-a${index + 2}`, event: 'TASK_UPDATED', createdAt: task.updatedAt, metadata: { key: task.key, previousStatus: 'PENDING', newStatus: task.status } }))].reverse() };
 }
 /** GET it/onboarding?status= (the dashboard's IT row): setups by status. */
@@ -80,7 +80,7 @@ export function removalDetail(id: string): RemovalDetail | null {
       numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: transfer ? 'DELETE' : 'ARCHIVE', emailDone: transfer ? 'SUSPENDED' : done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : [],
       handedOver: { email: false, number: false },
       profile: { displayName: fullName(item), position: item.position, companyEmail: item.companyEmail ?? null, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: [] } },
-    tasks: list, activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} }],
+    tasks: list.map(task => ({ ...task, guide: checkedGuide('REMOVAL', task.key, task.key === 'GOOGLE_WORKSPACE' ? (transfer ? 'DELETE' : 'ARCHIVE') : '') })), activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} }],
     // Section 71 part B: a finished removal whose forwarding rule (30 days after the last day) is due.
     followUps: transfer && item.companyEmail ? [deleteNowFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), transfer, removal.due)]
       : done && item.companyEmail ? [{ ...forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day('returned' in removal ? 0 : removal.due + 30)), ...('returned' in removal ? { returnedAt: at(0, -2) } : {}) }] : [] };
@@ -230,3 +230,27 @@ export const helpPossible = (role: string): HelpPossible => ({ canWrite: role !=
     foundWord: 'не открывается', aiVerdict: 'IT', aiSure: 'HIGH', aiKind: 'EMAIL', aiSummary: 'An email sign-in problem', aiFallback: null, decidedBy: 'CLAUDE', urgent: false, messageAt: at(0, -2), dueAt: null, overdue: null,
     matchedBy: 'STAFF', name: 'Casey Morgan', role: 'Dispatcher', group: 'Dispatch managers', addTo: { id: '00000000-0000-4000-8000-000000069001', number: 'H-0012', version: 2 } },
 ] });
+
+// Section 68 part 3 (section 76 slice 1): IT guides. Two checked, one Claude drafted and not checked, the rest not written.
+const CHOICES: [string, string][] = [['ARCHIVE', 'Archive the account'], ['SUSPEND', 'Suspend the account'], ['DELETE', 'Delete the account']];
+const GUIDES: { checklist: 'SETUP' | 'REMOVAL'; stepKey: string; choice: string; body: string; fromClaude: boolean; checked: boolean }[] = [
+  { checklist: 'SETUP', stepKey: 'GOOGLE_WORKSPACE', choice: '', fromClaude: true, checked: true, body: '1. Admin console › Users › Add new user, with the American display name.\n2. Put them in our /Dispatch unit so the licence is given automatically.\n3. Copy the one-time password into the setup link; never into notes.\n4. Back here: record the company email and mark Completed.' },
+  { checklist: 'REMOVAL', stepKey: 'GOOGLE_WORKSPACE', choice: 'ARCHIVE', fromClaude: false, checked: true, body: '1. Admin console › Users › the user › Reset sign-in cookies, then Reset password (don’t share it).\n2. Set up forwarding to the manager for 30 days (our routing rule “Leavers forward”).\n3. More options › Archive user.\n4. Back here: mark Completed and choose Archived.' },
+  { checklist: 'REMOVAL', stepKey: 'GOOGLE_WORKSPACE', choice: 'DELETE', fromClaude: true, checked: false, body: '1. Check with the manager that nothing in the mailbox or Drive must be kept: Google restores a deleted user for only 20 days.\n2. Transfer their Drive files to the manager (Admin console › Users › the user › Delete › transfer data).\n3. Delete the user. After 20 days it can’t be restored.\n4. Back here: mark Completed and choose Deleted.' },
+];
+const guideFor = (checklist: 'SETUP' | 'REMOVAL', stepKey: string, choice = '') => GUIDES.find(guide => guide.checklist === checklist && guide.stepKey === stepKey && guide.choice === choice);
+/** The checked guide a checklist step shows (only checked ones show there). */
+export const checkedGuide = (checklist: 'SETUP' | 'REMOVAL', stepKey: string, choice = '') => {
+  const guide = guideFor(checklist, stepKey, choice);
+  return guide?.checked ? { body: guide.body, checkedAt: at(-6), checkedByName: staffName('it') } : null;
+};
+/** GET it/guides: every step with its guide; the GM reads only. */
+export function itGuides(role: string) {
+  const steps = [
+    ...SETUP_TASKS.map(([key, label, description]) => ({ checklist: 'SETUP' as const, stepKey: key, choice: '', label, description, choiceLabel: null as string | null })),
+    ...REMOVAL_TASKS.flatMap(([key, label, description]) => key === 'GOOGLE_WORKSPACE' ? CHOICES.map(([choice, choiceLabel]) => ({ checklist: 'REMOVAL' as const, stepKey: key, choice, label, description, choiceLabel: choiceLabel as string | null }))
+      : [{ checklist: 'REMOVAL' as const, stepKey: key, choice: '', label, description, choiceLabel: null as string | null }]),
+  ];
+  return { canEdit: role !== 'GENERAL_MANAGER', draftOn: true, items: steps.map(step => { const guide = guideFor(step.checklist, step.stepKey, step.choice);
+    return { ...step, guide: guide ? { body: guide.body, fromClaude: guide.fromClaude, checked: guide.checked, checkedAt: guide.checked ? at(-6) : null, checkedByName: guide.checked ? staffName('it') : null, updatedAt: at(-6), updatedByName: staffName('it'), version: guide.checked ? 2 : 1 } : null }; }) };
+}

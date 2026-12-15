@@ -300,13 +300,20 @@ export const itLeaveSchema = z.looseObject({
   tasks: z.array(z.looseObject({ id: text, key: text, label: text, status: text, optional: z.boolean() })),
   activity: z.array(z.looseObject({ id: text, event: text, createdAt: text, metadata: z.record(z.string(), z.unknown()) })),
 });
+/** Section 68 part 3: the checked IT guide for a checklist step; an older API sends none, and a bad one is left out. */
+const taskGuideSchema = z.looseObject({ body: text, checkedAt: text, checkedByName: nullableText.catch(null) }).nullable().optional().catch(undefined);
+/** GET /it/guides (section 68 part 3): every step with its guide, whether Claude drafts are offered and whether this person edits. */
+export const itGuidesSchema = z.looseObject({ canEdit: z.boolean(), draftOn: z.boolean().catch(false),
+  items: z.array(z.looseObject({ checklist: z.enum(['SETUP', 'REMOVAL']), stepKey: text, choice: z.string(), label: text, description: z.string().catch(''), choiceLabel: nullableText.catch(null),
+    guide: z.looseObject({ body: text, fromClaude: z.boolean(), checked: z.boolean(), checkedAt: nullableText.catch(null), checkedByName: nullableText.catch(null), updatedAt: text, updatedByName: nullableText.catch(null), version: z.number() }).nullable() })) });
+export type ItGuides = z.infer<typeof itGuidesSchema>;
 /** GET /it/removals/:id */
 const followUpSchema = z.looseObject({ id: text, kind: text, email: text, dueOn: text, due: z.boolean().optional().catch(undefined),
   transferStatus: z.enum(['RUNNING', 'DONE', 'FAILED']).nullable().optional().catch(undefined), transferStarted: z.boolean().optional().catch(undefined), transferDoneAt: nullableText.optional().catch(undefined), transferToName: nullableText.optional().catch(undefined), returnedAt: nullableText, handedOverAt: nullableText, forwardToName: nullableText, doneAt: nullableText, doneByName: nullableText, cancelledAt: nullableText, version: z.number() });
 export const itRemovalSchema = z.looseObject({
   request: z.looseObject({ id: text, memberId: text, version: z.number(), status: text, scheduled: z.boolean(), dueOn: text, emailAfter: text, numberOutcome: nullableText, completedAt: nullableText, cancelledAt: nullableText, removeNowAt: nullableText,
     profile: z.looseObject({ displayName: text, companyEmail: nullableText, ringCentralNumber: nullableText, mcName: nullableText, teamName: nullableText, setUpAt: nullableText }) }),
-  tasks: z.array(z.looseObject({ id: text, key: text, label: text, status: text, optional: z.boolean() })),
+  tasks: z.array(z.looseObject({ id: text, key: text, label: text, status: text, optional: z.boolean(), guide: taskGuideSchema })),
   activity: z.array(z.looseObject({ id: text, event: text, createdAt: text, metadata: z.record(z.string(), z.unknown()) })),
   // Section 71 part B: follow-ups after the removal; an older API sends none, and a bad answer hides the card.
   followUps: z.array(followUpSchema).optional().catch(undefined),
@@ -316,7 +323,7 @@ export const itDetailSchema = z.looseObject({
   request: z.looseObject({ id: text, version: z.number(), status: text, profile: z.looseObject({ mcName: text, teamLead: text, jobTitle: text }), completedAt: nullableText }),
   // Section 71 part B: a forwarding rule from the removal their return reversed; an older API sends none.
   removalFollowUps: z.looseObject({ removalId: text, items: z.array(followUpSchema), moved: z.looseObject({ to: nullableText, on: text, running: z.boolean() }).nullable().optional().catch(undefined) }).nullable().optional().catch(undefined),
-  tasks: z.array(z.looseObject({ id: text, key: text, label: text, status: text, optional: z.boolean() })),
+  tasks: z.array(z.looseObject({ id: text, key: text, label: text, status: text, optional: z.boolean(), guide: taskGuideSchema })),
   activity: z.array(z.looseObject({ id: text, event: text, createdAt: text, metadata: z.record(z.string(), z.unknown()) })),
 });
 
@@ -399,7 +406,10 @@ export const claimGroupsSchema = z.looseObject({ chats: z.array(z.looseObject({ 
 export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClaims: z.boolean(), monthlyLimit: z.number(), version: z.number(), used: z.number(), fellBack: z.number(), ignored: z.number().optional().catch(undefined),
   connected: z.boolean(), model: nullableText.catch(null), costPerMessage: z.number().nullable().catch(null),
   // Section 66: translations and drafts; an older API sends none and the card doesn't show.
-  translate: z.looseObject({ on: z.boolean(), limit: z.number(), version: z.number(), translated: z.number(), drafted: z.number(), costPerTranslation: z.number(), costPerDraft: z.number() }).optional().catch(undefined) });
+  translate: z.looseObject({ on: z.boolean(), limit: z.number(), version: z.number(), translated: z.number(), drafted: z.number(), costPerTranslation: z.number(), costPerDraft: z.number() }).optional().catch(undefined),
+  // Section 68 (IT guide drafts and the IT and admin limit) and section 76 (Co-driver); an older API sends neither and their cards don't show.
+  itAdmin: z.looseObject({ guidesOn: z.boolean(), limit: z.number(), version: z.number(), guidesDrafted: z.number(), costPerGuide: z.number() }).optional().catch(undefined),
+  coDriver: z.looseObject({ on: z.boolean(), images: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), used: z.number().catch(0), costPerQuestion: z.number() }).optional().catch(undefined) });
 /** GET /claude-settings/results (administrators; section 64). A value an older or newer API words differently is dropped. */
 export const claudeResultsSchema = z.looseObject({ period: text,
   matrix: z.looseObject({ claimClaim: z.number(), claimNot: z.number(), notClaim: z.number(), notNot: z.number(), unsureClaim: z.number(), unsureNot: z.number() }),

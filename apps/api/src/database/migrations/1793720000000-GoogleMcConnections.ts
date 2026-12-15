@@ -12,7 +12,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 // No key to users or mcs (as google_settings): a TRUNCATE users or mcs CASCADE (as tests do) must never reach the
 // connections and the five tables below; MCs are archived, never deleted, and the service checks the MC exists.
 // The rollback refuses while any connection exists, removed ones included.
-export class GoogleMcConnections1793710000000 implements MigrationInterface {
+export class GoogleMcConnections1793720000000 implements MigrationInterface {
  async up(q: QueryRunner): Promise<void> {
   await q.query(`CREATE TABLE google_connections (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
    domain varchar(200) NOT NULL, "mcId" uuid NOT NULL,

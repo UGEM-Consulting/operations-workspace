@@ -173,7 +173,13 @@ export interface TryAnswer {
 /** GET claude-settings (administrators only). */
 export interface ClaudeSettings { on: boolean; askOnlyClaims: boolean; monthlyLimit: number; version: number; used: number; fellBack: number; /** Section 70: this month's flagged messages Claude ignored; an older API sends none. */ ignored?: number; connected: boolean; model: string | null; costPerMessage: number | null;
   /** Section 66: translations and drafts, with their own monthly limit and prices. An older API sends none and the card doesn't show. */
-  translate?: TranslateSettings }
+  translate?: TranslateSettings;
+  /** Section 68: IT guide drafts under the IT and admin limit; an older API sends none and the card doesn't show. */
+  itAdmin?: ItAdminSettings;
+  /** Section 76: Co-driver's switches and limits; an older API sends none and the card doesn't show. */
+  coDriver?: CoDriverSettings }
+export interface ItAdminSettings { guidesOn: boolean; limit: number; version: number; guidesDrafted: number; costPerGuide: number }
+export interface CoDriverSettings { on: boolean; images: boolean; limit: number; daily: number; version: number; used: number; costPerQuestion: number }
 export interface TranslateSettings { on: boolean; limit: number; version: number; translated: number; drafted: number; costPerTranslation: number; costPerDraft: number }
 // Section 64: is Claude helping, and which keywords find real claims. Read only; an older API answers 404 and neither card shows.
 /** GET claude-settings/results?period= (administrators only): Claude's answers against what happened to each possible claim. */
