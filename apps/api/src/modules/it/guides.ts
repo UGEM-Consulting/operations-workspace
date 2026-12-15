@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 import { DataSource, type EntityManager } from 'typeorm';
+import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { ClaudeClient, itAdminState, releaseGuide, reserveGuide } from '../updates/claude';
 import { Role, UserStatus, type User } from '../users/user.entity';
@@ -103,7 +104,7 @@ export class ItGuidesService {
    // A step's first guide: two people saving it at once can't both pass the check above (no row to lock yet), so the second
    // insert finds the first one's row and is refused rather than overwrite it.
    const [row]: { version: number }[] = current
-    ? await em.query(`UPDATE it_guides SET body = $4, "fromClaude" = $5, "updatedBy" = $6, "updatedAt" = now(), "checkedBy" = NULL, "checkedAt" = NULL, version = version + 1
+    ? await updatedRows<{ version: number }>(em, `UPDATE it_guides SET body = $4, "fromClaude" = $5, "updatedBy" = $6, "updatedAt" = now(), "checkedBy" = NULL, "checkedAt" = NULL, version = version + 1
       WHERE checklist = $1 AND "stepKey" = $2 AND choice = $3 AND version = $7 RETURNING version`, [step.checklist, step.stepKey, choice, body, dto.fromClaude, user.id, current.version])
     : await em.query(`INSERT INTO it_guides (checklist, "stepKey", choice, body, "fromClaude", "updatedBy") VALUES ($1, $2, $3, $4, $5, $6)
       ON CONFLICT (checklist, "stepKey", choice) DO NOTHING RETURNING version`, [step.checklist, step.stepKey, choice, body, dto.fromClaude, user.id]);
@@ -117,7 +118,7 @@ export class ItGuidesService {
   this.allowWrite(user);
   await onboardingLimit(this.db, 'it-guide:' + user.id, 120, 60);
   const step = this.step(dto);
-  const [row]: { version: number }[] = await this.db.query(`UPDATE it_guides SET "checkedBy" = $5, "checkedAt" = now(), version = version + 1
+  const [row] = await updatedRows<{ version: number }>(this.db, `UPDATE it_guides SET "checkedBy" = $5, "checkedAt" = now(), version = version + 1
    WHERE checklist = $1 AND "stepKey" = $2 AND choice = $3 AND version = $4 RETURNING version`, [step.checklist, step.stepKey, step.choice, dto.version, user.id]);
   if (!row) throw new ConflictException('This guide changed since you opened it. Reload the page and try again.');
   return { version: row.version };

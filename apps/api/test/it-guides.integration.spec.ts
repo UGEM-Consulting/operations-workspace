@@ -69,7 +69,7 @@ integration('IT guides and the Co-driver settings (disposable PostgreSQL)', () =
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['it', Role.IT_SPECIALIST], ['gm', Role.GENERAL_MANAGER], ['manager', Role.DISPATCHER_MANAGER]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: key, email: `guides.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
       agents[key] = request.agent(app.getHttpServer());
-      const secret = key === 'admin' ? await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users[key].id) : null;
+      const secret = key === 'admin' || key === 'gm' ? await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, users[key].id) : null;
       await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password }).expect(200);
       if (secret) expect((await completeMfa(agents[key], headers, db, users[key].id, secret)).status).toBe(200);
     }
