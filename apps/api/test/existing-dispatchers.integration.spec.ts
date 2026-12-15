@@ -1651,7 +1651,8 @@ integration('Existing dispatchers (disposable PostgreSQL)', () => {
       const page = await profile(id);
       expect(page.recordChanges[0]).toMatchObject({ event: 'EXISTING_UPDATED', metadata: { from: 'file', source: 'lakeside-history-2.csv', otherNames: 1, fields: expect.arrayContaining(['ringCentralNumber', 'lastDay', 'leftReason', 'otherNames']) } });
       // Values never go into the history.
-      expect(JSON.stringify(page.recordChanges)).not.toMatch(/555|Collins|Moved on/);
+      // (Only what was recorded: a createdAt such as 16:16:52.555Z holds 555 too, which made this flaky.)
+      expect(JSON.stringify(page.recordChanges.map((change: { metadata: unknown }) => change.metadata))).not.toMatch(/555|Collins|Moved on/);
     });
   });
   it('refuses a rollback while existing records are kept', async () => {
