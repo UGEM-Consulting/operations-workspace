@@ -47,7 +47,12 @@ export function GoogleSignInButton({ domain, emailFirst = false, children }: { d
     window.sessionStorage.removeItem(LINKING);
     setPending(true); setError('');
     try { const { url } = await mutate<{ url: string }>('auth/google/start', 'POST', work ? { email: work } : {}); window.location.assign(url); }
-    catch (failure) { setError(errorMessage(failure, 'Google sign-in isn’t available right now. Sign in with your password.')); setPending(false); }
+    catch (failure) {
+      setPending(false);
+      // A second company's sign-in was turned on after this page loaded: ask for the work email now.
+      if (!work && failure instanceof ApiError && failure.reason?.code === 'EMAIL_FIRST') { setAsking(true); return; }
+      setError(errorMessage(failure, 'Google sign-in isn’t available right now. Sign in with your password.'));
+    }
   }
   if (asking) return <form className="mt-6 space-y-4" onSubmit={event => { event.preventDefault(); void start(email.trim()); }}>
     <div><h2 className="text-lg font-semibold">Sign in with Google</h2><p className="text-sm text-muted-foreground">Your work email decides which company’s Google you go to.</p></div>

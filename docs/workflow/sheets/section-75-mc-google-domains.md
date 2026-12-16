@@ -78,6 +78,8 @@ GoogleMcActions (slice 3, 1793750000000) adds each connection's two Admin consol
 - Deploy the API first. An older API answers 404 for the new routes, and Settings shows only the main card, as today.
 - An older API's main read replaces every row in google_directory_users. That would delete MC rows, but there are none until an administrator adds a connection after the deploy. **Add the first connection only once the deploy has finished.** Later deploys are safe, since both versions read per connection.
 - An older web ignores the domain picker and the new fields. Once an MC's checks are on, an older web (only during a deploy) shows that MC's checklist lines and its rows in Compared with Google without the account picker.
+- **Slice 4, an accepted limit (review, Dec 15):** the login page never lists connected domains, but the address Start returns for a typed email carries the chosen company's client and hd, so someone probing emails one at a time could learn whether a domain's sign-in is on. Picking the company's Google by domain can't hide that; the per-address limit on starts (100 per 15 minutes) bounds it. With only one MC's sign-in on and the main company's off, the button goes straight to that MC's Google.
+- **Slice 4:** deploy the API, then the web, and turn on an MC's Sign in with Google only once both have finished. With two companies' sign-in on, a login page still running older code asks Google without an email and gets "Enter your work email first" (the password form still works). A sign-in begun at an MC's Google and finished on an older API instance fails safely (Google refuses the code for the main client); the person tries again.
 
 ### Live demo
 Settings needs:

@@ -77,7 +77,7 @@ export class GoogleSignInService {
 
   /**
    * Sign in with Google: a new attempt kept in the session, and where the browser goes. Section 75: the work email's domain
-   * picks the company's client; a domain with none goes to the main company's client (or, without one, any client on), where
+   * picks the company's client; a domain with none goes to the main company's client while it is on (else another client that is on), where
    * Google turns it away, so the answer never says which domains are connected.
    */
   async start(req: AuthRequest, dto: GoogleStartDto = {}) {
@@ -85,7 +85,8 @@ export class GoogleSignInService {
     if (!enabled.length) throw new NotFoundException();
     await this.limitAddress(req, 'google-start');
     let client: OidcClient;
-    if (dto.email) client = await this.oidc.forDomain(domainOf(dto.email)) ?? this.oidc.main ?? enabled[0];
+    // A client that is on, so the refusal is Google's own (another domain), never "turned off for your company".
+    if (dto.email) client = await this.oidc.forDomain(domainOf(dto.email)) ?? enabled[0];
     else if (enabled.length === 1) client = enabled[0];
     else throw new BadRequestException({ message: 'Enter your work email first.', reason: 'EMAIL_FIRST' });
     // A sign-in starts from a fresh session, as a password sign-in replaces the one before: someone else signed in in this
