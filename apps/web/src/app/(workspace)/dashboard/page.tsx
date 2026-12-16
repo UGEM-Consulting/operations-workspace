@@ -15,7 +15,7 @@ export default async function Dashboard() {
   if (identity.user.role === 'GENERAL_MANAGER') return <Suspense fallback={<PageLoading label="Loading what needs attention…" />}><GmHome /></Suspense>;
   // IT and administrators (section 67, AdminItHomeScreen): tiles, Needs you and the department cards, most urgent first.
   if (it) return <Suspense fallback={<PageLoading label="Loading what needs you…" />}>
-    <AdminItHome firstName={identity.user.firstName} admin={identity.user.role === 'SYSTEM_ADMIN'} reviews={reviews} dispatch={has('dispatchers')} /></Suspense>;
+    <AdminItHome userId={identity.user.id} firstName={identity.user.firstName} admin={identity.user.role === 'SYSTEM_ADMIN'} reviews={reviews} dispatch={has('dispatchers')} /></Suspense>;
   return <div className="space-y-10">
     {reviews && <Suspense fallback={<PageLoading label="Loading applications…" />}><ReviewWork firstName={identity.user.firstName} /></Suspense>}
     {has('dispatchers') && <Suspense fallback={null}><DispatchSummary /></Suspense>}

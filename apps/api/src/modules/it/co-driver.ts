@@ -14,7 +14,7 @@ import { ClaudeClient, CO_DRIVER_COST_PER_PATTERNS, CO_DRIVER_COST_PER_QUESTION,
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { ticketNumber } from '../updates/help-intake';
 import { KIND_LABEL, secretIn, type HelpKind } from '../updates/help-words';
-import { maskText } from '../updates/keywords';
+import { maskText, type MaskKind } from '../updates/keywords';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { IT_CHECKLIST, REMOVAL_CHECKLIST, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { guideSteps } from './guides';
@@ -114,7 +114,15 @@ function openFor(since: Date, until: Date) {
   const hours = Math.round(minutes / 60);
   return hours < 48 ? `${hours} hour${hours === 1 ? '' : 's'}` : `${Math.round(hours / 24)} days`;
 }
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * The values of the person a checklist is for that masking must hide as whole values: their extension and every number, phone and
+ * email on their profiles, longest first, none under 3 characters (slice 4; the drafts of slice 5 too).
+ */
+export function ownValues(extension: string | null, profiles: (Record<string, unknown> | null)[]): string[] {
+  return [extension, ...profiles.flatMap(profile => Object.entries(profile ?? {}).flatMap(([key, value]) => /extension|number|phone|email/i.test(key) && typeof value === 'string' ? [value] : []))]
+    .flatMap(value => value && value.trim().length >= 3 ? [value.trim()] : []).sort((a, b) => b.length - a.length);
+}
 /**
  * Names that are also everyday English words: masked only when written capitalised as a name ("Will called", not "it will"), so
  * what Claude reads stays readable. Everything else is masked whatever its case (Telegram messages are often all lower case).
@@ -136,25 +144,35 @@ const wordPattern = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\
  * and every other name the workspace knows as [name] (staff, dispatchers and supports, other names, names on accounts, people who
  * asked IT before), and last any @username left as [name]. Whole words only; a name that is an everyday word only when capitalised.
  */
-export function maskForCoDriver(text: string, asker: string[], others: string[], groups: string[] = []): string {
-  let masked = maskText(text);
+export function maskForCoDriver(text: string, asker: string[], others: string[], groups: string[] = [], mark: (kind: MaskKind, value: string) => string = kind => `[${kind}]`): string {
+  let masked = maskText(text, mark);
   const titles = [...new Set(groups.map(title => title.trim()).filter(title => title.length >= 3))].sort((a, b) => b.length - a.length);
   // A title of several words or with a digit ("Dispatch 3") is masked whatever its case; a one-word title ("Safety") only as written.
   const loose = titles.filter(title => /\s|\d/.test(title)), exact = titles.filter(title => !/\s|\d/.test(title));
   for (const [list, flags] of [[loose, 'giu'], [exact, 'gu']] as const)
-    if (list.length) masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${list.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags), '[group]');
-  const replace = (names: string[], mark: string) => {
+    if (list.length) masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${list.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags), value => mark('group', value));
+  const replace = (names: string[], kind: MaskKind) => {
     const words = splitName(names).filter(word => !ROLE_WORDS.has(word.toLowerCase()));
     // A common word of 3 letters or fewer (The, It, May) is never masked: it would take the first word of many sentences.
     const plain = words.filter(word => !COMMON_WORDS.has(word.toLowerCase())), common = words.filter(word => COMMON_WORDS.has(word.toLowerCase()) && word.length > 3);
-    if (plain.length) masked = masked.replace(wordPattern(plain, 'giu'), mark);
+    if (plain.length) masked = masked.replace(wordPattern(plain, 'giu'), value => mark(kind, value));
     const capitalised = common.map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
-    if (capitalised.length) masked = masked.replace(wordPattern(capitalised, 'gu'), mark);
+    if (capitalised.length) masked = masked.replace(wordPattern(capitalised, 'gu'), value => mark(kind, value));
   };
-  replace(asker, '[the person]');
-  replace(others, '[name]');
+  replace(asker, 'the person');
+  replace(others, 'name');
   // A Telegram @username nobody recorded is still someone's: never sent.
-  return masked.replace(/(?<![\p{L}\p{N}_@.])@[\p{L}\p{N}_]{3,}/gu, '[name]');
+  return masked.replace(/(?<![\p{L}\p{N}_@.])@[\p{L}\p{N}_]{3,}/gu, value => mark('name', value));
+}
+/** Every name the workspace knows (staff, dispatchers and supports, their other names and names on accounts, people who asked IT) and the groups' titles and team names, for masking. */
+export async function knownNames(db: DataSource): Promise<{ people: string[]; groups: string[] }> {
+  const [known]: { people: string[]; groups: string[] }[] = await db.query(`SELECT
+    coalesce((SELECT array_agg(n) FROM (SELECT "firstName"::text AS n FROM users UNION SELECT "lastName" FROM users UNION SELECT "firstName" FROM dispatch_members
+      UNION SELECT "lastName" FROM dispatch_members UNION SELECT name FROM member_other_names UNION SELECT "nameUsed" FROM member_company_accounts WHERE "nameUsed" IS NOT NULL
+      UNION SELECT "askerName" FROM help_tickets WHERE "askerName" IS NOT NULL UNION SELECT "askerUsername" FROM help_tickets WHERE "askerUsername" IS NOT NULL) x WHERE n IS NOT NULL), '{}') AS people,
+    -- Group titles and team names (the bot's own lines name the team a message came from: "a message in Stage Red").
+    coalesce((SELECT array_agg(g) FROM (SELECT title::text AS g FROM telegram_groups WHERE title IS NOT NULL UNION SELECT name FROM teams) t), '{}') AS groups`);
+  return { people: known?.people ?? [], groups: known?.groups ?? [] };
 }
 /** The workspace adds Check who it is first above steps that unlock, reset or change a sign-in (section 69's rule), never Claude. Not on a checklist step: nobody is asking there, and on a removal the person has left. */
 export function needsIdentityCheck(answer: CoDriverAnswer): boolean {
@@ -230,6 +248,15 @@ export class CoDriverService {
     const order = (kind === 'SETUP' ? IT_CHECKLIST : REMOVAL_CHECKLIST).map(step => step.key);
     return { kind, ...request, tasks: rows.filter(row => order.includes(row.key)).sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)) };
   }
+  /**
+   * Slice 5's drafts: the names and own values of the person a setup or removal is for, to be masked like a step question's notes;
+   * null when there is no such checklist.
+   */
+  async personOf(kind: 'SETUP' | 'REMOVAL', id: string): Promise<{ names: string[]; own: string[] } | null> {
+    const step = await this.loadStep(kind, id);
+    if (!step) return null;
+    return { names: await this.personNames([step.profile, step.setupProfile], step.memberId), own: ownValues(step.extension, [step.profile, step.setupProfile]) };
+  }
   /** Help requests of the last 7 days that patterns would read (at most 60). */
   private async recentCount(): Promise<number> {
     const [row]: { n: number }[] = await this.db.query(`SELECT count(*)::integer AS n FROM help_tickets WHERE status <> 'ASKING' AND "createdAt" > now() - make_interval(days => ${PATTERN_DAYS})`);
@@ -262,12 +289,7 @@ export class CoDriverService {
    * who asked IT before), the Telegram groups' titles, and the asker's own names on each ticket involved.
    */
   private async names(ticketIds: string[]) {
-    const [known]: { people: string[]; groups: string[] }[] = await this.db.query(`SELECT
-      coalesce((SELECT array_agg(n) FROM (SELECT "firstName"::text AS n FROM users UNION SELECT "lastName" FROM users UNION SELECT "firstName" FROM dispatch_members
-        UNION SELECT "lastName" FROM dispatch_members UNION SELECT name FROM member_other_names UNION SELECT "nameUsed" FROM member_company_accounts WHERE "nameUsed" IS NOT NULL
-        UNION SELECT "askerName" FROM help_tickets WHERE "askerName" IS NOT NULL UNION SELECT "askerUsername" FROM help_tickets WHERE "askerUsername" IS NOT NULL) x WHERE n IS NOT NULL), '{}') AS people,
-      -- Group titles and team names (the bot's own lines name the team a message came from: "a message in Stage Red").
-      coalesce((SELECT array_agg(g) FROM (SELECT title::text AS g FROM telegram_groups WHERE title IS NOT NULL UNION SELECT name FROM teams) t), '{}') AS groups`);
+    const known = await knownNames(this.db);
     // The asker's names: as Telegram gave them, their record's, other names (an American name, a name at another MC) and names used on accounts.
     const people: { id: string; names: (string | null)[] }[] = ticketIds.length ? await this.db.query(`SELECT h.id, ARRAY[h."askerName", h."askerUsername", u."firstName", u."lastName", d."firstName", d."lastName"]::text[]
       || coalesce((SELECT array_agg(o.name::text) FROM member_other_names o WHERE o."memberId" = d.id), '{}')
@@ -396,8 +418,7 @@ export class CoDriverService {
     const person = await this.personNames([step.profile, step.setupProfile], step.memberId);
     // Their extension and numbers, and any short extension written after "ext", which maskText's 4-digit rule misses.
     // Whole values only (a number never inside a longer one, nothing under 3 characters); an email as [email].
-    const own = [step.extension, ...[step.profile, step.setupProfile].flatMap(profile => Object.entries(profile ?? {}).flatMap(([key, value]) => /extension|number|phone|email/i.test(key) && typeof value === 'string' ? [value] : []))]
-      .flatMap(value => value && value.trim().length >= 3 ? [value.trim()] : []).sort((a, b) => b.length - a.length);
+    const own = ownValues(step.extension, [step.profile, step.setupProfile]);
     const hideOwn = (text: string) => own.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), value.includes('@') ? '[email]' : '[number]'), text);
     const mask = (text: string) => maskForCoDriver(hideOwn(text).replace(/\b(ext(?:ension)?\.?\s*#?)\d{2,6}\b/gi, '$1[number]'), person, staff, groups);
     const template = (kind === 'SETUP' ? IT_CHECKLIST : REMOVAL_CHECKLIST).find(item => item.key === task.key)!;

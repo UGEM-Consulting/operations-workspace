@@ -6,7 +6,7 @@ import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
-import { accountRequest, coDriverAnswer, coDriverPanel, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, removalDetail, seatRequest, setupPerson } from './it.ts';
+import { accountRequest, coDriverAnswer, coDriverPanel, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
 import { charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
@@ -175,7 +175,7 @@ function match(pattern: string, path: string): string[] | null {
 }
 
 /** A believable success for a write: the body echoed back with its version moved on. Nothing is kept. */
-function written(path: string, body: Record<string, unknown>) {
+function written(path: string, body: Record<string, unknown>, role: string) {
   if (path === 'onboarding/invitations') return json({ id: uid(11, 900), url: 'http://localhost:3100/apply#demo-link-nothing-was-created', expiresAt: at(7), createdAt: at(0), status: 'PENDING', email: null, expectedEmail: body.expectedEmail ?? null }, 201);
   // Sign in with Google can't go to Google in the demo: linking says so instead of opening a page that isn't there.
   if (path === 'auth/google/link' || path === 'auth/google/start') return json({ message: 'The demo doesn’t go to Google. Nothing was linked.' }, 400);
@@ -211,6 +211,11 @@ function written(path: string, body: Record<string, unknown>) {
   if (path === 'co-driver/ask') return json(coDriverAnswer(body));
   if (path === 'co-driver/note') return json(typeof body.ticketId === 'string' ? { version: (typeof body.version === 'number' ? body.version : 1) + 1 } : { saved: true });
   if (match('co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true });
+  // Section 68 parts 1 and 2: the morning plan and the note and vendor drafts, with made-up words (the demo doesn't ask Claude).
+  if (path === 'it/morning-plan') return json(morningPlan(role));
+  if (path === 'it/drafts') return json(body.kind === 'VENDOR'
+    ? { draft: 'Hello, demo: we still can’t assign a number to a new user because the extension range on our account is locked. Could you unlock it or tell us what you need from us? Thank you.', sent: 'Step: RingCentral (setting up a new staff member)\nWhat IT typed: demo, with numbers masked as [number 1]', cost: 0.01 }
+    : { draft: 'Demo: waiting on RingCentral support: the number can’t be assigned until they unlock the extension range. Call them back Wednesday.', sent: 'Step: RingCentral (setting up a new staff member)\nWhat IT typed: demo, with numbers masked as [number 1]', cost: 0.01 });
   // Section 68 part 3: Draft with Claude on an IT guide, with made-up steps (the demo doesn't ask Claude).
   if (path === 'it/guides/draft') return json({ text: '1. Demo: open the admin console for this step.\n2. Demo: do what the step asks.\n3. Back here: mark the step Completed.', sent: 'Demo: the step’s words and the manager’s choice', shortened: false });
   // Section 66: Draft with Claude, with made-up words (the demo doesn't ask Claude).
@@ -237,7 +242,7 @@ export async function demoResponse(method: string, pathWithQuery: string, role: 
   if (method !== 'GET' && method !== 'HEAD') {
     let parsed: Record<string, unknown> = {};
     try { parsed = body ? JSON.parse(body) as Record<string, unknown> : {}; } catch { return json({ message: 'Invalid JSON' }, 400); }
-    return written(path, parsed);
+    return written(path, parsed, chosen.role);
   }
   // requirePage: the page is open to this role when its menu has the key, as the API decides from the same menu.
   const access = match('access/:id', path);

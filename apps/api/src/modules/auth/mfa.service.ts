@@ -41,7 +41,7 @@ const lockoutLabel = (seconds: number) => seconds >= 3600 ? `${seconds / 3600} h
 const PENDING_SECONDS: Record<MfaStage, number> = { password: 600, verify: 600, enrol: 900 };
 const PENDING_PAGES: Record<MfaStage, string> = { password: '/login/password', verify: '/login/mfa', enrol: '/login/mfa-setup' };
 /** Every per-user code counter (hashed keys); an administrator reset clears them all. */
-const codeKeys = (userId: string) => ({ failures: attemptKey('mfa', userId), lock: attemptKey('mfa-lock', userId), lockouts: attemptKey('mfa-lockouts', userId),
+export const codeKeys = (userId: string) => ({ failures: attemptKey('mfa', userId), lock: attemptKey('mfa-lock', userId), lockouts: attemptKey('mfa-lockouts', userId),
   sends: attemptKey('mfa-email-send', userId) });
 export const mfaRequired = (role: Role, policy: MfaPolicy) => role === Role.SYSTEM_ADMIN || role === Role.GENERAL_MANAGER || role === Role.INSURANCE_CLAIMS_MANAGER || policy === MfaPolicy.ALL_STAFF;
 /** Administrators keep an authenticator app: their account can change everyone else's. */

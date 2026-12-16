@@ -178,7 +178,9 @@ export interface ClaudeSettings { on: boolean; askOnlyClaims: boolean; monthlyLi
   itAdmin?: ItAdminSettings;
   /** Section 76: Co-driver's switches and limits; an older API sends none and the card doesn't show. */
   coDriver?: CoDriverSettings }
-export interface ItAdminSettings { guidesOn: boolean; limit: number; version: number; guidesDrafted: number; costPerGuide: number }
+export interface ItAdminSettings { guidesOn: boolean; limit: number; version: number; guidesDrafted: number; costPerGuide: number;
+  /** Section 76 slice 5 (section 68 parts 1 and 2): an older API sends none and the card leaves them out. */
+  planOn?: boolean; draftsOn?: boolean; plansWritten?: number; notesDrafted?: number; costPerPlan?: number; costPerNote?: number }
 export interface CoDriverSettings { on: boolean; images: boolean; limit: number; daily: number; version: number; used: number; failed: number; useful: number; notUseful: number; costPerQuestion: number }
 export interface TranslateSettings { on: boolean; limit: number; version: number; translated: number; drafted: number; costPerTranslation: number; costPerDraft: number }
 // Section 64: is Claude helping, and which keywords find real claims. Read only; an older API answers 404 and neither card shows.

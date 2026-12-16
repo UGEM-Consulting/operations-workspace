@@ -319,11 +319,14 @@ export const itRemovalSchema = z.looseObject({
   activity: z.array(z.looseObject({ id: text, event: text, createdAt: text, metadata: z.record(z.string(), z.unknown()) })),
   // Section 71 part B: follow-ups after the removal; an older API sends none, and a bad answer hides the card.
   followUps: z.array(followUpSchema).optional().catch(undefined),
+  // Section 68 part 2: the step dialogs offer Draft the note; an older API sends none and they offer nothing.
+  drafts: z.boolean().optional().catch(undefined),
 });
 /** GET /it/onboarding/:id */
 export const itDetailSchema = z.looseObject({
   request: z.looseObject({ id: text, version: z.number(), status: text, profile: z.looseObject({ mcName: text, teamLead: text, jobTitle: text }), completedAt: nullableText }),
   // Section 71 part B: a forwarding rule from the removal their return reversed; an older API sends none.
+  drafts: z.boolean().optional().catch(undefined),
   removalFollowUps: z.looseObject({ removalId: text, items: z.array(followUpSchema), moved: z.looseObject({ to: nullableText, on: text, running: z.boolean() }).nullable().optional().catch(undefined) }).nullable().optional().catch(undefined),
   tasks: z.array(z.looseObject({ id: text, key: text, label: text, status: text, optional: z.boolean(), guide: taskGuideSchema })),
   activity: z.array(z.looseObject({ id: text, event: text, createdAt: text, metadata: z.record(z.string(), z.unknown()) })),
@@ -410,7 +413,10 @@ export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClai
   // Section 66: translations and drafts; an older API sends none and the card doesn't show.
   translate: z.looseObject({ on: z.boolean(), limit: z.number(), version: z.number(), translated: z.number(), drafted: z.number(), costPerTranslation: z.number(), costPerDraft: z.number() }).optional().catch(undefined),
   // Section 68 (IT guide drafts and the IT and admin limit) and section 76 (Co-driver); an older API sends neither and their cards don't show.
-  itAdmin: z.looseObject({ guidesOn: z.boolean(), limit: z.number(), version: z.number(), guidesDrafted: z.number(), costPerGuide: z.number() }).optional().catch(undefined),
+  itAdmin: z.looseObject({ guidesOn: z.boolean(), limit: z.number(), version: z.number(), guidesDrafted: z.number(), costPerGuide: z.number(),
+    // Section 76 slice 5: the morning plan and the drafts; an older API sends none and the card leaves them out.
+    planOn: z.boolean().optional().catch(undefined), draftsOn: z.boolean().optional().catch(undefined), plansWritten: z.number().catch(0).optional(), notesDrafted: z.number().catch(0).optional(),
+    costPerPlan: z.number().optional().catch(undefined), costPerNote: z.number().optional().catch(undefined) }).optional().catch(undefined),
   coDriver: z.looseObject({ on: z.boolean(), images: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), used: z.number().catch(0),
     failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number() }).optional().catch(undefined) });
 /** GET /claude-settings/results (administrators; section 64). A value an older or newer API words differently is dropped. */
@@ -458,7 +464,9 @@ export const needsYouSchema = z.looseObject({
   // Section 71 part B: follow-ups after removals, from their day; an older API sends none.
   followUps: z.array(followUpSchema.extend({ removalId: text, name: nullableText })).optional().catch(undefined),
   // Section 75: MC Google keys to replace (administrators); an older API sends none.
-  googleKeys: z.array(z.looseObject({ id: text, mcName: text, domain: text, keyRefusedAt: nullableText, replaceBy: text })).optional().catch(undefined) });
+  googleKeys: z.array(z.looseObject({ id: text, mcName: text, domain: text, keyRefusedAt: nullableText, replaceBy: text })).optional().catch(undefined),
+  // Section 68 part 1: the home offers the morning plan; an older API sends none.
+  planOn: z.boolean().optional().catch(undefined) });
 export type NeedsYou = z.infer<typeof needsYouSchema>;
 
 /** GET system-health (section 67 part 2): undelivered messages, background jobs and what is set up. Administrators only. */

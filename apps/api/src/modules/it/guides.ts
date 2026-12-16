@@ -3,7 +3,7 @@ import { IsBoolean, IsIn, IsInt, IsOptional, IsString, MaxLength, Min } from 'cl
 import { DataSource, type EntityManager } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { ClaudeClient, itAdminState, releaseGuide, reserveGuide } from '../updates/claude';
+import { ClaudeClient, itAdminState, itAdminUsed, releaseGuide, reserveGuide } from '../updates/claude';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { EMAIL_ACTIONS, IT_CHECKLIST, REMOVAL_CHECKLIST, type EmailAction } from './it.entity';
 
@@ -79,7 +79,7 @@ export class ItGuidesService {
   return {
    canEdit: user.role !== Role.GENERAL_MANAGER,
    // Offered only while a draft could be made: on, connected and with uses left this month.
-   draftOn: admin.guidesOn && this.claude.connected && admin.guidesDrafted < admin.limit,
+   draftOn: admin.guidesOn && this.claude.connected && itAdminUsed(admin) < admin.limit,
    items: guideSteps().map(step => {
     const row = rows.find(item => item.checklist === step.checklist && item.stepKey === step.stepKey && item.choice === step.choice);
     return { ...step, guide: row ? { body: row.body, fromClaude: row.fromClaude, checked: !!row.checkedAt, checkedAt: row.checkedAt, checkedByName: row.checkedByName, updatedAt: row.updatedAt, updatedByName: row.updatedByName, version: row.version } : null };

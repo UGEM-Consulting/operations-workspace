@@ -1,4 +1,5 @@
 'use client';
+import { NoteDrafts } from './note-drafts';
 import { CheckGoogleButton, GoogleCheckAlerts, googleLine } from '@/features/google/checks';
 import { GoogleActionButtons, googleActionTitle } from '@/features/google/actions';
 import type { GoogleCheck } from '@/features/google/types';
@@ -196,6 +197,7 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
   {needsOutcome&&<Select id="removal-number" label="What happens to the number" name="numberOutcome" value={outcome} placeholder="Choose what happens" optional={taskStatus!=='COMPLETED'}
    onChange={event=>setOutcome(event.target.value as NumberOutcome)} width="md" options={NUMBER_OUTCOMES} hint={`${profile.ringCentralNumber}. Needed to mark the task completed.`}/>}
   <Textarea id="removal-notes" label={taskStatus==='BLOCKED'?'Blocked reason':'Notes'} optional={taskStatus!=='BLOCKED'} name="notes" defaultValue={editing.notes} required={taskStatus==='BLOCKED'} maxLength={1000} hint="Visible to IT only. Don’t put passwords in notes."/>
+  {data.drafts&&!readOnly&&<NoteDrafts checklist="REMOVAL" requestId={request.id} stepKey={editing.key}/>}
   {completing&&<div className="space-y-3 rounded-md bg-warning-background p-4 text-sm text-warning"><p className="font-semibold">This finishes the removal.</p><p>Every task will be completed or marked not needed. The checklist becomes read-only and the manager who marked them as left receives a portal notification.</p><Checkbox name="confirmCompletion" required label="I confirm their access is removed." className="text-foreground"/></div>}
   <Notice message={taskError} error/><PendingHint pending={pending==='task'}/>
  </form>

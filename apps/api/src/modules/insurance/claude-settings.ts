@@ -4,7 +4,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches,
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAUDE_COST_PER_DRAFT, CLAUDE_COST_PER_GUIDE, CLAUDE_COST_PER_MESSAGE, CLAUDE_COST_PER_TRANSLATION, CLAUDE_MODEL, CO_DRIVER_COST_PER_QUESTION, ClaudeClient, claudeFellBack, claudeIgnored, claudeState, coDriverState, coDriverUsage, countClaude, itAdminState, reserveClaude, translateState } from '../updates/claude';
+import { CLAUDE_COST_PER_DRAFT, CLAUDE_COST_PER_GUIDE, CLAUDE_COST_PER_NOTE, CLAUDE_COST_PER_PLAN, CLAUDE_COST_PER_MESSAGE, CLAUDE_COST_PER_TRANSLATION, CLAUDE_MODEL, CO_DRIVER_COST_PER_QUESTION, ClaudeClient, claudeFellBack, claudeIgnored, claudeState, coDriverState, coDriverUsage, countClaude, itAdminState, reserveClaude, translateState } from '../updates/claude';
 import { checkedKeywords, keywordKey, keywordMatch, maskText, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
 import { hashtagClaim, hashtagReport, readCommand, TRY_FRAME } from '../updates/claim-intake';
 import { TelegramClient } from '../updates/telegram.client';
@@ -28,6 +28,9 @@ export class ItAdminSettingsDto {
  @IsInt() @Min(1) version!: number;
  @IsBoolean() guidesOn!: boolean;
  @IsInt() @Min(0) @Max(100000) limit!: number;
+ /** Section 76 slice 5: the morning plan and the drafts; an older web leaves them out and they stay as they are. */
+ @IsOptional() @IsBoolean() planOn?: boolean;
+ @IsOptional() @IsBoolean() draftsOn?: boolean;
 }
 /** Section 76: Co-driver's switches and limits, saved apart (the chat comes in slice 2). */
 export class CoDriverSettingsDto {
@@ -68,15 +71,17 @@ export class ClaudeSettingsService {
    // Section 66: translations and drafts, with their own limit and prices.
    translate: { on: translate.on, limit: translate.limit, version: translate.version, translated: translate.translated, drafted: translate.drafted, costPerTranslation: CLAUDE_COST_PER_TRANSLATION, costPerDraft: CLAUDE_COST_PER_DRAFT },
    // Section 68 and section 76 (slice 1): IT guide drafts under the IT and admin limit, and Co-driver's switches and limits.
-   itAdmin: { ...await itAdminState(this.db), costPerGuide: CLAUDE_COST_PER_GUIDE },
+   itAdmin: { ...await itAdminState(this.db), costPerGuide: CLAUDE_COST_PER_GUIDE, costPerPlan: CLAUDE_COST_PER_PLAN, costPerNote: CLAUDE_COST_PER_NOTE },
    coDriver: { ...await coDriverState(this.db), ...await coDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION } };
  }
  /** Section 68: IT guide drafts and the IT and admin limit, with their own version (a card of their own, a save of their own). */
  async updateItAdmin(user: User, dto: ItAdminSettingsDto) {
   this.requireAdmin(user);
-  if (dto.guidesOn && !this.claude.connected && !(await itAdminState(this.db)).guidesOn) throw new BadRequestException('Claude isn’t connected: the Claude API key isn’t set on the server yet.');
-  const [row] = await updatedRows(this.db, `UPDATE claude_settings SET "guidesOn" = $2, "itAdminLimit" = $3, "updatedBy" = $4, "itAdminVersion" = "itAdminVersion" + 1, "updatedAt" = now()
-   WHERE id = 1 AND "itAdminVersion" = $1 RETURNING "itAdminVersion" AS version`, [dto.version, dto.guidesOn, dto.limit, user.id]);
+  const now = await itAdminState(this.db);
+  // Only turning a use on needs the key: one already on can be sent back as it is, and any can be turned off.
+  if (((dto.guidesOn && !now.guidesOn) || (dto.planOn && !now.planOn) || (dto.draftsOn && !now.draftsOn)) && !this.claude.connected) throw new BadRequestException('Claude isn’t connected: the Claude API key isn’t set on the server yet.');
+  const [row] = await updatedRows(this.db, `UPDATE claude_settings SET "guidesOn" = $2, "itAdminLimit" = $3, "updatedBy" = $4, "planOn" = coalesce($5, "planOn"), "draftsOn" = coalesce($6, "draftsOn"), "itAdminVersion" = "itAdminVersion" + 1, "updatedAt" = now()
+   WHERE id = 1 AND "itAdminVersion" = $1 RETURNING "itAdminVersion" AS version`, [dto.version, dto.guidesOn, dto.limit, user.id, dto.planOn ?? null, dto.draftsOn ?? null]);
   if (!row) throw new ConflictException('The IT and admin settings changed since you opened them. Reload the page and try again.');
   return row;
  }
