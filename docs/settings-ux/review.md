@@ -113,10 +113,10 @@ How often: **R** rarely (once at setup, or a few times a year), **S** sometimes 
 | 33 | Claude › How Anthropic handles | Claude, one "What is sent and how Anthropic keeps it" line at the top, opening the text; each use's "What is sent" opens in its row | — |
 | 34 | Google › Connections | Google Workspace (one row per connection, state badges) | — |
 | 35–37, 40 | Google › Main | Google Workspace › Main company | Read-only checks; Dispatch group; Administrator confirmations |
-| 38 | Google › Sign in with Google | Google Workspace › Main company (and on Sign-in as a state line with a link) | Sign in with Google |
+| 38 | Google › Sign in with Google (main and each MC) | Sign-in › Sign in with Google, one row per account (main in the form; an MC's asks for its code); Google pages show the state | Sign in with Google |
 | 39 | Google › One-click actions | Google Workspace › a connection › Danger zone | One-click actions on IT checklists (button + dialog) |
-| 41 | Google › an MC: checks, Dispatch group, confirmations | Google Workspace › that MC (confirmations still save at once) | Read-only checks; Dispatch group; Before Create in Google |
-| 41 | Google › an MC: actions, sign-in, Remove | Google Workspace › that MC › Danger zone (actions and sign-in ask for a code in the dialog) | One-click actions on IT checklists; Sign in with Google; Remove this connection |
+| 41 | Google › an MC: checks, Dispatch group, confirmations | Google Workspace › that MC, all saved with the page | Read-only checks; Dispatch group; Before Create in Google |
+| 41 | Google › an MC: actions, Remove | Google Workspace › that MC › Danger zone (actions ask for a code in the dialog) | One-click actions on IT checklists; Remove this connection |
 | — | Technical facts (service account, key, redirect URI, last read) | A "Technical details" disclosure on each connection | — |
 
 ## 5. Design review (Dec 16) and the calls left for you
@@ -124,6 +124,14 @@ How often: **R** rarely (once at setup, or a few times a year), **S** sometimes 
 A fresh review against docs/workflow/design-review.md found three serious points, all fixed in the screens and the sheet: (1) danger buttons and the save bar can write the same record, so danger buttons wait while the page has unsaved changes; (2) an MC's page had lost its Dispatch group and two Admin-console confirmations, and its sign-in needs an authenticator code, so it moved to the Danger zone; (3) ticking a group while group chats are read would post the notice silently, so it now warns and Save asks first. Also fixed: missing failure cases (network, out-of-range off-screen), one name per thing, older-API fields, empty and not-connected states, Security keeping today's columns, counts that match, the "needs you" marks readable without colour, and the phone Danger zone.
 
 Judgement calls (the first option is the default, drawn):
-1. **Google actions and an MC's sign-in:** (a) in the Danger zone, off while changes are unsaved; or (b) back in the form, with Save asking for a code. Recommend (a).
+1. **Google one-click actions:** (a) in the Danger zone, off while changes are unsaved; or (b) back in the form, with Save asking for a code. Recommend (a).
 2. **/it group ticks:** (a) saved with the bar, with the posting warning; or (b) instant ticks with a toast, as today. Recommend (a): one save model everywhere.
 3. **Is Claude helping?:** (a) its own page under Claude, administrators only; or (b) on Reports › Insurance, where the claims manager would see it too. Recommend (a): no change in who sees it.
+
+## 6. Second review (Dec 16), fixed
+
+A second session checked the design against the API and web code. Fixed: an MC's two confirmations move into its form (they shared the connection's version with the save bar); the notice dialog shows the bot's exact words (help-keywords.ts NOTICE_WORDS); every reason a danger button is off is listed and shown; Sign-in lists every Google account, Cedar Line included, and is now the one place to turn Google sign-in on and off; the old `/settings/claude?period=` link redirects; Security's Forget devices column joins the row menu, each item only when it applies; `#` anchors are redirected in the browser; the danger zones became their own slice; the waiting danger button has Save changes beside its message.
+
+Two placements left for you:
+- **Claude for help requests:** (a) its switch and limits on Claude, with a line on Help requests linking there (drawn: Claude is the one place for what AI reads and costs); or (b) on Help requests, with Claude's page listing them with a link. Recommend (a).
+- **IT work and Help requests:** (a) two pages as drawn; or (b) one page "IT" with Due dates, When IT is away and Help requests as its cards (about 2 screens). Recommend (b) only if you think of them as one place; the names alone don't say which holds what.

@@ -16,7 +16,7 @@ const STYLE = base.style + lists.style.match(/\.listsgrid[\s\S]*?\.listnav__coun
   + '.else{margin:0;font:400 13px/20px var(--font-sans);color:var(--muted-foreground)}.else a{color:var(--foreground);text-decoration:underline;text-underline-offset:3px}'
   + '.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4)}.switches{display:grid;gap:var(--space-4)}'
   + '.foot{margin:0;font:400 13px/20px var(--font-sans);color:var(--muted-foreground)}'
-  + '.line{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between;padding:var(--space-3) 0;border-top:1px solid var(--border)}.line:first-child{border-top:0;padding-top:0}.line b{font:500 14px/20px var(--font-sans)}.line p{margin:2px 0 0;font:400 13px/20px var(--font-sans);color:var(--muted-foreground)}'
+  + '.line{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between;padding:var(--space-3) 0;border-top:1px solid var(--border)}.line:first-child{border-top:0;padding-top:0}.line>div{flex:1 1 320px;min-width:0}.line b{font:500 14px/20px var(--font-sans)}.line p{margin:2px 0 0;font:400 13px/20px var(--font-sans);color:var(--muted-foreground)}'
   + '.dz{border:1px solid var(--danger);border-radius:var(--radius-lg);background:var(--card)}.dz__head{padding:var(--space-4) var(--space-5) var(--space-2)}.dz__head h2{margin:0;font:600 16px/24px var(--font-sans);color:var(--danger)}.dz__head p{margin:2px 0 0;font:400 13px/20px var(--font-sans);color:var(--muted-foreground)}'
   + '.dz__row{display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between;padding:var(--space-4) var(--space-5);border-top:1px solid var(--border)}.dz__text{flex:1 1 360px;min-width:0}.dz__text b{font:500 14px/20px var(--font-sans)}.dz__text p{margin:2px 0 0;font:400 13px/20px var(--font-sans);color:var(--muted-foreground)}'
   + '.savebar{position:sticky;bottom:var(--space-4);z-index:5;display:flex;flex-wrap:wrap;gap:var(--space-3);align-items:center;justify-content:space-between;padding:var(--space-3) var(--space-5);border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--popover,var(--card));box-shadow:0 8px 24px rgba(0,0,0,.35)}'
@@ -66,7 +66,7 @@ const SAVEBAR = (count, error) => error
   ? `h('div', { className: 'savebar err', role: 'alert' }, h('div', null, h('b', null, ${s(error[0])}), h('p', { className: 'foot' }, ${s(error[1])})), h('div', { className: 'acts' }, ${BTN('Discard my changes', 'ghost')}, ${BTN('Reload', 'default')}))`
   : `h('div', { className: 'savebar', role: 'region', 'aria-label': 'Unsaved changes' }, h('b', null, ${s(`${count} ${count === 1 ? 'change' : 'changes'} not saved`)}), h('div', { className: 'acts' }, ${BTN('Discard', 'ghost')}, ${BTN('Save changes', 'default')}))`;
 const DANGER = (description, rows) => `h('section', { className: 'dz', 'aria-label': 'Danger zone' }, h('div', { className: 'dz__head' }, h('h2', null, 'Danger zone'), h('p', null, ${s(description)})),
-      ${rows.map(([title, text, state, button, wait]) => `h('div', { className: 'dz__row' }, h('div', { className: 'dz__text' }, h('b', null, ${s(title)}), ' ', ${state}, h('p', null, ${s(text)})${wait ? `, h('p', { style: { color: 'var(--warning)' } }, ${s(wait)})` : ''}), ${wait ? `h(U.Button, { size: 'sm', variant: 'destructive', disabled: true }, ${s(button)})` : BTN(button, 'destructive')})`).join(',\n      ')})`;
+      ${rows.map(([title, text, state, button, wait]) => `h('div', { className: 'dz__row' }, h('div', { className: 'dz__text' }, h('b', null, ${s(title)}), ' ', ${state}, h('p', null, ${s(text)})${wait ? `, h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginTop: '6px' } }, h('span', { style: { color: 'var(--warning)', font: '400 13px/20px var(--font-sans)' } }, ${s(wait)}), ${BTN('Save changes', 'outline')})` : ''}), ${wait ? `h(U.Button, { size: 'sm', variant: 'destructive', disabled: true }, ${s(button)})` : BTN(button, 'destructive')})`).join(',\n      ')})`;
 
 // Overview ------------------------------------------------------------------------------------------------------------------------
 const NEEDS = `h(U.Card, { title: 'Needs you', description: 'Things that stop a setting from working. They go away once fixed.', flush: true },
@@ -107,10 +107,11 @@ const SEARCH = LAYOUT('overview', '', '', `h(U.Card, { title: '7 settings match 
 const SIGNIN = LAYOUT('signin', 'Sign-in', 'Who must use two-step verification, and signing in with Google.', `h(U.Card, { title: 'Two-step verification', description: 'A code from an app or an email, after the password.' },
       h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Administrators', value: 'Always required' }, { label: 'Everyone else', value: 'Their own choice, in Account security (12 of 12 have it on)' }] }),
       h('p', { className: 'else', style: { marginTop: '12px' } }, 'To reset someone’s two-step verification or unlink their Google, use ', h('a', { href: '#' }, 'Security › People'), '.')),
-    h(U.Card, { title: 'Sign in with Google', description: 'Staff who linked their company Google account can sign in with it. Two-step verification still applies.' },
-      h('div', { className: 'line' }, h('div', null, h('b', null, 'Main company · northwind.example.test'), h('p', null, '2 people have linked Google.')), ${BADGE('success', 'On')}),
-      h('div', { className: 'line' }, h('div', null, h('b', null, 'Bluebird Logistics · bluebird.example.test'), h('p', null, 'Nobody has linked Google yet.')), ${BADGE('success', 'On')}),
-      h('p', { className: 'else', style: { marginTop: '8px' } }, 'Turned on and off for each Google account in ', h('a', { href: '#' }, 'Google Workspace'), '.')),
+    h(U.Card, { title: 'Sign in with Google', description: 'Staff who linked their company Google account can sign in with it. Two-step verification still applies. One row per Google account.' },
+      h('div', { className: 'switches' }, ${SW('Main company · northwind.example.test', '2 people have linked Google. Saved with the page.', true)}),
+      h('div', { className: 'line', style: { marginTop: '12px', paddingTop: '12px', borderTop: '1px solid var(--border)' } }, h('div', null, h('b', null, 'Bluebird Logistics · bluebird.example.test'), ' ', ${BADGE('success', 'On')}, h('p', null, 'Nobody has linked Google yet. Turning on or off asks for your authenticator code, so it applies at once.')), ${BTN('Turn off…')}),
+      h('div', { className: 'line' }, h('div', null, h('b', null, 'Cedar Line Carriers · cedar.example.test'), ' ', ${BADGE('neutral', 'Off')}, h('p', null, 'Google refused its key, so sign-in can’t be turned on until a new key passes the test.')), h(U.Button, { size: 'sm', variant: 'outline', disabled: true }, 'Turn on…')),
+      h('p', { className: 'else', style: { marginTop: '8px' } }, 'Keys and checks for each account are in ', h('a', { href: '#' }, 'Google Workspace'), '. A sign-in that isn’t set up in the server’s settings shows “Not set up” here, with no button.')),
     ${DANGER('These change how everyone signs in. Each asks first and takes effect at once.', [
       ['Require two-step verification for all staff', 'Anyone who hasn’t set it up is stopped at their next click until they do. Today only administrators must.', BADGE('neutral', 'Off'), 'Require for all staff…']])}`);
 const ALL_STAFF = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Require two-step verification for all staff?', tone: 'danger', size: 'sm', description: 'Takes effect at once, for every staff account.',
@@ -130,7 +131,7 @@ const PEOPLE = shell(crumbs('Admin', 'Security'), `h(U.PageHeader, { title: 'Sec
   ${RULE('Moved here from Settings', [
     'Settings had a second table of the same people for two-step verification and Google. Now one table holds every per-person security action: Unlock (shown on the row while locked), Forget devices, Reset two-step verification and Unlink Google, each with today’s dialog. Today’s columns stay; Google is added.',
     'The page reads the staff list as well as the security list and joins them (Google links come from the staff list), so the API stays as it is.',
-    'Reset and Unlink are marked red in the menu and always ask first. Your own row has no menu: use Account security.'])}`);
+    'Forget devices was a button in its own column; it joins the menu. Each item shows only when it applies, as today: Unlock while locked, Forget devices with a trusted device, Reset with two-step on, Unlink with Google linked. Reset and Unlink are red and always ask first. Your own row has no menu: use Account security.'])}`);
 
 // IT work -------------------------------------------------------------------------------------------------------------------------
 const IT = LAYOUT('it', 'IT work', 'When IT tasks are due, and who covers when IT is away.', `h(U.Card, { title: 'Due dates for IT tasks', description: 'Business days from when the task is created. Weekends and US federal holidays don’t count.' },
@@ -166,8 +167,8 @@ const HELP = LAYOUT('help', 'Help requests', 'How staff ask IT for help on Teleg
 const GROUP_DIALOG = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Read group chats for IT problems?', tone: 'danger', size: 'md', description: 'Takes effect at once in 2 groups: Dispatch managers and Avery team.',
     actions: [h(U.Button, { key: 'c', variant: 'ghost' }, 'Cancel'), h(U.Button, { key: 'r', variant: 'destructive' }, 'Turn on and post the notice')] },
     h('div', { className: 'switches small' },
-      h('p', null, 'The bot posts this notice once in each group, in English and Russian, and in any group that takes /it later:'),
-      h(U.Alert, { tone: 'info', title: 'From the IT bot' }, h('p', null, 'IT now reads messages here about computer and phone problems, so it can help sooner. An AI service outside the company may read them first, with numbers and emails hidden. Never post passwords here.')),
+      h('p', null, 'The bot posts exactly this once in each group, and in any group that takes /it later, followed by the same in Russian:'),
+      h(U.Alert, { tone: 'info', title: 'From the IT bot' }, h('p', null, 'ℹ️ IT now reads messages in this group that mention a problem (like “не работает” or “can’t log in”), so IT can help without being asked. IT’s assistant, an AI service outside the company, may read them first, with numbers and emails hidden. Nothing else is saved or sent. Never post passwords here. To ask IT straight away, write /it and your problem.')), h(U.Button, { size: 'sm', variant: 'ghost' }, 'Show the Russian text'),
       h('p', { className: 'muted' }, 'The notice can’t be taken back. Turning this off later stops the reading; it posts nothing.'))))`;
 
 // Claude --------------------------------------------------------------------------------------------------------------------------
@@ -232,8 +233,7 @@ const GOOGLE_MAIN = LAYOUT('google', 'Main company · northwind.example.test', '
     h(U.Card, { title: 'Checks', description: 'Reads Google every hour from 7 AM to 7 PM Eastern and when a checklist opens. Never changes Google.', actions: ${BTN('Test connection')} },
       h('div', { className: 'switches' }, ${SW('Read-only checks', 'Shows what Google says on IT’s checklists and in Compared with Google. Turning it off turns one-click actions off too.', true)},
         h(U.Input, { label: 'Dispatch group', value: 'dispatch@northwind.example.test', hint: 'The group the checklists’ Dispatch group step means. Empty skips the group checks.' }))),
-    h(U.Card, { title: 'Sign in with Google', description: 'Staff with a linked @northwind.example.test account. Two-step verification still applies.' },
-      h('div', { className: 'switches' }, ${SW('Sign in with Google', 'Never creates an account or changes a role. 2 people have linked Google.', true)})),
+    h(U.Card, { title: 'Sign in with Google' }, h('div', { className: 'line' }, h('div', null, h('b', null, 'On'), h('p', null, '2 people have linked Google. Turned on and off on Sign-in, with the other accounts.')), ${BTN('Change on Sign-in', 'ghost', 'arrow-right')})),
     h(U.Card, { title: 'Before Create in Google', description: 'Google can’t show these two settings, so you confirm them. Create waits for both.' },
       h('div', { className: 'switches' }, h(U.Checkbox, { label: '/Dispatch and /Support give licences automatically', description: 'Confirmed Dec 14 by Morgan Ellis', checked: true }), h(U.Checkbox, { label: 'Automatic forwarding to outside addresses is off', description: 'Confirmed Dec 14 by Morgan Ellis', checked: true }))),
     h(U.Disclosure, { title: 'Technical details', summary: 'Service account, key, what it may read and change, sign-in address' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'Service account', value: 'ugem-workspace@ugem-integration.iam.gserviceaccount.example.test' }, { label: 'Key', value: 'In the server’s settings; Google expires it after 90 days' }, { label: 'May read', value: 'Every user, and the Dispatch group’s members' }, { label: 'May change', value: 'Users in /Dispatch, /Support and /Leavers, only when IT presses a button' }, { label: 'Sign-in address', value: 'https://workspace.example.test/login/google' }] })),
@@ -241,13 +241,13 @@ const GOOGLE_MAIN = LAYOUT('google', 'Main company · northwind.example.test', '
       ['One-click actions on IT checklists', 'Create, Archive or Suspend, Restore, and a new password for a kept email. Nothing runs by itself; each button asks and is recorded.', BADGE('success', 'On'), 'Turn off…']])}`, {});
 const GOOGLE_MC_DANGER = `${DANGER('These change accounts in Google or remove this connection. Each asks first.', [
       ['One-click actions on IT checklists', 'In Bluebird’s /Dispatch, /Support and /Leavers only. Turning on needs both confirmations above and a fresh authenticator code in the dialog.', BADGE('success', 'On'), 'Turn off…'],
-      ['Sign in with Google', 'Staff with a linked @bluebird.example.test account sign in with it. Turning on needs a fresh authenticator code in the dialog.', BADGE('success', 'On'), 'Turn off…'],
       ['Remove this connection', 'Bluebird’s emails go back to being checked by hand and its staff can’t sign in with Google. You type the domain to confirm.', '\'\'', 'Remove connection…']])}`;
 const GOOGLE_MC = LAYOUT('google', 'Bluebird Logistics · bluebird.example.test', 'Connected · MC 700202 · key added Dec 14 by Alex Morgan, replace by Mar 14.', `h('a', { href: '#', className: 'back' }, h(U.Icon, { name: 'chevron-left' }), 'Google Workspace'),
     h(U.Card, { title: 'Checks', actions: ${BTN('Test connection')} }, h('div', { className: 'switches' }, ${SW('Read-only checks', 'Shows what Google says on IT’s checklists for @bluebird.example.test emails. Turning it off turns one-click actions off too.', true)},
       h(U.Input, { label: 'Dispatch group', value: 'dispatch@bluebird.example.test', hint: 'Empty skips the group checks.' }))),
-    h(U.Card, { title: 'Before Create in Google', description: 'Confirm these in Bluebird’s Admin console. Ticks save at once, as now; Create waits for both.' },
+    h(U.Card, { title: 'Before Create in Google', description: 'Confirm these in Bluebird’s Admin console. Saved with the page, like the main company’s; Create waits for both.' },
       h('div', { className: 'switches' }, h(U.Checkbox, { label: '/Dispatch and /Support give licences automatically', description: 'Confirmed Dec 14 by Alex Morgan', checked: true }), h(U.Checkbox, { label: 'Automatic forwarding to outside addresses is off', description: 'Confirmed Dec 14 by Alex Morgan', checked: true }))),
+    h(U.Card, { title: 'Sign in with Google' }, h('div', { className: 'line' }, h('div', null, h('b', null, 'On'), h('p', null, 'Turned on and off on Sign-in, with the other accounts.')), ${BTN('Change on Sign-in', 'ghost', 'arrow-right')})),
     h(U.Disclosure, { title: 'Technical details', summary: 'Service account, key ID, sign-in client' }, h('p', { className: 'small muted' }, 'As today.')),
     ${GOOGLE_MC_DANGER}`);
 
@@ -325,8 +325,9 @@ const MAP_ROWS = [
   ['Claude › How Anthropic handles what is sent', 'Claude, top line (opens); What is sent in each row', '—'],
   ['Google › Connections, Add, Replace key', 'Google Workspace', '—'],
   ['Google › Main: checks, Dispatch group, sign-in, confirmations', 'Google Workspace › Main company', 'Before Create in Google (the confirmations)'],
-  ['Google › One-click actions; an MC’s sign-in and Remove', 'That connection’s Danger zone (a code in the dialog where needed)', 'One-click actions on IT checklists; Sign in with Google (MC); Remove this connection'],
-  ['Google › an MC’s Dispatch group and two confirmations', 'That MC’s page (confirmations still save at once)', 'Dispatch group; Before Create in Google'],
+  ['Google › One-click actions; an MC’s Remove', 'That connection’s Danger zone (a code in the dialog for an MC)', 'One-click actions on IT checklists; Remove this connection'],
+  ['Google › Sign in with Google (main and each MC)', 'Sign-in › Sign in with Google, one row per account (an MC’s asks for its code)', 'Sign in with Google'],
+  ['Google › an MC’s Dispatch group and two confirmations', 'That MC’s page, saved with the page', 'Dispatch group; Before Create in Google'],
   ['Google › connection facts', 'Technical details (opens)', '—']];
 const MAP = shell(crumbs('Admin', 'Settings'), `h(U.PageHeader, { title: 'Every setting: where it goes', description: 'Nothing is added or removed; each setting keeps its endpoint and its rules. The full list, with how often and how risky: docs/settings-ux/review.md.' }),
   h(U.Card, { flush: true }, h(U.Table, { caption: 'Old to new', columns: [{ key: 'a', label: 'Now' }, { key: 'b', label: 'New place' }, { key: 'c', label: 'New name' }],
@@ -339,11 +340,11 @@ const HELP_ON = LAYOUT('help', 'Help requests', 'How staff ask IT for help on Te
           h('div', { className: 'changed', style: { paddingLeft: '12px' } }, h(U.Checkbox, { label: 'Safety', description: 'Department group', checked: true }),
             h(U.Alert, { tone: 'warning', title: 'Saving posts the IT notice in Safety' }, h('p', null, 'Read group chats for IT problems is on, so the bot posts its one notice in a group when it starts taking /it. Save changes asks once more before posting.')))))),
     ${DANGER('These reach people in Telegram groups. Each asks first and takes effect at once.', [
-      ['Read group chats for IT problems', 'In groups that take /it, a message with a problem word is checked and may become a possible request.', BADGE('success', 'On'), 'Turn off…', 'Save or discard your changes first: this button and the save bar change the same settings.']])},
+      ['Read group chats for IT problems', 'In groups that take /it, a message with a problem word is checked and may become a possible request.', BADGE('success', 'On'), 'Turn off…', 'Save or discard your changes first: this and the form change the same settings.']])},
     ${SAVEBAR(1)},
     ${RULE('Danger buttons and the save bar', [
       'A danger action and the form often save to the same record (Read group chats is part of the help settings; one-click actions are part of each Google connection). So while the page has unsaved changes, every danger button is off and says why; after a danger action, the page reloads that card.',
-      'Read group chats for IT problems can be turned on only once problem words are saved; until then its button says “Save problem words first”.',
+      'Every reason a danger button is off is said beside it: unsaved changes (with Save changes right there); “Save problem words first”; one-click actions with read-only checks off (“Turn read-only checks on first”); an MC’s actions before a test has passed and both confirmations are saved (“Test the connection and confirm both first”); sign-in that isn’t set up in the server’s settings (“Not set up”); an MC whose key Google refused (“Replace the key first”).',
       'While reading is on, ticking a new group shows this warning, and Save changes asks “Post the IT notice in Safety?” before saving.',
       'Turning Read-only checks off in the form also turns one-click actions off; the switch says so.'])}`);
 const STATE = (title, body) => `h(U.Card, { title: ${s(title)} }, ${body})`;
@@ -370,17 +371,17 @@ module.exports = [
   page('SettingsOverviewScreen', 1366, 900, 'Overview: the Settings list with search, Needs you (a refused Google key, no emergency administrator), one row per area with its state', OVERVIEW),
   page('SettingsOverviewWideScreen', 1920, 900, 'Overview at 1920: the same, the list keeps 240px and the page its reading width', OVERVIEW),
   page('SettingsSearchScreen', 1366, 1000, 'Search “limit”: 7 settings with where each lives and its value; synonyms; settings on other Admin pages too', SEARCH),
-  page('SettingsSignInScreen', 1366, 900, 'Sign-in: two-step verification and Google sign-in states; Require for all staff alone in the Danger zone', SIGNIN),
+  page('SettingsSignInScreen', 1366, 900, 'Sign-in: two-step verification; Google sign-in for every account (main in the form, each MC with its code, Cedar off with its reason); Require for all staff in the Danger zone', SIGNIN),
   page('SettingsAllStaffDialogScreen', 1366, 560, 'Require two-step verification for all staff? says who is stopped, and that it can be turned back', ALL_STAFF),
   page('SettingsSecurityPeopleScreen', 1366, 820, 'Admin › Security › People: Reset two-step verification and Unlink Google move into each row’s menu', PEOPLE),
   page('SettingsItWorkScreen', 1366, 1000, 'IT work: due dates (one changed, marked) and When IT is away as status lines; the save bar', IT),
   page('SettingsHelpScreen', 1366, 1500, 'Help requests: how requests come in (groups as ticks), answering, problem words; Read group chats alone in the Danger zone', HELP),
-  page('SettingsGroupChatsDialogScreen', 1366, 640, 'Read group chats for IT problems? shows the notice the bot posts and that it can’t be taken back', GROUP_DIALOG),
+  page('SettingsGroupChatsDialogScreen', 1366, 720, 'Read group chats for IT problems? shows the notice the bot posts and that it can’t be taken back', GROUP_DIALOG),
   page('SettingsClaudeScreen', 1366, 1900, 'Claude: one row per use with its switch, this month and cost, grouped Claims, IT help, IT and admin, Co-driver; What is sent open', CLAUDE),
   page('SettingsSaveConflictScreen', 1366, 1150, 'Save bar when one card is refused: Co-driver saved, Claims changed by someone else; the save model', CLAUDE_CONFLICT),
   page('SettingsGoogleScreen', 1366, 760, 'Google Workspace: one row per connection with its state and parts; the refused key shows Replace key', GOOGLE),
   page('SettingsGoogleMainScreen', 1366, 1350, 'Main company: checks, sign-in, the two confirmations, Technical details closed; one-click actions in the Danger zone', GOOGLE_MAIN),
-  page('SettingsGoogleMcScreen', 1366, 1250, 'An MC’s connection: checks, Dispatch group, the two confirmations; actions, sign-in (each needs a code) and Remove in the Danger zone', GOOGLE_MC),
+  page('SettingsGoogleMcScreen', 1366, 1250, 'An MC’s connection: checks, Dispatch group and the two confirmations in the form; sign-in as a state (changed on Sign-in); actions (needs a code) and Remove in the Danger zone', GOOGLE_MC),
   page('SettingsPhoneHomeScreen', 390, 1100, 'Phone: the Settings list is the home, with search, Needs you and each area’s state', PHONE_HOME),
   page('SettingsPhoneHelpScreen', 390, 1050, 'Phone: Help requests with ‹ Settings, fields stacked, the save bar full width at the bottom', PHONE_HELP),
   page('SettingsPhoneClaudeScreen', 390, 1100, 'Phone: Claude’s Co-driver block, switch then month and cost, limits stacked', PHONE_CLAUDE),
