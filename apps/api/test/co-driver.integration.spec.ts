@@ -306,7 +306,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     const [removal] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'ARCHIVE', current_date) RETURNING id`,
       [left.id, users.admin.id, JSON.stringify({ displayName: 'Zebulon Quartzfield', companyEmail: 'zebulon.q@example.test', ringCentralNumber: '555-0142', mcName: 'Northwind', teamName: null, setUpAt: null })]);
     await db.query(`INSERT INTO it_removal_tasks ("requestId", key) VALUES ($1, 'GOOGLE_WORKSPACE')`, [removal.id]);
-    await db.query(`INSERT INTO it_removal_tasks ("requestId", key, status, notes) VALUES ($1, 'RINGCENTRAL', 'BLOCKED', 'Zebulon still signed in on 555-0142 0199, ext 1042 won''t free')`, [removal.id]);
+    await db.query(`INSERT INTO it_removal_tasks ("requestId", key, status, notes) VALUES ($1, 'RINGCENTRAL', 'BLOCKED', 'Zebulon still signed in on 555-0142 0199, ext 104 won''t free')`, [removal.id]);
     const [setup] = await db.query(`INSERT INTO it_onboarding_requests (purpose, "memberId", "managerId", "requestedBy", profile) VALUES ('SUPPORT', $1, $2, $2, $3) RETURNING id`,
       [staying.id, users.admin.id, JSON.stringify({ preferredAmericanFirstName: 'Odalys', preferredAmericanLastName: 'Quartzfield', proposedDisplayName: 'Odalys Quartzfield' })]);
     await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key) VALUES ($1, 'RINGCENTRAL')`, [setup.id]);
@@ -325,11 +325,11 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect(sent).toBe(claudeAsked[0]);
     expect(sent).toContain('Checklist: Removal (the accounts of someone who left)');
     expect(sent).toContain('Status: blocked');
-    expect(sent).toMatch(/IT's notes on this step: [the person] still signed in on .+, ext .+ won't free/);
+    expect(sent).toMatch(/IT's notes on this step: \[the person\] still signed in on .+, ext \[number\] won't free/);
     expect(sent).toContain('The checklist’s other steps: Google Workspace (not started)'.replace('’', "'"));
     expect(sent).toMatch(/Other open IT tasks \(kinds only\): Setup · RingCentral 1 open/);
     expect(sent).toContain('Question: Why won’t [the person]’s extension free up?');
-    for (const secret of ['Zebulon', 'Quartzfield', 'Odalys', '0142', '0199', '1042', 'example.test', 'Northwind']) expect(sent).not.toContain(secret);
+    for (const secret of ['Zebulon', 'Quartzfield', 'Odalys', '0142', '0199', '104', 'example.test', 'Northwind']) expect(sent).not.toContain(secret);
     expect(answer.read).toEqual(['the step', 'other open tasks as kinds']);
     expect(answer.checkWho).toBe(true);
     expect(await db.query(`SELECT page, "removalId", "stepKey", "ticketId" FROM co_driver_uses WHERE id = $1`, [answer.useId])).toEqual([{ page: 'STEP', removalId: removal.id, stepKey: 'RINGCENTRAL', ticketId: null }]);
@@ -352,7 +352,9 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect((await agents.it.get('/api/co-driver?helpList=1').set(headers).expect(200)).body.helpList).toEqual({ requests: 3 });
     claudeAnswer = { answer: '', patterns: [{ title: 'RingCentral sign-in locked', sure: 'LIKELY', text: 'Two requests about too many attempts.', tickets: [1, 2, 99] },
       { title: 'Only one ticket', sure: 'POSSIBLE', text: 'Dropped: fewer than 2 real tickets.', tickets: [3, 77] }] };
-    await ask('it', { question: 'Any patterns this week?', helpList: true, pasted: jpeg('pasted').toString('base64') }).expect(400);
+    // With Screenshots on, a picture still can't go with patterns.
+    await db.query(`UPDATE claude_settings SET "coDriverImages" = true`);
+    expect((await ask('it', { question: 'Any patterns this week?', helpList: true, pasted: jpeg('pasted').toString('base64') }).expect(400)).body.message).toMatch(/can’t go with patterns/);
     const answer = (await ask('it', { question: 'Any patterns this week?', helpList: true }).expect(200)).body;
     expect(answer.sent).toBe(claudeAsked[0]);
     expect(answer.sent).toMatch(/^Help requests of the last 7 days, newest first \(3; now is .+ US Eastern\):\nTicket 1: /);
@@ -363,7 +365,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     const linked: { id: string; number: string }[] = answer.patterns[0].tickets;
     expect(linked).toHaveLength(2);
     const recent: { id: string }[] = await db.query(`SELECT id FROM help_tickets WHERE "createdAt" > now() - interval '7 days'`);
-    for (const ticket of linked) { expect(recent.map(row => row.id)).toContain(ticket.id); expect(ticket.number).toMatch(/^H-d{4}$/); }
+    for (const ticket of linked) { expect(recent.map(row => row.id)).toContain(ticket.id); expect(ticket.number).toMatch(/^H-\d{4}$/); }
     expect([open.id, done.id]).toEqual(expect.arrayContaining(linked.map(ticket => ticket.id).filter(id => id === open.id || id === done.id)));
     expect(answer.read).toEqual(['3 requests without names']);
     expect(answer.cost).toBe(0.04);

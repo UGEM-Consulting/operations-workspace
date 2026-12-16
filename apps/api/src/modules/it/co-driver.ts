@@ -16,7 +16,7 @@ import { ticketNumber } from '../updates/help-intake';
 import { KIND_LABEL, secretIn, type HelpKind } from '../updates/help-words';
 import { maskText } from '../updates/keywords';
 import { Role, UserStatus, type User } from '../users/user.entity';
-import { IT_CHECKLIST, REMOVAL_CHECKLIST } from './it.entity';
+import { IT_CHECKLIST, REMOVAL_CHECKLIST, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { guideSteps } from './guides';
 
 /**
@@ -213,9 +213,13 @@ export class CoDriverService {
 
   /** Slice 4: a setup or removal checklist with its steps in the checklist's order; null when there is none. */
   private async loadStep(kind: 'SETUP' | 'REMOVAL', id: string) {
-    const [request]: { id: string; version: number; profile: Record<string, unknown>; memberId: string | null; emailAction: string | null; closed: boolean }[] = kind === 'SETUP'
-      ? await this.db.query(`SELECT id, version, profile, "memberId", NULL AS "emailAction", "completedAt" IS NOT NULL AS closed FROM it_onboarding_requests WHERE id = $1`, [id])
-      : await this.db.query(`SELECT id, version, profile, "memberId", "emailAction", ("completedAt" IS NOT NULL OR "cancelledAt" IS NOT NULL) AS closed FROM it_removal_requests WHERE id = $1`, [id]);
+    // A returning person's restore steps (restoreKeys) read as the page words them; a removal also knows its setup's profile.
+    const [request]: { id: string; version: number; profile: Record<string, unknown>; memberId: string | null; emailAction: string | null; closed: boolean; restoreKeys: string[];
+      extension: string | null; setupProfile: Record<string, unknown> | null }[] = kind === 'SETUP'
+      ? await this.db.query(`SELECT id, version, profile, "memberId", NULL AS "emailAction", ("completedAt" IS NOT NULL OR "cancelledAt" IS NOT NULL) AS closed, "restoreKeys",
+          "ringCentralExtension" AS extension, NULL AS "setupProfile" FROM it_onboarding_requests WHERE id = $1`, [id])
+      : await this.db.query(`SELECT r.id, r.version, r.profile, r."memberId", r."emailAction", (r."completedAt" IS NOT NULL OR r."cancelledAt" IS NOT NULL) AS closed, '{}'::text[] AS "restoreKeys",
+          s."ringCentralExtension" AS extension, s.profile AS "setupProfile" FROM it_removal_requests r LEFT JOIN it_onboarding_requests s ON s.id = r."setupRequestId" WHERE r.id = $1`, [id]);
     if (!request) return null;
     const rows: { key: string; status: string; notes: string }[] = await this.db.query(`SELECT key, status, notes FROM ${kind === 'SETUP' ? 'it_onboarding_tasks' : 'it_removal_tasks'} WHERE "requestId" = $1`, [id]);
     const order = (kind === 'SETUP' ? IT_CHECKLIST : REMOVAL_CHECKLIST).map(step => step.key);
@@ -230,12 +234,15 @@ export class CoDriverService {
    * The names of the person a checklist is for, never sent: every name on its profile (legal, American, display, as written),
    * and their dispatcher record's names, other names and names used on accounts.
    */
-  private async personNames(profile: Record<string, unknown>, memberId: string | null): Promise<string[]> {
-    const fromProfile = Object.entries(profile ?? {}).flatMap(([key, value]) => /name/i.test(key) && typeof value === 'string' ? [value] : []);
+  private async personNames(profiles: (Record<string, unknown> | null)[], memberId: string | null): Promise<string[]> {
+    // A person's names only: not the MC's, the team's, a company's or a manager's (mcName, teamName…), which would garble the text.
+    const fromProfile = profiles.flatMap(profile => Object.entries(profile ?? {}).flatMap(([key, value]) => /name/i.test(key) && !/^(mc|team|company|group|manager|forward|handOver)/i.test(key) && typeof value === 'string' ? [value] : []));
     if (!memberId) return fromProfile;
     const [row]: { names: (string | null)[] }[] = await this.db.query(`SELECT ARRAY[d."firstName", d."lastName"]::text[]
       || coalesce((SELECT array_agg(o.name::text) FROM member_other_names o WHERE o."memberId" = d.id), '{}')
-      || coalesce((SELECT array_agg(c."nameUsed"::text) FROM member_company_accounts c WHERE c."memberId" = d.id AND c."nameUsed" IS NOT NULL), '{}') AS names
+      || coalesce((SELECT array_agg(c."nameUsed"::text) FROM member_company_accounts c WHERE c."memberId" = d.id AND c."nameUsed" IS NOT NULL), '{}')
+      -- Legal names and the name as it was written on an added-by-hand record.
+      || coalesce((SELECT ARRAY[e."legalFirstName", e."legalLastName", e."sourceName"]::text[] FROM existing_member_records e WHERE e."memberId" = d.id), '{}') AS names
       FROM dispatch_members d WHERE d.id = $1`, [memberId]);
     return [...fromProfile, ...(row?.names ?? []).filter((name): name is string => !!name)];
   }
@@ -381,14 +388,22 @@ export class CoDriverService {
     const task = step.tasks.find(item => item.key === dto.stepKey);
     if (!task) throw new BadRequestException('That step isn’t on this checklist. Nothing was sent.');
     const { staff, groups } = await this.names([]);
-    const person = await this.personNames(step.profile, step.memberId);
-    const mask = (text: string) => maskForCoDriver(text, person, staff, groups);
+    const person = await this.personNames([step.profile, step.setupProfile], step.memberId);
+    // Their extension and numbers, and any short extension written after "ext", which maskText's 4-digit rule misses.
+    const own = [step.extension, ...[step.profile, step.setupProfile].flatMap(profile => Object.entries(profile ?? {}).flatMap(([key, value]) => /extension|number|phone|email/i.test(key) && typeof value === 'string' && value.trim().length >= 2 ? [value.trim()] : []))]
+      .filter((value): value is string => !!value).sort((a, b) => b.length - a.length);
+    const mask = (text: string) => maskForCoDriver(own.reduce((out, value) => out.split(value).join('[number]'), text).replace(/\b(ext(?:ension)?\.?\s*#?)\s*\d{2,6}\b/gi, '$1 [number]'), person, staff, groups);
     const template = (kind === 'SETUP' ? IT_CHECKLIST : REMOVAL_CHECKLIST).find(item => item.key === task.key)!;
+    // A restore step brings an old account back: worded as on the page, and no new-account guide goes with it.
+    const restoring = step.restoreKeys.includes(task.key);
+    const notClosed = ((step.profile as { returning?: { notClosed?: string[] } }).returning?.notClosed) ?? [];
+    const unclosed = task.key in RESTORE_UNCLOSED && notClosed.includes(task.key === 'GOOGLE_WORKSPACE' ? 'EMAIL' : 'RINGCENTRAL');
+    const description = restoring ? (unclosed ? RESTORE_UNCLOSED[task.key] : RESTORE_TASKS[task.key]) ?? template.description : template.description;
     const choice = kind === 'REMOVAL' && task.key === 'GOOGLE_WORKSPACE' ? step.emailAction ?? '' : '';
     const choiceWords = choice ? guideSteps().find(item => item.checklist === 'REMOVAL' && item.stepKey === task.key && item.choice === choice)?.choiceLabel ?? null : null;
     const label = (key: string) => STEP_LABEL.get(`${kind}:${key}`)?.replace(/^(Setup|Removal) · /, '') ?? key;
     const lines = [`Checklist: ${kind === 'SETUP' ? 'Setup (the accounts of someone starting)' : 'Removal (the accounts of someone who left)'}${step.closed ? ' · finished' : ''}`,
-      `Step: ${template.label}: ${template.description}`, `Status: ${STATUS_WORDS[task.status] ?? task.status}`];
+      `Step: ${template.label}${restoring ? ' (bringing back their old account)' : ''}: ${description}`, `Status: ${STATUS_WORDS[task.status] ?? task.status}`];
     if (choiceWords) lines.push(`The manager's choice for it: ${choiceWords}`);
     if (task.notes.trim()) lines.push(`IT's notes on this step: ${mask(task.notes.slice(0, 1000))}`);
     const others = step.tasks.filter(item => item.key !== task.key);
@@ -396,15 +411,17 @@ export class CoDriverService {
     // Other open IT tasks, as kinds and steps with counts: a removal still holding an extension explains a full range, say.
     const open: { checklist: string; key: string; n: number; blocked: number }[] = await this.db.query(`SELECT * FROM (
       SELECT 'SETUP' AS checklist, t.key, count(*)::integer AS n, count(*) FILTER (WHERE t.status = 'BLOCKED')::integer AS blocked FROM it_onboarding_tasks t
-        JOIN it_onboarding_requests r ON r.id = t."requestId" WHERE r."completedAt" IS NULL AND r.id <> $1 AND t.status IN ('PENDING','IN_PROGRESS','BLOCKED') GROUP BY t.key
+        JOIN it_onboarding_requests r ON r.id = t."requestId" WHERE r."completedAt" IS NULL AND r."cancelledAt" IS NULL AND r.id <> $1 AND t.status IN ('PENDING','IN_PROGRESS','BLOCKED') GROUP BY t.key
       UNION ALL SELECT 'REMOVAL', t.key, count(*)::integer, count(*) FILTER (WHERE t.status = 'BLOCKED')::integer FROM it_removal_tasks t
         JOIN it_removal_requests r ON r.id = t."requestId" WHERE r."completedAt" IS NULL AND r."cancelledAt" IS NULL AND r.id <> $1 AND t.status IN ('PENDING','IN_PROGRESS','BLOCKED') GROUP BY t.key) x
       ORDER BY blocked DESC, n DESC LIMIT ${OPEN_KINDS_MAX}`, [id]);
     if (open.length) lines.push(`Other open IT tasks (kinds only): ${open.map(row => `${row.checklist === 'SETUP' ? 'Setup' : 'Removal'} · ${STEP_LABEL.get(`${row.checklist}:${row.key}`)?.replace(/^(Setup|Removal) · /, '') ?? row.key} ${row.n} open${row.blocked ? ` (${row.blocked} blocked)` : ''}`).join('; ')}`);
-    const read = ['the step', 'other open tasks as kinds'];
-    const guide = await this.stepGuide(kind, task.key, choice);
+    const read = ['the step', ...(open.length ? ['other open tasks as kinds'] : [])];
+    const guide = restoring ? null : await this.stepGuide(kind, task.key, choice);
     if (guide) lines.push(`Our checked guide “${label(task.key)}${choiceWords ? ` (${choiceWords.toLowerCase()})` : ''}”: ${mask(guide.slice(0, 1500))}`);
-    const more = (await this.guides(null, dto.question)).filter(item => !guide || item.label !== STEP_LABEL.get(`${kind}:${task.key}`));
+    // Never another guide for this same step (the email step's other choices included), nor a new-account guide on a restore step.
+    const thisStep = STEP_LABEL.get(`${kind}:${task.key}`) ?? '';
+    const more = (await this.guides(null, dto.question)).filter(item => item.label !== thisStep && !item.label.startsWith(`${thisStep} (`) && !(restoring && item.label.startsWith('Setup · ')));
     for (const item of more.slice(0, GUIDES_MAX - (guide ? 1 : 0))) lines.push(`Our checked guide “${item.label}”: ${mask(item.body)}`);
     const guideCount = (guide ? 1 : 0) + Math.min(more.length, GUIDES_MAX - (guide ? 1 : 0));
     if (guideCount) read.push(`${guideCount} guide${guideCount === 1 ? '' : 's'}`);

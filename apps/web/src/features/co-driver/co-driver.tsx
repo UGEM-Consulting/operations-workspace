@@ -136,7 +136,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   const pageTicketId = pathname.match(TICKET_PAGE)?.[1] ?? null;
   // Slice 4: a setup or removal checklist, or IT tasks › Help.
   const pageSetupId = pathname.match(SETUP_PAGE)?.[1] ?? null, pageRemovalId = pathname.match(REMOVAL_PAGE)?.[1] ?? null;
-  const pageHelpList = pathname === '/it/tasks' && search.get('view') === 'help';
+  const pageHelpList = pathname === '/it/tasks' && (search.get('view') === 'help' || search.get('only') === 'help');
   const pageQuery = pageTicketId ? `?ticketId=${pageTicketId}` : pageSetupId ? `?setupId=${pageSetupId}` : pageRemovalId ? `?removalId=${pageRemovalId}` : pageHelpList ? '?helpList=1' : '';
   // The step IT picked on this checklist page (none: the one it opens on).
   const [picked, setPicked] = useState<{ page: string; key: string } | null>(null);
@@ -166,8 +166,11 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   useEffect(() => {
     try { sessionStorage.setItem(storageKey(userId), JSON.stringify({ open, conversation })); } catch { /* storage full or off: the chat still works */ }
   }, [open, conversation, userId]);
+  // An answer for a page IT already left is dropped: moving fast between checklists never shows the wrong one.
+  const currentQuery = useRef(pageQuery);
+  useEffect(() => { currentQuery.current = pageQuery; }, [pageQuery]);
   const load = useCallback(() => readApi<PanelState>(`co-driver${pageQuery}`)
-    .then(next => { setState(next); setProblem(''); }, error => setProblem(errorMessage(error, 'Co-driver couldn’t open. Try again.'))), [pageQuery]);
+    .then(next => { if (currentQuery.current !== pageQuery) return; setState(next); setProblem(''); }, error => setProblem(errorMessage(error, 'Co-driver couldn’t open. Try again.'))), [pageQuery]);
   // Read when the chat opens and when the page changes under it; nothing goes to Claude until a question.
   useEffect(() => { if (open) void load(); }, [open, load]);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [conversation.turns.length, open]);
@@ -177,7 +180,10 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   const pageStep = state?.step && (state.step.id === pageSetupId || state.step.id === pageRemovalId) ? state.step : null;
   const stepKey = pageStep ? (picked?.page === pageStep.id && pageStep.steps.some(item => item.key === picked.key) ? picked.key : focusStep(pageStep)) : null;
   const stepRow = pageStep?.steps.find(item => item.key === stepKey);
+  // A conversation under way on this checklist stays with its step, whatever the statuses do meanwhile.
+  const ongoing = conversation.turns.length && conversation.subject && conversation.subject.kind !== 'TICKET' && conversation.subject.kind !== 'HELP_LIST' && conversation.subject.id === pageStep?.id ? conversation.subject : null;
   const pageSubject: Subject | null = pageTicket ? { kind: 'TICKET', id: pageTicket.id, number: pageTicket.number }
+    : pageStep && ongoing ? { ...ongoing, status: pageStep.steps.find(item => item.key === ongoing.key)?.status ?? ongoing.status }
     : pageStep && stepRow ? { kind: pageStep.kind, id: pageStep.id, key: stepRow.key, label: stepRow.label, status: stepRow.status }
     : pageHelpList && state?.helpList ? { kind: 'HELP_LIST' } : null;
   const subject = conversation.turns.length ? conversation.subject : pageSubject;
@@ -192,7 +198,8 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   const shots = state?.images && reading?.kind === 'TICKET' && pageTicket?.id === reading.id ? pageTicket.screenshots ?? [] : [];
   const sending = shots.filter(shot => shot.offered && ticked.includes(shot.id));
   // A picture held when Screenshots was turned off meanwhile is neither shown nor sent.
-  const held = state?.images ? pasted : null;
+  // Nor on the Help list, where no picture goes with patterns (it waits for another page).
+  const held = state?.images && subject?.kind !== 'HELP_LIST' ? pasted : null;
   function dropPasted() { setPasted(current => { if (current) URL.revokeObjectURL(current.url); return null; }); }
   async function addPicture(file: Blob | null | undefined) {
     setPictureProblem('');
@@ -264,7 +271,10 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   const placeholder = !reading ? 'Ask anything IT…' : reading.kind === 'TICKET' ? `Ask about ${reading.number}, or anything IT…` : reading.kind === 'HELP_LIST' ? 'Ask about these requests…' : 'Ask about this step, or anything IT…';
   const canPicture = !!state?.images && reading?.kind !== 'HELP_LIST';
   const chip = !reading ? '' : reading.kind === 'TICKET' ? `Reading ${reading.number}${pageTicket?.id === reading.id && pageTicket.about ? ` · ${pageTicket.about}` : ''}${pageTicket?.id === reading.id && pageTicket.closed ? ' · Closed' : ''}`
-    : reading.kind === 'HELP_LIST' ? 'Reading the Help list · last 7 days' : `Reading ${subjectName(reading)}${reading.status ? ` (${STATUS_WORDS[reading.status] ?? reading.status})` : ''}`;
+    : reading.kind === 'HELP_LIST' ? 'Reading the Help list · last 7 days'
+    // The step's status as it is now on this page, and Closed once the checklist is finished.
+    : (() => { const now = pageStep?.id === reading.id ? pageStep : null, status = now?.steps.find(item => item.key === reading.key)?.status ?? reading.status;
+      return `Reading ${subjectName(reading)}${status ? ` (${STATUS_WORDS[status] ?? status})` : ''}${now?.closed ? ' · Closed' : ''}`; })();
   const chipNote = !reading ? '' : reading.kind === 'TICKET' ? 'Its messages and notes masked, names left out; account states only; checked guides; similar closed tickets. Never a message hidden as a password.'
     : reading.kind === 'HELP_LIST' ? `Up to 60 requests${state?.helpList ? ` (${state.helpList.requests} now)` : ''} as Ticket 1, 2…: what each is about, the kind of group, the time and the first line, masked. No names.`
     : 'The step, the manager’s choice, your notes on it (masked), the checked guide and other open IT tasks as kinds only. The person being set up or removed is never named to Claude.';
