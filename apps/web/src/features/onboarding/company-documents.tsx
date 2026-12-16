@@ -44,7 +44,7 @@ export function CompanyDocuments({ initial }: { initial: DocumentList }) {
   finally { setBusy(false); }
  }
  return <div className="space-y-6">
-  <PageHeader eyebrow="Dispatcher onboarding" title="Documents" description="Company-wide documents every new hire reads and signs before submitting an application. Publishing a new version affects applicants who have not signed yet; signed copies always keep the version that was signed."/>
+  <PageHeader title="Documents" description="Company-wide documents every new hire reads and signs before submitting an application. Publishing a new version affects applicants who have not signed yet; signed copies always keep the version that was signed."/>
   {!data.storageEnabled && <Alert tone="warning" title="Document storage is not configured"><p>Documents cannot be published and applicants are not asked to sign.</p></Alert>}
   {data.kinds.map(kind => { const current = kind.versions[0]; return <Card key={kind.kind}>
    <CardHeader title={kind.label} description={requirement(kind.signature, kind.countersign)} actions={<Button size="sm" variant={current ? 'outline' : 'default'} disabled={!data.storageEnabled} onClick={() => { setPublishing(kind.kind); setError(''); }}>{current ? 'Publish new version' : 'Publish'}</Button>} />

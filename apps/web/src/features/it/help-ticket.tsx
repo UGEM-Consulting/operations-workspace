@@ -2,13 +2,15 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Check, FileText, ShieldAlert } from 'lucide-react';
+import { Check, FileText, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Checkbox, Select, Textarea } from '@/components/ui/field';
 import { Dialog } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/status-badge';
+import { PageCrumb } from '@/components/shell-context';
+import { PageHeader } from '@/components/workspace-ui';
 import { LocalTime } from '@/components/ui/local-time';
 import { useToast } from '@/components/ui/toast';
 import { errorMessage, mutate } from '@/lib/client-api';
@@ -66,19 +68,17 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
     : message.author === 'OTHER' ? ticket.source === 'TAG' ? `${ticket.flaggedByName ?? 'Someone'}, who flagged it` : ticket.source === 'FORWARD' ? `${ticket.forwardedByName ?? 'Whoever forwarded it'}, a note` : 'Someone else in the chat'
     : message.author === 'IT' ? `IT${message.byName ? ` (${message.byName})` : ''}` : message.author === 'BOT' && message.byName ? message.byName : message.author === 'NOTE' ? message.fromCoDriver ? `From the Co-driver${message.byName ? `, checked by ${message.byName}` : ''}` : `${message.direct ? 'Answered them directly' : 'Internal note'}${message.byName ? ` · ${message.byName}` : ''}` : 'The bot';
   return <div className="space-y-6">
-    <div className="space-y-3">
-      <Link href="/it/tasks?view=help" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><ArrowLeft aria-hidden="true" className="size-4" />IT tasks</Link>
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold">{ticket.number}</h1>
+    {/* The shared record header (UX review of staging, item 7): the number as title, its badges beside it, the breadcrumb back to IT tasks. */}
+    <PageCrumb label={ticket.number} />
+    <PageHeader title={ticket.number} badge={<span className="flex flex-wrap items-center gap-2">
         <Badge label={STATUS[ticket.status]?.label ?? 'Recorded'} tone={STATUS[ticket.status]?.tone ?? 'neutral'} />
         {ticket.urgent && <Badge label="Urgent" tone="danger" />}
         {ticket.kind ? <Badge label={KIND[ticket.kind] ?? 'Something else'} tone="info" /> : ticket.suggestedKind && <Badge label={`Looks like: ${KIND[ticket.suggestedKind] ?? 'Something else'}`} tone="neutral" />}
-      </div>
-      <p className="text-sm text-muted-foreground">From {who} · {where} · <LocalTime iso={ticket.askedAt ?? ticket.createdAt} format="datetime" />
+      </span>}
+      description={<>From {who} · {where} · <LocalTime iso={ticket.askedAt ?? ticket.createdAt} format="datetime" />
         {ticket.startedAt && open && <> · In progress since <LocalTime iso={ticket.startedAt} format="datetime" /></>}
         {open && ticket.dueAt && <> · Answer by <LocalTime iso={ticket.dueAt} format="datetime" /></>}
-        {!open && ticket.closedHow && <> · {CLOSED_HOW[ticket.closedHow] ?? 'Closed'}{ticket.closedByName ? ` by ${ticket.closedByName}` : ''}</>}</p>
-    </div>
+        {!open && ticket.closedHow && <> · {CLOSED_HOW[ticket.closedHow] ?? 'Closed'}{ticket.closedByName ? ` by ${ticket.closedByName}` : ''}</>}</>} />
     <Alert tone="warning" title="Check who it is first">
       <p>Never reset a password, unlock an account or reset two-step verification from a ticket alone. Call the number on their record, or check in person, first.</p>
     </Alert>

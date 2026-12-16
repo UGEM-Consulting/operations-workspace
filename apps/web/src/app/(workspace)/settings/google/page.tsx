@@ -22,7 +22,7 @@ export default async function GoogleSettingsPage() {
     <PageHeader title="Google Workspace" action={connections ? <AddConnectionButton data={connections}/> : undefined} description={connections ? 'Administrators only. One connection per Google account: the main company’s and each MC’s own.' : 'Administrators only. Read-only checks of the company’s Google Workspace; nothing here changes Google.'}/>
     {connections && <GoogleConnectionsCard data={connections}/>}
     <section id="main" className="scroll-mt-20 space-y-4">
-      {connections && <h2 className="text-lg font-semibold">Main company{settings.domain ? ` · ${settings.domain}` : ''}</h2>}
+      {connections && <h2 className="text-base font-semibold">Main company{settings.domain ? ` · ${settings.domain}` : ''}</h2>}
       {/* Keyed by version, so a save the API changed (turning the checks off turns the actions off) shows as saved. */}
       <GoogleSettingsView key={settings.version} settings={settings}/>
     </section></div>;

@@ -266,7 +266,7 @@ export function ConfirmDialog({ data, title, description, path, body, done, tone
 export function reserveRow(data: ClaimDetail, onEdit: () => void, busy: boolean) {
   const { claim } = data;
   if (claim.reserveAmount === undefined) return null;
-  return { label: 'Insurer’s reserve', value: <span className="flex flex-wrap items-center justify-between gap-2"><span>{claim.reserveAmount != null ? <>{dollars(claim.reserveAmount)}<span className="block text-[13px] text-muted-foreground">As of {claim.reserveOn ? day(claim.reserveOn) : '—'}{claim.reserveSource ? ` · ${claim.reserveSource}` : ''}</span></> : '—'}</span>
+  return { label: 'Insurer’s reserve', value: <span className="flex flex-wrap items-center justify-between gap-2"><span>{claim.reserveAmount != null ? <>{dollars(claim.reserveAmount)}<span className="block text-[13px] text-muted-foreground">As of {claim.reserveOn ? day(claim.reserveOn) : '—'}{claim.reserveSource ? ` · ${claim.reserveSource}` : ''}</span></> : <span className="font-normal text-muted-foreground">—</span>}</span>
     <Button size="sm" variant="ghost" disabled={busy} onClick={onEdit}>{claim.reserveAmount != null ? 'Change' : 'Record'}</Button></span> };
 }
 export { DescriptionList };
