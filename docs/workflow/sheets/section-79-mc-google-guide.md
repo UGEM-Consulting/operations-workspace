@@ -11,7 +11,7 @@
   3. Allow keys in this project only: the key-creation policies off for the project, the Organization Policy Administrator role if greyed out, and 90-day key expiry (recommended).
   4. A service account for this domain only (another for staging) and its JSON key; delete the file after adding it.
   5. Two admin roles assigned to the service account: read for the whole domain; change limited to /Dispatch, /Support and /Leavers. **No domain-wide delegation** (the workspace doesn't use it, and it would get past the unit limit).
-  6. The three units, and at least one person in /Dispatch (the test checks the change role on someone there). Shared organizations: sub-units such as /Dispatch/<MC> keep MCs apart.
+  6. The three units, and at least one person in /Dispatch (the test checks the change role on someone there). MCs whose domains are in one organization share /Dispatch, /Support and /Leavers, as the workspace works today: it acts only on each MC's own emails (it picks the connection by the email's domain), and it creates people in exactly /Dispatch or /Support and suspends them into /Leavers, so the guide says not to make a sub-unit per MC.
   7. Optional: the sign-in client (Internal, Web application), with this workspace's redirect addresses, each with Copy (data.redirectUris, already sent today); the Client ID ends in .apps.googleusercontent.com and the secret starts with GOCSPX-.
   8. Then here, in order: Save and test, Turn on checks, Read Google now, the two Admin console confirmations, one-click actions, sign-in.
 - Step 8 ends with **If the test fails**: each failed test line, what usually causes it, and the step to go back to (Signed in → steps 3–4; Read users → steps 2, 5 or 1; Change role → steps 5–6; nobody in the units → step 6).
@@ -43,6 +43,7 @@ No new records: the demo's Settings › Google Workspace opens the dialog as it 
 1. **The link to the guide shows at every width**, not just on a phone, so it also helps later with Replace key or a failed test. (Alternative: phone only, as drawn.)
 2. **Test connection's failed lines say "See step N of the guide"**, in the test dialog itself. Web only. (Alternative: the help lives only in step 8's fold-out.)
 3. **Key expiry stays recommended**, not required: the workspace's 14-day reminder works either way.
+4. **Shared units for MCs in one organization (not yet decided by the user).** The guide describes today's behaviour: shared /Dispatch, /Support and /Leavers. Keeping each MC's people apart in its own sub-units (for example /Dispatch/Saur) would need a separate change to where the workspace creates and suspends people; it isn't part of this section.
 
 ### Slices
 One slice (about half a day): the guide in step 1, the phone link and guide, a unit test that the dialog lists the eight steps and the redirect addresses.
