@@ -142,6 +142,8 @@ export const KNOWN_REFERENCES = new Set([
   'safety_reminder_deliveries.reminderId',
   // claims (section 50): the links to Safety's driver and unit are cleared; what was typed stays.
   'claims.driverId', 'claims.unitId', 'claim_chats.driverId', 'claim_reports.senderMemberId', 'help_tickets.askerMemberId', 'help_telegram_people.memberId', 'help_possible.askerMemberId',
+  // Co-driver uses (section 76 slice 4) name the checklist a step was read from; ON DELETE SET NULL keeps the count and the step's key only.
+  'co_driver_uses.setupId', 'co_driver_uses.removalId',
 ]);
 /** The parents whose references KNOWN_REFERENCES must cover. */
 export const DELETED_FROM = ['dispatcher_applications', 'invitations', 'application_reviews', 'dispatch_members', 'it_onboarding_requests', 'it_removal_requests', 'it_leave_requests', 'it_account_requests',
