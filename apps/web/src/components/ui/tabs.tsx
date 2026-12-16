@@ -12,9 +12,11 @@ const underlineList = 'flex gap-5 overflow-x-auto overflow-y-hidden shadow-[inse
 // The active tab has a 2px primary bar; links mark it with data-active, Radix triggers with data-state.
 const underlineTab = "relative inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap px-0.5 text-sm font-medium text-muted-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-t-xs after:content-[''] hover:text-foreground data-[active=true]:text-foreground data-[active=true]:after:bg-primary data-[state=active]:text-foreground data-[state=active]:after:bg-primary";
 const segmentList = 'inline-flex max-w-full gap-0.5 overflow-x-auto rounded-md bg-muted p-[3px] [scrollbar-width:none]';
-const segmentTab = 'inline-flex h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm px-3 text-[13px] font-medium text-muted-foreground hover:text-foreground data-[active=true]:bg-card data-[active=true]:text-foreground data-[active=true]:shadow-xs';
+// Segmented tabs and More share one text size.
+const segmentText = 'text-[13px] font-medium';
+const segmentTab = `inline-flex h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm px-3 ${segmentText} text-muted-foreground hover:text-foreground data-[active=true]:bg-card data-[active=true]:text-foreground data-[active=true]:shadow-xs`;
 // More sits beside the segmented box at its height (30px tabs and 3px of padding each side).
-const moreTrigger = 'inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-muted px-3 text-[13px] font-medium text-muted-foreground hover:text-foreground data-[state=open]:text-foreground';
+const moreTrigger = `inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-muted px-3 ${segmentText} text-muted-foreground hover:text-foreground data-[state=open]:text-foreground`;
 function Count({ value, active, segmented }: { value?: number; active: boolean; segmented: boolean }) {
   if (value === undefined) return null;
   return <span className={cn('min-w-5 rounded-full px-1.5 text-center text-xs font-semibold leading-5 tabular-nums', segmented ? 'bg-transparent' : active ? 'bg-brand-subtle text-brand-subtle-foreground' : 'bg-muted text-muted-foreground')}>{value}</span>;
