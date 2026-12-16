@@ -236,6 +236,9 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     await press('SUSPEND', 'DONE');
     expect((await options(jo.memberId)).undo).toMatchObject({ restore: ['GOOGLE_WORKSPACE'] });
     expect((await options(jo.memberId)).email).toMatchObject({ value: 'jo.work@example.test', was: 'SUSPENDED', restorable: true });
+    // A later call Google didn't answer doesn't hide the confirmed suspend.
+    await press('DELETE', 'UNKNOWN');
+    expect(await options(jo.memberId)).toMatchObject({ undo: { restore: ['GOOGLE_WORKSPACE'] }, email: { was: 'SUSPENDED' } });
     await act(jo.memberId, 'undo-leaving', { reason: 'Stayed after all.' });
     const restore = await returnSetup(jo.memberId);
     expect(await setupTasks(restore.id)).toEqual(['GOOGLE_WORKSPACE']);

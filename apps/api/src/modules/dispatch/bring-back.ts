@@ -23,16 +23,19 @@ import { lockForRename, renameMember } from './corrections';
 /**
  * What the removal's Google buttons last did to the account (any Google account: the main company's or an MC's), whether or
  * not IT has marked the step yet: Archive or Suspend leaves it open (forwarding is still by hand), and a page that failed to
- * record the step leaves it open too. ARCHIVED, SUSPENDED or DELETED when Google confirmed it; Moving files suspends first;
- * STARTED when Google was changed only in part or didn't answer; null when no button changed anything.
+ * record the step leaves it open too. The newest close Google confirmed: ARCHIVED, SUSPENDED or DELETED (Moving files
+ * suspends first, and says so even when the transfer didn't start); a later call Google didn't answer never hides it.
+ * STARTED when Google was changed only in part or didn't answer and nothing was confirmed; null when no button changed anything.
  */
 export async function googleClosed(em: Pick<EntityManager, 'query'>, removalId: string): Promise<'ARCHIVED' | 'SUSPENDED' | 'DELETED' | 'STARTED' | null> {
- const [last]: { action: string; result: string }[] = await em.query(`SELECT metadata->>'action' AS action, metadata->>'result' AS result FROM it_removal_activity
+ const rows: { action: string; result: string; suspended: boolean }[] = await em.query(`SELECT metadata->>'action' AS action, metadata->>'result' AS result,
+   coalesce(metadata->'done' @> '["SUSPENDED"]'::jsonb, false) AS suspended FROM it_removal_activity
   WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION' AND metadata->>'step' = 'GOOGLE_WORKSPACE' AND metadata->>'result' IN ('DONE', 'PARTLY', 'UNKNOWN')
-  ORDER BY "createdAt" DESC LIMIT 1`, [removalId]);
- if (!last) return null;
- if (last.result !== 'DONE') return 'STARTED';
- return last.action === 'ARCHIVE' ? 'ARCHIVED' : last.action === 'DELETE' ? 'DELETED' : 'SUSPENDED';
+  ORDER BY "createdAt" DESC`, [removalId]);
+ if (!rows.length) return null;
+ const confirmed = rows.find(row => row.result === 'DONE' || (row.action === 'MOVE_FILES' && row.suspended));
+ if (!confirmed) return 'STARTED';
+ return confirmed.result !== 'DONE' ? 'SUSPENDED' : confirmed.action === 'ARCHIVE' ? 'ARCHIVED' : confirmed.action === 'DELETE' ? 'DELETED' : 'SUSPENDED';
 }
 
 /**
@@ -426,7 +429,7 @@ export class BringBackService {
   // Not needed means IT had nothing to remove there, so nothing comes back.
   const restoreFrom = tasks.filter(task => removal.completedAt ? task.status === 'COMPLETED' : task.status !== 'NOT_NEEDED' && (task.status !== 'PENDING' || !!task.notes.trim())).map(task => task.key);
   // A Google button that changed the account counts as started, even while its step still waits to be marked (Dec 16 staging test).
-  if (!removal.completedAt && !restoreFrom.includes('GOOGLE_WORKSPACE') && tasks.some(task => task.key === 'GOOGLE_WORKSPACE' && task.status !== 'NOT_NEEDED')
+  if (!removal.completedAt && !restoreFrom.includes('GOOGLE_WORKSPACE') && tasks.some(task => task.key === 'GOOGLE_WORKSPACE')
    && await googleClosed(em, removal.id)) restoreFrom.push('GOOGLE_WORKSPACE');
   const revived: { id: string; purpose: string }[] = await em.query(`SELECT r.id, r.purpose FROM it_onboarding_requests r
    WHERE (r."memberId" = $1 OR r."applicationId" = $2) AND r."completedAt" IS NULL AND r."cancelledAt" IS NOT NULL AND abs(extract(epoch FROM r."cancelledAt" - $3::timestamptz)) * 1000 <= $4`,
