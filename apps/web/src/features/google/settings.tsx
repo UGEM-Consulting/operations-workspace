@@ -122,7 +122,7 @@ function MainActionsDanger({ settings }: { settings: GoogleSettings }) {
   // The API refuses checks on without a connection, so with Google disconnected the actions can't be switched either way here.
   const blocked = !settings.connected && settings.checksOn ? 'Google isn’t connected: fix the connection (Technical details) first.' : actions.on ? null : !settings.connected ? 'Connect Google first.' : !settings.checksOn ? 'Turn read-only checks on first.' : null;
   return <DangerZone description="These change accounts in Google. Each asks first and takes effect at once.">
-    <DangerRow title="One-click actions on IT checklists" state={<Badge label={actions.on ? 'On' : 'Off'} tone={actions.on ? 'success' : 'neutral'}/>}
+    <DangerRow id="danger-google-actions" title="One-click actions on IT checklists" state={<Badge label={actions.on ? 'On' : 'Off'} tone={actions.on ? 'success' : 'neutral'}/>}
       text="Buttons on IT’s checklists: Create, Archive or Suspend, Restore, and a new password for a kept email, in /Dispatch, /Support and /Leavers only. Nothing runs by itself; each button asks and is recorded."
       blocked={blocked} action={actions.on ? 'Turn off…' : 'Turn on…'} onAction={() => { setAsking(true); setError(''); }}/>
     {asking && <Dialog open size="sm" tone={actions.on ? undefined : 'danger'} onClose={() => setAsking(false)} busy={busy} protectChanges={false}

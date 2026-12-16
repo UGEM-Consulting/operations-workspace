@@ -44,7 +44,7 @@ export function SignInDangerZone({ policy }: { policy: string }) {
     finally { setBusy(false); }
   }
   return <DangerZone description="These change how everyone signs in. Each asks first and takes effect at once.">
-    <DangerRow title="Require two-step verification for all staff" state={<Badge label={all ? 'On' : 'Off'} tone={all ? 'success' : 'neutral'} />}
+    <DangerRow id="danger-two-step" title="Require two-step verification for all staff" state={<Badge label={all ? 'On' : 'Off'} tone={all ? 'success' : 'neutral'} />}
       text={all ? 'Everyone must use it. Turning this off leaves it required for administrators only; nobody loses what they set up.' : 'Anyone who hasn’t set it up is stopped at their next click until they do. Today only administrators must.'}
       shared={false} action={all ? 'Back to administrators only…' : 'Require for all staff…'} onAction={() => { setAsking(true); setError(''); }} />
     {asking && <Dialog open size="sm" tone={all ? undefined : 'danger'} onClose={() => setAsking(false)} busy={busy} protectChanges={false}
@@ -84,7 +84,7 @@ export function GoogleSignInCard({ main, connections }: { main: GoogleSettings |
   }
   const row = (key: string, title: string, text: string, state: React.ReactNode, end: React.ReactNode) => <div key={key} className="flex flex-wrap items-center justify-between gap-3 border-t border-border py-3">
     <div className="min-w-0 flex-1 basis-72"><p className="flex flex-wrap items-center gap-2 text-sm font-medium">{title}{state}</p><p className="text-sm text-muted-foreground">{text}</p></div>{end}</div>;
-  return <Card>
+  return <Card id="google-sign-in">
     <CardHeader title={<>Sign in with Google<UnsavedMark show={changes > 0} /></>} description="Staff who linked their company Google account can sign in with it. Two-step verification still applies. One row per Google account." />
     <CardBody className="space-y-1">
       {signIn && main && (signIn.configured || signIn.on

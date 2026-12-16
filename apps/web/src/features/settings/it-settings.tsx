@@ -44,7 +44,7 @@ export function ItCoverCard({ cover }: { cover: ItCover }) {
   const emergency = cover.emergency.filter(account => account.status === 'ACTIVE');
   const line = (title: string, text: React.ReactNode, end: React.ReactNode) => <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3 first:pt-0 last:border-b-0 last:pb-0">
     <div className="min-w-0 flex-1 basis-72"><p className="text-sm font-medium">{title}</p><p className="text-sm text-muted-foreground">{text}</p></div>{end}</div>;
-  return <Card>
+  return <Card id="it-cover">
     <CardHeader title="When IT is away" description="Who keeps IT’s work moving. Nothing to set here; each line says where it changes." />
     <CardBody>
       {line('IT’s alerts go to', <>{people(cover.itPeople)}. {!cover.itSpecialists ? 'Every administrator gets them, since there is no IT specialist.' : 'Administrators get them too whenever no IT specialist is on Telegram.'} Alerts reach only people who connected Telegram in Account security.</>,

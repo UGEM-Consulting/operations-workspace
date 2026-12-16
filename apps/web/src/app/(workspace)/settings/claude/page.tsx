@@ -1,22 +1,26 @@
-import { notFound } from 'next/navigation';
+import { redirect } from 'next/navigation';
 import { apiRequest, requirePage } from '@/lib/auth';
-import { claimGroupsSchema, claudeResultsSchema, claudeSettingsSchema, readResponse } from '@/lib/api-schemas';
-import { ClaudeSettingsView } from '@/features/insurance/claude';
+import { claimGroupsSchema, readResponse } from '@/lib/api-schemas';
+import { PageCrumb } from '@/components/shell-context';
 import type { ClaimGroups } from '@/features/insurance/reports';
-import { claudePeriod, claudePeriods, type ClaudeResults, type ClaudeSettings } from '@/features/insurance/types';
+import { ClaudeSettingsPage } from '@/features/settings/claude-page';
+import { readSetting, requireSetting } from '@/features/settings/load';
+import { SettingsTitle } from '@/features/settings/settings-title';
 export const metadata = { title: 'Claude' };
-/** Admin › Settings › Claude (section 61: ClaudeSettingsScreen; section 64 adds Is Claude helping?). An older API answers 404, and so does this page. */
-export default async function ClaudeSettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+
+/**
+ * Settings › Claude (sections 61 to 76, regrouped in section 78): every use of Claude by who it serves. An older API answers 404,
+ * and so does this page. How Claude did on claims has its own page; its old address (?period=) goes there.
+ */
+export default async function ClaudeSettingsRoute({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requirePage('settings');
-  const period = claudePeriod((await searchParams).period);
-  const [response, groups, results] = await Promise.all([apiRequest('claude-settings'), apiRequest('claim-reports/groups'),
-    apiRequest(`claude-settings/results${period ? `?period=${encodeURIComponent(period)}` : ''}`)]);
-  if (response.status === 404 || response.status === 403) notFound();
-  if (!response.ok) throw new Error('Unable to load the Claude settings');
-  const settings = await readResponse<ClaudeSettings>(response, 'Claude settings', claudeSettingsSchema);
-  // Try a message checks against the saved keywords and Look for keywords; left out when the groups can't be read.
-  const saved = groups.ok ? (await readResponse<ClaimGroups>(groups, 'claim groups', claimGroupsSchema)).settings : null;
-  // Section 64: an older API answers 404 and the card doesn't show; any other failure leaves it out too, since the settings still work.
-  const helping = results.ok ? await readResponse<ClaudeResults>(results, 'Claude results', claudeResultsSchema).catch(() => null) : null;
-  return <ClaudeSettingsView settings={settings} keywords={saved?.keywords ?? null} keywordsOn={saved?.keywordsOn ?? true} helping={helping} periods={claudePeriods()} />;
+  const { period } = await searchParams;
+  if (typeof period === 'string') redirect(`/settings/claude/results?period=${encodeURIComponent(period)}`);
+  const [settings, help, groups] = await Promise.all([requireSetting('claude'), readSetting('help'), apiRequest('claim-reports/groups')]);
+  // Try a message checks against the saved claims keywords; left out when the groups can't be read.
+  const saved = groups.ok ? (await readResponse<ClaimGroups>(groups, 'claim groups', claimGroupsSchema).catch(() => null))?.settings ?? null : null;
+  const helpData = help.state === 'ok' ? help.data : null;
+  return <><PageCrumb label="Claude" />
+    <SettingsTitle title="Claude" description="What Claude reads, each part’s switch and its monthly limit. Claude is Anthropic’s service, outside the company." />
+    <ClaudeSettingsPage settings={settings} help={helpData} helpFailed={help.state === 'failed'} keywords={saved?.keywords ?? null} keywordsOn={saved?.keywordsOn ?? true} /></>;
 }

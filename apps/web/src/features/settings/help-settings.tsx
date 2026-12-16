@@ -31,8 +31,7 @@ export function HelpSettingsCards({ data }: { data: HelpSettings }) {
   const start = data.settings;
   const keywordsSent = start.keywordsOn !== undefined && start.problemWords !== undefined;
   const startWords = (start.problemWords ?? []).join('\n');
-  const initial = () => ({ hours: String(start.answerHours), perHour: String(start.perHour), privateOn: start.privateOn, mentionsOn: start.mentionsOn, claudeSorts: start.claudeSorts,
-    limit: String(start.claudeLimit ?? 300), keywords: { on: !!start.keywordsOn, words: startWords, limit: String(start.keywordLimit ?? 300) } as KeywordState });
+  const initial = () => ({ hours: String(start.answerHours), perHour: String(start.perHour), privateOn: start.privateOn, mentionsOn: start.mentionsOn, keywords: { on: !!start.keywordsOn, words: startWords, limit: String(start.keywordLimit ?? 300) } as KeywordState });
   const [form, setForm] = useState(initial);
   const patch = (next: Partial<ReturnType<typeof initial>>) => setForm(current => ({ ...current, ...next }));
   const startGroups = () => Object.fromEntries(data.groups.map(row => [row.id, row.helpOn]));
@@ -41,19 +40,18 @@ export function HelpSettingsCards({ data }: { data: HelpSettings }) {
   const changed = {
     answering: +(form.hours !== String(start.answerHours)) + +(form.perHour !== String(start.perHour)),
     coming: +(form.privateOn !== start.privateOn) + +(form.mentionsOn !== start.mentionsOn),
-    claude: +(form.claudeSorts !== start.claudeSorts) + +(start.claudeLimit !== undefined && form.limit !== String(start.claudeLimit)),
-    words: keywordsSent ? +(form.keywords.words.trim() !== startWords) + +(form.keywords.limit !== String(start.keywordLimit ?? 300)) : 0,
+    words: keywordsSent ? +(form.keywords.words.trim() !== startWords) : 0,
   };
-  const invalidId = !inRange(form.hours, 1, 40) ? 'help-hours' : !inRange(form.perHour, 1, 50) ? 'help-per-hour' : !inRange(form.limit, 0, 10000) ? 'help-claude-limit'
-    : keywordsSent && !inRange(form.keywords.limit, 0, 10000) ? 'help-keyword-limit' : keywordsSent && start.keywordsOn && !wordLines(form.keywords.words).length ? 'help-problem-words' : null;
-  const settingsChanges = changed.answering + changed.coming + changed.claude + changed.words;
+  const invalidId = !inRange(form.hours, 1, 40) ? 'help-hours' : !inRange(form.perHour, 1, 50) ? 'help-per-hour' : keywordsSent && start.keywordsOn && !wordLines(form.keywords.words).length ? 'help-problem-words' : null;
+  const settingsChanges = changed.answering + changed.coming + changed.words;
   useSettingsPart({ label: 'Help requests', order: 30, changes: settingsChanges, invalidId,
     discard: () => setForm(initial()),
-    save: () => mutate('settings/help', 'PATCH', { version: start.version, answerHours: +form.hours, privateOn: form.privateOn, perHour: +form.perHour, mentionsOn: form.mentionsOn, claudeSorts: form.claudeSorts,
-      // An older API takes no Claude limit or keyword part, so they're sent only when the API sent them.
-      ...(start.claudeLimit !== undefined ? { claudeLimit: +form.limit } : {}),
+    save: () => mutate('settings/help', 'PATCH', { version: start.version, answerHours: +form.hours, privateOn: form.privateOn, perHour: +form.perHour, mentionsOn: form.mentionsOn,
+      // Claude's part is set on Settings › Claude; it is sent as saved. An older API takes no Claude limit or keyword part, so
+      // they're sent only when the API sent them.
+      claudeSorts: start.claudeSorts, ...(start.claudeLimit !== undefined ? { claudeLimit: start.claudeLimit } : {}),
       // Reading group chats is turned on and off in the Danger zone; the form sends it as it is saved.
-      ...(keywordsSent ? { keywordsOn: !!start.keywordsOn, problemWords: wordLines(form.keywords.words), keywordLimit: +form.keywords.limit } : {}) }).then(() => undefined) });
+      ...(keywordsSent ? { keywordsOn: !!start.keywordsOn, problemWords: wordLines(form.keywords.words), keywordLimit: start.keywordLimit ?? 300 } : {}) }).then(() => undefined) });
 
   const ticked = (row: Group) => groups[row.id] ?? row.helpOn;
   const groupChanges = data.groups.filter(row => ticked(row) !== row.helpOn);
@@ -70,7 +68,7 @@ export function HelpSettingsCards({ data }: { data: HelpSettings }) {
       <CardBody className="space-y-4">
         <Switch id="help-private" label="Private chats with the bot" description="Staff who connected Telegram in Account security can write the bot directly. Anyone else is told to ask their manager." checked={form.privateOn} onCheckedChange={privateOn => patch({ privateOn })} />
         <Switch id="help-mentions" label="@mentions of IT" description="In groups that take /it, a message naming an IT person becomes a request. Thanks and greetings are dropped." checked={form.mentionsOn} onCheckedChange={mentionsOn => patch({ mentionsOn })} />
-        <fieldset className="space-y-3 border-t border-border pt-4">
+        <fieldset id="help-groups" className="space-y-3 border-t border-border pt-4">
           <legend className="text-sm font-medium">Groups that take /it</legend>
           <p className="text-sm text-muted-foreground">Department groups see IT’s answers. In team groups IT answers privately and the group sees only the number. Drivers’ claims groups never take /it.</p>
           {data.groups.length ? data.groups.map(row => <div key={row.id} className="space-y-2">
@@ -94,15 +92,7 @@ export function HelpSettingsCards({ data }: { data: HelpSettings }) {
       <CardHeader title={<>Problem words<UnsavedMark show={changed.words > 0} /></>} description={`For reading group chats (${start.keywordsOn ? 'on' : 'off'}, in the Danger zone below): a group message needs one of these to be looked at.`} />
       <CardBody><KeywordFields data={data} state={form.keywords} onChange={keywords => patch({ keywords })} /></CardBody>
     </Card>}
-    <Card>
-      <CardHeader title={<>Claude for help requests<UnsavedMark show={changed.claude > 0} /></>} description="Claude reads only the message text, with numbers, codes and emails hidden, never the sender or the group. Its own monthly limit, apart from claims." />
-      <CardBody className="space-y-4">
-        <Switch id="help-claude" label="Sort unclear mentions of IT" description={data.claudeConnected === false ? 'Claude isn’t connected here, so unclear mentions become ordinary requests.' : 'When the fixed rules can’t tell, Claude says whether a mention is a request.'}
-          checked={form.claudeSorts} onCheckedChange={claudeSorts => patch({ claudeSorts })} />
-        {start.claudeLimit !== undefined && <Input id="help-claude-limit" label="Unclear mentions a month" hint={`${start.claudeUsed ?? 0} used this month.`} inputMode="numeric" width="sm" value={form.limit}
-          error={inRange(form.limit, 0, 10000) ? undefined : 'From 0 to 10,000.'} onChange={event => patch({ limit: event.currentTarget.value })} />}
-      </CardBody>
-    </Card>
+    <p className="text-sm text-muted-foreground">Claude’s part (sorting unclear mentions, checking group chats) and its monthly limits are on <Link href="/settings/claude" className="text-foreground underline underline-offset-4">Settings › Claude</Link>, with every other use of Claude.</p>
     {keywordsSent && <HelpDangerZone data={data} />}
   </>;
 }
@@ -128,7 +118,7 @@ function HelpDangerZone({ data }: { data: HelpSettings }) {
     finally { setBusy(false); }
   }
   return <DangerZone description="These reach people in Telegram groups. Each asks first and takes effect at once.">
-    <DangerRow title="Read group chats for IT problems" state={<Badge label={on ? 'On' : 'Off'} tone={on ? 'success' : 'neutral'} />}
+    <DangerRow id="danger-group-chats" title="Read group chats for IT problems" state={<Badge label={on ? 'On' : 'Off'} tone={on ? 'success' : 'neutral'} />}
       text={on ? 'In groups that take /it, a message with a problem word is checked and may become a possible request. Turning it off stops the reading and posts nothing.'
         : 'In groups that take /it, a message with a problem word is checked (by Claude, when it’s on) and may become a possible request. Turning it on posts one notice in each of those groups, once, which can’t be taken back.'}
       blocked={!on && !(start.problemWords ?? []).length ? 'Save problem words first.' : null}

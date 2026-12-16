@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/alert';
-import { Input, Textarea } from '@/components/ui/field';
+import { Textarea } from '@/components/ui/field';
 import { Badge } from '@/components/ui/status-badge';
 import { Disclosure } from '@/components/ui/disclosure';
 import { errorMessage, mutate } from '@/lib/client-api';
@@ -49,9 +49,6 @@ export function KeywordFields({ data, state, onChange }: { data: HelpSettings; s
     <Textarea id="help-problem-words" label="Problem words" rows={8} value={state.words}
       error={state.on && !wordLines(state.words).length ? 'Group chats are read, so keep at least one word (turn reading off in the Danger zone first).' : undefined} onChange={event => onChange({ ...state, words: event.currentTarget.value })}
       hint="One a line. Add * to find every ending; can't and can’t are the same. Have someone who writes Kyrgyz check those suggestions." />
-    <Input id="help-keyword-limit" label="Group chat checks a month" inputMode="numeric" width="sm" value={state.limit} onChange={event => onChange({ ...state, limit: event.currentTarget.value })}
-      error={/^\d{1,5}$/.test(state.limit) && +state.limit <= 10000 ? undefined : 'From 0 to 10,000.'}
-      hint={`Claude’s checks of messages with a problem word, apart from unclear mentions.${month ? ` ${month.checked} used this month.` : ''} Over the limit, or when Claude can’t answer, the words alone decide.`} />
     {month && <p className="text-sm text-muted-foreground">This month: {month.created} became requests, {month.added} added to open requests, {month.ignored} Claude said weren’t for IT, {month.dropped} dropped by the words, {month.notIt} marked not IT’s, {month.forgotten} forgotten, {month.waiting} waiting now.</p>}
     <Disclosure title="Try a message" summary="Check a message against these words, saved or not">
       <div className="space-y-2 pt-2">

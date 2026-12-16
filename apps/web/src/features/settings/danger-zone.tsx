@@ -19,12 +19,12 @@ export function DangerZone({ description, children }: { description: string; chi
  * One danger action. `blocked` is why it can't be used now (the API refuses the same); while the page has unsaved changes the
  * row waits, since its action and the form often save to the same record, and offers Save changes right there.
  */
-export function DangerRow({ title, state, text, action, onAction, blocked, shared = true }: { title: string; state: ReactNode; text: ReactNode; action: string; onAction: () => void; blocked?: string | null;
+export function DangerRow({ id, title, state, text, action, onAction, blocked, shared = true }: { id?: string; title: string; state: ReactNode; text: ReactNode; action: string; onAction: () => void; blocked?: string | null;
   /** Whether this action saves to the same record as the page's form (then the wait says so). */ shared?: boolean }) {
   const { pageDirty, saveNow } = usePageForm();
   const reasonId = useId();
   const reason = pageDirty ? (shared ? 'Save or discard your changes first: this and the form change the same settings.' : 'Save or discard your changes first.') : blocked ?? null;
-  return <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-4 sm:px-5">
+  return <div id={id} className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-4 sm:px-5">
     <div className="min-w-0 flex-1 basis-80">
       <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{title}{state}</p>
       <p className="mt-0.5 text-sm text-muted-foreground">{text}</p>
