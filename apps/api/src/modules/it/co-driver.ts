@@ -98,9 +98,15 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
  * what Claude reads stays readable. Everything else is masked whatever its case (Telegram messages are often all lower case).
  */
 const COMMON_WORDS = new Set(['a', 'an', 'and', 'the', 'to', 'of', 'in', 'on', 'at', 'by', 'or', 'is', 'it', 'be', 'me', 'my', 'we', 'he', 'do', 'go', 'no', 'so', 'up', 'us', 'as', 'if',
-  'admin', 'manager', 'dispatcher', 'dispatchers', 'ugem', 'gm', 'it', 'team', 'support', 'dispatch', 'office', 'safety', 'claims', 'driver', 'group', 'help', 'new', 'old', 'day', 'may', 'will', 'mark', 'bill', 'grant', 'long',
+  'new', 'old', 'day', 'may', 'will', 'mark', 'bill', 'grant', 'long',
   'young', 'king', 'hall', 'white', 'black', 'brown', 'green', 'gray', 'grey', 'rose', 'joy', 'hope', 'page', 'case', 'lane', 'price', 'ward', 'chase', 'park', 'dean', 'frank', 'guy', 'ray',
   'june', 'august', 'april', 'summer', 'sunny', 'best', 'rich', 'major', 'love', 'faith', 'star', 'can', 'don', 'van', 'art', 'max', 'sam']);
+/**
+ * Role and place words a test or shared account may carry as a name ("Stage Admin", "IT Support"): never masked, since "Admin
+ * console" or "the IT group" must reach Claude as written (found on staging, Dec 16). Nobody is identified by these alone.
+ */
+const ROLE_WORDS = new Set(['admin', 'administrator', 'manager', 'dispatcher', 'dispatchers', 'ugem', 'gm', 'it', 'team', 'support', 'dispatch', 'office', 'safety', 'claims',
+  'driver', 'group', 'help', 'google', 'workspace', 'console', 'ringcentral', 'dat', 'truckstop']);
 const splitName = (names: string[]) => [...new Set(names.flatMap(name => name.split(/[\s,\-'’.]+/)).map(word => word.replace(/^@/, '').trim()).filter(word => word.length >= 2))].sort((a, b) => b.length - a.length);
 const wordPattern = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\\p{N}_])@?(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags);
 /**
@@ -116,7 +122,7 @@ export function maskForCoDriver(text: string, asker: string[], others: string[],
   for (const [list, flags] of [[loose, 'giu'], [exact, 'gu']] as const)
     if (list.length) masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${list.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags), '[group]');
   const replace = (names: string[], mark: string) => {
-    const words = splitName(names);
+    const words = splitName(names).filter(word => !ROLE_WORDS.has(word.toLowerCase()));
     // A common word of 3 letters or fewer (The, It, May) is never masked: it would take the first word of many sentences.
     const plain = words.filter(word => !COMMON_WORDS.has(word.toLowerCase())), common = words.filter(word => COMMON_WORDS.has(word.toLowerCase()) && word.length > 3);
     if (plain.length) masked = masked.replace(wordPattern(plain, 'giu'), mark);
