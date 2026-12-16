@@ -156,9 +156,14 @@ export function maskForCoDriver(text: string, asker: string[], others: string[],
   // A Telegram @username nobody recorded is still someone's: never sent.
   return masked.replace(/(?<![\p{L}\p{N}_@.])@[\p{L}\p{N}_]{3,}/gu, '[name]');
 }
-/** The workspace adds Check who it is first above steps that unlock, reset or change a sign-in (section 69's rule), never Claude. */
+/** The workspace adds Check who it is first above steps that unlock, reset or change a sign-in (section 69's rule), never Claude. Not on a checklist step: nobody is asking there, and on a removal the person has left. */
 export function needsIdentityCheck(answer: CoDriverAnswer): boolean {
   return [...answer.steps, answer.answer].some(line => /unlock|reset|password|sign[- ]?in|log[- ]?in|2-?step|two-step|verification|recovery|reactivate|restore/i.test(line));
+}
+/** Patterns: "Ticket 3" or "Tickets 1 and 5" in Claude's words become the real H-numbers it was sent as; a number it wasn't sent stays as written. */
+export function realTicketNumbers(text: string, numbered: { number: string }[]): string {
+  return text.replace(/\b[Tt]ickets? (\d+(?:(?:,? and |, | or |,? or )\d+)*)\b/g, (whole, list: string) =>
+    (list.match(/\d+/g) ?? []).every(n => numbered[Number(n) - 1]) ? list.replace(/\d+/g, n => numbered[Number(n) - 1]!.number) : whole);
 }
 /** The answer as plain lines, as the next question sends it back (the chat sends what it showed). */
 export function answerAsText(answer: CoDriverAnswer): string {
@@ -547,8 +552,10 @@ export class CoDriverService {
     const usedToday = await this.askedToday(this.db, user.id);
     if ('fallback' in result) return { useId: reserved.useId, outcome, sent, read: gathered.read, usedToday, daily: settings.daily };
     if ('patterns' in result) {
-      const patterns = result.patterns.map(pattern => ({ title: pattern.title, sure: pattern.sure, text: pattern.text, tickets: pattern.tickets.map(n => numbered[n - 1]) }));
-      return { useId: reserved.useId, outcome, answer: { answer: result.answer, causes: [], steps: [], look: [], similar: [] }, patterns, checkWho: false, similar: [], changed: false,
+      // Claude names tickets by the numbers it was sent; the text shows the real H-numbers, as the buttons do.
+      const real = (text: string) => realTicketNumbers(text, numbered);
+      const patterns = result.patterns.map(pattern => ({ title: real(pattern.title), sure: pattern.sure, text: real(pattern.text), tickets: pattern.tickets.map(n => numbered[n - 1]) }));
+      return { useId: reserved.useId, outcome, answer: { answer: real(result.answer), causes: [], steps: [], look: [], similar: [] }, patterns, checkWho: false, similar: [], changed: false,
         sent, read: gathered.read, cost, usedToday, daily: settings.daily };
     }
     // The ticket or the checklist changed while Claude was answering: the answer shows, with a line saying so.
@@ -557,7 +564,7 @@ export class CoDriverService {
       : gathered.removalId ? (await this.db.query(`SELECT version FROM it_removal_requests WHERE id = $1`, [gathered.removalId]))[0]?.version : undefined;
     const changed = gathered.page === 'TICKET' || gathered.page === 'STEP' ? (versionNow ?? null) !== gathered.version : false;
     const similar = gathered.similar.filter(row => result.similar.includes(row.letter)).map(row => ({ id: row.id, number: row.number, closedAt: row.closedAt, first: row.first, closed: row.closed }));
-    return { useId: reserved.useId, outcome, answer: result, checkWho: needsIdentityCheck(result), similar, changed, sent, read: gathered.read, cost, usedToday, daily: settings.daily };
+    return { useId: reserved.useId, outcome, answer: result, checkWho: gathered.page !== 'STEP' && needsIdentityCheck(result), similar, changed, sent, read: gathered.read, cost, usedToday, daily: settings.daily };
   }
 
   /** Useful or Not useful on one of your own answers. */
