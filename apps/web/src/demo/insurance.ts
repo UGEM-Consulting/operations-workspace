@@ -218,7 +218,7 @@ export const importOptions = () => ({ mcs: MCS.map(mc => ({ id: mc.id, name: mc.
 export const claudeSettings = (): ClaudeSettings => ({ on: true, askOnlyClaims: true, monthlyLimit: 2000, version: 3, used: 143, fellBack: 2, ignored: 19, connected: true, model: 'Claude Opus 5.5', costPerMessage: 0.005,
   translate: { on: true, limit: 3000, version: 1, translated: 1286, drafted: 4, costPerTranslation: 0.002, costPerDraft: 0.01 },
   // Section 68 and section 76: IT guide drafts under the IT and admin limit.
-  itAdmin: { guidesOn: true, limit: 200, version: 2, guidesDrafted: 6, costPerGuide: 0.03 },
+  itAdmin: { guidesOn: true, limit: 200, version: 2, guidesDrafted: 6, costPerGuide: 0.03, planOn: true, draftsOn: true, plansWritten: 4, notesDrafted: 9, costPerPlan: 0.02, costPerNote: 0.01 },
   // Section 76 slice 2: Co-driver on, with this month's questions, failures and Useful marks.
   coDriver: { on: true, images: true, limit: 300, daily: 40, version: 2, used: 112, failed: 3, useful: 61, notUseful: 9, costPerQuestion: 0.05 } });
 /** POST claim-reports/keywords/try: the keywords as the API reads them (* finds every ending), and a made-up answer from Claude. */

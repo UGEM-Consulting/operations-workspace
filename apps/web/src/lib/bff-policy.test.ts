@@ -355,6 +355,11 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.equal(allowedEndpoint('POST', 'it/guides/draft'), true);
     assert.equal(allowedEndpoint('DELETE', 'it/guides'), false);
     assert.equal(allowedEndpoint('POST', 'it/guides/other'), false);
+    // Section 76 slice 5: the morning plan and the drafts, written only (POST), nothing beside them.
+    assert.equal(allowedEndpoint('POST', 'it/morning-plan'), true);
+    assert.equal(allowedEndpoint('POST', 'it/drafts'), true);
+    assert.equal(allowedEndpoint('GET', 'it/morning-plan'), false);
+    assert.equal(allowedEndpoint('POST', 'it/drafts/other'), false);
     // Section 76 slice 2: Co-driver's panel, a question, Useful and Save as a note; the ticket is the only query passed on.
     assert.equal(allowedEndpoint('GET', 'co-driver'), true);
     assert.equal(allowedEndpoint('POST', 'co-driver/ask'), true);

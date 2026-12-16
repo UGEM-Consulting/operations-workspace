@@ -14,7 +14,7 @@ import { ClaudeClient, CO_DRIVER_COST_PER_PATTERNS, CO_DRIVER_COST_PER_QUESTION,
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { ticketNumber } from '../updates/help-intake';
 import { KIND_LABEL, secretIn, type HelpKind } from '../updates/help-words';
-import { maskText } from '../updates/keywords';
+import { maskText, type MaskKind } from '../updates/keywords';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { IT_CHECKLIST, REMOVAL_CHECKLIST, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { guideSteps } from './guides';
@@ -136,25 +136,35 @@ const wordPattern = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\
  * and every other name the workspace knows as [name] (staff, dispatchers and supports, other names, names on accounts, people who
  * asked IT before), and last any @username left as [name]. Whole words only; a name that is an everyday word only when capitalised.
  */
-export function maskForCoDriver(text: string, asker: string[], others: string[], groups: string[] = []): string {
-  let masked = maskText(text);
+export function maskForCoDriver(text: string, asker: string[], others: string[], groups: string[] = [], mark: (kind: MaskKind, value: string) => string = kind => `[${kind}]`): string {
+  let masked = maskText(text, mark);
   const titles = [...new Set(groups.map(title => title.trim()).filter(title => title.length >= 3))].sort((a, b) => b.length - a.length);
   // A title of several words or with a digit ("Dispatch 3") is masked whatever its case; a one-word title ("Safety") only as written.
   const loose = titles.filter(title => /\s|\d/.test(title)), exact = titles.filter(title => !/\s|\d/.test(title));
   for (const [list, flags] of [[loose, 'giu'], [exact, 'gu']] as const)
-    if (list.length) masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${list.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags), '[group]');
-  const replace = (names: string[], mark: string) => {
+    if (list.length) masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${list.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags), value => mark('group', value));
+  const replace = (names: string[], kind: MaskKind) => {
     const words = splitName(names).filter(word => !ROLE_WORDS.has(word.toLowerCase()));
     // A common word of 3 letters or fewer (The, It, May) is never masked: it would take the first word of many sentences.
     const plain = words.filter(word => !COMMON_WORDS.has(word.toLowerCase())), common = words.filter(word => COMMON_WORDS.has(word.toLowerCase()) && word.length > 3);
-    if (plain.length) masked = masked.replace(wordPattern(plain, 'giu'), mark);
+    if (plain.length) masked = masked.replace(wordPattern(plain, 'giu'), value => mark(kind, value));
     const capitalised = common.map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
-    if (capitalised.length) masked = masked.replace(wordPattern(capitalised, 'gu'), mark);
+    if (capitalised.length) masked = masked.replace(wordPattern(capitalised, 'gu'), value => mark(kind, value));
   };
-  replace(asker, '[the person]');
-  replace(others, '[name]');
+  replace(asker, 'the person');
+  replace(others, 'name');
   // A Telegram @username nobody recorded is still someone's: never sent.
-  return masked.replace(/(?<![\p{L}\p{N}_@.])@[\p{L}\p{N}_]{3,}/gu, '[name]');
+  return masked.replace(/(?<![\p{L}\p{N}_@.])@[\p{L}\p{N}_]{3,}/gu, value => mark('name', value));
+}
+/** Every name the workspace knows (staff, dispatchers and supports, their other names and names on accounts, people who asked IT) and the groups' titles and team names, for masking. */
+export async function knownNames(db: DataSource): Promise<{ people: string[]; groups: string[] }> {
+  const [known]: { people: string[]; groups: string[] }[] = await db.query(`SELECT
+    coalesce((SELECT array_agg(n) FROM (SELECT "firstName"::text AS n FROM users UNION SELECT "lastName" FROM users UNION SELECT "firstName" FROM dispatch_members
+      UNION SELECT "lastName" FROM dispatch_members UNION SELECT name FROM member_other_names UNION SELECT "nameUsed" FROM member_company_accounts WHERE "nameUsed" IS NOT NULL
+      UNION SELECT "askerName" FROM help_tickets WHERE "askerName" IS NOT NULL UNION SELECT "askerUsername" FROM help_tickets WHERE "askerUsername" IS NOT NULL) x WHERE n IS NOT NULL), '{}') AS people,
+    -- Group titles and team names (the bot's own lines name the team a message came from: "a message in Stage Red").
+    coalesce((SELECT array_agg(g) FROM (SELECT title::text AS g FROM telegram_groups WHERE title IS NOT NULL UNION SELECT name FROM teams) t), '{}') AS groups`);
+  return { people: known?.people ?? [], groups: known?.groups ?? [] };
 }
 /** The workspace adds Check who it is first above steps that unlock, reset or change a sign-in (section 69's rule), never Claude. Not on a checklist step: nobody is asking there, and on a removal the person has left. */
 export function needsIdentityCheck(answer: CoDriverAnswer): boolean {
@@ -262,12 +272,7 @@ export class CoDriverService {
    * who asked IT before), the Telegram groups' titles, and the asker's own names on each ticket involved.
    */
   private async names(ticketIds: string[]) {
-    const [known]: { people: string[]; groups: string[] }[] = await this.db.query(`SELECT
-      coalesce((SELECT array_agg(n) FROM (SELECT "firstName"::text AS n FROM users UNION SELECT "lastName" FROM users UNION SELECT "firstName" FROM dispatch_members
-        UNION SELECT "lastName" FROM dispatch_members UNION SELECT name FROM member_other_names UNION SELECT "nameUsed" FROM member_company_accounts WHERE "nameUsed" IS NOT NULL
-        UNION SELECT "askerName" FROM help_tickets WHERE "askerName" IS NOT NULL UNION SELECT "askerUsername" FROM help_tickets WHERE "askerUsername" IS NOT NULL) x WHERE n IS NOT NULL), '{}') AS people,
-      -- Group titles and team names (the bot's own lines name the team a message came from: "a message in Stage Red").
-      coalesce((SELECT array_agg(g) FROM (SELECT title::text AS g FROM telegram_groups WHERE title IS NOT NULL UNION SELECT name FROM teams) t), '{}') AS groups`);
+    const known = await knownNames(this.db);
     // The asker's names: as Telegram gave them, their record's, other names (an American name, a name at another MC) and names used on accounts.
     const people: { id: string; names: (string | null)[] }[] = ticketIds.length ? await this.db.query(`SELECT h.id, ARRAY[h."askerName", h."askerUsername", u."firstName", u."lastName", d."firstName", d."lastName"]::text[]
       || coalesce((SELECT array_agg(o.name::text) FROM member_other_names o WHERE o."memberId" = d.id), '{}')

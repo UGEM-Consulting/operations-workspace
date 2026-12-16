@@ -16,6 +16,8 @@ export function taskDone(task:Pick<ItTask,'status'>){return task.status==='COMPL
 // Section 48: the person's open load board seats, so Approved business software shows what they have; an older API sends none.
 export interface SetupSeat {id:string;accountId:string;account:string;provider:'DAT'|'TRUCKSTOP';placeholder:boolean;mc:string|null;signInEmail:string;status:string}
 export interface ItDetail {seats?:SetupSeat[];
+ /** Section 68 part 2: the step dialogs offer Draft the note and Draft a message to the vendor. */
+ drafts?:boolean;
  /** Section 71 part B: someone back whose removal still has a follow-up (a forwarding rule to remove). An older API sends none. */
  removalFollowUps?:{removalId:string;items:RemovalFollowUp[];moved?:{to:string|null;on:string;running:boolean;partly?:boolean}|null}|null;request:ItRequest;tasks:ItTask[];activity:{id:string;event:string;createdAt:string;metadata:Record<string,string|boolean|null>}[];}
 export interface ItQueue {items:ItRequest[];total:number;page:number;pageCount:number;pageSize:number;}
@@ -68,7 +70,7 @@ export interface LeaveDetail {seats?:{id:string;account:string;provider:'DAT'|'T
 export interface RemovalFollowUp {id:string;kind:'REMOVE_FORWARDING'|'DELETE_NOW';
  /** DELETE_NOW (slice 3): Google's Drive transfer to the manager. An older API sends none. */
  transferStatus?:'RUNNING'|'DONE'|'FAILED'|null;transferStarted?:boolean;transferToName?:string|null;transferCheckedAt?:string|null;transferDoneAt?:string|null;email:string;dueOn:string;due?:boolean;returnedAt:string|null;handedOverAt:string|null;forwardToName:string|null;doneAt:string|null;doneByName:string|null;cancelledAt:string|null;version:number}
-export interface RemovalDetail {photos?:{profile:boolean;id:boolean};request:RemovalRequest;tasks:ItTask[];activity:ItDetail['activity'];
+export interface RemovalDetail {drafts?:boolean;photos?:{profile:boolean;id:boolean};request:RemovalRequest;tasks:ItTask[];activity:ItDetail['activity'];
  /** Section 71 part B: follow-ups after the removal. An older API sends none. */
  followUps?:RemovalFollowUp[];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};
  /** Their load board seats (section 33): live while open, as they were once finished. An older API sends none. */

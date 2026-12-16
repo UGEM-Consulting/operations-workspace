@@ -11,7 +11,7 @@ import { LocalTime } from '@/components/ui/local-time';
 import { useToast } from '@/components/ui/toast';
 import { mutate } from '@/lib/client-api';
 import type { SystemHealth } from '@/lib/api-schemas';
-import { JOB, KIND, OUTBOX, TO, WHY } from './words';
+import { FAILURE_HELP, JOB, KIND, OUTBOX, TO, WHY } from './words';
 
 type Message = SystemHealth['messages'][number];
 const word = (map: Record<string, string>, key: string | null) => (key ? map[key] ?? key.replace(/_/g, ' ').toLowerCase() : '—');
@@ -35,6 +35,8 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
     finally { setPending(false); }
   }
   const failingJobs = data.jobs.filter(job => job.lastFailedAt && (!job.lastOkAt || job.lastFailedAt > job.lastOkAt));
+  // Section 68 part 4: each failure code on the page once, with its fixed words on what it means and what to do.
+  const codes = [...new Set([...data.messages.filter(row => row.status !== 'SENDING').map(row => row.failureCode), ...failingJobs.map(job => job.failureCode)])].flatMap(code => code && FAILURE_HELP[code] ? [code] : []);
   return <div className="space-y-6">
     {data.counts.failed + data.counts.stuck === 0 && failingJobs.length === 0
       ? <Alert tone="success" title="Everything is working"><p>No undelivered messages in the last 30 days, and every background job’s last run worked.</p></Alert>
@@ -51,6 +53,14 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
           : <span className="text-xs text-muted-foreground">{row.retriedAt ? 'Tried again already' : row.outbox === 'STAFF' || row.outbox === 'APPLICANT' ? row.status === 'FAILED' ? 'Too old, or no longer applies' : '—' : 'Not offered'}</span> },
       ]} /> : <p className="px-4 pb-4 pt-3 text-sm text-muted-foreground sm:px-5 sm:pb-5">Nothing undelivered.</p>}
     </Card>
+    {codes.length > 0 && <Card>
+      <CardHeader title="What these failures mean" description="Written once for each failure code, with what to do. No Claude." />
+      <dl className="mt-3 divide-y divide-border border-t border-border">{codes.map(code => <div key={code} className="space-y-1 px-4 py-3 text-sm sm:px-5">
+        <dt className="font-medium">{word(WHY, code)}</dt>
+        <dd className="text-muted-foreground">{FAILURE_HELP[code].means}</dd>
+        <dd><span className="font-medium">What to do: </span>{FAILURE_HELP[code].todo}</dd>
+      </div>)}</dl>
+    </Card>}
     <div className="grid gap-6 lg:grid-cols-2">
       <Card>
         <CardHeader title="Background jobs" description="When each last ran on any server. A run with nothing to do doesn’t change whether it’s working." />

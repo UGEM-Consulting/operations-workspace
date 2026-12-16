@@ -52,7 +52,7 @@ export function itDetail(id: string): ItDetail | null {
   const setup = SETUPS.find(entry => entry.id === id);
   if (!setup) return null;
   const { request, list } = setupRequest(setup);
-  return { request, tasks: list.map(task => ({ ...task, guide: checkedGuide('SETUP', task.key) })), seats: [], activity: [{ id: `${id}-a1`, event: 'IT_REQUEST_CREATED', createdAt: at(setup.created), metadata: {} },
+  return { drafts: true, request, tasks: list.map(task => ({ ...task, guide: checkedGuide('SETUP', task.key) })), seats: [], activity: [{ id: `${id}-a1`, event: 'IT_REQUEST_CREATED', createdAt: at(setup.created), metadata: {} },
     ...list.filter(task => task.status !== 'PENDING').map((task, index) => ({ id: `${id}-a${index + 2}`, event: 'TASK_UPDATED', createdAt: task.updatedAt, metadata: { key: task.key, previousStatus: 'PENDING', newStatus: task.status } }))].reverse() };
 }
 /** GET it/onboarding?status= (the dashboard's IT row): setups by status. */
@@ -72,11 +72,12 @@ export const REMOVALS = [
 export function removalDetail(id: string): RemovalDetail | null {
   const removal = REMOVALS.find(entry => entry.id === id);
   if (!removal) return null;
+  // Section 68 part 2: the step dialogs offer the drafts (the demo answers with fixed words).
   const item = byId(removal.person)!, { mc, team } = placeOf(item), list = tasks(id, REMOVAL_TASKS, removal.statuses), done = statusOf(list) === 'COMPLETED';
   const deleting = 'deleting' in removal;
   // Delete works only on the main company domain, so this example uses it.
   const companyEmail = deleting ? `${item.firstName.toLowerCase()}.${item.lastName.toLowerCase()}@northwind.example.test` : item.companyEmail ?? null;
-  return { photos: { profile: true, id: true }, seats: [],
+  return { drafts: true, photos: { profile: true, id: true }, seats: [],
     request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), emailAfter: deleting ? 'SUSPEND' : 'FORWARD',
       forwardToName: staffName(done ? (item.managerKey ?? 'manager') : 'manager2'), managerName: staffName(item.managerKey ?? 'manager'), recordedByName: staffName(item.managerKey ?? 'manager'), leftAt: item.left !== undefined ? midday(item.left) : null, note: null,
       numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: deleting ? 'DELETE' : 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : [],
@@ -181,7 +182,18 @@ export function needsYou(role: string): NeedsYou {
   const followUps = REMOVALS.flatMap(entry => { const detail = removalDetail(entry.id)!; return (detail.followUps ?? []).filter(followUp => followUp.due !== false).map(followUp => ({ ...followUp, removalId: entry.id, name: detail.request.profile.displayName })); });
   return { tasks, messages: role === 'SYSTEM_ADMIN' ? [{ outbox: 'GROUPS', failed: 1, stuck: 0 }, { outbox: 'STAFF', failed: 0, stuck: 0 }] : null, possible: { count: 2, urgent: 1, overdue: 1 }, followUps,
     // Section 75: Google refused Cedar Line's key (administrators).
-    ...(role === 'SYSTEM_ADMIN' ? { googleKeys: [{ id: uid(75, 2), mcName: 'Cedar Line Carriers', domain: 'cedar.example.test', keyRefusedAt: at(0, -0.2), replaceBy: at(-2) }] } : {}) };
+    ...(role === 'SYSTEM_ADMIN' ? { googleKeys: [{ id: uid(75, 2), mcName: 'Cedar Line Carriers', domain: 'cedar.example.test', keyRefusedAt: at(0, -0.2), replaceBy: at(-2) }] } : {}),
+    // Section 68 part 1: the home offers the morning plan.
+    planOn: true };
+}
+/** Section 68 part 1: a fixed morning plan in Needs you's own keys, last row first, with made-up reasons (the demo doesn't ask Claude). */
+export function morningPlan(role: string) {
+  const needs = needsYou(role);
+  const keys = [...needs.tasks.map(task => task.id), ...(needs.possible?.count ? ['possible'] : []), ...(needs.followUps ?? []).map(item => `fu-${item.id}`),
+    ...(needs.messages ?? []).filter(box => box.failed || box.stuck).map(box => `out-${box.outbox}`), ...(needs.googleKeys ?? []).map(key => `gkey-${key.id}`)];
+  const reasons = ['Overdue the longest: finish it before anything new.', 'An urgent one is past its hour: decide these next.', 'Due today; quick once the first two are done.', 'Can wait until the afternoon.'];
+  return { plan: keys.map((key, i) => ({ key, reason: `Demo: ${reasons[Math.min(i, reasons.length - 1)]}` })), writtenAt: at(0), cost: 0.02,
+    sent: ['Demo: today is a weekday, US Eastern. Order these rows for one person doing IT:', ...keys.map((key, i) => `${i + 1}. A row of Needs you · Person ${i + 1}`)].join('\n') };
 }
 
 // Section 69: one help request's page, with fictional words only.

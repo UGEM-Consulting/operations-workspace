@@ -29,6 +29,7 @@ import { nameBefore } from '../dispatch/corrections';
 import { handedOver, IT_CHECKLIST, isOptionalTask, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, itStatus, itStatusSql, PortalNotification, REMOVAL_CHECKLIST, RINGCENTRAL_OFF, removalScheduled, removalTaskDone, taskDone } from './it.entity';
 import { queueOnboarding } from '../updates/onboarding-group';
 import { checkedGuides } from './guides';
+import { itAdminState } from '../updates/claude';
 
 const statusSql=itStatusSql('r');
 // Setups (approved, not cancelled) and removals as one list for IT tasks; each row's progress uses the shared rule.
@@ -174,7 +175,9 @@ export class ItService {
   const removalFollowUps=memberSetup(request)?await returnFollowUps(em,memberId):null;
   // Section 68 part 3: the checked IT guide for each step (a restore step gets none: its words differ from the guide's step).
   const guide=await checkedGuides(em,'SETUP');
-  return {seats,removalFollowUps,request:{...request,status:itStatus(request,tasks),profilePhoto,formerName:former?nameBefore(former.changes):null,requestedByName:(loaded.raw[0]?.asker as string|null|undefined)??null},tasks:IT_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);// Someone coming back (section 41): a task that restores an old account says so.
+  // Section 68 part 2: whether the step dialogs offer Draft the note and Draft a message to the vendor.
+  const drafts=(await itAdminState(em)).draftsOn;
+  return {drafts,seats,removalFollowUps,request:{...request,status:itStatus(request,tasks),profilePhoto,formerName:former?nameBefore(former.changes):null,requestedByName:(loaded.raw[0]?.asker as string|null|undefined)??null},tasks:IT_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);// Someone coming back (section 41): a task that restores an old account says so.
    return task?[{...task,label:template.label,description:request.restoreKeys?.includes(template.key)?(unclosed(template.key)?RESTORE_UNCLOSED[template.key]:RESTORE_TASKS[template.key]):template.description,optional:!!template.optional,guide:request.restoreKeys?.includes(template.key)?null:guide(template.key)}]:[];}),activity};
  }
   // Every required task must exist on a new dispatcher's setup. An optional task added later is missing only on requests created
@@ -350,7 +353,9 @@ export class ItService {
   const [possible]=await this.db.query(`SELECT count(*)::integer AS count, count(*) FILTER (WHERE urgent)::integer AS urgent, count(*) FILTER (WHERE "dueAt" < now())::integer AS overdue FROM help_possible WHERE status = 'WAITING'`);
   // Section 71 part B: follow-ups after removals, from their day (a forwarding rule to remove).
   const followUps=await dueFollowUps(this.db.manager);
-  if(user.role!==Role.SYSTEM_ADMIN)return {tasks,messages:null,possible,followUps};
+  // Section 68 part 1: whether the home offers the morning plan (an older web ignores it).
+  const planOn=(await itAdminState(this.db)).planOn;
+  if(user.role!==Role.SYSTEM_ADMIN)return {tasks,messages:null,possible,followUps,planOn};
   const outbox=(table:string,label:string)=>`SELECT '${label}' AS outbox, count(*) FILTER (WHERE status = 'FAILED' AND "createdAt" > now() - interval '7 days')::integer AS failed,
     count(*) FILTER (WHERE status = 'SENDING' AND "claimedAt" < now() - interval '10 minutes')::integer AS stuck FROM ${table}`;
   const messages=await this.db.query([outbox('notification_deliveries','STAFF'),outbox('applicant_update_deliveries','APPLICANT'),outbox('telegram_group_deliveries','GROUPS'),
@@ -359,7 +364,7 @@ export class ItService {
   const googleKeys=user.emergency?[]:await this.db.query(`SELECT c.id, m.name AS "mcName", c.domain, c."keyRefusedAt", c."keyAddedAt" + interval '90 days' AS "replaceBy"
    FROM google_connections c JOIN mcs m ON m.id = c."mcId" WHERE c."removedAt" IS NULL AND (c."keyRefusedAt" IS NOT NULL OR c."keyAddedAt" <= now() - interval '76 days')
    ORDER BY c."keyRefusedAt" IS NULL, c."keyAddedAt"`);
-  return {tasks,messages,possible,followUps,googleKeys};
+  return {tasks,messages,possible,followUps,googleKeys,planOn};
  }
   /**
   * Open work waiting for IT (the sidebar count): the same as IT tasks' Open view, so scheduled removals that aren't due yet
@@ -401,7 +406,8 @@ export class ItService {
   const followUps=await removalFollowUps(em,removal.id);
   // Section 68 part 3: the checked IT guide for each step; the email step's is the one for the manager's choice.
   const guide=await checkedGuides(em,'REMOVAL');
-  return {photos,sharedSignIns:shared,seats,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),handedOver:{email:handedOver(removal.profile,'EMAIL'),number:handedOver(removal.profile,'RINGCENTRAL')},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
+  const drafts=(await itAdminState(em)).draftsOn;
+  return {drafts,photos,sharedSignIns:shared,seats,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),handedOver:{email:handedOver(removal.profile,'EMAIL'),number:handedOver(removal.profile,'RINGCENTRAL')},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
    tasks:REMOVAL_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:template.description,optional:!!template.optional,guide:guide(template.key,template.key==='GOOGLE_WORKSPACE'?removal.emailAction:'')}]:[];}),activity};
  }
  /** Section 71 part B: a follow-up after a removal marked done (IT and administrators; the controller checks the role). */

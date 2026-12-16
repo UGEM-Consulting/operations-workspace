@@ -214,6 +214,8 @@ function UsesCard({ settings }: { settings: ClaudeSettings }) {
     ...(settings.translate ? [{ area: 'Claims', use: 'Translations and drafts', sends: 'The masked text of messages kept in a report; the claims manager’s English words', level: 'Medium' as const, cost: `$${settings.translate.costPerTranslation} / $${settings.translate.costPerDraft}`, on: settings.translate.on }] : []),
     { area: 'IT', use: 'Sorting help mentions and IT keywords', sends: 'The masked text of the one group message, with role-only context lines', level: 'Medium', cost: '$0.005', on: null },
     ...(settings.itAdmin ? [{ area: 'IT and admin', use: 'Draft IT guides', sends: 'The checklist step’s words and the manager’s choice', level: 'Low' as const, cost: `$${settings.itAdmin.costPerGuide}`, on: settings.itAdmin.guidesOn }] : []),
+    ...(settings.itAdmin?.planOn !== undefined ? [{ area: 'IT and admin', use: 'Morning plan', sends: 'Needs you’s rows as Person 1, 2… with their kind, dates and steps left, never names', level: 'Low' as const, cost: `$${settings.itAdmin.costPerPlan ?? 0.02}`, on: settings.itAdmin.planOn }] : []),
+    ...(settings.itAdmin?.draftsOn !== undefined ? [{ area: 'IT and admin', use: 'Draft notes and vendor messages', sends: 'What IT typed in a step’s notes, with numbers, emails and names masked and numbered, and the step’s name', level: 'Medium' as const, cost: `$${settings.itAdmin.costPerNote ?? 0.01}`, on: settings.itAdmin.draftsOn }] : []),
     ...(settings.coDriver ? [{ area: 'IT', use: 'Co-driver', sends: 'The question and the page’s ticket or step, masked, no names; screenshots only when ticked', level: 'Medium' as const, cost: `$${settings.coDriver.costPerQuestion}`, on: settings.coDriver.on }] : []),
   ];
   return <Card><CardHeader title="Every use" description="What each use sends to Anthropic. Each is switched on its own card below; the help uses on Settings › IT." />
@@ -235,9 +237,12 @@ const wholeUpTo = (value: string, max: number) => /^\d+$/.test(value.trim()) && 
 function ItGuidesCard({ settings, itAdmin }: { settings: ClaudeSettings; itAdmin: ItAdminSettings }) {
   const router = useRouter(), toast = useToast();
   const [on, setOn] = useState(itAdmin.guidesOn), [limit, setLimit] = useState(String(itAdmin.limit)), [pending, setPending] = useState(false), [error, setError] = useState('');
-  const [savedAs, setSavedAs] = useState<{ from: ItAdminSettings; guidesOn: boolean; limit: number; version: number } | null>(null);
-  const base = savedAs?.from === itAdmin ? savedAs : itAdmin;
-  const changed = on !== base.guidesOn || Number(limit) !== base.limit;
+  // Section 76 slice 5: the morning plan and the drafts, when the API has them.
+  const newer = itAdmin.planOn !== undefined && itAdmin.draftsOn !== undefined;
+  const [plan, setPlan] = useState(!!itAdmin.planOn), [drafts, setDrafts] = useState(!!itAdmin.draftsOn);
+  const [savedAs, setSavedAs] = useState<{ from: ItAdminSettings; guidesOn: boolean; planOn: boolean; draftsOn: boolean; limit: number; version: number } | null>(null);
+  const base = savedAs?.from === itAdmin ? savedAs : { ...itAdmin, planOn: !!itAdmin.planOn, draftsOn: !!itAdmin.draftsOn };
+  const changed = on !== base.guidesOn || plan !== base.planOn || drafts !== base.draftsOn || Number(limit) !== base.limit;
   useUnsavedChanges(changed && !pending, 'Leave without saving the Claude settings?');
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -245,8 +250,8 @@ function ItGuidesCard({ settings, itAdmin }: { settings: ClaudeSettings; itAdmin
     if (!wholeUpTo(limit, 100_000)) { setError('Write a whole number from 0 to 100,000.'); return; }
     setPending(true); setError('');
     // A second save before the page refreshes sends the version the first one got back, so it isn't refused as stale.
-    try { const saved = await mutate<{ version: number }>('claude-settings/it-admin', 'PATCH', { version: base.version, guidesOn: on, limit: Number(limit) });
-      setSavedAs({ from: itAdmin, guidesOn: on, limit: Number(limit), version: saved.version }); toast({ title: 'IT and admin settings saved' }); router.refresh(); }
+    try { const saved = await mutate<{ version: number }>('claude-settings/it-admin', 'PATCH', { version: base.version, guidesOn: on, limit: Number(limit), ...(newer ? { planOn: plan, draftsOn: drafts } : {}) });
+      setSavedAs({ from: itAdmin, guidesOn: on, planOn: plan, draftsOn: drafts, limit: Number(limit), version: saved.version }); toast({ title: 'IT and admin settings saved' }); router.refresh(); }
     catch (failure) { setError(errorMessage(failure, 'Unable to save the settings.')); }
     finally { setPending(false); }
   }
@@ -254,9 +259,16 @@ function ItGuidesCard({ settings, itAdmin }: { settings: ClaudeSettings; itAdmin
     <CardBody><form onSubmit={save} className="space-y-5">
       <Switch id="claude-guides" label="Draft IT guides with Claude" checked={on} disabled={!settings.connected && !on} onCheckedChange={setOn} />
       <p className="text-sm text-muted-foreground">On IT tasks › IT guides, Claude drafts how to do a checklist step from the step’s words and the manager’s choice only, never anything about a person. A draft shows on checklists only after someone edits it as needed and marks it checked.</p>
+      {newer && <>
+        <Switch id="claude-plan" label="Morning plan" checked={plan} disabled={!settings.connected && !plan} onCheckedChange={setPlan} />
+        <p className="text-sm text-muted-foreground">On the home page, Write my plan has Claude order Needs you with a short reason for each. Each row goes as its kind, Person 1, Person 2…, its dates and steps left; names are put back here and never sent. Needs you is already in order, so this is a reading aid.</p>
+        <Switch id="claude-drafts" label="Draft notes and vendor messages" checked={drafts} disabled={!settings.connected && !drafts} onCheckedChange={setDrafts} />
+        <p className="text-sm text-muted-foreground">On a setup or removal step, Draft the note and Draft a message to the vendor send what IT typed in Notes, with numbers, emails and names masked and numbered, and the step’s name; the workspace puts them back in the draft. Nothing is kept until IT saves the step, and a vendor message is copied and sent by IT.</p>
+      </>}
       <Input label="IT and admin uses a month" type="number" inputMode="numeric" min={0} max={100000} step={1} required value={limit} onChange={event => setLimit(event.target.value)}
-        hint={`After that, Draft with Claude waits until the 1st. About $${itAdmin.costPerGuide} a guide.`} />
-      <p className="text-sm text-muted-foreground">This month: {itAdmin.guidesDrafted.toLocaleString('en-US')} {itAdmin.guidesDrafted === 1 ? 'guide' : 'guides'} drafted of {itAdmin.limit.toLocaleString('en-US')} · about {dollars(itAdmin.guidesDrafted * itAdmin.costPerGuide)}</p>
+        hint={newer ? `Guides, plans and drafts together; after that they wait until the 1st. About $${itAdmin.costPerGuide} a guide, $${itAdmin.costPerPlan ?? 0.02} a plan, $${itAdmin.costPerNote ?? 0.01} a draft.` : `After that, Draft with Claude waits until the 1st. About $${itAdmin.costPerGuide} a guide.`} />
+      {newer ? <p className="text-sm text-muted-foreground">This month: {(itAdmin.guidesDrafted + (itAdmin.plansWritten ?? 0) + (itAdmin.notesDrafted ?? 0)).toLocaleString('en-US')} of {itAdmin.limit.toLocaleString('en-US')} used ({itAdmin.guidesDrafted.toLocaleString('en-US')} {itAdmin.guidesDrafted === 1 ? 'guide' : 'guides'}, {(itAdmin.plansWritten ?? 0).toLocaleString('en-US')} {itAdmin.plansWritten === 1 ? 'plan' : 'plans'}, {(itAdmin.notesDrafted ?? 0).toLocaleString('en-US')} {itAdmin.notesDrafted === 1 ? 'draft' : 'drafts'}) · about {dollars(itAdmin.guidesDrafted * itAdmin.costPerGuide + (itAdmin.plansWritten ?? 0) * (itAdmin.costPerPlan ?? 0.02) + (itAdmin.notesDrafted ?? 0) * (itAdmin.costPerNote ?? 0.01))}</p>
+        : <p className="text-sm text-muted-foreground">This month: {itAdmin.guidesDrafted.toLocaleString('en-US')} {itAdmin.guidesDrafted === 1 ? 'guide' : 'guides'} drafted of {itAdmin.limit.toLocaleString('en-US')} · about {dollars(itAdmin.guidesDrafted * itAdmin.costPerGuide)}</p>}
       <Notice message={error} error /><PendingHint pending={pending} />
       <Button type="submit" disabled={pending || !changed}>{pending ? 'Saving…' : 'Save'}</Button>
     </form></CardBody></Card>;

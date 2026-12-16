@@ -33,4 +33,32 @@ export const KIND: Record<string, string> = { SETUP_COMPLETE: 'Setup complete', 
 export const WHY: Record<string, string> = { MAX_ATTEMPTS: 'Gave up after 5 tries', FORBIDDEN: 'The bot was blocked or removed', NOT_CONNECTED: 'Not connected to Telegram',
   INACTIVE: 'Account turned off', TIMEOUT: 'Timed out', NETWORK: 'Couldn’t reach the service', RATE_LIMITED: 'Too many messages at once', SERVER: 'The service had an error',
   EAUTH: 'Email sign-in refused', EENVELOPE: 'Email address refused', EMESSAGE: 'Email refused', UNCONFIRMED: 'May have landed; not sure', NOT_FOUND: 'Chat not found',
-  HTTP_403: 'Not allowed (check the service account’s role)', TOKEN_HTTP_400: 'Google refused the key', BAD_KEY: 'The key can’t sign in', BAD_ANSWER: 'An unexpected answer', HTTP_5XX: 'The service had an error' };
+  HTTP_403: 'Not allowed (check the service account’s role)', TOKEN_HTTP_400: 'Google refused the key', BAD_KEY: 'The key can’t sign in', BAD_ANSWER: 'An unexpected answer', HTTP_5XX: 'The service had an error',
+  NO_ADDRESS: 'No address to send to', NOT_RECIPIENT: 'No longer someone this goes to', NO_LONGER_DUE: 'No longer needed' };
+/**
+ * Section 68 part 4 (FailureWordsScreen), built as section 76 slice 5: for each failure code, what it means and what to do, written
+ * once and kept with the code. No Claude: always right, free, and nothing is sent anywhere.
+ */
+export const FAILURE_HELP: Record<string, { means: string; todo: string }> = {
+  FORBIDDEN: { means: 'Telegram refused the message: the bot is no longer in the group, or the person blocked it. Nothing more is sent there.', todo: 'Add the bot back to the group and link it again in Admin › Telegram, or ask the person to unblock the bot and press Start.' },
+  NOT_CONNECTED: { means: 'The person or group has no Telegram linked to the workspace, so there was nowhere to send it.', todo: 'Ask them to link Telegram from their account page, or link the group in Admin › Telegram.' },
+  INACTIVE: { means: 'The account it was for is turned off, so nothing is sent to it.', todo: 'Nothing, unless the account should be on: turn it back on in Staff accounts.' },
+  NO_ADDRESS: { means: 'There was no email address or chat to send it to when its turn came.', todo: 'Add the missing email or link their Telegram, then use Try again if it’s offered.' },
+  NOT_RECIPIENT: { means: 'When its turn came, the person was no longer someone this goes to (their role or team changed).', todo: 'Nothing: the right people got their own copy.' },
+  NO_LONGER_DUE: { means: 'What it was about was already done or cancelled by the time it was sent, so it was dropped on purpose.', todo: 'Nothing.' },
+  MAX_ATTEMPTS: { means: 'It was tried 5 times over a few minutes and failed each time; the last reason is the one that counts.', todo: 'Check the service’s status (Telegram or email), then use Try again if it’s offered.' },
+  TIMEOUT: { means: 'The service didn’t answer in time. It may be slow or briefly down.', todo: 'Usually nothing: the next run tries again. If it keeps happening, check the service’s status.' },
+  NETWORK: { means: 'The server couldn’t reach the service at all.', todo: 'Usually brief. If it lasts more than an hour, check the service’s status and the server’s logs.' },
+  SERVER: { means: 'The service answered with an error of its own.', todo: 'Usually brief; the next run tries again.' },
+  HTTP_5XX: { means: 'The service answered with an error of its own.', todo: 'Usually brief; the next run tries again.' },
+  RATE_LIMITED: { means: 'Telegram asked the bot to slow down: too many messages at once.', todo: 'Nothing: the bot waits and sends again. If it’s often, fewer alerts to the same group help.' },
+  UNCONFIRMED: { means: 'The message may have arrived, but Telegram’s answer was lost, so it isn’t sent twice.', todo: 'Ask whether it arrived; send it yourself if not.' },
+  NOT_FOUND: { means: 'Telegram doesn’t know that chat any more: the group was deleted or turned into a supergroup.', todo: 'Link the group again in Admin › Telegram.' },
+  EAUTH: { means: 'The email server refused the workspace’s sign-in, so no email can go out.', todo: 'Check the email settings on the server (the Google Workspace app password); IT’s alerts still reach people on Telegram.' },
+  EENVELOPE: { means: 'The email server refused the address, usually because it doesn’t exist.', todo: 'Correct the person’s email address, then use Try again if it’s offered.' },
+  EMESSAGE: { means: 'The email server refused the message itself.', todo: 'Use Try again once; if it fails again, check the email server’s settings.' },
+  HTTP_403: { means: 'Google refused the action: the service account isn’t allowed to do it.', todo: 'Check the service account’s role and domain-wide delegation in Google Admin, as Settings › Google Workspace describes.' },
+  TOKEN_HTTP_400: { means: 'Google refused the service account’s key.', todo: 'Make a new key in Google Cloud and add it in Settings › Google Workspace.' },
+  BAD_KEY: { means: 'The service account’s key can’t be used to sign in.', todo: 'Make a new key in Google Cloud and add it in Settings › Google Workspace.' },
+  BAD_ANSWER: { means: 'The service answered with something the workspace didn’t expect.', todo: 'Usually brief; the next run tries again. If it keeps happening, check the server’s logs.' },
+};

@@ -13,6 +13,7 @@ import { SignInDto, SignInsService } from './sign-ins';
 import { UpdatesModule } from '../updates/updates.module';
 import { GuideCheckDto, GuideSaveDto, GuideStepDto, ItGuidesService } from './guides';
 import { CoDriverController, CoDriverService } from './co-driver';
+import { ItClaudeController, ItClaudeService } from './it-claude';
 @Controller('it/onboarding')
 @Roles(Role.SYSTEM_ADMIN,Role.IT_SPECIALIST)
 class ItController {
@@ -74,5 +75,5 @@ class NotificationController {
  @Post('read-all') @HttpCode(200) readAll(@Req() req:AuthRequest){return this.service.readAllNotifications(req.currentUser);}
  @Post(':id/read') read(@Req() req:AuthRequest,@Param('id',ParseUUIDPipe) id:string){return this.service.readNotification(req.currentUser,id);}
 }
-@Module({imports:[UpdatesModule],controllers:[ItController,ItGuidesController,CoDriverController,ItTasksController,AccountsRegisterController,ItTargetsController,HelpController,HelpPossibleController,ItRemovalController,ItLeaveController,ItSignInsController,NotificationController],providers:[ItService,ItGuidesService,CoDriverService,SignInsService,AccountsRegisterService,ItTargetsService,HelpService,HelpPossibleService,FollowUpsCatchUp],exports:[ItService,AccountsRegisterService]})
+@Module({imports:[UpdatesModule],controllers:[ItController,ItGuidesController,CoDriverController,ItClaudeController,ItTasksController,AccountsRegisterController,ItTargetsController,HelpController,HelpPossibleController,ItRemovalController,ItLeaveController,ItSignInsController,NotificationController],providers:[ItService,ItGuidesService,CoDriverService,ItClaudeService,SignInsService,AccountsRegisterService,ItTargetsService,HelpService,HelpPossibleService,FollowUpsCatchUp],exports:[ItService,AccountsRegisterService]})
 export class ItModule {}

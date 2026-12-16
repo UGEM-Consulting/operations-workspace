@@ -68,24 +68,25 @@ export function checkedKeywords(lines: readonly string[]): { keywords: string[] 
  *   its unit (100kg, 200км, 3паллеты: at most 3 digits, then only letters);
  * - kept as written: numbers of 1 to 3 digits (2 pallets, I-80, 10 минут), dates (08.12.2026, 08/12, 2026-12-08) and times (10:30).
  * Runs never cross a line break. Names can't be found reliably and are left; the settings say so. MASK_CASES in the tests is the
- * table every change here must pass.
+ * table every change here must pass. `mark` names each masked value (section 68's drafts number them: [number 1]); left out, the kind alone.
  */
-export function maskText(text: string): string {
+export type MaskKind = 'email' | 'code' | 'number' | 'name' | 'the person' | 'group';
+export function maskText(text: string, mark: (kind: MaskKind, value: string) => string = kind => `[${kind}]`): string {
   const kept: string[] = [];
   // A kept date or time waits behind a private-use mark (never typed by people), then comes back as written.
   const keep = (value: string) => `${kept.push(value) - 1}`;
   return text
-    .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu, '[email]')
+    .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu, value => mark('email', value))
     // Dates and times are set aside first, so the number rule below leaves them as written; a range of two (8/12-8/15) too.
     .replace(/(?<![\p{L}\p{N}.:/-])((?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}(?:[./](?:\d{4}|\d{2}))?|\d{1,2}:\d{2}))(\s*[-–—]\s*)((?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}(?:[./](?:\d{4}|\d{2}))?|\d{1,2}:\d{2}))(?![\p{L}\p{N}]|[.:/-]\d)/gu,
       (value, from: string, _dash: string, to: string) => isDateOrTime(from) && isDateOrTime(to) ? keep(value) : value)
     .replace(/(?<![\p{L}\p{N}.:/-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}(?:[./](?:\d{4}|\d{2}))?|\d{1,2}:\d{2})(?![\p{L}\p{N}]|[.:/-]\d)/gu,
       value => isDateOrTime(value) ? keep(value) : value)
     // A word mixing letters and digits (plates, VINs, licence and ID numbers), except a short amount with its unit.
-    .replace(/[\p{L}\p{N}]*(?:\p{L}\p{N}|\p{N}\p{L})[\p{L}\p{N}]*/gu, value => /^\d{1,3}\p{L}+$/u.test(value) ? value : '[code]')
+    .replace(/[\p{L}\p{N}]*(?:\p{L}\p{N}|\p{N}\p{L})[\p{L}\p{N}]*/gu, value => /^\d{1,3}\p{L}+$/u.test(value) ? value : mark('code', value))
     // A run of digits with 4 or more of them, on one line.
     // Separators: any kind of space (never a line break), dots, commas, underscores, slashes and every kind of dash; digits of any script.
-    .replace(/\+?\(?\p{Nd}(?:[\p{Nd}()]|[\p{Zs}\t.,_/\p{Pd}](?=\(?\p{Nd}))*\)?/gu, value => (value.match(/\p{Nd}/gu) ?? []).length >= 4 ? '[number]' : value)
+    .replace(/\+?\(?\p{Nd}(?:[\p{Nd}()]|[\p{Zs}\t.,_/\p{Pd}](?=\(?\p{Nd}))*\)?/gu, value => (value.match(/\p{Nd}/gu) ?? []).length >= 4 ? mark('number', value) : value)
     .replace(/(\d+)/gu, (_match, at: string) => kept[Number(at)]);
 }
 /** A real date or time: day 1–31 and month 1–12 either way round, or hours 0–23 and minutes 0–59. */
