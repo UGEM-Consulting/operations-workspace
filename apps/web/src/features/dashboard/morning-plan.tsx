@@ -2,7 +2,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { z } from 'zod';
 import Link from 'next/link';
-import { RotateCcw } from 'lucide-react';
+import { ChevronDown, RotateCcw } from 'lucide-react';
 import { Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -63,12 +63,15 @@ function PlanCard({ rows, userId }: { rows: PlanRow[]; userId: string }) {
     <CardHeader title="Your plan for today" description={plan ? undefined : 'Claude orders Needs you for one person doing IT, with a short reason for each. Names stay here: Claude gets Person 1, Person 2…'}
       actions={plan ? <Badge tone="info" label="Drafted by Claude · check before using" /> : undefined} />
     <div className="space-y-3 px-4 pb-4 pt-3 sm:px-5 sm:pb-5">
-      {plan && <ol className="list-decimal space-y-2 pl-5 text-sm leading-6">
-        {planned.map(row => <li key={row.key}><Link href={row.href} className="font-medium text-primary hover:underline">{row.title}</Link><span className="text-muted-foreground"> · {row.reason}</span></li>)}
-      </ol>}
+      {plan && <PlanList rows={planned.slice(0, PLAN_CAP)} />}
       {plan && planned.length === 0 && <p className="text-sm text-muted-foreground">Everything in the plan is done or gone from Needs you.</p>}
-      {rest.length > 0 && <div className="space-y-1"><p className="text-sm font-medium">Not in the plan</p>
-        <ul className="list-disc space-y-1 pl-5 text-sm leading-6">{rest.map(row => <li key={row.key}><Link href={row.href} className="text-primary hover:underline">{row.title}</Link></li>)}</ul></div>}
+      {/* Past the first 8, the rest of the plan (and anything not in it) folds behind Show N more, as Needs you does (staging test of slice 5). */}
+      {planned.length > PLAN_CAP ? <details className="group">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-primary hover:underline [&::-webkit-details-marker]:hidden">
+          <ChevronDown aria-hidden="true" className="size-4 transition-transform group-open:rotate-180" />
+          <span className="group-open:hidden">Show {planned.length - PLAN_CAP} more</span><span className="hidden group-open:inline">Show fewer</span></summary>
+        <div className="space-y-3 pt-1"><PlanList rows={planned.slice(PLAN_CAP)} start={PLAN_CAP + 1} /><NotInPlan rows={rest} /></div>
+      </details> : <NotInPlan rows={rest} />}
       <Notice message={error} error />
       <div className="flex flex-wrap items-center justify-between gap-2">
         {plan ? <p className="text-xs leading-5 text-muted-foreground">Written at <LocalTime iso={plan.writtenAt} format="time" /> from Needs you · names added back here, never sent · about ${plan.cost.toFixed(2)}</p>
@@ -79,4 +82,16 @@ function PlanCard({ rows, userId }: { rows: PlanRow[]; userId: string }) {
       {plan && <Disclosure title="What Claude read"><pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-sm leading-6">{plan.sent}</pre></Disclosure>}
     </div>
   </Card>;
+}
+/** The plan shows this many rows before Show N more, as the Needs you card does. */
+const PLAN_CAP = 8;
+function PlanList({ rows, start = 1 }: { rows: (PlanRow & { reason: string })[]; start?: number }) {
+  return <ol start={start} className="list-decimal space-y-2 pl-5 text-sm leading-6">
+    {rows.map(row => <li key={row.key}><Link href={row.href} className="font-medium text-primary hover:underline">{row.title}</Link><span className="text-muted-foreground"> · {row.reason}</span></li>)}
+  </ol>;
+}
+function NotInPlan({ rows }: { rows: PlanRow[] }) {
+  if (!rows.length) return null;
+  return <div className="space-y-1"><p className="text-sm font-medium">Not in the plan</p>
+    <ul className="list-disc space-y-1 pl-5 text-sm leading-6">{rows.map(row => <li key={row.key}><Link href={row.href} className="text-primary hover:underline">{row.title}</Link></li>)}</ul></div>;
 }
