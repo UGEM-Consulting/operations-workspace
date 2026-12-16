@@ -170,7 +170,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   const currentQuery = useRef(pageQuery);
   useEffect(() => { currentQuery.current = pageQuery; }, [pageQuery]);
   const load = useCallback(() => readApi<PanelState>(`co-driver${pageQuery}`)
-    .then(next => { if (currentQuery.current !== pageQuery) return; setState(next); setProblem(''); }, error => setProblem(errorMessage(error, 'Co-driver couldn’t open. Try again.'))), [pageQuery]);
+    .then(next => { if (currentQuery.current !== pageQuery) return; setState(next); setProblem(''); }, error => { if (currentQuery.current === pageQuery) setProblem(errorMessage(error, 'Co-driver couldn’t open. Try again.')); }), [pageQuery]);
   // Read when the chat opens and when the page changes under it; nothing goes to Claude until a question.
   useEffect(() => { if (open) void load(); }, [open, load]);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [conversation.turns.length, open]);

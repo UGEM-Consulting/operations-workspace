@@ -390,9 +390,11 @@ export class CoDriverService {
     const { staff, groups } = await this.names([]);
     const person = await this.personNames([step.profile, step.setupProfile], step.memberId);
     // Their extension and numbers, and any short extension written after "ext", which maskText's 4-digit rule misses.
-    const own = [step.extension, ...[step.profile, step.setupProfile].flatMap(profile => Object.entries(profile ?? {}).flatMap(([key, value]) => /extension|number|phone|email/i.test(key) && typeof value === 'string' && value.trim().length >= 2 ? [value.trim()] : []))]
-      .filter((value): value is string => !!value).sort((a, b) => b.length - a.length);
-    const mask = (text: string) => maskForCoDriver(own.reduce((out, value) => out.split(value).join('[number]'), text).replace(/\b(ext(?:ension)?\.?\s*#?)\s*\d{2,6}\b/gi, '$1 [number]'), person, staff, groups);
+    // Whole values only (a number never inside a longer one, nothing under 3 characters); an email as [email].
+    const own = [step.extension, ...[step.profile, step.setupProfile].flatMap(profile => Object.entries(profile ?? {}).flatMap(([key, value]) => /extension|number|phone|email/i.test(key) && typeof value === 'string' ? [value] : []))]
+      .flatMap(value => value && value.trim().length >= 3 ? [value.trim()] : []).sort((a, b) => b.length - a.length);
+    const hideOwn = (text: string) => own.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), value.includes('@') ? '[email]' : '[number]'), text);
+    const mask = (text: string) => maskForCoDriver(hideOwn(text).replace(/\b(ext(?:ension)?\.?\s*#?)\d{2,6}\b/gi, '$1[number]'), person, staff, groups);
     const template = (kind === 'SETUP' ? IT_CHECKLIST : REMOVAL_CHECKLIST).find(item => item.key === task.key)!;
     // A restore step brings an old account back: worded as on the page, and no new-account guide goes with it.
     const restoring = step.restoreKeys.includes(task.key);
