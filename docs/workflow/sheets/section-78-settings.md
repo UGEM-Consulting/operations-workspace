@@ -1,5 +1,7 @@
 ## Section 78: Settings, made clear
 
+**Approved Dec 16, 2026** with every recommended default: the list on the left; Google one-click actions in the Danger zone; /it ticks saved with the page; How Claude did on its own page; Claude's help-request switch and limits on Claude (linked from Help requests); IT work and Help requests as two pages.
+
 **Why:** the only administrator finds Admin › Settings complicated and hard to search (Dec 16, 2026). It is 5.3 screens at 1366 and 8.7 on a phone, mixes links, reports and per-person actions with settings, splits Claude across two pages, has seven Save buttons with two models, and puts switches that post in groups or change Google beside everyday numbers. A clarity redesign only: **no new settings, no API change**, during the feature freeze. Review, inventory and old-to-new map: docs/settings-ux/review.md.
 
 ### Who can see and do what

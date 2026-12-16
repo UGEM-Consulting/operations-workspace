@@ -135,3 +135,5 @@ A second session checked the design against the API and web code. Fixed: an MC's
 Two placements left for you:
 - **Claude for help requests:** (a) its switch and limits on Claude, with a line on Help requests linking there (drawn: Claude is the one place for what AI reads and costs); or (b) on Help requests, with Claude's page listing them with a link. Recommend (a).
 - **IT work and Help requests:** (a) two pages as drawn; or (b) one page "IT" with Due dates, When IT is away and Help requests as its cards (about 2 screens). Recommend (b) only if you think of them as one place; the names alone don't say which holds what.
+
+**Approved Dec 16, 2026** with every recommended option: Claude for help requests stays on Claude (a); IT work and Help requests stay two pages (a).
