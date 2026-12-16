@@ -8,7 +8,7 @@ import { NeedMark } from './settings-nav';
 
 /** Section 78: each Settings page's name, address and one plain line, in the list's order. */
 export const SETTINGS_PAGES: { page: SettingsPage; href: string; label: string; line: string }[] = [
-  { page: 'signin', href: '/settings/sign-in', label: 'Sign-in', line: 'Who must use two-step verification.' },
+  { page: 'signin', href: '/settings/sign-in', label: 'Sign-in', line: 'Who must use two-step verification, and signing in with Google.' },
   { page: 'it', href: '/settings/it', label: 'IT work', line: 'When IT tasks are due, and who covers when IT is away.' },
   { page: 'help', href: '/settings/help', label: 'Help requests', line: 'How staff ask IT for help on Telegram, and how fast IT answers.' },
   { page: 'claude', href: '/settings/claude', label: 'Claude', line: 'What Claude reads for claims, IT help and Co-driver, and each monthly limit.' },

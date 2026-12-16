@@ -3,6 +3,7 @@ import { PageHeader } from '@/components/workspace-ui';
 import { SettingsNav } from '@/features/settings/settings-nav';
 import { SETTINGS_PAGES } from '@/features/settings/overview';
 import { loadSettingsStatus } from '@/features/settings/load';
+import { SettingsForm } from '@/features/settings/save-bar';
 
 /**
  * Settings (section 78): one header, then Settings' own list on the left of each page (Overview, Sign-in, IT work, Help
@@ -15,6 +16,6 @@ export default async function SettingsLayout({ children }: { children: React.Rea
   return <div className="space-y-6"><PageHeader title="Settings" description="Workspace-wide settings. Administrators only." />
     <div className="grid items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
       <SettingsNav items={items} />
-      <div className="min-w-0 space-y-6">{children}</div>
+      <div className="min-w-0 space-y-6"><SettingsForm>{children}</SettingsForm></div>
     </div></div>;
 }

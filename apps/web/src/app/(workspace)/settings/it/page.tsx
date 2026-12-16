@@ -13,6 +13,7 @@ export default async function ItWorkSettingsPage() {
   if (!itTargets && !itCover) notFound();
   return <><PageCrumb label="IT work" />
     <SettingsTitle title="IT work" description="When IT tasks are due, and who covers when IT is away." />
-    {itTargets && <ItTargetsCard targets={itTargets} />}
+    {/* Keyed by version: after a save the card reloads from what the API stored (it may normalise, as 05 → 5). */}
+    {itTargets && <ItTargetsCard key={itTargets.version} targets={itTargets} />}
     {itCover && <ItCoverCard cover={itCover} />}</>;
 }

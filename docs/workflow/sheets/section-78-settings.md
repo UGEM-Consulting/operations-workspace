@@ -33,7 +33,7 @@ Unchanged: who sees Telegram (administrators, GM), Keeping records, Security, Sy
 - Someone else saved a card first (409): the bar stays, that card shows "Changed by someone else just now. Reload to see it; your other changes were saved." Cards saved before it stay saved.
 - A value out of range: the field says its range; Save changes stays off, and the bar says "1 field needs fixing" with a button that jumps to it.
 - The server can't be reached, or times out part way: "Couldn't reach the server; some changes may be saved. Reload to check." Nothing retries by itself.
-- After a refused card, Reload brings the other person's values and the bar keeps a list of what you had typed in that card.
+- After a refused card, Reload brings the other person's values. Keeping a list of what you had typed is left out of slice 2 (Reload asks before throwing it away); add it if it turns out to matter.
 - Two-step for all staff and the /it ticks carry no version: the last save wins, as today.
 - An older API without a card's endpoint (404): the card and its Overview row are hidden, as today, and its search entries too. A field an older API doesn't send (Read group chats, a Claude limit, the morning plan, translations, an MC's sign-in) hides its row and its search entry, as today.
 - Claude not connected: a part that is on stays on and can be turned off; one that is off can't be turned on (as now). Overview says "Not connected", and Needs you lists it only while a part is on. An MC's refused key: Needs you, with Replace key.
@@ -61,10 +61,11 @@ Uses the demo's existing settings records. Adds nothing except a refused MC key 
 - Links that repeat the sidebar (Security, Telegram, System health, IT guides, Keeping records): removed; search and Overview's last line find them.
 
 ### Not included
+The save bar sits above the closed Co-driver button; an open Co-driver panel covers its right end until it is closed (built that way in slice 2).
 No new settings or switches; no settings for IT specialists or the GM; Telegram's, Keeping records' and Security's own pages stay as they are (apart from the People row menu); no change to what Claude reads or to any limit; no light-theme work; no settings history page.
 
 ### Slices
 1. **List, Overview and pages (2 days; built Dec 16):** the Settings list, Overview with Needs you and states, phone home; today's cards moved unchanged onto Sign-in, IT work and Help requests; the per-person table moved to Security › People. The search box waits for slice 4 (an empty box would be a dead control). The old Settings page had no anchors, so nothing needed redirecting. A page whose settings fail to load (not a 404) stays in the list, marked Couldn't load.
-2. **Words and the save bar (2 days):** the map's names and one-line descriptions on Sign-in, IT work, Help requests and Google Workspace; the save bar, leave guard and its failure cases on those pages; /it ticks and an MC's confirmations inside the form; Sign in with Google gathered on Sign-in; Technical details disclosures.
+2. **Words and the save bar (2 days; built Dec 16):** the map's names and one-line descriptions on Sign-in, IT work, Help requests and Google Workspace; the save bar, leave guard and its failure cases on those pages; /it ticks and an MC's confirmations inside the form; Sign in with Google gathered on Sign-in; Technical details disclosures.
 3. **Danger zones (1–2 days):** each Danger zone with its dialog (the bot's exact notice, the code where needed), the waiting rule and every reason a button is off.
 4. **Claude and search (2 days):** Claude regrouped by department with each use's switch, month and cost in one row, the help uses moved in (the save bar across up to 5 records, the hardest part), How Claude did on its own page with the old `?period` link redirected; the search list.
