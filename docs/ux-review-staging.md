@@ -261,3 +261,29 @@ On staging's real data, Lists › MCs still wrapped "Used by" to 4 lines beside 
 4. Settings: under Security, "Two-step verification" is smaller than "Security"; Settings › Google's "Main company" heading is the same size as other section headings.
 5. Accounts register: the search box has the magnifier and "Search email, number or name" inside it, and typing filters every tab.
 6. A claim with no insurer's reserve: the dash beside "Insurer's reserve" is quiet, like the dashes below it.
+
+## Slice C: designed (Dec 16), waiting for approval
+
+Drawn as Design System section 77, "Tabs that fit and header buttons", with 8 screens in `harness/index.html`. Nothing is built yet.
+- **Tabs that fit:** status tabs show in order while they fit on one line, and the rest go into a **More** menu with their counts. The tab you're on always shows. The search moves to the line below when it doesn't fit beside the tabs. Phones keep the Show select.
+- **Header buttons:** the buttons sit at the top right, level with the title, and the description wraps beside them (at least 320px of text). The Design System's PageHeader already did this; the built component differs.
+- **Not included:** fewer IT tasks tabs (one "Type" filter instead of Setup, Sign-ins, Leave, Accounts and Seats).
+
+## Slice C: built (Dec 16)
+
+- **Tabs that fit:** TabLinks (segmented) measures each tab out of sight and shows them in order while they fit, then a More menu (Radix dropdown, real links, counts on the right). The tab you're on takes the last place on the row. It measures again when the window changes size.
+- **Search below when crowded:** FilterBar keeps tabs and search on one line at 1536px and wider only when every tab still fits beside the search.
+- **Header buttons:** PageHeader's text block is `flex-1 basis-80` and the row is `items-start`, so the buttons stay top right, level with the title.
+- **Claims:** its own phone Show select is replaced by FilterBar's `phoneSelect`, which looks and works the same. It had to go because its wrapper hid the tab row on phones, and that would have left More showing.
+- **Checked in the demo:**
+  - **1366:** IT tasks shows 8 tabs and More (5). Picking Finished from More with the keyboard opens it, and it shows last and selected. Claims and Safety › Drivers have their buttons top right and More.
+  - **1920:** in the demo every IT tasks tab fits, with the search below. Teams keeps its search on the tab line.
+  - **390:** Claims shows the Show select and no More. Teams keeps its tabs.
+  - No page scrolls sideways.
+
+**Staging test list**
+1. IT tasks at 1366: the tabs end with More. Open it: each hidden tab is listed with its count. Pick Finished: the list opens and Finished shows selected at the end of the row.
+2. Narrow and widen the window: tabs move in and out of More, and none is ever cut in half.
+3. Claims, Safety › Drivers and Insurance › From Telegram at 1366: both header buttons sit at the top right beside the title.
+4. Claims on a phone: the Show select works as before, with no More button.
+5. Teams, Invitations, Staff accounts: unchanged, with no More.

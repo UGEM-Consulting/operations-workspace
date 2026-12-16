@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { guardedPush } from '../back-guard';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { queueHref } from '@/lib/navigation';
@@ -49,14 +49,31 @@ export function FilterBar({ path, filters, statuses, statusKey = 'status', searc
   const sortValue = `${filters.sort}:${filters.direction}`;
   // Clear undoes a search or a sort. The tab is where you are, not a filter: it stays, and a tab alone never shows Clear.
   const filtered = (filters.search ?? '') !== '' || filters.sort !== defaults.sort || filters.direction !== defaults.direction;
-  // Tabs and controls share a row only on very wide screens; otherwise the controls sit below the tabs, which scroll sideways if needed.
-  return <div className="flex flex-col gap-3 px-4 pb-3 pt-4 sm:px-5 2xl:flex-row 2xl:items-center 2xl:justify-between">
+  // Tabs and controls share a row only on very wide screens, and only when every tab still fits beside them; otherwise the
+  // controls sit below the tabs, and tabs that don't fit go into More (Design System section 77).
+  const bar = useRef<HTMLDivElement>(null), controls = useRef<HTMLDivElement>(null);
+  const [tabsWidth, setTabsWidth] = useState(0), [stacked, setStacked] = useState(false);
+  useLayoutEffect(() => {
+    const outer = bar.current, inner = controls.current;
+    if (!outer || !inner) return;
+    const check = () => {
+      const style = getComputedStyle(outer), room = outer.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const parts = Array.from(inner.children as HTMLCollectionOf<HTMLElement>);
+      const needed = parts.reduce((sum, part) => sum + part.offsetWidth, 0) + 8 * Math.max(0, parts.length - 1);
+      setStacked(tabsWidth + 12 + needed > room);
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(outer);
+    return () => observer.disconnect();
+  }, [tabsWidth]);
+  return <div ref={bar} className={cn('flex flex-col gap-3 px-4 pb-3 pt-4 sm:px-5', !stacked && '2xl:flex-row 2xl:items-center 2xl:justify-between')}>
     {showSelect && <label className="grid gap-1.5 text-sm font-medium sm:hidden">Show
       <select value={filters[statusKey]} className={cn(inputClass, 'mt-0 w-full')} onChange={event => push(queueHref(path, filters, { [statusKey]: event.target.value }))}>
         {statuses.map(status => <option key={status.key} value={status.key}>{status.label}{status.count !== undefined ? ` (${status.count})` : ''}</option>)}
       </select></label>}
-    <TabLinks className={cn('min-w-0 self-start', showSelect && 'max-sm:hidden')} variant="segmented" label="Status" value={filters[statusKey]} items={statuses.map(status => ({ ...status, href: queueHref(path, filters, { [statusKey]: status.key }) }))} />
-    <div className="flex flex-wrap items-center gap-2 2xl:shrink-0 2xl:flex-nowrap">
+    <TabLinks onWidth={setTabsWidth} className={cn(showSelect && 'max-sm:hidden')} variant="segmented" label="Status" value={filters[statusKey]} items={statuses.map(status => ({ ...status, href: queueHref(path, filters, { [statusKey]: status.key }) }))} />
+    <div ref={controls} className="flex flex-wrap items-center gap-2 2xl:shrink-0 2xl:flex-nowrap">
       {suggest ? <SearchSuggest source={suggest} label={searchLabel} value={query} onChange={setQuery} onClear={clearSearch} className={cn('min-w-0 basis-full sm:basis-auto sm:flex-none', 'sm:w-(--search-width) sm:text-sm')} style={hintWidth}
         onSubmit={search => push(queueHref(path, filters, { search }))} filterHref={changes => queueHref(path, filters, changes)} />
       : <form role="search" className={cn('relative min-w-0 basis-full sm:basis-auto sm:flex-none', 'sm:w-(--search-width) sm:text-sm')} style={hintWidth} onSubmit={event => { event.preventDefault(); push(queueHref(path, filters, { search: query.trim() })); }}>

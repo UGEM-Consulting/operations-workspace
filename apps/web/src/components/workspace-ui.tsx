@@ -3,9 +3,10 @@ import { ArrowUpRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Loading, Skeleton } from '@/components/ui/feedback';
 
-/** Page title block. `badge` sits beside the title; `meta` is a row of short facts (reference, dates) for record pages. */
+/** Page title block. `badge` sits beside the title; `meta` is a row of short facts (reference, dates) for record pages.
+ *  The action stays at the top right, level with the title, while the text keeps at least 320px (Design System section 77). */
 export function PageHeader({ eyebrow, title, description, action, badge, meta }: { eyebrow?: string; title: string; description?: ReactNode; action?: ReactNode; badge?: ReactNode; meta?: ReactNode[] }) {
-  return <div className="flex flex-wrap items-end justify-between gap-5"><div className="min-w-0">{eyebrow && <p className="text-xs font-medium text-muted-foreground">{eyebrow}</p>}
+  return <div className="flex flex-wrap items-start justify-between gap-5"><div className="min-w-0 flex-1 basis-80">{eyebrow && <p className="text-xs font-medium text-muted-foreground">{eyebrow}</p>}
     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1"><h1 className="font-sans text-[22px] font-semibold leading-[30px] tracking-[-0.01em]">{title}</h1>{badge}</div>
     {description && <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">{description}</p>}
     {meta && <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[13px] leading-5 text-muted-foreground">{meta.map((item, index) => <li key={index} className="min-w-0 [overflow-wrap:anywhere]">{item}</li>)}</ul>}

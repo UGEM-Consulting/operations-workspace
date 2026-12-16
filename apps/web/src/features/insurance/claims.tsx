@@ -19,7 +19,6 @@ import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { dueWords } from './claim-workflow';
-import { queueHref } from '@/lib/navigation';
 import { FilterChips, listHref, rangeLabel } from '@/features/reports/list-filter';
 import { CLAIM_AGE_WORDS, CLAIM_DEFAULTS, chargeBases, chargeDecisions, OPEN_CLAIM_STATUSES, FILED_STATUSES, chargeWords, claimEvidence, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, evidenceNames, policiesForClaim, policyName, readAmount, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
 
@@ -35,7 +34,7 @@ export const driverAndTruck = (claim: Pick<ClaimRow, 'driverName' | 'truckNumber
 
 /** Claims (section 50: ClaimsListScreen): open ones first, flagged when nothing changed for 30 days. */
 export function ClaimsListView({ data, filters }: { data: ClaimList; filters: Record<string, string> }) {
-  const c = data.counts, router = useRouter();
+  const c = data.counts;
   const without = (key: string) => listHref('/insurance/claims', Object.entries({ ...filters, [key]: '' }).filter(([field, value]) => value !== '' && CLAIM_DEFAULTS[field] !== value));
   // Section 56: every open status counts here, and Due in 14 days follows (an older API sends no dueDays).
   const statuses = [
@@ -54,13 +53,7 @@ export function ClaimsListView({ data, filters }: { data: ClaimList; filters: Re
     <Section value="claims" />
     <Card>
       {/* Below 640px the status tabs become one Show select (ClaimsListPhoneSelectScreen), so no status is hidden off the side. */}
-      <div className="px-4 pt-4 sm:hidden">
-        <Select label="Show" width="full" value={filters.status} onChange={event => router.push(queueHref('/insurance/claims', filters, { status: event.target.value }))}
-          options={statuses.map(status => ({ value: status.key, label: `${status.label} (${status.count ?? 0})` }))} />
-      </div>
-      <div className="max-sm:[&_nav]:hidden">
-        <FilterBar path="/insurance/claims" filters={filters} defaults={CLAIM_DEFAULTS} searchLabel="Search claims" statuses={statuses} />
-      </div>
+      <FilterBar path="/insurance/claims" filters={filters} defaults={CLAIM_DEFAULTS} searchLabel="Search claims" statuses={statuses} phoneSelect />
       {/* Filters a report link sets (section 62), each with a way to remove it. */}
       <FilterChips chips={[...(filters.happened ? [{ label: 'Happened', value: rangeLabel(filters.happened), removeHref: without('happened') }] : []),
         ...(filters.age ? [{ label: 'Opened', value: CLAIM_AGE_WORDS[filters.age] ?? filters.age, removeHref: without('age') }] : []),
