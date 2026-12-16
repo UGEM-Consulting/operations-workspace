@@ -1,79 +1,140 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button } from '@/components/ui/button';
+import Link from 'next/link';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Notice } from '@/components/ui/alert';
-import { Checkbox, Input } from '@/components/ui/field';
+import { Alert, Notice } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Badge } from '@/components/ui/status-badge';
 import { useToast } from '@/components/ui/toast';
-import { mutate } from '@/lib/client-api';
+import { Checkbox, Input } from '@/components/ui/field';
+import { Switch } from '@/components/ui/switch';
+import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import type { HelpSettings } from '@/lib/api-schemas';
-import { KeywordFields, wordLines, type KeywordState } from './help-keywords';
+import { KeywordFields, NOTICE_EN, NOTICE_RU, wordLines, type KeywordState } from './help-keywords';
+import { Disclosure } from '@/components/ui/disclosure';
+import { UnsavedMark, useSettingsPart } from './save-bar';
+import { DangerRow, DangerZone } from './danger-zone';
 
 const PURPOSE: Record<string, string> = { IT: 'IT', SAFETY: 'Safety', DISPATCH_MANAGERS: 'Dispatch managers', ONBOARDING: 'Onboarding and offboarding' };
+type Group = HelpSettings['groups'][number];
+const groupName = (row: Group) => row.purpose === 'TEAM' ? row.team ?? row.title ?? 'Team' : PURPOSE[row.purpose] ?? row.title ?? 'Group';
+const inRange = (value: string, low: number, high: number) => /^\d{1,5}$/.test(value) && +value >= low && +value <= high;
 
 /**
- * Section 69: IT help requests from Telegram. /it in a linked department or team group (answers in department groups, privately
- * in team groups), private chats for staff, how soon IT answers (in IT's hours: Monday to Friday, 8 AM to 6 PM Eastern) and how
- * many requests one person may open an hour.
+ * Settings › Help requests (sections 69, 74 and 78): how staff ask IT for help on Telegram. Every field here is one record
+ * (PATCH settings/help, one version), so the cards below are one part of the page's form; the groups that take /it are a second
+ * part, saved one group at a time as before. Saving can post in Telegram groups, so the save bar asks first when it would.
  */
-export function HelpSettingsCard({ data }: { data: HelpSettings }) {
-  const router = useRouter(), toast = useToast();
+export function HelpSettingsCards({ data }: { data: HelpSettings }) {
   const start = data.settings;
-  const [hours, setHours] = useState(String(start.answerHours)), [perHour, setPerHour] = useState(String(start.perHour));
-  const [privateOn, setPrivateOn] = useState(start.privateOn), [mentionsOn, setMentionsOn] = useState(start.mentionsOn), [claudeSorts, setClaudeSorts] = useState(start.claudeSorts);
-  const [limit, setLimit] = useState(String(start.claudeLimit ?? 300));
-  const [pending, setPending] = useState(false), [error, setError] = useState('');
-  // Section 74: an older API sends no keyword settings, and the part doesn't show.
   const keywordsSent = start.keywordsOn !== undefined && start.problemWords !== undefined;
   const startWords = (start.problemWords ?? []).join('\n');
-  const [keywords, setKeywords] = useState<KeywordState>({ on: !!start.keywordsOn, words: startWords, limit: String(start.keywordLimit ?? 300) });
-  const keywordsValid = /^\d{1,5}$/.test(keywords.limit) && +keywords.limit <= 10000 && (!keywords.on || wordLines(keywords.words).length > 0);
-  const keywordsChanged = keywordsSent && (keywords.on !== start.keywordsOn || keywords.words.trim() !== startWords || keywords.limit !== String(start.keywordLimit ?? 300));
-  const fieldsValid = /^\d{1,2}$/.test(hours) && +hours >= 1 && +hours <= 40 && /^\d{1,2}$/.test(perHour) && +perHour >= 1 && +perHour <= 50 && /^\d{1,5}$/.test(limit) && +limit <= 10000;
-  const changed = hours !== String(start.answerHours) || perHour !== String(start.perHour) || privateOn !== start.privateOn || mentionsOn !== start.mentionsOn || claudeSorts !== start.claudeSorts
-    || (start.claudeLimit !== undefined && limit !== String(start.claudeLimit)) || keywordsChanged;
-  const valid = fieldsValid && (!keywordsSent || keywordsValid);
-  async function save() {
-    setPending(true); setError('');
-    // An older API takes no Claude limit, so it is sent only when the API sent one.
-    try { await mutate('settings/help', 'PATCH', { version: start.version, answerHours: +hours, privateOn, perHour: +perHour, mentionsOn, claudeSorts, ...(start.claudeLimit !== undefined ? { claudeLimit: +limit } : {}),
-      ...(keywordsSent ? { keywordsOn: keywords.on, problemWords: wordLines(keywords.words), keywordLimit: +keywords.limit } : {}) }); toast({ title: 'Help request settings saved' }); router.refresh(); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
-    finally { setPending(false); }
+  const initial = () => ({ hours: String(start.answerHours), perHour: String(start.perHour), privateOn: start.privateOn, mentionsOn: start.mentionsOn, keywords: { on: !!start.keywordsOn, words: startWords, limit: String(start.keywordLimit ?? 300) } as KeywordState });
+  const [form, setForm] = useState(initial);
+  const patch = (next: Partial<ReturnType<typeof initial>>) => setForm(current => ({ ...current, ...next }));
+  const startGroups = () => Object.fromEntries(data.groups.map(row => [row.id, row.helpOn]));
+  const [groups, setGroups] = useState(startGroups);
+
+  const changed = {
+    answering: +(form.hours !== String(start.answerHours)) + +(form.perHour !== String(start.perHour)),
+    coming: +(form.privateOn !== start.privateOn) + +(form.mentionsOn !== start.mentionsOn),
+    words: keywordsSent ? +(form.keywords.words.trim() !== startWords) : 0,
+  };
+  const invalidId = !inRange(form.hours, 1, 40) ? 'help-hours' : !inRange(form.perHour, 1, 50) ? 'help-per-hour' : keywordsSent && start.keywordsOn && !wordLines(form.keywords.words).length ? 'help-problem-words' : null;
+  const settingsChanges = changed.answering + changed.coming + changed.words;
+  useSettingsPart({ label: 'Help requests', order: 30, changes: settingsChanges, invalidId,
+    discard: () => setForm(initial()),
+    save: () => mutate('settings/help', 'PATCH', { version: start.version, answerHours: +form.hours, privateOn: form.privateOn, perHour: +form.perHour, mentionsOn: form.mentionsOn,
+      // Claude's part is set on Settings › Claude; it is sent as saved. An older API takes no Claude limit or keyword part, so
+      // they're sent only when the API sent them.
+      claudeSorts: start.claudeSorts, ...(start.claudeLimit !== undefined ? { claudeLimit: start.claudeLimit } : {}),
+      // Reading group chats is turned on and off in the Danger zone; the form sends it as it is saved.
+      ...(keywordsSent ? { keywordsOn: !!start.keywordsOn, problemWords: wordLines(form.keywords.words), keywordLimit: start.keywordLimit ?? 300 } : {}) }).then(() => undefined) });
+
+  const ticked = (row: Group) => groups[row.id] ?? row.helpOn;
+  const groupChanges = data.groups.filter(row => ticked(row) !== row.helpOn);
+  // While group chats are read, a group that starts taking /it gets the notice.
+  const reading = keywordsSent && !!start.keywordsOn;
+  const newlyOn = groupChanges.filter(ticked);
+  useSettingsPart({ label: 'Groups that take /it', order: 31, changes: groupChanges.length, discard: () => setGroups(startGroups()),
+    confirm: reading && newlyOn.length ? `${newlyOn.map(groupName).join(', ')} will start taking /it, and group chats are read, so the bot posts this there once, followed by the same in Russian:\n\n${NOTICE_EN}` : null,
+    save: async () => { for (const row of groupChanges) await mutate(`settings/help/groups/${row.id}`, 'POST', { helpOn: ticked(row) }); } });
+
+  return <>
+    <Card>
+      <CardHeader title={<>How requests come in<UnsavedMark show={changed.coming + groupChanges.length > 0} /></>} description="Staff write /it in a group, or the bot privately, and IT answers from IT tasks. Only messages to the bot are kept." />
+      <CardBody className="space-y-4">
+        <Switch id="help-private" label="Private chats with the bot" description="Staff who connected Telegram in Account security can write the bot directly. Anyone else is told to ask their manager." checked={form.privateOn} onCheckedChange={privateOn => patch({ privateOn })} />
+        <Switch id="help-mentions" label="@mentions of IT" description="In groups that take /it, a message naming an IT person becomes a request. Thanks and greetings are dropped." checked={form.mentionsOn} onCheckedChange={mentionsOn => patch({ mentionsOn })} />
+        <fieldset id="help-groups" className="space-y-3 border-t border-border pt-4">
+          <legend className="text-sm font-medium">Groups that take /it</legend>
+          <p className="text-sm text-muted-foreground">Department groups see IT’s answers. In team groups IT answers privately and the group sees only the number. Drivers’ claims groups never take /it.</p>
+          {data.groups.length ? data.groups.map(row => <div key={row.id} className="space-y-2">
+            <Checkbox label={groupName(row)} description={row.purpose === 'TEAM' ? 'Team group' : 'Department group'} checked={ticked(row)} onChange={event => { const on = event.currentTarget.checked; setGroups(current => ({ ...current, [row.id]: on })); }} />
+            {reading && ticked(row) && !row.helpOn && <Alert tone="warning" title={`Saving posts the IT notice in ${groupName(row)}`}><p>Group chats are read for IT problems, so the bot posts its one notice in a group when it starts taking /it. Save changes asks once more first.</p></Alert>}
+          </div>)
+            : <p className="text-sm text-muted-foreground">No groups linked yet. Link department and team groups on <Link href="/telegram" className="text-foreground underline underline-offset-4">Admin › Telegram</Link>.</p>}
+        </fieldset>
+      </CardBody>
+    </Card>
+    <Card>
+      <CardHeader title={<>Answering<UnsavedMark show={changed.answering > 0} /></>} />
+      <CardBody><div className="grid gap-4 sm:grid-cols-2">
+        <Input id="help-hours" label="Answer within (hours)" hint="Counted in IT’s hours: Monday to Friday, 8 AM to 6 PM Eastern." inputMode="numeric" width="full" value={form.hours}
+          error={inRange(form.hours, 1, 40) ? undefined : 'From 1 to 40 hours.'} onChange={event => patch({ hours: event.currentTarget.value })} />
+        <Input id="help-per-hour" label="Requests one person may open an hour" hint="From 1 to 50." inputMode="numeric" width="full" value={form.perHour}
+          error={inRange(form.perHour, 1, 50) ? undefined : 'From 1 to 50 requests.'} onChange={event => patch({ perHour: event.currentTarget.value })} />
+      </div></CardBody>
+    </Card>
+    {keywordsSent && <Card>
+      <CardHeader title={<>Problem words<UnsavedMark show={changed.words > 0} /></>} description={`For reading group chats (${start.keywordsOn ? 'on' : 'off'}, in the Danger zone below): a group message needs one of these to be looked at.`} />
+      <CardBody><KeywordFields data={data} state={form.keywords} onChange={keywords => patch({ keywords })} /></CardBody>
+    </Card>}
+    <p className="text-sm text-muted-foreground">Claude’s part (sorting unclear mentions, checking group chats) and its monthly limits are on <Link href="/settings/claude" className="text-foreground underline underline-offset-4">Settings › Claude</Link>, with every other use of Claude.</p>
+    {keywordsSent && <HelpDangerZone data={data} />}
+  </>;
+}
+
+/**
+ * Help requests' Danger zone (section 78): reading group chats for IT problems. Turning it on posts the bot's notice, once, in
+ * every group that takes /it, so it asks first with the exact words; it applies at once, sending the other help settings as saved.
+ */
+function HelpDangerZone({ data }: { data: HelpSettings }) {
+  const router = useRouter(), toast = useToast();
+  const start = data.settings;
+  const on = !!start.keywordsOn;
+  const [asking, setAsking] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const groups = data.groups.filter(row => row.helpOn).map(groupName);
+  async function change() {
+    setBusy(true); setError('');
+    try {
+      await mutate('settings/help', 'PATCH', { version: start.version, answerHours: start.answerHours, privateOn: start.privateOn, perHour: start.perHour, mentionsOn: start.mentionsOn, claudeSorts: start.claudeSorts,
+        ...(start.claudeLimit !== undefined ? { claudeLimit: start.claudeLimit } : {}), keywordsOn: !on, problemWords: start.problemWords ?? [], keywordLimit: start.keywordLimit ?? 300 });
+      toast({ title: on ? 'Group chats are no longer read' : 'Group chats are read for IT problems', description: on ? 'Nothing was posted.' : 'The notice goes to each group that takes /it.' });
+      setAsking(false); router.refresh();
+    } catch (failure) { setError(errorMessage(failure, 'That didn’t save. Try again.')); if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh(); }
+    finally { setBusy(false); }
   }
-  async function group(id: string, helpOn: boolean) {
-    setError('');
-    try { await mutate(`settings/help/groups/${id}`, 'POST', { helpOn }); toast({ title: helpOn ? '/it turned on in that group' : '/it turned off in that group' }); router.refresh(); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
-  }
-  return <Card>
-    <CardHeader title="Help requests from Telegram" description="People write /it in a linked group, or in a private chat with the bot if they work here, and IT answers from IT tasks. Only messages to the bot are kept, and, while IT words are on, group messages that look like problems for IT." />
-    <CardBody className="space-y-5">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Input id="help-hours" label="Answer within (IT’s hours)" hint="Monday to Friday, 8 AM to 6 PM Eastern" inputMode="numeric" width="full" value={hours} onChange={event => setHours(event.currentTarget.value)} />
-        <Input id="help-per-hour" label="Requests one person may open an hour" inputMode="numeric" width="full" value={perHour} onChange={event => setPerHour(event.currentTarget.value)} />
+  return <DangerZone description="These reach people in Telegram groups. Each asks first and takes effect at once.">
+    <DangerRow id="danger-group-chats" title="Read group chats for IT problems" state={<Badge label={on ? 'On' : 'Off'} tone={on ? 'success' : 'neutral'} />}
+      text={on ? 'In groups that take /it, a message with a problem word is checked and may become a possible request. Turning it off stops the reading and posts nothing.'
+        : 'In groups that take /it, a message with a problem word is checked (by Claude, when it’s on) and may become a possible request. Turning it on posts one notice in each of those groups, once, which can’t be taken back.'}
+      blocked={!on && !(start.problemWords ?? []).length ? 'Save problem words first.' : null}
+      action={on ? 'Turn off…' : 'Turn on…'} onAction={() => { setAsking(true); setError(''); }} />
+    {asking && <Dialog open size="md" tone={on ? undefined : 'danger'} onClose={() => setAsking(false)} busy={busy} protectChanges={false}
+      title={on ? 'Stop reading group chats for IT problems?' : 'Read group chats for IT problems?'}
+      description={on ? 'Takes effect at once. Nothing is posted.' : groups.length ? `Takes effect at once in ${groups.length === 1 ? '1 group' : `${groups.length} groups`}: ${groups.join(', ')}.` : 'Takes effect at once. No group takes /it yet, so nothing is posted until one does.'}
+      actions={<Button variant={on ? 'default' : 'destructive'} disabled={busy} onClick={() => void change()}>{busy ? 'Saving…' : on ? 'Stop reading' : 'Turn on and post the notice'}</Button>}>
+      <div className="space-y-3 text-sm">
+        {on ? <p>Only /it, mentions of IT, tags and replies to the bot are read again. The notices already posted stay in the groups.</p> : <>
+          <p>The bot posts exactly this once in each group, and in any group that takes /it later, followed by the same in Russian:</p>
+          <Alert tone="info" title="From the IT bot"><p>{NOTICE_EN}</p></Alert>
+          <Disclosure title="Show the Russian text"><p className="pt-2">{NOTICE_RU}</p></Disclosure>
+          <p className="text-muted-foreground">The notice can’t be taken back. Turning this off later stops the reading; it posts nothing.</p></>}
+        <Notice message={error} error />
       </div>
-      <div className="space-y-3">
-        <Checkbox label="Private chats with the bot" description="Only for staff who connected Telegram in Account security; anyone else is told to ask their manager." checked={privateOn} onChange={event => setPrivateOn(event.currentTarget.checked)} />
-        <Checkbox label="Read @mentions of IT in groups with /it on" description="Only a message that names an IT person is read; thanks and greetings are dropped." checked={mentionsOn} onChange={event => setMentionsOn(event.currentTarget.checked)} />
-        <Checkbox label="Let Claude sort unclear mentions" description={data.claudeConnected === false ? 'Claude isn’t connected here, so unclear mentions become ordinary tickets.' : 'Only the masked text, never the sender or the group, with its own monthly limit apart from claims.'}
-          checked={claudeSorts} onChange={event => setClaudeSorts(event.currentTarget.checked)} />
-        {start.claudeLimit !== undefined && <Input id="help-claude-limit" label="Claude’s sortings a month" hint={`${start.claudeUsed ?? 0} used this month`} inputMode="numeric" width="sm" value={limit} onChange={event => setLimit(event.currentTarget.value)} />}
-      </div>
-      {keywordsSent && <KeywordFields data={data} state={keywords} onChange={setKeywords} />}
-      {!fieldsValid && <p className="text-[13px] text-danger">Answer within 1 to 40 hours, 1 to 50 requests an hour, and 0 to 10,000 Claude sortings a month.</p>}
-      {keywordsSent && !keywordsValid && <p className="text-[13px] text-danger">Keyword checks must be 0 to 10,000 a month, and turning it on needs at least one problem word.</p>}
-      <Notice message={error} error />
-      <div className="flex justify-end"><Button disabled={!changed || !valid || pending} onClick={() => void save()}>{pending ? 'Saving…' : 'Save'}</Button></div>
-      <div className="border-t border-border pt-4">
-        <p className="text-sm font-medium">Groups</p>
-        <p className="text-[13px] text-muted-foreground">Department groups see IT’s answers; in team groups IT answers privately and the group sees only the number. Drivers’ claims groups never take /it.</p>
-        {data.groups.length ? <ul className="mt-3 space-y-2">{data.groups.map(row => <li key={row.id} className="flex items-center justify-between gap-3 text-sm">
-          <span>{row.purpose === 'TEAM' ? `${row.team ?? row.title ?? 'Team'} (team group)` : PURPOSE[row.purpose] ?? row.title ?? 'Group'}</span>
-          <Checkbox label={row.helpOn ? '/it on' : '/it off'} checked={row.helpOn} onChange={event => void group(row.id, event.currentTarget.checked)} />
-        </li>)}</ul> : <p className="mt-2 text-sm text-muted-foreground">No groups linked yet. Link them on Admin › Telegram.</p>}
-      </div>
-    </CardBody>
-  </Card>;
+    </Dialog>}
+  </DangerZone>;
 }

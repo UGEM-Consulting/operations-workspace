@@ -291,3 +291,6 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
   [data-hidden-columns] th[data-column="helpers"] { min-width: 10rem; }
   [data-hidden-columns] th[data-column="mc"] { min-width: 7.5rem; }
 }
+
+/* Settings search (section 78): the field a result opened, marked for two seconds. */
+[data-settings-found] { outline: 2px solid var(--ring); outline-offset: 4px; }

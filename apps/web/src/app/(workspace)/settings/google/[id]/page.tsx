@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { apiRequest, requirePage } from '@/lib/auth';
 import { googleConnectionSchema, readResponse } from '@/lib/api-schemas';
-import { PageHeader } from '@/components/workspace-ui';
+import { SettingsTitle } from '@/features/settings/settings-title';
 import { PageCrumb } from '@/components/shell-context';
 import { ConnectionStateBadge, GoogleConnectionView } from '@/features/google/connections';
 import type { GoogleConnection } from '@/features/google/types';
@@ -17,7 +17,7 @@ export default async function GoogleConnectionPage({ params, searchParams }: { p
   const connection = await readResponse<GoogleConnection>(response, 'Google connection', googleConnectionSchema);
   if (connection.state === 'REMOVED') notFound();
   return <div className="space-y-6"><PageCrumb label={connection.mc.name}/>
-    <PageHeader title={connection.mc.name} badge={<ConnectionStateBadge state={connection.state}/>} description={`${connection.domain} · its own Google account, service account and key.`}/>
+    <SettingsTitle title={connection.mc.name} badge={<ConnectionStateBadge state={connection.state}/>} description={`${connection.domain} · its own Google account, service account and key.`}/>
     {/* Not keyed: a refresh after a test or a new key brings the new state in, and an open result stays. ?replace=1 (the list's
         Replace key) opens Replace key at once. */}
     <GoogleConnectionView connection={connection} openReplace={(await searchParams).replace === '1'}/></div>;

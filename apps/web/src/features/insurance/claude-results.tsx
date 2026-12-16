@@ -21,7 +21,7 @@ function Cell({ value, words }: { value: number; words: string }) {
     <span className="text-[13px] text-muted-foreground">{words}</span></td>;
 }
 
-/** Is Claude helping? on Settings › Claude, with the claims Claude missed below it. */
+/** Is Claude helping? on Settings › Claude › How Claude did on claims (its own page since section 78), with the claims Claude missed below it. */
 export function ClaudeHelpingCards({ results, periods }: { results: ClaudeResults; periods: { value: string; label: string }[] }) {
   const router = useRouter(), [switching, startSwitch] = useTransition();
   const options = periods.some(option => option.value === results.period) ? periods : [...periods, { value: results.period, label: results.period }];
@@ -32,7 +32,7 @@ export function ClaudeHelpingCards({ results, periods }: { results: ClaudeResult
     <Card aria-busy={switching || undefined}>
       <CardHeader title="Is Claude helping?" description="Claude’s answers compared with what happened to each possible claim: started or added to a claim, or marked not a claim. Possible claims still waiting aren’t counted yet."
         actions={<Select label="Period" width="sm" value={results.period} options={options} disabled={switching}
-          onChange={event => { const period = event.target.value; startSwitch(() => router.push(`/settings/claude?period=${encodeURIComponent(period)}`, { scroll: false })); }} />} />
+          onChange={event => { const period = event.target.value; startSwitch(() => router.push(`/settings/claude/results?period=${encodeURIComponent(period)}`, { scroll: false })); }} />} />
       <CardBody className="space-y-4">
         <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           <StatTile label="Agreed" value={results.decided ? `${Math.round(results.agreed / results.decided * 100)}%` : '—'}

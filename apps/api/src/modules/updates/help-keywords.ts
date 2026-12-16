@@ -233,6 +233,7 @@ export const possibleAlertText = (count: number, url: string) =>
  * the company may read them first with numbers and emails hidden (true whether or not Claude is connected or used at the time), nothing else is saved, never post passwords, /it asks straight away.
  * The bot learns no language in team and department groups, so English and Russian (Kyrgyz once its words are checked: the Kyrgyz line below hasn't been checked by someone who writes it yet).
  */
+// The web's Settings › Help requests shows the English text before posting (NOTICE_EN in apps/web/src/features/settings/help-keywords.tsx): change both.
 export const NOTICE_WORDS: { language: string; text: string }[] = [
   { language: 'en', text: 'ℹ️ IT now reads messages in this group that mention a problem (like “не работает” or “can’t log in”), so IT can help without being asked. IT’s assistant, an AI service outside the company, may read them first, with numbers and emails hidden. Nothing else is saved or sent. Never post passwords here. To ask IT straight away, write /it and your problem.' },
   { language: 'ru', text: 'ℹ️ IT теперь читает сообщения в этой группе, где говорится о проблеме (например, «не работает» или «не могу войти»), чтобы помочь, даже если вы не просили. Сначала их может прочитать помощник IT — сервис ИИ вне компании, со скрытыми номерами и email. Ничего другого не сохраняется и не отправляется. Никогда не пишите здесь пароли. Чтобы сразу обратиться в IT, напишите /it и опишите проблему.' },

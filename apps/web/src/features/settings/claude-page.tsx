@@ -1,0 +1,200 @@
+'use client';
+import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { ChevronRight } from 'lucide-react';
+import { Alert, Notice } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card, CardHeader } from '@/components/ui/card';
+import { Disclosure } from '@/components/ui/disclosure';
+import { Checkbox, Input } from '@/components/ui/field';
+import { Badge } from '@/components/ui/status-badge';
+import { Switch } from '@/components/ui/switch';
+import { CoDriverIcon } from '@/components/ui/co-driver-icon';
+import { mutate } from '@/lib/client-api';
+import type { HelpSettings } from '@/lib/api-schemas';
+import type { ClaudeSettings, CoDriverSettings, ItAdminSettings, TranslateSettings } from '@/features/insurance/types';
+import { TryMessageCard, WhatIsSent } from '@/features/insurance/claude';
+import { UnsavedMark, useSettingsPart } from './save-bar';
+
+/** A whole number from 0 to max, as typed in a limit box. */
+const wholeUpTo = (value: string, max: number) => /^\d+$/.test(value.trim()) && Number(value) <= max;
+const dollars = (value: number) => value.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const count = (value: number) => value.toLocaleString('en-US');
+/** About what one sorting or one group-chat check costs; the API sends no price for the help uses. */
+const HELP_COST = 0.005;
+
+/** One use of Claude: its switch (or its state, when it's switched elsewhere), this month and the cost, and what is sent. */
+function UseRow({ control, month, cost, sent, children }: { control: ReactNode; month: [string, string]; cost: [string, string]; sent?: ReactNode; children?: ReactNode }) {
+  return <li className="grid gap-x-4 gap-y-2 border-t border-border px-4 py-4 first:border-t-0 sm:px-5 md:grid-cols-[minmax(0,1fr)_7rem_8rem]">
+    <div className="min-w-0 space-y-3">{control}{children}</div>
+    <p className="text-sm text-muted-foreground md:text-right"><span className="block font-medium text-foreground tabular-nums">{month[0]}</span>{month[1]}</p>
+    <p className="text-sm text-muted-foreground md:text-right"><span className="block font-medium text-foreground tabular-nums">{cost[0]}</span>{cost[1]}</p>
+    {sent && <div className="md:col-span-3"><Disclosure title="What is sent to Anthropic"><div className="pt-2">{sent}</div></Disclosure></div>}
+  </li>;
+}
+const SentList = ({ items }: { items: string[] }) => <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{items.map(item => <li key={item}>{item}</li>)}</ul>;
+function GroupCard({ title, description, children, foot }: { title: ReactNode; description: string; children: ReactNode; foot?: ReactNode }) {
+  return <Card>
+    <CardHeader title={title} description={description} />
+    <ul className="mt-3 border-t border-border">{children}</ul>
+    {foot && <div className="space-y-3 border-t border-border bg-muted/40 px-4 py-4 sm:px-5">{foot}</div>}
+  </Card>;
+}
+function Limit({ id, label, value, onChange, max, hint }: { id: string; label: string; value: string; onChange: (value: string) => void; max: number; hint?: string }) {
+  return <Input id={id} label={label} inputMode="numeric" width="sm" value={value} hint={hint}
+    error={wholeUpTo(value, max) ? undefined : `A whole number from 0 to ${count(max)}.`} onChange={event => onChange(event.currentTarget.value)} />;
+}
+
+/*
+ * Each part below holds one record's fields and registers with the page's save bar on its own; the page keys each on its record's
+ * version, so after a save it reloads from what the API stored, and a part that wasn't saved keeps what you typed.
+ */
+function ClaimsPart({ settings, connected }: { settings: ClaudeSettings; connected: boolean }) {
+  const start = () => ({ on: settings.on, askOnly: settings.askOnlyClaims, limit: String(settings.monthlyLimit) });
+  const [form, setForm] = useState(start);
+  const changes = +(form.on !== settings.on) + +(form.askOnly !== settings.askOnlyClaims) + +(form.limit !== String(settings.monthlyLimit));
+  useSettingsPart({ label: 'Claude for claims', order: 10, changes, invalidId: wholeUpTo(form.limit, 100_000) ? null : 'claude-claims-limit', discard: () => setForm(start()),
+    save: () => mutate('claude-settings', 'PATCH', { version: settings.version, on: form.on, askOnlyClaims: form.askOnly, monthlyLimit: Number(form.limit) }).then(() => undefined) });
+  const cost = settings.costPerMessage === null ? null : settings.used * settings.costPerMessage;
+  return <UseRow control={<Switch id="claude-claims" label={<>Check flagged claim messages<UnsavedMark show={changes > 0} /></>} description="Claude reads messages the claims keywords flag and says whether each is a claim."
+    checked={form.on} disabled={!connected && !form.on} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
+    month={[count(settings.used), 'this month']} cost={cost === null ? ['—', 'no price sent'] : [dollars(cost), `about $${settings.costPerMessage} each`]} sent={<WhatIsSent />}>
+    <Checkbox label="Ask “Is this a claim?” in the group only when Claude thinks it’s one" checked={form.askOnly} onChange={event => { const askOnly = event.currentTarget.checked; setForm(current => ({ ...current, askOnly })); }} />
+    <Limit id="claude-claims-limit" label="Claims messages a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} hint="Then keywords alone decide until the 1st." />
+  </UseRow>;
+}
+function TranslatePart({ translate, connected }: { translate: TranslateSettings; connected: boolean }) {
+  const start = () => ({ on: translate.on, limit: String(translate.limit) });
+  const [form, setForm] = useState(start);
+  const changes = +(form.on !== translate.on) + +(form.limit !== String(translate.limit));
+  useSettingsPart({ label: 'Translations and drafts', order: 11, changes, invalidId: wholeUpTo(form.limit, 100_000) ? null : 'claude-translate-limit', discard: () => setForm(start()),
+    save: () => mutate('claude-settings/translate', 'PATCH', { version: translate.version, on: form.on, limit: Number(form.limit) }).then(() => undefined) });
+  return <UseRow control={<Switch id="claude-translate" label={<>Translate and draft for claims<UnsavedMark show={changes > 0} /></>} description="English for drivers’ messages on From Telegram, and Draft with Claude for the claims manager’s Russian and Kyrgyz words. Claude never writes in a group."
+    checked={form.on} disabled={!connected && !form.on} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
+    month={[count(translate.translated + translate.drafted), 'this month']} cost={[dollars(translate.translated * translate.costPerTranslation + translate.drafted * translate.costPerDraft), `$${translate.costPerTranslation} / $${translate.costPerDraft}`]}
+    sent={<SentList items={['The text of messages kept in a report, masked as for keywords.', 'For a draft, the claims manager’s English words.', 'Never names, photos or files.']} />}>
+    <Limit id="claude-translate-limit" label="Translations and drafts a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} hint="Then messages wait untranslated, and drafts wait, until the 1st." />
+  </UseRow>;
+}
+/** The help uses live in the help settings, so this part sends the other help fields back as they are saved. */
+function HelpPart({ help, connected }: { help: HelpSettings; connected: boolean }) {
+  const hs = help.settings;
+  const keywordsSent = hs.keywordsOn !== undefined && hs.problemWords !== undefined;
+  const start = () => ({ sorts: hs.claudeSorts, sortLimit: String(hs.claudeLimit ?? 300), keywordLimit: String(hs.keywordLimit ?? 300) });
+  const [form, setForm] = useState(start);
+  const changes = +(form.sorts !== hs.claudeSorts) + +(hs.claudeLimit !== undefined && form.sortLimit !== String(hs.claudeLimit)) + +(keywordsSent && form.keywordLimit !== String(hs.keywordLimit ?? 300));
+  useSettingsPart({ label: 'Claude for help requests', order: 20, changes,
+    invalidId: hs.claudeLimit !== undefined && !wholeUpTo(form.sortLimit, 10_000) ? 'claude-help-sort-limit' : keywordsSent && !wholeUpTo(form.keywordLimit, 10_000) ? 'claude-help-keyword-limit' : null,
+    discard: () => setForm(start()),
+    save: () => mutate('settings/help', 'PATCH', { version: hs.version, answerHours: hs.answerHours, privateOn: hs.privateOn, perHour: hs.perHour, mentionsOn: hs.mentionsOn, claudeSorts: form.sorts,
+      ...(hs.claudeLimit !== undefined ? { claudeLimit: Number(form.sortLimit) } : {}),
+      ...(keywordsSent ? { keywordsOn: hs.keywordsOn, problemWords: hs.problemWords, keywordLimit: Number(form.keywordLimit) } : {}) }).then(() => undefined) });
+  const checked = help.keywords?.checked ?? 0;
+  return <>
+    <UseRow control={<Switch id="claude-help-sorts" label={<>Sort unclear mentions of IT<UnsavedMark show={changes > 0} /></>} description="When the fixed rules can’t tell, Claude says whether a mention of IT is a request. Off, or without Claude, unclear mentions become ordinary requests."
+      checked={form.sorts} disabled={!connected && !form.sorts} onCheckedChange={sorts => setForm(current => ({ ...current, sorts }))} />}
+      month={[count(hs.claudeUsed ?? 0), 'this month']} cost={[dollars((hs.claudeUsed ?? 0) * HELP_COST), `about $${HELP_COST} each`]}
+      sent={<SentList items={['The masked text of the one group message, with role-only context lines.', 'Never the sender, the group’s name or anything from the workspace’s records.']} />}>
+      {hs.claudeLimit !== undefined && <Limit id="claude-help-sort-limit" label="Unclear mentions a month" value={form.sortLimit} onChange={sortLimit => setForm(current => ({ ...current, sortLimit }))} max={10_000} />}
+    </UseRow>
+    {keywordsSent && <UseRow control={<div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm font-medium">Read group chats for IT problems</p>
+      <p className="text-sm text-muted-foreground">Claude checks each group message with a problem word. Turned on and off on <Link href="/settings/help" className="text-foreground underline underline-offset-4">Help requests</Link> (Danger zone); only its limit is set here.</p></div>
+      <Badge label={hs.keywordsOn ? 'On' : 'Off'} tone={hs.keywordsOn ? 'success' : 'neutral'} /></div>}
+      month={[count(checked), 'this month']} cost={[dollars(checked * HELP_COST), `about $${HELP_COST} each`]}
+      sent={<SentList items={['The masked text of the group message with a problem word, and the claims context lines.', 'Never the sender or the group’s name.']} />}>
+      <Limit id="claude-help-keyword-limit" label="Group chat checks a month" value={form.keywordLimit} onChange={keywordLimit => setForm(current => ({ ...current, keywordLimit }))} max={10_000} hint="Over the limit, the words alone decide." />
+    </UseRow>}
+  </>;
+}
+function ItAdminPart({ ia, connected }: { ia: ItAdminSettings; connected: boolean }) {
+  const newer = ia.planOn !== undefined && ia.draftsOn !== undefined;
+  const start = () => ({ guides: ia.guidesOn, plan: !!ia.planOn, drafts: !!ia.draftsOn, limit: String(ia.limit) });
+  const [form, setForm] = useState(start);
+  const changes = +(form.guides !== ia.guidesOn) + +(newer && form.plan !== ia.planOn) + +(newer && form.drafts !== ia.draftsOn) + +(form.limit !== String(ia.limit));
+  useSettingsPart({ label: 'Claude for IT and admin', order: 30, changes, invalidId: wholeUpTo(form.limit, 100_000) ? null : 'claude-it-limit', discard: () => setForm(start()),
+    save: () => mutate('claude-settings/it-admin', 'PATCH', { version: ia.version, guidesOn: form.guides, limit: Number(form.limit), ...(newer ? { planOn: form.plan, draftsOn: form.drafts } : {}) }).then(() => undefined) });
+  return <>
+    <UseRow control={<Switch id="claude-guides" label={<>Draft IT guides<UnsavedMark show={changes > 0} /></>} description="On IT guides, how to do a checklist step, from the step’s words and the manager’s choice only. Shows on checklists once someone checks it."
+      checked={form.guides} disabled={!connected && !form.guides} onCheckedChange={guides => setForm(current => ({ ...current, guides }))} />}
+      month={[count(ia.guidesDrafted), 'this month']} cost={[dollars(ia.guidesDrafted * ia.costPerGuide), `about $${ia.costPerGuide} each`]} sent={<SentList items={['The checklist step’s words and the manager’s choice. Nothing about a person.']} />}>
+      <Limit id="claude-it-limit" label="IT and admin uses a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} hint={newer ? 'Guides, plans and drafts together; then they wait until the 1st.' : 'Then Draft with Claude waits until the 1st.'} />
+    </UseRow>
+    {newer && <UseRow control={<Switch id="claude-plan" label="Morning plan" description="Write my plan on the home page orders Needs you with a reason for each, as Person 1, 2… Names are put back here and never sent."
+      checked={form.plan} disabled={!connected && !form.plan} onCheckedChange={plan => setForm(current => ({ ...current, plan }))} />}
+      month={[count(ia.plansWritten ?? 0), 'this month']} cost={[dollars((ia.plansWritten ?? 0) * (ia.costPerPlan ?? 0.02)), `about $${ia.costPerPlan ?? 0.02} each`]} sent={<SentList items={['Needs you’s rows as their kind, Person 1, 2…, dates and steps left. Never names, emails or numbers.']} />} />}
+    {newer && <UseRow control={<Switch id="claude-drafts" label="Draft notes and vendor messages" description="On a setup or removal step, from what IT typed in Notes, with names and numbers hidden; the workspace puts them back in the draft."
+      checked={form.drafts} disabled={!connected && !form.drafts} onCheckedChange={drafts => setForm(current => ({ ...current, drafts }))} />}
+      month={[count(ia.notesDrafted ?? 0), 'this month']} cost={[dollars((ia.notesDrafted ?? 0) * (ia.costPerNote ?? 0.01)), `about $${ia.costPerNote ?? 0.01} each`]} sent={<SentList items={['What IT typed in the step’s notes, masked and numbered, and the step’s name.']} />} />}
+  </>;
+}
+function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: boolean }) {
+  const start = () => ({ on: cd.on, images: cd.images, limit: String(cd.limit), daily: String(cd.daily) });
+  const [form, setForm] = useState(start);
+  const changes = +(form.on !== cd.on) + +(form.images !== cd.images) + +(form.limit !== String(cd.limit)) + +(form.daily !== String(cd.daily));
+  useSettingsPart({ label: 'Co-driver', order: 40, changes, invalidId: !wholeUpTo(form.limit, 100_000) ? 'claude-codriver-limit' : !wholeUpTo(form.daily, 1000) ? 'claude-codriver-daily' : null,
+    discard: () => setForm(start()),
+    save: () => mutate('claude-settings/co-driver', 'PATCH', { version: cd.version, on: form.on, images: form.images, limit: Number(form.limit), daily: Number(form.daily) }).then(() => undefined) });
+  return <>
+    <UseRow control={<Switch id="claude-codriver" label={<>Co-driver<UnsavedMark show={changes > 0} /></>} description="Shows the Co-driver button on every page for IT. Off: the button doesn’t show."
+      checked={form.on} disabled={!connected && !form.on} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
+      month={[count(cd.used), 'this month']} cost={[dollars(cd.used * cd.costPerQuestion), `about $${cd.costPerQuestion} each`]}
+      sent={<SentList items={['The question, masked.', 'On a ticket or checklist step: its messages and notes masked, senders as roles only, the group as a kind, and account states only.', 'Checked IT guides, and up to 5 similar closed tickets without names.', 'Never names, usernames, group names, emails, phone numbers, extensions, passwords, codes, SSNs, test results, medical details, ID photos or anything from Dispatch, Safety, Insurance or Onboarding.']} />}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Limit id="claude-codriver-limit" label="Questions a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} />
+        <Limit id="claude-codriver-daily" label="Each person a day" value={form.daily} onChange={daily => setForm(current => ({ ...current, daily }))} max={1000} hint="Resets at midnight Eastern." />
+      </div>
+    </UseRow>
+    <UseRow control={<Switch id="claude-codriver-images" label="Screenshots" description="IT may tick a ticket’s screenshot or paste one, for one question. Hiding can’t cover what a picture shows."
+      checked={form.images} onCheckedChange={images => setForm(current => ({ ...current, images }))} />}
+      month={['—', 'counted with questions']} cost={['$0.01', 'more each']} sent={<SentList items={['The one picture, as a JPEG with its metadata removed, for that question only, never stored.']} />} />
+  </>;
+}
+
+/**
+ * Settings › Claude (section 78): every use of Claude grouped by who it serves, each with its switch, this month and the cost.
+ * Each part saves to its own record with its own version through the page's save bar.
+ */
+export function ClaudeSettingsPage({ settings, help, helpFailed, keywords, keywordsOn }: { settings: ClaudeSettings; help: HelpSettings | null; helpFailed: boolean; keywords: string[] | null; keywordsOn: boolean }) {
+  const connected = settings.connected;
+  const { translate, itAdmin: ia, coDriver: cd } = settings;
+  const hs = help?.settings;
+  const total = (settings.costPerMessage === null ? 0 : settings.used * settings.costPerMessage)
+    + (translate ? translate.translated * translate.costPerTranslation + translate.drafted * translate.costPerDraft : 0)
+    + ((hs?.claudeUsed ?? 0) + (help?.keywords?.checked ?? 0)) * HELP_COST
+    + (ia ? ia.guidesDrafted * ia.costPerGuide + (ia.plansWritten ?? 0) * (ia.costPerPlan ?? 0.02) + (ia.notesDrafted ?? 0) * (ia.costPerNote ?? 0.01) : 0)
+    + (cd ? cd.used * cd.costPerQuestion : 0);
+  return <>
+    <Card>
+      <div className="p-4 sm:p-5">
+        <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{connected ? `Connected · ${settings.model ?? 'Claude'} by Anthropic` : <Badge label="Not connected" tone="neutral" />}</p>
+        <p className="text-sm text-muted-foreground">This month about {dollars(total)} across every part. The workspace keeps counts, never the text, except where a page says so.</p>
+      </div>
+      {!connected && <div className="px-4 pb-4 sm:px-5"><Alert tone="info" title="Not connected"><p>The Claude API key goes in the server’s settings. Until then, keywords and fixed rules decide. A part that is on stays on and can be turned off; one that is off can’t be turned on.</p></Alert></div>}
+      <div className="border-t border-border px-4 py-3 sm:px-5"><Disclosure title="How Anthropic keeps what is sent">
+        <p className="pt-2 text-sm text-muted-foreground">Claude is Anthropic’s service, outside the company. Under Anthropic’s commercial terms, what the workspace sends isn’t used to train its models and is deleted within 30 days (longer only if it’s flagged for a safety review). Check this against the company’s agreement with Anthropic before turning a use on.</p>
+      </Disclosure></div>
+    </Card>
+
+    <GroupCard title="Claims" description="Drivers’ Telegram groups and the claims manager." foot={<>
+      <p className="text-sm text-muted-foreground">This month: {settings.ignored !== undefined ? `${count(settings.ignored)} ignored as clearly not claims, ` : ''}Claude couldn’t be reached {settings.fellBack === 1 ? 'once' : `${count(settings.fellBack)} times`} (keywords decided).</p>
+      <Button asChild size="sm" variant="ghost"><Link href="/settings/claude/results">See how Claude did<ChevronRight aria-hidden="true" className="size-4" /></Link></Button>
+      {keywords && <Disclosure title="Try a message" summary="Check a message against the claims keywords, and Claude when it’s on"><div className="pt-2"><TryMessageCard keywords={() => keywords} claude={settings.on} keywordsOn={() => keywordsOn} /></div></Disclosure>}
+    </>}>
+      <ClaimsPart key={settings.version} settings={settings} connected={connected} />
+      {translate && <TranslatePart key={translate.version} translate={translate} connected={connected} />}
+    </GroupCard>
+
+    {(help || helpFailed) && <GroupCard title="IT help" description="Help requests from Telegram. Whether group chats are read at all is on Help requests.">
+      {help ? <HelpPart key={help.settings.version} help={help} connected={connected} />
+        : <li className="px-4 py-4 sm:px-5"><Notice message="The help request settings couldn’t be loaded just now, so this part is hidden. Reload to try again." error /></li>}
+    </GroupCard>}
+
+    {ia && <GroupCard title="IT and admin" description="Drafts for IT’s own work. Nothing about a person is sent."><ItAdminPart key={ia.version} ia={ia} connected={connected} /></GroupCard>}
+
+    {cd && <GroupCard title={<span className="inline-flex items-center gap-2"><span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground"><CoDriverIcon /></span>Co-driver</span>}
+      description="The floating assistant, for IT specialists and administrators."
+      foot={<p className="text-sm text-muted-foreground">This month: {cd.failed ? `${count(cd.failed)} couldn’t be answered · ` : ''}marked {count(cd.useful)} useful, {count(cd.notUseful)} not. Costs are estimates until measured.</p>}>
+      <CoDriverPart key={cd.version} cd={cd} connected={connected} />
+    </GroupCard>}
+  </>;
+}
