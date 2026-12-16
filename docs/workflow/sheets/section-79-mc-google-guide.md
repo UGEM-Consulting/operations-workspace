@@ -1,6 +1,6 @@
 # Rules sheet: Section 79, how to connect an MC's Google account
 
-**Status:** drawn Dec 16, 2026, for approval, with the screens (Design System section 79, group "Connecting an MC’s Google account": McGoogleGuideScreen, McGoogleGuideAllOpenScreen, McGoogleGuidePhoneScreen). A change to section 75's Add dialog (docs/workflow/sheets/section-75-mc-google-domains.md); everything in that sheet stays as it is.
+**Status:** drawn Dec 16, 2026; **approved by the user Dec 16, 2026 with every suggested default** (decisions 1–3), together with the screens (Design System section 79, group "Connecting an MC’s Google account": McGoogleGuideScreen, McGoogleGuideAllOpenScreen, McGoogleGuidePhoneScreen). A change to section 75's Add dialog (docs/workflow/sheets/section-75-mc-google-domains.md); everything in that sheet stays as it is.
 
 **Why:** connecting the first real MC on staging (Dec 16) took many questions, because step 1 of "Add an MC’s Google account" said what had to be in place, not how or in what order. The user wants the how inside the workspace, so an administrator can connect the next MC in production alone.
 
