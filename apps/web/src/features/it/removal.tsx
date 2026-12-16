@@ -52,6 +52,9 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
  const toast=useToast();
  const router=useRouter();
  const [data,setData]=useState(initial),[pending,setPending]=useState<'refresh'|'task'|null>(null);
+ // A refresh from elsewhere (a Co-driver note, section 76) brings new server data: take it.
+ const [loaded,setLoaded]=useState(initial);
+ if(loaded!==initial){setLoaded(initial);setData(initial);}
  const [editing,setEditing]=useState<ItTask|null>(null),[taskStatus,setTaskStatus]=useState<TaskOutcome>('PENDING'),[outcome,setOutcome]=useState<NumberOutcome|''>(''),[taskError,setTaskError]=useState('');
  const [emailDone,setEmailDone]=useState<EmailDone|''>(''),[turnedOff,setTurnedOff]=useState<RingCentralOff[]>([]);
  const {request,tasks}=data,profile=request.profile,cancelled=!!request.cancelledAt,closed=!!request.completedAt||cancelled,scheduled=request.scheduled&&!cancelled,busy=!!pending;

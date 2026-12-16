@@ -61,6 +61,9 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
  const toast=useToast();
  const router=useRouter();
  const [data,setData]=useState(initial),[pending,setPending]=useState<'refresh'|'task'|null>(null);
+ // A refresh from elsewhere (a Co-driver note, section 76) brings new server data: take it.
+ const [loaded,setLoaded]=useState(initial);
+ if(loaded!==initial){setLoaded(initial);setData(initial);}
  const [editing,setEditing]=useState<ItTask|null>(null),[taskStatus,setTaskStatus]=useState<TaskOutcome>('PENDING'),[taskError,setTaskError]=useState('');
  // Section 44: an email or number that was someone's who left is saved once IT ticks that it's theirs now; asked when the API says so.
  const [formerAsked,setFormerAsked]=useState(false),[formerOk,setFormerOk]=useState(false);

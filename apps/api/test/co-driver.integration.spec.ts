@@ -331,7 +331,8 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect(sent).toContain('Question: Why won’t [the person]’s extension free up?');
     for (const secret of ['Zebulon', 'Quartzfield', 'Odalys', '0142', '0199', '104', 'example.test', 'Northwind']) expect(sent).not.toContain(secret);
     expect(answer.read).toEqual(['the step', 'other open tasks as kinds']);
-    expect(answer.checkWho).toBe(true);
+    // No Check who it is first on a checklist step: nobody is asking, and on a removal the person has left.
+    expect(answer.checkWho).toBe(false);
     expect(await db.query(`SELECT page, "removalId", "stepKey", "ticketId" FROM co_driver_uses WHERE id = $1`, [answer.useId])).toEqual([{ page: 'STEP', removalId: removal.id, stepKey: 'RINGCENTRAL', ticketId: null }]);
     // The email step names the manager's choice.
     claudeAnswer = HOW_TO;

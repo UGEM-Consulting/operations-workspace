@@ -1,4 +1,4 @@
-import { answerAsText, maskForCoDriver, needsIdentityCheck } from '../src/modules/it/co-driver';
+import { answerAsText, maskForCoDriver, needsIdentityCheck, realTicketNumbers } from '../src/modules/it/co-driver';
 import { readCoDriverAnswer, readCoDriverPatterns } from '../src/modules/updates/claude';
 
 // Section 76 slice 2: what Co-driver sends is masked, and what Claude answers is checked before the chat shows it.
@@ -45,5 +45,11 @@ describe('Co-driver masking and answers', () => {
     expect(read).toEqual({ answer: 'Two repeat.', patterns: [{ title: 'Locked out', sure: 'LIKELY', text: 'Same error.', tickets: [1, 2] }] });
     expect(readCoDriverPatterns(JSON.stringify({ answer: '', patterns: [] }), 5)).toBeNull();
     expect(readCoDriverPatterns('not json', 5)).toBeNull();
+  });
+  it('shows the real H-numbers where a pattern names the tickets Claude was sent', () => {
+    const sent = ['H-0005', 'H-0004', 'H-0003'].map(number => ({ number }));
+    expect(realTicketNumbers('Ticket 1 is still open, like Ticket 3.', sent)).toBe('H-0005 is still open, like H-0003.');
+    expect(realTicketNumbers('Tickets 1, 2 and 3 came together.', sent)).toBe('H-0005, H-0004 and H-0003 came together.');
+    expect(realTicketNumbers('Ticket 9 and 3 tickets in 2 days.', sent)).toBe('Ticket 9 and 3 tickets in 2 days.');
   });
 });
