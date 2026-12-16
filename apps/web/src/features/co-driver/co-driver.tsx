@@ -52,6 +52,7 @@ const PICTURE_SIDE = 1568, PICTURE_MAX_BYTES = 5 * 1024 * 1024, TICKED_MAX = 3;
 const SENT_MAX_BYTES = 2_400_000;
 /** The API's refusals about a picture: the question stays in the box and the pictures stay, with the reason above it. */
 const PICTURE_WORDS = /screenshot|picture|JPEG/i;
+const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const easternTime = (at: string) => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
 /** A JPEG or PNG up to 5 MB, redrawn as a JPEG (no EXIF or location), as base64 for the question and a preview URL. */
 export async function reencodePicture(file: Blob): Promise<Pasted> {
@@ -200,6 +201,8 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
       if (error instanceof ApiError && error.status === 400 && pictures && PICTURE_WORDS.test(errorMessage(error))) {
         setConversation(current => ({ ...current, turns: current.turns.filter(turn => turn.key !== key) }));
         setQuestion(text); setTicked(screenshots); setPasted(sentPicture); setPictureProblem(errorMessage(error)); keepPicture = true;
+        // Screenshots may have been turned off meanwhile: the picture button and preview follow the switch at once.
+        void load();
         return;
       }
       // A question refused before sending keeps no copy in the chat (or this tab's storage): it may hold a password.
@@ -273,7 +276,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
           <img src={held.url} alt="The pasted picture" className="size-10 rounded border border-border object-cover" />
           <button type="button" aria-label="Remove the pasted picture" title="Remove" onClick={dropPasted} className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full border border-border bg-card hover:bg-accent"><X aria-hidden="true" className="size-3" /></button>
         </span>}
-        <span className="text-muted-foreground">{[sending.length ? `${sending.length} screenshot${sending.length === 1 ? '' : 's'} ticked` : '', held ? `a pasted picture (${held.kb} KB, not kept)` : ''].filter(Boolean).join(' and ')} {sending.length + (held ? 1 : 0) === 1 ? 'goes' : 'go'} with your next question. Masking can’t hide what a picture shows.</span>
+        <span className="text-muted-foreground">{capitalise([sending.length ? `${sending.length} screenshot${sending.length === 1 ? '' : 's'} ticked` : '', held ? `a pasted picture (${held.kb} KB, not kept)` : ''].filter(Boolean).join(' and '))} {sending.length + (held ? 1 : 0) === 1 ? 'goes' : 'go'} with your next question. Masking can’t hide what a picture shows.</span>
       </div>}
       <div className={cn('flex items-end gap-1.5 rounded-xl border border-input bg-background py-2 pl-3 pr-2', boxOff && 'opacity-60')}>
         <label htmlFor="co-driver-question" className="sr-only">Your question</label>

@@ -15,6 +15,8 @@ describe('Co-driver masking and answers', () => {
   });
   it('leaves one-letter names alone, so ordinary words survive', () => {
     expect(maskForCoDriver('A load board seat', ['A'], [])).toBe('A load board seat');
+    // A role word in an account's name ("Stage Admin") is never masked: "Admin console" stays readable (staging, Dec 16).
+    expect(maskForCoDriver('Stage Admin said: check Admin console and the IT Support group', [], ['Stage Admin', 'IT Support'])).toBe('[name] Admin said: check Admin console and the IT Support group');
   });
   it('keeps only an answer in the agreed form, trimmed, and refuses an empty one', () => {
     expect(readCoDriverAnswer('not json')).toBeNull();
