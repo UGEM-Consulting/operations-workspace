@@ -95,8 +95,9 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
   // A move's load board seats (section 48): what happens to each seat on the current MC's accounts.
   const [seatChoice, setSeatChoice] = useState<Record<string, SeatChoice>>({});
   const [kind, setKind] = useState<'EMAIL' | 'PHONE'>('PHONE');
-  // What happens to their company email (section 40): Archive and forwarding to the manager to start.
-  const [emailChoice, setEmailChoice] = useState<EmailChoice>({ action: 'ARCHIVE', forward: true });
+  // What happens to their company email (section 40): Archive to start. Forwarding starts unticked, as on every other
+  // screen that asks (the user's decision, Dec 16, 2026): the manager ticks it when they want the email.
+  const [emailChoice, setEmailChoice] = useState<EmailChoice>({ action: 'ARCHIVE', forward: false });
   // Others using their email or number (section 35): handed over to the first of them unless the manager chooses to close them.
   const [handOverTo, setHandOverTo] = useState(member.sharing?.usedBy[0]?.users[0]?.id ?? '');
   const [lastDay, setLastDay] = useState(today());
