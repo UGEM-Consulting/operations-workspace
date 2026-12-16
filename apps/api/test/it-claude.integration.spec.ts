@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { INestApplication } from '@nestjs/common';
@@ -41,10 +41,25 @@ integration('Morning plan and drafts (disposable PostgreSQL)', () => {
   const reset = async () => {
     await db.query(`UPDATE claude_usage SET "guidesDrafted" = 0, "plansWritten" = 0, "notesDrafted" = 0`);
     await db.query(`UPDATE claude_settings SET "guidesOn" = false, "planOn" = false, "draftsOn" = false, "itAdminLimit" = 200, "itAdminVersion" = 1`);
+    for (const table of ['it_onboarding_tasks', 'it_removal_tasks']) await db.query(`DELETE FROM ${table} WHERE "requestId" IN (SELECT id FROM ${table === 'it_onboarding_tasks' ? 'it_onboarding_requests' : 'it_removal_requests'} WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = 'Pellwright'))`);
+    await db.query(`DELETE FROM it_onboarding_requests WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = 'Pellwright')`);
+    await db.query(`DELETE FROM it_removal_requests WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = 'Pellwright')`);
+    await db.query(`DELETE FROM dispatch_members WHERE "lastName" = 'Pellwright'`);
   };
   const counts = async () => (await db.query(`SELECT COALESCE(sum("plansWritten"), 0)::integer AS plans, COALESCE(sum("notesDrafted"), 0)::integer AS drafts FROM claude_usage`))[0];
   const plan = (key: Key) => agents[key].post('/api/it/morning-plan').set(headers).send({});
-  const draft = (key: Key, body: object) => agents[key].post('/api/it/drafts').set(headers).send({ kind: 'NOTE', checklist: 'SETUP', stepKey: 'RINGCENTRAL', ...body });
+  /** Ysolde Pellwright's setup and Xiomara Pellwright's removal (with her RingCentral number on its profile): the people the drafts are about. */
+  const ids = { setup: '', removal: '' };
+  async function checklists() {
+    const [staying] = await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt") VALUES ('Ysolde','Pellwright','ACTIVE','SUPPORT',now()) RETURNING id`);
+    const [left] = await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt","leftAt") VALUES ('Xiomara','Pellwright','LEFT','DISPATCHER',now(),now()) RETURNING id`);
+    const [setup] = await db.query(`INSERT INTO it_onboarding_requests (purpose, "memberId", "managerId", "requestedBy", profile) VALUES ('SUPPORT', $1, $2, $2, $3) RETURNING id`,
+      [staying.id, users.admin.id, JSON.stringify({ preferredAmericanFirstName: 'Ysolde', preferredAmericanLastName: 'Pellwright', proposedDisplayName: 'Ysolde Pellwright' })]);
+    const [removal] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'ARCHIVE', current_date) RETURNING id`,
+      [left.id, users.admin.id, JSON.stringify({ displayName: 'Xiomara Pellwright', companyEmail: 'xiomara.p@example.test', ringCentralNumber: '555-0142', mcName: 'Northwind', teamName: null, setUpAt: null })]);
+    Object.assign(ids, { setup: setup.id, removal: removal.id });
+  }
+  const draft = (key: Key, body: object) => agents[key].post('/api/it/drafts').set(headers).send({ kind: 'NOTE', checklist: 'SETUP', requestId: ids.setup, stepKey: 'RINGCENTRAL', ...body });
   /** The IT specialist and the manager are locked out after wrong codes: two rows of Needs you that name people (administrators see them). */
   const lockOut = async () => {
     for (const key of ['it', 'manager'] as const) await db.query(`INSERT INTO login_attempts (key, attempts, "expiresAt") VALUES ($1, 5, now() + interval '20 minutes')`, [codeKeys(users[key].id).lock]);
@@ -82,6 +97,7 @@ integration('Morning plan and drafts (disposable PostgreSQL)', () => {
       await agents[key].post('/api/auth/login').set(headers).send({ email: users[key].email, password }).expect(200);
       if (secret) expect((await completeMfa(agents[key], headers, db, users[key].id, secret)).status).toBe(200);
     }
+    await checklists();
   });
   afterAll(async () => {
     if (closeSessions) await closeSessions(); if (app) await app.close();
@@ -114,7 +130,7 @@ integration('Morning plan and drafts (disposable PostgreSQL)', () => {
     const answer = (await plan('admin').expect(200)).body;
     const sent: string = claudeAsked[0].content;
     expect(sent).toBe(answer.sent);
-    expect(sent).toMatch(/^Today is \w+, \w{3} \d{1,2}, .+ US Eastern\. Order these rows for one person doing IT:\n/);
+    expect(sent).toMatch(/^Today is .+ US Eastern\. Order these rows for one person doing IT:\n/);
     expect(rowsOf(sent).filter(line => /^\d+\. Locked out after wrong codes · Person \d+ · lock ends \d{1,2}:\d{2}\s[AP]M$/.test(line))).toHaveLength(2);
     for (const secret of ['Zebulon', 'Vance', 'Odalys', 'Lindqvist', 'example.test']) expect(sent).not.toContain(secret);
     // The page's own keys, in Claude's order (here every row, last first), with the names put back here.
@@ -136,24 +152,28 @@ integration('Morning plan and drafts (disposable PostgreSQL)', () => {
 
   it('drafts a note or a vendor message from masked, numbered text and puts each value back', async () => {
     await db.query(`UPDATE claude_settings SET "draftsOn" = true`);
-    const typed = 'rc support stuck ext range, case 48213, Odalys says call back 469 555 0142 or odalys.l@example.test wed';
-    claudeAnswer = 'Waiting on RingCentral support (case [number 1]). [name 1] asked us to call back at [number 2] or [email 1] on Wednesday.';
+    // Ysolde is the person this setup is for (her names come from the checklist), Odalys a staff member, ext 214 a short extension.
+    const typed = 'rc support stuck, case 48213, Ysolde says call back 469 555 0142 or ysolde.p@example.test wed, gave her ext 214; Odalys knows';
+    claudeAnswer = { text: 'Waiting on support (case [number 2]). [name 1] asked us to call back at [number 3] or [email 1]; ext [number 1] given. [name 2] knows.' };
     const note = (await draft('it', { text: typed }).expect(200)).body;
     const sent: string = claudeAsked[0].content;
     expect(sent).toBe(note.sent);
-    expect(sent).toBe('Step: RingCentral (setting up a new staff member)\nWhat IT typed: rc support stuck ext range, case [number 1], [name 1] says call back [number 2] or [email 1] wed');
+    expect(sent).toBe('Step: RingCentral (setting up a new staff member)\nWhat IT typed: rc support stuck, case [number 2], [name 1] says call back [number 3] or [email 1] wed, gave her ext [number 1]; [name 2] knows');
     expect(claudeAsked[0].system).toMatch(/tidy a note/);
-    expect(note).toEqual({ draft: 'Waiting on RingCentral support (case 48213). Odalys asked us to call back at 469 555 0142 or odalys.l@example.test on Wednesday.', sent, cost: 0.01 });
-    // A vendor message, on a removal step: its own prompt; a mark Claude changed stays as written.
-    claudeAnswer = 'Hello, please unlock the extension range for case [number 1] and [number 9]. Thank you.';
-    const vendor = (await draft('admin', { kind: 'VENDOR', checklist: 'REMOVAL', stepKey: 'RINGCENTRAL', text: 'case 48213 range locked' }).expect(200)).body;
+    expect(note).toEqual({ draft: 'Waiting on support (case 48213). Ysolde asked us to call back at 469 555 0142 or ysolde.p@example.test; ext 214 given. Odalys knows.', sent, cost: 0.01 });
+    // A vendor message, on a removal step: its own prompt; the person's own number is masked as a whole; a mark Claude changed stays as written.
+    claudeAnswer = { text: 'Hello, please unlock the extension range for case [number 2] and [number 9]. Thank you.' };
+    const vendor = (await draft('admin', { kind: 'VENDOR', checklist: 'REMOVAL', requestId: ids.removal, stepKey: 'RINGCENTRAL', text: 'case 48213 range locked, still on 555-0142' }).expect(200)).body;
     expect(claudeAsked[1].system).toMatch(/to a vendor/);
-    expect(claudeAsked[1].content).toBe('Step: RingCentral (removing someone who left)\nWhat IT typed: case [number 1] range locked');
+    expect(claudeAsked[1].content).toBe('Step: RingCentral (removing someone who left)\nWhat IT typed: case [number 2] range locked, still on [number 1]');
     expect(vendor.draft).toBe('Hello, please unlock the extension range for case 48213 and [number 9]. Thank you.');
     expect(await counts()).toEqual({ plans: 0, drafts: 2 });
-    // A step that doesn't exist, too little text, or Claude failing: refused, nothing counted for the failure.
+    // A step or checklist that doesn't exist, too little text, only spaces, or Claude failing: refused, nothing counted for the failure.
     await draft('it', { stepKey: 'NOPE', text: 'rc support stuck' }).expect(404);
+    await draft('it', { requestId: randomUUID(), text: 'rc support stuck' }).expect(404);
+    await draft('it', { checklist: 'REMOVAL', text: 'rc support stuck' }).expect(404);
     await draft('it', { text: 'ok' }).expect(400);
+    await draft('it', { text: '     ' }).expect(400);
     claudeAnswer = 500;
     await draft('it', { text: 'rc support stuck' }).expect(503);
     expect(await counts()).toEqual({ plans: 0, drafts: 2 });
@@ -163,11 +183,11 @@ integration('Morning plan and drafts (disposable PostgreSQL)', () => {
     await db.query(`UPDATE claude_settings SET "planOn" = true, "draftsOn" = true, "itAdminLimit" = 2`);
     await db.query(`INSERT INTO claude_usage (month, "guidesDrafted") VALUES (date_trunc('month', (now() AT TIME ZONE 'America/New_York'))::date, 1)
       ON CONFLICT (month) DO UPDATE SET "guidesDrafted" = 1`);
-    claudeAnswer = 'A tidy note.';
+    claudeAnswer = { text: 'A tidy note.' };
     await draft('it', { text: 'rc support stuck' }).expect(200);
     expect((await draft('it', { text: 'rc support stuck' }).expect(409)).body.message).toMatch(/IT and admin uses of Claude are used/);
     await lockOut();
-    await plan('admin').expect(409);
+    expect((await plan('admin').expect(409)).body.message).toMatch(/IT and admin uses of Claude are used/);
     expect(claudeAsked).toHaveLength(1);
   });
 

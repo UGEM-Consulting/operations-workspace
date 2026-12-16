@@ -1,5 +1,5 @@
 import { Body, ConflictException, Controller, HttpCode, Injectable, NotFoundException, Post, Req, ServiceUnavailableException } from '@nestjs/common';
-import { IsIn, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { Roles } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
@@ -8,7 +8,7 @@ import { onboardingLimit } from '../onboarding/rate-limit';
 import { CLAUDE_COST_PER_NOTE, CLAUDE_COST_PER_PLAN, ClaudeClient, itAdminState, releaseItAdmin, reserveItAdmin } from '../updates/claude';
 import type { MaskKind } from '../updates/keywords';
 import { Role, type User } from '../users/user.entity';
-import { knownNames, maskForCoDriver } from './co-driver';
+import { CoDriverService, escapeRegExp, knownNames, maskForCoDriver } from './co-driver';
 import { IT_CHECKLIST, REMOVAL_CHECKLIST } from './it.entity';
 import { ItService } from './it.service';
 
@@ -57,8 +57,9 @@ export function planRows(needs: NeedsYou, extra: { locks: { id: string; name: st
   for (const lock of extra.locks) rows.push({ key: `lock-${lock.id}`, person: lock.name, line: `Locked out after wrong codes · ${who(lock.name)} · lock ends ${eastern(lock.until, { hour: 'numeric', minute: '2-digit' })}` });
   for (const followUp of needs.followUps ?? []) {
     const item = followUp as unknown as { id: string; kind: string; name: string | null; dueOn: string | null; transferStatus: string | null; returnedAt: string | null };
+    // Fixed words for each kind (REMOVE_FORWARDING, DELETE_NOW); one the workspace doesn't know is named only as a follow-up.
     const what = item.kind === 'DELETE_NOW' ? (item.transferStatus === 'FAILED' ? 'the Drive transfer failed, nothing was deleted' : 'Drive files moved: delete the account now')
-      : item.returnedAt ? 'they came back: remove the mail rule' : `${item.kind.toLowerCase().replace(/_/g, ' ')}${item.dueOn ? ` · due ${day(String(item.dueOn))}` : ''}`;
+      : item.returnedAt ? 'they came back: remove the mail rule' : `${item.kind === 'REMOVE_FORWARDING' ? 'remove the mail forwarding rule' : 'a follow-up'}${item.dueOn ? ` · due ${day(String(item.dueOn))}` : ''}`;
     rows.push({ key: `fu-${item.id}`, person: item.name, line: `Follow-up after a removal · ${who(item.name)} · ${what}` });
   }
   for (const item of tasks.filter(item => !item.overdue && item.dueDay && item.status !== 'BLOCKED')) task(item, 'due today');
@@ -76,22 +77,30 @@ export function namesBack(reason: string, rows: PlanRow[]): string {
   return reason.replace(/\bPerson (\d+)\b/g, (whole, n: string) => people[Number(n)] ?? whole);
 }
 
-/** What IT typed, masked with numbered marks ([number 1], [email 1], [name 1]): the same value has the same mark, and each is remembered to put back. */
-export function maskNumbered(text: string, people: string[], groups: string[]) {
-  const values = new Map<string, string>(), marks = new Map<string, string>(), counts = new Map<MaskKind, number>();
-  const mark = (kind: MaskKind, value: string) => {
+/**
+ * What IT typed, masked as a Co-driver step question's notes are (slice 4): the person's own numbers and emails, any extension after
+ * "ext", then maskText and every name (the person's, the workspace's, the groups'), each with a numbered mark ([number 1], [email 1],
+ * [code 1], [name 1]), the same value the same mark, remembered to put back. A mark waits behind private-use characters until the end,
+ * so a later rule (a name that is also a word, such as Number) can't mask inside it.
+ */
+export function maskNumbered(text: string, people: string[], groups: string[], person: { names: string[]; own: string[] } = { names: [], own: [] }) {
+  const labels: string[] = [], values: string[] = [], marks = new Map<string, number>(), counts = new Map<string, number>();
+  const hold = (kind: MaskKind, value: string) => {
     const label = kind === 'group' || kind === 'the person' ? 'name' : kind;
     const key = `${label}\u0000${value.toLowerCase()}`;
-    let token = marks.get(key);
-    if (!token) {
-      const n = (counts.get(label as MaskKind) ?? 0) + 1;
-      counts.set(label as MaskKind, n);
-      token = `[${label} ${n}]`;
-      marks.set(key, token); values.set(token, value);
+    let index = marks.get(key);
+    if (index === undefined) {
+      const n = (counts.get(label) ?? 0) + 1;
+      counts.set(label, n);
+      index = labels.push(`[${label} ${n}]`) - 1; values.push(value);
+      marks.set(key, index);
     }
-    return token;
+    return `${index}`;
   };
-  return { masked: maskForCoDriver(text, [], people, groups, mark), values };
+  let held = person.own.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), match => hold(value.includes('@') ? 'email' : 'number', match)), text);
+  held = held.replace(/\b(ext(?:ension)?\.?\s*#?)(\d{2,6})\b/gi, (_whole, lead: string, digits: string) => lead + hold('number', digits));
+  const masked = maskForCoDriver(held, person.names, people, groups, hold).replace(/(\d+)/g, (_whole, index: string) => labels[Number(index)]);
+  return { masked, values: new Map(labels.map((label, i) => [label, values[i]])) };
 }
 /** The draft with each mark put back as what it stood for; a mark Claude changed stays as it wrote it. */
 export function putBack(draft: string, values: Map<string, string>): string {
@@ -103,13 +112,15 @@ export function putBack(draft: string, values: Map<string, string>): string {
 export class ItDraftDto {
   @IsIn(['NOTE', 'VENDOR']) kind!: 'NOTE' | 'VENDOR';
   @IsIn(['SETUP', 'REMOVAL']) checklist!: 'SETUP' | 'REMOVAL';
+  /** The setup or removal, so its person's own names and values are masked too (never sent). */
+  @IsUUID() requestId!: string;
   @IsString() @MaxLength(40) stepKey!: string;
-  @IsString() @MinLength(3) @MaxLength(1000) text!: string;
+  @IsString() @MinLength(3) @MaxLength(1000) @Matches(/\S/) text!: string;
 }
 
 @Injectable()
 export class ItClaudeService {
-  constructor(private readonly db: DataSource, private readonly claude: ClaudeClient, private readonly it: ItService) {}
+  constructor(private readonly db: DataSource, private readonly claude: ClaudeClient, private readonly it: ItService, private readonly coDriver: CoDriverService) {}
 
   private allow(user: User) { if (user.role !== Role.SYSTEM_ADMIN && user.role !== Role.IT_SPECIALIST) throw new NotFoundException(); }
 
@@ -123,7 +134,7 @@ export class ItClaudeService {
     const needs = await this.it.needsYou(user);
     const extra = { locks: [] as { id: string; name: string; until: Date }[] };
     if (user.role === Role.SYSTEM_ADMIN) {
-      const people: { id: string; name: string }[] = await this.db.query(`SELECT id, "firstName" || ' ' || "lastName" AS name FROM users WHERE status = 'ACTIVE'`);
+      const people: { id: string; name: string }[] = await this.db.query(`SELECT id, "firstName" || ' ' || "lastName" AS name FROM users`);
       const locks: { key: string; expiresAt: Date }[] = people.length ? await this.db.query(`SELECT key, "expiresAt" FROM login_attempts WHERE key = ANY($1::text[]) AND "expiresAt" > now()`, [people.map(person => codeKeys(person.id).lock)]) : [];
       for (const person of people) { const lock = locks.find(item => item.key === codeKeys(person.id).lock); if (lock) extra.locks.push({ id: person.id, name: person.name, until: lock.expiresAt }); }
     }
@@ -160,8 +171,10 @@ export class ItClaudeService {
     if (!admin.draftsOn) throw new ConflictException('Drafting notes is off. An administrator turns it on in Settings › Claude.');
     if (!this.claude.connected) throw new ServiceUnavailableException('Claude isn’t connected, so it can’t draft. Write it yourself.');
     await onboardingLimit(this.db, 'it-draft:' + user.id, 30, 900);
+    const person = await this.coDriver.personOf(dto.checklist, dto.requestId);
+    if (!person) throw new NotFoundException();
     const known = await knownNames(this.db);
-    const { masked, values } = maskNumbered(dto.text, known.people, known.groups);
+    const { masked, values } = maskNumbered(dto.text, known.people, known.groups, person);
     const sent = [`Step: ${step.label} (${dto.checklist === 'SETUP' ? 'setting up a new staff member' : 'removing someone who left'})`, `What IT typed: ${masked}`].join('\n');
     const month = await reserveItAdmin(this.db, 'notesDrafted', admin.limit);
     if (!month) throw new ConflictException(`This month’s ${admin.limit.toLocaleString('en-US')} IT and admin uses of Claude are used. An administrator can raise the limit in Settings › Claude.`);

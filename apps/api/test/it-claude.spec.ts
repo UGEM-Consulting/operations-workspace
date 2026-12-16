@@ -40,6 +40,10 @@ describe('Morning plan and drafts', () => {
     const { masked, values } = maskNumbered('Call Odalys at 469 555 0142, then odalys@example.test; ODALYS again at 469 555 0142, case AB12C3', ['Odalys'], []);
     expect(masked).toBe('Call [name 1] at [number 1], then [email 1]; [name 1] again at [number 1], case [code 1]');
     expect(putBack('Called [name 1] at [number 1] about [code 1]; [number 2] stays.', values)).toBe('Called Odalys at 469 555 0142 about AB12C3; [number 2] stays.');
+    // The person's own number as a whole, a short extension after "ext", and a name that is also a word: a mark is never masked again.
+    const second = maskNumbered('Number said 555-0142 is hers, ext 214, case 48213', ['Number'], [], { names: ['Ysolde'], own: ['555-0142'] });
+    expect(second.masked).toBe('[name 1] said [number 1] is hers, ext [number 2], case [number 3]');
+    expect(putBack('[name 1]: [number 1], ext [number 2], case [number 3]', second.values)).toBe('Number: 555-0142, ext 214, case 48213');
     // Everywhere else masking is unchanged: the kind alone.
     expect(maskText('Call 469 555 0142 or odalys@example.test')).toBe('Call [number] or [email]');
   });

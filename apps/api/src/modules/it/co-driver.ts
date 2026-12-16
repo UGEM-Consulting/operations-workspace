@@ -114,7 +114,15 @@ function openFor(since: Date, until: Date) {
   const hours = Math.round(minutes / 60);
   return hours < 48 ? `${hours} hour${hours === 1 ? '' : 's'}` : `${Math.round(hours / 24)} days`;
 }
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * The values of the person a checklist is for that masking must hide as whole values: their extension and every number, phone and
+ * email on their profiles, longest first, none under 3 characters (slice 4; the drafts of slice 5 too).
+ */
+export function ownValues(extension: string | null, profiles: (Record<string, unknown> | null)[]): string[] {
+  return [extension, ...profiles.flatMap(profile => Object.entries(profile ?? {}).flatMap(([key, value]) => /extension|number|phone|email/i.test(key) && typeof value === 'string' ? [value] : []))]
+    .flatMap(value => value && value.trim().length >= 3 ? [value.trim()] : []).sort((a, b) => b.length - a.length);
+}
 /**
  * Names that are also everyday English words: masked only when written capitalised as a name ("Will called", not "it will"), so
  * what Claude reads stays readable. Everything else is masked whatever its case (Telegram messages are often all lower case).
@@ -239,6 +247,15 @@ export class CoDriverService {
     const rows: { key: string; status: string; notes: string }[] = await this.db.query(`SELECT key, status, notes FROM ${kind === 'SETUP' ? 'it_onboarding_tasks' : 'it_removal_tasks'} WHERE "requestId" = $1`, [id]);
     const order = (kind === 'SETUP' ? IT_CHECKLIST : REMOVAL_CHECKLIST).map(step => step.key);
     return { kind, ...request, tasks: rows.filter(row => order.includes(row.key)).sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)) };
+  }
+  /**
+   * Slice 5's drafts: the names and own values of the person a setup or removal is for, to be masked like a step question's notes;
+   * null when there is no such checklist.
+   */
+  async personOf(kind: 'SETUP' | 'REMOVAL', id: string): Promise<{ names: string[]; own: string[] } | null> {
+    const step = await this.loadStep(kind, id);
+    if (!step) return null;
+    return { names: await this.personNames([step.profile, step.setupProfile], step.memberId), own: ownValues(step.extension, [step.profile, step.setupProfile]) };
   }
   /** Help requests of the last 7 days that patterns would read (at most 60). */
   private async recentCount(): Promise<number> {
@@ -401,8 +418,7 @@ export class CoDriverService {
     const person = await this.personNames([step.profile, step.setupProfile], step.memberId);
     // Their extension and numbers, and any short extension written after "ext", which maskText's 4-digit rule misses.
     // Whole values only (a number never inside a longer one, nothing under 3 characters); an email as [email].
-    const own = [step.extension, ...[step.profile, step.setupProfile].flatMap(profile => Object.entries(profile ?? {}).flatMap(([key, value]) => /extension|number|phone|email/i.test(key) && typeof value === 'string' ? [value] : []))]
-      .flatMap(value => value && value.trim().length >= 3 ? [value.trim()] : []).sort((a, b) => b.length - a.length);
+    const own = ownValues(step.extension, [step.profile, step.setupProfile]);
     const hideOwn = (text: string) => own.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), value.includes('@') ? '[email]' : '[number]'), text);
     const mask = (text: string) => maskForCoDriver(hideOwn(text).replace(/\b(ext(?:ension)?\.?\s*#?)\d{2,6}\b/gi, '$1[number]'), person, staff, groups);
     const template = (kind === 'SETUP' ? IT_CHECKLIST : REMOVAL_CHECKLIST).find(item => item.key === task.key)!;

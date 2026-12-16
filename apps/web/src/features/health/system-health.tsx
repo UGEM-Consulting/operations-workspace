@@ -36,7 +36,7 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
   }
   const failingJobs = data.jobs.filter(job => job.lastFailedAt && (!job.lastOkAt || job.lastFailedAt > job.lastOkAt));
   // Section 68 part 4: each failure code on the page once, with its fixed words on what it means and what to do.
-  const codes = [...new Set([...data.messages.filter(row => row.status !== 'SENDING').map(row => row.failureCode), ...failingJobs.map(job => job.failureCode)])].flatMap(code => code && FAILURE_HELP[code] ? [code] : []);
+  const codes = [...new Set([...data.messages.filter(row => row.status !== 'SENDING').map(row => row.failureCode), ...failingJobs.map(job => job.failureCode)])].flatMap(code => code && Object.hasOwn(FAILURE_HELP, code) ? [code] : []);
   return <div className="space-y-6">
     {data.counts.failed + data.counts.stuck === 0 && failingJobs.length === 0
       ? <Alert tone="success" title="Everything is working"><p>No undelivered messages in the last 30 days, and every background job’s last run worked.</p></Alert>

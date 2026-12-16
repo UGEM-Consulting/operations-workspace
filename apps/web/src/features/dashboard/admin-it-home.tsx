@@ -22,7 +22,7 @@ const ALL_KINDS = 'pageSize=1&signIns=1&leave=1&accounts=1&seats=1&help=1';
  * Needs you beside the department cards (on a phone: tiles, Needs you, then the cards). Each tile and count opens its list.
  * A part that can't load is left out, never shown as zero.
  */
-export async function AdminItHome({ firstName, admin, reviews: showReviews, dispatch: showDispatch }: { firstName: string; admin: boolean; reviews: boolean; dispatch: boolean }) {
+export async function AdminItHome({ userId, firstName, admin, reviews: showReviews, dispatch: showDispatch }: { userId: string; firstName: string; admin: boolean; reviews: boolean; dispatch: boolean }) {
   const [needs, security, tasks, reviews, dispatch] = await Promise.all([
     read<NeedsYou>('it/tasks/needs-you', needsYouSchema),
     admin ? read<StaffSecurity>('security', staffSecuritySchema) : Promise.resolve(null),
@@ -48,7 +48,7 @@ export async function AdminItHome({ firstName, admin, reviews: showReviews, disp
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
       {needs ? <div className="grid gap-6">
         {/* Section 68 part 1: the morning plan, while an administrator has it on, above the list it orders. */}
-        {needs.planOn && <MorningPlan rows={rows.map(row => ({ key: row.key, title: row.title, href: row.href }))} />}
+        {needs.planOn && <MorningPlan userId={userId} rows={rows.map(row => ({ key: row.key, title: row.title, href: row.href }))} />}
         <NeedsYouCard rows={rows} />
       </div> : <div className="max-xl:hidden" />}
       <div className="grid gap-4">

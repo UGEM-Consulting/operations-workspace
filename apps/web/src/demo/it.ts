@@ -192,7 +192,7 @@ export function morningPlan(role: string) {
   const keys = [...needs.tasks.map(task => task.id), ...(needs.possible?.count ? ['possible'] : []), ...(needs.followUps ?? []).map(item => `fu-${item.id}`),
     ...(needs.messages ?? []).filter(box => box.failed || box.stuck).map(box => `out-${box.outbox}`), ...(needs.googleKeys ?? []).map(key => `gkey-${key.id}`)];
   const reasons = ['Overdue the longest: finish it before anything new.', 'An urgent one is past its hour: decide these next.', 'Due today; quick once the first two are done.', 'Can wait until the afternoon.'];
-  return { plan: keys.map((key, i) => ({ key, reason: `Demo: ${reasons[Math.min(i, reasons.length - 1)]}` })), writtenAt: at(0), cost: 0.02,
+  return { plan: [...keys].reverse().map((key, i) => ({ key, reason: `Demo: ${reasons[Math.min(i, reasons.length - 1)]}` })), writtenAt: at(0), cost: 0.02,
     sent: ['Demo: today is a weekday, US Eastern. Order these rows for one person doing IT:', ...keys.map((key, i) => `${i + 1}. A row of Needs you · Person ${i + 1}`)].join('\n') };
 }
 

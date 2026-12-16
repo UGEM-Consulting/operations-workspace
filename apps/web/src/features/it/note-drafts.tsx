@@ -17,18 +17,19 @@ interface Drafted { kind: Kind; draft: string; sent: string }
  * and puts them back in the draft. A note draft fills Notes only on Use as note; a vendor message is copied and sent by IT, outside
  * the workspace. Nothing is saved until the step is saved.
  */
-export function NoteDrafts({ checklist, stepKey }: { checklist: 'SETUP' | 'REMOVAL'; stepKey: string }) {
+export function NoteDrafts({ checklist, requestId, stepKey }: { checklist: 'SETUP' | 'REMOVAL'; requestId: string; stepKey: string }) {
   const toast = useToast();
-  const here = useRef<HTMLDivElement>(null);
+  const here = useRef<HTMLDivElement>(null), first = useRef<HTMLButtonElement>(null);
   const [pending, setPending] = useState<Kind | null>(null), [drafted, setDrafted] = useState<Drafted | null>(null), [error, setError] = useState('');
   // The step's Notes box in the same form (named notes), read when a button is pressed and filled on Use as note.
   const notes = () => here.current?.closest('form')?.elements.namedItem('notes') as HTMLTextAreaElement | null;
   async function draft(kind: Kind) {
     const text = notes()?.value.trim() ?? '';
+    setDrafted(null);
     if (text.length < 3) { setError('Type what happened in Notes first: Claude drafts from that.'); return; }
-    setPending(kind); setError(''); setDrafted(null);
+    setPending(kind); setError('');
     try {
-      const answer = await mutate<{ draft: string; sent: string }>('it/drafts', 'POST', { kind, checklist, stepKey, text });
+      const answer = await mutate<{ draft: string; sent: string }>('it/drafts', 'POST', { kind, checklist, requestId, stepKey, text });
       setDrafted({ kind, draft: answer.draft, sent: answer.sent });
     } catch (failure) { setError(errorMessage(failure, 'Claude couldn’t draft this. Try again, or write it yourself.')); }
     finally { setPending(null); }
@@ -36,8 +37,8 @@ export function NoteDrafts({ checklist, stepKey }: { checklist: 'SETUP' | 'REMOV
   function use() {
     const box = notes();
     if (!box || !drafted) return;
-    box.value = drafted.draft;
-    // The form reads the box when it's saved; the event lets anything watching it (a character count) see the change.
+    // Set through the element's own setter, then an input event: React's change handlers (the dialog's unsaved-changes guard) see it.
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(box, drafted.draft);
     box.dispatchEvent(new Event('input', { bubbles: true }));
     box.focus();
     setDrafted(null);
@@ -49,11 +50,12 @@ export function NoteDrafts({ checklist, stepKey }: { checklist: 'SETUP' | 'REMOV
   }
   return <div ref={here} className="space-y-2">
     <div className="flex flex-wrap gap-2">
-      <Button type="button" size="sm" variant="outline" disabled={!!pending} onClick={() => void draft('NOTE')}><PenLine aria-hidden="true" />{pending === 'NOTE' ? 'Drafting…' : 'Draft the note'}</Button>
+      <Button ref={first} type="button" size="sm" variant="outline" disabled={!!pending} onClick={() => void draft('NOTE')}><PenLine aria-hidden="true" />{pending === 'NOTE' ? 'Drafting…' : 'Draft the note'}</Button>
       <Button type="button" size="sm" variant="ghost" disabled={!!pending} onClick={() => void draft('VENDOR')}><Send aria-hidden="true" />{pending === 'VENDOR' ? 'Drafting…' : 'Draft a message to the vendor'}</Button>
     </div>
     <p className="text-sm text-muted-foreground">Claude reads what you typed with numbers, emails and names masked and numbered ([number 1], [name 1]); the workspace puts them back in the draft. Never type passwords here.</p>
     <Notice message={error} error />
+    <p role="status" className="sr-only">{pending ? 'Drafting…' : drafted ? (drafted.kind === 'NOTE' ? 'Note draft ready, below.' : 'Vendor message draft ready, below.') : ''}</p>
     {drafted && <div className="space-y-3 rounded-md border border-primary/30 bg-primary/5 p-3" role="region" aria-label={drafted.kind === 'NOTE' ? 'Note (draft)' : 'Message to the vendor (draft)'}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold">{drafted.kind === 'NOTE' ? 'Note (draft)' : 'Message to the vendor (draft)'}</p>
@@ -65,7 +67,7 @@ export function NoteDrafts({ checklist, stepKey }: { checklist: 'SETUP' | 'REMOV
         {drafted.kind === 'NOTE'
           ? <Button type="button" size="sm" variant="outline" onClick={use}>Use as note</Button>
           : <Button type="button" size="sm" variant="outline" onClick={() => void copy()}><Copy aria-hidden="true" />Copy</Button>}
-        <Button type="button" size="sm" variant="ghost" onClick={() => setDrafted(null)}>Discard</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => { setDrafted(null); first.current?.focus(); }}>Discard</Button>
       </div>
       <Disclosure title="What Claude read"><pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-sm leading-6">{drafted.sent}</pre></Disclosure>
     </div>}

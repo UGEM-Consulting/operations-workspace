@@ -366,7 +366,7 @@ export class ClaudeClient {
     }
   }
   /** Section 68 part 2: a note, or a message to the vendor, from what IT typed, masked and numbered. */
-  itDraft(kind: 'NOTE' | 'VENDOR', masked: string): Promise<TranslateResult> { return this.text(kind === 'NOTE' ? NOTE_SYSTEM : VENDOR_SYSTEM, masked.slice(0, 1500)); }
+  itDraft(kind: 'NOTE' | 'VENDOR', masked: string): Promise<TranslateResult> { return this.text(kind === 'NOTE' ? NOTE_SYSTEM : VENDOR_SYSTEM, masked.slice(0, 4000)); }
   /** The masked text of a report message, in English (section 66). */
   translate(maskedText: string): Promise<TranslateResult> { return this.text(TRANSLATE_SYSTEM, maskedText.slice(0, 4000)); }
   /** Section 68 part 3: a draft guide for one IT checklist step, from the step's words and the manager's choice only. */
