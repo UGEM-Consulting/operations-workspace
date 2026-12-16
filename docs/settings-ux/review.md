@@ -58,7 +58,7 @@ How often: **R** rarely (once at setup, or a few times a year), **S** sometimes 
 | 38 | ″ | Sign in with Google | Staff may sign in with Google | R | High | Sign-in page, Account security |
 | 39 | ″ | One-click actions | Buttons on checklists that **change Google** | R | High | IT checklists |
 | 40 | ″ | Two administrator confirmations (licenses, forwarding) | Gate for Create in Google | R | Med | IT checklists |
-| 41 | Google › an MC | Its own checks, actions, sign-in, Remove connection | As 36–39, per MC | R | High | ″ |
+| 41 | Google › an MC | Its own checks, Dispatch group, two Admin-console confirmations (saved at once), actions and sign-in (each needs an authenticator code to turn on), Replace key, Remove connection | As 36–40, per MC | R | High | ″ |
 | — | Elsewhere | Telegram: linked groups and where each alert goes | — | S | Med | Settings card (duplicate link) |
 | — | Elsewhere | Keeping records: Delete records past their period, holds | — | R | High | Settings card |
 | — | Elsewhere | Insurance › From Telegram › Groups and keywords (claims keywords, languages) | — | S | Med | Claude page talks about it |
@@ -99,7 +99,7 @@ How often: **R** rarely (once at setup, or a few times a year), **S** sometimes 
 | 14 | Help › Let Claude sort unclear mentions + limit | Claude › IT help | Sort unclear mentions of IT; a month |
 | 15 | Help › Look for IT problems in group messages | Help requests › Danger zone | Read group chats for IT problems (button + dialog) |
 | 16, 19 | Help › Problem words, Try a message | Help requests › Problem words | Problem words; Try a message (opens below) |
-| 17 | Help › Keyword checks a month | Claude › IT help | Judge messages with a problem word; a month |
+| 17 | Help › Keyword checks a month | Claude › IT help, on the row Read group chats for IT problems (its state follows Help requests) | Group chat checks a month |
 | 18 | Help › this month's counts | Help requests › Problem words, one line under the list | This month |
 | 20 | Help › Groups /it on | Help requests › Groups that take /it, ticks saved with the page | Groups that take /it |
 | 22 | IT › Google card | Left list › Google Workspace, its state on Overview | Google Workspace |
@@ -114,6 +114,16 @@ How often: **R** rarely (once at setup, or a few times a year), **S** sometimes 
 | 34 | Google › Connections | Google Workspace (one row per connection, state badges) | — |
 | 35–37, 40 | Google › Main | Google Workspace › Main company | Read-only checks; Dispatch group; Administrator confirmations |
 | 38 | Google › Sign in with Google | Google Workspace › Main company (and on Sign-in as a state line with a link) | Sign in with Google |
-| 39 | Google › One-click actions | Google Workspace › a connection › Danger zone | One-click actions that change Google (button + dialog) |
-| 41 | Google › an MC › Remove | Google Workspace › that MC › Danger zone | Remove this connection |
+| 39 | Google › One-click actions | Google Workspace › a connection › Danger zone | One-click actions on IT checklists (button + dialog) |
+| 41 | Google › an MC: checks, Dispatch group, confirmations | Google Workspace › that MC (confirmations still save at once) | Read-only checks; Dispatch group; Before Create in Google |
+| 41 | Google › an MC: actions, sign-in, Remove | Google Workspace › that MC › Danger zone (actions and sign-in ask for a code in the dialog) | One-click actions on IT checklists; Sign in with Google; Remove this connection |
 | — | Technical facts (service account, key, redirect URI, last read) | A "Technical details" disclosure on each connection | — |
+
+## 5. Design review (Dec 16) and the calls left for you
+
+A fresh review against docs/workflow/design-review.md found three serious points, all fixed in the screens and the sheet: (1) danger buttons and the save bar can write the same record, so danger buttons wait while the page has unsaved changes; (2) an MC's page had lost its Dispatch group and two Admin-console confirmations, and its sign-in needs an authenticator code, so it moved to the Danger zone; (3) ticking a group while group chats are read would post the notice silently, so it now warns and Save asks first. Also fixed: missing failure cases (network, out-of-range off-screen), one name per thing, older-API fields, empty and not-connected states, Security keeping today's columns, counts that match, the "needs you" marks readable without colour, and the phone Danger zone.
+
+Judgement calls (the first option is the default, drawn):
+1. **Google actions and an MC's sign-in:** (a) in the Danger zone, off while changes are unsaved; or (b) back in the form, with Save asking for a code. Recommend (a).
+2. **/it group ticks:** (a) saved with the bar, with the posting warning; or (b) instant ticks with a toast, as today. Recommend (a): one save model everywhere.
+3. **Is Claude helping?:** (a) its own page under Claude, administrators only; or (b) on Reports › Insurance, where the claims manager would see it too. Recommend (a): no change in who sees it.

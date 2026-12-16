@@ -20,14 +20,20 @@ Unchanged: who sees Telegram (administrators, GM), Keeping records, Security, Sy
 ### Save model (every Settings page)
 - Everything outside the Danger zone is **one form per page**. Changing anything shows a **save bar** stuck to the bottom of the window: "2 changes not saved · Discard · Save changes". Leaving the page with changes asks first (useLeaveGuard and beforeunload). After saving: toast "Saved", the bar goes, each card's foot says "Changed Dec 16 by Morgan Ellis" (where the API sends it).
 - Behind the bar each card still saves to its own endpoint, in page order, with its own version, and only the changed ones. **(default, confirm)**
-- **Danger zone actions are not in the form**: each has its own button, a dialog saying exactly what happens and who sees it, and applies at once. They are: Require two-step verification for all staff (and back); Read group chats for IT problems (on posts the one-time notice in every group); One-click actions that change Google (per connection); Remove an MC's connection (types the domain, as now).
-- /it per group becomes ticks inside the Help requests form (saved with the bar), not instant switches.
+- **Danger zone actions are not in the form**: each has its own button, a dialog saying exactly what happens and who sees it, and applies at once. They are: Require two-step verification for all staff (and back); Read group chats for IT problems (on posts the one-time notice in every group; only once problem words are saved); One-click actions on IT checklists (per connection; an MC's needs both confirmations and an authenticator code in the dialog); an MC's Sign in with Google (needs a code); Remove an MC's connection (types the domain, as now). The main company's Sign in with Google needs no code and stays in the form.
+- **Danger buttons wait for the form:** a danger action often saves to the same record as the form (Read group chats is in the help settings; one-click actions in each Google connection), so while the page has unsaved changes every danger button is off and says "Save or discard your changes first". After a danger action the page reloads that card. Turning Read-only checks off also turns one-click actions off, and its switch says so.
+- /it per group becomes ticks inside the Help requests form (saved with the bar), not instant switches. While reading is on, a newly ticked group warns that saving posts the IT notice there, and Save changes asks once before posting. With more than 8 groups, a filter (department or team) and a search show above the list.
+- An MC's two Admin-console confirmations keep saving the moment they are ticked, as now (they gate Create; there is nothing to lose).
+- Saves that go to another page's record: Claude › IT help's switch and two limits live in the help settings, so the Claude page reads settings/help and sends its other fields back as they are. Security › People reads the staff list as well as the security list and joins them for the Google column. No API change either way.
 
 ### Refused, and why
 - Someone else saved a card first (409): the bar stays, that card shows "Changed by someone else just now. Reload to see it; your other changes were saved." Cards saved before it stay saved.
-- A value out of range: the field says its range; Save changes stays off until fixed.
-- An older API without a card's endpoint (404): the card and its Overview row are hidden, as today, and its search entries too.
-- Claude not connected: Claude's switches stay off (as now) and Overview says "Not connected". An MC's refused key: Needs you, with Replace key.
+- A value out of range: the field says its range; Save changes stays off, and the bar says "1 field needs fixing" with a button that jumps to it.
+- The server can't be reached, or times out part way: "Couldn't reach the server; some changes may be saved. Reload to check." Nothing retries by itself.
+- After a refused card, Reload brings the other person's values and the bar keeps a list of what you had typed in that card.
+- Two-step for all staff and the /it ticks carry no version: the last save wins, as today.
+- An older API without a card's endpoint (404): the card and its Overview row are hidden, as today, and its search entries too. A field an older API doesn't send (Read group chats, a Claude limit, the morning plan, translations, an MC's sign-in) hides its row and its search entry, as today.
+- Claude not connected: a part that is on stays on and can be turned off; one that is off can't be turned on (as now). Overview says "Not connected", and Needs you lists it only while a part is on. An MC's refused key: Needs you, with Replace key.
 - A danger action whose page is stale: the dialog refuses with the 409 message and reloads.
 
 ### Kept, and never kept
@@ -46,7 +52,7 @@ Web only, so no overlap: the new web calls the same endpoints. A page whose endp
 Uses the demo's existing settings records. Adds nothing except a refused MC key (already there: Cedar Line Carriers) and no emergency administrator (already there), so Overview's Needs you shows both.
 
 ### Moved out of Settings (not settings)
-- Each person's two-step verification and Google link: **Admin › Security › People**, as Reset two-step verification and Unlink Google in each row's menu beside Unlock and Forget devices, with today's dialogs. Its columns gain Two-step and Google. **(default, confirm)**
+- Each person's two-step verification and Google link: **Admin › Security › People**, as Reset two-step verification and Unlink Google in each row's menu beside Unlock and Forget devices, with today's dialogs. Today's columns stay (Person, Role, Two-step, Trusted devices, Last sign-in) and Google is added. **(default, confirm)**
 - Is Claude helping?: its own page under Claude, `/settings/claude/results`, opened from the Claims group ("See how Claude did"). Still administrators only. **(default, confirm)**
 - Links that repeat the sidebar (Security, Telegram, System health, IT guides, Keeping records): removed; search and Overview's last line find them.
 
