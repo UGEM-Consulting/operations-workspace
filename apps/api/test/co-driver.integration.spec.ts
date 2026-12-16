@@ -46,6 +46,12 @@ integration('Co-driver (disposable PostgreSQL)', () => {
   const reset = async () => {
     await db.query('DELETE FROM co_driver_uses');
     await db.query(`DELETE FROM teams WHERE "nameKey" = 'stage red'`);
+    await db.query(`DELETE FROM it_removal_activity WHERE "requestId" IN (SELECT id FROM it_removal_requests WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = 'Quartzfield'))`);
+    await db.query(`DELETE FROM it_removal_tasks WHERE "requestId" IN (SELECT id FROM it_removal_requests WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = 'Quartzfield'))`);
+    await db.query(`DELETE FROM it_removal_requests WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = 'Quartzfield')`);
+    await db.query(`DELETE FROM it_onboarding_tasks WHERE "requestId" IN (SELECT id FROM it_onboarding_requests WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = 'Quartzfield'))`);
+    await db.query(`DELETE FROM it_onboarding_requests WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = 'Quartzfield')`);
+    await db.query(`DELETE FROM dispatch_members WHERE "lastName" = 'Quartzfield'`);
     await db.query(`DELETE FROM mcs WHERE "nameKey" = 'co-driver test freight'`);
     await db.query('DELETE FROM it_guides');
     await db.query(`UPDATE claude_usage SET "coDriver" = 0, "coDriverFailed" = 0`);
@@ -291,6 +297,93 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     // A question with no picture sends words only.
     await ask('it', { question: 'And now?', ticketId: open.id }).expect(200);
     expect(claudePictures[1]).toEqual([]);
+  });
+
+  it('reads a removal step without naming the person, with the manager’s choice and other open tasks as kinds; saves a note in its activity', async () => {
+    // Section 76 slice 4. Fictional people: Zebulon Quartzfield left; Odalys Quartzfield is being set up as a support.
+    const [left] = await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt","leftAt") VALUES ('Zebulon','Quartzfield','LEFT','DISPATCHER',now(),now()) RETURNING id`);
+    const [staying] = await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt") VALUES ('Odalys','Quartzfield','ACTIVE','SUPPORT',now()) RETURNING id`);
+    const [removal] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'ARCHIVE', current_date) RETURNING id`,
+      [left.id, users.admin.id, JSON.stringify({ displayName: 'Zebulon Quartzfield', companyEmail: 'zebulon.q@example.test', ringCentralNumber: '555-0142', mcName: 'Northwind', teamName: null, setUpAt: null })]);
+    await db.query(`INSERT INTO it_removal_tasks ("requestId", key) VALUES ($1, 'GOOGLE_WORKSPACE')`, [removal.id]);
+    await db.query(`INSERT INTO it_removal_tasks ("requestId", key, status, notes) VALUES ($1, 'RINGCENTRAL', 'BLOCKED', 'Zebulon still signed in on 555-0142 0199, ext 1042 won''t free')`, [removal.id]);
+    const [setup] = await db.query(`INSERT INTO it_onboarding_requests (purpose, "memberId", "managerId", "requestedBy", profile) VALUES ('SUPPORT', $1, $2, $2, $3) RETURNING id`,
+      [staying.id, users.admin.id, JSON.stringify({ preferredAmericanFirstName: 'Odalys', preferredAmericanLastName: 'Quartzfield', proposedDisplayName: 'Odalys Quartzfield' })]);
+    await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key) VALUES ($1, 'RINGCENTRAL')`, [setup.id]);
+    await turnOn();
+    const panel = (await agents.it.get(`/api/co-driver?removalId=${removal.id}`).set(headers).expect(200)).body;
+    expect(panel.step).toMatchObject({ kind: 'REMOVAL', id: removal.id, title: 'Removal', closed: false });
+    expect(panel.step.steps.map((step: { key: string; status: string }) => `${step.key}:${step.status}`)).toEqual(['GOOGLE_WORKSPACE:PENDING', 'RINGCENTRAL:BLOCKED']);
+    // One page at a time, and a step with its checklist.
+    await ask('it', { question: 'Why?', ticketId: setup.id, removalId: removal.id, stepKey: 'RINGCENTRAL' }).expect(400);
+    await ask('it', { question: 'Why?', removalId: removal.id }).expect(400);
+    await ask('it', { question: 'Why?', removalId: removal.id, stepKey: 'SMS' }).expect(400);
+    expect(claudeAsked).toEqual([]);
+
+    const answer = (await ask('it', { question: 'Why won’t Zebulon’s extension free up?', removalId: removal.id, stepKey: 'RINGCENTRAL' }).expect(200)).body;
+    const sent: string = answer.sent;
+    expect(sent).toBe(claudeAsked[0]);
+    expect(sent).toContain('Checklist: Removal (the accounts of someone who left)');
+    expect(sent).toContain('Status: blocked');
+    expect(sent).toMatch(/IT's notes on this step: [the person] still signed in on .+, ext .+ won't free/);
+    expect(sent).toContain('The checklist’s other steps: Google Workspace (not started)'.replace('’', "'"));
+    expect(sent).toMatch(/Other open IT tasks \(kinds only\): Setup · RingCentral 1 open/);
+    expect(sent).toContain('Question: Why won’t [the person]’s extension free up?');
+    for (const secret of ['Zebulon', 'Quartzfield', 'Odalys', '0142', '0199', '1042', 'example.test', 'Northwind']) expect(sent).not.toContain(secret);
+    expect(answer.read).toEqual(['the step', 'other open tasks as kinds']);
+    expect(answer.checkWho).toBe(true);
+    expect(await db.query(`SELECT page, "removalId", "stepKey", "ticketId" FROM co_driver_uses WHERE id = $1`, [answer.useId])).toEqual([{ page: 'STEP', removalId: removal.id, stepKey: 'RINGCENTRAL', ticketId: null }]);
+    // The email step names the manager's choice.
+    claudeAnswer = HOW_TO;
+    const choice = (await ask('it', { question: 'How do I do this?', removalId: removal.id, stepKey: 'GOOGLE_WORKSPACE' }).expect(200)).body;
+    expect(choice.sent).toContain("The manager's choice for it: Archive the account");
+
+    // Save as a note on the step: only from your own answer about that step; kept in the removal's activity.
+    await agents.admin.post('/api/co-driver/note').set(headers).send({ useId: answer.useId, removalId: removal.id, stepKey: 'RINGCENTRAL', text: 'Mine?' }).expect(404);
+    await agents.it.post('/api/co-driver/note').set(headers).send({ useId: answer.useId, removalId: removal.id, stepKey: 'GOOGLE_WORKSPACE', text: 'Wrong step' }).expect(404);
+    await agents.it.post('/api/co-driver/note').set(headers).send({ useId: answer.useId, removalId: removal.id, stepKey: 'RINGCENTRAL', text: 'Free ext 1042 in RingCentral Admin.' }).expect(200);
+    expect(await db.query(`SELECT event, metadata FROM it_removal_activity WHERE "requestId" = $1`, [removal.id])).toEqual([{ event: 'CO_DRIVER_NOTE',
+      metadata: { key: 'RINGCENTRAL', text: 'Free ext 1042 in RingCentral Admin.', checkedBy: `Fictional ${SURNAME.it}` } }]);
+  });
+
+  it('finds patterns in the last 7 days’ requests as numbered tickets without names, linking only the numbers it sent', async () => {
+    const { open, done } = await tickets();
+    await turnOn();
+    expect((await agents.it.get('/api/co-driver?helpList=1').set(headers).expect(200)).body.helpList).toEqual({ requests: 3 });
+    claudeAnswer = { answer: '', patterns: [{ title: 'RingCentral sign-in locked', sure: 'LIKELY', text: 'Two requests about too many attempts.', tickets: [1, 2, 99] },
+      { title: 'Only one ticket', sure: 'POSSIBLE', text: 'Dropped: fewer than 2 real tickets.', tickets: [3, 77] }] };
+    await ask('it', { question: 'Any patterns this week?', helpList: true, pasted: jpeg('pasted').toString('base64') }).expect(400);
+    const answer = (await ask('it', { question: 'Any patterns this week?', helpList: true }).expect(200)).body;
+    expect(answer.sent).toBe(claudeAsked[0]);
+    expect(answer.sent).toMatch(/^Help requests of the last 7 days, newest first \(3; now is .+ US Eastern\):\nTicket 1: /);
+    for (const secret of ['Jordan', 'jordanlee', 'Riley', 'Nurlan', 'Stage Red', '@bakyt_k', 'example.test']) expect(answer.sent).not.toContain(secret);
+    expect(answer.patterns).toHaveLength(1);
+    // Ticket 99 was never sent: dropped. The two real ones link to tickets of the last 7 days.
+    expect(answer.patterns[0]).toMatchObject({ title: 'RingCentral sign-in locked', sure: 'LIKELY' });
+    const linked: { id: string; number: string }[] = answer.patterns[0].tickets;
+    expect(linked).toHaveLength(2);
+    const recent: { id: string }[] = await db.query(`SELECT id FROM help_tickets WHERE "createdAt" > now() - interval '7 days'`);
+    for (const ticket of linked) { expect(recent.map(row => row.id)).toContain(ticket.id); expect(ticket.number).toMatch(/^H-d{4}$/); }
+    expect([open.id, done.id]).toEqual(expect.arrayContaining(linked.map(ticket => ticket.id).filter(id => id === open.id || id === done.id)));
+    expect(answer.read).toEqual(['3 requests without names']);
+    expect(answer.cost).toBe(0.04);
+    expect(await db.query(`SELECT page FROM co_driver_uses WHERE id = $1`, [answer.useId])).toEqual([{ page: 'HELP_LIST' }]);
+    // A patterns answer is never saved as a note.
+    await agents.it.post('/api/co-driver/note').set(headers).send({ useId: answer.useId, ticketId: open.id, version: 1, text: 'x' }).expect(404);
+  });
+
+  it('refuses the slice 4 rollback once a question read a step or the Help list', async () => {
+    const latest = await latestApplied(db), names = migrationNames(db), previous = names[names.indexOf('CoDriverSteps1793760000000') - 1];
+    try {
+      await tickets();
+      await turnOn();
+      claudeAnswer = { answer: 'Nothing repeats.', patterns: [] };
+      await ask('it', { question: 'Any patterns this week?', helpList: true }).expect(200);
+      await expect(undoTo(db, previous)).rejects.toThrow('Co-driver read a checklist step or the Help list');
+      await db.query('DELETE FROM co_driver_uses');
+      await undoTo(db, previous);
+      expect(await latestApplied(db)).toBe(previous);
+    } finally { await db.runMigrations(); expect(await latestApplied(db)).toBe(latest); }
   });
 
   it('refuses a rollback once a question was recorded or a note saved from an answer', async () => {

@@ -263,7 +263,13 @@ export function itGuides(role: string) {
 // Section 76 slice 2: the Co-driver chat, answered from fixed fictional words (the demo never asks Claude). The help ticket on the
 // page is read as the API would; questions about H-0012 (email, locked out), H-0013 (DAT signing out) or none get their own answer.
 const CO_DRIVER_ABOUT: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in', OTHER: 'Something else' };
-export function coDriverPanel(ticketId: string | null, role: string) {
+export function coDriverPanel(ticketId: string | null, role: string, query?: URLSearchParams) {
+  // Slice 4: a setup or removal checklist (its steps to pick from) and the Help list (how many requests patterns would read).
+  const setup = query?.get('setupId') ? itDetail(query.get('setupId')!) : null, removal = query?.get('removalId') ? removalDetail(query.get('removalId')!) : null;
+  const checklist = setup ?? removal;
+  const step = checklist ? { kind: setup ? 'SETUP' : 'REMOVAL', id: checklist.request.id, title: setup ? 'Setup' : 'Removal', version: checklist.request.version ?? 1,
+    closed: checklist.request.status === 'COMPLETED', steps: checklist.tasks.map(task => ({ key: task.key, label: task.label, status: task.status })) } : null;
+  const helpList = query?.get('helpList') ? { requests: 9 } : null;
   const found = ticketId ? helpTicket(ticketId) : null;
   // Slice 3: the ticket's screenshots to tick; one within 10 minutes after a hidden password is never offered.
   const messages = found?.messages ?? [];
@@ -272,7 +278,7 @@ export function coDriverPanel(ticketId: string | null, role: string) {
     const hidden = !!message.hidden || messages.some(other => other.hidden && new Date(other.createdAt).getTime() <= sent && new Date(other.createdAt).getTime() > sent - 600_000);
     return { id: file.id, at: message.createdAt, offered: !hidden, why: hidden ? 'HIDDEN' : null };
   }));
-  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true,
+  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList,
     ticket: found ? { id: found.ticket.id, number: found.ticket.number, about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version, screenshots } : null };
 }
 export function coDriverAnswer(body: Record<string, unknown>) {
@@ -283,6 +289,30 @@ export function coDriverAnswer(body: Record<string, unknown>) {
   const base = { useId: uid(76, Date.now() % 1e8), outcome: 'ANSWERED', changed: false, cost: Math.round((0.05 + pictures * 0.01) * 100) / 100, usedToday: 4, daily: 40 };
   const withPictures = <T extends { read: string[]; sent: string }>(answer: T): T => !pictures ? answer : { ...answer, read: [...answer.read, `${pictures} screenshot${pictures === 1 ? '' : 's'}`],
     sent: answer.sent + Array.from({ length: pictures }, (_, i) => `\n[screenshot ${i + 1}: image, 212 KB]`).join('') };
+  // Slice 4: Any patterns this week? on the Help list, and a question about a checklist step.
+  if (body.helpList === true) return { ...base, cost: 0.04, checkWho: false, similar: [], changed: false, read: ['9 requests without names'],
+    answer: { answer: 'Two things repeat this week.', causes: [], steps: [], look: [], similar: [] },
+    patterns: [{ title: 'Email trouble right after a password change', sure: 'LIKELY', text: '2 requests within a day, both after a password reset. The mail app keeps the old session: reset sign-in cookies in Admin console first.',
+      tickets: [{ id: HELP_ID, number: 'H-0012' }, { id: HELP_MANUAL_ID, number: 'H-0014' }] },
+      { title: 'Load board sign-outs', sure: 'POSSIBLE', text: 'DAT signed someone out twice. If a third person reports it, check Accounts register › DAT seats for a seat used on two computers.',
+      tickets: [{ id: HELP_FORWARD_ID, number: 'H-0013' }, { id: HELP_ID, number: 'H-0012' }] }],
+    sent: `Help requests of the last 7 days, newest first (9):
+Ticket 1: Email · a department group · Dec 15, 9:12 AM: Почта не открывается с утра
+Ticket 2: Load board · a private chat with the bot · Dec 15, 8:40 AM: DAT keeps logging me out
+…
+
+Question: ${question} (demo: nothing was sent)` };
+  if (typeof body.stepKey === 'string') return withPictures({ ...base, cost: 0.05, checkWho: false, similar: [], read: ['the step', 'other open tasks as kinds', '1 guide'],
+    answer: { answer: '', similar: [], look: ['IT tasks › Removals: a RingCentral removal step still open holds its extension.'],
+      causes: [{ text: 'The Dispatch site’s extension range is used up.', sure: 'MOST_LIKELY' }, { text: 'No unassigned number is left in the number pool.', sure: 'POSSIBLE' }],
+      steps: ['RingCentral Admin › Phone System › Sites › Dispatch: widen the extension range, or free one from someone who left.', 'Phone Numbers › Unassigned: if none, ask an administrator to approve buying one.', 'Back here: In progress, then Completed with the extension.'] },
+    sent: `Checklist: Setup (the accounts of someone starting)
+Step: RingCentral: Confirm setup and record the actual assigned RingCentral phone number separately.
+Status: blocked
+IT's notes on this step: cant pick a number, ext range shows full
+Other open IT tasks (kinds only): Removal · RingCentral 1 open
+
+Question: ${question} (demo: nothing was sent)` });
   if (kind === 'EMAIL') return withPictures({ ...base, checkWho: true, similar: [{ id: HELP_MANUAL_ID, number: 'H-0014', closedAt: at(-1), first: 'Monitor stayed black after the weekend.', closed: 'Fixed: reconnected the cable' }],
     read: ['the ticket', 'account states', '1 guide'],
     answer: { answer: '', similar: ['A'], look: ['Admin console › Users › the user › Security', 'Accounts register › the person (Google Active)'],

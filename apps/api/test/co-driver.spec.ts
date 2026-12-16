@@ -1,5 +1,5 @@
 import { answerAsText, maskForCoDriver, needsIdentityCheck } from '../src/modules/it/co-driver';
-import { readCoDriverAnswer } from '../src/modules/updates/claude';
+import { readCoDriverAnswer, readCoDriverPatterns } from '../src/modules/updates/claude';
 
 // Section 76 slice 2: what Co-driver sends is masked, and what Claude answers is checked before the chat shows it.
 describe('Co-driver masking and answers', () => {
@@ -34,5 +34,16 @@ describe('Co-driver masking and answers', () => {
   it('turns an answer into the plain lines the next question sends back', () => {
     expect(answerAsText({ answer: 'Likely a lock.', causes: [{ text: 'Locked', sure: 'POSSIBLE' }], steps: ['Unlock', 'Sign in'], look: ['Admin'], similar: [] }))
       .toBe('Likely a lock.\nMight be (possible): Locked\n1. Unlock\n2. Sign in\nLook: Admin');
+  });
+  // Slice 4: patterns keep only the ticket numbers sent, at least 2 per pattern, at most 5 patterns.
+  it('reads patterns, dropping numbers it never sent and patterns left with fewer than 2', () => {
+    const read = readCoDriverPatterns(JSON.stringify({ answer: ' Two repeat. ', patterns: [
+      { title: 'Locked out', sure: 'LIKELY', text: 'Same error.', tickets: [1, 2, 2, 9, 0, 1.5] },
+      { title: 'One real', sure: 'POSSIBLE', text: 'x', tickets: [3, 40] },
+      { title: '', sure: 'LIKELY', text: 'no title', tickets: [1, 2] },
+      { title: 'Bad sure', sure: 'MAYBE', text: 'x', tickets: [1, 2] }] }), 5);
+    expect(read).toEqual({ answer: 'Two repeat.', patterns: [{ title: 'Locked out', sure: 'LIKELY', text: 'Same error.', tickets: [1, 2] }] });
+    expect(readCoDriverPatterns(JSON.stringify({ answer: '', patterns: [] }), 5)).toBeNull();
+    expect(readCoDriverPatterns('not json', 5)).toBeNull();
   });
 });
