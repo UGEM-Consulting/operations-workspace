@@ -231,3 +231,9 @@ Keeping Dispatch › Drivers' Type on one line was tried and dropped: it widened
 2. At 1920, the hidden columns are back: Invitations shows Application reference and Created, and Dispatchers shows Helped by.
 3. On a phone, an invitation's card still shows Application reference and Created.
 4. As the team lead at 1366: My team's table fits, with Your requests below it; at 1920 Your requests sits beside it.
+
+**Staging test, Dec 15:** slice E passed tests 1 to 3 at 1366, 1920 and 390. My team (test 4) was checked in the demo only.
+On staging's real data, Lists › MCs still wrapped "Used by" to 4 lines beside three action buttons (271px).
+- **Change:** each row keeps Edit as its button, and Accounts only (or Make active) and Archive (or Restore) move into a "…" menu named "More actions for {MC}", the workspace's one-button-and-a-menu pattern. While one saves, the Edit button says "Saving…".
+- **Demo:** the Actions column went from 271px to 149px, Archive from the menu worked, and on a phone the MC name has full room beside Edit and "…".
+- **To check:** Lists › MCs at 1366 with staging's data: "Used by" takes 1 or 2 lines, and the "…" menu's Accounts only and Archive work.
