@@ -3,7 +3,7 @@ import { readResponse } from '@/lib/api-schemas';
 import { PageCrumb } from '@/components/shell-context';
 import { UserManagement } from '@/features/users/user-management';
 import { readSetting, requireSetting } from '@/features/settings/load';
-import { GoogleSignInCard, TwoStepCard } from '@/features/settings/sign-in';
+import { GoogleSignInCard, SignInDangerZone, TwoStepCard } from '@/features/settings/sign-in';
 import { SettingsTitle } from '@/features/settings/settings-title';
 import { USER_DEFAULTS } from '@/lib/navigation';
 export const metadata = { title: 'Sign-in' };
@@ -25,7 +25,8 @@ export default async function SignInSettingsPage({ searchParams }: { searchParam
   }
   return <><PageCrumb label="Sign-in" />
     <SettingsTitle title="Sign-in" description="Who must use two-step verification, and signing in with Google." />
-    <TwoStepCard key={mfaRequiredFor} policy={mfaRequiredFor} security={has('staffsecurity')} />
+    <TwoStepCard policy={mfaRequiredFor} security={has('staffsecurity')} />
     <GoogleSignInCard key={google.state === 'ok' ? google.data.version : 0} main={google.state === 'ok' ? google.data : null} connections={connections.state === 'ok' ? connections.data : null} />
-    {staff}</>;
+    {staff}
+    <SignInDangerZone policy={mfaRequiredFor} /></>;
 }

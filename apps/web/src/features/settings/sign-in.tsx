@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Notice } from '@/components/ui/alert';
-import { Select } from '@/components/ui/field';
+import { DescriptionList } from '@/components/ui/description-list';
+import { Dialog } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/status-badge';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/toast';
@@ -13,22 +14,47 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { PartCodeDialog, signInNeeds } from '@/features/google/connections';
 import type { GoogleConnection, GoogleConnections, GoogleSettings } from '@/features/google/types';
 import { UnsavedMark, useSettingsPart } from './save-bar';
+import { DangerRow, DangerZone } from './danger-zone';
 
-const POLICIES = [{ value: 'ADMINS', label: 'Administrators only' }, { value: 'ALL_STAFF', label: 'All staff' }];
-
-/** Settings › Sign-in (section 78): who must use two-step verification, saved with the page. Each person's reset is on Security › People. */
+/** Settings › Sign-in (section 78): who must use two-step verification, as a statement; changing it is in the Danger zone. */
 export function TwoStepCard({ policy, security }: { policy: string; security: boolean }) {
-  const [value, setValue] = useState(policy);
-  useSettingsPart({ label: 'Two-step verification', order: 10, changes: value !== policy ? 1 : 0, discard: () => setValue(policy),
-    save: () => mutate('settings/security', 'PATCH', { mfaRequiredFor: value }).then(() => undefined) });
   return <Card>
-    <CardHeader title={<>Two-step verification<UnsavedMark show={value !== policy} /></>} description="A code from an app or an email, after the password. Administrators always need it; everyone else can turn it on in Account security." />
+    <CardHeader title="Two-step verification" description="A code from an app or an email, after the password." />
     <CardBody className="space-y-3">
-      <Select id="two-step-policy" label="Required for" width="md" options={POLICIES} value={value} onChange={event => setValue(event.currentTarget.value)}
-        hint={value === 'ALL_STAFF' && policy !== 'ALL_STAFF' ? 'Anyone who hasn’t set it up is stopped at their next click until they do.' : undefined} />
+      <DescriptionList layout="rows" items={[{ label: 'Administrators', value: 'Always required' },
+        { label: 'Everyone else', value: policy === 'ALL_STAFF' ? 'Required (Danger zone, below)' : 'Their own choice, in Account security' }]} />
       {security && <p className="text-sm text-muted-foreground">To reset someone’s two-step verification or unlink their Google, use <Link href="/staff-security" className="text-foreground underline underline-offset-4">Security › People</Link>.</p>}
     </CardBody>
   </Card>;
+}
+
+/** The Danger zone of Sign-in: requiring two-step verification for all staff, or going back to administrators only. Applies at once. */
+export function SignInDangerZone({ policy }: { policy: string }) {
+  const router = useRouter(), toast = useToast();
+  const [asking, setAsking] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const all = policy === 'ALL_STAFF';
+  async function change() {
+    setBusy(true); setError('');
+    try {
+      await mutate('settings/security', 'PATCH', { mfaRequiredFor: all ? 'ADMINS' : 'ALL_STAFF' });
+      toast({ title: all ? 'Two-step verification is required for administrators only' : 'Two-step verification is required for all staff',
+        description: all ? 'Everyone else can still turn it on in Account security.' : 'Anyone who hasn’t set it up is asked to at their next click.' });
+      setAsking(false); router.refresh();
+    } catch (failure) { setError(errorMessage(failure, 'That didn’t save. Try again.')); }
+    finally { setBusy(false); }
+  }
+  return <DangerZone description="These change how everyone signs in. Each asks first and takes effect at once.">
+    <DangerRow title="Require two-step verification for all staff" state={<Badge label={all ? 'On' : 'Off'} tone={all ? 'success' : 'neutral'} />}
+      text={all ? 'Everyone must use it. Turning this off leaves it required for administrators only; nobody loses what they set up.' : 'Anyone who hasn’t set it up is stopped at their next click until they do. Today only administrators must.'}
+      shared={false} action={all ? 'Back to administrators only…' : 'Require for all staff…'} onAction={() => { setAsking(true); setError(''); }} />
+    {asking && <Dialog open size="sm" tone={all ? undefined : 'danger'} onClose={() => setAsking(false)} busy={busy} protectChanges={false}
+      title={all ? 'Require two-step verification for administrators only?' : 'Require two-step verification for all staff?'}
+      description="Takes effect at once, for every staff account."
+      actions={<Button variant={all ? 'default' : 'destructive'} disabled={busy} onClick={() => void change()}>{busy ? 'Saving…' : all ? 'Administrators only' : 'Require for all staff'}</Button>}>
+      <div className="space-y-3 text-sm"><p>{all ? 'Staff who use it keep it; those who don’t aren’t asked any more. Administrators always need it.' : 'Anyone without it is stopped at their next click and asked to set it up before they can go on.'}</p>
+        <p className="text-muted-foreground">You can change this back from the same place.</p><Notice message={error} error /></div>
+    </Dialog>}
+  </DangerZone>;
 }
 
 /**

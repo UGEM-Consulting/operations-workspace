@@ -2,8 +2,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/alert';
-import { Alert } from '@/components/ui/alert';
-import { Checkbox, Input, Textarea } from '@/components/ui/field';
+import { Input, Textarea } from '@/components/ui/field';
 import { Badge } from '@/components/ui/status-badge';
 import { Disclosure } from '@/components/ui/disclosure';
 import { errorMessage, mutate } from '@/lib/client-api';
@@ -18,6 +17,8 @@ export const SUGGESTED_PROBLEM_WORDS = ['не работает', 'не рабо�
   'кире албай', 'иштебей жатат', 'ачылбай жатат', 'иштебей'];
 /** The English notice the bot posts when group chats start being read (a copy of NOTICE_WORDS in the API's help-keywords.ts: change both). */
 export const NOTICE_EN = 'ℹ️ IT now reads messages in this group that mention a problem (like “не работает” or “can’t log in”), so IT can help without being asked. IT’s assistant, an AI service outside the company, may read them first, with numbers and emails hidden. Nothing else is saved or sent. Never post passwords here. To ask IT straight away, write /it and your problem.';
+/** The Russian notice, posted after the English (a copy of NOTICE_WORDS in the API: change both). */
+export const NOTICE_RU = 'ℹ️ IT теперь читает сообщения в этой группе, где говорится о проблеме (например, «не работает» или «не могу войти»), чтобы помочь, даже если вы не просили. Сначала их может прочитать помощник IT — сервис ИИ вне компании, со скрытыми номерами и email. Ничего другого не сохраняется и не отправляется. Никогда не пишите здесь пароли. Чтобы сразу обратиться в IT, напишите /it и опишите проблему.';
 export interface KeywordState { on: boolean; words: string; limit: string }
 export const wordLines = (words: string) => words.split('\n').map(line => line.trim()).filter(Boolean);
 type TryResult = { result: 'NONE' | 'COMMAND' | 'PASSWORD' | 'CODE' | 'POSSIBLE' | 'IGNORED' | 'DROPPED'; word?: string; urgent?: boolean; fallback?: string;
@@ -44,11 +45,9 @@ export function KeywordFields({ data, state, onChange }: { data: HelpSettings; s
     finally { setBusy(false); }
   }
   return <div className="space-y-4">
-    <Checkbox label="Read group chats for IT problems" description="In groups that take /it, a message with a problem word is checked (by Claude, when it’s on) and may become a possible request on IT tasks › Help. The bot says nothing about the messages it reads. Off: only /it, mentions of IT, tags and replies to the bot are read." checked={state.on} onChange={event => onChange({ ...state, on: event.currentTarget.checked })} />
-    {state.on && <Alert tone="info" title="Turning this on posts in the groups"><p>Once per group, ever, the bot posts a short notice in English and Russian in each group that takes /it. Save changes shows the exact words first.</p></Alert>}
     <div className="flex flex-wrap items-end justify-between gap-2"><p className="text-sm font-medium">The words</p><Button variant="outline" size="sm" onClick={suggest}>Add suggested words</Button></div>
     <Textarea id="help-problem-words" label="Problem words" rows={8} value={state.words}
-      error={state.on && !wordLines(state.words).length ? 'Add at least one word, or turn reading off.' : undefined} onChange={event => onChange({ ...state, words: event.currentTarget.value })}
+      error={state.on && !wordLines(state.words).length ? 'Group chats are read, so keep at least one word (turn reading off in the Danger zone first).' : undefined} onChange={event => onChange({ ...state, words: event.currentTarget.value })}
       hint="One a line. Add * to find every ending; can't and can’t are the same. Have someone who writes Kyrgyz check those suggestions." />
     <Input id="help-keyword-limit" label="Group chat checks a month" inputMode="numeric" width="sm" value={state.limit} onChange={event => onChange({ ...state, limit: event.currentTarget.value })}
       error={/^\d{1,5}$/.test(state.limit) && +state.limit <= 10000 ? undefined : 'From 0 to 10,000.'}

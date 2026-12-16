@@ -13,9 +13,11 @@ import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
 import { Disclosure } from '@/components/ui/disclosure';
 import { Switch } from '@/components/ui/switch';
-import { errorMessage, mutate } from '@/lib/client-api';
+import { useToast } from '@/components/ui/toast';
+import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { failureWords, type GoogleSettings, type GoogleTest } from './types';
 import { UnsavedMark, useSettingsPart } from '@/features/settings/save-bar';
+import { DangerRow, DangerZone } from '@/features/settings/danger-zone';
 
 const STEP: Record<string, [string, string]> = {
   SIGN_IN: ['Signed in to Google', 'The service account key was accepted.'],
@@ -31,16 +33,17 @@ const STEP: Record<string, [string, string]> = {
 export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
   const router = useRouter();
   const actions = settings.actions;
-  const initial = () => ({ checksOn: settings.checksOn, group: settings.dispatchGroup ?? '', actionsOn: actions?.on ?? false, licenses: !!actions?.licensesConfirmedAt, forwardingOff: !!actions?.forwardingOffConfirmedAt });
+  const initial = () => ({ checksOn: settings.checksOn, group: settings.dispatchGroup ?? '', licenses: !!actions?.licensesConfirmedAt, forwardingOff: !!actions?.forwardingOffConfirmedAt });
   const [form, setForm] = useState(initial);
   const patch = (next: Partial<ReturnType<typeof initial>>) => setForm(current => ({ ...current, ...next }));
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [test, setTest] = useState<GoogleTest | null>(null);
   const changes = +(form.checksOn !== settings.checksOn) + +((form.group.trim().toLowerCase() || null) !== settings.dispatchGroup)
-    + (actions ? +(form.actionsOn !== actions.on) + +(form.licenses !== !!actions.licensesConfirmedAt) + +(form.forwardingOff !== !!actions.forwardingOffConfirmedAt) : 0);
+    + (actions ? +(form.licenses !== !!actions.licensesConfirmedAt) + +(form.forwardingOff !== !!actions.forwardingOffConfirmedAt) : 0);
   useSettingsPart({ label: 'Google Workspace', order: 10, changes, discard: () => setForm(initial()),
     save: () => mutate('google/settings', 'PATCH', { version: settings.version, checksOn: form.checksOn, dispatchGroup: form.group.trim() || null,
-      ...(actions ? { actionsOn: form.actionsOn, licensesConfirmed: form.licenses, forwardingOffConfirmed: form.forwardingOff } : {}) }).then(() => undefined) });
+      // The actions switch is in the Danger zone; the form sends it as saved, except that turning the checks off turns it off (as the API does).
+      ...(actions ? { actionsOn: actions.on && form.checksOn, licensesConfirmed: form.licenses, forwardingOffConfirmed: form.forwardingOff } : {}) }).then(() => undefined) });
   async function runTest() {
     setBusy(true); setError('');
     try { setTest(await mutate<GoogleTest>('google/settings/test', 'POST')); router.refresh(); }
@@ -56,7 +59,7 @@ export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
       actions={<Button size="sm" variant="outline" disabled={busy || !settings.connected} onClick={() => void runTest()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Testing…' : 'Test connection'}</Button>}/>
       <CardBody className="space-y-4">
         <Switch id="google-checks" label="Read-only checks" description="Shows what Google says on IT’s checklists and in Compared with Google. Turning it off turns one-click actions off too." checked={form.checksOn}
-          disabled={!form.checksOn && !settings.connected} onCheckedChange={on => patch(on ? { checksOn: true } : { checksOn: false, actionsOn: false })}/>
+          disabled={!form.checksOn && !settings.connected} onCheckedChange={on => patch({ checksOn: on })}/>
         <Input id="google-group" label="Dispatch group" placeholder={settings.domain ? `dispatch@${settings.domain}` : 'dispatch@…'} value={form.group} onChange={event => patch({ group: event.currentTarget.value })}
           hint="The group the checklists’ Dispatch group step means. Empty skips the group checks."/>
         {settings.groupFailureCode && settings.dispatchGroup && <Notice message={`The last read couldn’t read this group: ${failureWords(settings.groupFailureCode)}. Users were still read.`} error/>}
@@ -64,12 +67,10 @@ export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
       </CardBody></Card>
     {settings.signIn && <Card><CardHeader className="pb-4" title="Sign in with Google" description={`${settings.signIn.on ? 'On' : 'Off'} · ${settings.signIn.linked} ${settings.signIn.linked === 1 ? 'person has' : 'people have'} linked Google. Turned on and off on Sign-in, with the other Google accounts.`}
       actions={<Button asChild size="sm" variant="ghost"><Link href="/settings/sign-in">Change on Sign-in</Link></Button>}/></Card>}
-    {actions && <Card><CardHeader title={<>One-click actions<UnsavedMark show={+(form.actionsOn !== actions.on) + +(form.licenses !== !!actions.licensesConfirmedAt) + +(form.forwardingOff !== !!actions.forwardingOffConfirmedAt) > 0}/></>}
-      description="Buttons on IT’s checklists that change Google: Create, Archive or Suspend, Restore, and a new password for a kept email. Nothing runs by itself; each asks first and is recorded."/>
+    {actions && <Card><CardHeader title={<>Before Create in Google<UnsavedMark show={+(form.licenses !== !!actions.licensesConfirmedAt) + +(form.forwardingOff !== !!actions.forwardingOffConfirmedAt) > 0}/></>}
+      description="Google can’t show these two settings, so you confirm them. Create in Google waits for both."/>
       <CardBody className="space-y-4">
-        <Switch id="google-actions" label="One-click actions on IT checklists" description="Needs the read-only checks on." checked={form.actionsOn} disabled={!form.actionsOn && (!settings.connected || !form.checksOn)} onCheckedChange={on => patch({ actionsOn: on })}/>
-        <fieldset className="space-y-3 border-t border-border pt-4"><legend className="text-sm font-medium">Before Create in Google</legend>
-          <p className="text-sm text-muted-foreground">Google can’t show these two settings, so you confirm them. Create waits for both.</p>
+        <fieldset className="space-y-3"><legend className="sr-only">Before Create in Google</legend>
           <Checkbox id="google-licenses" label="/Dispatch and /Support give licenses automatically" description={actions.licensesConfirmedAt ? <>Confirmed <LocalTime iso={actions.licensesConfirmedAt}/>{actions.licensesConfirmedBy ? ` by ${actions.licensesConfirmedBy}` : ''}.</> : 'Not confirmed yet.'} checked={form.licenses} onChange={event => patch({ licenses: event.currentTarget.checked })}/>
           <Checkbox id="google-forwarding" label="Automatic forwarding to outside addresses is off for the domain" description={actions.forwardingOffConfirmedAt ? <>Confirmed <LocalTime iso={actions.forwardingOffConfirmedAt}/>{actions.forwardingOffConfirmedBy ? ` by ${actions.forwardingOffConfirmedBy}` : ''}.</> : 'Admin console › Apps › Gmail › End user access.'} checked={form.forwardingOff} onChange={event => patch({ forwardingOff: event.currentTarget.checked })}/>
         </fieldset>
@@ -88,6 +89,7 @@ export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
         ...(settings.updatedAt ? [{ label: 'Last changed', value: <><LocalTime iso={settings.updatedAt}/>{settings.updatedBy ? ` by ${settings.updatedBy}` : ''}</> }] : []),
       ]}/></div>
     </Disclosure>
+    {actions && <MainActionsDanger settings={settings}/>}
     <p className="text-sm text-muted-foreground">Each change is a staff security event (which setting, and who). Only the checklists’ buttons change Google, never this page. Not built: Delete with moving Drive files, and auto-reply during leave.</p>
     {test && <Dialog open size="sm" onClose={() => setTest(null)} protectChanges={false} title="Test connection" description="Asked Google as the workspace’s service account. Nothing was changed." closeLabel="Close">
       <ul className="space-y-3">{test.steps.map(step => <li key={step.key} className="flex gap-3">
@@ -96,4 +98,38 @@ export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
           <span className="block text-muted-foreground">{step.ok ? `${STEP[step.key]?.[1] ?? ''}${step.count !== undefined ? ` ${step.count} found.` : ''}` : failureWords(step.code)}</span></span></li>)}</ul>
     </Dialog>}
   </div>;
+}
+
+/**
+ * The main company's Danger zone (section 78): one-click actions change accounts in Google, so they're turned on and off here,
+ * at once, after a dialog; the other Google settings are sent as saved.
+ */
+function MainActionsDanger({ settings }: { settings: GoogleSettings }) {
+  const router = useRouter(), toast = useToast();
+  const actions = settings.actions!;
+  const [asking, setAsking] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  async function change() {
+    setBusy(true); setError('');
+    try {
+      // The Dispatch group is left out, so the API keeps it as saved (sending it would re-check it against today's domain).
+      await mutate('google/settings', 'PATCH', { version: settings.version, checksOn: settings.checksOn, actionsOn: !actions.on,
+        licensesConfirmed: !!actions.licensesConfirmedAt, forwardingOffConfirmed: !!actions.forwardingOffConfirmedAt });
+      toast({ title: actions.on ? 'One-click actions off' : 'One-click actions on' });
+      setAsking(false); router.refresh();
+    } catch (failure) { setError(errorMessage(failure, 'That didn’t save. Try again.')); if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh(); }
+    finally { setBusy(false); }
+  }
+  // The API refuses checks on without a connection, so with Google disconnected the actions can't be switched either way here.
+  const blocked = !settings.connected && settings.checksOn ? 'Google isn’t connected: fix the connection (Technical details) first.' : actions.on ? null : !settings.connected ? 'Connect Google first.' : !settings.checksOn ? 'Turn read-only checks on first.' : null;
+  return <DangerZone description="These change accounts in Google. Each asks first and takes effect at once.">
+    <DangerRow title="One-click actions on IT checklists" state={<Badge label={actions.on ? 'On' : 'Off'} tone={actions.on ? 'success' : 'neutral'}/>}
+      text="Buttons on IT’s checklists: Create, Archive or Suspend, Restore, and a new password for a kept email, in /Dispatch, /Support and /Leavers only. Nothing runs by itself; each button asks and is recorded."
+      blocked={blocked} action={actions.on ? 'Turn off…' : 'Turn on…'} onAction={() => { setAsking(true); setError(''); }}/>
+    {asking && <Dialog open size="sm" tone={actions.on ? undefined : 'danger'} onClose={() => setAsking(false)} busy={busy} protectChanges={false}
+      title={actions.on ? 'Turn off one-click actions?' : 'Turn on one-click actions?'}
+      description={actions.on ? 'The buttons leave IT’s checklists at once; IT does these steps by hand in Google.' : 'IT’s checklists get buttons that change accounts in Google, at once.'}
+      actions={<Button variant={actions.on ? 'default' : 'destructive'} disabled={busy} onClick={() => void change()}>{busy ? 'Saving…' : actions.on ? 'Turn off' : 'Turn on'}</Button>}>
+      <div className="space-y-3 text-sm">{!actions.on && !actions.licensesConfirmedAt && <p>Create in Google still waits until you confirm licenses are given automatically (Before Create in Google).</p>}<Notice message={error} error/></div>
+    </Dialog>}
+  </DangerZone>;
 }

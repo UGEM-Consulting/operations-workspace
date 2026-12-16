@@ -26,7 +26,7 @@ export interface SettingsPart {
   save: () => Promise<void>;
   discard: () => void;
 }
-interface Registry { set: (id: string, part: SettingsPart | null) => void; dirty: boolean }
+interface Registry { set: (id: string, part: SettingsPart | null) => void; dirty: boolean; saveNow: () => void }
 const SettingsFormContext = createContext<Registry | null>(null);
 
 /** A card's part in the page's form; registers while mounted. Returns whether the page has unsaved changes elsewhere too. */
@@ -40,6 +40,11 @@ export function useSettingsPart(part: SettingsPart) {
     [registry, id, changes, invalidId, confirm, label, order]);
   useEffect(() => () => registry?.set(id, null), [registry, id]);
   return { pageDirty: registry?.dirty ?? false };
+}
+/** For a Danger zone row: whether the page has unsaved changes, and Save changes (as the bar's button). */
+export function usePageForm() {
+  const registry = useContext(SettingsFormContext);
+  return { pageDirty: registry?.dirty ?? false, saveNow: registry?.saveNow ?? (() => {}) };
 }
 
 /** “Not saved” beside a card's title while it has changes. */
@@ -70,7 +75,11 @@ export function SettingsForm({ children }: { children: ReactNode }) {
   const confirms = changed.map(part => part.confirm).filter(Boolean);
   const dirty = count > 0;
   useUnsavedChanges(dirty);
-  const registry = useMemo(() => ({ set, dirty }), [set, dirty]);
+  // Save changes from elsewhere on the page (a waiting Danger zone row), through the same checks as the bar's button.
+  const pressSave = useRef<() => void>(() => {});
+  useEffect(() => { pressSave.current = () => { if (busy) return; if (invalid) { jump(); return; } if (confirms.length) setAsking(true); else void saveAll(); }; });
+  const saveNow = useCallback(() => pressSave.current(), []);
+  const registry = useMemo(() => ({ set, dirty, saveNow }), [set, dirty, saveNow]);
 
   async function saveAll() {
     setAsking(false); setSaving(true); setFailure(null);
