@@ -6,7 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { Alert, Notice } from '@/components/ui/alert';
-import { Input } from '@/components/ui/field';
+import { Search } from 'lucide-react';
+import { Input, inputClass } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
 import { Table } from '@/components/ui/table';
 import { Tabs } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/status-badge';
@@ -73,8 +75,12 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
         overPaid.length ? `${overPaid.length} load board ${overPaid.length === 1 ? 'account uses' : 'accounts use'} more sign-ins than paid` : '', seatsLeft.length ? `${seatsLeft.length} ${seatsLeft.length === 1 ? 'seat' : 'seats'} still open for someone who left` : ''].filter(Boolean).join(' · ')}>
         <p>Close what nobody needs from the person’s page, or record a shared desk address as a company mailbox.</p></Alert>
       : <Alert tone="success" title="Nothing needs attention"><p>Every email, number and seat has someone here who holds it.</p></Alert>}
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <Input id="register-search" label="Search" placeholder="Email, number or name" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)} />
+    {/* The same search box as every list's filter bar (UX review of staging, item 13); it filters every tab, so it sits above them. */}
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div role="search" className="relative w-full sm:w-80">
+        <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <input id="register-search" type="search" aria-label="Search email, number or name" placeholder="Search email, number or name" maxLength={100} value={search} onChange={event => setSearch(event.currentTarget.value)} className={cn(inputClass, 'mt-0 w-full pl-8 sm:text-sm')} />
+      </div>
       <Button variant="outline" onClick={exportCsv}>Export CSV</Button>
     </div>
     <Tabs label="Accounts register" items={[{ key: 'attention', label: 'Needs attention', count: attention.length + overPaid.length + seatsLeft.length },

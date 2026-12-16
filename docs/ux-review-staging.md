@@ -237,3 +237,27 @@ On staging's real data, Lists › MCs still wrapped "Used by" to 4 lines beside 
 - **Change:** each row keeps Edit as its button, and Accounts only (or Make active) and Archive (or Restore) move into a "…" menu named "More actions for {MC}", the workspace's one-button-and-a-menu pattern. While one saves, the Edit button says "Saving…".
 - **Demo:** the Actions column went from 271px to 149px, Archive from the menu worked, and on a phone the MC name has full room beside Edit and "…".
 - **To check:** Lists › MCs at 1366 with staging's data: "Used by" takes 1 or 2 lines, and the "…" menu's Accounts only and Archive work.
+
+## Slice F: built (Dec 16)
+
+- **Help request header (7):** it uses the shared PageHeader: the number at 22px in the normal font (it was the logo font, faux-bold), its badges beside it, the "From …" line under it. The breadcrumb names the ticket ("IT tasks › H-0012") and the extra back link is gone.
+- **View only, no access (7):** its heading uses the normal font. The driver's own application pages keep the logo font on purpose, like the applicant pages.
+- **Documents (12):** the "Dispatcher onboarding" eyebrow is gone, so the title sits where every list page's does.
+- **Settings headings (9):**
+  - Two-step verification is a 14px subheading (h3) under the 16px Security group (it was 18px, with a 40px gap), and its Staff card title is an h3.
+  - Settings › Google's "Main company" heading is 16px (it was 18px).
+- **Accounts register (13):** the search box is the same as every list's (magnifier, hint inside, no label above), 320px beside Export CSV and full width on a phone. It stays above the tabs because it filters every tab.
+- **IT tasks (16):** a help request has one badge, "Urgent help request" in red or "Help request" in blue, instead of two that stacked.
+- **Claim › Who pays (8, in part):** an unrecorded insurer's reserve shows the same quiet dash as the other empty values (it was bold).
+
+**Not done:**
+- The rest of item 8 (one shared way to show "no value" across every page) is a larger change across many pages; it's left for its own slice.
+- The live demo has no Onboarding › Documents records, so that page fails there (500) whatever this slice does. That's a gap in the demo, found while checking.
+
+**Staging test list**
+1. Open a help request: number in the normal font with its badges beside it, "From …" under it, and a breadcrumb reading "IT tasks › H-…".
+2. IT tasks › Help: each help request shows one badge, red "Urgent help request" or blue "Help request".
+3. Onboarding › Documents: the title is level with other list pages' titles, with no "Dispatcher onboarding" above it.
+4. Settings: under Security, "Two-step verification" is smaller than "Security"; Settings › Google's "Main company" heading is the same size as other section headings.
+5. Accounts register: the search box has the magnifier and "Search email, number or name" inside it, and typing filters every tab.
+6. A claim with no insurer's reserve: the dash beside "Insurer's reserve" is quiet, like the dashes below it.

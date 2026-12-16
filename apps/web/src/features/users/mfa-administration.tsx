@@ -33,8 +33,9 @@ export function MfaAdministration({ users, currentUserId, policy }: { users: Sta
       ? 'All staff must now use two-step verification. Anyone not yet verified is asked to set it up at their next request.' : 'Two-step verification is now required for administrators only.');
   }
   const enrolled = users.filter(user => user.mfaEnabled);
-  return <section className="mt-10 space-y-5" aria-labelledby="mfa-admin-heading">
-    <h2 id="mfa-admin-heading" className="text-lg font-semibold">Two-step verification</h2>
+  return <section className="space-y-3" aria-labelledby="mfa-admin-heading">
+    {/* A heading inside Settings › Security: the theme’s small size, one step under the group’s heading (UX review of staging, item 9). */}
+    <h3 id="mfa-admin-heading" className="text-sm font-semibold">Two-step verification</h3>
     <Card className="space-y-4 p-4 sm:p-5">
       <form onSubmit={savePolicy} className="flex flex-wrap items-end gap-3">
         <Select label="Required for" name="mfaRequiredFor" defaultValue={policy} width="md" options={policies} />
@@ -44,7 +45,7 @@ export function MfaAdministration({ users, currentUserId, policy }: { users: Sta
       {!resetting && !unlinking && <Notice message={error} error />}
     </Card>
     <Card>
-      <CardHeader title="Staff" description={`${enrolled.length} of ${users.length} users have two-step verification on.`} />
+      <CardHeader as="h3" title="Staff" description={`${enrolled.length} of ${users.length} users have two-step verification on.`} />
       <Table caption="Two-step verification by user" rows={users} rowKey={user => user.id} className="mt-3 border-t border-border" columns={[
         { key: 'person', label: 'User', primary: true, cell: user => <Person name={`${user.firstName} ${user.lastName}`} secondary={user.email} /> },
         { key: 'status', label: 'Two-step verification', cell: user => <span className="flex flex-wrap items-center gap-2"><Badge label={user.mfaEnabled ? 'On' : 'Off'} tone={user.mfaEnabled ? 'success' : 'neutral'} />{user.mfaEnabled && <span className="text-[13px] text-muted-foreground">{user.mfaMethod === 'EMAIL' ? 'Email codes' : 'Authenticator app'}</span>}</span> },
