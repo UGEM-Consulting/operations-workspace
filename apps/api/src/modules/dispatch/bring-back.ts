@@ -21,6 +21,21 @@ import { RehireDto, UndoLeavingDto } from './dispatch.dto';
 import { lockForRename, renameMember } from './corrections';
 
 /**
+ * What the removal's Google buttons last did to the account (any Google account: the main company's or an MC's), whether or
+ * not IT has marked the step yet: Archive or Suspend leaves it open (forwarding is still by hand), and a page that failed to
+ * record the step leaves it open too. ARCHIVED, SUSPENDED or DELETED when Google confirmed it; Moving files suspends first;
+ * STARTED when Google was changed only in part or didn't answer; null when no button changed anything.
+ */
+export async function googleClosed(em: Pick<EntityManager, 'query'>, removalId: string): Promise<'ARCHIVED' | 'SUSPENDED' | 'DELETED' | 'STARTED' | null> {
+ const [last]: { action: string; result: string }[] = await em.query(`SELECT metadata->>'action' AS action, metadata->>'result' AS result FROM it_removal_activity
+  WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION' AND metadata->>'step' = 'GOOGLE_WORKSPACE' AND metadata->>'result' IN ('DONE', 'PARTLY', 'UNKNOWN')
+  ORDER BY "createdAt" DESC LIMIT 1`, [removalId]);
+ if (!last) return null;
+ if (last.result !== 'DONE') return 'STARTED';
+ return last.action === 'ARCHIVE' ? 'ARCHIVED' : last.action === 'DELETE' ? 'DELETED' : 'SUSPENDED';
+}
+
+/**
  * Where an email or number is already held on an open account of theirs at another company (its MC's name, or the company
  * typed), so a rehire leaves it there and asks IT nothing. Numbers compare by digits, without a leading US 1.
  */
@@ -356,9 +371,12 @@ export class BringBackService {
   const task = (key: string) => tasks.find(item => item.key === key);
   let email: Accounts['email'] = null, ringCentral: Accounts['ringCentral'] = null;
   if (profile.companyEmail && !handedOver(profile, 'EMAIL')) {
-   const google = task('GOOGLE_WORKSPACE'), done = google?.status === 'COMPLETED' ? removal.emailDone ?? 'SUSPENDED' : null;
-   // Deleted when IT first recorded Deleted, which can be before the task was completed; the task's own time only when no record says.
-   const [recorded]: { at: Date }[] = done === 'DELETED' ? await em.query(`SELECT min("createdAt") AS at FROM it_removal_activity WHERE "requestId" = $1 AND metadata->>'key' = 'GOOGLE_WORKSPACE' AND metadata->>'emailDone' = 'DELETED'`, [removal.id]) : [];
+   const google = task('GOOGLE_WORKSPACE'), closed = google?.status === 'COMPLETED' ? null : await googleClosed(em, removal.id);
+   // A Google button that closed the account counts before IT marks the step (Suspend leaves it open for forwarding).
+   const done = google?.status === 'COMPLETED' ? removal.emailDone ?? 'SUSPENDED' : closed && closed !== 'STARTED' ? closed : null;
+   // Deleted when IT first recorded Deleted (or Delete in Google did it), which can be before the task was completed; the task's own time only when no record says.
+   const [recorded]: { at: Date }[] = done === 'DELETED' ? await em.query(`SELECT min("createdAt") AS at FROM it_removal_activity WHERE "requestId" = $1
+    AND ((metadata->>'key' = 'GOOGLE_WORKSPACE' AND metadata->>'emailDone' = 'DELETED') OR (event = 'GOOGLE_ACTION' AND metadata->>'action' = 'DELETE' AND metadata->>'result' = 'DONE'))`, [removal.id]) : [];
    const deletedOn = done === 'DELETED' ? easternDay(recorded?.at ?? google!.updatedAt) : null, restorableUntil = deletedOn ? addDays(deletedOn, DELETED_EMAIL_DAYS) : null;
    const why = await this.takenWhy(em, member, 'EMAIL', profile.companyEmail)
     ?? (restorableUntil && usDay('latest') > restorableUntil ? `${profile.companyEmail} was deleted on ${deletedOn}, so IT can no longer restore it.` : null);
@@ -407,6 +425,9 @@ export class BringBackService {
   const tasks = await em.getRepository(ItRemovalTask).findBy({ requestId: removal.id });
   // Not needed means IT had nothing to remove there, so nothing comes back.
   const restoreFrom = tasks.filter(task => removal.completedAt ? task.status === 'COMPLETED' : task.status !== 'NOT_NEEDED' && (task.status !== 'PENDING' || !!task.notes.trim())).map(task => task.key);
+  // A Google button that changed the account counts as started, even while its step still waits to be marked (Dec 16 staging test).
+  if (!removal.completedAt && !restoreFrom.includes('GOOGLE_WORKSPACE') && tasks.some(task => task.key === 'GOOGLE_WORKSPACE' && task.status !== 'NOT_NEEDED')
+   && await googleClosed(em, removal.id)) restoreFrom.push('GOOGLE_WORKSPACE');
   const revived: { id: string; purpose: string }[] = await em.query(`SELECT r.id, r.purpose FROM it_onboarding_requests r
    WHERE (r."memberId" = $1 OR r."applicationId" = $2) AND r."completedAt" IS NULL AND r."cancelledAt" IS NOT NULL AND abs(extract(epoch FROM r."cancelledAt" - $3::timestamptz)) * 1000 <= $4`,
    [member.id, member.applicationId, removal.createdAt, WITH_REMOVAL_MS]);

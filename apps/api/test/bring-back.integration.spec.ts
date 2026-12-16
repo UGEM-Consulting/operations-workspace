@@ -223,6 +223,25 @@ integration('Bringing back someone who left (disposable PostgreSQL)', () => {
     await act(morgan.memberId, 'undo-leaving', { reason: 'Too late.' }, 409);
   });
 
+  it('counts a Google button that closed the email as started, before IT marks its step (staging test, Dec 16)', async () => {
+    const jo = await dispatcher('Jo');
+    await leave(jo.memberId);
+    const removal = await removalOf(jo.memberId);
+    const press = (action: string, result: string) => db.query(`INSERT INTO it_removal_activity ("requestId","actorId",event,metadata) VALUES ($1,$2,'GOOGLE_ACTION',$3)`,
+      [removal.id, users.it.id, JSON.stringify({ action, step: 'GOOGLE_WORKSPACE', result, domain: 'saurtrans.example.test', mc: 'Saur' })]);
+    // A press Google refused changed nothing, so nothing comes back.
+    await press('SUSPEND', 'FAILED');
+    expect((await options(jo.memberId)).undo.restore).toEqual([]);
+    // Suspend in Google worked; the step stays open (forwarding is set by hand first).
+    await press('SUSPEND', 'DONE');
+    expect((await options(jo.memberId)).undo).toMatchObject({ restore: ['GOOGLE_WORKSPACE'] });
+    expect((await options(jo.memberId)).email).toMatchObject({ value: 'jo.work@example.test', was: 'SUSPENDED', restorable: true });
+    await act(jo.memberId, 'undo-leaving', { reason: 'Stayed after all.' });
+    const restore = await returnSetup(jo.memberId);
+    expect(await setupTasks(restore.id)).toEqual(['GOOGLE_WORKSPACE']);
+    expect(restore).toMatchObject({ purpose: 'RESTORE', companyEmail: 'jo.work@example.test', restoreKeys: ['GOOGLE_WORKSPACE'] });
+  });
+
   it('rehires on the same record: placed again, Onboarding until IT restores or creates their accounts, then Active', async () => {
     const taylor = await dispatcher('Taylor');
     await leave(taylor.memberId, { emailAction: 'DELETE' });
