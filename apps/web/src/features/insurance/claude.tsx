@@ -15,7 +15,7 @@ import { Switch } from '@/components/ui/switch';
 import { Table } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
-import { PageHeader } from '@/components/workspace-ui';
+import { SettingsTitle } from '@/features/settings/settings-title';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { readable, withFallback, type ClaudeResults, type ClaudeSettings, type ClaudeState, type CoDriverSettings, type ItAdminSettings, type TranslateSettings, type TryAnswer } from './types';
 import { CoDriverIcon } from '@/components/ui/co-driver-icon';
@@ -177,7 +177,7 @@ export function ClaudeSettingsView({ settings, keywords, keywordsOn = true, help
   const cost = perMessage === null ? null : (settings.used * perMessage).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return <div className="space-y-6">
     <PageCrumb label="Claude" />
-    <PageHeader title="Claude" description={settings.coDriver ? 'Every use of Claude, what each sends and its monthly limit. Only administrators change this.' : 'What Claude reads for the claims bot. Only administrators change this.'} />
+    <SettingsTitle title="Claude" description={settings.coDriver ? 'Every use of Claude, what each sends and its monthly limit. Only administrators change this.' : 'What Claude reads for the claims bot. Only administrators change this.'} />
     {settings.itAdmin && <UsesCard settings={settings} />}
     {helping && <ClaudeHelpingCards results={helping} periods={periods} />}
     <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
@@ -205,7 +205,7 @@ export function ClaudeSettingsView({ settings, keywords, keywordsOn = true, help
 }
 /**
  * Section 68 part 5 (AiSettingsScreen): every use of Claude in one table, what each sends, how sensitive that is, about what each
- * costs and whether it's on. Read only; each use is switched on its own card (the help uses on Settings › IT).
+ * costs and whether it's on. Read only; each use is switched on its own card (the help uses on Settings › Help requests).
  */
 function UsesCard({ settings }: { settings: ClaudeSettings }) {
   type Use = { area: string; use: string; sends: string; level: 'Low' | 'Medium'; cost: string; on: boolean | null };
@@ -218,13 +218,13 @@ function UsesCard({ settings }: { settings: ClaudeSettings }) {
     ...(settings.itAdmin?.draftsOn !== undefined ? [{ area: 'IT and admin', use: 'Draft notes and vendor messages', sends: 'What IT typed in a step’s notes, with numbers, emails and names masked and numbered, and the step’s name', level: 'Medium' as const, cost: `$${settings.itAdmin.costPerNote ?? 0.01}`, on: settings.itAdmin.draftsOn }] : []),
     ...(settings.coDriver ? [{ area: 'IT', use: 'Co-driver', sends: 'The question and the page’s ticket or step, masked, no names; screenshots only when ticked', level: 'Medium' as const, cost: `$${settings.coDriver.costPerQuestion}`, on: settings.coDriver.on }] : []),
   ];
-  return <Card><CardHeader title="Every use" description="What each use sends to Anthropic. Each is switched on its own card below; the help uses on Settings › IT." />
+  return <Card><CardHeader title="Every use" description="What each use sends to Anthropic. Each is switched on its own card below; the help uses on Settings › Help requests." />
     <Table<Use> caption="Claude uses" className="mt-3 border-t border-border" rows={uses} rowKey={use => use.use} columns={[
       { key: 'use', label: 'Use', primary: true, cell: use => <span className="flex flex-col"><span className="font-medium">{use.use}</span><span className="text-xs text-muted-foreground">{use.area}</span></span> },
       { key: 'sends', label: 'What is sent', cell: use => use.sends, muted: true },
       { key: 'level', label: 'Sensitivity', cell: use => <Badge label={use.level} tone={use.level === 'Low' ? 'success' : 'warning'} /> },
       { key: 'cost', label: 'About each', cell: use => use.cost, nowrap: true },
-      { key: 'on', label: 'State', cell: use => use.on === null ? <span className="text-muted-foreground">On Settings › IT</span> : <Badge label={use.on ? 'On' : 'Off'} tone={use.on ? 'info' : 'neutral'} /> },
+      { key: 'on', label: 'State', cell: use => use.on === null ? <span className="text-muted-foreground">On Help requests</span> : <Badge label={use.on ? 'On' : 'Off'} tone={use.on ? 'info' : 'neutral'} /> },
     ]} />
   </Card>;
 }

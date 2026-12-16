@@ -1,9 +1,11 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Ellipsis } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
+import { DropdownMenu, type MenuEntry } from '@/components/ui/dropdown-menu';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Checkbox } from '@/components/ui/field';
 import { Table } from '@/components/ui/table';
@@ -28,22 +30,34 @@ const name = (person: Person) => `${person.firstName} ${person.lastName}`;
 
 /**
  * Section 67: sign-ins, two-step verification, trusted devices and the security history for every staff account. Unlock
- * clears a lockout early (never your own; the lock count stays); Forget devices makes them enter a code next time.
+ * clears a lockout early (never your own; the lock count stays); Forget devices makes them enter a code next time. Section 78
+ * moved Reset two-step verification and Unlink Google here from Settings: each row's menu holds the actions that apply to it.
  */
-export function StaffSecurityPage({ data, currentUserId }: { data: StaffSecurity; currentUserId: string }) {
+type Kind = 'unlock' | 'forget' | 'reset' | 'unlink';
+export function StaffSecurityPage({ data, google, currentUserId }: { data: StaffSecurity; google: Record<string, { emailDiffers: boolean }> | null; currentUserId: string }) {
   const router = useRouter(), toast = useToast();
-  const [action, setAction] = useState<{ kind: 'unlock' | 'forget'; person: Person } | null>(null);
+  const [action, setAction] = useState<{ kind: Kind; person: Person } | null>(null);
   const [checked, setChecked] = useState(false), [pending, setPending] = useState(false), [error, setError] = useState('');
   const locked = data.people.filter(person => person.lockedUntil);
   const missing = data.people.filter(person => person.required && !person.method && person.status === 'ACTIVE');
-  const open = (kind: 'unlock' | 'forget', person: Person) => { setAction({ kind, person }); setChecked(false); setError(''); };
+  const open = (kind: Kind, person: Person) => { setAction({ kind, person }); setChecked(false); setError(''); };
+  // Each menu item shows only when it applies; never on your own row (use Account security).
+  const menu = (person: Person): MenuEntry[] => person.id === currentUserId ? [] : [
+    ...(person.lockedUntil ? [{ label: 'Unlock…', onSelect: () => open('unlock', person) }] : []),
+    ...(person.devices ? [{ label: 'Forget devices', onSelect: () => open('forget', person) }] : []),
+    ...(person.method ? [{ label: 'Reset two-step verification…', danger: true, onSelect: () => open('reset', person) }] : []),
+    ...(google?.[person.id] ? [{ label: 'Unlink Google…', danger: true, onSelect: () => open('unlink', person) }] : [])];
   async function confirm() {
     if (!action) return;
     setPending(true); setError('');
+    const { kind, person } = action;
     try {
-      await mutate(action.kind === 'unlock' ? `users/${action.person.id}/mfa/unlock` : `users/${action.person.id}/devices/forget-all`, 'POST', { confirmed: true });
-      toast({ title: action.kind === 'unlock' ? `${name(action.person)} is unlocked` : `${name(action.person)}’s trusted devices are forgotten`,
-        description: action.kind === 'unlock' ? 'They can enter their code again. A new lock would last an hour.' : 'They enter a code at their next sign-in.' });
+      // Reset and Unlink keep the calls and words Settings used (section 71 and the MFA reset).
+      if (kind === 'reset') await mutate(`users/${person.id}/mfa/reset`, 'POST');
+      else if (kind === 'unlink') await mutate(`users/${person.id}/google/unlink`, 'POST', {});
+      else await mutate(kind === 'unlock' ? `users/${person.id}/mfa/unlock` : `users/${person.id}/devices/forget-all`, 'POST', { confirmed: true });
+      toast({ title: { unlock: `${name(person)} is unlocked`, forget: `${name(person)}’s trusted devices are forgotten`, reset: 'Two-step verification reset', unlink: 'Google unlinked' }[kind],
+        description: { unlock: 'They can enter their code again. A new lock would last an hour.', forget: 'They enter a code at their next sign-in.', reset: `${person.email} sets it up again at their next sign-in.`, unlink: `${person.email} signs in with their password.` }[kind] });
       setAction(null); router.refresh();
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
     finally { setPending(false); }
@@ -60,8 +74,11 @@ export function StaffSecurityPage({ data, currentUserId }: { data: StaffSecurity
         { key: 'person', label: 'Person', primary: true, cell: person => <Person name={name(person)} secondary={person.email} /> },
         { key: 'role', label: 'Role', hideBelow: 'md', cell: person => <span className="flex flex-wrap items-center gap-2">{ROLE[person.role] ?? person.role}{person.emergency && <Badge label="Emergency account" tone="warning" />}{person.status !== 'ACTIVE' && <Badge label="Off" tone="neutral" />}</span> },
         { key: 'mfa', label: 'Two-step', cell: person => person.method ? <Badge label={person.method === 'EMAIL' ? 'Email codes' : 'Authenticator'} tone="success" /> : <Badge label={person.required ? 'Required, not set up' : 'Off'} tone={person.required ? 'danger' : 'neutral'} /> },
-        { key: 'devices', label: 'Trusted devices', hideBelow: 'lg', cell: person => person.devices ? <span className="flex items-center gap-2">{person.devices}{person.id !== currentUserId && <Button size="sm" variant="ghost" onClick={() => open('forget', person)}>Forget<span className="sr-only"> {name(person)}’s devices</span></Button>}</span> : <span className="text-muted-foreground">None</span> },
+        { key: 'devices', label: 'Trusted devices', hideBelow: 'lg', cell: person => person.devices ? person.devices : <span className="text-muted-foreground">None</span> },
+        ...(google ? [{ key: 'google', label: 'Google', hideBelow: 'md' as const, cell: (person: Person) => google[person.id] ? <Badge label={google[person.id].emailDiffers ? 'Linked · email differs' : 'Linked'} tone="success" /> : null }] : []),
         { key: 'last', label: 'Last sign-in', nowrap: true, muted: true, cell: person => person.lastLoginAt ? <LocalTime iso={person.lastLoginAt} format="date" /> : 'Never' },
+        { key: 'action', label: 'Actions', srOnly: true, action: true, align: 'right', cell: person => { const items = menu(person);
+          return items.length ? <DropdownMenu label={`Actions for ${name(person)}`} triggerIcon={Ellipsis} triggerVariant="ghost" align="end" items={items} /> : null; } },
       ]} />
     </Card>
     <Card>
@@ -73,7 +90,13 @@ export function StaffSecurityPage({ data, currentUserId }: { data: StaffSecurity
         { key: 'by', label: 'By', hideBelow: 'md', muted: true, cell: event => event.actor ?? '—' },
       ]} />
     </Card>
-    {action && <Dialog open size="sm" tone={action.kind === 'unlock' ? undefined : 'danger'} onClose={() => setAction(null)} busy={pending} protectChanges={false}
+    {action && (action.kind === 'reset' || action.kind === 'unlink') && <Dialog open size="sm" tone="danger" onClose={() => setAction(null)} busy={pending} protectChanges={false}
+      title={action.kind === 'reset' ? 'Reset two-step verification?' : 'Unlink Google?'}
+      description={action.kind === 'reset' ? `${name(action.person)} will be signed out everywhere and asked to set it up again at their next sign-in.` : `${name(action.person)} will be signed out everywhere and sign in with their password until they link Google again.`}
+      actions={<Button variant="destructive" disabled={pending} onClick={() => void confirm()}>{pending ? (action.kind === 'reset' ? 'Resetting…' : 'Unlinking…') : action.kind === 'reset' ? 'Reset two-step verification' : 'Unlink Google'}</Button>}>
+      <div className="space-y-3 text-sm"><p>{action.kind === 'reset' ? 'Do this only after confirming who they are outside this app, for example by phone or in person, when they lost their phone and their recovery codes.' : 'Their workspace account stays as it is; only signing in with Google stops.'}</p><Notice message={error} error /></div>
+    </Dialog>}
+    {action && (action.kind === 'unlock' || action.kind === 'forget') && <Dialog open size="sm" tone={action.kind === 'unlock' ? undefined : 'danger'} onClose={() => setAction(null)} busy={pending} protectChanges={false}
       title={action.kind === 'unlock' ? `Unlock ${name(action.person)}?` : `Forget ${name(action.person)}’s trusted devices?`}
       description={action.kind === 'unlock' ? 'They can try their code again at once. The wrong tries stay in the history, and a new lock would last an hour.' : 'They enter a code at their next sign-in on each device. Nobody is signed out.'}
       actions={<Button disabled={!checked || pending} onClick={() => void confirm()}>{pending ? 'Saving…' : action.kind === 'unlock' ? 'Unlock' : 'Forget devices'}</Button>}>

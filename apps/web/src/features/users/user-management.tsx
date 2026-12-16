@@ -134,12 +134,12 @@ export function UserManagement({ users, currentUserId, filters, page = false, le
     {notice}
     <Card>
       {!page && <CardHeader title="Staff accounts" description={description} actions={add('sm')} />}
-      <FilterBar path={page ? '/staff-accounts' : '/settings'} filters={filters} defaults={USER_DEFAULTS} searchLabel="Search name or email" statuses={[
+      <FilterBar path={page ? '/staff-accounts' : '/settings/sign-in'} filters={filters} defaults={USER_DEFAULTS} searchLabel="Search name or email" statuses={[
         { key: 'ACTIVE', label: 'Active', count: searched.filter(user => user.status === 'ACTIVE').length },
         { key: 'INACTIVE', label: 'Inactive', count: searched.filter(user => user.status === 'INACTIVE').length },
         { key: 'ALL', label: 'All', count: searched.length }]}>
         <label className="sr-only" htmlFor="staff-role">Role</label>
-        <select id="staff-role" value={filters.role ?? 'ALL'} className="h-(--control) rounded-md border border-input bg-background px-2 text-sm" onChange={event => router.push(queueHref(page ? '/staff-accounts' : '/settings', filters, { role: event.target.value }))}>
+        <select id="staff-role" value={filters.role ?? 'ALL'} className="h-(--control) rounded-md border border-input bg-background px-2 text-sm" onChange={event => router.push(queueHref(page ? '/staff-accounts' : '/settings/sign-in', filters, { role: event.target.value }))}>
           <option value="ALL">Every role</option>{roleOptions.map(role => <option key={role} value={role}>{roleLabel(role)}</option>)}
         </select>
       </FilterBar>
