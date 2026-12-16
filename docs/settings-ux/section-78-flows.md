@@ -1,5 +1,5 @@
 
-## 78. Settings, made clear — drawn Dec 16, 2026, revised after two reviews the same day, for approval
+## 78. Settings, made clear — drawn Dec 16, 2026, revised after two reviews, approved the same day with every recommended default
 
 The only administrator found Admin › Settings complicated and hard to search. A clarity redesign of what exists: no new settings, no API change. Review, every setting and the old-to-new map: docs/settings-ux/review.md; rules sheet: docs/workflow/sheets/section-78-settings.md.
 
