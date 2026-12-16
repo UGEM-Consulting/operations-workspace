@@ -137,5 +137,5 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   ]} empty={<EmptyState compact title={filtered?'Nothing matches these filters':'Nothing waiting for IT'} description={filtered?'Try another view or search.':'Approvals add setups, new team leads add sign-ins, leave adds suspends and restores, and dispatchers who leave add removals here.'}/>}
   footer={data.total>0&&<Pagination label="IT task pages" page={data.page} pageCount={data.pageCount} pageSize={data.pageSize} total={data.total} href={page=>queueHref('/it/tasks',filters,{page:String(page)})}/>}/>
  </Card>
- <p className="text-xs text-muted-foreground">Checklist updates are records. Only the Google buttons on a setup or removal change an account in Google (main company domain), each after you confirm; everything else stays by hand.</p></div>;
+ <p className="text-xs text-muted-foreground">Checklist updates are records. Only the Google buttons on a setup or removal change an account in Google (the main company’s, or a connected MC’s), each after you confirm; everything else stays by hand.</p></div>;
 }

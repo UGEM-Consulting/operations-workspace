@@ -247,7 +247,7 @@ export function AddDispatcherActions() {
     <DropdownMenu className="sm:hidden" triggerIcon={Plus} triggerLabel="Add" align="end" items={[
       { label: 'Add one person', icon: UserPlus, disabled: opening, onSelect: () => void openOne() },
       { label: 'Upload a file', icon: Upload, onSelect: () => router.push('/dispatch/dispatchers/add') }]} />
-    {one && options && <AddOne options={options} onClose={() => { setOne(false); setOptions(null); }} onAdded={(id, left) => { toast({ title: 'Dispatcher added', description: left ? 'Added as Left. Nobody was messaged.' : 'They’re Active now. Nobody was messaged.' }); router.push(`/dispatch/dispatchers/${id}`); }} />}
+    {one && options && <AddOne options={options} onClose={() => { setOne(false); setOptions(null); }} onAdded={(id, left, position) => { toast({ title: `${position} added`, description: left ? 'Added as Left. Nobody was messaged.' : 'They’re Active now. Nobody was messaged.' }); router.push(`/dispatch/dispatchers/${id}`); }} />}
   </>;
 }
 
@@ -255,7 +255,7 @@ export function AddDispatcherActions() {
  * One person at a time, with the same rules as the file (AddOneNamesScreen, AddOneLeftScreen): someone working here now, or
  * someone who already left, with their legal and other names. Nobody is messaged and IT isn't asked to do anything.
  */
-function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClose: () => void; onAdded: (id: string, left: boolean) => void }) {
+function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClose: () => void; onAdded: (id: string, left: boolean, position: string) => void }) {
   const [here, setHere] = useState('here'), [position, setPosition] = useState('Dispatcher'), [assisting, setAssisting] = useState('DISPATCHER'), [mc, setMc] = useState(''), [nda, setNda] = useState('SIGN'), [sop, setSop] = useState('SIGN');
   const [names, setNames] = useState<{ name: string; mcId: string }[]>([{ name: '', mcId: '' }]);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [sameName, setSameName] = useState(false);
@@ -296,7 +296,7 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
         otherNameList: names.filter(item => item.name.trim()).map(item => ({ name: item.name.trim(), ...(item.mcId ? { mcId: item.mcId } : {}) })), ...where,
         ...(left ? { status: 'Left', leftOn: data.leftOn, leftReason: data.leftReason } : { ...(nda === 'PAPER' ? { ndaSignedOn: data.ndaSignedOn } : {}), ...(sop === 'PAPER' ? { sopSignedOn: data.sopSignedOn } : {}) }), ...(differentPerson ? { differentPerson } : {}), ...(holder && sharedAction ? { sharedAction } : {}), ...(former && formerConfirmed ? { previousOwnerAction: 'CONFIRMED' as const } : {}) };
       const result = await mutate<Added>('dispatch/existing/add', 'POST', { rows: [row] });
-      if (result.members[0]) onAdded(result.members[0].id, left);
+      if (result.members[0]) onAdded(result.members[0].id, left, position);
       else {
         const skipped = result.left[0], previous = !formerConfirmed && !skipped?.problems.length ? skipped?.previous ?? null : null;
         if (previous?.length) {
@@ -313,7 +313,7 @@ function AddOne({ options, onClose, onAdded }: { options: ExistingOptions; onClo
   const usedAt = [{ value: '', label: 'Not known' }, ...allMcs.map(item => ({ value: item.id, label: mcLabel(item) }))];
   const change = (index: number, value: Partial<{ name: string; mcId: string }>) => setNames(list => list.map((item, at) => at === index ? { ...item, ...value } : item));
   return <Dialog open onClose={onClose} busy={busy} size="lg" title="Add one person" description={left ? 'Added as Left: nobody is messaged, they get no sign-in, and IT isn’t asked to do anything.' : 'They become Active straight away. Nobody is messaged, and IT isn’t asked to set anything up.'}
-    actions={<Button form="add-existing" type="submit" disabled={busy}><Plus aria-hidden="true" className="size-4" />{busy ? 'Adding…' : left ? 'Add as Left' : 'Add dispatcher'}</Button>}>
+    actions={<Button form="add-existing" type="submit" disabled={busy}><Plus aria-hidden="true" className="size-4" />{busy ? 'Adding…' : left ? 'Add as Left' : `Add ${position.toLowerCase()}`}</Button>}>
     <form id="add-existing" onSubmit={submit} className="space-y-5"><fieldset disabled={busy} className="min-w-0 space-y-5">
       <div className="grid gap-4 sm:grid-cols-2"><Input name="firstName" label="First name" hint="As they use it at work." required maxLength={100} width="full" onChange={typing('firstName')} /><Input name="lastName" label="Last name" hint="As they use it at work." required maxLength={100} width="full" onChange={typing('lastName')} /></div>
       <RadioGroup name="here" label="Do they work here now?" cards value={here} onChange={value => { setHere(value); setMc(''); }} options={[{ value: 'here', label: 'Yes, they work here', description: 'Added as Active.' }, { value: 'left', label: 'No, they already left', description: 'Added as Left, kept for the future: for example to know them if they come back.' }]} />

@@ -24,6 +24,9 @@ import { GoogleSources, KEY_REFUSED, possessive } from './google-sources';
 const KEY_MAX_BYTES = 8 * 1024;
 const DOMAIN = /^([a-z0-9-]+\.)+[a-z]{2,}$/;
 const CODE = /^[\s0-9A-Za-z-]{6,20}$/;
+/** Section 75 staging test (Dec 16): the sign-in client fields say what Google calls them, not the pattern they must match. */
+const CLIENT_ID_WORDS = 'Enter the sign-in client ID from Google: one line ending in .apps.googleusercontent.com, not the service account’s email.';
+const CLIENT_SECRET_WORDS = 'Enter the sign-in client secret from Google (it starts with GOCSPX-), with no spaces.';
 /** Units the change role is limited to; the test counts users in them (slice 3's actions change only those). */
 const UNITS = ['/Dispatch', '/Support', '/Leavers'];
 /** Codes that mean Google didn't answer: a test step failing with one says nothing about the key or the role. */
@@ -34,8 +37,8 @@ export class AddConnectionDto {
   @IsString() @MaxLength(200) domain!: string;
   /** The key file's JSON, as uploaded or pasted. Checked, encrypted and never sent back. */
   @IsString() @MinLength(2) key!: string;
-  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9._-]{10,200}$/) oauthClientId?: string;
-  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9._-]{10,200}$/) oauthClientSecret?: string;
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9._-]{10,200}$/, { message: CLIENT_ID_WORDS }) oauthClientId?: string;
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9._-]{10,200}$/, { message: CLIENT_SECRET_WORDS }) oauthClientSecret?: string;
   /** The administrator's authenticator code (or a recovery code): a key is a secret, so adding one asks for it. */
   @IsString() @Matches(CODE) code!: string;
 }
@@ -43,8 +46,8 @@ export class ReplaceKeyDto {
   @IsInt() @Min(1) version!: number;
   /** Left out keeps the stored key (to add or change only the sign-in client). */
   @IsOptional() @IsString() @MinLength(2) key?: string;
-  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9._-]{10,200}$/) oauthClientId?: string;
-  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9._-]{10,200}$/) oauthClientSecret?: string;
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9._-]{10,200}$/, { message: CLIENT_ID_WORDS }) oauthClientId?: string;
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9._-]{10,200}$/, { message: CLIENT_SECRET_WORDS }) oauthClientSecret?: string;
   @IsString() @Matches(CODE) code!: string;
 }
 /** Slice 2: the checks switch and the MC's optional Dispatch group (left out keeps it; null or empty clears it). */
