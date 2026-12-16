@@ -1,7 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpException, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req,
   Res, ServiceUnavailableException } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
 import type { Response } from 'express';
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
@@ -10,13 +10,14 @@ import type { AuthRequest } from '../auth/session';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { NoSsn } from '../safety/pii';
 import { cleanJpeg } from '../documents/images';
-import { ClaudeClient, CO_DRIVER_COST_PER_QUESTION, CO_DRIVER_COST_PER_SCREENSHOT, coDriverState, reserveCoDriver, settleCoDriver, type CoDriverAnswer } from '../updates/claude';
+import { ClaudeClient, CO_DRIVER_COST_PER_PATTERNS, CO_DRIVER_COST_PER_QUESTION, CO_DRIVER_COST_PER_SCREENSHOT, coDriverState, reserveCoDriver, settleCoDriver, type CoDriverAnswer, type CoDriverPatterns } from '../updates/claude';
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { ticketNumber } from '../updates/help-intake';
 import { KIND_LABEL, secretIn, type HelpKind } from '../updates/help-words';
 import { maskText } from '../updates/keywords';
 import { Role, UserStatus, type User } from '../users/user.entity';
-import { IT_CHECKLIST, REMOVAL_CHECKLIST } from './it.entity';
+import { IT_CHECKLIST, REMOVAL_CHECKLIST, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
+import { guideSteps } from './guides';
 
 /**
  * Section 76 slice 2 (approved 2026-12-15): Co-driver, IT's floating assistant. IT specialists and everyday administrators ask a
@@ -41,6 +42,9 @@ const PASTED_MAX_BYTES = 2_500_000, NEXT_TO_HIDDEN_MINUTES = 10;
 /** Claude takes an image up to 5 MB as base64: a JPEG of 3.75 MB at most (a ticket's larger one is not offered). */
 const SCREENSHOT_MAX_BYTES = 3_750_000;
 const PICTURE_REFUSED = 'Only a JPEG or PNG up to 5 MB, and only while Screenshots is on. Nothing was sent.';
+/** Slice 4: patterns read up to 60 requests of the last 7 days; other open IT tasks are sent as kinds and steps only. */
+const PATTERN_DAYS = 7, PATTERN_MAX = 60, OPEN_KINDS_MAX = 10;
+const STEP_KEYS = [...new Set([...IT_CHECKLIST, ...REMOVAL_CHECKLIST].map(step => step.key))];
 
 export class CoDriverTurnDto {
   @IsString() @MaxLength(2000) @NoSsn() question!: string;
@@ -51,6 +55,12 @@ export class CoDriverAskDto {
   @IsString() @Matches(/\S/, { message: 'Write a question.' }) @MaxLength(2000) @NoSsn() question!: string;
   /** The help ticket on the page, when its chip is kept; left out reads only the question. */
   @IsOptional() @IsUUID() ticketId?: string;
+  /** Slice 4: the setup or removal checklist on the page and its step (one page at most: a ticket, a step or the Help list). */
+  @IsOptional() @IsUUID() setupId?: string;
+  @IsOptional() @IsUUID() removalId?: string;
+  @IsOptional() @IsIn(STEP_KEYS) stepKey?: string;
+  /** Slice 4: IT tasks › Help, for patterns across the last 7 days' requests. */
+  @IsOptional() @IsBoolean() helpList?: boolean;
   // Checked against the 10-question limit in the service, so it gets its own message.
   @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => CoDriverTurnDto) history!: CoDriverTurnDto[];
   /** Slice 3: the ticket's screenshots IT ticked for this question only (while Screenshots is on). */
@@ -60,16 +70,27 @@ export class CoDriverAskDto {
 }
 export class CoDriverUsefulDto { @IsBoolean() useful!: boolean; }
 export class CoDriverNoteDto {
-  /** The answered question it comes from: yours, about this ticket. */
+  /** The answered question it comes from: yours, about this ticket or step. */
   @IsUUID() useId!: string;
-  @IsUUID() ticketId!: string;
-  @IsInt() @Min(1) version!: number;
+  @IsOptional() @IsUUID() ticketId?: string;
+  /** A ticket's version must match; a step's note is added to its checklist's activity, which no edit there conflicts with. */
+  @IsOptional() @IsInt() @Min(1) version?: number;
+  @IsOptional() @IsUUID() setupId?: string;
+  @IsOptional() @IsUUID() removalId?: string;
+  @IsOptional() @IsIn(STEP_KEYS) stepKey?: string;
   @IsString() @Matches(/\S/, { message: 'Pick what to save.' }) @MaxLength(4000) @NoSsn() text!: string;
 }
-export class CoDriverStateQuery { @IsOptional() @IsUUID() ticketId?: string; }
+export class CoDriverStateQuery {
+  @IsOptional() @IsUUID() ticketId?: string;
+  @IsOptional() @IsUUID() setupId?: string;
+  @IsOptional() @IsUUID() removalId?: string;
+  @IsOptional() @IsIn(['1']) helpList?: string;
+}
 
 type Similar = { letter: string; id: string; number: string; closedAt: Date; first: string; closed: string };
-interface Gathered { page: 'TICKET' | 'NONE'; ticketId: string | null; version: number | null; lines: string[]; similar: Similar[]; read: string[]; known: { staff: string[]; groups: string[]; asker: string[] } }
+interface Gathered { page: 'TICKET' | 'STEP' | 'HELP_LIST' | 'NONE'; ticketId: string | null; setupId?: string; removalId?: string; stepKey?: string;
+  /** Patterns: Ticket 1, 2… as sent, to link Claude's numbers back to the real tickets. */
+  numbered?: { id: string; number: string }[]; version: number | null; lines: string[]; similar: Similar[]; read: string[]; known: { staff: string[]; groups: string[]; asker: string[] } }
 const CLOSED_HOW: Record<string, string> = { FIXED: 'Fixed', AUTO: 'Closed: no answer', NOT_IT: 'Not IT’s', NOTHING: 'Nothing for IT', MANAGER: 'Ask your manager' };
 const AUTHOR: Record<string, string> = { ASKER: 'The person who asked', OTHER: 'Someone else', IT: 'IT', BOT: 'The bot', NOTE: 'IT note' };
 const GROUP: Record<string, string> = { DEPARTMENT: 'a department group', TEAM: 'a team group', PRIVATE: 'a private chat with the bot', NONE: 'added by IT (a call, an email or in person)' };
@@ -83,6 +104,7 @@ const GUIDE_WORDS: [RegExp, string[]][] = [
   [/laptop|headset|computer|printer|monitor/i, ['EQUIPMENT']],
   [/software|install|\bapp\b/i, ['BUSINESS_SOFTWARE']],
 ];
+const STATUS_WORDS: Record<string, string> = { PENDING: 'not started', IN_PROGRESS: 'in progress', BLOCKED: 'blocked', COMPLETED: 'done', NOT_NEEDED: 'not needed' };
 const STEP_LABEL = new Map<string, string>([...IT_CHECKLIST.map(step => [`SETUP:${step.key}`, `Setup · ${step.label}`] as const), ...REMOVAL_CHECKLIST.map(step => [`REMOVAL:${step.key}`, `Removal · ${step.label}`] as const)]);
 const eastern = (at: Date, withDay = false) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', ...(withDay ? { month: 'short', day: 'numeric' } : {}) }).format(at);
 const day = (at: Date) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' }).format(at);
@@ -166,7 +188,8 @@ export class CoDriverService {
   }
 
   /** What the panel shows before a question: on, connected, today's and the month's use, and the ticket chip. Reads nothing for Claude. */
-  async state(user: User, ticketId?: string) {
+  async state(user: User, query: CoDriverStateQuery = {}) {
+    const { ticketId } = query;
     this.allow(user);
     const settings = await this.on();
     const [month]: { used: number }[] = await this.db.query(`SELECT COALESCE((SELECT "coDriver" FROM claude_usage WHERE month = date_trunc('month', now() AT TIME ZONE 'America/New_York')::date), 0) AS used`);
@@ -178,8 +201,55 @@ export class CoDriverService {
         screenshots: settings.images ? (await this.screenshots(row.id)).map(shot => ({ id: shot.id, at: shot.at, offered: shot.offered,
           why: shot.offered ? null : shot.hidden ? 'HIDDEN' : 'TOO_LARGE' })) : [] };
     }
+    // Slice 4: the setup or removal checklist on the page, its steps to pick from; the Help list, how many requests it would read.
+    const kind = query.setupId ? 'SETUP' as const : query.removalId ? 'REMOVAL' as const : null;
+    const loaded = kind ? await this.loadStep(kind, (query.setupId ?? query.removalId)!) : null;
+    const step = loaded && { kind: loaded.kind, id: loaded.id, title: loaded.kind === 'SETUP' ? 'Setup' : 'Removal', version: loaded.version, closed: loaded.closed,
+      steps: loaded.tasks.map(task => ({ key: task.key, label: STEP_LABEL.get(`${loaded.kind}:${task.key}`)?.replace(/^(Setup|Removal) · /, '') ?? task.key, status: task.status })) };
+    const helpList = query.helpList ? { requests: await this.recentCount() } : null;
     return { connected: this.claude.connected, usedToday: await this.askedToday(this.db, user.id), daily: settings.daily, monthFull: month.used >= settings.limit, monthLimit: settings.limit, images: settings.images,
-      perConversation: CO_DRIVER_PER_CONVERSATION, canSettings: user.role === Role.SYSTEM_ADMIN, ticket };
+      perConversation: CO_DRIVER_PER_CONVERSATION, canSettings: user.role === Role.SYSTEM_ADMIN, ticket, step, helpList };
+  }
+
+  /** Slice 4: a setup or removal checklist with its steps in the checklist's order; null when there is none. */
+  private async loadStep(kind: 'SETUP' | 'REMOVAL', id: string) {
+    // A returning person's restore steps (restoreKeys) read as the page words them; a removal also knows its setup's profile.
+    const [request]: { id: string; version: number; profile: Record<string, unknown>; memberId: string | null; emailAction: string | null; closed: boolean; restoreKeys: string[];
+      extension: string | null; setupProfile: Record<string, unknown> | null }[] = kind === 'SETUP'
+      ? await this.db.query(`SELECT id, version, profile, "memberId", NULL AS "emailAction", ("completedAt" IS NOT NULL OR "cancelledAt" IS NOT NULL) AS closed, "restoreKeys",
+          "ringCentralExtension" AS extension, NULL AS "setupProfile" FROM it_onboarding_requests WHERE id = $1`, [id])
+      : await this.db.query(`SELECT r.id, r.version, r.profile, r."memberId", r."emailAction", (r."completedAt" IS NOT NULL OR r."cancelledAt" IS NOT NULL) AS closed, '{}'::text[] AS "restoreKeys",
+          s."ringCentralExtension" AS extension, s.profile AS "setupProfile" FROM it_removal_requests r LEFT JOIN it_onboarding_requests s ON s.id = r."setupRequestId" WHERE r.id = $1`, [id]);
+    if (!request) return null;
+    const rows: { key: string; status: string; notes: string }[] = await this.db.query(`SELECT key, status, notes FROM ${kind === 'SETUP' ? 'it_onboarding_tasks' : 'it_removal_tasks'} WHERE "requestId" = $1`, [id]);
+    const order = (kind === 'SETUP' ? IT_CHECKLIST : REMOVAL_CHECKLIST).map(step => step.key);
+    return { kind, ...request, tasks: rows.filter(row => order.includes(row.key)).sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key)) };
+  }
+  /** Help requests of the last 7 days that patterns would read (at most 60). */
+  private async recentCount(): Promise<number> {
+    const [row]: { n: number }[] = await this.db.query(`SELECT count(*)::integer AS n FROM help_tickets WHERE status <> 'ASKING' AND "createdAt" > now() - make_interval(days => ${PATTERN_DAYS})`);
+    return Math.min(row?.n ?? 0, PATTERN_MAX);
+  }
+  /**
+   * The names of the person a checklist is for, never sent: every name on its profile (legal, American, display, as written),
+   * and their dispatcher record's names, other names and names used on accounts.
+   */
+  private async personNames(profiles: (Record<string, unknown> | null)[], memberId: string | null): Promise<string[]> {
+    // A person's names only: not the MC's, the team's, a company's or a manager's (mcName, teamName…), which would garble the text.
+    const fromProfile = profiles.flatMap(profile => Object.entries(profile ?? {}).flatMap(([key, value]) => /name/i.test(key) && !/^(mc|team|company|group|manager|forward|handOver)/i.test(key) && typeof value === 'string' ? [value] : []));
+    if (!memberId) return fromProfile;
+    const [row]: { names: (string | null)[] }[] = await this.db.query(`SELECT ARRAY[d."firstName", d."lastName"]::text[]
+      || coalesce((SELECT array_agg(o.name::text) FROM member_other_names o WHERE o."memberId" = d.id), '{}')
+      || coalesce((SELECT array_agg(c."nameUsed"::text) FROM member_company_accounts c WHERE c."memberId" = d.id AND c."nameUsed" IS NOT NULL), '{}')
+      -- Legal names and the name as it was written on an added-by-hand record.
+      || coalesce((SELECT ARRAY[e."legalFirstName", e."legalLastName", e."sourceName"]::text[] FROM existing_member_records e WHERE e."memberId" = d.id), '{}') AS names
+      FROM dispatch_members d WHERE d.id = $1`, [memberId]);
+    return [...fromProfile, ...(row?.names ?? []).filter((name): name is string => !!name)];
+  }
+  /** The checked guide for one step and choice, if any (section 68). */
+  private async stepGuide(kind: 'SETUP' | 'REMOVAL', stepKey: string, choice: string) {
+    const [row]: { body: string }[] = await this.db.query(`SELECT body FROM it_guides WHERE checklist = $1 AND "stepKey" = $2 AND choice = $3 AND "checkedAt" IS NOT NULL`, [kind, stepKey, choice]);
+    return row?.body ?? null;
   }
 
   /**
@@ -253,6 +323,8 @@ export class CoDriverService {
 
   /** Gathers and masks what this question sends: the ticket (if read), account states, checked guides, similar closed tickets. */
   private async gather(dto: CoDriverAskDto, now: Date, ticked = new Map<string, number>()): Promise<Gathered> {
+    if (dto.helpList) return this.gatherPatterns(now);
+    if (dto.setupId || dto.removalId) return this.gatherStep(dto);
     const lines: string[] = [], read: string[] = ['your question'];
     let similar: Similar[] = [];
     if (!dto.ticketId) {
@@ -305,6 +377,76 @@ export class CoDriverService {
   }
 
   /**
+   * Slice 4: a checklist step. Sent: which checklist, the step and what it asks, its status, the manager's choice for it, IT's notes
+   * on it (masked, the person's names too), the other steps' statuses, the checked guide, and the other open IT tasks as kinds
+   * and steps with counts. Never the person being set up or removed, their accounts, or anything else from their profile.
+   */
+  private async gatherStep(dto: CoDriverAskDto): Promise<Gathered> {
+    const kind = dto.setupId ? 'SETUP' as const : 'REMOVAL' as const, id = (dto.setupId ?? dto.removalId)!;
+    const step = await this.loadStep(kind, id);
+    if (!step) throw new NotFoundException();
+    const task = step.tasks.find(item => item.key === dto.stepKey);
+    if (!task) throw new BadRequestException('That step isn’t on this checklist. Nothing was sent.');
+    const { staff, groups } = await this.names([]);
+    const person = await this.personNames([step.profile, step.setupProfile], step.memberId);
+    // Their extension and numbers, and any short extension written after "ext", which maskText's 4-digit rule misses.
+    // Whole values only (a number never inside a longer one, nothing under 3 characters); an email as [email].
+    const own = [step.extension, ...[step.profile, step.setupProfile].flatMap(profile => Object.entries(profile ?? {}).flatMap(([key, value]) => /extension|number|phone|email/i.test(key) && typeof value === 'string' ? [value] : []))]
+      .flatMap(value => value && value.trim().length >= 3 ? [value.trim()] : []).sort((a, b) => b.length - a.length);
+    const hideOwn = (text: string) => own.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), value.includes('@') ? '[email]' : '[number]'), text);
+    const mask = (text: string) => maskForCoDriver(hideOwn(text).replace(/\b(ext(?:ension)?\.?\s*#?)\d{2,6}\b/gi, '$1[number]'), person, staff, groups);
+    const template = (kind === 'SETUP' ? IT_CHECKLIST : REMOVAL_CHECKLIST).find(item => item.key === task.key)!;
+    // A restore step brings an old account back: worded as on the page, and no new-account guide goes with it.
+    const restoring = step.restoreKeys.includes(task.key);
+    const notClosed = ((step.profile as { returning?: { notClosed?: string[] } }).returning?.notClosed) ?? [];
+    const unclosed = task.key in RESTORE_UNCLOSED && notClosed.includes(task.key === 'GOOGLE_WORKSPACE' ? 'EMAIL' : 'RINGCENTRAL');
+    const description = restoring ? (unclosed ? RESTORE_UNCLOSED[task.key] : RESTORE_TASKS[task.key]) ?? template.description : template.description;
+    const choice = kind === 'REMOVAL' && task.key === 'GOOGLE_WORKSPACE' ? step.emailAction ?? '' : '';
+    const choiceWords = choice ? guideSteps().find(item => item.checklist === 'REMOVAL' && item.stepKey === task.key && item.choice === choice)?.choiceLabel ?? null : null;
+    const label = (key: string) => STEP_LABEL.get(`${kind}:${key}`)?.replace(/^(Setup|Removal) · /, '') ?? key;
+    const lines = [`Checklist: ${kind === 'SETUP' ? 'Setup (the accounts of someone starting)' : 'Removal (the accounts of someone who left)'}${step.closed ? ' · finished' : ''}`,
+      `Step: ${template.label}${restoring ? ' (bringing back their old account)' : ''}: ${description}`, `Status: ${STATUS_WORDS[task.status] ?? task.status}`];
+    if (choiceWords) lines.push(`The manager's choice for it: ${choiceWords}`);
+    if (task.notes.trim()) lines.push(`IT's notes on this step: ${mask(task.notes.slice(0, 1000))}`);
+    const others = step.tasks.filter(item => item.key !== task.key);
+    if (others.length) lines.push(`The checklist's other steps: ${others.map(item => `${label(item.key)} (${STATUS_WORDS[item.status] ?? item.status})`).join(', ')}`);
+    // Other open IT tasks, as kinds and steps with counts: a removal still holding an extension explains a full range, say.
+    const open: { checklist: string; key: string; n: number; blocked: number }[] = await this.db.query(`SELECT * FROM (
+      SELECT 'SETUP' AS checklist, t.key, count(*)::integer AS n, count(*) FILTER (WHERE t.status = 'BLOCKED')::integer AS blocked FROM it_onboarding_tasks t
+        JOIN it_onboarding_requests r ON r.id = t."requestId" WHERE r."completedAt" IS NULL AND r."cancelledAt" IS NULL AND r.id <> $1 AND t.status IN ('PENDING','IN_PROGRESS','BLOCKED') GROUP BY t.key
+      UNION ALL SELECT 'REMOVAL', t.key, count(*)::integer, count(*) FILTER (WHERE t.status = 'BLOCKED')::integer FROM it_removal_tasks t
+        JOIN it_removal_requests r ON r.id = t."requestId" WHERE r."completedAt" IS NULL AND r."cancelledAt" IS NULL AND r.id <> $1 AND t.status IN ('PENDING','IN_PROGRESS','BLOCKED') GROUP BY t.key) x
+      ORDER BY blocked DESC, n DESC LIMIT ${OPEN_KINDS_MAX}`, [id]);
+    if (open.length) lines.push(`Other open IT tasks (kinds only): ${open.map(row => `${row.checklist === 'SETUP' ? 'Setup' : 'Removal'} · ${STEP_LABEL.get(`${row.checklist}:${row.key}`)?.replace(/^(Setup|Removal) · /, '') ?? row.key} ${row.n} open${row.blocked ? ` (${row.blocked} blocked)` : ''}`).join('; ')}`);
+    const read = ['the step', ...(open.length ? ['other open tasks as kinds'] : [])];
+    const guide = restoring ? null : await this.stepGuide(kind, task.key, choice);
+    if (guide) lines.push(`Our checked guide “${label(task.key)}${choiceWords ? ` (${choiceWords.toLowerCase()})` : ''}”: ${mask(guide.slice(0, 1500))}`);
+    // Never another guide for this same step (the email step's other choices included), nor a new-account guide on a restore step.
+    const thisStep = STEP_LABEL.get(`${kind}:${task.key}`) ?? '';
+    const more = (await this.guides(null, dto.question)).filter(item => item.label !== thisStep && !item.label.startsWith(`${thisStep} (`) && !(restoring && item.label.startsWith('Setup · ')));
+    for (const item of more.slice(0, GUIDES_MAX - (guide ? 1 : 0))) lines.push(`Our checked guide “${item.label}”: ${mask(item.body)}`);
+    const guideCount = (guide ? 1 : 0) + Math.min(more.length, GUIDES_MAX - (guide ? 1 : 0));
+    if (guideCount) read.push(`${guideCount} guide${guideCount === 1 ? '' : 's'}`);
+    return { page: 'STEP', ticketId: null, setupId: dto.setupId, removalId: dto.removalId, stepKey: task.key, version: step.version, lines, similar: [], read, known: { staff, groups, asker: person } };
+  }
+  /**
+   * Slice 4: patterns. Up to 60 help requests of the last 7 days, newest first, as Ticket 1, 2…: what each is about, the kind of
+   * group, when, closed or not, and its first line (masked; each asker's own names too). Never a name, a username or a group title.
+   */
+  private async gatherPatterns(now: Date): Promise<Gathered> {
+    const rows: { id: string; number: number; kind: string | null; chatKind: string; createdAt: Date; status: string; first: string | null }[] = await this.db.query(`SELECT h.id, h.number, h.kind,
+      h."chatKind", h."createdAt", h.status, (SELECT m.text FROM help_messages m WHERE m."ticketId" = h.id AND m.author IN ('ASKER','OTHER') AND m.text IS NOT NULL
+        AND m.hidden IS NULL AND NOT m.deleted ORDER BY m."createdAt" LIMIT 1) AS first
+      FROM help_tickets h WHERE h.status <> 'ASKING' AND h."createdAt" > now() - make_interval(days => ${PATTERN_DAYS}) ORDER BY h."createdAt" DESC LIMIT ${PATTERN_MAX}`);
+    if (!rows.length) throw new ConflictException('There were no help requests in the last 7 days, so there are no patterns to find. Nothing was sent.');
+    const { staff, groups, askers } = await this.names(rows.map(row => row.id));
+    const lines = [`Help requests of the last ${PATTERN_DAYS} days, newest first (${rows.length}; now is ${eastern(now, true)} US Eastern):`,
+      ...rows.map((row, i) => `Ticket ${i + 1}: ${row.kind ? KIND_LABEL[row.kind as HelpKind] : 'not sorted yet'} · ${GROUP[row.chatKind] ?? 'unknown'} · ${eastern(row.createdAt, true)}${row.status === 'DONE' || row.status === 'CLOSED' ? ' · closed' : ''}: ${maskForCoDriver((row.first ?? '').slice(0, 200), askers.get(row.id) ?? [], staff, groups) || '(no text)'}`)];
+    return { page: 'HELP_LIST', ticketId: null, version: null, lines, similar: [], read: [`${rows.length} request${rows.length === 1 ? '' : 's'} without names`],
+      numbered: rows.map(row => ({ id: row.id, number: ticketNumber(row.number) })), known: { staff, groups, asker: [] } };
+  }
+
+  /**
    * Slice 3: the screenshots for this question, in the ticket's order, then the pasted one: each a JPEG with its metadata stripped.
    * checkPictures refuses first, before the rate limit: Screenshots off, a ticked one with no ticket, a pasted picture that isn't a
    * clean JPEG up to 2.5 MB after the browser re-encoded it. Then a ticked one not offered (or not on this ticket). Each fetch from
@@ -351,6 +493,10 @@ export class CoDriverService {
     const settings = await this.on();
     if (!this.claude.connected) throw new ServiceUnavailableException('Claude isn’t connected, so Co-driver can’t answer.');
     if (dto.history.length >= CO_DRIVER_PER_CONVERSATION) throw new BadRequestException('Start a new conversation to ask more.');
+    // Slice 4: one page at a time (a ticket, a checklist step or the Help list), and a step with its checklist.
+    if ([dto.ticketId, dto.setupId, dto.removalId, dto.helpList || undefined].filter(Boolean).length > 1) throw new BadRequestException('Co-driver reads one page at a time. Nothing was sent.');
+    if (!!(dto.setupId || dto.removalId) !== !!dto.stepKey) throw new BadRequestException('Pick the step to read. Nothing was sent.');
+    if (dto.helpList && dto.pasted) throw new BadRequestException('A picture can’t go with patterns: ask about it on its own. Nothing was sent.');
     // The earlier turns are checked too: what the page sends back is never trusted to be clean.
     if (secretIn(dto.question) || dto.history.some(turn => secretIn(turn.question) || secretIn(turn.answer) === 'PASSWORD')) throw new BadRequestException('This looks like a password. Remove it first; nothing was sent.');
     const pasted = this.checkPictures(dto, settings.images);
@@ -374,8 +520,9 @@ export class CoDriverService {
     // The person's daily limit and the month's, counted together under a per-person lock so two tabs can't both pass.
     const reserved = await this.db.transaction(async em => {
       await em.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, ['co-driver:' + user.id]);
-      const record = (outcome: string | null) => em.query(`INSERT INTO co_driver_uses ("userId", page, "ticketId", outcome, "screenshotsTicked", "screenshotsPasted") VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-        [user.id, gathered.page, gathered.ticketId, outcome, outcome ? 0 : tickedCount, outcome ? 0 : pastedCount]) as Promise<{ id: string }[]>;
+      const record = (outcome: string | null) => em.query(`INSERT INTO co_driver_uses ("userId", page, "ticketId", "setupId", "removalId", "stepKey", outcome, "screenshotsTicked", "screenshotsPasted")
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`, [user.id, gathered.page, gathered.ticketId, gathered.setupId ?? null, gathered.removalId ?? null, gathered.stepKey ?? null,
+        outcome, outcome ? 0 : tickedCount, outcome ? 0 : pastedCount]) as Promise<{ id: string }[]>;
       if (await this.askedToday(em, user.id) >= settings.daily) { await record('LIMIT'); return { refused: 'DAILY' as const }; }
       const month = await reserveCoDriver(em, settings.limit);
       if (!month) { await record('LIMIT'); return { refused: 'MONTH' as const }; }
@@ -386,17 +533,29 @@ export class CoDriverService {
       ? `You’ve asked today’s ${settings.daily}. It resets at midnight US Eastern. Nothing was sent.`
       : `This month’s ${settings.limit} Co-driver questions are used. Ask an administrator to raise the limit in Settings › Claude. Nothing was sent.`);
 
-    const result = await this.claude.coDriver(sent, signal, shots.map((shot, i) => ({ jpeg: shot.jpeg,
-      label: `Screenshot ${i + 1} (${shot.id ? `from the ticket, sent ${eastern(shot.at!)}` : 'pasted by IT'}):` })));
+    // Slice 4: patterns have their own prompt and answer (Ticket numbers, linked back here); everything else, the usual answer.
+    const numbered = gathered.numbered ?? [];
+    const result: CoDriverAnswer | CoDriverPatterns | { fallback: string } = gathered.page === 'HELP_LIST' ? await this.claude.coDriverPatterns(sent, numbered.length, signal)
+      : await this.claude.coDriver(sent, signal, shots.map((shot, i) => ({ jpeg: shot.jpeg,
+        label: `Screenshot ${i + 1} (${shot.id ? `from the ticket, sent ${eastern(shot.at!)}` : 'pasted by IT'}):` })));
     const outcome = 'fallback' in result ? result.fallback : 'ANSWERED';
     if (outcome === 'STOPPED') await settleCoDriver(this.db, reserved.month, 'STOPPED');
     else if (outcome !== 'ANSWERED') await settleCoDriver(this.db, reserved.month, 'FAILED');
-    const cost = outcome === 'ANSWERED' ? Math.round((CO_DRIVER_COST_PER_QUESTION + shots.length * CO_DRIVER_COST_PER_SCREENSHOT) * 1000) / 1000 : 0;
+    const cost = outcome !== 'ANSWERED' ? 0 : gathered.page === 'HELP_LIST' ? CO_DRIVER_COST_PER_PATTERNS
+      : Math.round((CO_DRIVER_COST_PER_QUESTION + shots.length * CO_DRIVER_COST_PER_SCREENSHOT) * 1000) / 1000;
     await this.db.query(`UPDATE co_driver_uses SET outcome = $2, cost = $3 WHERE id = $1`, [reserved.useId, outcome, cost]);
     const usedToday = await this.askedToday(this.db, user.id);
     if ('fallback' in result) return { useId: reserved.useId, outcome, sent, read: gathered.read, usedToday, daily: settings.daily };
-    // The ticket changed while Claude was answering: the answer shows, with a line saying so.
-    const changed = gathered.ticketId ? ((await this.db.query(`SELECT version FROM help_tickets WHERE id = $1`, [gathered.ticketId]))[0]?.version ?? null) !== gathered.version : false;
+    if ('patterns' in result) {
+      const patterns = result.patterns.map(pattern => ({ title: pattern.title, sure: pattern.sure, text: pattern.text, tickets: pattern.tickets.map(n => numbered[n - 1]) }));
+      return { useId: reserved.useId, outcome, answer: { answer: result.answer, causes: [], steps: [], look: [], similar: [] }, patterns, checkWho: false, similar: [], changed: false,
+        sent, read: gathered.read, cost, usedToday, daily: settings.daily };
+    }
+    // The ticket or the checklist changed while Claude was answering: the answer shows, with a line saying so.
+    const versionNow = gathered.ticketId ? (await this.db.query(`SELECT version FROM help_tickets WHERE id = $1`, [gathered.ticketId]))[0]?.version
+      : gathered.setupId ? (await this.db.query(`SELECT version FROM it_onboarding_requests WHERE id = $1`, [gathered.setupId]))[0]?.version
+      : gathered.removalId ? (await this.db.query(`SELECT version FROM it_removal_requests WHERE id = $1`, [gathered.removalId]))[0]?.version : undefined;
+    const changed = gathered.page === 'TICKET' || gathered.page === 'STEP' ? (versionNow ?? null) !== gathered.version : false;
     const similar = gathered.similar.filter(row => result.similar.includes(row.letter)).map(row => ({ id: row.id, number: row.number, closedAt: row.closedAt, first: row.first, closed: row.closed }));
     return { useId: reserved.useId, outcome, answer: result, checkWho: needsIdentityCheck(result), similar, changed, sent, read: gathered.read, cost, usedToday, daily: settings.daily };
   }
@@ -410,10 +569,16 @@ export class CoDriverService {
     return { useful: dto.useful };
   }
 
-  /** Save as a note: the answer, or the part IT picked, as an internal note on the ticket, marked as from the Co-driver and checked by them. */
+  /**
+   * Save as a note: the answer, or the part IT picked, as an internal note on the ticket, marked as from the Co-driver and checked
+   * by them; on a checklist step (slice 4), as an entry in that setup's or removal's activity, naming the step.
+   */
   async note(user: User, dto: CoDriverNoteDto) {
     this.allow(user);
     await this.on();
+    if ([dto.ticketId, dto.setupId, dto.removalId].filter(Boolean).length !== 1) throw new BadRequestException('Pick the ticket or step to save it on.');
+    if (!dto.ticketId) return this.stepNote(user, dto);
+    if (!dto.version) throw new BadRequestException('Reload and try again.');
     // Only an answer Claude gave you about this ticket can be saved as from the Co-driver.
     const [use] = await this.db.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND "ticketId" = $3 AND outcome = 'ANSWERED'`, [dto.useId, user.id, dto.ticketId]);
     if (!use) throw new NotFoundException();
@@ -429,6 +594,20 @@ export class CoDriverService {
     });
   }
 
+  /** Slice 4: a note on a checklist step, from your own answer about that step; kept in the checklist's activity. */
+  private async stepNote(user: User, dto: CoDriverNoteDto) {
+    if (!dto.stepKey) throw new BadRequestException('Pick the step to save it on.');
+    const column = dto.setupId ? 'setupId' : 'removalId', id = (dto.setupId ?? dto.removalId)!;
+    const [use] = await this.db.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND "${column}" = $3 AND "stepKey" = $4 AND outcome = 'ANSWERED'`, [dto.useId, user.id, id, dto.stepKey]);
+    if (!use) throw new NotFoundException();
+    if (secretIn(dto.text)) throw new BadRequestException('This looks like a password or code. Remove it before saving.');
+    await onboardingLimit(this.db, 'co-driver-note:' + user.id, 60, 900);
+    const table = dto.setupId ? 'it_onboarding_activity' : 'it_removal_activity';
+    await this.db.query(`INSERT INTO ${table} ("requestId", "actorId", event, metadata) VALUES ($1, $2, 'CO_DRIVER_NOTE', $3::jsonb)`,
+      [id, user.id, JSON.stringify({ key: dto.stepKey, text: dto.text.trim(), checkedBy: `${user.firstName} ${user.lastName}`.trim() })]);
+    return { saved: true };
+  }
+
   /** Deletes uses older than 13 months, at most once a day per instance (whichever question comes first). */
   private async cleanUp() {
     const today = new Date().toISOString().slice(0, 10);
@@ -441,7 +620,7 @@ export class CoDriverService {
 @Controller()
 export class CoDriverController {
   constructor(private readonly coDriver: CoDriverService) {}
-  @Roles(...ASKERS) @Get('co-driver') state(@Req() req: AuthRequest, @Query() query: CoDriverStateQuery) { return this.coDriver.state(req.currentUser, query.ticketId); }
+  @Roles(...ASKERS) @Get('co-driver') state(@Req() req: AuthRequest, @Query() query: CoDriverStateQuery) { return this.coDriver.state(req.currentUser, query); }
   @Roles(...ASKERS) @Post('co-driver/ask') @HttpCode(200)
   ask(@Req() req: AuthRequest, @Res({ passthrough: true }) res: Response, @Body() dto: CoDriverAskDto) {
     // Stop in the chat (or leaving the page) closes the request: Claude is stopped and, if it hadn't answered, the use comes back.

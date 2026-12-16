@@ -147,7 +147,7 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
      <Checklist className="border-t border-border" titleAs="h3" items={after.map(toChecklist)}/>
     </div>
    </Card>
-   <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event=>({id:event.id,tone:activityTone(event),title:activityTitle(event),meta:<LocalTime iso={event.createdAt}/>}))}/></CardBody></Card>
+   <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event=>({id:event.id,tone:activityTone(event),title:event.event==='CO_DRIVER_NOTE'?`From the Co-driver, checked by ${String(event.metadata.checkedBy??'IT')} · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`:activityTitle(event),meta:<LocalTime iso={event.createdAt}/>,body:event.event==='CO_DRIVER_NOTE'&&event.metadata.text?<p className="whitespace-pre-wrap">{String(event.metadata.text)}</p>:undefined}))}/></CardBody></Card>
   </div>
   <div className="min-w-0 space-y-6 xl:sticky xl:top-20">
    <WhoThisIs memberId={request.memberId} name={profile.displayName} photos={data.photos}/>
