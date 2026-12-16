@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ArrowRight, Check, ChevronDown, Eye, EyeOff, FilePenLine, Image as ImageIcon, RotateCcw, Send, Settings, ShieldAlert, Square, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CoDriverIcon } from '@/components/ui/co-driver-icon';
@@ -22,19 +22,28 @@ interface Answer { answer: string; causes: { text: string; sure: Sure }[]; steps
 interface Similar { id: string; number: string; closedAt: string; first: string; closed: string }
 interface Screenshot { id: string; at: string; offered: boolean; why: 'HIDDEN' | 'TOO_LARGE' | null }
 interface PanelTicket { id: string; number: string; about: string | null; closed: boolean; version: number; screenshots?: Screenshot[] }
-interface PanelState { connected: boolean; usedToday: number; daily: number; monthFull: boolean; monthLimit: number; perConversation: number; canSettings: boolean; images?: boolean; ticket: PanelTicket | null }
+/** Slice 4: the setup or removal checklist on the page, with its steps to pick from. */
+interface PanelStep { kind: 'SETUP' | 'REMOVAL'; id: string; title: string; version: number; closed: boolean; steps: { key: string; label: string; status: string }[] }
+interface PanelState { connected: boolean; usedToday: number; daily: number; monthFull: boolean; monthLimit: number; perConversation: number; canSettings: boolean; images?: boolean; ticket: PanelTicket | null;
+  step?: PanelStep | null; helpList?: { requests: number } | null }
+/** What a conversation reads: the help ticket, one checklist step, or the Help list's last 7 days (slice 4). */
+type Subject = { kind: 'TICKET'; id: string; number: string } | { kind: 'SETUP' | 'REMOVAL'; id: string; key: string; label: string; status?: string } | { kind: 'HELP_LIST' };
+type Pattern = { title: string; sure: 'LIKELY' | 'POSSIBLE'; text: string; tickets: ({ id: string; number: string } | undefined)[] };
 /** A pasted or added picture, re-encoded here as a JPEG; held only until the next question is sent, never kept in this tab. */
 interface Pasted { data: string; url: string; kb: number }
 interface Turn {
   key: string; question: string; status: 'thinking' | 'answered' | 'failed' | 'refused' | 'stopped';
   /** How many screenshots went with it (the pictures themselves are never kept). */
   pictures?: number;
-  /** The ticket this question read (none once its chip was removed): Save as a note goes there only. */
+  /** The page this question read (none once its chip was removed): Save as a note goes there only. */
+  readSubject?: Subject | null;
+  /** An older tab's copy (slice 2) named only the ticket. */
   readTicket?: { id: string; number: string } | null;
+  patterns?: Pattern[];
   useId?: string; answer?: Answer; similar?: Similar[]; checkWho?: boolean; changed?: boolean; sent?: string; read?: string[]; cost?: number; message?: string; useful?: boolean | null;
 }
-interface Conversation { ticket: { id: string; number: string } | null; reading: boolean; turns: Turn[] }
-interface AskResult { useId: string; outcome: string; answer?: Answer; similar?: Similar[]; checkWho?: boolean; changed?: boolean; sent: string; read: string[]; cost?: number; usedToday: number; daily: number }
+interface Conversation { subject: Subject | null; reading: boolean; turns: Turn[]; ticket?: { id: string; number: string } | null }
+interface AskResult { useId: string; outcome: string; answer?: Answer; patterns?: Pattern[]; similar?: Similar[]; checkWho?: boolean; changed?: boolean; sent: string; read: string[]; cost?: number; usedToday: number; daily: number }
 
 const SURE: Record<Sure, { label: string; tone: 'warning' | 'neutral' }> = { MOST_LIKELY: { label: 'Most likely', tone: 'warning' }, POSSIBLE: { label: 'Possible', tone: 'neutral' }, UNLIKELY: { label: 'Unlikely', tone: 'neutral' } };
 const FAILED: Record<string, string> = {
@@ -44,7 +53,19 @@ const FAILED: Record<string, string> = {
   CUT_OFF: 'The answer came back cut off. Ask a narrower question.',
   STOPPED: 'Stopped. If Claude hadn’t answered yet, this question doesn’t count.',
 };
-const SUGGESTIONS = ['What might be wrong?', 'Steps to fix it', 'Similar tickets'];
+const SUGGESTIONS: Record<Subject['kind'], string[]> = { TICKET: ['What might be wrong?', 'Steps to fix it', 'Similar tickets'],
+  SETUP: ['What might be wrong?', 'How do I do this step?', 'Where do I look?'], REMOVAL: ['What might be wrong?', 'How do I do this step?', 'Where do I look?'],
+  HELP_LIST: ['Any patterns this week?', 'What keeps coming back?'] };
+const STATUS_WORDS: Record<string, string> = { PENDING: 'not started', IN_PROGRESS: 'in progress', BLOCKED: 'blocked', COMPLETED: 'done', NOT_NEEDED: 'not needed' };
+/** How the chat names a page: H-0021, Setup › RingCentral, the Help list. */
+function subjectName(subject: Subject): string {
+  return subject.kind === 'TICKET' ? subject.number : subject.kind === 'HELP_LIST' ? 'the Help list' : `${subject.kind === 'SETUP' ? 'Setup' : 'Removal'} › ${subject.label}`;
+}
+const sameSubject = (a: Subject | null, b: Subject | null) => !!a && !!b && a.kind === b.kind && (a.kind === 'HELP_LIST' || (b.kind !== 'HELP_LIST' && a.id === b.id && ('key' in a ? a.key === ('key' in b ? b.key : '') : true)));
+/** The step a checklist page opens on: a blocked one first, then one in progress, then the first not started. */
+function focusStep(step: PanelStep): string | null {
+  return (step.steps.find(item => item.status === 'BLOCKED') ?? step.steps.find(item => item.status === 'IN_PROGRESS') ?? step.steps.find(item => item.status === 'PENDING') ?? step.steps[0])?.key ?? null;
+}
 const PICTURE_REFUSED = 'Only a JPEG or PNG up to 5 MB, and only while Screenshots is on. Nothing was sent.';
 /** Claude reads a picture at up to about 1568 pixels a side: larger ones are scaled down here, which also drops their metadata. */
 const PICTURE_SIDE = 1568, PICTURE_MAX_BYTES = 5 * 1024 * 1024, TICKED_MAX = 3;
@@ -77,13 +98,13 @@ export async function reencodePicture(file: Blob): Promise<Pasted> {
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return { data: btoa(binary), url: URL.createObjectURL(blob), kb: Math.max(1, Math.round(blob.size / 1024)) };
 }
-const TICKET_PAGE = /^\/it\/tasks\/help\/([0-9a-f-]{36})$/;
+const TICKET_PAGE = /^\/it\/tasks\/help\/([0-9a-f-]{36})$/, SETUP_PAGE = /^\/it\/tasks\/([0-9a-f-]{36})$/, REMOVAL_PAGE = /^\/it\/tasks\/removals\/([0-9a-f-]{36})$/;
 const storageKey = (userId: string) => `co-driver:${userId}`;
-const empty = (): Conversation => ({ ticket: null, reading: true, turns: [] });
+const empty = (): Conversation => ({ subject: null, reading: true, turns: [] });
 const sureWords: Record<Sure, string> = { MOST_LIKELY: 'most likely', POSSIBLE: 'possible', UNLIKELY: 'unlikely' };
 /** The answer as the chat showed it, in plain lines: sent back with the next question, and offered for Save as a note. */
-export function answerText(answer: Answer, checkWho = false): string {
-  return [answer.answer, ...answer.causes.map(cause => `Might be (${sureWords[cause.sure]}): ${cause.text}`),
+export function answerText(answer: Answer, checkWho = false, patterns: Pattern[] = []): string {
+  return [answer.answer, ...patterns.map(pattern => `Pattern (${pattern.sure === 'LIKELY' ? 'likely' : 'possible'}): ${pattern.title}. ${pattern.text}${pattern.tickets.some(Boolean) ? ` (${pattern.tickets.flatMap(item => item ? [item.number] : []).join(', ')})` : ''}`), ...answer.causes.map(cause => `Might be (${sureWords[cause.sure]}): ${cause.text}`),
     ...(checkWho && answer.steps.length ? ['Check who it is first: call them on the number in their record before you unlock or reset anything.'] : []),
     ...answer.steps.map((step, i) => `${i + 1}. ${step}`), ...answer.look.map(where => `Look: ${where}`)].filter(Boolean).join('\n');
 }
@@ -102,14 +123,23 @@ function kept(userId: string): { open: boolean; conversation: Conversation } {
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey(userId)) ?? 'null') as { open: boolean; conversation: Conversation } | null;
     // A question still thinking when the page reloaded was cut off with it.
-    if (saved?.conversation) return { open: !!saved.open, conversation: { ...saved.conversation, turns: saved.conversation.turns.map(turn => turn.status === 'thinking' ? { ...turn, status: 'stopped', message: FAILED.STOPPED } : turn) } };
+    // An older copy (slice 2) named only a ticket: read as the same ticket.
+    const asSubject = (ticket?: { id: string; number: string } | null): Subject | null => ticket ? { kind: 'TICKET', ...ticket } : null;
+    if (saved?.conversation) return { open: !!saved.open, conversation: { subject: saved.conversation.subject ?? asSubject(saved.conversation.ticket), reading: saved.conversation.reading !== false,
+      turns: saved.conversation.turns.map(turn => ({ ...turn, readSubject: turn.readSubject !== undefined ? turn.readSubject : asSubject(turn.readTicket), ...(turn.status === 'thinking' ? { status: 'stopped' as const, message: FAILED.STOPPED } : {}) })) } };
   } catch { /* a broken or missing copy starts afresh */ }
   return { open: false, conversation: empty() };
 }
 
 function Chat({ userId, firstName }: { userId: string; firstName: string }) {
-  const pathname = usePathname();
+  const pathname = usePathname(), search = useSearchParams();
   const pageTicketId = pathname.match(TICKET_PAGE)?.[1] ?? null;
+  // Slice 4: a setup or removal checklist, or IT tasks › Help.
+  const pageSetupId = pathname.match(SETUP_PAGE)?.[1] ?? null, pageRemovalId = pathname.match(REMOVAL_PAGE)?.[1] ?? null;
+  const pageHelpList = pathname === '/it/tasks' && (search.get('view') === 'help' || search.get('only') === 'help');
+  const pageQuery = pageTicketId ? `?ticketId=${pageTicketId}` : pageSetupId ? `?setupId=${pageSetupId}` : pageRemovalId ? `?removalId=${pageRemovalId}` : pageHelpList ? '?helpList=1' : '';
+  // The step IT picked on this checklist page (none: the one it opens on).
+  const [picked, setPicked] = useState<{ page: string; key: string } | null>(null);
   const [open, setOpen] = useState(() => kept(userId).open);
   const [conversation, setConversation] = useState<Conversation>(() => kept(userId).conversation);
   const [state, setState] = useState<PanelState | null>(null);
@@ -136,27 +166,40 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   useEffect(() => {
     try { sessionStorage.setItem(storageKey(userId), JSON.stringify({ open, conversation })); } catch { /* storage full or off: the chat still works */ }
   }, [open, conversation, userId]);
-  const load = useCallback(() => readApi<PanelState>(`co-driver${pageTicketId ? `?ticketId=${pageTicketId}` : ''}`)
-    .then(next => { setState(next); setProblem(''); }, error => setProblem(errorMessage(error, 'Co-driver couldn’t open. Try again.'))), [pageTicketId]);
+  // An answer for a page IT already left is dropped: moving fast between checklists never shows the wrong one.
+  const currentQuery = useRef(pageQuery);
+  useEffect(() => { currentQuery.current = pageQuery; }, [pageQuery]);
+  const load = useCallback(() => readApi<PanelState>(`co-driver${pageQuery}`)
+    .then(next => { if (currentQuery.current !== pageQuery) return; setState(next); setProblem(''); }, error => { if (currentQuery.current === pageQuery) setProblem(errorMessage(error, 'Co-driver couldn’t open. Try again.')); }), [pageQuery]);
   // Read when the chat opens and when the page changes under it; nothing goes to Claude until a question.
   useEffect(() => { if (open) void load(); }, [open, load]);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [conversation.turns.length, open]);
 
-  // A fresh conversation reads the ticket on the page; one under way stays with the ticket it began on.
+  // A fresh conversation reads the page it is on; one under way stays with the page it began on.
   const pageTicket = state?.ticket && state.ticket.id === pageTicketId ? state.ticket : null;
-  const ticket = conversation.turns.length ? conversation.ticket : pageTicket && { id: pageTicket.id, number: pageTicket.number };
+  const pageStep = state?.step && (state.step.id === pageSetupId || state.step.id === pageRemovalId) ? state.step : null;
+  const stepKey = pageStep ? (picked?.page === pageStep.id && pageStep.steps.some(item => item.key === picked.key) ? picked.key : focusStep(pageStep)) : null;
+  const stepRow = pageStep?.steps.find(item => item.key === stepKey);
+  // A conversation under way on this checklist stays with its step, whatever the statuses do meanwhile.
+  const ongoing = conversation.turns.length && conversation.subject && conversation.subject.kind !== 'TICKET' && conversation.subject.kind !== 'HELP_LIST' && conversation.subject.id === pageStep?.id ? conversation.subject : null;
+  const pageSubject: Subject | null = pageTicket ? { kind: 'TICKET', id: pageTicket.id, number: pageTicket.number }
+    : pageStep && ongoing ? { ...ongoing, status: pageStep.steps.find(item => item.key === ongoing.key)?.status ?? ongoing.status }
+    : pageStep && stepRow ? { kind: pageStep.kind, id: pageStep.id, key: stepRow.key, label: stepRow.label, status: stepRow.status }
+    : pageHelpList && state?.helpList ? { kind: 'HELP_LIST' } : null;
+  const subject = conversation.turns.length ? conversation.subject : pageSubject;
   const answered = conversation.turns.filter(turn => turn.status === 'answered');
   const thinking = conversation.turns.some(turn => turn.status === 'thinking');
   const full = answered.length >= (state?.perConversation ?? 10);
   const dailyUsed = !!state && state.usedToday >= state.daily;
   const boxOff = !state || !state.connected || state.monthFull || full || dailyUsed || thinking;
-  const otherTicket = pageTicket && conversation.turns.length && conversation.ticket?.id !== pageTicket.id ? pageTicket : null;
-  const reading = conversation.reading && ticket ? ticket : null;
+  const otherPage = pageSubject && conversation.turns.length && !sameSubject(conversation.subject, pageSubject) ? pageSubject : null;
+  const reading = conversation.reading && subject ? subject : null;
 
-  const shots = state?.images && reading && pageTicket?.id === reading.id ? pageTicket.screenshots ?? [] : [];
+  const shots = state?.images && reading?.kind === 'TICKET' && pageTicket?.id === reading.id ? pageTicket.screenshots ?? [] : [];
   const sending = shots.filter(shot => shot.offered && ticked.includes(shot.id));
   // A picture held when Screenshots was turned off meanwhile is neither shown nor sent.
-  const held = state?.images ? pasted : null;
+  // Nor on the Help list, where no picture goes with patterns (it waits for another page).
+  const held = state?.images && subject?.kind !== 'HELP_LIST' ? pasted : null;
   function dropPasted() { setPasted(current => { if (current) URL.revokeObjectURL(current.url); return null; }); }
   async function addPicture(file: Blob | null | undefined) {
     setPictureProblem('');
@@ -177,20 +220,22 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
     const text = words.trim();
     if (!text || boxOff || preparing) return;
     const key = crypto.randomUUID();
-    const history = answered.map(turn => ({ question: turn.question, answer: answerText(turn.answer!, turn.checkWho) }));
+    const history = answered.map(turn => ({ question: turn.question, answer: answerText(turn.answer!, turn.checkWho, turn.patterns) }));
     // The pictures go with this question only: ticks are cleared and the pasted one let go as it is sent (back if it is refused).
-    const screenshots = sending.map(shot => shot.id), sentPicture = held, picture = sentPicture?.data;
+    const screenshots = sending.map(shot => shot.id), sentPicture = reading?.kind === 'HELP_LIST' ? null : held, picture = sentPicture?.data;
     const pictures = screenshots.length + (picture ? 1 : 0);
-    setTicked([]); setPasted(null); setPictureProblem('');
+    setTicked([]); if (sentPicture) setPasted(null); setPictureProblem('');
     let keepPicture = false;
-    // The first question fixes which ticket this conversation is about.
-    setConversation(current => ({ ...current, ticket: current.turns.length ? current.ticket : ticket, turns: [...current.turns, { key, question: text, status: 'thinking', readTicket: reading, pictures }] }));
+    // The first question fixes which page this conversation is about.
+    setConversation(current => ({ ...current, subject: current.turns.length ? current.subject : subject, turns: [...current.turns, { key, question: text, status: 'thinking', readSubject: reading, pictures }] }));
+    const page = !reading ? {} : reading.kind === 'TICKET' ? { ticketId: reading.id } : reading.kind === 'HELP_LIST' ? { helpList: true }
+      : { [reading.kind === 'SETUP' ? 'setupId' : 'removalId']: reading.id, stepKey: reading.key };
     setQuestion('');
     const controller = new AbortController(); stop.current = controller;
     try {
-      const result = await mutate<AskResult>('co-driver/ask', 'POST', { question: text, ticketId: reading?.id, history, ...(screenshots.length ? { screenshots } : {}), ...(picture ? { pasted: picture } : {}) }, { signal: controller.signal });
+      const result = await mutate<AskResult>('co-driver/ask', 'POST', { question: text, ...page, history, ...(screenshots.length ? { screenshots } : {}), ...(picture ? { pasted: picture } : {}) }, { signal: controller.signal });
       setState(current => current && { ...current, usedToday: result.usedToday, daily: result.daily });
-      if (result.outcome === 'ANSWERED' && result.answer) update(key, { status: 'answered', useId: result.useId, answer: result.answer, similar: result.similar ?? [], checkWho: !!result.checkWho, changed: !!result.changed, sent: result.sent, read: result.read, cost: result.cost, useful: null });
+      if (result.outcome === 'ANSWERED' && result.answer) update(key, { status: 'answered', useId: result.useId, answer: result.answer, patterns: result.patterns, similar: result.similar ?? [], checkWho: !!result.checkWho, changed: !!result.changed, sent: result.sent, read: result.read, cost: result.cost, useful: null });
       else update(key, { status: 'failed', sent: result.sent, read: result.read, message: FAILED[result.outcome] ?? FAILED.ERROR });
       // The chip follows the ticket (closed meanwhile), and the limits follow the month.
       void load();
@@ -217,13 +262,22 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   function submit(event: FormEvent) { event.preventDefault(); void ask(question); }
   function keys(event: KeyboardEvent<HTMLTextAreaElement>) { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void ask(question); } }
 
-  if (!open) return <button type="button" onClick={() => setOpen(true)} aria-label={pageTicketId ? 'Co-driver, about this ticket' : 'Co-driver'}
+  if (!open) return <button type="button" onClick={() => setOpen(true)} aria-label={pageTicketId ? 'Co-driver, about this ticket' : pageSetupId || pageRemovalId ? 'Co-driver, about this checklist' : 'Co-driver'}
     className="fixed bottom-6 right-6 z-40 inline-flex size-14 items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-primary-foreground shadow-lg hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:h-12 sm:w-auto sm:pl-3.5 sm:pr-4.5">
     <CoDriverIcon className="size-6 sm:size-5" /><span className="hidden sm:inline">Co-driver</span>
-    {conversation.turns.length > 0 && <span className="hidden font-normal opacity-85 sm:inline">· {conversation.ticket?.number ?? 'open'}</span>}
+    {conversation.turns.length > 0 && <span className="hidden font-normal opacity-85 sm:inline">· {conversation.subject ? subjectName(conversation.subject) : 'open'}</span>}
   </button>;
 
-  const placeholder = reading ? `Ask about ${reading.number}, or anything IT…` : 'Ask anything IT…';
+  const placeholder = !reading ? 'Ask anything IT…' : reading.kind === 'TICKET' ? `Ask about ${reading.number}, or anything IT…` : reading.kind === 'HELP_LIST' ? 'Ask about these requests…' : 'Ask about this step, or anything IT…';
+  const canPicture = !!state?.images && reading?.kind !== 'HELP_LIST';
+  const chip = !reading ? '' : reading.kind === 'TICKET' ? `Reading ${reading.number}${pageTicket?.id === reading.id && pageTicket.about ? ` · ${pageTicket.about}` : ''}${pageTicket?.id === reading.id && pageTicket.closed ? ' · Closed' : ''}`
+    : reading.kind === 'HELP_LIST' ? 'Reading the Help list · last 7 days'
+    // The step's status as it is now on this page, and Closed once the checklist is finished.
+    : (() => { const now = pageStep?.id === reading.id ? pageStep : null, status = now?.steps.find(item => item.key === reading.key)?.status ?? reading.status;
+      return `Reading ${subjectName(reading)}${status ? ` (${STATUS_WORDS[status] ?? status})` : ''}${now?.closed ? ' · Closed' : ''}`; })();
+  const chipNote = !reading ? '' : reading.kind === 'TICKET' ? 'Its messages and notes masked, names left out; account states only; checked guides; similar closed tickets. Never a message hidden as a password.'
+    : reading.kind === 'HELP_LIST' ? `Up to 60 requests${state?.helpList ? ` (${state.helpList.requests} now)` : ''} as Ticket 1, 2…: what each is about, the kind of group, the time and the first line, masked. No names.`
+    : 'The step, the manager’s choice, your notes on it (masked), the checked guide and other open IT tasks as kinds only. The person being set up or removed is never named to Claude.';
   return <section aria-label="Co-driver" className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-card text-card-foreground sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[calc(100dvh-10rem)] sm:max-h-205 sm:w-110 sm:rounded-2xl sm:border sm:border-border sm:shadow-xl">
     <header className="flex items-center gap-2.5 border-b border-border py-3 pl-4 pr-2">
       <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"><CoDriverIcon className="size-5" /></span>
@@ -234,12 +288,16 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
 
     {reading && <div className="grid gap-1.5 border-b border-border bg-muted px-4 py-2.5">
       <div><span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-card py-1 pl-2.5 pr-1 text-sm font-medium">
-        <Eye aria-hidden="true" className="size-3.5 shrink-0" /><span className="truncate">Reading {reading.number}{pageTicket?.id === reading.id && pageTicket.about ? ` · ${pageTicket.about}` : ''}{pageTicket?.id === reading.id && pageTicket.closed ? ' · Closed' : ''}</span>
-        <button type="button" aria-label="Don’t read this ticket" title="Don’t read this ticket" onClick={() => setConversation(current => ({ ...current, reading: false }))} className="grid size-6 place-items-center rounded-full hover:bg-accent"><X aria-hidden="true" className="size-3.5" /></button>
+        <Eye aria-hidden="true" className="size-3.5 shrink-0" /><span className="truncate">{chip}</span>
+        <button type="button" aria-label="Don’t read this page" title="Don’t read this page" onClick={() => setConversation(current => ({ ...current, reading: false }))} className="grid size-6 place-items-center rounded-full hover:bg-accent"><X aria-hidden="true" className="size-3.5" /></button>
       </span></div>
-      <p className="text-xs text-muted-foreground">Its messages and notes masked, names left out; account states only; checked guides; similar closed tickets. Never a message hidden as a password.</p>
+      <p className="text-xs text-muted-foreground">{chipNote}</p>
+      {pageStep && !conversation.turns.length && (reading?.kind === 'SETUP' || reading?.kind === 'REMOVAL') && <label className="flex items-center gap-2 text-xs font-medium">Step
+        <select value={stepKey ?? ''} disabled={boxOff} onChange={event => setPicked({ page: pageStep.id, key: event.target.value })} className="h-8 min-w-0 flex-1 rounded-md border border-input bg-card px-2 text-sm">
+          {pageStep.steps.map(item => <option key={item.key} value={item.key}>{item.label} ({STATUS_WORDS[item.status] ?? item.status})</option>)}
+        </select></label>}
       {shots.length > 0 && <fieldset className="grid max-h-40 gap-1.5 overflow-y-auto pt-1">
-        <legend className="mb-1 text-xs font-medium">Screenshots on {reading.number}: tick one to read it with your next question only</legend>
+        <legend className="mb-1 text-xs font-medium">Screenshots on {subjectName(reading)}: tick one to read it with your next question only</legend>
         {shots.map(shot => <div key={shot.id} className="flex items-start gap-2.5">
           <span className="grid size-10 shrink-0 place-items-center rounded-md border border-border bg-card text-muted-foreground">{shot.offered ? <ImageIcon aria-hidden="true" className="size-4" /> : <EyeOff aria-hidden="true" className="size-4" />}</span>
           <Checkbox label={`Screenshot · ${easternTime(shot.at)}`} disabled={!shot.offered || boxOff || (!ticked.includes(shot.id) && sending.length >= TICKED_MAX)} checked={shot.offered && ticked.includes(shot.id)}
@@ -248,19 +306,19 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         </div>)}
       </fieldset>}
     </div>}
-    {!reading && ticket && <p className="border-b border-border bg-muted px-4 py-2 text-xs text-muted-foreground">Not reading {ticket.number}: only your words (masked){state?.images ? ', the checked IT guides and what you paste are' : ' and the checked IT guides are'} read.</p>}
+    {!reading && subject && <p className="border-b border-border bg-muted px-4 py-2 text-xs text-muted-foreground">Not reading {subjectName(subject)}: only your words (masked){state?.images ? ', the checked IT guides and what you paste are' : ' and the checked IT guides are'} read.</p>}
 
     <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 py-3.5" aria-live="polite">
       {problem && <Notice badge="Couldn’t open" tone="warning" text={problem} />}
       {state && !state.connected && <Notice badge="Not connected" tone="neutral" text="Claude isn’t connected, so Co-driver can’t answer. Everything else works as before."
         action={state.canSettings ? <Button asChild variant="ghost" size="sm"><Link href="/settings/claude"><Settings aria-hidden="true" className="size-4" />Open Settings</Link></Button> : undefined} />}
-      {otherTicket && <Notice badge="Another ticket" tone="info" text={`You opened ${otherTicket.number}. This conversation is about ${conversation.ticket?.number ?? 'no ticket'}. Start a new one to read ${otherTicket.number}.`}
-        action={<Button variant="outline" size="sm" onClick={startOver}><ArrowRight aria-hidden="true" className="size-4" />Ask about {otherTicket.number}</Button>} />}
+      {otherPage && <Notice badge={otherPage.kind === 'TICKET' ? 'Another ticket' : 'Another page'} tone="info" text={`You opened ${subjectName(otherPage)}. This conversation is about ${conversation.subject ? subjectName(conversation.subject) : 'no page'}. Start a new one to read ${subjectName(otherPage)}.`}
+        action={<Button variant="outline" size="sm" onClick={startOver}><ArrowRight aria-hidden="true" className="size-4" />Ask about {subjectName(otherPage)}</Button>} />}
       {!conversation.turns.length && <div className="grid gap-2.5 rounded-2xl rounded-bl-sm border border-primary/20 bg-primary/5 p-3">
-        <p className="text-sm">Hi {firstName}, I’m your Co-driver. Ask me {reading ? `about ${reading.number}, or ` : ''}anything IT. I suggest; you keep the wheel.</p>
-        {reading && <div className="flex flex-wrap gap-1.5">{SUGGESTIONS.map(item => <Button key={item} variant="outline" size="sm" className="rounded-full" disabled={boxOff} onClick={() => void ask(item)}>{item}</Button>)}</div>}
+        <p className="text-sm">Hi {firstName}, I’m your Co-driver. Ask me {reading ? `about ${reading.kind === 'TICKET' ? reading.number : reading.kind === 'HELP_LIST' ? 'this week’s requests' : 'this step'}, or ` : ''}anything IT. I suggest; you keep the wheel.</p>
+        {reading && <div className="flex flex-wrap gap-1.5">{SUGGESTIONS[reading.kind].map(item => <Button key={item} variant="outline" size="sm" className="rounded-full" disabled={boxOff} onClick={() => void ask(item)}>{item}</Button>)}</div>}
       </div>}
-      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} ticket={turn.readTicket ?? null} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} canRetry={!boxOff}
+      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} subject={turn.readSubject ?? null} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} canRetry={!boxOff}
         onUseful={useful => { update(turn.key, { useful }); void mutate(`co-driver/uses/${turn.useId}/useful`, 'POST', { useful }).catch(() => update(turn.key, { useful: turn.useful ?? null })); }} />)}
       {full && <Notice badge="Conversation is full" tone="neutral" text={`That was the ${state?.perConversation ?? 10}th question here. Start a new conversation to ask more.`}
         action={<Button variant="outline" size="sm" onClick={startOver}><RotateCcw aria-hidden="true" className="size-4" />New conversation</Button>} />}
@@ -283,11 +341,11 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         <textarea ref={box} id="co-driver-question" rows={2} maxLength={2000} value={question} disabled={boxOff} placeholder={placeholder} onChange={event => setQuestion(event.target.value)} onKeyDown={keys}
           onPaste={event => {
             // Text copied from a sheet or a page often carries a picture of itself too: then the text pastes as usual.
-            const file = state?.images && !event.clipboardData.getData('text/plain') ? [...event.clipboardData.files].find(item => item.type.startsWith('image/')) : undefined;
+            const file = canPicture && !event.clipboardData.getData('text/plain') ? [...event.clipboardData.files].find(item => item.type.startsWith('image/')) : undefined;
             if (file) { event.preventDefault(); void addPicture(file); }
           }}
           className="max-h-40 min-h-10 flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed" />
-        {state?.images && <>
+        {canPicture && <>
           <input ref={picker} type="file" accept="image/jpeg,image/png" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={event => { void addPicture(event.target.files?.[0]); event.target.value = ''; }} />
           <Button type="button" variant="ghost" size="icon" aria-label="Paste or add a screenshot" title="Paste (Ctrl V) or add a screenshot" disabled={boxOff} onClick={() => picker.current?.click()}><ImageIcon aria-hidden="true" className="size-4" /></Button>
         </>}
@@ -295,7 +353,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
       </div>
       <p className="text-xs text-muted-foreground">{state?.monthFull ? 'The box stays off until the limit is raised or the month turns.'
         : dailyUsed ? `You’ve asked today’s ${state?.daily}. It resets at midnight US Eastern.`
-        : `${state?.images && !reading ? 'Paste a screenshot with Ctrl V or the picture button: read for that question only, never kept' : 'Masked before sending · never type passwords'}${state ? ` · ${state.usedToday} of ${state.daily} today` : ''}`}</p>
+        : `${reading?.kind === 'HELP_LIST' ? 'Claude answers with ticket numbers; the chat links the real tickets, so it can’t invent one' : state?.images && !reading ? 'Paste a screenshot with Ctrl V or the picture button: read for that question only, never kept' : 'Masked before sending · never type passwords'}${state ? ` · ${state.usedToday} of ${state.daily} today` : ''}`}</p>
     </form>
   </section>;
 }
@@ -308,7 +366,7 @@ function Notice({ badge, tone, text, action }: { badge: string; tone: 'info' | '
   </div>;
 }
 
-function TurnView({ turn, ticket, onStop, onRetry, canRetry, onUseful }: { turn: Turn; ticket: { id: string; number: string } | null; onStop: () => void; onRetry: () => void; canRetry: boolean; onUseful: (useful: boolean) => void }) {
+function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful }: { turn: Turn; subject: Subject | null; onStop: () => void; onRetry: () => void; canRetry: boolean; onUseful: (useful: boolean) => void }) {
   const [what, setWhat] = useState(false), [saving, setSaving] = useState(false);
   return <>
     <p className="max-w-[85%] self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-primary/15 px-3 py-2 text-sm">{turn.question}
@@ -328,8 +386,13 @@ function TurnView({ turn, ticket, onStop, onRetry, canRetry, onUseful }: { turn:
       </div>}
     </div>}
     {turn.status === 'answered' && turn.answer && <div className="grid gap-2.5 rounded-2xl rounded-bl-sm border border-primary/20 bg-primary/5 p-3 text-sm">
-      {turn.changed && <p className="rounded-md bg-info/10 px-2.5 py-1.5 text-xs">The ticket changed since you asked. Ask again to include it.</p>}
+      {turn.changed && <p className="rounded-md bg-info/10 px-2.5 py-1.5 text-xs">{subject?.kind === 'TICKET' ? 'The ticket' : 'The checklist'} changed since you asked. Ask again to include it.</p>}
       {turn.answer.answer && <p className="whitespace-pre-wrap">{turn.answer.answer}</p>}
+      {!!turn.patterns?.length && <div className="grid gap-2">{turn.patterns.map((pattern, i) => <div key={i} className="grid gap-1.5 rounded-md border border-border bg-card p-2.5">
+        <div className="flex items-start justify-between gap-2"><span className="font-semibold">{pattern.title}</span><Badge label={pattern.sure === 'LIKELY' ? 'Likely' : 'Possible'} tone={pattern.sure === 'LIKELY' ? 'warning' : 'neutral'} /></div>
+        <p>{pattern.text}</p>
+        <div className="flex flex-wrap gap-1">{pattern.tickets.flatMap(item => item ? [item] : []).map(item => <Button key={item.id} asChild variant="outline" size="sm"><Link href={`/it/tasks/help/${item.id}`}>{item.number}</Link></Button>)}</div>
+      </div>)}</div>}
       {turn.answer.causes.length > 0 && <Section title="What might be wrong">
         <ul className="grid gap-1.5">{turn.answer.causes.map((cause, i) => <li key={i} className="flex items-start justify-between gap-2"><span>{cause.text}</span><Badge label={SURE[cause.sure].label} tone={SURE[cause.sure].tone} /></li>)}</ul>
       </Section>}
@@ -346,7 +409,7 @@ function TurnView({ turn, ticket, onStop, onRetry, canRetry, onUseful }: { turn:
       </Section>}
       <p className="text-xs text-muted-foreground">Read {turn.read?.join(', ') ?? 'your question'}{turn.cost ? ` · about $${turn.cost.toFixed(2)}` : ''}</p>
       <div className="-mx-1.5 -mb-1 flex flex-wrap items-center gap-0.5">
-        {ticket && <Button variant="ghost" size="sm" onClick={() => setSaving(true)}><FilePenLine aria-hidden="true" className="size-4" />Save as a note on {ticket.number}</Button>}
+        {subject && subject.kind !== 'HELP_LIST' && <Button variant="ghost" size="sm" onClick={() => setSaving(true)}><FilePenLine aria-hidden="true" className="size-4" />Save as a note on {subject.kind === 'TICKET' ? subject.number : 'the step'}</Button>}
         <Button variant="ghost" size="icon" aria-label="Useful" title="Useful" aria-pressed={turn.useful === true} className={cn(turn.useful === true && 'bg-accent')} onClick={() => onUseful(true)}><Check aria-hidden="true" className="size-4" /></Button>
         <Button variant="ghost" size="icon" aria-label="Not useful" title="Not useful" aria-pressed={turn.useful === false} className={cn(turn.useful === false && 'bg-accent')} onClick={() => onUseful(false)}><X aria-hidden="true" className="size-4" /></Button>
         <Button variant="ghost" size="sm" onClick={() => setWhat(true)}><Eye aria-hidden="true" className="size-4" />What Claude read</Button>
@@ -356,7 +419,7 @@ function TurnView({ turn, ticket, onStop, onRetry, canRetry, onUseful }: { turn:
       <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs">{turn.sent}</pre>
       <p className="mt-3 text-sm text-muted-foreground">No names, usernames, group names, emails, phone numbers or extensions. Names the workspace knows are replaced before sending.</p>
     </Dialog>}
-    {saving && ticket && turn.answer && turn.useId && <SaveNote ticket={ticket} useId={turn.useId} text={answerText(turn.answer, turn.checkWho)} onClose={() => setSaving(false)} />}
+    {saving && subject && subject.kind !== 'HELP_LIST' && turn.answer && turn.useId && <SaveNote subject={subject} useId={turn.useId} text={answerText(turn.answer, turn.checkWho)} onClose={() => setSaving(false)} />}
   </>;
 }
 
@@ -365,20 +428,24 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 /** Save as a note: IT picks or edits the part to keep; it goes on the ticket as an internal note, never to Telegram. */
-function SaveNote({ ticket, useId, text, onClose }: { ticket: { id: string; number: string }; useId: string; text: string; onClose: () => void }) {
+function SaveNote({ subject, useId, text, onClose }: { subject: Exclude<Subject, { kind: 'HELP_LIST' }>; useId: string; text: string; onClose: () => void }) {
   const router = useRouter(), toast = useToast();
   const [value, setValue] = useState(text);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const where = subject.kind === 'TICKET' ? subject.number : `the step ${subject.label}`;
   async function save() {
     setBusy(true); setError('');
     try {
-      const current = await readApi<PanelState>(`co-driver?ticketId=${ticket.id}`);
-      if (!current.ticket) throw new ApiError('This ticket isn’t here any more.', 'request');
-      await mutate('co-driver/note', 'POST', { useId, ticketId: ticket.id, version: current.ticket.version, text: value });
-      toast({ title: `Saved as a note on ${ticket.number}` }); router.refresh(); onClose();
+      if (subject.kind === 'TICKET') {
+        const current = await readApi<PanelState>(`co-driver?ticketId=${subject.id}`);
+        if (!current.ticket) throw new ApiError('This ticket isn’t here any more.', 'request');
+        await mutate('co-driver/note', 'POST', { useId, ticketId: subject.id, version: current.ticket.version, text: value });
+      // Slice 4: on a step, the note goes in its setup's or removal's Activity, naming the step.
+      } else await mutate('co-driver/note', 'POST', { useId, [subject.kind === 'SETUP' ? 'setupId' : 'removalId']: subject.id, stepKey: subject.key, text: value });
+      toast({ title: `Saved as a note on ${where}` }); router.refresh(); onClose();
     } catch (failure) { setError(errorMessage(failure)); setBusy(false); }
   }
-  return <Dialog open onClose={onClose} title={`Save as a note on ${ticket.number}`} description="An internal note, marked as from the Co-driver and checked by you. It is never sent to Telegram." busy={busy}
+  return <Dialog open onClose={onClose} title={`Save as a note on ${where}`} description={subject.kind === 'TICKET' ? 'An internal note, marked as from the Co-driver and checked by you. It is never sent to Telegram.' : 'Added to this checklist’s Activity, marked as from the Co-driver and checked by you.'} busy={busy}
     actions={<Button disabled={busy || !value.trim()} onClick={() => void save()}>{busy ? 'Saving…' : 'Save note'}</Button>}>
     <Textarea id="co-driver-note" label="Note" hint="Keep only what helps: edit or cut it as needed." rows={10} maxLength={4000} value={value} onChange={event => setValue(event.target.value)} />
     {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
