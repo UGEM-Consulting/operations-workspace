@@ -261,3 +261,10 @@ On staging's real data, Lists › MCs still wrapped "Used by" to 4 lines beside 
 4. Settings: under Security, "Two-step verification" is smaller than "Security"; Settings › Google's "Main company" heading is the same size as other section headings.
 5. Accounts register: the search box has the magnifier and "Search email, number or name" inside it, and typing filters every tab.
 6. A claim with no insurer's reserve: the dash beside "Insurer's reserve" is quiet, like the dashes below it.
+
+## Slice C: designed (Dec 16), waiting for approval
+
+Drawn as Design System section 77, "Tabs that fit and header buttons", with 8 screens in `harness/index.html`. Nothing is built yet.
+- **Tabs that fit:** status tabs show in order while they fit on one line, and the rest go into a **More** menu with their counts. The tab you're on always shows. The search moves to the line below when it doesn't fit beside the tabs. Phones keep the Show select.
+- **Header buttons:** the buttons sit at the top right, level with the title, and the description wraps beside them (at least 320px of text). The Design System's PageHeader already did this; the built component differs.
+- **Not included:** fewer IT tasks tabs (one "Type" filter instead of Setup, Sign-ins, Leave, Accounts and Seats).
