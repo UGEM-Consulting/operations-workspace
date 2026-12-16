@@ -95,11 +95,11 @@ export function maskNumbered(text: string, people: string[], groups: string[], p
       index = labels.push(`[${label} ${n}]`) - 1; values.push(value);
       marks.set(key, index);
     }
-    return `${index}`;
+    return `\uE010${String.fromCharCode(0xE100 + index)}\uE011`;
   };
   let held = person.own.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), match => hold(value.includes('@') ? 'email' : 'number', match)), text);
   held = held.replace(/\b(ext(?:ension)?\.?\s*#?)(\d{2,6})\b/gi, (_whole, lead: string, digits: string) => lead + hold('number', digits));
-  const masked = maskForCoDriver(held, person.names, people, groups, hold).replace(/(\d+)/g, (_whole, index: string) => labels[Number(index)]);
+  const masked = maskForCoDriver(held, person.names, people, groups, hold).replace(/\uE010([\uE100-\uF8FF])\uE011/g, (_whole, index: string) => labels[index.charCodeAt(0) - 0xE100]);
   return { masked, values: new Map(labels.map((label, i) => [label, values[i]])) };
 }
 /** The draft with each mark put back as what it stood for; a mark Claude changed stays as it wrote it. */

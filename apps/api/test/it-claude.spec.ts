@@ -44,6 +44,11 @@ describe('Morning plan and drafts', () => {
     const second = maskNumbered('Number said 555-0142 is hers, ext 214, case 48213', ['Number'], [], { names: ['Ysolde'], own: ['555-0142'] });
     expect(second.masked).toBe('[name 1] said [number 1] is hers, ext [number 2], case [number 3]');
     expect(putBack('[name 1]: [number 1], ext [number 2], case [number 3]', second.values)).toBe('Number: 555-0142, ext 214, case 48213');
+    // A name made of digits ("11", as a Telegram name can be) never matches inside a held mark, however many marks there are.
+    const codes = Array.from({ length: 12 }, (_, i) => `x${i}y`);
+    const third = maskNumbered(`${codes.join(' ')} 11 said`, ['11'], []);
+    expect(third.masked).toBe(`${codes.map((_, i) => `[code ${i + 1}]`).join(' ')} [name 1] said`);
+    expect(third.values.get('[code 12]')).toBe('x11y');
     // Everywhere else masking is unchanged: the kind alone.
     expect(maskText('Call 469 555 0142 or odalys@example.test')).toBe('Call [number] or [email]');
   });
