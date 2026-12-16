@@ -1,68 +1,60 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Notice } from '@/components/ui/alert';
 import { Input } from '@/components/ui/field';
 import { Badge } from '@/components/ui/status-badge';
 import { LocalTime } from '@/components/ui/local-time';
-import { useToast } from '@/components/ui/toast';
 import { mutate } from '@/lib/client-api';
 import type { ItCover, ItTargets } from '@/lib/api-schemas';
+import { UnsavedMark, useSettingsPart } from './save-bar';
 
-const TARGETS = [['setupDays', 'New hire setup', 'After approval, when no first day was recorded'], ['accountDays', 'Company account requests', 'Closing an account, or a move’s new accounts'],
-  ['signInDays', 'Team lead sign-ins', 'Creating or turning off a sign-in'], ['seatDays', 'Load board seats', 'From when IT was asked']] as const;
+const TARGETS = [['setupDays', 'New hire setup', 'When no first day was recorded. With one, setup is due the day before.'], ['accountDays', 'Company account requests', 'Closing an account, or new accounts for a move.'],
+  ['signInDays', 'Team lead sign-ins', 'Creating or turning off a sign-in.'], ['seatDays', 'Load board seats', 'From when IT was asked.']] as const;
 type Key = (typeof TARGETS)[number][0];
+const valid = (value: string) => /^\d{1,2}$/.test(value) && Number(value) >= 1 && Number(value) <= 15;
 
 /**
- * Section 67 part 2: IT's due-date targets in business days (weekends and US federal holidays skipped). Removals, leave, a
- * rehire and a recorded first day have their own day and aren't changed here.
+ * Settings › IT work (sections 67 and 78): IT's due dates in business days (weekends and US federal holidays skipped), saved
+ * with the page's save bar. Removals, leave, a rehire and a recorded first day have their own day and aren't changed here.
  */
 export function ItTargetsCard({ targets }: { targets: ItTargets }) {
-  const router = useRouter(), toast = useToast();
-  const [values, setValues] = useState<Record<Key, string>>(() => Object.fromEntries(TARGETS.map(([key]) => [key, String(targets[key])])) as Record<Key, string>);
-  const [pending, setPending] = useState(false), [error, setError] = useState('');
-  const valid = TARGETS.every(([key]) => /^\d{1,2}$/.test(values[key]) && Number(values[key]) >= 1 && Number(values[key]) <= 15);
-  const changed = TARGETS.some(([key]) => values[key] !== String(targets[key]));
-  async function save() {
-    setPending(true); setError('');
-    try {
-      await mutate('settings/it-targets', 'PATCH', { version: targets.version, ...Object.fromEntries(TARGETS.map(([key]) => [key, Number(values[key])])) });
-      toast({ title: 'IT targets saved', description: 'Every IT task’s due day uses them now.' }); router.refresh();
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
-    finally { setPending(false); }
-  }
+  const start = () => Object.fromEntries(TARGETS.map(([key]) => [key, String(targets[key])])) as Record<Key, string>;
+  const [values, setValues] = useState(start);
+  const changes = TARGETS.filter(([key]) => values[key] !== String(targets[key])).length;
+  const firstBad = TARGETS.find(([key]) => !valid(values[key]));
+  useSettingsPart({ label: 'Due dates for IT tasks', order: 10, changes, invalidId: firstBad ? `target-${firstBad[0]}` : null, discard: () => setValues(start()),
+    save: () => mutate('settings/it-targets', 'PATCH', { version: targets.version, ...Object.fromEntries(TARGETS.map(([key]) => [key, Number(values[key])])) }).then(() => undefined) });
   return <Card>
-    <CardHeader title="IT targets" description="How many business days IT has for each kind of task. Removals and leave are due on their own day; a recorded first day makes setup due the day before." />
+    <CardHeader title={<>Due dates for IT tasks<UnsavedMark show={changes > 0} /></>} description="Business days from when the task is created. Weekends and US federal holidays don’t count. Removals and leave are due on their own day." />
     <CardBody className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">{TARGETS.map(([key, label, hint]) => <Input key={key} id={`target-${key}`} label={`${label} (business days)`} hint={hint} inputMode="numeric" width="full"
+        error={valid(values[key]) ? undefined : 'From 1 to 15 business days.'}
         value={values[key]} onChange={event => { const value = event.currentTarget.value; setValues(current => ({ ...current, [key]: value })); }} />)}</div>
-      {!valid && <p className="text-[13px] text-danger">Each target is 1 to 15 business days.</p>}
-      <Notice message={error} error />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-[13px] text-muted-foreground">{targets.updatedAt ? <>Last changed <LocalTime iso={targets.updatedAt} format="date" />{targets.updatedBy ? ` by ${targets.updatedBy}` : ''}.</> : 'The suggested targets, not changed yet.'}</p>
-        <Button disabled={!changed || !valid || pending} onClick={() => void save()}>{pending ? 'Saving…' : 'Save targets'}</Button>
-      </div>
+      <p className="text-sm text-muted-foreground">{targets.updatedAt ? <>Last changed <LocalTime iso={targets.updatedAt} format="date" />{targets.updatedBy ? ` by ${targets.updatedBy}` : ''}.</> : 'The suggested targets, not changed yet.'}</p>
     </CardBody>
   </Card>;
 }
 
-/** Cover when IT is away (section 67): who gets IT's alerts now, the GM's daily overdue count and the emergency administrator. */
+/** When IT is away (sections 67 and 78): who keeps IT's work moving. Nothing to set here; each line says where it changes. */
 export function ItCoverCard({ cover }: { cover: ItCover }) {
-  const names = (people: ItCover['itPeople']) => people.length ? people.map(person => <span key={person.id} className="mr-3 inline-flex items-center gap-1.5">{person.name}
-    {!person.telegram && <Badge label="Not on Telegram" tone="warning" />}</span>) : <span className="text-danger">Nobody</span>;
-  return <Card>
-    <CardHeader title="Cover when IT is away" description="What keeps IT’s work moving when the IT person is away or unreachable." />
-    <CardBody className="space-y-4 text-sm">
-      <div><p className="font-medium">IT’s alerts go to</p><p className="text-muted-foreground">{!cover.itSpecialists ? 'Every administrator, since there is no IT specialist.' : cover.itConnected === 0 ? 'Every IT specialist, and every administrator too, since no IT specialist has connected Telegram yet.' : 'Every IT specialist; administrators too whenever no IT specialist is on Telegram.'} Alerts reach only people who connected Telegram in Account security.</p>
-        <p className="mt-1">{names(cover.itPeople)}</p></div>
-      <div><p className="font-medium">Overdue removals</p><p className="text-muted-foreground">IT gets a reminder each business morning; once a removal is a full day overdue, every general manager gets a daily count.</p>
-        <p className="mt-1">{names(cover.gms)}</p></div>
-      <div><p className="font-medium">Emergency administrator</p>
-        {cover.emergency.length ? cover.emergency.map(account => <p key={account.id} className="text-muted-foreground">{account.name}{account.status !== 'ACTIVE' ? ' (off)' : ''} · last signed in {account.lastLoginAt ? <LocalTime iso={account.lastLoginAt} format="datetime" /> : 'never'}. Each sign-in alerts the other administrators.</p>)
-          : <p className="text-muted-foreground">None marked. Create a second administrator, keep its password and authenticator sealed, and mark it in <Link className="underline underline-offset-4" href="/staff-accounts">Staff accounts</Link>. Without one, nobody can manage staff accounts if you’re away or lose your authenticator and recovery codes.</p>}</div>
+  const people = (list: ItCover['itPeople']) => list.length ? list.map(person => person.name).join(', ') : 'Nobody';
+  const onTelegram = (list: ItCover['itPeople']) => list.length > 0 && list.every(person => person.telegram);
+  const emergency = cover.emergency.filter(account => account.status === 'ACTIVE');
+  const line = (title: string, text: React.ReactNode, end: React.ReactNode) => <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3 first:pt-0 last:border-b-0 last:pb-0">
+    <div className="min-w-0 flex-1 basis-72"><p className="text-sm font-medium">{title}</p><p className="text-sm text-muted-foreground">{text}</p></div>{end}</div>;
+  return <Card id="it-cover">
+    <CardHeader title="When IT is away" description="Who keeps IT’s work moving. Nothing to set here; each line says where it changes." />
+    <CardBody>
+      {line('IT’s alerts go to', <>{people(cover.itPeople)}. {!cover.itSpecialists ? 'Every administrator gets them, since there is no IT specialist.' : 'Administrators get them too whenever no IT specialist is on Telegram.'} Alerts reach only people who connected Telegram in Account security.</>,
+        <Badge label={onTelegram(cover.itPeople) ? 'On Telegram' : 'Not all on Telegram'} tone={onTelegram(cover.itPeople) ? 'success' : 'warning'} />)}
+      {line('Overdue removals', <>IT gets a reminder each business morning; after a full day the GM ({people(cover.gms)}) gets a daily count.</>,
+        <Badge label={onTelegram(cover.gms) ? 'On Telegram' : 'Not all on Telegram'} tone={onTelegram(cover.gms) ? 'success' : 'warning'} />)}
+      {line('Emergency administrator', emergency.length
+        ? <>{emergency.map((account, index) => <span key={account.id}>{index ? '; ' : ''}{account.name} · last signed in {account.lastLoginAt ? <LocalTime iso={account.lastLoginAt} format="date" /> : 'never'}</span>)}. Each sign-in alerts the other administrators.</>
+        : 'None. A second administrator whose password and authenticator stay sealed, for when you are away or locked out. Without one, nobody can manage staff accounts.',
+        emergency.length ? <Badge label="Set" tone="success" /> : <Button asChild size="sm" variant="outline"><Link href="/staff-accounts">Set one up in Staff accounts</Link></Button>)}
     </CardBody>
   </Card>;
 }
