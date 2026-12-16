@@ -287,3 +287,10 @@ Drawn as Design System section 77, "Tabs that fit and header buttons", with 8 sc
 3. Claims, Safety › Drivers and Insurance › From Telegram at 1366: both header buttons sit at the top right beside the title.
 4. Claims on a phone: the Show select works as before, with no More button.
 5. Teams, Invitations, Staff accounts: unchanged, with no More.
+
+**Staging test results** (Dec 16, dev at 4490df2, signed in as the staging IT specialist test account)
+1. **Pass.** IT tasks at 1366 shows 8 tabs and More. Its 5 hidden tabs (Load board seats, Removal, Scheduled, Finished, All) are listed with their counts. Choosing Finished with Enter opened the Finished list (46), and Finished shows selected at the end of the row.
+2. **Pass.** 1024 shows 7 tabs and More with 6; 1366 shows 8 and More with 5; 1920 shows 11 and More with 2. No tab is cut and nothing scrolls sideways. The search sits below the tabs at every width.
+3. **Partly tested.** IT tasks' header buttons sit at the top right, level with the title. Claims, Safety › Drivers and From Telegram aren't open to this account; they passed in the demo.
+4. **Pass.** On a phone (390), IT tasks shows its Show select ("Finished (46)") with no tabs and no More, and nothing scrolls sideways. Claims on a phone passed in the demo.
+5. **Not tested on staging:** none of this account's pages has tabs that all fit. Teams passed in the demo.
