@@ -98,8 +98,8 @@ jobs:
             echo "Sign-in page answered ${code:-nothing}; retrying…"
             sleep 20
           done
-          if [ "$code" = "401" ] && [ -z "$VERCEL_BYPASS" ]; then
-            echo "::error::The $TARGET sign-in page answered 401: Vercel Deployment Protection is on. Add the STAGING_VERCEL_BYPASS secret (docs/workflow/deploys.md)."
+          if { [ "$code" = "401" ] || [ "$code" = "302" ]; } && [ -z "$VERCEL_BYPASS" ]; then
+            echo "::error::The $TARGET sign-in page answered $code: Vercel Deployment Protection is on. Add the STAGING_VERCEL_BYPASS secret (docs/workflow/deploys.md)."
           else
             echo "::error::The $TARGET sign-in page ($WEB_URL/login) didn't load: last answer ${code:-none}. Look at the deployment in Vercel."
           fi
