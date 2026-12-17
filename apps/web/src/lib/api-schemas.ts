@@ -29,6 +29,8 @@ export const identitySchema = z.looseObject({
   landingPage: text.startsWith('/'),
   // Section 76: whether the Co-driver button shows; a bad value is dropped (no button).
   coDriver: z.boolean().optional().catch(undefined),
+  // Section 80: whether the claims Co-driver button shows on Insurance pages; an older API sends none (no button).
+  claimsCoDriver: z.boolean().optional().catch(undefined),
 });
 /** GET /workspace/counts: sidebar counts and unread notifications (null when the role has none). */
 // GET notifications: the bell's list (IT and, since section 59, Safety notices). Unknown kinds keep the neutral wording.
@@ -419,7 +421,10 @@ export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClai
     costPerPlan: z.number().optional().catch(undefined), costPerNote: z.number().optional().catch(undefined) }).optional().catch(undefined),
   coDriver: z.looseObject({ on: z.boolean(), images: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), used: z.number().catch(0),
     failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number(),
-    cost: z.number().optional().catch(undefined) }).optional().catch(undefined) });
+    cost: z.number().optional().catch(undefined) }).optional().catch(undefined),
+  // Section 80: Co-driver for claims, its own switch and limits; an older API sends none and the row doesn't show.
+  claimsCoDriver: z.looseObject({ on: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), used: z.number().catch(0),
+    failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number(), cost: z.number().optional().catch(undefined) }).optional().catch(undefined) });
 /** GET /claude-settings/results (administrators; section 64). A value an older or newer API words differently is dropped. */
 export const claudeResultsSchema = z.looseObject({ period: text,
   matrix: z.looseObject({ claimClaim: z.number(), claimNot: z.number(), notClaim: z.number(), notNot: z.number(), unsureClaim: z.number(), unsureNot: z.number() }),

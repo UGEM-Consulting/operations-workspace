@@ -54,5 +54,7 @@ export function identityFor(role: string | undefined) {
   const navigation = [...own.filter(item => item.section !== 'Account'), ...own.filter(item => item.section === 'Account')];
   const landingPage = chosen.role === IT ? '/it/tasks' : chosen.role === CLAIMS ? '/insurance/claims' : chosen.role === TL ? '/team' : [SD, SL, SM].includes(chosen.role) ? '/safety' : '/dashboard';
   // Section 76: the Co-driver button, on in the demo for IT and everyday administrators.
-  return { user: { ...user, status: 'ACTIVE', mfaEnabled: true, mfaMethod: 'TOTP' as const }, navigation, viewAccess: [], landingPage, coDriver: chosen.role === IT || chosen.role === ADMIN };
+  return { user: { ...user, status: 'ACTIVE', mfaEnabled: true, mfaMethod: 'TOTP' as const }, navigation, viewAccess: [], landingPage, coDriver: chosen.role === IT || chosen.role === ADMIN,
+    // Section 80: the claims Co-driver for the Claims manager and the administrator (never the GM for now).
+    claimsCoDriver: chosen.role === ADMIN || chosen.role === CLAIMS };
 }

@@ -298,7 +298,7 @@ export class CoDriverService {
   }
   /** Questions this person asked today (US Eastern), not counting ones refused for a limit or stopped before Claude answered. */
   private async askedToday(q: Pick<DataSource, 'query'>, userId: string): Promise<number> {
-    const [row]: { n: number }[] = await q.query(`SELECT count(*)::integer AS n FROM co_driver_uses WHERE "userId" = $1
+    const [row]: { n: number }[] = await q.query(`SELECT count(*)::integer AS n FROM co_driver_uses WHERE "userId" = $1 AND kind = 'IT'
       AND "createdAt" >= (date_trunc('day', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York') AND outcome IS DISTINCT FROM 'LIMIT' AND outcome IS DISTINCT FROM 'STOPPED'`, [userId]);
     return row?.n ?? 0;
   }

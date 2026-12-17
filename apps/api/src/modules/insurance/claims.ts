@@ -17,6 +17,7 @@ import { NotificationsService } from '../updates/notifications.service';
 import { TelegramClient } from '../updates/telegram.client';
 import { alertAccident } from '../updates/accident-alert';
 import { queueClaimReminder } from './reminders';
+import { CLAIMS_FILL_MAX, type ClaimsFillField } from '../updates/claude';
 
 type Q = Pick<EntityManager, 'query'>;
 /** A claim with no change for this many days is flagged in the list (section 50 part 4). */
@@ -103,7 +104,7 @@ export class ClaimsService {
     FROM claim_payments p LEFT JOIN users u ON u.id = p."createdBy" WHERE p."claimId" = $1 AND p."removedAt" IS NULL ORDER BY p."createdAt"`, [id]),
    this.db.query(`SELECT f.id, f.item, f."contentType", f.name, f."pageCount", f."durationSeconds", f."byteSize"::float AS "byteSize", f.source, f."reportId", f."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
     FROM claim_files f LEFT JOIN users u ON u.id = f."uploadedBy" WHERE f."claimId" = $1 AND f."removedAt" IS NULL ORDER BY f."createdAt"`, [id]) as Promise<{ item: string | null; contentType: string; source: string }[]>,
-   this.db.query(`SELECT e.id, e.event, e.note, e.metadata, e."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
+   this.db.query(`SELECT e.id, e.event, e.note, e.metadata, e."fromCoDriver", e."createdAt", u."firstName" || ' ' || u."lastName" AS "by"
     FROM claim_events e LEFT JOIN users u ON u.id = e."actorId" WHERE e."claimId" = $1 ORDER BY e."createdAt" DESC`, [id]),
    this.db.query(`SELECT p.id, p.kind, p."otherKind", p.insurer, p."policyNumber", p.deductible::float AS deductible, to_char(p."effectiveOn", 'YYYY-MM-DD') AS "effectiveOn", to_char(p."expiresOn", 'YYYY-MM-DD') AS "expiresOn", p."mcId"
     FROM insurance_policies p WHERE p."archivedAt" IS NULL OR p.id = (SELECT "policyId" FROM claims WHERE id = $1) ORDER BY p."expiresOn" DESC`, [id])]);
@@ -139,6 +140,8 @@ export class ClaimsService {
   if (!dto.kind) throw new BadRequestException('Choose what kind of claim it is.');
   if (!dto.description) throw new BadRequestException('Say what happened.');
   const claimId = randomUUID(), source = dto.reportId ? 'TELEGRAM' : 'MANUAL';
+  // Section 80: fields Co-driver filled, saved as they were; only from your own answered question about this report.
+  const filled = dto.coDriver ? await checkPrepared(this.db, user, dto.coDriver.useId, dto.reportId, dto.coDriver.fields) : null;
   if (dto.reportId) await this.reports.assertOpen(dto.reportId, null);
   const photos = dto.reportId ? await this.reports.fetchPhotos(dto.reportId, claimId) : [];
   const run = async (tx: EntityManager) => {
@@ -148,7 +151,11 @@ export class ClaimsService {
     [dto.kind, dto.mcId ?? null, dto.occurredOn || null, dto.location || null, dto.description, dto.driverName || null, dto.truckNumber || null, dto.dispatcherName || null,
      dto.loadNumber || null, dto.broker || null, dto.brokerContact || null, dto.amountClaimed ?? null, dto.policyId ?? null, dto.insurerClaimNumber || null, dto.adjuster || null, source, user.id, claimId,
      FOOTAGE_KINDS.includes(dto.kind!)]);
-   await claimEvent(tx, user, row.id, 'CREATED', null, { kind: dto.kind, source });
+   if (filled?.length) {
+    await tx.query(`INSERT INTO claim_events ("claimId", event, metadata, "actorId", "fromCoDriver") VALUES ($1, 'CREATED', $2, $3, true)`,
+     [row.id, { kind: dto.kind, source, coDriver: { fields: filled, checkedBy: `${user.firstName} ${user.lastName}`.trim() } }, user.id]);
+    await tx.query(`UPDATE co_driver_uses SET prepared = true, "claimId" = $2 WHERE id = $1`, [dto.coDriver!.useId, row.id]);
+   } else await claimEvent(tx, user, row.id, 'CREATED', null, { kind: dto.kind, source });
    if (dto.reportId) await this.reports.takeInto(tx, user, dto.reportId, claimId, 'CLAIMED', null, photos);
    // Section 56: Save the footage at once for an accident or our truck, and Safety's one Accident alert.
    const alerts = FOOTAGE_KINDS.includes(dto.kind!) ? await queueClaimReminder(tx, this.telegram.enabled, 'CLAIM_FOOTAGE', claimId, addDays(usDay('latest'), 1), 0) : [];
@@ -169,6 +176,8 @@ export class ClaimsService {
  async update(user: User, id: string, dto: ClaimDto) {
   requireClaims(user);
   if (!dto.version) throw new BadRequestException('Reload the page and try again.');
+  // Fill in details on an open claim comes with section 80's slice 2; until then an edit carries no Co-driver marks.
+  if (dto.coDriver) throw new BadRequestException('Co-driver marks go only with a new claim. Save without them.');
   const alerts: string[] = [];
   const saved = await this.db.transaction(async em => {
    const claim = await this.lock(em, id, dto.version!);
@@ -457,6 +466,20 @@ export async function policyInForce(q: Pick<EntityManager, 'query'>, policyId: s
  if (!policyId || !occurredOn) return null;
  const [row]: { inForce: boolean }[] = await q.query(`SELECT ("effectiveOn" <= $2::date AND "expiresOn" > $2::date) AS "inForce" FROM insurance_policies WHERE id = $1`, [policyId, occurredOn]);
  return row ? row.inForce : null;
+}
+
+/**
+ * Section 80: a new claim saved with fields Co-driver filled. Only your own answered claims question about that report can mark
+ * them, and only fields of the fixed list (kind, where, what happened, the load number, the broker's contact).
+ */
+export async function checkPrepared(q: Pick<DataSource, 'query'>, user: User, useId: string, reportId: string | undefined, fields: string[]): Promise<ClaimsFillField[]> {
+ if (!reportId) throw new BadRequestException('Co-driver fills in a new claim only from a report. Start the claim without its marks.');
+ const allowed = Object.keys(CLAIMS_FILL_MAX);
+ const kept = [...new Set(fields)].filter((field): field is ClaimsFillField => allowed.includes(field));
+ if (kept.length !== new Set(fields).size) throw new BadRequestException('Co-driver can fill only kind, where, what happened, the load number and the broker’s contact.');
+ const [use] = await q.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND kind = 'CLAIMS' AND "reportId" = $3 AND outcome = 'ANSWERED'`, [useId, user.id, reportId]);
+ if (!use) throw new BadRequestException('That Co-driver answer isn’t yours or isn’t about this report. Start the claim without its marks.');
+ return kept;
 }
 
 export async function claimEvent(q: Q, user: { id: string } | null, claimId: string, event: string, note: string | null, metadata: Record<string, unknown>) {

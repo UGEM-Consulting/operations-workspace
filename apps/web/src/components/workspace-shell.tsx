@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { Menu, X } from 'lucide-react';
 import type { Identity } from '@/lib/auth';
 import { brand } from '@/lib/brand';
@@ -15,6 +15,7 @@ import { ShellProvider, useGuardedLink, useShell } from './shell-context';
 import { Breadcrumbs } from './ui/breadcrumbs';
 import { Button } from './ui/button';
 import { CoDriver } from '@/features/co-driver/co-driver';
+import { ClaimsCoDriver, isClaimsPage } from '@/features/co-driver/claims-co-driver';
 
 /** Sidebar, top bar (breadcrumbs, notifications, appearance) and page. Counts are null when they could not be loaded. */
 export function WorkspaceShell({ identity, counts, collapsed = false, children }: { identity: Identity; counts: WorkspaceCounts | null; collapsed?: boolean; children: ReactNode }) {
@@ -26,6 +27,15 @@ const SEARCHERS = ['SYSTEM_ADMIN', 'DISPATCHER_MANAGER', 'SAFETY_MANAGER', 'SAFE
 function TopSearch() {
   const [query, setQuery] = useState('');
   return <SearchSuggest source="everywhere" label="Search people, drivers, teams…" value={query} onChange={setQuery} shortcut iconOnPhone className="sm:w-72 xl:w-80" />;
+}
+/**
+ * One Co-driver button, and the page decides which (section 80): the claims Co-driver on Insurance pages and Reports › Insurance,
+ * IT's everywhere else. Each keeps its own conversation and limits.
+ */
+function CoDriverDock({ identity }: { identity: Identity }) {
+  const pathname = usePathname(), tab = useSearchParams().get('tab');
+  if (identity.claimsCoDriver && isClaimsPage(pathname, tab, identity.user.role)) return <ClaimsCoDriver userId={identity.user.id} firstName={identity.user.firstName} />;
+  return identity.coDriver ? <CoDriver userId={identity.user.id} firstName={identity.user.firstName} /> : null;
 }
 function Shell({ identity, counts, initiallyCollapsed, children }: { identity: Identity; counts: WorkspaceCounts | null; initiallyCollapsed: boolean; children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
@@ -78,8 +88,8 @@ function Shell({ identity, counts, initiallyCollapsed, children }: { identity: I
       </header>
       <main ref={main} id="main" tabIndex={-1} className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-6 outline-none sm:px-8 sm:py-8 xl:px-10"><SessionEndedAlert />{children}</main>
       {/* Room under the page for the Co-driver button, so it never covers a page's own buttons at the bottom. */}
-      <footer className={cn('mx-4 border-t py-5 text-xs text-muted-foreground sm:mx-8 xl:mx-10', identity.coDriver && 'pb-24')}>{brand.displayName} · Internal workspace</footer>
-      {identity.coDriver && <CoDriver userId={identity.user.id} firstName={identity.user.firstName} />}
+      <footer className={cn('mx-4 border-t py-5 text-xs text-muted-foreground sm:mx-8 xl:mx-10', (identity.coDriver || identity.claimsCoDriver) && 'pb-24')}>{brand.displayName} · Internal workspace</footer>
+      <CoDriverDock identity={identity} />
     </div>
     <dialog ref={drawer} id="workspace-drawer" aria-label="Workspace navigation" onClose={() => setOpen(false)} className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-dvh w-[min(320px,90vw)] max-w-none border-0 bg-sidebar p-0 backdrop:bg-overlay">
       <div className="relative flex min-h-full flex-col">
