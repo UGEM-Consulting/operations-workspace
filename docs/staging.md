@@ -28,7 +28,7 @@ Same build and start commands as production (`render.yaml`):
 | `DEPLOYMENT_PURPOSE` | `staging` |
 | `DATABASE_URL` | The staging database's **internal** URL |
 | `DATABASE_SSL` | `false` for the internal URL |
-| `WEB_ORIGIN` | The staging web address, e.g. `https://staging.workspace.ugemconsulting.com` (origin only, HTTPS) |
+| `WEB_ORIGIN` | The staging web address: `https://staging-workspace.ugemconsulting.com` (origin only, HTTPS; list the Vercel dev address after it if it should work too) |
 | `CORS_ORIGINS` | The same staging web address |
 | `SESSION_SECRET` | New random value (at least 32 characters) |
 | `BFF_SHARED_SECRET` | New random value; must match the staging web app and differ from `SESSION_SECRET` |
