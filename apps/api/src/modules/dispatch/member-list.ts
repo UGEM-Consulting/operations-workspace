@@ -90,7 +90,8 @@ const CONTACT_POINTS = `(
    UNION ALL SELECT x.label, x.value FROM dispatcher_applications a JOIN invitations i ON i.id = a."invitationId" JOIN dispatch_members dm ON dm.id = b.id
      LEFT JOIN LATERAL (SELECT s.fields FROM application_submissions s WHERE s."applicationId" = a.id ORDER BY s.version DESC LIMIT 1) s ON true
      CROSS JOIN LATERAL (VALUES ('Personal email', ${corrected('personalEmail', 'i.email')}), ('Personal phone', ${corrected('personalPhoneNumber', `s.fields->>'personalPhoneNumber'`)}),
-     ('Telegram', ${corrected('telegram', `s.fields->>'telegram'`)})) x(label, value) WHERE a.id = b."applicationId"
+     ('Telegram', ${corrected('telegram', `s.fields->>'telegram'`)}),
+     ('Legal name', nullif(concat_ws(' ', ${corrected('legalFirstName', `s.fields->>'firstName'`)}, ${corrected('legalLastName', `s.fields->>'lastName'`)}), ''))) x(label, value) WHERE a.id = b."applicationId"
    UNION ALL SELECT 'Other name', o.name || coalesce(' at ' || coalesce(om.name, o."companyName"), '') FROM member_other_names o LEFT JOIN mcs om ON om.id = o."mcId" WHERE o."memberId" = b.id UNION ALL SELECT 'Legal name', concat_ws(' ', e."legalFirstName", e."legalLastName") FROM existing_member_records e WHERE e."memberId" = b.id AND (e."legalFirstName" IS NOT NULL OR e."legalLastName" IS NOT NULL)
    UNION ALL SELECT CASE WHEN c.kind = 'EMAIL' THEN 'Added email' ELSE 'Added phone' END, c.value FROM member_contacts c WHERE c."memberId" = b.id AND c."removedAt" IS NULL
    UNION ALL SELECT x.label || coalesce(' at ' || coalesce(xm.name, a."companyName"), ''), x.value FROM member_company_accounts a LEFT JOIN mcs xm ON xm.id = a."mcId"
