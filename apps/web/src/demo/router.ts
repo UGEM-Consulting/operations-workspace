@@ -130,7 +130,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['co-driver', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ query, role }) => coDriverPanel(query.get('ticketId'), role, query)],
   ['claude-settings', ['SYSTEM_ADMIN'], () => claudeSettings()],
   // Section 80: the claims Co-driver's panel, for the Claims manager and the administrator.
-  ['claims-co-driver', ['SYSTEM_ADMIN', 'INSURANCE_CLAIMS_MANAGER'], ({ query, role }) => claimsCoDriverPanel(query.get('reportId'), role)],
+  ['claims-co-driver', ['SYSTEM_ADMIN', 'INSURANCE_CLAIMS_MANAGER'], ({ query, role }) => claimsCoDriverPanel(query.get('reportId'), role, query.get('claimId'))],
   ['claude-settings/results', ['SYSTEM_ADMIN'], ({ query }) => claudeResults(query.get('period'))],
   ['settings/security', ['SYSTEM_ADMIN'], () => securitySettings()],
   ['security', ['SYSTEM_ADMIN'], () => staffSecurity()],
@@ -216,9 +216,13 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   // Section 80: a claims question answers fixed fictional words; a report already handled is refused as the API does.
   if (path === 'claims-co-driver/ask') {
     const answer = claimsCoDriverAnswer(body, role);
-    return 'refused' in answer ? json({ message: 'This report is already in a claim, so Co-driver won’t fill in a new claim from it. Nothing was sent.', reason: 'IN_CLAIM' }, 409) : json(answer);
+    if ('refused' in answer) return 'reason' in answer ? json({ message: 'This claim is in suit or on hold: Co-driver doesn’t read it. Nothing was sent.', reason: 'ON_HOLD' }, 409)
+      : json({ message: 'This report is already in a claim, so Co-driver won’t fill in a new claim from it. Nothing was sent.', reason: 'IN_CLAIM' }, 409);
+    return json(answer);
   }
   if (match('claims-co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true });
+  // Slice 2: Save as a note answers saved; nothing is kept.
+  if (path === 'claims-co-driver/note') return json({ version: (typeof body.version === 'number' ? body.version : 1) + 1 });
   // Section 68 parts 1 and 2: the morning plan and the note and vendor drafts, with made-up words (the demo doesn't ask Claude).
   if (path === 'it/morning-plan') return json(morningPlan(role));
   if (path === 'it/drafts') return json(body.kind === 'VENDOR'
