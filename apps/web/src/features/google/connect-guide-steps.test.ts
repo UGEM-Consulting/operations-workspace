@@ -33,4 +33,14 @@ describe('How to connect an MC’s Google account (section 79)', () => {
     assert.equal(guideStepFor('CHANGE_ROLE', 'NO_USER_IN_UNITS'), 'step 6');
     assert.equal(guideStepFor('READ_GROUP'), null);
   });
+
+  it('sends no one to the guide when Google didn’t answer or this server can’t open the key', () => {
+    for (const code of ['TIMEOUT', 'NETWORK', 'HTTP_5XX', 'BAD_ANSWER', 'HTTP_429']) assert.equal(guideStepFor('READ_USERS', code), null);
+    assert.equal(guideStepFor('SIGN_IN', 'KEY_UNREADABLE'), null);
+  });
+
+  it('names the project after the whole MC name, or <mc> when there is none to use', () => {
+    assert.ok(guideSteps('Saur Trans Inc.')[1].clicks.some(click => click.includes('ugem-workspace-saur-trans-inc')));
+    assert.ok(guideSteps('—')[1].clicks.some(click => click.includes('ugem-workspace-<mc>')));
+  });
 });

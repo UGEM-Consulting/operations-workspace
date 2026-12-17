@@ -8,7 +8,7 @@ export interface Step { title: string; where: Where; optional?: boolean; line: s
 
 /** The steps for one MC and domain, or in general words when they aren't known yet. */
 export function guideSteps(mcName?: string, domain?: string): Step[] {
-  const mc = mcName || 'the MC', at = domain || 'the MC’s domain', project = mcName ? mcName.split(/\s+/)[0].toLowerCase().replace(/[^a-z0-9-]/g, '') : '<mc>';
+  const mc = mcName || 'the MC', at = domain || 'the MC’s domain', project = (mcName ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || '<mc>';
   return [
     { title: `Find the Google account that owns ${at}`, where: 'console', line: 'Everything below happens in that one account, even when the domain is a secondary domain of another MC’s account.', clicks: [
       `Sign in to **admin.google.com** as an admin of ${mc}. Open **Account › Domains › Manage domains**.`,
@@ -50,7 +50,7 @@ export function guideSteps(mcName?: string, domain?: string): Step[] {
       'Paste the secret and the **Client ID** (ends in `.apps.googleusercontent.com`) into the next step here. Not the service account’s email.',
       '~These addresses are this workspace’s. Staging and production have different ones, so each needs its own client.'] },
     { title: 'Then here: add the key, test, and turn the parts on in order', where: 'here', line: 'Each part waits for the one before it, and each says what’s missing.', clicks: [
-      '**Next: the key** › the JSON file, the sign-in client if you made one, your authenticator code › **Save and test**.',
+      'In **Add an MC’s Google account**, **Next: the key** › the JSON file, the sign-in client if you made one, your authenticator code › **Save and test**.',
       'The test passes › on the MC’s page turn on **Read-only checks** and **Save changes**. If the test says nobody is in the units, finish step 6 and press **Test connection** again.',
       '**Read Google now** on the MC’s page: the number of users should look right.',
       'In the MC’s Admin console, check both, then tick them on the MC’s page under **Before Create in Google** and **Save changes**: automatic forwarding is off (**Apps › Google Workspace › Gmail › End user access**), and licenses are given automatically in /Dispatch and /Support (**Billing › Subscriptions › Automatic licensing**; the test user’s **Licenses** shows one).',
@@ -64,7 +64,10 @@ export function guideSteps(mcName?: string, domain?: string): Step[] {
 export const GUIDE_INTRO = 'You need an admin of the Google account that owns the domain, and a super admin there for step 5 (and step 3 if Manage policy is greyed out). About 30 minutes the first time. Open each step’s How to do it for the exact clicks.';
 
 /** Which step of the guide fixes a failed test line (decision 2), or null. */
+const NO_STEP = new Set(['TIMEOUT', 'NETWORK', 'HTTP_5XX', 'BAD_ANSWER', 'HTTP_429', 'KEY_UNREADABLE']);
+/** Google not answering (the API's UNANSWERED codes) and a key this server can't open aren't fixed in Google: no step. */
 export function guideStepFor(key: string, code?: string | null) {
+  if (code && NO_STEP.has(code)) return null;
   if (code === 'NO_USER_IN_UNITS') return 'step 6';
   return key === 'SIGN_IN' ? 'steps 3 and 4' : key === 'READ_USERS' ? 'steps 1, 2 and 5' : key === 'CHANGE_ROLE' ? 'steps 5 and 6' : null;
 }

@@ -24,7 +24,7 @@ function Rich({ text }: { text: string }) {
 
 /** The eight steps as an ordered list, every "How to do it" closed. */
 export function ConnectGuide({ mcName, domain, redirectUris }: { mcName?: string; domain?: string; redirectUris?: string[] }) {
-  return <ol className="m-0 list-none rounded-md border border-border p-0" aria-label={`Steps to connect ${mcName ? `${mcName}’s` : 'an MC’s'} Google account`}>
+  return <ol role="list" className="m-0 list-none rounded-md border border-border p-0" aria-label={`Steps to connect ${mcName ? `${mcName}’s` : 'an MC’s'} Google account`}>
     {guideSteps(mcName, domain).map((step, index) => <li key={index} className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-2 border-t border-border p-3 first:border-t-0 sm:grid-cols-[1.75rem_minmax(0,1fr)] sm:gap-3 sm:p-4">
       <span className={cn('relative grid size-6 place-items-center rounded-full text-sm font-semibold sm:size-7', step.where === 'here' ? 'bg-primary text-primary-foreground' : 'bg-muted')}><span className="sr-only">Step </span>{index + 1}</span>
       <div className="min-w-0">
@@ -32,10 +32,11 @@ export function ConnectGuide({ mcName, domain, redirectUris }: { mcName?: string
         <p className="mb-2 mt-1 text-sm text-muted-foreground"><Rich text={step.line}/></p>
         <Disclosure title="How to do it">
           <ol className="grid list-decimal gap-2 pl-5 text-sm">
-            {step.clicks.map((click, line) => <li key={line} className={click.startsWith('~') ? 'list-none text-muted-foreground' : undefined}><Rich text={click.replace(/^~/, '')}/></li>)}
+            {step.clicks.filter(click => !click.startsWith('~')).map((click, line) => <li key={line}><Rich text={click}/></li>)}
           </ol>
-          {step.copies && !!redirectUris?.length && <div className="mt-3 space-y-1 text-sm">
-            {redirectUris.map(uri => <div key={uri} className="flex flex-wrap items-center gap-2"><code className="break-all text-xs">{uri}</code><CopyButton text={uri} label="Copy" size="sm"/></div>)}
+          {step.clicks.filter(click => click.startsWith('~')).map((note, line) => <p key={line} className="mt-2 text-sm text-muted-foreground"><Rich text={note.slice(1)}/></p>)}
+          {step.copies && !!redirectUris?.length && <div className="relative mt-3 space-y-1 text-sm">
+            {redirectUris.map(uri => <div key={uri} className="flex flex-wrap items-center gap-2"><code className="break-all text-xs">{uri}</code><CopyButton text={uri} label={`Copy ${new URL(uri).host}`} size="sm"/></div>)}
           </div>}
         </Disclosure>
       </div>
@@ -44,10 +45,10 @@ export function ConnectGuide({ mcName, domain, redirectUris }: { mcName?: string
 }
 
 /** "How to connect an MC's Google account": the guide on its own, at every width (decision 1), with Close only. */
-export function ConnectGuideLink({ redirectUris, children }: { redirectUris?: string[]; children?: ReactNode }) {
+export function ConnectGuideLink({ redirectUris, children, icon = true }: { redirectUris?: string[]; children?: ReactNode; icon?: boolean }) {
   const [open, setOpen] = useState(false);
   return <>
-    <Button variant="link" className="h-auto p-0" onClick={() => setOpen(true)}><BookOpen aria-hidden="true" className="size-4"/>{children ?? 'How to connect an MC’s Google account'}</Button>
+    <Button variant="link" className="h-auto p-0" onClick={() => setOpen(true)}>{icon && <BookOpen aria-hidden="true" className="size-4"/>}{children ?? 'How to connect an MC’s Google account'}</Button>
     {open && <Dialog open size="lg" onClose={() => setOpen(false)} protectChanges={false} closeLabel="Close" title="How to connect an MC’s Google account"
       description="Read it here while you click in Google. Adding the key is on a computer: it needs the key file.">
       <div className="space-y-4"><p className="text-sm text-muted-foreground">{GUIDE_INTRO}</p><ConnectGuide redirectUris={redirectUris}/></div>
