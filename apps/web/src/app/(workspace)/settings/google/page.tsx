@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { apiRequest, requirePage } from '@/lib/auth';
 import { googleConnectionsSchema, googleSettingsSchema, readResponse } from '@/lib/api-schemas';
-import { PageHeader } from '@/components/workspace-ui';
+import { SettingsTitle } from '@/features/settings/settings-title';
 import { PageCrumb } from '@/components/shell-context';
 import { AddConnectionButton, GoogleConnectionsCard } from '@/features/google/connections';
 import { GoogleSettingsView } from '@/features/google/settings';
@@ -19,7 +19,7 @@ export default async function GoogleSettingsPage() {
   const settings = await readResponse<GoogleSettings>(response, 'Google settings', googleSettingsSchema);
   const connections = connectionsResponse.ok ? await readResponse<GoogleConnections>(connectionsResponse, 'Google connections', googleConnectionsSchema) : null;
   return <div className="space-y-6"><PageCrumb label="Google Workspace"/>
-    <PageHeader title="Google Workspace" action={connections ? <AddConnectionButton data={connections}/> : undefined} description={connections ? 'Administrators only. One connection per Google account: the main company’s and each MC’s own.' : 'Administrators only. Read-only checks of the company’s Google Workspace; nothing here changes Google.'}/>
+    <SettingsTitle title="Google Workspace" action={connections ? <AddConnectionButton data={connections}/> : undefined} description={connections ? 'Administrators only. One connection per Google account: the main company’s and each MC’s own.' : 'Administrators only. Read-only checks of the company’s Google Workspace; nothing here changes Google.'}/>
     {connections && <GoogleConnectionsCard data={connections}/>}
     <section id="main" className="scroll-mt-20 space-y-4">
       {connections && <h2 className="text-base font-semibold">Main company{settings.domain ? ` · ${settings.domain}` : ''}</h2>}

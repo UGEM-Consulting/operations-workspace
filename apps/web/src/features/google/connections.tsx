@@ -17,6 +17,8 @@ import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { failureWords, possessive, type GoogleConnection, type GoogleConnections, type GoogleConnectionTest } from './types';
+import { UnsavedMark, useSettingsPart } from '@/features/settings/save-bar';
+import { DangerRow, DangerZone } from '@/features/settings/danger-zone';
 
 /**
  * Section 75, slice 1 (approved Dec 15, 2026): other MCs' own Google Workspace accounts in Settings › Google Workspace
@@ -99,7 +101,7 @@ function useConnectionActions(connection: GoogleConnection, onRemoved?: () => vo
   const keyItems: MenuEntry[] = wide ? [{ label: 'Replace key', icon: KeyRound, onSelect: () => setDialog('key') }] : [];
   // Destructive last, after a line (never a menu that starts with one).
   const withRemove = (items: MenuEntry[]): MenuEntry[] => [...items, ...(items.length ? [{ separator: true } as const] : []), { label: 'Remove connection', icon: Trash2, onSelect: () => setDialog('remove'), danger: true }];
-  return { busy, error, test, wide, openKey: () => setDialog('key'), testItem, keyItems, withRemove, dialogs };
+  return { busy, error, test, wide, openKey: () => setDialog('key'), openRemove: () => setDialog('remove'), testItem, keyItems, withRemove, dialogs };
 }
 
 function ConnectionRow({ connection }: { connection: GoogleConnection }) {
@@ -288,13 +290,14 @@ export function GoogleConnectionView({ connection, openReplace = false }: { conn
   const router = useRouter();
   const actions = useConnectionActions(connection, () => router.push('/settings/google'), openReplace);
   const needsKey = connection.state === 'NEEDS_KEY';
+  const more = needsKey && actions.wide ? [actions.testItem] : actions.keyItems;
   const test = connection.lastTest;
   return <div className="space-y-6">
     <div className="flex flex-wrap items-center gap-2">
       {needsKey && <Button className="hidden sm:inline-flex" onClick={actions.openKey}><KeyRound aria-hidden="true" className="size-4"/>Replace key</Button>}
       <Button variant="outline" className={needsKey ? 'sm:hidden' : undefined} disabled={actions.busy} onClick={() => void actions.test()}><RefreshCw aria-hidden="true" className="size-4"/>{actions.busy ? 'Testing…' : 'Test connection'}</Button>
       {connection.parts.checks && !needsKey && <ReadNowButton connectionId={connection.id}/>}
-      <DropdownMenu label="More" triggerIcon={Ellipsis} align="end" items={actions.withRemove(needsKey && actions.wide ? [actions.testItem] : actions.keyItems)}/>
+      {more.length > 0 && <DropdownMenu label="More" triggerIcon={Ellipsis} align="end" items={more}/>}
     </div>
     <Notice message={actions.error} error/>
     {connection.state === 'NEEDS_KEY' && <Alert tone="danger" title="Google refused the key">Its emails stay checked by hand until a new key passes the test. Replace the key from a computer: it needs the key file.</Alert>}
@@ -308,7 +311,7 @@ export function GoogleConnectionView({ connection, openReplace = false }: { conn
         { label: 'Last test', value: connection.lastTestAt ? <><LocalTime iso={connection.lastTestAt}/> · {!test?.steps.filter(step => step.key !== 'CHANGE_ROLE').every(step => step.ok) ? 'something failed' : test.steps.every(step => step.ok) ? 'everything worked' : 'key works; change role not confirmed'}</> : 'Not tested yet' },
         ...(connection.checks ? [{ label: 'Last read', value: connection.checks.lastGoodReadAt ? <><LocalTime iso={connection.checks.lastGoodReadAt}/>{connection.checks.users !== null ? ` · ${connection.checks.users} users` : ''}</> : connection.parts.checks ? 'Within the hour, in business hours' : 'Checks are off' }] : []),
       ]}/></CardBody></Card>
-      {connection.checks ? <ChecksCard connection={connection}/> : <Card><CardHeader title="Parts" description="Each comes with a later update and stays off until then."/><CardBody className="space-y-3">
+      {connection.checks ? <ChecksCard key={connection.version} connection={connection}/> : <Card><CardHeader title="Parts" description="Each comes with a later update and stays off until then."/><CardBody className="space-y-3">
         <Parts parts={connection.parts}/>
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
           <li>Read-only checks: what this MC’s Google says on IT’s checklists and in Compared with Google.</li>
@@ -317,9 +320,9 @@ export function GoogleConnectionView({ connection, openReplace = false }: { conn
         </ul>
       </CardBody></Card>}
       {connection.actions && <RolesCard connection={connection}/>}
-      {connection.actions && <AdminConsoleCard connection={connection}/>}
     </div>
     <p className="text-sm text-muted-foreground">Only administrators change this. Adding or replacing a key and turning on the actions ask for your authenticator code; every change is in the security history, never with the key.</p>
+    <McDangerZone connection={connection} onRemove={actions.openRemove}/>
     {actions.dialogs}
   </div>;
 }
@@ -341,60 +344,53 @@ function ReadNowButton({ connectionId }: { connectionId: string }) {
 }
 
 /**
- * Slice 2's Parts card (McGoogleConnectionScreen): the read-only checks switch, which applies at once, and the MC's optional
- * Dispatch group. The checks start once a test passes; turning them off turns the actions and sign-in off too.
+ * An MC's checks, Dispatch group and the two Admin console confirmations (sections 75 and 78): one part of the page's form,
+ * saved together to the connection's settings with its version. One-click actions ask for a code and apply at once, so they wait
+ * while the form has unsaved changes. Sign in with Google is turned on and off on Settings › Sign-in.
  */
 function ChecksCard({ connection }: { connection: GoogleConnection }) {
-  const router = useRouter(), toast = useToast();
   const checks = connection.checks!;
-  const [group, setGroup] = useState(checks.dispatchGroup ?? '');
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [asking, setAsking] = useState<'actions' | 'signIn' | null>(null);
+  const confirmations = connection.actions;
+  const initial = () => ({ checksOn: connection.parts.checks, group: checks.dispatchGroup ?? '', licenses: !!confirmations?.licensesConfirmedAt, forwardingOff: !!confirmations?.forwardingOffConfirmedAt });
+  const [form, setForm] = useState(initial);
+  const patch = (next: Partial<ReturnType<typeof initial>>) => setForm(current => ({ ...current, ...next }));
   const ready = connection.state === 'CONNECTED';
-  async function save(body: { checksOn: boolean; dispatchGroup?: string | null; actionsOn?: boolean; signInOn?: boolean }, done: string) {
-    setBusy(true); setError('');
-    try { await mutate(`google/connections/${connection.id}/settings`, 'POST', { version: connection.version, ...body }); toast({ title: done }); router.refresh(); }
-    catch (failure) {
-      setError(errorMessage(failure, 'That didn’t save. Try again.'));
-      // Someone else changed this connection (a stale version) or its state: the page reloads to show it.
-      if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh();
-    }
-    finally { setBusy(false); }
-  }
-  const groupChanged = (group.trim().toLowerCase() || null) !== checks.dispatchGroup;
-  const actions = connection.actions;
-  // Slice 3: what turning the actions on still needs (the API refuses the same, 409), in the switch's words.
-  const actionsNeed = !connection.parts.checks ? 'Turn on the read-only checks first.' : !ready ? 'Starts once a test passes.'
-    : !actions?.changeRolePassedAt ? 'Test the connection: the change role in /Dispatch, /Support and /Leavers must pass first.'
-      : !actions.licensesConfirmedAt ? `Tick that licenses are assigned automatically in ${possessive(connection.mc.name)} Admin console first.` : null;
-  // Slice 4: what turning sign-in on still needs (the API refuses the same, 409).
-  const signInNeed = !connection.parts.checks ? 'Turn on the read-only checks first.' : !ready ? 'Starts once a test passes.'
-    : !connection.signInClient?.secretStored ? `Add ${possessive(connection.mc.name)} sign-in client first (More › Replace key › Sign-in client).` : null;
-  return <Card><CardHeader title="Parts" description="Each part has its own switch. Turning the checks off turns the other two off."/><CardBody className="space-y-4">
-    <Switch id="mc-google-checks" label="Read-only checks" checked={connection.parts.checks} disabled={busy || (!connection.parts.checks && !ready)}
-      description={ready || connection.parts.checks ? 'Every hour 7 AM to 7 PM Eastern, and when a checklist opens. Turning it off turns the actions off too.' : 'Starts once a test passes.'}
-      onCheckedChange={on => void save({ checksOn: on }, on ? 'Checks on' : 'Checks off')}/>
-    {checks.failureCode && connection.parts.checks && <Notice message={`The last read failed: ${failureWords(checks.failureCode)}. The workspace tries again in 15 minutes.`} error/>}
-    {actions && <Switch id="mc-google-actions" label="One-click actions on IT checklists" checked={connection.parts.actions} disabled={busy || (!connection.parts.actions && !!actionsNeed)}
-      description={!connection.parts.actions && actionsNeed ? actionsNeed : `Create, restore, archive or suspend, new password: in ${possessive(connection.mc.name)} /Dispatch, /Support and /Leavers only. Turning it on asks for your code.`}
-      onCheckedChange={on => { if (on) setAsking('actions'); else void save({ checksOn: connection.parts.checks, actionsOn: false }, 'Actions off'); }}/>}
-    {/* Slice 4: Sign in with Google for staff at this MC's domain, with its own Internal sign-in client. */}
-    {connection.signIn && <Switch id="mc-google-sign-in" label="Sign in with Google" checked={connection.parts.signIn} disabled={busy || (!connection.parts.signIn && !!signInNeed)}
-      description={!connection.parts.signIn && signInNeed ? signInNeed : `Staff whose email is @${connection.domain} and who linked it${connection.signIn.linked ? ` (${connection.signIn.linked} linked)` : ''}. Turning it on asks for your code.`}
-      onCheckedChange={on => { if (on) setAsking('signIn'); else void save({ checksOn: connection.parts.checks, signInOn: false }, 'Sign in with Google off'); }}/>}
-    {asking && <PartCodeDialog part={asking} connection={connection} onClose={() => setAsking(null)} onSaved={() => { const part = asking; setAsking(null); toast({ title: part === 'actions' ? 'Actions on' : 'Sign in with Google on' }); router.refresh(); }}/>}
-    <div className="space-y-2 border-t border-border pt-4">
-      <Input id="mc-google-group" label="Dispatch group" optional placeholder={`dispatch@${connection.domain}`} value={group} maxLength={254} disabled={busy}
-        hint={`The group at ${connection.domain} that holds this MC’s dispatchers. Empty: no group checks for ${connection.mc.name}.`} onChange={event => setGroup(event.currentTarget.value)}/>
+  const checksChanges = +(form.checksOn !== connection.parts.checks) + +((form.group.trim().toLowerCase() || null) !== checks.dispatchGroup);
+  const confirmChanges = confirmations ? +(form.licenses !== !!confirmations.licensesConfirmedAt) + +(form.forwardingOff !== !!confirmations.forwardingOffConfirmedAt) : 0;
+  useSettingsPart({ label: `${possessive(connection.mc.name)} Google settings`, order: 10, changes: checksChanges + confirmChanges, discard: () => setForm(initial()),
+    save: () => mutate(`google/connections/${connection.id}/settings`, 'POST', { version: connection.version, checksOn: form.checksOn, dispatchGroup: form.group.trim() || null,
+      ...(confirmations ? { licensesConfirmed: form.licenses, forwardingOffConfirmed: form.forwardingOff } : {}) }).then(() => undefined) });
+  const by = (at: string | null, who: string | null, otherwise: string) => at ? <>Ticked{who ? ` by ${who}` : ''}, <LocalTime iso={at}/></> : otherwise;
+  return <>
+    <Card><CardHeader title={<>Checks<UnsavedMark show={checksChanges > 0}/></>} description="Turning the checks off turns the one-click actions and sign-in off too."/><CardBody className="space-y-4">
+      <Switch id="mc-google-checks" label="Read-only checks" checked={form.checksOn} disabled={!form.checksOn && !ready}
+        description={ready || connection.parts.checks ? 'Every hour 7 AM to 7 PM Eastern, and when a checklist opens.' : 'Starts once a test passes.'}
+        onCheckedChange={on => patch({ checksOn: on })}/>
+      {checks.failureCode && connection.parts.checks && <Notice message={`The last read failed: ${failureWords(checks.failureCode)}. The workspace tries again in 15 minutes.`} error/>}
+      <Input id="mc-google-group" label="Dispatch group" optional placeholder={`dispatch@${connection.domain}`} value={form.group} maxLength={254}
+        hint={`The group at ${connection.domain} that holds this MC’s dispatchers. Empty: no group checks for ${connection.mc.name}.`} onChange={event => patch({ group: event.currentTarget.value })}/>
       {checks.groupFailureCode && <Notice message={`The last read couldn’t read this group: ${failureWords(checks.groupFailureCode)}. Users were still read.`} error/>}
-      {groupChanged && <Button size="sm" disabled={busy} onClick={() => void save({ checksOn: connection.parts.checks, dispatchGroup: group.trim() || null }, 'Dispatch group saved')}>{busy ? 'Saving…' : 'Save group'}</Button>}
-    </div>
-    <Notice message={error} error/>
-    <p className="text-sm text-muted-foreground">Not offered for any MC: Delete, auto-reply, forwarding and group changes (done by hand in the MC’s Admin console).</p>
-  </CardBody></Card>;
+      {connection.signIn && <p className="border-t border-border pt-4 text-sm text-muted-foreground">Sign in with Google is {connection.parts.signIn ? 'on' : 'off'}{connection.signIn.linked ? ` (${connection.signIn.linked} linked)` : ''}. It’s turned on and off on <Link href="/settings/sign-in" className="text-foreground underline underline-offset-4">Settings › Sign-in</Link>.</p>}
+      <p className="text-sm text-muted-foreground">Not offered for any MC: Delete, auto-reply, forwarding and group changes (done by hand in the MC’s Admin console).</p>
+    </CardBody></Card>
+    {confirmations && <Card><CardHeader title={<>Before Create in Google<UnsavedMark show={confirmChanges > 0}/></>} description={`Google’s Directory can’t show these, so you confirm them in ${possessive(connection.mc.name)} Admin console. Saved with the page; Create waits for both.`}/><CardBody className="space-y-3">
+      <Checkbox id="mc-google-forwarding" label={`Automatic forwarding to outside addresses is off for ${connection.domain}`} checked={form.forwardingOff}
+        description={by(confirmations.forwardingOffConfirmedAt, confirmations.forwardingOffConfirmedBy, 'Admin console › Apps › Gmail › End user access.')} onChange={event => patch({ forwardingOff: event.currentTarget.checked })}/>
+      <Checkbox id="mc-google-licenses" label="Licenses are assigned automatically in /Dispatch and /Support" checked={form.licenses}
+        description={by(confirmations.licensesConfirmedAt, confirmations.licensesConfirmedBy, 'The actions need this; Create in Google waits for it.')} onChange={event => patch({ licenses: event.currentTarget.checked })}/>
+    </CardBody></Card>}
+  </>;
+}
+
+/** Slice 4: what turning an MC's sign-in on still needs (the API refuses the same, 409); null when it can be turned on. */
+export function signInNeeds(connection: GoogleConnection) {
+  return connection.state === 'NEEDS_KEY' ? 'Google refused its key: replace the key first.' : !connection.parts.checks ? 'Turn on its read-only checks first.'
+    : connection.state !== 'CONNECTED' ? 'Starts once a test passes.'
+      : !connection.signInClient?.secretStored ? `Add ${possessive(connection.mc.name)} sign-in client first (Google Workspace › ${connection.mc.name} › More › Replace key).` : null;
 }
 
 /** Turning on an MC's actions or sign-in asks for the administrator's current code (McGoogleConnectionScreen: "Needs a fresh code"). */
-function PartCodeDialog({ part, connection, onClose, onSaved }: { part: 'actions' | 'signIn'; connection: GoogleConnection; onClose: () => void; onSaved: () => void }) {
+export function PartCodeDialog({ part, connection, onClose, onSaved }: { part: 'actions' | 'signIn'; connection: GoogleConnection; onClose: () => void; onSaved: () => void }) {
   const router = useRouter();
   const [code, setCode] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   async function save() {
@@ -436,23 +432,33 @@ function RolesCard({ connection }: { connection: GoogleConnection }) {
   </CardBody></Card>;
 }
 
-/** Slice 3: the two settings Google's Directory can't show, ticked by an administrator; each tick saves at once with their name. */
-function AdminConsoleCard({ connection }: { connection: GoogleConnection }) {
+/**
+ * An MC's Danger zone (section 78): one-click actions change accounts in its Google (turning on asks for a code, as before), and
+ * removing the connection deletes its key. Both apply at once and wait while the page has unsaved changes.
+ */
+function McDangerZone({ connection, onRemove }: { connection: GoogleConnection; onRemove: () => void }) {
   const router = useRouter(), toast = useToast();
-  const actions = connection.actions!;
-  const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  async function tick(body: { licensesConfirmed?: boolean; forwardingOffConfirmed?: boolean }) {
+  const [asking, setAsking] = useState<'on' | 'off' | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const confirmations = connection.actions;
+  const on = connection.parts.actions;
+  async function turnOff() {
     setBusy(true); setError('');
-    try { await mutate(`google/connections/${connection.id}/settings`, 'POST', { version: connection.version, checksOn: connection.parts.checks, ...body }); toast({ title: 'Saved' }); router.refresh(); }
+    try { await mutate(`google/connections/${connection.id}/settings`, 'POST', { version: connection.version, checksOn: connection.parts.checks, actionsOn: false }); setAsking(null); toast({ title: 'Actions off' }); router.refresh(); }
     catch (failure) { setError(errorMessage(failure, 'That didn’t save. Try again.')); if (failure instanceof ApiError && failure.kind === 'conflict') router.refresh(); }
     finally { setBusy(false); }
   }
-  const by = (at: string | null, who: string | null, otherwise: string) => at ? <>Ticked{who ? ` by ${who}` : ''}, <LocalTime iso={at}/></> : otherwise;
-  return <Card><CardHeader title={`Confirmed in ${possessive(connection.mc.name)} Admin console`} description="Google’s Directory can’t show these. Each tick saves at once, with your name."/><CardBody className="space-y-3">
-    <Checkbox id="mc-google-forwarding" label={`Automatic forwarding to outside addresses is off for ${connection.domain}`} checked={!!actions.forwardingOffConfirmedAt} disabled={busy}
-      description={by(actions.forwardingOffConfirmedAt, actions.forwardingOffConfirmedBy, 'Admin console › Apps › Gmail › End user access.')} onChange={event => void tick({ forwardingOffConfirmed: event.currentTarget.checked })}/>
-    <Checkbox id="mc-google-licenses" label="Licenses are assigned automatically in /Dispatch and /Support" checked={!!actions.licensesConfirmedAt} disabled={busy}
-      description={by(actions.licensesConfirmedAt, actions.licensesConfirmedBy, 'The actions need this; Create in Google waits for it.')} onChange={event => void tick({ licensesConfirmed: event.currentTarget.checked })}/>
-    <Notice message={error} error/>
-  </CardBody></Card>;
+  // What turning the actions on still needs (the API refuses the same, 409).
+  const blocked = on ? null : connection.state === 'NEEDS_KEY' ? 'Replace the key first.' : !connection.parts.checks ? 'Turn read-only checks on first.' : connection.state !== 'CONNECTED' ? 'Starts once a test passes.'
+    : !confirmations?.changeRolePassedAt || !confirmations.licensesConfirmedAt ? 'Test the connection and confirm both first: the change role must pass, and licenses must be confirmed (Before Create in Google).' : null;
+  return <DangerZone description="These change accounts in Google or remove this connection. Each asks first and takes effect at once.">
+    {confirmations && <DangerRow title="One-click actions on IT checklists" state={<Badge label={on ? 'On' : 'Off'} tone={on ? 'success' : 'neutral'}/>}
+      text={`Create, restore, archive or suspend, and new passwords, in ${possessive(connection.mc.name)} /Dispatch, /Support and /Leavers only. Turning on asks for your authenticator code.`}
+      blocked={blocked} action={on ? 'Turn off…' : 'Turn on…'} onAction={() => { setAsking(on ? 'off' : 'on'); setError(''); }}/>}
+    <DangerRow title="Remove this connection" state={null} text={`${connection.domain} goes back to being checked by hand and its staff can’t sign in with Google. You type the domain to confirm.`}
+      action="Remove connection…" onAction={onRemove}/>
+    {asking === 'on' && <PartCodeDialog part="actions" connection={connection} onClose={() => setAsking(null)} onSaved={() => { setAsking(null); toast({ title: 'Actions on' }); router.refresh(); }}/>}
+    {asking === 'off' && <Dialog open size="sm" onClose={() => setAsking(null)} busy={busy} protectChanges={false} title={`Turn off one-click actions for ${connection.mc.name}?`}
+      description="The buttons leave IT’s checklists at once; IT does these steps by hand in Google. Turning them on again asks for your code."
+      actions={<Button disabled={busy} onClick={() => void turnOff()}>{busy ? 'Saving…' : 'Turn off'}</Button>}><Notice message={error} error/></Dialog>}
+  </DangerZone>;
 }
