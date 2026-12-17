@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { HealthController } from '../src/modules/health/health.controller';
+import { deployedCommit, HealthController } from '../src/modules/health/health.controller';
 import { configureApp } from '../src/common/configure-app';
 import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
@@ -50,6 +50,20 @@ describe('Health HTTP endpoint', () => {
     query.mockResolvedValueOnce([{ '?column?': 1 }]);
     await request(app.getHttpServer()).get('/api/health').expect(200).expect({ status: 'ok', service: 'operations-api', database: 'connected' });
     expect(query).toHaveBeenCalledWith('SELECT 1');
+  });
+  it('names the deployed commit by its short id only, and leaves out anything that is not a commit id', async () => {
+    const saved = process.env.RENDER_GIT_COMMIT;
+    try {
+      process.env.RENDER_GIT_COMMIT = 'BB70A75e1d4c9f0a2b3c4d5e6f708192a3b4c5d6';
+      query.mockResolvedValueOnce([{ '?column?': 1 }]);
+      await request(app.getHttpServer()).get('/api/health').expect(200)
+        .expect({ status: 'ok', service: 'operations-api', database: 'connected', commit: 'bb70a75' });
+    } finally {
+      if (saved === undefined) delete process.env.RENDER_GIT_COMMIT; else process.env.RENDER_GIT_COMMIT = saved;
+    }
+    expect(deployedCommit('')).toBeUndefined();
+    expect(deployedCommit('main; echo x')).toBeUndefined();
+    expect(deployedCommit('abc12')).toBeUndefined();
   });
   it('sends baseline security headers and hides the framework', async () => {
     query.mockResolvedValueOnce([{ '?column?': 1 }]);
