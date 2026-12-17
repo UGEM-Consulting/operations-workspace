@@ -123,7 +123,7 @@ const START = shell('claims', crumbs('Insurance', 'Claims', 'New claim'), `h(U.P
       h('div', { className: 'full' }, h(U.Input, { label: 'Where', value: '' })),
       ${FIELD(`h(U.Input, { label: 'Driver and truck', value: 'Aidar Saliev · Truck 412' })`, 'From the group', WS)},
       ${FIELD(`h(U.Select, { label: 'MC', value: 'n', options: [{ value: 'n', label: 'Northwind Freight' }] })`, 'From the group', WS)}))),
-  ${CHAT(CTX('Reading R-0131 · the report on this form', 'Its messages masked with Claude’s English, the driver as a role, photos as a count. Never the photos.'),
+  ${CHAT(CTX('Reading R-0131 · the report on this form', 'Its messages masked with numbered marks, the driver as a role, photos as a count. Never the photos.'),
     [ME('Fill in the form from R-0131'),
      BOT(`${P('Our truck, backing into a fixed object; no other party was mentioned. Ready for you to check:')},
        ${PREP('Fills in on this form', [
@@ -187,13 +187,6 @@ const DRAFT = shell('claims', CLAIM_CRUMB, `${C41()},
      ME('Shorter, and don’t mention the insurer')],
     FOOT('Masked before sending · English only · 9 of 60 today'))}`);
 
-// 8. Key dates, filled in (slice 2) -------------------------------------------------------------------------------------------
-const DATES = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Key dates · C-0041', description: 'Filled by Co-driver. Check each date; nothing is saved until you press Save.', open: true, actions: [h(U.Button, { key: 's' }, 'Save'), h(U.Button, { key: 'c', variant: 'outline' }, 'Cancel')] },
-  h('div', { className: 'stack' },
-    h('div', { className: 'fields2' }, h(U.Input, { label: 'Formal claim received', value: 'Dec 14, 2026' }), h(U.Input, { label: 'Insurer notified', value: 'Dec 13, 2026' })),
-    h('div', { className: 'cd-changed stack-sm' }, h('div', { className: 'fields2' }, h(U.Input, { label: 'Respond by', value: 'Jan 13, 2027' }), h(U.Input, { label: 'What is due then', value: 'Acknowledge in writing' })), h('div', null, ${FROM()}, h('span', { className: 'small muted', style: { marginLeft: 8 } }, '30 days from received, 49 CFR 370'))),
-    h('div', { className: 'cd-changed stack-sm' }, h('div', { className: 'fields2' }, h(U.Input, { label: 'Then', value: 'Apr 13, 2027' }), h(U.Input, { label: 'What is due then', value: 'Pay, decline or offer' })), h('div', null, ${FROM()}, h('span', { className: 'small muted', style: { marginLeft: 8 } }, '120 days from received; takes its place on Mark done'))))))`;
-
 // 9. In suit or on hold, and what it never prepares --------------------------------------------------------------------------
 const C13 = `h(U.PageHeader, { title: 'C-0013 · Auto liability', badge: ${BADGE('danger', 'In suit')}, meta: ['Lakeside Carriers', 'Happened Nov 21, 2026', 'Jo Kim · Truck 207'], actions: [h(U.Button, { key: 's' }, 'Change status'), h(U.Button, { key: 'e', variant: 'outline', icon: 'pen-line' }, 'Edit details')] }),
   h('div', { className: 'stack', style: { paddingRight: 470 } },
@@ -202,7 +195,7 @@ const C13 = `h(U.PageHeader, { title: 'C-0013 · Auto liability', badge: ${BADGE
 const HELDSCR = shell('claims', crumbs('Insurance', 'Claims', 'C-0013'), `${C13},
   ${CHAT(CTX(null, 'C-0013 isn’t read.', HELD('C-0013 is in suit: Co-driver doesn’t read it. Sending a claim in suit to an outside service is the attorney’s call.')),
     [ME('Where does it stand?'),
-     `h('div', { className: 'bot' }, ${P('I don’t read claims in suit or on hold, so nothing about C-0013 was sent. The Key dates card says the answer to the suit is due Dec 19. General questions still work.')})`,
+     `h('div', { className: 'bot' }, ${P('I don’t read claims in suit or on hold, so nothing about C-0013 was sent. General questions still work.')})`,
      ME('What does “reserve” mean?'),
      BOT(`${P('The amount the insurer sets aside for what it expects to pay on a claim. It changes as the claim goes on, and it isn’t a payment.')}`, { meta: 'Read your question only' }),
      ME('Mark it as filed'),
@@ -251,9 +244,7 @@ Driver charge: undecided · Safety accident linked: no
 Due (counted by the workspace): acknowledge by 2027-01-13 · pay, decline or offer by 2027-04-13
 From Telegram, R-0127 (Truck group):
   the driver (6:41 PM): Пломба сорвана при выгрузке, получатель отказался от 4 паллет, груз [number 1]
-    English: The seal was broken at unloading, the receiver refused 4 pallets, load [number 1]
   the driver (6:44 PM, caption): Фото пломбы, она срезана
-    English: Photo of the seal, it is cut
   staff (6:50 PM): ok, send BOL
 Question: Where does it stand?`;
 const WHAT = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'What Claude read', description: 'Exactly what was sent for this answer. Not stored: it is gone when the conversation ends.', open: true, cancelLabel: 'Close' },
@@ -268,7 +259,7 @@ const NEW_ROW = `
             null),
           h('div', { className: 'm' }, h('b', null, '86'), 'this month'),
           h('div', { className: 'm' }, h('b', null, '$5.12'), 'about $0.06 each'),
-          h('div', { className: 'sent' }, h('button', { type: 'button', className: 'uo-btn uo-btn--ghost uo-btn--sm', 'aria-expanded': 'true', style: { paddingLeft: 0 } }, 'What is sent to Anthropic ▾'), h('ul', null, h('li', null, 'The claim, report or loss run on the page as labelled values; amounts as numbers.'), h('li', null, 'Names as [driver], [broker], [adjuster]…, put back only on your screen; notes and messages masked.'), h('li', null, 'Search matches From Telegram, masked.'), h('li', null, 'Never photos, videos, PDFs, file names, phone numbers, plates, VINs, SSNs, test results or MVRs.'))))),`;
+          h('div', { className: 'sent' }, h('button', { type: 'button', className: 'uo-btn uo-btn--ghost uo-btn--sm', 'aria-expanded': 'true', style: { paddingLeft: 0 } }, 'What is sent to Anthropic ▾'), h('ul', null, h('li', null, 'The claim, report or loss run on the page as labelled values; amounts as numbers.'), h('li', null, 'Companies (the insurer, the broker) by name; people as [driver], [contact 1], [adjuster]…, put back only on the screen.'), h('li', null, 'Notes and drivers’ messages masked: numbers, emails, codes, VINs, plates and every name the workspace or the claim knows.'), h('li', null, 'Search matches From Telegram, masked, for a summary only; the search itself never goes to Claude.'), h('li', null, 'Never photos, videos, PDFs, file names, SSNs, test results or MVRs, and nothing from a claim in suit or on hold.'), h('li', null, 'A name or an injury written in a message by someone the workspace doesn’t know can still be in it. What Claude read shows exactly what was sent.'))))),`;
 const LIMITS_AT = "h('p', { className: 'foot' }, 'This month: 19 ignored";
 const NEW_LIMITS = "h('p', { className: 'foot', style: { flexBasis: '100%' } }, 'Co-driver for claims this month: 2 couldn’t answer · 51 marked useful, 6 not.'), h('div', { style: { minWidth: '260px' } }, h(U.Input, { label: 'Co-driver for claims a month', inputMode: 'numeric', value: '400', hint: 'Apart from IT’s Co-driver.', width: 'sm' })), h('div', { style: { minWidth: '260px' } }, h(U.Input, { label: 'Co-driver for claims, each person a day', inputMode: 'numeric', value: '60', hint: 'Resets at midnight Eastern.', width: 'sm' })), ";
 if (!settings.body.includes(TRANSLATE_END) || !settings.body.includes(LIMITS_AT)) throw new Error('Section 78 Claude settings changed: update pages91');
@@ -283,6 +274,7 @@ const STATES = shell('claims', CLAIM_CRUMB, `h(U.PageHeader, { title: 'Co-driver
     ${STATE('Already in a claim', 'neutral', P('R-0127 is already in C-0041, so I won’t fill in a new claim from it. A report marked Not a claim can’t start one either.'), BTN('Open C-0041', 'outline', 'arrow-right'))},
     ${STATE('Can’t prepare that', 'neutral', P('Status changes, charges, payments, reserves, the hold, links to Safety and removals are always yours. Use Change status on the page. Nothing was sent.'))},
     ${STATE('In suit or on hold', 'warning', HELD('C-0013 is in suit: Co-driver doesn’t read it. Nothing was sent or counted.'))},
+    ${STATE('Now on hold', 'warning', HELD('C-0041 was put on hold since this conversation began. Its earlier answers aren’t sent again. Start a new conversation; Co-driver won’t read C-0041 while it’s on hold.'), BTN('New conversation', 'outline', 'rotate-ccw'))},
     ${STATE('No matches', 'neutral', P('Nothing From Telegram matches “seal 4471”. Only messages the bot kept can be found. Nothing was sent to Claude.'))},
     ${STATE('Month’s limit reached', 'warning', P('This month’s 400 claims questions are used. Search From Telegram still shows the matches, without Co-driver’s summary. Ask an administrator to raise the limit in Settings › Claude.'))},
     ${STATE('Your limit for today', 'warning', P('You’ve asked today’s 60. It resets at midnight US Eastern. Nothing was sent.'))},
@@ -327,12 +319,38 @@ const PHONE_HELD = CHAT(CTX(null, 'C-0013 isn’t read.', HELD('C-0013 is in sui
   [ME('Where does it stand?'), `h('div', { className: 'bot' }, ${P('I don’t read claims in suit or on hold, so nothing about C-0013 was sent. General questions still work.')})`],
   FOOT('Masked · English only · 7 of 60 today'), true);
 
+// 19–21. Slice 0: search on From Telegram, no Claude -------------------------------------------------------------------------------
+const TGHEAD = `h(U.PageHeader, { title: 'From Telegram', description: 'Reports from truck and team groups. Each becomes a claim, joins one, or is marked Not a claim.', actions: h(U.Button, { variant: 'outline', icon: 'settings' }, 'Groups and keywords') })`;
+const TGSEARCH = (value, phone) => `h('div', { className: 'stack-sm' }, h(U.Input, { 'aria-label': 'Search what the bot kept', type: 'search', icon: 'search', value: '${esc(value)}', placeholder: 'Words, a truck, load or report number' }), h('p', { className: 'small muted', style: { margin: 0 } }, '${phone ? 'Only messages the bot kept.' : 'Searches every message the bot kept, and Claude’s English, in Waiting, Possible claims and Done. Only messages the bot kept: Telegram doesn’t let bots read a chat’s past messages.'}'))`;
+const HIT = (report, where, badge, tone, who, when, text, english, held) => `h('li', { className: 'match' }, h('div', { className: 'top' }, h('b', null, '${esc(report)} · ${esc(where)}'), ${BADGE(tone, badge)}), h('p', null, '${esc(text)}'), ${english ? `h('p', { className: 'small muted', style: { margin: 0 } }, 'English: ${esc(english)}'), ` : ''}h('span', null, '${esc(who)} · ${esc(when)}${held ? ' · in a claim on hold' : ''}'), h('div', null, h(U.Button, { size: 'sm', variant: 'ghost', iconRight: 'chevron-right' }, 'Open ${esc(report)}')))`;
+const HITS = [
+  HIT('R-0127', 'Truck 318 group', 'In C-0041', 'info', 'Ivan Petrov', 'Dec 12, 6:41 PM', 'Пломба сорвана при выгрузке, получатель отказался от 4 паллет', 'The seal was broken at unloading, the receiver refused 4 pallets'),
+  HIT('R-0127', 'Truck 318 group', 'In C-0041', 'info', 'Ivan Petrov', 'Dec 12, 6:44 PM', 'Фото пломбы, она срезана', 'Photo of the seal, it is cut (a photo’s caption)'),
+  HIT('R-0119', 'Truck 204 group', 'Not a claim', 'neutral', 'Jo Kim', 'Dec 3, 2:10 PM', 'new seal put on after the scale', null),
+  HIT('R-0098', 'Truck 207 group', 'In C-0013', 'warning', 'Jo Kim', 'Nov 21, 9:02 AM', 'seal ok, trailer hit on the left side', null, true)];
+const TGLIST = `h('ul', { className: 'stack-sm', style: { listStyle: 'none', margin: 0, padding: 0 } }, ${HITS.join(', ')})`;
+const TGFOUND = shell('inbox', crumbs('Insurance', 'From Telegram'), `${TGHEAD},
+  h('div', { className: 'stack', style: { maxWidth: 880 } }, ${TGSEARCH('seal')},
+    h('div', { className: 'row', style: { justifyContent: 'space-between', alignItems: 'center' } }, h('b', null, '4 messages in 3 reports match “seal”'), h('span', { className: 'small muted' }, 'Newest first')),
+    ${TGLIST},
+    h('p', { className: 'small muted', style: { margin: 0 } }, 'Up to 50 show; past 50, More shows the next 50. Your search isn’t kept or logged. Nothing is sent to Claude or anyone else.')),
+  ${NOTE('Who and how', 'Every claims role, the GM included: this is ordinary search on a page they already see. At least 3 characters, or any number. Words match in any case and with Ё or Е; a number matches a truck, load or report number anywhere in the text. Reports on hold show here too: it is the workspace’s own page, and nothing leaves it.')}`);
+const TGNONE = shell('inbox', crumbs('Insurance', 'From Telegram'), `${TGHEAD},
+  h('div', { className: 'stack', style: { maxWidth: 880 } }, ${TGSEARCH('seal 4471')},
+    h(U.EmptyState, { compact: true, icon: 'search', title: 'Nothing the bot kept matches “seal 4471”', description: 'Try fewer words, or only the number. Telegram doesn’t let bots read a chat’s past messages, so anything not kept can’t be found.', action: h(U.Button, { variant: 'outline' }, 'Clear the search') }),
+    h('div', { className: 'stack-sm' }, ${TGSEARCH('se')}, h('p', { className: 'small', style: { margin: 0 } }, 'Type at least 3 characters, or a number.'))),
+  ${NOTE('Two states', 'No match: an empty state with Clear the search. Too short: the line under the box asks for 3 characters or a number, and nothing is searched.')}`);
+const TGPHONE = `h('div', { className: 'stack', style: { padding: 16 } }, h('h2', { style: { margin: 0 } }, 'From Telegram'), ${TGSEARCH('seal', true)}, h('b', { className: 'small' }, '4 messages in 3 reports'), h('ul', { className: 'stack-sm', style: { listStyle: 'none', margin: 0, padding: 0 } }, ${HITS.slice(0, 3).join(', ')}))`;
+
 module.exports = [
+  page('CdClaimsTgSearchScreen', 1440, 1100, 'Slice 0 · From Telegram with a search, no Claude: every claims role, the GM included; newest first, 50 at a time; nothing kept or sent', TGFOUND),
+  page('CdClaimsTgSearchNoneScreen', 1440, 760, 'Slice 0 · No match, and a search too short to run', TGNONE),
+  page('CdClaimsTgSearchPhoneScreen', 390, 1000, 'Slice 0 · From Telegram’s search on a phone', TGPHONE),
   page('CdClaimsAskScreen', 1440, 1000, 'Opened on a claim: what it reads (names as placeholders, amounts as numbers), suggestions, and Ask or Search From Telegram', ASK),
   page('CdClaimsStandScreen', 1440, 1100, 'Where does it stand?: the deadlines, what to do this week in order, what blocks filing, and buttons that prepare the next step', STAND),
   page('CdClaimsSearchScreen', 1440, 1000, 'Search From Telegram: the workspace searches what the bot kept, Claude reads only the matches and links each to its report', SEARCH),
   page('CdClaimsStartScreen', 1440, 1000, 'New claim from a From Telegram report (Start a claim, as now): Co-driver says what it will fill in and where each value comes from; one button fills the form', START),
-  page('CdClaimsFormScreen', 1440, 1250, 'The form after Fill in the form: each field marked From Co-driver or as now; photo tags suggested, never ticked; nothing saved until Create claim', FORM),
+  page('CdClaimsFormScreen', 1440, 1250, 'The form after Fill in the form: each field marked From Co-driver or as now, the load number with the words it came from; nothing saved until Create claim', FORM),
   page('CdClaimsSavedScreen', 1440, 700, 'After Create claim: the timeline says what Co-driver filled in and who checked it', SAVED),
   page('CdClaimsFillScreen', 1440, 1000, 'Fill in details: a card with the changes and Open Edit details, then the form with each change marked and what it was; other actions wait', FILL),
   page('CdClaimsDraftScreen', 1440, 1150, 'Later, only if used · a letter drafted in English with names put back and a check against admitting fault: Copy, and Add correspondence filled in as Sent', DRAFT),
@@ -342,7 +360,7 @@ module.exports = [
   page('CdClaimsPatternsScreen', 1440, 1000, 'Later, only if used · Any patterns? on the loss run by kind, broker, month and place, never drivers or trucks; real claims linked back', PATTERNS),
   page('CdClaimsWhatReadScreen', 1440, 980, 'What Claude read on a claim: labelled values, names as placeholders, amounts as numbers, never files', WHAT),
   { name: 'CdClaimsSettingsScreen', group: G, width: 1366, height: 2150, subtitle: 'Settings › Claude: Co-driver for claims in the Claims group, with its own switch and limits (400 a month, 60 a person a day)', body: SETTINGS, style: settings.style, pre: settings.pre },
-  page('CdClaimsStatesScreen', 1440, 1300, 'Claims states: claim changed, already in a claim, can’t prepare that, in suit, no matches, the claims limits, not connected, another claim, full, nothing to fill in from, another kind, not English', STATES),
+  page('CdClaimsStatesScreen', 1440, 1300, 'Claims states: claim changed, already in a claim, can’t prepare that, in suit, put on hold during a conversation, no matches, the claims limits, not connected, another claim, full, nothing to fill in from, another kind, not English', STATES),
   page('CdClaimsPhoneScreen', 390, 900, 'On a phone the chat opens full screen: where the claim stands', PHONE),
   page('CdClaimsPhoneSearchScreen', 390, 900, 'On a phone: Search From Telegram', PHONE_SEARCH),
   page('CdClaimsPhonePreparedScreen', 390, 900, 'On a phone: a prepared card says to open it on a computer, with no button', PHONE_PREP),
