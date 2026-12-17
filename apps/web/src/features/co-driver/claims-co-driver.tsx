@@ -9,6 +9,8 @@ import { Dialog } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/status-badge';
 import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
+import { CLAIMS_FILL_EVENT, claimsAnswerText, FIELD_LABELS, KIND_LABELS, type ClaimsFillDetail, type PreparedField } from './claims-fill';
+export { isClaimsPage } from './claims-fill';
 
 /**
  * Section 80 slice 1 (approved Dec 17, 2026): Co-driver for the claims manager and everyday administrators, on Insurance pages.
@@ -16,13 +18,6 @@ import { cn } from '@/lib/utils';
  * fill in kind, where, what happened, the load number and the broker's contact: Fill in the form puts them on the page's own form,
  * each marked, and the manager checks them and presses Start claim. It never saves anything. The conversation lives in this tab.
  */
-export type ClaimsFillField = 'kind' | 'location' | 'description' | 'loadNumber' | 'brokerContact';
-export interface PreparedField { field: ClaimsFillField; value: string; from?: string }
-/** What Fill in the form sends to the New claim form on this page (the form listens for it). */
-export interface ClaimsFillDetail { reportId: string; useId: string; fields: PreparedField[] }
-export const CLAIMS_FILL_EVENT = 'claims-co-driver:fill';
-export const FIELD_LABELS: Record<ClaimsFillField, string> = { kind: 'Kind', location: 'Where', description: 'What happened', loadNumber: 'Load number', brokerContact: 'Broker’s claims contact' };
-const KIND_LABELS: Record<string, string> = { CARGO: 'Cargo', AUTO_LIABILITY: 'Auto liability', OWN_EQUIPMENT: 'Our truck' };
 
 interface PanelReport { id: string; number: string; status: string; claimId: string | null; claimNumber: string | null; hasWords: boolean }
 interface PanelState { connected: boolean; usedToday: number; daily: number; monthFull: boolean; monthLimit: number; perConversation: number; canSettings: boolean; report: PanelReport | null }
@@ -47,15 +42,6 @@ const FAILED: Record<string, string> = {
 const NEW_CLAIM_PAGE = '/insurance/claims/new';
 const storageKey = (userId: string) => `co-driver:claims:${userId}`;
 const empty = (): Conversation => ({ subject: null, reading: true, turns: [] });
-/** The answer as the chat showed it, in plain lines: sent back with the next question. */
-export function claimsAnswerText(turn: Pick<Turn, 'answer' | 'fill'>): string {
-  return [turn.answer?.answer ?? '', ...(turn.answer?.steps ?? []).map((step, i) => `${i + 1}. ${step}`),
-    ...(turn.fill ?? []).map(item => `Prepared ${FIELD_LABELS[item.field]}: ${item.field === 'kind' ? KIND_LABELS[item.value] ?? item.value : item.value}`)].filter(Boolean).join('\n');
-}
-/** Where the claims chat shows: every Insurance page, and Reports › Insurance (the claims manager's only Reports tab). */
-export function isClaimsPage(pathname: string, tab: string | null, role: string): boolean {
-  return pathname === '/insurance' || pathname.startsWith('/insurance/') || (pathname === '/reports' && (tab === 'insurance' || (!tab && role === 'INSURANCE_CLAIMS_MANAGER')));
-}
 
 /** Mounts the chat only in the browser: the conversation kept in this tab is read before its first render. */
 export function ClaimsCoDriver({ userId, firstName }: { userId: string; firstName: string }) {

@@ -19,7 +19,7 @@ import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { dueWords } from './claim-workflow';
-import { CLAIMS_FILL_EVENT, type ClaimsFillDetail, type ClaimsFillField } from '@/features/co-driver/claims-co-driver';
+import { CLAIMS_FILL_EVENT, type ClaimsFillDetail, type ClaimsFillField } from '@/features/co-driver/claims-fill';
 import { FilterChips, listHref, rangeLabel } from '@/features/reports/list-filter';
 import { CLAIM_AGE_WORDS, CLAIM_DEFAULTS, chargeBases, chargeDecisions, OPEN_CLAIM_STATUSES, FILED_STATUSES, chargeWords, claimEvidence, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, evidenceNames, policiesForClaim, policyName, readAmount, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
 

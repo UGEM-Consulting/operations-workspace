@@ -86,6 +86,11 @@ export const FILE_ITEMS = [...EVIDENCE_ITEMS, 'RATE_CONFIRMATION'] as const;
 export const VIDEO_UPLOAD_TYPES = ['video/mp4', 'video/quicktime'] as const;
 export const MAX_UPLOAD_VIDEO_BYTES = 250 * 1024 * 1024, MAX_UPLOADED_VIDEOS = 10;
 
+/** Section 80: the fields Co-driver filled that the manager saved as they were, and the answer they came from. */
+export class CoDriverFilledDto {
+ @IsUUID() useId!: string;
+ @IsArray() @ArrayMaxSize(5) @IsIn(['kind', 'location', 'description', 'loadNumber', 'brokerContact'], { each: true, message: 'Co-driver can fill only kind, where, what happened, the load number and the broker’s contact.' }) fields!: string[];
+}
 /** A claim's details. Every field is optional on an update; omitted keeps it, '' or null clears it. */
 export class ClaimDto {
  @IsOptional() @IsInt() @Min(1) version?: number;
@@ -108,10 +113,6 @@ export class ClaimDto {
  @IsOptional() @IsUUID() reportId?: string;
  /** Section 80: the fields Co-driver filled that the manager saved as they were, and the answer they came from (a new claim only). */
  @IsOptional() @ValidateNested() @Type(() => CoDriverFilledDto) coDriver?: CoDriverFilledDto;
-}
-export class CoDriverFilledDto {
- @IsUUID() useId!: string;
- @IsArray() @ArrayMaxSize(5) @IsIn(['kind', 'location', 'description', 'loadNumber', 'brokerContact'], { each: true, message: 'Co-driver can fill only kind, where, what happened, the load number and the broker’s contact.' }) fields!: string[];
 }
 export class ClaimStatusDto {
  @IsInt() @Min(1) version!: number;
