@@ -162,7 +162,7 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Sections 60 and 61: Try a message (nothing kept), and an administrator's Claude settings.
     (method === 'POST' && path === 'claim-reports/keywords/try') || ((method === 'GET' || method === 'PATCH') && path === 'claude-settings') || (method === 'PATCH' && ['claude-settings/translate', 'claude-settings/it-admin', 'claude-settings/co-driver', 'claude-settings/claims-co-driver'].includes(path)) ||
     // Section 68 part 3 (section 76 slice 1): IT guides, saved, checked and drafted on IT tasks › IT guides.
-    (method === 'PATCH' && path === 'it/guides') || (method === 'POST' && (path === 'it/guides/check' || path === 'it/guides/draft')) ||
+    ((method === 'GET' || method === 'PATCH') && path === 'it/guides') || (method === 'POST' && (path === 'it/guides/check' || path === 'it/guides/draft')) ||
     // Section 68 parts 1 and 2 (section 76 slice 5): the morning plan and the note and vendor drafts.
     (method === 'POST' && (path === 'it/morning-plan' || path === 'it/drafts')) ||
     // Section 76 slice 2: Co-driver's panel state, a question, Useful or Not useful, and Save as a note.
