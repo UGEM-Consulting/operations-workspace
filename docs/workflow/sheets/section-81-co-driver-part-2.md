@@ -1,4 +1,4 @@
-## Section 81: Co-driver for IT, part 2 — drawn Dec 17, 2026, revised after its design review and the outside review (docs/reviews/section-81-review.md) the same day, for approval
+## Section 81: Co-driver for IT, part 2 — drawn Dec 17, 2026, revised after its design review and the outside review (docs/reviews/section-81-review.md) the same day; **approved by the user Dec 17, 2026 with every suggested default**
 
 **Why:** section 76 (Co-driver for IT, approved Dec 15 and built) left eight things for later. After the outside review on Dec 17, the user asked for the design of what was left out:
 - answers that appear as they are written;
@@ -14,9 +14,9 @@ Each part is its own slice and can be approved or left out on its own. Screens: 
 
 **Cost on answers (the user's decision of Dec 17 for section 80, applied here too):** no answer, draft or plan shows what it cost. Cost shows only in Settings › Claude, for administrators. Each question's real cost is still recorded.
 
-**What needs your approval beyond section 76:** parts 6, 7 and 8 send something new to Anthropic or open Co-driver to more people. They are marked **(new AI use)**. When a part is approved, AGENTS.md's AI line gains it in the slice that builds it, with exactly what it sends. Parts 1 to 5 send nothing new.
+**Approved Dec 17 with every default.** The approval authorizes sending to Anthropic exactly what parts 6, 7 and 8 list, and nothing else. Parts 6, 7 and 8 send something new to Anthropic or open Co-driver to more people. They are marked **(new AI use)**. AGENTS.md's AI line gains each in the slice that builds it, with exactly what it sends. Parts 1 to 5 send nothing new.
 
-**The outside review's four decisions, drawn with its recommendation (each a default to confirm):**
+**The outside review's four decisions, drawn with its recommendation and accepted by the user on Dec 17:**
 1. Part 7 stores 2-step and the last sign-in with the directory read; there is no Check now button.
 2. A staff question no guide covers isn't sent to Claude: "IT hasn't written a guide for this yet", with Send to IT.
 3. Part 8 is built last, after a month of the other parts, and is turned on only with at least 5 checked staff guides.
@@ -60,9 +60,9 @@ Co-driver still never acts: a draft reply goes into the ticket's reply box for I
    - Copy copies the step's words as shown, with names put back only where the page showed them.
    - Nothing is sent or kept.
 5. **How hard Claude thinks.**
-   - Settings › Claude › Co-driver gets "Thinking": **Quick** (effort low, as now) or **Careful** (effort medium, about twice the cost and a few seconds slower) **(default Quick, confirm)**.
+   - Settings › Claude › Co-driver gets "Thinking": **Quick** (effort low, as now) or **Careful** (effort medium, about twice the cost and a few seconds slower) **(default Quick, accepted Dec 17)**.
    - **Ask again, more carefully:** under any answer, the menu asks the same question with the same reading at Careful. It counts as one more question.
-   - **The effort test (the outside review's I-2):** run Quick for 2 weeks and Careful for 2 weeks **(default, confirm)**. How Co-driver did compares only first answers, per setting, over the periods each ran. "Asked again, more carefully" is shown on its own line ("helped 9 of 14"), never counted as Careful, because those are the hard questions whose first answer failed.
+   - **The effort test (the outside review's I-2):** run Quick for 2 weeks and Careful for 2 weeks **(default, accepted Dec 17)**. How Co-driver did compares only first answers, per setting, over the periods each ran. "Asked again, more carefully" is shown on its own line ("helped 9 of 14"), never counted as Careful, because those are the hard questions whose first answer failed.
 6. **Reply drafts in the asker's language (new AI use).** Under an answer on a ticket, **Draft a reply** writes what IT could send the asker, in the language of their last message (English, Russian or Kyrgyz).
    - **What is sent:**
      - Claude's own answer, before the workspace put names back (marks such as [the person] stay marks);
@@ -80,28 +80,28 @@ Co-driver still never acts: a draft reply goes into the ticket's reply box for I
      - If the box already has IT's words, Co-driver asks first: Add below, or Replace.
      - Rewrite in Kyrgyz / Russian / English writes it again, one more question each, as the button says.
      - IT edits it and presses Send as today, and the reply goes to Telegram as any reply does.
-   - It counts as a Co-driver question and has its own switch **(default off, confirm)**. It is refused for a ticket that is closed, has no asker message, or is a patterns or step page.
-7. **Two more account facts (new AI use: 2-step and the last sign-in).** **(default (a) of the outside review's I-4, confirm)**
+   - It counts as a Co-driver question and has its own switch **(default off, accepted Dec 17)**. It is refused for a ticket that is closed, has no asker message, or is a patterns or step page.
+7. **Two more account facts (new AI use: 2-step and the last sign-in).** **(default (a) of the outside review's I-4, accepted Dec 17)**
    - Google's directory listing, which section 71 already reads, returns 2-step enrolled and the last sign-in time in the same response. The workspace stores both with each directory read (google_directory_users."twoStepOn", "lastLoginAt").
    - Co-driver sends them with the states it sends today, as a state and a time: "Google Suspended · 2-step off · last sign-in Dec 12, 4:10 PM (read today 6:00 AM)". It never sends the address.
    - The Accounts register shows the two facts too.
    - There is no Check now button, no live read, no 5-minute limit and no new states. If the stored read is old, the line says when it was taken, and Read Google now (section 71) refreshes it as today.
    - RingCentral isn't connected to the workspace, so nothing about it changes.
-8. **Co-driver for staff: "Ask IT how" (new AI use: more roles). Built last (the outside review's I-3, default, confirm).**
+8. **Co-driver for staff: "Ask IT how" (new AI use: more roles). Built last (the outside review's I-3, default, accepted Dec 17).**
    - **When:** built only after slices 1 to 5 have run for a month. Its switch stays off until IT has at least 5 checked staff guides; until then Settings says "Write at least 5 guides for staff first".
    - **Who:** signed-in staff (not the GM, View only or the emergency administrator) get the Co-driver button with one job: how-to questions about the tools IT looks after.
    - **What is sent:**
      - the question and the conversation's earlier questions and answers (up to 10 a conversation), masked, the asker's own names too;
      - the checked **staff guides** that match the question: a new group in IT guides that IT writes for everyone ("Reset my Google password", "Set up RingCentral on my phone").
      - Never who is asking or their role, a record, a ticket, a page, a screenshot or account states.
-   - **No matching guide: no call to Claude (default (a), confirm).** When no checked staff guide matches the question (the same word matching as IT's guides), nothing is sent and nothing is counted. The chat says "IT hasn't written a guide for this yet" and offers Send to IT. It can't be wrong, and it tells IT which guides to write next.
+   - **No matching guide: no call to Claude (default (a), accepted Dec 17).** When no checked staff guide matches the question (the same word matching as IT's guides), nothing is sent and nothing is counted. The chat says "IT hasn't written a guide for this yet" and offers Send to IT. It can't be wrong, and it tells IT which guides to write next.
    - **Answers:** only from a matching guide, in English, Russian or Kyrgyz (the language of the question). Each answer names its guide.
    - **Actions on each answer:** Send to IT, Useful and Not useful (three reasons). No What Claude read for staff, since it read only their own words and a guide.
    - **Send to IT:** on every answer and on "no guide yet". It makes a help request with the question as its first message and Co-driver's answer, if any, as an internal note marked "Co-driver told them". It is due as any request.
    - **One reply path (written the same in Messages and alerts):**
      - With Telegram linked, the request is the person's own private chat with the help bot, so IT's replies reach them there as for any private request. They see "Sent to IT as H-0031. IT will answer you in Telegram."
      - Without Telegram, they see "Sent to IT as H-0031. IT will call or email you." The ticket shows IT a banner: "No Telegram: call or email them". Its replies stay internal, as for a request IT adds by hand.
-   - **Limits:** its own switch **(default off, confirm)**, 200 questions a month and 10 a person a day **(defaults, confirm)**, apart from IT's Co-driver.
+   - **Limits:** its own switch **(default off, accepted Dec 17)**, 200 questions a month and 10 a person a day **(defaults, accepted Dec 17)**, apart from IT's Co-driver.
    - It never answers about passwords it would need to know, and never tells anyone how to get around a company rule. A question with a password is refused as now.
 
 ### States
