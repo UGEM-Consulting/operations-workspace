@@ -75,10 +75,10 @@ Add these in GitHub: **Settings › Secrets and variables › Actions › Variab
 | `STAGING_API_URL` | The staging Render API origin (the staging web's `API_BASE_URL`) |
 | `STAGING_WEB_URL` | `https://staging-workspace.ugemconsulting.com` |
 | `PRODUCTION_API_URL` | The production Render API origin (the production web's `API_BASE_URL`) |
-| `PRODUCTION_WEB_URL` | The production web address (the production API's first `WEB_ORIGIN`) |
+| `PRODUCTION_WEB_URL` | `https://workspace.ugemconsulting.com` |
 
 Optional, a **secret** (Secrets tab, not Variables): `STAGING_VERCEL_BYPASS`, a Vercel *Protection Bypass for Automation*
-secret, needed only while Vercel Deployment Protection covers the staging site (the sign-in page then answers 401). It is
+secret, needed while Vercel Deployment Protection covers the staging site (the sign-in page then redirects to a Vercel sign-in, 302, or answers 401). It is
 sent only to the staging web, as the `x-vercel-protection-bypass` header
 ([Vercel › Protection Bypass for Automation](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation)).
 
