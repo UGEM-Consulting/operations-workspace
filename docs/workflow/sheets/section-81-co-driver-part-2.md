@@ -12,7 +12,7 @@
 
 Each part is its own slice and can be approved or left out on its own. Screens: Design System section 81, CoDriver2*Screen.
 
-**Cost on answers (the user's decision of Dec 17 for section 80, applied here too):** no answer, draft or plan shows what it cost. Cost shows only in Settings › Claude, for administrators. Each question's real cost is still recorded.
+**Cost on answers (the user's decision of Dec 17 for section 80, "it should be only for admin", applied here too):** an IT specialist never sees what an answer, a draft or the morning plan cost; an administrator sees it on each, as the claims Co-driver shows it, and in Settings › Claude. Each question's real cost is still recorded. (Corrected when slice 1 was built: the first wording hid it from administrators too.)
 
 **Approved Dec 17 with every default.** The approval authorizes sending to Anthropic exactly what parts 6, 7 and 8 list, and nothing else. Parts 6, 7 and 8 send something new to Anthropic or open Co-driver to more people. They are marked **(new AI use)**. AGENTS.md's AI line gains each in the slice that builds it, with exactly what it sends. Parts 1 to 5 send nothing new.
 
