@@ -1,11 +1,11 @@
-import { Body, ConflictException, Controller, HttpCode, Injectable, NotFoundException, Post, Req, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, HttpCode, Injectable, NotFoundException, Post, Req, ServiceUnavailableException } from '@nestjs/common';
 import { IsIn, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { Roles } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
 import { codeKeys } from '../auth/mfa.service';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAUDE_COST_PER_NOTE, CLAUDE_COST_PER_PLAN, ClaudeClient, itAdminState, releaseItAdmin, reserveItAdmin } from '../updates/claude';
+import { CLAUDE_COST_PER_NOTE, CLAUDE_COST_PER_PLAN, ClaudeClient, IT_DRAFT_MAX_CHARS, itAdminState, PLAN_MAX_CHARS, releaseItAdmin, reserveItAdmin, roundCost } from '../updates/claude';
 import type { MaskKind } from '../updates/keywords';
 import { Role, type User } from '../users/user.entity';
 import { CoDriverService, escapeRegExp, knownNames, maskForCoDriver } from './co-driver';
@@ -147,19 +147,22 @@ export class ItClaudeService {
       const open: { requestId: string; key: string }[] = await this.db.query(`SELECT "requestId", key FROM ${table} WHERE "requestId" = ANY($1) AND status NOT IN ('COMPLETED', 'NOT_NEEDED')`, [wanted]);
       for (const row of open) steps.set(row.requestId, [...steps.get(row.requestId) ?? [], list.find(item => item.key === row.key)?.label ?? 'a step'].sort((a, b) => list.findIndex(i => i.label === a) - list.findIndex(i => i.label === b)));
     }
-    const rows = planRows(needs, extra, steps);
-    if (!rows.length) throw new ConflictException('Nothing needs you right now, so there is nothing to plan.');
+    const all = planRows(needs, extra, steps);
+    if (!all.length) throw new ConflictException('Nothing needs you right now, so there is nothing to plan.');
     const now = new Date();
-    const sent = [`Today is ${eastern(now, { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, US Eastern. Order these rows for one person doing IT:`,
-      ...rows.map((row, i) => `${i + 1}. ${row.line}`)].join('\n');
+    const build = (list: PlanRow[]) => [`Today is ${eastern(now, { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, US Eastern. Order these rows for one person doing IT:`,
+      ...list.map((row, i) => `${i + 1}. ${row.line}`)].join('\n');
+    // Within the plan's budget the last rows are left for the page's Not in the plan (as past the 40th), so what was sent is all Claude read.
+    let rows = all, sent = build(rows);
+    while (sent.length > PLAN_MAX_CHARS && rows.length > 1) { rows = rows.slice(0, -1); sent = build(rows); }
     const month = await reserveItAdmin(this.db, 'plansWritten', admin.limit);
     if (!month) throw new ConflictException(`This month’s ${admin.limit.toLocaleString('en-US')} IT and admin uses of Claude are used. An administrator can raise the limit in Settings › Claude.`);
-    const answer = await this.claude.morningPlan(sent, rows.length);
+    const { result: answer, cost } = await this.claude.morningPlan(sent, rows.length);
     if ('fallback' in answer) {
       await releaseItAdmin(this.db, 'plansWritten', month);
       throw new ServiceUnavailableException(answer.fallback === 'TIMEOUT' ? 'Claude didn’t answer in time. Needs you is already in order.' : 'Claude’s plan didn’t fit the list, so none is shown. Needs you is already in order.');
     }
-    return { plan: answer.order.map(item => ({ key: rows[item.row - 1].key, reason: namesBack(item.reason, rows) })), sent, writtenAt: now, cost: CLAUDE_COST_PER_PLAN };
+    return { plan: answer.order.map(item => ({ key: rows[item.row - 1].key, reason: namesBack(item.reason, rows) })), sent, writtenAt: now, cost: roundCost(cost ?? CLAUDE_COST_PER_PLAN) };
   }
 
   /** Draft the note, or a message to the vendor, from what IT typed on a step: masked and numbered, then put back. Never saved here. */
@@ -176,16 +179,18 @@ export class ItClaudeService {
     const known = await knownNames(this.db);
     const { masked, values } = maskNumbered(dto.text, known.people, known.groups, person);
     const sent = [`Step: ${step.label} (${dto.checklist === 'SETUP' ? 'setting up a new staff member' : 'removing someone who left'})`, `What IT typed: ${masked}`].join('\n');
+    // Masking can lengthen what was typed: past the draft's budget it is refused before anything counts, never cut.
+    if (sent.length > IT_DRAFT_MAX_CHARS) throw new BadRequestException('This is too long to draft from. Shorten the notes; nothing was sent.');
     const month = await reserveItAdmin(this.db, 'notesDrafted', admin.limit);
     if (!month) throw new ConflictException(`This month’s ${admin.limit.toLocaleString('en-US')} IT and admin uses of Claude are used. An administrator can raise the limit in Settings › Claude.`);
-    const answer = await this.claude.itDraft(dto.kind, sent);
+    const { result: answer, cost } = await this.claude.itDraft(dto.kind, sent);
     if ('fallback' in answer) {
       await releaseItAdmin(this.db, 'notesDrafted', month);
       throw new ServiceUnavailableException(answer.fallback === 'TIMEOUT' ? 'Claude didn’t answer in time. Try again.' : 'Claude couldn’t draft this. Try again, or write it yourself.');
     }
     // A note fits the step's notes (1,000 characters); a vendor message is copied, so it may be longer.
     const draft = putBack(answer.text.trim(), values).slice(0, dto.kind === 'NOTE' ? 1000 : 2000);
-    return { draft, sent, cost: CLAUDE_COST_PER_NOTE };
+    return { draft, sent, cost: roundCost(cost ?? CLAUDE_COST_PER_NOTE) };
   }
 }
 

@@ -10,7 +10,8 @@ import type { AuthRequest } from '../auth/session';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { NoSsn } from '../safety/pii';
 import { cleanJpeg } from '../documents/images';
-import { ClaudeClient, CO_DRIVER_COST_PER_PATTERNS, CO_DRIVER_COST_PER_QUESTION, CO_DRIVER_COST_PER_SCREENSHOT, coDriverState, reserveCoDriver, settleCoDriver, type CoDriverAnswer, type CoDriverPatterns } from '../updates/claude';
+import { ClaudeClient, CO_DRIVER_COST_PER_PATTERNS, CO_DRIVER_COST_PER_QUESTION, CO_DRIVER_COST_PER_SCREENSHOT, CO_DRIVER_MAX_CHARS, coDriverState, reserveCoDriver, roundCost, settleCoDriver,
+  type CoDriverAnswer, type CoDriverPatterns } from '../updates/claude';
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { ticketNumber } from '../updates/help-intake';
 import { KIND_LABEL, secretIn, type HelpKind } from '../updates/help-words';
@@ -18,6 +19,7 @@ import { maskText, type MaskKind } from '../updates/keywords';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { IT_CHECKLIST, REMOVAL_CHECKLIST, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { guideSteps } from './guides';
+import { CYRILLIC_COMMON, lookUpName, nameKey, NAME_KEY_MIN, type NameEntry } from './name-variants';
 
 /**
  * Section 76 slice 2 (approved 2026-12-15): Co-driver, IT's floating assistant. IT specialists and everyday administrators ask a
@@ -88,9 +90,50 @@ export class CoDriverStateQuery {
 }
 
 type Similar = { letter: string; id: string; number: string; closedAt: Date; first: string; closed: string };
+/**
+ * What one question sends, in the parts the budget may trim (fitContent). The question, the context headers, account states, guides
+ * and similar tickets are always sent; the conversation's earlier turns go first, oldest first, then the oldest ticket messages (or
+ * patterns' oldest requests), each with a line saying how many were left out.
+ */
+export interface SendParts {
+  /** The context headers; patterns' first line says how many requests are sent, so it is built from that. */
+  head: (keptItems: number) => string[];
+  /** A ticket's messages, oldest first; patterns' requests, newest first (oldestLast). */
+  items: string[]; oldestLast?: boolean; itemsLeftOut?: (n: number) => string;
+  /** Account states, guides and similar tickets after the messages. */
+  tail: string[];
+  /** The conversation's earlier questions and answers, oldest first, two lines each. */
+  turns: string[][];
+  /** The question, and the screenshot lines after it. */
+  question: string[];
+}
+/**
+ * The words a question sends, within max characters: the full text when it fits; otherwise earlier turns left out, oldest first,
+ * then the oldest items, so the question always goes. Null when even the parts always sent don't fit (refused before anything counts).
+ */
+export function fitContent(parts: SendParts, max = CO_DRIVER_MAX_CHARS): { text: string; keptItems: number; keptTurns: number } | null {
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const build = (keptItems: number, keptTurns: number) => {
+    const leftItems = parts.items.length - keptItems, leftTurns = parts.turns.length - keptTurns;
+    const items = parts.oldestLast ? parts.items.slice(0, keptItems) : parts.items.slice(leftItems);
+    const itemsMark = leftItems ? [(parts.itemsLeftOut ?? (n => `[${plural(n, 'earlier message')} left out]`))(leftItems)] : [];
+    const earlier = parts.turns.length ? ['', ...(leftTurns ? [`[${plural(leftTurns, 'earlier question')} and ${leftTurns === 1 ? 'its answer' : 'their answers'} left out]`] : []),
+      ...parts.turns.slice(leftTurns).flat()] : [];
+    return [...parts.head(keptItems), ...(parts.oldestLast ? [...items, ...itemsMark] : [...itemsMark, ...items]), ...parts.tail, ...earlier, '', ...parts.question].join('\n').trim();
+  };
+  let items = parts.items.length, turns = parts.turns.length;
+  for (;;) {
+    const text = build(items, turns);
+    if (text.length <= max) return { text, keptItems: items, keptTurns: turns };
+    if (turns > 0) turns--;
+    else if (items > 0) items--;
+    else return null;
+  }
+}
 interface Gathered { page: 'TICKET' | 'STEP' | 'HELP_LIST' | 'NONE'; ticketId: string | null; setupId?: string; removalId?: string; stepKey?: string;
   /** Patterns: Ticket 1, 2… as sent, to link Claude's numbers back to the real tickets. */
-  numbered?: { id: string; number: string }[]; version: number | null; lines: string[]; similar: Similar[]; read: string[]; known: { staff: string[]; groups: string[]; asker: string[] } }
+  numbered?: { id: string; number: string }[]; version: number | null; parts: Omit<SendParts, 'turns' | 'question'>; similar: Similar[]; read: string[];
+  known: { staff: string[]; groups: string[]; asker: string[] } }
 const CLOSED_HOW: Record<string, string> = { FIXED: 'Fixed', AUTO: 'Closed: no answer', NOT_IT: 'Not IT’s', NOTHING: 'Nothing for IT', MANAGER: 'Ask your manager' };
 const AUTHOR: Record<string, string> = { ASKER: 'The person who asked', OTHER: 'Someone else', IT: 'IT', BOT: 'The bot', NOTE: 'IT note' };
 const GROUP: Record<string, string> = { DEPARTMENT: 'a department group', TEAM: 'a team group', PRIVATE: 'a private chat with the bot', NONE: 'added by IT (a call, an email or in person)' };
@@ -137,12 +180,38 @@ const COMMON_WORDS = new Set(['a', 'an', 'and', 'the', 'to', 'of', 'in', 'on', '
  */
 const ROLE_WORDS = new Set(['admin', 'administrator', 'manager', 'dispatcher', 'dispatchers', 'ugem', 'gm', 'it', 'team', 'support', 'dispatch', 'office', 'safety', 'claims',
   'driver', 'group', 'help', 'google', 'workspace', 'console', 'ringcentral', 'dat', 'truckstop']);
+const COMMON_KEYS = new Set([...COMMON_WORDS, ...CYRILLIC_COMMON].map(nameKey));
+/** Role words in either script ("Админ", "Диспетчер" as a test account's name), by spelling key: never masked as a name. */
+const ROLE_KEYS = new Set([...ROLE_WORDS, 'админ', 'администратор', 'менеджер', 'диспетчер', 'поддержка', 'офис', 'гугл', 'группа', 'водитель', 'команда'].map(nameKey));
 const splitName = (names: string[]) => [...new Set(names.flatMap(name => name.split(/[\s,\-'’.]+/)).map(word => word.replace(/^@/, '').trim()).filter(word => word.length >= 2))].sort((a, b) => b.length - a.length);
+/**
+ * Each known name word by its spelling key (name-variants.ts), kept per list: the lists are the same arrays for every line of one
+ * question, so the keys are worked out once.
+ */
+const nameIndexes = new WeakMap<string[], Map<string, NameEntry>>();
+function nameIndex(names: string[], kind: NameEntry['kind']): Map<string, NameEntry> {
+  const cached = nameIndexes.get(names);
+  if (cached) return cached;
+  const index = new Map<string, NameEntry>();
+  for (const word of splitName(names)) {
+    const key = nameKey(word);
+    if (key.length < NAME_KEY_MIN || ROLE_WORDS.has(word.toLowerCase()) || ROLE_KEYS.has(key)) continue;
+    const common = COMMON_WORDS.has(word.toLowerCase()) || COMMON_KEYS.has(key);
+    // As in the exact pass, a common word of 3 letters or fewer is never a name to mask.
+    if (common && word.length <= 3) continue;
+    const before = index.get(key);
+    index.set(key, { kind, common: (before?.common ?? true) && common });
+  }
+  nameIndexes.set(names, index);
+  return index;
+}
 const wordPattern = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\\p{N}_])@?(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags);
 /**
  * Masks text for Claude: maskText (emails, long numbers, codes), then group titles as [group], then the asker's names as [the person]
  * and every other name the workspace knows as [name] (staff, dispatchers and supports, other names, names on accounts, people who
- * asked IT before), and last any @username left as [name]. Whole words only; a name that is an everyday word only when capitalised.
+ * asked IT before), then any word that is one of those names in another script or spelling (Азамат for Azamat, with Russian and
+ * Kyrgyz case endings: name-variants.ts), and last any @username left as [name]. Whole words only, Unicode-aware; a name that is an
+ * everyday word only when capitalised.
  */
 export function maskForCoDriver(text: string, asker: string[], others: string[], groups: string[] = [], mark: (kind: MaskKind, value: string) => string = kind => `[${kind}]`): string {
   let masked = maskText(text, mark);
@@ -152,7 +221,7 @@ export function maskForCoDriver(text: string, asker: string[], others: string[],
   for (const [list, flags] of [[loose, 'giu'], [exact, 'gu']] as const)
     if (list.length) masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${list.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags), value => mark('group', value));
   const replace = (names: string[], kind: MaskKind) => {
-    const words = splitName(names).filter(word => !ROLE_WORDS.has(word.toLowerCase()));
+    const words = splitName(names).filter(word => !ROLE_WORDS.has(word.toLowerCase()) && !ROLE_KEYS.has(nameKey(word)));
     // A common word of 3 letters or fewer (The, It, May) is never masked: it would take the first word of many sentences.
     const plain = words.filter(word => !COMMON_WORDS.has(word.toLowerCase())), common = words.filter(word => COMMON_WORDS.has(word.toLowerCase()) && word.length > 3);
     if (plain.length) masked = masked.replace(wordPattern(plain, 'giu'), value => mark(kind, value));
@@ -161,6 +230,15 @@ export function maskForCoDriver(text: string, asker: string[], others: string[],
   };
   replace(asker, 'the person');
   replace(others, 'name');
+  // Then every word that is a known name in another script or spelling (Азамат for Azamat, Aybek for Айбек), or a Cyrillic one with
+  // a case ending (Азамату). A mark already made ([name]) is passed over; the asker's names come first.
+  const askerIndex = nameIndex(asker, 'the person'), othersIndex = nameIndex(others, 'name');
+  if (askerIndex.size || othersIndex.size)
+    masked = masked.replace(/\[[^\]\n]{1,40}\]|(?<![\p{L}\p{N}_@])[\p{L}\p{M}]+(?![\p{L}\p{N}_])/gu, word => {
+      if (word.startsWith('[')) return word;
+      const found = lookUpName(word, askerIndex) ?? lookUpName(word, othersIndex);
+      return found ? mark(found.kind, word) : word;
+    });
   // A Telegram @username nobody recorded is still someone's: never sent.
   return masked.replace(/(?<![\p{L}\p{N}_@.])@[\p{L}\p{N}_]{3,}/gu, value => mark('name', value));
 }
@@ -182,6 +260,16 @@ export function needsIdentityCheck(answer: CoDriverAnswer): boolean {
 export function realTicketNumbers(text: string, numbered: { number: string }[]): string {
   return text.replace(/\b[Tt]ickets? (\d+(?:(?:,? and |, | or |,? or )\d+)*)\b/g, (whole, list: string) =>
     (list.match(/\d+/g) ?? []).every(n => numbered[Number(n) - 1]) ? list.replace(/\d+/g, n => numbered[Number(n) - 1]!.number) : whole);
+}
+/**
+ * A ticket's words to find similar tickets with, as two full-text queries (any word matches): Cyrillic words for the Russian
+ * configuration, Latin ones for the English. Only whole Latin or Cyrillic words of 3 to 40 letters (PostgreSQL skips very long ones), so nothing in a query is
+ * to_tsquery syntax; at most 60, the first written first.
+ */
+export function searchWords(texts: string[]): { russian: string; english: string } {
+  const words = [...new Set(texts.join(' ').normalize('NFC').toLowerCase().match(/[\p{Script=Latin}\p{Script=Cyrillic}]{3,}/gu) ?? [])].filter(word => word.length <= 40).slice(0, 60);
+  const cyrillic = words.filter(word => /\p{Script=Cyrillic}/u.test(word));
+  return { russian: cyrillic.join(' | '), english: words.filter(word => !cyrillic.includes(word)).join(' | ') };
 }
 /** The answer as plain lines, as the next question sends it back (the chat sends what it showed). */
 export function answerAsText(answer: CoDriverAnswer): string {
@@ -339,6 +427,25 @@ export class CoDriverService {
     return `Accounts of the person who asked: ${parts.join(' · ')}`;
   }
 
+  /**
+   * Up to 5 closed tickets of the same kind from the last 90 days, most like this one first: PostgreSQL full-text rank of each ticket's
+   * words (its messages but the bot's, read as Russian and as English, since tickets mix languages) against this ticket's words, then
+   * the most recently closed. With no words to compare, the most recently closed, as before. Nothing here is sent: only what gather masks.
+   */
+  private async similarTickets(ticketId: string, kind: string, texts: string[]) {
+    const words = searchWords(texts);
+    const ranked = words.russian || words.english;
+    const rows: { id: string; closedAt: Date; closedHow: string | null; number: number; first: string | null; last: string | null }[] = await this.db.query(`SELECT h.id, h."closedAt", h."closedHow", h.number,
+      (SELECT m.text FROM help_messages m WHERE m."ticketId" = h.id AND m.author IN ('ASKER','OTHER') AND m.text IS NOT NULL AND NOT m.deleted ORDER BY m."createdAt" LIMIT 1) AS first,
+      (SELECT m.text FROM help_messages m WHERE m."ticketId" = h.id AND m.author IN ('IT','NOTE') AND m.text IS NOT NULL AND NOT m.deleted ORDER BY m."createdAt" DESC LIMIT 1) AS last
+      FROM help_tickets h ${ranked ? `CROSS JOIN LATERAL (SELECT coalesce(string_agg(m.text, ' '), '') AS body FROM help_messages m
+        WHERE m."ticketId" = h.id AND m.author <> 'BOT' AND m.text IS NOT NULL AND m.hidden IS NULL AND NOT m.deleted) b` : ''}
+      WHERE h.kind = $1 AND h.id <> $2 AND h.status IN ('DONE','CLOSED') AND h."closedAt" > now() - make_interval(days => ${SIMILAR_DAYS})
+      ORDER BY ${ranked ? `ts_rank(to_tsvector('russian', b.body) || to_tsvector('english', b.body), to_tsquery('russian', $3) || to_tsquery('english', $4)) DESC, ` : ''}h."closedAt" DESC
+      LIMIT ${SIMILAR_MAX}`, ranked ? [kind, ticketId, words.russian, words.english] : [kind, ticketId]);
+    return rows;
+  }
+
   /** Checked IT guides that match the ticket's kind or the question's words (never an unchecked one). */
   private async guides(kind: string | null, question: string) {
     const keys = new Set([...(kind ? GUIDE_STEPS[kind] ?? [] : []), ...GUIDE_WORDS.flatMap(([words, steps]) => words.test(question) ? steps : [])]);
@@ -359,31 +466,28 @@ export class CoDriverService {
       const guides = await this.guides(null, dto.question);
       for (const guide of guides) lines.push(`Our checked guide “${guide.label}”: ${maskForCoDriver(guide.body, [], staff, groups)}`);
       if (guides.length) read.push(`${guides.length} guide${guides.length === 1 ? '' : 's'}`);
-      return { page: 'NONE', ticketId: null, version: null, lines, similar, read, known: { staff, groups, asker: [] } };
+      return { page: 'NONE', ticketId: null, version: null, parts: { head: () => [], items: [], tail: lines }, similar, read, known: { staff, groups, asker: [] } };
     }
     const [ticket] = await this.db.query(`SELECT id, number, kind, status, urgent, "chatKind", "createdAt", "closedAt", version, "askerUserId", "askerMemberId"
       FROM help_tickets WHERE id = $1 AND status <> 'ASKING'`, [dto.ticketId]);
     if (!ticket) throw new NotFoundException();
-    const found: { id: string; closedAt: Date; closedHow: string | null; number: number; first: string | null; last: string | null }[] = ticket.kind ? await this.db.query(`SELECT h.id, h."closedAt", h."closedHow", h.number,
-      (SELECT m.text FROM help_messages m WHERE m."ticketId" = h.id AND m.author IN ('ASKER','OTHER') AND m.text IS NOT NULL AND NOT m.deleted ORDER BY m."createdAt" LIMIT 1) AS first,
-      (SELECT m.text FROM help_messages m WHERE m."ticketId" = h.id AND m.author IN ('IT','NOTE') AND m.text IS NOT NULL AND NOT m.deleted ORDER BY m."createdAt" DESC LIMIT 1) AS last
-      FROM help_tickets h WHERE h.kind = $1 AND h.id <> $2 AND h.status IN ('DONE','CLOSED') AND h."closedAt" > now() - make_interval(days => ${SIMILAR_DAYS})
-      ORDER BY h."closedAt" DESC LIMIT ${SIMILAR_MAX}`, [ticket.kind, ticket.id]) : [];
-    const { staff, groups, askers } = await this.names([ticket.id, ...found.map(row => row.id)]);
-    const mine = askers.get(ticket.id) ?? [];
     const messages: { author: string; text: string | null; createdAt: Date; files: string[] }[] = await this.db.query(`SELECT m.author, m.text, m."createdAt",
       coalesce((SELECT array_agg(f.id::text ORDER BY f.id) FROM help_files f WHERE f."messageId" = m.id), '{}') AS files
       FROM help_messages m WHERE m."ticketId" = $1 AND m.hidden IS NULL AND NOT m.deleted ORDER BY m."createdAt"`, [ticket.id]);
+    const found = ticket.kind ? await this.similarTickets(ticket.id, ticket.kind, messages.flatMap(message => message.author === 'BOT' || !message.text ? [] : [message.text])) : [];
+    const { staff, groups, askers } = await this.names([ticket.id, ...found.map(row => row.id)]);
+    const mine = askers.get(ticket.id) ?? [];
     const closed = ticket.status === 'DONE' || ticket.status === 'CLOSED';
     lines.push(`Ticket about: ${ticket.kind ? KIND_LABEL[ticket.kind as HelpKind] : 'not sorted yet'} · open ${openFor(ticket.createdAt, closed && ticket.closedAt ? ticket.closedAt : now)} · ${ticket.urgent ? 'urgent' : 'not urgent'}${closed ? ' · closed' : ''}`);
     lines.push(`Group: ${GROUP[ticket.chatKind] ?? 'unknown'}`);
+    const head = lines.splice(0), items: string[] = [];
     // A message hidden as a password or code is never sent, nor anything next to it (its text is gone already).
     for (const message of messages) {
       const words = message.text ? maskForCoDriver(message.text, mine, staff, groups) : '';
       // A ticked screenshot is named where it was sent ([screenshot 1]), the picture itself going before the words; others aren't sent.
       const sentHere = message.files.flatMap(id => ticked.has(id) ? [`[screenshot ${ticked.get(id)}]`] : []), rest = message.files.length - sentHere.length;
       const files = [...sentHere, ...(rest ? [`[${rest === 1 ? 'a screenshot or PDF' : `${rest} screenshots or PDFs`}, not sent]`] : [])].join(' ');
-      if (words || files) lines.push(`${AUTHOR[message.author] ?? 'Someone'} (${eastern(message.createdAt)}): ${[words, files].filter(Boolean).join(' ')}`);
+      if (words || files) items.push(`${AUTHOR[message.author] ?? 'Someone'} (${eastern(message.createdAt)}): ${[words, files].filter(Boolean).join(' ')}`);
     }
     const accounts = await this.accounts(ticket);
     if (accounts) { lines.push(accounts); read.push('account states'); }
@@ -400,7 +504,7 @@ export class CoDriverService {
       read.push(`${similar.length} similar ticket${similar.length === 1 ? '' : 's'}`);
     }
     read.unshift('the ticket');
-    return { page: 'TICKET', ticketId: ticket.id, version: ticket.version, lines, similar, read, known: { staff, groups, asker: mine } };
+    return { page: 'TICKET', ticketId: ticket.id, version: ticket.version, parts: { head: () => head, items, tail: lines }, similar, read, known: { staff, groups, asker: mine } };
   }
 
   /**
@@ -453,7 +557,8 @@ export class CoDriverService {
     for (const item of more.slice(0, GUIDES_MAX - (guide ? 1 : 0))) lines.push(`Our checked guide “${item.label}”: ${mask(item.body)}`);
     const guideCount = (guide ? 1 : 0) + Math.min(more.length, GUIDES_MAX - (guide ? 1 : 0));
     if (guideCount) read.push(`${guideCount} guide${guideCount === 1 ? '' : 's'}`);
-    return { page: 'STEP', ticketId: null, setupId: dto.setupId, removalId: dto.removalId, stepKey: task.key, version: step.version, lines, similar: [], read, known: { staff, groups, asker: person } };
+    return { page: 'STEP', ticketId: null, setupId: dto.setupId, removalId: dto.removalId, stepKey: task.key, version: step.version, parts: { head: () => lines, items: [], tail: [] }, similar: [], read,
+      known: { staff, groups, asker: person } };
   }
   /**
    * Slice 4: patterns. Up to 60 help requests of the last 7 days, newest first, as Ticket 1, 2…: what each is about, the kind of
@@ -466,10 +571,11 @@ export class CoDriverService {
       FROM help_tickets h WHERE h.status <> 'ASKING' AND h."createdAt" > now() - make_interval(days => ${PATTERN_DAYS}) ORDER BY h."createdAt" DESC LIMIT ${PATTERN_MAX}`);
     if (!rows.length) throw new ConflictException('There were no help requests in the last 7 days, so there are no patterns to find. Nothing was sent.');
     const { staff, groups, askers } = await this.names(rows.map(row => row.id));
-    const lines = [`Help requests of the last ${PATTERN_DAYS} days, newest first (${rows.length}; now is ${eastern(now, true)} US Eastern):`,
-      ...rows.map((row, i) => `Ticket ${i + 1}: ${row.kind ? KIND_LABEL[row.kind as HelpKind] : 'not sorted yet'} · ${GROUP[row.chatKind] ?? 'unknown'} · ${eastern(row.createdAt, true)}${row.status === 'DONE' || row.status === 'CLOSED' ? ' · closed' : ''}: ${maskForCoDriver((row.first ?? '').slice(0, 200), askers.get(row.id) ?? [], staff, groups) || '(no text)'}`)];
-    return { page: 'HELP_LIST', ticketId: null, version: null, lines, similar: [], read: [`${rows.length} request${rows.length === 1 ? '' : 's'} without names`],
-      numbered: rows.map(row => ({ id: row.id, number: ticketNumber(row.number) })), known: { staff, groups, asker: [] } };
+    const items = rows.map((row, i) => `Ticket ${i + 1}: ${row.kind ? KIND_LABEL[row.kind as HelpKind] : 'not sorted yet'} · ${GROUP[row.chatKind] ?? 'unknown'} · ${eastern(row.createdAt, true)}${row.status === 'DONE' || row.status === 'CLOSED' ? ' · closed' : ''}: ${maskForCoDriver((row.first ?? '').slice(0, 200), askers.get(row.id) ?? [], staff, groups) || '(no text)'}`);
+    // Over the budget, the oldest requests are left out (the last ones listed); the first line says how many are sent.
+    return { page: 'HELP_LIST', ticketId: null, version: null, similar: [], read: [], numbered: rows.map(row => ({ id: row.id, number: ticketNumber(row.number) })), known: { staff, groups, asker: [] },
+      parts: { head: kept => [`Help requests of the last ${PATTERN_DAYS} days, newest first (${kept}; now is ${eastern(now, true)} US Eastern):`], items, oldestLast: true,
+        itemsLeftOut: n => `[${n} older request${n === 1 ? '' : 's'} left out]`, tail: [] } };
   }
 
   /**
@@ -536,9 +642,15 @@ export class CoDriverService {
     const now = new Date();
     const gathered = await this.gather(dto, now, ticked);
     const { staff, groups, asker } = gathered.known;
-    const earlier = dto.history.flatMap((turn, i) => [`Earlier question ${i + 1}: ${maskForCoDriver(turn.question, asker, staff, groups)}`, `Your earlier answer ${i + 1}: ${maskForCoDriver(turn.answer, asker, staff, groups)}`]);
-    const sent = [...gathered.lines, ...(earlier.length ? ['', ...earlier] : []), '', `Question: ${maskForCoDriver(dto.question, asker, staff, groups)}`,
-      ...shots.map((shot, i) => `[screenshot ${i + 1}: ${shot.id ? `from the ticket, sent ${eastern(shot.at!)}` : 'pasted by you, not kept'}, image, ${Math.max(1, Math.round(shot.jpeg.length / 1024))} KB]`)].join('\n').trim();
+    const turns = dto.history.map((turn, i) => [`Earlier question ${i + 1}: ${maskForCoDriver(turn.question, asker, staff, groups)}`, `Your earlier answer ${i + 1}: ${maskForCoDriver(turn.answer, asker, staff, groups)}`]);
+    // Within Claude's budget, built so the question always goes and What Claude read is exactly what was sent (never cut afterwards).
+    const fitted = fitContent({ ...gathered.parts, turns, question: [`Question: ${maskForCoDriver(dto.question, asker, staff, groups)}`,
+      ...shots.map((shot, i) => `[screenshot ${i + 1}: ${shot.id ? `from the ticket, sent ${eastern(shot.at!)}` : 'pasted by you, not kept'}, image, ${Math.max(1, Math.round(shot.jpeg.length / 1024))} KB]`)] });
+    if (!fitted) throw new BadRequestException('This is too long for Co-driver to read. Start a new conversation and ask again; nothing was sent.');
+    const sent = fitted.text, leftItems = gathered.parts.items.length - fitted.keptItems, leftTurns = turns.length - fitted.keptTurns;
+    if (gathered.page === 'HELP_LIST') gathered.read.push(`${fitted.keptItems} request${fitted.keptItems === 1 ? '' : 's'} without names`);
+    else if (leftItems) gathered.read.push(`not the ${leftItems} oldest message${leftItems === 1 ? '' : 's'} (too long)`);
+    if (leftTurns) gathered.read.push(`not the ${leftTurns} earliest question${leftTurns === 1 ? '' : 's'} of this conversation (too long)`);
     const tickedCount = shots.filter(shot => shot.id).length, pastedCount = shots.length - tickedCount;
     if (tickedCount) gathered.read.push(`${tickedCount} screenshot${tickedCount === 1 ? '' : 's'}`);
     if (pastedCount) gathered.read.push('the pasted picture (not kept)');
@@ -560,15 +672,18 @@ export class CoDriverService {
       : `This month’s ${settings.limit} Co-driver questions are used. Ask an administrator to raise the limit in Settings › Claude. Nothing was sent.`);
 
     // Slice 4: patterns have their own prompt and answer (Ticket numbers, linked back here); everything else, the usual answer.
-    const numbered = gathered.numbered ?? [];
-    const result: CoDriverAnswer | CoDriverPatterns | { fallback: string } = gathered.page === 'HELP_LIST' ? await this.claude.coDriverPatterns(sent, numbered.length, signal)
+    // Only the requests sent are numbered, so Claude's numbers link back to exactly those.
+    const numbered = (gathered.numbered ?? []).slice(0, fitted.keptItems);
+    const priced: { result: CoDriverAnswer | CoDriverPatterns | { fallback: string }; cost: number | null } = gathered.page === 'HELP_LIST' ? await this.claude.coDriverPatterns(sent, numbered.length, signal)
       : await this.claude.coDriver(sent, signal, shots.map((shot, i) => ({ jpeg: shot.jpeg,
         label: `Screenshot ${i + 1} (${shot.id ? `from the ticket, sent ${eastern(shot.at!)}` : 'pasted by IT'}):` })));
+    const result = priced.result;
     const outcome = 'fallback' in result ? result.fallback : 'ANSWERED';
     if (outcome === 'STOPPED') await settleCoDriver(this.db, reserved.month, 'STOPPED');
     else if (outcome !== 'ANSWERED') await settleCoDriver(this.db, reserved.month, 'FAILED');
-    const cost = outcome !== 'ANSWERED' ? 0 : gathered.page === 'HELP_LIST' ? CO_DRIVER_COST_PER_PATTERNS
-      : Math.round((CO_DRIVER_COST_PER_QUESTION + shots.length * CO_DRIVER_COST_PER_SCREENSHOT) * 1000) / 1000;
+    // The real cost, from the usage the API returned (a refused or cut-off answer was billed too); the estimate when none came back.
+    const estimate = outcome !== 'ANSWERED' ? 0 : gathered.page === 'HELP_LIST' ? CO_DRIVER_COST_PER_PATTERNS : CO_DRIVER_COST_PER_QUESTION + shots.length * CO_DRIVER_COST_PER_SCREENSHOT;
+    const cost = roundCost(priced.cost ?? estimate);
     await this.db.query(`UPDATE co_driver_uses SET outcome = $2, cost = $3 WHERE id = $1`, [reserved.useId, outcome, cost]);
     const usedToday = await this.askedToday(this.db, user.id);
     if ('fallback' in result) return { useId: reserved.useId, outcome, sent, read: gathered.read, usedToday, daily: settings.daily };
