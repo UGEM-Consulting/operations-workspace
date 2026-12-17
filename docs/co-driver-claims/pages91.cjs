@@ -10,7 +10,7 @@ const s68 = require('./pages77.cjs')[0];
 const settings = require('./pages89.cjs').find(page => page.name === 'SettingsClaudeScreen');
 const CHAT_STYLE = cd.style.slice(s68.style.length);
 const STYLE = s68.style + cw.style + CHAT_STYLE
-  + '.mode{display:inline-flex;padding:2px;border:1px solid var(--border);border-radius:999px;background:var(--muted);gap:2px}.mode span{padding:3px 10px;border-radius:999px;font:500 12px/18px var(--font-sans);color:var(--muted-foreground)}.mode span[aria-pressed=true]{background:var(--card);color:var(--foreground);box-shadow:0 1px 2px rgba(0,0,0,.15)}'
+  + '.mode{display:inline-flex;padding:2px;border:1px solid var(--border);border-radius:999px;background:var(--muted);gap:2px}.chipx{border:0;background:transparent;padding:0;display:inline-flex;cursor:pointer;color:inherit}.mode button{border:0;background:transparent;cursor:pointer;padding:3px 10px;border-radius:999px;font:500 12px/18px var(--font-sans);color:var(--muted-foreground)}.mode button[aria-pressed=true]{background:var(--card);color:var(--foreground);box-shadow:0 1px 2px rgba(0,0,0,.15)}'
   + '.prep{display:grid;gap:8px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--primary) 35%,var(--border));border-radius:var(--radius-md);background:var(--card)}.prep>b{font:600 13px/18px var(--font-sans)}'
   + '.prep dl{margin:0;display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 10px;font:400 13px/18px var(--font-sans)}.prep dt{color:var(--muted-foreground)}.prep dd{margin:0}.prep dd small{display:block;color:var(--muted-foreground);font-size:12px;line-height:16px}'
   + '.match{display:grid;gap:4px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--card)}.match .top{display:flex;justify-content:space-between;align-items:center;gap:8px}.match b{font:600 13px/18px var(--font-sans)}.match p{margin:0;font:400 13px/18px var(--font-sans)}.match span{font:400 12px/16px var(--font-sans);color:var(--muted-foreground)}'
@@ -44,8 +44,8 @@ const FROM = (label = 'From Co-driver', safety) => `h('span', { className: 'from
 const ME = text => `h('div', { className: 'me' }, '${esc(text)}')`;
 const ME_SEARCH = text => `h('div', { className: 'me' }, h('span', { className: 'row', style: { gap: 6, alignItems: 'center' } }, h(U.Icon, { name: 'search' }), 'Search: ${esc(text)}'))`;
 const BOT = (body, { meta, acts = true, save } = {}) => `h('div', { className: 'bot' }, ${body}${meta ? `, h('span', { className: 'meta' }, '${esc(meta)}')` : ''}${acts ? `, h('div', { className: 'acts' }, ${save ? `${BTN(save, 'ghost', 'file-pen-line')}, ` : ''}${ICONBTN('check', 'Useful')}, ${ICONBTN('x', 'Not useful')}, ${BTN('What Claude read', 'ghost', 'eye')})` : ''})`;
-const CTX = (chip, note, extra) => `h('div', { className: 'chat__ctx' }, ${chip ? `h('div', null, h('span', { className: 'chip' }, h(U.Icon, { name: 'eye' }), h('span', null, '${esc(chip)}'), h('span', { className: 'chipx', role: 'button', tabIndex: 0, 'aria-label': 'Don’t read this page' }, h(U.Icon, { name: 'x' })))), ` : ''}h('p', null, '${esc(note)}')${extra ? ', ' + extra : ''})`;
-const MODE = search => `h('div', { className: 'mode', role: 'group', 'aria-label': 'What the box does' }, h('span', { role: 'button', 'aria-pressed': ${!search} }, 'Ask'), h('span', { role: 'button', 'aria-pressed': ${!!search} }, 'Search From Telegram'))`;
+const CTX = (chip, note, extra) => `h('div', { className: 'chat__ctx' }, ${chip ? `h('div', null, h('span', { className: 'chip' }, h(U.Icon, { name: 'eye' }), h('span', null, '${esc(chip)}'), h('button', { type: 'button', className: 'chipx', 'aria-label': 'Don’t read this page' }, h(U.Icon, { name: 'x' })))), ` : ''}h('p', null, '${esc(note)}')${extra ? ', ' + extra : ''})`;
+const MODE = search => `h('div', { className: 'mode', role: 'group', 'aria-label': 'What the box does' }, h('button', { type: 'button', 'aria-pressed': ${!search} }, 'Ask'), h('button', { type: 'button', 'aria-pressed': ${!!search} }, 'Search From Telegram'))`;
 const FOOT = (note, { off, search, placeholder } = {}) => `h('div', { className: 'chat__foot' }, ${MODE(search)}, h('div', { className: 'compose${off ? ' off' : ''}' }, h('span', { className: 'ph' }, '${esc(placeholder || (search ? 'Words, a truck, load or report number…' : 'Ask about this claim, or anything claims…'))}'), h(U.Button, { size: 'sm', icon: '${search ? 'search' : 'send'}', 'aria-label': '${search ? 'Search' : 'Ask'}', disabled: ${!!off} })), h('p', null, '${esc(note)}'))`;
 const CHAT = (ctx, messages, foot, phone) => `h('section', { className: 'chat${phone ? ' phone' : ''}', 'aria-label': 'Co-driver' },
   h('div', { className: 'chat__head' }, h('span', { className: 'mark' }, h(U.Icon, { name: 'co-driver' })), h('div', { className: 't' }, h('b', null, 'Co-driver'), h('span', null, 'Claims · fills in, you save')), ${ICONBTN('rotate-ccw', 'New conversation')}, ${phone ? '' : `${ICONBTN('chevron-down', 'Minimise')}, `}${ICONBTN('x', 'Close')}),
@@ -83,18 +83,17 @@ const SUGG = (items) => `h('div', { className: 'sugg' }, ${items.map(i => `h('sp
 // 1. Opened on a claim ----------------------------------------------------------------------------------------------------------
 const ASK = shell('claims', CLAIM_CRUMB, `${C41()},
   ${CHAT(CTX('Reading C-0041 · Cargo', READ_CLAIM),
-    [`h('div', { className: 'bot' }, ${P('Hi Dana. Ask me about C-0041, or anything claims. I can fill in forms for you to check; you always press Save.')}, ${SUGG(['Where does it stand?', 'What’s blocking filing?', 'Draft a letter', 'Search From Telegram'])})`],
+    [`h('div', { className: 'bot' }, ${P('Hi Dana. Ask me about C-0041, or anything claims. I can fill in forms for you to check; you always press Save.')}, ${SUGG(['Where does it stand?', 'What’s blocking filing?', 'Fill in details', 'Search From Telegram'])})`],
     FOOT('Masked before sending · English only · each question is 1 of your 60 today'))}`);
 
 // 2. Where does it stand? ------------------------------------------------------------------------------------------------------
-const STAND_ANSWER = `${P('Open 5 days. Summit Logistics’ formal claim for $8,450 came Dec 14, so under 49 CFR 370 you must acknowledge it in writing by Jan 13 and pay, decline or offer by Apr 13. It can’t be filed with Prairie yet.')},
-    ${SECT('This week, in order', OL(['Ask the driver for the seal number: R-0127 says the seal was cut, but no number was sent.', 'Ask Ana Reyes at Summit Logistics for the cargo invoice.', 'Call Prairie for the claim number and adjuster: you notified them Dec 13 by phone.', 'Set Respond by: Jan 13, acknowledge the claim.']))},
+const STAND_ANSWER = `${P('Open 5 days. Summit Logistics’ formal claim for $8,450 came Dec 14, so under 49 CFR 370 you must acknowledge it in writing by Jan 13 and pay, decline or offer by Apr 13 (the dates Key dates counts). It can’t be filed with Prairie yet.')},
+    ${SECT('This week, in order', OL(['Ask the driver for the seal number: R-0127 says the seal was cut, but no number was sent.', 'Ask Ana Reyes at Summit Logistics for the cargo invoice.', 'Call Prairie for the claim number and adjuster: you notified them Dec 13 by phone.', 'Set Respond by in Key dates: it suggests Jan 13.']))},
     ${SECT('Blocking filing', UL(['Seal numbers', 'Cargo invoice', 'Insurer’s claim number and adjuster']))},
-    ${SECT('Good to know', UL(['$8,450 is above the $1,000 deductible: once filed, Prairie handles the rest.', 'Charging the driver is Undecided. That’s your call; I don’t suggest it.']))},
-    h('div', { className: 'row', style: { gap: 8, flexWrap: 'wrap' } }, ${BTN('Prepare key dates', 'outline', 'calendar')}, ${BTN('Draft the acknowledgement', 'outline', 'mail')})`;
+    ${SECT('Good to know', UL(['$8,450 is above the $1,000 deductible: once filed, Prairie handles the rest.', 'Charging the driver is Undecided. That’s your call; I don’t suggest it.']))}`;
 const STAND = shell('claims', CLAIM_CRUMB, `${C41()},
   ${CHAT(CTX('Reading C-0041 · Cargo', 'Masked, names as placeholders'),
-    [ME('Where does it stand?'), BOT(STAND_ANSWER, { meta: 'Read the claim, 3 report messages and the policy · about $0.06', save: 'Save as a note on C-0041' })],
+    [ME('Where does it stand?'), BOT(STAND_ANSWER, { meta: 'Read the claim, 3 report messages and the policy', save: 'Save as a note on C-0041' })],
     FOOT('Masked before sending · English only · 4 of 60 today'))}`);
 
 // 3. Search From Telegram ------------------------------------------------------------------------------------------------------
@@ -106,7 +105,7 @@ const SEARCH = shell('claims', CLAIM_CRUMB, `${C41()},
          ${MATCH('M1', 'R-0127', 'Dec 12, 6:41 PM · in C-0041', 'The seal was broken at unloading, the receiver refused 4 pallets', 'the driver · translated from Russian')},
          ${MATCH('M2', 'R-0127', 'Dec 12, 6:44 PM · in C-0041', 'Photo of the seal, it is cut', 'the driver · caption of a photo')},
          ${MATCH('M3', 'R-0119', 'Dec 3 · Truck 204 group · not a claim', 'new seal put on after the scale', 'the driver')}),
-       h('p', { className: 'small muted', style: { margin: 0 } }, 'Only messages the bot kept. Telegram doesn’t let bots read a chat’s past messages, so anything not kept can’t be found.')`, { meta: 'Searched 1,204 kept messages, 3 matched · sent the 3, masked · about $0.02' })],
+       h('p', { className: 'small muted', style: { margin: 0 } }, 'Only messages the bot kept. Telegram doesn’t let bots read a chat’s past messages, so anything not kept can’t be found.')`, { meta: 'Searched 1,204 kept messages, 3 matched · sent the 3, masked' })],
     FOOT('Claude reads only the matches · 5 of 60 today', { search: true }))}`);
 
 // 4. Start a claim from a report: From Telegram's Start a claim opens New claim from the report, as now; Co-driver fills it in
@@ -130,8 +129,7 @@ const START = shell('claims', crumbs('Insurance', 'Claims', 'New claim'), `h(U.P
        ${PREP('Fills in on this form', [
          ['Kind', 'Our truck', 'From Co-driver'], ['Where', 'Love’s fuel stop, Amarillo TX', 'From Co-driver'],
          ['What happened', 'Backed into a pole at a fuel stop; the trailer’s rear light is broken. Cargo not damaged.', 'From Co-driver'],
-         ['Load number', '447655', 'From the driver’s message; the number is put back by the workspace'],
-         ['Photo tags', '4 suggested: Damage', 'Not ticked: you tick each one']], 'Fill in the form', 'Happened, driver, truck and MC are already on the form. Nothing is saved until you press Create claim.')}`, { meta: 'Read R-0131 · about $0.04' })],
+         ['Load number', '447655', 'From “Груз 447655 в порядке”, 7:05 AM']], 'Fill in the form', 'Happened, driver, truck and MC are already on the form. Co-driver fills only kind, where, what happened, the load and the broker’s contact. Nothing is saved until you press Create claim.')}`, { meta: 'Read R-0131' })],
     FOOT('Masked before sending · English only · 6 of 60 today', { placeholder: 'Ask about this report…' }))}`);
 
 // 5. The same form after Fill in the form ---------------------------------------------------------------------------------------
@@ -139,7 +137,7 @@ const FORM = shell('claims', crumbs('Insurance', 'Claims', 'New claim'), `h(U.Pa
   h('div', { className: 'stack', style: { maxWidth: 880 } },
     h(U.Alert, { tone: 'info', title: 'Filled in by Co-driver from R-0131' }, h('p', null, 'Check each field. A field you change loses its mark. Nothing is saved until you press Create claim, and the timeline will say “Filled by Co-driver, checked by Dana Brooks”.')),
     h(U.Card, { title: 'The claim' }, h('div', { className: 'fields2' },
-      ${FIELD(`h(U.Input, { label: 'Kind', value: 'Our truck' })`, 'From Co-driver')},
+      ${FIELD(`h(U.Select, { label: 'Kind', value: 'o', options: [{ value: 'o', label: 'Our truck' }] })`, 'From Co-driver')},
       ${FIELD(`h(U.Input, { label: 'Happened', value: 'Dec 16, 2026' })`, 'From the report', WS)},
       h('div', { className: 'full' }, ${FIELD(`h(U.Input, { label: 'Where', value: 'Love’s fuel stop, Amarillo TX' })`, 'From Co-driver')}),
       h('div', { className: 'full' }, ${FIELD(`h(U.Textarea, { label: 'What happened', rows: 2, value: 'Backed into a pole at a fuel stop; the trailer’s rear light is broken. Cargo not damaged.' })`, 'From Co-driver')}))),
@@ -147,8 +145,7 @@ const FORM = shell('claims', crumbs('Insurance', 'Claims', 'New claim'), `h(U.Pa
       ${FIELD(`h(U.Input, { label: 'Driver', value: 'Aidar Saliev' })`, 'From the group', WS)},
       ${FIELD(`h(U.Input, { label: 'Truck', value: '412' })`, 'From the group', WS)},
       ${FIELD(`h(U.Input, { label: 'MC', value: 'Northwind Freight' })`, 'From the group', WS)},
-      ${FIELD(`h(U.Input, { label: 'Load number', value: '447655' })`, 'From Co-driver · number put back')})),
-    h(U.Card, { title: 'Photos from R-0131', description: 'Co-driver suggests a tag from the driver’s messages. Nothing is ticked until you tick it.' }, h('div', { className: 'tagrow' }, ${[1, 2, 3, 4].map(n => `h('span', { className: 't' }, h('i', null, h(U.Icon, { name: 'image' })), h(U.Checkbox, { label: 'Damage', checked: false, description: 'Suggested' }))`).join(', ')})),
+      ${FIELD(`h(U.Input, { label: 'Load number', value: '447655' })`, 'From “Груз 447655 в порядке”, 7:05 AM')})),
     h('div', { className: 'row', style: { gap: 8 } }, h(U.Button, null, 'Create claim'), h(U.Button, { variant: 'outline' }, 'Cancel'))),
   ${FAB('R-0131')}`);
 
@@ -167,11 +164,11 @@ const FILL = shell('claims', CLAIM_CRUMB, `${FILL_HEAD},
     [ME('Fill in what happened from the driver’s messages'),
      BOT(`${PREP('Edit details, 2 changes', [
          ['What happened', 'Seal found cut at delivery; the receiver refused 4 of 22 pallets as possibly tampered with.', 'From R-0127, messages M1–M3'],
-         ['Where', 'Receiver’s dock, Joliet IL', 'From R-0127']], 'Open Edit details', 'Each change is marked; the save bar counts them.')}`, { meta: 'Read the claim and R-0127 · about $0.04' })],
+         ['Where', 'Receiver’s dock, Joliet IL', 'From R-0127']], 'Open Edit details', 'Co-driver changes only what happened, where, the load number and the broker’s contact. Each change is marked; the save bar counts them.')}`, { meta: 'Read the claim and R-0127' })],
     FOOT('Masked before sending · English only · 7 of 60 today'))}`);
 
 // 7. Draft a letter (slice 2) ------------------------------------------------------------------------------------------------
-const LETTER = `Dear Ms. Reyes,
+const LETTER = `Dear Ana Reyes,
 
 We received Summit Logistics’ claim of December 14, 2026 for $8,450, for load 447120 delivered in Joliet, IL on December 12, 2026 (our claim C-0041).
 
@@ -186,7 +183,7 @@ const DRAFT = shell('claims', CLAIM_CRUMB, `${C41()},
     [ME('Draft the acknowledgement to the broker'),
      BOT(`${P('An acknowledgement, due by Jan 13. Names and numbers were hidden from Claude and put back here.')}, h('pre', { className: 'draft' }, '${esc(LETTER).replace(/\n/g, '\\n')}'),
        h('div', { className: 'row', style: { gap: 8, flexWrap: 'wrap' } }, ${BTN('Copy', 'outline', 'copy')}, h(U.Button, { size: 'sm', icon: 'arrow-right' }, 'Open Add correspondence')),
-       h('p', { className: 'small muted', style: { margin: 0 } }, 'Send it from your email. Add correspondence opens filled in as Sent, to the broker; attach the PDF you sent and save.')`, { meta: 'Read the claim · about $0.05' }),
+       h('div', { className: 'who' }, h(U.Icon, { name: 'shield-alert' }), 'Check before sending: it must not admit fault or promise payment.'), h('p', { className: 'small muted', style: { margin: 0 } }, 'Send it from your email. Add correspondence opens filled in as Sent, to the broker; attach the PDF you sent and save.')`, { meta: 'Read the claim' }),
      ME('Shorter, and don’t mention the insurer')],
     FOOT('Masked before sending · English only · 9 of 60 today'))}`);
 
@@ -203,11 +200,11 @@ const C13 = `h(U.PageHeader, { title: 'C-0013 · Auto liability', badge: ${BADGE
     h(U.Alert, { tone: 'warning', title: 'Litigation hold since Dec 4, 2026' }, h('p', null, 'Suit filed by the other driver. Nothing can be removed from this claim.')),
     h(U.Card, { title: 'Key dates' }, h('div', { className: 'dates' }, h('div', null, h('span', null, 'Respond by'), h('b', null, 'Dec 19, 2026'), ${BADGE('warning', 'In 2 days')}, h('span', null, 'Answer to the suit, per the attorney')))))`;
 const HELDSCR = shell('claims', crumbs('Insurance', 'Claims', 'C-0013'), `${C13},
-  ${CHAT(CTX('Reading C-0013 · Auto liability', 'Masked, names as placeholders', HELD('C-0013 is in suit. Talk to the attorney before writing anything about it. Co-driver answers, but drafts and prepares nothing here.')),
+  ${CHAT(CTX(null, 'C-0013 isn’t read.', HELD('C-0013 is in suit: Co-driver doesn’t read it. Sending a claim in suit to an outside service is the attorney’s call.')),
     [ME('Where does it stand?'),
-     BOT(`${P('In suit since Dec 4 and on hold. The answer to the suit is due Dec 19, per the attorney. Prairie’s reserve is $18,000; nothing paid yet. Ask the attorney what they still need from you.')}`, { meta: 'about $0.04' }),
-     ME('Draft a reply to their attorney'),
-     `h('div', { className: 'bot' }, ${P('Not on a claim in suit or on hold: anything written about it can be asked for in the case. Your attorney writes or checks it. Nothing was sent.')})`,
+     `h('div', { className: 'bot' }, ${P('I don’t read claims in suit or on hold, so nothing about C-0013 was sent. The Key dates card says the answer to the suit is due Dec 19. General questions still work.')})`,
+     ME('What does “reserve” mean?'),
+     BOT(`${P('The amount the insurer sets aside for what it expects to pay on a claim. It changes as the claim goes on, and it isn’t a payment.')}`, { meta: 'Read your question only' }),
      ME('Mark it as filed'),
      `h('div', { className: 'bot' }, ${P('I can’t prepare that. Status changes, charges, payments, reserves, the hold, links to Safety and removals are always yours: use Change status on the page. Nothing was sent.')})`],
     FOOT('Masked before sending · English only · 12 of 60 today'))}`);
@@ -223,7 +220,7 @@ const PLAN = shell('claims', crumbs('Insurance', 'Claims'), `h(U.PageHeader, { t
       ${PLANITEM('C-0041 · acknowledge the broker by Jan 13', 'Also blocking filing: seal numbers and the cargo invoice.', 'Open C-0041')},
       ${PLANITEM('C-0036 · no change in 31 days', 'Filed with Prairie; ask the adjuster for an update.', 'Open C-0036')},
       ${PLANITEM('Lakeside Carriers · COI expires Dec 28', 'Ask the agent for the renewal.', 'Open Company documents')}),
-    h('p', { className: 'small muted', style: { margin: 0, padding: '0 var(--space-5) var(--space-4)' } }, 'Read 9 open claims as Claim 1–9, 1 waiting report and 1 expiring COI, without names · about $0.04')),
+    h('p', { className: 'small muted', style: { margin: 0, padding: '0 var(--space-5) var(--space-4)' } }, 'Read 9 open claims as Claim 1–9, 1 waiting report and 1 expiring COI, without names')),
   h(U.Card, { flush: true }, h(U.Table, { caption: 'Open claims', columns: [{ key: 'n', label: 'Claim' }, { key: 'k', label: 'Kind' }, { key: 'd', label: 'Driver' }, { key: 's', label: 'Status' }, { key: 'u', label: 'Due' }],
     rows: [{ n: 'C-0047', k: 'Auto liability', d: 'Ivan Petrov', s: ${BADGE('info', 'Open')}, u: 'Footage now' }, { n: 'C-0041', k: 'Cargo', d: 'Ivan Petrov', s: ${BADGE('info', 'Open')}, u: '—' }, { n: 'C-0036', k: 'Cargo', d: 'Aidar Saliev', s: ${BADGE('info', 'Filed')}, u: '—' }, { n: 'C-0013', k: 'Auto liability', d: 'Jo Kim', s: ${BADGE('danger', 'In suit')}, u: 'Dec 19' }] })),
   ${NOTE('Before you ask', 'The card shows only Write my plan, and nothing is read until you press it. The plan is never written by itself and never kept.')},
@@ -234,37 +231,40 @@ const PAT = (title, sure, text, tix) => `h('div', { className: 'pat' }, h('div',
 const PATTERNS = shell('reports', crumbs('Reports', 'Insurance', 'Loss run'), `h(U.PageHeader, { title: 'Reports', description: 'Insurance · Loss run · Lakeside Carriers · policy year 2026' }),
   h('div', { style: { paddingRight: 470 } }, h(U.Card, { flush: true }, h(U.Table, { caption: 'Loss run', columns: [{ key: 'n', label: 'Claim' }, { key: 'k', label: 'Kind' }, { key: 'd', label: 'Day' }, { key: 'p', label: 'Paid' }, { key: 's', label: 'Status' }],
     rows: [{ n: 'C-0044', k: 'Cargo', d: 'Dec 2', p: '$0', s: 'Open' }, { n: 'C-0039', k: 'Auto liability', d: 'Nov 18', p: '$3,200', s: 'Settled' }, { n: 'C-0031', k: 'Cargo', d: 'Oct 30', p: '$5,100', s: 'Closed' }, { n: 'C-0027', k: 'Cargo', d: 'Oct 2', p: '$2,950', s: 'Closed' }, { n: 'C-0013', k: 'Auto liability', d: 'Nov 21', p: '$0', s: 'In suit' }] }))),
-  ${CHAT(CTX('Reading the loss run · Lakeside · 2026', '23 claims as Claim 1, 2…: kind, month, amounts, status and preventable; drivers, trucks and brokers as letters.'),
+  ${CHAT(CTX('Reading the loss run · Lakeside · 2026', '23 claims as Claim 1, 2…: kind, MC, broker, month, place, amounts and status. Never drivers or trucks.'),
     [ME('Any patterns?'),
-     BOT(`${PAT('One broker in a third of cargo claims', 'Clear', 'Summit Logistics is on 4 of 11 cargo claims ($13,250 claimed), all refused on delivery. Their receivers may be strict about seals: worth asking Dispatch.', ['C-0044', 'C-0031', 'C-0027', 'C-0019'])}, ${PAT('Truck 207 in 3 accidents since August', 'Worth a look', '2 of them preventable. Check with Safety before renewal; this alone is no reason to charge or let anyone go.', ['C-0039', 'C-0013', 'C-0008'])}, ${PAT('Autumn cost the most', 'Worth a look', 'Oct–Nov: 7 claims, $11,250 paid by the company.', [])}`, { meta: 'Read 23 claims as numbers and letters; names put back here · about $0.06' })],
+     BOT(`${PAT('One broker in a third of cargo claims', 'Clear', 'Summit Logistics is on 4 of 11 cargo claims ($13,250 claimed), all refused on delivery. Their receivers may be strict about seals: worth asking Dispatch.', ['C-0044', 'C-0031', 'C-0027', 'C-0019'])}, ${PAT('Fuel stops', 'Worth a look', '4 of 9 our-truck claims happened backing up at a fuel stop. A reminder in the drivers’ pinned how-to might help.', ['C-0052', 'C-0039', 'C-0030', 'C-0021'])}, ${PAT('Autumn cost the most', 'Worth a look', 'Oct–Nov: 7 claims, $11,250 paid by the company.', [])}`, { meta: 'Read 23 claims; claim numbers put back here' })],
     FOOT('Facts to check, never a decision by themselves · 2 of 60 today', { placeholder: 'Ask about these claims…' }))}`);
 
 // 12. What Claude read --------------------------------------------------------------------------------------------------------
 const SENT = `Claim: cargo · open · happened 2026-12-12 · open 5 days
 Where: Joliet, IL
 What happened: Seal broken at delivery; receiver refused 4 pallets.
-Parties: driver [driver] · truck [truck] · broker [broker] · broker contact [contact 1]
+Parties: driver [driver] · truck [truck] · broker Summit Logistics · broker contact [contact 1]
 Amounts (USD): claimed 8450 · deductible 1000 · reserve none · paid none
 Policy: cargo · insurer Prairie Insurance · in force on the day: yes
 Insurer’s claim number: no · adjuster: no
 Dates: formal claim received 2026-12-14 · insurer notified 2026-12-13 by phone · respond by: not set
 Needs: photos have · bill of lading have · delivery receipt with exceptions have · seal numbers NEEDED · cargo invoice NEEDED · reefer download not needed
 Files: 6 photos (Damage 4, Seal 1, BOL 1) · 1 PDF (BOL)
-Driver charge: undecided
+Driver charge: undecided · Safety accident linked: no
+Due (counted by the workspace): acknowledge by 2027-01-13 · pay, decline or offer by 2027-04-13
 From Telegram, R-0127 (Truck group):
-  the driver (6:41 PM, English by Claude): The seal was broken at unloading, the receiver refused 4 pallets
-  the driver (6:44 PM, caption): Photo of the seal, it is cut
+  the driver (6:41 PM): Пломба сорвана при выгрузке, получатель отказался от 4 паллет, груз [number 1]
+    English: The seal was broken at unloading, the receiver refused 4 pallets, load [number 1]
+  the driver (6:44 PM, caption): Фото пломбы, она срезана
+    English: Photo of the seal, it is cut
   staff (6:50 PM): ok, send BOL
 Question: Where does it stand?`;
 const WHAT = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'What Claude read', description: 'Exactly what was sent for this answer. Not stored: it is gone when the conversation ends.', open: true, cancelLabel: 'Close' },
   h('pre', { className: 'sent' }, '${esc(SENT).replace(/\n/g, '\\n')}'),
-  h('p', { className: 'small muted', style: { margin: 0 } }, 'No names, group names, phone numbers, emails, plates, VINs or policy numbers. Amounts are sent as numbers so answers can use them. Photos and PDFs are never sent, only their count and tags.')))`;
+  h('p', { className: 'small muted', style: { margin: 0 } }, 'Companies by name, people as placeholders, numbers as numbered marks put back only on your screen. Amounts are sent as numbers so answers can use them. Photos and PDFs are never sent, only their count and tags. A name typed by someone the workspace doesn’t know can still be in a message.')))`;
 
 // 13. Settings › Claude: the claims row with its own limits ------------------------------------------------------------------------
 const TRANSLATE_END = "h('div', { className: 'm' }, h('b', null, '$2.61'), '$0.002 / $0.01'))),";
 const NEW_ROW = `
         h('li', { className: 'changed' },
-          h('div', { className: 'colsm' }, h(U.Switch, { label: h('span', null, 'Co-driver for claims', h('span', { className: 'mark' }, 'New')), description: 'Shows the Co-driver button on Insurance pages and Reports › Insurance, for the claims manager and administrators. It fills in forms; a person saves.', checked: true }),
+          h('div', { className: 'colsm' }, h(U.Switch, { label: h('span', null, 'Co-driver for claims', h('span', { className: 'mark' }, 'New')), description: 'Off to start. Shows the Co-driver button on Insurance pages and Reports › Insurance, for the claims manager and administrators. It fills in forms; a person saves. The claims manager never sees a cost.', checked: true }),
             null),
           h('div', { className: 'm' }, h('b', null, '86'), 'this month'),
           h('div', { className: 'm' }, h('b', null, '$5.12'), 'about $0.06 each'),
@@ -282,31 +282,32 @@ const STATES = shell('claims', CLAIM_CRUMB, `h(U.PageHeader, { title: 'Co-driver
     ${STATE('Claim changed', 'info', `h('div', { className: 'stack-sm' }, ${P('Pat changed C-0041 since Co-driver read it. Edit details opens with the claim as it is now, filling only fields nobody changed, under this banner:')}, h(U.Alert, { tone: 'warning', title: 'C-0041 changed since Co-driver read it' }, h('p', null, 'Check each field.')))`, BTN('Open Edit details', 'outline', 'arrow-right'))},
     ${STATE('Already in a claim', 'neutral', P('R-0127 is already in C-0041, so I won’t fill in a new claim from it. A report marked Not a claim can’t start one either.'), BTN('Open C-0041', 'outline', 'arrow-right'))},
     ${STATE('Can’t prepare that', 'neutral', P('Status changes, charges, payments, reserves, the hold, links to Safety and removals are always yours. Use Change status on the page. Nothing was sent.'))},
-    ${STATE('In suit or on hold', 'warning', HELD('C-0013 is in suit. Talk to the attorney before writing anything about it. Drafts and notes are off here; nothing was sent.'))},
-    ${STATE('No matches', 'neutral', P('Nothing From Telegram matches “seal 4471”. Only messages the bot kept can be found. Nothing was sent, so this cost nothing.'))},
-    ${STATE('Month’s limit reached', 'warning', P('This month’s 400 claims questions are used. Ask an administrator to raise the limit in Settings › Claude. IT’s Co-driver isn’t affected.'))},
+    ${STATE('In suit or on hold', 'warning', HELD('C-0013 is in suit: Co-driver doesn’t read it. Nothing was sent or counted.'))},
+    ${STATE('No matches', 'neutral', P('Nothing From Telegram matches “seal 4471”. Only messages the bot kept can be found. Nothing was sent to Claude.'))},
+    ${STATE('Month’s limit reached', 'warning', P('This month’s 400 claims questions are used. Search From Telegram still shows the matches, without Co-driver’s summary. Ask an administrator to raise the limit in Settings › Claude.'))},
     ${STATE('Your limit for today', 'warning', P('You’ve asked today’s 60. It resets at midnight US Eastern. Nothing was sent.'))},
     ${STATE('Not connected', 'neutral', P('Claude isn’t connected, so Co-driver can’t answer. Claims work as before.'), BTN('Open Settings', 'ghost', 'settings'))},
     ${STATE('Another claim', 'info', P('You opened C-0047. This conversation is about C-0041. Start a new one to read C-0047.'), BTN('Ask about C-0047', 'outline', 'arrow-right'))},
-    ${STATE('Conversation is full', 'neutral', P('That was the 15th question here. Start a new conversation to ask more.'), BTN('New conversation', 'outline', 'rotate-ccw'))},
+    ${STATE('Conversation is full', 'neutral', P('That was the 10th question here. Start a new conversation to ask more.'), BTN('New conversation', 'outline', 'rotate-ccw'))},
+    ${STATE('Nothing to fill in from', 'neutral', P('R-0131 has only photos, so there are no words to fill in from. Fill in the form yourself. Nothing was sent or counted.'))},
+    ${STATE('Another kind', 'info', P('This conversation is about H-0012 (IT). Start a claims conversation to read C-0041.'), BTN('Ask about C-0041', 'outline', 'arrow-right'))},
     ${STATE('Not English', 'neutral', P('Co-driver answers in English. Your question was read as it is; the answer below is in English.'))}),
   ${NOTE('When Co-driver for claims is off', 'The button doesn’t show on Insurance pages. An older page that still calls it gets “Co-driver is off” and nothing is sent. Every refusal above is decided before anything goes to Claude.')}`);
 
 // 15–16. Phone -------------------------------------------------------------------------------------------------------------------
 const PHONE = CHAT(CTX('Reading C-0041', 'Masked, names as placeholders'),
   [ME('Where does it stand?'), BOT(`${P('Open 5 days. Acknowledge Summit Logistics’ claim by Jan 13; decide by Apr 13. Not ready to file with Prairie.')},
-    ${SECT('This week', OL(['Ask the driver for the seal number.', 'Ask the broker for the cargo invoice.', 'Call Prairie for the claim number and adjuster.']))},
-    h('div', { className: 'row', style: { gap: 8, flexWrap: 'wrap' } }, ${BTN('Prepare key dates', 'outline', 'calendar')})`, { meta: 'about $0.06', save: 'Save as a note' })],
+    ${SECT('This week', OL(['Ask the driver for the seal number.', 'Ask the broker for the cargo invoice.', 'Call Prairie for the claim number and adjuster.']))}`, { meta: 'Read the claim', save: 'Save as a note' })],
   FOOT('Masked · English only · 4 of 60 today'), true);
 const PHONE_SEARCH = CHAT(CTX('Reading C-0041', 'This claim’s reports first, then everything kept'),
-  [ME_SEARCH('seal'), BOT(`${P('Mentioned twice on Dec 12; no seal number was sent.')}, h('div', { className: 'stack-sm' }, ${MATCH('M1', 'R-0127', 'Dec 12, 6:41 PM', 'The seal was broken at unloading…', 'the driver')}, ${MATCH('M2', 'R-0127', 'Dec 12, 6:44 PM', 'Photo of the seal, it is cut', 'the driver')}), h('p', { className: 'small muted', style: { margin: 0 } }, 'Only messages the bot kept. Telegram doesn’t let bots read a chat’s past messages.')`, { meta: 'Searched 1,204 · 2 matched · about $0.02' })],
+  [ME_SEARCH('seal'), BOT(`${P('Mentioned twice on Dec 12; no seal number was sent.')}, h('div', { className: 'stack-sm' }, ${MATCH('M1', 'R-0127', 'Dec 12, 6:41 PM', 'The seal was broken at unloading…', 'the driver')}, ${MATCH('M2', 'R-0127', 'Dec 12, 6:44 PM', 'Photo of the seal, it is cut', 'the driver')}), h('p', { className: 'small muted', style: { margin: 0 } }, 'Only messages the bot kept. Telegram doesn’t let bots read a chat’s past messages.')`, { meta: 'Searched 1,204 · 2 matched' })],
   FOOT('The workspace searches; Claude reads the matches', { search: true }), true);
 
 // 17. After saving: the timeline says who checked what Co-driver filled in ------------------------------------------------------
 const SAVED = shell('claims', crumbs('Insurance', 'Claims', 'C-0052'), `h(U.PageHeader, { title: 'C-0052 · Our truck', badge: ${BADGE('info', 'Open')}, meta: ['Northwind Freight', 'Happened Dec 16, 2026', 'Aidar Saliev · Truck 412'], actions: [h(U.Button, { key: 's' }, 'Change status'), h(U.Button, { key: 'e', variant: 'outline', icon: 'pen-line' }, 'Edit details')] }),
   h('div', { className: 'stack', style: { maxWidth: 880 } },
     h(U.Card, { title: 'Timeline', description: 'Every change and note, with who made it.' }, h(U.Timeline, { items: [
-      { title: 'Claim created from R-0131', meta: 'Dana Brooks · Dec 17, 2026, 9:02 AM', body: 'Filled by Co-driver, checked by Dana Brooks: kind, where, what happened, load number. 3 photo tags ticked, 1 left off.' },
+      { title: 'Claim created from R-0131', meta: 'Dana Brooks · Dec 17, 2026, 9:02 AM', body: 'Filled by Co-driver, checked by Dana Brooks: kind, where, what happened, load number.' },
       { title: 'Report R-0131 taken into this claim', meta: 'Dana Brooks · Dec 17, 2026, 9:02 AM' }] })),
     ${NOTE('Only what the manager saved', 'The event names the fields Co-driver filled in that were saved as they were. A field the manager changed counts as theirs. What Claude read and its answer are not kept.')}),
   ${FAB()}`);
@@ -319,6 +320,13 @@ const CORR = `h('div', { className: 'dlgbg' }, h(U.Dialog, { title: 'Add corresp
     h(U.Textarea, { label: 'Note', rows: 2, value: 'Asked for the commercial invoice for the refused pallets.' }),
     h(U.FileUpload, { label: 'Copy of what you sent', accepts: 'PDF · up to 10 MB' }))))`;
 
+const PHONE_PREP = CHAT(CTX('Reading R-0131', 'The report on this form'),
+  [ME('Fill in the form from R-0131'), BOT(`${P('Our truck, backing into a fixed object.')}, h('div', { className: 'prep' }, h('b', null, 'Fills in on New claim'), h('dl', null, h('dt', null, 'Kind'), h('dd', null, 'Our truck'), h('dt', null, 'Where'), h('dd', null, 'Love’s fuel stop, Amarillo TX'), h('dt', null, 'Load'), h('dd', null, '447655', h('small', null, 'From “Груз 447655 в порядке”'))), h('p', { className: 'small muted', style: { margin: 0 } }, 'Open on a computer to fill in: the claims forms are made for a desk.'))`, { meta: 'Read R-0131' })],
+  FOOT('Masked · English only · 6 of 60 today', { placeholder: 'Ask about this report…' }), true);
+const PHONE_HELD = CHAT(CTX(null, 'C-0013 isn’t read.', HELD('C-0013 is in suit: Co-driver doesn’t read it.')),
+  [ME('Where does it stand?'), `h('div', { className: 'bot' }, ${P('I don’t read claims in suit or on hold, so nothing about C-0013 was sent. General questions still work.')})`],
+  FOOT('Masked · English only · 7 of 60 today'), true);
+
 module.exports = [
   page('CdClaimsAskScreen', 1440, 1000, 'Opened on a claim: what it reads (names as placeholders, amounts as numbers), suggestions, and Ask or Search From Telegram', ASK),
   page('CdClaimsStandScreen', 1440, 1100, 'Where does it stand?: the deadlines, what to do this week in order, what blocks filing, and buttons that prepare the next step', STAND),
@@ -327,15 +335,16 @@ module.exports = [
   page('CdClaimsFormScreen', 1440, 1250, 'The form after Fill in the form: each field marked From Co-driver or as now; photo tags suggested, never ticked; nothing saved until Create claim', FORM),
   page('CdClaimsSavedScreen', 1440, 700, 'After Create claim: the timeline says what Co-driver filled in and who checked it', SAVED),
   page('CdClaimsFillScreen', 1440, 1000, 'Fill in details: a card with the changes and Open Edit details, then the form with each change marked and what it was; other actions wait', FILL),
-  page('CdClaimsDraftScreen', 1440, 1150, 'Slice 2 · a letter drafted in English with names put back: Copy, and Add correspondence opened filled in as Sent', DRAFT),
-  page('CdClaimsCorrespondenceScreen', 900, 760, 'Slice 2 · Add correspondence filled in from a draft, marked Sent; the manager attaches what they sent', CORR),
-  page('CdClaimsDatesScreen', 900, 720, 'Slice 2 · Key dates filled in: 30 and 120 days of 49 CFR 370 from the received date, each marked', DATES),
-  page('CdClaimsHeldScreen', 1440, 1000, 'In suit or on hold: answers only, no drafts or prepared changes; and what it never prepares (status, charges, payments, reserve, hold, links, removals)', HELDSCR),
-  page('CdClaimsPlanScreen', 1440, 1050, 'Slice 3 · Your plan for today on Claims: due, missing and waiting, in order, each linked; written on request, not kept', PLAN),
-  page('CdClaimsPatternsScreen', 1440, 1000, 'Slice 3 · Any patterns? on the loss run: claims as numbers and letters, real claims linked back; facts, never a decision', PATTERNS),
+  page('CdClaimsDraftScreen', 1440, 1150, 'Later, only if used · a letter drafted in English with names put back and a check against admitting fault: Copy, and Add correspondence filled in as Sent', DRAFT),
+  page('CdClaimsCorrespondenceScreen', 900, 760, 'Later, only if used · Add correspondence filled in from a draft, marked Sent; the manager attaches what they sent', CORR),
+  page('CdClaimsHeldScreen', 1440, 1000, 'In suit or on hold: Co-driver reads nothing about the claim, general questions still work; and what it never prepares', HELDSCR),
+  page('CdClaimsPlanScreen', 1440, 1050, 'Later, only if used · Your plan for today on Claims: due, missing and waiting, in order, each linked; written on request, not kept', PLAN),
+  page('CdClaimsPatternsScreen', 1440, 1000, 'Later, only if used · Any patterns? on the loss run by kind, broker, month and place, never drivers or trucks; real claims linked back', PATTERNS),
   page('CdClaimsWhatReadScreen', 1440, 980, 'What Claude read on a claim: labelled values, names as placeholders, amounts as numbers, never files', WHAT),
   { name: 'CdClaimsSettingsScreen', group: G, width: 1366, height: 2150, subtitle: 'Settings › Claude: Co-driver for claims in the Claims group, with its own switch and limits (400 a month, 60 a person a day)', body: SETTINGS, style: settings.style, pre: settings.pre },
-  page('CdClaimsStatesScreen', 1440, 1300, 'Claims states: claim changed, already in a claim, can’t prepare that, in suit, no matches (free), the claims limits, not connected, another claim, not English', STATES),
+  page('CdClaimsStatesScreen', 1440, 1300, 'Claims states: claim changed, already in a claim, can’t prepare that, in suit, no matches, the claims limits, not connected, another claim, full, nothing to fill in from, another kind, not English', STATES),
   page('CdClaimsPhoneScreen', 390, 900, 'On a phone the chat opens full screen: where the claim stands', PHONE),
   page('CdClaimsPhoneSearchScreen', 390, 900, 'On a phone: Search From Telegram', PHONE_SEARCH),
+  page('CdClaimsPhonePreparedScreen', 390, 900, 'On a phone: a prepared card says to open it on a computer, with no button', PHONE_PREP),
+  page('CdClaimsPhoneHeldScreen', 390, 700, 'On a phone: a claim in suit isn’t read', PHONE_HELD),
 ];
