@@ -6,7 +6,7 @@ import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
-import { accountRequest, coDriverAnswer, coDriverPanel, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson } from './it.ts';
+import { accountRequest, coDriverAnswer, coDriverLines, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
 import { charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
@@ -130,6 +130,7 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['co-driver', ['SYSTEM_ADMIN', 'IT_SPECIALIST'], ({ query, role }) => coDriverPanel(query.get('ticketId'), role, query)],
   ['claude-settings', ['SYSTEM_ADMIN'], () => claudeSettings()],
   ['claude-settings/results', ['SYSTEM_ADMIN'], ({ query }) => claudeResults(query.get('period'))],
+  ['claude-settings/co-driver-results', ['SYSTEM_ADMIN'], () => coDriverResults()],
   ['settings/security', ['SYSTEM_ADMIN'], () => securitySettings()],
   ['security', ['SYSTEM_ADMIN'], () => staffSecurity()],
   ['system-health', ['SYSTEM_ADMIN'], () => systemHealth()],
@@ -208,9 +209,10 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   const recheck = match('google/checks/:id/:id', path);
   if (recheck) return googleCheck(recheck[0], recheck[1]) ? json(googleCheck(recheck[0], recheck[1])) : notFound();
   // Section 76 slice 2: a Co-driver question answers fixed fictional words; Useful and Save as a note keep nothing.
-  if (path === 'co-driver/ask') return json(coDriverAnswer(body));
+  // Section 81 slice 1: a streamed question plays its answer back as JSON lines, part by part (all at once here).
+  if (path === 'co-driver/ask') return body.stream === true ? new Response(coDriverLines(coDriverAnswer(body)), { headers: { 'content-type': 'application/x-ndjson' } }) : json(coDriverAnswer(body));
   if (path === 'co-driver/note') return json(typeof body.ticketId === 'string' ? { version: (typeof body.version === 'number' ? body.version : 1) + 1 } : { saved: true });
-  if (match('co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true });
+  if (match('co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true, reason: body.useful === true ? null : typeof body.reason === 'string' ? body.reason : null, note: body.useful === true ? null : typeof body.note === 'string' ? body.note : null });
   // Section 68 parts 1 and 2: the morning plan and the note and vendor drafts, with made-up words (the demo doesn't ask Claude).
   if (path === 'it/morning-plan') return json(morningPlan(role));
   if (path === 'it/drafts') return json(body.kind === 'VENDOR'

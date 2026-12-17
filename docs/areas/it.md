@@ -150,5 +150,39 @@ No migration and nothing new is sent: the same parts as above, fewer of them whe
 - **Similar tickets by their words:** still closed tickets of the same kind from the last 90 days, at most 5, as letters A–E, only the letters sent linked. They are now ordered by PostgreSQL full-text rank (similarTickets: each ticket's messages but the bot's, as Russian and English text search vectors, against the current ticket's words, Cyrillic words as a Russian query and Latin ones as an English one, any word matching), then by when they were closed; with no words, by when closed, as before. Each ticket is ranked on its first 20,000 characters (RANK_CHARS), so a pasted log can't pass PostgreSQL's 1 MB text search limit and fail the question. No index: the candidates are one kind's tickets of 90 days, ranked when a question asks.
 - **The real cost:** each Co-driver question, patterns question, morning plan and note or vendor draft is costed from the usage the API returns (costOf: input $4, output $20, cache writes $5 and reads $0.20 per million tokens, Opus 5.5's prices), rounded to a tenth of a cent. A refused, cut-off or malformed answer was billed and records its cost too; when no usage comes back, the estimate as before. co_driver_uses.cost keeps the figure, and Settings › Claude's Co-driver card shows this month's recorded total (coDriverUsage.cost; an older API without it, used × the estimate). The limits still count uses, reserved before the call. Plans and drafts aren't kept, so Settings still shows their estimates.
 
+### Section 81 slice 1: streaming, ticks and Copy, reasons for Not useful, How Co-driver did
+Section 81 (Co-driver for IT, part 2) was approved on Dec 17, 2026 with every suggested default. Its rules sheet is docs/workflow/sheets/section-81-co-driver-part-2.md and its screens are CoDriver2*Screen in the Design System. This slice sends nothing new to Anthropic. CoDriverReasons1793790000000 adds co_driver_uses."notUsefulReason" (WRONG, DIDNT_FIX, MISSED_PAGE, UNSAFE, TOO_LONG) and "notUsefulNote" (up to 200 characters), and the outcome PARTIAL. It is additive; its rollback refuses once a reason, a note or a partial answer was recorded.
+
+- **What the web may offer:** GET co-driver answers `can: { stream, reasons }`, and the chat offers only what it lists. An older API sends no `can`, so the chat stays as section 76 built it. Deploy the API before the web; an older web never sends the new fields.
+- **Streaming:** the chat sends `stream: true` only while `can.stream` says so.
+  - **Before anything is reserved:** a refusal answers as usual (JSON and its status).
+  - **After that:** co-driver/ask answers as JSON lines (application/x-ndjson), in this order:
+    - `start`, with the use, exactly what was sent and what was read;
+    - one `part` each time a cause or a step is complete;
+    - `done`, with the whole answer as a plain question returns it.
+  - **Complete parts only:** the API streams from Anthropic (messages.stream) and reads the JSON written so far with closePartialJson and partialCoDriverAnswer. These cut back to the last complete value, so a cause shows only with its text and how sure, a step only once the next comma or bracket has come, and never half a sentence.
+  - **Patterns** come whole.
+  - **The BFF** passes this one route's lines through as they arrive, under the same 90-second limit and Stop.
+  - **In the chat:** each part shows as it comes, with "Writing…" and Stop.
+- **PARTIAL:**
+  - **Stop before anything showed:** gives the question back (STOPPED), as before.
+  - **Stop after a part showed:** the chat keeps what showed, marked "Stopped: this answer isn't finished. It counted as a question." The outcome is PARTIAL. claude_usage keeps it as used (not given back, not failed). Its cost is the estimate, since no usage comes back from a stopped stream.
+  - **Reload:** a tab reloaded mid-answer keeps what showed the same way.
+- **Ticks and Copy:** each step of an answer is a checkbox (the whole row), struck through when ticked, with "N of M done" in the heading. Ticks live in the tab with the conversation. Each step has Copy, and the steps have Copy steps (numbered lines). Nothing is sent or kept.
+- **Reasons for Not useful** (while `can.reasons`): Not useful shows the five reasons under the answer.
+  - **A reason:** a tap records it at once (POST co-driver/uses/:id/useful { useful: false, reason }); another tap changes it.
+  - **A note:** optional, up to 200 characters, saved with Add the note ({ useful: false, note }). A reason or note left out keeps the one already given. A note is refused when it looks like a password.
+  - **Useful** clears both. A reason sent with useful: true is 400.
+  - **Never sent:** reasons and notes never go to Claude, and they are kept with the question for its 13 months.
+- **How Co-driver did** (/settings/claude/co-driver, administrators; GET claude-settings/co-driver-results): this month's figures, from the use records only:
+  - questions answered (and how many stopped part way), useful out of those marked, and not useful;
+  - Not useful by reason;
+  - by page (a ticket, a checklist step, the Help list, no page), useful out of those marked;
+  - the newest 50 notes, with when, the page (H-number or step) and the reason.
+  - Settings › Claude's Co-driver card links to it (coDriver.results).
+  - The Thinking test's periods come in slice 3.
+- **No cost on answers:** as the user decided on Dec 17 (section 80's M-8), an answer no longer shows what it cost. Cost shows only in Settings › Claude, for administrators. Each question's real cost is still recorded.
+- **Live demo:** the panel says `can`. A streamed question plays its answer back as lines (start, each cause and step, done). Reasons and notes keep nothing. How Co-driver did answers fictional counts and two notes.
+
 ## Optional applicant work phone
 OptionalApplicantWorkPhone1792680000000 replaces the original IT completion CHECK so absent applicant work phones do not require a fictitious verification timestamp. Assigned RingCentral number remains mandatory. Preserve the verification actor/timestamp consistency CHECK; rollback must refuse completed requests without legacy work-phone verification rather than inventing data. Preserve historical completed requests and all task IDs.

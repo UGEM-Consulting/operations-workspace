@@ -50,6 +50,9 @@ async function proxy(req: NextRequest, context: { params: Promise<{ path: string
       return new NextResponse(await upstream.arrayBuffer(), { status: 200, headers: { 'content-type': type, 'cache-control': 'no-store, private', 'x-content-type-options': 'nosniff',
         ...(disposition && /^inline; filename="[a-z0-9._-]+"$/.test(disposition) ? { 'content-disposition': disposition } : {}) } });
     }
+    // Section 81 slice 1: a Co-driver answer written as it comes (JSON lines) goes through as it arrives, under the same deadline and Stop.
+    if (path === 'co-driver/ask' && upstream.ok && type === 'application/x-ndjson' && upstream.body)
+      return new NextResponse(upstream.body, { status: 200, headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
     const response = new NextResponse(upstream.status === 204 ? null : await upstream.text(), {
       status: upstream.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
     });

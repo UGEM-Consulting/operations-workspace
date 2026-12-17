@@ -290,8 +290,28 @@ export function coDriverPanel(ticketId: string | null, role: string, query?: URL
     const hidden = !!message.hidden || messages.some(other => other.hidden && new Date(other.createdAt).getTime() <= sent && new Date(other.createdAt).getTime() > sent - 600_000);
     return { id: file.id, at: message.createdAt, offered: !hidden, why: hidden ? 'HIDDEN' : null };
   }));
-  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList,
+  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList, can: { stream: true, reasons: true },
     ticket: found ? { id: found.ticket.id, number: found.ticket.number, about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version, screenshots } : null };
+}
+/**
+ * Section 81 slice 1: a streamed answer as the API writes it: start (the use and what was sent), each cause and step once complete,
+ * then the whole answer. The demo writes every line at once; the chat shows them as they come.
+ */
+export function coDriverLines(result: ReturnType<typeof coDriverAnswer>): string {
+  const lines: object[] = [{ type: 'start', useId: result.useId, sent: result.sent, read: result.read }];
+  if (!('patterns' in result)) {
+    const { answer } = result, parts = { answer: answer.answer, causes: [] as typeof answer.causes, steps: [] as string[], look: [] as string[], similar: [] };
+    for (const cause of answer.causes) { parts.causes = [...parts.causes, cause]; lines.push({ type: 'part', answer: { ...parts } }); }
+    for (const step of answer.steps) { parts.steps = [...parts.steps, step]; lines.push({ type: 'part', answer: { ...parts } }); }
+  }
+  lines.push({ type: 'done', ...result });
+  return lines.map(line => `${JSON.stringify(line)}\n`).join('');
+}
+/** Section 81 slice 1: How Co-driver did, fictional counts and notes (no real question is ever kept). */
+export function coDriverResults() {
+  return { month: 'December 2026', questions: 112, partial: 3, useful: 61, notUseful: 9, reasons: { DIDNT_FIX: 4, WRONG: 3, TOO_LONG: 2 },
+    pages: [{ page: 'TICKET', questions: 71, useful: 44, marked: 50 }, { page: 'STEP', questions: 18, useful: 8, marked: 10 }, { page: 'HELP_LIST', questions: 6, useful: 3, marked: 3 }, { page: 'NONE', questions: 17, useful: 6, marked: 7 }],
+    notes: [{ at: at(-1), page: 'H-0012', reason: 'DIDNT_FIX', note: 'Unlock didn’t help, the lock was on the phone app.' }, { at: at(-30), page: 'Setup › RingCentral', reason: 'WRONG', note: 'We don’t buy numbers without the GM.' }] };
 }
 export function coDriverAnswer(body: Record<string, unknown>) {
   const question = typeof body.question === 'string' ? body.question.trim() : '', ticketId = typeof body.ticketId === 'string' ? body.ticketId : null;

@@ -178,6 +178,8 @@ class ClaudeSettingsController {
  @Get() get(@Req() req: AuthRequest) { return this.claude.get(req.currentUser); }
  // Section 64: is Claude helping?
  @Get('results') results(@Req() req: AuthRequest, @Query() query: ResultsQuery) { return this.claude.results(req.currentUser, query.period); }
+ // Section 81 slice 1: How Co-driver did, this month.
+ @Get('co-driver-results') coDriverResults(@Req() req: AuthRequest) { return this.claude.coDriverResults(req.currentUser); }
  @Patch() update(@Req() req: AuthRequest, @Body() dto: ClaudeSettingsDto) { return this.claude.update(req.currentUser, dto); }
  // Section 66: Translations and drafts, saved apart with their own version.
  @Patch('translate') updateTranslate(@Req() req: AuthRequest, @Body() dto: TranslateSettingsDto) { return this.claude.updateTranslate(req.currentUser, dto); }

@@ -193,7 +193,8 @@ export function ClaudeSettingsPage({ settings, help, helpFailed, keywords, keywo
 
     {cd && <GroupCard title={<span className="inline-flex items-center gap-2"><span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground"><CoDriverIcon /></span>Co-driver</span>}
       description="The floating assistant, for IT specialists and administrators."
-      foot={<p className="text-sm text-muted-foreground">This month: {cd.failed ? `${count(cd.failed)} couldn’t be answered · ` : ''}marked {count(cd.useful)} useful, {count(cd.notUseful)} not. Costs are estimates until measured.</p>}>
+      foot={<><p className="text-sm text-muted-foreground">This month: {cd.failed ? `${count(cd.failed)} couldn’t be answered · ` : ''}marked {count(cd.useful)} useful, {count(cd.notUseful)} not.{cd.cost === undefined ? ' Costs are estimates until measured.' : ''}</p>
+        {cd.results && <Button asChild size="sm" variant="ghost"><Link href="/settings/claude/co-driver">How Co-driver did<ChevronRight aria-hidden="true" className="size-4" /></Link></Button>}</>}>
       <CoDriverPart key={cd.version} cd={cd} connected={connected} />
     </GroupCard>}
   </>;
