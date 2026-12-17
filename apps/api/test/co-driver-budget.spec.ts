@@ -92,6 +92,13 @@ describe('Co-driver: names in another script or spelling are masked too', () => 
       .toBe('[name] нет, [name] и [name]; [name], [name] и [name]; данные, random line early, Lane');
   });
 
+  it('masks the everyday forms of a known full name, with their endings, in either script', () => {
+    expect(maskForCoDriver('Лена и Серёже писали, Sasha тоже; ленин компьютер', [], ['Elena Brindle', 'Sergey Vantorp', 'Aleksandr Osterwick']))
+      .toBe('[name] и [name] писали, [name] тоже; [name] компьютер'); // ленин: Lena's
+    // Only for a name the workspace knows: Лена stays when no Elena is known.
+    expect(maskForCoDriver('Лена писала', [], ['Sergey Vantorp'])).toBe('Лена писала');
+  });
+
   it('numbers a Cyrillic spelling in a draft like any name and puts it back as written', () => {
     const { masked, values } = maskNumbered('Азамат позвонил, Azamat ждёт', ['Azamat Quellbrook'], []);
     // The name as stored is numbered first (the exact pass), its Cyrillic spelling next.

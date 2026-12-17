@@ -19,7 +19,7 @@ import { maskText, type MaskKind } from '../updates/keywords';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { IT_CHECKLIST, REMOVAL_CHECKLIST, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { guideSteps } from './guides';
-import { CYRILLIC_COMMON, lookUpName, nameKey, NAME_KEY_MIN, nameStems, type NameEntry } from './name-variants';
+import { CYRILLIC_COMMON, lookUpName, nameKey, NAME_KEY_MIN, nameStems, nicknamesOf, type NameEntry } from './name-variants';
 
 /**
  * Section 76 slice 2 (approved 2026-12-15): Co-driver, IT's floating assistant. IT specialists and everyday administrators ask a
@@ -190,12 +190,14 @@ const splitName = (names: string[]) => [...new Set(names.flatMap(name => name.sp
  * Each known name word by its spelling key (name-variants.ts), kept per list: the lists are the same arrays for every line of one
  * question, so the keys are worked out once.
  */
-const nameIndexes = new WeakMap<string[], Map<string, NameEntry>>();
+const nameIndexes = { 'the person': new WeakMap<string[], Map<string, NameEntry>>(), name: new WeakMap<string[], Map<string, NameEntry>>() };
 function nameIndex(names: string[], kind: NameEntry['kind']): Map<string, NameEntry> {
-  const cached = nameIndexes.get(names);
+  const cached = nameIndexes[kind].get(names);
   if (cached) return cached;
   const index = new Map<string, NameEntry>();
-  for (const word of splitName(names)) {
+  // A full name brings its everyday forms with it (Elena: Лена, Лене), each masked as a name word of its own.
+  const words = splitName(names);
+  for (const word of [...words, ...words.flatMap(word => nicknamesOf(nameKey(word)))]) {
     const key = nameKey(word);
     if (key.length < NAME_KEY_MIN || ROLE_WORDS.has(word.toLowerCase()) || ROLE_KEYS.has(key)) continue;
     const common = COMMON_WORDS.has(word.toLowerCase()) || COMMON_KEYS.has(key);
@@ -206,7 +208,7 @@ function nameIndex(names: string[], kind: NameEntry['kind']): Map<string, NameEn
     // Russian replaces a name's last -а in its cases (Гульнары, Гульнаре for Gulnara; Петровой for Petrova): its stem, with an ending.
     for (const stem of common ? [] : nameStems(key)) if (!index.has(stem) || index.get(stem)!.stem) index.set(stem, { kind, common: false, stem: true });
   }
-  nameIndexes.set(names, index);
+  nameIndexes[kind].set(names, index);
   return index;
 }
 const wordPattern = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\\p{N}_])@?(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags);

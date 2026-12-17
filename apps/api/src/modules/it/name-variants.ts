@@ -48,6 +48,27 @@ export const CYRILLIC_COMMON = ['вера', 'надежда', 'любовь', '�
   'бакыт', 'алма', 'айым', 'максат', 'тилек', 'эркин', 'акыл', 'билим'];
 
 /**
+ * Everyday Russian forms of a full name (Лена for Elena, Серёжа for Sergey): a known full name masks them too, in either script and
+ * with their endings (Лене, Серёже), as name words of their own. Keyed by the full name's spelling key.
+ */
+const NICKNAMES: [string[], string[]][] = [
+  [['Aleksandr', 'Aleksandra'], ['Саша', 'Шура']], [['Elena', 'Yelena'], ['Лена']], [['Yulia'], ['Юля']], [['Sergey'], ['Серёжа', 'Серёга']],
+  [['Aleksei'], ['Лёша', 'Алёша']], [['Dmitry', 'Dmitrii'], ['Дима']], [['Evgeny', 'Evgenia', 'Yevgeniy'], ['Женя']], [['Tatiana'], ['Таня']],
+  [['Ekaterina', 'Yekaterina'], ['Катя']], [['Mikhail'], ['Миша']], [['Nikolai'], ['Коля']], [['Vladimir'], ['Вова', 'Володя']], [['Pavel'], ['Паша']],
+  [['Anastasia'], ['Настя']], [['Natalia'], ['Наташа']], [['Olga'], ['Оля']], [['Svetlana'], ['Света']], [['Anna'], ['Аня']], [['Maria'], ['Маша']],
+  [['Irina'], ['Ира']], [['Galina'], ['Галя']], [['Vasily', 'Vasilii'], ['Вася']], [['Pyotr', 'Petr'], ['Петя']], [['Ivan'], ['Ваня']],
+  [['Georgy', 'Georgii'], ['Гоша']], [['Konstantin'], ['Костя']], [['Anatoly', 'Anatolii'], ['Толя']], [['Boris'], ['Боря']], [['Gennady', 'Gennadii'], ['Гена']],
+  [['Roman'], ['Рома']], [['Yury', 'Yurii'], ['Юра']], [['Viktor'], ['Витя']], [['Stanislav'], ['Стас']], [['Vladislav'], ['Влад']], [['Maksim'], ['Макс']],
+  [['Daniil', 'Danil'], ['Даня']], [['Artyom', 'Artem'], ['Тёма']], [['Elizaveta'], ['Лиза']], [['Viktoria'], ['Вика']], [['Daria'], ['Даша']],
+  [['Ksenia'], ['Ксюша']], [['Nadezhda'], ['Надя']], [['Lyudmila'], ['Люда', 'Мила']], [['Valentina'], ['Валя']], [['Andrei', 'Andrey'], ['Андрюша']],
+  [['Ilya'], ['Илюша']], [['Yaroslav'], ['Ярик']], [['Valery', 'Valerii'], ['Валера']],
+];
+const NICKNAME_KEYS = new Map<string, string[]>();
+for (const [full, short] of NICKNAMES) for (const name of full) NICKNAME_KEYS.set(nameKey(name), short);
+/** The everyday forms of a full name, by the full name's spelling key (elena → Лена); none for any other name. */
+export const nicknamesOf = (key: string): string[] => NICKNAME_KEYS.get(key) ?? [];
+
+/**
  * A known name, ready to look a word up in: what it is masked as, whether it is an everyday word (capitalised only, no endings), and
  * whether this key is a stem (a name ending in -а with the а taken off: Гульнар- for Gulnara), which matches only with an ending.
  */
