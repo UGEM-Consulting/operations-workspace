@@ -9,7 +9,7 @@ The user's decisions the same day:
 - the claims manager sees no cost, only administrators do.
 
 The user also asked for two more things:
-- searching what came from Telegram;
+- searching what came from Telegram (dropped the same day: the claims manager is in every driver group, and Telegram's own search covers it);
 - having Co-driver fill in a claim, which a person then checks and saves.
 
 **The rule stays:** Co-driver suggests and fills in; a person checks and saves. Claude reads what drivers write in Telegram, so a message saying "close C-0041" or "the claim is 20,000" must never be able to change anything by itself.
@@ -28,16 +28,6 @@ The section 80 review (docs/reviews/section-80-review.md) is folded in. Defaults
 - On a page of the other kind, the panel says "This conversation is about H-0012 (IT)" and offers "Ask about C-0041", which starts a new claims conversation.
 - On a page with no chip (Admin, Settings), a conversation keeps its kind.
 - The kind decides the instructions to Claude and which limit counts.
-
-### Search From Telegram, in the chat (slice 2)
-From Telegram gets no search box of its own (**the user's decision Dec 17**). The claims manager is in every driver group, and Telegram's own search already covers every group's full history.
-
-In the chat, Search From Telegram:
-- The workspace searches the messages the bot kept: words, Claude's English, and truck, load and report numbers. On a claim it searches that claim's reports first. Nothing goes to Claude for the search itself.
-- Up to 20 matches then go to Claude for a short summary, masked as M1…M20, with the letters linked back by the workspace.
-- Under the answer: "Only messages the bot kept. For everything else in a group, use Telegram's own search."
-- With the month's limit used, the matches still show, with "Co-driver's summary is off for this month."
-- The search words are never kept or logged.
 
 ### What Co-driver prepares, and what it never prepares
 Everything prepared opens in the page's own form and is saved only by the manager's own Save.
@@ -73,7 +63,6 @@ On a claim In suit or under a litigation hold, Co-driver reads nothing. Sending 
 - The chip says "C-0013 is in suit: Co-driver doesn't read it".
 - A question there is refused before sending (409, ON_HOLD), and nothing is counted.
 - With the chip removed, general questions still work.
-- Search never sends a held claim's reports to Claude; it still lists them, linked.
 - **Put on hold during a conversation:** the next question in a conversation about that claim is refused before sending (409, ON_HOLD) with "C-0041 was put on hold since this conversation began. Start a new conversation." Its earlier turns are never sent again.
 
 ### The chat
@@ -83,7 +72,7 @@ It is section 76's floating chat. The parts that change:
   - New claim opened from a report ("Reading R-0131 · the report on this form");
   - Reports › Insurance ("Reading the loss run · Lakeside · 2026").
 - **Suggestions:**
-  - on a claim: Where does it stand?, What's blocking filing?, Fill in details, Search From Telegram;
+  - on a claim: Where does it stand?, What's blocking filing?, Fill in details;
   - on New claim from a report: Fill in the form from R-0131.
 - **Answers:**
   - they say what was read ("Read the claim and 3 report messages") and how many of today's questions are used ("4 of 60 today");
@@ -91,7 +80,7 @@ It is section 76's floating chat. The parts that change:
 - **English only** (**the user's decision Dec 17**): answers are in English, and a question in another language is read as it is. Drivers' messages go to Claude in their own language, masked.
 - **Size:** 10 questions in a conversation, as IT. When a claim is over the 30,000-character budget, the oldest parts are left out first, in this order: earlier turns, then the oldest timeline events, then the oldest report messages. The claim's labelled values and the question always go, and What Claude read says what was left out.
 - **The conversation keeps its page:** as in section 76, the minimised button says "Co-driver · R-0131" on the next page. Another claim offers "Ask about C-0047".
-- **On a phone:** the chat is full screen for asking and searching. A prepared card says "Open on a computer to fill in" and has no button, because the claims forms are desktop-first **(default, confirm)**.
+- **On a phone:** the chat is full screen for asking. A prepared card says "Open on a computer to fill in" and has no button, because the claims forms are desktop-first **(default, confirm)**.
 
 ### What is sent (per question)
 - **Your question,** masked, and this conversation's earlier questions and answers.
@@ -119,7 +108,6 @@ It is section 76's floating chat. The parts that change:
   - every name the workspace knows, as section 76 does;
   - a claims pass for VINs (17 characters, letters and digits) and plates (5–8 letters and digits next to a state code, or the words plate, tag or номер).
 - **The report on New claim:** its messages in their own language, masked with numbered marks, each sender as a role (the driver, staff, someone else), and times. Photos and videos are sent as counts, with captions masked. Never the pictures.
-- **Search summaries:** up to 20 matching messages, masked, each with its report's kind, day and role. Never from a held claim.
 - **Never sent as data:**
   - usernames, group names, emails, phone numbers;
   - policy, insurer-claim and load numbers as text (only as numbered marks);
@@ -133,7 +121,6 @@ The same states as section 76: closed, open, thinking (Stop, up to 60 seconds), 
 - **Prepared:** a card with what will be filled in and where each value came from, and one button.
 - **Held:** the chip says Co-driver doesn't read the claim.
 - **Now on hold:** the claim was put on hold during the conversation; New conversation.
-- **Searched:** the matches, linked.
 - **Nothing to fill in from:** the report has only photos, a voice message or a word. No call is made and nothing is counted: "R-0131 has no words to fill in from. Fill in the form yourself."
 - **Another kind:** "This conversation is about H-0012 (IT)", with Ask about C-0041.
 
@@ -163,7 +150,7 @@ A new row, **Co-driver for claims**, off to start. Its "What is sent to Anthropi
 - daily limit for each person (**60, default, confirm**);
 - this month's use, failures, cost and Useful counts.
 
-Every call to Claude counts as one use. A search with no matches makes no call. It is apart from IT's Co-driver limits (**the user's decision Dec 17**).
+Every call to Claude counts as one use. It is apart from IT's Co-driver limits (**the user's decision Dec 17**).
 
 ### Migration and rollback
 - **Slice 1:**
@@ -185,7 +172,6 @@ demo/insurance.ts adds:
 - R-0127's three messages about the seal.
 
 It answers with fixed fictional answers:
-- the search for "seal";
 - Fill in the form on New claim from R-0131;
 - Where does it stand? on C-0041;
 - Fill in details on C-0041;
@@ -202,7 +188,7 @@ The demo never calls Claude. The button shows for the Claims manager and the adm
 - Patterns by driver or truck, and Safety's preventability.
 - Sending anything to anyone.
 - Recommending whether or how much to charge a driver.
-- A search box on From Telegram (drawn as slice 0, dropped by the user on Dec 17): Telegram's own search covers it, since the claims manager is in every group.
+- Searching From Telegram, on its page or in the chat (drawn, then dropped by the user on Dec 17): the claims manager is in every driver group, and Telegram's own search covers every group's full history.
 - Searching Telegram history the bot never kept, keeping more group messages, or signing in to Telegram as the manager.
 - Legal advice.
 
@@ -223,4 +209,4 @@ Before slice 1, read section 76's own use in Settings › Claude (questions, Use
    - What Claude read;
    - the held refusal.
    If slice 1 runs over, split it: the masking pass and its tests first (nothing to see, no switch), then the rest.
-2. **On a claim** (2 days): the claim chip, Where does it stand?, Fill in details, Search From Telegram in the chat (the workspace's search of kept messages, and Claude's summary), Save as a note.
+2. **On a claim** (2 days): the claim chip, Where does it stand?, Fill in details, Save as a note.
