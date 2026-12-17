@@ -166,7 +166,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
       <p className="text-xs text-muted-foreground">{isClaim(reading) ? 'The claim’s fields, names as placeholders, amounts as numbers, notes and messages masked. Never photos, PDFs or file names.' : 'Its messages masked with numbered marks, each sender as a role, photos as a count. Never the photos.'}</p>
     </div>}
     {/* Slice 2: a claim in suit or on hold is never read. */}
-    {heldClaim && !conversation.turns.length && <div className="flex items-start gap-2 border-b border-border bg-warning/15 px-4 py-2.5 text-sm font-medium"><ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />{heldClaim.number} is {heldClaim.inSuit ? 'in suit' : 'on hold'}: Co-driver doesn’t read it. Sending a claim in suit to an outside service is the attorney’s call.</div>}
+    {heldClaim && <div className="flex items-start gap-2 border-b border-border bg-warning/15 px-4 py-2.5 text-sm font-medium"><ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />{heldClaim.number} is {heldClaim.inSuit ? 'in suit' : 'on hold'}: Co-driver doesn’t read it. Sending a claim in suit to an outside service is the attorney’s call.</div>}
     {!reading && subject && <p className="border-b border-border bg-muted px-4 py-2 text-xs text-muted-foreground">Not reading {subject.number}: only your words (masked) are read.</p>}
 
     <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 py-3.5" aria-live="polite">
