@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ArrowRight, Check, ChevronDown, Copy, Eye, EyeOff, FilePenLine, Image as ImageIcon, RotateCcw, Send, Settings, ShieldAlert, Square, X } from 'lucide-react';
@@ -63,7 +63,7 @@ const FAILED: Record<string, string> = {
   ERROR: 'Claude couldn’t answer this time. Nothing was saved. Ask again; this try counts as a failed use.',
   REFUSED: 'Claude declined to answer this one. Ask it another way.',
   CUT_OFF: 'The answer came back cut off. Ask a narrower question.',
-  STOPPED: 'Stopped. If Claude hadn’t answered yet, this question doesn’t count.',
+  STOPPED: 'Stopped. If no part of the answer had shown yet, this question doesn’t count.',
 };
 const SUGGESTIONS: Record<Subject['kind'], string[]> = { TICKET: ['What might be wrong?', 'Steps to fix it', 'Similar tickets'],
   SETUP: ['What might be wrong?', 'How do I do this step?', 'Where do I look?'], REMOVAL: ['What might be wrong?', 'How do I do this step?', 'Where do I look?'],
@@ -252,9 +252,12 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
       const body = { question: text, ...page, history, ...(screenshots.length ? { screenshots } : {}), ...(picture ? { pasted: picture } : {}) };
       const result = state?.can?.stream ? await mutateLines<AskResult>('co-driver/ask', { ...body, stream: true }, { signal: controller.signal, onLine: line => {
         if (line.type === 'start' && typeof line.useId === 'string') update(key, { useId: line.useId, sent: typeof line.sent === 'string' ? line.sent : undefined, read: Array.isArray(line.read) ? line.read as string[] : undefined });
-        if (line.type === 'part' && line.answer && typeof line.answer === 'object') { seen.answer = line.answer as Answer; update(key, { partial: seen.answer }); }
+        if (line.type === 'part' && line.answer && typeof line.answer === 'object') { seen.answer = line.answer as Answer; update(key, { partial: seen.answer, checkWho: line.checkWho === true }); }
       } }) : await mutate<AskResult>('co-driver/ask', 'POST', body, { signal: controller.signal });
       setState(current => current && { ...current, usedToday: result.usedToday, daily: result.daily });
+      // A step ticked while it was being written keeps its tick only if the finished step is the same words.
+      if (result.outcome === 'ANSWERED' && result.answer) { const final = result.answer; setConversation(current => ({ ...current, turns: current.turns.map(turn => turn.key !== key ? turn : { ...turn,
+        ticks: (turn.ticks ?? []).filter(i => turn.partial?.steps[i] === final.steps[i]) }) })); }
       if (result.outcome === 'ANSWERED' && result.answer) update(key, { status: 'answered', useId: result.useId, answer: result.answer, partial: undefined, patterns: result.patterns, similar: result.similar ?? [], checkWho: !!result.checkWho, changed: !!result.changed, sent: result.sent, read: result.read, cost: result.cost, useful: null });
       else update(key, { status: 'failed', partial: undefined, sent: result.sent, read: result.read, message: FAILED[result.outcome] ?? FAILED.ERROR });
       // The chip follows the ticket (closed meanwhile), and the limits follow the month.
@@ -263,8 +266,8 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
       // Today's count and the ticket's chip as they are now, whether or not Claude had answered.
       // Stopped after some of it showed: what showed stays, marked unfinished (it counted as a question).
       if (controller.signal.aborted) { update(key, seen.answer ? { status: 'partial', answer: seen.answer, partial: undefined } : { status: 'stopped', partial: undefined, message: FAILED.STOPPED }); void load(); return; }
-      // Cut off mid-stream by a lost connection or a failure: as a failed question, keeping nothing half-shown.
-      if (seen.answer) { update(key, { status: 'failed', partial: undefined, message: errorMessage(error) }); void load(); return; }
+      // Cut off mid-stream by a lost connection or a failure after a part showed: what showed stays, unfinished (the API counted it).
+      if (seen.answer) { update(key, { status: 'partial', answer: seen.answer, partial: undefined }); void load(); return; }
       // A picture refused before sending: the question goes back in the box with its pictures, and the reason shows above it.
       if (error instanceof ApiError && error.status === 400 && pictures && PICTURE_WORDS.test(errorMessage(error))) {
         setConversation(current => ({ ...current, turns: current.turns.filter(turn => turn.key !== key) }));
@@ -427,7 +430,7 @@ function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful, reasons,
       {shown.causes.length > 0 && <Section title="What might be wrong">
         <ul className="grid gap-1.5">{shown.causes.map((cause, i) => <li key={i} className="flex items-start justify-between gap-2"><span>{cause.text}</span><Badge label={SURE[cause.sure].label} tone={SURE[cause.sure].tone} /></li>)}</ul>
       </Section>}
-      {shown.steps.length > 0 && <Steps steps={shown.steps} checkWho={turn.status === 'answered' && !!turn.checkWho} ticks={turn.ticks ?? []} onTicks={onTicks} />}
+      {shown.steps.length > 0 && <Steps steps={shown.steps} checkWho={!!turn.checkWho} ticks={turn.ticks ?? []} onTicks={onTicks} />}
       {shown.look.length > 0 && <Section title="Where to look"><ul className="grid list-disc gap-1 pl-5">{shown.look.map((where, i) => <li key={i}>{where}</li>)}</ul></Section>}
       {turn.status === 'answered' && !!turn.similar?.length && <Section title="Similar tickets IT closed">
         <div className="grid gap-1.5">{turn.similar.map(row => <Link key={row.id} href={`/it/tasks/help/${row.id}`} className="grid gap-0.5 rounded-md border border-border bg-card px-2.5 py-1.5 hover:bg-accent">
@@ -435,12 +438,13 @@ function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful, reasons,
           <span className="text-muted-foreground">{row.first ? `“${row.first}” · ` : ''}{row.closed}</span>
         </Link>)}</div>
       </Section>}
-      {turn.status === 'thinking' && <div className="grid gap-2" role="status">
+      {turn.status === 'thinking' && <div className="grid gap-2">
         <div className="h-3 w-4/5 animate-pulse rounded bg-muted" aria-hidden="true" />
-        <p className="text-xs text-muted-foreground">Writing…</p>
+        <p role="status" className="text-xs text-muted-foreground">Writing…</p>
         <div><Button variant="ghost" size="sm" onClick={onStop}><Square aria-hidden="true" className="size-3.5" />Stop</Button></div>
       </div>}
-      {turn.status === 'partial' && <p className="flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1.5 text-sm font-medium"><Square aria-hidden="true" className="size-3.5" />Stopped: this answer isn’t finished. It counted as a question.</p>}
+      {turn.status === 'partial' && <div className="grid gap-2"><p className="flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1.5 text-sm font-medium"><X aria-hidden="true" className="size-3.5" />Stopped: this answer isn’t finished. It counts as a question.</p>
+        <div><Button variant="outline" size="sm" disabled={!canRetry} onClick={onRetry}><RotateCcw aria-hidden="true" className="size-4" />Ask again</Button></div></div>}
       {turn.status !== 'thinking' && <p className="text-xs text-muted-foreground">Read {turn.read?.join(', ') ?? 'your question'}</p>}
       {turn.status !== 'thinking' && <div className="-mx-1.5 -mb-1 flex flex-wrap items-center gap-0.5">
         {turn.status === 'answered' && subject && subject.kind !== 'HELP_LIST' && <Button variant="ghost" size="sm" onClick={() => setSaving(true)}><FilePenLine aria-hidden="true" className="size-4" />Save as a note on {subject.kind === 'TICKET' ? subject.number : 'the step'}</Button>}
@@ -486,7 +490,7 @@ function Steps({ steps, checkWho, ticks, onTicks }: { steps: string[]; checkWho:
 
 /** Section 81 slice 1: why it wasn't useful, noted on one tap; a note is optional. Both kept for How Co-driver did, never sent to Claude. */
 function Reasons({ reason, note, onReason, onNote }: { reason: string | null; note: string | null; onReason: (reason: string) => void; onNote: (note: string) => void }) {
-  const [text, setText] = useState(note ?? '');
+  const [text, setText] = useState(note ?? ''), id = useId();
   return <div className="grid gap-2 rounded-md border border-border bg-card p-2.5">
     <p className="text-sm font-semibold">Why wasn’t it useful?</p>
     <div role="group" aria-label="Why wasn’t it useful?" className="flex flex-wrap gap-1.5">
@@ -494,8 +498,8 @@ function Reasons({ reason, note, onReason, onNote }: { reason: string | null; no
         {reason === item.key && <Check aria-hidden="true" className="size-4" />}{item.label}</Button>)}
     </div>
     {reason && <p role="status" className="text-xs text-muted-foreground">Noted for How Co-driver did. Tap another reason to change it.</p>}
-    <Textarea id="co-driver-not-useful-note" label="Anything to add? (optional)" hint="Kept with this question, never sent to Claude. Up to 200 characters." rows={2} maxLength={200} value={text} onChange={event => setText(event.target.value)} />
-    <div><Button variant="outline" size="sm" disabled={!text.trim() || text.trim() === (note ?? '')} onClick={() => onNote(text.trim())}>{note ? 'Save the note' : 'Add the note'}</Button></div>
+    <Textarea id={`co-driver-note-${id}`} label="Anything to add? (optional)" hint="Kept with this question, never sent to Claude. Up to 200 characters." rows={2} maxLength={200} value={text} onChange={event => setText(event.target.value)} />
+    <div><Button variant="outline" size="sm" disabled={text.trim() === (note ?? '')} onClick={() => onNote(text.trim())}>{note && !text.trim() ? 'Remove the note' : note ? 'Save the note' : 'Add the note'}</Button></div>
   </div>;
 }
 

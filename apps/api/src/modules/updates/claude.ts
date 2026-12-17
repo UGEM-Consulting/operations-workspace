@@ -359,7 +359,7 @@ export class ClaudeClient {
    */
   async coDriver(content: string, signal?: AbortSignal, screenshots: CoDriverScreenshot[] = [], onPartial?: (partial: CoDriverAnswer) => void): Promise<Priced<CoDriverAnswer | { fallback: ClaudeFallback | 'STOPPED' }>> {
     if (!this.client || content.length > CO_DRIVER_MAX_CHARS) return { result: { fallback: 'ERROR' }, cost: null };
-    let cost: number | null = null;
+    let cost: number | null = null, timeLimit: AbortSignal | null = null;
     try {
       // Slice 3: each screenshot IT ticked or pasted (a cleaned JPEG) goes before the words, with its label; none is kept.
       const pictures = screenshots.flatMap(shot => [{ type: 'text' as const, text: shot.label },
@@ -372,7 +372,9 @@ export class ClaudeClient {
       // Section 81 slice 1: streamed, each cause and step passed on once it is complete (never half a sentence).
       let response: Anthropic.Message;
       if (onPartial) {
-        const stream = this.client.messages.stream(body, { timeout: CO_DRIVER_TIMEOUT_MS, signal });
+        // A stream's headers come at once, so the SDK's timeout (until headers) no longer limits it: the minute is kept here instead.
+        timeLimit = AbortSignal.timeout(CO_DRIVER_TIMEOUT_MS);
+        const stream = this.client.messages.stream(body, { timeout: CO_DRIVER_TIMEOUT_MS, signal: signal ? AbortSignal.any([signal, timeLimit]) : timeLimit });
         let shown = '';
         stream.on('text', (_delta, snapshot) => {
           const partial = partialCoDriverAnswer(snapshot), key = partial ? JSON.stringify(partial) : '';
@@ -388,7 +390,10 @@ export class ClaudeClient {
       if (!answer) { this.logger.warn('Claude answered in an unexpected form'); return { result: { fallback: 'ERROR' }, cost }; }
       return { result: answer, cost };
     } catch (error) {
-      if (error instanceof Anthropic.APIUserAbortError || signal?.aborted) return { result: { fallback: 'STOPPED' }, cost };
+      // The asker's Stop first; then the minute ran out on a streamed answer (a timeout, counted as failed).
+      if (signal?.aborted) return { result: { fallback: 'STOPPED' }, cost };
+      if (timeLimit?.aborted) { this.logger.warn('Claude could not answer: timeout'); return { result: { fallback: 'TIMEOUT' }, cost }; }
+      if (error instanceof Anthropic.APIUserAbortError) return { result: { fallback: 'STOPPED' }, cost };
       const timeout = error instanceof Anthropic.APIConnectionTimeoutError;
       this.logger.warn(`Claude could not answer: ${timeout ? 'timeout' : error instanceof Anthropic.APIError ? `status ${error.status ?? 'none'}` : 'network'}`);
       return { result: { fallback: timeout ? 'TIMEOUT' : 'ERROR' }, cost };

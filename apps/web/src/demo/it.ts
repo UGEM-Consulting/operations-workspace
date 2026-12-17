@@ -309,9 +309,9 @@ export function coDriverLines(result: ReturnType<typeof coDriverAnswer>): string
 }
 /** Section 81 slice 1: How Co-driver did, fictional counts and notes (no real question is ever kept). */
 export function coDriverResults() {
-  return { month: 'December 2026', questions: 112, partial: 3, useful: 61, notUseful: 9, reasons: { DIDNT_FIX: 4, WRONG: 3, TOO_LONG: 2 },
+  return { month: 'December 2026', questions: 112, partial: 3, useful: 61, notUseful: 9, notesCount: 2, reasons: { DIDNT_FIX: 4, WRONG: 3, TOO_LONG: 2 },
     pages: [{ page: 'TICKET', questions: 71, useful: 44, marked: 50 }, { page: 'STEP', questions: 18, useful: 8, marked: 10 }, { page: 'HELP_LIST', questions: 6, useful: 3, marked: 3 }, { page: 'NONE', questions: 17, useful: 6, marked: 7 }],
-    notes: [{ at: at(-1), page: 'H-0012', reason: 'DIDNT_FIX', note: 'Unlock didn’t help, the lock was on the phone app.' }, { at: at(-30), page: 'Setup › RingCentral', reason: 'WRONG', note: 'We don’t buy numbers without the GM.' }] };
+    notes: [{ at: at(-1), page: 'H-0012', reason: 'DIDNT_FIX', note: 'Unlock didn’t help, the lock was on the phone app.' }, { at: at(-4), page: 'Setup › RingCentral', reason: 'WRONG', note: 'We don’t buy numbers without the GM.' }] };
 }
 export function coDriverAnswer(body: Record<string, unknown>) {
   const question = typeof body.question === 'string' ? body.question.trim() : '', ticketId = typeof body.ticketId === 'string' ? body.ticketId : null;

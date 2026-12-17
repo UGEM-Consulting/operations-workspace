@@ -8,8 +8,8 @@
 | 1 | IT specialist | Open the request, open Co-driver with its chip, press "What might be wrong?" | The answer fills in as it is written: "What might be wrong" first, then each step one at a time, with "Writing…" and Stop under it. No half sentences. When it ends, the meta line says what was read and shows no cost | Computer |
 | 2 | IT specialist | Tick step 1, then reload the page and open Co-driver again | Step 1 stays ticked and struck through; the heading says "1 of N done" | Computer |
 | 3 | IT specialist | Press Copy on step 2, then Copy steps, and paste each into a note | "Step 2 copied", then "Steps copied"; the paste is the step's words, then all steps as numbered lines | Computer |
-| 4 | IT specialist | Ask another question and press Stop as soon as the first part shows | What showed stays, with "Stopped: this answer isn't finished. It counted as a question."; today's count went up by one | Computer |
-| 5 | IT specialist | Ask again and press Stop before anything shows | "Stopped. If Claude hadn't answered yet, this question doesn't count."; today's count is back where it was | Computer |
+| 4 | IT specialist | Ask another question and press Stop as soon as the first part shows | What showed stays, with "Stopped: this answer isn't finished. It counts as a question." and Ask again; today's count went up by one. This checks that Stop reaches the API through Vercel mid-answer | Computer |
+| 5 | IT specialist | Ask again and press Stop before anything shows | "Stopped. If no part of the answer had shown yet, this question doesn't count."; today's count is back where it was | Computer |
 | 6 | IT specialist | On a finished answer press Not useful, tap "Didn't fix it", then type a short note and press Add the note | The five reasons show; the tapped one is marked with a tick and "Noted for How Co-driver did"; the note saves | Computer |
 | 7 | IT specialist | Press Useful on the same answer | The reasons go away | Computer |
 | 8 | Administrator | Settings › Claude, Co-driver card, How Co-driver did | This month's questions, Useful, Not useful by reason, By page, and the note from step 6 (if you marked Not useful again) | Computer |
@@ -21,6 +21,9 @@
 - [ ] Any patterns this week? on IT tasks › Help → comes whole (patterns don't stream), as before.
 - [ ] What Claude read on a stopped part-answer → shows exactly what was sent.
 - [ ] An IT specialist opens /settings/claude/co-driver → not found (administrators only).
+- [ ] On a request where the answer says to unlock or reset, "Check who it is first" shows above the steps while they are still being written.
+- [ ] The answer arrives part by part on staging (through Vercel), not all at once at the end.
+- [ ] The morning plan on the home page no longer shows a cost.
 
 **Not on staging:** nothing; every step can be tested there. An older API (no `can`) was checked in the live demo only.
 

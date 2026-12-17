@@ -422,7 +422,7 @@ export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClai
     cost: z.number().optional().catch(undefined), results: z.boolean().optional().catch(undefined) }).optional().catch(undefined) });
 /** GET /claude-settings/results (administrators; section 64). A value an older or newer API words differently is dropped. */
 /** GET /claude-settings/co-driver-results (administrators; section 81 slice 1): How Co-driver did, this month. */
-export const coDriverResultsSchema = z.looseObject({ month: z.string().catch(''), questions: z.number().catch(0), partial: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0),
+export const coDriverResultsSchema = z.looseObject({ month: z.string().catch(''), questions: z.number().catch(0), partial: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), notesCount: z.number().optional().catch(undefined),
   reasons: z.record(z.string(), z.number()).catch({}),
   pages: z.array(z.looseObject({ page: z.string(), questions: z.number().catch(0), useful: z.number().catch(0), marked: z.number().catch(0) })).catch([]),
   notes: z.array(z.looseObject({ at: text, page: z.string().catch(''), reason: nullableText.catch(null), note: z.string().catch('') })).catch([]) });

@@ -280,7 +280,9 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect(events[0]).toMatchObject({ type: 'start', useId: expect.any(String), sent: claudeAsked[0] });
     const parts = events.filter(event => event.type === 'part');
     expect(parts.length).toBeGreaterThanOrEqual(2);
-    expect(parts[0].answer).toMatchObject({ causes: [{ sure: 'MOST_LIKELY' }], steps: [] });
+    expect(parts[0]).toMatchObject({ answer: { causes: [{ sure: 'MOST_LIKELY' }], steps: [] }, checkWho: false });
+    // Check who it is first comes with the part whose step unlocks, not only with the finished answer.
+    expect(parts.find(part => (part.answer as { steps: string[] }).steps.length)).toMatchObject({ checkWho: true });
     const done = events.at(-1)!;
     expect(done).toMatchObject({ type: 'done', outcome: 'ANSWERED', useId: events[0].useId, answer: LOCKED, sent: claudeAsked[0], cost: 0.04 });
     expect(await db.query(`SELECT outcome, cost::float AS cost FROM co_driver_uses WHERE id = $1`, [done.useId])).toEqual([{ outcome: 'ANSWERED', cost: 0.04 }]);
@@ -292,6 +294,9 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect((await useful({ useful: false, reason: 'DIDNT_FIX' }).expect(200)).body).toEqual({ useful: false, reason: 'DIDNT_FIX', note: null });
     expect((await useful({ useful: false, note: 'Unlock didn’t help, the lock was on the phone app.' }).expect(200)).body).toEqual({ useful: false, reason: 'DIDNT_FIX', note: 'Unlock didn’t help, the lock was on the phone app.' });
     await useful({ useful: false, reason: 'MAYBE' }).expect(400);
+    // An empty note removes it; the reason stays.
+    expect((await useful({ useful: false, note: '' }).expect(200)).body).toEqual({ useful: false, reason: 'DIDNT_FIX', note: null });
+    await useful({ useful: false, note: 'Unlock didn’t help, the lock was on the phone app.' }).expect(200);
     await useful({ useful: true, reason: 'WRONG' }).expect(400);
     expect((await useful({ useful: false, note: 'my password: Xy7!pq9Lm' }).expect(400)).body.message).toMatch(/password/);
     const results = (await agents.admin.get('/api/claude-settings/co-driver-results').set(headers).expect(200)).body;

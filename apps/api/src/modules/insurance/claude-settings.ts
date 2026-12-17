@@ -71,9 +71,10 @@ export class ClaudeSettingsService {
  async coDriverResults(user: User) {
   this.requireAdmin(user);
   const month = `date_trunc('month', now() AT TIME ZONE 'America/New_York')`, since = `("createdAt" AT TIME ZONE 'America/New_York') >= ${month}`;
-  const [totals]: { questions: number; partial: number; useful: number; notUseful: number; label: string }[] = await this.db.query(`SELECT
+  const [totals]: { questions: number; partial: number; useful: number; notUseful: number; notes: number; label: string }[] = await this.db.query(`SELECT
    count(*) FILTER (WHERE outcome IN ('ANSWERED','PARTIAL'))::integer AS questions, count(*) FILTER (WHERE outcome = 'PARTIAL')::integer AS partial,
    count(*) FILTER (WHERE useful)::integer AS useful, count(*) FILTER (WHERE useful = false)::integer AS "notUseful",
+   count(*) FILTER (WHERE useful = false AND "notUsefulNote" IS NOT NULL)::integer AS notes,
    to_char(${month}, 'FMMonth YYYY') AS label FROM co_driver_uses WHERE ${since}`);
   const reasons: { reason: string; n: number }[] = await this.db.query(`SELECT "notUsefulReason" AS reason, count(*)::integer AS n FROM co_driver_uses
    WHERE ${since} AND useful = false AND "notUsefulReason" IS NOT NULL GROUP BY 1`);
@@ -84,7 +85,7 @@ export class ClaudeSettingsService {
    FROM co_driver_uses u LEFT JOIN help_tickets h ON h.id = u."ticketId" WHERE ${since.replace('"createdAt"', 'u."createdAt"')} AND u.useful = false AND u."notUsefulNote" IS NOT NULL
    ORDER BY u."createdAt" DESC LIMIT 50`);
   const stepLabel = (setup: boolean, key: string | null) => `${setup ? 'Setup' : 'Removal'} › ${(setup ? IT_CHECKLIST : REMOVAL_CHECKLIST).find(step => step.key === key)?.label ?? 'a step'}`;
-  return { month: totals?.label ?? '', questions: totals?.questions ?? 0, partial: totals?.partial ?? 0, useful: totals?.useful ?? 0, notUseful: totals?.notUseful ?? 0,
+  return { month: totals?.label ?? '', questions: totals?.questions ?? 0, partial: totals?.partial ?? 0, useful: totals?.useful ?? 0, notUseful: totals?.notUseful ?? 0, notesCount: totals?.notes ?? 0,
    reasons: Object.fromEntries(reasons.map(row => [row.reason, row.n])), pages: ['TICKET', 'STEP', 'HELP_LIST', 'NONE'].map(page => pages.find(row => row.page === page) ?? { page, questions: 0, useful: 0, marked: 0 }),
    notes: notes.map(row => ({ at: row.at, reason: row.reason, note: row.note,
     page: row.page === 'TICKET' ? (row.number ? ticketNumber(row.number) : 'A ticket') : row.page === 'STEP' ? stepLabel(row.setup, row.stepKey) : row.page === 'HELP_LIST' ? 'The Help list' : 'No page' })) };

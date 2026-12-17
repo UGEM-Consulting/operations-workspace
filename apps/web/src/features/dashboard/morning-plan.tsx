@@ -74,7 +74,7 @@ function PlanCard({ rows, userId }: { rows: PlanRow[]; userId: string }) {
       </details> : <NotInPlan rows={rest} />}
       <Notice message={error} error />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {plan ? <p className="text-xs leading-5 text-muted-foreground">Written at <LocalTime iso={plan.writtenAt} format="time" /> from Needs you · names added back here, never sent · about ${plan.cost.toFixed(2)}</p>
+        {plan ? <p className="text-xs leading-5 text-muted-foreground">Written at <LocalTime iso={plan.writtenAt} format="time" /> from Needs you · names added back here, never sent</p>
           : <span />}
         <Button type="button" size="sm" variant={plan ? 'ghost' : 'outline'} disabled={pending || !plannable} onClick={() => void write()}>
           {plan ? <RotateCcw aria-hidden="true" /> : <CoDriverIcon />}{pending ? 'Writing…' : plan ? 'Write again' : 'Write my plan'}</Button>

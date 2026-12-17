@@ -155,6 +155,8 @@ export async function mutateLines<T>(path: string, body: unknown, options: { sig
     }
     take(buffer + decoder.decode());
   } catch (error) {
+    // Stop reading at once: an error line or a broken line ends the answer here.
+    void reader.cancel().catch(() => undefined);
     if (error instanceof ApiError) throw error;
     throw options.signal?.aborted ? new ApiError('Stopped.', 'request') : new ApiError(apiMessages.network, 'network');
   }
