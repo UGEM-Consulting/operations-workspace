@@ -27,7 +27,8 @@ Each part is its own slice and can be approved or left out on its own. Screens: 
 |---|---|---|
 | IT specialist, everyday administrator | all of section 76, and parts 1–7 | tick and copy steps, give a reason for Not useful, save an answer as a guide (Not checked), check and edit guides, ask again more carefully, draft a reply |
 | Administrator | the same, and Settings › Claude › Co-driver | the switches and limits below; How Co-driver did |
-| Staff with a sign-in (dispatch managers, team leads, supports, Safety, claims), part 8 only | a Co-driver button that answers "how do I…" questions from the checked staff guides | ask; Send to IT, which makes a help request |
+| Staff with a sign-in (dispatch managers, team leads, supports, Safety), part 8 only | a Co-driver button that answers "how do I…" questions from the checked staff guides | ask; Send to IT, which makes a help request |
+| Insurance and claims manager | no IT Co-driver (**the user's decision Dec 17**): they have Co-driver for claims (section 80), so never two buttons | the part 8 routes answer 403 |
 | GM, View only, emergency administrator, applicants, drivers | nothing new | the routes answer 403 |
 
 Co-driver still never acts: a draft reply goes into the ticket's reply box for IT to edit and send, and Send to IT is the staff member's own request.
@@ -89,7 +90,7 @@ Co-driver still never acts: a draft reply goes into the ticket's reply box for I
    - RingCentral isn't connected to the workspace, so nothing about it changes.
 8. **Co-driver for staff: "Ask IT how" (new AI use: more roles). Built last (the outside review's I-3, default, accepted Dec 17).**
    - **When:** built only after slices 1 to 5 have run for a month. Its switch stays off until IT has at least 5 checked staff guides; until then Settings says "Write at least 5 guides for staff first".
-   - **Who:** signed-in staff (not the GM, View only or the emergency administrator) get the Co-driver button with one job: how-to questions about the tools IT looks after.
+   - **Who:** signed-in staff (not the GM, View only, the emergency administrator, or the insurance and claims manager, who has Co-driver for claims: **the user's decision Dec 17**) get the Co-driver button with one job: how-to questions about the tools IT looks after.
    - **What is sent:**
      - the question and the conversation's earlier questions and answers (up to 10 a conversation), masked, the asker's own names too;
      - the checked **staff guides** that match the question: a new group in IT guides that IT writes for everyone ("Reset my Google password", "Set up RingCentral on my phone").
