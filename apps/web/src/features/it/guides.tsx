@@ -31,7 +31,9 @@ const stepName = (step: Step) => `${step.label} · ${CHECKLIST_WORDS[step.checkl
 function GuideState({ step }: { step: Step }) {
   if (!step.guide) return <Badge label="No guide" tone="neutral" />;
   if (step.guide.checked) return <Badge label={`Checked${step.guide.checkedByName ? ` · ${step.guide.checkedByName}` : ''}`} tone="success" />;
-  return <Badge label={step.guide.fromClaude ? 'Drafted by Claude · not checked' : 'Not checked'} tone="warning" />;
+  const mark = step.guide.body.match(GUIDE_MARK) ? ' · a mark to replace' : '';
+  // A kind's guide is never drafted: kept with fromClaude, it came from a Co-driver answer.
+  return <Badge label={step.guide.fromClaude ? `${step.checklist === 'HELP' ? 'From the Co-driver' : 'Drafted by Claude'} · not checked${mark}` : `Not checked${mark}`} tone="warning" />;
 }
 
 /** IT tasks › IT guides: every step, its state, and one dialog to write, draft, check or remove a guide. */
@@ -54,7 +56,7 @@ export function ItGuidesView({ data, tab }: { data: ItGuides; tab?: string }) {
     <PageHeader title="IT guides" description={data.help ? 'How IT does each checklist step and each kind of help request. Only checked guides show on checklists and are read by Co-driver.' : 'How to do each checklist step in Google Admin, RingCentral and the load boards. Only checked guides show on checklists.'} />
     {!data.canEdit && <Alert tone="info" title="Read only"><p>IT and administrators write and check guides.</p></Alert>}
     {/* Section 81 slice 2: a tab for each kind of help request beside the checklist steps (an older API sends none: steps only). */}
-    {data.help ? <Tabs label="Guides" defaultValue={tab === 'help' ? 'help' : 'steps'} items={[{ key: 'steps', label: `Checklist steps · ${checked} of ${data.items.length}` }, { key: 'help', label: `Help requests · ${helpChecked} of ${help.length}` }]}
+    {data.help ? <Tabs label="Guides" onValueChange={value => window.history.replaceState(null, '', value === 'help' ? '?tab=help' : window.location.pathname)} defaultValue={tab === 'help' ? 'help' : 'steps'} items={[{ key: 'steps', label: `Checklist steps · ${checked} of ${data.items.length}` }, { key: 'help', label: `Help requests · ${helpChecked} of ${help.length}` }]}
       panels={{ steps, help: <Card>
         <CardHeader title="Help requests" description={`${helpChecked} of ${help.length} kinds have a checked guide. On a ticket, Co-driver reads the checked guide for its kind first.`} />
         {table(help, 'Help request guides', 'Kind of request')}
@@ -91,7 +93,7 @@ function GuideDialog({ step, canEdit, draftOn, onClose }: { step: Step; canEdit:
   async function check() {
     if (!step.guide) return;
     setPending('check'); setError('');
-    try { await mutate('it/guides/check', 'POST', { ...ids, version: step.guide.version }); toast({ title: 'Guide checked: it shows on checklists now' }); router.refresh(); onClose(); }
+    try { await mutate('it/guides/check', 'POST', { ...ids, version: step.guide.version }); toast({ title: step.checklist === 'HELP' ? 'Guide checked: Co-driver reads it on requests of this kind now' : 'Guide checked: it shows on checklists now' }); router.refresh(); onClose(); }
     catch (failure) { setError(errorMessage(failure, 'Unable to mark the guide as checked.')); }
     finally { setPending(null); }
   }

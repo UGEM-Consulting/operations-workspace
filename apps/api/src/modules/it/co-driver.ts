@@ -333,8 +333,9 @@ export class CoDriverService {
     // Slice 4: the setup or removal checklist on the page, its steps to pick from; the Help list, how many requests it would read.
     const kind = query.setupId ? 'SETUP' as const : query.removalId ? 'REMOVAL' as const : null;
     const loaded = kind ? await this.loadStep(kind, (query.setupId ?? query.removalId)!) : null;
-    const step = loaded && { kind: loaded.kind, id: loaded.id, title: loaded.kind === 'SETUP' ? 'Setup' : 'Removal', version: loaded.version, closed: loaded.closed,
-      steps: loaded.tasks.map(task => ({ key: task.key, label: STEP_LABEL.get(`${loaded.kind}:${task.key}`)?.replace(/^(Setup|Removal) · /, '') ?? task.key, status: task.status })) };
+    // Section 81 slice 2: a restore step and a removal's email choice, so Save as a guide never keeps a restore answer as the new-account guide, and picks the page's choice.
+    const step = loaded && { kind: loaded.kind, id: loaded.id, title: loaded.kind === 'SETUP' ? 'Setup' : 'Removal', version: loaded.version, closed: loaded.closed, emailAction: loaded.emailAction,
+      steps: loaded.tasks.map(task => ({ key: task.key, label: STEP_LABEL.get(`${loaded.kind}:${task.key}`)?.replace(/^(Setup|Removal) · /, '') ?? task.key, status: task.status, restore: loaded.restoreKeys.includes(task.key) })) };
     const helpList = query.helpList ? { requests: await this.recentCount() } : null;
     return { connected: this.claude.connected, usedToday: await this.askedToday(this.db, user.id), daily: settings.daily, monthFull: month.used >= settings.limit, monthLimit: settings.limit, images: settings.images,
       perConversation: CO_DRIVER_PER_CONVERSATION, canSettings: user.role === Role.SYSTEM_ADMIN, ticket, step, helpList, can: CO_DRIVER_CAN };

@@ -139,6 +139,8 @@ integration('IT guides and the Co-driver settings (disposable PostgreSQL)', () =
     await agents.it.patch('/api/it/guides').set(headers).send({ checklist: 'HELP', stepKey: 'RINGCENTRAL', choice: '', body: 'For RingCentral requests.', fromClaude: false }).expect(200);
     await agents.it.post('/api/it/guides/check').set(headers).send({ checklist: 'HELP', stepKey: 'RINGCENTRAL', version: 1 }).expect(200);
     expect((await agents.it.get('/api/it/guides').set(headers).expect(200)).body.items.find((step: { checklist: string; stepKey: string }) => step.checklist === 'SETUP' && step.stepKey === 'RINGCENTRAL').guide).toBeNull();
+    // What a setup's checklist page reads: no guide for its RingCentral step.
+    expect((await checkedGuides(db, 'SETUP'))('RINGCENTRAL', '')).toBeNull();
   });
 
   it('keeps the first of two first guides saved at once and refuses the other', async () => {

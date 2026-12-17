@@ -208,6 +208,9 @@ HelpGuides1793810000000 lets it_guides hold checklist HELP, with the kind of req
   - The answer's steps come numbered, as Claude wrote them (marks stay; the chat never puts names back), and IT can edit them.
   - If the guide already has words, IT picks "Add these below the guide's words" (the default) or "Replace". On removal's email step, IT also picks the manager's choice.
   - It is saved with PATCH it/guides, fromClaude, and Not checked. Over 4,000 characters is refused before saving.
+  - Never on a returning person's restore step (GET co-driver marks each step's `restore`): its answer is about an old account, not the new-account guide. On a removal, the email step starts on the removal's own choice (the step's `emailAction`).
+  - Added below, the new steps carry on the guide's numbering. Saving over a checked guide says it will be Not checked again. A 409 reads the guides again and asks IT to check the new words before saving.
+  - A kind's guide kept from Co-driver shows as "From the Co-driver · not checked"; a guide with a mark left adds "· a mark to replace".
   - The toast says to check it in IT guides, and to replace a mark first if there is one.
 - **Live demo:** IT guides has the Help requests tab: Email and RingCentral checked, Load board kept from Co-driver with [the person] still in it, and three with no guide. Save as a guide shows on H-0012 (Email) and on checklist steps, and keeps nothing.
 

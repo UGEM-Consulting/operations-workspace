@@ -26,9 +26,9 @@ interface PanelTicket { id: string; number: string; about: string | null; closed
   /** Section 81 slice 2: its kind of request, for Save as a guide (an older API sends none). */
   kind?: string | null }
 /** Section 81 slice 2: where Save as a guide goes: the ticket's kind of request, or the checklist step on the page. */
-type GuideTarget = { checklist: 'HELP' | 'SETUP' | 'REMOVAL'; stepKey: string; name: string };
+type GuideTarget = { checklist: 'HELP' | 'SETUP' | 'REMOVAL'; stepKey: string; name: string; choice?: string | null };
 /** Slice 4: the setup or removal checklist on the page, with its steps to pick from. */
-interface PanelStep { kind: 'SETUP' | 'REMOVAL'; id: string; title: string; version: number; closed: boolean; steps: { key: string; label: string; status: string }[] }
+interface PanelStep { kind: 'SETUP' | 'REMOVAL'; id: string; title: string; version: number; closed: boolean; emailAction?: string | null; steps: { key: string; label: string; status: string; restore?: boolean }[] }
 interface PanelState { connected: boolean; usedToday: number; daily: number; monthFull: boolean; monthLimit: number; perConversation: number; canSettings: boolean; images?: boolean; ticket: PanelTicket | null;
   step?: PanelStep | null; helpList?: { requests: number } | null;
   /** Section 81: what this API can do beyond section 76 (an older one sends none, and the chat stays as built). */
@@ -37,7 +37,7 @@ interface PanelState { connected: boolean; usedToday: number; daily: number; mon
 export const NOT_USEFUL: { key: string; label: string }[] = [{ key: 'WRONG', label: 'Wrong' }, { key: 'DIDNT_FIX', label: 'Didn’t fix it' }, { key: 'MISSED_PAGE', label: 'Missed what’s on the page' },
   { key: 'UNSAFE', label: 'Unsafe step' }, { key: 'TOO_LONG', label: 'Too long' }];
 /** What a conversation reads: the help ticket, one checklist step, or the Help list's last 7 days (slice 4). */
-type Subject = { kind: 'TICKET'; id: string; number: string } | { kind: 'SETUP' | 'REMOVAL'; id: string; key: string; label: string; status?: string } | { kind: 'HELP_LIST' };
+type Subject = { kind: 'TICKET'; id: string; number: string } | { kind: 'SETUP' | 'REMOVAL'; id: string; key: string; label: string; status?: string; restore?: boolean; choice?: string | null } | { kind: 'HELP_LIST' };
 type Pattern = { title: string; sure: 'LIKELY' | 'POSSIBLE'; text: string; tickets: ({ id: string; number: string } | undefined)[] };
 /** A pasted or added picture, re-encoded here as a JPEG; held only until the next question is sent, never kept in this tab. */
 interface Pasted { data: string; url: string; kb: number }
@@ -203,7 +203,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   const ongoing = conversation.turns.length && conversation.subject && conversation.subject.kind !== 'TICKET' && conversation.subject.kind !== 'HELP_LIST' && conversation.subject.id === pageStep?.id ? conversation.subject : null;
   const pageSubject: Subject | null = pageTicket ? { kind: 'TICKET', id: pageTicket.id, number: pageTicket.number }
     : pageStep && ongoing ? { ...ongoing, status: pageStep.steps.find(item => item.key === ongoing.key)?.status ?? ongoing.status }
-    : pageStep && stepRow ? { kind: pageStep.kind, id: pageStep.id, key: stepRow.key, label: stepRow.label, status: stepRow.status }
+    : pageStep && stepRow ? { kind: pageStep.kind, id: pageStep.id, key: stepRow.key, label: stepRow.label, status: stepRow.status, restore: !!stepRow.restore, choice: pageStep.emailAction ?? null }
     : pageHelpList && state?.helpList ? { kind: 'HELP_LIST' } : null;
   const subject = conversation.turns.length ? conversation.subject : pageSubject;
   const answered = conversation.turns.filter(turn => turn.status === 'answered');
@@ -407,7 +407,8 @@ function Notice({ badge, tone, text, action }: { badge: string; tone: 'info' | '
 /** The ticket's kind (only while its page is open, where the kind is known) or the checklist step the answer was about. */
 function guideTarget(subject: Subject | null, pageTicket: PanelTicket | null): GuideTarget | null {
   if (subject?.kind === 'TICKET') return pageTicket?.id === subject.id && pageTicket.kind ? { checklist: 'HELP', stepKey: pageTicket.kind, name: pageTicket.about ?? 'this kind of request' } : null;
-  if (subject?.kind === 'SETUP' || subject?.kind === 'REMOVAL') return { checklist: subject.kind, stepKey: subject.key, name: `${subject.kind === 'SETUP' ? 'Setup' : 'Removal'} › ${subject.label}` };
+  // A restore step brings an old account back: its answer is never kept as the new-account guide.
+  if (subject?.kind === 'SETUP' || subject?.kind === 'REMOVAL') return subject.restore ? null : { checklist: subject.kind, stepKey: subject.key, name: `${subject.label} · ${subject.kind === 'SETUP' ? 'Setup' : 'Removal'}`, choice: subject.choice };
   return null;
 }
 
@@ -556,15 +557,18 @@ function SaveNote({ subject, useId, text, onClose }: { subject: Exclude<Subject,
 function SaveGuide({ target, steps, onClose }: { target: GuideTarget; steps: string[]; onClose: () => void }) {
   const toast = useToast();
   const [guides, setGuides] = useState<ItGuides | null>(null), [loadError, setLoadError] = useState('');
-  const [choice, setChoice] = useState(''), [mode, setMode] = useState<'below' | 'replace'>('below');
+  const [choice, setChoice] = useState(target.choice ?? ''), [mode, setMode] = useState<'below' | 'replace'>('below');
   const [body, setBody] = useState(() => steps.map((step, i) => `${i + 1}. ${step}`).join('\n'));
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
-  useEffect(() => { void readApi<ItGuides>('it/guides').then(setGuides, failure => setLoadError(errorMessage(failure, 'The IT guides couldn’t open. Try again.'))); }, []);
+  const load = useCallback(() => readApi<ItGuides>('it/guides').then(setGuides, failure => setLoadError(errorMessage(failure, 'The IT guides couldn’t open. Try again.'))), []);
+  useEffect(() => { void load(); }, [load]);
   const options = !guides ? [] : target.checklist === 'HELP' ? (guides.help ?? []).filter(item => item.stepKey === target.stepKey)
     : guides.items.filter(item => item.checklist === target.checklist && item.stepKey === target.stepKey);
   const item = options.find(option => option.choice === choice) ?? options[0];
   const existing = item?.guide?.body.trim() ?? '';
-  const final = existing && mode === 'below' ? `${existing}\n${body.trim()}` : body.trim();
+  // Added below, the new steps carry on the guide's numbering.
+  const lines = existing.split('\n').length;
+  const final = existing && mode === 'below' ? `${existing}\n${body.trim().split('\n').map((line, i) => line.replace(/^\d+\.\s/, `${lines + i + 1}. `)).join('\n')}` : body.trim();
   const tooLong = final.length > 4000, mark = final.match(/\[(?:name|the person|group|email|code|number)(?: \d+)?\]/i)?.[0];
   async function save() {
     if (!item) return;
@@ -573,7 +577,12 @@ function SaveGuide({ target, steps, onClose }: { target: GuideTarget; steps: str
       await mutate('it/guides', 'PATCH', { checklist: item.checklist, stepKey: item.stepKey, choice: item.choice, version: item.guide?.version, body: final, fromClaude: true });
       toast({ title: 'Saved as a guide, not checked yet', description: mark ? `Replace ${mark} in IT guides before it is checked.` : 'Check it in IT guides before Co-driver reads it.' });
       onClose();
-    } catch (failure) { setError(errorMessage(failure, 'Unable to save the guide.')); setBusy(false); }
+    } catch (failure) {
+      // Someone changed the guide meanwhile: read it again, so the next save goes over the new words.
+      if (failure instanceof ApiError && failure.kind === 'conflict') { await load(); setError('The guide changed meanwhile: check its new words, then save again.'); }
+      else setError(errorMessage(failure, 'Unable to save the guide.'));
+      setBusy(false);
+    }
   }
   const where = target.checklist === 'HELP' ? `every ${target.name} request` : target.name;
   return <Dialog open onClose={onClose} size="lg" title={`Save as a guide: ${target.name}`} description={`From this answer, for ${where}. It reaches Co-driver${target.checklist === 'HELP' ? '' : ' and the checklist'} only once someone marks it checked in IT guides.`} busy={busy}
@@ -586,9 +595,9 @@ function SaveGuide({ target, steps, onClose }: { target: GuideTarget; steps: str
         options={options.map(option => ({ value: option.choice, label: option.choiceLabel ?? 'Every one' }))} />}
       {existing && <RadioGroup name="co-driver-guide-mode" label={`The guide already has ${existing.split('\n').length === 1 ? 'a line' : `${existing.split('\n').length} lines`}`} value={mode} onChange={value => setMode(value as 'below' | 'replace')}
         options={[{ value: 'below', label: 'Add these below the guide’s words' }, { value: 'replace', label: 'Replace the guide’s words with these' }]} />}
+      {item?.guide?.checked && <p className="text-sm text-muted-foreground">Its guide is checked now. Saving makes it Not checked until someone checks it again.</p>}
       <Textarea id="co-driver-guide-body" label="These steps" rows={8} maxLength={4000} value={body} onChange={event => setBody(event.target.value)}
-        hint="Edit them as IT does it. Never write passwords or codes here." error={tooLong ? 'With the guide’s words this is over 4,000 characters. Shorten it, or replace instead.' : undefined} />
-      {mark && <p className="text-sm text-muted-foreground">{mark} stands for a name Co-driver never saw. You can save now; replace it before the guide is checked.</p>}
+        hint={`Edit them as IT does it. Never write passwords or codes here.${mark ? ` ${mark} stands for a name Co-driver never saw: you can save now, and replace it before the guide is checked.` : ''}`} error={tooLong ? 'With the guide’s words this is over 4,000 characters. Shorten it, or replace instead.' : undefined} />
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
     </div>
   </Dialog>;

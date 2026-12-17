@@ -233,10 +233,13 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     const sent: string = (await ask('it', { question: 'What might be wrong?', ticketId: open.id }).expect(200)).body.sent;
     const help = sent.indexOf('Our checked guide “Help requests · RingCentral”: Unlock in RingCentral Admin'), step = sent.indexOf('Our checked guide “Setup · RingCentral”');
     expect(help).toBeGreaterThan(-1);
+    expect(sent.split('Unlock in RingCentral Admin').length).toBe(2);
     expect(step).toBeGreaterThan(help);
     expect(sent).not.toContain('unchecked email guide');
     // A question with no page never reads a kind's guide.
-    expect((await ask('it', { question: 'How do I set up RingCentral on a phone?' }).expect(200)).body.sent).not.toContain('Help requests ·');
+    const alone: string = (await ask('it', { question: 'How do I set up RingCentral on a phone?' }).expect(200)).body.sent;
+    expect(alone).toContain('Create the user in the Dispatch site.');
+    expect(alone).not.toContain('Unlock in RingCentral Admin');
   });
 
   it('keeps the question on a long ticket, masks Cyrillic spellings, ranks similar tickets by their words, and keeps the estimate without usage', async () => {
