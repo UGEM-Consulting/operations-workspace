@@ -1239,6 +1239,23 @@ integration('Existing dispatchers (disposable PostgreSQL)', () => {
       expect(promoted.activity.map((row: Row) => row.event)).not.toContain('SUPPORT_SETUP_CARRIED');
       const other = await promote(bo, 'bo.home@example.test');
       expect(other.request).toMatchObject({ companyEmail: 'bo.work@example.test', assignedRingCentralPhoneNumber: null, ringCentralExtension: null });
+      // PromotionRecordAccounts fills setups opened before the fix the same way, keeping what IT already typed.
+      await db.query(`UPDATE it_onboarding_requests SET "companyEmail" = NULL, "assignedRingCentralPhoneNumber" = NULL, "ringCentralExtension" = NULL, "datEmail" = NULL, "truckstopEmail" = NULL WHERE id = ANY($1)`, [[promoted.request.id, other.request.id]]);
+      await db.query(`UPDATE it_onboarding_requests SET "datEmail" = 'typed.dat@example.test' WHERE id = $1`, [promoted.request.id]);
+      const { PromotionRecordAccounts1793780000000: Backfill } = await import('../src/database/migrations/1793780000000-PromotionRecordAccounts');
+      const runner = db.createQueryRunner();
+      const versions = async () => (await db.query(`SELECT version FROM it_onboarding_requests WHERE id = ANY($1) ORDER BY id`, [[promoted.request.id, other.request.id]])).map((row: Row) => row.version);
+      const before = await versions();
+      await new Backfill().up(runner);
+      expect((await setup(promoted.request.id)).request).toMatchObject({ companyEmail: 'sky.work@example.test', assignedRingCentralPhoneNumber: '(202) 555-0194', ringCentralExtension: '214', datEmail: 'typed.dat@example.test', truckstopEmail: 'sky.ts@example.test' });
+      expect((await setup(other.request.id)).request).toMatchObject({ companyEmail: 'bo.work@example.test', assignedRingCentralPhoneNumber: null, ringCentralExtension: null });
+      expect((await setup(promoted.request.id)).tasks.filter((row: Row) => row.status === 'COMPLETED')).toEqual([]);
+      const after = await versions();
+      expect(after).toEqual(before.map((version: number) => version + 1));
+      // Run again, nothing is left to fill.
+      await new Backfill().up(runner);
+      await runner.release();
+      expect(await versions()).toEqual(after);
     });
 
     it('refuses to mark someone as left when IT was asked for something while it waited, so no setup stays open', async () => {
