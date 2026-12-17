@@ -29,19 +29,15 @@ The section 80 review (docs/reviews/section-80-review.md) is folded in. Defaults
 - On a page with no chip (Admin, Settings), a conversation keeps its kind.
 - The kind decides the instructions to Claude and which limit counts.
 
-### Search From Telegram: no Claude (slice 0)
-From Telegram and each claim's From Telegram card get a search box. The workspace searches every message the bot kept:
-- words in the text, and Claude's English;
-- truck, load and report numbers.
+### Search From Telegram, in the chat (slice 2)
+From Telegram gets no search box of its own (**the user's decision Dec 17**). The claims manager is in every driver group, and Telegram's own search already covers every group's full history.
 
-It is ordinary search, so nothing is sent to anyone and no authorization is needed. Each result links to its report. Under the results: "Only messages the bot kept. Telegram doesn't let bots read a chat's past messages, so anything not kept can't be found."
-- **Who:** every claims role, the GM included. It is ordinary search on a page they already see, unlike Co-driver.
-- **What it searches:** Waiting, Possible claims and Done, reports marked Not a claim included, each result labelled with its report's state ("In C-0041", "Not a claim"). Reports of a claim on hold show too: nothing leaves the workspace.
-- **Results:** one row per message, with the report, the group, who sent it, when, and Claude's English under the original. Newest first, 50 at a time, with More for the next 50.
-- **Searching:** at least 3 characters, or any number; shorter, the line under the box asks for more and nothing is searched. Words match in any case, with Ё and Е as one letter; a number matches anywhere in the text. No match shows an empty state with Clear the search.
-- **Kept:** the search words are never kept or logged (they can hold names).
-
-In the chat, Search From Telegram uses the same search. Up to 20 matches then go to Claude for a short summary, masked as M1…M20 (letters linked back by the workspace). With the month's limit used, the matches still show, with "Co-driver's summary is off for this month."
+In the chat, Search From Telegram:
+- The workspace searches the messages the bot kept: words, Claude's English, and truck, load and report numbers. On a claim it searches that claim's reports first. Nothing goes to Claude for the search itself.
+- Up to 20 matches then go to Claude for a short summary, masked as M1…M20, with the letters linked back by the workspace.
+- Under the answer: "Only messages the bot kept. For everything else in a group, use Telegram's own search."
+- With the month's limit used, the matches still show, with "Co-driver's summary is off for this month."
+- The search words are never kept or logged.
 
 ### What Co-driver prepares, and what it never prepares
 Everything prepared opens in the page's own form and is saved only by the manager's own Save.
@@ -77,7 +73,7 @@ On a claim In suit or under a litigation hold, Co-driver reads nothing. Sending 
 - The chip says "C-0013 is in suit: Co-driver doesn't read it".
 - A question there is refused before sending (409, ON_HOLD), and nothing is counted.
 - With the chip removed, general questions still work.
-- Search never sends a held claim's reports to Claude; the workspace's own search still lists them.
+- Search never sends a held claim's reports to Claude; it still lists them, linked.
 - **Put on hold during a conversation:** the next question in a conversation about that claim is refused before sending (409, ON_HOLD) with "C-0041 was put on hold since this conversation began. Start a new conversation." Its earlier turns are never sent again.
 
 ### The chat
@@ -170,7 +166,6 @@ A new row, **Co-driver for claims**, off to start. Its "What is sent to Anthropi
 Every call to Claude counts as one use. A search with no matches makes no call. It is apart from IT's Co-driver limits (**the user's decision Dec 17**).
 
 ### Migration and rollback
-- **Slice 0:** none (search reads what From Telegram keeps).
 - **Slice 1:**
   - claude_settings gains claimsCoDriverOn, claimsCoDriverLimit, claimsCoDriverDaily and claimsCoDriverVersion;
   - claude_usage gains claimsCoDriver and claimsCoDriverFailed;
@@ -181,7 +176,7 @@ Every call to Claude counts as one use. A search with no matches makes no call. 
 All additive. The rollback refuses once a claims question was recorded, a setting changed or a change from Co-driver was saved.
 
 ### During the deploy
-The API goes first. An older API answers 404 to search and sends no claimsCoDriver in auth/me, so the web shows no search box and no button. An older web never calls the new routes. No quiet time is needed.
+The API goes first. An older API sends no claimsCoDriver in auth/me, so the web shows no button. An older web never calls the new routes. No quiet time is needed.
 
 ### Live demo
 demo/insurance.ts adds:
@@ -207,7 +202,8 @@ The demo never calls Claude. The button shows for the Claims manager and the adm
 - Patterns by driver or truck, and Safety's preventability.
 - Sending anything to anyone.
 - Recommending whether or how much to charge a driver.
-- Searching Telegram history the bot never kept, or keeping more group messages.
+- A search box on From Telegram (drawn as slice 0, dropped by the user on Dec 17): Telegram's own search covers it, since the claims manager is in every group.
+- Searching Telegram history the bot never kept, keeping more group messages, or signing in to Telegram as the manager.
 - Legal advice.
 
 ### Later, only if slices 1 and 2 are used (default, confirm)
@@ -219,7 +215,6 @@ These wait for the first 30 days of use: fewer than 5 uses a month means they ar
 Before slice 1, read section 76's own use in Settings › Claude (questions, Useful marks). If IT's Co-driver is little used, that is a signal for claims too.
 
 ### Slices
-0. **Search From Telegram, no Claude** (1–2 days): the search box on From Telegram and on a claim's From Telegram card (CdClaimsTgSearchScreen, CdClaimsTgSearchNoneScreen, CdClaimsTgSearchPhoneScreen).
 1. **Fill in a new claim** (3 days):
    - the claims masking pass;
    - numbered marks and where each number came from;
@@ -228,4 +223,4 @@ Before slice 1, read section 76's own use in Settings › Claude (questions, Use
    - What Claude read;
    - the held refusal.
    If slice 1 runs over, split it: the masking pass and its tests first (nothing to see, no switch), then the rest.
-2. **On a claim** (2 days): the claim chip, Where does it stand?, Fill in details, Search's summary, Save as a note.
+2. **On a claim** (2 days): the claim chip, Where does it stand?, Fill in details, Search From Telegram in the chat (the workspace's search of kept messages, and Claude's summary), Save as a note.

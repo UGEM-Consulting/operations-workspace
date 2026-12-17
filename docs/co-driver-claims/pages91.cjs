@@ -105,7 +105,7 @@ const SEARCH = shell('claims', CLAIM_CRUMB, `${C41()},
          ${MATCH('M1', 'R-0127', 'Dec 12, 6:41 PM · in C-0041', 'The seal was broken at unloading, the receiver refused 4 pallets', 'the driver · translated from Russian')},
          ${MATCH('M2', 'R-0127', 'Dec 12, 6:44 PM · in C-0041', 'Photo of the seal, it is cut', 'the driver · caption of a photo')},
          ${MATCH('M3', 'R-0119', 'Dec 3 · Truck 204 group · not a claim', 'new seal put on after the scale', 'the driver')}),
-       h('p', { className: 'small muted', style: { margin: 0 } }, 'Only messages the bot kept. Telegram doesn’t let bots read a chat’s past messages, so anything not kept can’t be found.')`, { meta: 'Searched 1,204 kept messages, 3 matched · sent the 3, masked' })],
+       h('p', { className: 'small muted', style: { margin: 0 } }, 'Only messages the bot kept. For everything else in a group, use Telegram’s own search.')`, { meta: 'Searched 1,204 kept messages, 3 matched · sent the 3, masked' })],
     FOOT('Claude reads only the matches · 5 of 60 today', { search: true }))}`);
 
 // 4. Start a claim from a report: From Telegram's Start a claim opens New claim from the report, as now; Co-driver fills it in
@@ -292,7 +292,7 @@ const PHONE = CHAT(CTX('Reading C-0041', 'Masked, names as placeholders'),
     ${SECT('This week', OL(['Ask the driver for the seal number.', 'Ask the broker for the cargo invoice.', 'Call Prairie for the claim number and adjuster.']))}`, { meta: 'Read the claim', save: 'Save as a note' })],
   FOOT('Masked · English only · 4 of 60 today'), true);
 const PHONE_SEARCH = CHAT(CTX('Reading C-0041', 'This claim’s reports first, then everything kept'),
-  [ME_SEARCH('seal'), BOT(`${P('Mentioned twice on Dec 12; no seal number was sent.')}, h('div', { className: 'stack-sm' }, ${MATCH('M1', 'R-0127', 'Dec 12, 6:41 PM', 'The seal was broken at unloading…', 'the driver')}, ${MATCH('M2', 'R-0127', 'Dec 12, 6:44 PM', 'Photo of the seal, it is cut', 'the driver')}), h('p', { className: 'small muted', style: { margin: 0 } }, 'Only messages the bot kept. Telegram doesn’t let bots read a chat’s past messages.')`, { meta: 'Searched 1,204 · 2 matched' })],
+  [ME_SEARCH('seal'), BOT(`${P('Mentioned twice on Dec 12; no seal number was sent.')}, h('div', { className: 'stack-sm' }, ${MATCH('M1', 'R-0127', 'Dec 12, 6:41 PM', 'The seal was broken at unloading…', 'the driver')}, ${MATCH('M2', 'R-0127', 'Dec 12, 6:44 PM', 'Photo of the seal, it is cut', 'the driver')}), h('p', { className: 'small muted', style: { margin: 0 } }, 'Only messages the bot kept. For the rest, use Telegram’s own search.')`, { meta: 'Searched 1,204 · 2 matched' })],
   FOOT('The workspace searches; Claude reads the matches', { search: true }), true);
 
 // 17. After saving: the timeline says who checked what Co-driver filled in ------------------------------------------------------
@@ -319,33 +319,7 @@ const PHONE_HELD = CHAT(CTX(null, 'C-0013 isn’t read.', HELD('C-0013 is in sui
   [ME('Where does it stand?'), `h('div', { className: 'bot' }, ${P('I don’t read claims in suit or on hold, so nothing about C-0013 was sent. General questions still work.')})`],
   FOOT('Masked · English only · 7 of 60 today'), true);
 
-// 19–21. Slice 0: search on From Telegram, no Claude -------------------------------------------------------------------------------
-const TGHEAD = `h(U.PageHeader, { title: 'From Telegram', description: 'Reports from truck and team groups. Each becomes a claim, joins one, or is marked Not a claim.', actions: h(U.Button, { variant: 'outline', icon: 'settings' }, 'Groups and keywords') })`;
-const TGSEARCH = (value, phone) => `h('div', { className: 'stack-sm' }, h(U.Input, { 'aria-label': 'Search what the bot kept', type: 'search', icon: 'search', value: '${esc(value)}', placeholder: 'Words, a truck, load or report number' }), h('p', { className: 'small muted', style: { margin: 0 } }, '${phone ? 'Only messages the bot kept.' : 'Searches every message the bot kept, and Claude’s English, in Waiting, Possible claims and Done. Only messages the bot kept: Telegram doesn’t let bots read a chat’s past messages.'}'))`;
-const HIT = (report, where, badge, tone, who, when, text, english, held) => `h('li', { className: 'match' }, h('div', { className: 'top' }, h('b', null, '${esc(report)} · ${esc(where)}'), ${BADGE(tone, badge)}), h('p', null, '${esc(text)}'), ${english ? `h('p', { className: 'small muted', style: { margin: 0 } }, 'English: ${esc(english)}'), ` : ''}h('span', null, '${esc(who)} · ${esc(when)}${held ? ' · in a claim on hold' : ''}'), h('div', null, h(U.Button, { size: 'sm', variant: 'ghost', iconRight: 'chevron-right' }, 'Open ${esc(report)}')))`;
-const HITS = [
-  HIT('R-0127', 'Truck 318 group', 'In C-0041', 'info', 'Ivan Petrov', 'Dec 12, 6:41 PM', 'Пломба сорвана при выгрузке, получатель отказался от 4 паллет', 'The seal was broken at unloading, the receiver refused 4 pallets'),
-  HIT('R-0127', 'Truck 318 group', 'In C-0041', 'info', 'Ivan Petrov', 'Dec 12, 6:44 PM', 'Фото пломбы, она срезана', 'Photo of the seal, it is cut (a photo’s caption)'),
-  HIT('R-0119', 'Truck 204 group', 'Not a claim', 'neutral', 'Jo Kim', 'Dec 3, 2:10 PM', 'new seal put on after the scale', null),
-  HIT('R-0098', 'Truck 207 group', 'In C-0013', 'warning', 'Jo Kim', 'Nov 21, 9:02 AM', 'seal ok, trailer hit on the left side', null, true)];
-const TGLIST = `h('ul', { className: 'stack-sm', style: { listStyle: 'none', margin: 0, padding: 0 } }, ${HITS.join(', ')})`;
-const TGFOUND = shell('inbox', crumbs('Insurance', 'From Telegram'), `${TGHEAD},
-  h('div', { className: 'stack', style: { maxWidth: 880 } }, ${TGSEARCH('seal')},
-    h('div', { className: 'row', style: { justifyContent: 'space-between', alignItems: 'center' } }, h('b', null, '4 messages in 3 reports match “seal”'), h('span', { className: 'small muted' }, 'Newest first')),
-    ${TGLIST},
-    h('p', { className: 'small muted', style: { margin: 0 } }, 'Up to 50 show; past 50, More shows the next 50. Your search isn’t kept or logged. Nothing is sent to Claude or anyone else.')),
-  ${NOTE('Who and how', 'Every claims role, the GM included: this is ordinary search on a page they already see. At least 3 characters, or any number. Words match in any case and with Ё or Е; a number matches a truck, load or report number anywhere in the text. Reports on hold show here too: it is the workspace’s own page, and nothing leaves it.')}`);
-const TGNONE = shell('inbox', crumbs('Insurance', 'From Telegram'), `${TGHEAD},
-  h('div', { className: 'stack', style: { maxWidth: 880 } }, ${TGSEARCH('seal 4471')},
-    h(U.EmptyState, { compact: true, icon: 'search', title: 'Nothing the bot kept matches “seal 4471”', description: 'Try fewer words, or only the number. Telegram doesn’t let bots read a chat’s past messages, so anything not kept can’t be found.', action: h(U.Button, { variant: 'outline' }, 'Clear the search') }),
-    h('div', { className: 'stack-sm' }, ${TGSEARCH('se')}, h('p', { className: 'small', style: { margin: 0 } }, 'Type at least 3 characters, or a number.'))),
-  ${NOTE('Two states', 'No match: an empty state with Clear the search. Too short: the line under the box asks for 3 characters or a number, and nothing is searched.')}`);
-const TGPHONE = `h('div', { className: 'stack', style: { padding: 16 } }, h('h2', { style: { margin: 0 } }, 'From Telegram'), ${TGSEARCH('seal', true)}, h('b', { className: 'small' }, '4 messages in 3 reports'), h('ul', { className: 'stack-sm', style: { listStyle: 'none', margin: 0, padding: 0 } }, ${HITS.slice(0, 3).join(', ')}))`;
-
 module.exports = [
-  page('CdClaimsTgSearchScreen', 1440, 1100, 'Slice 0 · From Telegram with a search, no Claude: every claims role, the GM included; newest first, 50 at a time; nothing kept or sent', TGFOUND),
-  page('CdClaimsTgSearchNoneScreen', 1440, 760, 'Slice 0 · No match, and a search too short to run', TGNONE),
-  page('CdClaimsTgSearchPhoneScreen', 390, 1000, 'Slice 0 · From Telegram’s search on a phone', TGPHONE),
   page('CdClaimsAskScreen', 1440, 1000, 'Opened on a claim: what it reads (names as placeholders, amounts as numbers), suggestions, and Ask or Search From Telegram', ASK),
   page('CdClaimsStandScreen', 1440, 1100, 'Where does it stand?: the deadlines, what to do this week in order, what blocks filing, and buttons that prepare the next step', STAND),
   page('CdClaimsSearchScreen', 1440, 1000, 'Search From Telegram: the workspace searches what the bot kept, Claude reads only the matches and links each to its report', SEARCH),
