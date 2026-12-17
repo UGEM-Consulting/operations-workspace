@@ -200,6 +200,18 @@ It isn't clear whether "Open New claim" on a phone opens the filled form or tell
 
 **Change:** decide one way. The recommendation is that on a phone the card says "Open on a computer to fill in" and has no button, because the claims forms are desktop-first. Draw the Prepared card and the held state at 390px.
 
+### M-8. No cost on the claims manager's screens (the user's decision, Dec 17)
+**Screens:** CdClaimsStandScreen, CdClaimsSearchScreen, CdClaimsStartScreen, CdClaimsFillScreen, CdClaimsDraftScreen, CdClaimsHeldScreen, CdClaimsPlanScreen, CdClaimsPatternsScreen, CdClaimsPhoneScreen, CdClaimsPhoneSearchScreen, CdClaimsStatesScreen ("No matches … so this cost nothing").
+
+The user decided on Dec 17 that what a question costs is shown only to administrators. The claims manager sees no dollar amounts in the chat.
+
+**Change:**
+- Remove "about $0.0x" from every answer's line and from the plan card. Keep what it read ("Read the claim, 3 report messages and the policy").
+- No matches says "Nothing was sent to Claude."
+- Keep the "4 of 60 today" count, so the manager knows the daily limit.
+- Cost stays in Settings › Claude, for administrators only.
+- Add the rule to the sheet's chat section. If an administrator asks on a claims page, the cost may still show for them.
+
 ## Minor
 
 - **m-1. Screen widths.** The design review asks for each screen at 1920, 1366 and 390. The screens are drawn at 1440 (one at 1366) and 390, and none at 1920. Check the 470px chat gap (paddingRight: 470) at 1366: the claim's cards narrow to about 650px.
@@ -235,7 +247,7 @@ It isn't clear whether "Open New claim" on a phone opens the filled form or tell
 6. Re-cut the slices: search without Claude first, then Fill in the form on a new claim; letters, plan and patterns only after 30 days of use (I-6).
 7. Fix a conversation's kind for administrators (I-7).
 8. Patterns without drivers or trucks, and no Safety preventability per claim (I-8), if slice 3 stays at all.
-9. Fix the moderate items on the screens and in the sheet: M-1 to M-7.
+9. Fix the moderate items on the screens and in the sheet: M-1 to M-8 (M-8: no cost shown to the claims manager, the user's decision).
 
 ## Judgement calls for the user
 
