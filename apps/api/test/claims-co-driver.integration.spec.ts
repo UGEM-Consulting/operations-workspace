@@ -207,6 +207,66 @@ integration('Co-driver for claims (disposable PostgreSQL)', () => {
     expect((await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.claimsCoDriver).toMatchObject({ limit: 500, daily: 30, version: 2, useful: 1 });
   });
 
+  /** Slice 2: an open cargo claim with a driver, a dispatcher, a broker's contact, a note naming the driver, and its own report from Telegram. */
+  async function claimWithReport() {
+    const { id: reportId, mcId } = await report('WAITING', ['/claim пломба сорвана, груз 447120, звони 555-0142']);
+    const [claim] = await db.query(`INSERT INTO claims (kind, "mcId", description, location, "driverName", "dispatcherName", broker, "brokerContact", "loadNumber", "amountClaimed", status,
+      "receivedOn", source, "createdBy") VALUES ('CARGO', $1, 'Seal broken at delivery; Aidar Saliev says 4 pallets refused.', 'Joliet, IL', 'Aidar Saliev', 'Corwin Hale',
+      'Summit Logistics', 'Ana Reyes ana@example.test', '447120', 8450, 'OPEN', '2026-12-14', 'TELEGRAM', $2) RETURNING id, number, version`, [mcId, users.claims.id]);
+    await db.query(`UPDATE claim_reports SET status = 'CLAIMED', "claimId" = $2 WHERE id = $1`, [reportId, claim.id]);
+    await db.query(`INSERT INTO claim_events ("claimId", event, note, "actorId") VALUES ($1, 'NOTE', 'Called Aidar Saliev, he will send the seal photo', $2)`, [claim.id, users.claims.id]);
+    return claim as { id: string; number: number; version: number };
+  }
+
+  it('reads an open claim as labelled values with names as marks and the due dates counted here, and prepares only details with what each had', async () => {
+    await turnOn();
+    const claim = await claimWithReport();
+    expect((await agents.claims.get(`/api/claims-co-driver?claimId=${claim.id}`).set(headers).expect(200)).body.claim).toMatchObject({ id: claim.id, held: false, open: true });
+    claudeAnswer = { answer: 'Acknowledge by 2027-01-13.', steps: [], fill: { kind: 'AUTO_LIABILITY', location: 'Receiver’s dock, Joliet IL', description: 'Seal cut at delivery; [name 1] reported 4 pallets refused.', loadNumber: '[number 1]', brokerContact: '' } };
+    const answer = (await ask('claims', { question: 'Fill in details', claimId: claim.id }).expect(200)).body;
+    const sent = claudeAsked[0];
+    expect(sent).toContain('Due under 49 CFR 370 (counted by the workspace; quote these, never count dates yourself): acknowledge in writing by 2027-01-13 · pay, decline or make an offer by 2027-04-13');
+    expect(sent).toContain('broker Summit Logistics');
+    expect(sent).toContain('Insurer’s claim number: no · adjuster: no');
+    for (const secret of ['Aidar', 'Saliev', 'Corwin', 'Hale', 'Ana Reyes', 'ana@example.test', '447120', '555-0142']) expect(sent).not.toContain(secret);
+    expect(sent).toMatch(/Timeline \d{4}-\d{2}-\d{2}: note: Called \[name 1\]/);
+    expect(answer.claim).toEqual({ id: claim.id, number: expect.stringMatching(/^C-\d{4}$/), version: claim.version });
+    // Never the kind; each field with what the claim had; the load number put back.
+    expect(answer.fill).toEqual([{ field: 'location', value: 'Receiver’s dock, Joliet IL', was: 'Joliet, IL' },
+      { field: 'description', value: 'Seal cut at delivery; Aidar Saliev reported 4 pallets refused.', was: 'Seal broken at delivery; Aidar Saliev says 4 pallets refused.' },
+      { field: 'loadNumber', value: '447120', from: expect.stringContaining('447120'), was: '447120' }]);
+    expect(await db.query(`SELECT page, "claimId" FROM co_driver_uses`)).toEqual([{ page: 'CLAIM', claimId: claim.id }]);
+    // Edit details saves the marks: only the listed fields that changed, never the kind; someone else's answer is refused.
+    const patch = { version: claim.version, location: 'Receiver’s dock, Joliet IL', description: 'Seal cut at delivery; Aidar Saliev reported 4 pallets refused.' };
+    await agents.claims.patch(`/api/claims/${claim.id}`).set(headers).send({ ...patch, coDriver: { useId: answer.useId, fields: ['kind'] } }).expect(400);
+    await agents.admin.patch(`/api/claims/${claim.id}`).set(headers).send({ ...patch, coDriver: { useId: answer.useId, fields: ['location'] } }).expect(400);
+    await agents.claims.patch(`/api/claims/${claim.id}`).set(headers).send({ ...patch, coDriver: { useId: answer.useId, fields: ['location', 'loadNumber'] } }).expect(200);
+    const [event] = await db.query(`SELECT "fromCoDriver", metadata FROM claim_events WHERE "claimId" = $1 AND event = 'UPDATED'`, [claim.id]);
+    expect(event).toEqual({ fromCoDriver: true, metadata: { fields: ['location', 'description'], coDriver: { fields: ['location'], checkedBy: 'Fictional Brookfield' } } });
+  });
+
+  it('never reads a claim in suit or on hold, refuses a conversation about a claim put on hold since, and saves a note only from your own answer', async () => {
+    await turnOn();
+    const claim = await claimWithReport();
+    const { useId } = (await ask('claims', { question: 'Where does it stand?', claimId: claim.id }).expect(200)).body;
+    // Save as a note: yours only, the version must match, and it goes on the timeline marked.
+    await agents.admin.post('/api/claims-co-driver/note').set(headers).send({ useId, claimId: claim.id, version: claim.version, text: 'Ask the broker for the invoice.' }).expect(404);
+    await agents.claims.post('/api/claims-co-driver/note').set(headers).send({ useId, claimId: claim.id, version: claim.version + 5, text: 'Ask the broker for the invoice.' }).expect(409);
+    expect((await agents.claims.post('/api/claims-co-driver/note').set(headers).send({ useId, claimId: claim.id, version: claim.version, text: 'Ask the broker for the invoice.' }).expect(200)).body).toEqual({ version: claim.version + 1 });
+    expect(await db.query(`SELECT note, "fromCoDriver", metadata FROM claim_events WHERE "claimId" = $1 AND "fromCoDriver"`, [claim.id])).toEqual([{ note: 'Ask the broker for the invoice.', fromCoDriver: true, metadata: { coDriver: { checkedBy: 'Fictional Brookfield' } } }]);
+    // Put on hold: nothing is read or counted, with the chip or as the conversation's claim; a note is refused too.
+    await db.query(`UPDATE claims SET "holdAt" = now(), "holdReason" = 'Suit filed' WHERE id = $1`, [claim.id]);
+    claudeAsked.length = 0;
+    expect((await agents.claims.get(`/api/claims-co-driver?claimId=${claim.id}`).set(headers).expect(200)).body.claim).toMatchObject({ held: true });
+    expect((await ask('claims', { question: 'Where does it stand?', claimId: claim.id }).expect(409)).body).toMatchObject({ reason: 'ON_HOLD', message: expect.stringMatching(/Co-driver doesn’t read it/) });
+    expect((await ask('claims', { question: 'And now?', claimFrom: claim.id, history: [{ question: 'Where does it stand?', answer: 'Open 5 days.' }] }).expect(409)).body.message).toMatch(/was put on hold since this conversation began/);
+    await agents.claims.post('/api/claims-co-driver/note').set(headers).send({ useId, claimId: claim.id, version: claim.version + 1, text: 'More.' }).expect(409);
+    expect(claudeAsked).toEqual([]);
+    expect(await db.query(`SELECT count(*)::int AS n FROM co_driver_uses`)).toEqual([{ n: 1 }]);
+    // General questions still work with the chip removed and no claim named.
+    await ask('claims', { question: 'What does a reserve mean?' }).expect(200);
+  });
+
   it('its migration rolls back only before a claims question, setting or change from Co-driver', async () => {
     const latest = await latestApplied(db), names = migrationNames(db), previous = names[names.indexOf('ClaimsCoDriver1793790000000') - 1];
     await db.query('TRUNCATE users, staff_sessions, login_attempts CASCADE'); await reset();

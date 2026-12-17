@@ -485,7 +485,7 @@ export async function checkPrepared(q: Pick<DataSource, 'query'>, user: User, us
  const allowed = Object.keys(CLAIMS_FILL_MAX).filter(field => on.reportId || field !== 'kind');
  const kept = [...new Set(fields)].filter((field): field is ClaimsFillField => allowed.includes(field));
  if (kept.length !== new Set(fields).size) throw new BadRequestException(on.claimId ? 'Co-driver can change only what happened, where, the load number and the broker’s contact.' : 'Co-driver can fill only kind, where, what happened, the load number and the broker’s contact.');
- const [use] = await q.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND kind = 'CLAIMS' AND ${on.claimId ? '"claimId"' : '"reportId"'} = $3 AND outcome = 'ANSWERED'`, [useId, user.id, on.claimId ?? on.reportId]);
+ const [use] = await q.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND kind = 'CLAIMS' AND ${on.claimId ? `"claimId" = $3 AND page = 'CLAIM'` : '"reportId" = $3'} AND outcome = 'ANSWERED'`, [useId, user.id, on.claimId ?? on.reportId]);
  if (!use) throw new BadRequestException(`That Co-driver answer isn’t yours or isn’t about this ${on.claimId ? 'claim' : 'report'}. Save without its marks.`);
  return kept;
 }
