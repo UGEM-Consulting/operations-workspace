@@ -1,4 +1,4 @@
-// Section 81 (drawn Dec 17, 2026, revised after its design review the same day, for approval): Co-driver for IT, part 2 — what
+// Section 81 (drawn Dec 17, 2026, revised after its design review and the outside review docs/reviews/section-81-review.md the same day, for approval): Co-driver for IT, part 2 — what
 // section 76 left for later: streaming, reasons for Not useful, guides per request kind and Save as a guide, tick-offs and Copy on
 // steps, Quick or Careful thinking, reply drafts in the asker's language, live read-only checks, and Co-driver for staff ("Ask IT how").
 // Rules sheet: docs/workflow/sheets/section-81-co-driver-part-2.md. Fictional people only; the signed-in IT person is Morgan Ellis.
@@ -64,12 +64,10 @@ const READ = 'Read the ticket, account states, 1 guide, 2 similar tickets and 1 
 const STREAM = shell('it', crumbs('IT', 'IT tasks', 'H-0021'), `${H21()},
   ${CHAT(CTX('Reading H-0021 · RingCentral app won’t sign in', 'Masked, no names · 1 screenshot ticked'),
     [ME('What might be wrong?'), `h('div', { className: 'bot' }, ${CAUSES},
-      ${SECT('Steps to try', `h('div', { className: 'stack-sm' }, ${WHO_FIRST}, ${STEPS(STEP_TEXT.slice(0, 2))})`)},
-      h('div', { className: 'ghostsect', 'aria-hidden': true }, h(U.Skeleton, { width: '85%' }), h(U.Skeleton, { width: '55%' })),
-      h('div', { className: 'writing', role: 'status' }, h(U.Spinner ? U.Spinner : 'span', null), 'Writing…'),
+      ${SECT('Steps to try', `h('div', { className: 'stack-sm' }, ${WHO_FIRST}, ${STEPS(STEP_TEXT.slice(0, 2))}, h('div', { className: 'ghostsect', 'aria-hidden': true }, h(U.Skeleton, { width: '85%' })), h('div', { className: 'writing', role: 'status' }, 'Writing…'))`)},
       h('div', { className: 'acts' }, ${BTN('Stop', 'ghost', 'x')}))`],
     FOOT('Masked before sending · never type passwords · 4 of 40 today', { off: true }))},
-  h('div', { style: { position: 'fixed', left: 280, bottom: 24, width: 520 } }, ${NOTE('As it is written', 'Each cause and each step shows once it is complete, never half a sentence. Stop before anything showed gives the question back; Stop after keeps what showed, marked unfinished, and the question counts.')})`);
+  h('div', { style: { position: 'fixed', left: 280, bottom: 24, width: 520 } }, ${NOTE('As it is written', 'Each cause and each step shows once it is complete, never half a sentence. Writing… and a placeholder show only under the part being written. Stop before anything showed gives the question back; Stop after keeps what showed, marked unfinished, and the question counts (PARTIAL).')})`);
 
 // 2. Answered, with a checkbox and Copy on each step, and the answer's More menu ----------------------------------------------
 const TICKS = shell('it', crumbs('IT', 'IT tasks', 'H-0021'), `${H21()},
@@ -89,7 +87,7 @@ const NOTUSEFUL = shell('it', crumbs('IT', 'IT tasks', 'H-0021'), `${H21()},
       ${SECT('Steps to try', STEPS(STEP_TEXT))},
       h('span', { className: 'meta' }, '${READ}'),
       h('div', { className: 'reasons' }, h('b', { className: 'small' }, 'Why wasn’t it useful?'), ${REASONS(['Wrong', 'Didn’t fix it', 'Missed what’s on the page', 'Unsafe step', 'Too long'], 'Didn’t fix it')},
-        h('div', { className: 'row' }, h(U.Icon, { name: 'check' }), h('span', { className: 'small' }, 'Noted for Is Claude helping?. Tap another reason to change it.')),
+        h('div', { className: 'row' }, h(U.Icon, { name: 'check' }), h('span', { className: 'small' }, 'Noted for How Co-driver did. Tap another reason to change it.')),
         h(U.Textarea, { label: 'Anything to add? (optional)', rows: 2, value: 'Unlock didn’t help, the lock was on the phone app.', description: 'Kept with this question, never sent to Claude. Up to 200 characters.' }),
         h('div', { className: 'row' }, ${BTN('Add the note', 'outline')})))`],
     FOOT('4 of 40 today'))}`);
@@ -100,40 +98,40 @@ const SAVEGUIDE = shell('it', crumbs('IT', 'IT tasks', 'H-0022'), `${H22},
     h('div', { className: 'stack' },
       h(U.Alert, { tone: 'info', title: 'The Load board guide already has 3 steps' }, 'Add these below them, or replace them.'),
       h(U.RadioGroup, { label: 'These steps', value: 'below', options: [{ value: 'below', label: 'Add below the guide’s steps' }, { value: 'replace', label: 'Replace the guide’s steps' }] }),
-      h(U.Textarea, { label: 'Guide', rows: 6, value: '1. DAT account › Users › the person: check how many computers the seat is signed in on.\\n2. Sign the seat out everywhere, then ask them to sign in on one computer only.\\n3. If two people share a seat, Lists › Load board accounts: give one of them a seat of their own.' }),
-      h('p', { className: 'small muted', style: { margin: 0 } }, 'Taken from Claude’s own answer, before names were put back, so it holds no names. Marked “From the Co-driver” until someone edits and checks it.'))))`);
+      h(U.Textarea, { label: 'Guide', rows: 6, value: '1. DAT account › Users › the person: check how many computers the seat is signed in on.\\n2. Sign the seat out everywhere, then ask them to sign in on one computer only.\\n3. If [the person] shares the seat with someone, Lists › Load board accounts: give one of them a seat of their own.' }),
+      h('p', { className: 'small muted', style: { margin: 0 } }, 'Taken from Claude’s own answer, before names were put back: [the person] is a mark, not a name. Mark checked waits until no mark is left. Marked “From the Co-driver” until someone edits and checks it.'))))`);
 const GUIDEROW = (label, state, tone, extra) => `{ g: '${esc(label)}', s: ${BADGE(tone, state)}, e: '${esc(extra)}' }`;
 const GUIDES = shell('it', crumbs('IT', 'IT guides'), `h(U.PageHeader, { title: 'IT guides', description: 'How IT does each checklist step and each kind of help request, and how-tos for staff. Only checked guides show on checklists and are read by Co-driver.' }),
-  h(U.Tabs, { label: 'Guides', value: 'help', items: [{ key: 'setup', label: 'Setup · 9 of 12' }, { key: 'removal', label: 'Removal · 7 of 9' }, { key: 'help', label: 'Help requests · 3 of 6' }, { key: 'staff', label: 'For staff · 2' }] }),
+  h(U.Tabs, { label: 'Guides', value: 'help', items: [{ key: 'setup', label: 'Setup · 9 of 12' }, { key: 'removal', label: 'Removal · 7 of 9' }, { key: 'help', label: 'Help requests · 3 of 6' }, { key: 'staff', label: 'For staff · 5' }] }),
   h(U.Card, { flush: true }, h(U.Table, { caption: 'Help request guides', columns: [{ key: 'g', label: 'Kind of request' }, { key: 's', label: 'State' }, { key: 'e', label: 'Last change' }],
-    rows: [${GUIDEROW('Email', 'Checked', 'success', 'Morgan Ellis · Dec 16')}, ${GUIDEROW('RingCentral', 'Checked', 'success', 'Morgan Ellis · Dec 15')}, ${GUIDEROW('Load board', 'Not checked', 'warning', 'From the Co-driver · Morgan Ellis · today')}, ${GUIDEROW('Device', 'No guide', 'neutral', '—')}, ${GUIDEROW('Sign-in', 'No guide', 'neutral', '—')}, ${GUIDEROW('Other', 'No guide', 'neutral', '—')}] })),
+    rows: [${GUIDEROW('Email', 'Checked', 'success', 'Morgan Ellis · Dec 16')}, ${GUIDEROW('RingCentral', 'Checked', 'success', 'Morgan Ellis · Dec 15')}, ${GUIDEROW('Load board', 'Not checked · 1 mark to replace', 'warning', 'From the Co-driver · Morgan Ellis · today')}, ${GUIDEROW('Computer or phone', 'No guide', 'neutral', '—')}, ${GUIDEROW('Sign-in or password', 'No guide', 'neutral', '—')}, ${GUIDEROW('Something else', 'No guide', 'neutral', '—')}] })),
   ${NOTE('Read first on a ticket', 'On a ticket, the checked guide for its kind is the first guide Co-driver reads; the question’s words bring up to 2 more. For staff guides are written by IT for everyone and are the only thing Co-driver for staff reads.')}`);
 
-// 5. Live read-only checks -----------------------------------------------------------------------------------------------------
-const CHECKS = shell('it', crumbs('IT', 'IT tasks', 'H-0027'), `${H27()},
+// 5. Two more account facts, stored with the directory read (no Check now) ---------------------------------------------------
+const FACTS = shell('it', crumbs('IT', 'IT tasks', 'H-0027'), `${H27()},
   ${CHAT(CTX('Reading H-0027 · Can’t sign in to email', 'Masked, no names · account states',
-    `h('div', { className: 'checks', role: 'status' }, h('div', { className: 'hd' }, h('b', null, 'Checked now · 10:52 AM'), ${BTN('Check now', 'ghost', 'refresh-cw')}),
+    `h('div', { className: 'checks', role: 'note' },
       h('div', { className: 'r' }, h('span', null, 'Google'), h('span', null, 'Suspended · 2-step off · last sign-in Dec 12, 4:10 PM')),
       h('div', { className: 'r' }, h('span', null, 'Load board seat'), h('span', null, 'DAT, active')),
-      h('div', { className: 'r' }, h('span', null, 'RingCentral'), h('span', { className: 'muted' }, 'Not connected to the workspace: not checked')))`),
+      h('div', { className: 'r' }, h('span', { className: 'muted' }, 'Read'), h('span', { className: 'muted' }, 'Google directory, today 6:00 AM')))`),
     [ME('Why can’t he get into email?'), BOT(`${SECT('What might be wrong', `h('div', { className: 'stack-sm' },
-      ${CAUSE('Google suspended the account: the check just now says Suspended, and his last sign-in was Dec 12. Google suspends an account that signs in from a new phone without 2-step when it looks risky.', 'warning', 'Most likely')},
+      ${CAUSE('Google suspended the account: it was Suspended at this morning’s read, and his last sign-in was Dec 12. Google suspends an account that signs in from a new phone without 2-step when it looks risky.', 'warning', 'Most likely')},
       ${CAUSE('An administrator suspended it by hand (a leave or a removal).', 'neutral', 'Possible')})`)},
       ${SECT('Steps to try', `h('div', { className: 'stack-sm' }, ${WHO_FIRST}, ${STEPS(['IT tasks: make sure there is no open removal or leave for him before you do anything.', 'Admin console › Users › the user › Reactivate.', 'Ask him to turn on 2-step on the new phone (our guide “Email”).'])})`)}`,
-      { meta: 'Read the ticket, the check at 10:52 AM and 1 guide', acts: { save: 'Save as a note on H-0027' } })],
-    FOOT('A check reads Google now and keeps nothing · at most once every 5 minutes per ticket · 9 of 40 today'))},
-  h('div', { style: { position: 'fixed', left: 280, bottom: 24, width: 520 } }, ${NOTE('What a check sends', 'States and a time only: Active, Suspended, Archived or Not found; 2-step on or off; the last sign-in. Never the address. It runs only when you press Check now, while Live checks is on, and goes with your next question only if the chip is still there (× leaves it out).')})`);
+      { meta: 'Read the ticket, account states and 1 guide', acts: { save: 'Save as a note on H-0027' } })],
+    FOOT('Masked before sending · never type passwords · 9 of 40 today'))},
+  h('div', { style: { position: 'fixed', left: 280, bottom: 24, width: 520 } }, ${NOTE('Two more facts, no button', 'Google’s directory listing, which the workspace already reads, also gives 2-step and the last sign-in. They are stored with each read and sent with the account states as a state and a time, never the address; the line says when the read was taken. Read Google now (Settings › Google Workspace) refreshes it, as today.')})`);
 
 // 6. Reply drafts in the asker's language ---------------------------------------------------------------------------------------
 const REPLY_BOX = `h(U.Card, { title: 'Reply to Aziz in Team Hawk' }, h('div', { className: 'replybox' },
-  h('span', { className: 'draftmark' }, h(U.Icon, { name: 'co-driver' }), 'Draft from the Co-driver · Russian, the language of his last message · not sent'),
-  h(U.Textarea, { label: 'Message', rows: 5, value: 'Азиз, ваш аккаунт Google временно заблокирован из-за входа с нового телефона. Я его восстановил. Войдите снова и включите двухэтапную проверку на новом телефоне — я пришлю инструкцию. Если не получится, напишите сюда.' }),
+  h('span', { className: 'draftmark' }, h(U.Icon, { name: 'co-driver' }), 'Draft from the Co-driver · Russian, the language of his last message · team group: kept general · not sent'),
+  h(U.Textarea, { label: 'Message', rows: 5, value: 'Азиз, ваш аккаунт Google заблокирован. Я сейчас проверяю и напишу, когда можно будет войти.' }),
   h('div', { className: 'row', style: { justifyContent: 'space-between', flexWrap: 'wrap' } }, h('div', { className: 'row' }, ${BTN('Rewrite in Kyrgyz', 'ghost', 'rotate-ccw')}, ${BTN('Rewrite in English', 'ghost', 'rotate-ccw')}), h('div', { className: 'row' }, ${BTN('Discard draft', 'ghost')}, h(U.Button, { icon: 'send' }, 'Send'))),
-  h('p', { className: 'small muted', style: { margin: 0 } }, 'Read it before you send: it goes to Telegram as your reply. Each rewrite is one more question. If the box already had your words, Co-driver asks first: Replace them, or Add below.')))`;
+  h('p', { className: 'small muted', style: { margin: 0 } }, 'It says only what your own messages and notes show you did: nothing was done yet, so it says you’re checking. In a group it names no account details he didn’t write. Read it before you send; each rewrite is one more question.')))`;
 const REPLY = shell('it', crumbs('IT', 'IT tasks', 'H-0027'), `${H27(REPLY_BOX)},
   ${CHAT(CTX('Reading H-0027 · Can’t sign in to email', 'Masked, no names'),
     [ME('Why can’t he get into email?'), BOT(`${P('Google suspended the account after a sign-in from a new phone without 2-step. Reactivate it, then ask him to turn on 2-step.')}`, { meta: 'Read the ticket and 1 guide', acts: { save: 'Save as a note on H-0027' } }),
-     `h('div', { className: 'bot' }, h('div', { className: 'row' }, h(U.Icon, { name: 'circle-check' }), h('b', { className: 'small' }, 'Draft a reply: in the reply box')), h('p', { className: 'small muted' }, 'Written in Russian from this answer and his last 2 messages, masked; names put back by the workspace. Never sent by itself.'), ${ACTS({ more: false })})`],
+     `h('div', { className: 'bot' }, h('div', { className: 'row' }, h(U.Icon, { name: 'circle-check' }), h('b', { className: 'small' }, 'Draft a reply: in the reply box')), h('p', { className: 'small muted' }, 'Written in Russian from this answer, his last 2 messages and IT’s notes on the ticket, masked; names put back by the workspace. Never sent by itself.'), ${ACTS({ more: false })})`],
     FOOT('A draft is never sent by itself · 10 of 40 today'))}`);
 
 // 7. Settings › Claude in section 78's layout, the Co-driver cards with the new switches ----------------------------------------
@@ -147,13 +145,12 @@ const LIM = (label, value, hint) => `h('div', { style: { minWidth: '260px' } }, 
 const CD_CARDS = `h(U.Card, { title: 'Co-driver', description: 'The floating assistant, for IT specialists and administrators.', flush: true },
         h('ul', { className: 'uses' }, ${[
           USE('Co-driver', 'Shows the Co-driver button on every page for IT. Off: the button doesn’t show.', true, ['112', 'this month'], ['$4.38', 'real cost, about $0.04 each'],
-            `, h('div', { style: { paddingLeft: '52px', paddingTop: '8px' } }, h(U.RadioGroup, { label: 'Thinking', value: 'quick', options: [{ value: 'quick', label: 'Quick', description: 'As now.' }, { value: 'careful', label: 'Careful', description: 'Thinks longer: about twice the cost and a few seconds slower, so the same monthly limit can cost about $9 instead of $4.50.' }] }))`),
+            `, h('div', { style: { paddingLeft: '52px', paddingTop: '8px' } }, h(U.RadioGroup, { label: 'Thinking', value: 'quick', options: [{ value: 'quick', label: 'Quick', description: 'As now.' }, { value: 'careful', label: 'Careful', description: 'Thinks longer: about twice the cost and a few seconds slower, so the same monthly limit can cost about $9 instead of $4.50. To test it, run 2 weeks on each and compare in How Co-driver did.' }] }))`),
           USE('Screenshots', 'IT may tick a ticket’s screenshot or paste one, for one question. Hiding can’t cover what a picture shows.', true, ['23', 'this month'], ['$0.21', 'about $0.01 more each']),
-          USE('Live checks', 'Check now on a ticket reads Google for the asker at that moment: Active, Suspended, Archived or Not found, 2-step, the last sign-in. Sent as states and a time, never the address. New: needs approval.', false, ['0', 'this month'], ['—', 'no Claude cost']),
           USE('Reply drafts', 'Draft a reply on a ticket: Claude’s answer and the asker’s last 3 messages, masked, for a reply in their language. Never sent by itself. New: needs approval.', false, ['0', 'this month'], ['$0.00', 'about $0.01 each'])].join(',\n        ')}),
-        h('div', { className: 'sub' }, ${LIM('Questions a month', '300')}, ${LIM('Each person a day', '40', 'Resets at midnight Eastern.')}, h('p', { className: 'foot' }, 'Marked this month: 61 useful, 9 not.'), h(U.Button, { size: 'sm', variant: 'ghost', iconRight: 'chevron-right' }, 'Is Claude helping?'))),
+        h('div', { className: 'sub' }, ${LIM('Questions a month', '300')}, ${LIM('Each person a day', '40', 'Resets at midnight Eastern.')}, h('p', { className: 'foot' }, 'Marked this month: 61 useful, 9 not.'), h(U.Button, { size: 'sm', variant: 'ghost', iconRight: 'chevron-right' }, 'How Co-driver did'))),
     h(U.Card, { title: 'Co-driver for staff', description: '“Ask IT how” for dispatch managers, team leads, supports, Safety and claims: how-to questions answered from IT’s checked guides for staff. New: needs approval.', flush: true },
-        h('ul', { className: 'uses' }, ${USE('Co-driver for staff', 'Off to start. Sends only the question and earlier ones in the conversation, masked, and the checked guides for staff; never a record, a ticket, a page or who is asking.', false, ['0', 'this month'], ['$0.00', 'about $0.02 each'])}),
+        h('ul', { className: 'uses' }, ${USE('Co-driver for staff', 'Off to start. Sends only the question and earlier ones in the conversation, masked, and the matching checked guides for staff; with no matching guide nothing is sent. Never a record, a ticket, a page or who is asking.', false, ['0', 'this month'], ['$0.00', 'about $0.02 each'], `, h('p', { className: 'foot', style: { paddingLeft: '52px' } }, 'Write at least 5 guides for staff first: 2 of 5 checked.')`)}),
         h('div', { className: 'sub' }, ${LIM('Questions a month', '200', 'Apart from IT’s.')}, ${LIM('Each person a day', '10')})),
 `;
 const b78 = settings78.body, from = b78.indexOf("    h(U.Card, { title: 'Co-driver'"), to = b78.indexOf("    h('div', { className: 'savebar'");
@@ -162,13 +159,13 @@ const SETTINGS = b78.slice(0, from) + CD_CARDS + b78.slice(to).replace("'2 chang
 
 // 8. Is Claude helping? by reason, by page and by thinking ------------------------------------------------------------------------
 const BAR = (label, n, of) => `h('div', { className: 'bar' }, h('span', null, '${esc(label)}'), h('div', { className: 'track' }, h('div', { className: 'fill', style: { width: '${Math.round((n / of) * 100)}%' } })), h('span', null, '${n}'))`;
-const HELPING = shell('settings', crumbs('Admin', 'Settings', 'Claude', 'Is Claude helping?'), `h(U.PageHeader, { title: 'Is Claude helping?', description: 'December · Co-driver for IT. What was asked and answered is never kept; only the marks, reasons and the notes left with Not useful.' }),
+const HELPING = shell('settings', crumbs('Admin', 'Settings', 'Claude', 'How Co-driver did'), `h(U.PageHeader, { title: 'How Co-driver did', description: 'December · Co-driver for IT. Counts, and the notes people left with Not useful; questions and answers are never kept. Beside How Claude did on claims.' }),
   h('div', { className: 'grid2' },
     h(U.Card, { title: 'Not useful, by reason', description: '9 of 70 marked' }, h('div', { className: 'bars' }, ${BAR('Didn’t fix it', 4, 9)}, ${BAR('Wrong', 3, 9)}, ${BAR('Too long', 2, 9)}, ${BAR('Missed what’s on the page', 0, 9)}, ${BAR('Unsafe step', 0, 9)})),
     h(U.Card, { title: 'By page', description: 'Useful out of those marked' }, h(U.Table, { caption: 'By page', columns: [{ key: 'p', label: 'Asked on' }, { key: 'q', label: 'Questions' }, { key: 'u', label: 'Useful' }],
       rows: [{ p: 'A ticket', q: '71', u: '88%' }, { p: 'A checklist step', q: '18', u: '80%' }, { p: 'The Help list (patterns)', q: '6', u: '100%' }, { p: 'No page', q: '17', u: '75%' }] }))),
-  h(U.Card, { title: 'Quick or Careful', description: 'Useful out of those marked, and the average real cost of a question' }, h(U.Table, { caption: 'By thinking', columns: [{ key: 't', label: 'Thinking' }, { key: 'q', label: 'Questions' }, { key: 'u', label: 'Useful' }, { key: 'c', label: 'Each' }],
-    rows: [{ t: 'Quick', q: '98', u: '84%', c: '$0.037' }, { t: 'Careful', q: '14', u: '92%', c: '$0.071' }] })),
+  h(U.Card, { title: 'The Thinking test: first answers only', description: 'Each setting over the 2 weeks it ran. Asked again is apart: those are the hard questions whose first answer failed.' }, h(U.Table, { caption: 'By thinking', columns: [{ key: 't', label: 'Thinking' }, { key: 'w', label: 'Ran' }, { key: 'q', label: 'First answers' }, { key: 'u', label: 'Useful' }, { key: 'c', label: 'Each' }],
+    rows: [{ t: 'Quick', w: 'Dec 1–14', q: '52', u: '84%', c: '$0.037' }, { t: 'Careful', w: 'Dec 15–28', q: '46', u: '87%', c: '$0.071' }, { t: 'Asked again, more carefully', w: 'all month', q: '14', u: 'helped 9 of 14', c: '$0.069' }] })),
   h(U.Card, { title: 'Notes left with Not useful', description: 'Kept 13 months with the question; never sent to Claude.' }, h(U.Table, { caption: 'Notes', columns: [{ key: 'd', label: 'When' }, { key: 'p', label: 'Page' }, { key: 'r', label: 'Reason' }, { key: 'n', label: 'Note' }],
     rows: [{ d: 'Dec 17', p: 'H-0021', r: 'Didn’t fix it', n: 'Unlock didn’t help, the lock was on the phone app.' }, { d: 'Dec 16', p: 'Setup › RingCentral', r: 'Wrong', n: 'We don’t buy numbers without the GM.' }] }))`);
 
@@ -182,8 +179,8 @@ const STAFF = shell('dispatchers', crumbs('Dispatch', 'Dispatchers'), `${STAFF_P
   ${CHAT(CTX(null, 'Ask how to do something with email, RingCentral, load boards or the workspace. Only your question (masked) and IT’s guides for staff are read: never this page or any record.'),
     [ME('как настроить RingCentral на новом телефоне?'), SBOT(`${P('Из инструкции IT «RingCentral на телефоне»:')}, ${STEPS(['Установите RingCentral из App Store или Google Play.', 'Нажмите Sign in with Google и войдите рабочей почтой.', 'Разрешите микрофон и уведомления.'])}`, 'Answered from 1 guide for staff'),
      ME('it asks for a code I don’t have'),
-     SBOT(P('That code comes from your company Google account’s 2-step verification, which only IT can reset. Send this to IT and they’ll pick it up.'), null, 'Sent to IT as H-0031 at 2:14 PM'),
-     `h('div', { className: 'bot' }, h('p', { className: 'small muted' }, 'Your question went to IT as your request, with what Co-driver told you as a note only IT sees. IT answers in Telegram if yours is linked; if not, IT calls or emails you (the request says so).'))`],
+     SBOT(P('IT hasn’t written a guide for this yet. Send it to IT and they’ll help you.'), 'Nothing was sent to Claude', 'Sent to IT as H-0031 at 2:14 PM. IT will answer you in Telegram.'),
+     `h('div', { className: 'bot' }, h('p', { className: 'small muted' }, 'Your question went to IT as your own request in your private chat with the help bot, so IT’s reply comes there. Without Telegram linked it says “IT will call or email you”, and IT sees that on the ticket.'))`],
     FOOT('Never type passwords or codes · 3 of 10 today', { placeholder: 'Ask IT how…', picture: false }), { sub: 'Ask IT how · Claude' })}`, 'sections: WS_NAV, user: MGR');
 
 // 10. States of part 2 ------------------------------------------------------------------------------------------------------------
@@ -191,18 +188,15 @@ const STATE = (badge, tone, body, acts) => `h('div', { className: 'bot' }, h('di
 const STATES = shell('it', crumbs('IT', 'IT tasks', 'H-0021'), `h(U.PageHeader, { title: 'Co-driver part 2: states', description: 'Each as it shows in the chat or on the page.' }),
   h('div', { className: 'states' },
     ${STATE('Stopped mid-answer', 'neutral', `h('div', { className: 'stack-sm' }, ${CAUSES}, h('div', { className: 'unfinished' }, h(U.Icon, { name: 'x' }), 'Stopped: this answer isn’t finished. It counts as a question.'))`, BTN('Ask again', 'outline', 'rotate-ccw'))},
-    ${STATE('Check couldn’t read Google', 'warning', P('Google didn’t answer just now. Nothing was read; ask without it, or press Check now in a minute.'), BTN('Check now', 'outline', 'refresh-cw'))},
-    ${STATE('Checked recently', 'info', P('Read 2 minutes ago: Suspended · 2-step off. A new check is possible from 10:57 AM.'))},
-    ${STATE('Not checked', 'neutral', P('No company email is recorded for Aziz, so there is nothing to read in Google. RingCentral isn’t connected to the workspace.'))},
-    ${STATE('Key refused', 'warning', P('Not checked: this MC’s Google key was refused. Settings › Google Workspace says what to do.'))},
-    ${STATE('Not found in Google', 'info', P('Checked now · 10:52 AM: no Google account with his company email. It may have been deleted, or the email in his record is wrong.'))},
+    ${STATE('Guide: a mark left', 'warning', P('Replace [the person] first: a guide is never checked with a mark in it.'))},
+    ${STATE('Staff: no guide yet', 'info', `h('div', { className: 'stack-sm' }, ${P('IT hasn’t written a guide for this yet. Send it to IT and they’ll help you.')}, h('p', { className: 'small muted' }, 'Nothing was sent to Claude and it didn’t count.'))`, BTN('Send to IT', 'outline', 'send'))},
     ${STATE('Couldn’t draft', 'warning', P('Claude didn’t write the draft. The reply box is as you left it; this try counts as a failed question.'), BTN('Try again', 'outline', 'rotate-ccw'))},
     ${STATE('Your words in the reply box', 'info', P('The reply box already has your words. Put the draft in their place, or below them?'), `${BTN('Add below', 'outline')}, ${BTN('Replace', 'ghost')}`)},
     ${STATE('Guide changed meanwhile', 'warning', P('Someone changed the Load board guide while you were saving. Reload to see their words, then save yours again.'), BTN('Reload', 'outline', 'rotate-ccw'))},
     ${STATE('Careful, over the limit', 'warning', P('You’ve asked today’s 40. Asking again more carefully counts as a question too. It resets at midnight US Eastern.'))},
     ${STATE('Staff: limit for today', 'warning', P('You’ve asked today’s 10. Send it to IT instead, or ask tomorrow.'), BTN('Send to IT', 'outline', 'send'))},
-    ${STATE('Staff: already sent', 'info', P('This was sent to IT as H-0031 at 2:14 PM. IT will answer you there.'))}),
-  ${NOTE('An older API', 'The web asks the API what it can do: an older one never streams (the whole answer shows at once), has no reasons (Useful and Not useful only), and no Check now, Draft a reply or Save as a guide. Nothing breaks.')}`);
+    ${STATE('Staff: already sent', 'info', P('This was sent to IT as H-0031 at 2:14 PM. IT will answer you in Telegram.'))}),
+  ${NOTE('An older API', 'GET co-driver answers can: { stream, reasons, guides, drafts, staff }, and the web offers only those. An older API sends no can: the whole answer shows at once, Useful and Not useful only, no Draft a reply or Save as a guide. Nothing breaks.')}`);
 
 // 11–12. Phone ---------------------------------------------------------------------------------------------------------------------
 const PHONE_MENU = `h(U.DropdownMenu, { triggerLabel: 'More', items: [{ label: 'Save as a note', icon: 'file-pen-line' }, { label: 'What Claude read', icon: 'eye' }, { label: 'Draft a reply', icon: 'message-circle' }, { label: 'Save as a guide', icon: 'file-text' }, { label: 'Ask again, more carefully', icon: 'rotate-ccw' }] })`;
@@ -221,12 +215,12 @@ module.exports = [
   page('CoDriver2NotUsefulScreen', 1440, 1000, 'Part 2: Not useful notes the reason on one tap; a note is optional; never sent to Claude', NOTUSEFUL),
   page('CoDriver2SaveGuideScreen', 1440, 1000, 'Part 3: Save as a guide opens over the ticket, for that kind of request, not checked until someone checks it', SAVEGUIDE),
   page('CoDriver2GuidesScreen', 1440, 900, 'Part 3: IT guides gains Help requests (one per kind) and For staff', GUIDES),
-  page('CoDriver2ChecksScreen', 1440, 1000, 'Part 7 (new AI use): Check now reads Google for the asker at that moment; sent as states and a time, never an address', CHECKS),
-  page('CoDriver2ReplyScreen', 1440, 1050, 'Part 6 (new AI use): Draft a reply in the asker’s language, into the reply box, never sent by itself', REPLY),
+  page('CoDriver2FactsScreen', 1440, 1000, 'Part 7 (new AI use): 2-step and the last sign-in, stored with the directory read and sent with the account states; no button', FACTS),
+  page('CoDriver2ReplyScreen', 1440, 1050, 'Part 6 (new AI use): Draft a reply in the asker’s language, claiming nothing IT hasn’t done, general in a group, never sent by itself', REPLY),
   { ...settings78, name: 'CoDriver2SettingsScreen', group: G, subtitle: 'Settings › Claude in section 78’s layout: Thinking Quick or Careful, Live checks, Reply drafts, and Co-driver for staff with its own limits', body: SETTINGS },
-  page('CoDriver2HelpingScreen', 1440, 1000, 'Is Claude helping?: Not useful by reason, by page, Quick against Careful, and the notes left', HELPING),
-  page('CoDriver2StaffScreen', 1440, 1050, 'Part 8 (new AI use): Co-driver for staff answers how-to questions from IT’s guides for staff, with Send to IT on every answer', STAFF),
-  page('CoDriver2StatesScreen', 1440, 1300, 'Every new state: stopped mid-answer, checks, drafts, a guide changed meanwhile, the limits, staff', STATES),
+  page('CoDriver2HelpingScreen', 1440, 1000, 'How Co-driver did: Not useful by reason and by page, the 2-week Thinking test on first answers, asked again apart, and the notes left', HELPING),
+  page('CoDriver2StaffScreen', 1440, 1050, 'Part 8 (new AI use, built last): answers only from IT’s guides for staff; with no matching guide nothing goes to Claude and Send to IT is offered', STAFF),
+  page('CoDriver2StatesScreen', 1440, 1300, 'Every new state: stopped mid-answer, drafts, a guide with a mark or changed meanwhile, the limits, staff', STATES),
   page('CoDriver2PhoneScreen', 390, 900, 'On a phone: checkboxes and Copy steps full screen; Save as a note and What Claude read move into More', PHONE),
   page('CoDriver2StaffPhoneScreen', 390, 820, 'Co-driver for staff on a phone: an answer from a guide for staff, with Send to IT', STAFF_PHONE),
 ];
