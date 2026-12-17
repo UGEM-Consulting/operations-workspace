@@ -44,8 +44,9 @@ export function guideSteps(mcName?: string, domain?: string): Step[] {
       '~Settings follow the unit (Gmail, Drive, apps, licenses): compare the unit’s settings before moving real people, then move a few at a time.',
       '~If other MCs’ domains are in this account, they share /Dispatch, /Support and /Leavers. Each MC’s connection reads and acts only on its own domain’s users, so one unit for everyone is fine. Don’t make a sub-unit per MC: the workspace creates people in exactly /Dispatch or /Support and suspends them into /Leavers.'] },
     { title: 'For Sign in with Google: a sign-in client', where: 'cloud', optional: true, line: `Only if staff at ${at} should sign in with Google. You can add it later with Replace key.`, copies: true, clicks: [
-      'Same project: **Google Auth Platform › Get started** (first time only; later it’s **Branding**): app name `UGEM Workspace`, your support email, Audience **Internal**, **Create**.',
-      '**Clients › Create client**. Application type **Web application**, name `UGEM Workspace sign-in`. Under **Authorized redirect URIs**, **Add URI** for each address below. **Create**.',
+      'With the same project selected: **APIs & Services › OAuth consent screen**. It opens Google Auth Platform, with its own menu on the left.',
+      'First time only: **Get started**: app name `UGEM Workspace`, your support email, Audience **Internal**, your email for contact, agree, **Create**. (Already done? You see **Overview** instead; go on.)',
+      'In that left menu: **Clients**, then **Create client** at the top of the page. Application type **Web application**, name `UGEM Workspace sign-in`. Under **Authorized redirect URIs**, **Add URI** for each address below. **Create**.',
       'Copy the **Client secret** (starts with `GOCSPX-`) before you close Google’s window: it isn’t shown again. Lost it? **Clients ›** the client **› Add secret**.',
       'Paste the secret and the **Client ID** (ends in `.apps.googleusercontent.com`) into the next step here. Not the service account’s email.',
       '~These addresses are this workspace’s. Staging and production have different ones, so each needs its own client.'] },
