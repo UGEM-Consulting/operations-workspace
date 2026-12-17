@@ -141,7 +141,7 @@ export class ClaimsService {
   if (!dto.description) throw new BadRequestException('Say what happened.');
   const claimId = randomUUID(), source = dto.reportId ? 'TELEGRAM' : 'MANUAL';
   // Section 80: fields Co-driver filled, saved as they were; only from your own answered question about this report.
-  const filled = dto.coDriver ? await checkPrepared(this.db, user, dto.coDriver.useId, dto.reportId, dto.coDriver.fields) : null;
+  const filled = dto.coDriver ? await checkPrepared(this.db, user, dto.coDriver.useId, { reportId: dto.reportId }, dto.coDriver.fields) : null;
   if (dto.reportId) await this.reports.assertOpen(dto.reportId, null);
   const photos = dto.reportId ? await this.reports.fetchPhotos(dto.reportId, claimId) : [];
   const run = async (tx: EntityManager) => {
@@ -176,8 +176,9 @@ export class ClaimsService {
  async update(user: User, id: string, dto: ClaimDto) {
   requireClaims(user);
   if (!dto.version) throw new BadRequestException('Reload the page and try again.');
-  // Fill in details on an open claim comes with section 80's slice 2; until then an edit carries no Co-driver marks.
-  if (dto.coDriver) throw new BadRequestException('Co-driver marks go only with a new claim. Save without them.');
+  // Section 80 slice 2: Fill in details. Only your own answered question about this claim, and only what happened, where, the load
+  // number and the broker's contact (never the kind); checked before the claim is locked, so a refusal changes nothing.
+  const filled = dto.coDriver ? await checkPrepared(this.db, user, dto.coDriver.useId, { claimId: id }, dto.coDriver.fields) : null;
   const alerts: string[] = [];
   const saved = await this.db.transaction(async em => {
    const claim = await this.lock(em, id, dto.version!);
@@ -195,7 +196,13 @@ export class ClaimsService {
    if (!changed.length) return { id, version: claim.version };
    const [row] = await updatedRows(em, `UPDATE claims SET ${sets.join(', ')}, version = version + 1, "lastChangeAt" = now(), "updatedAt" = now() WHERE id = $1 RETURNING version`, params);
    await keepFiled(em, id, before);
-   await claimEvent(em, user, id, 'UPDATED', null, { fields: changed });
+   // The fields saved as Co-driver filled them (and actually changed) are named on the event; one the manager changed counts as theirs.
+   const fromCoDriver = (filled ?? []).filter(field => changed.includes(field));
+   if (fromCoDriver.length) {
+    await em.query(`INSERT INTO claim_events ("claimId", event, metadata, "actorId", "fromCoDriver") VALUES ($1, 'UPDATED', $2, $3, true)`,
+     [id, { fields: changed, coDriver: { fields: fromCoDriver, checkedBy: `${user.firstName} ${user.lastName}`.trim() } }, user.id]);
+    await em.query(`UPDATE co_driver_uses SET prepared = true WHERE id = $1`, [dto.coDriver!.useId]);
+   } else await claimEvent(em, user, id, 'UPDATED', null, { fields: changed });
    // Section 56: a claim that becomes an accident tells Safety once, and one that becomes an accident or our truck asks for the footage at once.
    // Section 56: only an accident or our truck goes to Safety; another kind takes the incident link and the ask off.
    if (changed.includes('kind') && !['AUTO_LIABILITY', 'OWN_EQUIPMENT'].includes(dto.kind!)) await clearSafetyLink(em, user, id, 'kind');
@@ -469,16 +476,17 @@ export async function policyInForce(q: Pick<EntityManager, 'query'>, policyId: s
 }
 
 /**
- * Section 80: a new claim saved with fields Co-driver filled. Only your own answered claims question about that report can mark
- * them, and only fields of the fixed list (kind, where, what happened, the load number, the broker's contact).
+ * Section 80: a claim saved with fields Co-driver filled: a new claim from a report (slice 1), or Fill in details on a claim (slice 2).
+ * Only your own answered claims question about that report or claim can mark them, and only fields of the fixed list.
  */
-export async function checkPrepared(q: Pick<DataSource, 'query'>, user: User, useId: string, reportId: string | undefined, fields: string[]): Promise<ClaimsFillField[]> {
- if (!reportId) throw new BadRequestException('Co-driver fills in a new claim only from a report. Start the claim without its marks.');
- const allowed = Object.keys(CLAIMS_FILL_MAX);
+export async function checkPrepared(q: Pick<DataSource, 'query'>, user: User, useId: string, on: { reportId?: string; claimId?: string }, fields: string[]): Promise<ClaimsFillField[]> {
+ if (!on.reportId && !on.claimId) throw new BadRequestException('Co-driver fills in a new claim only from a report. Start the claim without its marks.');
+ // A new claim takes every field of the list; Fill in details on a claim never the kind (section 80's fixed list).
+ const allowed = Object.keys(CLAIMS_FILL_MAX).filter(field => on.reportId || field !== 'kind');
  const kept = [...new Set(fields)].filter((field): field is ClaimsFillField => allowed.includes(field));
- if (kept.length !== new Set(fields).size) throw new BadRequestException('Co-driver can fill only kind, where, what happened, the load number and the broker’s contact.');
- const [use] = await q.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND kind = 'CLAIMS' AND "reportId" = $3 AND outcome = 'ANSWERED'`, [useId, user.id, reportId]);
- if (!use) throw new BadRequestException('That Co-driver answer isn’t yours or isn’t about this report. Start the claim without its marks.');
+ if (kept.length !== new Set(fields).size) throw new BadRequestException(on.claimId ? 'Co-driver can change only what happened, where, the load number and the broker’s contact.' : 'Co-driver can fill only kind, where, what happened, the load number and the broker’s contact.');
+ const [use] = await q.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND kind = 'CLAIMS' AND ${on.claimId ? `"claimId" = $3 AND page = 'CLAIM'` : '"reportId" = $3'} AND outcome = 'ANSWERED'`, [useId, user.id, on.claimId ?? on.reportId]);
+ if (!use) throw new BadRequestException(`That Co-driver answer isn’t yours or isn’t about this ${on.claimId ? 'claim' : 'report'}. Save without its marks.`);
  return kept;
 }
 
