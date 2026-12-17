@@ -16,6 +16,7 @@ import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage, mutate } from '@/lib/client-api';
+import { ConnectGuide, ConnectGuideLink, GUIDE_INTRO, guideStepFor } from './connect-guide';
 import { failureWords, possessive, type GoogleConnection, type GoogleConnections, type GoogleConnectionTest } from './types';
 import { UnsavedMark, useSettingsPart } from '@/features/settings/save-bar';
 import { DangerRow, DangerZone } from '@/features/settings/danger-zone';
@@ -55,7 +56,7 @@ const unticked = (connection: GoogleConnection) => !connection.actions ? [] : [.
 /** Reads the key file the browser picked (a JSON file of a few kilobytes) as text; it goes to the API once and is never kept here. */
 async function readKeyFile(file: File | undefined) { return file ? (file.size > 8 * 1024 ? null : await file.text()) : ''; }
 
-function TestResult({ result, name, ticks, onClose }: { result: GoogleConnectionTest; name: string; ticks: string[]; onClose: () => void }) {
+function TestResult({ result, name, ticks, redirectUris, onClose }: { result: GoogleConnectionTest; name: string; ticks: string[]; redirectUris?: string[]; onClose: () => void }) {
   // The change role is its own step: the key works (Connected) even while the actions can't be turned on yet.
   const passed = result.steps.filter(step => step.key !== 'CHANGE_ROLE').every(step => step.ok);
   return <Dialog open size="sm" onClose={onClose} protectChanges={false} closeLabel="Close" title={`Test connection: ${name}`} description="Asked that MC’s Google as its own service account. Nobody was changed (the change role is checked with an empty update).">
@@ -63,7 +64,7 @@ function TestResult({ result, name, ticks, onClose }: { result: GoogleConnection
       {result.steps.map(step => <li key={step.key} className="flex gap-3">
         {step.ok ? <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success"/> : <X aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger"/>}
         <span className="text-sm"><span className="font-medium">{STEP[step.key]?.[0] ?? step.key}</span>{step.ok ? '' : ': failed'}
-          <span className="block text-muted-foreground">{step.ok ? `${STEP[step.key]?.[1] ?? ''}${step.count !== undefined ? ` ${step.count} users${step.inUnits !== undefined ? `, ${step.inUnits} in /Dispatch, /Support or /Leavers` : ''}.` : ''}` : TEST_WORDS[step.code ?? ''] ?? failureWords(step.code)}</span></span></li>)}
+          <span className="block text-muted-foreground">{step.ok ? `${STEP[step.key]?.[1] ?? ''}${step.count !== undefined ? ` ${step.count} users${step.inUnits !== undefined ? `, ${step.inUnits} in /Dispatch, /Support or /Leavers` : ''}.` : ''}` : <>{TEST_WORDS[step.code ?? ''] ?? failureWords(step.code)}{guideStepFor(step.key, step.code) && <> See <ConnectGuideLink redirectUris={redirectUris} icon={false}>{guideStepFor(step.key, step.code)} of How to connect an MC’s Google account</ConnectGuideLink>.</>}</>}</span></span></li>)}
       {result.signInClient === false && <li className="flex gap-3"><CircleDashed aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>
         <span className="text-sm"><span className="font-medium">Not added yet: sign-in client</span><span className="block text-muted-foreground">Sign in with Google stays off for this domain until it is.</span></span></li>}
       {passed && ticks.length > 0 && <li className="flex gap-3"><CircleDashed aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>
@@ -74,7 +75,7 @@ function TestResult({ result, name, ticks, onClose }: { result: GoogleConnection
 }
 
 /** One MC connection's buttons and dialogs (Test, Replace key, Remove), for its row in the list and its own page. */
-function useConnectionActions(connection: GoogleConnection, onRemoved?: () => void, openReplace = false) {
+function useConnectionActions(connection: GoogleConnection, onRemoved?: () => void, openReplace = false, redirectUris?: string[]) {
   const router = useRouter(), toast = useToast(), wide = useWide();
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [result, setResult] = useState<GoogleConnectionTest | null>(null);
@@ -93,7 +94,7 @@ function useConnectionActions(connection: GoogleConnection, onRemoved?: () => vo
     finally { setBusy(false); }
   }
   const dialogs = <>
-    {result && <TestResult result={result} name={connection.mc.name} ticks={unticked(connection)} onClose={() => setResult(null)}/>}
+    {result && <TestResult result={result} name={connection.mc.name} ticks={unticked(connection)} redirectUris={redirectUris} onClose={() => setResult(null)}/>}
     {dialog === 'key' && <ReplaceKeyDialog connection={connection} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); toast({ title: 'Saved. Testing the new key…' }); void test(); }}/>}
     {dialog === 'remove' && <RemoveDialog connection={connection} onClose={() => setDialog(null)} onRemoved={() => { setDialog(null); toast({ title: `${connection.domain} is no longer connected` }); if (onRemoved) onRemoved(); else router.refresh(); }}/>}
   </>;
@@ -104,9 +105,9 @@ function useConnectionActions(connection: GoogleConnection, onRemoved?: () => vo
   return { busy, error, test, wide, openKey: () => setDialog('key'), openRemove: () => setDialog('remove'), testItem, keyItems, withRemove, dialogs };
 }
 
-function ConnectionRow({ connection }: { connection: GoogleConnection }) {
+function ConnectionRow({ connection, redirectUris }: { connection: GoogleConnection; redirectUris?: string[] }) {
   const router = useRouter();
-  const actions = useConnectionActions(connection);
+  const actions = useConnectionActions(connection, undefined, false, redirectUris);
   const paused = connection.state === 'NEEDS_KEY';
   const keyLine = paused ? <>Google refused the key <LocalTime iso={connection.keyRefusedAt ?? connection.lastTestAt ?? connection.keyAddedAt}/> ({failureWords(connection.keyRefusedCode) ?? 'refused'})</>
     : <>Key stored encrypted · added <LocalTime iso={connection.keyAddedAt}/>{connection.keyAddedBy ? ` by ${connection.keyAddedBy}` : ''}{connection.replaceBy && connection.state === 'CONNECTED' ? <> · replace by <LocalTime iso={connection.replaceBy}/></> : null}</>;
@@ -146,11 +147,11 @@ export function GoogleConnectionsCard({ data }: { data: GoogleConnections }) {
           <div className="min-w-0 space-y-1"><Parts parts={data.main.parts}/><span className="block text-sm text-muted-foreground">Key in Render’s settings{data.main.lastReadAt ? <> · last read <LocalTime iso={data.main.lastReadAt}/></> : null}</span></div>
           <div className="flex lg:justify-end"><Button size="sm" variant="outline" asChild><a href="#main">Settings below</a></Button></div>
         </li>
-        {sorted.map(connection => <ConnectionRow key={connection.id} connection={connection}/>)}
+        {sorted.map(connection => <ConnectionRow key={connection.id} connection={connection} redirectUris={data.redirectUris}/>)}
       </ul>
       {!data.connections.length && <p className="border-t border-border px-5 py-4 text-sm text-muted-foreground">No MC is connected yet. Emails at other MCs’ domains stay checked by hand.</p>}
     </Card>
-    <p className="text-sm text-muted-foreground sm:hidden">Adding an MC and replacing a key need a key file, so they’re on a computer only.</p>
+    <div className="text-sm"><ConnectGuideLink redirectUris={data.redirectUris}/></div>
     {!data.mcs.length && data.encryptionReady && <p className="text-sm text-muted-foreground">Every MC in Lists has a connection already.</p>}
     <div className="grid gap-6 lg:grid-cols-2">
       <div><h3 className="text-sm font-semibold">Why one key per MC</h3><p className="mt-1 text-sm leading-5 text-muted-foreground">Each MC is a separate Google account. Its own service account and key mean a leaked key reaches one company only, and each can be removed alone. The same service account twice is refused.</p></div>
@@ -168,7 +169,7 @@ export function AddConnectionButton({ data }: { data: GoogleConnections }) {
   </>;
 }
 
-/** Add an MC's Google account: step 1 the Google-side steps (done in that MC's account), step 2 the key, the sign-in client and a code. */
+/** Add an MC's Google account: step 1 the guide (section 79: the Google-side steps in order, with how to do each), step 2 the key, the sign-in client and a code. */
 function AddConnectionDialog({ data, onClose }: { data: GoogleConnections; onClose: () => void }) {
   const router = useRouter(), toast = useToast();
   const [step, setStep] = useState<1 | 2>(1);
@@ -189,7 +190,7 @@ function AddConnectionDialog({ data, onClose }: { data: GoogleConnections; onClo
     } catch (failure) { setError(errorMessage(failure, 'Couldn’t add the connection. Try again.')); }
     finally { setBusy(false); }
   }
-  if (step === 1) return <Dialog open size="lg" onClose={onClose} title="Add an MC’s Google account" description="Step 1 of 2 · done in that MC’s own Google account by its super admin. Nothing here reaches Google yet."
+  if (step === 1) return <Dialog open size="lg" onClose={onClose} title="Add an MC’s Google account" description="Step 1 of 2 · Do these in the MC’s Google first, in this order. Nothing here reaches Google yet."
     actions={<Button disabled={!mcId || !domainOk} onClick={() => setStep(2)}>Next: the key<ArrowRight aria-hidden="true" className="size-4"/></Button>}>
     <div className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
@@ -198,14 +199,9 @@ function AddConnectionDialog({ data, onClose }: { data: GoogleConnections; onClo
         <Input id="mc-google-domain" label="Its Google domain" value={domain} onChange={event => setDomain(event.currentTarget.value)} width="full" placeholder="lakeside.example" autoComplete="off"
           hint="One domain; not the main company’s." error={domain && !domainOk ? (domain.trim().toLowerCase() === data.mainDomain ? 'That’s the main company’s domain.' : 'Enter a domain like lakeside.example.') : undefined}/>
       </div>
-      <ol className="list-decimal space-y-3 pl-5 text-sm leading-5">
-        <li><b>A Google Cloud project in {mc?.name ?? 'the MC'}’s account</b> with the Admin SDK API. Allow key creation in that project only, and set key expiry to 90 days.</li>
-        <li><b>A service account</b> in it, and one JSON key. Never the main one or another MC’s: that is refused.</li>
-        <li><b>Two custom admin roles</b> on the service account in that MC’s Admin console: Users and Groups read (whole domain), and Users create, update, archive, suspend and security settings limited to <code>/Dispatch</code>, <code>/Support</code> and <code>/Leavers</code>. No domain-wide delegation.</li>
-        <li><b>The units</b>, with automatic licenses in /Dispatch and /Support, and forwarding to outside addresses off. Move people into them on purpose first.</li>
-        <li><b>For Sign in with Google (optional now):</b> an OAuth client (Web application, consent screen Internal) with the redirect URIs in step 2.</li>
-      </ol>
-      <Alert tone="info" title="Each part can wait">The key alone is enough to start: everything stays off until the test passes and you turn parts on.</Alert>
+      <p className="text-sm text-muted-foreground">{GUIDE_INTRO}</p>
+      <ConnectGuide mcName={mc?.name} domain={domainOk ? domain.trim().toLowerCase() : undefined} redirectUris={data.redirectUris}/>
+      <Alert tone="info" title="Each part can wait">Steps 1 to 6 are enough to start. Everything stays off until the test passes and you turn each part on; sign-in can be added later.</Alert>
     </div>
   </Dialog>;
   return <Dialog open size="lg" onClose={onClose} busy={busy} title={`${mc?.name ?? 'MC'}: key and sign-in client`} description="Step 2 of 2 · stored encrypted and never shown again."
