@@ -334,3 +334,13 @@ In 3 days, slice 1 holds:
 - the held refusal.
 
 It can work. If it runs over, split it: the masking pass and its tests first (nothing to see, no switch), then the rest.
+
+## Fixed (68af4ac, Dec 17, at the user's request)
+S-1 to S-5 are fixed on `claude/codriver-claims-design`:
+- **S-1:** slice 0 is drawn (CdClaimsTgSearchScreen, CdClaimsTgSearchNoneScreen and CdClaimsTgSearchPhoneScreen), and its rules are in the sheet.
+- **S-2:** drivers' messages go to Claude as the masked original only.
+- **S-3:** the Settings row uses the sheet's words.
+- **S-4:** the leftovers are removed.
+- **S-5:** a claim put on hold during a conversation now has a rule and a state.
+
+S-6 is noted in the slices as a split to use if slice 1 runs over. The 1920px check (m-1) is still for the showing.
