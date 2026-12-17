@@ -72,7 +72,7 @@ integration('Morning plan and drafts (disposable PostgreSQL)', () => {
       const answer = typeof claudeAnswer === 'function' ? claudeAnswer(String(input.messages?.[0]?.content ?? '')) : claudeAnswer;
       res.writeHead(typeof answer === 'number' ? answer : 200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(typeof answer === 'number' ? { type: 'error', error: { type: 'api_error', message: 'fake' } }
-        : { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [{ type: 'text', text: typeof answer === 'string' ? answer : JSON.stringify(answer) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } }));
+        : { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [{ type: 'text', text: typeof answer === 'string' ? answer : JSON.stringify(answer) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 2000, output_tokens: 500 } }));
     }); });
     await new Promise<void>(resolve => claude.listen(0, '127.0.0.1', resolve));
     env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
@@ -138,7 +138,8 @@ integration('Morning plan and drafts (disposable PostgreSQL)', () => {
     const reason = (key: string) => answer.plan.find((item: { key: string }) => item.key === key)?.reason;
     expect(reason(`lock-${users.it.id}`)).toBe('Zebulon Vance can’t work: call them, then unlock.');
     expect(reason(`lock-${users.manager.id}`)).toBe('Odalys Lindqvist can’t work: call them, then unlock.');
-    expect(answer.cost).toBe(0.02);
+    // The real cost from the usage the API returned: 2,000 tokens in and 500 out at Opus 5.5’s prices.
+    expect(answer.cost).toBe(0.018);
     expect(await counts()).toEqual({ plans: 1, drafts: 0 });
     // A row missing, repeated or invented, or Claude failing: no plan, and the use is given back.
     const rows = rowsOf(sent).length;
@@ -160,7 +161,7 @@ integration('Morning plan and drafts (disposable PostgreSQL)', () => {
     expect(sent).toBe(note.sent);
     expect(sent).toBe('Step: RingCentral (setting up a new staff member)\nWhat IT typed: rc support stuck, case [number 2], [name 1] says call back [number 3] or [email 1] wed, gave her ext [number 1]; [name 2] knows');
     expect(claudeAsked[0].system).toMatch(/tidy a note/);
-    expect(note).toEqual({ draft: 'Waiting on support (case 48213). Ysolde asked us to call back at 469 555 0142 or ysolde.p@example.test; ext 214 given. Odalys knows.', sent, cost: 0.01 });
+    expect(note).toEqual({ draft: 'Waiting on support (case 48213). Ysolde asked us to call back at 469 555 0142 or ysolde.p@example.test; ext 214 given. Odalys knows.', sent, cost: 0.018 });
     // A vendor message, on a removal step: its own prompt; the person's own number is masked as a whole; a mark Claude changed stays as written.
     claudeAnswer = { text: 'Hello, please unlock the extension range for case [number 2] and [number 9]. Thank you.' };
     const vendor = (await draft('admin', { kind: 'VENDOR', checklist: 'REMOVAL', requestId: ids.removal, stepKey: 'RINGCENTRAL', text: 'case 48213 range locked, still on 555-0142' }).expect(200)).body;

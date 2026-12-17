@@ -146,6 +146,11 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
       const page = (await agents.manager.get(`/api/dispatch/members/${riley.memberId}`).set(headers).expect(200)).body;
       expect(page).toMatchObject({ firstName: 'Rylee', details: { legalLastName: 'Santos', personalEmail: 'riley.home@example.test', preferredAmericanFirstName: 'Rylee', legalFirstName: 'Legal' },
         correctedFields: { legalLastName: { by: 'Fictional admin' }, personalEmail: { by: 'Fictional admin' } } });
+      // Search finds someone who came through onboarding by their legal name, as corrected, never by the name it replaced.
+      const search = async (words: string) => (await agents.manager.get(`/api/dispatch/members?page=1&status=ALL&search=${encodeURIComponent(words)}`).set(headers).expect(200)).body;
+      const legal = await search('Legal Santos');
+      expect(legal.items.map((item: { id: string; matched: unknown }) => [item.id, item.matched])).toEqual([[riley.memberId, { label: 'Legal name', value: 'Legal Santos' }]]);
+      expect((await search('Legal Riley')).items).toEqual([]);
       expect(page.corrections[0].changes).toEqual(expect.arrayContaining([{ field: 'legalLastName', from: 'Riley', to: 'Santos' }, { field: 'personalEmail', from: 'riley@example.test', to: 'riley.home@example.test' }]));
       // The application and its submitted revision keep what was sent; the event holds field names only.
       expect((await db.query(`SELECT fields->>'lastName' AS last FROM application_submissions WHERE "applicationId" = $1`, [riley.applicationId]))[0].last).toBe('Riley');

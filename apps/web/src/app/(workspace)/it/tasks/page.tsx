@@ -59,7 +59,9 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
  filters.finished=readRange(filters.finished);if(!['','SETUP','REMOVAL'].includes(filters.kind))filters.kind='';if(filters.late!=='1')filters.late='';
  filters.opened=readRange(filters.opened);if(filters.helpKind&&filters.helpKind!=='NONE'&&!HELP_KIND_LABEL[filters.helpKind])filters.helpKind='';
  if(!HELP_SOURCE[filters.helpSource])filters.helpSource='';if(!HELP_CLOSED[filters.helpClosed])filters.helpClosed='';
- if(filters.layout!=='board')filters.layout='list';if(!['help','overdue'].includes(filters.only))filters.only='';
+ // The board is the default; a link asking for a list-only view (a tab, or a report's finished, kind or late filter) opens the list unless it names the board.
+ const listOnly=filters.view!==IT_TASK_DEFAULTS.view||!!filters.finished||!!filters.kind||!!filters.late;
+ if(filters.layout!=='list'&&filters.layout!=='board')filters.layout='board';if(params.layout!=='board'&&listOnly)filters.layout='list';if(!['help','overdue'].includes(filters.only))filters.only='';
  // The board (section 73) shows every card at once, in its own view; layout and only stay on the page.
  const board=filters.layout==='board';
  const asked=Object.fromEntries(Object.entries(filters).filter(([key,value])=>value!==''&&key!=='layout'&&key!=='only'&&!(board&&key==='page')));

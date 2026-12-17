@@ -4,7 +4,8 @@ import { NotificationsService } from '../updates/notifications.service';
 import { In, IsNull } from 'typeorm';
 import { removalSeats } from '../load-boards/seats';
 import { removalCompanyAccounts } from '../company-accounts/accounts';
-import { removalSharing } from '../dispatch/shared-accounts';
+import { accountOwners, removalSharing } from '../dispatch/shared-accounts';
+import { ExistingMemberRecord } from '../dispatch/dispatch.entity';
 import { phoneKey } from '../onboarding/already-here';
 import { ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, REMOVAL_CHECKLIST, type EmailAction } from './it.entity';
 
@@ -74,15 +75,20 @@ export async function removalTaskKeys(em: EntityManager, position: 'DISPATCHER' 
 /**
  * A promoted support's IT setups (section 32), in the promotion transaction: what IT recorded fills the new dispatcher
  * setup, a task IT completed there shows as done (an account task only with its account recorded), and an open setup is
- * cancelled, so IT works one checklist and never makes a second mailbox. The caller locked the setups (lockSetupRequests)
- * before the member row, the order leaving uses, and checked sameSetups, so this takes no new locks.
+ * cancelled, so IT works one checklist and never makes a second mailbox. Anything their setups didn't give comes from what
+ * a manager recorded by hand (the rule mainAccounts follows), as a prefilled value only: IT still confirms it, so no task is
+ * marked done from the record. The caller locked the setups (lockSetupRequests) before the member row, the order leaving
+ * uses, and checked sameSetups, so this takes no new locks.
  */
 export async function carrySupportSetups(em: EntityManager, request: ItOnboardingRequest, memberId: string, actorId: string) {
  const setups = await em.getRepository(ItOnboardingRequest).find({ where: { memberId, purpose: Not('DISPATCHER'), cancelledAt: IsNull() }, order: { createdAt: 'DESC' } });
- if (!setups.length) return;
- const accounts = setupAccounts(setups);
- Object.assign(request, { companyEmail: accounts.companyEmail, assignedRingCentralPhoneNumber: accounts.ringCentralNumber, ringCentralExtension: accounts.ringCentralExtension, datEmail: accounts.datEmail, truckstopEmail: accounts.truckstopEmail });
+ const record = await em.getRepository(ExistingMemberRecord).findOneBy({ memberId });
+ if (!setups.length && !record) return;
+ const accounts = setupAccounts(setups), filled = await withRecord(em, memberId, accounts, record);
+ Object.assign(request, { companyEmail: filled.companyEmail, assignedRingCentralPhoneNumber: filled.ringCentralNumber, ringCentralExtension: filled.ringCentralExtension, datEmail: filled.datEmail, truckstopEmail: filled.truckstopEmail });
  await em.getRepository(ItOnboardingRequest).save(request);
+ // Only the record: nothing IT did to carry over or cancel.
+ if (!setups.length) return;
  const done: string[] = (await em.query(`SELECT DISTINCT key FROM it_onboarding_tasks WHERE "requestId" = ANY($1) AND status = 'COMPLETED'`, [setups.map(setup => setup.id)])).map((row: { key: string }) => row.key)
   .filter((key: string) => (key !== 'GOOGLE_WORKSPACE' || !!accounts.companyEmail) && (key !== 'RINGCENTRAL' || !!accounts.ringCentralNumber));
  if (done.length) await em.getRepository(ItOnboardingTask).update({ requestId: request.id, key: In(done) }, { status: 'COMPLETED', updatedBy: actorId });
@@ -91,6 +97,22 @@ export async function carrySupportSetups(em: EntityManager, request: ItOnboardin
   setup.cancelledAt = new Date(); setup.version += 1; await em.getRepository(ItOnboardingRequest).save(setup);
   await em.getRepository(ItOnboardingActivity).save({ requestId: setup.id, actorId, event: 'CANCELLED_BY_PROMOTION', metadata: {} });
  }
+}
+
+/**
+ * What IT recorded, with the manager's record filling the gaps (as mainAccounts reads them). The record's extension comes
+ * only with its own number (by digits). A company email or number someone else here owns (two records may hold one from
+ * before sharing was recorded) stays behind, and so does that number's extension; one retired at a rehire is already off the record.
+ */
+async function withRecord(em: EntityManager, memberId: string, fromIt: ReturnType<typeof setupAccounts>, record: ExistingMemberRecord | null) {
+ if (!record) return fromIt;
+ const theirs = async (kind: 'EMAIL' | 'RINGCENTRAL', value: string | null) => value && !(await accountOwners(em, kind, value, memberId)).length ? value : null;
+ const recordNumber = await theirs('RINGCENTRAL', record.ringCentralNumber), recordExtension = record.ringCentralNumber && !recordNumber ? null : record.ringCentralExtension;
+ const ringCentralNumber = fromIt.ringCentralNumber ?? recordNumber;
+ const ringCentralExtension = !ringCentralNumber ? fromIt.ringCentralExtension ?? recordExtension ?? null
+  : (fromIt.ringCentralNumber ? fromIt.ringCentralExtension : null) ?? (recordNumber && phoneKey(recordNumber) === phoneKey(ringCentralNumber) ? recordExtension : null) ?? null;
+ return { companyEmail: fromIt.companyEmail ?? await theirs('EMAIL', record.companyEmail), ringCentralNumber, ringCentralExtension,
+  datEmail: fromIt.datEmail ?? record.datEmail ?? null, truckstopEmail: fromIt.truckstopEmail ?? record.truckstopEmail ?? null };
 }
 
 /**

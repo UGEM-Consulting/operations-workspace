@@ -137,7 +137,7 @@ function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: bool
   return <>
     <UseRow control={<Switch id="claude-codriver" label={<>Co-driver<UnsavedMark show={changes > 0} /></>} description="Shows the Co-driver button on every page for IT. Off: the button doesn’t show."
       checked={form.on} disabled={!connected && !form.on} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
-      month={[count(cd.used), 'this month']} cost={[dollars(cd.used * cd.costPerQuestion), `about $${cd.costPerQuestion} each`]}
+      month={[count(cd.used), 'this month']} cost={[dollars(cd.cost ?? cd.used * cd.costPerQuestion), `about $${cd.costPerQuestion} each`]}
       sent={<SentList items={['The question, masked.', 'On a ticket or checklist step: its messages and notes masked, senders as roles only, the group as a kind, and account states only.', 'Checked IT guides, and up to 5 similar closed tickets without names.', 'Never names, usernames, group names, emails, phone numbers, extensions, passwords, codes, SSNs, test results, medical details, ID photos or anything from Dispatch, Safety, Insurance or Onboarding.']} />}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Limit id="claude-codriver-limit" label="Questions a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} />
@@ -162,7 +162,7 @@ export function ClaudeSettingsPage({ settings, help, helpFailed, keywords, keywo
     + (translate ? translate.translated * translate.costPerTranslation + translate.drafted * translate.costPerDraft : 0)
     + ((hs?.claudeUsed ?? 0) + (help?.keywords?.checked ?? 0)) * HELP_COST
     + (ia ? ia.guidesDrafted * ia.costPerGuide + (ia.plansWritten ?? 0) * (ia.costPerPlan ?? 0.02) + (ia.notesDrafted ?? 0) * (ia.costPerNote ?? 0.01) : 0)
-    + (cd ? cd.used * cd.costPerQuestion : 0);
+    + (cd ? cd.cost ?? cd.used * cd.costPerQuestion : 0);
   return <>
     <Card>
       <div className="p-4 sm:p-5">

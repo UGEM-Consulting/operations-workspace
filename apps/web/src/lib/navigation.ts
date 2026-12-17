@@ -54,7 +54,7 @@ export const dayLabel = (day: string, year = true) => new Date(middayIso(day.sli
 // finished, kind and late come from Reports (section 62).
 // layout and only (section 73) are the page's own: the List or Board switch, and Only help requests on the board. opened, helpKind,
 // helpSource and helpClosed come from Reports' help numbers.
-export const IT_TASK_DEFAULTS: Record<string, string> = { view: 'open', search: '', finished: '', kind: '', late: '', opened: '', helpKind: '', helpSource: '', helpClosed: '', layout: 'list', only: '' };
+export const IT_TASK_DEFAULTS: Record<string, string> = { view: 'open', search: '', finished: '', kind: '', late: '', opened: '', helpKind: '', helpSource: '', helpClosed: '', layout: 'board', only: '' };
 // over (14: at this step over 14 days) and cleared (between two days) come from Reports (section 62).
 export const DRIVER_DEFAULTS: Record<string, string> = { status: 'OPEN', search: '', over: '', cleared: '' };
 export const PROMOTION_DEFAULTS: Record<string, string> = { status: 'PENDING', search: '' };

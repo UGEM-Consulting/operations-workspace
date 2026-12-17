@@ -1212,6 +1212,52 @@ integration('Existing dispatchers (disposable PostgreSQL)', () => {
       expect((await page(member)).accounts).toMatchObject({ workPhone: '+1 202 555 0193' });
     });
 
+    it('prefills a promoted updater’s dispatcher setup with the accounts their manager recorded, leaving IT to confirm them', async () => {
+      const added = (await add([base(2, 'Lead', { ringCentralNumber: '+1 202 555 0181' }),
+        { ...helper(3, 'Sky'), companyEmail: 'sky.work@example.test', ringCentralNumber: '(202) 555-0194', ringCentralExtension: '214', datEmail: 'sky.dat@example.test', truckstopEmail: 'sky.ts@example.test' },
+        { ...helper(4, 'Bo'), companyEmail: 'bo.work@example.test', ringCentralExtension: '215' }])).body;
+      const [lead, sky, bo] = added.members.map((row: { id: string }) => row.id);
+      // Bo's record holds Lead's number from before sharing was recorded: it's Lead's, so it stays behind with its extension.
+      await db.query(`UPDATE existing_member_records SET "ringCentralNumber" = '+1 202 555 0181' WHERE "memberId" = $1`, [bo]);
+      expect((await page(lead)).status).toBe('ACTIVE');
+      const [title] = await db.query(`SELECT id FROM job_titles LIMIT 1`), [northwind] = await db.query(`SELECT id FROM mcs LIMIT 1`);
+      const promote = async (id: string, email: string) => {
+        // Their catch-up paperwork, accepted: promotion starts the setup from it.
+        const { agent, applicationId } = await open((await link(id)).url, email);
+        await agent.patch('/api/applicant/draft').set(headers).send({ version: 0, ...answers }).expect(200);
+        await agent.post('/api/applicant/submit').set(headers).send({ version: 1, ...answers, accurate: true }).expect(201);
+        await agents.manager.post(`/api/onboarding/applications/${applicationId}/reviews`).set(headers).send({ version: 2, decisionType: 'APPROVE', requestedFields: [], confirmed: true }).expect(201);
+        const [{ id: requestId }] = await db.query(`INSERT INTO promotion_requests ("supportId",reason) VALUES ($1,'Ready') RETURNING id`, [id]);
+        const decided = (await agents.manager.post(`/api/dispatch/promotions/${requestId}/decide`).set(headers).send({ version: 1, decision: 'APPROVE', mcId: northwind.id, teamId: null, jobTitleId: title.id }).expect(201)).body;
+        return setup(decided.itRequestId);
+      };
+      const promoted = await promote(sky, 'sky.home@example.test');
+      expect(promoted.request).toMatchObject({ purpose: 'DISPATCHER', companyEmail: 'sky.work@example.test', assignedRingCentralPhoneNumber: '(202) 555-0194', ringCentralExtension: '214', datEmail: 'sky.dat@example.test', truckstopEmail: 'sky.ts@example.test' });
+      // Prefilled only: IT still confirms each account, and nothing says a support setup was carried.
+      expect(promoted.tasks.filter((row: Row) => row.status === 'COMPLETED')).toEqual([]);
+      expect(promoted.tasks.map((row: Row) => row.key)).toEqual(expect.arrayContaining(['GOOGLE_WORKSPACE', 'RINGCENTRAL']));
+      expect(promoted.activity.map((row: Row) => row.event)).not.toContain('SUPPORT_SETUP_CARRIED');
+      const other = await promote(bo, 'bo.home@example.test');
+      expect(other.request).toMatchObject({ companyEmail: 'bo.work@example.test', assignedRingCentralPhoneNumber: null, ringCentralExtension: null });
+      // PromotionRecordAccounts fills setups opened before the fix the same way, keeping what IT already typed.
+      await db.query(`UPDATE it_onboarding_requests SET "companyEmail" = NULL, "assignedRingCentralPhoneNumber" = NULL, "ringCentralExtension" = NULL, "datEmail" = NULL, "truckstopEmail" = NULL WHERE id = ANY($1)`, [[promoted.request.id, other.request.id]]);
+      await db.query(`UPDATE it_onboarding_requests SET "datEmail" = 'typed.dat@example.test' WHERE id = $1`, [promoted.request.id]);
+      const { PromotionRecordAccounts1793780000000: Backfill } = await import('../src/database/migrations/1793780000000-PromotionRecordAccounts');
+      const runner = db.createQueryRunner();
+      const versions = async () => (await db.query(`SELECT version FROM it_onboarding_requests WHERE id = ANY($1) ORDER BY id`, [[promoted.request.id, other.request.id]])).map((row: Row) => row.version);
+      const before = await versions();
+      await new Backfill().up(runner);
+      expect((await setup(promoted.request.id)).request).toMatchObject({ companyEmail: 'sky.work@example.test', assignedRingCentralPhoneNumber: '(202) 555-0194', ringCentralExtension: '214', datEmail: 'typed.dat@example.test', truckstopEmail: 'sky.ts@example.test' });
+      expect((await setup(other.request.id)).request).toMatchObject({ companyEmail: 'bo.work@example.test', assignedRingCentralPhoneNumber: null, ringCentralExtension: null });
+      expect((await setup(promoted.request.id)).tasks.filter((row: Row) => row.status === 'COMPLETED')).toEqual([]);
+      const after = await versions();
+      expect(after).toEqual(before.map((version: number) => version + 1));
+      // Run again, nothing is left to fill.
+      await new Backfill().up(runner);
+      await runner.release();
+      expect(await versions()).toEqual(after);
+    });
+
     it('refuses to mark someone as left when IT was asked for something while it waited, so no setup stays open', async () => {
       const added = (await add([base(2, 'Lead'), helper(3, 'Rae')])).body;
       const rae = added.members[1].id, { version } = await page(rae);
