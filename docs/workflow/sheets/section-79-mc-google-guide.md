@@ -15,9 +15,9 @@
   7. Optional: the sign-in client (Internal, Web application), with this workspace's redirect addresses, each with Copy (data.redirectUris, already sent today); the Client ID ends in .apps.googleusercontent.com and the secret starts with GOCSPX-.
   8. Then here, in order: Save and test, Turn on checks, Read Google now, the two Admin console confirmations, one-click actions, sign-in.
 - Step 8 ends with **If the test fails**: each failed test line, what usually causes it, and the step to go back to (Signed in → steps 3–4; Read users → steps 2, 5 or 1; Change role → steps 5–6; nobody in the units → step 6).
-- Step 8 uses today's names on the MC's page (Confirmed in the MC's Admin console, One-click actions, Sign in with Google). If section 78 (Settings, made clear) is merged first, use its names instead.
+- Step 8 uses section 78's Settings names (merged into dev Dec 16): the MC's ticks under Before Create in Google, saved with Save changes; One-click actions' Turn on… in the MC's Danger zone; Sign in with Google on Settings › Sign-in.
 - **Check while building:** the exact privilege names in step 5 against the role that passed on Saur's account on staging (Dec 16), and whether the key-expiry policy can be set on a project or only on the organization. The guide's wording follows what's found.
-- **Phone:** adding stays on a computer (it needs the key file). Settings › Google Workspace on a phone gets a link, "How to connect an MC’s Google account", that opens the same guide full screen with Close only, to read beside the computer.
+- **The guide link:** Settings › Google Workspace shows 'How to connect an MC’s Google account' under the connections at every width (decision 1). It opens the same guide with Close only. On a phone, where Add is hidden because it needs the key file, it replaces today's line saying so.
 
 ### Who can see and do what
 Administrators only, as today (Settings). Nobody else sees the guide.
