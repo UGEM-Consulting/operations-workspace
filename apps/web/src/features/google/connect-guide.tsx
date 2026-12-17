@@ -36,7 +36,7 @@ export function ConnectGuide({ mcName, domain, redirectUris }: { mcName?: string
           </ol>
           {step.clicks.filter(click => click.startsWith('~')).map((note, line) => <p key={line} className="mt-2 text-sm text-muted-foreground"><Rich text={note.slice(1)}/></p>)}
           {step.copies && !!redirectUris?.length && <div className="relative mt-3 space-y-1 text-sm">
-            {redirectUris.map(uri => <div key={uri} className="flex flex-wrap items-center gap-2"><code className="break-all text-xs">{uri}</code><CopyButton text={uri} label={`Copy ${new URL(uri).host}`} size="sm"/></div>)}
+            {redirectUris.map(uri => <div key={uri} className="flex flex-wrap items-center gap-2"><code className="break-all text-xs">{uri}</code><CopyButton text={uri} label="Copy address" size="sm"/></div>)}
           </div>}
         </Disclosure>
       </div>
