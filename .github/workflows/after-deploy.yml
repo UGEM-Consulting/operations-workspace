@@ -1,0 +1,106 @@
+# After a push to dev (staging) or main (production) has been through CI, waits for the deploy and checks it answers:
+# the API's /api/health must report this commit (or at least be healthy) and the web sign-in page must load.
+# It never signs in, calls no other route and sends no alerts: a failed run shows in GitHub Actions only.
+# See docs/workflow/deploys.md.
+#
+# Why it starts when CI finishes (workflow_run) and not on push: Render's "After CI Checks Pass" deploys a commit only once
+# every check on that commit has passed. A workflow started by the push would be a check on that same commit, still
+# waiting for a deploy that waits for it. A workflow_run run's check belongs to the default branch instead, and it only
+# reads public addresses, so it needs no repository access at all.
+name: After deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [dev, main]
+
+permissions: {}
+
+# A newer push to the same branch replaces this check; its own run checks the newer deploy.
+concurrency:
+  group: after-deploy-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check the ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }} deploy
+    # Pushes only (CI also runs for pull requests); a cancelled CI run means a newer push follows.
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
+      # Repository variables (Settings › Secrets and variables › Actions › Variables): origins only, https, no path.
+      API_URL: ${{ github.event.workflow_run.head_branch == 'main' && vars.PRODUCTION_API_URL || vars.STAGING_API_URL }}
+      WEB_URL: ${{ github.event.workflow_run.head_branch == 'main' && vars.PRODUCTION_WEB_URL || vars.STAGING_WEB_URL }}
+      # Optional, staging only: Vercel's Protection Bypass for Automation, when Deployment Protection covers staging.
+      VERCEL_BYPASS: ${{ github.event.workflow_run.head_branch == 'dev' && secrets.STAGING_VERCEL_BYPASS || '' }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      CI_RESULT: ${{ github.event.workflow_run.conclusion }}
+    steps:
+      - name: Wait for the deploy, then check health and the sign-in page
+        run: |
+          set -u
+          if [ -z "$API_URL" ] || [ -z "$WEB_URL" ]; then
+            echo "::notice::The $TARGET addresses aren't set yet (repository variables, see docs/workflow/deploys.md), so nothing was checked."
+            exit 0
+          fi
+          for url in "$API_URL" "$WEB_URL"; do
+            case "$url" in https://*) ;; *) echo "::error::$url must start with https://"; exit 1 ;; esac
+          done
+          short="${SHA:0:7}"
+          if [ "$CI_RESULT" != "success" ]; then
+            echo "::warning::CI didn't pass on $short. If Render waits for checks, it won't deploy this commit and this check will time out."
+          fi
+
+          # 1. The API: poll /api/health for about 15 minutes until it reports this commit.
+          deadline=$(( $(date +%s) + 15 * 60 ))
+          healthy="" live="" commit=""
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            body=$(curl -sS --max-time 20 "$API_URL/api/health" 2>/dev/null || true)
+            status=$(printf '%s' "$body" | jq -r '.status // empty' 2>/dev/null || true)
+            commit=$(printf '%s' "$body" | jq -r '.commit // empty' 2>/dev/null || true)
+            if [ "$status" = "ok" ]; then
+              healthy=1
+              if [ "$commit" = "$short" ]; then live=1; break; fi
+              echo "API healthy, running ${commit:-an unnamed commit}; waiting for $short…"
+            else
+              healthy=""
+              echo "API not healthy yet; waiting…"
+            fi
+            sleep 20
+          done
+          if [ -n "$live" ]; then
+            echo "The $TARGET API is healthy and runs $short."
+          elif [ -n "$healthy" ] && [ -z "$commit" ]; then
+            # An API from before /api/health named its commit: only "healthy" can be checked.
+            echo "::warning::The $TARGET API is healthy but doesn't say which commit it runs, so the new version couldn't be confirmed."
+          elif [ -n "$healthy" ]; then
+            echo "::error::After 15 minutes the $TARGET API still runs $commit, not $short: the deploy didn't happen or failed. Look at the service's Events in Render."
+            exit 1
+          else
+            echo "::error::After 15 minutes the $TARGET API's /api/health still doesn't answer ok. Look at the service's Events and Logs in Render."
+            exit 1
+          fi
+
+          # 2. The web: the sign-in page must load (Vercel may still be finishing, so retry for up to 5 minutes).
+          headers=()
+          if [ -n "$VERCEL_BYPASS" ]; then headers=(-H "x-vercel-protection-bypass: $VERCEL_BYPASS"); fi
+          web_deadline=$(( $(date +%s) + 5 * 60 ))
+          while :; do
+            code=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/page.html" -w '%{http_code}' "${headers[@]}" "$WEB_URL/login" 2>/dev/null || true)
+            if [ "$code" = "200" ] && grep -q 'Sign in' "$RUNNER_TEMP/page.html"; then
+              echo "The $TARGET sign-in page loads."
+              exit 0
+            fi
+            if [ "$(date +%s)" -ge "$web_deadline" ]; then break; fi
+            echo "Sign-in page answered ${code:-nothing}; retrying…"
+            sleep 20
+          done
+          if { [ "$code" = "401" ] || [ "$code" = "302" ]; } && [ -z "$VERCEL_BYPASS" ]; then
+            echo "::error::The $TARGET sign-in page answered $code: Vercel Deployment Protection is on. Add the STAGING_VERCEL_BYPASS secret (docs/workflow/deploys.md)."
+          else
+            echo "::error::The $TARGET sign-in page ($WEB_URL/login) didn't load: last answer ${code:-none}. Look at the deployment in Vercel."
+          fi
+          exit 1

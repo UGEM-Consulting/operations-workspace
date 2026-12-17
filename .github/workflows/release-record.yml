@@ -1,0 +1,55 @@
+# A GitHub release for each production release: when main moves, records a release tagged release-<date>-<short commit>
+# whose notes are `npm run release:list` for the range since the previous release (commits, migrations, deploy notes).
+# A record only: it deploys nothing (Render and Vercel deploy main themselves) and uses only the default GITHUB_TOKEN.
+# A re-run finds the release already there and stops, so it never makes a duplicate. See docs/workflow/deploys.md.
+#
+# It starts when CI finishes on main (workflow_run) rather than on push, so it is never one of the checks on the main
+# commit that Render's "After CI Checks Pass" waits for: a slow or failed record can't hold up the production deploy.
+# It records the release whatever CI's result, because main moved either way.
+name: Release record
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+# One at a time, so two quick pushes to main each find the other's tag.
+concurrency:
+  group: release-record
+  cancel-in-progress: false
+
+jobs:
+  record:
+    name: Record the production release
+    # Pushes to main only (never pull requests), so the checked-out code is main's own.
+    if: github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          # The whole history and tags, to find the previous release and list the range.
+          fetch-depth: 0
+      - name: Create the release unless it exists
+        run: |
+          set -euo pipefail
+          short="${SHA:0:7}"
+          # The commit's own date (UTC), so a re-run on another day still names the same tag.
+          tag="release-$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%d "$SHA")-$short"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "::notice::$tag already exists; nothing to do."
+            exit 0
+          fi
+          # From the newest earlier release, or main's previous commit (first parent) when there is none yet.
+          from=$(git describe --tags --abbrev=0 --match 'release-*' "$SHA^" 2>/dev/null || git rev-parse "$SHA^1")
+          node scripts/release-list.mjs "$from" "$SHA" --record > notes.md
+          gh release create "$tag" --target "$SHA" --title "Production release $tag" --notes-file notes.md
+          echo "Recorded $tag ($from..$short)."

@@ -10,6 +10,8 @@ import { hashtagClaim, hashtagReport, readCommand, TRY_FRAME } from '../updates/
 import { TelegramClient } from '../updates/telegram.client';
 import { Role, type User } from '../users/user.entity';
 import { requireClaims } from './company-docs';
+import { ticketNumber } from '../updates/help-intake';
+import { IT_CHECKLIST, REMOVAL_CHECKLIST } from '../it/it.entity';
 
 export class ClaudeSettingsDto {
  @IsInt() @Min(1) version!: number;
@@ -69,6 +71,35 @@ export class ClaudeSettingsService {
 
  private requireAdmin(user: User) { if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException(); }
 
+ /**
+  * Section 81 slice 1: How Co-driver did, this month (US Eastern). Counts only, and the notes IT left with Not useful: questions
+  * and answers are never kept. By reason, and by page (a ticket, a checklist step, the Help list, no page). Administrators only.
+  */
+ async coDriverResults(user: User) {
+  this.requireAdmin(user);
+  const month = `date_trunc('month', now() AT TIME ZONE 'America/New_York')`, since = `("createdAt" AT TIME ZONE 'America/New_York') >= ${month}`;
+  // IT's Co-driver only: the claims Co-driver (section 80) keeps its uses in the same table as kind CLAIMS.
+  const it = `kind = 'IT' AND ${since}`;
+  const [totals]: { questions: number; partial: number; useful: number; notUseful: number; notes: number; label: string }[] = await this.db.query(`SELECT
+   count(*) FILTER (WHERE outcome IN ('ANSWERED','PARTIAL'))::integer AS questions, count(*) FILTER (WHERE outcome = 'PARTIAL')::integer AS partial,
+   count(*) FILTER (WHERE useful)::integer AS useful, count(*) FILTER (WHERE useful = false)::integer AS "notUseful",
+   count(*) FILTER (WHERE useful = false AND "notUsefulNote" IS NOT NULL)::integer AS notes,
+   to_char(${month}, 'FMMonth YYYY') AS label FROM co_driver_uses WHERE ${it}`);
+  const reasons: { reason: string; n: number }[] = await this.db.query(`SELECT "notUsefulReason" AS reason, count(*)::integer AS n FROM co_driver_uses
+   WHERE ${it} AND useful = false AND "notUsefulReason" IS NOT NULL GROUP BY 1`);
+  const pages: { page: string; questions: number; useful: number; marked: number }[] = await this.db.query(`SELECT page, count(*) FILTER (WHERE outcome IN ('ANSWERED','PARTIAL'))::integer AS questions,
+   count(*) FILTER (WHERE useful)::integer AS useful, count(*) FILTER (WHERE useful IS NOT NULL)::integer AS marked FROM co_driver_uses WHERE ${it} GROUP BY page`);
+  const notes: { at: Date; page: string; number: number | null; setup: boolean; stepKey: string | null; reason: string | null; note: string }[] = await this.db.query(`SELECT u."createdAt" AS at, u.page,
+   h.number, u."setupId" IS NOT NULL AS setup, u."stepKey", u."notUsefulReason" AS reason, u."notUsefulNote" AS note
+   FROM co_driver_uses u LEFT JOIN help_tickets h ON h.id = u."ticketId" WHERE u.kind = 'IT' AND ${since.replace('"createdAt"', 'u."createdAt"')} AND u.useful = false AND u."notUsefulNote" IS NOT NULL
+   ORDER BY u."createdAt" DESC LIMIT 50`);
+  const stepLabel = (setup: boolean, key: string | null) => `${setup ? 'Setup' : 'Removal'} › ${(setup ? IT_CHECKLIST : REMOVAL_CHECKLIST).find(step => step.key === key)?.label ?? 'a step'}`;
+  return { month: totals?.label ?? '', questions: totals?.questions ?? 0, partial: totals?.partial ?? 0, useful: totals?.useful ?? 0, notUseful: totals?.notUseful ?? 0, notesCount: totals?.notes ?? 0,
+   reasons: Object.fromEntries(reasons.map(row => [row.reason, row.n])), pages: ['TICKET', 'STEP', 'HELP_LIST', 'NONE'].map(page => pages.find(row => row.page === page) ?? { page, questions: 0, useful: 0, marked: 0 }),
+   notes: notes.map(row => ({ at: row.at, reason: row.reason, note: row.note,
+    page: row.page === 'TICKET' ? (row.number ? ticketNumber(row.number) : 'A ticket') : row.page === 'STEP' ? stepLabel(row.setup, row.stepKey) : row.page === 'HELP_LIST' ? 'The Help list' : 'No page' })) };
+ }
+
  /** Admin › Settings › Claude. */
  async get(user: User) {
   this.requireAdmin(user);
@@ -79,7 +110,7 @@ export class ClaudeSettingsService {
    translate: { on: translate.on, limit: translate.limit, version: translate.version, translated: translate.translated, drafted: translate.drafted, costPerTranslation: CLAUDE_COST_PER_TRANSLATION, costPerDraft: CLAUDE_COST_PER_DRAFT },
    // Section 68 and section 76 (slice 1): IT guide drafts under the IT and admin limit, and Co-driver's switches and limits.
    itAdmin: { ...await itAdminState(this.db), costPerGuide: CLAUDE_COST_PER_GUIDE, costPerPlan: CLAUDE_COST_PER_PLAN, costPerNote: CLAUDE_COST_PER_NOTE },
-   coDriver: { ...await coDriverState(this.db), ...await coDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION },
+   coDriver: { ...await coDriverState(this.db), ...await coDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION, results: true },
    // Section 80: Co-driver for claims, apart from IT's (an older web ignores it).
    claimsCoDriver: { ...await claimsCoDriverState(this.db), ...await claimsCoDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION } };
  }

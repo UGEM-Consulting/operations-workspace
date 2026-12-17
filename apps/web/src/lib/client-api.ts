@@ -119,6 +119,51 @@ export function mutate<T = never, P extends string = string>(path: P, method: 'P
   return request<Result<T, P>>(path, { method, headers: { 'content-type': 'application/json', 'x-csrf-protection': '1' }, body: JSON.stringify(body), signal: options.signal });
 }
 
+/**
+ * Section 81 slice 1: a JSON mutation whose answer may come as JSON lines while it is written (application/x-ndjson): each line goes
+ * to onLine as it arrives, and the result is the last line of type "done" (without its type). A refusal, or an answer that comes as
+ * plain JSON, is handled exactly as mutate handles it. A line of type "error" throws its message. Never retried.
+ */
+export async function mutateLines<T>(path: string, body: unknown, options: { signal?: AbortSignal; onLine: (line: Record<string, unknown>) => void }): Promise<T> {
+  const init: RequestInit = { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-protection': '1' }, body: JSON.stringify(body), signal: options.signal };
+  let response: Response;
+  try { response = await fetch(`/api/backend/${path}`, init); }
+  catch { throw options.signal?.aborted ? new ApiError('Stopped.', 'request') : new ApiError(apiMessages.network, 'network'); }
+  if (!response.ok || !response.headers.get('content-type')?.startsWith('application/x-ndjson') || !response.body) {
+    const json = await readJson(response);
+    if (!response.ok) throw responseError(path, response.status, json.ok ? json.data : undefined, json.ok);
+    if (!json.ok) throw new ApiError(apiMessages.unavailable, 'unavailable', response.status);
+    return json.data as T;
+  }
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let buffer = '', done: T | null = null;
+  const take = (text: string) => {
+    if (!text.trim()) return;
+    let line: Record<string, unknown>;
+    try { line = JSON.parse(text) as Record<string, unknown>; } catch { throw new ApiError(apiMessages.generic, 'request'); }
+    if (line.type === 'error') throw new ApiError(typeof line.message === 'string' ? line.message : apiMessages.generic, 'request');
+    if (line.type === 'done') { const rest: Record<string, unknown> = { ...line }; delete rest.type; done = rest as T; }
+    else options.onLine(line);
+  };
+  try {
+    for (;;) {
+      const { value, done: finished } = await reader.read();
+      if (finished) break;
+      buffer += decoder.decode(value, { stream: true });
+      let at: number;
+      while ((at = buffer.indexOf('\n')) >= 0) { take(buffer.slice(0, at)); buffer = buffer.slice(at + 1); }
+    }
+    take(buffer + decoder.decode());
+  } catch (error) {
+    // Stop reading at once: an error line or a broken line ends the answer here.
+    void reader.cancel().catch(() => undefined);
+    if (error instanceof ApiError) throw error;
+    throw options.signal?.aborted ? new ApiError('Stopped.', 'request') : new ApiError(apiMessages.network, 'network');
+  }
+  if (done === null) throw options.signal?.aborted ? new ApiError('Stopped.', 'request') : new ApiError(apiMessages.network, 'network');
+  return done;
+}
+
 /** A JSON read through the BFF. */
 export function readApi<T = unknown>(path: string): Promise<T> {
   return request<T>(path, { cache: 'no-store' });
