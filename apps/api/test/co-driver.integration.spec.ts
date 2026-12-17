@@ -179,7 +179,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect(answer.sent).toMatch(/Question: How do I free a DAT seat when someone leaves\?$/);
     expect(await db.query(`SELECT page, "ticketId", outcome, useful, cost::float AS cost FROM co_driver_uses`)).toEqual([{ page: 'NONE', ticketId: null, outcome: 'ANSWERED', useful: null, cost: 0.04 }]);
     expect(await used()).toEqual({ used: 1, failed: 0 });
-    expect((await agents.it.post(`/api/co-driver/uses/${answer.useId}/useful`).set(headers).send({ useful: true }).expect(200)).body).toEqual({ useful: true });
+    expect((await agents.it.post(`/api/co-driver/uses/${answer.useId}/useful`).set(headers).send({ useful: true }).expect(200)).body).toEqual({ useful: true, reason: null, note: null });
     await agents.admin.post(`/api/co-driver/uses/${answer.useId}/useful`).set(headers).send({ useful: false }).expect(404);
     expect((await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver).toMatchObject({ on: true, used: 1, failed: 0, useful: 1, notUseful: 0, cost: 0.04 });
     // The conversation's earlier turns go along, masked; the 11th question is refused before anything is sent.

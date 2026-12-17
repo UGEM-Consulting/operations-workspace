@@ -1,6 +1,6 @@
 ## Testing section 81, slice 1 on staging (Co-driver: streaming, ticks and Copy, reasons, How Co-driver did)
 
-**Deployed:** dev at `<commit after merge>`. It needs the API deployed (Render) and the web (Vercel); staging deploys both from dev on its own. The API has a migration (CoDriverReasons1793790000000), which runs on start.
+**Deployed:** dev at `<commit after merge>`. It needs the API deployed (Render) and the web (Vercel); staging deploys both from dev on its own. The API has a migration (CoDriverReasons1793800000000), which runs on start.
 **Before you start:** Settings › Claude › Co-driver on, with the Claude key connected (sign in as Administrator). Have one open help request with a few steps' worth of problem (for example "the RingCentral app says too many attempts"), made by a test staff member in the staging Telegram test group. Use only fictional names.
 
 | # | Sign in as | Do | You should see | Where |

@@ -301,8 +301,10 @@ export function coDriverLines(result: ReturnType<typeof coDriverAnswer>): string
   const lines: object[] = [{ type: 'start', useId: result.useId, sent: result.sent, read: result.read }];
   if (!('patterns' in result)) {
     const { answer } = result, parts = { answer: answer.answer, causes: [] as typeof answer.causes, steps: [] as string[], look: [] as string[], similar: [] };
-    for (const cause of answer.causes) { parts.causes = [...parts.causes, cause]; lines.push({ type: 'part', answer: { ...parts } }); }
-    for (const step of answer.steps) { parts.steps = [...parts.steps, step]; lines.push({ type: 'part', answer: { ...parts } }); }
+    // As the API does: Check who it is first goes with each part, from the steps shown so far.
+    const checkWho = () => result.checkWho && parts.steps.some(step => /unlock|reset|password|sign[- ]?in|log[- ]?in|2-?step|two-step|verification|recovery|reactivate|restore/i.test(step));
+    for (const cause of answer.causes) { parts.causes = [...parts.causes, cause]; lines.push({ type: 'part', answer: { ...parts }, checkWho: checkWho() }); }
+    for (const step of answer.steps) { parts.steps = [...parts.steps, step]; lines.push({ type: 'part', answer: { ...parts }, checkWho: checkWho() }); }
   }
   lines.push({ type: 'done', ...result });
   return lines.map(line => `${JSON.stringify(line)}\n`).join('');

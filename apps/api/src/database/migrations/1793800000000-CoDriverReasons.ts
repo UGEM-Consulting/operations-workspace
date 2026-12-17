@@ -5,7 +5,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * characters, never sent to Claude), and PARTIAL: a streamed answer stopped after some of it showed counts as used. Additive; the
  * rollback refuses once a reason or a partial answer was recorded.
  */
-export class CoDriverReasons1793790000000 implements MigrationInterface {
+export class CoDriverReasons1793800000000 implements MigrationInterface {
   async up(q: QueryRunner): Promise<void> {
     await q.query(`ALTER TABLE co_driver_uses ADD "notUsefulReason" varchar(20) NULL
       CHECK ("notUsefulReason" IN ('WRONG','DIDNT_FIX','MISSED_PAGE','UNSAFE','TOO_LONG')), ADD "notUsefulNote" varchar(200) NULL`);

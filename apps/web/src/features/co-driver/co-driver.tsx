@@ -267,7 +267,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
       // Stopped after some of it showed: what showed stays, marked unfinished (it counted as a question).
       if (controller.signal.aborted) { update(key, seen.answer ? { status: 'partial', answer: seen.answer, partial: undefined } : { status: 'stopped', partial: undefined, message: FAILED.STOPPED }); void load(); return; }
       // Cut off mid-stream by a lost connection or a failure after a part showed: what showed stays, unfinished (the API counted it).
-      if (seen.answer) { update(key, { status: 'partial', answer: seen.answer, partial: undefined }); void load(); return; }
+      if (seen.answer) { update(key, { status: 'partial', answer: seen.answer, partial: undefined, message: 'The connection dropped: this answer isn’t finished. It counts as a question.' }); void load(); return; }
       // A picture refused before sending: the question goes back in the box with its pictures, and the reason shows above it.
       if (error instanceof ApiError && error.status === 400 && pictures && PICTURE_WORDS.test(errorMessage(error))) {
         setConversation(current => ({ ...current, turns: current.turns.filter(turn => turn.key !== key) }));
@@ -349,7 +349,8 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         onUseful={(useful, more = {}) => {
           // Not useful may say why (one tap) and add a note: each sent at once, never to Claude. Useful clears them.
           const before = { useful: turn.useful ?? null, reason: turn.reason ?? null, note: turn.note ?? null };
-          update(turn.key, { useful, ...(useful ? { reason: null, note: null } : more) });
+          // An emptied note is sent as empty (the API removes it) and held here as none.
+          update(turn.key, { useful, ...(useful ? { reason: null, note: null } : { ...more, ...(more.note === '' ? { note: null } : {}) }) });
           void mutate(`co-driver/uses/${turn.useId}/useful`, 'POST', { useful, ...(useful ? {} : more) }).catch(() => update(turn.key, before));
         }} />)}
       {full && <Notice badge="Conversation is full" tone="neutral" text={`That was the ${state?.perConversation ?? 10}th question here. Start a new conversation to ask more.`}
@@ -443,7 +444,7 @@ function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful, reasons,
         <p role="status" className="text-xs text-muted-foreground">Writing…</p>
         <div><Button variant="ghost" size="sm" onClick={onStop}><Square aria-hidden="true" className="size-3.5" />Stop</Button></div>
       </div>}
-      {turn.status === 'partial' && <div className="grid gap-2"><p className="flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1.5 text-sm font-medium"><X aria-hidden="true" className="size-3.5" />Stopped: this answer isn’t finished. It counts as a question.</p>
+      {turn.status === 'partial' && <div className="grid gap-2"><p className="flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1.5 text-sm font-medium"><X aria-hidden="true" className="size-3.5" />{turn.message ?? 'Stopped: this answer isn’t finished. It counts as a question.'}</p>
         <div><Button variant="outline" size="sm" disabled={!canRetry} onClick={onRetry}><RotateCcw aria-hidden="true" className="size-4" />Ask again</Button></div></div>}
       {turn.status !== 'thinking' && <p className="text-xs text-muted-foreground">Read {turn.read?.join(', ') ?? 'your question'}</p>}
       {turn.status !== 'thinking' && <div className="-mx-1.5 -mb-1 flex flex-wrap items-center gap-0.5">
