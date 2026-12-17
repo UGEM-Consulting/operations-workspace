@@ -254,3 +254,83 @@ The user decided on Dec 17 that what a question costs is shown only to administr
 - **Hold or start small:** Hold the Claude parts entirely and build only the search (the worth review's freeze), **or** approve slice 1 as "Fill in the form on a new claim" only. Recommended: search now, and Fill in the form after section 76 shows some use.
 - **Amounts as numbers:** fine as the default. They are business figures, not personal data, and answers need them.
 - **The GM:** left out, as decided. No change.
+
+---
+
+# Second pass: the revised design (659b7af, Dec 17)
+
+The design session folded the review into the sheet and the screens. This pass checks each first-pass finding against 659b7af, then looks at what is new. The preview index already shows the revised screens: Dates is gone, and Phone Prepared and Phone Held are added.
+
+**Recommendation now: approve, with the small changes below.** None of them needs a hold. The first one needs a screen before slice 0 is built.
+
+## The first-pass findings
+
+| Finding | Now |
+|---|---|
+| I-1 masking promises | **Fixed.** A claims pass for VINs and plates, the claim's own party fields masked as names, and "The honest limit" written into the sheet and into What Claude read. The Settings row still overpromises (see S-3). |
+| I-2 held claims | **Fixed.** Nothing is read or counted (409 ON_HOLD), the chip says so, Search leaves held claims out, and there is a phone screen. |
+| I-3 field list | **Fixed.** Only kind (on a new claim), where, what happened, the load and the broker's contact. The API drops other fields. |
+| I-4 numbers | **Fixed**, with one build question (S-2). |
+| I-5 key dates | **Fixed.** The Dates screen is removed, and the workspace sends the due dates for Claude to quote. |
+| I-6 slices | **Fixed.** Slice 0 is search with no Claude, slice 1 is Fill in the form, slice 2 is on a claim. Letters, plan and patterns wait for 30 days of use, and the sheet says to check section 76's use first. |
+| I-7 conversation kind | **Fixed.** It is a rule and a state. |
+| I-8 patterns | **Fixed.** Patterns never group by driver or truck. Only "linked: yes" is sent for Safety. |
+| M-1 "Ms. Reyes" | **Fixed.** "Dear Ana Reyes", and the rule is in the sheet. |
+| M-2 liability | **Fixed.** The instructions and the check line are under the draft. |
+| M-3 photo tags | **Fixed.** Removed and listed under Not included. One stale subtitle is left (S-4). |
+| M-4 size | **Fixed.** 10 questions, and the order for leaving parts out is stated. |
+| M-5 what counts | **Fixed.** Every call is one use, and search still works with the month full. |
+| M-6 nothing to fill in | **Fixed.** It is a state, with no call. |
+| M-7 phone | **Fixed.** The Prepared card on a phone has no button, and there is a phone held screen. |
+| M-8 no cost for the claims manager | **Fixed.** No cost is shown in any chat screen. Settings keeps it for administrators. |
+| m-2 accessibility | **Fixed.** The Ask / Search switch and the chip's × are real buttons. |
+| m-3 Kind | **Fixed.** Kind is a Select on the filled form. |
+| m-5 companies | **Fixed.** Companies are sent by name, people as placeholders, in the sheet and in What Claude read. |
+| m-6 the mark needs a use | **Fixed.** A "Filled by Co-driver" mark is refused with 400 without the manager's own answered question. |
+| m-7 sheet gaps | **Fixed.** Report removed, role changed, older API and the demo records are covered. AGENTS.md gets section 80 as its own line. |
+| m-1 1920 check | Still to do when the screens are shown. The design review asks for 1920, 1366 and 390. |
+
+## What is left
+
+### S-1. Slice 0 has no screen and few rules (moderate)
+The search box on From Telegram is now the first thing to build, but it is only described, not drawn. Under design-first it needs its screen, and the sheet needs these rules:
+- **Who:** every claims role, the GM included. It is ordinary search on a page the GM already sees, which is different from Co-driver's GM decision.
+- **Results:** how many show, in what order (newest first), and More or pages. Whether reports marked Not a claim and possible claims are included, and labelled.
+- **Limits:** the shortest search (for example 3 characters or one number), and a search that matches nothing.
+- **Kept:** search words are never kept or logged, because they can hold names.
+
+**Change:** draw "From Telegram with a search", on desktop, on a phone and with no matches, and add the four rules to the sheet's slice 0 part.
+
+### S-2. Claude's stored English has no numbered marks (moderate, build)
+What Claude read shows "English: … load [number 1]". Section 66's English was made from maskText's unnumbered masking, so it holds plain [number]. Matching those to the original's marks by their order is fragile.
+
+**Change:** add to the sheet: "Claude's English is sent only when its plain [number] marks equal the original's numbered marks in count. Its marks are then numbered in the same order. Otherwise only the masked original is sent." Or, more simply, send only the original, masked with numbered marks. Claude reads Russian and Kyrgyz.
+
+### S-3. Settings › Claude still says the old things (minor)
+The new row's "What is sent to Anthropic" still says:
+- "Names as [driver], [broker], [adjuster]", but brokers are now sent by name;
+- "Never … plates, VINs", without the honest limit.
+
+**Change:** use the sheet's words: "companies by name, people as placeholders", and "a name or injury written by someone the workspace doesn't know can still be in a message".
+
+### S-4. Leftovers in the screens' source (minor)
+- The subtitle of CdClaimsFormScreen still says "photo tags suggested, never ticked".
+- The DATES constant is still defined, though no screen uses it.
+- On CdClaimsHeldScreen the reply says "The Key dates card says the answer to the suit is due Dec 19". The refusal comes from the workspace, not Claude. Quoting the claim there blurs "Co-driver doesn't read it". Drop the date.
+
+### S-5. A claim put on hold during a conversation (minor)
+A conversation about C-0041 holds its earlier answers, and those are re-sent with every question. If C-0041 goes on hold while that conversation is open, the next question would still send the earlier turns.
+
+**Change:** a question in a conversation whose claim is now held or in suit is refused, with "C-0041 is now on hold. Start a new conversation." The earlier turns are never sent again.
+
+### S-6. Slice 1 is still full (judgement)
+In 3 days, slice 1 holds:
+- the claims masking pass, with its tests;
+- numbered marks and where each number came from;
+- Fill in the form;
+- the setting, limits and migration;
+- the conversation kind;
+- What Claude read;
+- the held refusal.
+
+It can work. If it runs over, split it: the masking pass and its tests first (nothing to see, no switch), then the rest.
