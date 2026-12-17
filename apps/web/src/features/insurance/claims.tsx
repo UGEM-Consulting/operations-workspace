@@ -19,7 +19,7 @@ import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { dueWords } from './claim-workflow';
-import { CLAIMS_FILL_EVENT, type ClaimsFillDetail, type ClaimsFillField } from '@/features/co-driver/claims-fill';
+import { CLAIMS_FILL_EVENT, type ClaimsFillDetail, type ClaimsFillField, type DetailsPrefill } from '@/features/co-driver/claims-fill';
 import { FilterChips, listHref, rangeLabel } from '@/features/reports/list-filter';
 import { CLAIM_AGE_WORDS, CLAIM_DEFAULTS, chargeBases, chargeDecisions, OPEN_CLAIM_STATUSES, FILED_STATUSES, chargeWords, claimEvidence, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, evidenceNames, policiesForClaim, policyName, readAmount, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
 
@@ -136,13 +136,16 @@ export function ChargesView({ data, undecidedOnly = false, show = '' }: { data: 
 type Options = { mcs: { id: string; name: string }[]; policies: ClaimDetail['policies'] };
 /** What Edit details tells the page while it is open, for the save bar (ClaimEditModeScreen): how many fields changed and whether it is saving. */
 export interface EditState { changes: number; pending: boolean }
+const FIELD_WORDS: Record<ClaimsFillField, string> = { kind: 'kind', location: 'where', description: 'what happened', loadNumber: 'load number', brokerContact: 'broker’s contact' };
 const TEXT_FIELDS = ['occurredOn', 'location', 'description', 'driverName', 'truckNumber', 'dispatcherName', 'loadNumber', 'broker', 'brokerContact', 'amountClaimed'] as const;
 /**
  * New claim and Edit details (ClaimNewScreen). The driver and truck are typed, separately, until Safety adds them; a report
  * from Telegram starts it with what the report says. With onEditState the page draws Save and Cancel in its save bar instead.
  */
-export function ClaimForm({ claim, options, start, onDone, onEditState }: {
+export function ClaimForm({ claim, options, start, onDone, onEditState, prefill }: {
   claim?: ClaimRow; options: Options; start?: Partial<ClaimRow> & { reportId?: string }; onDone?: () => void; onEditState?: (state: EditState) => void;
+  /** Section 80 slice 2: Edit details opened from Co-driver's Fill in details, with what each field had when Co-driver read the claim. */
+  prefill?: DetailsPrefill;
 }) {
   const router = useRouter(), toast = useToast();
   const initial = { ...start, ...claim };
@@ -165,7 +168,9 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
   const [duplicates, setDuplicates] = useState<{ id: string; numberLabel: string; kind: ClaimKind; occurredOn: string | null; driverName: string | null; truckNumber: string | null; sameLoad: boolean }[]>([]);
   const [different, setDifferent] = useState(false);
   // Section 80: what Co-driver filled in from the report, and the text fields as they are now; a field keeps its mark while it still says what Co-driver wrote.
-  const [prepared, setPrepared] = useState<{ useId: string; fields: Partial<Record<ClaimsFillField, { value: string; from?: string }>> } | null>(null);
+  const [prepared, setPrepared] = useState<{ useId: string; fields: Partial<Record<ClaimsFillField, { value: string; from?: string; was?: string }>> } | null>(null);
+  // Slice 2: fields changed on the claim since Co-driver read it are left as they are now (named in the banner).
+  const [skipped, setSkipped] = useState<ClaimsFillField[]>([]);
   const [current, setCurrent] = useState<Record<string, string>>({});
   const formRef = useRef<HTMLFormElement>(null);
   const reportId = !claim ? start?.reportId : undefined;
@@ -188,12 +193,32 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
     window.addEventListener(CLAIMS_FILL_EVENT, fill);
     return () => window.removeEventListener(CLAIMS_FILL_EVENT, fill);
   });
+  // Slice 2: Edit details opened by Fill in details. A field fills only if the claim still has what Co-driver read; one changed
+  // since by someone keeps today's value. Applied once, when the form first shows.
+  const applied = useRef(false);
+  useEffect(() => {
+    const form = formRef.current;
+    if (!claim || !prefill || applied.current || !form) return;
+    applied.current = true;
+    const fields: Partial<Record<ClaimsFillField, { value: string; from?: string; was?: string }>> = {}, left: ClaimsFillField[] = [];
+    for (const item of prefill.fields) {
+      if (item.field === 'kind') continue;
+      const element = form.elements.namedItem(item.field) as HTMLInputElement | HTMLTextAreaElement | null;
+      if (!element) continue;
+      if (String(claim[item.field] ?? '') !== (item.was ?? '')) { left.push(item.field); continue; }
+      element.value = item.value; fields[item.field] = { value: item.value, from: item.from, was: item.was };
+    }
+    setPrepared({ useId: prefill.useId, fields }); setSkipped(left);
+    readForm(form);
+    // Once, when the form first shows: the claim page keys the form by the answer, so another answer mounts a new one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** The mark under a field Co-driver filled, while it still says what Co-driver wrote; a field the manager changed counts as theirs. */
   function mark(field: ClaimsFillField): string | undefined {
     const made = prepared?.fields[field];
     if (!made) return undefined;
     const now = field === 'kind' ? kind : (current[field] ?? '').trim();
-    return now === made.value.trim() ? `From Co-driver${made.from ? ` · ${made.from}` : ''}` : undefined;
+    return now === made.value.trim() ? `From Co-driver${made.from ? ` · ${made.from}` : ''}${made.was !== undefined ? ` · Was: ${made.was || 'empty'}` : ''}` : undefined;
   }
   const marked = (Object.keys(prepared?.fields ?? {}) as ClaimsFillField[]).filter(field => mark(field));
   useEffect(() => {
@@ -247,7 +272,7 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
       amountClaimed: amount, policyId: policyId || null };
     setPending(true); setError('');
     try {
-      if (claim) { await mutate(`claims/${claim.id}`, 'PATCH', { ...body, version: claim.version }); toast({ title: 'Claim saved' }); onDone?.(); router.refresh(); }
+      if (claim) { await mutate(`claims/${claim.id}`, 'PATCH', { ...body, version: claim.version, ...(prepared && marked.length ? { coDriver: { useId: prepared.useId, fields: marked } } : {}) }); toast({ title: 'Claim saved' }); onDone?.(); router.refresh(); }
       else {
         // Section 80: the fields still as Co-driver filled them go with the claim, so its timeline says who checked them.
         const made = await mutate<{ id: string; number: string }>('claims', 'POST', { ...body, ...(start?.reportId ? { reportId: start.reportId } : {}), ...(prepared && marked.length ? { coDriver: { useId: prepared.useId, fields: marked } } : {}) });
@@ -263,7 +288,9 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
   const inForce = (policy: Options['policies'][number]) => !typed.occurredOn || !policy.effectiveOn || (policy.effectiveOn <= typed.occurredOn && typed.occurredOn < policy.expiresOn);
   const notInForce = chosen && !inForce(chosen) ? chosen : null, better = notInForce ? policies.find(policy => policy.id !== notInForce.id && inForce(policy)) : undefined;
   return <form ref={formRef} id="claim-form" onSubmit={submit} onChange={event => readForm(event.currentTarget)} noValidate className="space-y-6">
-    {prepared && <Alert tone="info" title="Filled in by Co-driver from the report"><p>Check each field. A field you change loses its mark. Nothing is saved until you press Start claim, and the timeline will say the fields Co-driver filled were checked by you.</p></Alert>}
+    {prepared && !claim && <Alert tone="info" title="Filled in by Co-driver from the report"><p>Check each field. A field you change loses its mark. Nothing is saved until you press Start claim, and the timeline will say the fields Co-driver filled were checked by you.</p></Alert>}
+    {prepared && claim && prefill && (prefill.version !== claim.version || skipped.length > 0) && <Alert tone="warning" title={`${claimLabel(claim.number)} changed since Co-driver read it`}><p>Check each field.{skipped.length ? ` Left as they are now: ${skipped.map(field => FIELD_WORDS[field]).join(', ')}.` : ''}</p></Alert>}
+    {prepared && claim && <Alert tone="info" title="Filled in by Co-driver"><p>Each change is marked with what it was. A field you change loses its mark. Nothing is saved until you press Save, and the timeline will say the fields Co-driver filled were checked by you.</p></Alert>}
     {!!shownDuplicates.length && <Alert tone="warning" title="This may already be a claim" action={<Button type="button" size="sm" variant="ghost" onClick={() => setDifferent(true)}>It’s a different claim</Button>}>
       <ul className="space-y-1">{shownDuplicates.map(item => <li key={item.id}><Link href={`/insurance/claims/${item.id}`} className="font-medium underline">{item.numberLabel}</Link> · {claimKinds[item.kind]}
         {item.driverName || item.truckNumber ? ` · ${[item.driverName, item.truckNumber ? `Truck ${item.truckNumber}` : null].filter(Boolean).join(' · ')}` : ''}{item.occurredOn ? <> · {day(item.occurredOn)}</> : null}{item.sameLoad ? ' · same load' : ''}</li>)}</ul>
