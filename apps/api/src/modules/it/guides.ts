@@ -5,6 +5,7 @@ import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { ClaudeClient, itAdminState, itAdminUsed, releaseGuide, reserveGuide } from '../updates/claude';
 import { Role, UserStatus, type User } from '../users/user.entity';
+import { HELP_KINDS, KIND_LABEL } from '../updates/help-words';
 import { EMAIL_ACTIONS, IT_CHECKLIST, REMOVAL_CHECKLIST, type EmailAction } from './it.entity';
 
 /**
@@ -13,7 +14,7 @@ import { EMAIL_ACTIONS, IT_CHECKLIST, REMOVAL_CHECKLIST, type EmailAction } from
  * Claude may draft one from the step's own words and the choice only (company text; never a person or a record), and a draft
  * is never shown on a checklist until someone edits it as needed and marks it checked. Editing a checked guide unchecks it.
  */
-export const GUIDE_CHECKLISTS = ['SETUP', 'REMOVAL'] as const;
+export const GUIDE_CHECKLISTS = ['SETUP', 'REMOVAL', 'HELP'] as const;
 export type GuideChecklist = typeof GUIDE_CHECKLISTS[number];
 export const GUIDE_MAX = 4000;
 const CHOICE_WORDS: Record<EmailAction, string> = { ARCHIVE: 'Archive the account', SUSPEND: 'Suspend the account', DELETE: 'Delete the account' };
@@ -26,7 +27,16 @@ export function guideSteps() {
    : [{ checklist: 'REMOVAL' as const, stepKey: step.key, choice: '', label: step.label, description: step.description, choiceLabel: null as string | null }]),
  ];
 }
-const findStep = (checklist: string, stepKey: string, choice: string) => guideSteps().find(step => step.checklist === checklist && step.stepKey === stepKey && step.choice === choice);
+/**
+ * Section 81 slice 2 (approved Dec 17, 2026): one guide for each kind of help request, in the workspace's own words, beside the
+ * checklist steps. Kept as checklist HELP with the kind as its step; Draft with Claude is for checklist steps only.
+ */
+export function helpGuideSteps() {
+ return HELP_KINDS.map(kind => ({ checklist: 'HELP' as const, stepKey: kind as string, choice: '', label: KIND_LABEL[kind], description: `How IT handles a help request about ${KIND_LABEL[kind].toLowerCase()}.`, choiceLabel: null as string | null }));
+}
+const findStep = (checklist: string, stepKey: string, choice: string) => [...guideSteps(), ...helpGuideSteps()].find(step => step.checklist === checklist && step.stepKey === stepKey && step.choice === choice);
+/** A mark left from Co-driver's answer ([the person], [name 2]): a guide is never checked with one in it. */
+export const GUIDE_MARK = /\[(?:name|the person|group|email|code|number)(?: \d+)?\]/i;
 
 export class GuideStepDto {
  @IsIn(GUIDE_CHECKLISTS) checklist!: GuideChecklist;
@@ -80,11 +90,14 @@ export class ItGuidesService {
    canEdit: user.role !== Role.GENERAL_MANAGER,
    // Offered only while a draft could be made: on, connected and with uses left this month.
    draftOn: admin.guidesOn && this.claude.connected && itAdminUsed(admin) < admin.limit,
-   items: guideSteps().map(step => {
-    const row = rows.find(item => item.checklist === step.checklist && item.stepKey === step.stepKey && item.choice === step.choice);
-    return { ...step, guide: row ? { body: row.body, fromClaude: row.fromClaude, checked: !!row.checkedAt, checkedAt: row.checkedAt, checkedByName: row.checkedByName, updatedAt: row.updatedAt, updatedByName: row.updatedByName, version: row.version } : null };
-   }),
+   items: guideSteps().map(step => withGuide(step)),
+   // Section 81 slice 2: the kinds of help request apart, so an older page (which reads only Setup and Removal) is unchanged.
+   help: helpGuideSteps().map(step => withGuide(step)),
   };
+  function withGuide<T extends { checklist: string; stepKey: string; choice: string }>(step: T) {
+   const row = rows.find(item => item.checklist === step.checklist && item.stepKey === step.stepKey && item.choice === step.choice);
+   return { ...step, guide: row ? { body: row.body, fromClaude: row.fromClaude, checked: !!row.checkedAt, checkedAt: row.checkedAt, checkedByName: row.checkedByName, updatedAt: row.updatedAt, updatedByName: row.updatedByName, version: row.version } : null };
+  }
  }
 
  /** Saves a guide as written (empty removes it). A saved guide is never checked: someone presses Mark as checked after reading it. */
@@ -118,6 +131,10 @@ export class ItGuidesService {
   this.allowWrite(user);
   await onboardingLimit(this.db, 'it-guide:' + user.id, 120, 60);
   const step = this.step(dto);
+  // Section 81 slice 2: a guide kept from Co-driver may still hold a mark ([the person]): it is replaced before anyone checks it.
+  const [saved]: { body: string }[] = await this.db.query(`SELECT body FROM it_guides WHERE checklist = $1 AND "stepKey" = $2 AND choice = $3`, [step.checklist, step.stepKey, step.choice]);
+  const mark = saved?.body.match(GUIDE_MARK)?.[0];
+  if (mark) throw new BadRequestException(`Replace ${mark} first: a guide is never checked with a mark in it.`);
   const [row] = await updatedRows<{ version: number }>(this.db, `UPDATE it_guides SET "checkedBy" = $5, "checkedAt" = now(), version = version + 1
    WHERE checklist = $1 AND "stepKey" = $2 AND choice = $3 AND version = $4 RETURNING version`, [step.checklist, step.stepKey, step.choice, dto.version, user.id]);
   if (!row) throw new ConflictException('This guide changed since you opened it. Reload the page and try again.');
@@ -131,6 +148,8 @@ export class ItGuidesService {
  async draft(user: User, dto: GuideStepDto) {
   this.allowWrite(user);
   const step = this.step(dto);
+  // Claude drafts a checklist step from its own words only; a kind of help request is written by IT (or kept from Co-driver).
+  if (step.checklist === 'HELP') throw new BadRequestException('Draft with Claude is for checklist steps. Write this guide, or keep one from a Co-driver answer.');
   const admin = await itAdminState(this.db);
   if (!admin.guidesOn) throw new ConflictException('Draft with Claude is off. An administrator turns it on in Settings › Claude.');
   if (!this.claude.connected) throw new ServiceUnavailableException('Claude isn’t connected, so it can’t draft a guide. Write it yourself.');

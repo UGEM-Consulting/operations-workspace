@@ -14,15 +14,18 @@ import { LocalTime } from '@/components/ui/local-time';
 import { PendingHint } from '@/components/ui/pending-hint';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
+import { Tabs } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
 import { PageCrumb } from '@/components/shell-context';
 import { PageHeader } from '@/components/workspace-ui';
 import type { ItGuides } from '@/lib/api-schemas';
 import { errorMessage, mutate } from '@/lib/client-api';
 
-type Step = ItGuides['items'][number];
+type Step = ItGuides['items'][number] | NonNullable<ItGuides['help']>[number];
 const GUIDE_MAX = 4000;
-const CHECKLIST_WORDS = { SETUP: 'Setup', REMOVAL: 'Removal' } as const;
+const CHECKLIST_WORDS = { SETUP: 'Setup', REMOVAL: 'Removal', HELP: 'Help requests' } as const;
+/** A mark left from a Co-driver answer ([the person], [name 2]): replaced before the guide is checked (section 81 slice 2). */
+export const GUIDE_MARK = /\[(?:name|the person|group|email|code|number)(?: \d+)?\]/i;
 const stepName = (step: Step) => `${step.label} · ${CHECKLIST_WORDS[step.checklist]}`;
 
 function GuideState({ step }: { step: Step }) {
@@ -32,23 +35,30 @@ function GuideState({ step }: { step: Step }) {
 }
 
 /** IT tasks › IT guides: every step, its state, and one dialog to write, draft, check or remove a guide. */
-export function ItGuidesView({ data }: { data: ItGuides }) {
+export function ItGuidesView({ data, tab }: { data: ItGuides; tab?: string }) {
   const [open, setOpen] = useState<Step | null>(null);
-  const checked = data.items.filter(step => step.guide?.checked).length;
+  const checked = data.items.filter(step => step.guide?.checked).length, help = data.help ?? [], helpChecked = help.filter(step => step.guide?.checked).length;
+  const table = (rows: Step[], caption: string, first: string) => <Table<Step> caption={caption} className="mt-3 border-t border-border" rows={rows} rowKey={step => `${step.checklist}:${step.stepKey}:${step.choice}`} columns={[
+    { key: 'step', label: first, primary: true, cell: step => <span className="font-medium">{step.checklist === 'HELP' ? step.label : stepName(step)}</span> },
+    ...(rows.some(step => step.checklist !== 'HELP') ? [{ key: 'for', label: 'For', cell: (step: Step) => step.choiceLabel ?? 'Every one', muted: true, hideBelow: 'md' as const }] : []),
+    { key: 'state', label: 'State', cell: step => <GuideState step={step} /> },
+    { key: 'open', label: 'Actions', srOnly: true, action: true, align: 'right', cell: step => <Button size="sm" variant="outline" onClick={() => setOpen(step)}>
+      {!data.canEdit ? 'Read' : step.guide ? (step.guide.checked ? 'Edit' : 'Review') : 'Write'}<span className="sr-only">: {stepName(step)}{step.choiceLabel ? `, ${step.choiceLabel}` : ''}</span></Button> },
+  ]} />;
+  const steps = <Card>
+    <CardHeader title="Checklist steps" description={`${checked} of ${data.items.length} steps have a checked guide.`} />
+    {table(data.items, 'IT guides', 'Step')}
+  </Card>;
   return <div className="space-y-6">
     <PageCrumb label="IT guides" />
-    <PageHeader title="IT guides" description="How to do each checklist step in Google Admin, RingCentral and the load boards. Only checked guides show on checklists." />
+    <PageHeader title="IT guides" description={data.help ? 'How IT does each checklist step and each kind of help request. Only checked guides show on checklists and are read by Co-driver.' : 'How to do each checklist step in Google Admin, RingCentral and the load boards. Only checked guides show on checklists.'} />
     {!data.canEdit && <Alert tone="info" title="Read only"><p>IT and administrators write and check guides.</p></Alert>}
-    <Card>
-      <CardHeader title="Steps" description={`${checked} of ${data.items.length} steps have a checked guide.`} />
-      <Table<Step> caption="IT guides" className="mt-3 border-t border-border" rows={data.items} rowKey={step => `${step.checklist}:${step.stepKey}:${step.choice}`} columns={[
-        { key: 'step', label: 'Step', primary: true, cell: step => <span className="font-medium">{stepName(step)}</span> },
-        { key: 'for', label: 'For', cell: step => step.choiceLabel ?? 'Every one', muted: true, hideBelow: 'md' },
-        { key: 'state', label: 'State', cell: step => <GuideState step={step} /> },
-        { key: 'open', label: 'Actions', srOnly: true, action: true, align: 'right', cell: step => <Button size="sm" variant="outline" onClick={() => setOpen(step)}>
-          {!data.canEdit ? 'Read' : step.guide ? (step.guide.checked ? 'Edit' : 'Review') : 'Write'}<span className="sr-only">: {stepName(step)}{step.choiceLabel ? `, ${step.choiceLabel}` : ''}</span></Button> },
-      ]} />
-    </Card>
+    {/* Section 81 slice 2: a tab for each kind of help request beside the checklist steps (an older API sends none: steps only). */}
+    {data.help ? <Tabs label="Guides" defaultValue={tab === 'help' ? 'help' : 'steps'} items={[{ key: 'steps', label: `Checklist steps · ${checked} of ${data.items.length}` }, { key: 'help', label: `Help requests · ${helpChecked} of ${help.length}` }]}
+      panels={{ steps, help: <Card>
+        <CardHeader title="Help requests" description={`${helpChecked} of ${help.length} kinds have a checked guide. On a ticket, Co-driver reads the checked guide for its kind first.`} />
+        {table(help, 'Help request guides', 'Kind of request')}
+      </Card> }} /> : steps}
     <Alert tone="info" title="Checked before it shows"><p>A guide stays Not checked until someone reads it, changes what our setup needs, and presses Mark as checked. Changing a checked guide makes it Not checked again. Claude doesn’t know how our Google Admin or RingCentral are set up, and a wrong step there can lose an account.</p></Alert>
     {open && <GuideDialog key={`${open.checklist}:${open.stepKey}:${open.choice}`} step={open} canEdit={data.canEdit} draftOn={data.draftOn} onClose={() => setOpen(null)} />}
   </div>;
@@ -59,7 +69,7 @@ function GuideDialog({ step, canEdit, draftOn, onClose }: { step: Step; canEdit:
   const saved = step.guide?.body ?? '';
   const [body, setBody] = useState(saved), [fromClaude, setFromClaude] = useState(step.guide?.fromClaude ?? false);
   const [sent, setSent] = useState<string | null>(null), [pending, setPending] = useState<'save' | 'check' | 'draft' | null>(null), [error, setError] = useState('');
-  const changed = body.trim() !== saved.trim();
+  const changed = body.trim() !== saved.trim(), mark = body.match(GUIDE_MARK)?.[0];
   const ids = { checklist: step.checklist, stepKey: step.stepKey, choice: step.choice };
   async function draft() {
     setPending('draft'); setError('');
@@ -90,7 +100,7 @@ function GuideDialog({ step, canEdit, draftOn, onClose }: { step: Step; canEdit:
     {step.guide ? <GuideBody body={step.guide.body} /> : <p className="text-sm text-muted-foreground">No guide yet.</p>}
   </Dialog>;
   // Mark as checked is offered for the guide as saved: changes are saved first, and a saved guide is never checked by saving.
-  const canCheck = !!step.guide && !step.guide.checked && !changed;
+  const canCheck = !!step.guide && !step.guide.checked && !changed && !mark;
   return <Dialog open onClose={onClose} size="lg" title={title} description={step.description} busy={!!pending} protectChanges={changed}
     actions={<>
       {canCheck && <Button type="button" variant="outline" disabled={!!pending} onClick={() => void check()}>{pending === 'check' ? 'Checking…' : 'Mark as checked'}</Button>}
@@ -101,7 +111,8 @@ function GuideDialog({ step, canEdit, draftOn, onClose }: { step: Step; canEdit:
         : <>{step.guide.fromClaude ? 'Drafted by Claude, not checked yet.' : 'Not checked yet.'} Last saved by {step.guide.updatedByName ?? 'someone who left'} on <LocalTime iso={step.guide.updatedAt} format="date" />.</>}</p>}
       <Textarea label="How to do it" rows={10} maxLength={GUIDE_MAX} value={body} onChange={event => setBody(event.target.value)}
         hint="One step per line, as you would do it. Never write passwords or codes here. Leave it empty and save to remove the guide." />
-      {draftOn ? <div className="space-y-2">
+      {mark && <Alert tone="warning" title={`Replace ${mark} before it is checked`}><p>This came from a Co-driver answer, which hides names. Write the step as it applies to anyone (for example “the person”), save, then mark it as checked.</p></Alert>}
+      {draftOn && step.checklist !== 'HELP' ? <div className="space-y-2">
         <Button type="button" variant="outline" disabled={!!pending} onClick={() => void draft()}><CoDriverIcon />{pending === 'draft' ? 'Drafting…' : body.trim() ? 'Draft again with Claude' : 'Draft with Claude'}</Button>
         <p className="text-sm text-muted-foreground">Claude reads only this step’s words{step.choiceLabel ? ' and the manager’s choice' : ''}, never anything about a person. The draft replaces what’s in the box; nothing is saved until you save.</p>
         {sent && <Disclosure title="What Claude read"><pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-sm leading-6">{sent}</pre></Disclosure>}

@@ -188,5 +188,28 @@ Section 81 (Co-driver for IT, part 2) was approved on Dec 17, 2026 with every su
 - **Cost for administrators only:** as the user decided on Dec 17 (section 80's M-8, "it should be only for admin"), an IT specialist no longer sees what an answer or the morning plan cost; an administrator sees it after "Read …" and on the plan, as the claims Co-driver shows it, and in Settings › Claude. Each question's real cost is still recorded.
 - **Live demo:** the panel says `can`. A streamed question plays its answer back as lines (start, each cause and step, done). Reasons and notes keep nothing. How Co-driver did answers fictional counts and two notes.
 
+### Section 81 slice 2: guides for each kind of help request, and Save as a guide
+HelpGuides1793810000000 lets it_guides hold checklist HELP, with the kind of request (EMAIL, RINGCENTRAL, LOAD_BOARD, DEVICE, SIGN_IN, OTHER) as its step and choice ''. It is additive; the rollback refuses once a help request guide exists. Nothing new is sent to Anthropic: Co-driver already sends checked IT guides.
+
+- **IT guides:**
+  - GET it/guides adds `help`: one row per kind, in the workspace's words (KIND_LABEL: Email, RingCentral, Load board, Computer or phone, Sign-in or password, Something else), each with its guide.
+  - They come apart from `items`, so an older page (which reads only Setup and Removal) is unchanged.
+  - Saving and checking use the same routes with checklist HELP.
+  - The page shows two tabs: Checklist steps, and Help requests ("3 of 6"); `?tab=help` opens the second.
+  - Draft with Claude is for checklist steps only: a kind's guide is written by IT, or kept from a Co-driver answer (400 if asked).
+- **A mark is never checked:**
+  - POST it/guides/check refuses a guide that still holds a mark from a Co-driver answer ([the person], [name 2]…; GUIDE_MARK): 400 "Replace [the person] first: a guide is never checked with a mark in it."
+  - The guide dialog says so and keeps Mark as checked off until the mark is replaced.
+- **Co-driver reads the kind's guide first:** on a ticket, the checked guide for its kind is the first guide sent ("Our checked guide “Help requests · RingCentral”"). The question's words still bring up to 2 checklist-step guides, at most 3 in all.
+  - The step-guide lookup now leaves out HELP rows, since a kind shares its key with a step (RINGCENTRAL).
+  - A question with no page, or on a step, never reads a kind's guide.
+  - A kind's guide never shows on a checklist.
+- **Save as a guide** (while GET co-driver says `can.guides`): under an answer with steps, on a ticket whose kind is known (its page open; GET co-driver now sends the ticket's `kind`) or on a checklist step. It opens a dialog over the page:
+  - The answer's steps come numbered, as Claude wrote them (marks stay; the chat never puts names back), and IT can edit them.
+  - If the guide already has words, IT picks "Add these below the guide's words" (the default) or "Replace". On removal's email step, IT also picks the manager's choice.
+  - It is saved with PATCH it/guides, fromClaude, and Not checked. Over 4,000 characters is refused before saving.
+  - The toast says to check it in IT guides, and to replace a mark first if there is one.
+- **Live demo:** IT guides has the Help requests tab: Email and RingCentral checked, Load board kept from Co-driver with [the person] still in it, and three with no guide. Save as a guide shows on H-0012 (Email) and on checklist steps, and keeps nothing.
+
 ## Optional applicant work phone
 OptionalApplicantWorkPhone1792680000000 replaces the original IT completion CHECK so absent applicant work phones do not require a fictitious verification timestamp. Assigned RingCentral number remains mandatory. Preserve the verification actor/timestamp consistency CHECK; rollback must refuse completed requests without legacy work-phone verification rather than inventing data. Preserve historical completed requests and all task IDs.

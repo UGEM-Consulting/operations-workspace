@@ -2,11 +2,12 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ArrowRight, Check, ChevronDown, Copy, Eye, EyeOff, FilePenLine, Image as ImageIcon, RotateCcw, Send, Settings, ShieldAlert, Square, X } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, ChevronDown, Copy, Eye, EyeOff, FilePenLine, Image as ImageIcon, RotateCcw, Send, Settings, ShieldAlert, Square, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CoDriverIcon } from '@/components/ui/co-driver-icon';
 import { Dialog } from '@/components/ui/dialog';
-import { Checkbox, Textarea } from '@/components/ui/field';
+import { Checkbox, RadioGroup, Select, Textarea } from '@/components/ui/field';
+import type { ItGuides } from '@/lib/api-schemas';
 import { Badge } from '@/components/ui/status-badge';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage, mutate, mutateLines, readApi } from '@/lib/client-api';
@@ -21,13 +22,17 @@ type Sure = 'MOST_LIKELY' | 'POSSIBLE' | 'UNLIKELY';
 interface Answer { answer: string; causes: { text: string; sure: Sure }[]; steps: string[]; look: string[]; similar: string[] }
 interface Similar { id: string; number: string; closedAt: string; first: string; closed: string }
 interface Screenshot { id: string; at: string; offered: boolean; why: 'HIDDEN' | 'TOO_LARGE' | null }
-interface PanelTicket { id: string; number: string; about: string | null; closed: boolean; version: number; screenshots?: Screenshot[] }
+interface PanelTicket { id: string; number: string; about: string | null; closed: boolean; version: number; screenshots?: Screenshot[];
+  /** Section 81 slice 2: its kind of request, for Save as a guide (an older API sends none). */
+  kind?: string | null }
+/** Section 81 slice 2: where Save as a guide goes: the ticket's kind of request, or the checklist step on the page. */
+type GuideTarget = { checklist: 'HELP' | 'SETUP' | 'REMOVAL'; stepKey: string; name: string };
 /** Slice 4: the setup or removal checklist on the page, with its steps to pick from. */
 interface PanelStep { kind: 'SETUP' | 'REMOVAL'; id: string; title: string; version: number; closed: boolean; steps: { key: string; label: string; status: string }[] }
 interface PanelState { connected: boolean; usedToday: number; daily: number; monthFull: boolean; monthLimit: number; perConversation: number; canSettings: boolean; images?: boolean; ticket: PanelTicket | null;
   step?: PanelStep | null; helpList?: { requests: number } | null;
   /** Section 81: what this API can do beyond section 76 (an older one sends none, and the chat stays as built). */
-  can?: { stream?: boolean; reasons?: boolean } }
+  can?: { stream?: boolean; reasons?: boolean; guides?: boolean } }
 /** Section 81 slice 1: why an answer wasn't useful. */
 export const NOT_USEFUL: { key: string; label: string }[] = [{ key: 'WRONG', label: 'Wrong' }, { key: 'DIDNT_FIX', label: 'Didn’t fix it' }, { key: 'MISSED_PAGE', label: 'Missed what’s on the page' },
   { key: 'UNSAFE', label: 'Unsafe step' }, { key: 'TOO_LONG', label: 'Too long' }];
@@ -345,7 +350,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         {reading && <div className="flex flex-wrap gap-1.5">{SUGGESTIONS[reading.kind].map(item => <Button key={item} variant="outline" size="sm" className="rounded-full" disabled={boxOff} onClick={() => void ask(item)}>{item}</Button>)}</div>}
       </div>}
       {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} subject={turn.readSubject ?? null} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} canRetry={!boxOff}
-        reasons={!!state?.can?.reasons} onTicks={ticks => update(turn.key, { ticks })} showCost={!!state?.canSettings}
+        reasons={!!state?.can?.reasons} onTicks={ticks => update(turn.key, { ticks })} showCost={!!state?.canSettings} guide={state?.can?.guides ? guideTarget(turn.readSubject ?? null, pageTicket) : null}
         onUseful={(useful, more = {}) => {
           // Not useful may say why (one tap) and add a note: each sent at once, never to Claude. Useful clears them.
           const before = { useful: turn.useful ?? null, reason: turn.reason ?? null, note: turn.note ?? null };
@@ -399,9 +404,16 @@ function Notice({ badge, tone, text, action }: { badge: string; tone: 'info' | '
   </div>;
 }
 
-function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful, reasons, onTicks, showCost }: { turn: Turn; subject: Subject | null; onStop: () => void; onRetry: () => void; canRetry: boolean; showCost: boolean;
+/** The ticket's kind (only while its page is open, where the kind is known) or the checklist step the answer was about. */
+function guideTarget(subject: Subject | null, pageTicket: PanelTicket | null): GuideTarget | null {
+  if (subject?.kind === 'TICKET') return pageTicket?.id === subject.id && pageTicket.kind ? { checklist: 'HELP', stepKey: pageTicket.kind, name: pageTicket.about ?? 'this kind of request' } : null;
+  if (subject?.kind === 'SETUP' || subject?.kind === 'REMOVAL') return { checklist: subject.kind, stepKey: subject.key, name: `${subject.kind === 'SETUP' ? 'Setup' : 'Removal'} › ${subject.label}` };
+  return null;
+}
+
+function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful, reasons, onTicks, showCost, guide }: { turn: Turn; subject: Subject | null; onStop: () => void; onRetry: () => void; canRetry: boolean; showCost: boolean; guide: GuideTarget | null;
   onUseful: (useful: boolean, more?: { reason?: string; note?: string }) => void; reasons: boolean; onTicks: (ticks: number[]) => void }) {
-  const [what, setWhat] = useState(false), [saving, setSaving] = useState(false);
+  const [what, setWhat] = useState(false), [saving, setSaving] = useState(false), [guiding, setGuiding] = useState(false);
   const shown = turn.status === 'answered' || turn.status === 'partial' ? turn.answer : turn.status === 'thinking' ? turn.partial : undefined;
   return <>
     <p className="max-w-[85%] self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-primary/15 px-3 py-2 text-sm">{turn.question}
@@ -450,6 +462,7 @@ function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful, reasons,
       {turn.status !== 'thinking' && <p className="text-xs text-muted-foreground">Read {turn.read?.join(', ') ?? 'your question'}{showCost && turn.cost ? ` · $${turn.cost.toFixed(3)}` : ''}</p>}
       {turn.status !== 'thinking' && <div className="-mx-1.5 -mb-1 flex flex-wrap items-center gap-0.5">
         {turn.status === 'answered' && subject && subject.kind !== 'HELP_LIST' && <Button variant="ghost" size="sm" onClick={() => setSaving(true)}><FilePenLine aria-hidden="true" className="size-4" />Save as a note on {subject.kind === 'TICKET' ? subject.number : 'the step'}</Button>}
+        {turn.status === 'answered' && guide && !!turn.answer?.steps.length && <Button variant="ghost" size="sm" onClick={() => setGuiding(true)}><BookOpen aria-hidden="true" className="size-4" />Save as a guide</Button>}
         {turn.status === 'answered' && <>
           <Button variant="ghost" size="icon" aria-label="Useful" title="Useful" aria-pressed={turn.useful === true} className={cn(turn.useful === true && 'bg-accent')} onClick={() => onUseful(true)}><Check aria-hidden="true" className="size-4" /></Button>
           <Button variant="ghost" size="icon" aria-label="Not useful" title="Not useful" aria-pressed={turn.useful === false} className={cn(turn.useful === false && 'bg-accent')} onClick={() => onUseful(false)}><X aria-hidden="true" className="size-4" /></Button>
@@ -462,6 +475,7 @@ function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful, reasons,
       <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs">{turn.sent}</pre>
       <p className="mt-3 text-sm text-muted-foreground">No names, usernames, group names, emails, phone numbers or extensions. Names the workspace knows are replaced before sending.</p>
     </Dialog>}
+    {guiding && guide && turn.answer && <SaveGuide target={guide} steps={turn.answer.steps} onClose={() => setGuiding(false)} />}
     {saving && subject && subject.kind !== 'HELP_LIST' && turn.answer && turn.useId && <SaveNote subject={subject} useId={turn.useId} text={answerText(turn.answer, turn.checkWho)} onClose={() => setSaving(false)} />}
   </>;
 }
@@ -531,5 +545,51 @@ function SaveNote({ subject, useId, text, onClose }: { subject: Exclude<Subject,
     actions={<Button disabled={busy || !value.trim()} onClick={() => void save()}>{busy ? 'Saving…' : 'Save note'}</Button>}>
     <Textarea id="co-driver-note" label="Note" hint="Keep only what helps: edit or cut it as needed." rows={10} maxLength={4000} value={value} onChange={event => setValue(event.target.value)} />
     {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
+  </Dialog>;
+}
+
+/**
+ * Section 81 slice 2: Save as a guide. The answer's steps as Claude wrote them (marks such as [the person] stay, for IT to replace)
+ * become the guide for the ticket's kind of request or the step on the page: saved Not checked, marked as kept from Claude, and
+ * never read by Co-driver or shown on a checklist until someone checks it. A guide with words already asks: add below, or replace.
+ */
+function SaveGuide({ target, steps, onClose }: { target: GuideTarget; steps: string[]; onClose: () => void }) {
+  const toast = useToast();
+  const [guides, setGuides] = useState<ItGuides | null>(null), [loadError, setLoadError] = useState('');
+  const [choice, setChoice] = useState(''), [mode, setMode] = useState<'below' | 'replace'>('below');
+  const [body, setBody] = useState(() => steps.map((step, i) => `${i + 1}. ${step}`).join('\n'));
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  useEffect(() => { void readApi<ItGuides>('it/guides').then(setGuides, failure => setLoadError(errorMessage(failure, 'The IT guides couldn’t open. Try again.'))); }, []);
+  const options = !guides ? [] : target.checklist === 'HELP' ? (guides.help ?? []).filter(item => item.stepKey === target.stepKey)
+    : guides.items.filter(item => item.checklist === target.checklist && item.stepKey === target.stepKey);
+  const item = options.find(option => option.choice === choice) ?? options[0];
+  const existing = item?.guide?.body.trim() ?? '';
+  const final = existing && mode === 'below' ? `${existing}\n${body.trim()}` : body.trim();
+  const tooLong = final.length > 4000, mark = final.match(/\[(?:name|the person|group|email|code|number)(?: \d+)?\]/i)?.[0];
+  async function save() {
+    if (!item) return;
+    setBusy(true); setError('');
+    try {
+      await mutate('it/guides', 'PATCH', { checklist: item.checklist, stepKey: item.stepKey, choice: item.choice, version: item.guide?.version, body: final, fromClaude: true });
+      toast({ title: 'Saved as a guide, not checked yet', description: mark ? `Replace ${mark} in IT guides before it is checked.` : 'Check it in IT guides before Co-driver reads it.' });
+      onClose();
+    } catch (failure) { setError(errorMessage(failure, 'Unable to save the guide.')); setBusy(false); }
+  }
+  const where = target.checklist === 'HELP' ? `every ${target.name} request` : target.name;
+  return <Dialog open onClose={onClose} size="lg" title={`Save as a guide: ${target.name}`} description={`From this answer, for ${where}. It reaches Co-driver${target.checklist === 'HELP' ? '' : ' and the checklist'} only once someone marks it checked in IT guides.`} busy={busy}
+    actions={<Button disabled={busy || !item || !body.trim() || tooLong} onClick={() => void save()}>{busy ? 'Saving…' : 'Save, not checked'}</Button>}>
+    <div className="space-y-4">
+      {loadError && <p role="alert" className="text-sm text-danger">{loadError}</p>}
+      {!guides && !loadError && <p role="status" className="text-sm text-muted-foreground">Opening the IT guides…</p>}
+      {guides && !item && <p className="text-sm text-muted-foreground">This page has no guide to keep it in.</p>}
+      {options.length > 1 && <Select id="co-driver-guide-choice" label="For the manager’s choice" value={item?.choice ?? ''} onChange={event => setChoice(event.target.value)}
+        options={options.map(option => ({ value: option.choice, label: option.choiceLabel ?? 'Every one' }))} />}
+      {existing && <RadioGroup name="co-driver-guide-mode" label={`The guide already has ${existing.split('\n').length === 1 ? 'a line' : `${existing.split('\n').length} lines`}`} value={mode} onChange={value => setMode(value as 'below' | 'replace')}
+        options={[{ value: 'below', label: 'Add these below the guide’s words' }, { value: 'replace', label: 'Replace the guide’s words with these' }]} />}
+      <Textarea id="co-driver-guide-body" label="These steps" rows={8} maxLength={4000} value={body} onChange={event => setBody(event.target.value)}
+        hint="Edit them as IT does it. Never write passwords or codes here." error={tooLong ? 'With the guide’s words this is over 4,000 characters. Shorten it, or replace instead.' : undefined} />
+      {mark && <p className="text-sm text-muted-foreground">{mark} stands for a name Co-driver never saw. You can save now; replace it before the guide is checked.</p>}
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+    </div>
   </Dialog>;
 }

@@ -269,8 +269,17 @@ export function itGuides(role: string) {
       : [{ checklist: 'REMOVAL' as const, stepKey: key, choice: '', label, description, choiceLabel: null as string | null }]),
   ];
   return { canEdit: role !== 'GENERAL_MANAGER', draftOn: true, items: steps.map(step => { const guide = guideFor(step.checklist, step.stepKey, step.choice);
-    return { ...step, guide: guide ? { body: guide.body, fromClaude: guide.fromClaude, checked: guide.checked, checkedAt: guide.checked ? at(-6) : null, checkedByName: guide.checked ? staffName('it') : null, updatedAt: at(-6), updatedByName: staffName('it'), version: guide.checked ? 2 : 1 } : null }; }) };
+    return { ...step, guide: guide ? { body: guide.body, fromClaude: guide.fromClaude, checked: guide.checked, checkedAt: guide.checked ? at(-6) : null, checkedByName: guide.checked ? staffName('it') : null, updatedAt: at(-6), updatedByName: staffName('it'), version: guide.checked ? 2 : 1 } : null }; }),
+    // Section 81 slice 2: a guide for each kind of help request: Email and RingCentral checked, Load board kept from Co-driver with a mark left.
+    help: Object.entries(CO_DRIVER_ABOUT).map(([kind, label]) => { const guide = HELP_GUIDES[kind];
+      return { checklist: 'HELP' as const, stepKey: kind, choice: '', label, description: `How IT handles a help request about ${label.toLowerCase()}.`, choiceLabel: null,
+        guide: guide ? { body: guide.body, fromClaude: guide.fromClaude, checked: guide.checked, checkedAt: guide.checked ? at(-5) : null, checkedByName: guide.checked ? staffName('it') : null, updatedAt: at(-5), updatedByName: staffName('it'), version: guide.checked ? 2 : 1 } : null }; }) };
 }
+const HELP_GUIDES: Record<string, { body: string; fromClaude: boolean; checked: boolean }> = {
+  EMAIL: { body: '1. Admin console › Users › the user: check it says Active.\n2. Security › Sign-in cookies › Reset.\n3. Ask them to sign in again at mail.google.com, with Sign in with Google.', fromClaude: false, checked: true },
+  RINGCENTRAL: { body: '1. RingCentral Admin › Users › the user › Security: Unlock if it says Locked.\n2. Ask them to quit the app and choose Sign in with Google.', fromClaude: true, checked: true },
+  LOAD_BOARD: { body: '1. DAT › Users › the person: check how many computers the seat is signed in on.\n2. Sign the seat out everywhere; [the person] signs in on one computer only.', fromClaude: true, checked: false },
+};
 
 // Section 76 slice 2: the Co-driver chat, answered from fixed fictional words (the demo never asks Claude). The help ticket on the
 // page is read as the API would; questions about H-0012 (email, locked out), H-0013 (DAT signing out) or none get their own answer.
@@ -290,8 +299,8 @@ export function coDriverPanel(ticketId: string | null, role: string, query?: URL
     const hidden = !!message.hidden || messages.some(other => other.hidden && new Date(other.createdAt).getTime() <= sent && new Date(other.createdAt).getTime() > sent - 600_000);
     return { id: file.id, at: message.createdAt, offered: !hidden, why: hidden ? 'HIDDEN' : null };
   }));
-  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList, can: { stream: true, reasons: true },
-    ticket: found ? { id: found.ticket.id, number: found.ticket.number, about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version, screenshots } : null };
+  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList, can: { stream: true, reasons: true, guides: true },
+    ticket: found ? { id: found.ticket.id, number: found.ticket.number, kind: found.ticket.kind ?? null, about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version, screenshots } : null };
 }
 /**
  * Section 81 slice 1: a streamed answer as the API writes it: start (the use and what was sent), each cause and step once complete,
