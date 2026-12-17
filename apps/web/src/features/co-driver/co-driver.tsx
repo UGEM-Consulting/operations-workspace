@@ -1,15 +1,15 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ArrowRight, Check, ChevronDown, Eye, EyeOff, FilePenLine, Image as ImageIcon, RotateCcw, Send, Settings, ShieldAlert, Square, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Copy, Eye, EyeOff, FilePenLine, Image as ImageIcon, RotateCcw, Send, Settings, ShieldAlert, Square, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CoDriverIcon } from '@/components/ui/co-driver-icon';
 import { Dialog } from '@/components/ui/dialog';
 import { Checkbox, Textarea } from '@/components/ui/field';
 import { Badge } from '@/components/ui/status-badge';
 import { useToast } from '@/components/ui/toast';
-import { ApiError, errorMessage, mutate, readApi } from '@/lib/client-api';
+import { ApiError, errorMessage, mutate, mutateLines, readApi } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
 
 /**
@@ -25,14 +25,26 @@ interface PanelTicket { id: string; number: string; about: string | null; closed
 /** Slice 4: the setup or removal checklist on the page, with its steps to pick from. */
 interface PanelStep { kind: 'SETUP' | 'REMOVAL'; id: string; title: string; version: number; closed: boolean; steps: { key: string; label: string; status: string }[] }
 interface PanelState { connected: boolean; usedToday: number; daily: number; monthFull: boolean; monthLimit: number; perConversation: number; canSettings: boolean; images?: boolean; ticket: PanelTicket | null;
-  step?: PanelStep | null; helpList?: { requests: number } | null }
+  step?: PanelStep | null; helpList?: { requests: number } | null;
+  /** Section 81: what this API can do beyond section 76 (an older one sends none, and the chat stays as built). */
+  can?: { stream?: boolean; reasons?: boolean } }
+/** Section 81 slice 1: why an answer wasn't useful. */
+export const NOT_USEFUL: { key: string; label: string }[] = [{ key: 'WRONG', label: 'Wrong' }, { key: 'DIDNT_FIX', label: 'Didn’t fix it' }, { key: 'MISSED_PAGE', label: 'Missed what’s on the page' },
+  { key: 'UNSAFE', label: 'Unsafe step' }, { key: 'TOO_LONG', label: 'Too long' }];
 /** What a conversation reads: the help ticket, one checklist step, or the Help list's last 7 days (slice 4). */
 type Subject = { kind: 'TICKET'; id: string; number: string } | { kind: 'SETUP' | 'REMOVAL'; id: string; key: string; label: string; status?: string } | { kind: 'HELP_LIST' };
 type Pattern = { title: string; sure: 'LIKELY' | 'POSSIBLE'; text: string; tickets: ({ id: string; number: string } | undefined)[] };
 /** A pasted or added picture, re-encoded here as a JPEG; held only until the next question is sent, never kept in this tab. */
 interface Pasted { data: string; url: string; kb: number }
 interface Turn {
-  key: string; question: string; status: 'thinking' | 'answered' | 'failed' | 'refused' | 'stopped';
+  /** partial (section 81): stopped after some of a streamed answer showed; what showed stays, and it counted. */
+  key: string; question: string; status: 'thinking' | 'answered' | 'failed' | 'refused' | 'stopped' | 'partial';
+  /** Section 81 slice 1: the answer so far while it streams (only complete causes and steps). */
+  partial?: Answer;
+  /** Section 81 slice 1: the steps ticked as done, in this tab only. */
+  ticks?: number[];
+  /** Section 81 slice 1: why it wasn't useful, and the note, as sent. */
+  reason?: string | null; note?: string | null;
   /** How many screenshots went with it (the pictures themselves are never kept). */
   pictures?: number;
   /** The page this question read (none once its chip was removed): Save as a note goes there only. */
@@ -51,7 +63,7 @@ const FAILED: Record<string, string> = {
   ERROR: 'Claude couldn’t answer this time. Nothing was saved. Ask again; this try counts as a failed use.',
   REFUSED: 'Claude declined to answer this one. Ask it another way.',
   CUT_OFF: 'The answer came back cut off. Ask a narrower question.',
-  STOPPED: 'Stopped. If Claude hadn’t answered yet, this question doesn’t count.',
+  STOPPED: 'Stopped. If no part of the answer had shown yet, this question doesn’t count.',
 };
 const SUGGESTIONS: Record<Subject['kind'], string[]> = { TICKET: ['What might be wrong?', 'Steps to fix it', 'Similar tickets'],
   SETUP: ['What might be wrong?', 'How do I do this step?', 'Where do I look?'], REMOVAL: ['What might be wrong?', 'How do I do this step?', 'Where do I look?'],
@@ -126,7 +138,9 @@ function kept(userId: string): { open: boolean; conversation: Conversation } {
     // An older copy (slice 2) named only a ticket: read as the same ticket.
     const asSubject = (ticket?: { id: string; number: string } | null): Subject | null => ticket ? { kind: 'TICKET', ...ticket } : null;
     if (saved?.conversation) return { open: !!saved.open, conversation: { subject: saved.conversation.subject ?? asSubject(saved.conversation.ticket), reading: saved.conversation.reading !== false,
-      turns: saved.conversation.turns.map(turn => ({ ...turn, readSubject: turn.readSubject !== undefined ? turn.readSubject : asSubject(turn.readTicket), ...(turn.status === 'thinking' ? { status: 'stopped' as const, message: FAILED.STOPPED } : {}) })) } };
+      // Section 81: one that had begun to show keeps what showed, as Stop does.
+      turns: saved.conversation.turns.map(turn => ({ ...turn, readSubject: turn.readSubject !== undefined ? turn.readSubject : asSubject(turn.readTicket),
+        ...(turn.status === 'thinking' ? turn.partial ? { status: 'partial' as const, answer: turn.partial, partial: undefined } : { status: 'stopped' as const, message: FAILED.STOPPED } : {}) })) } };
   } catch { /* a broken or missing copy starts afresh */ }
   return { open: false, conversation: empty() };
 }
@@ -232,16 +246,28 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
       : { [reading.kind === 'SETUP' ? 'setupId' : 'removalId']: reading.id, stepKey: reading.key };
     setQuestion('');
     const controller = new AbortController(); stop.current = controller;
+    // Section 81 slice 1: while the API can stream, the answer fills in as it is written (patterns come whole).
+    const seen: { answer: Answer | null } = { answer: null };
     try {
-      const result = await mutate<AskResult>('co-driver/ask', 'POST', { question: text, ...page, history, ...(screenshots.length ? { screenshots } : {}), ...(picture ? { pasted: picture } : {}) }, { signal: controller.signal });
+      const body = { question: text, ...page, history, ...(screenshots.length ? { screenshots } : {}), ...(picture ? { pasted: picture } : {}) };
+      const result = state?.can?.stream ? await mutateLines<AskResult>('co-driver/ask', { ...body, stream: true }, { signal: controller.signal, onLine: line => {
+        if (line.type === 'start' && typeof line.useId === 'string') update(key, { useId: line.useId, sent: typeof line.sent === 'string' ? line.sent : undefined, read: Array.isArray(line.read) ? line.read as string[] : undefined });
+        if (line.type === 'part' && line.answer && typeof line.answer === 'object') { seen.answer = line.answer as Answer; update(key, { partial: seen.answer, checkWho: line.checkWho === true }); }
+      } }) : await mutate<AskResult>('co-driver/ask', 'POST', body, { signal: controller.signal });
       setState(current => current && { ...current, usedToday: result.usedToday, daily: result.daily });
-      if (result.outcome === 'ANSWERED' && result.answer) update(key, { status: 'answered', useId: result.useId, answer: result.answer, patterns: result.patterns, similar: result.similar ?? [], checkWho: !!result.checkWho, changed: !!result.changed, sent: result.sent, read: result.read, cost: result.cost, useful: null });
-      else update(key, { status: 'failed', sent: result.sent, read: result.read, message: FAILED[result.outcome] ?? FAILED.ERROR });
+      // A step ticked while it was being written keeps its tick only if the finished step is the same words.
+      if (result.outcome === 'ANSWERED' && result.answer) { const final = result.answer; setConversation(current => ({ ...current, turns: current.turns.map(turn => turn.key !== key ? turn : { ...turn,
+        ticks: (turn.ticks ?? []).filter(i => turn.partial?.steps[i] === final.steps[i]) }) })); }
+      if (result.outcome === 'ANSWERED' && result.answer) update(key, { status: 'answered', useId: result.useId, answer: result.answer, partial: undefined, patterns: result.patterns, similar: result.similar ?? [], checkWho: !!result.checkWho, changed: !!result.changed, sent: result.sent, read: result.read, cost: result.cost, useful: null });
+      else update(key, { status: 'failed', partial: undefined, sent: result.sent, read: result.read, message: FAILED[result.outcome] ?? FAILED.ERROR });
       // The chip follows the ticket (closed meanwhile), and the limits follow the month.
       void load();
     } catch (error) {
       // Today's count and the ticket's chip as they are now, whether or not Claude had answered.
-      if (controller.signal.aborted) { update(key, { status: 'stopped', message: FAILED.STOPPED }); void load(); return; }
+      // Stopped after some of it showed: what showed stays, marked unfinished (it counted as a question).
+      if (controller.signal.aborted) { update(key, seen.answer ? { status: 'partial', answer: seen.answer, partial: undefined } : { status: 'stopped', partial: undefined, message: FAILED.STOPPED }); void load(); return; }
+      // Cut off mid-stream by a lost connection or a failure after a part showed: what showed stays, unfinished (the API counted it).
+      if (seen.answer) { update(key, { status: 'partial', answer: seen.answer, partial: undefined, message: 'The connection dropped: this answer isn’t finished. It counts as a question.' }); void load(); return; }
       // A picture refused before sending: the question goes back in the box with its pictures, and the reason shows above it.
       if (error instanceof ApiError && error.status === 400 && pictures && PICTURE_WORDS.test(errorMessage(error))) {
         setConversation(current => ({ ...current, turns: current.turns.filter(turn => turn.key !== key) }));
@@ -319,7 +345,14 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         {reading && <div className="flex flex-wrap gap-1.5">{SUGGESTIONS[reading.kind].map(item => <Button key={item} variant="outline" size="sm" className="rounded-full" disabled={boxOff} onClick={() => void ask(item)}>{item}</Button>)}</div>}
       </div>}
       {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} subject={turn.readSubject ?? null} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} canRetry={!boxOff}
-        onUseful={useful => { update(turn.key, { useful }); void mutate(`co-driver/uses/${turn.useId}/useful`, 'POST', { useful }).catch(() => update(turn.key, { useful: turn.useful ?? null })); }} />)}
+        reasons={!!state?.can?.reasons} onTicks={ticks => update(turn.key, { ticks })} showCost={!!state?.canSettings}
+        onUseful={(useful, more = {}) => {
+          // Not useful may say why (one tap) and add a note: each sent at once, never to Claude. Useful clears them.
+          const before = { useful: turn.useful ?? null, reason: turn.reason ?? null, note: turn.note ?? null };
+          // An emptied note is sent as empty (the API removes it) and held here as none.
+          update(turn.key, { useful, ...(useful ? { reason: null, note: null } : { ...more, ...(more.note === '' ? { note: null } : {}) }) });
+          void mutate(`co-driver/uses/${turn.useId}/useful`, 'POST', { useful, ...(useful ? {} : more) }).catch(() => update(turn.key, before));
+        }} />)}
       {full && <Notice badge="Conversation is full" tone="neutral" text={`That was the ${state?.perConversation ?? 10}th question here. Start a new conversation to ask more.`}
         action={<Button variant="outline" size="sm" onClick={startOver}><RotateCcw aria-hidden="true" className="size-4" />New conversation</Button>} />}
       <div ref={end} />
@@ -366,12 +399,14 @@ function Notice({ badge, tone, text, action }: { badge: string; tone: 'info' | '
   </div>;
 }
 
-function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful }: { turn: Turn; subject: Subject | null; onStop: () => void; onRetry: () => void; canRetry: boolean; onUseful: (useful: boolean) => void }) {
+function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful, reasons, onTicks, showCost }: { turn: Turn; subject: Subject | null; onStop: () => void; onRetry: () => void; canRetry: boolean; showCost: boolean;
+  onUseful: (useful: boolean, more?: { reason?: string; note?: string }) => void; reasons: boolean; onTicks: (ticks: number[]) => void }) {
   const [what, setWhat] = useState(false), [saving, setSaving] = useState(false);
+  const shown = turn.status === 'answered' || turn.status === 'partial' ? turn.answer : turn.status === 'thinking' ? turn.partial : undefined;
   return <>
     <p className="max-w-[85%] self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-primary/15 px-3 py-2 text-sm">{turn.question}
       {!!turn.pictures && <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><ImageIcon aria-hidden="true" className="size-3.5" />{turn.pictures === 1 ? '1 screenshot' : `${turn.pictures} screenshots`}, not kept</span>}</p>
-    {turn.status === 'thinking' && <div className="grid gap-2 rounded-2xl rounded-bl-sm border border-border bg-card p-3" role="status">
+    {turn.status === 'thinking' && !turn.partial && <div className="grid gap-2 rounded-2xl rounded-bl-sm border border-border bg-card p-3" role="status">
       <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold">Co-driver</span><Badge label="Thinking" tone="info" /></div>
       <div className="h-3 w-4/5 animate-pulse rounded bg-muted" /><div className="h-3 w-3/5 animate-pulse rounded bg-muted" />
       <p className="text-xs text-muted-foreground">Up to a minute. Stop gives the use back only if Claude hasn’t answered yet.</p>
@@ -385,35 +420,43 @@ function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful }: { turn
         {turn.sent && <Button variant="ghost" size="sm" onClick={() => setWhat(true)}><Eye aria-hidden="true" className="size-4" />What Claude read</Button>}
       </div>}
     </div>}
-    {turn.status === 'answered' && turn.answer && <div className="grid gap-2.5 rounded-2xl rounded-bl-sm border border-primary/20 bg-primary/5 p-3 text-sm">
-      {turn.changed && <p className="rounded-md bg-info/10 px-2.5 py-1.5 text-xs">{subject?.kind === 'TICKET' ? 'The ticket' : 'The checklist'} changed since you asked. Ask again to include it.</p>}
-      {turn.answer.answer && <p className="whitespace-pre-wrap">{turn.answer.answer}</p>}
-      {!!turn.patterns?.length && <div className="grid gap-2">{turn.patterns.map((pattern, i) => <div key={i} className="grid gap-1.5 rounded-md border border-border bg-card p-2.5">
+    {shown && <div className="grid gap-2.5 rounded-2xl rounded-bl-sm border border-primary/20 bg-primary/5 p-3 text-sm">
+      {turn.status === 'answered' && turn.changed && <p className="rounded-md bg-info/10 px-2.5 py-1.5 text-xs">{subject?.kind === 'TICKET' ? 'The ticket' : 'The checklist'} changed since you asked. Ask again to include it.</p>}
+      {shown.answer && <p className="whitespace-pre-wrap">{shown.answer}</p>}
+      {turn.status === 'answered' && !!turn.patterns?.length && <div className="grid gap-2">{turn.patterns.map((pattern, i) => <div key={i} className="grid gap-1.5 rounded-md border border-border bg-card p-2.5">
         <div className="flex items-start justify-between gap-2"><span className="font-semibold">{pattern.title}</span><Badge label={pattern.sure === 'LIKELY' ? 'Likely' : 'Possible'} tone={pattern.sure === 'LIKELY' ? 'warning' : 'neutral'} /></div>
         <p>{pattern.text}</p>
         <div className="flex flex-wrap gap-1">{pattern.tickets.flatMap(item => item ? [item] : []).map(item => <Button key={item.id} asChild variant="outline" size="sm"><Link href={`/it/tasks/help/${item.id}`}>{item.number}</Link></Button>)}</div>
       </div>)}</div>}
-      {turn.answer.causes.length > 0 && <Section title="What might be wrong">
-        <ul className="grid gap-1.5">{turn.answer.causes.map((cause, i) => <li key={i} className="flex items-start justify-between gap-2"><span>{cause.text}</span><Badge label={SURE[cause.sure].label} tone={SURE[cause.sure].tone} /></li>)}</ul>
+      {shown.causes.length > 0 && <Section title="What might be wrong">
+        <ul className="grid gap-1.5">{shown.causes.map((cause, i) => <li key={i} className="flex items-start justify-between gap-2"><span>{cause.text}</span><Badge label={SURE[cause.sure].label} tone={SURE[cause.sure].tone} /></li>)}</ul>
       </Section>}
-      {turn.answer.steps.length > 0 && <Section title="Steps to try">
-        {turn.checkWho && <p className="flex items-start gap-1.5 rounded-md bg-warning/15 px-2.5 py-1.5 text-sm font-medium"><ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />Check who it is first: call them on the number in their record before you unlock or reset anything.</p>}
-        <ol className="grid list-decimal gap-1 pl-5">{turn.answer.steps.map((step, i) => <li key={i}>{step}</li>)}</ol>
-      </Section>}
-      {turn.answer.look.length > 0 && <Section title="Where to look"><ul className="grid list-disc gap-1 pl-5">{turn.answer.look.map((where, i) => <li key={i}>{where}</li>)}</ul></Section>}
-      {!!turn.similar?.length && <Section title="Similar tickets IT closed">
+      {shown.steps.length > 0 && <Steps steps={shown.steps} checkWho={!!turn.checkWho} ticks={turn.ticks ?? []} onTicks={onTicks} />}
+      {shown.look.length > 0 && <Section title="Where to look"><ul className="grid list-disc gap-1 pl-5">{shown.look.map((where, i) => <li key={i}>{where}</li>)}</ul></Section>}
+      {turn.status === 'answered' && !!turn.similar?.length && <Section title="Similar tickets IT closed">
         <div className="grid gap-1.5">{turn.similar.map(row => <Link key={row.id} href={`/it/tasks/help/${row.id}`} className="grid gap-0.5 rounded-md border border-border bg-card px-2.5 py-1.5 hover:bg-accent">
           <span className="font-semibold">{row.number} · {new Date(row.closedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</span>
           <span className="text-muted-foreground">{row.first ? `“${row.first}” · ` : ''}{row.closed}</span>
         </Link>)}</div>
       </Section>}
-      <p className="text-xs text-muted-foreground">Read {turn.read?.join(', ') ?? 'your question'}{turn.cost ? ` · about $${turn.cost.toFixed(2)}` : ''}</p>
-      <div className="-mx-1.5 -mb-1 flex flex-wrap items-center gap-0.5">
-        {subject && subject.kind !== 'HELP_LIST' && <Button variant="ghost" size="sm" onClick={() => setSaving(true)}><FilePenLine aria-hidden="true" className="size-4" />Save as a note on {subject.kind === 'TICKET' ? subject.number : 'the step'}</Button>}
-        <Button variant="ghost" size="icon" aria-label="Useful" title="Useful" aria-pressed={turn.useful === true} className={cn(turn.useful === true && 'bg-accent')} onClick={() => onUseful(true)}><Check aria-hidden="true" className="size-4" /></Button>
-        <Button variant="ghost" size="icon" aria-label="Not useful" title="Not useful" aria-pressed={turn.useful === false} className={cn(turn.useful === false && 'bg-accent')} onClick={() => onUseful(false)}><X aria-hidden="true" className="size-4" /></Button>
-        <Button variant="ghost" size="sm" onClick={() => setWhat(true)}><Eye aria-hidden="true" className="size-4" />What Claude read</Button>
-      </div>
+      {turn.status === 'thinking' && <div className="grid gap-2">
+        <div className="h-3 w-4/5 animate-pulse rounded bg-muted" aria-hidden="true" />
+        <p role="status" className="text-xs text-muted-foreground">Writing…</p>
+        <div><Button variant="ghost" size="sm" onClick={onStop}><Square aria-hidden="true" className="size-3.5" />Stop</Button></div>
+      </div>}
+      {turn.status === 'partial' && <div className="grid gap-2"><p className="flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1.5 text-sm font-medium"><X aria-hidden="true" className="size-3.5" />{turn.message ?? 'Stopped: this answer isn’t finished. It counts as a question.'}</p>
+        <div><Button variant="outline" size="sm" disabled={!canRetry} onClick={onRetry}><RotateCcw aria-hidden="true" className="size-4" />Ask again</Button></div></div>}
+      {/* The cost of an answer is for administrators only (the user's decision of Dec 17, as for claims). */}
+      {turn.status !== 'thinking' && <p className="text-xs text-muted-foreground">Read {turn.read?.join(', ') ?? 'your question'}{showCost && turn.cost ? ` · $${turn.cost.toFixed(3)}` : ''}</p>}
+      {turn.status !== 'thinking' && <div className="-mx-1.5 -mb-1 flex flex-wrap items-center gap-0.5">
+        {turn.status === 'answered' && subject && subject.kind !== 'HELP_LIST' && <Button variant="ghost" size="sm" onClick={() => setSaving(true)}><FilePenLine aria-hidden="true" className="size-4" />Save as a note on {subject.kind === 'TICKET' ? subject.number : 'the step'}</Button>}
+        {turn.status === 'answered' && <>
+          <Button variant="ghost" size="icon" aria-label="Useful" title="Useful" aria-pressed={turn.useful === true} className={cn(turn.useful === true && 'bg-accent')} onClick={() => onUseful(true)}><Check aria-hidden="true" className="size-4" /></Button>
+          <Button variant="ghost" size="icon" aria-label="Not useful" title="Not useful" aria-pressed={turn.useful === false} className={cn(turn.useful === false && 'bg-accent')} onClick={() => onUseful(false)}><X aria-hidden="true" className="size-4" /></Button>
+        </>}
+        {turn.sent && <Button variant="ghost" size="sm" onClick={() => setWhat(true)}><Eye aria-hidden="true" className="size-4" />What Claude read</Button>}
+      </div>}
+      {turn.status === 'answered' && turn.useful === false && reasons && <Reasons reason={turn.reason ?? null} note={turn.note ?? null} onReason={reason => onUseful(false, { reason })} onNote={note => onUseful(false, { note })} />}
     </div>}
     {what && <Dialog open onClose={() => setWhat(false)} title="What Claude read" description="Exactly what was sent for this answer. Not stored: it is gone when the conversation ends." size="lg" closeLabel="Close" protectChanges={false}>
       <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs">{turn.sent}</pre>
@@ -421,6 +464,45 @@ function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful }: { turn
     </Dialog>}
     {saving && subject && subject.kind !== 'HELP_LIST' && turn.answer && turn.useId && <SaveNote subject={subject} useId={turn.useId} text={answerText(turn.answer, turn.checkWho)} onClose={() => setSaving(false)} />}
   </>;
+}
+
+/** Section 81 slice 1: each step a checkbox (how far IT got, this tab only) with Copy, and Copy steps for all of them. */
+function Steps({ steps, checkWho, ticks, onTicks }: { steps: string[]; checkWho: boolean; ticks: number[]; onTicks: (ticks: number[]) => void }) {
+  const toast = useToast();
+  function copy(text: string, what: string) {
+    const failed = () => toast({ title: 'Couldn’t copy. Select the text instead.', tone: 'danger' });
+    if (!navigator.clipboard) { failed(); return; }
+    void navigator.clipboard.writeText(text).then(() => toast({ title: `${what} copied` }), failed);
+  }
+  const done = ticks.filter(i => i < steps.length).length;
+  return <div className="grid gap-1.5">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="text-sm font-semibold">Steps to try{done ? ` · ${done} of ${steps.length} done` : ''}</h3>
+      <Button variant="ghost" size="sm" onClick={() => copy(steps.map((step, i) => `${i + 1}. ${step}`).join('\n'), 'Steps')}><Copy aria-hidden="true" className="size-4" />Copy steps</Button>
+    </div>
+    {checkWho && <p className="flex items-start gap-1.5 rounded-md bg-warning/15 px-2.5 py-1.5 text-sm font-medium"><ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />Check who it is first: call them on the number in their record before you unlock or reset anything.</p>}
+    <ol className="grid gap-1">{steps.map((step, i) => <li key={i} className="flex items-start gap-1 rounded-md px-1 hover:bg-muted">
+      <div className={cn('min-w-0 flex-1 py-1', ticks.includes(i) && 'text-muted-foreground line-through')}>
+        <Checkbox label={`${i + 1}. ${step}`} checked={ticks.includes(i)} onChange={event => onTicks(event.target.checked ? [...ticks, i] : ticks.filter(n => n !== i))} />
+      </div>
+      <Button variant="ghost" size="icon" aria-label={`Copy step ${i + 1}`} title="Copy" onClick={() => copy(step, `Step ${i + 1}`)}><Copy aria-hidden="true" className="size-4" /></Button>
+    </li>)}</ol>
+  </div>;
+}
+
+/** Section 81 slice 1: why it wasn't useful, noted on one tap; a note is optional. Both kept for How Co-driver did, never sent to Claude. */
+function Reasons({ reason, note, onReason, onNote }: { reason: string | null; note: string | null; onReason: (reason: string) => void; onNote: (note: string) => void }) {
+  const [text, setText] = useState(note ?? ''), id = useId();
+  return <div className="grid gap-2 rounded-md border border-border bg-card p-2.5">
+    <p className="text-sm font-semibold">Why wasn’t it useful?</p>
+    <div role="group" aria-label="Why wasn’t it useful?" className="flex flex-wrap gap-1.5">
+      {NOT_USEFUL.map(item => <Button key={item.key} size="sm" variant={reason === item.key ? 'default' : 'outline'} aria-pressed={reason === item.key} onClick={() => onReason(item.key)}>
+        {reason === item.key && <Check aria-hidden="true" className="size-4" />}{item.label}</Button>)}
+    </div>
+    {reason && <p role="status" className="text-xs text-muted-foreground">Noted for How Co-driver did. Tap another reason to change it.</p>}
+    <Textarea id={`co-driver-note-${id}`} label="Anything to add? (optional)" hint="Kept with this question, never sent to Claude. Up to 200 characters." rows={2} maxLength={200} value={text} onChange={event => setText(event.target.value)} />
+    <div><Button variant="outline" size="sm" disabled={text.trim() === (note ?? '')} onClick={() => onNote(text.trim())}>{note && !text.trim() ? 'Remove the note' : note ? 'Save the note' : 'Add the note'}</Button></div>
+  </div>;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {

@@ -293,6 +293,39 @@ export function readCoDriverAnswer(text: string): CoDriverAnswer | null {
   if (!answer && !causes.length && !steps.length && !look.length) return null;
   return { answer, causes, steps, look, similar: similar.map(letter => letter.toUpperCase()) };
 }
+/**
+ * Section 81 slice 1: the JSON Claude has written so far, cut back to the last complete value and closed, so only finished parts
+ * show while it streams; null before anything is complete. Text in strings is never cut: a value counts only once its string,
+ * object or array has closed and the next comma or bracket has come.
+ */
+export function closePartialJson(text: string): unknown {
+  const stack: string[] = [];
+  let inString = false, escaped = false, safe = -1, safeStack: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) { if (escaped) escaped = false; else if (ch === '\\') escaped = true; else if (ch === '"') inString = false; continue; }
+    if (ch === '"') inString = true;
+    else if (ch === '{' || ch === '[') stack.push(ch);
+    else if (ch === '}' || ch === ']') { stack.pop(); safe = i + 1; safeStack = [...stack]; }
+    else if (ch === ',') { safe = i; safeStack = [...stack]; }
+  }
+  if (safe < 0) return null;
+  const closed = text.slice(0, safe) + safeStack.reverse().map(open => open === '{' ? '}' : ']').join('');
+  try { return JSON.parse(closed); } catch { return null; }
+}
+/** The complete parts of a Co-driver answer being written: a cause only with its text and how sure; null when nothing is complete yet. */
+export function partialCoDriverAnswer(text: string): CoDriverAnswer | null {
+  const value = closePartialJson(text);
+  if (typeof value !== 'object' || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const lines = (list: unknown, max: number) => Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string').map(item => item.trim().slice(0, 600)).filter(Boolean).slice(0, max) : [];
+  const causes = Array.isArray(raw.causes) ? raw.causes.flatMap((cause): CoDriverAnswer['causes'] => {
+    const { text: words, sure } = (typeof cause === 'object' && cause !== null ? cause : {}) as Record<string, unknown>;
+    return typeof words === 'string' && words.trim() && (sure === 'MOST_LIKELY' || sure === 'POSSIBLE' || sure === 'UNLIKELY') ? [{ text: words.trim().slice(0, 600), sure }] : [];
+  }).slice(0, 5) : [];
+  const partial = { answer: typeof raw.answer === 'string' ? raw.answer.trim().slice(0, 2000) : '', causes, steps: lines(raw.steps, 12), look: lines(raw.look, 8), similar: [] };
+  return partial.answer || causes.length || partial.steps.length || partial.look.length ? partial : null;
+}
 const LANGUAGE_NAMES ={ ru: 'Russian', ky: 'Kyrgyz (Cyrillic)' } as const;
 export type TranslateResult = { text: string } | { fallback: ClaudeFallback };
 
@@ -372,18 +405,31 @@ export class ClaudeClient {
    * Section 76: one Co-driver question with what the workspace gathered for it (already masked). STOPPED when the asker pressed
    * Stop (or left) before Claude answered.
    */
-  async coDriver(content: string, signal?: AbortSignal, screenshots: CoDriverScreenshot[] = []): Promise<Priced<CoDriverAnswer | { fallback: ClaudeFallback | 'STOPPED' }>> {
+  async coDriver(content: string, signal?: AbortSignal, screenshots: CoDriverScreenshot[] = [], onPartial?: (partial: CoDriverAnswer) => void): Promise<Priced<CoDriverAnswer | { fallback: ClaudeFallback | 'STOPPED' }>> {
     if (!this.client || content.length > CO_DRIVER_MAX_CHARS) return { result: { fallback: 'ERROR' }, cost: null };
-    let cost: number | null = null;
+    let cost: number | null = null, timeLimit: AbortSignal | null = null;
     try {
       // Slice 3: each screenshot IT ticked or pasted (a cleaned JPEG) goes before the words, with its label; none is kept.
       const pictures = screenshots.flatMap(shot => [{ type: 'text' as const, text: shot.label },
         { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data: shot.jpeg.toString('base64') } }]);
-      const response = await this.client.messages.create({
+      const body = {
         model: CLAUDE_MODEL, max_tokens: 4000, system: CO_DRIVER_SYSTEM,
-        messages: [{ role: 'user', content: pictures.length ? [...pictures, { type: 'text' as const, text: content }] : content }],
-        output_config: { effort: 'low', format: { type: 'json_schema', schema: CO_DRIVER_SCHEMA } },
-      }, { timeout: CO_DRIVER_TIMEOUT_MS, signal });
+        messages: [{ role: 'user' as const, content: pictures.length ? [...pictures, { type: 'text' as const, text: content }] : content }],
+        output_config: { effort: 'low' as const, format: { type: 'json_schema' as const, schema: CO_DRIVER_SCHEMA } },
+      };
+      // Section 81 slice 1: streamed, each cause and step passed on once it is complete (never half a sentence).
+      let response: Anthropic.Message;
+      if (onPartial) {
+        // A stream's headers come at once, so the SDK's timeout (until headers) no longer limits it: the minute is kept here instead.
+        timeLimit = AbortSignal.timeout(CO_DRIVER_TIMEOUT_MS);
+        const stream = this.client.messages.stream(body, { timeout: CO_DRIVER_TIMEOUT_MS, signal: signal ? AbortSignal.any([signal, timeLimit]) : timeLimit });
+        let shown = '';
+        stream.on('text', (_delta, snapshot) => {
+          const partial = partialCoDriverAnswer(snapshot), key = partial ? JSON.stringify(partial) : '';
+          if (partial && key !== shown) { shown = key; onPartial(partial); }
+        });
+        response = await stream.finalMessage();
+      } else response = await this.client.messages.create(body, { timeout: CO_DRIVER_TIMEOUT_MS, signal });
       // A refused, cut-off or malformed answer was still billed: its cost is kept with the failure.
       cost = costOf(response.usage);
       if (response.stop_reason === 'refusal') return { result: { fallback: 'REFUSED' }, cost };
@@ -392,7 +438,10 @@ export class ClaudeClient {
       if (!answer) { this.logger.warn('Claude answered in an unexpected form'); return { result: { fallback: 'ERROR' }, cost }; }
       return { result: answer, cost };
     } catch (error) {
-      if (error instanceof Anthropic.APIUserAbortError || signal?.aborted) return { result: { fallback: 'STOPPED' }, cost };
+      // The asker's Stop first; then the minute ran out on a streamed answer (a timeout, counted as failed).
+      if (signal?.aborted) return { result: { fallback: 'STOPPED' }, cost };
+      if (timeLimit?.aborted) { this.logger.warn('Claude could not answer: timeout'); return { result: { fallback: 'TIMEOUT' }, cost }; }
+      if (error instanceof Anthropic.APIUserAbortError) return { result: { fallback: 'STOPPED' }, cost };
       const timeout = error instanceof Anthropic.APIConnectionTimeoutError;
       this.logger.warn(`Claude could not answer: ${timeout ? 'timeout' : error instanceof Anthropic.APIError ? `status ${error.status ?? 'none'}` : 'network'}`);
       return { result: { fallback: timeout ? 'TIMEOUT' : 'ERROR' }, cost };

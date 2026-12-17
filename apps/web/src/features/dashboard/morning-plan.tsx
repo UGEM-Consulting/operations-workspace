@@ -29,10 +29,10 @@ const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_Yo
  * reason each, and this card builds the plan from the real rows, with the names put back by the workspace. A row it didn't get (past
  * the 40th, two-step verification) shows after the plan in Needs you's order. Needs you below stays as it is.
  */
-export function MorningPlan({ rows, userId }: { rows: PlanRow[]; userId: string }) {
+export function MorningPlan({ rows, userId, admin = false }: { rows: PlanRow[]; userId: string; admin?: boolean }) {
   // Mounted only in the browser, so today's plan kept in this tab is read before the first render.
   const browser = useSyncExternalStore(subscribeNothing, () => true, () => false);
-  return browser ? <PlanCard rows={rows} userId={userId} /> : null;
+  return browser ? <PlanCard rows={rows} userId={userId} admin={admin} /> : null;
 }
 const subscribeNothing = () => () => undefined;
 function keptPlan(userId: string): Plan | null {
@@ -41,7 +41,7 @@ function keptPlan(userId: string): Plan | null {
     return kept.success && kept.data.day === today() ? kept.data.plan : null;
   } catch { return null; }
 }
-function PlanCard({ rows, userId }: { rows: PlanRow[]; userId: string }) {
+function PlanCard({ rows, userId, admin }: { rows: PlanRow[]; userId: string; admin: boolean }) {
   const [plan, setPlan] = useState<Plan | null>(() => keptPlan(userId)), [pending, setPending] = useState(false), [error, setError] = useState('');
   async function write() {
     setPending(true); setError('');
@@ -74,7 +74,7 @@ function PlanCard({ rows, userId }: { rows: PlanRow[]; userId: string }) {
       </details> : <NotInPlan rows={rest} />}
       <Notice message={error} error />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {plan ? <p className="text-xs leading-5 text-muted-foreground">Written at <LocalTime iso={plan.writtenAt} format="time" /> from Needs you · names added back here, never sent · about ${plan.cost.toFixed(2)}</p>
+        {plan ? <p className="text-xs leading-5 text-muted-foreground">Written at <LocalTime iso={plan.writtenAt} format="time" /> from Needs you · names added back here, never sent{admin ? ` · $${plan.cost.toFixed(3)}` : ''}</p>
           : <span />}
         <Button type="button" size="sm" variant={plan ? 'ghost' : 'outline'} disabled={pending || !plannable} onClick={() => void write()}>
           {plan ? <RotateCcw aria-hidden="true" /> : <CoDriverIcon />}{pending ? 'Writing…' : plan ? 'Write again' : 'Write my plan'}</Button>
