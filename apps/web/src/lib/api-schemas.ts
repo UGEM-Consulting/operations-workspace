@@ -418,7 +418,8 @@ export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClai
     planOn: z.boolean().optional().catch(undefined), draftsOn: z.boolean().optional().catch(undefined), plansWritten: z.number().catch(0).optional(), notesDrafted: z.number().catch(0).optional(),
     costPerPlan: z.number().optional().catch(undefined), costPerNote: z.number().optional().catch(undefined) }).optional().catch(undefined),
   coDriver: z.looseObject({ on: z.boolean(), images: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), used: z.number().catch(0),
-    failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number() }).optional().catch(undefined) });
+    failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number(),
+    cost: z.number().optional().catch(undefined) }).optional().catch(undefined) });
 /** GET /claude-settings/results (administrators; section 64). A value an older or newer API words differently is dropped. */
 export const claudeResultsSchema = z.looseObject({ period: text,
   matrix: z.looseObject({ claimClaim: z.number(), claimNot: z.number(), notClaim: z.number(), notNot: z.number(), unsureClaim: z.number(), unsureNot: z.number() }),
