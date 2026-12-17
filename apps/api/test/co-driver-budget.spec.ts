@@ -87,6 +87,11 @@ describe('Co-driver: names in another script or spelling are masked too', () => 
       .toBe('у [name] нет доступа, позвоните [name]; [name] и [name] тоже; [name], [name] jaz; [name], [name]; [[name]] пишет; Добрый день, [name]; general jacket');
   });
 
+  it('masks -ия names in their soft-sign cases, but not English words or indeclinable vowel endings', () => {
+    expect(maskForCoDriver('Натальи нет, Наталье и Натальей; Дарьей, Юлией и Юлию; данные, random line early, Lane', [], ['Natalia', 'Daria', 'Yulia', 'Dani', 'Rand', 'Lina', 'Earl']))
+      .toBe('[name] нет, [name] и [name]; [name], [name] и [name]; данные, random line early, Lane');
+  });
+
   it('numbers a Cyrillic spelling in a draft like any name and puts it back as written', () => {
     const { masked, values } = maskNumbered('Азамат позвонил, Azamat ждёт', ['Azamat Quellbrook'], []);
     // The name as stored is numbered first (the exact pass), its Cyrillic spelling next.

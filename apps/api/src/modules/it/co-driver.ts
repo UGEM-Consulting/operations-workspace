@@ -19,7 +19,7 @@ import { maskText, type MaskKind } from '../updates/keywords';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { IT_CHECKLIST, REMOVAL_CHECKLIST, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { guideSteps } from './guides';
-import { CYRILLIC_COMMON, lookUpName, nameKey, NAME_KEY_MIN, nameStem, type NameEntry } from './name-variants';
+import { CYRILLIC_COMMON, lookUpName, nameKey, NAME_KEY_MIN, nameStems, type NameEntry } from './name-variants';
 
 /**
  * Section 76 slice 2 (approved 2026-12-15): Co-driver, IT's floating assistant. IT specialists and everyday administrators ask a
@@ -204,8 +204,7 @@ function nameIndex(names: string[], kind: NameEntry['kind']): Map<string, NameEn
     const before = index.get(key);
     index.set(key, { kind, common: (before?.common ?? true) && common });
     // Russian replaces a name's last -а in its cases (Гульнары, Гульнаре for Gulnara; Петровой for Petrova): its stem, with an ending.
-    const stem = common ? null : nameStem(key);
-    if (stem && (!index.has(stem) || index.get(stem)!.stem)) index.set(stem, { kind, common: false, stem: true });
+    for (const stem of common ? [] : nameStems(key)) if (!index.has(stem) || index.get(stem)!.stem) index.set(stem, { kind, common: false, stem: true });
   }
   nameIndexes.set(names, index);
   return index;

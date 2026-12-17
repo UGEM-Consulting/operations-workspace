@@ -60,16 +60,31 @@ const ENDING_BASE_MIN = 4, STEM_MIN = 3;
  * Russian and Kyrgyz case endings, by spelling key (ы and у read i and u, so Kyrgyz vowel harmony folds): only these count, so an
  * English word that starts with a name (general, jacket) never does. Kyrgyz plurals, alone or with a case (Азаматтарга).
  */
-const CASES = ['a', 'u', 'e', 'i', 'o', 'om', 'em', 'oi', 'ei', 'iu', 'ia', 'oiu', 'eiu', 'ov', 'ev', 'in', 'ina', 'im', 'ih', 'ah', 'am', 'ami', 'ia',
+const CASES = ['a', 'u', 'e', 'i', 'om', 'em', 'oi', 'ei', 'iu', 'ia', 'oiu', 'eiu', 'iei', 'ov', 'ev', 'in', 'ina', 'im', 'ih', 'ah', 'am', 'ami', 'ia',
   'ga', 'ka', 'ge', 'ke', 'go', 'ko', 'gu', 'ku', 'da', 'ta', 'de', 'te', 'do', 'to', 'dan', 'tan', 'den', 'ten', 'don', 'ton', 'nan', 'nen', 'non',
   'din', 'tin', 'nin', 'dun', 'tun', 'nun', 'di', 'ti', 'ni', 'du', 'tu', 'nu', 'na', 'ne', 'no', 'un', 'dagi', 'tagi', 'degi', 'tegi'];
 const PLURALS = ['tar', 'ter', 'dar', 'der', 'lar', 'ler', 'tor', 'dor', 'lor'];
 const ENDINGS = new Set([...CASES, ...PLURALS, ...PLURALS.flatMap(plural => CASES.map(ending => plural + ending))]);
-/** An ending, also when the name's last letter and the ending's first were written as one (Азамат + тан: azamat + an). */
-const isEnding = (base: string, tail: string) => ENDINGS.has(tail) || ENDINGS.has(base.slice(-1) + tail);
+/** The longest ending: a plural (3) with a case (4), and a letter written as one with the name's last. */
+const ENDING_LONGEST = 8;
+const VOWEL = /^[aeiou]/;
+/**
+ * The ending a word's tail is, also when the name's last letter and the ending's first were written as one (Азамат + тан: azamat
+ * + an); null when it is none. A name ending in a vowel takes no ending that starts with one (Дани is indeclinable: данные isn't Dani).
+ */
+function endingOf(base: string, tail: string): string | null {
+  const ending = ENDINGS.has(tail) ? tail : ENDINGS.has(base.slice(-1) + tail) ? base.slice(-1) + tail : null;
+  return ending && !(VOWEL.test(base.slice(-1)) && VOWEL.test(tail)) ? ending : null;
+}
 
-/** The stem a name key gives (Gulnara → gulnar), or null: only a name of 4 or more ending in -a. */
-export const nameStem = (key: string) => key.length >= ENDING_BASE_MIN && key.endsWith('a') ? key.slice(0, -1) : null;
+/**
+ * The stems a name key gives, or none: a name of 4 or more ending in -a loses it (Gulnara → gulnar, Петровой), and one ending in
+ * -ia (-ия, -ья) loses that too (Natalia → natal, for Наталье, Натальей; Daria → dar).
+ */
+export function nameStems(key: string): string[] {
+  if (key.length < ENDING_BASE_MIN || !key.endsWith('a')) return [];
+  return [key.slice(0, -1), ...(key.endsWith('ia') && key.length - 2 >= STEM_MIN ? [key.slice(0, -2)] : [])];
+}
 
 /** The known name a word of the text is, by its spelling key; null when it is none. */
 export function lookUpName(word: string, names: Map<string, NameEntry>): NameEntry | null {
@@ -77,12 +92,16 @@ export function lookUpName(word: string, names: Map<string, NameEntry>): NameEnt
   if (key.length < NAME_KEY_MIN) return null;
   const capitalised = word.charAt(0) !== word.charAt(0).toLowerCase();
   const exact = names.get(key);
-  if (exact && (!exact.common || capitalised) && (!exact.stem || key.length > STEM_MIN) && (key.length > NAME_KEY_MIN || capitalised)) return exact;
-  // A name with a case ending: the longest known name or stem the word starts with, the rest one of the endings.
-  for (let length = key.length - 1; length >= STEM_MIN; length--) {
+  // A 3-letter key (a name, or a stem as Ильи is for Ilya) only when capitalised.
+  if (exact && (!exact.common || capitalised) && (key.length > NAME_KEY_MIN || capitalised)) return exact;
+  // A name with a case ending: the longest known name or stem the word starts with, the rest one of the endings. A lower-case Latin
+  // word takes only an ending that starts with a consonant (Kyrgyz -ga, -dan, -tin…), so random, line or early never reads as a name.
+  const latinLower = !capitalised && !isCyrillic(word);
+  for (let length = key.length - 1; length >= Math.max(STEM_MIN, key.length - ENDING_LONGEST); length--) {
     const base = key.slice(0, length), found = names.get(base);
     if (!found || found.common || (!found.stem && length < ENDING_BASE_MIN)) continue;
-    if (isEnding(base, key.slice(length))) return found;
+    const ending = endingOf(base, key.slice(length));
+    if (ending && !(latinLower && VOWEL.test(ending))) return found;
   }
   return null;
 }
