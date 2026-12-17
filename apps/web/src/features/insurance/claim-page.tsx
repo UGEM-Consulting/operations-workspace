@@ -93,12 +93,13 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
   useEffect(() => {
     function open(event: Event) {
       const detail = (event as CustomEvent<DetailsPrefill>).detail;
-      if (!detail || detail.claimId !== claim.id || editing || acting) return;
+      if (!detail || detail.claimId !== claim.id) return;
+      if (editing || acting) { toast({ title: 'Finish or cancel what you are changing first, then open Edit details again.' }); return; }
       setEdit({ changes: 0, pending: false }); setPrefill(detail); setEditing(true);
     }
     window.addEventListener(CLAIMS_DETAILS_EVENT, open);
     return () => window.removeEventListener(CLAIMS_DETAILS_EVENT, open);
-  }, [claim.id, editing, acting]);
+  }, [claim.id, editing, acting, toast]);
   async function act(path: string, body: Record<string, unknown>, done: string) {
     if (acting) return;
     setActing(true); setError('');

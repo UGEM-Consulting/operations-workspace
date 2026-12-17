@@ -87,7 +87,8 @@ export class Marks {
   private readonly values: string[] = [];
   private readonly index = new Map<string, number>();
   private readonly counts = new Map<string, number>();
-  constructor(private readonly people: string[], private readonly groups: string[], private readonly party: string[]) {}
+  /** numbers: a claim's load, insurer-claim and policy numbers, always sent as marks wherever they are written, however short. */
+  constructor(private readonly people: string[], private readonly groups: string[], private readonly party: string[], private readonly numbers: string[] = []) {}
   readonly hold = (kind: MaskKind, value: string) => {
     const label = kind === 'group' || kind === 'the person' ? 'name' : kind;
     const key = `${label}\u0000${value.toLowerCase().replace(/\s+/g, ' ')}`;
@@ -102,7 +103,9 @@ export class Marks {
   };
   /** One text, masked: the claim's own party values as whole names, plates, then maskText, groups and every known name (section 76's masking). */
   mask(text: string): string {
-    let held = this.party.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), match => this.hold(value.includes('@') ? 'email' : 'name', match)), text);
+    let held = [...this.numbers].sort((a, b) => b.length - a.length).reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'),
+      match => this.hold(/^[\d\s.,/-]+$/.test(value) ? 'number' : 'code', match)), text);
+    held = this.party.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), match => this.hold(value.includes('@') ? 'email' : 'name', match)), held);
     held = maskPlates(held, this.hold);
     return maskForCoDriver(held, [], this.people, this.groups, this.hold).replace(/([-])/g, (_whole, at: string) => this.labels[at.charCodeAt(0) - 0xE100]);
   }
@@ -155,9 +158,14 @@ type ClaimDetail = Awaited<ReturnType<ClaimsService['detail']>>;
  * the question's marks; companies (the insurer, the broker) by name; amounts as numbers; files as tags and kinds, never names;
  * the insurer's claim number and the adjuster only as yes or no; Safety's record only as linked or not; due dates counted here.
  */
-export function claimLines(detail: ClaimDetail, marks: Marks, now: Date): string[] {
+export function claimLines(detail: ClaimDetail, marks: Marks, now: Date): { head: string[]; timeline: string[] } {
   const c = detail.claim as Record<string, unknown> & { kind: string };
-  const text = (value: unknown) => value === null || value === undefined || value === '' ? 'not set' : marks.mask(String(value)).replace(/\s*\n\s*/g, ' / ');
+  // Masked first, then cut: a cut inside an email or a number would leave part of it unmasked.
+  const text = (value: unknown, max = 2000) => {
+    if (value === null || value === undefined || value === '') return 'not set';
+    const masked = marks.mask(String(value)).replace(/\s*\n\s*/g, ' / ');
+    return masked.length > max ? `${masked.slice(0, max).replace(/\[[^\]]*$/, '')}…` : masked;
+  };
   const money = (value: unknown) => typeof value === 'number' ? String(value) : 'none';
   const days = Math.max(0, Math.round((now.getTime() - new Date(String(c.createdAt)).getTime()) / 86_400_000));
   const policy = detail.policies.find((item: { id: string }) => item.id === c.policyId) as { kind: string; insurer: string; deductible: number | null } | undefined;
@@ -169,7 +177,7 @@ export function claimLines(detail: ClaimDetail, marks: Marks, now: Date): string
   const count = (test: (type: string) => boolean) => files.filter(file => test(file.contentType)).length;
   const received = typeof c.receivedOn === 'string' ? c.receivedOn : null;
   const lines = [
-    `Claim ${claimNumber(Number(c.number))}: ${KIND_WORDS[c.kind] ?? c.kind} · status ${words(String(c.status))} · open ${days} day${days === 1 ? '' : 's'} on the workspace.`,
+    `Claim ${claimNumber(Number(c.number))}: ${KIND_WORDS[c.kind] ?? c.kind} · status ${words(String(c.status))} · on the workspace for ${days} day${days === 1 ? '' : 's'}.`,
     `Happened: ${c.occurredOn ?? 'not set'} · where: ${text(c.location)}`,
     `What happened: ${text(c.description)}`,
     `Parties: driver ${text(c.driverName)} · truck ${text(c.truckNumber)} · dispatcher ${text(c.dispatcherName)} · broker ${c.broker ?? 'not set'} · broker’s claims contact ${text(c.brokerContact)} · load ${text(c.loadNumber)}`,
@@ -182,12 +190,15 @@ export function claimLines(detail: ClaimDetail, marks: Marks, now: Date): string
     `Files: ${count(type => type === 'image/jpeg')} photos, ${count(type => type === 'application/pdf')} PDFs, ${count(type => type.startsWith('video/'))} videos${tags.size ? `; tagged ${[...tags].map(([item, n]) => `${words(item)} ${n}`).join(', ')}` : ''} (never their names or contents)`,
     `Driver charge: ${words(String(c.chargeDecision ?? 'UNDECIDED'))}${c.chargeBasis ? ` · basis ${words(String(c.chargeBasis))}` : ''} · driver told: ${c.driverToldOn ? 'yes' : 'no'} · disputed: ${c.disputed ? 'yes' : 'no'}`,
     `Safety accident linked: ${c.incidentId ? 'yes' : 'no'}`,
-    ...(detail.correspondence as { on: string; direction: string; party: string | null; what: string | null; amount: number | null; note: string | null }[]).slice(0, 20).map(item =>
-      `Correspondence ${item.on}: ${words(item.direction)} · ${words(item.party)} · ${text(item.what)}${item.amount !== null ? ` · ${item.amount}` : ''}${item.note ? ` · note: ${text(item.note)}` : ''}`),
-    ...(detail.events as { event: string; note: string | null; createdAt: string }[]).slice(0, 40).reverse().map(item =>
-      `Timeline ${new Date(item.createdAt).toISOString().slice(0, 10)}: ${words(item.event)}${item.note ? `: ${text(item.note.slice(0, 300))}` : ''}`),
+    // The newest 20 correspondence entries, oldest first, notes cut short.
+    ...(detail.correspondence as { on: string; direction: string; party: string | null; what: string | null; amount: number | null; note: string | null }[]).slice(0, 20).reverse().map(item =>
+      `Correspondence ${item.on}: ${words(item.direction)} · ${words(item.party)} · ${text(item.what, 200)}${item.amount !== null ? ` · ${item.amount}` : ''}${item.note ? ` · note: ${text(item.note, 300)}` : ''}`),
   ];
-  return lines;
+  // The timeline, oldest first (the newest 200): left out from the oldest when the question is too long, and said so. A hold's
+  // reason (it may name an attorney or a case) is never sent, only that a hold began or ended.
+  const timeline = (detail.events as { event: string; note: string | null; createdAt: string }[]).slice(0, 200).reverse().map(item =>
+    `Timeline ${new Date(item.createdAt).toISOString().slice(0, 10)}: ${words(item.event)}${item.note && !item.event.startsWith('HOLD') ? `: ${text(item.note, 300)}` : ''}`);
+  return { head: lines, timeline };
 }
 
 interface ReportRow { id: string; number: number; status: string; kind: string | null; claimId: string | null; claimNumber: number | null; purpose: string | null; createdAt: Date;
@@ -196,7 +207,7 @@ interface ReportRow { id: string; number: number; status: string; kind: string |
   openAfterTap: boolean }
 interface ClaimRow { id: string; number: number; kind: string; status: string; version: number; held: boolean; driverName: string | null; dispatcherName: string | null; brokerContact: string | null;
   adjuster: string | null; linkedDriver: string | null }
-interface MessageRow { text: string | null; senderName: string | null; senderTelegramId: string | null; sentAt: Date; photos: number; pdfs: number; videos: number }
+interface MessageRow { purpose?: string | null; text: string | null; senderName: string | null; senderTelegramId: string | null; sentAt: Date; photos: number; pdfs: number; videos: number }
 
 @Injectable()
 export class ClaimsCoDriverService {
@@ -243,7 +254,7 @@ export class ClaimsCoDriverService {
     return row ?? null;
   }
   private async messages(reportId: string): Promise<MessageRow[]> {
-    return this.db.query(`SELECT m.text, m."senderName", m."senderTelegramId"::text AS "senderTelegramId", m."sentAt",
+    return this.db.query(`SELECT (SELECT ch.purpose FROM claim_reports r JOIN claim_chats ch ON ch.id = r."chatId" WHERE r.id = m."reportId") AS purpose, m.text, m."senderName", m."senderTelegramId"::text AS "senderTelegramId", m."sentAt",
       (SELECT count(*)::int FROM claim_report_photos p WHERE p."messageId" = m.id AND p."contentType" = 'image/jpeg') AS photos,
       (SELECT count(*)::int FROM claim_report_photos p WHERE p."messageId" = m.id AND p."contentType" = 'application/pdf') AS pdfs,
       (SELECT count(*)::int FROM claim_report_photos p WHERE p."messageId" = m.id AND p."contentType" LIKE 'video/%') AS videos
@@ -293,7 +304,8 @@ export class ClaimsCoDriverService {
     const claimRow = dto.claimId ? await this.claimRow(dto.claimId) : null;
     if (dto.claimId && !claimRow) throw new NotFoundException('This claim isn’t here any more. Nothing was sent.');
     if (claimRow) this.refuseHeld(claimRow);
-    const claimFrom = !claimRow && dto.claimFrom ? await this.claimRow(dto.claimFrom) : null;
+    // Checked whenever it is named, with or without a claim on the page.
+    const claimFrom = dto.claimFrom ? await this.claimRow(dto.claimFrom) : null;
     if (claimFrom) this.refuseHeld(claimFrom, true);
     const report = dto.reportId ? await this.report(dto.reportId) : null;
     if (dto.reportId && !report) throw new NotFoundException('This report isn’t here any more. Nothing was sent.');
@@ -303,9 +315,17 @@ export class ClaimsCoDriverService {
     const messages = report ? await this.messages(report.id)
       : claimReports.length ? (await Promise.all(claimReports.map(row => this.messages(row.id)))).flat().sort((a, b) => new Date(a.sentAt).getTime() - new Date(b.sentAt).getTime()).slice(-MESSAGES_MAX) : [];
     const claimDetail = claimRow ? await this.claims.detail(user, claimRow.id) : null;
+    // Read again with the detail: a hold or a suit set since the first read is refused the same way.
+    const detailClaim = (claimDetail?.claim ?? {}) as Record<string, unknown>;
+    if (claimDetail && (detailClaim.status === 'IN_SUIT' || detailClaim.holdAt)) this.refuseHeld({ ...claimRow!, held: true, status: String(detailClaim.status) });
     const claimNames = claimRow ? await this.claimNames(claimRow) : claimFrom ? await this.claimNames(claimFrom) : { party: [], titles: [] };
+    // The claim's load, insurer-claim and policy numbers always go as marks, however short.
+    const policyNumber = claimDetail ? (claimDetail.policies.find((item: { id: string }) => item.id === detailClaim.policyId) as { policyNumber?: string } | undefined)?.policyNumber : undefined;
+    const numbers = [detailClaim.loadNumber, detailClaim.insurerClaimNumber, policyNumber].flatMap(value => typeof value === 'string' && value.trim() ? [value.trim()] : []);
     // With the chip removed, the report the conversation began on still lends its names, so earlier answers (shown with them) are masked.
     const named = !report && dto.namesFrom ? await this.report(dto.namesFrom) : null;
+    // A report the conversation began on that has since become a claim put on hold: its earlier turns are never sent again.
+    if (named?.claimId) { const became = await this.claimRow(named.claimId); if (became) this.refuseHeld(became, true); }
     const nameRows: { senderName: string | null }[] = named ? await this.db.query(`SELECT DISTINCT "senderName" FROM claim_report_messages WHERE "reportId" = $1`, [named.id]) : [];
     await this.cleanUp();
     if (report && !messages.some(message => message.text?.trim()))
@@ -322,29 +342,37 @@ export class ClaimsCoDriverService {
     const party = [...new Set([source?.chatDriver, source?.reportDriver, source?.senderName, ...messages.map(message => message.senderName), ...nameRows.map(row => row.senderName), ...claimNames.party]
       .flatMap(value => value && value.trim().length >= 3 ? [value.trim()] : []))].sort((a, b) => b.length - a.length);
     // The report's or claim's own names go both as whole values and word by word (with their other spellings), like every name the workspace knows.
-    const marks = new Marks([...known.people, ...(drivers?.names ?? []), ...party], [...known.groups, ...(source?.chatTitle ? [source.chatTitle] : []), ...claimNames.titles], party);
+    const marks = new Marks([...known.people, ...(drivers?.names ?? []), ...party], [...known.groups, ...(source?.chatTitle ? [source.chatTitle] : []), ...claimNames.titles], party, numbers);
     const staffIds = new Set((await this.db.query(`SELECT "chatId" FROM staff_telegram_links WHERE "chatId" = ANY($1::text[])`,
       [messages.flatMap(message => message.senderTelegramId ? [message.senderTelegramId] : [])]) as { chatId: string }[]).map(row => row.chatId));
-    const role = (message: MessageRow) => message.senderTelegramId && staffIds.has(message.senderTelegramId) ? 'staff' : report?.purpose === 'DRIVER' || claimRow ? 'the driver (or someone the bot doesn’t know)' : 'someone in the group';
-    const items = messages.map(message => {
+    const role = (message: MessageRow) => message.senderTelegramId && staffIds.has(message.senderTelegramId) ? 'staff' : (message.purpose ?? report?.purpose) === 'DRIVER' ? 'the driver (or someone the bot doesn’t know)' : 'someone in the group';
+    const claimText = claimDetail ? claimLines(claimDetail, marks, new Date()) : null;
+    const messageItems = messages.map(message => {
       const files = [message.photos && `${message.photos} photo${message.photos === 1 ? '' : 's'}`, message.pdfs && `${message.pdfs} PDF${message.pdfs === 1 ? '' : 's'}`, message.videos && `${message.videos} video${message.videos === 1 ? '' : 's'}`].filter(Boolean);
       const words = message.text?.trim() ? marks.mask(message.text.trim()).replace(/\s*\n\s*/g, ' / ') : '';
       return `- ${role(message)} (${time(new Date(message.sentAt))})${files.length ? ` [${files.join(', ')}; never sent]` : ''}: ${words || '(no words)'}`;
     });
     const head = report ? [`Report ${reportNumber(report.number)} from ${report.purpose === 'DRIVER' ? 'a truck’s Telegram group' : 'a Telegram group'}, started ${eastern(new Date(report.createdAt))} (US Eastern).`,
       `Kind chosen in the group: ${report.kind ? KIND_WORDS[report.kind] ?? report.kind : 'not chosen'}.`, 'The manager is on New claim, started from this report. Its messages, oldest first:']
-      : claimDetail ? [...claimLines(claimDetail, marks, new Date()), ...(messages.length ? ['Messages of its reports from Telegram, oldest first:'] : [])] : [];
+      : claimText ? claimText.head : [];
+    // On a claim, its timeline (oldest first) and then its reports' messages: over the budget the oldest go first, timeline first.
+    const timeline = claimText?.timeline ?? [];
+    const items = [...timeline, ...(claimDetail && messageItems.length ? ['Messages of its reports from Telegram, oldest first:', ...messageItems] : messageItems)];
     const turns = dto.history.map((turn, i) => [`Earlier question ${i + 1}: ${marks.mask(turn.question)}`, `Your earlier answer ${i + 1}: ${marks.mask(turn.answer)}`]);
     const fitted = fitContent({ head: () => head, items, tail: [], turns, question: [`Question: ${marks.mask(dto.question)}`],
-      itemsLeftOut: n => `[${n} earlier message${n === 1 ? '' : 's'} left out]` });
+      itemsLeftOut: n => claimDetail ? `[${n} earlier timeline entr${n === 1 ? 'y or message' : 'ies or messages'} left out]` : `[${n} earlier message${n === 1 ? '' : 's'} left out]` });
     if (!fitted) throw new BadRequestException('This is too long for Co-driver to read. Start a new conversation and ask again; nothing was sent.');
     const sent = fitted.text, leftItems = items.length - fitted.keptItems, leftTurns = turns.length - fitted.keptTurns;
     const read = report ? [`${reportNumber(report.number)}’s ${fitted.keptItems} message${fitted.keptItems === 1 ? '' : 's'}, masked`]
-      : claimRow ? [`${claimNumber(claimRow.number)}’s fields, names as placeholders`, ...(messages.length ? [`${fitted.keptItems} report message${fitted.keptItems === 1 ? '' : 's'}, masked`] : [])] : ['your question'];
+      : claimRow ? [`${claimNumber(claimRow.number)}’s fields, names as placeholders`, ...(messages.length ? [`${Math.min(messageItems.length, fitted.keptItems)} report message${Math.min(messageItems.length, fitted.keptItems) === 1 ? '' : 's'}, masked`] : [])] : ['your question'];
     const [{ total }]: { total: number }[] = report || claimReports.length ? await this.db.query(`SELECT count(*)::int AS total FROM claim_report_messages WHERE "reportId" = ANY($1::uuid[])`,
       [report ? [report.id] : claimReports.map(row => row.id)]) : [{ total: 0 }];
     if (total > messages.length) read.push(`not the ${total - messages.length} oldest message${total - messages.length === 1 ? '' : 's'} (only the newest ${MESSAGES_MAX} are read)`);
-    if (leftItems) read.push(`not the ${leftItems} oldest message${leftItems === 1 ? '' : 's'} (too long)`);
+    if (leftItems && claimDetail) {
+      const leftTimeline = Math.min(leftItems, timeline.length), leftMessages = Math.max(0, leftItems - timeline.length - (messageItems.length ? 1 : 0));
+      if (leftTimeline) read.push(`not the ${leftTimeline} oldest timeline entr${leftTimeline === 1 ? 'y' : 'ies'} (too long)`);
+      if (leftMessages) read.push(`not the ${leftMessages} oldest report message${leftMessages === 1 ? '' : 's'} (too long)`);
+    } else if (leftItems) read.push(`not the ${leftItems} oldest message${leftItems === 1 ? '' : 's'} (too long)`);
     if (leftTurns) read.push(`not the ${leftTurns} earliest question${leftTurns === 1 ? '' : 's'} of this conversation (too long)`);
 
     // The person's daily limit and the month's, counted together under a per-person lock so two tabs can't both pass.
@@ -363,6 +391,13 @@ export class ClaimsCoDriverService {
       ? `You’ve asked today’s ${settings.daily}. It resets at midnight US Eastern. Nothing was sent.`
       : `This month’s ${settings.limit} claims questions are used. Ask an administrator to raise the limit in Settings › Claude. Nothing was sent.`);
 
+    // Last check before anything goes: a claim put on hold or in suit while this question was being built gives its use back.
+    const [stillHeld]: { held: boolean }[] = claimRow ? await this.db.query(`SELECT (status = 'IN_SUIT' OR "holdAt" IS NOT NULL) AS held FROM claims WHERE id = $1`, [claimRow.id]) : [];
+    if (stillHeld?.held) {
+      await settleClaimsCoDriver(this.db, reserved.month, 'STOPPED');
+      await this.db.query(`UPDATE co_driver_uses SET outcome = 'STOPPED' WHERE id = $1`, [reserved.useId]);
+      this.refuseHeld({ ...claimRow!, held: true });
+    }
     const priced = await this.claude.claimsCoDriver(sent, signal);
     const result = priced.result;
     const outcome = 'fallback' in result ? result.fallback : 'ANSWERED';
@@ -384,7 +419,7 @@ export class ClaimsCoDriverService {
     const fill = report ? preparedFields(result.fill, values, originals)
       : claimOpen ? preparedFields({ ...result.fill, kind: undefined }, values, originals).map(item => ({ ...item, was: String(current[item.field] ?? '') })) : [];
     return { useId: reserved.useId, outcome, answer: { answer: putBackMarks(result.answer, values), steps: result.steps.map(step => putBackMarks(step, values)) },
-      fill, report: report && { id: report.id, number: reportNumber(report.number) }, claim: claimRow && { id: claimRow.id, number: claimNumber(claimRow.number), version: claimRow.version },
+      fill, report: report && { id: report.id, number: reportNumber(report.number) }, claim: claimRow && { id: claimRow.id, number: claimNumber(claimRow.number), version: Number(detailClaim.version ?? claimRow.version) },
       sent, read, usedToday, daily: settings.daily, ...shown };
   }
 
@@ -404,7 +439,7 @@ export class ClaimsCoDriverService {
   async note(user: User, dto: ClaimsNoteDto) {
     this.allow(user);
     await this.on();
-    const [use] = await this.db.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND kind = 'CLAIMS' AND "claimId" = $3 AND outcome = 'ANSWERED'`, [dto.useId, user.id, dto.claimId]);
+    const [use] = await this.db.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND kind = 'CLAIMS' AND "claimId" = $3 AND page = 'CLAIM' AND outcome = 'ANSWERED'`, [dto.useId, user.id, dto.claimId]);
     if (!use) throw new NotFoundException();
     if (secretIn(dto.text)) throw new BadRequestException('This looks like a password or code. Remove it before saving.');
     await onboardingLimit(this.db, 'claims-co-driver-note:' + user.id, 60, 900);

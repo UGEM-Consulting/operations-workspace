@@ -267,6 +267,42 @@ integration('Co-driver for claims (disposable PostgreSQL)', () => {
     await ask('claims', { question: 'What does a reserve mean?' }).expect(200);
   });
 
+  it('refuses a claim in suit, two pages at once, and a held claim named as the conversation’s; never fills a closed claim; masks short claim numbers; trims a long timeline', async () => {
+    await turnOn();
+    const claim = await claimWithReport();
+    await ask('claims', { question: 'Hi', claimId: claim.id, reportId: claim.id }).expect(400);
+    // The claim's own short load number and its insurer's claim number go only as marks.
+    await db.query(`UPDATE claims SET "loadNumber" = '88', "insurerClaimNumber" = 'PR-55', description = 'Load 88 refused; insurer claim PR-55 opened.' WHERE id = $1`, [claim.id]);
+    await ask('claims', { question: 'Where does it stand?', claimId: claim.id }).expect(200);
+    expect(claudeAsked[0]).toContain('What happened: Load [number 1] refused; insurer claim [code 1] opened.');
+    // A long timeline: its oldest entries are left out, and What Claude read says so.
+    for (let i = 0; i < 120; i++) await db.query(`INSERT INTO claim_events ("claimId", event, note, "createdAt") VALUES ($1, 'NOTE', $2, now() - make_interval(days => $3))`, [claim.id, 'Long note. '.repeat(90), 200 - i]);
+    claudeAsked.length = 0;
+    const long = (await ask('claims', { question: 'Where does it stand?', claimId: claim.id }).expect(200)).body;
+    expect(long.read.join(' ')).toMatch(/not the \d+ oldest timeline entries \(too long\)/);
+    expect(claudeAsked[0].length).toBeLessThanOrEqual(30_000);
+    // A closed claim is answered, but nothing is prepared for it.
+    await db.query(`UPDATE claims SET status = 'CLOSED' WHERE id = $1`, [claim.id]);
+    claudeAnswer = { answer: 'Closed.', steps: [], fill: { kind: '', location: 'Dock', description: '', loadNumber: '', brokerContact: '' } };
+    expect((await ask('claims', { question: 'Fill in details', claimId: claim.id }).expect(200)).body.fill).toEqual([]);
+    // In suit: never read; a held claim named as the conversation's is refused even with another claim on the page.
+    await db.query(`UPDATE claims SET status = 'IN_SUIT' WHERE id = $1`, [claim.id]);
+    claudeAsked.length = 0;
+    expect((await ask('claims', { question: 'Where does it stand?', claimId: claim.id }).expect(409)).body.message).toMatch(/is in suit: Co-driver doesn’t read it/);
+    const [other] = await db.query(`INSERT INTO claims (kind, description, source, "createdBy") VALUES ('CARGO', 'Another claim', 'MANUAL', $1) RETURNING id`, [users.claims.id]);
+    expect((await ask('claims', { question: 'And now?', claimId: other.id, claimFrom: claim.id }).expect(409)).body.message).toMatch(/was put on hold since this conversation began/);
+    expect(claudeAsked).toEqual([]);
+  });
+
+  it('saves a note only from an answer asked on the claim’s own page', async () => {
+    await turnOn();
+    const { id: reportId, mcId } = await report();
+    const { useId } = (await ask('claims', { question: 'Fill in the form', reportId }).expect(200)).body;
+    const made = (await agents.claims.post('/api/claims').set(headers).send({ kind: 'CARGO', mcId, description: 'Seal broken.', reportId }).expect(201)).body;
+    await db.query(`UPDATE co_driver_uses SET "claimId" = $2 WHERE id = $1`, [useId, made.id]);
+    await agents.claims.post('/api/claims-co-driver/note').set(headers).send({ useId, claimId: made.id, version: made.version, text: 'From New claim.' }).expect(404);
+  });
+
   it('its migration rolls back only before a claims question, setting or change from Co-driver', async () => {
     const latest = await latestApplied(db), names = migrationNames(db), previous = names[names.indexOf('ClaimsCoDriver1793790000000') - 1];
     await db.query('TRUNCATE users, staff_sessions, login_attempts CASCADE'); await reset();
