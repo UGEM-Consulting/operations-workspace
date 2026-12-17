@@ -5,7 +5,8 @@ import { Roles, STAFF } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
 import type { FileResult } from '../documents/documents.service';
 import { CLAIMS_ROLES, Role } from '../users/user.entity';
-import { ClaudeSettingsDto, ClaudeSettingsService, CoDriverSettingsDto, ItAdminSettingsDto, KeywordTryDto, ResultsQuery, TranslateSettingsDto } from './claude-settings';
+import { ClaimsCoDriverController, ClaimsCoDriverService } from './claims-co-driver';
+import { ClaimsCoDriverSettingsDto, ClaudeSettingsDto, ClaudeSettingsService, CoDriverSettingsDto, ItAdminSettingsDto, KeywordTryDto, ResultsQuery, TranslateSettingsDto } from './claude-settings';
 import { CLAIM_AGES, ClaimsService } from './claims';
 import { ClaimVideoUploadsService } from './claim-video-uploads';
 import { ClaimsImportService } from './claims-import';
@@ -184,8 +185,10 @@ class ClaudeSettingsController {
  // Section 68 (IT guide drafts and the IT and admin limit) and section 76 (Co-driver), each saved apart with its own version.
  @Patch('it-admin') updateItAdmin(@Req() req: AuthRequest, @Body() dto: ItAdminSettingsDto) { return this.claude.updateItAdmin(req.currentUser, dto); }
  @Patch('co-driver') updateCoDriver(@Req() req: AuthRequest, @Body() dto: CoDriverSettingsDto) { return this.claude.updateCoDriver(req.currentUser, dto); }
+ // Section 80: Co-driver for claims, its own switch and limits, saved apart with its own version.
+ @Patch('claims-co-driver') updateClaimsCoDriver(@Req() req: AuthRequest, @Body() dto: ClaimsCoDriverSettingsDto) { return this.claude.updateClaimsCoDriver(req.currentUser, dto); }
 }
 
-@Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController, ClaudeSettingsController], providers: [ClaudeSettingsService, CompanyDocsService, PoliciesService, ClaimsService, ClaimWorkflowService, ClaimVideoUploadsService, ClaimsImportService, ClaimReportsService, InsuranceRemindersService],
+@Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController, ClaudeSettingsController, ClaimsCoDriverController], providers: [ClaudeSettingsService, ClaimsCoDriverService, CompanyDocsService, PoliciesService, ClaimsService, ClaimWorkflowService, ClaimVideoUploadsService, ClaimsImportService, ClaimReportsService, InsuranceRemindersService],
  exports: [ClaimsService, ClaimReportsService, InsuranceRemindersService] })
 export class InsuranceModule {}

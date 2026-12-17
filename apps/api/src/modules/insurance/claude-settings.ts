@@ -4,7 +4,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches,
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAUDE_COST_PER_DRAFT, CLAUDE_COST_PER_GUIDE, CLAUDE_COST_PER_NOTE, CLAUDE_COST_PER_PLAN, CLAUDE_COST_PER_MESSAGE, CLAUDE_COST_PER_TRANSLATION, CLAUDE_MODEL, CO_DRIVER_COST_PER_QUESTION, ClaudeClient, claudeFellBack, claudeIgnored, claudeState, coDriverState, coDriverUsage, countClaude, itAdminState, reserveClaude, translateState } from '../updates/claude';
+import { CLAUDE_COST_PER_DRAFT, CLAUDE_COST_PER_GUIDE, CLAUDE_COST_PER_NOTE, CLAUDE_COST_PER_PLAN, CLAUDE_COST_PER_MESSAGE, CLAUDE_COST_PER_TRANSLATION, CLAUDE_MODEL, CO_DRIVER_COST_PER_QUESTION, ClaudeClient, claimsCoDriverState, claimsCoDriverUsage, claudeFellBack, claudeIgnored, claudeState, coDriverState, coDriverUsage, countClaude, itAdminState, reserveClaude, translateState } from '../updates/claude';
 import { checkedKeywords, keywordKey, keywordMatch, maskText, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
 import { hashtagClaim, hashtagReport, readCommand, TRY_FRAME } from '../updates/claim-intake';
 import { TelegramClient } from '../updates/telegram.client';
@@ -40,6 +40,13 @@ export class CoDriverSettingsDto {
  @IsInt() @Min(0) @Max(100000) limit!: number;
  @IsInt() @Min(0) @Max(1000) daily!: number;
 }
+/** Section 80: Co-driver for claims, its own switch and limits (off to start, 400 a month, 60 a person a day). */
+export class ClaimsCoDriverSettingsDto {
+ @IsInt() @Min(1) version!: number;
+ @IsBoolean() on!: boolean;
+ @IsInt() @Min(0) @Max(100000) limit!: number;
+ @IsInt() @Min(0) @Max(1000) daily!: number;
+}
 /** Section 64: a month (2026-12) or the last three months (last3). */
 export class ResultsQuery {
  @IsOptional() @Matches(/^(\d{4}-(0[1-9]|1[0-2])|last3)$/) period?: string;
@@ -72,7 +79,9 @@ export class ClaudeSettingsService {
    translate: { on: translate.on, limit: translate.limit, version: translate.version, translated: translate.translated, drafted: translate.drafted, costPerTranslation: CLAUDE_COST_PER_TRANSLATION, costPerDraft: CLAUDE_COST_PER_DRAFT },
    // Section 68 and section 76 (slice 1): IT guide drafts under the IT and admin limit, and Co-driver's switches and limits.
    itAdmin: { ...await itAdminState(this.db), costPerGuide: CLAUDE_COST_PER_GUIDE, costPerPlan: CLAUDE_COST_PER_PLAN, costPerNote: CLAUDE_COST_PER_NOTE },
-   coDriver: { ...await coDriverState(this.db), ...await coDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION } };
+   coDriver: { ...await coDriverState(this.db), ...await coDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION },
+   // Section 80: Co-driver for claims, apart from IT's (an older web ignores it).
+   claimsCoDriver: { ...await claimsCoDriverState(this.db), ...await claimsCoDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION } };
  }
  /** Section 68: IT guide drafts and the IT and admin limit, with their own version (a card of their own, a save of their own). */
  async updateItAdmin(user: User, dto: ItAdminSettingsDto) {
@@ -92,6 +101,15 @@ export class ClaudeSettingsService {
   const [row] = await updatedRows(this.db, `UPDATE claude_settings SET "coDriverOn" = $2, "coDriverImages" = $3, "coDriverLimit" = $4, "coDriverDaily" = $5, "updatedBy" = $6, "coDriverVersion" = "coDriverVersion" + 1, "updatedAt" = now()
    WHERE id = 1 AND "coDriverVersion" = $1 RETURNING "coDriverVersion" AS version`, [dto.version, dto.on, dto.images, dto.limit, dto.daily, user.id]);
   if (!row) throw new ConflictException('The Co-driver settings changed since you opened them. Reload the page and try again.');
+  return row;
+ }
+ /** Section 80: Co-driver for claims, with its own version. */
+ async updateClaimsCoDriver(user: User, dto: ClaimsCoDriverSettingsDto) {
+  this.requireAdmin(user);
+  if (dto.on && !this.claude.connected && !(await claimsCoDriverState(this.db)).on) throw new BadRequestException('Claude isn’t connected: the Claude API key isn’t set on the server yet.');
+  const [row] = await updatedRows(this.db, `UPDATE claude_settings SET "claimsCoDriverOn" = $2, "claimsCoDriverLimit" = $3, "claimsCoDriverDaily" = $4, "updatedBy" = $5, "claimsCoDriverVersion" = "claimsCoDriverVersion" + 1, "updatedAt" = now()
+   WHERE id = 1 AND "claimsCoDriverVersion" = $1 RETURNING "claimsCoDriverVersion" AS version`, [dto.version, dto.on, dto.limit, dto.daily, user.id]);
+  if (!row) throw new ConflictException('The Co-driver for claims settings changed since you opened them. Reload the page and try again.');
   return row;
  }
  async update(user: User, dto: ClaudeSettingsDto) {

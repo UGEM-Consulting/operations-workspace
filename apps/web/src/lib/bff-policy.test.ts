@@ -374,5 +374,14 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/co-driver'), true);
     assert.equal(allowedEndpoint('POST', 'claude-settings/co-driver'), false);
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/other'), false);
+    // Section 80 slice 1: Co-driver for claims, its panel, a question and Useful; the report is the only query passed on.
+    assert.equal(allowedEndpoint('GET', 'claims-co-driver'), true);
+    assert.equal(allowedEndpoint('POST', 'claims-co-driver/ask'), true);
+    assert.equal(allowedEndpoint('POST', 'claims-co-driver/uses/00000000-0000-4000-8000-000000000001/useful'), true);
+    assert.equal(allowedEndpoint('POST', 'claims-co-driver/note'), false);
+    assert.equal(allowedEndpoint('GET', 'claims-co-driver/ask'), false);
+    assert.deepEqual(forwardedQuery('claims-co-driver'), ['reportId']);
+    assert.equal(bodyLimit('claims-co-driver/ask'), 400_000);
+    assert.equal(allowedEndpoint('PATCH', 'claude-settings/claims-co-driver'), true);
   });
 });

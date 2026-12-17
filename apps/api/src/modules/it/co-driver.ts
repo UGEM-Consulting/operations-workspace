@@ -298,7 +298,7 @@ export class CoDriverService {
   }
   /** Questions this person asked today (US Eastern), not counting ones refused for a limit or stopped before Claude answered. */
   private async askedToday(q: Pick<DataSource, 'query'>, userId: string): Promise<number> {
-    const [row]: { n: number }[] = await q.query(`SELECT count(*)::integer AS n FROM co_driver_uses WHERE "userId" = $1
+    const [row]: { n: number }[] = await q.query(`SELECT count(*)::integer AS n FROM co_driver_uses WHERE "userId" = $1 AND kind = 'IT'
       AND "createdAt" >= (date_trunc('day', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York') AND outcome IS DISTINCT FROM 'LIMIT' AND outcome IS DISTINCT FROM 'STOPPED'`, [userId]);
     return row?.n ?? 0;
   }
@@ -712,7 +712,7 @@ export class CoDriverService {
   async useful(user: User, id: string, dto: CoDriverUsefulDto) {
     this.allow(user);
     await this.on();
-    const rows = await updatedRows(this.db, `UPDATE co_driver_uses SET useful = $3 WHERE id = $1 AND "userId" = $2 AND outcome = 'ANSWERED' RETURNING id`, [id, user.id, dto.useful]);
+    const rows = await updatedRows(this.db, `UPDATE co_driver_uses SET useful = $3 WHERE id = $1 AND "userId" = $2 AND kind = 'IT' AND outcome = 'ANSWERED' RETURNING id`, [id, user.id, dto.useful]);
     if (!rows.length) throw new NotFoundException();
     return { useful: dto.useful };
   }
@@ -728,7 +728,7 @@ export class CoDriverService {
     if (!dto.ticketId) return this.stepNote(user, dto);
     if (!dto.version) throw new BadRequestException('Reload and try again.');
     // Only an answer Claude gave you about this ticket can be saved as from the Co-driver.
-    const [use] = await this.db.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND "ticketId" = $3 AND outcome = 'ANSWERED'`, [dto.useId, user.id, dto.ticketId]);
+    const [use] = await this.db.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND "ticketId" = $3 AND kind = 'IT' AND outcome = 'ANSWERED'`, [dto.useId, user.id, dto.ticketId]);
     if (!use) throw new NotFoundException();
     if (secretIn(dto.text)) throw new BadRequestException('This looks like a password or code. Remove it before saving.');
     await onboardingLimit(this.db, 'co-driver-note:' + user.id, 60, 900);

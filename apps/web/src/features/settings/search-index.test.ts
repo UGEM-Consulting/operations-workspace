@@ -12,7 +12,7 @@ describe('Settings search (section 78)', () => {
   });
 
   it('needs every typed word, in any order and case', () => {
-    assert.deepEqual(labels('MONTH co-driver'), ['Co-driver questions a month and each person a day']);
+    assert.deepEqual(labels('MONTH co-driver'), ['Co-driver questions a month and each person a day', 'Co-driver for claims']);
     assert.ok(labels('limit').length >= 6);
   });
 
