@@ -19,6 +19,7 @@ import { PageCrumb, useUnsavedChanges } from '@/components/shell-context';
 import { PageHeader, StatCard } from '@/components/workspace-ui';
 import { errorMessage, mutate, readApi } from '@/lib/client-api';
 import { dueWords } from './claim-workflow';
+import { CLAIMS_FILL_EVENT, type ClaimsFillDetail, type ClaimsFillField } from '@/features/co-driver/claims-fill';
 import { FilterChips, listHref, rangeLabel } from '@/features/reports/list-filter';
 import { CLAIM_AGE_WORDS, CLAIM_DEFAULTS, chargeBases, chargeDecisions, OPEN_CLAIM_STATUSES, FILED_STATUSES, chargeWords, claimEvidence, claimKindHints, claimKinds, claimLabel, claimStatuses, dollars, evidenceNames, policiesForClaim, policyName, readAmount, type ChargeList, type ClaimDetail, type ClaimKind, type ClaimList, type ClaimRow } from './types';
 
@@ -163,6 +164,38 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
   const [typed, setTyped] = useState({ occurredOn: initial.occurredOn ?? '', driverName: initial.driverName ?? '', truckNumber: initial.truckNumber ?? '', loadNumber: initial.loadNumber ?? '' });
   const [duplicates, setDuplicates] = useState<{ id: string; numberLabel: string; kind: ClaimKind; occurredOn: string | null; driverName: string | null; truckNumber: string | null; sameLoad: boolean }[]>([]);
   const [different, setDifferent] = useState(false);
+  // Section 80: what Co-driver filled in from the report, and the text fields as they are now; a field keeps its mark while it still says what Co-driver wrote.
+  const [prepared, setPrepared] = useState<{ useId: string; fields: Partial<Record<ClaimsFillField, { value: string; from?: string }>> } | null>(null);
+  const [current, setCurrent] = useState<Record<string, string>>({});
+  const formRef = useRef<HTMLFormElement>(null);
+  const reportId = !claim ? start?.reportId : undefined;
+  useEffect(() => {
+    if (!reportId) return;
+    function fill(event: Event) {
+      const detail = (event as CustomEvent<ClaimsFillDetail>).detail, form = formRef.current;
+      if (!detail || detail.reportId !== reportId || !form) return;
+      const fields: Partial<Record<ClaimsFillField, { value: string; from?: string }>> = {};
+      for (const item of detail.fields) {
+        if (item.field === 'kind') { if (item.value in claimKinds) { choose(item.value as ClaimKind, mcId, 'kind'); fields.kind = { value: item.value }; } continue; }
+        const element = form.elements.namedItem(item.field) as HTMLInputElement | HTMLTextAreaElement | null;
+        if (!element) continue;
+        element.value = item.value; fields[item.field] = { value: item.value, from: item.from };
+      }
+      setPrepared({ useId: detail.useId, fields });
+      // Setting a field's value doesn't fire the form's change: count the changes and the duplicate check's fields here.
+      readForm(form);
+    }
+    window.addEventListener(CLAIMS_FILL_EVENT, fill);
+    return () => window.removeEventListener(CLAIMS_FILL_EVENT, fill);
+  });
+  /** The mark under a field Co-driver filled, while it still says what Co-driver wrote; a field the manager changed counts as theirs. */
+  function mark(field: ClaimsFillField): string | undefined {
+    const made = prepared?.fields[field];
+    if (!made) return undefined;
+    const now = field === 'kind' ? kind : (current[field] ?? '').trim();
+    return now === made.value.trim() ? `From Co-driver${made.from ? ` · ${made.from}` : ''}` : undefined;
+  }
+  const marked = (Object.keys(prepared?.fields ?? {}) as ClaimsFillField[]).filter(field => mark(field));
   useEffect(() => {
     if (claim || different || (!typed.driverName && !typed.truckNumber && !typed.loadNumber)) return;
     const timer = setTimeout(() => {
@@ -191,6 +224,11 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
   // New claim asks too, until it is started (saved stays true while the page moves to the new claim).
   const [saved, setSaved] = useState(false);
   useUnsavedChanges(changes > 0 && !pending && !saved, claim ? 'Leave without saving your changes to this claim?' : 'Leave without starting this claim? What you entered isn’t saved.');
+  function readForm(element: HTMLFormElement) {
+    setTextChanges(countText(element)); const form = new FormData(element);
+    setTyped({ occurredOn: String(form.get('occurredOn') ?? ''), driverName: String(form.get('driverName') ?? ''), truckNumber: String(form.get('truckNumber') ?? ''), loadNumber: String(form.get('loadNumber') ?? '') });
+    setCurrent({ location: String(form.get('location') ?? ''), description: String(form.get('description') ?? ''), loadNumber: String(form.get('loadNumber') ?? ''), brokerContact: String(form.get('brokerContact') ?? '') });
+  }
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
@@ -211,7 +249,8 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
     try {
       if (claim) { await mutate(`claims/${claim.id}`, 'PATCH', { ...body, version: claim.version }); toast({ title: 'Claim saved' }); onDone?.(); router.refresh(); }
       else {
-        const made = await mutate<{ id: string; number: string }>('claims', 'POST', { ...body, ...(start?.reportId ? { reportId: start.reportId } : {}) });
+        // Section 80: the fields still as Co-driver filled them go with the claim, so its timeline says who checked them.
+        const made = await mutate<{ id: string; number: string }>('claims', 'POST', { ...body, ...(start?.reportId ? { reportId: start.reportId } : {}), ...(prepared && marked.length ? { coDriver: { useId: prepared.useId, fields: marked } } : {}) });
         setSaved(true); toast({ title: `Claim ${made.number} started` }); router.push(`/insurance/claims/${made.id}`);
       }
     } catch (failure) { setError(errorMessage(failure, 'Unable to save. Your entries have been kept.')); }
@@ -223,14 +262,14 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
   const chosen = options.policies.find(policy => policy.id === policyId);
   const inForce = (policy: Options['policies'][number]) => !typed.occurredOn || !policy.effectiveOn || (policy.effectiveOn <= typed.occurredOn && typed.occurredOn < policy.expiresOn);
   const notInForce = chosen && !inForce(chosen) ? chosen : null, better = notInForce ? policies.find(policy => policy.id !== notInForce.id && inForce(policy)) : undefined;
-  return <form id="claim-form" onSubmit={submit} onChange={event => { setTextChanges(countText(event.currentTarget)); const form = new FormData(event.currentTarget);
-    setTyped({ occurredOn: String(form.get('occurredOn') ?? ''), driverName: String(form.get('driverName') ?? ''), truckNumber: String(form.get('truckNumber') ?? ''), loadNumber: String(form.get('loadNumber') ?? '') }); }} noValidate className="space-y-6">
+  return <form ref={formRef} id="claim-form" onSubmit={submit} onChange={event => readForm(event.currentTarget)} noValidate className="space-y-6">
+    {prepared && <Alert tone="info" title="Filled in by Co-driver from the report"><p>Check each field. A field you change loses its mark. Nothing is saved until you press Start claim, and the timeline will say the fields Co-driver filled were checked by you.</p></Alert>}
     {!!shownDuplicates.length && <Alert tone="warning" title="This may already be a claim" action={<Button type="button" size="sm" variant="ghost" onClick={() => setDifferent(true)}>It’s a different claim</Button>}>
       <ul className="space-y-1">{shownDuplicates.map(item => <li key={item.id}><Link href={`/insurance/claims/${item.id}`} className="font-medium underline">{item.numberLabel}</Link> · {claimKinds[item.kind]}
         {item.driverName || item.truckNumber ? ` · ${[item.driverName, item.truckNumber ? `Truck ${item.truckNumber}` : null].filter(Boolean).join(' · ')}` : ''}{item.occurredOn ? <> · {day(item.occurredOn)}</> : null}{item.sameLoad ? ' · same load' : ''}</li>)}</ul>
       <p className="mt-1 text-[13px]">The same driver or truck within 3 days, or the same load. It never stops you; it only asks.</p></Alert>}
     {/* Edit details can change the kind too; what the claim needs follows it. */}
-    <RadioGroup name="kind" label="Kind" value={kind} onChange={value => choose(value as ClaimKind, mcId, 'kind')} cards
+    <RadioGroup name="kind" label="Kind" hint={mark('kind')} value={kind} onChange={value => choose(value as ClaimKind, mcId, 'kind')} cards
       options={(Object.keys(claimKinds) as ClaimKind[]).map(value => ({ value, label: claimKinds[value], description: claimKindHints[value] }))} />
     {claim && kind !== claim.kind && <Alert tone="warning" title="Changing the kind changes what the claim needs">
       <p>{claimKinds[kind]} needs:</p>
@@ -241,10 +280,10 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
       <Select name="mcId" label="MC" width="full" value={mcId} onChange={event => { choose(kind, event.target.value, 'mc'); setErrors(current => ({ ...current, mcId: '' })); }} placeholder="Choose an MC"
         optional={!mcRequired} error={errors.mcId} options={options.mcs.map(mc => ({ value: mc.id, label: mc.name }))} />
       <Input name="occurredOn" label="When it happened" type="date" width="full" defaultValue={initial.occurredOn ?? ''} optional />
-      <Input name="location" label="Where" maxLength={160} width="full" defaultValue={initial.location ?? ''} optional />
-      <Input name="loadNumber" label="Load number" maxLength={60} width="full" defaultValue={initial.loadNumber ?? ''} optional />
+      <Input name="location" label="Where" maxLength={160} width="full" defaultValue={initial.location ?? ''} optional hint={mark('location')} />
+      <Input name="loadNumber" label="Load number" maxLength={60} width="full" defaultValue={initial.loadNumber ?? ''} optional hint={mark('loadNumber')} />
     </div>
-    <Textarea name="description" label="What happened" required maxLength={2000} rows={4} defaultValue={initial.description ?? ''} error={errors.description} />
+    <Textarea name="description" label="What happened" required maxLength={2000} rows={4} defaultValue={initial.description ?? ''} error={errors.description} hint={mark('description')} />
     <div className="grid gap-4 sm:grid-cols-3">
       <Input name="driverName" label="Driver" maxLength={120} width="full" defaultValue={initial.driverName ?? ''} optional hint="Typed until Safety adds them." />
       <Input name="truckNumber" label="Truck number" maxLength={40} width="full" defaultValue={initial.truckNumber ?? ''} optional />
@@ -252,7 +291,7 @@ export function ClaimForm({ claim, options, start, onDone, onEditState }: {
     </div>
     <div className="grid gap-4 sm:grid-cols-2">
       <Input name="broker" label="Broker" maxLength={160} width="full" defaultValue={initial.broker ?? ''} optional />
-      <Input name="brokerContact" label="Broker’s claims contact" maxLength={200} width="full" defaultValue={initial.brokerContact ?? ''} optional hint="A name, phone or email." />
+      <Input name="brokerContact" label="Broker’s claims contact" maxLength={200} width="full" defaultValue={initial.brokerContact ?? ''} optional hint={mark('brokerContact') ?? 'A name, phone or email.'} />
       <Input name="amountClaimed" label="Amount claimed" inputMode="decimal" width="full" defaultValue={initial.amountClaimed ?? ''} optional hint="Often known later." error={errors.amountClaimed} />
       <Select name="policyId" label="Policy" width="full" value={policyId} onChange={event => { setPolicyId(event.target.value); setPolicyCleared(null); }} placeholder="Not chosen yet" optional
         hint={policyCleared === 'mc' ? 'The policy chosen was another MC’s, so it was cleared. Choose one of this MC’s.'

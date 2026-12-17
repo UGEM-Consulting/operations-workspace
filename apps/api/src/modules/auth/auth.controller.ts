@@ -6,7 +6,7 @@ import { ChangePasswordDto, LoginDto } from './auth.dto';
 import { AuthRequest, cookieName } from './session';
 import { AllowPendingPasswordChange, Public, Roles, STAFF, accessFor, requirePage } from './policy';
 import { publicUser, Role, UserStatus } from '../users/user.entity';
-import { coDriverState } from '../updates/claude';
+import { claimsCoDriverState, coDriverState } from '../updates/claude';
 import { viewGrants } from '../users/view-access';
 import { DataSource } from 'typeorm';
 @Controller()
@@ -23,7 +23,9 @@ export class AuthController {
     const user = req.currentUser;
     // Section 76: the Co-driver button shows for IT and everyday administrators while an administrator has it on.
     const coDriver = user.status === UserStatus.ACTIVE && !user.emergency && (user.role === Role.IT_SPECIALIST || user.role === Role.SYSTEM_ADMIN) && (await coDriverState(this.db)).on;
-    return { user: publicUser(user), ...accessFor(user, await viewGrants(this.db, user)), coDriver };
+    // Section 80: Co-driver for claims, for the claims manager and everyday administrators while it is on (never the GM for now).
+    const claimsCoDriver = user.status === UserStatus.ACTIVE && !user.emergency && (user.role === Role.INSURANCE_CLAIMS_MANAGER || user.role === Role.SYSTEM_ADMIN) && (await claimsCoDriverState(this.db)).on;
+    return { user: publicUser(user), ...accessFor(user, await viewGrants(this.db, user)), coDriver, claimsCoDriver };
   }
   // Public to the session guard so an expired or disabled session can still be cleared. BFF and CSRF remain required.
   @Public() @Post('auth/logout') @HttpCode(204)

@@ -49,7 +49,7 @@ export function PromoteDialog({ member, mcs, teams, jobTitles, onClose }: { memb
       <Textarea label="Note" optional rows={2} maxLength={1000} value={note} onChange={event => setNote(event.target.value)} hint="Kept with the promotion. Staff only: never health, family or other private details." />
       <Alert tone="info" title="What happens"><ul className="list-disc space-y-1 pl-5 text-sm">
         {helping && <li>{first} stops helping {helping}.{helped?.wholeTeam ? '' : ` ${helping} keeps their drivers.`}</li>}
-        <li>IT gets a dispatcher setup checklist and an alert, filled with the accounts IT already set up for {first}.</li>
+        <li>IT gets a dispatcher setup checklist and an alert, filled with the accounts {first} already has (what IT set up, then what a manager recorded) for IT to confirm.</li>
         <li>{first} is Active once IT finishes. Nobody is messaged.</li></ul></Alert>
       {error && <Alert tone="danger"><p>{error}</p></Alert>}
     </fieldset></form>

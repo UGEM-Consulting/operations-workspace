@@ -39,6 +39,7 @@ const EVENT_WORDS: Record<string, string> = { CREATED: 'Claim started', UPDATED:
   // Section 56.
   DATES: 'Key dates changed', RESPOND_DONE: 'Respond-by date done', RESERVE: 'Insurer’s reserve', CORRESPONDENCE: 'Correspondence added', CORRESPONDENCE_REMOVED: 'Correspondence removed',
   HOLD_ON: 'Litigation hold on', HOLD_OFF: 'Litigation hold ended', INCIDENT_LINKED: 'Safety incident linked', INCIDENT_ASKED: 'Safety asked to record the accident' };
+const CO_DRIVER_FIELDS: Record<string, string> = { kind: 'kind', location: 'where', description: 'what happened', loadNumber: 'load number', brokerContact: 'broker’s contact' };
 function eventTitle(event: ClaimDetail['events'][number]) {
   const m = event.metadata;
   if (event.event === 'STATUS') return `${claimStatuses[m.to as ClaimStatus]?.[0] ?? 'Status changed'}`;
@@ -55,6 +56,11 @@ function eventTitle(event: ClaimDetail['events'][number]) {
   if (event.event === 'FOOTAGE') return m.saved ? 'Dashcam and ELD footage marked saved' : 'Footage no longer marked saved';
   if (event.event === 'RESERVE') return m.amount === null ? 'Insurer’s reserve cleared' : `Insurer’s reserve: ${dollars(m.amount as number)}${typeof m.from === 'number' ? ` (was ${dollars(m.from)})` : ''}`;
   if (event.event === 'INCIDENT_LINKED') return m.linked ? `Safety incident linked${m.bySafety ? ' by Safety' : ''}` : (m.why === 'driver' ? 'Safety incident link taken off: the driver changed' : m.why === 'kind' ? 'Safety incident link taken off: the claim is no longer an accident or our truck' : 'Safety incident link taken off');
+  // Section 80: the fields Co-driver filled that were saved as they were, and who checked them; a field the manager changed counts as theirs.
+  if (event.event === 'CREATED' && m.coDriver && typeof m.coDriver === 'object' && Array.isArray((m.coDriver as { fields?: unknown }).fields)) {
+    const made = m.coDriver as { fields: string[]; checkedBy?: string };
+    return `Claim started · filled by Co-driver, checked by ${made.checkedBy || event.by || 'the manager'}: ${made.fields.map(field => CO_DRIVER_FIELDS[field] ?? field).join(', ')}`;
+  }
   if (event.event === 'UPDATED' && Array.isArray(m.fields)) return `Details changed: ${(m.fields as string[]).length} ${(m.fields as string[]).length === 1 ? 'field' : 'fields'}`;
   return EVENT_WORDS[event.event] ?? event.event;
 }
