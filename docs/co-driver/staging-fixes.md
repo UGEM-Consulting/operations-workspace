@@ -22,7 +22,9 @@ The four changes after the outside review of section 76: the question always goe
 **Edge cases**
 - [ ] A staff name stored in Latin letters, written in Cyrillic in lower case ("азамат не может войти") → [name] in What Claude read.
 - [ ] An everyday word that is also a name, in lower case ("бакыт", "вера в …") → left as written; written capitalised as a name ("Бакыт ждёт") → [name].
-- [ ] The Kyrgyz word "ал" (he) → never masked, even with a staff member named Al.
+- [ ] The Kyrgyz word "ал" (he) → never masked, even with a staff member named Al; "Добрый день" stays even with a staff member named Den.
+- [ ] A staff member stored as "Gulnara …": "у Гульнары нет почты" → "у [name] нет почты"; a name in brackets ("[Азамат] пишет") → "[[name]] пишет".
+- [ ] Latin-written Kyrgyz ("Azamatka jazdym") → "[name] jazdym".
 - [ ] Nothing in What Claude read is cut in the middle of a line, and the question is never missing.
 
 **Not on staging:** a question whose always-sent parts alone pass 30,000 characters (refused with "This is too long for Co-driver to read…") can't be made from the chat, whose question is at most 2,000 characters; the unit tests cover it (apps/api/test/co-driver-budget.spec.ts). A call with no usage from the API (the estimate is kept) is covered by the integration test only.

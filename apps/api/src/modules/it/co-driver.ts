@@ -19,7 +19,7 @@ import { maskText, type MaskKind } from '../updates/keywords';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { IT_CHECKLIST, REMOVAL_CHECKLIST, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { guideSteps } from './guides';
-import { CYRILLIC_COMMON, lookUpName, nameKey, NAME_KEY_MIN, type NameEntry } from './name-variants';
+import { CYRILLIC_COMMON, lookUpName, nameKey, NAME_KEY_MIN, nameStem, type NameEntry } from './name-variants';
 
 /**
  * Section 76 slice 2 (approved 2026-12-15): Co-driver, IT's floating assistant. IT specialists and everyday administrators ask a
@@ -31,6 +31,8 @@ const ASKERS = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST];
 /** Up to 10 questions per conversation (the default the user accepted on Dec 15). */
 export const CO_DRIVER_PER_CONVERSATION = 10;
 const SIMILAR_DAYS = 90, SIMILAR_MAX = 5, GUIDES_MAX = 3;
+/** Each closed ticket is ranked on its first 20,000 characters: a pasted log can't push its text search vector past PostgreSQL's 1 MB limit. */
+const RANK_CHARS = 20_000;
 /** Rows are kept 13 months for Settings and Reports, then deleted. */
 const KEEP_MONTHS = 13;
 /**
@@ -201,6 +203,9 @@ function nameIndex(names: string[], kind: NameEntry['kind']): Map<string, NameEn
     if (common && word.length <= 3) continue;
     const before = index.get(key);
     index.set(key, { kind, common: (before?.common ?? true) && common });
+    // Russian replaces a name's last -а in its cases (Гульнары, Гульнаре for Gulnara; Петровой for Petrova): its stem, with an ending.
+    const stem = common ? null : nameStem(key);
+    if (stem && (!index.has(stem) || index.get(stem)!.stem)) index.set(stem, { kind, common: false, stem: true });
   }
   nameIndexes.set(names, index);
   return index;
@@ -231,10 +236,11 @@ export function maskForCoDriver(text: string, asker: string[], others: string[],
   replace(asker, 'the person');
   replace(others, 'name');
   // Then every word that is a known name in another script or spelling (Азамат for Azamat, Aybek for Айбек), or a Cyrillic one with
-  // a case ending (Азамату). A mark already made ([name]) is passed over; the asker's names come first.
+  // a case ending (Азамату). Only a mark the workspace made ([name], [the person]…) is passed over, never other text in brackets
+  // ([Азамат] written by someone); the asker's names come first.
   const askerIndex = nameIndex(asker, 'the person'), othersIndex = nameIndex(others, 'name');
   if (askerIndex.size || othersIndex.size)
-    masked = masked.replace(/\[[^\]\n]{1,40}\]|(?<![\p{L}\p{N}_@])[\p{L}\p{M}]+(?![\p{L}\p{N}_])/gu, word => {
+    masked = masked.replace(/\[(?:name|the person|group|email|code|number)\]|(?<![\p{L}\p{N}_])[\p{L}\p{M}]+(?![\p{L}\p{N}_])/gu, word => {
       if (word.startsWith('[')) return word;
       const found = lookUpName(word, askerIndex) ?? lookUpName(word, othersIndex);
       return found ? mark(found.kind, word) : word;
@@ -438,7 +444,7 @@ export class CoDriverService {
     const rows: { id: string; closedAt: Date; closedHow: string | null; number: number; first: string | null; last: string | null }[] = await this.db.query(`SELECT h.id, h."closedAt", h."closedHow", h.number,
       (SELECT m.text FROM help_messages m WHERE m."ticketId" = h.id AND m.author IN ('ASKER','OTHER') AND m.text IS NOT NULL AND NOT m.deleted ORDER BY m."createdAt" LIMIT 1) AS first,
       (SELECT m.text FROM help_messages m WHERE m."ticketId" = h.id AND m.author IN ('IT','NOTE') AND m.text IS NOT NULL AND NOT m.deleted ORDER BY m."createdAt" DESC LIMIT 1) AS last
-      FROM help_tickets h ${ranked ? `CROSS JOIN LATERAL (SELECT coalesce(string_agg(m.text, ' '), '') AS body FROM help_messages m
+      FROM help_tickets h ${ranked ? `CROSS JOIN LATERAL (SELECT left(coalesce(string_agg(m.text, ' ' ORDER BY m."createdAt"), ''), ${RANK_CHARS}) AS body FROM help_messages m
         WHERE m."ticketId" = h.id AND m.author <> 'BOT' AND m.text IS NOT NULL AND m.hidden IS NULL AND NOT m.deleted) b` : ''}
       WHERE h.kind = $1 AND h.id <> $2 AND h.status IN ('DONE','CLOSED') AND h."closedAt" > now() - make_interval(days => ${SIMILAR_DAYS})
       ORDER BY ${ranked ? `ts_rank(to_tsvector('russian', b.body) || to_tsvector('english', b.body), to_tsquery('russian', $3) || to_tsquery('english', $4)) DESC, ` : ''}h."closedAt" DESC

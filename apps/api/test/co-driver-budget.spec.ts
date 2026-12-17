@@ -55,18 +55,18 @@ describe('Co-driver: names in another script or spelling are masked too', () => 
   });
 
   it('masks a stored Latin name written in Cyrillic, lower case too, and with Russian and Kyrgyz case endings', () => {
-    const masked = maskForCoDriver('азамат не может войти, напишите Азамату и Нурланом; Аселге тоже, Айбектин почта', ['Azamat Toktobekov'], ['Nurlan Abdyldaev', 'Asel Bekova', 'Aibek Usupov']);
+    const masked = maskForCoDriver('азамат не может войти, напишите Азамату и Нурланом; Аселге тоже, Айбектин почта', ['Azamat Quellbrook'], ['Nurlan Vantorp', 'Asel Brindlecomb', 'Aibek Osterwick']);
     expect(masked).toBe('[the person] не может войти, напишите [the person] и [name]; [name] тоже, [name] почта');
   });
 
   it('masks a stored Cyrillic name written in Latin letters, and other Latin spellings', () => {
-    expect(maskForCoDriver('Aybek and zhyldyz say chyngyz is locked out', [], ['Айбек Сатаров', 'Жылдыз', 'Чыңгыз'])).toBe('[name] and [name] say [name] is locked out');
+    expect(maskForCoDriver('Aybek and zhyldyz say chyngyz is locked out', [], ['Айбек Фенворт', 'Жылдыз', 'Чыңгыз'])).toBe('[name] and [name] say [name] is locked out');
   });
 
   it('keeps everyday words that are also names readable unless written as a name, and leaves other words alone', () => {
-    const others = ['Bakyt Omurov', 'Vera Lindqvist', 'Will Grant'];
+    const others = ['Bakyt Quillstrom', 'Vera Lindqvist', 'Will Grant'];
     expect(maskForCoDriver('бакыт сказал, что вера в систему есть; Бакыт ждёт, Вера тоже; will call', [], others)).toBe('бакыт сказал, что вера в систему есть; [name] ждёт, [name] тоже; will call');
-    // A short key (ал is "he" in Kyrgyz) and an ending on a short name never mask; a Latin word never takes an ending.
+    // A short key (ал is "he" in Kyrgyz) and an ending on a short name never mask; only Russian and Kyrgyz endings count (not -s).
     expect(maskForCoDriver('ал келди, Ali emes; Azamats', [], ['Al', 'Ali', 'Azamat'])).toBe('ал келди, [name] emes; Azamats');
     expect(maskForCoDriver('владелец позвонил', [], ['Vlad'])).toBe('владелец позвонил');
     // A mark already made is passed over (Персон is "person" by key), and a role word in Cyrillic is never a name.
@@ -81,8 +81,14 @@ describe('Co-driver: names in another script or spelling are masked too', () => 
     expect(lookUpName('нурланга', names)).toEqual({ kind: 'the person', common: false });
   });
 
+  it('masks declined names, feminine surnames, Latin-written and plural endings, and names in brackets; not short everyday words or English words', () => {
+    const others = ['Gulnara Brindle', 'Petrova', 'Yulia', 'Timur', 'Azamat', 'Den', 'Gene', 'Jack'];
+    expect(maskForCoDriver('у Гульнары нет доступа, позвоните Гульнаре; Петровой и Юлии тоже; Timurga, Azamatka jaz; Азаматтарга, Тимурдагы; [Азамат] пишет; Добрый день, Ден; general jacket', [], others))
+      .toBe('у [name] нет доступа, позвоните [name]; [name] и [name] тоже; [name], [name] jaz; [name], [name]; [[name]] пишет; Добрый день, [name]; general jacket');
+  });
+
   it('numbers a Cyrillic spelling in a draft like any name and puts it back as written', () => {
-    const { masked, values } = maskNumbered('Азамат позвонил, Azamat ждёт', ['Azamat Toktobekov'], []);
+    const { masked, values } = maskNumbered('Азамат позвонил, Azamat ждёт', ['Azamat Quellbrook'], []);
     // The name as stored is numbered first (the exact pass), its Cyrillic spelling next.
     expect(masked).toBe('[name 2] позвонил, [name 1] ждёт');
     expect(values.get('[name 2]')).toBe('Азамат');

@@ -4,10 +4,10 @@ import { readCoDriverAnswer, readCoDriverPatterns } from '../src/modules/updates
 // Section 76 slice 2: what Co-driver sends is masked, and what Claude answers is checked before the chat shows it.
 describe('Co-driver masking and answers', () => {
   it('masks emails, long numbers and every name it knows, the asker apart, as whole words only', () => {
-    const masked = maskForCoDriver('@jordanlee Jordan wrote to jordan.lee@example.test from 555-0142 0199; Morgan and Jordanna called', ['Jordan Lee', 'jordanlee'], ['Morgan', 'Ellis']);
+    const masked = maskForCoDriver('@jordanlee Jordan wrote to jordan.lee@example.test from 555-0142 0199; Morgan and the Jordanian office called', ['Jordan Lee', 'jordanlee'], ['Morgan', 'Ellis']);
     expect(masked).not.toMatch(/Jordan\b|jordanlee|example\.test|Morgan|0142|0199/);
     expect(masked).toContain('[the person] [the person] wrote to [email]');
-    expect(masked).toContain('[name] and Jordanna called');
+    expect(masked).toContain('[name] and the Jordanian office called');
   });
   it('masks group titles, any @username and hyphenated names, and everyday-word names only when written as a name', () => {
     const masked = maskForCoDriver('In Dispatch 3 group @aziz_k said Anna and Will will call; the manager asked Mark to mark it, email a@b.co', [], ['Anna-Maria Diaz', 'Will Grant', 'Mark Okafor'], ['Dispatch 3 group']);

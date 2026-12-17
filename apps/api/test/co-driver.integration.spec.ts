@@ -37,7 +37,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
   let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>;
   let claudeAnswer: object | number = LOCKED, beforeAnswer: (() => Promise<void>) | null = null;
   /** What the fake says each answer used: 5,000 tokens in and 1,000 out cost $0.04 at Opus 5.5's prices; null sends no usage (the estimate is kept then). */
-  let claudeUsage: object | null = { input_tokens: 5000, output_tokens: 1000 };
+  let claudeUsage: object | null = { input_tokens: 5000, output_tokens: 1000 }, claudeStop = 'end_turn';
   const claudeAsked: string[] = [];
   /** Slice 3: what came before the words, as the fake received it: each label and image (decoded). */
   const claudePictures: (string | Buffer)[][] = [];
@@ -93,7 +93,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
       if (res.destroyed) return;
       res.writeHead(typeof claudeAnswer === 'number' ? claudeAnswer : 200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(typeof claudeAnswer === 'number' ? { type: 'error', error: { type: 'api_error', message: 'fake' } }
-        : { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [{ type: 'text', text: JSON.stringify(claudeAnswer) }], stop_reason: 'end_turn', stop_sequence: null, ...(claudeUsage ? { usage: claudeUsage } : {}) }));
+        : { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [{ type: 'text', text: JSON.stringify(claudeAnswer) }], stop_reason: claudeStop, stop_sequence: null, ...(claudeUsage ? { usage: claudeUsage } : {}) }));
     })()); });
     await new Promise<void>(resolve => claude.listen(0, '127.0.0.1', resolve));
     env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
@@ -107,7 +107,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    claudeAsked.length = 0; claudePictures.length = 0; claudeAnswer = LOCKED; beforeAnswer = null; claudeUsage = { input_tokens: 5000, output_tokens: 1000 };
+    claudeAsked.length = 0; claudePictures.length = 0; claudeAnswer = LOCKED; beforeAnswer = null; claudeUsage = { input_tokens: 5000, output_tokens: 1000 }; claudeStop = 'end_turn';
     jest.restoreAllMocks();
     await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE');
     await reset();
@@ -224,7 +224,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect(sent).toMatch(/\n\nQuestion: So what now for \[the person\]\?$/);
     expect(sent).toMatch(/^Ticket about: RingCentral · open 25 minutes · not urgent\nGroup: a team group\n\[\d+ earlier messages? left out\]\n/);
     expect(sent).toContain('[3 earlier questions and their answers left out]');
-    expect(answer.read).toEqual(expect.arrayContaining(['not the 3 earliest questions of this conversation (too long)']));
+    expect(answer.read).toEqual(expect.arrayContaining(['not the 3 earliest questions of this conversation (too long)', expect.stringMatching(/^not the \d+ oldest messages? \(too long\)$/)]));
     expect(sent).toContain('long log 7');
     expect(sent).not.toMatch(/Джордан|Нурлан|Jordan/);
     // Ranked by words: the ticket about too many attempts is A, the newer one about a headset B.
@@ -238,6 +238,15 @@ integration('Co-driver (disposable PostgreSQL)', () => {
       expect(plain.cost).toBe(0.05);
       expect((await db.query(`SELECT cost::float AS cost FROM co_driver_uses WHERE id = $1`, [plain.useId]))[0].cost).toBe(0.05);
     } finally { claudeUsage = { input_tokens: 5000, output_tokens: 1000 }; }
+    // An earlier turn naming someone in Cyrillic is masked too.
+    claudeAsked.length = 0;
+    await ask('it', { question: 'Again?', history: [{ question: 'Джордану писали?', answer: 'Да, Джордан ответил.' }] }).expect(200);
+    expect(claudeAsked[0]).toContain('Earlier question 1: [name] писали?\nYour earlier answer 1: Да, [name] ответил.');
+    // A refused answer was billed: its real cost is kept with the failure.
+    claudeStop = 'refusal';
+    const refused = (await ask('it', { question: 'Why?' }).expect(200)).body;
+    expect(refused.outcome).toBe('REFUSED');
+    expect((await db.query(`SELECT outcome, cost::float AS cost FROM co_driver_uses WHERE id = $1`, [refused.useId]))[0]).toEqual({ outcome: 'REFUSED', cost: 0.04 });
   });
 
   it('refuses before sending: a password, the daily and monthly limits; a failure counts, a Stop gives the use back', async () => {
@@ -396,10 +405,14 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     // With Screenshots on, a picture still can't go with patterns.
     await db.query(`UPDATE claude_settings SET "coDriverImages" = true`);
     expect((await ask('it', { question: 'Any patterns this week?', helpList: true, pasted: jpeg('pasted').toString('base64') }).expect(400)).body.message).toMatch(/can’t go with patterns/);
+    // A request naming its asker in Cyrillic, sent as one of the requests, masked; a usage unlike the estimate's $0.04.
+    await db.query(`UPDATE help_messages SET text = 'Джордану не приходит код: ' || text WHERE "ticketId" = $1 AND author = 'ASKER'`, [open.id]);
+    claudeUsage = { input_tokens: 3000, output_tokens: 500 };
     const answer = (await ask('it', { question: 'Any patterns this week?', helpList: true }).expect(200)).body;
     expect(answer.sent).toBe(claudeAsked[0]);
     expect(answer.sent).toMatch(/^Help requests of the last 7 days, newest first \(3; now is .+ US Eastern\):\nTicket 1: /);
-    for (const secret of ['Jordan', 'jordanlee', 'Riley', 'Nurlan', 'Stage Red', '@bakyt_k', 'example.test']) expect(answer.sent).not.toContain(secret);
+    expect(answer.sent).toContain('[the person] не приходит код');
+    for (const secret of ['Jordan', 'jordanlee', 'Riley', 'Nurlan', 'Stage Red', '@bakyt_k', 'example.test', 'Джордан']) expect(answer.sent).not.toContain(secret);
     expect(answer.patterns).toHaveLength(1);
     // Ticket 99 was never sent: dropped. The two real ones link to tickets of the last 7 days.
     expect(answer.patterns[0]).toMatchObject({ title: 'RingCentral sign-in locked', sure: 'LIKELY' });
@@ -409,7 +422,8 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     for (const ticket of linked) { expect(recent.map(row => row.id)).toContain(ticket.id); expect(ticket.number).toMatch(/^H-\d{4}$/); }
     expect([open.id, done.id]).toEqual(expect.arrayContaining(linked.map(ticket => ticket.id).filter(id => id === open.id || id === done.id)));
     expect(answer.read).toEqual(['3 requests without names']);
-    expect(answer.cost).toBe(0.04);
+    // 3,000 tokens in and 500 out: $0.022, not the $0.04 estimate.
+    expect(answer.cost).toBe(0.022);
     expect(await db.query(`SELECT page FROM co_driver_uses WHERE id = $1`, [answer.useId])).toEqual([{ page: 'HELP_LIST' }]);
     // A patterns answer is never saved as a note.
     await agents.it.post('/api/co-driver/note').set(headers).send({ useId: answer.useId, ticketId: open.id, version: 1, text: 'x' }).expect(404);

@@ -44,15 +44,32 @@ export const isCyrillic = (word: string) => /\p{Script=Cyrillic}/u.test(word);
  */
 // Kept short on purpose: only words that come up in everyday chat. A name that is a rarer word (Жылдыз, star; Канат, wing) is masked
 // whatever its case, since a lower-case name is common in Telegram.
-export const CYRILLIC_COMMON = ['вера', 'надежда', 'любовь', 'роза', 'лилия', 'слава', 'мира', 'мир', 'лев', 'май', 'мая', 'нур', 'ай', 'ал', 'ата',
-  'бакыт', 'алма', 'гүл', 'гул', 'бек', 'жан', 'айым'];
+export const CYRILLIC_COMMON = ['вера', 'надежда', 'любовь', 'роза', 'лилия', 'слава', 'мира', 'роман', 'ника', 'дана', 'бота',
+  'бакыт', 'алма', 'айым', 'максат', 'тилек', 'эркин', 'акыл', 'билим'];
 
-/** A known name, ready to look a word up in: what it is masked as, and whether it is an everyday word (capitalised only, no endings). */
-export interface NameEntry { kind: 'the person' | 'name'; common: boolean }
-/** Keys of 3 letters or more only: a 2-letter key (Al, Ли) would take Kyrgyz "ал" (he) and many short words. */
+/**
+ * A known name, ready to look a word up in: what it is masked as, whether it is an everyday word (capitalised only, no endings), and
+ * whether this key is a stem (a name ending in -а with the а taken off: Гульнар- for Gulnara), which matches only with an ending.
+ */
+export interface NameEntry { kind: 'the person' | 'name'; common: boolean; stem?: boolean }
+/** Keys of 3 letters or more only: a 2-letter key (Al, Ли) would take Kyrgyz "ал" (he). A 3-letter one only when capitalised (Ден, not день). */
 export const NAME_KEY_MIN = 3;
-/** A case ending counts on a Cyrillic word only after a name key of 4 or more, and is at most 3 letters (Азамату, Азаматтын, Аселге). */
-const ENDING_BASE_MIN = 4, ENDING_MAX = 3;
+/** Endings count only on a name key of 4 or more (Азамату, Аселге), and on a stem of 3 or more (Юлии for Yulia). */
+const ENDING_BASE_MIN = 4, STEM_MIN = 3;
+/**
+ * Russian and Kyrgyz case endings, by spelling key (ы and у read i and u, so Kyrgyz vowel harmony folds): only these count, so an
+ * English word that starts with a name (general, jacket) never does. Kyrgyz plurals, alone or with a case (Азаматтарга).
+ */
+const CASES = ['a', 'u', 'e', 'i', 'o', 'om', 'em', 'oi', 'ei', 'iu', 'ia', 'oiu', 'eiu', 'ov', 'ev', 'in', 'ina', 'im', 'ih', 'ah', 'am', 'ami', 'ia',
+  'ga', 'ka', 'ge', 'ke', 'go', 'ko', 'gu', 'ku', 'da', 'ta', 'de', 'te', 'do', 'to', 'dan', 'tan', 'den', 'ten', 'don', 'ton', 'nan', 'nen', 'non',
+  'din', 'tin', 'nin', 'dun', 'tun', 'nun', 'di', 'ti', 'ni', 'du', 'tu', 'nu', 'na', 'ne', 'no', 'un', 'dagi', 'tagi', 'degi', 'tegi'];
+const PLURALS = ['tar', 'ter', 'dar', 'der', 'lar', 'ler', 'tor', 'dor', 'lor'];
+const ENDINGS = new Set([...CASES, ...PLURALS, ...PLURALS.flatMap(plural => CASES.map(ending => plural + ending))]);
+/** An ending, also when the name's last letter and the ending's first were written as one (Азамат + тан: azamat + an). */
+const isEnding = (base: string, tail: string) => ENDINGS.has(tail) || ENDINGS.has(base.slice(-1) + tail);
+
+/** The stem a name key gives (Gulnara → gulnar), or null: only a name of 4 or more ending in -a. */
+export const nameStem = (key: string) => key.length >= ENDING_BASE_MIN && key.endsWith('a') ? key.slice(0, -1) : null;
 
 /** The known name a word of the text is, by its spelling key; null when it is none. */
 export function lookUpName(word: string, names: Map<string, NameEntry>): NameEntry | null {
@@ -60,11 +77,12 @@ export function lookUpName(word: string, names: Map<string, NameEntry>): NameEnt
   if (key.length < NAME_KEY_MIN) return null;
   const capitalised = word.charAt(0) !== word.charAt(0).toLowerCase();
   const exact = names.get(key);
-  if (exact && (!exact.common || capitalised)) return exact;
-  if (!isCyrillic(word)) return null;
-  for (let cut = 1; cut <= ENDING_MAX && key.length - cut >= ENDING_BASE_MIN; cut++) {
-    const base = names.get(key.slice(0, -cut));
-    if (base && !base.common) return base;
+  if (exact && (!exact.common || capitalised) && (!exact.stem || key.length > STEM_MIN) && (key.length > NAME_KEY_MIN || capitalised)) return exact;
+  // A name with a case ending: the longest known name or stem the word starts with, the rest one of the endings.
+  for (let length = key.length - 1; length >= STEM_MIN; length--) {
+    const base = key.slice(0, length), found = names.get(base);
+    if (!found || found.common || (!found.stem && length < ENDING_BASE_MIN)) continue;
+    if (isEnding(base, key.slice(length))) return found;
   }
   return null;
 }
