@@ -109,7 +109,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
     setQuestion('');
     const controller = new AbortController(); stop.current = controller;
     try {
-      const result = await mutate<AskResult>('claims-co-driver/ask', 'POST', { question: text, ...(reading ? { reportId: reading.id } : {}), history }, { signal: controller.signal });
+      const result = await mutate<AskResult>('claims-co-driver/ask', 'POST', { question: text, ...(reading ? { reportId: reading.id } : subject ? { namesFrom: subject.id } : {}), history }, { signal: controller.signal });
       setState(current => current && { ...current, usedToday: result.usedToday, daily: result.daily });
       if (result.outcome === 'ANSWERED' && result.answer) update(key, { status: 'answered', useId: result.useId, answer: result.answer, fill: result.fill ?? [], sent: result.sent, read: result.read, cost: result.cost, useful: null });
       else update(key, { status: 'failed', sent: result.sent, read: result.read, message: FAILED[result.outcome] ?? FAILED.ERROR });

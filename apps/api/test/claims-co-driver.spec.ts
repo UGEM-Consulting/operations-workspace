@@ -16,6 +16,8 @@ describe('claims Co-driver masking', () => {
     // Not a plate: no digit, too short, or a state word in a sentence.
     expect(plate('the tag was torn, no plate on it')).toBe('the tag was torn, no plate on it');
     expect(plate('IN 2 hours, OK 30 min')).toBe('IN 2 hours, OK 30 min');
+    // The bare word номер: letters and digits together are a plate; digits alone (a load or phone number) are left to maskText.
+    expect(plate('номер AB 12, номер груза 447655')).toBe('номер <AB 12>, номер груза 447655');
   });
   it('numbers each value once across every part of a question, and puts the marks back', () => {
     const marks = new Marks(['Aidar', 'Saliev'], ['Truck 412 · Aidar Saliev'], ['Aidar Saliev']);
@@ -33,6 +35,10 @@ describe('claims Co-driver masking', () => {
       marks.map, [{ text: 'Груз 447655 в порядке, call 555-0142', at }]);
     expect(fields).toEqual([{ field: 'kind', value: 'OWN_EQUIPMENT' }, { field: 'location', value: 'Love’s fuel stop, Amarillo TX' },
       { field: 'loadNumber', value: '447655', from: 'From “Груз 447655 в порядке, call 555-0142”, Dec 16, 7:05 AM' }]);
+    // The source is the message holding the whole number, never one where it is part of a longer one.
+    const later = new Marks([], [], []);
+    later.mask('груз 4476');
+    expect(preparedFields({ loadNumber: '[number 1]' }, later.map, [{ text: 'invoice 44761234', at }, { text: 'груз 4476', at }])[0].from).toMatch(/^From “груз 4476”/);
     // A load number that isn't one whole mark, or a mark that wasn't sent, is left empty.
     expect(preparedFields({ loadNumber: 'load [number 1]' }, marks.map, [])).toEqual([]);
     expect(preparedFields({ loadNumber: '[number 7]' }, marks.map, [])).toEqual([]);

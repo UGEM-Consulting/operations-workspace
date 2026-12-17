@@ -46,14 +46,15 @@ integration('Co-driver for claims (disposable PostgreSQL)', () => {
   const turnOn = () => db.query(`UPDATE claude_settings SET "claimsCoDriverOn" = true`);
   const ask = (key: Key, body: object) => agents[key].post('/api/claims-co-driver/ask').set(headers).send({ history: [], ...body });
   /** A driver's group and its report in Russian: our truck backed into a pole, with the load number, a phone, a plate and the driver's name. */
-  async function report(status = 'WAITING', texts = ['/claim Задел столб задом на заправке Love’s в Амарилло. Груз 447655 в порядке, звони 555-0142, Aidar Saliev, plate TX 7KR 221']) {
+  async function report(status = 'WAITING' as string, texts = ['/claim Задел столб задом на заправке Love’s в Амарилло. Груз 447655 в порядке, звони 555-0142, Aidar Saliev, plate TX 7KR 221']) {
     const [mc] = await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Claims Co-driver Freight', 'claims co-driver freight') RETURNING id`);
     const [chat] = await db.query(`INSERT INTO claim_chats ("chatId", title, enabled, purpose, "driverName", "truckNumber", "mcId") VALUES ('-1009', 'Truck 412 · Aidar Saliev', true, 'DRIVER', 'Aidar Saliev', '412', $1) RETURNING id`, [mc.id]);
     let claimId: string | null = null;
     if (status === 'CLAIMED') [{ id: claimId }] = await db.query(`INSERT INTO claims (kind, "mcId", description, source, "createdBy") VALUES ('CARGO', $1, 'Earlier claim', 'MANUAL', $2) RETURNING id`, [mc.id, users.claims.id]);
-    const [row] = await db.query(`INSERT INTO claim_reports ("chatId", how, status, "claimId", "senderName", "driverName", "truckNumber", "mcId", reason) VALUES ($1, 'COMMAND', $2, $3, 'Aidar Saliev', 'Aidar Saliev', '412', $4, $5) RETURNING id, number`,
-      [chat.id, status, claimId, mc.id, status === 'NOT_A_CLAIM' ? 'Just a scratch' : null]);
-    for (const [i, text] of texts.entries()) await db.query(`INSERT INTO claim_report_messages ("reportId", "telegramMessageId", text, "senderName", "sentAt") VALUES ($1, $2, $3, 'Aidar Saliev', now())`, [row.id, 100 + i, text]);
+    // TAPPED: marked Not a claim by a tap in the group, which the manager can still take.
+    const [row] = await db.query(`INSERT INTO claim_reports ("chatId", how, status, "claimId", "senderName", "driverName", "truckNumber", "mcId", reason, answer) VALUES ($1, 'COMMAND', $2, $3, 'Aidar Saliev', 'Aidar Saliev', '412', $4, $5, $6) RETURNING id, number`,
+      [chat.id, status === 'TAPPED' ? 'NOT_A_CLAIM' : status, claimId, mc.id, status === 'NOT_A_CLAIM' || status === 'TAPPED' ? 'Just a scratch' : null, status === 'TAPPED' ? 'NOT_A_CLAIM' : null]);
+    for (const [i, text] of texts.entries()) await db.query(`INSERT INTO claim_report_messages ("reportId", "telegramMessageId", text, "senderName", "sentAt") VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))`, [row.id, 100 + i, text, i === 1 ? 'Nurlan Abdyrakhmanov' : 'Aidar Saliev', i]);
     return { id: row.id as string, mcId: mc.id as string };
   }
 
@@ -173,6 +174,37 @@ integration('Co-driver for claims (disposable PostgreSQL)', () => {
     expect(event).toEqual({ fromCoDriver: true, metadata: { kind: 'CARGO', source: 'TELEGRAM', coDriver: { fields: ['location', 'description', 'loadNumber'], checkedBy: 'Fictional Brookfield' } } });
     expect(await db.query(`SELECT prepared, "claimId" FROM co_driver_uses WHERE id = $1`, [useId])).toEqual([{ prepared: true, claimId: made.id }]);
     await agents.claims.patch(`/api/claims/${made.id}`).set(headers).send({ version: made.version, location: 'Dock', coDriver: { useId, fields: ['location'] } }).expect(400);
+  });
+
+  it('masks a sender the workspace doesn’t know word by word, keeps masking the report’s names with its chip removed, and takes a report marked Not a claim by a tap', async () => {
+    await turnOn();
+    const { id } = await report('TAPPED', ['/claim Задел столб, груз 447655', 'Nurlan here, Нурлан тоже видел']);
+    await ask('claims', { question: 'Fill in the form', reportId: id }).expect(200);
+    for (const secret of ['Nurlan', 'Нурлан', 'Abdyrakhmanov']) expect(claudeAsked[0]).not.toContain(secret);
+    // The chip removed: no messages are read, but the earlier answer (shown with real names) is masked with the report's names.
+    claudeAsked.length = 0;
+    const named = (await ask('claims', { question: 'What should I ask Aidar?', namesFrom: id, history: [{ question: 'Who wrote?', answer: 'Aidar Saliev and Nurlan wrote it.' }] }).expect(200)).body;
+    expect(named.read).toEqual(['your question']);
+    for (const secret of ['Aidar', 'Saliev', 'Nurlan', 'Задел']) expect(claudeAsked[0]).not.toContain(secret);
+    expect(claudeAsked[0]).toContain('Your earlier answer 1: [name 1] and [name 2] wrote it.');
+  });
+
+  it('keeps claims questions off IT’s limits, takes Useful only on your own claims answer, and saves its settings with their own version', async () => {
+    await turnOn();
+    await db.query(`UPDATE claude_settings SET "coDriverOn" = true`);
+    const { useId } = (await ask('admin', { question: 'What does a cargo claim need?' }).expect(200)).body;
+    expect((await agents.admin.get('/api/co-driver').set(headers).expect(200)).body.usedToday).toBe(0);
+    expect((await agents.admin.get('/api/claims-co-driver').set(headers).expect(200)).body.usedToday).toBe(1);
+    // IT's Useful never marks a claims answer; another person can't mark yours.
+    await agents.admin.post(`/api/co-driver/uses/${useId}/useful`).set(headers).send({ useful: true }).expect(404);
+    await agents.claims.post(`/api/claims-co-driver/uses/${useId}/useful`).set(headers).send({ useful: true }).expect(404);
+    expect((await agents.admin.post(`/api/claims-co-driver/uses/${useId}/useful`).set(headers).send({ useful: true }).expect(200)).body).toEqual({ useful: true });
+    // Settings: administrators only, with their own version.
+    const change = { version: 1, on: true, limit: 500, daily: 30 };
+    await agents.claims.patch('/api/claude-settings/claims-co-driver').set(headers).send(change).expect(403);
+    expect((await agents.admin.patch('/api/claude-settings/claims-co-driver').set(headers).send(change).expect(200)).body).toEqual({ version: 2 });
+    await agents.admin.patch('/api/claude-settings/claims-co-driver').set(headers).send(change).expect(409);
+    expect((await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.claimsCoDriver).toMatchObject({ limit: 500, daily: 30, version: 2, useful: 1 });
   });
 
   it('its migration rolls back only before a claims question, setting or change from Co-driver', async () => {
