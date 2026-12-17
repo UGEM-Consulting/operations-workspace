@@ -185,7 +185,7 @@ Section 81 (Co-driver for IT, part 2) was approved on Dec 17, 2026 with every su
   - the newest 50 notes, with when, the page (H-number or step) and the reason.
   - Settings › Claude's Co-driver card links to it (coDriver.results).
   - The Thinking test's periods come in slice 3.
-- **No cost on answers:** as the user decided on Dec 17 (section 80's M-8), an answer and the morning plan no longer show what they cost. Cost shows only in Settings › Claude, for administrators. Each question's real cost is still recorded.
+- **Cost for administrators only:** as the user decided on Dec 17 (section 80's M-8, "it should be only for admin"), an IT specialist no longer sees what an answer or the morning plan cost; an administrator sees it after "Read …" and on the plan, as the claims Co-driver shows it, and in Settings › Claude. Each question's real cost is still recorded.
 - **Live demo:** the panel says `can`. A streamed question plays its answer back as lines (start, each cause and step, done). Reasons and notes keep nothing. How Co-driver did answers fictional counts and two notes.
 
 ## Optional applicant work phone

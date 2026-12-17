@@ -345,7 +345,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         {reading && <div className="flex flex-wrap gap-1.5">{SUGGESTIONS[reading.kind].map(item => <Button key={item} variant="outline" size="sm" className="rounded-full" disabled={boxOff} onClick={() => void ask(item)}>{item}</Button>)}</div>}
       </div>}
       {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} subject={turn.readSubject ?? null} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} canRetry={!boxOff}
-        reasons={!!state?.can?.reasons} onTicks={ticks => update(turn.key, { ticks })}
+        reasons={!!state?.can?.reasons} onTicks={ticks => update(turn.key, { ticks })} showCost={!!state?.canSettings}
         onUseful={(useful, more = {}) => {
           // Not useful may say why (one tap) and add a note: each sent at once, never to Claude. Useful clears them.
           const before = { useful: turn.useful ?? null, reason: turn.reason ?? null, note: turn.note ?? null };
@@ -399,7 +399,7 @@ function Notice({ badge, tone, text, action }: { badge: string; tone: 'info' | '
   </div>;
 }
 
-function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful, reasons, onTicks }: { turn: Turn; subject: Subject | null; onStop: () => void; onRetry: () => void; canRetry: boolean;
+function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful, reasons, onTicks, showCost }: { turn: Turn; subject: Subject | null; onStop: () => void; onRetry: () => void; canRetry: boolean; showCost: boolean;
   onUseful: (useful: boolean, more?: { reason?: string; note?: string }) => void; reasons: boolean; onTicks: (ticks: number[]) => void }) {
   const [what, setWhat] = useState(false), [saving, setSaving] = useState(false);
   const shown = turn.status === 'answered' || turn.status === 'partial' ? turn.answer : turn.status === 'thinking' ? turn.partial : undefined;
@@ -446,7 +446,8 @@ function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful, reasons,
       </div>}
       {turn.status === 'partial' && <div className="grid gap-2"><p className="flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1.5 text-sm font-medium"><X aria-hidden="true" className="size-3.5" />{turn.message ?? 'Stopped: this answer isn’t finished. It counts as a question.'}</p>
         <div><Button variant="outline" size="sm" disabled={!canRetry} onClick={onRetry}><RotateCcw aria-hidden="true" className="size-4" />Ask again</Button></div></div>}
-      {turn.status !== 'thinking' && <p className="text-xs text-muted-foreground">Read {turn.read?.join(', ') ?? 'your question'}</p>}
+      {/* The cost of an answer is for administrators only (the user's decision of Dec 17, as for claims). */}
+      {turn.status !== 'thinking' && <p className="text-xs text-muted-foreground">Read {turn.read?.join(', ') ?? 'your question'}{showCost && turn.cost ? ` · $${turn.cost.toFixed(3)}` : ''}</p>}
       {turn.status !== 'thinking' && <div className="-mx-1.5 -mb-1 flex flex-wrap items-center gap-0.5">
         {turn.status === 'answered' && subject && subject.kind !== 'HELP_LIST' && <Button variant="ghost" size="sm" onClick={() => setSaving(true)}><FilePenLine aria-hidden="true" className="size-4" />Save as a note on {subject.kind === 'TICKET' ? subject.number : 'the step'}</Button>}
         {turn.status === 'answered' && <>

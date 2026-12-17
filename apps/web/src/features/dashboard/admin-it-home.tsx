@@ -48,7 +48,7 @@ export async function AdminItHome({ userId, firstName, admin, reviews: showRevie
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
       {needs ? <div className="grid gap-6">
         {/* Section 68 part 1: the morning plan, while an administrator has it on, above the list it orders. */}
-        {needs.planOn && <MorningPlan userId={userId} rows={rows.map(row => ({ key: row.key, title: row.title, href: row.href }))} />}
+        {needs.planOn && <MorningPlan userId={userId} admin={admin} rows={rows.map(row => ({ key: row.key, title: row.title, href: row.href }))} />}
         <NeedsYouCard rows={rows} />
       </div> : <div className="max-xl:hidden" />}
       <div className="grid gap-4">
