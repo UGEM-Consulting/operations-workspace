@@ -76,7 +76,7 @@ export function Invitations({initial,filters,options=null,dispatchers=null,manag
   if(checking.current===wanted)return;checking.current=wanted;
   try{const result=await mutate<ExpectedCheck>('onboarding/invitations/expected-email','POST',{email:wanted});if(checking.current===wanted)setCheck({email:wanted,result});}catch{if(checking.current===wanted){checking.current='';setCheck(null);}}
  }
- function typeEmail(value:string){setEmail(value);if(checkTimer.current)clearTimeout(checkTimer.current);const wanted=value.trim().toLowerCase();if(check&&check.email!==wanted)setCheck(null);checkTimer.current=setTimeout(()=>void checkEmail(value),500);}
+ function typeEmail(value:string){setEmail(value);if(checkTimer.current)clearTimeout(checkTimer.current);const wanted=value.trim().toLowerCase();if(check&&check.email!==wanted){setCheck(null);checking.current='';}checkTimer.current=setTimeout(()=>void checkEmail(value),500);}
  const [optionsOpen,setOptionsOpen]=useState(false),[employment,setEmployment]=useState<Employment>(NO_EMPLOYMENT),[email,setEmail]=useState(''),[days,setDays]=useState(7),[linkDays,setLinkDays]=useState(7);
  const shownCheck=check&&check.email===email.trim().toLowerCase()?check.result:null,refused=shownCheck?.kind==='HERE_NOW';
  // Closing the tab, links, Back and code that navigates all ask until the link is copied.

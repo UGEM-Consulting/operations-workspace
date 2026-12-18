@@ -221,7 +221,8 @@ export class OnboardingService {
     await refuseSecondApplication(em, challenge.email, inv.id);
     // Section 82: someone who works here now is refused after the right code, before the link is claimed. The code is used up,
     // the link stays unclaimed and the stop is kept on it; the email they tried never is. Someone who left is welcomed back.
-    const here = atTheCode(await peopleWithEmail(em, challenge.email));
+    // A catch-up paperwork link is for someone already here (their own record): never checked, as in section 37.
+    const here = inv.catchUpMemberId ? { refusal: null, stops: [], welcomeBack: false } : atTheCode(await peopleWithEmail(em, challenge.email));
     if (here.refusal) {
      challenge.consumedAt = new Date(); challenge.codeHash = null; await em.save(challenge);
      await recordEmailStops(em, inv.id, here.stops);
