@@ -9,9 +9,11 @@ import { AuthRequest, MfaStage } from './session';
 export const EMERGENCY_WRITES = ['auth/', 'users', 'security', 'settings/', 'claude-settings', 'telegram/', 'retention/', 'staff/', 'notifications/', 'system-health/'];
 /**
  * Reads sent as POSTs (so their checks apply, or because the first one fetches and keeps a file): the emergency account may
- * read anything, so these pass too. None changes a record anyone works on.
+ * read anything, so these pass too. None changes a record anyone works on. A file's link only: a bare `:id/link` is a write
+ * (a driver's application link, a claim or help request linked to a record). The non-GET routes these let through are listed
+ * under EMERGENCY_ALLOWED in docs/workflow/route-roles.json, so a new match shows in review.
  */
-export const EMERGENCY_READS: RegExp[] = [/\/(link|download-link)$/, /^safety\/drivers\/[^/]+\/ssn$/, /\/check$/, /^dispatch\/existing\/account-owners$/,
+export const EMERGENCY_READS: RegExp[] = [/\/(files|videos)\/[^/]+\/(link|download-link)$/, /^safety\/drivers\/[^/]+\/ssn$/, /\/check$/, /^dispatch\/existing\/account-owners$/,
   /^claim-reports\/keywords\/try$/];
 /** Whether the emergency administrator may send this request other than a GET (section 67). */
 export const emergencyMay = (path: string) => EMERGENCY_WRITES.some(prefix => path.startsWith(prefix)) || EMERGENCY_READS.some(pattern => pattern.test(path));
