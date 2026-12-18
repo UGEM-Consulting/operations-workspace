@@ -85,7 +85,6 @@
     "POST /api/claims/import/check",
     "POST /api/dispatch/existing/account-owners",
     "POST /api/dispatch/existing/check",
-    "POST /api/it/guides/check",
     "POST /api/notifications/:id/read",
     "POST /api/notifications/read-all",
     "POST /api/retention/holds",

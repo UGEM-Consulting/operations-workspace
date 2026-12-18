@@ -72,8 +72,8 @@ export async function checkedGuides(q: Pick<EntityManager, 'query'>, checklist: 
 export class ItGuidesService {
  constructor(private readonly db: DataSource, private readonly claude: ClaudeClient) {}
  private allowRead(user: User) { if (user.status !== UserStatus.ACTIVE || ![Role.SYSTEM_ADMIN, Role.IT_SPECIALIST, Role.GENERAL_MANAGER].includes(user.role)) throw new ForbiddenException(); }
- // The emergency administrator never writes, checks or drafts a guide (section 76's rules sheet). The guard lets it reach
- // POST it/guides/check, since that path ends in /check like the read-only checks it may run, so this refuses it here.
+ // The emergency administrator never writes, checks or drafts a guide (section 76's rules sheet). The guard refuses it
+ // first (emergencyMay); this refuses it here too, so the rule holds whatever the guard's lists become.
  private allowWrite(user: User) { if (user.status !== UserStatus.ACTIVE || user.emergency || ![Role.SYSTEM_ADMIN, Role.IT_SPECIALIST].includes(user.role)) throw new ForbiddenException(); }
  private step(dto: GuideStepDto) {
   const step = findStep(dto.checklist, dto.stepKey, dto.choice ?? '');
