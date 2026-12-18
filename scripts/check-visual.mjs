@@ -11,6 +11,7 @@
 //   node scripts/check-visual.mjs            check against the baseline (starts the demo on DEMO_PORT, default 3199)
 //   node scripts/check-visual.mjs --update   write the current problems as the baseline
 //   CHROME_PATH=… the browser; VISUAL_OUT=dir for screenshots of failing pages (default .visual-check/);
+//   VISUAL_ROLES=SYSTEM_ADMIN,… only those roles (a quick check; never with --update);
 //   VISUAL_WORKERS=4 pages checked at once; VISUAL_WIDTHS=1366,390 (1920 found nothing 1366 didn't in the first runs).
 //   node scripts/check-visual.mjs --target staging [--update]
 //     the same checks on staging (docs/staging.md), signed in as each role's staging test account from the git-ignored
@@ -65,7 +66,8 @@ function browserPath() {
 }
 
 // The roles the demo's switcher offers, read from the file the banner uses (so a new role is checked too).
-const roles = [...readFileSync(join(root, 'apps/web/src/lib/demo-roles.ts'), 'utf8').matchAll(/\{ role: '(\w+)', label: '/g)].map(m => m[1]);
+const roles = [...readFileSync(join(root, 'apps/web/src/lib/demo-roles.ts'), 'utf8').matchAll(/\{ role: '(\w+)', label: '/g)].map(m => m[1])
+  .filter(role => !process.env.VISUAL_ROLES || process.env.VISUAL_ROLES.split(',').includes(role)); // VISUAL_ROLES=A,B checks only those;
 // A page's kind: ids and numbers become :id and :n, and only a tab or view in the query counts, so each kind is opened once
 // and a record's id never makes a known problem look new.
 const kind = href => { const u = new URL(href, base); const tab = u.searchParams.get('tab') ?? u.searchParams.get('view');
@@ -193,7 +195,8 @@ async function signIn(tab, role) {
   for (let t = 0; t < 60000 && !(await tab.js(`!!document.querySelector('input[name=password]')`)); t += 250) await sleep(250);
   await type('input[name=email]', email); await type('input[name=password]', password);
   await tab.js(`document.querySelector('button[type=submit]').click()`);
-  for (let t = 0; t < 30000 && (await path()) === '/login'; t += 250) await sleep(250);
+  // Staging's API may be waking up (the BFF allows 90 seconds).
+  for (let t = 0; t < 90000 && (await path()) === '/login'; t += 250) await sleep(250);
   if ((await path()) === '/login/mfa') {
     if (!secret) return 'needs an emailed code';
     const { TOTP } = await import('otpauth');
@@ -201,10 +204,13 @@ async function signIn(tab, role) {
     for (let t = 0; t < 15000 && !(await tab.js(`!!document.querySelector('input[name=code]')`)); t += 250) await sleep(250);
     await type('input[name=code]', code);
     await tab.js(`document.querySelector('button[type=submit]').click()`);
-    for (let t = 0; t < 30000 && (await path()).startsWith('/login'); t += 250) await sleep(250);
+    for (let t = 0; t < 90000 && (await path()).startsWith('/login'); t += 250) await sleep(250);
   }
   const now = await path();
-  return now.startsWith('/login') ? `stopped at ${now}` : null;
+  if (!now.startsWith('/login')) return null;
+  // The login page says why (a wrong password, a locked account): pass its words on.
+  const said = await tab.js(`[...document.querySelectorAll('[role=alert]')].map(e => e.textContent.trim()).filter(Boolean).join(' ').slice(0, 120)`);
+  return `stopped at ${now}${said ? `: ${said}` : ''}`;
 }
 async function check(tab, { role, path, width }) {
   await open(tab, role, path, width);
@@ -231,7 +237,7 @@ const skipped = [];
 if (STAGING) {
   // One tab per role, signed in; a role that can't sign in from a script is left out and named.
   const outcomes = [];
-  for (const [i, tab] of pool.entries()) { tab.role = roles[i]; outcomes.push([tab, await signIn(tab, roles[i])]); } // one at a time, as a person would
+  for (const [i, tab] of pool.entries()) { tab.role = roles[i]; let why = await signIn(tab, roles[i]); if (why?.startsWith('stopped')) why = await signIn(tab, roles[i]); outcomes.push([tab, why]); } // one at a time, as a person would
   for (const [tab, why] of outcomes) if (why) skipped.push(`${tab.role} (${why})`);
   pool = outcomes.filter(([, why]) => !why).map(([tab]) => tab);
   roles.splice(0, roles.length, ...pool.map(tab => tab.role));

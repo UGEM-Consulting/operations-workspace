@@ -101,6 +101,14 @@ First runs (Dec 18, [docs/reviews/panel-trial-s81-slice-2.md](../reviews/panel-t
 - **Visual (after the build):** the UX and accessibility reviewers on 15 screenshots of section 81 slice 2 (`screens.mjs`) found a 102px sideways overflow at 390px that the code-only pass had missed, and showed that the tab problem it had guessed at wasn't there ([panel-trial-s81-visual.md](../reviews/panel-trial-s81-visual.md)). When pages change, page reviewers without screenshots are guessing.
 - A one-file fix or a docs change needs 2 or 3 reviewers, not 9: the skills pick by path.
 
+## After the merge: staging
+
+The demo has fictional records only. Staging has real data shapes (long names, big lists) and the real API, so the visual check runs there too:
+1. **The session that merged** waits until its commit is live on staging, then runs `npm run check:visual:staging`. A new problem on a page its change touched is fixed in the same slice; any other goes to the review log with a proposed fix session.
+2. **Every weekday morning** a scheduled task (staging-visual-check, in the app's Scheduled list) runs the same check on the newest dev and proposes one fix session per new problem, once each. Nothing starts until the user starts it.
+
+The staging run signs in as each role's test account (.env.staging-accounts, never committed) and only opens pages. A role whose account needs an emailed code can't sign in from a script and is named in the output. Its baseline is docs/workflow/visual-baseline-staging.json.
+
 ## The learning loop
 
 - Every review appends its findings to [review-log.md](review-log.md): date, change, reviewer, type, severity, one line, and what happened to it.
