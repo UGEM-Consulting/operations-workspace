@@ -223,7 +223,7 @@ CoDriverEffort1793820000000 adds claude_settings."coDriverEffort" (LOW, the defa
 - **Ask again, more carefully** (while GET co-driver says `can.careful`): under an answer, it asks the same question with the same page read, at Careful whatever Thinking says. No screenshots go again.
   - It counts as one more question, under the day's and month's limits like any.
   - The turn is labelled "Asked again, more carefully" and doesn't offer it again. It isn't offered on patterns.
-  - It is offered only while Thinking is Quick ( is false at Careful). It sends the conversation as it was before that answer, so Claude answers afresh; if the first answer read screenshots, the label says they weren't sent again. A refused question records no effort.
+  - It is offered only while Thinking is Quick (`can.careful` is false at Careful). It sends the conversation as it was before that answer, so Claude answers afresh; if the first answer read screenshots, the label says they weren't sent again. A refused question records no effort.
   - Both Co-driver answers and the Help list's patterns follow Thinking.
 - **The Thinking test (How Co-driver did):** first answers by Thinking (uses from before slice 3, all answered at Quick, count as Quick), each with the days it ran this month, the useful share and the average cost. "Asked again, more carefully" is its own row ("helped 9 of 14"), never counted as Careful.
   - Run Quick for 2 weeks and Careful for 2 weeks (the approved default), then compare.
