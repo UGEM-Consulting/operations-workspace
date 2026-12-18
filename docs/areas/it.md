@@ -214,5 +214,20 @@ HelpGuides1793810000000 lets it_guides hold checklist HELP, with the kind of req
   - The toast says to check it in IT guides, and to replace a mark first if there is one.
 - **Live demo:** IT guides has the Help requests tab: Email and RingCentral checked, Load board kept from Co-driver with [the person] still in it, and three with no guide. Save as a guide shows on H-0012 (Email) and on checklist steps, and keeps nothing.
 
+### Section 81 slice 3: Thinking, Quick or Careful, and Ask again, more carefully
+CoDriverEffort1793820000000 adds claude_settings."coDriverEffort" (LOW, the default, or MEDIUM) and, on co_driver_uses, `effort` and `askedAgain`. It is additive. The rollback refuses once a question was asked at Careful, asked again, or Thinking was set to Careful. Nothing new is sent to Anthropic: the same question and reading are only answered at a higher effort.
+
+- **Settings › Claude › Co-driver › Thinking:** Quick (effort low, as before) or Careful (effort medium, about twice the cost and a few seconds slower; the card shows the month at the limit both ways).
+  - PATCH claude-settings/co-driver takes an optional `effort`, and an older page that leaves it out keeps the current one.
+  - GET claude-settings sends `coDriver.effort`; the choice shows only when it is there.
+- **Ask again, more carefully** (while GET co-driver says `can.careful`): under an answer, it asks the same question with the same page read, at Careful whatever Thinking says. No screenshots go again.
+  - It counts as one more question, under the day's and month's limits like any.
+  - The turn is labelled "Asked again, more carefully" and doesn't offer it again. It isn't offered on patterns.
+  - Both Co-driver answers and the Help list's patterns follow Thinking.
+- **The Thinking test (How Co-driver did):** first answers by Thinking, each with the days it ran this month, the useful share and the average cost. "Asked again, more carefully" is its own row ("helped 9 of 14"), never counted as Careful.
+  - Run Quick for 2 weeks and Careful for 2 weeks (the approved default), then compare.
+  - The cost estimate, used only when the API returns no usage, doubles at Careful.
+- **Live demo:** Settings shows Thinking at Quick; How Co-driver did has the Thinking test; every answer offers Ask again, more carefully.
+
 ## Optional applicant work phone
 OptionalApplicantWorkPhone1792680000000 replaces the original IT completion CHECK so absent applicant work phones do not require a fictitious verification timestamp. Assigned RingCentral number remains mandatory. Preserve the verification actor/timestamp consistency CHECK; rollback must refuse completed requests without legacy work-phone verification rather than inventing data. Preserve historical completed requests and all task IDs.

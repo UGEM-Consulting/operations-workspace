@@ -8,6 +8,8 @@ export interface CoDriverResults {
   month: string; questions: number; partial: number; useful: number; notUseful: number; notesCount?: number; reasons: Record<string, number>;
   pages: { page: string; questions: number; useful: number; marked: number }[];
   notes: { at: string; page: string; reason: string | null; note: string }[];
+  /** Section 81 slice 3: first answers by Thinking, and Ask again, more carefully apart; an older API sends none. */
+  thinking?: { effort: string; again: boolean; questions: number; useful: number; marked: number; cost: number | null; first: string | null; last: string | null }[];
 }
 /** The five reasons in the chat’s words; the card lists them most common first, as the design draws them. */
 const REASONS: [string, string][] = [['DIDNT_FIX', 'Didn’t fix it'], ['WRONG', 'Wrong'], ['TOO_LONG', 'Too long'], ['MISSED_PAGE', 'Missed what’s on the page'], ['UNSAFE', 'Unsafe step']];
@@ -43,6 +45,15 @@ export function CoDriverResultsCards({ results }: { results: CoDriverResults }) 
           { key: 'u', label: 'Useful', align: 'right', cell: row => share(row.useful, row.marked) }]} />
       </Card>
     </div>
+    {results.thinking && <Card>
+      <CardHeader title="The Thinking test: first answers only" description="Each setting over the days it ran this month. Asked again is apart: those are the hard questions whose first answer failed, so they are never counted as Careful." />
+      <Table caption="By thinking" rows={results.thinking} rowKey={row => `${row.effort}-${row.again}`} columns={[
+        { key: 't', label: 'Thinking', primary: true, cell: row => row.again ? 'Asked again, more carefully' : row.effort === 'MEDIUM' ? 'Careful' : 'Quick' },
+        { key: 'w', label: 'Ran', nowrap: true, cell: row => row.first && row.last ? <><LocalTime iso={row.first} format="date" />–<LocalTime iso={row.last} format="date" /></> : 'Not this month' },
+        { key: 'q', label: 'Answers', align: 'right', cell: row => row.questions.toLocaleString('en-US') },
+        { key: 'u', label: 'Useful', align: 'right', cell: row => row.again ? (row.marked ? `helped ${row.useful} of ${row.marked}` : '—') : share(row.useful, row.marked) },
+        { key: 'c', label: 'Each', align: 'right', cell: row => row.cost === null ? '—' : `${row.cost.toFixed(3)}` }]} />
+    </Card>}
     <Card>
       <CardHeader title="Notes left with Not useful" description="Kept 13 months with the question; never sent to Claude. The newest 50 this month." />
       <Table caption="Notes left with Not useful" rows={results.notes} rowKey={row => `${row.at}-${row.page}`} empty="No notes this month." columns={[

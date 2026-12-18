@@ -10,7 +10,7 @@ import type { AuthRequest } from '../auth/session';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { NoSsn } from '../safety/pii';
 import { cleanJpeg } from '../documents/images';
-import { ClaudeClient, CO_DRIVER_COST_PER_PATTERNS, CO_DRIVER_COST_PER_QUESTION, CO_DRIVER_COST_PER_SCREENSHOT, CO_DRIVER_MAX_CHARS, coDriverState, reserveCoDriver, roundCost, settleCoDriver,
+import { ClaudeClient, CO_DRIVER_COST_PER_PATTERNS, CO_DRIVER_COST_PER_QUESTION, CO_DRIVER_COST_PER_SCREENSHOT, CO_DRIVER_MAX_CHARS, coDriverState, type CoDriverEffort, reserveCoDriver, roundCost, settleCoDriver,
   type CoDriverAnswer, type CoDriverPatterns } from '../updates/claude';
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { ticketNumber } from '../updates/help-intake';
@@ -65,6 +65,8 @@ export class CoDriverAskDto {
   @IsOptional() @IsIn(STEP_KEYS) stepKey?: string;
   /** Slice 4: IT tasks › Help, for patterns across the last 7 days' requests. */
   @IsOptional() @IsBoolean() helpList?: boolean;
+  /** Section 81 slice 3: Ask again, more carefully: the same question at Careful, whatever Thinking is set to (a page told can.careful). */
+  @IsOptional() @IsBoolean() again?: boolean;
   /** Section 81 slice 1: answer as JSON lines while Claude writes (only a page told can.stream sends it). */
   @IsOptional() @IsBoolean() stream?: boolean;
   // Checked against the 10-question limit in the service, so it gets its own message.
@@ -84,7 +86,7 @@ export class CoDriverUsefulDto {
 /** Section 81 slice 1: what a streamed question sends, one JSON line each: start (the use and what was sent), each complete part, then done. */
 export type CoDriverEvent = { type: 'start'; useId: string; sent: string; read: string[] } | { type: 'part'; answer: CoDriverAnswer; checkWho: boolean };
 /** What this API can do beyond section 76, so a newer page offers only that (an older API sends none). */
-export const CO_DRIVER_CAN = { stream: true, reasons: true, guides: true } as const;
+export const CO_DRIVER_CAN = { stream: true, reasons: true, guides: true, careful: true } as const;
 export class CoDriverNoteDto {
   /** The answered question it comes from: yours, about this ticket or step. */
   @IsUUID() useId!: string;
@@ -679,12 +681,14 @@ export class CoDriverService {
     if (tickedCount) gathered.read.push(`${tickedCount} screenshot${tickedCount === 1 ? '' : 's'}`);
     if (pastedCount) gathered.read.push('the pasted picture (not kept)');
 
+    // Section 81 slice 3: Thinking from Settings, or Careful when asked again more carefully (it counts as one more question).
+    const effort: CoDriverEffort = dto.again ? 'MEDIUM' : settings.effort;
     // The person's daily limit and the month's, counted together under a per-person lock so two tabs can't both pass.
     const reserved = await this.db.transaction(async em => {
       await em.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, ['co-driver:' + user.id]);
-      const record = (outcome: string | null) => em.query(`INSERT INTO co_driver_uses ("userId", page, "ticketId", "setupId", "removalId", "stepKey", outcome, "screenshotsTicked", "screenshotsPasted")
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`, [user.id, gathered.page, gathered.ticketId, gathered.setupId ?? null, gathered.removalId ?? null, gathered.stepKey ?? null,
-        outcome, outcome ? 0 : tickedCount, outcome ? 0 : pastedCount]) as Promise<{ id: string }[]>;
+      const record = (outcome: string | null) => em.query(`INSERT INTO co_driver_uses ("userId", page, "ticketId", "setupId", "removalId", "stepKey", outcome, "screenshotsTicked", "screenshotsPasted", effort, "askedAgain")
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`, [user.id, gathered.page, gathered.ticketId, gathered.setupId ?? null, gathered.removalId ?? null, gathered.stepKey ?? null,
+        outcome, outcome ? 0 : tickedCount, outcome ? 0 : pastedCount, effort, !!dto.again]) as Promise<{ id: string }[]>;
       if (await this.askedToday(em, user.id) >= settings.daily) { await record('LIMIT'); return { refused: 'DAILY' as const }; }
       const month = await reserveCoDriver(em, settings.limit);
       if (!month) { await record('LIMIT'); return { refused: 'MONTH' as const }; }
@@ -706,9 +710,9 @@ export class CoDriverService {
     // Slice 4: patterns have their own prompt and answer (Ticket numbers, linked back here); everything else, the usual answer.
     // Only the requests sent are numbered, so Claude's numbers link back to exactly those.
     const numbered = (gathered.numbered ?? []).slice(0, fitted.keptItems);
-    const priced: { result: CoDriverAnswer | CoDriverPatterns | { fallback: string }; cost: number | null } = gathered.page === 'HELP_LIST' ? await this.claude.coDriverPatterns(sent, numbered.length, signal)
+    const priced: { result: CoDriverAnswer | CoDriverPatterns | { fallback: string }; cost: number | null } = gathered.page === 'HELP_LIST' ? await this.claude.coDriverPatterns(sent, numbered.length, signal, effort)
       : await this.claude.coDriver(sent, signal, shots.map((shot, i) => ({ jpeg: shot.jpeg,
-        label: `Screenshot ${i + 1} (${shot.id ? `from the ticket, sent ${eastern(shot.at!)}` : 'pasted by IT'}):` })), onPartial);
+        label: `Screenshot ${i + 1} (${shot.id ? `from the ticket, sent ${eastern(shot.at!)}` : 'pasted by IT'}):` })), onPartial, effort);
     const result = priced.result;
     // Stopped after some of the answer showed: PARTIAL, which counts as used (never given back, never a failure).
     const outcome = 'fallback' in result ? (result.fallback === 'STOPPED' && showed ? 'PARTIAL' : result.fallback) : 'ANSWERED';
@@ -716,7 +720,8 @@ export class CoDriverService {
     else if (outcome !== 'ANSWERED' && outcome !== 'PARTIAL') await settleCoDriver(this.db, reserved.month, 'FAILED');
     // The real cost, from the usage the API returned (a refused or cut-off answer was billed too); the estimate when none came back.
     const estimate = outcome !== 'ANSWERED' && outcome !== 'PARTIAL' ? 0 : gathered.page === 'HELP_LIST' ? CO_DRIVER_COST_PER_PATTERNS : CO_DRIVER_COST_PER_QUESTION + shots.length * CO_DRIVER_COST_PER_SCREENSHOT;
-    const cost = roundCost(priced.cost ?? estimate);
+    // Careful thinks about twice as long; the estimate (used only when the API returned no usage) says so.
+    const cost = roundCost(priced.cost ?? estimate * (effort === 'MEDIUM' ? 2 : 1));
     await this.db.query(`UPDATE co_driver_uses SET outcome = $2, cost = $3 WHERE id = $1`, [reserved.useId, outcome, cost]);
     const usedToday = await this.askedToday(this.db, user.id);
     if ('fallback' in result) return { useId: reserved.useId, outcome, sent, read: gathered.read, usedToday, daily: settings.daily };

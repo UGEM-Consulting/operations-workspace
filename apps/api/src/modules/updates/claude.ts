@@ -405,7 +405,7 @@ export class ClaudeClient {
    * Section 76: one Co-driver question with what the workspace gathered for it (already masked). STOPPED when the asker pressed
    * Stop (or left) before Claude answered.
    */
-  async coDriver(content: string, signal?: AbortSignal, screenshots: CoDriverScreenshot[] = [], onPartial?: (partial: CoDriverAnswer) => void): Promise<Priced<CoDriverAnswer | { fallback: ClaudeFallback | 'STOPPED' }>> {
+  async coDriver(content: string, signal?: AbortSignal, screenshots: CoDriverScreenshot[] = [], onPartial?: (partial: CoDriverAnswer) => void, effort: CoDriverEffort = 'LOW'): Promise<Priced<CoDriverAnswer | { fallback: ClaudeFallback | 'STOPPED' }>> {
     if (!this.client || content.length > CO_DRIVER_MAX_CHARS) return { result: { fallback: 'ERROR' }, cost: null };
     let cost: number | null = null, timeLimit: AbortSignal | null = null;
     try {
@@ -415,7 +415,7 @@ export class ClaudeClient {
       const body = {
         model: CLAUDE_MODEL, max_tokens: 4000, system: CO_DRIVER_SYSTEM,
         messages: [{ role: 'user' as const, content: pictures.length ? [...pictures, { type: 'text' as const, text: content }] : content }],
-        output_config: { effort: 'low' as const, format: { type: 'json_schema' as const, schema: CO_DRIVER_SCHEMA } },
+        output_config: { effort: effort === 'MEDIUM' ? 'medium' as const : 'low' as const, format: { type: 'json_schema' as const, schema: CO_DRIVER_SCHEMA } },
       };
       // Section 81 slice 1: streamed, each cause and step passed on once it is complete (never half a sentence).
       let response: Anthropic.Message;
@@ -471,14 +471,14 @@ export class ClaudeClient {
     }
   }
   /** Section 76 slice 4: patterns across the last week's help requests (already masked and numbered). */
-  async coDriverPatterns(content: string, sent: number, signal?: AbortSignal): Promise<Priced<CoDriverPatterns | { fallback: ClaudeFallback | 'STOPPED' }>> {
+  async coDriverPatterns(content: string, sent: number, signal?: AbortSignal, effort: CoDriverEffort = 'LOW'): Promise<Priced<CoDriverPatterns | { fallback: ClaudeFallback | 'STOPPED' }>> {
     if (!this.client || content.length > CO_DRIVER_MAX_CHARS) return { result: { fallback: 'ERROR' }, cost: null };
     let cost: number | null = null;
     try {
       const response = await this.client.messages.create({
         model: CLAUDE_MODEL, max_tokens: 3000, system: CO_DRIVER_PATTERNS_SYSTEM,
         messages: [{ role: 'user', content }],
-        output_config: { effort: 'low', format: { type: 'json_schema', schema: CO_DRIVER_PATTERNS_SCHEMA } },
+        output_config: { effort: effort === 'MEDIUM' ? 'medium' : 'low', format: { type: 'json_schema', schema: CO_DRIVER_PATTERNS_SCHEMA } },
       }, { timeout: CO_DRIVER_TIMEOUT_MS, signal });
       cost = costOf(response.usage);
       if (response.stop_reason === 'refusal') return { result: { fallback: 'REFUSED' }, cost };
@@ -681,7 +681,10 @@ export async function itAdminState(q: Q): Promise<ItAdminState> {
 }
 /** This month's IT and admin uses together, as the limit counts them. */
 export const itAdminUsed = (state: ItAdminState) => state.guidesDrafted + state.plansWritten + state.notesDrafted;
-export interface CoDriverState { on: boolean; images: boolean; limit: number; daily: number; version: number }
+/** Section 81 slice 3: how hard Co-driver thinks. LOW is Quick (as before), MEDIUM is Careful. */
+export const CO_DRIVER_EFFORTS = ['LOW', 'MEDIUM'] as const;
+export type CoDriverEffort = typeof CO_DRIVER_EFFORTS[number];
+export interface CoDriverState { on: boolean; images: boolean; limit: number; daily: number; version: number; effort: CoDriverEffort }
 /**
  * Section 76: reserves one of this month's Co-driver questions (claude_settings.coDriverLimit, apart from every other use), returning
  * the month it counted in (as text) so a stopped question gives its use back to that month; null once the limit is reached.
@@ -734,8 +737,8 @@ export async function claimsCoDriverUsage(q: Q): Promise<CoDriverUsage> {
 }
 /** Section 76: Co-driver's switches and limits. */
 export async function coDriverState(q: Q): Promise<CoDriverState> {
-  const [row]: CoDriverState[] = await q.query(`SELECT "coDriverOn" AS "on", "coDriverImages" AS images, "coDriverLimit" AS "limit", "coDriverDaily" AS daily, "coDriverVersion" AS version FROM claude_settings WHERE id = 1`);
-  return row ?? { on: false, images: false, limit: 0, daily: 0, version: 0 };
+  const [row]: CoDriverState[] = await q.query(`SELECT "coDriverOn" AS "on", "coDriverImages" AS images, "coDriverLimit" AS "limit", "coDriverDaily" AS daily, "coDriverVersion" AS version, "coDriverEffort" AS effort FROM claude_settings WHERE id = 1`);
+  return row ?? { on: false, images: false, limit: 0, daily: 0, version: 0, effort: 'LOW' };
 }
 /** Counts a message sent to Claude, or one it couldn’t answer, in the month it was asked (US Eastern; this month when not given). */
 export async function countClaude(q: Q, what: 'asked' | 'failed' | 'ignored', askedAt?: Date | string | null): Promise<void> {

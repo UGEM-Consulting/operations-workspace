@@ -299,7 +299,7 @@ export function coDriverPanel(ticketId: string | null, role: string, query?: URL
     const hidden = !!message.hidden || messages.some(other => other.hidden && new Date(other.createdAt).getTime() <= sent && new Date(other.createdAt).getTime() > sent - 600_000);
     return { id: file.id, at: message.createdAt, offered: !hidden, why: hidden ? 'HIDDEN' : null };
   }));
-  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList, can: { stream: true, reasons: true, guides: true },
+  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList, can: { stream: true, reasons: true, guides: true, careful: true },
     ticket: found ? { id: found.ticket.id, number: found.ticket.number, kind: found.ticket.kind ?? null, about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version, screenshots } : null };
 }
 /**
@@ -322,7 +322,10 @@ export function coDriverLines(result: ReturnType<typeof coDriverAnswer>): string
 export function coDriverResults() {
   return { month: 'December 2026', questions: 112, partial: 3, useful: 61, notUseful: 9, notesCount: 2, reasons: { DIDNT_FIX: 4, WRONG: 3, TOO_LONG: 2 },
     pages: [{ page: 'TICKET', questions: 71, useful: 44, marked: 50 }, { page: 'STEP', questions: 18, useful: 8, marked: 10 }, { page: 'HELP_LIST', questions: 6, useful: 3, marked: 3 }, { page: 'NONE', questions: 17, useful: 6, marked: 7 }],
-    notes: [{ at: at(-1), page: 'H-0012', reason: 'DIDNT_FIX', note: 'Unlock didn’t help, the lock was on the phone app.' }, { at: at(-4), page: 'Setup › RingCentral', reason: 'WRONG', note: 'We don’t buy numbers without the GM.' }] };
+    notes: [{ at: at(-1), page: 'H-0012', reason: 'DIDNT_FIX', note: 'Unlock didn’t help, the lock was on the phone app.' }, { at: at(-4), page: 'Setup › RingCentral', reason: 'WRONG', note: 'We don’t buy numbers without the GM.' }],
+    // Section 81 slice 3: the Thinking test, Quick for the first two weeks and Careful after, with Ask again, more carefully apart.
+    thinking: [{ effort: 'LOW', again: false, questions: 52, useful: 37, marked: 44, cost: 0.037, first: at(-16), last: at(-3) }, { effort: 'MEDIUM', again: false, questions: 46, useful: 34, marked: 39, cost: 0.071, first: at(-2), last: at(0) },
+      { effort: 'MEDIUM', again: true, questions: 14, useful: 9, marked: 14, cost: 0.069, first: at(-15), last: at(0) }] };
 }
 export function coDriverAnswer(body: Record<string, unknown>) {
   const question = typeof body.question === 'string' ? body.question.trim() : '', ticketId = typeof body.ticketId === 'string' ? body.ticketId : null;

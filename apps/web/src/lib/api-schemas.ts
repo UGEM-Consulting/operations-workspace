@@ -424,7 +424,9 @@ export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClai
     costPerPlan: z.number().optional().catch(undefined), costPerNote: z.number().optional().catch(undefined) }).optional().catch(undefined),
   coDriver: z.looseObject({ on: z.boolean(), images: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), used: z.number().catch(0),
     failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number(),
-    cost: z.number().optional().catch(undefined), results: z.boolean().optional().catch(undefined) }).optional().catch(undefined),
+    cost: z.number().optional().catch(undefined), results: z.boolean().optional().catch(undefined),
+    // Section 81 slice 3: Thinking, and whether How Co-driver did has the Thinking test.
+    effort: z.enum(['LOW', 'MEDIUM']).optional().catch(undefined), thinking: z.boolean().optional().catch(undefined) }).optional().catch(undefined),
   // Section 80: Co-driver for claims, its own switch and limits; an older API sends none and the row doesn't show.
   claimsCoDriver: z.looseObject({ on: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), used: z.number().catch(0),
     failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number(), cost: z.number().optional().catch(undefined) }).optional().catch(undefined) });
@@ -433,7 +435,10 @@ export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClai
 export const coDriverResultsSchema = z.looseObject({ month: z.string().catch(''), questions: z.number().catch(0), partial: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), notesCount: z.number().optional().catch(undefined),
   reasons: z.record(z.string(), z.number()).catch({}),
   pages: z.array(z.looseObject({ page: z.string(), questions: z.number().catch(0), useful: z.number().catch(0), marked: z.number().catch(0) })).catch([]),
-  notes: z.array(z.looseObject({ at: text, page: z.string().catch(''), reason: nullableText.catch(null), note: z.string().catch('') })).catch([]) });
+  notes: z.array(z.looseObject({ at: text, page: z.string().catch(''), reason: nullableText.catch(null), note: z.string().catch('') })).catch([]),
+  // Section 81 slice 3: first answers by Thinking, and Ask again, more carefully apart; an older API sends none.
+  thinking: z.array(z.looseObject({ effort: z.string(), again: z.boolean(), questions: z.number().catch(0), useful: z.number().catch(0), marked: z.number().catch(0), cost: z.number().nullable().catch(null),
+    first: nullableText.catch(null), last: nullableText.catch(null) })).optional().catch(undefined) });
 export const claudeResultsSchema = z.looseObject({ period: text,
   matrix: z.looseObject({ claimClaim: z.number(), claimNot: z.number(), notClaim: z.number(), notNot: z.number(), unsureClaim: z.number(), unsureNot: z.number() }),
   decided: z.number(), agreed: z.number(), missed: z.number(), notAsked: z.number(), ignored: z.number().optional().catch(undefined), waiting: z.number().catch(0), keywordsDecided: z.number().catch(0), asked: z.number().catch(0), cost: z.number().catch(0),

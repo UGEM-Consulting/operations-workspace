@@ -204,6 +204,8 @@ describe('live demo records', () => {
     assert.equal((await demoResponse('GET', 'claude-settings/results', 'INSURANCE_CLAIMS_MANAGER')).status, 403);
     // Section 81 slice 1: How Co-driver did, for administrators only.
     valid(coDriverResultsSchema, await read('claude-settings/co-driver-results'), 'How Co-driver did');
+    // Section 81 slice 3: the Thinking test has Quick, Careful and Asked again apart.
+    assert.equal(coDriverResultsSchema.parse(await read('claude-settings/co-driver-results')).thinking?.length, 3);
     assert.equal((await demoResponse('GET', 'claude-settings/co-driver-results', 'IT_SPECIALIST')).status, 403);
     const tried = await (await demoResponse('POST', 'claim-reports/keywords/try', 'INSURANCE_CLAIMS_MANAGER', JSON.stringify({ text: 'Попал в аварию', keywords: ['авари*'] }))).json() as { outcome: string; word: string };
     assert.equal(tried.outcome, 'POSSIBLE'); assert.equal(tried.word, 'аварию');
