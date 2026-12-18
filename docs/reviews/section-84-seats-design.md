@@ -36,3 +36,6 @@ A (where a shared password change is recorded), B (buttons vs ticks), C (no Undo
 
 ## Pass 2 (fixes check), Dec 18
 UX, accessibility, wording and database (with the architect's and security's lock and rule findings) checked the fixes: every pass-1 Should fix is fixed. New: the refused dialog kept the confirmation text (fixed: the refusal replaces the body); removals open or finished before the deploy have no seat records (fixed in the sheet's "During the deploy"); two Later wording mismatches (fixed). The database reviewer checked every writer that locks a removal first: taking the person lock in removalTask makes no new cycle. No Blocker, so no third pass.
+
+## The user's word, Dec 18
+No password change for a shared sign-in. Record password changed, its dialog (SeatsRemovalPasswordScreen) and the shared-sign-in alert are gone; a shared seat says "Nothing to do: leave it in Truckstop for Jordan Vale", has no button, doesn't hold back Completed and ends when the removal finishes. Decision A is settled; B, C and D wait.
