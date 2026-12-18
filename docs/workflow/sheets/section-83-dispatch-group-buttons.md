@@ -1,4 +1,4 @@
-## Section 83: Dispatch group by button
+## Section 83: Dispatch group by button (approved by the user Dec 18, 2026 with every suggested default)
 
 **Why:** IT still opens the Admin console for every new dispatcher and every leaver, only to add or remove them in the Dispatch group. Section 71 kept groups by hand because Google's admin group permission reaches every group in the domain. The user asked on Dec 18, 2026 for buttons anyway. Google allows a narrower way: a service account made a **Manager of one group** can add and remove that group's members through the Cloud Identity Groups API, with no admin role and no domain-wide delegation. A leaked key then reaches the Dispatch group only.
 
