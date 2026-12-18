@@ -724,11 +724,16 @@ export class GoogleActionsService {
         await this.db.query(`UPDATE google_settings SET "groupManagePassedAt" = NULL WHERE id = 1`);
         throw new ConflictException({ message: `Google refused: the workspace isn’t a Manager of ${group} (or the Cloud Identity API is off). An administrator adds it as Manager in the Admin console, then runs Test connection. Nothing was changed.`, reason: 'GROUP_NOT_MANAGER' });
       }
+      // Already a member, said by Google, and the read again didn't confirm it: a group's words, not an account's.
+      if (codeOf(error) === 'HTTP_409') throw new ConflictException({ message: 'Google says they’re already in the group, but reading it again didn’t confirm it. Check Google now before trying again.', reason: 'HTTP_409' });
       // A failure while only reading never changed anything.
       refused(error, {}, reading || !mayHaveLanded(error));
     };
     // The Google user first: its primary address is what Cloud Identity knows (a recorded alias would look like "not a member").
-    const person = await this.live(email);
+    let person: DirectoryUser | null;
+    try { person = await google.getUser(email); } catch (error) { return fail(error, true); }
+    // Google takes a deleted account out of every group itself: Remove finds it already out.
+    if (!person && action === 'REMOVE') return { group, already: true, unconfirmed: false, requestId: null };
     if (!person) throw new ConflictException({ message: `${email} isn’t a user in Google. Nothing was changed.`, reason: 'NOT_FOUND' });
     // Only an active user is added (never a suspended or archived account, or another group that happens to have this address).
     if (action === 'ADD' && stateOf(person) !== 'ACTIVE') throw new ConflictException({ message: `${email} isn’t active in Google, so it isn’t added to the Dispatch group. Nothing was changed.`, reason: 'NOT_ACTIVE' });
@@ -742,8 +747,10 @@ export class GoogleActionsService {
     if (membership?.roles.some(role => role === 'MANAGER' || role === 'OWNER')) throw new ConflictException({ message: `${email} manages this group. Change it by hand in the Admin console.`, reason: 'GROUP_MANAGER' });
     // In the group, but not directly (through a group inside it): the workspace changes direct memberships only.
     if (action === 'REMOVE' && !membership) {
-      const viaDirectory = await this.inGroupAnyhow(group, primary);
-      if (viaDirectory) throw new ConflictException({ message: `${email} is in ${group} through another group, not directly. Change it by hand in the Admin console.`, reason: 'GROUP_NESTED' });
+      // Cloud Identity finds no direct membership: the Directory must agree they're out before "already out" is said.
+      let still: boolean | null;
+      try { still = await google.isMember(group, primary); } catch (error) { return fail(error, true); }
+      if (still) throw new ConflictException({ message: `Google still lists ${email} in ${group} (perhaps through another group). Nothing was changed: change it by hand in the Admin console.`, reason: 'GROUP_NESTED' });
     }
     // Already as asked (by hand, or an earlier try whose answer was lost): nothing changes in Google, and the step can be completed.
     if (action === 'ADD' ? !!membership : !membership) { await this.rememberMember(group, primary, action === 'ADD'); return { group, already: true, unconfirmed: false, requestId: null }; }
@@ -771,12 +778,6 @@ export class GoogleActionsService {
     }
     if (!unconfirmed) await this.rememberMember(group, primary, action === 'ADD');
     return { group, already, unconfirmed, requestId };
-  }
-  /** Whether the Directory says they are in the group at all (directly or through a group inside it). */
-  private async inGroupAnyhow(group: string, email: string) {
-    const answer = await this.google.directMember(group, email).catch(() => null);
-    if (answer) return true;
-    try { return (await this.google.isMember(group, email)) === true; } catch { return false; }
   }
   /** Archive or Suspend's tick: removes them from the Dispatch group and says how it went, never throwing (the account is closed already). */
   private async alsoRemove(user: User, id: string, email: string): Promise<{ done: 'REMOVED' | null; already?: boolean; unconfirmed?: boolean; message?: string }> {
