@@ -222,8 +222,11 @@ function nameIndex(names: string[], kind: NameEntry['kind']): Map<string, NameEn
     const common = COMMON_WORDS.has(word.toLowerCase()) || COMMON_KEYS.has(key);
     // As in the exact pass, a common word of 3 letters or fewer is never a name to mask, unless it is one of the SHORT_NAMES.
     if (common && neverMasked(word)) continue;
+    // Across scripts, a short name only with a key of 4 or more (Max: Макс, Максу): Sam's or Ray's key would take Russian Сам (myself)
+    // and Рай (paradise). Written in Latin they are masked by the exact pass.
+    if (SHORT_NAMES.has(word.toLowerCase()) && key.length < 4) continue;
     const before = index.get(key);
-    index.set(key, { kind, common: (before?.common ?? true) && common });
+    index.set(key, { kind, common: (before?.common ?? true) && common, shortName: !!before?.shortName || SHORT_NAMES.has(word.toLowerCase()) });
     // Russian replaces a name's last -а in its cases (Гульнары, Гульнаре for Gulnara; Петровой for Petrova): its stem, with an ending.
     for (const stem of common ? [] : nameStems(key)) if (!index.has(stem) || index.get(stem)!.stem) index.set(stem, { kind, common: false, stem: true });
   }

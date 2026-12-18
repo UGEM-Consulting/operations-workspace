@@ -38,14 +38,12 @@ const MASKERS: Masker[] = [
  * leak (or still be masked, for a keep case): when a fix closes it, this test fails until the line is removed, so the list only
  * shrinks. Each is an open row in docs/workflow/review-log.md. Never add a line to make a new change pass.
  */
-const SHORT_CASE_GAP = 'A short everyday-word name takes no case ending, like every common-word name (Максу for Max): COMMON_KEYS entries match only as written';
 const MAY_GAP = 'May (a name, the month and "May I") is never masked, nor Can and the other short function words: only SHORT_NAMES in co-driver.ts are';
 const LINE_GAP = 'A capitalised English word that is a known name plus a case ending (Line, Linen for Lina) is masked: over-masking, so the sentence reaches Claude less readable';
 const PLATE_GAP = 'A plate written in four spaced groups (plate 01 KG 123 ABC) is not masked: a later group must hold a digit';
 const BARE_GAP = 'After the bare word номер a later group is at most 4 characters, so 01KG 123ABC loses only 01KG (maskText keeps 123ABC as an amount); widening it masks words such as груза in номер груза 447655';
 const KNOWN_GAPS: Record<string, string> = { ...Object.fromEntries(['maskForCoDriver', 'maskStepText', 'maskNumbered', 'Marks.mask'].flatMap(name => [
   [`${name}:name-may`, MAY_GAP],
-  [`${name}:name-short-cyrillic-case`, SHORT_CASE_GAP],
   [`${name}:keep:sentence-start`, LINE_GAP],
 ])), ...Object.fromEntries(['maskPlates', 'Marks.mask'].flatMap(name => [[`${name}:plate-spaced`, PLATE_GAP], [`${name}:plate-russian-bare`, BARE_GAP]])) };
 
