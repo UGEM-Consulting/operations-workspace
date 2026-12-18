@@ -95,12 +95,12 @@ export class ClaudeSettingsService {
    h.number, u."setupId" IS NOT NULL AS setup, u."stepKey", u."notUsefulReason" AS reason, u."notUsefulNote" AS note
    FROM co_driver_uses u LEFT JOIN help_tickets h ON h.id = u."ticketId" WHERE u.kind = 'IT' AND ${since.replace('"createdAt"', 'u."createdAt"')} AND u.useful = false AND u."notUsefulNote" IS NOT NULL
    ORDER BY u."createdAt" DESC LIMIT 50`);
-  // Section 81 slice 3: the Thinking test. First answers only, by the effort they were answered at, with the days each ran; Ask again,
+  // Section 81 slice 3: the Thinking test (uses from before it were all answered at Quick). First answers only, by the effort they were answered at, with the days each ran; Ask again,
   // more carefully apart (the hard questions whose first answer failed), never counted as Careful.
   const thinking: { effort: string | null; again: boolean; questions: number; useful: number; marked: number; cost: number | null; first: Date | null; last: Date | null }[] = await this.db.query(`SELECT
-   effort, "askedAgain" AS again, count(*)::integer AS questions, count(*) FILTER (WHERE useful)::integer AS useful, count(*) FILTER (WHERE useful IS NOT NULL)::integer AS marked,
+   coalesce(effort, 'LOW') AS effort, "askedAgain" AS again, count(*)::integer AS questions, count(*) FILTER (WHERE useful)::integer AS useful, count(*) FILTER (WHERE useful IS NOT NULL)::integer AS marked,
    round(avg(cost), 4)::float AS cost, min("createdAt") AS first, max("createdAt") AS last
-   FROM co_driver_uses WHERE ${it} AND outcome IN ('ANSWERED','PARTIAL') AND effort IS NOT NULL GROUP BY 1, 2`);
+   FROM co_driver_uses WHERE ${it} AND outcome IN ('ANSWERED','PARTIAL') GROUP BY 1, 2`);
   const stepLabel = (setup: boolean, key: string | null) => `${setup ? 'Setup' : 'Removal'} › ${(setup ? IT_CHECKLIST : REMOVAL_CHECKLIST).find(step => step.key === key)?.label ?? 'a step'}`;
   return { month: totals?.label ?? '', questions: totals?.questions ?? 0, partial: totals?.partial ?? 0, useful: totals?.useful ?? 0, notUseful: totals?.notUseful ?? 0, notesCount: totals?.notes ?? 0,
    thinking: [['LOW', false], ['MEDIUM', false], ['MEDIUM', true]].map(([effort, again]) => { const row = thinking.find(item => item.effort === effort && item.again === again);

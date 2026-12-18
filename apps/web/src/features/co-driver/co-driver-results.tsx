@@ -50,9 +50,9 @@ export function CoDriverResultsCards({ results }: { results: CoDriverResults }) 
       <Table caption="By thinking" rows={results.thinking} rowKey={row => `${row.effort}-${row.again}`} columns={[
         { key: 't', label: 'Thinking', primary: true, cell: row => row.again ? 'Asked again, more carefully' : row.effort === 'MEDIUM' ? 'Careful' : 'Quick' },
         { key: 'w', label: 'Ran', nowrap: true, cell: row => row.first && row.last ? <><LocalTime iso={row.first} format="date" />–<LocalTime iso={row.last} format="date" /></> : 'Not this month' },
-        { key: 'q', label: 'Answers', align: 'right', cell: row => row.questions.toLocaleString('en-US') },
+        { key: 'q', label: 'First answers', align: 'right', cell: row => row.questions.toLocaleString('en-US') },
         { key: 'u', label: 'Useful', align: 'right', cell: row => row.again ? (row.marked ? `helped ${row.useful} of ${row.marked}` : '—') : share(row.useful, row.marked) },
-        { key: 'c', label: 'Each', align: 'right', cell: row => row.cost === null ? '—' : `${row.cost.toFixed(3)}` }]} />
+        { key: 'c', label: 'Each', align: 'right', cell: row => row.cost === null ? '—' : `$${row.cost.toFixed(3)}` }]} />
     </Card>}
     <Card>
       <CardHeader title="Notes left with Not useful" description="Kept 13 months with the question; never sent to Claude. The newest 50 this month." />

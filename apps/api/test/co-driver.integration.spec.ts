@@ -133,6 +133,8 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     jest.restoreAllMocks();
     await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE');
     await reset();
+    // Section 81 slice 3: Quick again for each test (not in reset, which also runs while a rollback test has walked the schema back).
+    await db.query(`UPDATE claude_settings SET "coDriverEffort" = 'LOW'`);
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['it', Role.IT_SPECIALIST], ['gm', Role.GENERAL_MANAGER], ['manager', Role.DISPATCHER_MANAGER]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: SURNAME[key], email: `codriver.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
@@ -544,6 +546,8 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     const { version } = (await agents.admin.patch('/api/claude-settings/co-driver').set(headers).send({ version: settings.version, on: true, images: false, limit: 300, daily: 40, effort: 'MEDIUM' }).expect(200)).body;
     await agents.admin.patch('/api/claude-settings/co-driver').set(headers).send({ version, on: true, images: false, limit: 300, daily: 40 }).expect(200);
     expect((await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver.effort).toBe('MEDIUM');
+    // At Careful, asking again would ask the same way: not offered.
+    expect((await agents.it.get('/api/co-driver').set(headers).expect(200)).body.can.careful).toBe(false);
     const careful = (await ask('it', { question: 'How do I unlock RingCentral?' }).expect(200)).body;
     expect(claudeEfforts.at(-1)).toBe('medium');
     await agents.it.post(`/api/co-driver/uses/${careful.useId}/useful`).set(headers).send({ useful: true }).expect(200);
@@ -551,8 +555,6 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     const thinking = (await agents.admin.get('/api/claude-settings/co-driver-results').set(headers).expect(200)).body.thinking;
     expect(thinking.map((row: { effort: string; again: boolean; questions: number; useful: number }) => [row.effort, row.again, row.questions, row.useful]))
       .toEqual([['LOW', false, 1, 0], ['MEDIUM', false, 1, 1], ['MEDIUM', true, 1, 1]]);
-    // Back to Quick, so later tests (and the rollback) start as before.
-    await db.query(`UPDATE claude_settings SET "coDriverEffort" = 'LOW'`);
   });
 
   it('refuses the slice 3 rollback of section 81 once a question was asked carefully', async () => {

@@ -134,6 +134,7 @@ function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: bool
   useSettingsPart({ label: 'Co-driver', order: 40, changes, invalidId: !wholeUpTo(form.limit, 100_000) ? 'claude-codriver-limit' : !wholeUpTo(form.daily, 1000) ? 'claude-codriver-daily' : null,
     discard: () => setForm(start()),
     save: () => mutate('claude-settings/co-driver', 'PATCH', { version: cd.version, on: form.on, images: form.images, limit: Number(form.limit), daily: Number(form.daily), ...(form.effort ? { effort: form.effort } : {}) }).then(() => undefined) });
+  const monthly = wholeUpTo(form.limit, 100_000) ? Number(form.limit) : cd.limit;
   return <>
     <UseRow control={<Switch id="claude-codriver" label={<>Co-driver<UnsavedMark show={changes > 0} /></>} description="Shows the Co-driver button on every page for IT. Off: the button doesn’t show."
       checked={form.on} disabled={!connected && !form.on} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
@@ -146,7 +147,7 @@ function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: bool
       {/* Section 81 slice 3: how hard Claude thinks (an older API sends no effort, and this doesn't show). */}
       {form.effort && <RadioGroup name="claude-codriver-effort" label="Thinking" value={form.effort} onChange={value => setForm(current => ({ ...current, effort: value as 'LOW' | 'MEDIUM' }))}
         options={[{ value: 'LOW', label: 'Quick', description: 'As now.' },
-          { value: 'MEDIUM', label: 'Careful', description: `Thinks longer: about twice the cost and a few seconds slower, so the same monthly limit can cost about ${dollars(Number(form.limit || cd.limit) * cd.costPerQuestion * 2)} instead of ${dollars(Number(form.limit || cd.limit) * cd.costPerQuestion)}. To test it, run 2 weeks on each and compare in How Co-driver did.` }]} />}
+          { value: 'MEDIUM', label: 'Careful', description: `Thinks longer: about twice the cost and a few seconds slower, so the same monthly limit can cost about ${dollars(monthly * cd.costPerQuestion * 2)} instead of ${dollars(monthly * cd.costPerQuestion)}. To test it, run 2 weeks on each and compare in How Co-driver did.` }]} />}
     </UseRow>
     <UseRow control={<Switch id="claude-codriver-images" label="Screenshots" description="IT may tick a ticket’s screenshot or paste one, for one question. Hiding can’t cover what a picture shows."
       checked={form.images} onCheckedChange={images => setForm(current => ({ ...current, images }))} />}

@@ -340,7 +340,9 @@ export class CoDriverService {
       steps: loaded.tasks.map(task => ({ key: task.key, label: STEP_LABEL.get(`${loaded.kind}:${task.key}`)?.replace(/^(Setup|Removal) · /, '') ?? task.key, status: task.status, restore: loaded.restoreKeys.includes(task.key) })) };
     const helpList = query.helpList ? { requests: await this.recentCount() } : null;
     return { connected: this.claude.connected, usedToday: await this.askedToday(this.db, user.id), daily: settings.daily, monthFull: month.used >= settings.limit, monthLimit: settings.limit, images: settings.images,
-      perConversation: CO_DRIVER_PER_CONVERSATION, canSettings: user.role === Role.SYSTEM_ADMIN, ticket, step, helpList, can: CO_DRIVER_CAN };
+      perConversation: CO_DRIVER_PER_CONVERSATION, canSettings: user.role === Role.SYSTEM_ADMIN, ticket, step, helpList,
+      // Section 81 slice 3: Ask again, more carefully only while Thinking is Quick (at Careful it would ask the same way again).
+      can: { ...CO_DRIVER_CAN, careful: settings.effort === 'LOW' } };
   }
 
   /** Slice 4: a setup or removal checklist with its steps in the checklist's order; null when there is none. */
@@ -688,7 +690,7 @@ export class CoDriverService {
       await em.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, ['co-driver:' + user.id]);
       const record = (outcome: string | null) => em.query(`INSERT INTO co_driver_uses ("userId", page, "ticketId", "setupId", "removalId", "stepKey", outcome, "screenshotsTicked", "screenshotsPasted", effort, "askedAgain")
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`, [user.id, gathered.page, gathered.ticketId, gathered.setupId ?? null, gathered.removalId ?? null, gathered.stepKey ?? null,
-        outcome, outcome ? 0 : tickedCount, outcome ? 0 : pastedCount, effort, !!dto.again]) as Promise<{ id: string }[]>;
+        outcome, outcome ? 0 : tickedCount, outcome ? 0 : pastedCount, outcome ? null : effort, !outcome && !!dto.again]) as Promise<{ id: string }[]>;
       if (await this.askedToday(em, user.id) >= settings.daily) { await record('LIMIT'); return { refused: 'DAILY' as const }; }
       const month = await reserveCoDriver(em, settings.limit);
       if (!month) { await record('LIMIT'); return { refused: 'MONTH' as const }; }
