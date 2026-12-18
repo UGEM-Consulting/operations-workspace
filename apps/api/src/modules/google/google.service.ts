@@ -74,7 +74,18 @@ export function readingHours(at: Date) {
 
 /** reading: another instance has the read; gone: the MC's connection was removed or its key replaced meanwhile (nothing saved). */
 type FullRead = { read: true; users: number; members: number | null; at: Date } | { read: false; reading: true } | { read: false; gone: true };
-interface Stored { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: string | null; readAt: Date;
+/**
+ * The last sign-in day as the picked day it is (YYYY-MM-DD). node-postgres reads a `date` column as a Date at local midnight, which
+ * reached the page as a full timestamp the page couldn't read as a day ("signed in –"); a day already in text is kept.
+ */
+export function signInDay(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  if (typeof value === 'string') return /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null;
+  if (Number.isNaN(value.getTime())) return null;
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${value.getFullYear()}-${two(value.getMonth() + 1)}-${two(value.getDate())}`;
+}
+interface Stored { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: Date | string | null; readAt: Date;
   /** Section 81 slice 4: null until the first read after it (or when Google didn't say). */
   twoStepOn: boolean | null; lastLoginAt: Date | string | null }
 interface Settings { checksOn: boolean; dispatchGroup: string | null; version: number; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastFailureCode: string | null;
@@ -462,7 +473,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     };
     line('GOOGLE_WORKSPACE', state, loaded.expect);
     if (read.member !== null && read.user && loaded.group !== undefined) line('DISPATCH_GROUP', read.member ? 'MEMBER' : 'NOT_MEMBER', loaded.group);
-    const shown = read.user ? { primaryEmail: read.user.primaryEmail, orgUnitPath: read.user.orgUnitPath, lastLoginDay: read.user.lastLoginDay, state } : null;
+    const shown = read.user ? { primaryEmail: read.user.primaryEmail, orgUnitPath: read.user.orgUnitPath, lastLoginDay: signInDay(read.user.lastLoginDay), state } : null;
     // Part 3: what the Google Workspace step offers now, only from a read that reached Google (never from an old one). Section
     // 75, slice 3: an MC's email gets them through its own connection, when that connection's actions are on.
     const actions = read.reachable ? await this.actions.offers(user, kind, id, state, read.user ? read.member : null) : null;
@@ -586,7 +597,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       for (const entry of directory) for (const email of [entry.primaryEmail, ...entry.aliases]) byEmail.set(email, entry);
       const groupEmails = new Set<string>((await this.db.query(`SELECT email FROM google_group_members WHERE ${GoogleChecksService.owned(1)}`, [source.id]) as { email: string }[]).map(row => row.email));
       const inGroup = (entry: Stored) => [entry.primaryEmail, ...entry.aliases].some(email => groupEmails.has(email));
-      const googleOf = (entry: Stored | undefined) => entry ? { state: stateOf(entry), orgUnitPath: entry.orgUnitPath, lastLoginDay: entry.lastLoginDay, member: groupKnown ? inGroup(entry) : null,
+      const googleOf = (entry: Stored | undefined) => entry ? { state: stateOf(entry), orgUnitPath: entry.orgUnitPath, lastLoginDay: signInDay(entry.lastLoginDay), member: groupKnown ? inGroup(entry) : null,
         twoStepOn: entry.twoStepOn, lastLoginAt: entry.lastLoginAt }
         : { state: 'NOT_FOUND' as const, orgUnitPath: null, lastLoginDay: null, member: null, twoStepOn: null, lastLoginAt: null };
       const put = (kind: CompareRow['kind'], email: string, here: Here, entry: Stored | undefined, hereState: string) => add(key, kind, email, here, googleOf(entry), hereState);

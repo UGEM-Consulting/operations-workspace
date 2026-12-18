@@ -198,6 +198,8 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
       'riley.google@example.test': 'MATCHING', 'morgan.google@example.test': 'MATCHING', 'former.google@example.test': 'NOBODY_HERE',
     });
     expect(result.rows.filter(row => row.email === 'taylor.google@example.test').map(row => row.kind)).toEqual(['HELD_SUSPENDED']);
+    // The sign-in day as a plain day, never the timestamp the database read gives (the page showed "signed in –").
+    expect(result.rows.find(row => row.email === 'sam.google@example.test')?.google?.lastLoginDay).toBe('2026-12-08');
     expect(result.rows.find(row => row.email === 'former.google@example.test')?.here).toMatchObject({ status: 'INACTIVE' });
     // Another company's email is never reported as missing from Google.
     expect(result.rows.filter(row => row.email === 'diego.google@bluebird.example.test')).toHaveLength(1);
