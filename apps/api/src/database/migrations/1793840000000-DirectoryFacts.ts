@@ -5,7 +5,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * and the last sign-in time, both from the listing the workspace already reads. Empty until the next read. The read is only a copy
  * of Google, so the rollback drops them.
  */
-export class DirectoryFacts1793830000000 implements MigrationInterface {
+export class DirectoryFacts1793840000000 implements MigrationInterface {
   async up(q: QueryRunner): Promise<void> {
     await q.query(`ALTER TABLE google_directory_users ADD COLUMN "twoStepOn" boolean, ADD COLUMN "lastLoginAt" timestamptz`);
   }

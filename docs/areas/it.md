@@ -231,7 +231,7 @@ CoDriverEffort1793820000000 adds claude_settings."coDriverEffort" (LOW, the defa
 - **Live demo:** Settings shows Thinking at Quick; How Co-driver did has the Thinking test; every answer offers Ask again, more carefully.
 
 ### Section 81 slice 4: 2-step and the last sign-in, stored with the directory read
-Part 7 was approved Dec 17, 2026 as a new AI use and added to the AGENTS.md AI line. DirectoryFacts1793830000000 adds google_directory_users."twoStepOn" and "lastLoginAt". Both are empty until the next read. The read is only a copy of Google, so the rollback drops them.
+Part 7 was approved Dec 17, 2026 as a new AI use and added to the AGENTS.md AI line. DirectoryFacts1793840000000 adds google_directory_users."twoStepOn" and "lastLoginAt". Both are empty until the next read. The read is only a copy of Google, so the rollback drops them.
 
 - **Read:** the Directory listing names one more field, isEnrolledIn2Sv. It comes in the same response, under the same read-only role, with no new scope.
   - readUser keeps 2-step as Google gives it (null when Google says nothing) and the last sign-in time (null when never signed in, as Google's 1970 date says).
