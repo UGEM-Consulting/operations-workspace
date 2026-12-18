@@ -39,3 +39,4 @@ UX, accessibility, wording and database (with the architect's and security's loc
 
 ## The user's word, Dec 18
 No password change for a shared sign-in. Record password changed, its dialog (SeatsRemovalPasswordScreen) and the shared-sign-in alert are gone; a shared seat says "Nothing to do: leave it in Truckstop for Jordan Vale", has no button, doesn't hold back Completed and ends when the removal finishes. Decision A is settled; B, C and D wait.
+Approved by the user Dec 18, 2026 with defaults B, C and D.
