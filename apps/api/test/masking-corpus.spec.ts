@@ -41,10 +41,11 @@ const MASKERS: Masker[] = [
 const MAX_GAP = 'A known name that is an everyday word of 3 letters or fewer (Max, Sam, Don, Van, Art, May) is never masked, even mid-sentence (COMMON_WORDS in co-driver.ts)';
 const LINE_GAP = 'A capitalised English word that is a known name plus a case ending (Line, Linen for Lina) is masked: over-masking, so the sentence reaches Claude less readable';
 const PLATE_GAP = 'A plate written in four spaced groups (plate 01 KG 123 ABC) is not masked: a later group must hold a digit';
+const BARE_GAP = 'After the bare word номер a later group is at most 4 characters, so 01KG 123ABC loses only 01KG (maskText keeps 123ABC as an amount); widening it masks words such as груза in номер груза 447655';
 const KNOWN_GAPS: Record<string, string> = { ...Object.fromEntries(['maskForCoDriver', 'maskStepText', 'maskNumbered', 'Marks.mask'].flatMap(name => [
   [`${name}:name-common-three-letter`, MAX_GAP],
   [`${name}:keep:sentence-start`, LINE_GAP],
-])), ...Object.fromEntries(['maskPlates', 'Marks.mask'].map(name => [`${name}:plate-spaced`, PLATE_GAP])) };
+])), ...Object.fromEntries(['maskPlates', 'Marks.mask'].flatMap(name => [[`${name}:plate-spaced`, PLATE_GAP], [`${name}:plate-russian-bare`, BARE_GAP]])) };
 
 const leaks = (masked: string, secrets: string[]) => secrets.filter(secret => masked.toLowerCase().includes(secret.toLowerCase()));
 

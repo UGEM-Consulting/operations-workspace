@@ -72,7 +72,7 @@ export function maskPlates(text: string, hold: (kind: MaskKind, value: string) =
     .replace(/(?<![\p{L}\p{N}_])((?:licen[cs]e\s+)?plates?|tags?|licen[cs]e|госномер\p{L}*|гос\.?\s*номер\p{L}*|номерной\s+знак\p{L}*)(\s*[:#№-]?\s*)([\p{L}\p{N}]{1,8}(?:[ -](?=[\p{L}\p{N}]*\p{N})[\p{L}\p{N}]{1,6}){0,2})(?![\p{L}\p{N}])/giu,
       (whole, word: string, gap: string, plate: string) => /\p{N}/u.test(plate) && plate.replace(/[ -]/g, '').length >= 4 ? word + gap + hold('code', plate) : whole)
     // The bare word номер is also a load or phone number's: only letters and digits together read as a plate (номер AB 12).
-    .replace(/(?<![\p{L}\p{N}_])(номер\p{L}{0,2})(\s*[:№-]?\s*)([\p{L}\p{N}]{1,8}(?:[ -](?=[\p{L}\p{N}]*\p{N})[\p{L}\p{N}]{1,6}){0,2})(?![\p{L}\p{N}])/giu,
+    .replace(/(?<![\p{L}\p{N}_])(номер\p{L}{0,2})(\s*[:№-]?\s*)([\p{L}\p{N}]{1,8}(?:[ -](?=[\p{L}\p{N}]*\p{N})[\p{L}\p{N}]{1,4}){0,2})(?![\p{L}\p{N}])/giu,
       (whole, word: string, gap: string, plate: string) => /\p{L}/u.test(plate) && /\p{N}/u.test(plate) ? word + gap + hold('code', plate) : whole)
     .replace(new RegExp(`(?<![\\p{L}\\p{N}_])(${STATES})(\\s+)([A-Z0-9]{1,4}[ -]?[A-Z0-9]{1,4})(?![\\p{L}\\p{N}_])`, 'gu'),
       (whole, state: string, gap: string, plate: string) => /\d/.test(plate) && plate.replace(/[ -]/g, '').length >= 5 ? state + gap + hold('code', plate) : whole);
