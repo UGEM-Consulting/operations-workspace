@@ -1,7 +1,7 @@
 'use client';
 import { NoteDrafts } from './note-drafts';
 import { CheckGoogleButton, GoogleCheckAlerts, googleLine } from '@/features/google/checks';
-import { GoogleActionButtons, googleActionTitle } from '@/features/google/actions';
+import { GoogleActionButtons, GoogleGroupButton, googleActionTitle } from '@/features/google/actions';
 import type { GoogleCheck } from '@/features/google/types';
 import { useRouter } from 'next/navigation';
 import { WhoThisIs } from './who';
@@ -104,7 +104,7 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
  };
  const toChecklist=(task:ItTask):ChecklistItem=>({id:task.key,title:task.label,optional:task.optional,status:task.status,note:task.notes||undefined,
   description:taskText(task),
-  meta:(task.status!=='PENDING'||googleLine(google,task.key))&&<>{task.status!=='PENDING'&&<>Updated <LocalTime iso={task.updatedAt}/></>}{googleLine(google,task.key)}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<RemovalDetail> check={google} kind="removal" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(taskDone)} onSaved={setData}/>}</>,
+  meta:(task.status!=='PENDING'||googleLine(google,task.key))&&<>{task.status!=='PENDING'&&<>Updated <LocalTime iso={task.updatedAt}/></>}{googleLine(google,task.key)}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<RemovalDetail> check={google} kind="removal" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(taskDone)} groupLastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE'&&item.key!=='DISPATCH_GROUP').every(taskDone)} onSaved={setData}/>}{task.key==='DISPATCH_GROUP'&&!closed&&!readOnly&&<GoogleGroupButton<RemovalDetail> check={google} kind="removal" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='DISPATCH_GROUP').every(taskDone)} onSaved={setData}/>}</>,
   extra:task.guide?<TaskGuide guide={task.guide}/>:undefined,
   action:!closed&&!readOnly&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>{scheduled?'Add note':'Update'}<span className="sr-only">: {task.label}</span></Button>});
  const ringCentral=tasks.filter(task=>task.key==='RINGCENTRAL'),before=tasks.filter(task=>['GOOGLE_WORKSPACE','DISPATCH_GROUP'].includes(task.key)),after=tasks.filter(task=>!['GOOGLE_WORKSPACE','DISPATCH_GROUP','RINGCENTRAL'].includes(task.key));

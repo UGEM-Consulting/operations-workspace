@@ -23,8 +23,10 @@ const web = join(apps, 'web', 'src');
 /** Every 409 reason code the API sends, by file. A new one: check each web page that calls its routes reads the code. */
 const REASON_CODES: Record<string, string[]> = {
   'api/src/modules/dispatch/shared-accounts.ts': ['PREVIOUS_OWNER'],
-  // (computed): Google's own refusal code, passed on.
-  'api/src/modules/google/google-actions.ts': ['(computed)', 'ALIAS', 'ALREADY_ACTIVE', 'BACK', 'BY_HAND', 'EXISTS', 'MOVING', 'NOT_CLOSED', 'NOT_FOUND', 'NO_RECEIVER', 'NO_TRANSFER', 'RESTORE_BY_HAND', 'TRANSFER_FAILED', 'UNKNOWN'],
+  // (computed): Google's own refusal code, passed on. GROUP_*, HTTP_409, NOT_ACTIVE, NOT_DISPATCHER and OTHER_DOMAIN: the Dispatch
+  // group route (section 83), read only by GoogleGroupButton in features/google/actions.tsx, which shows the server's words for any
+  // failure and refreshes, never a version conflict.
+  'api/src/modules/google/google-actions.ts': ['(computed)', 'ALIAS', 'ALREADY_ACTIVE', 'BACK', 'BY_HAND', 'EXISTS', 'GROUP_MANAGER', 'GROUP_NESTED', 'GROUP_NOT_MANAGER', 'GROUP_OFF', 'HTTP_409', 'MOVING', 'NOT_ACTIVE', 'NOT_CLOSED', 'NOT_DISPATCHER', 'NOT_FOUND', 'NO_RECEIVER', 'NO_TRANSFER', 'OTHER_DOMAIN', 'RESTORE_BY_HAND', 'TRANSFER_FAILED', 'UNKNOWN'],
   'api/src/modules/insurance/claim-video-uploads.ts': ['NOT_FINISHED', 'UPLOAD_ENDED', 'VIDEO_LIMIT'],
   'api/src/modules/insurance/claims-co-driver.ts': ['IN_CLAIM', 'NOT_A_CLAIM', 'NO_WORDS', 'ON_HOLD'],
   'api/src/modules/insurance/claims.ts': ['ON_HOLD'],

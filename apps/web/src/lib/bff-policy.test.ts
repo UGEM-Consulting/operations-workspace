@@ -133,6 +133,9 @@ describe('offboarding and manager hand-over through the BFF', () => {
     assert.equal(allowedEndpoint('POST', `google/actions/removal/${ID}/delete`), true);
     for (const action of ['delete-now', 'transfer', 'transfer-check']) assert.equal(allowedEndpoint('POST', `google/actions/removal/${ID}/${action}`), true);
     assert.equal(allowedEndpoint('GET', `google/actions/removal/${ID}/delete`), false);
+    // Section 83: the Dispatch group buttons.
+    for (const kind of ['setup', 'removal']) assert.equal(allowedEndpoint('POST', `google/actions/${kind}/${ID}/group`), true);
+    assert.equal(allowedEndpoint('POST', `google/actions/leave/${ID}/group`), false);
     assert.equal(allowedEndpoint('GET', `it/removals/${ID}/follow-ups/${ID}/done`), false);
     assert.equal(allowedEndpoint('POST', `users/${ID}/open-records`), false);
     for (const action of ['last-day', 'cancel-notice', 'remove-access']) assert.equal(allowedEndpoint('POST', `dispatch/members/${ID}/${action}`), true, action);

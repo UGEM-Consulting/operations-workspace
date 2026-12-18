@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Injectable, Module, Param, ParseUUIDPipe, Patch, Post, Req, type BeforeApplicationShutdown, type OnApplicationBootstrap } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Req, type BeforeApplicationShutdown, type OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { trackJob } from '../health/job-runs';
@@ -7,7 +7,7 @@ import type { AuthRequest } from '../auth/session';
 import { ItModule } from '../it/it.module';
 import { Role } from '../users/user.entity';
 import { GoogleClient } from './google.client';
-import { GoogleActionsService, GoogleCloseDto, GoogleCreateDto, GoogleDeleteDto, GoogleDeleteNowDto } from './google-actions';
+import { GoogleActionsService, GoogleCloseDto, GoogleCreateDto, GoogleDeleteDto, GoogleDeleteNowDto, GoogleGroupDto } from './google-actions';
 import { GoogleChecksService, GoogleSettingsDto, KnownDto, ReadNowDto, UnknownDto } from './google.service';
 import { GoogleSources } from './google-sources';
 
@@ -37,6 +37,12 @@ export class GoogleController {
   create(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleCreateDto) { return this.actions.create(req.currentUser, id, dto); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/setup/:id/restore') @HttpCode(200)
   restore(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.actions.restore(req.currentUser, id); }
+  // Section 83: Add to or Remove from the Dispatch group, from its checklist step.
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/:kind/:id/group') @HttpCode(200)
+  group(@Req() req: AuthRequest, @Param('kind') kind: string, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleGroupDto) {
+    if (kind !== 'setup' && kind !== 'removal') throw new NotFoundException();
+    return this.actions.group(req.currentUser, kind, id, dto);
+  }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('actions/removal/:id/close') @HttpCode(200)
   close(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: GoogleCloseDto) { return this.actions.close(req.currentUser, id, dto); }
   // Section 71 part B, slice 2: Delete in Google, with the email typed.

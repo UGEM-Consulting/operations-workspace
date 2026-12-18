@@ -1,6 +1,6 @@
 ## Testing section 81, slice 5 on staging (Draft a reply in the asker's language)
 
-**Deployed:** dev at `<commit after merge>`. Staging deploys the API (Render) and the web (Vercel) from dev on its own. The API runs one migration on start (CoDriverReplies1793850000000).
+**Deployed:** dev at `<commit after merge>`. Staging deploys the API (Render) and the web (Vercel) from dev on its own. The API runs one migration on start (CoDriverReplies1793860000000).
 **Before you start:** Co-driver on, with the Claude key connected. Use an open help request from the staging Telegram test group, written in Russian by a test staff member. Fictional names only. Each draft and rewrite costs one Co-driver question.
 
 | # | Sign in as | Do | You should see | Where |

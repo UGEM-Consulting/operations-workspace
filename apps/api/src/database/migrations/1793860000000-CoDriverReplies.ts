@@ -5,7 +5,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * start) and, on co_driver_uses, "replyDraft" for a draft (it counts as a question; the draft itself is never kept). Additive; the
  * rollback refuses once a draft was asked for or Reply drafts was turned on.
  */
-export class CoDriverReplies1793850000000 implements MigrationInterface {
+export class CoDriverReplies1793860000000 implements MigrationInterface {
   async up(q: QueryRunner): Promise<void> {
     await q.query(`ALTER TABLE claude_settings ADD COLUMN "coDriverReplies" boolean NOT NULL DEFAULT false`);
     await q.query(`ALTER TABLE co_driver_uses ADD COLUMN "replyDraft" boolean NOT NULL DEFAULT false`);

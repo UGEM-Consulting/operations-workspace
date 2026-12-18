@@ -90,7 +90,9 @@ interface Stored { googleId: string; primaryEmail: string; aliases: string[]; or
   twoStepOn: boolean | null; lastLoginAt: Date | string | null }
 interface Settings { checksOn: boolean; dispatchGroup: string | null; version: number; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastFailureCode: string | null;
   lastReadUsers: number | null; lastReadMs: number | null; groupReadAt: Date | null; groupFailureCode: string | null; signInOn: boolean; lastTestAt: Date | null; lastTest: unknown; updatedAt: Date | null; updatedBy: string | null;
-  actionsOn: boolean; licensesConfirmedAt: Date | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: Date | null; forwardingOffConfirmedBy: string | null }
+  actionsOn: boolean; licensesConfirmedAt: Date | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: Date | null; forwardingOffConfirmedBy: string | null;
+  /** Section 83: when Test connection last found the service account a Manager of the Dispatch group (NULL: the group stays by hand). */
+  groupManagePassedAt: Date | null }
 
 /**
  * Section 71 part 2, read-only checks (approved to build Dec 10, 2026): the workspace reads Google and shows what it says
@@ -182,7 +184,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         linked: (await this.db.query(`SELECT count(*)::integer AS n FROM staff_google_links WHERE "connectionId" IS NULL`))[0].n as number },
       // Part 3: the actions switch and what an administrator confirmed (the Directory API can't show either setting).
       actions: { on: row.actionsOn, licensesConfirmedAt: row.licensesConfirmedAt, licensesConfirmedBy: await this.nameOf(row.licensesConfirmedBy),
-        forwardingOffConfirmedAt: row.forwardingOffConfirmedAt, forwardingOffConfirmedBy: await this.nameOf(row.forwardingOffConfirmedBy) },
+        forwardingOffConfirmedAt: row.forwardingOffConfirmedAt, forwardingOffConfirmedBy: await this.nameOf(row.forwardingOffConfirmedBy),
+        // Section 83: the Dispatch group buttons show while the last test found the service account a Manager of the group.
+        groupManagePassedAt: row.groupManagePassedAt },
       updatedBy: await this.nameOf(row.updatedBy) };
   }
   private async nameOf(id: string | null) {
@@ -216,7 +220,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       if (fields.includes('dispatchGroup')) await em.query(`DELETE FROM google_group_members WHERE "connectionId" IS NULL`);
       const confirm = (field: string, column: string) => !fields.includes(field) ? '' : `, "${column}At" = ${field === 'licensesConfirmed' ? (licenses ? 'now()' : 'NULL') : (forwardingOff ? 'now()' : 'NULL')}, "${column}By" = ${(field === 'licensesConfirmed' ? licenses : forwardingOff) ? '$3' : 'NULL'}`;
       const [[saved]] = await em.query(`UPDATE google_settings SET "checksOn" = $1, "dispatchGroup" = $2, "signInOn" = $4, "actionsOn" = $5, version = version + 1, "updatedBy" = $3, "updatedAt" = now()
-        ${fields.includes('dispatchGroup') ? ', "groupReadAt" = NULL' : ''}${confirm('licensesConfirmed', 'licensesConfirmed')}${confirm('forwardingOffConfirmed', 'forwardingOffConfirmed')} WHERE id = 1 RETURNING version`,
+        ${fields.includes('dispatchGroup') ? ', "groupReadAt" = NULL, "groupManagePassedAt" = NULL' : ''}${confirm('licensesConfirmed', 'licensesConfirmed')}${confirm('forwardingOffConfirmed', 'forwardingOffConfirmed')} WHERE id = 1 RETURNING version`,
       [dto.checksOn, group, user.id, signInOn, actionsOn]);
       await em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, 'GOOGLE_SETTINGS_CHANGED', $2)`,
         [user.id, JSON.stringify({ fields, checksOn: dto.checksOn, ...(fields.includes('signInOn') ? { signInOn } : {}), ...(fields.includes('actionsOn') ? { actionsOn } : {}),
@@ -242,8 +246,22 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       try { steps.push({ key: 'READ_GROUP', ok: true, count: (await this.google.groupMembers(dispatchGroup)).length }); }
       catch (error) { steps.push({ key: 'READ_GROUP', ok: false, code: error instanceof GoogleError ? error.code : 'FAILED' }); }
     }
+    // Section 83: Manage the Dispatch group, read only (the service account looked up in the group). Optional: it never
+    // fails the key. A pass records the time; a refusal clears it (the buttons hide); Google not answering leaves it.
+    let manage: 'PASSED' | 'REFUSED' | null = null;
+    if (dispatchGroup && steps.every(step => step.ok)) {
+      try {
+        const ok = await this.google.managesGroup(dispatchGroup);
+        steps.push({ key: 'MANAGE_GROUP', ok, ...(ok ? {} : { code: 'NOT_MANAGER' }) });
+        manage = ok ? 'PASSED' : 'REFUSED';
+      } catch (error) {
+        const code = codeOf(error);
+        steps.push({ key: 'MANAGE_GROUP', ok: false, code });
+        if (!['TIMEOUT', 'NETWORK', 'HTTP_5XX', 'BAD_ANSWER', 'HTTP_429'].includes(code)) manage = 'REFUSED';
+      }
+    }
     const result = { at: new Date().toISOString(), steps };
-    await this.db.query(`UPDATE google_settings SET "lastTestAt" = now(), "lastTest" = $1 WHERE id = 1`, [JSON.stringify(result)]);
+    await this.db.query(`UPDATE google_settings SET "lastTestAt" = now(), "lastTest" = $1${manage === 'PASSED' ? ', "groupManagePassedAt" = now()' : manage === 'REFUSED' ? ', "groupManagePassedAt" = NULL' : ''} WHERE id = 1`, [JSON.stringify(result)]);
     return result;
   }
 
@@ -458,7 +476,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const shown = read.user ? { primaryEmail: read.user.primaryEmail, orgUnitPath: read.user.orgUnitPath, lastLoginDay: signInDay(read.user.lastLoginDay), state } : null;
     // Part 3: what the Google Workspace step offers now, only from a read that reached Google (never from an old one). Section
     // 75, slice 3: an MC's email gets them through its own connection, when that connection's actions are on.
-    const actions = read.reachable ? await this.actions.offers(user, kind, id, state) : null;
+    const actions = read.reachable ? await this.actions.offers(user, kind, id, state, read.user ? read.member : null) : null;
     return { ...base, otherDomain: false, reachable: read.reachable, checkedAt: read.checkedAt, user: shown, member: read.user ? read.member : null, lines, ...(actions ? { actions } : {}) };
   }
 

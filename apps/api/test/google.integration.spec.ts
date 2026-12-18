@@ -152,7 +152,9 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
 
   it('tests the connection without keeping anything from Google', async () => {
     const result = await checks.test(admin);
-    expect(result.steps).toEqual([{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 9 }, { key: 'READ_GROUP', ok: true, count: 2 }]);
+    expect(result.steps).toEqual([{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 9 }, { key: 'READ_GROUP', ok: true, count: 2 },
+      // Section 83: the fake has no Cloud Identity, so the optional group step fails and the group stays by hand.
+      { key: 'MANAGE_GROUP', ok: false, code: 'NO_GROUP' }]);
     expect(Number((await db.query(`SELECT count(*) AS n FROM google_directory_users`))[0].n)).toBe(0);
     // Signing in that never got an answer fails Sign-in, never Read users.
     tokenBroken = true;
