@@ -299,7 +299,7 @@ export function coDriverPanel(ticketId: string | null, role: string, query?: URL
     const hidden = !!message.hidden || messages.some(other => other.hidden && new Date(other.createdAt).getTime() <= sent && new Date(other.createdAt).getTime() > sent - 600_000);
     return { id: file.id, at: message.createdAt, offered: !hidden, why: hidden ? 'HIDDEN' : null };
   }));
-  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList, can: { stream: true, reasons: true, guides: true, careful: true },
+  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList, can: { stream: true, reasons: true, guides: true, careful: true, drafts: true },
     ticket: found ? { id: found.ticket.id, number: found.ticket.number, kind: found.ticket.kind ?? null, about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version, screenshots } : null };
 }
 /**
@@ -374,4 +374,15 @@ Question: ${question} (demo: nothing was sent)` });
     answer: { answer: 'From our checked guide “Removal · Google Workspace (archive)”:', causes: [], look: [],
       steps: ['Admin console › Users › the user › Reset sign-in cookies, then Reset password.', 'More options › Archive user (their mail and Drive stay with the company).', 'Back here: mark the removal step Completed.'], similar: [] },
     sent: `Our checked guide “Removal · Google Workspace (archive)”: 1. Admin console › Users › the user › Reset sign-in cookies…\n\nQuestion: ${question} (demo: nothing was sent)` });
+}
+
+/** Section 81 slice 5: Draft a reply in the demo: fixed words in each language, saying only that IT is checking (nothing was done yet). */
+const DEMO_REPLIES: Record<string, string> = {
+  ru: 'Джордан, я сейчас проверяю вашу почту. Пожалуйста, выйдите из Gmail на телефоне и войдите снова через «Войти с Google». Я напишу, когда всё будет в порядке.',
+  ky: 'Жордан, мен азыр почтаңызды текшерип жатам. Телефондогу Gmailден чыгып, «Google менен кирүү» аркылуу кайра кириңиз. Баары жайында болгондо жазам.',
+  en: 'Jordan, I’m checking your email now. Please sign out of Gmail on your phone and sign in again with Sign in with Google. I’ll write when it’s sorted.',
+};
+export function coDriverReply(body: Record<string, unknown>) {
+  const language = body.language === 'en' || body.language === 'ky' ? body.language : 'ru';
+  return { useId: '00000000-0000-4000-8000-000000081505', draft: DEMO_REPLIES[language], language, group: true, sent: 'Reply in: Russian (demo: nothing was sent)', usedToday: 4, daily: 40 };
 }

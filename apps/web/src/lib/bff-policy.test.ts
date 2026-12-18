@@ -353,6 +353,9 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.equal(allowedEndpoint('PATCH', 'it/guides'), true);
     // Section 81 slice 2: Save as a guide reads the guides from the Co-driver panel.
     assert.equal(allowedEndpoint('GET', 'it/guides'), true);
+    // Section 81 slice 5: Draft a reply from the Co-driver panel and the reply box.
+    assert.equal(allowedEndpoint('POST', 'co-driver/reply'), true);
+    assert.equal(allowedEndpoint('GET', 'co-driver/reply'), false);
     assert.equal(allowedEndpoint('POST', 'it/guides/check'), true);
     assert.equal(allowedEndpoint('POST', 'it/guides/draft'), true);
     assert.equal(allowedEndpoint('DELETE', 'it/guides'), false);

@@ -128,12 +128,12 @@ function ItAdminPart({ ia, connected }: { ia: ItAdminSettings; connected: boolea
   </>;
 }
 function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: boolean }) {
-  const start = () => ({ on: cd.on, images: cd.images, limit: String(cd.limit), daily: String(cd.daily), effort: cd.effort });
+  const start = () => ({ on: cd.on, images: cd.images, limit: String(cd.limit), daily: String(cd.daily), effort: cd.effort, replies: cd.replies });
   const [form, setForm] = useState(start);
-  const changes = +(form.on !== cd.on) + +(form.images !== cd.images) + +(form.limit !== String(cd.limit)) + +(form.daily !== String(cd.daily)) + +(form.effort !== cd.effort);
+  const changes = +(form.on !== cd.on) + +(form.images !== cd.images) + +(form.limit !== String(cd.limit)) + +(form.daily !== String(cd.daily)) + +(form.effort !== cd.effort) + +(form.replies !== cd.replies);
   useSettingsPart({ label: 'Co-driver', order: 40, changes, invalidId: !wholeUpTo(form.limit, 100_000) ? 'claude-codriver-limit' : !wholeUpTo(form.daily, 1000) ? 'claude-codriver-daily' : null,
     discard: () => setForm(start()),
-    save: () => mutate('claude-settings/co-driver', 'PATCH', { version: cd.version, on: form.on, images: form.images, limit: Number(form.limit), daily: Number(form.daily), ...(form.effort ? { effort: form.effort } : {}) }).then(() => undefined) });
+    save: () => mutate('claude-settings/co-driver', 'PATCH', { version: cd.version, on: form.on, images: form.images, limit: Number(form.limit), daily: Number(form.daily), ...(form.effort ? { effort: form.effort } : {}), ...(typeof form.replies === 'boolean' ? { replies: form.replies } : {}) }).then(() => undefined) });
   const monthly = wholeUpTo(form.limit, 100_000) ? Number(form.limit) : cd.limit;
   return <>
     <UseRow control={<Switch id="claude-codriver" label={<>Co-driver<UnsavedMark show={changes > 0} /></>} description="Shows the Co-driver button on every page for IT. Off: the button doesn’t show."
@@ -152,6 +152,11 @@ function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: bool
     <UseRow control={<Switch id="claude-codriver-images" label="Screenshots" description="IT may tick a ticket’s screenshot or paste one, for one question. Hiding can’t cover what a picture shows."
       checked={form.images} onCheckedChange={images => setForm(current => ({ ...current, images }))} />}
       month={['—', 'counted with questions']} cost={['$0.01', 'more each']} sent={<SentList items={['The one picture, as a JPEG with its metadata removed, for that question only, never stored.']} />} />
+    {/* Section 81 slice 5: an older API sends no replies, and the switch doesn't show. */}
+    {typeof form.replies === 'boolean' && <UseRow control={<Switch id="claude-codriver-replies" label="Reply drafts" description="Draft a reply under an answer on a ticket: in the person’s language, into the reply box, never sent by itself. It says only what IT’s own messages and notes show was done, and stays general in a group."
+      checked={form.replies} disabled={!connected && !form.replies} onCheckedChange={replies => setForm(current => ({ ...current, replies }))} />}
+      month={[count(cd.repliesDrafted ?? 0), 'this month, counted with questions']} cost={[dollars((cd.repliesDrafted ?? 0) * cd.costPerQuestion), `about $${cd.costPerQuestion} each`]}
+      sent={<SentList items={['Co-driver’s answer, the person’s last 3 messages and IT’s own messages and notes on the ticket, masked and numbered; whether it is a group or a private chat; the language.', 'Never a hidden message. Names and numbers are put back in the draft here, never sent.']} />} />}
   </>;
 }
 

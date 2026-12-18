@@ -134,7 +134,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE');
     await reset();
     // Section 81 slice 3: Quick again for each test (not in reset, which also runs while a rollback test has walked the schema back).
-    await db.query(`UPDATE claude_settings SET "coDriverEffort" = 'LOW'`);
+    await db.query(`UPDATE claude_settings SET "coDriverEffort" = 'LOW', "coDriverReplies" = false`);
     // A Google read another suite left behind would change the account states line ("not checked here").
     await db.query(`DELETE FROM google_directory_users`);
     const passwordHash = await hashPassword(password);
@@ -587,6 +587,61 @@ integration('Co-driver (disposable PostgreSQL)', () => {
       await db.query(`UPDATE google_directory_users SET "twoStepOn" = true, "lastLoginAt" = NULL, suspended = false WHERE "googleId" = 'g-81-4'`);
       expect((await ask('it', { question: 'Why can’t they get into email?', ticketId: open.id }).expect(200)).body.sent).toContain('Google Active · 2-step on · never signed in (read Dec 18, 6:00 AM)');
     } finally { await db.query(`DELETE FROM google_directory_users WHERE "googleId" = 'g-81-4'`); }
+  });
+
+  it('drafts a reply in the person’s language from the answer, their messages and IT’s notes, masked and put back, never sent (section 81 slice 5)', async () => {
+    await turnOn();
+    const { open, done } = await tickets();
+    const reply = (body: object) => agents.it.post('/api/co-driver/reply').set(headers).send({ ticketId: open.id, answer: 'Unlock RingCentral for [the person], then ask them to sign in.', ...body });
+    // Off to start: not offered, and refused.
+    expect((await agents.it.get('/api/co-driver').set(headers).expect(200)).body.can).toMatchObject({ drafts: false });
+    expect((await reply({}).expect(409)).body.message).toBe('Reply drafts are off. An administrator turns them on in Settings › Claude.');
+    await db.query(`UPDATE claude_settings SET "coDriverReplies" = true`);
+    expect((await agents.it.get('/api/co-driver').set(headers).expect(200)).body.can).toMatchObject({ drafts: true });
+    // Claude keeps the marks it was given; the workspace puts them back here.
+    claudeAnswer = { text: 'Hi, I’m checking RingCentral now. I’ll write to [email 1] when it works.' };
+    const draft = (await reply({}).expect(200)).body;
+    expect(draft).toMatchObject({ language: 'en', group: true, usedToday: 1 });
+    expect(draft.draft).toBe('Hi, I’m checking RingCentral now. I’ll write to jordan.lee@example.test when it works.');
+    const sent: string = draft.sent;
+    expect(sent).toBe(claudeAsked.at(-1));
+    expect(sent).toContain('Reply in: English\nWhere: a group chat, where others can read it\nThe person’s last messages:\nThe person: ');
+    expect(sent).toContain('[email 1]');
+    expect(sent).toContain('IT note: Called');
+    expect(sent).toContain('Co-driver’s answer to IT:\nUnlock RingCentral for [the person], then ask them to sign in.');
+    for (const secret of ['jordan.lee@example.test', '555-0142', 'Jordan', 'Okafor', 'Riley']) expect(sent).not.toContain(secret);
+    // Kept as a question that drafted, never the words.
+    expect(await db.query(`SELECT outcome, "replyDraft", page FROM co_driver_uses WHERE id = $1`, [draft.useId])).toEqual([{ outcome: 'ANSWERED', replyDraft: true, page: 'TICKET' }]);
+    // Rewrite in Russian: one more question.
+    expect((await reply({ language: 'ru' }).expect(200)).body).toMatchObject({ language: 'ru', usedToday: 2 });
+    // A closed request, and one whose answers are notes, have nobody to reply to.
+    expect((await agents.it.post('/api/co-driver/reply').set(headers).send({ ticketId: done.id, answer: 'x' }).expect(409)).body.message).toBe('This request is closed: there is no reply to draft.');
+    await db.query(`UPDATE help_tickets SET quiet = true WHERE id = $1`, [open.id]);
+    await reply({}).expect(409);
+    await db.query(`UPDATE help_tickets SET quiet = false WHERE id = $1`, [open.id]);
+    // Never the emergency administrator, the GM or a manager; never a password in the answer sent back.
+    await agents.gm.post('/api/co-driver/reply').set(headers).send({ ticketId: open.id, answer: 'x' }).expect(403);
+    await reply({ answer: 'Her password is Hunter22!' }).expect(400);
+    // A failed draft shows nothing and gives the month's use back; the day counts it, as it counts a failed question.
+    claudeAnswer = 500;
+    await reply({}).expect(503);
+    expect(await db.query(`SELECT "coDriverFailed" AS failed FROM claude_usage`)).toEqual([{ failed: 1 }]);
+  });
+
+  it('refuses the slice 5 rollback of section 81 once a reply was drafted', async () => {
+    const latest = await latestApplied(db), names = migrationNames(db), previous = names[names.indexOf('CoDriverReplies1793850000000') - 1];
+    try {
+      await turnOn();
+      const { open } = await tickets();
+      await db.query(`UPDATE claude_settings SET "coDriverReplies" = true`);
+      claudeAnswer = { text: 'I’m checking it now.' };
+      await agents.it.post('/api/co-driver/reply').set(headers).send({ ticketId: open.id, answer: 'Check RingCentral.' }).expect(200);
+      await expect(undoTo(db, previous)).rejects.toThrow('Co-driver drafted a reply');
+      await db.query(`DELETE FROM co_driver_uses`);
+      await db.query(`UPDATE claude_settings SET "coDriverReplies" = false`);
+      await undoTo(db, previous);
+      expect(await latestApplied(db)).toBe(previous);
+    } finally { await db.runMigrations(); expect(await latestApplied(db)).toBe(latest); }
   });
 
   it('refuses the slice 4 rollback once a question read a step or the Help list', async () => {

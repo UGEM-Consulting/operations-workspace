@@ -11,7 +11,7 @@ import { onboardingLimit } from '../onboarding/rate-limit';
 import { NoSsn } from '../safety/pii';
 import { cleanJpeg } from '../documents/images';
 import { ClaudeClient, CO_DRIVER_COST_PER_PATTERNS, CO_DRIVER_COST_PER_QUESTION, CO_DRIVER_COST_PER_SCREENSHOT, CO_DRIVER_MAX_CHARS, coDriverState, type CoDriverEffort, reserveCoDriver, roundCost, settleCoDriver,
-  type CoDriverAnswer, type CoDriverPatterns } from '../updates/claude';
+  type CoDriverAnswer, type CoDriverPatterns, type CoDriverState } from '../updates/claude';
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { ticketNumber } from '../updates/help-intake';
 import { KIND_LABEL, secretIn, type HelpKind } from '../updates/help-words';
@@ -27,7 +27,7 @@ import { CYRILLIC_COMMON, lookUpName, nameKey, NAME_KEY_MIN, nameStems, type Nam
  * and keeps only the fact of the question (co_driver_uses). The conversation itself lives in the browser tab: the page sends the
  * earlier questions and answers with each new one. Co-driver never acts: a person reads, decides and saves a note if they want.
  */
-const ASKERS = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST];
+export const ASKERS = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST];
 /** Up to 10 questions per conversation (the default the user accepted on Dec 15). */
 export const CO_DRIVER_PER_CONVERSATION = 10;
 const SIMILAR_DAYS = 90, SIMILAR_MAX = 5, GUIDES_MAX = 3;
@@ -86,7 +86,7 @@ export class CoDriverUsefulDto {
 /** Section 81 slice 1: what a streamed question sends, one JSON line each: start (the use and what was sent), each complete part, then done. */
 export type CoDriverEvent = { type: 'start'; useId: string; sent: string; read: string[] } | { type: 'part'; answer: CoDriverAnswer; checkWho: boolean };
 /** What this API can do beyond section 76, so a newer page offers only that (an older API sends none). */
-export const CO_DRIVER_CAN = { stream: true, reasons: true, guides: true, careful: true } as const;
+export const CO_DRIVER_CAN = { stream: true, reasons: true, guides: true, careful: true, drafts: false } as const;
 export class CoDriverNoteDto {
   /** The answered question it comes from: yours, about this ticket or step. */
   @IsUUID() useId!: string;
@@ -311,7 +311,7 @@ export class CoDriverService {
     return settings;
   }
   /** Questions this person asked today (US Eastern), not counting ones refused for a limit or stopped before Claude answered. */
-  private async askedToday(q: Pick<DataSource, 'query'>, userId: string): Promise<number> {
+  async askedToday(q: Pick<DataSource, 'query'>, userId: string): Promise<number> {
     const [row]: { n: number }[] = await q.query(`SELECT count(*)::integer AS n FROM co_driver_uses WHERE "userId" = $1 AND kind = 'IT'
       AND "createdAt" >= (date_trunc('day', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York') AND outcome IS DISTINCT FROM 'LIMIT' AND outcome IS DISTINCT FROM 'STOPPED'`, [userId]);
     return row?.n ?? 0;
@@ -342,7 +342,8 @@ export class CoDriverService {
     return { connected: this.claude.connected, usedToday: await this.askedToday(this.db, user.id), daily: settings.daily, monthFull: month.used >= settings.limit, monthLimit: settings.limit, images: settings.images,
       perConversation: CO_DRIVER_PER_CONVERSATION, canSettings: user.role === Role.SYSTEM_ADMIN, ticket, step, helpList,
       // Section 81 slice 3: Ask again, more carefully only while Thinking is Quick (at Careful it would ask the same way again).
-      can: { ...CO_DRIVER_CAN, careful: settings.effort === 'LOW' } };
+      // Section 81 slice 5: Draft a reply only while Reply drafts is on.
+      can: { ...CO_DRIVER_CAN, careful: settings.effort === 'LOW', drafts: settings.replies } };
   }
 
   /** Slice 4: a setup or removal checklist with its steps in the checklist's order; null when there is none. */
@@ -805,6 +806,46 @@ export class CoDriverService {
     await this.db.query(`INSERT INTO ${table} ("requestId", "actorId", event, metadata) VALUES ($1, $2, 'CO_DRIVER_NOTE', $3::jsonb)`,
       [id, user.id, JSON.stringify({ key: dto.stepKey, text: dto.text.trim(), checkedBy: `${user.firstName} ${user.lastName}`.trim() })]);
     return { saved: true };
+  }
+
+  /**
+   * Section 81 slice 5: what Draft a reply may use. Co-driver and Reply drafts on, the key, and the asker one of Co-driver's (never the
+   * emergency administrator); then the same per-person pace as questions.
+   */
+  async allowReply(user: User) {
+    this.allow(user);
+    const settings = await this.on();
+    if (!settings.replies) throw new ConflictException('Reply drafts are off. An administrator turns them on in Settings › Claude.');
+    if (!this.claude.connected) throw new ServiceUnavailableException('Claude isn’t connected, so Co-driver can’t draft. Write it yourself.');
+    await onboardingLimit(this.db, 'co-driver:' + user.id, 20, 900).catch((error: unknown) => {
+      throw error instanceof HttpException && error.getStatus() === 429 ? new HttpException('Too many questions at once. Wait a few minutes.', 429) : error;
+    });
+    await this.cleanUp();
+    return settings;
+  }
+  /** The names a ticket's words are masked with, as a question about it masks them. */
+  async namesFor(ticketId: string) { const { staff, groups, askers } = await this.names([ticketId]); return { staff, groups, asker: askers.get(ticketId) ?? [] }; }
+  /** Section 81 slice 5: one more question for a draft, under the day's and month's limits like any, kept as a reply draft. */
+  async reserveReply(user: User, settings: CoDriverState, ticketId: string): Promise<{ useId: string; month: string }> {
+    const reserved = await this.db.transaction(async em => {
+      await em.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, ['co-driver:' + user.id]);
+      const record = (outcome: string | null) => em.query(`INSERT INTO co_driver_uses ("userId", page, "ticketId", outcome, effort, "replyDraft") VALUES ($1, 'TICKET', $2, $3, $4, true) RETURNING id`,
+        [user.id, ticketId, outcome, outcome ? null : 'LOW']) as Promise<{ id: string }[]>;
+      if (await this.askedToday(em, user.id) >= settings.daily) { await record('LIMIT'); return { refused: 'DAILY' as const }; }
+      const month = await reserveCoDriver(em, settings.limit);
+      if (!month) { await record('LIMIT'); return { refused: 'MONTH' as const }; }
+      const [use] = await record(null);
+      return { useId: use.id, month };
+    });
+    if ('refused' in reserved) throw new ConflictException(reserved.refused === 'DAILY'
+      ? `You’ve asked today’s ${settings.daily}. A draft counts as a question. It resets at midnight US Eastern. Nothing was sent.`
+      : `This month’s ${settings.limit} Co-driver questions are used. Ask an administrator to raise the limit in Settings › Claude. Nothing was sent.`);
+    return reserved;
+  }
+  /** Section 81 slice 5: how a draft ended, and its cost; a failed one gives the month's use back. */
+  async settleReply(useId: string, month: string, outcome: string, cost: number) {
+    if (outcome !== 'ANSWERED') await settleCoDriver(this.db, month, 'FAILED');
+    await this.db.query(`UPDATE co_driver_uses SET outcome = $2, cost = $3 WHERE id = $1`, [useId, outcome, cost]);
   }
 
   /** Deletes uses older than 13 months, at most once a day per instance (whichever question comes first). */
