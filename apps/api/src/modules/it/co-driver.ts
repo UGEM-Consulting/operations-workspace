@@ -84,7 +84,7 @@ export class CoDriverUsefulDto {
 /** Section 81 slice 1: what a streamed question sends, one JSON line each: start (the use and what was sent), each complete part, then done. */
 export type CoDriverEvent = { type: 'start'; useId: string; sent: string; read: string[] } | { type: 'part'; answer: CoDriverAnswer; checkWho: boolean };
 /** What this API can do beyond section 76, so a newer page offers only that (an older API sends none). */
-export const CO_DRIVER_CAN = { stream: true, reasons: true } as const;
+export const CO_DRIVER_CAN = { stream: true, reasons: true, guides: true } as const;
 export class CoDriverNoteDto {
   /** The answered question it comes from: yours, about this ticket or step. */
   @IsUUID() useId!: string;
@@ -324,7 +324,8 @@ export class CoDriverService {
     let ticket = null;
     if (ticketId) {
       const [row] = await this.db.query(`SELECT id, number, kind, status, version FROM help_tickets WHERE id = $1 AND status <> 'ASKING'`, [ticketId]);
-      if (row) ticket = { id: row.id, number: ticketNumber(row.number), about: row.kind ? KIND_LABEL[row.kind as HelpKind] : null, closed: row.status === 'DONE' || row.status === 'CLOSED', version: row.version,
+      // Section 81 slice 2: its kind too, for Save as a guide.
+      if (row) ticket = { id: row.id, number: ticketNumber(row.number), kind: row.kind as string | null, about: row.kind ? KIND_LABEL[row.kind as HelpKind] : null, closed: row.status === 'DONE' || row.status === 'CLOSED', version: row.version,
         // Slice 3: the ticket's screenshots to tick, only while Screenshots is on (none is read until a question goes with it).
         screenshots: settings.images ? (await this.screenshots(row.id)).map(shot => ({ id: shot.id, at: shot.at, offered: shot.offered,
           why: shot.offered ? null : shot.hidden ? 'HIDDEN' : 'TOO_LARGE' })) : [] };
@@ -332,8 +333,9 @@ export class CoDriverService {
     // Slice 4: the setup or removal checklist on the page, its steps to pick from; the Help list, how many requests it would read.
     const kind = query.setupId ? 'SETUP' as const : query.removalId ? 'REMOVAL' as const : null;
     const loaded = kind ? await this.loadStep(kind, (query.setupId ?? query.removalId)!) : null;
-    const step = loaded && { kind: loaded.kind, id: loaded.id, title: loaded.kind === 'SETUP' ? 'Setup' : 'Removal', version: loaded.version, closed: loaded.closed,
-      steps: loaded.tasks.map(task => ({ key: task.key, label: STEP_LABEL.get(`${loaded.kind}:${task.key}`)?.replace(/^(Setup|Removal) · /, '') ?? task.key, status: task.status })) };
+    // Section 81 slice 2: a restore step and a removal's email choice, so Save as a guide never keeps a restore answer as the new-account guide, and picks the page's choice.
+    const step = loaded && { kind: loaded.kind, id: loaded.id, title: loaded.kind === 'SETUP' ? 'Setup' : 'Removal', version: loaded.version, closed: loaded.closed, emailAction: loaded.emailAction,
+      steps: loaded.tasks.map(task => ({ key: task.key, label: STEP_LABEL.get(`${loaded.kind}:${task.key}`)?.replace(/^(Setup|Removal) · /, '') ?? task.key, status: task.status, restore: loaded.restoreKeys.includes(task.key) })) };
     const helpList = query.helpList ? { requests: await this.recentCount() } : null;
     return { connected: this.claude.connected, usedToday: await this.askedToday(this.db, user.id), daily: settings.daily, monthFull: month.used >= settings.limit, monthLimit: settings.limit, images: settings.images,
       perConversation: CO_DRIVER_PER_CONVERSATION, canSettings: user.role === Role.SYSTEM_ADMIN, ticket, step, helpList, can: CO_DRIVER_CAN };
@@ -465,11 +467,15 @@ export class CoDriverService {
 
   /** Checked IT guides that match the ticket's kind or the question's words (never an unchecked one). */
   private async guides(kind: string | null, question: string) {
+    // Section 81 slice 2: on a ticket, the checked guide for its kind of request goes first; the question's words bring up to 2 more.
+    const help: { body: string }[] = kind ? await this.db.query(`SELECT body FROM it_guides WHERE checklist = 'HELP' AND "stepKey" = $1 AND choice = '' AND "checkedAt" IS NOT NULL`, [kind]) : [];
+    const first = help.map(row => ({ label: `Help requests · ${KIND_LABEL[kind as HelpKind] ?? kind}`, body: row.body.slice(0, 1500) }));
     const keys = new Set([...(kind ? GUIDE_STEPS[kind] ?? [] : []), ...GUIDE_WORDS.flatMap(([words, steps]) => words.test(question) ? steps : [])]);
-    if (!keys.size) return [];
+    if (!keys.size) return first;
+    // Checklist steps only: a kind of request shares some keys with steps (RINGCENTRAL), and is read above.
     const rows: { checklist: string; stepKey: string; choice: string; body: string }[] = await this.db.query(`SELECT checklist, "stepKey", choice, body FROM it_guides
-      WHERE "checkedAt" IS NOT NULL AND "stepKey" = ANY($1::varchar[]) ORDER BY array_position($1::varchar[], "stepKey"::varchar), checklist DESC, choice LIMIT ${GUIDES_MAX}`, [[...keys]]);
-    return rows.map(row => ({ label: `${STEP_LABEL.get(`${row.checklist}:${row.stepKey}`) ?? row.stepKey}${row.choice ? ` (${row.choice.toLowerCase()})` : ''}`, body: row.body.slice(0, 1500) }));
+      WHERE "checkedAt" IS NOT NULL AND checklist <> 'HELP' AND "stepKey" = ANY($1::varchar[]) ORDER BY array_position($1::varchar[], "stepKey"::varchar), checklist DESC, choice LIMIT ${GUIDES_MAX - first.length}`, [[...keys]]);
+    return [...first, ...rows.map(row => ({ label: `${STEP_LABEL.get(`${row.checklist}:${row.stepKey}`) ?? row.stepKey}${row.choice ? ` (${row.choice.toLowerCase()})` : ''}`, body: row.body.slice(0, 1500) }))];
   }
 
   /** Gathers and masks what this question sends: the ticket (if read), account states, checked guides, similar closed tickets. */

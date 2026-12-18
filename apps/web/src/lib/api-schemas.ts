@@ -307,9 +307,12 @@ export const itLeaveSchema = z.looseObject({
 /** Section 68 part 3: the checked IT guide for a checklist step; an older API sends none, and a bad one is left out. */
 const taskGuideSchema = z.looseObject({ body: text, checkedAt: text, checkedByName: nullableText.catch(null) }).nullable().optional().catch(undefined);
 /** GET /it/guides (section 68 part 3): every step with its guide, whether Claude drafts are offered and whether this person edits. */
+const guideItemFields = { stepKey: text, choice: z.string(), label: text, description: z.string().catch(''), choiceLabel: nullableText.catch(null),
+    guide: z.looseObject({ body: text, fromClaude: z.boolean(), checked: z.boolean(), checkedAt: nullableText.catch(null), checkedByName: nullableText.catch(null), updatedAt: text, updatedByName: nullableText.catch(null), version: z.number() }).nullable() };
 export const itGuidesSchema = z.looseObject({ canEdit: z.boolean(), draftOn: z.boolean().catch(false),
-  items: z.array(z.looseObject({ checklist: z.enum(['SETUP', 'REMOVAL']), stepKey: text, choice: z.string(), label: text, description: z.string().catch(''), choiceLabel: nullableText.catch(null),
-    guide: z.looseObject({ body: text, fromClaude: z.boolean(), checked: z.boolean(), checkedAt: nullableText.catch(null), checkedByName: nullableText.catch(null), updatedAt: text, updatedByName: nullableText.catch(null), version: z.number() }).nullable() })) });
+  items: z.array(z.looseObject({ checklist: z.enum(['SETUP', 'REMOVAL']), ...guideItemFields })),
+  // Section 81 slice 2: a guide for each kind of help request; an older API sends none.
+  help: z.array(z.looseObject({ checklist: z.literal('HELP'), ...guideItemFields })).optional().catch(undefined) });
 export type ItGuides = z.infer<typeof itGuidesSchema>;
 /** GET /it/removals/:id */
 const followUpSchema = z.looseObject({ id: text, kind: text, email: text, dueOn: text, due: z.boolean().optional().catch(undefined),

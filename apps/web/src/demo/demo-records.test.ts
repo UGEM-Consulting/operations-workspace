@@ -114,6 +114,9 @@ describe('live demo records', () => {
     // Section 68 part 3: IT guides for IT and the GM (read only), and at least one checked guide on a checklist.
     const guides = itGuidesSchema.parse(await read('it/guides'));
     assert.ok(guides.items.some(step => step.guide?.checked) && guides.items.some(step => step.guide && !step.guide.checked) && guides.items.some(step => !step.guide), 'every guide state');
+    // Section 81 slice 2: a guide for each of the six kinds of help request, one with a mark still to replace.
+    assert.equal(guides.help?.length, 6);
+    assert.ok(guides.help?.some(step => step.guide?.body.includes('[the person]') && !step.guide.checked), 'a kept guide with a mark');
     assert.equal(itGuidesSchema.parse(await (await demoResponse('GET', 'it/guides', 'GENERAL_MANAGER')).json()).canEdit, false);
     assert.equal((await demoResponse('GET', 'it/guides', 'DISPATCHER_MANAGER')).status, 403);
     // Section 76 slice 2: the Co-driver button for IT and everyday administrators only, the panel with a ticket's chip, and an answer.

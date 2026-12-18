@@ -3,7 +3,10 @@
  * web's tests read it directly.
  */
 export type ClaimsFillField = 'kind' | 'location' | 'description' | 'loadNumber' | 'brokerContact';
-export interface PreparedField { field: ClaimsFillField; value: string; from?: string }
+export interface PreparedField { field: ClaimsFillField; value: string; from?: string; /** Slice 2: what the claim had when Co-driver read it. */ was?: string }
+/** Slice 2: what Open Edit details hands the claim page: the answer, the claim's version it read and the changes. */
+export interface DetailsPrefill { claimId: string; useId: string; version: number; fields: PreparedField[] }
+export const CLAIMS_DETAILS_EVENT = 'claims-co-driver:details';
 /** What Fill in the form sends to the New claim form on this page (the form listens for it). */
 export interface ClaimsFillDetail { reportId: string; useId: string; fields: PreparedField[] }
 export const CLAIMS_FILL_EVENT = 'claims-co-driver:fill';
@@ -17,6 +20,8 @@ export function claimsAnswerText(turn: { answer?: { answer: string; steps: strin
 }
 
 /** Where the claims chat shows: every Insurance page, and Reports › Insurance (the claims manager's only Reports tab). */
+/** Slice 2: the claim page's address, for its chip. */
+export const CLAIM_PAGE = /^\/insurance\/claims\/([0-9a-f-]{36})$/;
 export function isClaimsPage(pathname: string, tab: string | null, role: string): boolean {
   return pathname === '/insurance' || pathname.startsWith('/insurance/') || (pathname === '/reports' && (tab === 'insurance' || (!tab && role === 'INSURANCE_CLAIMS_MANAGER')));
 }

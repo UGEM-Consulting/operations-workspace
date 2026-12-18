@@ -223,6 +223,25 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     await ask('it', { question: 'Anything?', ticketId: '00000000-0000-4000-8000-000000000000' }).expect(404);
   });
 
+  it('reads the checked guide for the ticket’s kind of request first, never an unchecked one, and says it can save guides', async () => {
+    await turnOn();
+    const { open } = await tickets();
+    expect((await agents.it.get(`/api/co-driver?ticketId=${open.id}`).set(headers).expect(200)).body).toMatchObject({ can: { guides: true }, ticket: { kind: 'RINGCENTRAL', about: 'RingCentral' } });
+    await db.query(`INSERT INTO it_guides (checklist, "stepKey", body, "checkedAt", "checkedBy") VALUES ('HELP', 'RINGCENTRAL', 'Unlock in RingCentral Admin, then Sign in with Google.', now(), $1),
+      ('SETUP', 'RINGCENTRAL', 'Create the user in the Dispatch site.', now(), $1)`, [users.admin.id]);
+    await db.query(`INSERT INTO it_guides (checklist, "stepKey", body) VALUES ('HELP', 'EMAIL', 'An unchecked email guide')`);
+    const sent: string = (await ask('it', { question: 'What might be wrong?', ticketId: open.id }).expect(200)).body.sent;
+    const help = sent.indexOf('Our checked guide “Help requests · RingCentral”: Unlock in RingCentral Admin'), step = sent.indexOf('Our checked guide “Setup · RingCentral”');
+    expect(help).toBeGreaterThan(-1);
+    expect(sent.split('Unlock in RingCentral Admin').length).toBe(2);
+    expect(step).toBeGreaterThan(help);
+    expect(sent).not.toContain('unchecked email guide');
+    // A question with no page never reads a kind's guide.
+    const alone: string = (await ask('it', { question: 'How do I set up RingCentral on a phone?' }).expect(200)).body.sent;
+    expect(alone).toContain('Create the user in the Dispatch site.');
+    expect(alone).not.toContain('Unlock in RingCentral Admin');
+  });
+
   it('keeps the question on a long ticket, masks Cyrillic spellings, ranks similar tickets by their words, and keeps the estimate without usage', async () => {
     await turnOn();
     const { open, done } = await tickets();
@@ -272,7 +291,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     await turnOn();
     const lines = (text: string) => text.trim().split('\n').map(line => JSON.parse(line) as Record<string, unknown> & { type: string });
     const asText = (res: NodeJS.ReadableStream, done: (error: Error | null, body: string) => void) => { let data = ''; res.on('data', (chunk: Buffer) => { data += chunk.toString(); }); res.on('end', () => done(null, data)); };
-    expect((await agents.it.get('/api/co-driver').set(headers).expect(200)).body.can).toEqual({ stream: true, reasons: true });
+    expect((await agents.it.get('/api/co-driver').set(headers).expect(200)).body.can).toMatchObject({ stream: true, reasons: true });
     // Streamed: start (the use and exactly what was sent), each complete part, then the whole answer as a plain question returns it.
     const streamed = await ask('it', { question: 'What might be wrong?', stream: true }).buffer(true).parse(asText as never).expect(200);
     expect(streamed.headers['content-type']).toMatch(/^application\/x-ndjson/);
