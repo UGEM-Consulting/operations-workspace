@@ -32,7 +32,7 @@ interface PanelStep { kind: 'SETUP' | 'REMOVAL'; id: string; title: string; vers
 interface PanelState { connected: boolean; usedToday: number; daily: number; monthFull: boolean; monthLimit: number; perConversation: number; canSettings: boolean; images?: boolean; ticket: PanelTicket | null;
   step?: PanelStep | null; helpList?: { requests: number } | null;
   /** Section 81: what this API can do beyond section 76 (an older one sends none, and the chat stays as built). */
-  can?: { stream?: boolean; reasons?: boolean; guides?: boolean } }
+  can?: { stream?: boolean; reasons?: boolean; guides?: boolean; careful?: boolean } }
 /** Section 81 slice 1: why an answer wasn't useful. */
 export const NOT_USEFUL: { key: string; label: string }[] = [{ key: 'WRONG', label: 'Wrong' }, { key: 'DIDNT_FIX', label: 'Didn’t fix it' }, { key: 'MISSED_PAGE', label: 'Missed what’s on the page' },
   { key: 'UNSAFE', label: 'Unsafe step' }, { key: 'TOO_LONG', label: 'Too long' }];
@@ -46,6 +46,10 @@ interface Turn {
   key: string; question: string; status: 'thinking' | 'answered' | 'failed' | 'refused' | 'stopped' | 'partial';
   /** Section 81 slice 1: the answer so far while it streams (only complete causes and steps). */
   partial?: Answer;
+  /** Section 81 slice 3: asked again, more carefully (at Careful, with the same page read). */
+  again?: boolean;
+  /** Its first answer read screenshots, which are never sent again. */
+  againWithoutPictures?: boolean;
   /** Section 81 slice 1: the steps ticked as done, in this tab only. */
   ticks?: number[];
   /** Section 81 slice 1: why it wasn't useful, and the note, as sent. */
@@ -235,26 +239,30 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
     setConversation(empty()); setQuestion(''); setTicked([]); dropPasted(); setPictureProblem('');
     requestAnimationFrame(() => box.current?.focus());
   }
-  async function ask(words: string) {
+  /** Section 81 slice 3: `again` asks the same question at Careful, reading the page that answer read (never new pictures). */
+  async function ask(words: string, again?: { subject: Subject | null; before: string; pictures?: number }) {
     const text = words.trim();
     if (!text || boxOff || preparing) return;
+    const read = again ? again.subject : reading;
     const key = crypto.randomUUID();
-    const history = answered.map(turn => ({ question: turn.question, answer: answerText(turn.answer!, turn.checkWho, turn.patterns) }));
+    // Asked again: the conversation as it was before that answer, so Claude answers afresh rather than from its first try.
+    const upTo = again ? answered.findIndex(turn => turn.key === again.before) : -1;
+    const history = (upTo >= 0 ? answered.slice(0, upTo) : answered).map(turn => ({ question: turn.question, answer: answerText(turn.answer!, turn.checkWho, turn.patterns) }));
     // The pictures go with this question only: ticks are cleared and the pasted one let go as it is sent (back if it is refused).
-    const screenshots = sending.map(shot => shot.id), sentPicture = reading?.kind === 'HELP_LIST' ? null : held, picture = sentPicture?.data;
+    const screenshots = again ? [] : sending.map(shot => shot.id), sentPicture = again || read?.kind === 'HELP_LIST' ? null : held, picture = sentPicture?.data;
     const pictures = screenshots.length + (picture ? 1 : 0);
-    setTicked([]); if (sentPicture) setPasted(null); setPictureProblem('');
+    if (!again) { setTicked([]); if (sentPicture) setPasted(null); setPictureProblem(''); }
     let keepPicture = false;
     // The first question fixes which page this conversation is about.
-    setConversation(current => ({ ...current, subject: current.turns.length ? current.subject : subject, turns: [...current.turns, { key, question: text, status: 'thinking', readSubject: reading, pictures }] }));
-    const page = !reading ? {} : reading.kind === 'TICKET' ? { ticketId: reading.id } : reading.kind === 'HELP_LIST' ? { helpList: true }
-      : { [reading.kind === 'SETUP' ? 'setupId' : 'removalId']: reading.id, stepKey: reading.key };
-    setQuestion('');
+    setConversation(current => ({ ...current, subject: current.turns.length ? current.subject : subject, turns: [...current.turns, { key, question: text, status: 'thinking', readSubject: read, pictures, ...(again ? { again: true, ...(again.pictures ? { againWithoutPictures: true } : {}) } : {}) }] }));
+    const page = !read ? {} : read.kind === 'TICKET' ? { ticketId: read.id } : read.kind === 'HELP_LIST' ? { helpList: true }
+      : { [read.kind === 'SETUP' ? 'setupId' : 'removalId']: read.id, stepKey: read.key };
+    if (!again) setQuestion('');
     const controller = new AbortController(); stop.current = controller;
     // Section 81 slice 1: while the API can stream, the answer fills in as it is written (patterns come whole).
     const seen: { answer: Answer | null } = { answer: null };
     try {
-      const body = { question: text, ...page, history, ...(screenshots.length ? { screenshots } : {}), ...(picture ? { pasted: picture } : {}) };
+      const body = { question: text, ...page, history, ...(screenshots.length ? { screenshots } : {}), ...(picture ? { pasted: picture } : {}), ...(again ? { again: true } : {}) };
       const result = state?.can?.stream ? await mutateLines<AskResult>('co-driver/ask', { ...body, stream: true }, { signal: controller.signal, onLine: line => {
         if (line.type === 'start' && typeof line.useId === 'string') update(key, { useId: line.useId, sent: typeof line.sent === 'string' ? line.sent : undefined, read: Array.isArray(line.read) ? line.read as string[] : undefined });
         if (line.type === 'part' && line.answer && typeof line.answer === 'object') { seen.answer = line.answer as Answer; update(key, { partial: seen.answer, checkWho: line.checkWho === true }); }
@@ -349,7 +357,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         <p className="text-sm">Hi {firstName}, I’m your Co-driver. Ask me {reading ? `about ${reading.kind === 'TICKET' ? reading.number : reading.kind === 'HELP_LIST' ? 'this week’s requests' : 'this step'}, or ` : ''}anything IT. I suggest; you keep the wheel.</p>
         {reading && <div className="flex flex-wrap gap-1.5">{SUGGESTIONS[reading.kind].map(item => <Button key={item} variant="outline" size="sm" className="rounded-full" disabled={boxOff} onClick={() => void ask(item)}>{item}</Button>)}</div>}
       </div>}
-      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} subject={turn.readSubject ?? null} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} canRetry={!boxOff}
+      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} subject={turn.readSubject ?? null} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} onAgain={state?.can?.careful && !turn.again && !turn.patterns ? () => void ask(turn.question, { subject: turn.readSubject ?? null, before: turn.key, pictures: turn.pictures }) : undefined} canRetry={!boxOff}
         reasons={!!state?.can?.reasons} onTicks={ticks => update(turn.key, { ticks })} showCost={!!state?.canSettings} guide={state?.can?.guides ? guideTarget(turn.readSubject ?? null, pageTicket) : null}
         onUseful={(useful, more = {}) => {
           // Not useful may say why (one tap) and add a note: each sent at once, never to Claude. Useful clears them.
@@ -390,7 +398,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         <Button type="submit" size="icon" aria-label="Ask" disabled={boxOff || preparing || !question.trim()}><Send aria-hidden="true" className="size-4" /></Button>
       </div>
       <p className="text-xs text-muted-foreground">{state?.monthFull ? 'The box stays off until the limit is raised or the month turns.'
-        : dailyUsed ? `You’ve asked today’s ${state?.daily}. It resets at midnight US Eastern.`
+        : dailyUsed ? `You’ve asked today’s ${state?.daily}.${state?.can?.careful ? ' Asking again more carefully counts as a question too.' : ''} It resets at midnight US Eastern.`
         : `${reading?.kind === 'HELP_LIST' ? 'Claude answers with ticket numbers; the chat links the real tickets, so it can’t invent one' : state?.images && !reading ? 'Paste a screenshot with Ctrl V or the picture button: read for that question only, never kept' : 'Masked before sending · never type passwords'}${state ? ` · ${state.usedToday} of ${state.daily} today` : ''}`}</p>
     </form>
   </section>;
@@ -412,12 +420,13 @@ function guideTarget(subject: Subject | null, pageTicket: PanelTicket | null): G
   return null;
 }
 
-function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful, reasons, onTicks, showCost, guide }: { turn: Turn; subject: Subject | null; onStop: () => void; onRetry: () => void; canRetry: boolean; showCost: boolean; guide: GuideTarget | null;
+function TurnView({ turn, subject, onStop, onRetry, onAgain, canRetry, onUseful, reasons, onTicks, showCost, guide }: { turn: Turn; subject: Subject | null; onStop: () => void; onRetry: () => void; onAgain?: () => void; canRetry: boolean; showCost: boolean; guide: GuideTarget | null;
   onUseful: (useful: boolean, more?: { reason?: string; note?: string }) => void; reasons: boolean; onTicks: (ticks: number[]) => void }) {
   const [what, setWhat] = useState(false), [saving, setSaving] = useState(false), [guiding, setGuiding] = useState(false);
   const shown = turn.status === 'answered' || turn.status === 'partial' ? turn.answer : turn.status === 'thinking' ? turn.partial : undefined;
   return <>
     <p className="max-w-[85%] self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-primary/15 px-3 py-2 text-sm">{turn.question}
+      {turn.again && <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><RotateCcw aria-hidden="true" className="size-3.5" />Asked again, more carefully{turn.againWithoutPictures ? ' · screenshots not sent again' : ''}</span>}
       {!!turn.pictures && <span className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><ImageIcon aria-hidden="true" className="size-3.5" />{turn.pictures === 1 ? '1 screenshot' : `${turn.pictures} screenshots`}, not kept</span>}</p>
     {turn.status === 'thinking' && !turn.partial && <div className="grid gap-2 rounded-2xl rounded-bl-sm border border-border bg-card p-3" role="status">
       <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold">Co-driver</span><Badge label="Thinking" tone="info" /></div>
@@ -469,6 +478,7 @@ function TurnView({ turn, subject, onStop, onRetry, canRetry, onUseful, reasons,
           <Button variant="ghost" size="icon" aria-label="Not useful" title="Not useful" aria-pressed={turn.useful === false} className={cn(turn.useful === false && 'bg-accent')} onClick={() => onUseful(false)}><X aria-hidden="true" className="size-4" /></Button>
         </>}
         {turn.sent && <Button variant="ghost" size="sm" onClick={() => setWhat(true)}><Eye aria-hidden="true" className="size-4" />What Claude read</Button>}
+        {turn.status === 'answered' && onAgain && <Button variant="ghost" size="sm" disabled={!canRetry} onClick={onAgain} title="The same question, thinking longer. It counts as one more question."><RotateCcw aria-hidden="true" className="size-4" />Ask again, more carefully</Button>}
       </div>}
       {turn.status === 'answered' && turn.useful === false && reasons && <Reasons reason={turn.reason ?? null} note={turn.note ?? null} onReason={reason => onUseful(false, { reason })} onNote={note => onUseful(false, { note })} />}
     </div>}

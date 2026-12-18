@@ -6,7 +6,7 @@ import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Disclosure } from '@/components/ui/disclosure';
-import { Checkbox, Input } from '@/components/ui/field';
+import { Checkbox, Input, RadioGroup } from '@/components/ui/field';
 import { Badge } from '@/components/ui/status-badge';
 import { Switch } from '@/components/ui/switch';
 import { CoDriverIcon } from '@/components/ui/co-driver-icon';
@@ -128,12 +128,13 @@ function ItAdminPart({ ia, connected }: { ia: ItAdminSettings; connected: boolea
   </>;
 }
 function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: boolean }) {
-  const start = () => ({ on: cd.on, images: cd.images, limit: String(cd.limit), daily: String(cd.daily) });
+  const start = () => ({ on: cd.on, images: cd.images, limit: String(cd.limit), daily: String(cd.daily), effort: cd.effort });
   const [form, setForm] = useState(start);
-  const changes = +(form.on !== cd.on) + +(form.images !== cd.images) + +(form.limit !== String(cd.limit)) + +(form.daily !== String(cd.daily));
+  const changes = +(form.on !== cd.on) + +(form.images !== cd.images) + +(form.limit !== String(cd.limit)) + +(form.daily !== String(cd.daily)) + +(form.effort !== cd.effort);
   useSettingsPart({ label: 'Co-driver', order: 40, changes, invalidId: !wholeUpTo(form.limit, 100_000) ? 'claude-codriver-limit' : !wholeUpTo(form.daily, 1000) ? 'claude-codriver-daily' : null,
     discard: () => setForm(start()),
-    save: () => mutate('claude-settings/co-driver', 'PATCH', { version: cd.version, on: form.on, images: form.images, limit: Number(form.limit), daily: Number(form.daily) }).then(() => undefined) });
+    save: () => mutate('claude-settings/co-driver', 'PATCH', { version: cd.version, on: form.on, images: form.images, limit: Number(form.limit), daily: Number(form.daily), ...(form.effort ? { effort: form.effort } : {}) }).then(() => undefined) });
+  const monthly = wholeUpTo(form.limit, 100_000) ? Number(form.limit) : cd.limit;
   return <>
     <UseRow control={<Switch id="claude-codriver" label={<>Co-driver<UnsavedMark show={changes > 0} /></>} description="Shows the Co-driver button on every page for IT. Off: the button doesn’t show."
       checked={form.on} disabled={!connected && !form.on} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
@@ -143,6 +144,10 @@ function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: bool
         <Limit id="claude-codriver-limit" label="Questions a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} />
         <Limit id="claude-codriver-daily" label="Each person a day" value={form.daily} onChange={daily => setForm(current => ({ ...current, daily }))} max={1000} hint="Resets at midnight Eastern." />
       </div>
+      {/* Section 81 slice 3: how hard Claude thinks (an older API sends no effort, and this doesn't show). */}
+      {form.effort && <RadioGroup name="claude-codriver-effort" label="Thinking" value={form.effort} onChange={value => setForm(current => ({ ...current, effort: value as 'LOW' | 'MEDIUM' }))}
+        options={[{ value: 'LOW', label: 'Quick', description: 'As now.' },
+          { value: 'MEDIUM', label: 'Careful', description: `Thinks longer: about twice the cost and a few seconds slower, so the same monthly limit can cost about ${dollars(monthly * cd.costPerQuestion * 2)} instead of ${dollars(monthly * cd.costPerQuestion)}. To test it, run 2 weeks on each and compare in How Co-driver did.` }]} />}
     </UseRow>
     <UseRow control={<Switch id="claude-codriver-images" label="Screenshots" description="IT may tick a ticket’s screenshot or paste one, for one question. Hiding can’t cover what a picture shows."
       checked={form.images} onCheckedChange={images => setForm(current => ({ ...current, images }))} />}

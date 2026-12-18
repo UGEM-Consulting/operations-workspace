@@ -41,6 +41,8 @@ integration('Co-driver (disposable PostgreSQL)', () => {
   /** Section 81 slice 1: holds a streamed answer after its first `at` characters until released (to press Stop mid-answer). */
   let claudeHold: { at: number; reached: () => void; released: Promise<void> } | null = null;
   const claudeAsked: string[] = [];
+  /** Section 81 slice 3: the effort each question was sent at. */
+  const claudeEfforts: string[] = [];
   /** Slice 3: what came before the words, as the fake received it: each label and image (decoded). */
   const claudePictures: (string | Buffer)[][] = [];
   const password = randomBytes(24).toString('base64url');
@@ -90,6 +92,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
       const content = input.messages?.[0]?.content ?? '';
       const blocks: { type: string; text?: string; source?: { media_type: string; data: string } }[] = Array.isArray(content) ? content : [];
       claudeAsked.push(Array.isArray(content) ? String(blocks.at(-1)?.text ?? '') : String(content));
+      claudeEfforts.push(String(input.output_config?.effort ?? ''));
       claudePictures.push(blocks.slice(0, -1).map(block => block.type === 'image' ? Buffer.from(block.source!.data, 'base64') : String(block.text)));
       if (beforeAnswer) await beforeAnswer();
       if (res.destroyed) return;
@@ -126,10 +129,12 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    claudeAsked.length = 0; claudePictures.length = 0; claudeAnswer = LOCKED; beforeAnswer = null; claudeUsage = { input_tokens: 5000, output_tokens: 1000 }; claudeStop = 'end_turn'; claudeHold = null;
+    claudeAsked.length = 0; claudeEfforts.length = 0; claudePictures.length = 0; claudeAnswer = LOCKED; beforeAnswer = null; claudeUsage = { input_tokens: 5000, output_tokens: 1000 }; claudeStop = 'end_turn'; claudeHold = null;
     jest.restoreAllMocks();
     await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE');
     await reset();
+    // Section 81 slice 3: Quick again for each test (not in reset, which also runs while a rollback test has walked the schema back).
+    await db.query(`UPDATE claude_settings SET "coDriverEffort" = 'LOW'`);
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['it', Role.IT_SPECIALIST], ['gm', Role.GENERAL_MANAGER], ['manager', Role.DISPATCHER_MANAGER]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: SURNAME[key], email: `codriver.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
@@ -522,6 +527,46 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect(await db.query(`SELECT page FROM co_driver_uses WHERE id = $1`, [answer.useId])).toEqual([{ page: 'HELP_LIST' }]);
     // A patterns answer is never saved as a note.
     await agents.it.post('/api/co-driver/note').set(headers).send({ useId: answer.useId, ticketId: open.id, version: 1, text: 'x' }).expect(404);
+  });
+
+  it('thinks as Settings says, asks again more carefully as one more question, and counts the Thinking test on first answers only', async () => {
+    await turnOn();
+    const { open } = await tickets();
+    expect((await agents.it.get('/api/co-driver').set(headers).expect(200)).body.can).toMatchObject({ careful: true });
+    // Quick (as before), then Ask again, more carefully on the same ticket: Careful, whatever Thinking says, and one more question.
+    await ask('it', { question: 'What might be wrong?', ticketId: open.id }).expect(200);
+    const again = (await ask('it', { question: 'What might be wrong?', ticketId: open.id, again: true }).expect(200)).body;
+    expect(claudeEfforts).toEqual(['low', 'medium']);
+    expect(again.usedToday).toBe(2);
+    // Thinking set to Careful by an administrator; an older page that leaves it out keeps it.
+    const settings = (await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver;
+    expect(settings).toMatchObject({ effort: 'LOW', thinking: true });
+    await agents.it.patch('/api/claude-settings/co-driver').set(headers).send({ version: settings.version, on: true, images: false, limit: 300, daily: 40, effort: 'MEDIUM' }).expect(403);
+    await agents.admin.patch('/api/claude-settings/co-driver').set(headers).send({ version: settings.version, on: true, images: false, limit: 300, daily: 40, effort: 'HIGH' }).expect(400);
+    const { version } = (await agents.admin.patch('/api/claude-settings/co-driver').set(headers).send({ version: settings.version, on: true, images: false, limit: 300, daily: 40, effort: 'MEDIUM' }).expect(200)).body;
+    await agents.admin.patch('/api/claude-settings/co-driver').set(headers).send({ version, on: true, images: false, limit: 300, daily: 40 }).expect(200);
+    expect((await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver.effort).toBe('MEDIUM');
+    // At Careful, asking again would ask the same way: not offered.
+    expect((await agents.it.get('/api/co-driver').set(headers).expect(200)).body.can.careful).toBe(false);
+    const careful = (await ask('it', { question: 'How do I unlock RingCentral?' }).expect(200)).body;
+    expect(claudeEfforts.at(-1)).toBe('medium');
+    await agents.it.post(`/api/co-driver/uses/${careful.useId}/useful`).set(headers).send({ useful: true }).expect(200);
+    await agents.it.post(`/api/co-driver/uses/${again.useId}/useful`).set(headers).send({ useful: true }).expect(200);
+    const thinking = (await agents.admin.get('/api/claude-settings/co-driver-results').set(headers).expect(200)).body.thinking;
+    expect(thinking.map((row: { effort: string; again: boolean; questions: number; useful: number }) => [row.effort, row.again, row.questions, row.useful]))
+      .toEqual([['LOW', false, 1, 0], ['MEDIUM', false, 1, 1], ['MEDIUM', true, 1, 1]]);
+  });
+
+  it('refuses the slice 3 rollback of section 81 once a question was asked carefully', async () => {
+    const latest = await latestApplied(db), names = migrationNames(db), previous = names[names.indexOf('CoDriverEffort1793820000000') - 1];
+    try {
+      await turnOn();
+      await ask('it', { question: 'How do I unlock RingCentral?', again: true }).expect(200);
+      await expect(undoTo(db, previous)).rejects.toThrow('Co-driver was asked to think carefully');
+      await db.query('DELETE FROM co_driver_uses');
+      await undoTo(db, previous);
+      expect(await latestApplied(db)).toBe(previous);
+    } finally { await db.runMigrations(); expect(await latestApplied(db)).toBe(latest); }
   });
 
   it('refuses the slice 4 rollback once a question read a step or the Help list', async () => {
