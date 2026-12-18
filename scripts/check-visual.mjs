@@ -12,6 +12,12 @@
 //   node scripts/check-visual.mjs --update   write the current problems as the baseline
 //   CHROME_PATH=… the browser; VISUAL_OUT=dir for screenshots of failing pages (default .visual-check/);
 //   VISUAL_WORKERS=4 pages checked at once; VISUAL_WIDTHS=1366,390 (1920 found nothing 1366 didn't in the first runs).
+//   node scripts/check-visual.mjs --target staging [--update]
+//     the same checks on staging (docs/staging.md), signed in as each role's staging test account from the git-ignored
+//     .env.staging-accounts (with STAGE_VERCEL_BYPASS), against docs/workflow/visual-baseline-staging.json. It only opens
+//     pages, never clicks or saves. Staging pages can show real staff details, so it takes no screenshots unless
+//     VISUAL_SCREENSHOTS=1, and those stay on this computer: never upload or commit them. A role whose account can't
+//     sign in from a script (an emailed code, or a setup step) is skipped and named.
 // Speed: the demo is a development server (its records are never in a build), so each page compiles on its first visit.
 // The check asks for every page at once first so they compile together, then checks them in parallel tabs, each tab its
 // own browser context with its own role, and moves on as soon as a page has had no network request for 300ms.
@@ -20,10 +26,24 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join, resolve } from 'node:path';
 
 const root = resolve(new URL('..', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'));
-const baselineFile = join(root, 'docs', 'workflow', 'visual-baseline.json');
+const targetAt = process.argv.indexOf('--target');
+const STAGING = targetAt > 0 && process.argv[targetAt + 1] === 'staging';
+const baselineFile = join(root, 'docs', 'workflow', STAGING ? 'visual-baseline-staging.json' : 'visual-baseline.json');
+// The staging test accounts: the git-ignored file at the repository root (a worktree reads the main folder's).
+function stagingAccounts() {
+  let common = root; try { common = resolve(root, execSync('git rev-parse --git-common-dir', { cwd: root, encoding: 'utf8' }).trim(), '..'); } catch { /* not a worktree */ }
+  const file = [process.env.STAGE_ACCOUNTS_FILE, join(root, '.env.staging-accounts'), join(common, '.env.staging-accounts')].find(f => f && existsSync(f));
+  if (!file) throw new Error('No .env.staging-accounts: the staging check needs the staging test accounts.');
+  return Object.fromEntries(readFileSync(file, 'utf8').split(/\r?\n/).filter(l => /^[A-Z0-9_]+=/.test(l)).map(l => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim()]));
+}
+const accounts = STAGING ? stagingAccounts() : {};
+// Which staging account plays each demo role.
+const STAGE_ACCOUNT = { SYSTEM_ADMIN: 'SYSTEM_ADMIN', GENERAL_MANAGER: 'GENERAL_MANAGER', DISPATCHER_MANAGER: 'DISPATCH_MANAGER', IT_SPECIALIST: 'IT_SPECIALIST',
+  SAFETY_MANAGER: 'SAFETY_MANAGER', SAFETY_STAFF: 'SAFETY_STAFF1', TEAM_LEAD: 'TEAM_LEAD', INSURANCE_CLAIMS_MANAGER: 'CLAIMS_MANAGER' };
+const screenshots = !STAGING || process.env.VISUAL_SCREENSHOTS === '1';
 const out = process.env.VISUAL_OUT ?? join(root, '.visual-check');
 const update = process.argv.includes('--update');
-const port = process.env.DEMO_PORT ?? '3199', base = `http://localhost:${port}`;
+const port = process.env.DEMO_PORT ?? '3199', base = STAGING ? accounts.STAGE_URL.replace(/\/$/, '') : `http://localhost:${port}`;
 const WIDTHS = (process.env.VISUAL_WIDTHS ?? '1366,390').split(',').map(Number);
 const WORKERS = Number(process.env.VISUAL_WORKERS ?? 4);
 const LINKED_MAX = 25; // linked pages per role, so a run stays short
@@ -54,17 +74,17 @@ const kind = href => { const u = new URL(href, base); const tab = u.searchParams
 // 1. The demo server, with missing records logged (a read has no page attached, so it is reported by what was read).
 let browser;
 rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); mkdirSync(out, { recursive: true });
-const server = spawn(process.execPath, [join(root, 'scripts/web-demo.cjs')], { env: { ...process.env, DEMO_PORT: port, DEMO_REPORT_MISSING: '1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+const server = STAGING ? null : spawn(process.execPath, [join(root, 'scripts/web-demo.cjs')], { env: { ...process.env, DEMO_PORT: port, DEMO_REPORT_MISSING: '1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
 const missing = new Set();
-for (const stream of [server.stdout, server.stderr]) stream.on('data', chunk => { for (const line of String(chunk).split('\n')) if (line.includes('[demo-missing] GET ')) missing.add(kind('/' + line.slice(line.indexOf('[demo-missing] GET ') + 19).trim())); });
+if (server) for (const stream of [server.stdout, server.stderr]) stream.on('data', chunk => { for (const line of String(chunk).split('\n')) if (line.includes('[demo-missing] GET ')) missing.add(kind('/' + line.slice(line.indexOf('[demo-missing] GET ') + 19).trim())); });
 // The demo server and the browser each start child processes: end the whole tree, or a leftover holds the port and the folder.
 const killTree = child => { if (!child?.pid) return; try { if (process.platform === 'win32') execSync(`taskkill /pid ${child.pid} /T /F`, { stdio: 'ignore' }); else process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* already gone */ } } };
 const stop = code => { killTree(server); killTree(browser); process.exit(code); };
 process.on('SIGINT', () => stop(130)); process.on('SIGTERM', () => stop(143));
-for (let i = 0; ; i++) { try { await fetch(`${base}/login`); break; } catch { if (i > 240) { console.error('The demo did not start.'); stop(2); } await sleep(500); } }
+if (server) for (let i = 0; ; i++) { try { await fetch(`${base}/login`); break; } catch { if (i > 240) { console.error('The demo did not start.'); stop(2); } await sleep(500); } }
 
 // Ask for pages at once so the development server compiles them together (the answers are thrown away).
-const warm = (paths, role) => Promise.all(paths.map(path => fetch(base + path, { headers: { cookie: `${COOKIE}=${role}` }, redirect: 'manual' }).then(r => r.arrayBuffer()).catch(() => null)));
+const warm = (paths, role) => STAGING ? null : Promise.all(paths.map(path => fetch(base + path, { headers: { cookie: `${COOKIE}=${role}` }, redirect: 'manual' }).then(r => r.arrayBuffer()).catch(() => null)));
 
 // 2. The browser, one WebSocket, one tab per worker, each in its own context (its own cookie, so its own role).
 const debugPort = 9500 + Math.floor(Math.random() * 400);
@@ -99,10 +119,11 @@ async function newTab() {
   // Scrollbars that take no room, as on phones and Macs: a desktop scrollbar (14px on Linux) would make every page that is
   // exactly the screen wide look 14px too wide.
   await tab.send('Emulation.setScrollbarsHidden', { hidden: true });
+  if (STAGING && accounts.STAGE_VERCEL_BYPASS) await tab.send('Network.setExtraHTTPHeaders', { headers: { 'x-vercel-protection-bypass': accounts.STAGE_VERCEL_BYPASS } });
   return tab;
 }
 async function open(tab, role, path, width) {
-  if (tab.role !== role) { await tab.send('Network.setCookie', { name: COOKIE, value: role, url: base }); tab.role = role; }
+  if (!STAGING && tab.role !== role) { await tab.send('Network.setCookie', { name: COOKIE, value: role, url: base }); tab.role = role; }
   await tab.send('Emulation.setDeviceMetricsOverride', { width, height: width < 768 ? 844 : 1000, deviceScaleFactor: 1, mobile: width < 768 });
   tab.errors = []; tab.inflight.clear(); tab.lastNet = Date.now();
   await tab.send('Page.navigate', { url: base + path });
@@ -137,41 +158,92 @@ const MEASURE = `(() => {
     if (own.length > 1) crowded.push((card.querySelector('h2,h3')?.textContent.trim().slice(0, 40) || 'a card') + ': ' + own.length);
   }
   const links = [...document.querySelectorAll('main a[href^="/"]')].map(a => a.getAttribute('href'));
-  return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, unnamed, crowded, links };
+  // The element that sticks out furthest past the right edge, named by tag, classes and text, so the problem says what to fix.
+  const edge = document.documentElement.clientWidth;
+  let widest = null;
+  for (const el of document.body.querySelectorAll('*')) { const r = el.getBoundingClientRect(); if (r.width && r.right > edge + 1 && (!widest || r.right > widest.right)) widest = { right: r.right, el }; }
+  const culprit = widest ? widest.el.tagName.toLowerCase() + '.' + String(widest.el.className).split(/s+/).slice(0, 4).join('.') + ' "' + widest.el.textContent.trim().slice(0, 40) + '"' : '';
+  return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, unnamed, crowded, links, culprit };
 })()`;
 
 const problems = {};
 const add = (key, detail) => { (problems[key] ??= []).push(detail); };
 let loads = 0;
 // Runs jobs on the tabs, each tab taking the next job as soon as it is free.
+// On staging each tab is one role's signed-in account, so it takes only that role's jobs.
 async function runAll(pool, jobs, work) {
-  let next = 0;
-  await Promise.all(pool.map(async tab => { while (next < jobs.length) { const job = jobs[next++]; await work(tab, job); } }));
+  const left = [...jobs];
+  await Promise.all(pool.map(async tab => {
+    for (;;) {
+      const at = left.findIndex(job => !STAGING || (typeof job === 'string' ? job : job.role) === tab.role);
+      if (at < 0) return;
+      const [job] = left.splice(at, 1);
+      await work(tab, job);
+    }
+  }));
+}
+// Staging: signs a role's account in through the real login page (an authenticator code from its stored secret).
+async function signIn(tab, role) {
+  const key = STAGE_ACCOUNT[role], email = accounts[`STAGE_${key}_EMAIL`], password = accounts[`STAGE_${key}_PASSWORD`], secret = accounts[`STAGE_${key}_TOTP_SECRET`];
+  if (!email || !password) return 'no staging account';
+  // Sets a field as typing would (React reads the input event); typed keys would only reach the one tab that has focus.
+  const type = (selector, text) => tab.js(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(text)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const path = async () => new URL(await tab.js('location.href')).pathname;
+  await tab.send('Page.navigate', { url: `${base}/login` });
+  for (let t = 0; t < 60000 && !(await tab.js(`!!document.querySelector('input[name=password]')`)); t += 250) await sleep(250);
+  await type('input[name=email]', email); await type('input[name=password]', password);
+  await tab.js(`document.querySelector('button[type=submit]').click()`);
+  for (let t = 0; t < 30000 && (await path()) === '/login'; t += 250) await sleep(250);
+  if ((await path()) === '/login/mfa') {
+    if (!secret) return 'needs an emailed code';
+    const { TOTP } = await import('otpauth');
+    const code = new TOTP({ secret, digits: 6, period: 30 }).generate();
+    for (let t = 0; t < 15000 && !(await tab.js(`!!document.querySelector('input[name=code]')`)); t += 250) await sleep(250);
+    await type('input[name=code]', code);
+    await tab.js(`document.querySelector('button[type=submit]').click()`);
+    for (let t = 0; t < 30000 && (await path()).startsWith('/login'); t += 250) await sleep(250);
+  }
+  const now = await path();
+  return now.startsWith('/login') ? `stopped at ${now}` : null;
 }
 async function check(tab, { role, path, width }) {
   await open(tab, role, path, width);
   const m = await tab.js(MEASURE) ?? { overflow: 0, unnamed: [], crowded: [], links: [] };
   loads++;
   const k = kind(path); let failed = false;
-  if (m.overflow > 1) { add(`sideways: ${k} @${width}`, `${role}: ${m.overflow}px`); failed = true; }
+  // Count sideways scroll only when it is still there a moment later: something shown for an instant (a loading
+  // placeholder, the development overlay) isn't what a person sees.
+  if (m.overflow > 1) { await sleep(800); const again = await tab.js(MEASURE); if (again) { m.overflow = again.overflow; m.culprit = again.culprit; } }
+  if (m.overflow > 1) { add(`sideways: ${k} @${width}`, `${role}: ${m.overflow}px, widest: ${m.culprit}`); failed = true; }
   for (const error of new Set(tab.errors)) { add(`error: ${k}`, `${role} @${width}: ${error.slice(0, 160)}`); failed = true; }
   for (const item of m.crowded) { add(`two main buttons: ${k} (${item.split(':')[0]})`, `${role} @${width}: ${item}`); failed = true; }
   for (const item of new Set(m.unnamed)) { add(`no accessible name: ${k} ${item.slice(0, 60)}`, `${role} @${width}`); failed = true; }
   if (failed) {
-    const shot = await tab.send('Page.captureScreenshot', { format: 'png' });
+    const shot = screenshots ? await tab.send('Page.captureScreenshot', { format: 'png' }) : {};
     if (shot.result) writeFileSync(join(out, `${role}_${k}_${width}`.replace(/[^\w@-]+/g, '_') + '.png'), Buffer.from(shot.result.data, 'base64'));
   }
   return m.links;
 }
 
 // 3. Each role's landing page and menu (one tab per role at a time), then every menu page, then one linked page of each kind.
-const pool = await Promise.all(Array.from({ length: WORKERS }, newTab));
+let pool = await Promise.all(Array.from({ length: STAGING ? roles.length : WORKERS }, newTab));
+const skipped = [];
+if (STAGING) {
+  // One tab per role, signed in; a role that can't sign in from a script is left out and named.
+  const outcomes = [];
+  for (const [i, tab] of pool.entries()) { tab.role = roles[i]; outcomes.push([tab, await signIn(tab, roles[i])]); } // one at a time, as a person would
+  for (const [tab, why] of outcomes) if (why) skipped.push(`${tab.role} (${why})`);
+  pool = outcomes.filter(([, why]) => !why).map(([tab]) => tab);
+  roles.splice(0, roles.length, ...pool.map(tab => tab.role));
+  if (skipped.length) console.log(`Not signed in, so not checked: ${skipped.join(', ')}`);
+  if (!pool.length) { console.error('No staging account could sign in.'); stop(2); }
+}
 const menus = {};
 await runAll(pool, roles, async (tab, role) => {
   await open(tab, role, '/', WIDTHS[0]);
   const landing = new URL(await tab.js('location.href')).pathname;
   const menu = await tab.js(`[...document.querySelectorAll('nav[aria-label="Main navigation"] a[href^="/"]')].map(a => a.getAttribute('href'))`) ?? [];
-  menus[role] = [...new Set([landing, ...menu])].filter(p => !p.startsWith('/api/'));
+  menus[role] = [...new Set([landing, ...menu])].filter(p => !p.startsWith('/api/') && !(STAGING && /logout|sign-out|notifications/.test(p)));
 });
 const seen = new Set(roles.flatMap(role => menus[role].map(kind)));
 await Promise.all(roles.map(role => warm(menus[role], role)));
@@ -186,7 +258,7 @@ for (const role of roles) {
   const extra = role === roles[0] ? EXTRA : [];
   for (const href of [...extra, ...menus[role].flatMap(path => found[`${role} ${path}`] ?? [])]) {
     const k = kind(href);
-    if (href.startsWith('/api/') || seen.has(k) || linked[role].length >= LINKED_MAX + extra.length) continue;
+    if (href.startsWith('/api/') || (STAGING && /logout|sign-out|notifications/.test(href)) || seen.has(k) || linked[role].length >= LINKED_MAX + extra.length) continue;
     seen.add(k); linked[role].push(href);
   }
 }
