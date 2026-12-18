@@ -131,6 +131,9 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | S84 design | security | role-scope | Later | Emergency administrator and View only not in the role table or tests | done in the sheet |
 | 2026-12-18 | S84 design | privacy | privacy-scope | Later | Passwords typed in notes reach Co-driver; "never kept" overstated | sheet reworded; refusal on the Later list |
 | 2026-12-18 | S84 design | architect | scope-value | Later | Older-API no-seats fallback is dead code | done in the sheet (deleted in the slice) |
+| 2026-12-18 | S84 design (fixes) | ux | missing-state | Should fix | Refused dialog kept the confirmation's "Nobody staying uses this sign-in" under the refusal | fixed (refusal replaces the body) |
+| 2026-12-18 | S84 design (fixes) | database | deploy-overlap | Should fix | Removals open or finished before the deploy have no seat records: the finish would refuse, finished pages look undone | fixed in the sheet (buttons on open ones; neutral line on finished ones; tested) |
+| 2026-12-18 | S84 design (fixes) | wording | wording | Later | 404 text and the shared-now alert differed between sheet and screen | fixed |
 
 ## Proposed checks
 

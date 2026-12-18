@@ -33,3 +33,6 @@ Panel: review-ux, review-accessibility, review-wording, review-architect, plus r
 
 ## Judgement calls for the user
 A (where a shared password change is recorded), B (buttons vs ticks), C (no Undo), D (Completed waits): see "Decisions for the user" in the rules sheet; each has a default.
+
+## Pass 2 (fixes check), Dec 18
+UX, accessibility, wording and database (with the architect's and security's lock and rule findings) checked the fixes: every pass-1 Should fix is fixed. New: the refused dialog kept the confirmation text (fixed: the refusal replaces the body); removals open or finished before the deploy have no seat records (fixed in the sheet's "During the deploy"); two Later wording mismatches (fixed). The database reviewer checked every writer that locks a removal first: taking the person lock in removalTask makes no new cycle. No Blocker, so no third pass.
