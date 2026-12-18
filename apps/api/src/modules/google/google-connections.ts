@@ -208,6 +208,10 @@ export class GoogleConnectionsService {
     if (!dto.key && !dto.oauthClientId) throw new BadRequestException('Upload a new key, or enter the sign-in client.');
     if (!!dto.oauthClientId !== !!dto.oauthClientSecret) throw new BadRequestException('Enter the sign-in client’s ID and secret together, or neither.');
     const key = dto.key ? this.parseKey(dto.key) : null;
+    // Every refusal first, then the code, so a refusal doesn't spend it (as update); all are checked again under the row's lock.
+    const [before] = await this.rows(`c.id = $1`, [id]);
+    if (!before || before.removedAt) throw new NotFoundException();
+    if (before.version !== dto.version) throw new ConflictException('This connection was changed by someone else. Reload to see it.');
     if (key) await this.refuseSharedAccount(this.db, key.client_email, id);
     await this.checkCode(user, dto.code);
     return this.db.transaction(async em => {
