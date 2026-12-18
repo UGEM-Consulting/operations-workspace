@@ -5,8 +5,11 @@
 //  2. a web file that branches on a 409 (kind === 'conflict' or status === 409) and calls a route of an API module that
 //     sends reason codes must check error.reason?.code first, or be in REVIEWED: checked to show the server's own
 //     words for any 409 (errorMessage) and only reload, which is right for a refusal too, or to call only routes with plain 409s.
-// Routes come from the API's @Controller/@Get/@Post… decorators; a page's calls from the path literals in its file. Not
-// covered: a path built from a variable, and the previous release's web (the deploy-overlap sheet still asks for that).
+// Routes come from the API's @Controller/@Get/@Post… decorators (a module is the unit); a page's calls from the path
+// literals in its file. Not covered: a path built from a variable; a reason held in a variable rather than written in the
+// ConflictException; the check is per file, so a file that reads one code passes its other 409 handlers too (a reviewer
+// checks a new code against each of them); and the previous release's web (the deploy-overlap sheet still asks for that).
+// An API change to a 409 reason runs this web test too: npm test --workspace=@operations/web.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';

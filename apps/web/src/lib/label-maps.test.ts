@@ -24,7 +24,10 @@ const NOT_LABELS = new Set([
   'api/src/modules/dispatch/member-list.ts COUNT_KEYS', // the answer's field names
 ]);
 
-/** Known differences, each [value, ...its labels]. Open ones are rows in docs/workflow/review-log.md (Dec 18, check 6). */
+/**
+ * Known differences, each [value, ...its labels]. Open and Later ones are rows in docs/workflow/review-log.md (Dec 18,
+ * check 6). A stale entry fails here; an added one doesn't, so a reviewer checks any line added to this list.
+ */
 const KNOWN: [string, ...string[]][] = [
   // Open: closed help requests worded four ways (IT tasks, help ticket, Reports, what Co-driver reads).
   ['AUTO', 'Closed for no answer', 'Closed by itself: no answer for 3 business days', 'Closed: no answer'],
@@ -37,20 +40,20 @@ const KNOWN: [string, ...string[]][] = [
   // Open: a claim's kind worded three ways (claims, Reports, Co-driver for claims); a report's kind says Accident.
   ['OWN_EQUIPMENT', 'Our truck', 'Our truck or trailer', 'Our equipment'],
   ['AUTO_LIABILITY', 'Auto liability', 'Accident', 'auto liability (an accident)'],
-  // Open: Claude's certainty for claims vs IT's possible requests.
+  // Later: Claude's certainty for claims vs IT's possible requests.
   ['MEDIUM', 'likely', 'fairly sure'],
-  // Open: the two Stopped lines of Co-driver (claims kept section 80's, IT has section 81's).
+  // Later: the two Stopped lines of Co-driver (claims kept section 80's, IT has section 81's).
   ['STOPPED', 'Stopped. If Claude hadn’t answered yet, this question doesn’t count.', 'Stopped. If no part of the answer had shown yet, this question doesn’t count.'],
-  // Open: Google's first two connection steps, "in" vs "across" the domain.
+  // Later: Google's first two connection steps, "in" vs "across" the domain.
   ['READ_USERS', 'Read users in the domain', 'Read users across the domain'],
-  // Open: the top bar search says Awaiting review for both, the badge says which.
+  // Later: the top bar search says Awaiting review for both, the badge says which.
   ['SUBMITTED', 'Submitted', 'Awaiting review'],
   ['RESUBMITTED', 'Resubmitted', 'Awaiting review'],
-  // Open: an IT task's name vs what the dispatcher's History says it was for.
+  // Later: an IT task's name vs what the dispatcher's History says it was for.
   ['GOOGLE_WORKSPACE', 'Google Workspace', 'company email'],
   ['RINGCENTRAL', 'RingCentral', 'RingCentral number'],
   ['SMS', 'SMS', 'texting'],
-  // Open: Add existing drivers' preview says DL where the driver's page says Regular license (DL).
+  // Later: Add existing drivers' preview says DL where the driver's page says Regular license (DL).
   ['DL', 'Regular license (DL)', 'DL'],
   // Short forms where space is tight, as meant: Ready for the road steps on Safety home and in the timeline.
   ['ACKNOWLEDGEMENT', 'Acknowledgement', 'Driver and Contractor Acknowledgement'],

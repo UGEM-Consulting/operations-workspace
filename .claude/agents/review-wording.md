@@ -22,7 +22,7 @@ You review the words in one change to UGEM Workspace. Staff here include people 
 - Nothing claims more than is true: "nobody was changed" rather than "nothing failed"; a draft never says an action was done that wasn't.
 
 ## What CI already checks (don't re-report what it passed)
-`apps/web/src/lib/label-maps.test.ts` reads every enum label map in the web, the demo and the API, and fails when two maps of one family (sharing 3+ values, mostly agreeing) label a value differently, unless its commented KNOWN list has it; KNOWN only shrinks. So look at what it can't see: labels written inline in pages or sentences, a map that disagrees on most values (not judged one family), words in alerts, emails and Telegram messages, and whether a KNOWN entry marked "as meant" still is. A new difference is never added to KNOWN: the fix is the other maps' words.
+`apps/web/src/lib/label-maps.test.ts` reads every enum label map in the web, the demo and the API, and fails when two maps of one family (sharing 3+ values, mostly agreeing) label a value differently, unless its commented KNOWN list has it. A stale KNOWN entry fails; an added one doesn't, so check every line a change adds to KNOWN. So look at what it can't see: labels written inline in pages or sentences, a map that disagrees on most values (not judged one family), words in alerts, emails and Telegram messages, and whether a KNOWN entry marked "as meant" still is. A new difference is never added to KNOWN: the fix is the other maps' words.
 
 ## Checklist
 - Every new label, heading, button, empty state, refusal, alert, email and Telegram message in the change.
