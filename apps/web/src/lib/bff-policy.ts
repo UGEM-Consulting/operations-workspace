@@ -44,6 +44,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'GET' && /^onboarding\/applications\/[0-9a-f-]{36}$/.test(path)) ||
     (method === 'POST' && /^onboarding\/applications\/[0-9a-f-]{36}\/reviews$/.test(path)) ||
     (method === 'POST' && /^onboarding\/invitations\/[0-9a-f-]{36}\/revoke$/.test(path)) ||
+    // Section 82: Create with options checks the expected email as the manager types it.
+    (method === 'POST' && path === 'onboarding/invitations/expected-email') ||
     (method === 'POST'  && ['auth/login', 'auth/logout', 'users'].includes(path)) ||
     // Own password: the forced change after an administrator-set password, or a change from Account security.
     (method === 'POST' && path === 'auth/password') ||

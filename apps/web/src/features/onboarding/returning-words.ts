@@ -20,6 +20,8 @@ const ACTIVITY: Record<string, string> = {
   VERIFICATION_EMAIL_SENT: 'Verification email sent',
   CODE_LIMIT_RESET: 'Code limit reset',
   ACCESS_EXTENDED: 'More time given',
+  // Section 82: never names who matched.
+  STOPPED_ALREADY_HERE: 'Stopped: already here',
 };
 /** An activity entry's title; anything else is worded as everywhere else (IT, NDA and SOP kept as they are). */
 export function activityTitle(event: string) {

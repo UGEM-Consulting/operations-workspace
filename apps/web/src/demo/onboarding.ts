@@ -110,6 +110,11 @@ export function invitations(role: string, userId: string): Invitation[] {
     { ...base, id: uid(11, 202), email: null, expectedEmail: 'omar.k@example.test', consumedAt: null, status: 'PENDING', expiresAt: at(4), createdAt: at(-3), position: 'SUPPORT', supportsMemberId: uid(5, 7), supports: { id: uid(5, 7), name: 'Diego Alvarez' } },
     { ...base, id: uid(11, 203), email: 'ruth.a@example.test', consumedAt: at(-1), status: 'OPENED', expiresAt: at(6), createdAt: at(-2), position: 'DISPATCHER', applicationReference: uid(7, 106), sent: null },
     { ...base, id: uid(11, 204), email: null, consumedAt: null, status: 'EXPIRED', expiresAt: at(-2), createdAt: at(-9), position: 'DISPATCHER' },
+    // Section 82: a link stopped at the code on an Active updater's email, and one claimed later with another email.
+    { ...base, id: uid(11, 205), email: null, consumedAt: null, status: 'STOPPED', expiresAt: at(5), createdAt: at(-2), position: 'DISPATCHER', applicationReference: null,
+      stops: [{ on: 'EMAIL', at: at(-1), member: { id: uid(5, 11), name: 'Mia Torres', position: 'SUPPORT', supportType: 'UPDATER', state: 'ACTIVE' } }] },
+    { ...base, id: uid(11, 206), email: 'lee.park@example.test', consumedAt: at(-2), status: 'OPENED', expiresAt: at(4), createdAt: at(-4), position: 'DISPATCHER', applicationReference: null, sent: null,
+      stops: [{ on: 'EMAIL', at: at(-3), member: { id: uid(5, 1), name: 'Sam Rivera', position: 'DISPATCHER', supportType: 'SUPPORT', state: 'ACTIVE' } }] },
   ];
   const sent = APPLICANTS.filter(item => item.submitted !== null && item.submitted > -60 && managed(item, role, userId)).map((item): Invitation => ({ ...base, id: item.invitationId, email: item.email, consumedAt: at((item.submitted ?? 0) - 2), status: 'COMPLETED',
     expiresAt: at((item.submitted ?? 0) + 5), createdAt: at((item.submitted ?? 0) - 4), position: item.position ?? 'DISPATCHER', applicationReference: item.id,
