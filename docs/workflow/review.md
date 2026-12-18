@@ -11,7 +11,7 @@ Run `/review-code` ([review-panel.md](review-panel.md)). It picks the expert rev
 - **Should fix:** a real bug or clear UX problem. Fixed in this slice.
 - **Later:** goes to the Later list in [review-log.md](review-log.md). Not fixed now.
 
-Nitpicks aren't reported. The reviewers' checklists cover what this file used to list: correctness against the rules sheet (versions, locks, idempotent retries, US Eastern days, newer and older answers), privacy and security, migration and deploy safety, and matching the design, which still needs the screenshots described in [design-review.md](design-review.md) (After the build).
+Nitpicks aren't reported. The reviewers' checklists cover what this file used to list: correctness against the rules sheet (versions, locks, idempotent retries, US Eastern days, newer and older answers), privacy and security, migration and deploy safety, and matching the design. When pages change, `/review-code` includes the visual check: screenshots of each changed page and state at 1920, 1366 and 390px from the live demo (`.claude/skills/review-code/screens.mjs` takes plain pages and measures sideways overflow; overflow at 390 is a Should fix). The same screenshots serve [design-review.md](design-review.md) (After the build).
 
 The building session fixes every Blocker and Should fix (or writes why one is not a problem) in one commit titled "<section>: fixes from the review". The findings go to the review log.
 

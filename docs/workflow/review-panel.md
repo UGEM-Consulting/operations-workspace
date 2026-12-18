@@ -13,6 +13,9 @@ Run it with `/review-design` (a Design System section: screens and rules sheet) 
 |---|---|---|---|
 | `review-ux` | Flow, structure, one main button and a menu, the same pattern as other departments, every state | always | when pages change |
 | `review-accessibility` | Keyboard, focus, labels, contrast, colour alone, phones at 390px | always | when pages change |
+
+**The visual check:** when pages change, `review-ux` and `review-accessibility` get screenshots of every changed page and state at 1920, 1366 and 390px from the live demo, with each page's measured sideways overflow. Without them, the page reviewers are guessing (see the visual trial below). Overflow above 0 at 390 is a Should fix on its own.
+
 | `review-wording` | Plain words, the same word for the same thing, buttons named for what they do, messages and alerts | always | when pages, messages or alerts change |
 | `review-engineer` | Correctness against the rules sheet, edge cases, concurrency, interactions between features | – | always |
 | `review-architect` | Module boundaries, one rule in one place, the API/web split, and whether it is the smallest thing worth keeping | always (value and duplication) | always |
