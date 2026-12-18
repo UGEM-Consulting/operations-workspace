@@ -34,6 +34,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check:styles": "node scripts/check-styles.mjs",
+    "check:migrations": "node scripts/check-migrations.mjs",
     "check:visual": "node scripts/check-visual.mjs",
     "check:visual:staging": "node scripts/check-visual.mjs --target staging"
   },

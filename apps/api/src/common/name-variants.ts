@@ -60,7 +60,8 @@ const ENDING_BASE_MIN = 4, STEM_MIN = 3;
  * Russian and Kyrgyz case endings, by spelling key (ы and у read i and u, so Kyrgyz vowel harmony folds): only these count, so an
  * English word that starts with a name (general, jacket) never does. Kyrgyz plurals, alone or with a case (Азаматтарга).
  */
-const CASES = ['a', 'u', 'e', 'i', 'om', 'em', 'oi', 'ei', 'iu', 'ia', 'oiu', 'eiu', 'iei', 'ov', 'ev', 'in', 'ina', 'im', 'ih', 'ah', 'am', 'ami', 'ia',
+// 'ie': the spoken dative of an -ия name (Нурие for Nuriya, beside the written Нурии), found by the masking corpus (Dec 18).
+const CASES = ['a', 'u', 'e', 'i', 'ie', 'om', 'em', 'oi', 'ei', 'iu', 'ia', 'oiu', 'eiu', 'iei', 'ov', 'ev', 'in', 'ina', 'im', 'ih', 'ah', 'am', 'ami', 'ia',
   'ga', 'ka', 'ge', 'ke', 'go', 'ko', 'gu', 'ku', 'da', 'ta', 'de', 'te', 'do', 'to', 'dan', 'tan', 'den', 'ten', 'don', 'ton', 'nan', 'nen', 'non',
   'din', 'tin', 'nin', 'dun', 'tun', 'nun', 'di', 'ti', 'ni', 'du', 'tu', 'nu', 'na', 'ne', 'no', 'un', 'dagi', 'tagi', 'degi', 'tegi'];
 const PLURALS = ['tar', 'ter', 'dar', 'der', 'lar', 'ler', 'tor', 'dor', 'lor'];

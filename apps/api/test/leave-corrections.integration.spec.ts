@@ -21,6 +21,7 @@ import { refuseSecondApplication } from '../src/modules/onboarding/already-here'
 import { issueDemoCode } from '../src/database/demo-verification';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { contract, count, expectRefusalKeeps, expectRefusalSpendsNothing } from './contracts';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -245,6 +246,22 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
       expect(detail.alreadyHere).toEqual([expect.objectContaining({ on: 'PHONE', name: 'Riley Fictional', letThrough: expect.objectContaining({ by: 'Fictional manager' }) })]);
       await approve(sam.applicationId, { version: await appVersion(sam.applicationId) }).expect(201);
     });
+    // Refusals (review log check 2; helpers in contracts.ts): the stop is committed with its own 409, and the application isn't submitted.
+    contract('Submit on a phone of someone here now: the 409 keeps its stop and submits nothing', async () => {
+      await dispatcher('Riley', { phone: '+1 202 555 0141' });
+      const sam = await claimed('sam.contract@example.test');
+      const fields = { ...fieldsFor('Sam', '(202) 555-0141'), mcName: 'Not listed', teamLead: 'Not listed' };
+      await sam.agent.patch('/api/applicant/draft').set(headers).send({ version: await appVersion(sam.applicationId), ...fields }).expect(200);
+      const send = async () => sam.agent.post('/api/applicant/submit').set(headers).send({ version: await appVersion(sam.applicationId), ...fields, accurate: true });
+      await expectRefusalKeeps(send, 409, () => count(db, `SELECT count(*) FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE'`, [sam.invitationId]));
+      // Again: the stop's time moves on, but nothing is submitted and no second stop is made for the same number.
+      await expectRefusalSpendsNothing(send, 409, {
+        stops: () => count(db, `SELECT count(*) FROM invitation_stops WHERE "invitationId" = $1`, [sam.invitationId]),
+        submitted: () => db.query(`SELECT status, "submittedAt" FROM dispatcher_applications WHERE id = $1`, [sam.applicationId]),
+        submissions: () => count(db, `SELECT count(*) FROM application_submissions WHERE "applicationId" = $1`, [sam.applicationId]),
+      });
+    });
+
     it('lets a phone through for everyone it matched, and shows a stop at Resubmit as Stopped', async () => {
       await dispatcher('Dana', { phone: '+1 505 555 0171' }); await dispatcher('Eli', { phone: '+1 505 555 0171' });
       const sam = await claimed('sam.shared@example.test');
@@ -294,6 +311,40 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
       const version = await appVersion(lee.applicationId);
       expect((await approve(lee.applicationId, { version }).expect(400)).body.message).toContain('This link was first stopped on an email of Riley Fictional');
       await approve(lee.applicationId, { version, differentPerson: true }).expect(201);
+    });
+  });
+  describe('same name (section 82 slice 3)', () => {
+    it('warns on the same name by spelling key, never refuses, and takes someone who left as coming back only when they match', async () => {
+      const aibek = await dispatcher('Aibek', { phone: '+1 606 555 0181' });
+      const sammy = await dispatcher('Sam', { status: 'LEFT', phone: '+1 606 555 0182' });
+      // Sammy Rivera's legal name (an administrator's correction) is written in Cyrillic: Айбек folds with Aybek and Aibek.
+      await db.query(`UPDATE dispatch_members SET "firstName" = 'Sammy', "lastName" = 'Rivera', "correctedDetails" = '{"firstName": "Айбек", "lastName": "Fictional"}' WHERE id = $1`, [sammy.memberId]);
+      await dispatcher('Nobody', { phone: '+1 606 555 0183' });
+      const applicant = await submitted('Aybek', 'aybek.new@example.test', '+1 606 555 0189');
+      const detail = (await agents.manager.get(`/api/onboarding/applications/${applicant.applicationId}`).set(headers).expect(200)).body;
+      expect(detail.alreadyHere).toEqual([
+        expect.objectContaining({ on: 'NAME', memberId: aibek.memberId, name: 'Aibek Fictional', nameMatched: 'AMERICAN', status: 'ACTIVE', mc: 'Northwind Freight' }),
+        expect.objectContaining({ on: 'NAME', memberId: sammy.memberId, name: 'Sammy Rivera', nameMatched: 'LEGAL', status: 'LEFT', legalName: 'Айбек Fictional' })]);
+      // Never refuses; "coming back" only for someone who left and still matches by name.
+      expect((await approve(applicant.applicationId, { returningMemberId: aibek.memberId }).expect(400)).body.message).toContain('Choose someone who left');
+      await approve(applicant.applicationId, { returningMemberId: sammy.memberId }).expect(201);
+      expect((await db.query(`SELECT count(*)::int AS n FROM dispatch_members WHERE "previousMemberId" = $1`, [sammy.memberId]))[0].n).toBe(1);
+    });
+    it('finds a name someone used before (their other names)', async () => {
+      const kept = await dispatcher('Kept', { status: 'LEFT', phone: '+1 808 555 0101' });
+      await db.query(`INSERT INTO member_other_names ("memberId", name, "addedBy") VALUES ($1, 'Нурлан  Fictional', $2)`, [kept.memberId, users.manager.id]);
+      const applicant = await submitted('Nurlan', 'nurlan.new@example.test', '+1 808 555 0109');
+      const detail = (await agents.manager.get(`/api/onboarding/applications/${applicant.applicationId}`).set(headers).expect(200)).body;
+      expect(detail.alreadyHere).toEqual([expect.objectContaining({ on: 'NAME', memberId: kept.memberId, nameMatched: 'OTHER', status: 'LEFT' })]);
+    });
+    it('lists two people who left with the same name, and none when only their first names match', async () => {
+      const first = await dispatcher('Jesse', { status: 'LEFT', phone: '+1 707 555 0191' }), second = await dispatcher('Jessie', { status: 'LEFT', phone: '+1 707 555 0192' });
+      await db.query(`UPDATE dispatch_members SET "firstName" = 'Jesse' WHERE id = $1`, [second.memberId]);
+      const applicant = await submitted('Jesse', 'jesse.new@example.test', '+1 707 555 0199');
+      const detail = (await agents.manager.get(`/api/onboarding/applications/${applicant.applicationId}`).set(headers).expect(200)).body;
+      expect(detail.alreadyHere.map((match: { memberId: string; status: string }) => [match.memberId, match.status]).sort()).toEqual([[first.memberId, 'LEFT'], [second.memberId, 'LEFT']].sort());
+      await db.query(`UPDATE dispatch_members SET "lastName" = 'Otherwise', "correctedDetails" = '{"lastName": "Otherwise"}' WHERE id IN ($1, $2)`, [first.memberId, second.memberId]);
+      expect((await agents.manager.get(`/api/onboarding/applications/${applicant.applicationId}`).set(headers).expect(200)).body.alreadyHere).toEqual([]);
     });
   });
   describe('corrections (section 36)', () => {

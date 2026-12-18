@@ -19,7 +19,7 @@ import { maskText, type MaskKind } from '../updates/keywords';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { IT_CHECKLIST, REMOVAL_CHECKLIST, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { guideSteps } from './guides';
-import { CYRILLIC_COMMON, lookUpName, nameKey, NAME_KEY_MIN, nameStems, type NameEntry } from './name-variants';
+import { CYRILLIC_COMMON, lookUpName, nameKey, NAME_KEY_MIN, nameStems, type NameEntry } from '../../common/name-variants';
 
 /**
  * Section 76 slice 2 (approved 2026-12-15): Co-driver, IT's floating assistant. IT specialists and everyday administrators ask a
@@ -260,6 +260,15 @@ export function maskForCoDriver(text: string, asker: string[], others: string[],
     });
   // A Telegram @username nobody recorded is still someone's: never sent.
   return masked.replace(/(?<![\p{L}\p{N}_@.])@[\p{L}\p{N}_]{3,}/gu, value => mark('name', value));
+}
+/**
+ * A setup or removal step's text as a Co-driver step question sends it (slice 4): the person's own values (ownValues) as whole values,
+ * never inside a longer one, an email as [email]; any extension after "ext", which maskText's 4-digit rule misses; then maskForCoDriver
+ * with the person's names as [the person]. The masking corpus test (test/masking-corpus.spec.ts) runs it.
+ */
+export function maskStepText(text: string, own: string[], person: string[], staff: string[], groups: string[]): string {
+  const hidden = own.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), value.includes('@') ? '[email]' : '[number]'), text);
+  return maskForCoDriver(hidden.replace(/\b(ext(?:ension)?\.?\s*#?)\d{2,6}\b/gi, '$1[number]'), person, staff, groups);
 }
 /** Every name the workspace knows (staff, dispatchers and supports, their other names and names on accounts, people who asked IT) and the groups' titles and team names, for masking. */
 export async function knownNames(db: DataSource): Promise<{ people: string[]; groups: string[] }> {
@@ -558,11 +567,8 @@ export class CoDriverService {
     if (!task) throw new BadRequestException('That step isn’t on this checklist. Nothing was sent.');
     const { staff, groups } = await this.names([]);
     const person = await this.personNames([step.profile, step.setupProfile], step.memberId);
-    // Their extension and numbers, and any short extension written after "ext", which maskText's 4-digit rule misses.
-    // Whole values only (a number never inside a longer one, nothing under 3 characters); an email as [email].
     const own = ownValues(step.extension, [step.profile, step.setupProfile]);
-    const hideOwn = (text: string) => own.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), value.includes('@') ? '[email]' : '[number]'), text);
-    const mask = (text: string) => maskForCoDriver(hideOwn(text).replace(/\b(ext(?:ension)?\.?\s*#?)\d{2,6}\b/gi, '$1[number]'), person, staff, groups);
+    const mask = (text: string) => maskStepText(text, own, person, staff, groups);
     const template = (kind === 'SETUP' ? IT_CHECKLIST : REMOVAL_CHECKLIST).find(item => item.key === task.key)!;
     // A restore step brings an old account back: worded as on the page, and no new-account guide goes with it.
     const restoring = step.restoreKeys.includes(task.key);

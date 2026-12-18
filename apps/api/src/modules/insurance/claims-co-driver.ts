@@ -65,10 +65,11 @@ const STATES = 'AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|M
 /**
  * The claims pass for licence plates, before maskText (which already masks VINs and any word mixing letters and digits, but not
  * "ABC 123"): what follows plate, tag, licence or госномер, and a state code followed by letters and digits, become [code n].
+ * A later group may have up to 6 letters and digits, so a Kyrgyz plate (01KG 123ABC) is masked whole (masking corpus, Dec 18).
  */
 export function maskPlates(text: string, hold: (kind: MaskKind, value: string) => string): string {
   return text
-    .replace(/(?<![\p{L}\p{N}_])((?:licen[cs]e\s+)?plates?|tags?|licen[cs]e|госномер\p{L}*|гос\.?\s*номер\p{L}*|номерной\s+знак\p{L}*)(\s*[:#№-]?\s*)([\p{L}\p{N}]{1,8}(?:[ -](?=[\p{L}\p{N}]*\p{N})[\p{L}\p{N}]{1,4}){0,2})(?![\p{L}\p{N}])/giu,
+    .replace(/(?<![\p{L}\p{N}_])((?:licen[cs]e\s+)?plates?|tags?|licen[cs]e|госномер\p{L}*|гос\.?\s*номер\p{L}*|номерной\s+знак\p{L}*)(\s*[:#№-]?\s*)([\p{L}\p{N}]{1,8}(?:[ -](?=[\p{L}\p{N}]*\p{N})[\p{L}\p{N}]{1,6}){0,2})(?![\p{L}\p{N}])/giu,
       (whole, word: string, gap: string, plate: string) => /\p{N}/u.test(plate) && plate.replace(/[ -]/g, '').length >= 4 ? word + gap + hold('code', plate) : whole)
     // The bare word номер is also a load or phone number's: only letters and digits together read as a plate (номер AB 12).
     .replace(/(?<![\p{L}\p{N}_])(номер\p{L}{0,2})(\s*[:№-]?\s*)([\p{L}\p{N}]{1,8}(?:[ -](?=[\p{L}\p{N}]*\p{N})[\p{L}\p{N}]{1,4}){0,2})(?![\p{L}\p{N}])/giu,
