@@ -112,3 +112,7 @@ export class MoreTimeDto {
 export class ResetCodeLimitDto {
  @Equals(true, { message: 'Confirm the applicant asked you for a new code.' }) confirmed!: true;
 }
+/** Create with options checks the expected email as the manager types it (section 82). */
+export class ExpectedEmailDto {
+ @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim().toLowerCase() : value) @IsEmail() @MaxLength(254) email!: string;
+}

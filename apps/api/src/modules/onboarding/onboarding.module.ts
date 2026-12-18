@@ -10,7 +10,7 @@ import { Request } from 'express';
 import { Roles, Public } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
 import { Role } from '../users/user.entity';
-import { ApplicationQueryDto, ChangeManagerDto, ReviewDto, BeginVerificationDto, CreateInvitationDto, DraftDto, SubmitDto, UpdatePreferencesDto, VerifyApplicantDto, MoreTimeDto, ResetCodeLimitDto } from './dto';
+import { ApplicationQueryDto, ChangeManagerDto, ReviewDto, BeginVerificationDto, CreateInvitationDto, DraftDto, SubmitDto, UpdatePreferencesDto, VerifyApplicantDto, MoreTimeDto, ResetCodeLimitDto, ExpectedEmailDto } from './dto';
 import { OnboardingService } from './onboarding.service';
 import { ReturningService } from './returning';
 @Controller('onboarding')
@@ -18,6 +18,8 @@ import { ReturningService } from './returning';
 class OnboardingController {
  constructor(private readonly service: OnboardingService, private readonly reviews: ReviewService, private readonly returning: ReturningService) {}
  @Post('invitations') create(@Req() req: AuthRequest, @Body() dto: CreateInvitationDto) { return this.service.create(req.currentUser,dto); }
+ // Section 82: who an expected email belongs to, before the link exists. POST, so the email never sits in a URL.
+ @Post('invitations/expected-email') expectedEmail(@Req() req: AuthRequest, @Body() dto: ExpectedEmailDto) { return this.service.checkExpectedEmail(req.currentUser,dto.email); }
  @Get('invitations') invitations(@Req() req: AuthRequest, @Query('created') created?: string) { return this.service.invitations(req.currentUser, created); }
  @Post('invitations/:id/revoke') revoke(@Req() req: AuthRequest,@Param('id',ParseUUIDPipe) id: string) { return this.service.revoke(req.currentUser,id); }
  @Get('applications') applications(@Req() req: AuthRequest) { return this.reviews.legacyList(req.currentUser); }

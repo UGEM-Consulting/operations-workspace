@@ -10,6 +10,7 @@ import { applicantEmploymentOptions, settleApplicantEmployment } from './applica
 import { accessEndedKey, activeAttempts, clientBucket, countAttempt, onboardingLimit, sendsKey } from './rate-limit';
 import { requireTransition } from './transitions';
 import { alreadyHere, refuseSecondApplication } from './already-here';
+import { atTheCode, expectedEmailCheck, peopleWithEmail, recordEmailStops, stopsOf } from './here-now';
 import { randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -67,6 +68,8 @@ export class OnboardingService {
   if (support && (input.mcName || input.teamLead || input.jobTitle)) throw new BadRequestException('Supports have no MC, team or job title of their own; they follow their dispatcher.');
   if (input.managerId && input.managerId !== user.id && user.role !== Role.SYSTEM_ADMIN) throw new ForbiddenException('Only administrators create invitations for another manager.');
   await this.limit('create:'+user.id,30);
+  // Section 82: one person, one record. Someone here now is promoted or corrected on their page, never sent a second application.
+  if (input.email) { const check = expectedEmailCheck(await peopleWithEmail(this.db, input.email)); if (check.kind === 'HERE_NOW') throw new BadRequestException(check.message); }
   const token = randomBytes(32).toString('hex');
   const invitation = await this.db.transaction(async em => {
    if (support && input.supportsMemberId) await supportedDispatcher(em, input.supportsMemberId);
@@ -119,8 +122,16 @@ export class OnboardingService {
     JOIN LATERAL (SELECT fields FROM application_submissions WHERE "applicationId" = a.id ORDER BY version DESC, "createdAt" DESC LIMIT 1) s ON true
     LEFT JOIN LATERAL (SELECT "createdAt" FROM application_reviews WHERE "applicationId" = a.id AND a.status IN ('CHANGES_REQUESTED', 'APPROVED', 'REJECTED') ORDER BY "createdAt" DESC LIMIT 1) r ON true
     WHERE a.id = ANY($1)`, [sentIds]) : [];
+  // Section 82: links stopped because the applicant already works here. Stopped shows on top of Not opened and In progress while
+  // nobody claimed the link; once claimed with another email it's "Earlier stopped", and an expired or revoked link keeps its status.
+  const stops = await stopsOf(this.db, rows.map(row => row.id));
   const sentOf = new Map(sentRows.map(row => [row.invitationId, { status: ['SUBMITTED', 'RESUBMITTED'].includes(row.status) ? 'WAITING' : row.status, name: [row.first, row.last].filter(Boolean).join(' ').trim() || null, at: row.at }]));
-  return rows.map(row => ({ ...row, status: invitationStatus(row), applicationReference: referenceOf.get(row.id) ?? null, sent: sentOf.get(row.id) ?? null, alreadyHere: hereOf(row.id), member: memberOf.get(row.id) ?? null, supports: row.supportsMemberId ? { id: row.supportsMemberId, name: names[row.supportsMemberId] ?? 'Dispatcher' } : null, supportsTeam: row.supportsTeamId ? { id: row.supportsTeamId, name: teamNames[row.supportsTeamId] ?? 'a team' } : null }));
+  return rows.map(row => ({ ...row, status: stops.has(row.id) && !row.consumedAt && ['PENDING', 'OPENED'].includes(invitationStatus(row)) ? 'STOPPED' : invitationStatus(row), stops: stops.get(row.id) ?? [], applicationReference: referenceOf.get(row.id) ?? null, sent: sentOf.get(row.id) ?? null, alreadyHere: hereOf(row.id), member: memberOf.get(row.id) ?? null, supports: row.supportsMemberId ? { id: row.supportsMemberId, name: names[row.supportsMemberId] ?? 'Dispatcher' } : null, supportsTeam: row.supportsTeamId ? { id: row.supportsTeamId, name: teamNames[row.supportsTeamId] ?? 'a team' } : null }));
+ }
+ /** Create with options, as the manager types the expected email (section 82): who this is and what to do instead. */
+ async checkExpectedEmail(user: User, email: string) {
+  await this.limit('expected-email:'+user.id,120,900);
+  return expectedEmailCheck(await peopleWithEmail(this.db, email));
  }
  async revoke(user: User, id: string) {
   await this.db.transaction(async em => {
@@ -198,26 +209,43 @@ export class OnboardingService {
   await this.limit('verify-global',VERIFY_LIMITS.global,60);
   await this.limit('verify-ip:'+clientBucket(req),VERIFY_LIMITS.ip,900);
   await this.limit('code:'+input.challengeId,5);
-  const applicationId = await this.db.transaction(async em => {
+  const outcome = await this.db.transaction(async em => {
    const challenge = await em.getRepository(ApplicantChallenge).createQueryBuilder('c').addSelect('c.codeHash').setLock('pessimistic_write').where('c.id = :id',{ id: input.challengeId }).getOne();
    if (!challenge?.invitationId || !challenge.email || challenge.consumedAt || challenge.expiresAt.getTime() <= Date.now() || challenge.codeHash !== digest(input.code)) throw new UnauthorizedException('Verification is invalid or expired.');
    const inv = await em.getRepository(Invitation).findOne({ where: { id: challenge.invitationId }, lock: { mode: 'pessimistic_write' } });
    const accessApp = inv ? await em.getRepository(DispatcherApplication).findOneBy({invitationId:inv.id}) : null;
    if (!inv || !accessApp || inv.revokedAt || (inv.expectedEmail && inv.expectedEmail !== challenge.email) || (challenge.resume && inv.email !== challenge.email) || (challenge.resume ? (!inv.consumedAt || accessApp.applicantAccessUntil.getTime() <= Date.now()) : (inv.consumedAt || inv.expiresAt.getTime() <= Date.now()))) throw new UnauthorizedException('Verification is invalid or expired.');
    // One open application per email (section 37): the person who proved they own it continues that one instead.
-   if (!challenge.resume) await refuseSecondApplication(em, challenge.email, inv.id);
+   let welcomeBack = false;
+   if (!challenge.resume) {
+    await refuseSecondApplication(em, challenge.email, inv.id);
+    // Section 82: someone who works here now is refused after the right code, before the link is claimed. The code is used up,
+    // the link stays unclaimed and the stop is kept on it; the email they tried never is. Someone who left is welcomed back.
+    // A catch-up paperwork link is for someone already here (their own record): never checked, as in section 37.
+    const here = inv.catchUpMemberId ? { refusal: null, stops: [], welcomeBack: false } : atTheCode(await peopleWithEmail(em, challenge.email));
+    if (here.refusal) {
+     challenge.consumedAt = new Date(); challenge.codeHash = null; await em.save(challenge);
+     await recordEmailStops(em, inv.id, here.stops);
+     await this.activity(em, inv.id, 'STOPPED_ALREADY_HERE');
+     return { stopped: { ...here.refusal, expected: !!inv.expectedEmail } };
+    }
+    welcomeBack = here.welcomeBack;
+   }
    challenge.consumedAt = new Date(); challenge.codeHash = null; await em.save(challenge);
    if (!inv.consumedAt) { inv.email = challenge.email; inv.consumedAt = new Date(); await em.save(inv); await this.activity(em,inv.id,'INVITATION_CLAIMED'); }
    const app = await em.getRepository(DispatcherApplication).findOneByOrFail({ invitationId: inv.id });
    await this.activity(em,inv.id,'APPLICANT_VERIFIED');
-   return app.id;
+   return { applicationId: app.id, welcomeBack };
   });
+  // After the commit, so the stop and the used code are kept. A link made for one expected email has nothing else to try.
+  if ('stopped' in outcome && outcome.stopped) { const { expected, title, message } = outcome.stopped; throw new ConflictException({ statusCode: 409, error: 'Conflict', reason: expected ? 'ALREADY_HERE_EXPECTED' : 'ALREADY_HERE', title, message }); }
+  const { applicationId, welcomeBack } = outcome as { applicationId: string; welcomeBack: boolean };
   await new Promise<void>((resolve,reject) => req.session.regenerate(error => error ? reject(error) : resolve()));
   req.session.applicantApplicationId = applicationId;
   req.session.expiresAt = Date.now()+3600000;
   req.session.cookie.maxAge = 3600000;
   await new Promise<void>((resolve,reject) => req.session.save(error => error ? reject(error) : resolve()));
-  return { applicationId };
+  return { applicationId, ...(welcomeBack ? { welcomeBack: true } : {}) };
  }
  /** Resolves the applicant session to its application; with lock, takes the invitation lock first. */
  async applicant(em: EntityManager, req: Request, lock = false) {
