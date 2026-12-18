@@ -1,6 +1,6 @@
 # Rules sheet: Section 82, refusing applicants who already work here
 
-**Status:** drawn Dec 17, 2026, revised after its design review and an outside review the same day, for approval together with the screens (Design System section 82, group "Already here: refused": HereNowStoppedAtCodeScreen, HereNowStoppedExpectedLinkScreen, HereNowStoppedAtSubmitScreen, HereNowInvitationsScreen, HereNowInvitationsPhoneScreen, HereNowLetThroughScreen, HereNowLetThroughDoneScreen, HereNowLetThroughReviewScreen, HereNowEarlierStoppedReviewScreen, HereNowExpectedEmailScreen, SameNameReviewScreen, SameNameReviewPhoneScreen). Changes section 37's Already here check (docs/areas/onboarding.md); everything not named here stays as it is.
+**Status:** drawn Dec 17, 2026, revised after its design review and two outside reviews (Dec 17 and 18), for approval together with the screens (Design System section 82, group "Already here: refused": HereNowStoppedAtCodeScreen, HereNowStoppedExpectedLinkScreen, HereNowStoppedAtSubmitScreen, HereNowLockedSubmitScreen, HereNowInvitationsScreen, HereNowLockedInvitationsScreen, HereNowInvitationsPhoneScreen, HereNowLetThroughScreen, HereNowLetThroughDoneScreen, HereNowLetThroughReviewScreen, HereNowEarlierStoppedReviewScreen, HereNowExpectedEmailScreen, SameNameReviewScreen, SameNameReviewPhoneScreen). Changes section 37's Already here check (docs/areas/onboarding.md); everything not named here stays as it is.
 
 **Why:** an updater who already had a record, a company email and a RingCentral number could fill in a new application, because today the check only warns the manager on the review page. The user decided (Dec 17): refuse anyone who works here now, by email or phone; let people who left apply and come back as today; and warn the manager, never refuse, when only the name matches.
 
@@ -13,8 +13,8 @@ A dispatcher, support or updater whose record is Onboarding, Active (on notice t
 3. **Invitations says why.** A stopped row has the status **Stopped** (once, in the Status column) and one plain line in the applicant cell: "Email already here, Dec 17: Casey Morgan, Active dispatcher" or "Phone already here, …". Stopped rows come first, and a **Stopped** tab counts them. The name and position show to anyone who sees that invitation; the MC, status and link to the page only when they may open that record (the same in the Let them send dialog). The manager then promotes the person, or corrects their record, instead of a second application.
 4. **A stop is kept.** When a link stopped at the code is later claimed with another email, the row keeps "Earlier stopped, Dec 15: first verified an email of Casey Morgan", the review page's Already here? card lists it, and **approval needs the "different person" tick** for that match, as a phone match does today. So a person here now can't get through with a new email and a new phone.
 5. **Let a different person through (phone only).** On a phone stop the manager has "Let them send…": a confirm dialog (Cancel or Let them send) naming who matched. It covers that one phone and that one matched person: a different phone that matches anyone stops Submit again. It also clears the probing lock (point 6). Who and when are kept; the row says "Let through by you, Dec 16: not Riley Santos" with **Undo** until they submit (Undo puts the stop back). The review page still shows the phone match, read-only ("Personal phone, let through"), and asks no tick. An email stop can't be let through: an administrator corrects the other record's email, as today.
-6. **No phone probing.** After 3 different phones are stopped on one link, Submit stays locked ("Talk to the manager who sent you this link") until the manager lets one through or revokes the link. The count is per link. The phone warning tells the applicant the number is the problem, never whose it is (decision 6).
-7. **Same name: a warning on the review page.** The first and last name of the legal or American name are compared with everyone's American, legal and other names, here now or Left, using the spelling keys Co-driver's masking already uses (name-variants.ts: case, accents and common spellings fold, so Aibek, Aybek and Айбек match). Matches not already listed by email or phone show as "Sam may already be here" (section 37's words) and a **Possibly the same person** card: name, position, MC, status and which name matched. It never refuses. A match with someone who **Left** offers "Sam is Sammy Rivera coming back", which links the records as a rehire does (decision 7).
+6. **No phone probing.** After 3 different phones are stopped on one link, Submit stays locked (HereNowLockedSubmitScreen: "We can’t send this application. Talk to the manager who sent you this link", no Change phone, Submit disabled) until the manager acts. The Invitations row says "3 phones stopped, Submit locked. The latest, Dec 17: Riley Santos" with **Let the latest send…** (HereNowLockedInvitationsScreen); only the latest number’s match is shown, and letting it through unlocks Submit for that phone. Or the manager revokes the link. The count is per link: different numbers are told apart by their keyed hashes (see Kept). The phone warning tells the applicant the number is the problem, never whose it is (decision 6).
+7. **Same name: a warning on the review page.** The first and last name of the legal or American name are compared with everyone's American, legal and other names, here now or Left, using the spelling keys Co-driver's masking already uses (name-variants.ts: case, accents and common spellings fold, so Aibek, Aybek and Айбек match). The keys are worked out in the API on each review (the workspace has a few hundred people; no key column is stored), and name-variants.ts moves from the IT module to a shared folder (apps/api/src/common) in slice 3, so onboarding doesn't import IT code. Matches not already listed by email or phone show as "Sam may already be here" (section 37's words) and a **Possibly the same person** card: name, position, MC, status and which name matched. It never refuses. A match with someone who **Left** offers "Sam is Sammy Rivera coming back", which links the records as a rehire does (decision 7), on the phone too. Two guards, because the keys lean towards matching: the server works the name match out again at approval and accepts "coming back" only for someone who left and still matches (as it does today for an email or phone match); and when two or more people who left match, the manager picks one from a list instead of ticking one box.
 8. **Approval keeps today's checks** as the backstop: an email of someone here now refuses; a phone, or an earlier email stop (point 4), needs "different person" unless the manager let that phone through.
 9. **Create with options** refuses an expected email that belongs to someone here now, before the link exists: "Casey Morgan already works here with this email. Promote them, or correct their record, instead of a new application."
 
@@ -24,7 +24,7 @@ An invitation's states stay as today (Not opened, In progress, Submitted, Expire
 - **Stopped → Not opened:** never; a code stop stays shown until the link is claimed, expires or is revoked.
 - **Stopped → In progress:** the link is claimed with another email (the stop becomes "Earlier stopped"), or the manager lets the phone through. **Undo** goes back to Stopped.
 - **Expired or Revoked win:** an expired or revoked link shows that status, with the stop line kept for the record.
-- **The same email refused again** on the same link keeps the one stop (its time moves on); a different email of someone here now adds another stop. A phone stop counts once per different number.
+- **The same person matched again** on the same link (the same email, or another email of theirs) keeps the one stop, its time moved on, since the email itself isn’t kept; a match with a different person adds another stop. A phone stop counts once per different number (by its keyed hash).
 
 ### Who can see and do what
 | Role | Sees | Can do |
@@ -43,15 +43,15 @@ An invitation's states stay as today (Not opened, In progress, Submitted, Expire
 - Catch-up paperwork links are never checked (the record already exists), as today.
 
 ### Kept, and never kept
-- In invitation_stops: each stop (the matched member, on email or phone, when). If the matched person's record is later deleted under the keeping-records rules, the stop keeps its kind and time and shows "someone whose record was deleted". On the invitation: the count of different stopped phones; who let a phone through and when, or undid it. Kept as long as the invitation (its retention rules apply).
-- Never kept: the email or phone the applicant tried when it was refused. Never shown to the applicant: who matched.
+- In invitation_stops: each stop (the matched member, on email or phone, when) and, for a phone stop, a keyed hash of the number's digits (HMAC with a server secret, so the number can't be read back or looked up), only to tell a new number from one already stopped. If the matched person's record is later deleted under the keeping-records rules, the stop keeps its kind and time and shows "someone whose record was deleted". On the invitation: who let a phone through, that phone and when, or that they undid it. The phone is kept only once a manager lets it through (the application already holds that number). Kept as long as the invitation (its retention rules apply).
+- Never kept: the email the applicant tried when it was refused, or a refused phone in readable form (only its keyed hash). Never shown to the applicant: who matched.
 - The applicant activity log records "Stopped: already here" without the matched person's name.
 
 ### Messages and alerts
 None new: the applicant goes back to their manager anyway, and Invitations shows stops first, in their own tab and status.
 
 ### Migration and rollback
-Additive: invitation_stops (invitation, member matched (set to empty if that record is deleted), on, when), and on invitations stoppedPhones (count), letThroughBy, letThroughPhone and letThroughAt. Rollback refuses while any stop is recorded.
+Additive: invitation_stops (invitation, member matched (set to empty if that record is deleted), on, phoneHash for a phone stop, when), and on invitations letThroughBy, letThroughPhone and letThroughAt. The probing count is the number of different phone hashes on the link, so nothing else is stored for it. Rollback refuses while any stop is recorded.
 
 ### During the deploy
 API first, then the web right after, at a quiet time. Until the web updates, an applicant stopped at the code or at Submit sees the older web's general "couldn't continue" message instead of the refusal text, and managers see no Stopped status, tab or Let them send (the schemas keep unknown fields; Stopped gets the neutral fallback label). The web sends Let them send and Undo only when the API sent the stop.
@@ -65,6 +65,7 @@ One link stopped at the code (email, Casey Morgan), one stopped at Submit (phone
 - Driver applications (Safety) and staff accounts: dispatcher onboarding only.
 - Merging two records that already exist.
 - Names with no common spelling key (a nickname, a changed last name): only what name-variants.ts folds.
+- Kyrgyz patronymic surnames written with "uulu" or "kyzy" (Azamat Bekov against Azamat Bek uulu) may not match: first and last name are compared as written.
 
 ### Decisions (default, confirm)
 1. **Phone stops can be let through** by the manager for that phone and person, and undone until they submit (point 5). Alternative: a phone stop is final.
@@ -77,5 +78,5 @@ One link stopped at the code (email, Casey Morgan), one stopped at Submit (phone
 
 ### Slices
 1. Refused at the code (email, both kinds of link), invitation_stops, Invitations status, line, tab and Earlier stopped, and point 9 (about 1 day).
-2. Refused at Submit (phone), the probing lock, Let them send and Undo, and approval's tick for an earlier stop or a phone, and the review page after a let-through (about 1½ days).
-3. Same name on the review page, with the spelling keys and "coming back" (about 1 day).
+2. Refused at Submit (phone), the phone hashes and the probing lock with its two screens, Let them send and Undo, and approval's tick for an earlier stop or a phone, and the review page after a let-through (about 1½ days).
+3. Same name on the review page: name-variants.ts moved to a shared folder, the keys worked out in the API, "coming back" with its two guards (about 1 day).
