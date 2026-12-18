@@ -107,6 +107,9 @@ export function approvalQuestion(matches: HereMatch[] | null | undefined) {
  if (phone) return { kind: 'different' as const, name: phone.name ?? 'someone here' };
  // Someone who left may be coming back. More than one (names lean towards matching): the manager picks who, or a different person.
  const left = [...new Map(people.filter(match => match.status === 'LEFT' && match.memberId).map(match => [match.memberId!, match])).values()];
+ // One person who left matched by email or phone stays the ticked answer, whatever names also match.
+ const strong = left.filter(person => people.some(match => match.memberId === person.memberId && match.on !== 'NAME'));
+ if (strong.length === 1) return { kind: 'returning' as const, name: strong[0]!.name ?? 'someone who left', memberId: strong[0]!.memberId!, byName: false };
  if (left.length > 1) return { kind: 'pick' as const, people: left.map(match => ({ memberId: match.memberId!, name: match.name ?? 'Someone who left',
   detail: `${positionName(match)}${match.mc ? ` at ${match.mc}` : ''}${match.leftAt ? ` until ${day(match.leftAt)}` : ''}` })) };
  // A name alone is weaker than an email or phone: the box starts unticked.

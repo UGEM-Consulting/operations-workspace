@@ -313,6 +313,13 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
       await approve(applicant.applicationId, { returningMemberId: sammy.memberId }).expect(201);
       expect((await db.query(`SELECT count(*)::int AS n FROM dispatch_members WHERE "previousMemberId" = $1`, [sammy.memberId]))[0].n).toBe(1);
     });
+    it('finds a name someone used before (their other names)', async () => {
+      const kept = await dispatcher('Kept', { status: 'LEFT', phone: '+1 808 555 0101' });
+      await db.query(`INSERT INTO member_other_names ("memberId", name, "addedBy") VALUES ($1, 'Нурлан  Fictional', $2)`, [kept.memberId, users.manager.id]);
+      const applicant = await submitted('Nurlan', 'nurlan.new@example.test', '+1 808 555 0109');
+      const detail = (await agents.manager.get(`/api/onboarding/applications/${applicant.applicationId}`).set(headers).expect(200)).body;
+      expect(detail.alreadyHere).toEqual([expect.objectContaining({ on: 'NAME', memberId: kept.memberId, nameMatched: 'OTHER', status: 'LEFT' })]);
+    });
     it('lists two people who left with the same name, and none when only their first names match', async () => {
       const first = await dispatcher('Jesse', { status: 'LEFT', phone: '+1 707 555 0191' }), second = await dispatcher('Jessie', { status: 'LEFT', phone: '+1 707 555 0192' });
       await db.query(`UPDATE dispatch_members SET "firstName" = 'Jesse' WHERE id = $1`, [second.memberId]);

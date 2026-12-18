@@ -176,14 +176,16 @@ export async function phoneAtSubmit(em: Query, invitationId: string, application
 type NameFields = { firstName?: unknown; lastName?: unknown; preferredAmericanFirstName?: unknown; preferredAmericanLastName?: unknown };
 const pairKey = (first: unknown, last: unknown) => typeof first === 'string' && typeof last === 'string' && nameKey(first) && nameKey(last) ? `${nameKey(first)} ${nameKey(last)}` : null;
 /** An other name is kept as one text: its first word is the first name, the rest the last. */
-const splitName = (name: string) => { const words = name.trim().split(/s+/); return words.length > 1 ? pairKey(words[0], words.slice(1).join(' ')) : null; };
+const splitName = (name: string) => { const words = name.trim().split(/\s+/); return words.length > 1 ? pairKey(words[0], words.slice(1).join(' ')) : null; };
 export async function sameName(db: Query, fields: NameFields, applicationId: string): Promise<HereMatch[]> {
  const wanted = new Set([pairKey(fields.firstName, fields.lastName), pairKey(fields.preferredAmericanFirstName, fields.preferredAmericanLastName)].filter((key): key is string => !!key));
  if (!wanted.size) return [];
  const people: { memberId: string; firstName: string; lastName: string; legalFirstName: string | null; legalLastName: string | null; others: string[]; position: string; supportType: string; status: string; leftAt: Date | null; mc: string | null }[] = await db.query(
   `SELECT d.id AS "memberId", d."firstName", d."lastName",
     -- Their legal name: recorded by hand, or as their application gave it (an administrator's correction first).
-    coalesce(e."legalFirstName", d."correctedDetails"->>'firstName', s.fields->>'firstName') AS "legalFirstName", coalesce(e."legalLastName", d."correctedDetails"->>'lastName', s.fields->>'lastName') AS "legalLastName", coalesce((SELECT array_agg(o.name) FROM member_other_names o WHERE o."memberId" = d.id), '{}') AS others,
+    -- Both parts from one source: what was recorded by hand when any was, else the application (each part as corrected).
+    CASE WHEN e."legalFirstName" IS NOT NULL OR e."legalLastName" IS NOT NULL THEN e."legalFirstName" ELSE coalesce(d."correctedDetails"->>'firstName', s.fields->>'firstName') END AS "legalFirstName",
+    CASE WHEN e."legalFirstName" IS NOT NULL OR e."legalLastName" IS NOT NULL THEN e."legalLastName" ELSE coalesce(d."correctedDetails"->>'lastName', s.fields->>'lastName') END AS "legalLastName", coalesce((SELECT array_agg(o.name) FROM member_other_names o WHERE o."memberId" = d.id), '{}') AS others,
     d.position, d."supportType", CASE WHEN d.status = 'LEFT' THEN 'LEFT' WHEN ${onLeaveSql('d')} THEN 'ON_LEAVE' ELSE d.status END AS status,
     CASE WHEN e."leftDateKnown" IS FALSE THEN NULL ELSE d."leftAt" END AS "leftAt", ${mcSql('d')} AS mc
    FROM dispatch_members d LEFT JOIN existing_member_records e ON e."memberId" = d.id
