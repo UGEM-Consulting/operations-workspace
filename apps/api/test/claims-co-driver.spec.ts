@@ -25,6 +25,8 @@ describe('claims Co-driver masking', () => {
     expect(first).toBe('[name 1]: груз [number 1], звони [number 2], mail [email 1], plate [code 1]');
     // The same value later gets the same mark, in any case; a VIN is a code already.
     expect(marks.mask('load 447655 for aidar saliev, VIN 1FUJGLDR5CLBP8834')).toBe('load [number 1] for [name 1], VIN [code 2]');
+    // The workspace's own report and claim numbers stay as written (found on staging, Dec 17): they name no one.
+    expect(marks.mask('Fill in the form from R-0011 for C-0010, load 447655')).toBe('Fill in the form from R-0011 for C-0010, load [number 1]');
     expect(putBackMarks('Load [number 1] for [name 1]; [name 9] stays', marks.map)).toBe('Load 447655 for Aidar Saliev; [name 9] stays');
   });
   it('fills only the fixed list, drops a field with a mark it didn’t make, and takes the load number only as one whole mark with its source', () => {

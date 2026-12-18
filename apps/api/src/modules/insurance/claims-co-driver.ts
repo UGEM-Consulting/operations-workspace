@@ -103,11 +103,15 @@ export class Marks {
   };
   /** One text, masked: the claim's own party values as whole names, plates, then maskText, groups and every known name (section 76's masking). */
   mask(text: string): string {
+    // The workspace's own report and claim numbers (R-0011, C-0010) are kept as written: they name no one, and Claude needs them
+    // to tell which report or claim is meant. They wait behind private-use characters so no later rule masks their digits.
+    const labels: string[] = [];
+    text = text.replace(/(?<![\p{L}\p{N}])[RC]-\d{4,6}(?![\p{L}\p{N}])/gu, label => String.fromCharCode(0xE800 + labels.push(label) - 1));
     let held = [...this.numbers].sort((a, b) => b.length - a.length).reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'),
       match => this.hold(/^[\d\s.,/-]+$/.test(value) ? 'number' : 'code', match)), text);
     held = this.party.reduce((out, value) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value)}(?![\\p{L}\\p{N}])`, 'giu'), match => this.hold(value.includes('@') ? 'email' : 'name', match)), held);
     held = maskPlates(held, this.hold);
-    return maskForCoDriver(held, [], this.people, this.groups, this.hold).replace(/([-])/g, (_whole, at: string) => this.labels[at.charCodeAt(0) - 0xE100]);
+    return maskForCoDriver(held, [], this.people, this.groups, this.hold).replace(/[-]/g, at => labels[at.charCodeAt(0) - 0xE800] ?? at).replace(/([-])/g, (_whole, at: string) => this.labels[at.charCodeAt(0) - 0xE100]);
   }
   /** What each mark stood for, as the workspace puts it back on the manager's screen only. */
   get map(): Map<string, string> { return new Map(this.labels.map((label, i) => [label, this.values[i]])); }
@@ -230,7 +234,7 @@ export class ClaimsCoDriverService {
     if (!claim.held) return;
     const label = claimNumber(claim.number);
     throw new ConflictException({ reason: 'ON_HOLD', message: began ? `${label} was put on hold since this conversation began. Start a new conversation; Co-driver won’t read ${label} while it’s on hold. Nothing was sent.`
-      : `${label} is ${claim.status === 'IN_SUIT' ? 'in suit' : 'on hold'}: Co-driver doesn’t read it. Sending a claim in suit to an outside service is the attorney’s call. Nothing was sent.` });
+      : `${label} is ${claim.status === 'IN_SUIT' ? 'in suit' : 'on hold'}: Co-driver doesn’t read it. Sending a claim ${claim.status === 'IN_SUIT' ? 'in suit' : 'under a litigation hold'} to an outside service is the attorney’s call. Nothing was sent.` });
   }
   /** The claims manager and everyday administrators; never the GM (designed separately), the emergency administrator or anyone else. */
   private allow(user: User) {
