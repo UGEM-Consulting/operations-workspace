@@ -25,6 +25,7 @@ import type { ClientContext } from '../documents/client-context';
 import { CompanyDocument, DocumentSignature, StaffSavedSignature } from '../documents/documents.entity';
 import { onboardingLimit } from './rate-limit';
 import { alreadyHere, approvalMatches, phoneKey, type HereMatch } from './already-here';
+import { sameName } from './here-now';
 import { DispatchMember } from '../dispatch/dispatch.entity';
 import type { EntityManager } from 'typeorm';
 
@@ -183,7 +184,11 @@ export class ReviewService {
    FROM invitation_stops s JOIN dispatch_members d ON d.id = s."memberId" WHERE s."invitationId" = $1 AND s."on" = 'EMAIL' GROUP BY d.id`, [invitationId]);
   const stopped = earlier.filter(person => !marked.some(match => match.on === 'EMAIL' && match.memberId === person.memberId))
    .map(({ at, leftAt, ...person }): HereMatch => ({ ...person, on: 'EMAIL', kind: 'MEMBER', leftAt: leftAt ? new Date(leftAt).toISOString() : null, earlierStop: new Date(at).toISOString() }));
-  return [...marked, ...stopped];
+  // Slice 3: people with the same name whom the email and phone didn't already list. The server works this out again at approval,
+  // so "coming back" is accepted only for someone who left and still matches.
+  const listed = new Set([...marked, ...stopped].map(match => match.memberId).filter(Boolean));
+  const named = (await sameName(db, fields, applicationId)).filter(match => !listed.has(match.memberId));
+  return [...marked, ...stopped, ...named];
  }
  /** Current dispatchers (not left or leaving, including those in IT setup) with where they work now, plus the one already picked. */
  async dispatcherOptions(current: string | null) {

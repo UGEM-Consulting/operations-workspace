@@ -1,6 +1,6 @@
 import { fitContent, maskForCoDriver, searchWords, type SendParts } from '../src/modules/it/co-driver';
 import { maskNumbered } from '../src/modules/it/it-claude';
-import { lookUpName, nameKey, type NameEntry } from '../src/modules/it/name-variants';
+import { lookUpName, nameKey, type NameEntry } from '../src/common/name-variants';
 import { CO_DRIVER_MAX_CHARS, costOf, roundCost } from '../src/modules/updates/claude';
 
 // Dec 17 fixes after the outside review of Co-driver (section 76). Every name here is fictional.
