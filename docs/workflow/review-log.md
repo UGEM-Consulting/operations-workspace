@@ -1,0 +1,147 @@
+# Review log
+
+Every review by the panel ([review-panel.md](review-panel.md)) adds its findings here: one row each, newest at the bottom. The last column says what happened (open, fixed, not a problem, later). Types and severities are defined in review-panel.md.
+
+When a type has two findings a machine could have caught, it goes to **Proposed checks** below. The user decides which are built; a built check is moved to **Built checks**, and the reviewers stop looking for what it covers.
+
+## Seeded from past reviews (Dec 11–17, 2026)
+
+Taken from the review-fix commits on dev (Section 75 slices 1–4, Section 71 part B slice 3, Section 76 slices 1–5 and the Co-driver fix check, Section 79), the staging-test fixes of section 76, and the design reviews of sections 80 and 81 (`docs/reviews/section-80-review.md` on `claude/review-section-80-9a96df`, `docs/reviews/section-81-review.md` on `claude/review-section-81`). Severity is set on today's bar after the fact; all of these were fixed or decided.
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-14 | S75 slice 1 | 3f6c0f6 | refusal-order | Should fix | A taken MC or domain spent the authenticator code before being refused | fixed |
+| 2026-12-14 | S75 slice 1 | 3f6c0f6 | db-integrity | Should fix | A simultaneous add of the same domain answered 500, not 409 | fixed |
+| 2026-12-14 | S75 slice 1 | 3f6c0f6 | stale-version | Should fix | A connection test wrote its result after the key it tested was replaced | fixed |
+| 2026-12-14 | S75 slice 1 | 3f6c0f6 | role-scope | Should fix | The emergency administrator saw MC connections | fixed |
+| 2026-12-14 | S75 slice 1 | 3f6c0f6 | design-mismatch | Should fix | Pages not as designed: Add not in the header, two main buttons, state badge not in the header | fixed |
+| 2026-12-14 | S75 slice 1 | 3f6c0f6 | refusal-order | Should fix | A wrong authenticator code answered 401, read by the web as a session that ended | fixed |
+| 2026-12-14 | S75 slice 1 (2nd) | ed41412 | db-integrity | Should fix | One service account per live connection needed a unique index; MC row locked FOR UPDATE held up referencing rows | fixed |
+| 2026-12-14 | S75 slice 1 (2nd) | ed41412 | accessibility | Should fix | Phones flashed the computer's Replace key button; width check caused a hydration mismatch | fixed |
+| 2026-12-15 | S71 B slice 3 | e6df48e | stale-version | Blocker | A plain Delete could wipe an account while a Drive transfer was running | fixed |
+| 2026-12-15 | S71 B slice 3 | e6df48e | stale-version | Should fix | Try again didn't claim the failed row first: two presses started two transfers | fixed |
+| 2026-12-15 | S71 B slice 3 | e6df48e | design-mismatch | Should fix | A failed transfer had two main buttons | fixed |
+| 2026-12-15 | S71 B slice 3 | e6df48e | demo-gap | Should fix | Demo had no running, done or failed transfers | fixed |
+| 2026-12-15 | S71 B slice 3 | e6df48e | wording | Should fix | Activity words missing for Delete now done and cancelled | fixed |
+| 2026-12-15 | S75 slice 2 | e402797 | stale-version | Should fix | The Checks card didn't reload on a stale version; reads went on after Replace key before a test passed | fixed |
+| 2026-12-15 | S75 slice 2 | e402797 | role-scope | Should fix | The emergency administrator got a key reminder | fixed |
+| 2026-12-15 | S75 slice 2 | e402797 | migration-rollback | Should fix | Rollback didn't refuse once an MC's checks had been used | fixed |
+| 2026-12-15 | S75 slice 2 | e402797 | security-boundary | Should fix | Remove and Replace key didn't drop the opened key from memory | fixed |
+| 2026-12-15 | S75 slice 3 | 5a3be2f | role-scope | Should fix | Delete now and Try again ran under an MC's switch though they act on the main domain | fixed |
+| 2026-12-15 | S75 slice 3 | 5a3be2f | wording | Should fix | "Something failed" where the key worked and only the change role wasn't confirmed; "nothing" for "nobody was changed" | fixed |
+| 2026-12-15 | S75 slice 4 | 7e2d93a | deploy-overlap | Should fix | A login page loaded before an MC's sign-in was on didn't switch to the email step; deploy order unstated | fixed |
+| 2026-12-15 | S76 slice 1 | a039b6b | stale-version | Should fix | Two first saves of the same step at once: the second overwrote the first | fixed |
+| 2026-12-15 | S76 slice 1 | a039b6b | stale-version | Should fix | The Claude cards kept an old version, so a second save was refused as stale | fixed |
+| 2026-12-15 | S76 slice 1 | a039b6b | role-scope | Should fix | The emergency administrator could mark a guide checked | fixed |
+| 2026-12-15 | S76 slice 1 | a039b6b | limit-accounting | Should fix | A failed draft didn't give its use back to the month it was counted in | fixed |
+| 2026-12-15 | S76 slice 1 | a039b6b | deploy-overlap | Should fix | Deploy order (API first) and one migration per slice not in the sheet | fixed |
+| 2026-12-15 | S76 slice 2 | 12ee98d | privacy-masking | Blocker | Masking missed names the workspace knows, Telegram group titles and @usernames | fixed |
+| 2026-12-15 | S76 slice 2 | 12ee98d | privacy-masking | Blocker | Earlier turns weren't checked for passwords and SSNs | fixed |
+| 2026-12-15 | S76 slice 2 | 12ee98d | role-scope | Should fix | Save as a note and Useful worked with Co-driver off | fixed |
+| 2026-12-15 | S76 slice 2 | 12ee98d | limit-accounting | Should fix | Stop didn't say the use comes back only if Claude hadn't answered | fixed |
+| 2026-12-15 | S76 slice 2 | 12ee98d | test-gap | Should fix | Tests used surnames that are English words | fixed |
+| 2026-12-15 | S76 slice 2 (fix check) | 4023122 | privacy-masking | Should fix | Short everyday words masked as names; a one-word group title masked everywhere | fixed |
+| 2026-12-16 | S76 slice 2 (staging) | 94771fc | privacy-masking | Should fix | Team names and refused text (staging test) | fixed |
+| 2026-12-16 | S76 slice 3 | be69cbc | refusal-order | Should fix | Picture refusals came after the rate limit | fixed |
+| 2026-12-16 | S76 slice 3 | be69cbc | missing-state | Should fix | A refused picture lost the question; a picture held when Screenshots went off was still sent | fixed |
+| 2026-12-16 | S76 slice 3 (staging) | 8cf90a2 | privacy-masking | Should fix | Role words not masked (staging test) | fixed |
+| 2026-12-16 | S76 slice 4 | f1f24c2 | privacy-masking | Blocker | The person's legal names, added-by-hand name and extension weren't masked | fixed |
+| 2026-12-16 | S76 slice 4 | f1f24c2 | late-response | Should fix | A late panel answer for another page was shown | fixed |
+| 2026-12-16 | S76 slice 4 | f1f24c2 | test-gap | Should fix | Two broken regexes in tests | fixed |
+| 2026-12-16 | S76 slice 4 (fix check) | 5c26ad7 | late-response | Should fix | A late panel error for a page IT left was shown | fixed |
+| 2026-12-16 | S76 slice 4 (fix check) | 5c26ad7 | privacy-masking | Should fix | Own numbers and emails masked inside other words, not as whole values | fixed |
+| 2026-12-16 | S76 slice 5 | ae8aaca | privacy-masking | Blocker | Drafts weren't masked as a step question's notes (extension, names, numbers) | fixed |
+| 2026-12-16 | S76 slice 5 | ae8aaca | accessibility | Should fix | Discard didn't return focus; no status line for a ready draft | fixed |
+| 2026-12-16 | S76 slice 5 | ae8aaca | missing-state | Should fix | Use as note bypassed the dialog's discard question | fixed |
+| 2026-12-16 | S79 | f17cbd5 | missing-state | Should fix | No guide step for Google not answering or a key this server can't open | fixed |
+| 2026-12-17 | Co-driver fixes | 615ff79 | privacy-masking | Blocker | Declined Russian and Kyrgyz names and names in brackets weren't masked | fixed |
+| 2026-12-17 | Co-driver fixes | 615ff79 | test-gap | Should fix | No fictional declined surnames or refused-answer cost in tests | fixed |
+| 2026-12-17 | Co-driver fixes (fix check) | dcd9358 | privacy-masking | Should fix | -ия names, vowel endings and Latin lower case masked wrongly | fixed |
+| 2026-12-17 | S80 design | review I-1 | privacy-masking | Blocker | "Never sent" promised VINs, plates and unknown names that maskText can't mask | decided |
+| 2026-12-17 | S80 design | review I-2 | privacy-scope | Blocker | A claim in suit or on hold was still sent to Claude | decided |
+| 2026-12-17 | S80 design | review I-3 | ai-output-trust | Should fix | No fixed list of fields Co-driver may prepare (money, MC could be changed) | decided |
+| 2026-12-17 | S80 design | review I-4 | ai-output-trust | Should fix | Numbers put back from unnumbered masking; Claude could pick the wrong one | decided |
+| 2026-12-17 | S80 design | review I-5 | duplicated-rule | Should fix | Key dates computed by Claude and by the page | decided |
+| 2026-12-17 | S80 design | review I-6 | scope-value | Should fix | Slices too large; plain search gives most of the value without Claude | decided |
+| 2026-12-17 | S80 design | review I-8 | privacy-scope | Should fix | Patterns per driver and truck judged people | decided |
+| 2026-12-17 | S80 design | review M-6/M-7 | missing-state | Should fix | No state for a report with nothing to read; phone states missing | decided |
+| 2026-12-17 | S81 design | review I-1 | ai-output-trust | Blocker | A reply draft said IT had done things it hadn't | decided |
+| 2026-12-17 | S81 design | review I-2 | scope-value | Should fix | The Quick vs Careful figures didn't measure what they claimed | decided |
+| 2026-12-17 | S81 design | review I-4 | scope-value | Later | Live checks could be a stored read, not a button | decided |
+| 2026-12-17 | S81 design | review S1/S3 | wording | Should fix | Name clash "Is Claude helping?"; Device vs "Computer or phone" | decided |
+| 2026-12-17 | S81 design | review S2 | design-mismatch | Should fix | Settings drawn in the old layout, not section 78's | decided |
+| 2026-12-17 | S81 design | review S4 | limit-accounting | Should fix | A stopped answer that showed parts had no outcome of its own | decided |
+| 2026-12-17 | S81 design | review S5 | deploy-overlap | Should fix | How the web notices an older API wasn't stated | decided |
+
+### Counts (seed)
+privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · wording 3 · ai-output-trust 3 · refusal-order 3 · limit-accounting 3 · design-mismatch 3 · scope-value 3 · deploy-overlap 3 · test-gap 3 · db-integrity 2 · accessibility 2 · late-response 2 · privacy-scope 2 · migration-rollback 1 · duplicated-rule 1 · demo-gap 1 · security-boundary 1
+
+62 findings in the four days before the panel. About 60% of them (37) fall in types the five proposed checks below would catch or narrow: masking alone is 11.
+
+## Reviews by the panel
+
+| Date | Change | Reviewer(s) | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-18 | S81 slice 2 (panel trial) | privacy, security | privacy-scope | Should fix | Save as a guide stores and later sends Claude's steps with no scan for unknown names or picture text | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | engineer, ux, wording | missing-state | Should fix | Saving over a checked guide silently unchecks it | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | engineer | missing-state | Should fix | A restore step's answer saves into the new-account setup guide | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | engineer, ux | missing-state | Should fix | Removal email step's guide choice defaults to Archive | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | ux, wording | stale-version | Should fix | 409 in Save as a guide loses IT's edited steps | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | accessibility | accessibility | Should fix | IT guides tabs have no shortLabel at 390px | dropped: the screenshots show they fit |
+| 2026-12-18 | S81 slice 2 (panel trial) | wording, ux | wording | Should fix | "Drafted by Claude" vs the sheet's "From the Co-driver" | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | wording | wording | Should fix | Mark explained as "a name Co-driver never saw" though it covers emails, codes and numbers | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | wording | wording | Should fix | Kind label lower-cased in help guide descriptions | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | wording | demo-gap | Should fix | Demo labels SIGN_IN "Sign-in", API "Sign-in or password" | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | tests | test-gap | Should fix | Kind-guide test can't fail without the HELP exclusion or the checked filter | half fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | tests | test-gap | Should fix | HelpGuides rollback refusal untested | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | tests | test-gap | Should fix | 3-guide cap with a kind's guide untested | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | architect | duplicated-rule | Later | Mark regex in 3 copies and 4,000 limit hard-coded again | later |
+| 2026-12-18 | S81 slice 2 (panel trial) | database | deploy-overlap | Later | Older API reads a HELP guide as a step guide during overlap | later |
+| 2026-12-18 | S81 slice 2 visual (panel trial) | ux, accessibility | accessibility | Should fix | Long state badge can't wrap: Help requests tab 102px sideways at 390, Review dialog's Save off-screen | open (on dev) |
+| 2026-12-18 | S81 slice 2 visual (panel trial) | ux | wording | Should fix | Same guide "From the Co-driver" in the list, "Drafted by Claude" in its dialog | open (on dev) |
+| 2026-12-18 | S82 design (panel trial) | database, security, privacy | refusal-order | Should fix | Stops, used code and phone hash written in the refusing transaction roll back with the 409 | open |
+| 2026-12-18 | S82 design (panel trial) | database, architect | deploy-overlap | Should fix | Older web words the new 409s as a second application or a version conflict; a STOPPED status breaks its badge and Revoke | open |
+| 2026-12-18 | S82 design (panel trial) | architect, database, privacy, security | security-boundary | Should fix | HMAC secret for phone hashes unnamed, unvalidated, no deploy step | open |
+| 2026-12-18 | S82 design (panel trial) | database, architect, security, privacy | db-integrity | Should fix | Let-through on invitation columns, not the stop; dialog phone not checked against the stopped hash | open |
+| 2026-12-18 | S82 design (panel trial) | privacy, architect | privacy-scope | Should fix | Same-name card shows another MC's record details the viewer can't open | open |
+| 2026-12-18 | S82 design (panel trial) | ux | design-mismatch | Should fix | Invitations drawn with old tabs (Submitted, no Expired/Revoked), cut tabs at 390 | open |
+| 2026-12-18 | S82 design (panel trial) | accessibility | design-mismatch | Should fix | Approve drawn disabled; the built page keeps it enabled with a rail error | open |
+| 2026-12-18 | S82 design (panel trial) | ux, wording | wording | Should fix | Coming-back tick reworded and unticked, unlike the built one | open |
+| 2026-12-18 | S82 design (panel trial) | ux, accessibility | missing-state | Should fix | Same-name table loses Open at 1366/1440 | open |
+| 2026-12-18 | S82 design (panel trial) | ux | missing-state | Should fix | Picker for two leavers and mixed matches not drawn; locked let-through undefined | open |
+| 2026-12-18 | S82 design (panel trial) | architect | duplicated-rule | Should fix | Approval question computed in web and API; four new branches | open |
+| 2026-12-18 | S82 design (panel trial) | wording | wording | Should fix | Earlier stop and let-through worded several ways; "promote" said of a dispatcher | open |
+| 2026-12-18 | S82 design (panel trial) | accessibility | accessibility | Should fix | Refusals not announced, focus lost; row actions lack context | open |
+| 2026-12-18 | S82 design (panel trial) | security | role-scope | Should fix | Emergency administrator and new routes/BFF entries not stated | open |
+| 2026-12-18 | S82 design (panel trial) | database, privacy | migration-rollback | Later | invitation_stops FKs and Keeping records entry | later |
+
+## Proposed checks
+
+Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
+
+1. **Masking corpus test (privacy-masking, 11 findings).** One fixture of fictional text holding every pattern the rules promise to mask: Latin and Cyrillic names with Russian and Kyrgyz case endings, names in brackets, short names that are also words, extensions after "ext", 4+ digit numbers, emails, codes, @usernames, group titles, VINs and plates. A test runs it through every masking function (`maskText`, `maskNumbered`, `maskForCoDriver`, `maskPlates`) and fails if any pattern survives or an everyday word is masked. Add with it a CI grep that only `modules/updates/claude.ts` talks to Anthropic, so no new Claude call skips the masked path. A new pattern found in review is added to the fixture, not to a rule.
+2. **Concurrency and staleness helper (stale-version, db-integrity, refusal-order: 11 findings).** A test helper for any versioned mutation: send an old version (expect 409, nothing changed), send two first saves at once (expect one 200 and one 409, never 500), and a refusal case that checks nothing was spent (no code used, no Claude use counted). Plus a CI script that lists update DTOs with no `version` field, for the reviewer to confirm.
+3. **Route and role inventory (role-scope, 5 findings).** An integration test boots the API, lists every route through Nest's DiscoveryService, and fails when one has neither `@Roles` nor `@Public` with a reason. It snapshots the role-to-route table, so a role gained or lost shows in the diff, and checks that the emergency administrator and View only get 403 on every write not in `EMERGENCY_WRITES`.
+4. **Built 2026-12-18, see Built checks.** ~~Demo page check at 390px (design-mismatch, accessibility, missing-state, demo-gap: 10 findings).~~ A Playwright run on the live demo in CI that opens every page in the navigation for each role at 390, 1366 and 1920px and fails on sideways scrolling, a console error, a 404 from the demo router (a missing demo record), more than one primary button in a page header or card, or an input or icon button with no accessible name (axe-core). It also saves the screenshots the design gate asks for.
+5. **Migration check script (migration-rollback, deploy-overlap: 4 findings).** `scripts/migration-check.mjs` in CI: a new migration's timestamp is above dev's newest, its class and file names agree, it has no DROP or RENAME of something the previous release reads, its `down` has a refusal before any DROP, and a new alert kind in the diff is either known to every outbox sender's kind list or flagged "needs a quiet time" in the PR.
+
+Additions from the panel's first two runs (Dec 18):
+- **To check 2:** a refusal's own writes survive. After a 409 that should record something (a stop, a used code), assert it was committed (S75 slice 1, S76 slice 3, S82 design). On the web, a dialog that loads once and saves a version keeps the typed text on a 409 (S75 slice 2, S76 slice 1, S81 slice 2).
+- **To check 5:** a migration whose `down` refuses must have a test that names its class and calls `undoTo` (S75 slice 2, S81 slice 2). A web unit test feeds each new API reason code or status to the previous release's label maps and 409 handlers, and fails on a raw enum word or a "changed in another tab" reading (S75 slice 4, S76 slice 1, S81 design, S82 design).
+- **6. Label maps agree (wording, demo-gap: now 3 cases).** A test that compares every label map for the same values (the demo's CO_DRIVER_ABOUT against KIND_LABEL, status labels across pages) and fails on any difference (S71 B slice 3, S81 design, S81 slice 2, S82 design).
+
+Also seen twice, not yet worth a check: **wording** (one label map per status or kind, a CI script could flag the same enum value labelled differently in two maps) and **late-response** (a shared hook for panel requests that drops answers for a page that's gone).
+
+## Built checks
+
+- **4. Visual check (built 2026-12-18, the user's word).** `npm run check:visual` (scripts/check-visual.mjs), a CI job on every branch's newest commit. It opens every menu page of every role in the live demo, and one page of each kind they link to (plus a short list of pages only a tab reaches), at 1366 and 390px, 4 tabs at once (about 4 minutes, 276 page loads). It fails on a new sideways scroll, browser error, read with no demo record, second main button in a header or card, or control with no accessible name. Known problems are in docs/workflow/visual-baseline.json, a ratchet like the style check. First baseline (10 known problems, all real on dev): IT guides › Help requests scrolls sideways at 390; the Documents page and an application page throw because the demo lacks their records; claim photo previews have no demo record; IT tasks' Possible requests card has two main buttons. Not covered yet: dialogs and panels, contrast, 1920. The page reviewers still look at those.
+
+## Later list
+
+Items a review marked Later. Each leaves the list when built or dropped.
+
+| Date | Change | Item | Type |
+|---|---|---|---|
+| 2026-12-17 | S81 design | Store 2-step and last sign-in with the directory read instead of a Check now button | scope-value |
+| 2026-12-18 | S81 slice 2 | One mark rule (MASK_KINDS) for the API, the web and Co-driver; SaveGuide beside GuideDialog | duplicated-rule |
+| 2026-12-18 | S82 design | Slice 3 as a warning only; drop Undo; a menu count for stops waiting | scope-value |
