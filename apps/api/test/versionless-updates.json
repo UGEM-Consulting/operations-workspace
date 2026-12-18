@@ -1,0 +1,6 @@
+{
+  "PATCH /api/settings/security MfaPolicyDto": "One value (who must use two-step sign-in) set whole by an administrator; nothing else on the record to overwrite, so the last save is the intended one.",
+  "PATCH /api/applicant/updates UpdatePreferencesDto": "The applicant's own two switches (email, Telegram) from their own page; only they write them.",
+  "PATCH /api/telegram/routes/:alert AlertRouteDto": "One value per alert (where it goes) set whole; the last save is the intended one.",
+  "PATCH /api/users/:id UpdateUserDto": "Partial update by an administrator: only the fields sent change, and role/status changes always keep the last active administrator. Two administrators editing the same account at once is accepted as last-writer-wins per field (review log Later list)."
+}

@@ -21,6 +21,7 @@ import { HelpPossibleService } from '../src/modules/it/help-possible';
 import { EmailService } from '../src/modules/email/email.service';
 import { UpdatesService } from '../src/modules/updates/updates.service';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { contract, expectStaleVersion } from './contracts';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -839,5 +840,13 @@ integration('IT help requests from Telegram (disposable PostgreSQL)', () => {
     await app.get(HelpService).sweep();
     expect(await db.query(`SELECT count(*)::integer AS n FROM help_possible`)).toEqual([{ n: 0 }]);
     expect((await db.query(`SELECT outcome FROM help_possible_outcomes ORDER BY outcome`)).map((row: { outcome: string }) => row.outcome)).toEqual(['CREATED', 'FORGOTTEN']);
+  });
+
+  // Versions (review log check 2; helpers in contracts.ts).
+  contract('IT help settings: a save from an older version is refused and changes nothing', async () => {
+    const { version } = (await agents.admin.get('/api/settings/help').set(headers).expect(200)).body.settings;
+    const body = { answerHours: 4, privateOn: true, perHour: 5, mentionsOn: true, claudeSorts: true, claudeLimit: 300 };
+    await agents.admin.patch('/api/settings/help').set(headers).send({ ...body, version, perHour: 6 }).expect(200);
+    await expectStaleVersion(() => agents.admin.patch('/api/settings/help').set(headers).send({ ...body, version, perHour: 9, mentionsOn: false }), () => db.query('SELECT * FROM help_settings'));
   });
 });

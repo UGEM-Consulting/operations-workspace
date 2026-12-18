@@ -20,6 +20,7 @@ import { EmailService } from '../src/modules/email/email.service';
 import { TelegramClient } from '../src/modules/updates/telegram.client';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { latestApplied, migrationNames, undoTo } from './migrations';
+import { contract, count, expectRefusalKeeps, expectRefusalSpendsNothing, expectStaleVersion } from './contracts';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'it' | 'gm' | 'manager';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -400,6 +401,32 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     await agents.it.post('/api/co-driver/note').set(headers).send(note({ version: version + 1, text: 'Again' })).expect(409);
     // Nothing goes to Telegram and Claude isn't asked.
     expect(claudeAsked).toEqual([]);
+  });
+
+  // Versions, concurrency and refusals (review log check 2; helpers in contracts.ts).
+  contract('Co-driver note: saving on an older version of the ticket is refused and adds nothing', async () => {
+    await turnOn();
+    const { open } = await tickets();
+    const { useId } = (await ask('it', { question: 'What might be wrong?', ticketId: open.id }).expect(200)).body;
+    const { version } = (await agents.it.get(`/api/it/help/${open.id}`).set(headers).expect(200)).body.ticket;
+    await agents.it.post('/api/co-driver/note').set(headers).send({ useId, ticketId: open.id, version, text: 'First note.' }).expect(200);
+    await expectStaleVersion(() => agents.it.post('/api/co-driver/note').set(headers).send({ useId, ticketId: open.id, version, text: 'From an older tab.' }),
+      async () => [await db.query(`SELECT version, "updatedAt" FROM help_tickets WHERE id = $1`, [open.id]), await db.query(`SELECT author, text FROM help_messages WHERE "ticketId" = $1 ORDER BY "createdAt", id`, [open.id])]);
+  });
+
+  contract('Co-driver question: a refusal before sending asks Claude nothing and counts no use; a limit refusal keeps its own row', async () => {
+    await turnOn();
+    claudeAnswer = HOW_TO;
+    const spent = { claudeCalls: async () => claudeAsked.length, usage: used };
+    // A password in the question: refused before anything, not even a use row.
+    await expectRefusalSpendsNothing(() => ask('it', { question: 'tried password: Xy7!pq9Lm still locked' }), 400, { ...spent, uses: () => count(db, 'SELECT count(*) FROM co_driver_uses') });
+    // Another role: refused before anything.
+    await expectRefusalSpendsNothing(() => ask('manager', { question: 'How do I free a DAT seat?' }), 403, { ...spent, uses: () => count(db, 'SELECT count(*) FROM co_driver_uses') });
+    // The day's limit: Claude isn't asked and no use is counted, but the refusal is recorded as LIMIT (How Co-driver did counts it), committed with the 409.
+    await db.query(`UPDATE claude_settings SET "coDriverDaily" = 1`);
+    await ask('it', { question: 'How do I free a DAT seat?' }).expect(200);
+    await expectRefusalSpendsNothing(() => ask('it', { question: 'Again?' }), 409, spent);
+    await expectRefusalKeeps(() => ask('it', { question: 'And again?' }), 409, () => count(db, `SELECT count(*) FROM co_driver_uses WHERE outcome = 'LIMIT'`));
   });
 
   it('sends a ticked screenshot and a pasted picture only while Screenshots is on, never one next to a hidden password', async () => {
