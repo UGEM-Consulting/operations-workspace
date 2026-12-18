@@ -74,7 +74,7 @@ export interface GoogleOffers {
    * who isn't a member, Remove on a removal while they are one. groupAlso: Archive and Suspend may remove them in the same
    * step (the dialog's tick).
    */
-  group?: { email: string; group: string; action: 'ADD' | 'REMOVE' };
+  group?: { email: string; group: string; action: 'ADD' | 'REMOVE'; back?: boolean };
   groupAlso?: { group: string };
 }
 type State = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' | 'NOT_FOUND';
@@ -224,7 +224,8 @@ export class GoogleActionsService {
       if (!setup?.open || setup.groupStep === null || setup.groupStep === 'COMPLETED' || !setup.companyEmail || !this.inDomain(setup.companyEmail)) return {};
       // Dispatchers only: supports and updaters are never in the Dispatch group.
       if (this.unitOf(setup) !== UNITS.DISPATCH || member || state !== 'ACTIVE') return {};
-      return { group: { email: setup.companyEmail, group, action: 'ADD' } };
+      // back: a rehire or restore ("Add back to the Dispatch group").
+      return { group: { email: setup.companyEmail, group, action: 'ADD', ...(setup.purpose === 'REHIRE' || setup.purpose === 'RESTORE' ? { back: true } : {}) } };
     }
     const removal = await this.removal(id);
     const email = removal?.profile.companyEmail;
@@ -716,38 +717,66 @@ export class GoogleActionsService {
     if (!group) throw new ConflictException({ message: 'The Dispatch group buttons aren’t set up: change it by hand in the Admin console, then update the step.', reason: 'GROUP_OFF' });
     if (!this.inDomain(email)) throw new ConflictException({ message: `Only people at ${this.google.domain} go in this Dispatch group: change it by hand.`, reason: 'OTHER_DOMAIN' });
     const google = this.google;
-    const fail = async (error: unknown): Promise<never> => {
+    const fail = async (error: unknown, reading = false): Promise<never> => {
       await failed?.(error);
       // Not a Manager any more (removed from the group, made a member, or the Cloud Identity API turned off).
       if (codeOf(error) === 'HTTP_403' || codeOf(error) === 'NO_GROUP') {
         await this.db.query(`UPDATE google_settings SET "groupManagePassedAt" = NULL WHERE id = 1`);
         throw new ConflictException({ message: `Google refused: the workspace isn’t a Manager of ${group} (or the Cloud Identity API is off). An administrator adds it as Manager in the Admin console, then runs Test connection. Nothing was changed.`, reason: 'GROUP_NOT_MANAGER' });
       }
-      refused(error);
+      // A failure while only reading never changed anything.
+      refused(error, {}, reading || !mayHaveLanded(error));
     };
+    // The Google user first: its primary address is what Cloud Identity knows (a recorded alias would look like "not a member").
+    const person = await this.live(email);
+    if (!person) throw new ConflictException({ message: `${email} isn’t a user in Google. Nothing was changed.`, reason: 'NOT_FOUND' });
+    // Only an active user is added (never a suspended or archived account, or another group that happens to have this address).
+    if (action === 'ADD' && stateOf(person) !== 'ACTIVE') throw new ConflictException({ message: `${email} isn’t active in Google, so it isn’t added to the Dispatch group. Nothing was changed.`, reason: 'NOT_ACTIVE' });
+    const primary = person.primaryEmail.toLowerCase();
     let name: string | null = null, membership: GroupMembership | null = null;
     try {
       name = await google.groupName(group);
       if (!name) throw new GoogleError('NO_GROUP');
-      membership = await google.membership(name, email);
-    } catch (error) { return fail(error); }
+      membership = await google.membership(name, primary);
+    } catch (error) { return fail(error, true); }
     if (membership?.roles.some(role => role === 'MANAGER' || role === 'OWNER')) throw new ConflictException({ message: `${email} manages this group. Change it by hand in the Admin console.`, reason: 'GROUP_MANAGER' });
-    // Already as asked (by hand, or an earlier try whose answer was lost): nothing changes in Google, and the step can be completed.
-    if (action === 'ADD' ? !!membership : !membership) { await this.rememberMember(group, email, action === 'ADD'); return { group, already: true, unconfirmed: false, requestId: null }; }
-    let requestId: string | null = null, unconfirmed = false;
-    try { ({ requestId } = action === 'ADD' ? await google.addMember(name, email) : await google.removeMember(membership!.name)); }
-    catch (error) {
-      if (!mayHaveLanded(error)) return fail(error);
-      // No readable answer: read the group again before saying anything.
-      unconfirmed = true;
-      for (let attempt = 0; attempt < READ_BACK_TRIES && unconfirmed; attempt++) {
-        if (attempt) await new Promise(done => setTimeout(done, READ_BACK_GAP_MS));
-        const now = await google.membership(name, email).catch(() => undefined);
-        if (now !== undefined && (action === 'ADD' ? !!now : !now)) unconfirmed = false;
-      }
+    // In the group, but not directly (through a group inside it): the workspace changes direct memberships only.
+    if (action === 'REMOVE' && !membership) {
+      const viaDirectory = await this.inGroupAnyhow(group, primary);
+      if (viaDirectory) throw new ConflictException({ message: `${email} is in ${group} through another group, not directly. Change it by hand in the Admin console.`, reason: 'GROUP_NESTED' });
     }
-    if (!unconfirmed) await this.rememberMember(group, email, action === 'ADD');
-    return { group, already: false, unconfirmed, requestId };
+    // Already as asked (by hand, or an earlier try whose answer was lost): nothing changes in Google, and the step can be completed.
+    if (action === 'ADD' ? !!membership : !membership) { await this.rememberMember(group, primary, action === 'ADD'); return { group, already: true, unconfirmed: false, requestId: null }; }
+    const matches = async () => { const now = await google.membership(name, primary).catch(() => undefined); return now !== undefined && (action === 'ADD' ? !!now : !now); };
+    const readBack = async () => {
+      for (let attempt = 0; attempt < READ_BACK_TRIES; attempt++) {
+        if (attempt) await new Promise(done => setTimeout(done, READ_BACK_GAP_MS));
+        if (await matches()) return true;
+      }
+      return false;
+    };
+    let requestId: string | null = null, unconfirmed = false, already = false;
+    try {
+      const answer = action === 'ADD' ? await google.addMember(name, primary) : await google.removeMember(membership!.name);
+      requestId = answer.requestId;
+      // Cloud Identity answers with an operation; one not finished yet is read back before anything is said.
+      if ((answer.body as { done?: unknown }).done === false) unconfirmed = !await readBack();
+    } catch (error) {
+      // Someone did it by hand between the read and the change: Google says so, and the group is read again to be sure.
+      const race = (action === 'ADD' && codeOf(error) === 'HTTP_409') || (action === 'REMOVE' && codeOf(error) === 'HTTP_404');
+      if (race && await matches()) already = true;
+      else if (!mayHaveLanded(error)) return fail(error);
+      // No readable answer: read the group again before saying anything.
+      else unconfirmed = !await readBack();
+    }
+    if (!unconfirmed) await this.rememberMember(group, primary, action === 'ADD');
+    return { group, already, unconfirmed, requestId };
+  }
+  /** Whether the Directory says they are in the group at all (directly or through a group inside it). */
+  private async inGroupAnyhow(group: string, email: string) {
+    const answer = await this.google.directMember(group, email).catch(() => null);
+    if (answer) return true;
+    try { return (await this.google.isMember(group, email)) === true; } catch { return false; }
   }
   /** Archive or Suspend's tick: removes them from the Dispatch group and says how it went, never throwing (the account is closed already). */
   private async alsoRemove(user: User, id: string, email: string): Promise<{ done: 'REMOVED' | null; already?: boolean; unconfirmed?: boolean; message?: string }> {

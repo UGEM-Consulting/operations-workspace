@@ -34,7 +34,8 @@ const profile = (item: Person) => { const { mc, team } = placeOf(item), lead = t
 
 /** The setups: Nina's under way (one task blocked), Riley's and Kai's support setups not started (Kai's email at Bluebird's own Google), and two finished. */
 const SETUPS = [
-  { id: uid(14, 6), person: uid(5, 6), statuses: ['COMPLETED', 'COMPLETED', 'IN_PROGRESS', 'PENDING', 'PENDING', 'PENDING', 'BLOCKED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -3 },
+  // Section 83: Nina's Dispatch group step is still open, so it offers Add to the Dispatch group.
+  { id: uid(14, 6), person: uid(5, 6), statuses: ['COMPLETED', 'IN_PROGRESS', 'IN_PROGRESS', 'PENDING', 'PENDING', 'PENDING', 'BLOCKED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -3 },
   { id: uid(14, 10), person: uid(5, 10), statuses: ['PENDING'] as TaskOutcome[], purpose: 'SUPPORT' as const, created: -1, only: ['GOOGLE_WORKSPACE'] },
   // Section 75, slice 3: a support whose email is at Bluebird's own Google account (connected, actions on): Create offered there.
   { id: uid(14, 16), person: uid(5, 16), statuses: ['PENDING'] as TaskOutcome[], purpose: 'SUPPORT' as const, created: -1, only: ['GOOGLE_WORKSPACE'], email: 'kai.morales@bluebird.example.test' },
@@ -67,7 +68,8 @@ export const REMOVALS = [
   // Section 71 part B: someone who left and came back; the forwarding rule from their removal is due at once ("They're back").
   { id: uid(19, 9), person: uid(5, 9), due: -12, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false, returned: true },
   // Section 71 part B: a Delete still to do, so the Google step offers Delete (the Drive files go with the account: no Data Transfer).
-  { id: uid(19, 15), person: uid(5, 4), due: 0, statuses: ['PENDING', 'COMPLETED', 'PENDING', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false, deleting: true },
+  // Section 83: its Dispatch group step is open too, so it offers Remove from the Dispatch group.
+  { id: uid(19, 15), person: uid(5, 4), due: 0, statuses: ['PENDING', 'PENDING', 'PENDING', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false, deleting: true },
 ];
 export function removalDetail(id: string): RemovalDetail | null {
   const removal = REMOVALS.find(entry => entry.id === id);

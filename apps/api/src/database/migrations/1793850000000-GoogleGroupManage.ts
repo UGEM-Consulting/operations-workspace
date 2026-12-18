@@ -1,8 +1,8 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 // Section 83, slice 1 (approved Dec 18, 2026, docs/workflow/sheets/section-83-dispatch-group-buttons.md): Dispatch group
 // by button. The service account is a Manager of the Dispatch group only; Test connection's Manage the Dispatch group step
-// checks it (read only) and records when it last passed ("groupManagePassedAt": NULL until it passes; a refusal, a new
-// Dispatch group or a new key clears it). The group buttons show only while it is set. The main company's is on
+// checks it (read only) and records when it last passed ("groupManagePassedAt": NULL until it passes; a refusal or a new
+// Dispatch group clears it; for an MC in slice 2, a new key too). The group buttons show only while it is set. The main company's is on
 // google_settings; each MC's on google_connections (used from slice 2). Additive.
 // The rollback refuses once any company's test step has passed.
 export class GoogleGroupManage1793850000000 implements MigrationInterface {

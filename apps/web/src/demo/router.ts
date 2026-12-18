@@ -210,6 +210,14 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path === 'settings/help/keywords/try') return json({ result: 'POSSIBLE', word: 'не работает', urgent: false, claude: { verdict: 'IT', sure: 'HIGH', kind: 'EMAIL', broken: false, summary: 'Demo: an email problem' } });
   // Part 3: a one-click action answers as Google would; nothing is created or changed, and the password is made up.
   const google = match('google/actions/:id/:id/:id', path);
+  // A checklist step saved: the checklist answers with that step as sent (the version moved on), so the page shows it; nothing is kept.
+  const step = match('it/onboarding/:id/tasks/:id', path) ?? match('it/removals/:id/tasks/:id', path);
+  if (step) {
+    const detail = path.startsWith('it/onboarding/') ? itDetail(step[0]) : removalDetail(step[0]);
+    if (!detail) return notFound();
+    return json({ ...detail, request: { ...detail.request, version: (typeof body.version === 'number' ? body.version : detail.request.version) + 1 },
+      tasks: detail.tasks.map(task => task.key === step[1] && typeof body.status === 'string' ? { ...task, status: body.status, updatedAt: at(0) } : task) });
+  }
   // Section 83: the Dispatch group buttons (and Archive's tick) answer as Google would; nothing changes.
   if (google?.[2] === 'group') return json({ email: 'demo', group: 'the Dispatch group (demo)', done: body.action === 'ADD' ? 'ADDED' : 'REMOVED', already: false, unconfirmed: false });
   if (google) return google[2] === 'close' ? json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED', ...(body.group === true ? { group: { done: 'REMOVED' } } : {}) })

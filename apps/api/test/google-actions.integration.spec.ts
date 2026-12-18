@@ -469,7 +469,7 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     expect(writes.length).toBe(before);
     expect((await checks.settings(admin)).actions?.groupManagePassedAt).toEqual(expect.any(Date));
     // A dispatcher's setup offers Add, adds as a member only, with the group token, and records it.
-    expect((await checks.forChecklist(itUser, 'setup', hire, true)).actions?.group).toEqual({ email: 'dana.actions@example.test', group: 'dispatch@example.test', action: 'ADD' });
+    expect((await checks.forChecklist(itUser, 'setup', hire, true)).actions?.group).toEqual({ email: 'dana.actions@example.test', group: 'dispatch@example.test', action: 'ADD', back: true });
     await expect(actions.group(itUser, 'setup', hire, { action: 'REMOVE' })).rejects.toThrow('A setup adds');
     expect(await actions.group(itUser, 'setup', hire, { action: 'ADD' })).toMatchObject({ done: 'ADDED', already: false, unconfirmed: false, recorded: true });
     expect(group('dana.actions@example.test')).toBe('MEMBER');
@@ -503,6 +503,16 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     expect((await checks.settings(admin)).actions?.groupManagePassedAt).toBeNull();
     expect((await activity('it_removal_activity', lead)).at(-1)).toMatchObject({ action: 'GROUP_REMOVE', result: 'FAILED', code: 'HTTP_403' });
     expect(group('lead.actions@example.test')).toBe('MEMBER');
+    // A suspended account is never added, even when pressed straight through the route.
+    const { version: again } = await checks.settings(admin);
+    await db.query(`UPDATE google_settings SET "groupManagePassedAt" = now() WHERE id = 1`);
+    directory.push({ id: 'g-pat', primaryEmail: 'pat.actions@example.test', orgUnitPath: '/Dispatch', suspended: true, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    const pat = await setup('REHIRE', await member('Pat', 'DISPATCHER'), 'pat.actions@example.test');
+    await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key) VALUES ($1, 'DISPATCH_GROUP')`, [pat]);
+    await expect(actions.group(itUser, 'setup', pat, { action: 'ADD' })).rejects.toThrow('isn’t active');
+    expect(group('pat.actions@example.test')).toBeUndefined();
+    expect(again).toEqual(expect.any(Number));
+    await db.query(`UPDATE google_settings SET "groupManagePassedAt" = NULL WHERE id = 1`);
   });
 
   it('refuses a rollback once actions were turned on', async () => {

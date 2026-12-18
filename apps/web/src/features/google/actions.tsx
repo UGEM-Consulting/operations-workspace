@@ -126,7 +126,8 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
         // Section 83: the group half. The account stays closed whatever happens here; the group step keeps its own button.
         if (done.group?.done === 'REMOVED') {
-          if (groupLastOpen) notes.push('Removed from the Dispatch group too. It’s the checklist’s last step: mark it Completed with Update to finish.');
+          // The group step is the last open one only when the Google Workspace step was just completed too.
+          if (saved && groupLastOpen) notes.push('Removed from the Dispatch group too. It’s the checklist’s last step: mark it Completed with Update to finish.');
           else try { const groupSaved = await mutate(`${path}/tasks/DISPATCH_GROUP`, 'PATCH', { version: held.version, status: 'COMPLETED' }); held.version = (groupSaved as { request?: { version?: number } }).request?.version ?? held.version; onSaved(groupSaved as unknown as T); saved = true; }
           catch { notes.push('Removed from the Dispatch group too. Its step couldn’t be marked Completed here: update it as usual.'); }
         } else if (done.group) notes.push(done.group.unconfirmed ? 'Google didn’t confirm the Dispatch group change: check Google now.' : `The account is closed, but the Dispatch group wasn’t changed: ${done.group.message ?? 'try again on its step'}`);
@@ -169,6 +170,8 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
           { value: 'MOVE', label: `Move them to ${offers.delete.moveTo} first`, description: 'Now: the account is suspended (signed out, app access removed, moved to /Leavers) and Google starts moving the files, so the step is completed as Suspended. It often takes hours; Delete now then shows in Needs you. If it fails, nothing is deleted.' },
           { value: 'DELETE', label: 'Nobody needs them, delete them too' }]} />
           : <p className="text-[13px] text-muted-foreground">Their Drive files are deleted with the account. If someone needs them, move them first in the Admin console (Data transfer).</p>}
+        {/* Section 83: Google takes a deleted account out of every group itself; the group step is IT's to tick (an account suspended while its files move stays a member: Remove on its step). */}
+        {offers.groupAlso && <p className="text-sm text-muted-foreground">Deleting also takes them out of {offers.groupAlso.group}: Google removes a deleted account from every group. Mark the Dispatch group step Completed afterwards.</p>}
         <Input id="google-delete-confirm" label="Type the email to confirm" value={typed} maxLength={320} autoComplete="off" onChange={event => setTyped(event.currentTarget.value)} hint="Delete waits until it matches." /></div> }
     : open === 'reset' && offers.reset ? { title: 'Sign out and set a new password', description: `${offers.reset.email} stays active in its unit in ${google} for whoever uses it now.`, action: 'Sign out and set a new password',
       body: <p className="text-[13px] text-muted-foreground">Signs them out everywhere and sets a temporary password, changed at the next sign-in. Give it to the person it was handed to.</p> }
@@ -225,7 +228,7 @@ export function GoogleGroupButton<T>({ check, kind, requestId, version, lastOpen
     finally { setBusy(false); }
   }
   return <span className="mt-2 flex flex-wrap items-center gap-2">
-    <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen(true); }}>{adding ? <UserPlus aria-hidden="true" className="size-4"/> : <UserMinus aria-hidden="true" className="size-4"/>}{adding ? 'Add to the Dispatch group' : 'Remove from the Dispatch group'}</Button>
+    <Button size="sm" variant="outline" onClick={() => { setError(null); setOpen(true); }}>{adding ? <UserPlus aria-hidden="true" className="size-4"/> : <UserMinus aria-hidden="true" className="size-4"/>}{adding ? offer.back ? 'Add back to the Dispatch group' : 'Add to the Dispatch group' : 'Remove from the Dispatch group'}</Button>
     {error && !open && <span role="alert" className="text-xs text-danger">{error}</span>}
     {status}
     {open && createPortal(<Dialog open onClose={() => setOpen(false)} busy={busy} title={adding ? `Add ${offer.email} to the Dispatch group?` : `Remove ${offer.email} from the Dispatch group?`} description="This runs in Google now."

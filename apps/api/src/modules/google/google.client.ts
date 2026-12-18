@@ -177,6 +177,12 @@ export class DirectoryClient {
     catch (error) { if (error instanceof GoogleError && error.code === 'HTTP_404') return false; throw error; }
   }
 
+  /** Section 83: whether someone is in the group at all, directly or through a group inside it (null when the group doesn't exist). */
+  async isMember(group: string, email: string): Promise<boolean | null> {
+    try { return (await this.get(`/admin/directory/v1/groups/${encodeURIComponent(group)}/hasMember/${encodeURIComponent(email)}?fields=isMember`) as { isMember?: unknown }).isMember === true; }
+    catch (error) { if (error instanceof GoogleError && error.code === 'HTTP_404') return null; throw error; }
+  }
+
   // ── Section 71 part 3, one-click actions (approved Dec 11, 2026). Only these calls change Google, with their own token for
   // the write scopes; the service account's change role is limited to /Dispatch, /Support and /Leavers in the Admin console.
   // Each returns Google's request ID when Google sends one, to match Google's own audit log. Passwords are never logged.
@@ -301,7 +307,9 @@ export class DirectoryClient {
     const failed = (answer as { error?: { code?: unknown } }).error;
     // Its code is gRPC's: 5 not found, 6 already exists, 7 permission denied; anything else is a plain refusal.
     if (failed) throw new GoogleError(`HTTP_${({ 5: 404, 6: 409, 7: 403 } as Record<number, number>)[Number(failed.code)] ?? 400}`);
-    return { body: answer, requestId };
+    // Cloud Identity may send no request ID: its operation's name stands in, to match Google's audit log.
+    const operation = (answer as { name?: unknown }).name;
+    return { body: answer, requestId: requestId ?? (typeof operation === 'string' && /^operations\/[A-Za-z0-9_-]{1,120}$/.test(operation) ? operation : null) };
   }
 
   private async write(method:'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: object, retried = false, transfer = false): Promise<{ body: unknown; requestId: string | null }> {
