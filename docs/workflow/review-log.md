@@ -129,6 +129,10 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | Check 2 | engineer, tests | test-gap | Later | Scanner counts an optional `version?` (create and update DTOs) as versioned; POST is outside the scan | later |
 | 2026-12-18 | Check 2 | architect | scope-value | Later | Covered and not-covered route lists kept by hand in contracts.ts and the review log | later |
 | 2026-12-18 | Check 2 | engineer, tests | refusal-order | Later | A stale Co-driver note counts against its rate limit (60 per 15 min) before its 409 | later |
+| 2026-12-18 | IT board Done cap | ux | design-mismatch | Later | ItBoardDoneScreen and ItBoardPhoneScreen don't draw the Done cap of 10 + Show N more (polish fix, recorded in docs/areas/it.md) | later |
+| 2026-12-18 | IT board Done cap | architect | scope-value | Later | Third hand-copied Show N more / Show fewer block (help-actions, needs-you, morning-plan); share one ShowMore component | later |
+| 2026-12-18 | IT board Done cap | tests | test-gap | Later | Done split (newest first, 10 shown, header counts all, other columns whole) untested; extract splitColumn and test it | later |
+| 2026-12-18 | IT board Done cap | tests | test-gap | Later | Staging test list needs a Done cap line (desktop, and phone with Column = Done) | done in the final report |
 
 ## Proposed checks
 
@@ -170,3 +174,6 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-18 | Check 2 | Staff account edits (PATCH /api/users/:id) take no version: two administrators editing one account at once, last writer wins per field | stale-version |
 | 2026-12-18 | Check 2 | Scanner: an optional `version?` needs its service guard listed; print versioned routes (PATCH, PUT, POST) no `contract(` names, replacing the hand lists | test-gap |
 | 2026-12-18 | Check 2 | Co-driver note: read the ticket version before the rate limit | refusal-order |
+| 2026-12-18 | IT board Done cap | Draw the Done cap (10 + Show N more) on ItBoardDoneScreen and ItBoardPhoneScreen | design-mismatch |
+| 2026-12-18 | IT board Done cap | One ShowMore component for the board, Needs you and the morning plan | scope-value |
+| 2026-12-18 | IT board Done cap | splitColumn helper and board-columns.test.ts for the Done split | test-gap |
