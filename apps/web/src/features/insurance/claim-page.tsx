@@ -221,7 +221,7 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
       </div>
     </div>
     {/* The save bar stays at the bottom of the screen while Edit details is open, so Save and Cancel are never below the fold. */}
-    {editing && <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3 shadow-md sm:px-5">
+    {editing && <div className="sticky bottom-24 z-20 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3 shadow-md sm:px-5">
       <span className="text-sm" role="status">Editing {claim.numberLabel} · {edit.changes === 0 ? 'no changes yet' : edit.changes === 1 ? '1 change' : `${edit.changes} changes`}</span>
       <div className="flex flex-wrap gap-2"><Button type="button" variant="ghost" disabled={edit.pending} onClick={() => setEditing(false)}>Cancel</Button>
         <Button type="submit" form="claim-form" disabled={edit.pending}>{edit.pending ? 'Saving…' : 'Save changes'}</Button></div>

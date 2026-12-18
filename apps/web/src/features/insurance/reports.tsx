@@ -414,7 +414,7 @@ export function GroupsView({ data, keywordResults = null }: { data: ClaimGroups;
         {helper ? <HelperFields key={undone} settings={helper} drafting={!!data.claude?.translateOn} beforePhotos={!!keywordResults === !!data.claude ? driverGroups : null} afterAll={!!keywordResults === !!data.claude ? null : driverGroups} /> : driverGroups}
       </div>
       <Notice message={error} error /><PendingHint pending={pending} />
-      {dirty.length > 0 && <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3 shadow-md sm:px-5">
+      {dirty.length > 0 && <div className="sticky bottom-24 z-10 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3 shadow-md sm:px-5">
         <span className="text-sm">Unsaved changes in {dirty.join(', ')}</span>
         <span className="flex gap-2"><Button type="button" variant="ghost" disabled={pending} onClick={undo}>Undo changes</Button><Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save settings'}</Button></span>
       </div>}
