@@ -5,7 +5,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * keeps who matched (set to empty if that record is deleted), on what and when; never the email they tried. The same person
  * matched again on the same link moves the one stop's time on. Additive; the rollback refuses once a stop is recorded.
  */
-export class InvitationStops1793820000000 implements MigrationInterface {
+export class InvitationStops1793830000000 implements MigrationInterface {
   async up(q: QueryRunner): Promise<void> {
     await q.query(`CREATE TABLE invitation_stops (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       "invitationId" uuid NOT NULL REFERENCES invitations(id) ON DELETE CASCADE,
