@@ -33,6 +33,7 @@ export const SEARCH_INDEX: SearchEntry[] = [
   { label: 'Co-driver', words: 'assistant chat claude ai', where: 'Claude › Co-driver', href: '/settings/claude#claude-codriver', needs: 'coDriver' },
   { label: 'Screenshots for Co-driver', words: 'images pictures paste claude ai', where: 'Claude › Co-driver', href: '/settings/claude#claude-codriver-images', needs: 'coDriver' },
   { label: 'Co-driver questions a month and each person a day', words: 'limit cost claude ai month daily', where: 'Claude › Co-driver', href: '/settings/claude#claude-codriver-limit', needs: 'coDriver' },
+  { label: 'Co-driver for claims', words: 'assistant chat claude ai claims insurance fill limit month daily', where: 'Claude › Claims', href: '/settings/claude#claude-claims-codriver', needs: 'claimsCoDriver' },
   { label: 'Google connections and keys', words: 'google workspace mc key replace add service account domain', where: 'Google Workspace', href: '/settings/google' },
   { label: 'Read-only checks', words: 'google compare checklist read', where: 'Google Workspace › Main company', href: '/settings/google#google-checks' },
   { label: 'Dispatch group', words: 'google group members', where: 'Google Workspace › Main company', href: '/settings/google#google-group' },
@@ -56,13 +57,14 @@ export function searchSettings(query: string, entries: SearchEntry[]) {
 }
 
 /** Which optional parts this API sends, for entries' `needs`. */
-export function settingsFeatures(input: { claude?: { translate?: unknown; itAdmin?: { planOn?: boolean }; coDriver?: unknown } | null;
+export function settingsFeatures(input: { claude?: { translate?: unknown; itAdmin?: { planOn?: boolean }; coDriver?: unknown; claimsCoDriver?: unknown } | null;
   help?: { settings: { claudeLimit?: number; keywordsOn?: boolean } } | null; google?: { signIn?: unknown; actions?: unknown } | null; connections?: { connections: { signIn?: unknown }[] } | null }) {
   const features: string[] = [];
   if (input.claude?.translate) features.push('translate');
   if (input.claude?.itAdmin) features.push('itAdmin');
   if (input.claude?.itAdmin?.planOn !== undefined) features.push('plan');
   if (input.claude?.coDriver) features.push('coDriver');
+  if (input.claude?.claimsCoDriver) features.push('claimsCoDriver');
   if (input.help) features.push('help');
   if (input.help?.settings.claudeLimit !== undefined) features.push('helpLimit');
   if (input.help?.settings.keywordsOn !== undefined) features.push('helpKeywords');

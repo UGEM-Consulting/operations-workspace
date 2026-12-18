@@ -7,7 +7,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   existingOptionsSchema, managedListSchema, memberListSchema, memberProfileSchema, paperworkSchema, promotionListSchema, reviewDetailSchema, teamDetailSchema, teamListSchema, teamViewSchema, workspaceCountsSchema,
   itTasksSchema, itGuidesSchema, helpTicketSchema, helpSettingsSchema, itDetailSchema, itRemovalSchema, itLeaveSchema, itAccountRequestSchema, seatRequestDetailSchema, loadBoardAccountSchema, seatPeopleSchema, staffSecuritySchema, systemHealthSchema, accountsRegisterSchema, itTargetsSchema, itCoverSchema,
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
-  companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
+  companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
 import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
@@ -114,6 +114,9 @@ describe('live demo records', () => {
     // Section 68 part 3: IT guides for IT and the GM (read only), and at least one checked guide on a checklist.
     const guides = itGuidesSchema.parse(await read('it/guides'));
     assert.ok(guides.items.some(step => step.guide?.checked) && guides.items.some(step => step.guide && !step.guide.checked) && guides.items.some(step => !step.guide), 'every guide state');
+    // Section 81 slice 2: a guide for each of the six kinds of help request, one with a mark still to replace.
+    assert.equal(guides.help?.length, 6);
+    assert.ok(guides.help?.some(step => step.guide?.body.includes('[the person]') && !step.guide.checked), 'a kept guide with a mark');
     assert.equal(itGuidesSchema.parse(await (await demoResponse('GET', 'it/guides', 'GENERAL_MANAGER')).json()).canEdit, false);
     assert.equal((await demoResponse('GET', 'it/guides', 'DISPATCHER_MANAGER')).status, 403);
     // Section 76 slice 2: the Co-driver button for IT and everyday administrators only, the panel with a ticket's chip, and an answer.
@@ -124,6 +127,11 @@ describe('live demo records', () => {
     assert.deepEqual([panel.ticket?.number, panel.ticket?.about], ['H-0012', 'Email']);
     const answer = await (await demoResponse('POST', 'co-driver/ask', 'IT_SPECIALIST', JSON.stringify({ question: 'What might be wrong?', ticketId: HELP_ID, history: [] }))).json() as { outcome: string; checkWho: boolean; answer: { causes: unknown[] } };
     assert.equal(answer.outcome, 'ANSWERED'); assert.equal(answer.checkWho, true); assert.ok(answer.answer.causes.length > 0);
+    // Section 81 slice 1: streamed, the same answer comes as JSON lines: start, each complete part, then done.
+    const streamed = await demoResponse('POST', 'co-driver/ask', 'IT_SPECIALIST', JSON.stringify({ question: 'What might be wrong?', ticketId: HELP_ID, history: [], stream: true }));
+    assert.equal(streamed.headers.get('content-type'), 'application/x-ndjson');
+    const lines = (await streamed.text()).trim().split('\n').map(line => JSON.parse(line) as { type: string; outcome?: string });
+    assert.equal(lines[0].type, 'start'); assert.ok(lines.some(line => line.type === 'part')); assert.deepEqual([lines.at(-1)?.type, lines.at(-1)?.outcome], ['done', 'ANSWERED']);
     const detail: Record<string, [string, z.ZodType]> = { SETUP: ['it/onboarding', itDetailSchema], REMOVAL: ['it/removals', itRemovalSchema], SUSPEND: ['it/leave', itLeaveSchema], RESTORE: ['it/leave', itLeaveSchema],
       CLOSE_ACCOUNT: ['it/accounts', itAccountRequestSchema], MOVE_ACCOUNTS: ['it/accounts', itAccountRequestSchema], SEAT: ['load-board-requests', seatRequestDetailSchema], HELP: ['it/help', helpTicketSchema] };
     for (const role of ['SYSTEM_ADMIN', 'GENERAL_MANAGER', 'IT_SPECIALIST']) {
@@ -194,6 +202,11 @@ describe('live demo records', () => {
     // Section 64: Is Claude helping? for this month, a month by name and the last 3 months (administrators only).
     for (const period of ['', '?period=2026-11', '?period=last3']) valid(claudeResultsSchema, await read(`claude-settings/results${period}`), `Claude results ${period}`);
     assert.equal((await demoResponse('GET', 'claude-settings/results', 'INSURANCE_CLAIMS_MANAGER')).status, 403);
+    // Section 81 slice 1: How Co-driver did, for administrators only.
+    valid(coDriverResultsSchema, await read('claude-settings/co-driver-results'), 'How Co-driver did');
+    // Section 81 slice 3: the Thinking test has Quick, Careful and Asked again apart.
+    assert.equal(coDriverResultsSchema.parse(await read('claude-settings/co-driver-results')).thinking?.length, 3);
+    assert.equal((await demoResponse('GET', 'claude-settings/co-driver-results', 'IT_SPECIALIST')).status, 403);
     const tried = await (await demoResponse('POST', 'claim-reports/keywords/try', 'INSURANCE_CLAIMS_MANAGER', JSON.stringify({ text: 'Попал в аварию', keywords: ['авари*'] }))).json() as { outcome: string; word: string };
     assert.equal(tried.outcome, 'POSSIBLE'); assert.equal(tried.word, 'аварию');
   });

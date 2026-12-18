@@ -351,6 +351,8 @@ describe('Add one person from Dispatchers through the BFF', () => {
 describe('IT guides and the Co-driver settings through the BFF (section 76 slice 1)', () => {
   it('lets the guides be saved, checked and drafted, and the two new Claude cards be saved, and nothing else under them', () => {
     assert.equal(allowedEndpoint('PATCH', 'it/guides'), true);
+    // Section 81 slice 2: Save as a guide reads the guides from the Co-driver panel.
+    assert.equal(allowedEndpoint('GET', 'it/guides'), true);
     assert.equal(allowedEndpoint('POST', 'it/guides/check'), true);
     assert.equal(allowedEndpoint('POST', 'it/guides/draft'), true);
     assert.equal(allowedEndpoint('DELETE', 'it/guides'), false);
@@ -374,5 +376,16 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/co-driver'), true);
     assert.equal(allowedEndpoint('POST', 'claude-settings/co-driver'), false);
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/other'), false);
+    // Section 80 slice 1: Co-driver for claims, its panel, a question and Useful; the report is the only query passed on.
+    assert.equal(allowedEndpoint('GET', 'claims-co-driver'), true);
+    assert.equal(allowedEndpoint('POST', 'claims-co-driver/ask'), true);
+    assert.equal(allowedEndpoint('POST', 'claims-co-driver/uses/00000000-0000-4000-8000-000000000001/useful'), true);
+    // Slice 2: Save as a note on a claim.
+    assert.equal(allowedEndpoint('POST', 'claims-co-driver/note'), true);
+    assert.equal(allowedEndpoint('GET', 'claims-co-driver/note'), false);
+    assert.equal(allowedEndpoint('GET', 'claims-co-driver/ask'), false);
+    assert.deepEqual(forwardedQuery('claims-co-driver'), ['reportId', 'claimId']);
+    assert.equal(bodyLimit('claims-co-driver/ask'), 400_000);
+    assert.equal(allowedEndpoint('PATCH', 'claude-settings/claims-co-driver'), true);
   });
 });

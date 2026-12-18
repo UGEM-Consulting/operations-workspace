@@ -6,13 +6,13 @@ import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Disclosure } from '@/components/ui/disclosure';
-import { Checkbox, Input } from '@/components/ui/field';
+import { Checkbox, Input, RadioGroup } from '@/components/ui/field';
 import { Badge } from '@/components/ui/status-badge';
 import { Switch } from '@/components/ui/switch';
 import { CoDriverIcon } from '@/components/ui/co-driver-icon';
 import { mutate } from '@/lib/client-api';
 import type { HelpSettings } from '@/lib/api-schemas';
-import type { ClaudeSettings, CoDriverSettings, ItAdminSettings, TranslateSettings } from '@/features/insurance/types';
+import type { ClaimsCoDriverSettings, ClaudeSettings, CoDriverSettings, ItAdminSettings, TranslateSettings } from '@/features/insurance/types';
 import { TryMessageCard, WhatIsSent } from '@/features/insurance/claude';
 import { UnsavedMark, useSettingsPart } from './save-bar';
 
@@ -128,12 +128,13 @@ function ItAdminPart({ ia, connected }: { ia: ItAdminSettings; connected: boolea
   </>;
 }
 function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: boolean }) {
-  const start = () => ({ on: cd.on, images: cd.images, limit: String(cd.limit), daily: String(cd.daily) });
+  const start = () => ({ on: cd.on, images: cd.images, limit: String(cd.limit), daily: String(cd.daily), effort: cd.effort });
   const [form, setForm] = useState(start);
-  const changes = +(form.on !== cd.on) + +(form.images !== cd.images) + +(form.limit !== String(cd.limit)) + +(form.daily !== String(cd.daily));
+  const changes = +(form.on !== cd.on) + +(form.images !== cd.images) + +(form.limit !== String(cd.limit)) + +(form.daily !== String(cd.daily)) + +(form.effort !== cd.effort);
   useSettingsPart({ label: 'Co-driver', order: 40, changes, invalidId: !wholeUpTo(form.limit, 100_000) ? 'claude-codriver-limit' : !wholeUpTo(form.daily, 1000) ? 'claude-codriver-daily' : null,
     discard: () => setForm(start()),
-    save: () => mutate('claude-settings/co-driver', 'PATCH', { version: cd.version, on: form.on, images: form.images, limit: Number(form.limit), daily: Number(form.daily) }).then(() => undefined) });
+    save: () => mutate('claude-settings/co-driver', 'PATCH', { version: cd.version, on: form.on, images: form.images, limit: Number(form.limit), daily: Number(form.daily), ...(form.effort ? { effort: form.effort } : {}) }).then(() => undefined) });
+  const monthly = wholeUpTo(form.limit, 100_000) ? Number(form.limit) : cd.limit;
   return <>
     <UseRow control={<Switch id="claude-codriver" label={<>Co-driver<UnsavedMark show={changes > 0} /></>} description="Shows the Co-driver button on every page for IT. Off: the button doesn’t show."
       checked={form.on} disabled={!connected && !form.on} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
@@ -143,11 +144,35 @@ function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: bool
         <Limit id="claude-codriver-limit" label="Questions a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} />
         <Limit id="claude-codriver-daily" label="Each person a day" value={form.daily} onChange={daily => setForm(current => ({ ...current, daily }))} max={1000} hint="Resets at midnight Eastern." />
       </div>
+      {/* Section 81 slice 3: how hard Claude thinks (an older API sends no effort, and this doesn't show). */}
+      {form.effort && <RadioGroup name="claude-codriver-effort" label="Thinking" value={form.effort} onChange={value => setForm(current => ({ ...current, effort: value as 'LOW' | 'MEDIUM' }))}
+        options={[{ value: 'LOW', label: 'Quick', description: 'As now.' },
+          { value: 'MEDIUM', label: 'Careful', description: `Thinks longer: about twice the cost and a few seconds slower, so the same monthly limit can cost about ${dollars(monthly * cd.costPerQuestion * 2)} instead of ${dollars(monthly * cd.costPerQuestion)}. To test it, run 2 weeks on each and compare in How Co-driver did.` }]} />}
     </UseRow>
     <UseRow control={<Switch id="claude-codriver-images" label="Screenshots" description="IT may tick a ticket’s screenshot or paste one, for one question. Hiding can’t cover what a picture shows."
       checked={form.images} onCheckedChange={images => setForm(current => ({ ...current, images }))} />}
       month={['—', 'counted with questions']} cost={['$0.01', 'more each']} sent={<SentList items={['The one picture, as a JPEG with its metadata removed, for that question only, never stored.']} />} />
   </>;
+}
+
+/** Section 80: Co-driver for claims, in the Claims group, with its own switch and limits (apart from IT's Co-driver). */
+function ClaimsCoDriverPart({ cc, connected }: { cc: ClaimsCoDriverSettings; connected: boolean }) {
+  const start = () => ({ on: cc.on, limit: String(cc.limit), daily: String(cc.daily) });
+  const [form, setForm] = useState(start);
+  const changes = +(form.on !== cc.on) + +(form.limit !== String(cc.limit)) + +(form.daily !== String(cc.daily));
+  useSettingsPart({ label: 'Co-driver for claims', order: 15, changes, invalidId: !wholeUpTo(form.limit, 100_000) ? 'claude-claims-codriver-limit' : !wholeUpTo(form.daily, 1000) ? 'claude-claims-codriver-daily' : null,
+    discard: () => setForm(start()),
+    save: () => mutate('claude-settings/claims-co-driver', 'PATCH', { version: cc.version, on: form.on, limit: Number(form.limit), daily: Number(form.daily) }).then(() => undefined) });
+  return <UseRow control={<Switch id="claude-claims-codriver" label={<>Co-driver for claims<UnsavedMark show={changes > 0} /></>} description="Shows the Co-driver button on Insurance pages, for the claims manager and administrators. It fills in forms; a person saves. The claims manager never sees a cost."
+    checked={form.on} disabled={!connected && !form.on} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
+    month={[count(cc.used), 'this month']} cost={[dollars(cc.cost ?? cc.used * cc.costPerQuestion), `about $${cc.costPerQuestion} each`]}
+    sent={<SentList items={['The question, masked, and this conversation’s earlier questions and answers.', 'On New claim from a report: its messages masked with numbered marks (numbers, emails, codes, VINs, plates and every name the workspace or the report knows), senders as roles, photos and files as counts.', 'Never photos, videos, PDFs, file names, SSNs, test results or MVRs.', 'A name or an injury written in a message by someone the workspace doesn’t know can still be in it. What Claude read shows exactly what was sent.']} />}>
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Limit id="claude-claims-codriver-limit" label="Questions a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} hint="Apart from IT’s Co-driver." />
+      <Limit id="claude-claims-codriver-daily" label="Each person a day" value={form.daily} onChange={daily => setForm(current => ({ ...current, daily }))} max={1000} hint="Resets at midnight Eastern." />
+    </div>
+    {(cc.failed > 0 || cc.useful + cc.notUseful > 0) && <p className="text-sm text-muted-foreground">This month: {cc.failed ? `${count(cc.failed)} couldn’t be answered · ` : ''}marked {count(cc.useful)} useful, {count(cc.notUseful)} not.</p>}
+  </UseRow>;
 }
 
 /**
@@ -156,13 +181,14 @@ function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: bool
  */
 export function ClaudeSettingsPage({ settings, help, helpFailed, keywords, keywordsOn }: { settings: ClaudeSettings; help: HelpSettings | null; helpFailed: boolean; keywords: string[] | null; keywordsOn: boolean }) {
   const connected = settings.connected;
-  const { translate, itAdmin: ia, coDriver: cd } = settings;
+  const { translate, itAdmin: ia, coDriver: cd, claimsCoDriver: cc } = settings;
   const hs = help?.settings;
   const total = (settings.costPerMessage === null ? 0 : settings.used * settings.costPerMessage)
     + (translate ? translate.translated * translate.costPerTranslation + translate.drafted * translate.costPerDraft : 0)
     + ((hs?.claudeUsed ?? 0) + (help?.keywords?.checked ?? 0)) * HELP_COST
     + (ia ? ia.guidesDrafted * ia.costPerGuide + (ia.plansWritten ?? 0) * (ia.costPerPlan ?? 0.02) + (ia.notesDrafted ?? 0) * (ia.costPerNote ?? 0.01) : 0)
-    + (cd ? cd.cost ?? cd.used * cd.costPerQuestion : 0);
+    + (cd ? cd.cost ?? cd.used * cd.costPerQuestion : 0)
+    + (cc ? cc.cost ?? cc.used * cc.costPerQuestion : 0);
   return <>
     <Card>
       <div className="p-4 sm:p-5">
@@ -182,6 +208,7 @@ export function ClaudeSettingsPage({ settings, help, helpFailed, keywords, keywo
     </>}>
       <ClaimsPart key={settings.version} settings={settings} connected={connected} />
       {translate && <TranslatePart key={translate.version} translate={translate} connected={connected} />}
+      {cc && <ClaimsCoDriverPart key={cc.version} cc={cc} connected={connected} />}
     </GroupCard>
 
     {(help || helpFailed) && <GroupCard title="IT help" description="Help requests from Telegram. Whether group chats are read at all is on Help requests.">
@@ -192,8 +219,9 @@ export function ClaudeSettingsPage({ settings, help, helpFailed, keywords, keywo
     {ia && <GroupCard title="IT and admin" description="Drafts for IT’s own work. Nothing about a person is sent."><ItAdminPart key={ia.version} ia={ia} connected={connected} /></GroupCard>}
 
     {cd && <GroupCard title={<span className="inline-flex items-center gap-2"><span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground"><CoDriverIcon /></span>Co-driver</span>}
-      description="The floating assistant, for IT specialists and administrators."
-      foot={<p className="text-sm text-muted-foreground">This month: {cd.failed ? `${count(cd.failed)} couldn’t be answered · ` : ''}marked {count(cd.useful)} useful, {count(cd.notUseful)} not. Costs are estimates until measured.</p>}>
+      description={cc ? 'The floating assistant on IT pages, for IT specialists and administrators. Claims has its own row above.' : 'The floating assistant, for IT specialists and administrators.'}
+      foot={<><p className="text-sm text-muted-foreground">This month: {cd.failed ? `${count(cd.failed)} couldn’t be answered · ` : ''}marked {count(cd.useful)} useful, {count(cd.notUseful)} not.{cd.cost === undefined ? ' Costs are estimates until measured.' : ''}</p>
+        {cd.results && <Button asChild size="sm" variant="ghost"><Link href="/settings/claude/co-driver">How Co-driver did<ChevronRight aria-hidden="true" className="size-4" /></Link></Button>}</>}>
       <CoDriverPart key={cd.version} cd={cd} connected={connected} />
     </GroupCard>}
   </>;

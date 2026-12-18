@@ -118,6 +118,31 @@ integration('IT guides and the Co-driver settings (disposable PostgreSQL)', () =
     expect(await db.query('SELECT count(*)::integer AS n FROM it_guides')).toEqual([{ n: 0 }]);
   });
 
+  it('keeps a guide for each kind of help request apart from the steps, refuses to check one with a mark left, and never drafts one', async () => {
+    const list = (await agents.it.get('/api/it/guides').set(headers).expect(200)).body;
+    // Apart from items, so an older page (Setup and Removal only) reads the list as before.
+    expect(list.items.every((step: { checklist: string }) => step.checklist !== 'HELP')).toBe(true);
+    expect(list.help.map((step: { stepKey: string; label: string }) => [step.stepKey, step.label])).toEqual([['EMAIL', 'Email'], ['RINGCENTRAL', 'RingCentral'], ['LOAD_BOARD', 'Load board'],
+      ['DEVICE', 'Computer or phone'], ['SIGN_IN', 'Sign-in or password'], ['OTHER', 'Something else']]);
+    const kind = { checklist: 'HELP', stepKey: 'LOAD_BOARD', choice: '' };
+    // Kept from a Co-driver answer: a mark for a name it never saw stays until IT replaces it, and the guide can't be checked meanwhile.
+    expect((await agents.it.patch('/api/it/guides').set(headers).send({ ...kind, body: '1. Sign the seat out everywhere; [the person] signs in on one computer.', fromClaude: true }).expect(200)).body).toEqual({ removed: false, version: 1 });
+    expect((await agents.it.post('/api/it/guides/check').set(headers).send({ ...kind, version: 1 }).expect(400)).body.message).toBe('Replace [the person] first: a guide is never checked with a mark in it.');
+    await agents.it.patch('/api/it/guides').set(headers).send({ ...kind, version: 1, body: '1. Sign the seat out everywhere; they sign in on one computer.', fromClaude: true }).expect(200);
+    expect((await agents.it.post('/api/it/guides/check').set(headers).send({ ...kind, version: 2 }).expect(200)).body).toEqual({ version: 3 });
+    expect((await agents.it.get('/api/it/guides').set(headers).expect(200)).body.help[2].guide).toMatchObject({ checked: true, fromClaude: true });
+    // Claude drafts checklist steps only; a kind that doesn't exist has no guide.
+    await db.query(`UPDATE claude_settings SET "guidesOn" = true`);
+    expect((await agents.it.post('/api/it/guides/draft').set(headers).send(kind).expect(400)).body.message).toMatch(/checklist steps/);
+    await agents.it.patch('/api/it/guides').set(headers).send({ checklist: 'HELP', stepKey: 'FAX', body: 'x', fromClaude: false }).expect(404);
+    // A kind's guide never shows on a checklist, even where its key is a step's too (RINGCENTRAL).
+    await agents.it.patch('/api/it/guides').set(headers).send({ checklist: 'HELP', stepKey: 'RINGCENTRAL', choice: '', body: 'For RingCentral requests.', fromClaude: false }).expect(200);
+    await agents.it.post('/api/it/guides/check').set(headers).send({ checklist: 'HELP', stepKey: 'RINGCENTRAL', version: 1 }).expect(200);
+    expect((await agents.it.get('/api/it/guides').set(headers).expect(200)).body.items.find((step: { checklist: string; stepKey: string }) => step.checklist === 'SETUP' && step.stepKey === 'RINGCENTRAL').guide).toBeNull();
+    // What a setup's checklist page reads: no guide for its RingCentral step.
+    expect((await checkedGuides(db, 'SETUP'))('RINGCENTRAL', '')).toBeNull();
+  });
+
   it('keeps the first of two first guides saved at once and refuses the other', async () => {
     const step = { checklist: 'SETUP', stepKey: 'SMS' };
     const answers = await Promise.all([

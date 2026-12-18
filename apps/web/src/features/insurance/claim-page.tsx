@@ -1,6 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Banknote, Calendar, Check, CircleDashed, Ellipsis, FileText, Film, Image as ImageIcon, Link2, Lock, Mail, PenLine, Play, Plus, Trash2, Upload } from 'lucide-react';
 import { ConfirmDialog, CorrespondenceCard, dayText, CorrespondenceDialog, FootageDialog, HoldAlert, HoldDialog, IncidentDialog, IncidentSection, KeyDatesCard, KeyDatesDialog, ReserveDialog, reserveRow } from './claim-workflow';
 import { videoLength } from './types';
@@ -25,6 +25,7 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { fileToBase64, MAX_PDF_BYTES } from '@/lib/files';
 import { cn } from '@/lib/utils';
 import { ClaimForm, driverAndTruck, StatusChip, type EditState } from './claims';
+import { CLAIMS_DETAILS_EVENT, type DetailsPrefill } from '@/features/co-driver/claims-fill';
 import { UploadingRow, useVideoUpload, VideoDialog } from './claim-video';
 import { sizeLabel } from './video-files';
 import { chargeBases, chargeDecisions, claimKinds, claimStatuses, dollars, evidenceNames, OPEN_CLAIM_STATUSES, payers, policyName, readable, readAmount, toldHow, withFallback, type ChargeDecision, type ClaimDetail, type ClaimStatus } from './types';
@@ -39,6 +40,7 @@ const EVENT_WORDS: Record<string, string> = { CREATED: 'Claim started', UPDATED:
   // Section 56.
   DATES: 'Key dates changed', RESPOND_DONE: 'Respond-by date done', RESERVE: 'Insurer’s reserve', CORRESPONDENCE: 'Correspondence added', CORRESPONDENCE_REMOVED: 'Correspondence removed',
   HOLD_ON: 'Litigation hold on', HOLD_OFF: 'Litigation hold ended', INCIDENT_LINKED: 'Safety incident linked', INCIDENT_ASKED: 'Safety asked to record the accident' };
+const CO_DRIVER_FIELDS: Record<string, string> = { kind: 'kind', location: 'where', description: 'what happened', loadNumber: 'load number', brokerContact: 'broker’s contact' };
 function eventTitle(event: ClaimDetail['events'][number]) {
   const m = event.metadata;
   if (event.event === 'STATUS') return `${claimStatuses[m.to as ClaimStatus]?.[0] ?? 'Status changed'}`;
@@ -55,6 +57,17 @@ function eventTitle(event: ClaimDetail['events'][number]) {
   if (event.event === 'FOOTAGE') return m.saved ? 'Dashcam and ELD footage marked saved' : 'Footage no longer marked saved';
   if (event.event === 'RESERVE') return m.amount === null ? 'Insurer’s reserve cleared' : `Insurer’s reserve: ${dollars(m.amount as number)}${typeof m.from === 'number' ? ` (was ${dollars(m.from)})` : ''}`;
   if (event.event === 'INCIDENT_LINKED') return m.linked ? `Safety incident linked${m.bySafety ? ' by Safety' : ''}` : (m.why === 'driver' ? 'Safety incident link taken off: the driver changed' : m.why === 'kind' ? 'Safety incident link taken off: the claim is no longer an accident or our truck' : 'Safety incident link taken off');
+  // Section 80: the fields Co-driver filled that were saved as they were, and who checked them; a field the manager changed counts as theirs.
+  if (event.event === 'CREATED' && m.coDriver && typeof m.coDriver === 'object' && Array.isArray((m.coDriver as { fields?: unknown }).fields)) {
+    const made = m.coDriver as { fields: string[]; checkedBy?: string };
+    return `Claim started · filled by Co-driver, checked by ${made.checkedBy || event.by || 'the manager'}: ${made.fields.map(field => CO_DRIVER_FIELDS[field] ?? field).join(', ')}`;
+  }
+  if (event.event === 'UPDATED' && m.coDriver && typeof m.coDriver === 'object' && Array.isArray((m.coDriver as { fields?: unknown }).fields)) {
+    const made = m.coDriver as { fields: string[]; checkedBy?: string };
+    return `Details changed · filled by Co-driver, checked by ${made.checkedBy || event.by || 'the manager'}: ${made.fields.map(field => CO_DRIVER_FIELDS[field] ?? field).join(', ')}`;
+  }
+  // A note saved from a Co-driver answer (slice 2): the note itself shows under it.
+  if (event.event === 'NOTE' && m.coDriver && typeof m.coDriver === 'object') return `Note · from Co-driver, checked by ${(m.coDriver as { checkedBy?: string }).checkedBy || event.by || 'the manager'}`;
   if (event.event === 'UPDATED' && Array.isArray(m.fields)) return `Details changed: ${(m.fields as string[]).length} ${(m.fields as string[]).length === 1 ? 'field' : 'fields'}`;
   return EVENT_WORDS[event.event] ?? event.event;
 }
@@ -73,7 +86,20 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
   const [edit, setEdit] = useState<EditState>({ changes: 0, pending: false }), busy = acting || editing;
   // Section 72: the upload belongs to the page, so closing its dialog keeps it going as a row in Photos and files.
   const video = useVideoUpload(data, () => setDialog(current => current === 'video' ? null : current)), canAddVideo = data.storageEnabled && !!data.videoUpload;
-  const startEditing = () => { setEdit({ changes: 0, pending: false }); setEditing(true); };
+  const startEditing = () => { setEdit({ changes: 0, pending: false }); setPrefill(null); setEditing(true); };
+  // Section 80 slice 2: Co-driver's Open Edit details opens Edit details here, filled in and marked; while it's open, or another action
+  // is busy, the chat's button waits for the claim as it is.
+  const [prefill, setPrefill] = useState<DetailsPrefill | null>(null);
+  useEffect(() => {
+    function open(event: Event) {
+      const detail = (event as CustomEvent<DetailsPrefill>).detail;
+      if (!detail || detail.claimId !== claim.id) return;
+      if (editing || acting) { toast({ title: 'Finish or cancel what you are changing first, then open Edit details again.' }); return; }
+      setEdit({ changes: 0, pending: false }); setPrefill(detail); setEditing(true);
+    }
+    window.addEventListener(CLAIMS_DETAILS_EVENT, open);
+    return () => window.removeEventListener(CLAIMS_DETAILS_EVENT, open);
+  }, [claim.id, editing, acting, toast]);
   async function act(path: string, body: Record<string, unknown>, done: string) {
     if (acting) return;
     setActing(true); setError('');
@@ -115,7 +141,7 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
       <div className="contents xl:block xl:space-y-6">
         <Card className="order-1">
           <CardHeader title="Details" />
-          <CardBody>{editing ? <ClaimForm claim={claim} options={options} onDone={() => setEditing(false)} onEditState={setEdit} /> : <>
+          <CardBody>{editing ? <ClaimForm key={prefill?.useId ?? 'edit'} claim={claim} options={options} onDone={() => { setEditing(false); setPrefill(null); }} onEditState={setEdit} prefill={prefill ?? undefined} /> : <>
             <p className="mb-4 whitespace-pre-line text-sm">{claim.description}</p>
             <DescriptionList layout="rows" items={[
               { label: 'Where', value: claim.location }, { label: 'Load number', value: claim.loadNumber }, { label: 'Dispatcher', value: claim.dispatcherName },
@@ -195,7 +221,7 @@ export function ClaimPage({ data }: { data: ClaimDetail }) {
       </div>
     </div>
     {/* The save bar stays at the bottom of the screen while Edit details is open, so Save and Cancel are never below the fold. */}
-    {editing && <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3 shadow-md sm:px-5">
+    {editing && <div className="sticky bottom-24 z-20 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-4 py-3 shadow-md sm:px-5">
       <span className="text-sm" role="status">Editing {claim.numberLabel} · {edit.changes === 0 ? 'no changes yet' : edit.changes === 1 ? '1 change' : `${edit.changes} changes`}</span>
       <div className="flex flex-wrap gap-2"><Button type="button" variant="ghost" disabled={edit.pending} onClick={() => setEditing(false)}>Cancel</Button>
         <Button type="submit" form="claim-form" disabled={edit.pending}>{edit.pending ? 'Saving…' : 'Save changes'}</Button></div>

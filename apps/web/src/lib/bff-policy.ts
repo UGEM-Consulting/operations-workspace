@@ -160,13 +160,15 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 56: Safety’s accidents near a claim’s day, and possible duplicates while a new claim is typed.
     (method === 'GET' && (match(`claims/${ID}/incidents`, path) || path === 'claims/duplicates')) ||
     // Sections 60 and 61: Try a message (nothing kept), and an administrator's Claude settings.
-    (method === 'POST' && path === 'claim-reports/keywords/try') || ((method === 'GET' || method === 'PATCH') && path === 'claude-settings') || (method === 'PATCH' && ['claude-settings/translate', 'claude-settings/it-admin', 'claude-settings/co-driver'].includes(path)) ||
+    (method === 'POST' && path === 'claim-reports/keywords/try') || ((method === 'GET' || method === 'PATCH') && path === 'claude-settings') || (method === 'PATCH' && ['claude-settings/translate', 'claude-settings/it-admin', 'claude-settings/co-driver', 'claude-settings/claims-co-driver'].includes(path)) ||
     // Section 68 part 3 (section 76 slice 1): IT guides, saved, checked and drafted on IT tasks › IT guides.
-    (method === 'PATCH' && path === 'it/guides') || (method === 'POST' && (path === 'it/guides/check' || path === 'it/guides/draft')) ||
+    ((method === 'GET' || method === 'PATCH') && path === 'it/guides') || (method === 'POST' && (path === 'it/guides/check' || path === 'it/guides/draft')) ||
     // Section 68 parts 1 and 2 (section 76 slice 5): the morning plan and the note and vendor drafts.
     (method === 'POST' && (path === 'it/morning-plan' || path === 'it/drafts')) ||
     // Section 76 slice 2: Co-driver's panel state, a question, Useful or Not useful, and Save as a note.
     (method === 'GET' && path === 'co-driver') || (method === 'POST' && (path === 'co-driver/ask' || path === 'co-driver/note' || match(`co-driver/uses/${ID}/useful`, path))) ||
+    // Section 80 slice 1: Co-driver for claims, its panel state, a question, and Useful or Not useful.
+    (method === 'GET' && path === 'claims-co-driver') || (method === 'POST' && (path === 'claims-co-driver/ask' || path === 'claims-co-driver/note' || match(`claims-co-driver/uses/${ID}/useful`, path))) ||
     (method === 'POST' && (path === 'claim-reports/refresh' || path === 'claim-reports/settings/draft' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/(pin|separate|continue|not-same)`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
     // Section 54: a link that plays or downloads a video for a few minutes (JSON; the video itself comes from private storage). A
     // POST, since the first one fetches the video from Telegram and stores it.
@@ -182,6 +184,8 @@ export function forwardedQuery(path: string): string[] {
   // Keeping records: the hold dialog's name search (section 34).
   // Section 76: the help ticket on the page, for the Co-driver chip.
   if (path === 'co-driver') return ['ticketId', 'setupId', 'removalId', 'helpList'];
+  // Section 80: the report on New claim, for the claims Co-driver's chip.
+  if (path === 'claims-co-driver') return ['reportId', 'claimId'];
   if (path === 'retention/people' || path === 'dispatch/members/suggest' || path === 'search' || path === 'claim-reports/drivers' || path === 'it/help/people') return ['q'];
   if (path === 'dispatch/members') return [...LIST_QUERY, 'mcId', 'teamId', 'leadId', 'jobTitleId', 'position', 'source', 'drivers', 'only', 'loadBoardAccountId', 'joined', 'joinedHow', 'left', 'leftDecision', 'leftCategory', 'starting'];
   return [];
@@ -201,6 +205,8 @@ export function bodyLimit(path: string): number {
   // Section 76: a Co-driver question carries the conversation's earlier questions and answers (up to 9, the chat's own text) and, from slice 3,
   // one pasted screenshot the browser re-encoded as a JPEG of at most 2.5 MB.
   if (path === 'co-driver/ask') return 4_400_000;
+  // Section 80: a claims question with up to 9 earlier questions and answers (no pictures).
+  if (path === 'claims-co-driver/ask') return 400_000;
   return 16384;
 }
 export function validMutation(headers: Headers, origins: string[]): boolean {

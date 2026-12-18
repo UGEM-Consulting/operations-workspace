@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpException, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req,
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpException, Injectable, Logger, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req,
   Res, ServiceUnavailableException } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
@@ -10,7 +10,7 @@ import type { AuthRequest } from '../auth/session';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { NoSsn } from '../safety/pii';
 import { cleanJpeg } from '../documents/images';
-import { ClaudeClient, CO_DRIVER_COST_PER_PATTERNS, CO_DRIVER_COST_PER_QUESTION, CO_DRIVER_COST_PER_SCREENSHOT, CO_DRIVER_MAX_CHARS, coDriverState, reserveCoDriver, roundCost, settleCoDriver,
+import { ClaudeClient, CO_DRIVER_COST_PER_PATTERNS, CO_DRIVER_COST_PER_QUESTION, CO_DRIVER_COST_PER_SCREENSHOT, CO_DRIVER_MAX_CHARS, coDriverState, type CoDriverEffort, reserveCoDriver, roundCost, settleCoDriver,
   type CoDriverAnswer, type CoDriverPatterns } from '../updates/claude';
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { ticketNumber } from '../updates/help-intake';
@@ -65,6 +65,10 @@ export class CoDriverAskDto {
   @IsOptional() @IsIn(STEP_KEYS) stepKey?: string;
   /** Slice 4: IT tasks › Help, for patterns across the last 7 days' requests. */
   @IsOptional() @IsBoolean() helpList?: boolean;
+  /** Section 81 slice 3: Ask again, more carefully: the same question at Careful, whatever Thinking is set to (a page told can.careful). */
+  @IsOptional() @IsBoolean() again?: boolean;
+  /** Section 81 slice 1: answer as JSON lines while Claude writes (only a page told can.stream sends it). */
+  @IsOptional() @IsBoolean() stream?: boolean;
   // Checked against the 10-question limit in the service, so it gets its own message.
   @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => CoDriverTurnDto) history!: CoDriverTurnDto[];
   /** Slice 3: the ticket's screenshots IT ticked for this question only (while Screenshots is on). */
@@ -72,7 +76,17 @@ export class CoDriverAskDto {
   /** Slice 3: one pasted picture, re-encoded by the browser as a JPEG (base64), for this question only and never stored. */
   @IsOptional() @IsString() @MaxLength(Math.ceil(PASTED_MAX_BYTES / 3) * 4, { message: PICTURE_REFUSED }) @Matches(/^[A-Za-z0-9+/]+={0,2}$/, { message: PICTURE_REFUSED }) pasted?: string;
 }
-export class CoDriverUsefulDto { @IsBoolean() useful!: boolean; }
+/** Section 81 slice 1: why an answer wasn't useful. */
+export const NOT_USEFUL_REASONS = ['WRONG', 'DIDNT_FIX', 'MISSED_PAGE', 'UNSAFE', 'TOO_LONG'] as const;
+export class CoDriverUsefulDto {
+  @IsBoolean() useful!: boolean;
+  @IsOptional() @IsIn(NOT_USEFUL_REASONS) reason?: (typeof NOT_USEFUL_REASONS)[number];
+  @IsOptional() @IsString() @MaxLength(200) @NoSsn() note?: string;
+}
+/** Section 81 slice 1: what a streamed question sends, one JSON line each: start (the use and what was sent), each complete part, then done. */
+export type CoDriverEvent = { type: 'start'; useId: string; sent: string; read: string[] } | { type: 'part'; answer: CoDriverAnswer; checkWho: boolean };
+/** What this API can do beyond section 76, so a newer page offers only that (an older API sends none). */
+export const CO_DRIVER_CAN = { stream: true, reasons: true, guides: true, careful: true } as const;
 export class CoDriverNoteDto {
   /** The answered question it comes from: yours, about this ticket or step. */
   @IsUUID() useId!: string;
@@ -298,7 +312,7 @@ export class CoDriverService {
   }
   /** Questions this person asked today (US Eastern), not counting ones refused for a limit or stopped before Claude answered. */
   private async askedToday(q: Pick<DataSource, 'query'>, userId: string): Promise<number> {
-    const [row]: { n: number }[] = await q.query(`SELECT count(*)::integer AS n FROM co_driver_uses WHERE "userId" = $1
+    const [row]: { n: number }[] = await q.query(`SELECT count(*)::integer AS n FROM co_driver_uses WHERE "userId" = $1 AND kind = 'IT'
       AND "createdAt" >= (date_trunc('day', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York') AND outcome IS DISTINCT FROM 'LIMIT' AND outcome IS DISTINCT FROM 'STOPPED'`, [userId]);
     return row?.n ?? 0;
   }
@@ -312,7 +326,8 @@ export class CoDriverService {
     let ticket = null;
     if (ticketId) {
       const [row] = await this.db.query(`SELECT id, number, kind, status, version FROM help_tickets WHERE id = $1 AND status <> 'ASKING'`, [ticketId]);
-      if (row) ticket = { id: row.id, number: ticketNumber(row.number), about: row.kind ? KIND_LABEL[row.kind as HelpKind] : null, closed: row.status === 'DONE' || row.status === 'CLOSED', version: row.version,
+      // Section 81 slice 2: its kind too, for Save as a guide.
+      if (row) ticket = { id: row.id, number: ticketNumber(row.number), kind: row.kind as string | null, about: row.kind ? KIND_LABEL[row.kind as HelpKind] : null, closed: row.status === 'DONE' || row.status === 'CLOSED', version: row.version,
         // Slice 3: the ticket's screenshots to tick, only while Screenshots is on (none is read until a question goes with it).
         screenshots: settings.images ? (await this.screenshots(row.id)).map(shot => ({ id: shot.id, at: shot.at, offered: shot.offered,
           why: shot.offered ? null : shot.hidden ? 'HIDDEN' : 'TOO_LARGE' })) : [] };
@@ -320,11 +335,14 @@ export class CoDriverService {
     // Slice 4: the setup or removal checklist on the page, its steps to pick from; the Help list, how many requests it would read.
     const kind = query.setupId ? 'SETUP' as const : query.removalId ? 'REMOVAL' as const : null;
     const loaded = kind ? await this.loadStep(kind, (query.setupId ?? query.removalId)!) : null;
-    const step = loaded && { kind: loaded.kind, id: loaded.id, title: loaded.kind === 'SETUP' ? 'Setup' : 'Removal', version: loaded.version, closed: loaded.closed,
-      steps: loaded.tasks.map(task => ({ key: task.key, label: STEP_LABEL.get(`${loaded.kind}:${task.key}`)?.replace(/^(Setup|Removal) · /, '') ?? task.key, status: task.status })) };
+    // Section 81 slice 2: a restore step and a removal's email choice, so Save as a guide never keeps a restore answer as the new-account guide, and picks the page's choice.
+    const step = loaded && { kind: loaded.kind, id: loaded.id, title: loaded.kind === 'SETUP' ? 'Setup' : 'Removal', version: loaded.version, closed: loaded.closed, emailAction: loaded.emailAction,
+      steps: loaded.tasks.map(task => ({ key: task.key, label: STEP_LABEL.get(`${loaded.kind}:${task.key}`)?.replace(/^(Setup|Removal) · /, '') ?? task.key, status: task.status, restore: loaded.restoreKeys.includes(task.key) })) };
     const helpList = query.helpList ? { requests: await this.recentCount() } : null;
     return { connected: this.claude.connected, usedToday: await this.askedToday(this.db, user.id), daily: settings.daily, monthFull: month.used >= settings.limit, monthLimit: settings.limit, images: settings.images,
-      perConversation: CO_DRIVER_PER_CONVERSATION, canSettings: user.role === Role.SYSTEM_ADMIN, ticket, step, helpList };
+      perConversation: CO_DRIVER_PER_CONVERSATION, canSettings: user.role === Role.SYSTEM_ADMIN, ticket, step, helpList,
+      // Section 81 slice 3: Ask again, more carefully only while Thinking is Quick (at Careful it would ask the same way again).
+      can: { ...CO_DRIVER_CAN, careful: settings.effort === 'LOW' } };
   }
 
   /** Slice 4: a setup or removal checklist with its steps in the checklist's order; null when there is none. */
@@ -453,11 +471,15 @@ export class CoDriverService {
 
   /** Checked IT guides that match the ticket's kind or the question's words (never an unchecked one). */
   private async guides(kind: string | null, question: string) {
+    // Section 81 slice 2: on a ticket, the checked guide for its kind of request goes first; the question's words bring up to 2 more.
+    const help: { body: string }[] = kind ? await this.db.query(`SELECT body FROM it_guides WHERE checklist = 'HELP' AND "stepKey" = $1 AND choice = '' AND "checkedAt" IS NOT NULL`, [kind]) : [];
+    const first = help.map(row => ({ label: `Help requests · ${KIND_LABEL[kind as HelpKind] ?? kind}`, body: row.body.slice(0, 1500) }));
     const keys = new Set([...(kind ? GUIDE_STEPS[kind] ?? [] : []), ...GUIDE_WORDS.flatMap(([words, steps]) => words.test(question) ? steps : [])]);
-    if (!keys.size) return [];
+    if (!keys.size) return first;
+    // Checklist steps only: a kind of request shares some keys with steps (RINGCENTRAL), and is read above.
     const rows: { checklist: string; stepKey: string; choice: string; body: string }[] = await this.db.query(`SELECT checklist, "stepKey", choice, body FROM it_guides
-      WHERE "checkedAt" IS NOT NULL AND "stepKey" = ANY($1::varchar[]) ORDER BY array_position($1::varchar[], "stepKey"::varchar), checklist DESC, choice LIMIT ${GUIDES_MAX}`, [[...keys]]);
-    return rows.map(row => ({ label: `${STEP_LABEL.get(`${row.checklist}:${row.stepKey}`) ?? row.stepKey}${row.choice ? ` (${row.choice.toLowerCase()})` : ''}`, body: row.body.slice(0, 1500) }));
+      WHERE "checkedAt" IS NOT NULL AND checklist <> 'HELP' AND "stepKey" = ANY($1::varchar[]) ORDER BY array_position($1::varchar[], "stepKey"::varchar), checklist DESC, choice LIMIT ${GUIDES_MAX - first.length}`, [[...keys]]);
+    return [...first, ...rows.map(row => ({ label: `${STEP_LABEL.get(`${row.checklist}:${row.stepKey}`) ?? row.stepKey}${row.choice ? ` (${row.choice.toLowerCase()})` : ''}`, body: row.body.slice(0, 1500) }))];
   }
 
   /** Gathers and masks what this question sends: the ticket (if read), account states, checked guides, similar closed tickets. */
@@ -625,7 +647,8 @@ export class CoDriverService {
    * One question. Refusals come first and send nothing: off, not connected, the conversation full, a password, the person's daily
    * limit, the month's limit, too many at once. Then Claude, with Stop: a question stopped before Claude answered gives its use back.
    */
-  async ask(user: User, dto: CoDriverAskDto, signal?: AbortSignal) {
+  /** onEvent (a streamed question) answers whether the line reached the asker, so a part counts as shown only when it did. */
+  async ask(user: User, dto: CoDriverAskDto, signal?: AbortSignal, onEvent?: (event: CoDriverEvent) => boolean) {
     this.allow(user);
     const settings = await this.on();
     if (!this.claude.connected) throw new ServiceUnavailableException('Claude isn’t connected, so Co-driver can’t answer.');
@@ -660,12 +683,14 @@ export class CoDriverService {
     if (tickedCount) gathered.read.push(`${tickedCount} screenshot${tickedCount === 1 ? '' : 's'}`);
     if (pastedCount) gathered.read.push('the pasted picture (not kept)');
 
+    // Section 81 slice 3: Thinking from Settings, or Careful when asked again more carefully (it counts as one more question).
+    const effort: CoDriverEffort = dto.again ? 'MEDIUM' : settings.effort;
     // The person's daily limit and the month's, counted together under a per-person lock so two tabs can't both pass.
     const reserved = await this.db.transaction(async em => {
       await em.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, ['co-driver:' + user.id]);
-      const record = (outcome: string | null) => em.query(`INSERT INTO co_driver_uses ("userId", page, "ticketId", "setupId", "removalId", "stepKey", outcome, "screenshotsTicked", "screenshotsPasted")
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`, [user.id, gathered.page, gathered.ticketId, gathered.setupId ?? null, gathered.removalId ?? null, gathered.stepKey ?? null,
-        outcome, outcome ? 0 : tickedCount, outcome ? 0 : pastedCount]) as Promise<{ id: string }[]>;
+      const record = (outcome: string | null) => em.query(`INSERT INTO co_driver_uses ("userId", page, "ticketId", "setupId", "removalId", "stepKey", outcome, "screenshotsTicked", "screenshotsPasted", effort, "askedAgain")
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`, [user.id, gathered.page, gathered.ticketId, gathered.setupId ?? null, gathered.removalId ?? null, gathered.stepKey ?? null,
+        outcome, outcome ? 0 : tickedCount, outcome ? 0 : pastedCount, outcome ? null : effort, !outcome && !!dto.again]) as Promise<{ id: string }[]>;
       if (await this.askedToday(em, user.id) >= settings.daily) { await record('LIMIT'); return { refused: 'DAILY' as const }; }
       const month = await reserveCoDriver(em, settings.limit);
       if (!month) { await record('LIMIT'); return { refused: 'MONTH' as const }; }
@@ -676,19 +701,29 @@ export class CoDriverService {
       ? `You’ve asked today’s ${settings.daily}. It resets at midnight US Eastern. Nothing was sent.`
       : `This month’s ${settings.limit} Co-driver questions are used. Ask an administrator to raise the limit in Settings › Claude. Nothing was sent.`);
 
+    // Section 81 slice 1: a streamed question says first which use it is and what was sent, then each complete part as it comes.
+    onEvent?.({ type: 'start', useId: reserved.useId, sent, read: gathered.read });
+    let showed = false;
+    // Check who it is first goes with each part too, so it shows above an unlock step while the steps are still being written.
+    const onPartial = onEvent && gathered.page !== 'HELP_LIST' ? (partial: CoDriverAnswer) => {
+      if (onEvent({ type: 'part', answer: partial, checkWho: gathered.page !== 'STEP' && needsIdentityCheck(partial) })) showed = true;
+    } : undefined;
+
     // Slice 4: patterns have their own prompt and answer (Ticket numbers, linked back here); everything else, the usual answer.
     // Only the requests sent are numbered, so Claude's numbers link back to exactly those.
     const numbered = (gathered.numbered ?? []).slice(0, fitted.keptItems);
-    const priced: { result: CoDriverAnswer | CoDriverPatterns | { fallback: string }; cost: number | null } = gathered.page === 'HELP_LIST' ? await this.claude.coDriverPatterns(sent, numbered.length, signal)
+    const priced: { result: CoDriverAnswer | CoDriverPatterns | { fallback: string }; cost: number | null } = gathered.page === 'HELP_LIST' ? await this.claude.coDriverPatterns(sent, numbered.length, signal, effort)
       : await this.claude.coDriver(sent, signal, shots.map((shot, i) => ({ jpeg: shot.jpeg,
-        label: `Screenshot ${i + 1} (${shot.id ? `from the ticket, sent ${eastern(shot.at!)}` : 'pasted by IT'}):` })));
+        label: `Screenshot ${i + 1} (${shot.id ? `from the ticket, sent ${eastern(shot.at!)}` : 'pasted by IT'}):` })), onPartial, effort);
     const result = priced.result;
-    const outcome = 'fallback' in result ? result.fallback : 'ANSWERED';
+    // Stopped after some of the answer showed: PARTIAL, which counts as used (never given back, never a failure).
+    const outcome = 'fallback' in result ? (result.fallback === 'STOPPED' && showed ? 'PARTIAL' : result.fallback) : 'ANSWERED';
     if (outcome === 'STOPPED') await settleCoDriver(this.db, reserved.month, 'STOPPED');
-    else if (outcome !== 'ANSWERED') await settleCoDriver(this.db, reserved.month, 'FAILED');
+    else if (outcome !== 'ANSWERED' && outcome !== 'PARTIAL') await settleCoDriver(this.db, reserved.month, 'FAILED');
     // The real cost, from the usage the API returned (a refused or cut-off answer was billed too); the estimate when none came back.
-    const estimate = outcome !== 'ANSWERED' ? 0 : gathered.page === 'HELP_LIST' ? CO_DRIVER_COST_PER_PATTERNS : CO_DRIVER_COST_PER_QUESTION + shots.length * CO_DRIVER_COST_PER_SCREENSHOT;
-    const cost = roundCost(priced.cost ?? estimate);
+    const estimate = outcome !== 'ANSWERED' && outcome !== 'PARTIAL' ? 0 : gathered.page === 'HELP_LIST' ? CO_DRIVER_COST_PER_PATTERNS : CO_DRIVER_COST_PER_QUESTION + shots.length * CO_DRIVER_COST_PER_SCREENSHOT;
+    // Careful thinks about twice as long; the estimate (used only when the API returned no usage) says so.
+    const cost = roundCost(priced.cost ?? estimate * (effort === 'MEDIUM' ? 2 : 1));
     await this.db.query(`UPDATE co_driver_uses SET outcome = $2, cost = $3 WHERE id = $1`, [reserved.useId, outcome, cost]);
     const usedToday = await this.askedToday(this.db, user.id);
     if ('fallback' in result) return { useId: reserved.useId, outcome, sent, read: gathered.read, usedToday, daily: settings.daily };
@@ -708,13 +743,23 @@ export class CoDriverService {
     return { useId: reserved.useId, outcome, answer: result, checkWho: gathered.page !== 'STEP' && needsIdentityCheck(result), similar, changed, sent, read: gathered.read, cost, usedToday, daily: settings.daily };
   }
 
-  /** Useful or Not useful on one of your own answers. */
+  /**
+   * Useful or Not useful on one of your own answers. Section 81 slice 1: Not useful may say why (one of five reasons) and add a note
+   * of up to 200 characters; both are kept with the question for How Co-driver did and never sent to Claude. Useful clears them.
+   */
   async useful(user: User, id: string, dto: CoDriverUsefulDto) {
     this.allow(user);
     await this.on();
-    const rows = await updatedRows(this.db, `UPDATE co_driver_uses SET useful = $3 WHERE id = $1 AND "userId" = $2 AND outcome = 'ANSWERED' RETURNING id`, [id, user.id, dto.useful]);
+    if (dto.useful && (dto.reason || dto.note)) throw new BadRequestException('A reason goes only with Not useful.');
+    const note = dto.note?.trim() || null;
+    if (note && secretIn(note)) throw new BadRequestException('This looks like a password or code. Remove it first.');
+    // A reason or note left out keeps the one already given (a note added after the reason was tapped); an empty note clears it.
+    const rows = await updatedRows<{ reason: string | null; note: string | null }>(this.db, `UPDATE co_driver_uses SET useful = $3,
+      "notUsefulReason" = CASE WHEN $3 THEN NULL ELSE coalesce($4, "notUsefulReason") END,
+      "notUsefulNote" = CASE WHEN $3 THEN NULL WHEN $6 THEN $5 ELSE "notUsefulNote" END
+      WHERE id = $1 AND "userId" = $2 AND kind = 'IT' AND outcome = 'ANSWERED' RETURNING "notUsefulReason" AS reason, "notUsefulNote" AS note`, [id, user.id, dto.useful, dto.reason ?? null, note, dto.note !== undefined]);
     if (!rows.length) throw new NotFoundException();
-    return { useful: dto.useful };
+    return { useful: dto.useful, reason: rows[0].reason, note: rows[0].note };
   }
 
   /**
@@ -728,7 +773,7 @@ export class CoDriverService {
     if (!dto.ticketId) return this.stepNote(user, dto);
     if (!dto.version) throw new BadRequestException('Reload and try again.');
     // Only an answer Claude gave you about this ticket can be saved as from the Co-driver.
-    const [use] = await this.db.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND "ticketId" = $3 AND outcome = 'ANSWERED'`, [dto.useId, user.id, dto.ticketId]);
+    const [use] = await this.db.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND "ticketId" = $3 AND kind = 'IT' AND outcome = 'ANSWERED'`, [dto.useId, user.id, dto.ticketId]);
     if (!use) throw new NotFoundException();
     if (secretIn(dto.text)) throw new BadRequestException('This looks like a password or code. Remove it before saving.');
     await onboardingLimit(this.db, 'co-driver-note:' + user.id, 60, 900);
@@ -767,14 +812,35 @@ export class CoDriverService {
 
 @Controller()
 export class CoDriverController {
+  private readonly logger = new Logger('CoDriver');
   constructor(private readonly coDriver: CoDriverService) {}
   @Roles(...ASKERS) @Get('co-driver') state(@Req() req: AuthRequest, @Query() query: CoDriverStateQuery) { return this.coDriver.state(req.currentUser, query); }
   @Roles(...ASKERS) @Post('co-driver/ask') @HttpCode(200)
-  ask(@Req() req: AuthRequest, @Res({ passthrough: true }) res: Response, @Body() dto: CoDriverAskDto) {
+  async ask(@Req() req: AuthRequest, @Res() res: Response, @Body() dto: CoDriverAskDto): Promise<void> {
     // Stop in the chat (or leaving the page) closes the request: Claude is stopped and, if it hadn't answered, the use comes back.
     const stop = new AbortController();
     res.on('close', () => { if (!res.writableEnded) stop.abort(); });
-    return this.coDriver.ask(req.currentUser, dto, stop.signal);
+    // The response is written here (a stream can't go back through Nest's reply); a refusal thrown before writing answers as usual.
+    if (!dto.stream) { const result = await this.coDriver.ask(req.currentUser, dto, stop.signal); if (!res.writableEnded && !res.destroyed) res.status(200).json(result); return; }
+    // Section 81 slice 1: refusals still answer as usual (nothing is written before the question is reserved); after that, one
+    // JSON line per event, the last the whole answer as a plain question returns it.
+    let started = false;
+    const write = (event: object) => {
+      if (res.writableEnded || res.destroyed) return false;
+      if (!started) { started = true; res.status(200); res.setHeader('content-type', 'application/x-ndjson; charset=utf-8'); res.setHeader('cache-control', 'no-store'); res.flushHeaders(); }
+      res.write(`${JSON.stringify(event)}\n`);
+      return true;
+    };
+    try {
+      const result = await this.coDriver.ask(req.currentUser, dto, stop.signal, write);
+      write({ type: 'done', ...result });
+    } catch (error) {
+      if (!started) throw error;
+      // Only that it failed is logged, never the question, the answer or the error's text.
+      this.logger.warn('A streamed Co-driver answer failed after it started');
+      write({ type: 'error', message: 'Co-driver couldn’t finish this answer. Ask again.' });
+    }
+    if (!res.writableEnded) res.end();
   }
   @Roles(...ASKERS) @Post('co-driver/uses/:id/useful') @HttpCode(200) useful(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CoDriverUsefulDto) { return this.coDriver.useful(req.currentUser, id, dto); }
   @Roles(...ASKERS) @Post('co-driver/note') @HttpCode(200) note(@Req() req: AuthRequest, @Body() dto: CoDriverNoteDto) { return this.coDriver.note(req.currentUser, dto); }

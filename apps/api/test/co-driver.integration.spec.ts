@@ -38,7 +38,11 @@ integration('Co-driver (disposable PostgreSQL)', () => {
   let claudeAnswer: object | number = LOCKED, beforeAnswer: (() => Promise<void>) | null = null;
   /** What the fake says each answer used: 5,000 tokens in and 1,000 out cost $0.04 at Opus 5.5's prices; null sends no usage (the estimate is kept then). */
   let claudeUsage: object | null = { input_tokens: 5000, output_tokens: 1000 }, claudeStop = 'end_turn';
+  /** Section 81 slice 1: holds a streamed answer after its first `at` characters until released (to press Stop mid-answer). */
+  let claudeHold: { at: number; reached: () => void; released: Promise<void> } | null = null;
   const claudeAsked: string[] = [];
+  /** Section 81 slice 3: the effort each question was sent at. */
+  const claudeEfforts: string[] = [];
   /** Slice 3: what came before the words, as the fake received it: each label and image (decoded). */
   const claudePictures: (string | Buffer)[][] = [];
   const password = randomBytes(24).toString('base64url');
@@ -88,9 +92,27 @@ integration('Co-driver (disposable PostgreSQL)', () => {
       const content = input.messages?.[0]?.content ?? '';
       const blocks: { type: string; text?: string; source?: { media_type: string; data: string } }[] = Array.isArray(content) ? content : [];
       claudeAsked.push(Array.isArray(content) ? String(blocks.at(-1)?.text ?? '') : String(content));
+      claudeEfforts.push(String(input.output_config?.effort ?? ''));
       claudePictures.push(blocks.slice(0, -1).map(block => block.type === 'image' ? Buffer.from(block.source!.data, 'base64') : String(block.text)));
       if (beforeAnswer) await beforeAnswer();
       if (res.destroyed) return;
+      // Section 81 slice 1: a streamed question gets server-sent events, its answer written 24 characters at a time. With claudeHold set,
+      // it writes the first `at` characters, says so, and waits (for a Stop) before the rest.
+      if (input.stream === true && typeof claudeAnswer !== 'number') {
+        const text = JSON.stringify(claudeAnswer), event = (data: object) => res.write(`event: ${(data as { type: string }).type}\ndata: ${JSON.stringify(data)}\n\n`);
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        event({ type: 'message_start', message: { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5000, output_tokens: 1 } } });
+        event({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+        for (let at = 0; at < text.length; at += 24) {
+          if (claudeHold && at >= claudeHold.at) { claudeHold.reached(); await claudeHold.released; if (res.destroyed) return; }
+          event({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: text.slice(at, at + 24) } });
+        }
+        event({ type: 'content_block_stop', index: 0 });
+        event({ type: 'message_delta', delta: { stop_reason: claudeStop, stop_sequence: null }, usage: { output_tokens: 1000 } });
+        event({ type: 'message_stop' });
+        res.end();
+        return;
+      }
       res.writeHead(typeof claudeAnswer === 'number' ? claudeAnswer : 200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(typeof claudeAnswer === 'number' ? { type: 'error', error: { type: 'api_error', message: 'fake' } }
         : { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [{ type: 'text', text: JSON.stringify(claudeAnswer) }], stop_reason: claudeStop, stop_sequence: null, ...(claudeUsage ? { usage: claudeUsage } : {}) }));
@@ -107,10 +129,12 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    claudeAsked.length = 0; claudePictures.length = 0; claudeAnswer = LOCKED; beforeAnswer = null; claudeUsage = { input_tokens: 5000, output_tokens: 1000 }; claudeStop = 'end_turn';
+    claudeAsked.length = 0; claudeEfforts.length = 0; claudePictures.length = 0; claudeAnswer = LOCKED; beforeAnswer = null; claudeUsage = { input_tokens: 5000, output_tokens: 1000 }; claudeStop = 'end_turn'; claudeHold = null;
     jest.restoreAllMocks();
     await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE');
     await reset();
+    // Section 81 slice 3: Quick again for each test (not in reset, which also runs while a rollback test has walked the schema back).
+    await db.query(`UPDATE claude_settings SET "coDriverEffort" = 'LOW'`);
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['it', Role.IT_SPECIALIST], ['gm', Role.GENERAL_MANAGER], ['manager', Role.DISPATCHER_MANAGER]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: SURNAME[key], email: `codriver.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });
@@ -160,7 +184,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect(answer.sent).toMatch(/Question: How do I free a DAT seat when someone leaves\?$/);
     expect(await db.query(`SELECT page, "ticketId", outcome, useful, cost::float AS cost FROM co_driver_uses`)).toEqual([{ page: 'NONE', ticketId: null, outcome: 'ANSWERED', useful: null, cost: 0.04 }]);
     expect(await used()).toEqual({ used: 1, failed: 0 });
-    expect((await agents.it.post(`/api/co-driver/uses/${answer.useId}/useful`).set(headers).send({ useful: true }).expect(200)).body).toEqual({ useful: true });
+    expect((await agents.it.post(`/api/co-driver/uses/${answer.useId}/useful`).set(headers).send({ useful: true }).expect(200)).body).toEqual({ useful: true, reason: null, note: null });
     await agents.admin.post(`/api/co-driver/uses/${answer.useId}/useful`).set(headers).send({ useful: false }).expect(404);
     expect((await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver).toMatchObject({ on: true, used: 1, failed: 0, useful: 1, notUseful: 0, cost: 0.04 });
     // The conversation's earlier turns go along, masked; the 11th question is refused before anything is sent.
@@ -202,6 +226,25 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     beforeAnswer = async () => { await db.query(`UPDATE help_tickets SET version = version + 1 WHERE id = $1`, [open.id]); };
     expect((await ask('it', { question: 'Steps to fix it', ticketId: open.id }).expect(200)).body.changed).toBe(true);
     await ask('it', { question: 'Anything?', ticketId: '00000000-0000-4000-8000-000000000000' }).expect(404);
+  });
+
+  it('reads the checked guide for the ticket’s kind of request first, never an unchecked one, and says it can save guides', async () => {
+    await turnOn();
+    const { open } = await tickets();
+    expect((await agents.it.get(`/api/co-driver?ticketId=${open.id}`).set(headers).expect(200)).body).toMatchObject({ can: { guides: true }, ticket: { kind: 'RINGCENTRAL', about: 'RingCentral' } });
+    await db.query(`INSERT INTO it_guides (checklist, "stepKey", body, "checkedAt", "checkedBy") VALUES ('HELP', 'RINGCENTRAL', 'Unlock in RingCentral Admin, then Sign in with Google.', now(), $1),
+      ('SETUP', 'RINGCENTRAL', 'Create the user in the Dispatch site.', now(), $1)`, [users.admin.id]);
+    await db.query(`INSERT INTO it_guides (checklist, "stepKey", body) VALUES ('HELP', 'EMAIL', 'An unchecked email guide')`);
+    const sent: string = (await ask('it', { question: 'What might be wrong?', ticketId: open.id }).expect(200)).body.sent;
+    const help = sent.indexOf('Our checked guide “Help requests · RingCentral”: Unlock in RingCentral Admin'), step = sent.indexOf('Our checked guide “Setup · RingCentral”');
+    expect(help).toBeGreaterThan(-1);
+    expect(sent.split('Unlock in RingCentral Admin').length).toBe(2);
+    expect(step).toBeGreaterThan(help);
+    expect(sent).not.toContain('unchecked email guide');
+    // A question with no page never reads a kind's guide.
+    const alone: string = (await ask('it', { question: 'How do I set up RingCentral on a phone?' }).expect(200)).body.sent;
+    expect(alone).toContain('Create the user in the Dispatch site.');
+    expect(alone).not.toContain('Unlock in RingCentral Admin');
   });
 
   it('keeps the question on a long ticket, masks Cyrillic spellings, ranks similar tickets by their words, and keeps the estimate without usage', async () => {
@@ -247,6 +290,63 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     const refused = (await ask('it', { question: 'Why?' }).expect(200)).body;
     expect(refused.outcome).toBe('REFUSED');
     expect((await db.query(`SELECT outcome, cost::float AS cost FROM co_driver_uses WHERE id = $1`, [refused.useId]))[0]).toEqual({ outcome: 'REFUSED', cost: 0.04 });
+  });
+
+  it('streams an answer part by part, keeps one stopped mid-answer as PARTIAL, takes reasons for Not useful and counts them for How Co-driver did', async () => {
+    await turnOn();
+    const lines = (text: string) => text.trim().split('\n').map(line => JSON.parse(line) as Record<string, unknown> & { type: string });
+    const asText = (res: NodeJS.ReadableStream, done: (error: Error | null, body: string) => void) => { let data = ''; res.on('data', (chunk: Buffer) => { data += chunk.toString(); }); res.on('end', () => done(null, data)); };
+    expect((await agents.it.get('/api/co-driver').set(headers).expect(200)).body.can).toMatchObject({ stream: true, reasons: true });
+    // Streamed: start (the use and exactly what was sent), each complete part, then the whole answer as a plain question returns it.
+    const streamed = await ask('it', { question: 'What might be wrong?', stream: true }).buffer(true).parse(asText as never).expect(200);
+    expect(streamed.headers['content-type']).toMatch(/^application\/x-ndjson/);
+    const events = lines(streamed.body as string);
+    expect(events[0]).toMatchObject({ type: 'start', useId: expect.any(String), sent: claudeAsked[0] });
+    const parts = events.filter(event => event.type === 'part');
+    expect(parts.length).toBeGreaterThanOrEqual(2);
+    expect(parts[0]).toMatchObject({ answer: { causes: [{ sure: 'MOST_LIKELY' }], steps: [] }, checkWho: false });
+    // Check who it is first comes with the part whose step unlocks, not only with the finished answer.
+    expect(parts.find(part => (part.answer as { steps: string[] }).steps.length)).toMatchObject({ checkWho: true });
+    const done = events.at(-1)!;
+    expect(done).toMatchObject({ type: 'done', outcome: 'ANSWERED', useId: events[0].useId, answer: LOCKED, sent: claudeAsked[0], cost: 0.04 });
+    expect(await db.query(`SELECT outcome, cost::float AS cost FROM co_driver_uses WHERE id = $1`, [done.useId])).toEqual([{ outcome: 'ANSWERED', cost: 0.04 }]);
+    // A refusal before anything is sent answers as usual, not as lines.
+    expect((await ask('it', { question: 'tried password: Xy7!pq9Lm', stream: true }).expect(400)).body.message).toBe('This looks like a password. Remove it first; nothing was sent.');
+
+    // Not useful: a reason on one tap, a note after, both kept and never sent; Useful clears them.
+    const useful = (body: object) => agents.it.post(`/api/co-driver/uses/${done.useId as string}/useful`).set(headers).send(body);
+    expect((await useful({ useful: false, reason: 'DIDNT_FIX' }).expect(200)).body).toEqual({ useful: false, reason: 'DIDNT_FIX', note: null });
+    expect((await useful({ useful: false, note: 'Unlock didn’t help, the lock was on the phone app.' }).expect(200)).body).toEqual({ useful: false, reason: 'DIDNT_FIX', note: 'Unlock didn’t help, the lock was on the phone app.' });
+    await useful({ useful: false, reason: 'MAYBE' }).expect(400);
+    // An empty note removes it; the reason stays.
+    expect((await useful({ useful: false, note: '' }).expect(200)).body).toEqual({ useful: false, reason: 'DIDNT_FIX', note: null });
+    await useful({ useful: false, note: 'Unlock didn’t help, the lock was on the phone app.' }).expect(200);
+    await useful({ useful: true, reason: 'WRONG' }).expect(400);
+    expect((await useful({ useful: false, note: 'my password: Xy7!pq9Lm' }).expect(400)).body.message).toMatch(/password/);
+    const results = (await agents.admin.get('/api/claude-settings/co-driver-results').set(headers).expect(200)).body;
+    expect(results).toMatchObject({ questions: 1, partial: 0, useful: 0, notUseful: 1, reasons: { DIDNT_FIX: 1 }, notes: [{ page: 'No page', reason: 'DIDNT_FIX', note: 'Unlock didn’t help, the lock was on the phone app.' }] });
+    expect(results.pages).toEqual(expect.arrayContaining([{ page: 'NONE', questions: 1, useful: 0, marked: 1 }]));
+    await agents.it.get('/api/claude-settings/co-driver-results').set(headers).expect(403);
+    expect((await useful({ useful: true }).expect(200)).body).toEqual({ useful: true, reason: null, note: null });
+    expect(claudeAsked.join('\n')).not.toContain('phone app');
+
+    // Stop after the first cause showed: PARTIAL, which counts as used (not given back, not failed).
+    const before = await used();
+    let reached!: () => void, release!: () => void;
+    const held = new Promise<void>(resolve => { reached = resolve; });
+    claudeHold = { at: JSON.stringify(LOCKED).indexOf('],"steps"') + 3, reached, released: new Promise<void>(resolve => { release = resolve; }) };
+    const pending = ask('it', { question: 'And now?', stream: true });
+    const finished = pending.then(() => undefined, () => undefined);
+    try {
+      await held;
+      await new Promise(resolve => setTimeout(resolve, 400));
+      pending.abort();
+      await finished;
+      let outcome: string | null = null;
+      for (let i = 0; i < 50 && outcome !== 'PARTIAL'; i++) { await new Promise(resolve => setTimeout(resolve, 100)); outcome = (await db.query(`SELECT outcome FROM co_driver_uses ORDER BY "createdAt" DESC LIMIT 1`))[0]?.outcome ?? null; }
+      expect(outcome).toBe('PARTIAL');
+    } finally { release(); }
+    expect(await used()).toEqual({ used: before.used + 1, failed: before.failed });
   });
 
   it('refuses before sending: a password, the daily and monthly limits; a failure counts, a Stop gives the use back', async () => {
@@ -427,6 +527,46 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect(await db.query(`SELECT page FROM co_driver_uses WHERE id = $1`, [answer.useId])).toEqual([{ page: 'HELP_LIST' }]);
     // A patterns answer is never saved as a note.
     await agents.it.post('/api/co-driver/note').set(headers).send({ useId: answer.useId, ticketId: open.id, version: 1, text: 'x' }).expect(404);
+  });
+
+  it('thinks as Settings says, asks again more carefully as one more question, and counts the Thinking test on first answers only', async () => {
+    await turnOn();
+    const { open } = await tickets();
+    expect((await agents.it.get('/api/co-driver').set(headers).expect(200)).body.can).toMatchObject({ careful: true });
+    // Quick (as before), then Ask again, more carefully on the same ticket: Careful, whatever Thinking says, and one more question.
+    await ask('it', { question: 'What might be wrong?', ticketId: open.id }).expect(200);
+    const again = (await ask('it', { question: 'What might be wrong?', ticketId: open.id, again: true }).expect(200)).body;
+    expect(claudeEfforts).toEqual(['low', 'medium']);
+    expect(again.usedToday).toBe(2);
+    // Thinking set to Careful by an administrator; an older page that leaves it out keeps it.
+    const settings = (await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver;
+    expect(settings).toMatchObject({ effort: 'LOW', thinking: true });
+    await agents.it.patch('/api/claude-settings/co-driver').set(headers).send({ version: settings.version, on: true, images: false, limit: 300, daily: 40, effort: 'MEDIUM' }).expect(403);
+    await agents.admin.patch('/api/claude-settings/co-driver').set(headers).send({ version: settings.version, on: true, images: false, limit: 300, daily: 40, effort: 'HIGH' }).expect(400);
+    const { version } = (await agents.admin.patch('/api/claude-settings/co-driver').set(headers).send({ version: settings.version, on: true, images: false, limit: 300, daily: 40, effort: 'MEDIUM' }).expect(200)).body;
+    await agents.admin.patch('/api/claude-settings/co-driver').set(headers).send({ version, on: true, images: false, limit: 300, daily: 40 }).expect(200);
+    expect((await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver.effort).toBe('MEDIUM');
+    // At Careful, asking again would ask the same way: not offered.
+    expect((await agents.it.get('/api/co-driver').set(headers).expect(200)).body.can.careful).toBe(false);
+    const careful = (await ask('it', { question: 'How do I unlock RingCentral?' }).expect(200)).body;
+    expect(claudeEfforts.at(-1)).toBe('medium');
+    await agents.it.post(`/api/co-driver/uses/${careful.useId}/useful`).set(headers).send({ useful: true }).expect(200);
+    await agents.it.post(`/api/co-driver/uses/${again.useId}/useful`).set(headers).send({ useful: true }).expect(200);
+    const thinking = (await agents.admin.get('/api/claude-settings/co-driver-results').set(headers).expect(200)).body.thinking;
+    expect(thinking.map((row: { effort: string; again: boolean; questions: number; useful: number }) => [row.effort, row.again, row.questions, row.useful]))
+      .toEqual([['LOW', false, 1, 0], ['MEDIUM', false, 1, 1], ['MEDIUM', true, 1, 1]]);
+  });
+
+  it('refuses the slice 3 rollback of section 81 once a question was asked carefully', async () => {
+    const latest = await latestApplied(db), names = migrationNames(db), previous = names[names.indexOf('CoDriverEffort1793820000000') - 1];
+    try {
+      await turnOn();
+      await ask('it', { question: 'How do I unlock RingCentral?', again: true }).expect(200);
+      await expect(undoTo(db, previous)).rejects.toThrow('Co-driver was asked to think carefully');
+      await db.query('DELETE FROM co_driver_uses');
+      await undoTo(db, previous);
+      expect(await latestApplied(db)).toBe(previous);
+    } finally { await db.runMigrations(); expect(await latestApplied(db)).toBe(latest); }
   });
 
   it('refuses the slice 4 rollback once a question read a step or the Help list', async () => {

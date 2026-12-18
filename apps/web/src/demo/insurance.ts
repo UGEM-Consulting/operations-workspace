@@ -162,6 +162,9 @@ const report = (n: number, how: ClaimReport['how'], status: ClaimReport['status'
 const claudeRead = (keyword: string, word: string, answer: Partial<ClaimReport>, sent: string): Partial<ClaimReport> => ({ foundKeyword: keyword, foundWord: word, aiVerdict: null, aiKind: null, aiSure: null,
   aiSummary: null, aiLanguage: null, aiFallback: null, aiSentText: sent, aiAskedAt: at(0, -2), aiAt: answer.aiFallback ? null : at(0, -2), ...answer });
 const REPORTS: ClaimReport[] = [
+  // Section 80: a report in Russian that Co-driver fills a new claim from (our truck backed into a pole; the load number in the message).
+  report(37, 'COMMAND', 'WAITING', 2, 0.5, [], { kind: null, language: 'ru', messages: [
+    { id: '37-m0', text: '/claim Задел столб задом на заправке Love’s в Амарилло, разбил фонарь трейлера. Груз 447655 в порядке.', senderName: fullName(DRIVERS[1]), sentAt: at(0, -0.5), english: 'Backed into a pole at the Love’s fuel stop in Amarillo, broke the trailer light. Load 447655 is fine.', englishSent: '/claim Задел столб задом на заправке Love’s в Амарилло, разбил фонарь трейлера. Груз [number] в порядке.' }] }),
   // Section 66: a driver who writes Russian; the bot answered in Russian and Claude's English is under each message.
   report(36, 'COMMAND', 'WAITING', 4, 1, [], { kind: 'CARGO', kindBy: 'Arman Seitov', language: 'ru', messages: [
     { id: '36-m0', text: 'груз повредили на выгрузке, 2 паллеты раздавлены', senderName: 'Arman Seitov', sentAt: at(0, -1), english: 'Cargo damaged at unloading, 2 pallets crushed.', englishSent: 'груз повредили на выгрузке, 2 паллеты раздавлены' },
@@ -220,7 +223,50 @@ export const claudeSettings = (): ClaudeSettings => ({ on: true, askOnlyClaims: 
   // Section 68 and section 76: IT guide drafts under the IT and admin limit.
   itAdmin: { guidesOn: true, limit: 200, version: 2, guidesDrafted: 6, costPerGuide: 0.03, planOn: true, draftsOn: true, plansWritten: 4, notesDrafted: 9, costPerPlan: 0.02, costPerNote: 0.01 },
   // Section 76 slice 2: Co-driver on, with this month's questions, failures and Useful marks.
-  coDriver: { on: true, images: true, limit: 300, daily: 40, version: 2, used: 112, failed: 3, useful: 61, notUseful: 9, costPerQuestion: 0.05, cost: 4.87 } });
+  coDriver: { on: true, images: true, limit: 300, daily: 40, version: 2, used: 112, failed: 3, useful: 61, notUseful: 9, costPerQuestion: 0.05, cost: 4.87, results: true, effort: 'LOW', thinking: true },
+  // Section 80: Co-driver for claims, with its own limits.
+  claimsCoDriver: { on: true, limit: 400, daily: 60, version: 2, used: 86, failed: 2, useful: 51, notUseful: 6, costPerQuestion: 0.05, cost: 5.12 } });
+/** Section 80: the claims Co-driver's panel; on New claim from a report, that report's chip. */
+export function claimsCoDriverPanel(reportId: string | null, role: string, claimId: string | null = null) {
+  const found = reportId ? REPORTS.find(item => item.id === reportId) : undefined;
+  // Slice 2: the claim on the page; C-0002 is in suit and on hold, so Co-driver doesn't read it.
+  const onPage = claimId ? CLAIMS.find(entry => uid(27, entry.n) === claimId) : undefined;
+  return { connected: true, usedToday: 3, daily: 60, monthFull: false, monthLimit: 400, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN',
+    report: found ? { id: found.id, number: found.numberLabel, status: found.status, claimId: found.claimId, claimNumber: found.claimNumber ? `C-${String(found.claimNumber).padStart(4, '0')}` : null, hasWords: found.messages.some(message => !!message.text?.trim()) } : null,
+    claim: onPage ? { id: uid(27, onPage.n), number: `C-${String(onPage.n).padStart(4, '0')}`, kind: onPage.kind, status: onPage.status, held: onPage.n === 2 || onPage.status === 'IN_SUIT', inSuit: onPage.status === 'IN_SUIT', version: 3, open: OPEN.includes(onPage.status) } : null };
+}
+/** Section 80: fixed fictional answers (the demo never calls Claude). R-0037 fills in every field Co-driver may fill. */
+export function claimsCoDriverAnswer(body: Record<string, unknown>, role: string) {
+  const found = typeof body.reportId === 'string' ? REPORTS.find(item => item.id === body.reportId) : undefined;
+  const base = { useId: uid(60, 1), outcome: 'ANSWERED', usedToday: 4, daily: 60, ...(role === 'SYSTEM_ADMIN' ? { cost: 0.04 } : {}) };
+  if (found && found.status !== 'WAITING') return { refused: true as const };
+  if (found?.number === 37) return { ...base,
+    answer: { answer: 'Our truck, backing into a fixed object; no other party was mentioned. Ready for you to check.', steps: ['Ask the driver for photos of the pole and the light, if the 4 photos don’t show them.', 'Note whether the trailer is still safe to drive.'] },
+    fill: [{ field: 'kind', value: 'OWN_EQUIPMENT' }, { field: 'location', value: 'Love’s fuel stop, Amarillo TX' },
+      { field: 'description', value: 'Backed into a pole at a fuel stop; the trailer’s rear light is broken. Cargo not damaged.' },
+      { field: 'loadNumber', value: '447655', from: 'From “…Амарилло, разбил фонарь трейлера. Груз 447655 в порядке.”, 7:05 AM' }],
+    sent: ['Report R-0037 from a truck’s Telegram group, started Dec 17, 7:05 AM (US Eastern).', 'Kind chosen in the group: not chosen.', 'The manager is on New claim, started from this report. Its messages, oldest first:',
+      '- the driver (or someone the bot doesn’t know) (7:05 AM) [4 photos; never sent]: /claim Задел столб задом на заправке Love’s в Амарилло, разбил фонарь трейлера. Груз [number 1] в порядке.', '', 'Question: Fill in the form from R-0037'].join('\n'),
+    read: ['R-0037’s 1 message, masked'] };
+  // Slice 2: on a claim (C-0001, cargo): where it stands, or Fill in details with what each field had.
+  const onClaim = typeof body.claimId === 'string' ? CLAIMS.find(entry => uid(27, entry.n) === body.claimId) : undefined;
+  if (onClaim && (onClaim.n === 2 || onClaim.status === 'IN_SUIT')) return { refused: true as const, reason: 'ON_HOLD' as const };
+  if (onClaim) {
+    const label = `C-${String(onClaim.n).padStart(4, '0')}`, details = /fill|detail/i.test(String(body.question ?? ''));
+    return { ...base, claim: { id: uid(27, onClaim.n), number: label, version: 3 },
+      answer: details ? { answer: 'The driver’s messages say more than the claim does. Ready for you to check in Edit details.', steps: [] }
+        : { answer: `${label} is open. The broker’s formal claim isn’t recorded yet, so the 49 CFR 370 dates can’t be counted. It can’t be filed with the insurer yet.`, steps: ['Ask the broker for the formal claim and record the day it came in Key dates.', 'Ask the driver for the BOL with the receiver’s note.', 'Call the insurer for a claim number and an adjuster.'] },
+      fill: details ? [{ field: 'description', value: 'Two pallets of tiles arrived cracked; the receiver wrote the damage on the BOL and refused them.', was: onClaim.description },
+        { field: 'location', value: 'Receiver’s dock, Memphis TN', was: onClaim.location }] : [],
+      sent: [`Claim ${label}: ${onClaim.kind.toLowerCase().replace(/_/g, ' ')} · status ${onClaim.status.toLowerCase()}.`, `Where: ${onClaim.location}`, 'Parties: driver [name 1] · broker Riverbend Logistics · load [code 1]', `Amounts (USD): claimed ${onClaim.amount}`, '', `Question: ${String(body.question ?? '')}`].join('\n'),
+      read: [`${label}’s fields, names as placeholders`] };
+  }
+  if (found) return { ...base, answer: { answer: `${found.numberLabel} reads as ${found.kind === 'CARGO' ? 'a cargo claim' : 'a claim'}. Check what happened against the photos before you start it.`, steps: [] },
+    fill: [...(found.kind ? [{ field: 'kind', value: found.kind }] : []), { field: 'description', value: found.messages.map(message => message.english ?? message.text ?? '').join(' ').replace(/^\/claim\s*/, '').trim().slice(0, 300) }],
+    sent: [`Report ${found.numberLabel} from a truck’s Telegram group.`, 'Its messages, masked.', '', `Question: ${String(body.question ?? '')}`].join('\n'), read: [`${found.numberLabel}’s ${found.messages.length} messages, masked`] };
+  return { ...base, answer: { answer: 'For a cargo claim, a broker’s formal claim must be acknowledged in writing within 30 days of receiving it, and paid, declined or answered with an offer within 120 days (49 CFR 370). Key dates on the claim counts both for you.', steps: ['Open the claim and set the received date in Key dates.', 'Ask the broker for the cargo invoice if it isn’t on file.'] },
+    fill: [], sent: `Question: ${String(body.question ?? '')}`, read: ['your question'] };
+}
 /** POST claim-reports/keywords/try: the keywords as the API reads them (* finds every ending), and a made-up answer from Claude. */
 export function tryKeywords(body: Record<string, unknown>): TryAnswer {
   const text = typeof body.text === 'string' ? body.text : '', keywords = Array.isArray(body.keywords) ? body.keywords.filter((word): word is string => typeof word === 'string') : [];

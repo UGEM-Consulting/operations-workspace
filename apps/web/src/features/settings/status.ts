@@ -61,7 +61,7 @@ export function settingsStatus(input: SettingsInputs, now = Date.now()): Setting
   // Claude: connected or not, and how many of its uses are on (only the ones this API sends).
   if (input.claude) {
     const claude = input.claude, help = input.help?.settings;
-    const uses = [claude.on, claude.translate?.on, help?.claudeSorts, help?.keywordsOn, claude.itAdmin?.guidesOn, claude.itAdmin?.planOn, claude.itAdmin?.draftsOn, claude.coDriver?.on, claude.coDriver?.images]
+    const uses = [claude.on, claude.translate?.on, help?.claudeSorts, help?.keywordsOn, claude.itAdmin?.guidesOn, claude.itAdmin?.planOn, claude.itAdmin?.draftsOn, claude.coDriver?.on, claude.coDriver?.images, claude.claimsCoDriver?.on]
       .filter((value): value is boolean => value !== undefined);
     const on = uses.filter(Boolean).length;
     areas.claude = { page: 'claude', states: [{ label: claude.connected ? 'Connected' : 'Not connected', tone: claude.connected ? 'success' : 'neutral' }, { label: `${on} of ${uses.length} uses on`, tone: on ? 'info' : 'neutral' }] };
@@ -70,6 +70,7 @@ export function settingsStatus(input: SettingsInputs, now = Date.now()): Setting
       ['claims', 'Claude for claims', claude.on, claude.used, claude.monthlyLimit],
       ['translate', 'Translations and drafts', claude.translate?.on, claude.translate ? claude.translate.translated + claude.translate.drafted : undefined, claude.translate?.limit],
       ['codriver', 'Co-driver', claude.coDriver?.on, claude.coDriver?.used, claude.coDriver?.limit],
+      ['claims-codriver', 'Co-driver for claims', claude.claimsCoDriver?.on, claude.claimsCoDriver?.used, claude.claimsCoDriver?.limit],
     ] as const;
     for (const [key, title, isOn, used, limit] of full) if (claude.connected && isOn && nearLimit(used, limit))
       needs.push({ key: `limit-${key}`, page: 'claude', tone: 'warning', title: `${title}: ${used} of ${limit} used this month`, text: 'At the limit it waits until the 1st. Raise the limit if this month needs more.', action: 'Open Claude', href: '/settings/claude' });

@@ -1,15 +1,17 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAUDE_COST_PER_DRAFT, CLAUDE_COST_PER_GUIDE, CLAUDE_COST_PER_NOTE, CLAUDE_COST_PER_PLAN, CLAUDE_COST_PER_MESSAGE, CLAUDE_COST_PER_TRANSLATION, CLAUDE_MODEL, CO_DRIVER_COST_PER_QUESTION, ClaudeClient, claudeFellBack, claudeIgnored, claudeState, coDriverState, coDriverUsage, countClaude, itAdminState, reserveClaude, translateState } from '../updates/claude';
+import { CLAUDE_COST_PER_DRAFT, CLAUDE_COST_PER_GUIDE, CLAUDE_COST_PER_NOTE, CLAUDE_COST_PER_PLAN, CLAUDE_COST_PER_MESSAGE, CLAUDE_COST_PER_TRANSLATION, CLAUDE_MODEL, CO_DRIVER_COST_PER_QUESTION, ClaudeClient, claimsCoDriverState, claimsCoDriverUsage, claudeFellBack, claudeIgnored, claudeState, coDriverState, coDriverUsage, countClaude, itAdminState, reserveClaude, translateState, CO_DRIVER_EFFORTS, type CoDriverEffort } from '../updates/claude';
 import { checkedKeywords, keywordKey, keywordMatch, maskText, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
 import { hashtagClaim, hashtagReport, readCommand, TRY_FRAME } from '../updates/claim-intake';
 import { TelegramClient } from '../updates/telegram.client';
 import { Role, type User } from '../users/user.entity';
 import { requireClaims } from './company-docs';
+import { ticketNumber } from '../updates/help-intake';
+import { IT_CHECKLIST, REMOVAL_CHECKLIST } from '../it/it.entity';
 
 export class ClaudeSettingsDto {
  @IsInt() @Min(1) version!: number;
@@ -39,6 +41,15 @@ export class CoDriverSettingsDto {
  @IsBoolean() images!: boolean;
  @IsInt() @Min(0) @Max(100000) limit!: number;
  @IsInt() @Min(0) @Max(1000) daily!: number;
+ /** Section 81 slice 3: Thinking, Quick (LOW) or Careful (MEDIUM); an older page leaves it out and keeps the current one. */
+ @IsOptional() @IsIn(CO_DRIVER_EFFORTS) effort?: CoDriverEffort;
+}
+/** Section 80: Co-driver for claims, its own switch and limits (off to start, 400 a month, 60 a person a day). */
+export class ClaimsCoDriverSettingsDto {
+ @IsInt() @Min(1) version!: number;
+ @IsBoolean() on!: boolean;
+ @IsInt() @Min(0) @Max(100000) limit!: number;
+ @IsInt() @Min(0) @Max(1000) daily!: number;
 }
 /** Section 64: a month (2026-12) or the last three months (last3). */
 export class ResultsQuery {
@@ -62,6 +73,43 @@ export class ClaudeSettingsService {
 
  private requireAdmin(user: User) { if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException(); }
 
+ /**
+  * Section 81 slice 1: How Co-driver did, this month (US Eastern). Counts only, and the notes IT left with Not useful: questions
+  * and answers are never kept. By reason, and by page (a ticket, a checklist step, the Help list, no page). Administrators only.
+  */
+ async coDriverResults(user: User) {
+  this.requireAdmin(user);
+  const month = `date_trunc('month', now() AT TIME ZONE 'America/New_York')`, since = `("createdAt" AT TIME ZONE 'America/New_York') >= ${month}`;
+  // IT's Co-driver only: the claims Co-driver (section 80) keeps its uses in the same table as kind CLAIMS.
+  const it = `kind = 'IT' AND ${since}`;
+  const [totals]: { questions: number; partial: number; useful: number; notUseful: number; notes: number; label: string }[] = await this.db.query(`SELECT
+   count(*) FILTER (WHERE outcome IN ('ANSWERED','PARTIAL'))::integer AS questions, count(*) FILTER (WHERE outcome = 'PARTIAL')::integer AS partial,
+   count(*) FILTER (WHERE useful)::integer AS useful, count(*) FILTER (WHERE useful = false)::integer AS "notUseful",
+   count(*) FILTER (WHERE useful = false AND "notUsefulNote" IS NOT NULL)::integer AS notes,
+   to_char(${month}, 'FMMonth YYYY') AS label FROM co_driver_uses WHERE ${it}`);
+  const reasons: { reason: string; n: number }[] = await this.db.query(`SELECT "notUsefulReason" AS reason, count(*)::integer AS n FROM co_driver_uses
+   WHERE ${it} AND useful = false AND "notUsefulReason" IS NOT NULL GROUP BY 1`);
+  const pages: { page: string; questions: number; useful: number; marked: number }[] = await this.db.query(`SELECT page, count(*) FILTER (WHERE outcome IN ('ANSWERED','PARTIAL'))::integer AS questions,
+   count(*) FILTER (WHERE useful)::integer AS useful, count(*) FILTER (WHERE useful IS NOT NULL)::integer AS marked FROM co_driver_uses WHERE ${it} GROUP BY page`);
+  const notes: { at: Date; page: string; number: number | null; setup: boolean; stepKey: string | null; reason: string | null; note: string }[] = await this.db.query(`SELECT u."createdAt" AS at, u.page,
+   h.number, u."setupId" IS NOT NULL AS setup, u."stepKey", u."notUsefulReason" AS reason, u."notUsefulNote" AS note
+   FROM co_driver_uses u LEFT JOIN help_tickets h ON h.id = u."ticketId" WHERE u.kind = 'IT' AND ${since.replace('"createdAt"', 'u."createdAt"')} AND u.useful = false AND u."notUsefulNote" IS NOT NULL
+   ORDER BY u."createdAt" DESC LIMIT 50`);
+  // Section 81 slice 3: the Thinking test (uses from before it were all answered at Quick). First answers only, by the effort they were answered at, with the days each ran; Ask again,
+  // more carefully apart (the hard questions whose first answer failed), never counted as Careful.
+  const thinking: { effort: string | null; again: boolean; questions: number; useful: number; marked: number; cost: number | null; first: Date | null; last: Date | null }[] = await this.db.query(`SELECT
+   coalesce(effort, 'LOW') AS effort, "askedAgain" AS again, count(*)::integer AS questions, count(*) FILTER (WHERE useful)::integer AS useful, count(*) FILTER (WHERE useful IS NOT NULL)::integer AS marked,
+   round(avg(cost), 4)::float AS cost, min("createdAt") AS first, max("createdAt") AS last
+   FROM co_driver_uses WHERE ${it} AND outcome IN ('ANSWERED','PARTIAL') GROUP BY 1, 2`);
+  const stepLabel = (setup: boolean, key: string | null) => `${setup ? 'Setup' : 'Removal'} › ${(setup ? IT_CHECKLIST : REMOVAL_CHECKLIST).find(step => step.key === key)?.label ?? 'a step'}`;
+  return { month: totals?.label ?? '', questions: totals?.questions ?? 0, partial: totals?.partial ?? 0, useful: totals?.useful ?? 0, notUseful: totals?.notUseful ?? 0, notesCount: totals?.notes ?? 0,
+   thinking: [['LOW', false], ['MEDIUM', false], ['MEDIUM', true]].map(([effort, again]) => { const row = thinking.find(item => item.effort === effort && item.again === again);
+    return { effort, again, questions: row?.questions ?? 0, useful: row?.useful ?? 0, marked: row?.marked ?? 0, cost: row?.cost ?? null, first: row?.first ?? null, last: row?.last ?? null }; }),
+   reasons: Object.fromEntries(reasons.map(row => [row.reason, row.n])), pages: ['TICKET', 'STEP', 'HELP_LIST', 'NONE'].map(page => pages.find(row => row.page === page) ?? { page, questions: 0, useful: 0, marked: 0 }),
+   notes: notes.map(row => ({ at: row.at, reason: row.reason, note: row.note,
+    page: row.page === 'TICKET' ? (row.number ? ticketNumber(row.number) : 'A ticket') : row.page === 'STEP' ? stepLabel(row.setup, row.stepKey) : row.page === 'HELP_LIST' ? 'The Help list' : 'No page' })) };
+ }
+
  /** Admin › Settings › Claude. */
  async get(user: User) {
   this.requireAdmin(user);
@@ -72,7 +120,9 @@ export class ClaudeSettingsService {
    translate: { on: translate.on, limit: translate.limit, version: translate.version, translated: translate.translated, drafted: translate.drafted, costPerTranslation: CLAUDE_COST_PER_TRANSLATION, costPerDraft: CLAUDE_COST_PER_DRAFT },
    // Section 68 and section 76 (slice 1): IT guide drafts under the IT and admin limit, and Co-driver's switches and limits.
    itAdmin: { ...await itAdminState(this.db), costPerGuide: CLAUDE_COST_PER_GUIDE, costPerPlan: CLAUDE_COST_PER_PLAN, costPerNote: CLAUDE_COST_PER_NOTE },
-   coDriver: { ...await coDriverState(this.db), ...await coDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION } };
+   coDriver: { ...await coDriverState(this.db), ...await coDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION, results: true, thinking: true },
+   // Section 80: Co-driver for claims, apart from IT's (an older web ignores it).
+   claimsCoDriver: { ...await claimsCoDriverState(this.db), ...await claimsCoDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION } };
  }
  /** Section 68: IT guide drafts and the IT and admin limit, with their own version (a card of their own, a save of their own). */
  async updateItAdmin(user: User, dto: ItAdminSettingsDto) {
@@ -89,9 +139,18 @@ export class ClaudeSettingsService {
  async updateCoDriver(user: User, dto: CoDriverSettingsDto) {
   this.requireAdmin(user);
   if (dto.on && !this.claude.connected && !(await coDriverState(this.db)).on) throw new BadRequestException('Claude isn’t connected: the Claude API key isn’t set on the server yet.');
-  const [row] = await updatedRows(this.db, `UPDATE claude_settings SET "coDriverOn" = $2, "coDriverImages" = $3, "coDriverLimit" = $4, "coDriverDaily" = $5, "updatedBy" = $6, "coDriverVersion" = "coDriverVersion" + 1, "updatedAt" = now()
-   WHERE id = 1 AND "coDriverVersion" = $1 RETURNING "coDriverVersion" AS version`, [dto.version, dto.on, dto.images, dto.limit, dto.daily, user.id]);
+  const [row] = await updatedRows(this.db, `UPDATE claude_settings SET "coDriverOn" = $2, "coDriverImages" = $3, "coDriverLimit" = $4, "coDriverDaily" = $5, "updatedBy" = $6, "coDriverEffort" = coalesce($7, "coDriverEffort"), "coDriverVersion" = "coDriverVersion" + 1, "updatedAt" = now()
+   WHERE id = 1 AND "coDriverVersion" = $1 RETURNING "coDriverVersion" AS version`, [dto.version, dto.on, dto.images, dto.limit, dto.daily, user.id, dto.effort ?? null]);
   if (!row) throw new ConflictException('The Co-driver settings changed since you opened them. Reload the page and try again.');
+  return row;
+ }
+ /** Section 80: Co-driver for claims, with its own version. */
+ async updateClaimsCoDriver(user: User, dto: ClaimsCoDriverSettingsDto) {
+  this.requireAdmin(user);
+  if (dto.on && !this.claude.connected && !(await claimsCoDriverState(this.db)).on) throw new BadRequestException('Claude isn’t connected: the Claude API key isn’t set on the server yet.');
+  const [row] = await updatedRows(this.db, `UPDATE claude_settings SET "claimsCoDriverOn" = $2, "claimsCoDriverLimit" = $3, "claimsCoDriverDaily" = $4, "updatedBy" = $5, "claimsCoDriverVersion" = "claimsCoDriverVersion" + 1, "updatedAt" = now()
+   WHERE id = 1 AND "claimsCoDriverVersion" = $1 RETURNING "claimsCoDriverVersion" AS version`, [dto.version, dto.on, dto.limit, dto.daily, user.id]);
+  if (!row) throw new ConflictException('The Co-driver for claims settings changed since you opened them. Reload the page and try again.');
   return row;
  }
  async update(user: User, dto: ClaudeSettingsDto) {
