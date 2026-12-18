@@ -18,7 +18,7 @@ Each part has its own switch in Admin › Settings › Google Workspace, so each
    subject to an existing `User`. It never creates an account, changes a role or makes an administrator. Two-step
    verification stays the workspace's own (`mfaPending` after Google, exactly as after a password).
 2. **Read-only checks.** The Admin SDK Directory API is read hourly (7 AM–7 PM Eastern), on demand and when a checklist
-   opens: each user's primary email, aliases, organizational unit, suspended and archived state, last sign-in day, and
+   opens: each user's primary email, aliases, organizational unit, suspended and archived state, last sign-in day and time, whether 2-step is on (section 81 slice 4), and
    the Dispatch group's members. Opening a checklist reuses a read of that person less than 5 minutes old, so opening ten
    checklists doesn't make ten reads. Every request names exactly these fields (the API's `fields` parameter), so phone
    numbers, addresses, recovery email and phone and custom fields never reach the workspace. Only the latest read is

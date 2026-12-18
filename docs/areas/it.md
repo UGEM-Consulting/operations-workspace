@@ -238,7 +238,7 @@ Part 7 was approved Dec 17, 2026 as a new AI use and added to the AGENTS.md AI l
   - Every place that writes a directory row stores them: the full read, a checklist's read of one person, and the rows written after a Google action.
 - **Co-driver:** the account states line takes the two facts from the account the state is from, with when the read was taken: "Google Suspended · 2-step off · last sign-in Dec 12, 4:10 PM (read Dec 18, 6:00 AM)".
   - Someone who never signed in shows "never signed in".
-  - A row from a read before this slice has no 2-step and shows the state alone, as before.
+  - A row from a read before this slice has no 2-step and shows the state alone, as before. A last sign-in time is sent whenever the read has one, even if Google gave no 2-step; when several rows match, the newest read is used.
   - It never sends the address. There is no Check now button and no live read: Read Google now (Settings › Google Workspace) refreshes the read, as before.
 - **Accounts register › Compared with Google:** each row adds "2-step on" or "2-step off", and the last sign-in time when the read has it (otherwise the day, as before). "What is read, and kept" names 2-step.
 - **Live demo:** What Claude read on H-0012 and H-0013 shows the two facts. Compared with Google shows 2-step on matching rows, and 2-step off on the suspended one.

@@ -135,6 +135,8 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     await reset();
     // Section 81 slice 3: Quick again for each test (not in reset, which also runs while a rollback test has walked the schema back).
     await db.query(`UPDATE claude_settings SET "coDriverEffort" = 'LOW'`);
+    // A Google read another suite left behind would change the account states line ("not checked here").
+    await db.query(`DELETE FROM google_directory_users`);
     const passwordHash = await hashPassword(password);
     for (const [key, role] of [['admin', Role.SYSTEM_ADMIN], ['it', Role.IT_SPECIALIST], ['gm', Role.GENERAL_MANAGER], ['manager', Role.DISPATCHER_MANAGER]] as const) {
       users[key] = await db.getRepository(User).save({ firstName: 'Fictional', lastName: SURNAME[key], email: `codriver.${key}@example.test`, role, status: UserStatus.ACTIVE, passwordHash });

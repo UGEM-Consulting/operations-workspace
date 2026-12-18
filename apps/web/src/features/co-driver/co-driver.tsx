@@ -314,7 +314,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
     // The step's status as it is now on this page, and Closed once the checklist is finished.
     : (() => { const now = pageStep?.id === reading.id ? pageStep : null, status = now?.steps.find(item => item.key === reading.key)?.status ?? reading.status;
       return `Reading ${subjectName(reading)}${status ? ` (${STATUS_WORDS[status] ?? status})` : ''}${now?.closed ? ' · Closed' : ''}`; })();
-  const chipNote = !reading ? '' : reading.kind === 'TICKET' ? 'Its messages and notes masked, names left out; account states only; checked guides; similar closed tickets. Never a message hidden as a password.'
+  const chipNote = !reading ? '' : reading.kind === 'TICKET' ? 'Its messages and notes masked, names left out; account states (Google 2-step and last sign-in, no addresses); checked guides; similar closed tickets. Never a message hidden as a password.'
     : reading.kind === 'HELP_LIST' ? `Up to 60 requests${state?.helpList ? ` (${state.helpList.requests} now)` : ''} as Ticket 1, 2…: what each is about, the kind of group, the time and the first line, masked. No names.`
     : 'The step, the manager’s choice, your notes on it (masked), the checked guide and other open IT tasks as kinds only. The person being set up or removed is never named to Claude.';
   return <section aria-label="Co-driver" className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-card text-card-foreground sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[calc(100dvh-10rem)] sm:max-h-205 sm:w-110 sm:rounded-2xl sm:border sm:border-border sm:shadow-xl">

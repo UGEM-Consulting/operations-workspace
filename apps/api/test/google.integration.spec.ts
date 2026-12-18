@@ -15,7 +15,7 @@ import { undoTo } from './migrations';
 // Section 71 part 2 (read-only Google checks, approved to build Dec 10, 2026) against a local fake of Google's token
 // endpoint and Directory API, in a dedicated *_test database. Fictional people and emails only.
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
-interface FakeUser { id: string; primaryEmail: string; aliases?: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginTime: string }
+interface FakeUser { id: string; primaryEmail: string; aliases?: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginTime: string; isEnrolledIn2Sv?: boolean }
 integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
   let db: DataSource, server: Server, checks: GoogleChecksService, close: () => Promise<void>;
   const asked: string[] = [];
@@ -112,8 +112,8 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     // whose mailbox was suspended while they still work here is its own difference.
     await member('Riley', 'ACTIVE', 'riley.google@example.test', 'SUPPORT'); await member('Morgan', 'ONBOARDING', 'morgan.google@example.test');
     await member('Taylor', 'ACTIVE', 'taylor.google@example.test');
-    directory.push(person('g1', 'sam.google@example.test', { aliases: ['sam.alias@example.test'] }), person('g2', 'alex.google@example.test'), person('g3', 'casey.google@example.test'),
-      person('g4', 'old.temp.google@example.test', { orgUnitPath: '/', suspended: true, lastLoginTime: '1970-01-01T00:00:00.000Z' }),
+    directory.push(person('g1', 'sam.google@example.test', { aliases: ['sam.alias@example.test'] }), person('g2', 'alex.google@example.test', { isEnrolledIn2Sv: true }), person('g3', 'casey.google@example.test'),
+      person('g4', 'old.temp.google@example.test', { orgUnitPath: '/', suspended: true, lastLoginTime: '1970-01-01T00:00:00.000Z', isEnrolledIn2Sv: false }),
       person('g5', 'google.admin@example.test', { orgUnitPath: '/IT', suspended: true }), person('g6', 'riley.google@example.test'), person('g7', 'morgan.google@example.test'),
       person('g8', 'taylor.google@example.test', { suspended: true }), person('g9', 'former.google@example.test'));
     group.add('sam.google@example.test').add('printer.google@example.test');
@@ -170,7 +170,13 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     for (const line of lists) expect(new URL(line.slice(4), 'http://fake').searchParams.get('domain')).toBe('example.test');
     expect(lists.some(line => line.includes('my_customer'))).toBe(false);
     for (const line of lists) expect(decodeURIComponent(new URL(line.slice(4), 'http://fake').searchParams.get('fields') ?? '')).toBe('users(id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime,isEnrolledIn2Sv),nextPageToken');
-    const stored = await db.query(`SELECT "primaryEmail", aliases, suspended, "lastLoginDay" FROM google_directory_users ORDER BY "primaryEmail"`);
+    const stored = await db.query(`SELECT "primaryEmail", aliases, suspended, "lastLoginDay", "twoStepOn", "lastLoginAt" FROM google_directory_users ORDER BY "primaryEmail"`);
+    // Section 81 slice 4: 2-step and the last sign-in time as Google gave them; nothing when Google said nothing or never signed in.
+    const fact = (email: string) => stored.find((row: { primaryEmail: string }) => row.primaryEmail === email);
+    expect(fact('alex.google@example.test')).toMatchObject({ twoStepOn: true });
+    expect(fact('alex.google@example.test').lastLoginAt.toISOString()).toBe('2026-12-08T14:00:00.000Z');
+    expect(fact('old.temp.google@example.test')).toMatchObject({ twoStepOn: false, lastLoginAt: null });
+    expect(fact('casey.google@example.test')).toMatchObject({ twoStepOn: null });
     expect(stored.find((row: { primaryEmail: string }) => row.primaryEmail === 'old.temp.google@example.test')).toMatchObject({ suspended: true, lastLoginDay: null });
     expect(stored.find((row: { primaryEmail: string }) => row.primaryEmail === 'sam.google@example.test').aliases).toEqual(['sam.alias@example.test']);
     // A second Read Google now within a minute reads nothing.

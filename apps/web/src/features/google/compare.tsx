@@ -42,7 +42,8 @@ const googleSays = (row: CompareRow): ReactNode => {
   if (typeof row.google.twoStepOn === 'boolean' && row.google.state !== 'NOT_FOUND') parts.push(`2-step ${row.google.twoStepOn ? 'on' : 'off'}`);
   // The time when the read has it; otherwise the day as a picked day (midday UTC), so the server and the browser show the same date.
   return <>{parts.join(' · ')}{row.google.lastLoginAt ? <> · signed in <LocalTime iso={row.google.lastLoginAt} /></>
-    : row.google.lastLoginDay && <> · signed in <LocalTime iso={`${row.google.lastLoginDay}T12:00:00.000Z`} format="date"/></>}</>;
+    : row.google.lastLoginDay ? <> · signed in <LocalTime iso={`${row.google.lastLoginDay}T12:00:00.000Z`} format="date"/></>
+    : typeof row.google.twoStepOn === 'boolean' && row.google.state !== 'NOT_FOUND' ? ' · never signed in' : null}</>;
 };
 /** An email that may wrap only after its dots and the @ (a hidden break opportunity), never in the middle of a word. */
 const wrapEmail = (email: string) => email.split(/(?<=[.@])/).map((part, index) => <span key={index} className="whitespace-nowrap">{part}<wbr/></span>);
