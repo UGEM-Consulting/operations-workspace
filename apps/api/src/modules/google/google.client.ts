@@ -15,6 +15,17 @@ export const GOOGLE_SCOPES = ['https://www.googleapis.com/auth/admin.directory.u
 export const GOOGLE_WRITE_SCOPES = ['https://www.googleapis.com/auth/admin.directory.user', 'https://www.googleapis.com/auth/admin.directory.user.security'];
 /** Section 71 part B, slice 3: moving a leaver's Drive files to the manager before a deletion (its own token, so the other actions never hold it). */
 export const GOOGLE_TRANSFER_SCOPES = ['https://www.googleapis.com/auth/admin.datatransfer'];
+/**
+ * Section 83 (approved Dec 18, 2026): the Dispatch group's members, through the Cloud Identity Groups API. The service
+ * account is a Manager of that one group (added in the Admin console), with no admin group role, so this token reaches only
+ * groups it manages: never the Directory's group scopes, which would reach every group in the domain.
+ */
+export const GOOGLE_GROUP_SCOPES = ['https://www.googleapis.com/auth/cloud-identity.groups'];
+const CLOUD_IDENTITY_API = 'https://cloudidentity.googleapis.com';
+/** A role in a group membership, as Cloud Identity names it. */
+export type GroupRole = 'MEMBER' | 'MANAGER' | 'OWNER';
+/** One member's membership of a group: its resource name (to remove it) and roles. */
+export interface GroupMembership { name: string; roles: GroupRole[] }
 // Section 81 slice 4: 2-step enrolled comes in the same listing (part 7 of section 81, approved Dec 17, 2026).
 const USER_FIELDS = 'id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime,isEnrolledIn2Sv';
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -65,6 +76,8 @@ export class DirectoryClient {
   /** The actions' token (write scopes), kept apart so the hourly read never holds one. */
   private writeToken: { value: string; until: number } | null = null;
   private transferToken: { value: string; until: number } | null = null;
+  /** Section 83: the Cloud Identity token for the Dispatch group, kept apart from the others. */
+  private groupToken: { value: string; until: number } | null = null;
   /** Google's ID for Drive in Data Transfer, read once. */
   private driveApp: string | null = null;
 
@@ -232,6 +245,65 @@ export class DirectoryClient {
     await this.write('PUT', `/admin/directory/v1/users/${encodeURIComponent(email)}?fields=id`, {});
   }
 
+  // ── Section 83: the Dispatch group, through Cloud Identity (approved Dec 18, 2026). Its own token and host.
+
+  /** The group's resource name (groups/…) from its email; null when Cloud Identity has no such group (or doesn't show it). */
+  async groupName(group: string): Promise<string | null> {
+    try {
+      const answer = await this.groupCall('GET', `/v1/groups:lookup?${new URLSearchParams({ 'groupKey.id': group.toLowerCase() })}`);
+      const name = (answer.body as { name?: unknown }).name;
+      if (typeof name !== 'string' || !/^groups\/[A-Za-z0-9_-]{1,100}$/.test(name)) throw new GoogleError('BAD_ANSWER');
+      return name;
+    } catch (error) { if (error instanceof GoogleError && error.code === 'HTTP_404') return null; throw error; }
+  }
+  /** One member's direct membership of the group (its name and roles); null when they aren't a direct member. */
+  async membership(groupName: string, email: string): Promise<GroupMembership | null> {
+    let name: unknown;
+    try { name = (await this.groupCall('GET', `/v1/${groupName}/memberships:lookup?${new URLSearchParams({ 'memberKey.id': email.toLowerCase() })}`)).body; }
+    catch (error) { if (error instanceof GoogleError && error.code === 'HTTP_404') return null; throw error; }
+    const found = (name as { name?: unknown }).name;
+    if (typeof found !== 'string' || !found.startsWith(`${groupName}/memberships/`) || !/^[A-Za-z0-9_/-]{1,250}$/.test(found)) throw new GoogleError('BAD_ANSWER');
+    const answer = await this.groupCall('GET', `/v1/${found}`);
+    const roles = ((answer.body as { roles?: { name?: unknown }[] }).roles ?? []).map(role => role.name).filter((role): role is GroupRole => role === 'MEMBER' || role === 'MANAGER' || role === 'OWNER');
+    return { name: found, roles };
+  }
+  /** Adds them as a member only (never a manager or owner). Cloud Identity answers with an operation, done at once for this call. */
+  async addMember(groupName: string, email: string) {
+    return this.groupCall('POST', `/v1/${groupName}/memberships`, { preferredMemberKey: { id: email.toLowerCase() }, roles: [{ name: 'MEMBER' }] });
+  }
+  /** Removes one membership, by the name membership() read just now. */
+  async removeMember(membershipName: string) { return this.groupCall('DELETE', `/v1/${membershipName}`); }
+  /**
+   * Test connection's Manage the Dispatch group step, changing nothing: looks the service account itself up in the group.
+   * True when it is a Manager or Owner there; false when it is only a member, or not in the group at all.
+   */
+  async managesGroup(group: string): Promise<boolean> {
+    if (!this.key) throw new GoogleError('NOT_SET_UP');
+    const name = await this.groupName(group);
+    if (!name) throw new GoogleError('NO_GROUP');
+    const mine = await this.membership(name, this.key.client_email);
+    return !!mine?.roles.some(role => role === 'MANAGER' || role === 'OWNER');
+  }
+  /** A Cloud Identity call with the group token, on Google's Cloud Identity host (or the local fake, which serves both). */
+  private async groupCall(method: 'GET' | 'POST' | 'DELETE', path: string, body?: object, retried = false): Promise<{ body: unknown; requestId: string | null }> {
+    const token = await this.accessToken('group');
+    const host = this.base === GOOGLE_API ? CLOUD_IDENTITY_API : this.base;
+    const response = await this.fetch(`${host}${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    if (response.status === 401 && !retried) {
+      this.groupToken = null;
+      await response.body?.cancel().catch(() => undefined);
+      return this.groupCall(method, path, body, true);
+    }
+    const requestId = (response.headers.get('x-goog-request-id') ?? response.headers.get('x-request-id'))?.slice(0, 100) ?? null;
+    if (response.ok && (response.status === 204 || response.headers.get('content-length') === '0' || !(response.headers.get('content-type') ?? '').includes('json'))) { await response.body?.cancel().catch(() => undefined); return { body: {}, requestId }; }
+    const answer = await this.read(response);
+    // An operation that finished with an error (Cloud Identity's long-running form) is a refusal, never a success.
+    const failed = (answer as { error?: { code?: unknown } }).error;
+    // Its code is gRPC's: 5 not found, 6 already exists, 7 permission denied; anything else is a plain refusal.
+    if (failed) throw new GoogleError(`HTTP_${({ 5: 404, 6: 409, 7: 403 } as Record<number, number>)[Number(failed.code)] ?? 400}`);
+    return { body: answer, requestId };
+  }
+
   private async write(method:'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: object, retried = false, transfer = false): Promise<{ body: unknown; requestId: string | null }> {
     const token = await this.accessToken(transfer ? 'transfer' : true);
     const response = await this.fetch(`${this.base}${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -265,13 +337,13 @@ export class DirectoryClient {
     return this.read(response);
   }
   /** A short-lived access token from a signed assertion (RS256), kept until a minute before it runs out. */
-  private async accessToken(write: boolean | 'transfer' = false) {
+  private async accessToken(write: boolean | 'transfer' | 'group' = false) {
     if (!this.key) throw new GoogleError('NOT_SET_UP');
-    const held = write === 'transfer' ? this.transferToken : write ? this.writeToken : this.token;
+    const held = write === 'group' ? this.groupToken : write === 'transfer' ? this.transferToken : write ? this.writeToken : this.token;
     if (held && held.until > Date.now() + 60_000) return held.value;
     const now = Math.floor(Date.now() / 1000);
     const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
-    const unsigned = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({ iss: this.key.client_email, scope: (write === 'transfer' ? GOOGLE_TRANSFER_SCOPES : write ? GOOGLE_WRITE_SCOPES : GOOGLE_SCOPES).join(' '), aud: this.tokenUrl, iat: now, exp: now + 3600 })}`;
+    const unsigned = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({ iss: this.key.client_email, scope: (write === 'group' ? GOOGLE_GROUP_SCOPES : write === 'transfer' ? GOOGLE_TRANSFER_SCOPES : write ? GOOGLE_WRITE_SCOPES : GOOGLE_SCOPES).join(' '), aud: this.tokenUrl, iat: now, exp: now + 3600 })}`;
     let signature: string;
     try { signature = createSign('RSA-SHA256').update(unsigned).sign(this.key.private_key, 'base64url'); } catch { throw new GoogleError('BAD_KEY'); }
     const response = await this.fetch(this.tokenUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -280,7 +352,7 @@ export class DirectoryClient {
     const value = (answer as { access_token?: unknown }).access_token, expires = (answer as { expires_in?: unknown }).expires_in;
     if (typeof value !== 'string') throw new GoogleError('BAD_ANSWER');
     const kept = { value, until: Date.now() + (typeof expires === 'number' ? expires : 3600) * 1000 };
-    if (write === 'transfer') this.transferToken = kept; else if (write) this.writeToken = kept; else this.token = kept;
+    if (write === 'group') this.groupToken = kept; else if (write === 'transfer') this.transferToken = kept; else if (write) this.writeToken = kept; else this.token = kept;
     return value;
   }
   private async fetch(url: string, init: RequestInit) {

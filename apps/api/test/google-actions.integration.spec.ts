@@ -26,6 +26,8 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
   // Real Google answers 403, not 404, to a custom-role admin asking for a user that doesn't exist (seen on staging).
   let unknownAs403 = false;
   const transfers = new Map<string, string>();
+  // Section 83: the Dispatch group in Cloud Identity (email → role), with the service account as its Manager.
+  const groupRoles = new Map<string, string>([['actions@project.iam.gserviceaccount.example.test', 'MANAGER']]);
   const signedOut = new Set<string>(), appPasswords = new Map<string, number[]>(), appAccess = new Map<string, string[]>();
   const admin = { id: '', role: Role.SYSTEM_ADMIN } as User, itUser = { id: '', role: Role.IT_SPECIALIST } as User, gm = { id: '', role: Role.GENERAL_MANAGER } as User;
   const user = (email: string) => directory.find(item => item.primaryEmail === email);
@@ -71,6 +73,26 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
           if (sub[2] === 'asps') { if (req.method === 'GET') return send(200, { items: (appPasswords.get(email) ?? []).map(codeId => ({ codeId })) }); appPasswords.set(email, (appPasswords.get(email) ?? []).filter(id => String(id) !== sub[3])); return send(204); }
           if (req.method === 'GET') return send(200, { items: (appAccess.get(email) ?? []).map(clientId => ({ clientId })) });
           appAccess.set(email, (appAccess.get(email) ?? []).filter(id => id !== decodeURIComponent(sub[3]))); return send(204);
+        }
+        // Section 83: Cloud Identity's group calls (the fake serves them on the same host), and the Directory's group reads.
+        if (url.pathname === '/v1/groups:lookup') return url.searchParams.get('groupKey.id') === 'dispatch@example.test' ? send(200, { name: 'groups/g1' }) : send(404, {});
+        if (url.pathname === '/v1/groups/g1/memberships:lookup') { const id = url.searchParams.get('memberKey.id') ?? ''; return groupRoles.has(id) ? send(200, { name: `groups/g1/memberships/${Buffer.from(id).toString('hex')}` }) : send(404, {}); }
+        if (url.pathname === '/v1/groups/g1/memberships' && req.method === 'POST') {
+          expect(input).toEqual({ preferredMemberKey: { id: expect.any(String) }, roles: [{ name: 'MEMBER' }] });
+          groupRoles.set((input.preferredMemberKey as { id: string }).id, 'MEMBER'); return send(200, { done: true, response: {} });
+        }
+        const membership = url.pathname.match(/^\/v1\/groups\/g1\/memberships\/([0-9a-f]+)$/);
+        if (membership) {
+          const id = Buffer.from(membership[1], 'hex').toString();
+          if (!groupRoles.has(id)) return send(404, {});
+          if (req.method === 'DELETE') { groupRoles.delete(id); return send(200, { done: true, response: {} }); }
+          return send(200, { name: url.pathname.slice(4), roles: groupRoles.get(id) === 'MEMBER' ? [{ name: 'MEMBER' }] : [{ name: 'MEMBER' }, { name: groupRoles.get(id) }] });
+        }
+        const has = url.pathname.match(/^\/admin\/directory\/v1\/groups\/([^/]+)\/(hasMember|members)\/?([^/]*)$/);
+        if (has && decodeURIComponent(has[1]) === 'dispatch@example.test') {
+          if (has[2] === 'hasMember') return send(200, { isMember: groupRoles.has(decodeURIComponent(has[3])) });
+          if (has[3]) return groupRoles.has(decodeURIComponent(has[3])) ? send(200, { email: decodeURIComponent(has[3]), type: 'USER' }) : send(404, {});
+          return send(200, { members: [...groupRoles.keys()].map(email => ({ email, type: 'USER' })) });
         }
         const one = url.pathname.match(/^\/admin\/directory\/v1\/users\/(.+)$/);
         if (one) {
@@ -122,7 +144,7 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
       await db?.query(`DELETE FROM ${requests} WHERE "memberId" IN (${ours})`).catch(() => undefined);
     }
     await db?.query(`DELETE FROM dispatch_members WHERE "lastName" = 'Actions'`).catch(() => undefined);
-    await db?.query(`UPDATE google_settings SET "actionsOn" = false, "licensesConfirmedAt" = NULL, "licensesConfirmedBy" = NULL, "forwardingOffConfirmedAt" = NULL, "forwardingOffConfirmedBy" = NULL, "checksOn" = false, version = 1 WHERE id = 1`).catch(() => undefined);
+    await db?.query(`UPDATE google_settings SET "groupManagePassedAt" = NULL, "actionsOn" = false, "licensesConfirmedAt" = NULL, "licensesConfirmedBy" = NULL, "forwardingOffConfirmedAt" = NULL, "forwardingOffConfirmedBy" = NULL, "checksOn" = false, version = 1 WHERE id = 1`).catch(() => undefined);
     await db?.query(`UPDATE users SET status = 'INACTIVE' WHERE email LIKE 'actions.%@example.test'`).catch(() => undefined);
     await close?.(); await db?.destroy(); await new Promise(done => server?.close(done));
   });
@@ -426,8 +448,69 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     } finally { unknownAs403 = false; }
   });
 
+  it('adds a dispatcher to and removes a leaver from the Dispatch group, as its Manager only (section 83)', async () => {
+    const group = (email: string) => groupRoles.get(email);
+    const { version } = await checks.settings(admin);
+    await checks.update(admin, { version, checksOn: true, dispatchGroup: 'dispatch@example.test' });
+    await db.query(`UPDATE google_settings SET "groupReadAt" = now() WHERE id = 1`);
+    directory.push({ id: 'g-dana', primaryEmail: 'dana.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    const hire = await setup('REHIRE', await member('Dana', 'DISPATCHER'), 'dana.actions@example.test');
+    await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key) VALUES ($1, 'DISPATCH_GROUP')`, [hire]);
+    // Not tested yet: no button, and pressing one is refused.
+    expect((await checks.forChecklist(itUser, 'setup', hire, true)).actions?.group).toBeUndefined();
+    await expect(actions.group(itUser, 'setup', hire, { action: 'ADD' })).rejects.toThrow('aren’t set up');
+    // Test connection: not a Manager (only a member) clears the pass; a Manager passes, read only.
+    groupRoles.set('actions@project.iam.gserviceaccount.example.test', 'MEMBER');
+    expect((await checks.test(admin)).steps.at(-1)).toEqual({ key: 'MANAGE_GROUP', ok: false, code: 'NOT_MANAGER' });
+    expect((await checks.settings(admin)).actions?.groupManagePassedAt).toBeNull();
+    groupRoles.set('actions@project.iam.gserviceaccount.example.test', 'MANAGER');
+    const before = writes.length;
+    expect((await checks.test(admin)).steps.at(-1)).toEqual({ key: 'MANAGE_GROUP', ok: true });
+    expect(writes.length).toBe(before);
+    expect((await checks.settings(admin)).actions?.groupManagePassedAt).toEqual(expect.any(Date));
+    // A dispatcher's setup offers Add, adds as a member only, with the group token, and records it.
+    expect((await checks.forChecklist(itUser, 'setup', hire, true)).actions?.group).toEqual({ email: 'dana.actions@example.test', group: 'dispatch@example.test', action: 'ADD' });
+    await expect(actions.group(itUser, 'setup', hire, { action: 'REMOVE' })).rejects.toThrow('A setup adds');
+    expect(await actions.group(itUser, 'setup', hire, { action: 'ADD' })).toMatchObject({ done: 'ADDED', already: false, unconfirmed: false, recorded: true });
+    expect(group('dana.actions@example.test')).toBe('MEMBER');
+    expect(scopes).toContain('https://www.googleapis.com/auth/cloud-identity.groups');
+    expect((await db.query(`SELECT email FROM google_group_members WHERE "connectionId" IS NULL AND email = 'dana.actions@example.test'`))).toHaveLength(1);
+    expect((await activity('it_onboarding_activity', hire)).at(-1)).toMatchObject({ action: 'GROUP_ADD', step: 'DISPATCH_GROUP', result: 'DONE', group: 'dispatch@example.test', already: false, domain: 'example.test' });
+    // Pressed again: Google already has them, so nothing changes there.
+    expect(await actions.group(itUser, 'setup', hire, { action: 'ADD' })).toMatchObject({ done: 'ADDED', already: true });
+    // A support is never added.
+    directory.push({ id: 'g-sam', primaryEmail: 'sam.actions@example.test', orgUnitPath: '/Support', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    const support = await setup('SUPPORT', await member('Sam'), 'sam.actions@example.test');
+    await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key) VALUES ($1, 'DISPATCH_GROUP')`, [support]);
+    expect((await checks.forChecklist(itUser, 'setup', support, true)).actions?.group).toBeUndefined();
+    await expect(actions.group(itUser, 'setup', support, { action: 'ADD' })).rejects.toThrow('Only dispatchers');
+    // A leaver: Remove, and Archive's tick removes them in the same step.
+    const leave = await removal(await member('Dana2', 'DISPATCHER', 'LEFT'), 'dana.actions@example.test', 'ARCHIVE');
+    await db.query(`INSERT INTO it_removal_tasks ("requestId", key) VALUES ($1, 'DISPATCH_GROUP')`, [leave]);
+    expect((await checks.forChecklist(itUser, 'removal', leave, true)).actions).toMatchObject({ group: { action: 'REMOVE' }, groupAlso: { group: 'dispatch@example.test' }, close: { action: 'ARCHIVE' } });
+    expect((await actions.close(itUser, leave, { action: 'ARCHIVE', group: true })).group).toEqual({ done: 'REMOVED', already: false, unconfirmed: false });
+    expect(group('dana.actions@example.test')).toBeUndefined();
+    expect((await activity('it_removal_activity', leave)).map(row => row.action)).toEqual(['ARCHIVE', 'GROUP_REMOVE']);
+    // A manager of the group is never removed; a refusal saying the workspace isn't a Manager hides the buttons.
+    groupRoles.set('lead.actions@example.test', 'MANAGER');
+    directory.push({ id: 'g-lead', primaryEmail: 'lead.actions@example.test', orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-01T10:00:00.000Z' });
+    const lead = await removal(await member('Lead', 'DISPATCHER', 'LEFT'), 'lead.actions@example.test', 'ARCHIVE');
+    await db.query(`INSERT INTO it_removal_tasks ("requestId", key) VALUES ($1, 'DISPATCH_GROUP')`, [lead]);
+    await expect(actions.group(itUser, 'removal', lead, { action: 'REMOVE' })).rejects.toThrow('manages this group');
+    groupRoles.set('lead.actions@example.test', 'MEMBER');
+    refuse = { path: /^DELETE \/v1\//, status: 403 };
+    await expect(actions.group(itUser, 'removal', lead, { action: 'REMOVE' })).rejects.toThrow('isn’t a Manager');
+    expect((await checks.settings(admin)).actions?.groupManagePassedAt).toBeNull();
+    expect((await activity('it_removal_activity', lead)).at(-1)).toMatchObject({ action: 'GROUP_REMOVE', result: 'FAILED', code: 'HTTP_403' });
+    expect(group('lead.actions@example.test')).toBe('MEMBER');
+  });
+
   it('refuses a rollback once actions were turned on', async () => {
     const latest = async () => (await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name;
+    // GoogleGroupManage refuses while a Manager test has passed (section 83); it is the newest migration on its branch.
+    await db.query(`UPDATE google_settings SET "groupManagePassedAt" = now() WHERE id = 1`);
+    await expect(undoTo(db, 'GoogleActions1793670000000')).rejects.toThrow('Dispatch group Manager test');
+    await db.query(`UPDATE google_settings SET "groupManagePassedAt" = NULL WHERE id = 1`);
     // DeleteNowFollowUps and RemovalFollowUps refuse while follow-ups are recorded (this file's Drive transfers).
     await expect(undoTo(db, 'GoogleActions1793670000000')).rejects.toThrow('Delete now follow-up');
     await db.query(`DELETE FROM removal_follow_ups WHERE "removalId" IN (SELECT id FROM it_removal_requests WHERE "memberId" IN (SELECT id FROM dispatch_members WHERE "lastName" = 'Actions'))`);

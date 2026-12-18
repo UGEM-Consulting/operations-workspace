@@ -15,6 +15,8 @@ export interface GoogleOffers {
   close?: { email: string; action: 'ARCHIVE' | 'SUSPEND'; forward?: boolean }; reset?: { email: string };
   /** Section 71 part B, slice 2: Delete, when the manager chose it. An older API sends waiting DELETE instead. */
   delete?: { email: string; manager?: string | null; moveTo?: string | null }; waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED' | 'SHARED' | 'MOVING';
+  /** Section 83: the Dispatch group step's button, and Archive or Suspend's tick to remove them too (an older API sends neither). */
+  group?: { email: string; group: string; action: 'ADD' | 'REMOVE' }; groupAlso?: { group: string };
 }
 export type CompareKind = 'LEFT_ACTIVE' | 'NOT_IN_GOOGLE' | 'NOBODY_HERE' | 'STAFF_SUSPENDED' | 'HELD_SUSPENDED' | 'GROUP_MISSING' | 'GROUP_EXTRA';
 export interface CompareRow {
@@ -44,7 +46,9 @@ export interface GoogleSettings {
   /** Section 71 part 1: Sign in with Google (an older API sends none). */
   signIn?: { on: boolean; configured: boolean; redirectUris: string[]; linked: number };
   /** Part 3: the actions switch and the two settings an administrator confirms (an older API sends none). */
-  actions?: { on: boolean; licensesConfirmedAt: string | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: string | null; forwardingOffConfirmedBy: string | null };
+  actions?: { on: boolean; licensesConfirmedAt: string | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: string | null; forwardingOffConfirmedBy: string | null;
+    /** Section 83: when the last test found the service account a Manager of the Dispatch group (an older API sends none). */
+    groupManagePassedAt?: string | null };
 }
 export interface GoogleTest { at: string; steps: { key: string; ok: boolean; count?: number; code?: string }[] }
 /** Safe failure codes in words; an unknown code shows as itself. */
@@ -53,6 +57,7 @@ export const FAILURE_WORDS: Record<string, string> = {
   NOT_SET_UP: 'Google isn’t connected', TOKEN_HTTP_400: 'Google refused the key (it may have expired or been deleted)', TOKEN_HTTP_401: 'Google refused the key',
   HTTP_401: 'Google refused the sign-in', HTTP_403: 'The service account isn’t allowed to read this (check its admin role)', HTTP_404: 'Not found in Google (check the domain or the group’s email)',
   HTTP_429: 'Google asked us to slow down', HTTP_5XX: 'Google had a problem', TOO_MANY_USERS: 'More users than one read covers', TOO_MANY_MEMBERS: 'More group members than one read covers', FAILED: 'The read failed',
+  NOT_MANAGER: 'The service account isn’t a Manager of the Dispatch group', NO_GROUP: 'Google has no group at that address (or doesn’t show it to the service account)',
 };
 /** Section 75: an MC's name as an owner (“Lakeside’s”, “Bluebird Logistics’”). */
 export const possessive = (name: string) => /s$/i.test(name) ? `${name}’` : `${name}’s`;
