@@ -12,7 +12,7 @@ You are the security reviewer for UGEM Workspace. Production holds real staff, a
 3. The diff, then `apps/api/src/modules/auth/policy.ts` (Roles, Public, STAFF, WORKING_STAFF, accessFor), the guard (grep `AuthGuard`, `emergencyMay`, `EMERGENCY_WRITES`), `apps/web/src/app/api/backend/[...path]/route.ts` and `apps/web/src/lib/bff-policy.ts`.
 
 ## Checklist
-- **Guard:** every new controller route has explicit `@Roles(...)`; `@Public()` only with a specific reviewed reason in a comment. VIEWER (View only) can't mutate; the emergency administrator can change only what `EMERGENCY_WRITES` lists (a past miss: it could mark a guide checked).
+- **Guard:** CI covers role metadata and the emergency/view-only refusals; check object-level scope.
 - **Scope from the database:** the current role, status and scope (own team, own drivers, own Safety Manager's drivers, claims roles) are loaded from PostgreSQL in the service, not trusted from the request or the web. Check every list, read and file link for an object-level check (another team's dispatcher, another manager's driver).
 - **BFF:** a new browser mutation is added to the BFF allowlist with its method and path pattern, and nothing wider; the Origin, JSON content type and non-simple header checks stay; NestJS checks the BFF secret too. `API_BASE_URL` stays server-only.
 - **Sessions:** a role, status or password change revokes sessions; the last active administrator is kept; no tokens in localStorage; cookies stay Secure, HttpOnly, host-only.
