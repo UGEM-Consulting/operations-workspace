@@ -122,7 +122,7 @@ export function invitations(role: string, userId: string): Invitation[] {
     { ...base, id: uid(11, 208), email: 'drew.park@example.test', consumedAt: at(-3), status: 'OPENED', expiresAt: at(4), createdAt: at(-4), position: 'DISPATCHER', applicationReference: uid(7, 108), sent: null,
       stops: [{ on: 'PHONE', at: at(-2), member: { id: uid(5, 3), name: 'Avery Chen', position: 'DISPATCHER', supportType: 'SUPPORT', state: 'ACTIVE' } }],
       phone: { numbers: 1, latestAt: at(-2), open: false, locked: false, number: null },
-      letThrough: { at: at(-1), by: 'Alex Morgan', byYou: true, phone: '+1 202 555 0148', undoable: true, member: { id: uid(5, 3), name: 'Avery Chen', position: 'DISPATCHER', supportType: 'SUPPORT', state: 'ACTIVE' } } },
+      letThrough: { at: at(-1), by: 'Alex Morgan', byYou: true, undoable: true, member: { id: uid(5, 3), name: 'Avery Chen', position: 'DISPATCHER', supportType: 'SUPPORT', state: 'ACTIVE' } } },
     { ...base, id: uid(11, 209), email: 'kim.osei@example.test', consumedAt: at(-2), status: 'STOPPED', expiresAt: at(6), createdAt: at(-2), position: 'DISPATCHER', applicationReference: uid(7, 109), sent: null,
       stops: [{ on: 'PHONE', at: at(0), member: { id: uid(5, 5), name: 'Marcus Bell', position: 'DISPATCHER', supportType: 'SUPPORT', state: 'ACTIVE' } }],
       phone: { numbers: 3, latestAt: at(0), open: true, locked: true, number: '+1 202 555 0149' }, letThrough: null },

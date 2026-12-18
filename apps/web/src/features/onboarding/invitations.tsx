@@ -143,7 +143,7 @@ export function Invitations({initial,filters,options=null,dispatchers=null,manag
       <CopyButton text={row.applicationReference} label="Copy" size="sm" variant="ghost" onCopied={()=>toast({title:'Reference copied',description:`They return with it and a code sent to ${row.email??'their verified email'}.`})}/></span>
      :OPEN.includes(row.status)?<span className="text-[13px] text-muted-foreground">After they verify their email</span>:<span className="text-muted-foreground">—</span>}]:[]),
     {key:'employment',label:'Employment',hideBelow:'xl',muted:true,cell:row=>(row.member??row).position==='SUPPORT'?`${supportName(row.member??row)} for ${row.supportsTeam?.name??row.supports?.name??'a dispatcher'}`:[row.jobTitle,row.mcName,row.teamLead].filter(Boolean).join(' · ')||(row.member?'Dispatcher':'Applicant provides')},
-    {key:'status',label:'Status',cell:row=>row.sent?<Badge label={decision(row.sent.status)[0]} tone={decision(row.sent.status)[1]}/>:<InvitationBadge status={row.status}/>},
+    {key:'status',label:'Status',cell:row=>row.sent&&row.status!=='STOPPED'?<Badge label={decision(row.sent.status)[0]} tone={decision(row.sent.status)[1]}/>:<InvitationBadge status={row.status}/>},
     {key:'created',label:'Created',nowrap:true,muted:true,hideBelow:'2xl' as const,cell:row=><LocalTime iso={row.createdAt} format="date"/>},
     {key:'expires',label:'Expires or decided',nowrap:true,muted:true,hideBelow:'md',cell:row=>row.sent?<>{decision(row.sent.status)[2]} <LocalTime iso={row.sent.at} format="date"/></>:row.status==='COMPLETED'?'Used':<LocalTime iso={row.expiresAt} format="date"/>},
     {key:'action',label:'Action',srOnly:true,action:true,align:'right',cell:row=><div className="flex flex-wrap justify-end gap-2">

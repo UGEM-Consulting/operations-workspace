@@ -245,6 +245,21 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
       expect(detail.alreadyHere).toEqual([expect.objectContaining({ on: 'PHONE', name: 'Riley Fictional', letThrough: expect.objectContaining({ by: 'Fictional manager' }) })]);
       await approve(sam.applicationId, { version: await appVersion(sam.applicationId) }).expect(201);
     });
+    it('lets a phone through for everyone it matched, and shows a stop at Resubmit as Stopped', async () => {
+      await dispatcher('Dana', { phone: '+1 505 555 0171' }); await dispatcher('Eli', { phone: '+1 505 555 0171' });
+      const sam = await claimed('sam.shared@example.test');
+      await submit(sam, '+1 505 555 0171', 409);
+      expect((await db.query(`SELECT count(*)::int AS n FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE'`, [sam.invitationId]))[0].n).toBe(2);
+      const seenAt = (await row(sam.invitationId)).phone!.latestAt;
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/let-through`).set(headers).send({ seenAt }).expect(201);
+      await submit(sam, '+1 505 555 0171', 201);
+      // Changes asked for, and a resubmit with another number of someone here now: Stopped again.
+      await dispatcher('Fay', { phone: '+1 505 555 0172' });
+      await db.query(`UPDATE dispatcher_applications SET status = 'CHANGES_REQUESTED', version = version + 1 WHERE id = $1`, [sam.applicationId]);
+      await db.query(`INSERT INTO application_reviews ("applicationId","reviewerId","decisionType","requestedFields","previousStatus","newStatus","applicationVersion",reason) VALUES ($1,$2,'REQUEST_CHANGES','["personalPhoneNumber"]','SUBMITTED','CHANGES_REQUESTED',$3,'Check your phone')`, [sam.applicationId, users.manager.id, await appVersion(sam.applicationId) - 1]);
+      await submit(sam, '+1 505 555 0172', 409);
+      expect(await row(sam.invitationId)).toMatchObject({ status: 'STOPPED', phone: { open: true, numbers: 2 } });
+    });
     it('locks Submit at the third different stopped phone until the manager lets the latest through', async () => {
       await dispatcher('Ana', { phone: '+1 303 555 0151' }); await dispatcher('Ben', { phone: '+1 303 555 0152' }); await dispatcher('Cat', { phone: '+1 303 555 0153' });
       const sam = await claimed('sam.lock@example.test');

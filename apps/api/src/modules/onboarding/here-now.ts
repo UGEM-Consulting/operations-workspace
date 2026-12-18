@@ -140,7 +140,7 @@ export interface PhoneState { numbers: number; latest: { hash: string; at: Date;
 /** How many different numbers were stopped on the link, the latest stop, whether a let-through covers it, and so whether Submit is locked. */
 export async function phoneState(db: Query, invitationId: string): Promise<PhoneState> {
  const [count]: { numbers: number }[] = await db.query(`SELECT count(DISTINCT "phoneHash")::int AS numbers FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE'`, [invitationId]);
- const [latest]: { hash: string; at: Date; memberId: string | null }[] = await db.query(`SELECT "phoneHash" AS hash, "at", "memberId" FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE' ORDER BY "at" DESC LIMIT 1`, [invitationId]);
+ const [latest]: { hash: string; at: Date; memberId: string | null }[] = await db.query(`SELECT "phoneHash" AS hash, "at", "memberId" FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE' ORDER BY "at" DESC, "memberId" LIMIT 1`, [invitationId]);
  const [through]: { hash: string | null; at: Date | null }[] = await db.query(`SELECT "letThroughHash" AS hash, "letThroughAt" AS at FROM invitations WHERE id = $1`, [invitationId]);
  const covered = !!latest && !!through?.hash && through.hash === latest.hash && !!through.at && new Date(through.at).getTime() >= new Date(latest.at).getTime();
  return { numbers: count?.numbers ?? 0, latest: latest ?? null, covered, locked: (count?.numbers ?? 0) >= LOCK_AFTER && !covered };
@@ -156,8 +156,12 @@ export async function phoneAtSubmit(em: Query, invitationId: string, application
   .filter(match => match.kind === 'MEMBER' && match.on === 'PHONE' && match.status !== 'LEFT' && match.memberId);
  if (!matches.length) return 'OK';
  const hash = phoneHashOf(key, phone!);
- const [through]: { hash: string | null; memberId: string | null }[] = await em.query(`SELECT "letThroughHash" AS hash, "letThroughMemberId" AS "memberId" FROM invitations WHERE id = $1`, [invitationId]);
- if (through?.hash === hash && matches.every(match => match.memberId === through.memberId)) return 'OK';
+ // A let-through covers this number for everyone it was stopped on by then (a phone may match more than one person here).
+ const [through]: { hash: string | null; at: Date | null }[] = await em.query(`SELECT "letThroughHash" AS hash, "letThroughAt" AS at FROM invitations WHERE id = $1`, [invitationId]);
+ if (through?.hash === hash && through.at) {
+  const covered: { memberId: string }[] = await em.query(`SELECT DISTINCT "memberId" FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE' AND "phoneHash" = $2 AND "at" <= $3 AND "memberId" IS NOT NULL`, [invitationId, hash, through.at]);
+  if (matches.every(match => covered.some(row => row.memberId === match.memberId))) return 'OK';
+ }
  await em.query(`INSERT INTO invitation_stops ("invitationId", "memberId", "on", "phoneHash") SELECT $1, unnest($2::uuid[]), 'PHONE', $3
   ON CONFLICT ("invitationId", "memberId", "phoneHash") WHERE "on" = 'PHONE' AND "memberId" IS NOT NULL DO UPDATE SET "at" = now()`, [invitationId, [...new Set(matches.map(match => match.memberId!))], hash]);
  return (await phoneState(em, invitationId)).numbers >= LOCK_AFTER ? 'LOCKED' : 'PHONE';

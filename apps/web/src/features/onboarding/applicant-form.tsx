@@ -77,7 +77,7 @@ function Form({ initial }: { initial: ApplicantRecord }) {
  const [failed,setFailed]=useState(false),[leaving,setLeaving]=useState(false),[referenceMessage,setReferenceMessage]=useState('');
  // Section 82 (HereNowStoppedAtSubmitScreen, HereNowLockedSubmitScreen): the phone they submitted with is on file (shown while that
  // number is still in the form), or Submit is locked after three such numbers until the manager acts.
- const [phoneStop,setPhoneStop]=useState<string|null>(null),[lockedHere,setLockedHere]=useState(false);
+ const [phoneStop,setPhoneStop]=useState<string|null>(null);
  const [conflict,setConflict]=useState(false),[reverify,setReverify]=useState(false),[verifiedAt,setVerifiedAt]=useState(0),[submitAttempted,setSubmitAttempted]=useState(false);
  // Someone already working here brings their records up to date: where they work is shown, not asked.
  const catchUp=record.invitation.catchUp??null;
@@ -164,8 +164,8 @@ function Form({ initial }: { initial: ApplicantRecord }) {
   }catch(error){
    if(error instanceof ApiError&&(error.reason?.code==='PHONE_ON_FILE'||error.reason?.code==='SUBMIT_LOCKED')){
     // Their answers were saved as a draft: take its new version, keep what's on the page.
-    try{await loadLatest(true);reset(values);}catch{/* the warning still shows; a later save reloads */}
-    if(error.reason.code==='SUBMIT_LOCKED')setLockedHere(true);else setPhoneStop(values.personalPhoneNumber);
+    try{await loadLatest(true);reset(values);}catch{if(error.reason.code==='SUBMIT_LOCKED')setRecord(current=>({...current,submitLocked:true}));}
+    if(error.reason.code==='PHONE_ON_FILE')setPhoneStop(values.personalPhoneNumber);
     return false;
    }
    setFailed(true);
@@ -199,7 +199,7 @@ function Form({ initial }: { initial: ApplicantRecord }) {
   className={cn(requested(name)&&'rounded-md border border-warning-border bg-warning-background/40 p-3')}/>;
  const phoneHint='7–15 digits; international formats such as +1 202 555 0190 are accepted.';
  const sessionWarning=minutes!==null&&minutes<=10;
- const locked=lockedHere||!!record.submitLocked;
+ const locked=!!record.submitLocked;
  const reviewItems=[...(Object.keys(labels) as FieldName[]).filter(key=>(key!=='workPhoneNumber'||requested('workPhoneNumber'))&&!(catchUp&&(employmentFields as readonly string[]).includes(key))).map(key=>({label:labels[key],value:String(values[key]||'')})),{label:'Verified email',value:record.invitation.email??''}];
  return <div className="space-y-5"><div><p className="text-sm font-medium text-primary">{catchUp?'Your paperwork':'Dispatcher application'}</p><h1 className="mt-1 text-3xl font-normal sm:text-4xl">{catchUp?'Let’s bring your records up to date':'Let’s get to know you'}</h1><p className="mt-2 text-sm text-muted-foreground">Your answers, photos and signed documents are stored securely. Only your manager and administrators can see them; the IT team sees your name, contact details and profile photo.</p></div>
  <Card className="p-4"><p className="text-sm">Save this application reference to return after your one-hour session expires:</p><p className="mt-1 break-all font-mono text-sm">{record.application.id}</p><Button type="button" variant="outline" className="mt-3" onClick={async()=>{try{await navigator.clipboard.writeText(record.application.id);setReferenceMessage('Reference copied.');}catch{setReferenceMessage('Select and copy the reference above.');}}}>Copy application reference</Button><p role="status" className="mt-2 text-sm">{referenceMessage}</p>{minutes!==null&&!sessionWarning&&<p className="mt-1 text-sm text-muted-foreground">Session time left: about {minutes} minutes.</p>}</Card>

@@ -127,10 +127,10 @@ export class OnboardingService {
   const stops = await stopsOf(this.db, rows.map(row => row.id));
   // Slice 2: phone stops, how many numbers, the latest, and a let-through (who, when, for whom, until they submit).
   const phoned = rows.filter(row => stops.get(row.id)?.some(stop => stop.on === 'PHONE') || row.letThroughAt).map(row => row.id);
-  const phoneRows: { id: string; ltHash: string | null; ltAt: Date | null; ltBy: string | null; ltByName: string | null; ltPhone: string | null; ltMemberId: string | null; ltName: string | null; ltPosition: string | null; ltSupportType: string | null; ltState: string | null; submittedAt: Date | null; phone: string | null }[] = phoned.length ? await this.db.query(`SELECT i.id,
-    i."letThroughHash" AS "ltHash", i."letThroughAt" AS "ltAt", i."letThroughBy" AS "ltBy", CASE WHEN u.id IS NULL THEN NULL ELSE u."firstName" || ' ' || u."lastName" END AS "ltByName", i."letThroughPhone" AS "ltPhone",
+  const phoneRows: { id: string; ltHash: string | null; ltAt: Date | null; ltBy: string | null; ltByName: string | null; ltMemberId: string | null; ltName: string | null; ltPosition: string | null; ltSupportType: string | null; ltState: string | null; submittedAt: Date | null; accessUntil: Date; phone: string | null }[] = phoned.length ? await this.db.query(`SELECT i.id,
+    i."letThroughHash" AS "ltHash", i."letThroughAt" AS "ltAt", i."letThroughBy" AS "ltBy", CASE WHEN u.id IS NULL THEN NULL ELSE u."firstName" || ' ' || u."lastName" END AS "ltByName",
     d.id AS "ltMemberId", CASE WHEN d.id IS NULL THEN NULL ELSE d."firstName" || ' ' || d."lastName" END AS "ltName", d.position AS "ltPosition", d."supportType" AS "ltSupportType", CASE WHEN d.id IS NULL THEN NULL ELSE ${stateSql('d')} END AS "ltState",
-    a."submittedAt", a.fields->>'personalPhoneNumber' AS phone
+    a."submittedAt", a."applicantAccessUntil" AS "accessUntil", a.fields->>'personalPhoneNumber' AS phone
    FROM invitations i JOIN dispatcher_applications a ON a."invitationId" = i.id LEFT JOIN users u ON u.id = i."letThroughBy" LEFT JOIN dispatch_members d ON d.id = i."letThroughMemberId" WHERE i.id = ANY($1)`, [phoned]) : [];
   const phoneOf = new Map(phoneRows.map(row => [row.id, row]));
   const phoneView = (row: Invitation) => {
@@ -138,14 +138,14 @@ export class OnboardingService {
    if (!info) return { phone: null, letThrough: null };
    const latest = list[0], at = (value: Date | string | null) => value ? new Date(value).getTime() : 0;
    const covered = !!latest && !!info.ltHash && info.ltHash === latest.hash && at(info.ltAt) >= at(latest.at);
-   const sentSince = !!latest && at(info.submittedAt) > at(latest.at), closed = !!row.revokedAt || row.expiresAt.getTime() <= Date.now() && !row.consumedAt;
+   const sentSince = !!latest && at(info.submittedAt) > at(latest.at), closed = !!row.revokedAt || new Date(info.accessUntil).getTime() <= Date.now();
    const open = !!latest && !covered && !sentSince && !closed && !!latest.member;
    const key = this.config.get<string>('PHONE_HASH_KEY');
    return {
     phone: latest ? { numbers: new Set(list.map(stop => stop.hash)).size, latestAt: latest.at, open, locked: new Set(list.map(stop => stop.hash)).size >= 3 && !covered,
      // The number as their application holds it, for the Let them send dialog, only while it's the one stopped.
      number: open && info.phone && phoneHashOf(key, info.phone) === latest.hash ? info.phone : null } : null,
-    letThrough: info.ltAt ? { at: new Date(info.ltAt).toISOString(), by: info.ltByName, byYou: info.ltBy === user.id, phone: info.ltPhone, undoable: !(at(info.submittedAt) > at(info.ltAt)),
+    letThrough: info.ltAt ? { at: new Date(info.ltAt).toISOString(), by: info.ltByName, byYou: info.ltBy === user.id, undoable: !(at(info.submittedAt) > at(info.ltAt)),
      member: info.ltMemberId ? { id: info.ltMemberId, name: info.ltName!, position: info.ltPosition!, supportType: info.ltSupportType!, state: info.ltState! } : null } : null };
   };
   const sentOf = new Map(sentRows.map(row => [row.invitationId, { status: ['SUBMITTED', 'RESUBMITTED'].includes(row.status) ? 'WAITING' : row.status, name: [row.first, row.last].filter(Boolean).join(' ').trim() || null, at: row.at }]));
@@ -153,7 +153,7 @@ export class OnboardingService {
    // Who let a phone through is shown as phone and letThrough below, never as the raw columns.
    const invitation = Object.fromEntries(Object.entries(row).filter(([key]) => !key.startsWith('letThrough')));
    const emailOpen = (stops.get(row.id) ?? []).some(stop => stop.on === 'EMAIL') && !row.consumedAt;
-   return { ...invitation, status: (emailOpen || phone.phone?.open) && ['PENDING', 'OPENED'].includes(invitationStatus(row)) ? 'STOPPED' : invitationStatus(row), stops: (stops.get(row.id) ?? []).map(stop => ({ on: stop.on, at: stop.at, member: stop.member })), ...phone, applicationReference: referenceOf.get(row.id) ?? null, sent: sentOf.get(row.id) ?? null, alreadyHere: hereOf(row.id), member: memberOf.get(row.id) ?? null, supports: row.supportsMemberId ? { id: row.supportsMemberId, name: names[row.supportsMemberId] ?? 'Dispatcher' } : null, supportsTeam: row.supportsTeamId ? { id: row.supportsTeamId, name: teamNames[row.supportsTeamId] ?? 'a team' } : null }; });
+   return { ...invitation, status: (emailOpen && ['PENDING', 'OPENED'].includes(invitationStatus(row))) || (phone.phone?.open && !['REVOKED', 'EXPIRED'].includes(invitationStatus(row))) ? 'STOPPED' : invitationStatus(row), stops: (stops.get(row.id) ?? []).map(stop => ({ on: stop.on, at: stop.at, member: stop.member })), ...phone, applicationReference: referenceOf.get(row.id) ?? null, sent: sentOf.get(row.id) ?? null, alreadyHere: hereOf(row.id), member: memberOf.get(row.id) ?? null, supports: row.supportsMemberId ? { id: row.supportsMemberId, name: names[row.supportsMemberId] ?? 'Dispatcher' } : null, supportsTeam: row.supportsTeamId ? { id: row.supportsTeamId, name: teamNames[row.supportsTeamId] ?? 'a team' } : null }; });
  }
  /** Create with options, as the manager types the expected email (section 82): who this is and what to do instead. */
  async checkExpectedEmail(user: User, email: string) {
@@ -431,6 +431,7 @@ export class OnboardingService {
   if (inv.revokedAt) throw new ConflictException('This link was revoked. Reload the page.');
   const app = await em.getRepository(DispatcherApplication).findOneByOrFail({ invitationId: inv.id });
   if (['APPROVED', 'REJECTED'].includes(app.status)) throw new ConflictException('This application was decided. Reload the page.');
+  if (app.applicantAccessUntil.getTime() <= Date.now()) throw new ConflictException('Their time to finish this application ended. Give them more time first.');
   return { inv, app, state: await phoneState(em, inv.id) };
  }
 }
