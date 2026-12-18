@@ -1,6 +1,7 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { validateEnvironment } from '../src/config/environment';
 import { readUser } from '../src/modules/google/google.client';
+import { signInDay } from '../src/modules/google/google.service';
 import { readingHours } from '../src/modules/google/google.service';
 
 // Section 71 part 2 (read-only Google checks, approved to build Dec 10, 2026): how Google's answers are read, when the
@@ -23,6 +24,11 @@ describe('Google Workspace checks', () => {
     // The day is US Eastern: a 9 PM sign-in on Dec 8 is Dec 8, not Google's UTC Dec 9.
     expect(readUser({ id: '3', primaryEmail: 'late@example.test', lastLoginTime: '2026-12-09T02:00:00.000Z' })?.lastLoginDay).toBe('2026-12-08');
     expect(readUser({ primaryEmail: 'no-id@example.test' })).toBeNull();
+    // A stored day read back from the database (a Date at local midnight) or as text is the same day.
+    expect(signInDay(new Date(2026, 11, 8))).toBe('2026-12-08');
+    expect(signInDay('2026-12-08')).toBe('2026-12-08');
+    expect(signInDay(null)).toBeNull();
+    expect(signInDay('soon')).toBeNull();
     expect(readUser('nope')).toBeNull();
   });
   it('reads hourly from 7 AM to 7 PM US Eastern only', () => {
