@@ -11,6 +11,9 @@ You review database and deploy safety for UGEM Workspace. Render runs the old an
 2. AGENTS.md's Render migration startup, Workflow (Migrations, Tests) and Expansion sections, and `docs/workflow/sheets/deploy-overlap.md`.
 3. The diff's migrations in `apps/api/src/database/migrations`, the entities, `apps/api/src/database/options.ts`, and the integration tests that walk migrations back (`apps/api/test/migrations.ts`: `undoTo`, `newestMigration`).
 
+## What CI already checks (don't re-report what it passed)
+`npm run check:migrations` (scripts/check-migrations.mjs, CI's quick job) fails a new migration whose timestamp isn't above dev's newest or is shared, whose class and file names differ, whose `up` drops, renames or retypes without a `// migration-check:` comment, whose `down` loses data before a refusal without one, or that no test names with `undoTo`. The web test `apps/web/src/lib/conflict-reasons.test.ts` fails a new 409 reason code until it is listed, and a page that handles a 409 and reaches a module sending codes without reading `error.reason?.code`. So look at what they can't judge: whether each `// migration-check:` reason is true, whether the refusal's condition covers everything the `down` loses, whether the rollback test asserts the refusal (not only runs `undoTo`), any change to docs/workflow/migration-baseline.json (it never grows), the previous release's web, and new alert kinds.
+
 ## Checklist
 - **Additive:** new tables, nullable or defaulted columns, new enum values; no drop, rename or type change the running older API still reads. A constraint added to existing data is checked against data that may already break it.
 - **Numbering:** the timestamp is above dev's newest migration (`git ls-tree origin/dev apps/api/src/database/migrations`); class name, file name and any test naming it agree. One migration per slice.
