@@ -87,7 +87,7 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | S81 slice 2 (panel trial) | engineer | missing-state | Should fix | A restore step's answer saves into the new-account setup guide | fixed in b0ba414 |
 | 2026-12-18 | S81 slice 2 (panel trial) | engineer, ux | missing-state | Should fix | Removal email step's guide choice defaults to Archive | fixed in b0ba414 |
 | 2026-12-18 | S81 slice 2 (panel trial) | ux, wording | stale-version | Should fix | 409 in Save as a guide loses IT's edited steps | fixed in b0ba414 |
-| 2026-12-18 | S81 slice 2 (panel trial) | accessibility | accessibility | Should fix | IT guides tabs have no shortLabel at 390px | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | accessibility | accessibility | Should fix | IT guides tabs have no shortLabel at 390px | dropped: the screenshots show they fit |
 | 2026-12-18 | S81 slice 2 (panel trial) | wording, ux | wording | Should fix | "Drafted by Claude" vs the sheet's "From the Co-driver" | fixed in b0ba414 |
 | 2026-12-18 | S81 slice 2 (panel trial) | wording | wording | Should fix | Mark explained as "a name Co-driver never saw" though it covers emails, codes and numbers | open (on dev) |
 | 2026-12-18 | S81 slice 2 (panel trial) | wording | wording | Should fix | Kind label lower-cased in help guide descriptions | open (on dev) |
@@ -97,6 +97,8 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | S81 slice 2 (panel trial) | tests | test-gap | Should fix | 3-guide cap with a kind's guide untested | open (on dev) |
 | 2026-12-18 | S81 slice 2 (panel trial) | architect | duplicated-rule | Later | Mark regex in 3 copies and 4,000 limit hard-coded again | later |
 | 2026-12-18 | S81 slice 2 (panel trial) | database | deploy-overlap | Later | Older API reads a HELP guide as a step guide during overlap | later |
+| 2026-12-18 | S81 slice 2 visual (panel trial) | ux, accessibility | accessibility | Should fix | Long state badge can't wrap: Help requests tab 102px sideways at 390, Review dialog's Save off-screen | open (on dev) |
+| 2026-12-18 | S81 slice 2 visual (panel trial) | ux | wording | Should fix | Same guide "From the Co-driver" in the list, "Drafted by Claude" in its dialog | open (on dev) |
 | 2026-12-18 | S82 design (panel trial) | database, security, privacy | refusal-order | Should fix | Stops, used code and phone hash written in the refusing transaction roll back with the 409 | open |
 | 2026-12-18 | S82 design (panel trial) | database, architect | deploy-overlap | Should fix | Older web words the new 409s as a second application or a version conflict; a STOPPED status breaks its badge and Revoke | open |
 | 2026-12-18 | S82 design (panel trial) | architect, database, privacy, security | security-boundary | Should fix | HMAC secret for phone hashes unnamed, unvalidated, no deploy step | open |

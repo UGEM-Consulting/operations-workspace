@@ -95,6 +95,7 @@ Then the staging test list, and the user's word to merge.
 First runs (Dec 18, [docs/reviews/panel-trial-s81-slice-2.md](../reviews/panel-trial-s81-slice-2.md) and [panel-trial-s82-design.md](../reviews/panel-trial-s82-design.md)):
 - **Code:** section 81 slice 2 (15 files) took 9 reviewers and the judge, about 1.1 million subagent tokens and 4–5 minutes. The panel found 5 of the 6 things the slice's own review had fixed. It also found 7 Should fix items that are still open on dev, one of them a privacy gap.
 - **Design:** section 82, after three earlier reviews, took 7 reviewers and the judge, about 0.9 million tokens and 5 minutes. It found 17 Should fix items. The 4 most important were each raised by 2 to 4 reviewers on their own, which is how the judge tells a real finding from noise.
+- **Visual (after the build):** the UX and accessibility reviewers on 15 screenshots of section 81 slice 2 (`screens.mjs`) found a 102px sideways overflow at 390px that the code-only pass had missed, and showed that the tab problem it had guessed at wasn't there ([panel-trial-s81-visual.md](../reviews/panel-trial-s81-visual.md)). When pages change, page reviewers without screenshots are guessing.
 - A one-file fix or a docs change needs 2 or 3 reviewers, not 9: the skills pick by path.
 
 ## The learning loop
