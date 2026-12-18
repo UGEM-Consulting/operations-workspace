@@ -191,6 +191,13 @@ const COMMON_WORDS = new Set(['a', 'an', 'and', 'the', 'to', 'of', 'in', 'on', '
   'young', 'king', 'hall', 'white', 'black', 'brown', 'green', 'gray', 'grey', 'rose', 'joy', 'hope', 'page', 'case', 'lane', 'price', 'ward', 'chase', 'park', 'dean', 'frank', 'guy', 'ray',
   'june', 'august', 'april', 'summer', 'sunny', 'best', 'rich', 'major', 'love', 'faith', 'star', 'can', 'don', 'van', 'art', 'max', 'sam']);
 /**
+ * The short common words that are mostly names: masked when capitalised, as Will and Mark are ("Max called"). Every other common
+ * word of 3 letters or fewer (The, It, May, Can) is never masked: it would take the first word of many sentences. Found by the
+ * masking corpus (Dec 18): before, these were never masked either.
+ */
+const SHORT_NAMES = new Set(['joy', 'guy', 'ray', 'don', 'van', 'art', 'max', 'sam']);
+const neverMasked = (word: string) => word.length <= 3 && COMMON_WORDS.has(word.toLowerCase()) && !SHORT_NAMES.has(word.toLowerCase());
+/**
  * Role and place words a test or shared account may carry as a name ("Stage Admin", "IT Support"): never masked, since "Admin
  * console" or "the IT group" must reach Claude as written (found on staging, Dec 16). Nobody is identified by these alone.
  */
@@ -213,8 +220,8 @@ function nameIndex(names: string[], kind: NameEntry['kind']): Map<string, NameEn
     const key = nameKey(word);
     if (key.length < NAME_KEY_MIN || ROLE_WORDS.has(word.toLowerCase()) || ROLE_KEYS.has(key)) continue;
     const common = COMMON_WORDS.has(word.toLowerCase()) || COMMON_KEYS.has(key);
-    // As in the exact pass, a common word of 3 letters or fewer is never a name to mask.
-    if (common && word.length <= 3) continue;
+    // As in the exact pass, a common word of 3 letters or fewer is never a name to mask, unless it is one of the SHORT_NAMES.
+    if (common && neverMasked(word)) continue;
     const before = index.get(key);
     index.set(key, { kind, common: (before?.common ?? true) && common });
     // Russian replaces a name's last -а in its cases (Гульнары, Гульнаре for Gulnara; Петровой for Petrova): its stem, with an ending.
@@ -223,7 +230,9 @@ function nameIndex(names: string[], kind: NameEntry['kind']): Map<string, NameEn
   nameIndexes.set(names, index);
   return index;
 }
-const wordPattern = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\\p{N}_])@?(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags);
+/** A word followed by 't is a contraction (Don't, Won't), never a name. */
+const NOT_CONTRACTION = "(?!['’]t(?![\\p{L}\\p{N}_]))";
+const wordPattern = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\\p{N}_])@?(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])${NOT_CONTRACTION}`, flags);
 /**
  * Masks text for Claude: maskText (emails, long numbers, codes), then group titles as [group], then the asker's names as [the person]
  * and every other name the workspace knows as [name] (staff, dispatchers and supports, other names, names on accounts, people who
@@ -240,8 +249,8 @@ export function maskForCoDriver(text: string, asker: string[], others: string[],
     if (list.length) masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${list.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags), value => mark('group', value));
   const replace = (names: string[], kind: MaskKind) => {
     const words = splitName(names).filter(word => !ROLE_WORDS.has(word.toLowerCase()) && !ROLE_KEYS.has(nameKey(word)));
-    // A common word of 3 letters or fewer (The, It, May) is never masked: it would take the first word of many sentences.
-    const plain = words.filter(word => !COMMON_WORDS.has(word.toLowerCase())), common = words.filter(word => COMMON_WORDS.has(word.toLowerCase()) && word.length > 3);
+    // A common word of 3 letters or fewer (The, It, May) is never masked, except SHORT_NAMES (Max), which is masked when capitalised.
+    const plain = words.filter(word => !COMMON_WORDS.has(word.toLowerCase())), common = words.filter(word => COMMON_WORDS.has(word.toLowerCase()) && !neverMasked(word));
     if (plain.length) masked = masked.replace(wordPattern(plain, 'giu'), value => mark(kind, value));
     const capitalised = common.map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
     if (capitalised.length) masked = masked.replace(wordPattern(capitalised, 'gu'), value => mark(kind, value));
@@ -253,7 +262,7 @@ export function maskForCoDriver(text: string, asker: string[], others: string[],
   // ([Азамат] written by someone); the asker's names come first.
   const askerIndex = nameIndex(asker, 'the person'), othersIndex = nameIndex(others, 'name');
   if (askerIndex.size || othersIndex.size)
-    masked = masked.replace(/\[(?:name|the person|group|email|code|number)\]|(?<![\p{L}\p{N}_])[\p{L}\p{M}]+(?![\p{L}\p{N}_])/gu, word => {
+    masked = masked.replace(/\[(?:name|the person|group|email|code|number)\]|(?<![\p{L}\p{N}_])[\p{L}\p{M}]+(?![\p{L}\p{N}_])(?!['’]t(?![\p{L}\p{N}_]))/gu, word => {
       if (word.startsWith('[')) return word;
       const found = lookUpName(word, askerIndex) ?? lookUpName(word, othersIndex);
       return found ? mark(found.kind, word) : word;
