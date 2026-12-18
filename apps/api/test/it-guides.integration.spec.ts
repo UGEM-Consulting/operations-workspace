@@ -101,7 +101,7 @@ integration('IT guides and the Co-driver settings (disposable PostgreSQL)', () =
     // A second writer who opened the step before it had a guide doesn't overwrite it.
     await agents.admin.patch('/api/it/guides').set(headers).send({ ...removalStep, body: 'Other words', fromClaude: false }).expect(409);
     await agents.it.post('/api/it/guides/check').set(headers).send({ ...removalStep, version: 2 }).expect(409);
-    // The emergency administrator never checks a guide, although its path ends in /check like the reads it may run.
+    // The emergency administrator never checks a guide: the guard refuses it (the file checks it may run are named), and so does the service.
     await db.query('UPDATE users SET emergency = true WHERE id = $1', [users.admin.id]);
     try { await agents.admin.post('/api/it/guides/check').set(headers).send({ ...removalStep, version: 1 }).expect(403); }
     finally { await db.query('UPDATE users SET emergency = false WHERE id = $1', [users.admin.id]); }

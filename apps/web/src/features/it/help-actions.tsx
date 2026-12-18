@@ -2,7 +2,7 @@
 import { useEffect, useState, type DragEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Lock, MoreHorizontal, Plus } from 'lucide-react';
+import { ChevronDown, Lock, MoreHorizontal, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
@@ -123,6 +123,8 @@ export function WaitDialog({ open, onClose, number, quiet, onDone }: { open: boo
 
 const COLUMNS = [{ key: 'TODO', label: 'To do' }, { key: 'IN_PROGRESS', label: 'In progress' }, { key: 'WAITING', label: 'Waiting' }, { key: 'DONE', label: 'Done, last 7 days' }] as const;
 type Column = (typeof COLUMNS)[number]['key'];
+/** Done keeps growing as work is finished: its newest cards show and the rest wait behind Show N more. */
+const DONE_SHOWN = 10;
 // Each card carries its link and its kind's name, worked out on the server (functions can't cross to the browser).
 type Card = ItTasks['items'][number] & { href: string; label: string };
 /**
@@ -171,16 +173,7 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
     if (card.kind === 'REMOVAL' && card.dueOn) return `Last day ${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${card.dueOn}T12:00:00Z`))} · ${where}`;
     return card.assists ? `${card.assists}` : where;
   };
-  return <div className="space-y-3">
-    <Notice message={error} error />
-    <div className="sm:hidden"><Select id="board-column" label="Column" width="full" value={phoneColumn} options={COLUMNS.map(column => ({ value: column.key, label: `${column.label} (${cards.filter(card => columnOf(card) === column.key).length})` }))}
-      onChange={event => setPhoneColumn(event.currentTarget.value as Column)} /></div>
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {COLUMNS.map(column => { const inColumn = cards.filter(card => columnOf(card) === column.key);
-        return <section key={column.key} aria-label={column.label} className={`${phoneColumn === column.key ? '' : 'hidden'} min-h-40 rounded-lg border bg-muted/40 p-2 sm:block ${over === column.key ? 'border-primary' : 'border-border'}`}
-          onDragOver={event => { if (dragging && !readOnly) { event.preventDefault(); setOver(column.key); } }} onDragLeave={() => setOver(null)} onDrop={event => dropped(event, column.key)}>
-          <h2 className="hidden px-1 pb-2 text-sm font-semibold sm:block">{column.label} <span className="font-normal text-muted-foreground">({inColumn.length})</span></h2>
-          <ul className="space-y-2">{inColumn.map(card => { const help = card.kind === 'HELP', key = `${card.kind}-${card.id}`;
+  const cardItem = (card: Card) => { const help = card.kind === 'HELP', key = `${card.kind}-${card.id}`;
             return <li key={key} draggable={help && !readOnly} onDragStart={() => setDragging(key)} onDragEnd={() => setDragging(null)}
               className={`rounded-md border border-border bg-card p-3 text-sm shadow-xs ${help && !readOnly ? 'cursor-grab' : ''}`}>
               <div className="flex items-center justify-between gap-2">
@@ -203,7 +196,26 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
                 {!help && card.total > 1 && <span className="text-[13px] text-muted-foreground">{card.done} of {card.total}</span>}
               </div>
               {!help && !card.completedAt && <p className="mt-2 flex items-center gap-1 border-t border-dashed border-border pt-2 text-[13px] text-muted-foreground"><Lock aria-hidden="true" className="size-3.5" />Moves with its tasks</p>}
-            </li>; })}</ul>
+            </li>; };
+  return <div className="space-y-3">
+    <Notice message={error} error />
+    <div className="sm:hidden"><Select id="board-column" label="Column" width="full" value={phoneColumn} options={COLUMNS.map(column => ({ value: column.key, label: `${column.label} (${cards.filter(card => columnOf(card) === column.key).length})` }))}
+      onChange={event => setPhoneColumn(event.currentTarget.value as Column)} /></div>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {COLUMNS.map(column => { const inColumn = cards.filter(card => columnOf(card) === column.key);
+        // Done: newest first (the API orders by due day), only the first DONE_SHOWN in view. The other columns are work still to do and show in full.
+        if (column.key === 'DONE') inColumn.sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''));
+        const shown = column.key === 'DONE' ? inColumn.slice(0, DONE_SHOWN) : inColumn, rest = inColumn.slice(shown.length);
+        return <section key={column.key} aria-label={column.label} className={`${phoneColumn === column.key ? '' : 'hidden'} min-h-40 rounded-lg border bg-muted/40 p-2 sm:block ${over === column.key ? 'border-primary' : 'border-border'}`}
+          onDragOver={event => { if (dragging && !readOnly) { event.preventDefault(); setOver(column.key); } }} onDragLeave={() => setOver(null)} onDrop={event => dropped(event, column.key)}>
+          <h2 className="hidden px-1 pb-2 text-sm font-semibold sm:block">{column.label} <span className="font-normal text-muted-foreground">({inColumn.length})</span></h2>
+          <ul className="space-y-2">{shown.map(cardItem)}</ul>
+          {rest.length > 0 && <details className="group mt-2">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center gap-1.5 rounded-md text-sm font-medium text-primary hover:underline [&::-webkit-details-marker]:hidden">
+              <ChevronDown aria-hidden="true" className="size-4 transition-transform group-open:rotate-180" />
+              <span className="group-open:hidden">Show {rest.length} more</span><span className="hidden group-open:inline">Show fewer</span></summary>
+            <ul className="mt-2 space-y-2">{rest.map(cardItem)}</ul>
+          </details>}
           {!inColumn.length && <p className="px-1 py-4 text-center text-[13px] text-muted-foreground">Nothing here</p>}
         </section>; })}
     </div>
