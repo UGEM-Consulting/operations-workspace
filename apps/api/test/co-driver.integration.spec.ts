@@ -651,13 +651,26 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     const reply = (body: object = {}) => agents.it.post('/api/co-driver/reply').set(headers).send({ ticketId: open.id, answer: 'Check RingCentral for [the person].', ...body });
     await db.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'NOTE', $2, 'Their own email is jordan.home@example.test')`, [open.id, users.it.id]);
     for (const [text, refusal] of [['Hi [the person], I’m checking it.', 'still held a hidden name'], ['Your new password is Hunter22!', 'password or code'],
-      ['I’ll write to [email 2] when it’s fixed.', 'internal notes'], ['Your Google account was suspended; I’m fixing it.', 'account details']] as const) {
+      ['I’ll write to [email 2] when it’s fixed.', 'hasn’t seen'], ['Your Google account was suspended; I’m fixing it.', 'account details']] as const) {
       claudeAnswer = { text };
       expect((await reply().expect(503)).body.message).toContain(refusal);
     }
     // Refused after Claude answered: they count as tried (failed), never as drafts.
     expect(await db.query(`SELECT count(*)::integer AS n FROM co_driver_uses WHERE "replyDraft" AND outcome = 'REFUSED'`)).toEqual([{ n: 4 }]);
     expect((await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver).toMatchObject({ repliesDrafted: 0 });
+    // The general words the prompt asks for pass in a group: blocked, sign in again (English and Russian).
+    for (const text of ['Your account is blocked, I’m fixing it.', 'Ваш аккаунт заблокирован, я исправляю.', 'Try signing in again in a minute.']) {
+      claudeAnswer = { text };
+      expect((await reply().expect(200)).body.draft).toBe(text);
+    }
+    // A short value only a note holds is refused even when it sits inside a longer number they wrote (12 in 2012).
+    await db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'ASKER', 'Broken since 2012 honestly')`, [open.id]);
+    await db.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'NOTE', $2, 'Her desk phone is ext 12')`, [open.id, users.it.id]);
+    claudeAnswer = { text: 'I’m checking it.' };
+    const sentNow: string = (await reply().expect(200)).body.sent;
+    const ext = /ext (\[number \d+\])/.exec(sentNow)![1];
+    claudeAnswer = { text: `I’ll call you on ext ${ext}.` };
+    expect((await reply().expect(503)).body.message).toContain('hasn’t seen');
     // Refused before anything is sent or counted: a password in the answer, no message from them, too long, past the day's limit.
     const asked = claudeAsked.length, before = await used();
     await reply({ answer: 'Her password is Hunter22!' }).expect(400);
@@ -666,7 +679,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     await db.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'NOTE', $2, $3)`, [open.id, users.it.id, 'long note '.repeat(1300)]);
     await reply().expect(400);
     await db.query(`DELETE FROM help_messages WHERE text LIKE 'long note %'`);
-    await db.query(`UPDATE claude_settings SET "coDriverDaily" = 4`);
+    await db.query(`UPDATE claude_settings SET "coDriverDaily" = 9`);
     expect((await reply().expect(409)).body.message).toContain('A draft counts as a question');
     expect(claudeAsked.length).toBe(asked);
     expect(await used()).toEqual(before);

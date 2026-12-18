@@ -7,7 +7,7 @@ import { NoSsn } from '../safety/pii';
 import { ClaudeClient, CO_DRIVER_COST_PER_QUESTION, CO_DRIVER_REPLY_MAX_CHARS, roundCost } from '../updates/claude';
 import { ANSWERS_ARE_NOTES_SQL, helpLanguage, secretIn } from '../updates/help-words';
 import type { User } from '../users/user.entity';
-import { ASKERS, CoDriverService } from './co-driver';
+import { ASKERS, CoDriverService, escapeRegExp } from './co-driver';
 import { GUIDE_MARK } from './guides';
 import { maskNumbered, putBack } from './it-claude';
 
@@ -17,9 +17,18 @@ export type ReplyLanguage = typeof REPLY_LANGUAGES[number];
 const ASKER_MESSAGES = 3, IT_MESSAGES = 10;
 const WHO: Record<string, string> = { ASKER: 'The person', IT: 'IT', NOTE: 'IT note' };
 /** Account details a group must never read unless the person wrote them first (the sheet's I-1). */
-const ACCOUNT_WORDS = /(suspend|2-?step|two-step|verification|sign-?in|log-?in|locked|приостан|заблок|двухэтап|двухфактор|верификац)/i;
+/**
+ * Account details a group must never read unless the person wrote that same detail first (the sheet's I-1), each on its own: their
+ * writing "blocked" never lets a draft say "suspended". "Blocked" and "sign in again" are the general words the prompt asks for, so
+ * they pass. English and Russian; the prompt asks the same in Kyrgyz.
+ */
+const ACCOUNT_DETAILS = [/\bsuspen(?:d|ded|sion)\b/i, /\b(?:2|two)[- ]?(?:step|factor)\b/i, /\bverification\b/i, /\blast (?:sign(?:ed)?[- ]?in|log(?:ged)?[- ]?in)\b/i,
+  /приостанов/i, /двух(?:этап|фактор)/i, /верификац/i, /последн\S* вход/i];
+function namesDetailTheyDidNotWrite(draft: string, asked: { text: string }[]): boolean {
+  return ACCOUNT_DETAILS.some(detail => detail.test(draft) && !asked.some(message => detail.test(message.text)));
+}
 
-/** Section 81 slice 5: Draft a reply, from one of your own Co-driver answers about the ticket on the page. */
+/** Section 81 slice 5: Draft a reply, from one of your own Co-driver answers about the ticket on the page, into its Answer box. */
 export class CoDriverReplyDto {
   @IsUUID() ticketId!: string;
   /** Co-driver's answer as the chat shows it (IT's answers never have names put back); masked again here, never trusted. */
@@ -77,8 +86,8 @@ export class CoDriverReplyService {
       : GUIDE_MARK.test(draft) ? 'Co-driver’s draft still held a hidden name, so it isn’t shown. Try again, or write it yourself.'
       : secretIn(draft) ? 'Co-driver’s draft looked like it held a password or code, so it isn’t shown. Write it yourself.'
       // In a group, nothing only IT's internal notes hold, and no account detail the person didn't write themselves.
-      : group && noteOnly(result as { text: string }, values, asked, ours) ? 'Co-driver’s draft used a detail from your internal notes, which the group mustn’t read, so it isn’t shown. Write it yourself.'
-      : group && ACCOUNT_WORDS.test(draft) && !asked.some(message => ACCOUNT_WORDS.test(message.text)) ? 'Co-driver’s draft named account details the group mustn’t read, so it isn’t shown. Try again, or write it yourself.'
+      : group && noteOnly(result as { text: string }, values, asked, ours) ? 'Co-driver’s draft used a detail the group hasn’t seen, so it isn’t shown. Write it yourself.'
+      : group && namesDetailTheyDidNotWrite(draft, asked) ? 'Co-driver’s draft named account details the group mustn’t read, so it isn’t shown. Try again, or write it yourself.'
       : null;
     await this.coDriver.settleReply(useId, month, failed ?? (refusal ? 'REFUSED' : 'ANSWERED'), roundCost(cost ?? (failed ? 0 : CO_DRIVER_COST_PER_QUESTION)));
     if (refusal) throw new ServiceUnavailableException(refusal);
@@ -92,7 +101,8 @@ export class CoDriverReplyService {
  */
 function noteOnly(result: { text: string }, values: Map<string, string>, asked: { text: string }[], ours: { author: string; text: string }[]): boolean {
   const seen = [...asked.map(message => message.text), ...ours.filter(message => message.author === 'IT').map(message => message.text)].join('\n').toLowerCase();
-  for (const [mark, value] of values) if (result.text.includes(mark) && !seen.includes(value.toLowerCase())) return true;
+  // A whole word or number only: "12" inside "2012", or "Ali" inside "invalid", was never seen.
+  for (const [mark, value] of values) if (result.text.includes(mark) && !new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(value.toLowerCase())}(?![\\p{L}\\p{N}])`, 'iu').test(seen)) return true;
   return false;
 }
 

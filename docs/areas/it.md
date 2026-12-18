@@ -263,7 +263,7 @@ Part 6 was approved Dec 17, 2026 as a new AI use and added to the AGENTS.md AI l
       - still holds a mark;
       - would hold a password or code;
       - in a group, uses a value only IT's internal notes held;
-      - in a group, names account details (suspended, 2-step, sign-in…) that the person didn't write.
+      - in a group, names an account detail the person didn't write themselves, each detail on its own (English and Russian: suspended, 2-step or two-factor, verification, last sign-in). "Blocked" and "sign in again" are the general words the prompt asks for, and pass. A note-only value is matched as a whole word or number.
   - The language is the one of the person's last message (helpLanguage: English, Russian or Kyrgyz), or the one picked.
   - It counts as one Co-driver question, under the day's and month's limits, kept as a use with replyDraft. The draft itself is never kept.
   - A failed or refused draft shows nothing and counts as failed, as a failed question does; the day counts it too.
@@ -277,14 +277,14 @@ Part 6 was approved Dec 17, 2026 as a new AI use and added to the AGENTS.md AI l
     - Past the 12,000-character budget: 400, before anything counts.
 - **The Answer box (help-ticket.tsx):** the panel hands the draft over with a browser event (reply-draft.ts). The page answers whether it placed the draft or offered it, and the panel says which. On phones the panel closes.
   - An empty box, or one holding an unedited draft, takes it. One with IT's own words first asks: Add below, Replace, or Keep mine.
-  - While unedited, the box is marked: "Draft from the Co-driver · Russian, the language of their last message · group: kept general · not sent".
+  - While unedited, the box is marked: "Draft from the Co-driver · Russian, the language of their last message · group: asked to stay general · not sent".
   - It offers Rewrite in the other two languages (one more question each) and Discard draft.
   - After each choice the Answer box is scrolled into view and focused, and rewrites are announced.
   - While a rewrite runs, Send, Wait and Note are off. A rewrite that lands after the box changed is offered, never put over IT's words.
   - IT reads it and presses Send as before; nothing is sent by itself.
 - **Review:** the panel's report is in docs/reviews/section-81-slice-5.md.
-- **How Co-driver did:** drafts are left out of the Thinking test. The panel line under the answer says the draft is in the reply box.
-- **Live demo:** Reply drafts is on. Draft a reply on H-0012 puts a fixed Russian draft in the reply box, saying only that IT is checking. Rewrite gives Kyrgyz or English.
+- **How Co-driver did:** drafts are left out of the Thinking test. The panel line under the answer says where the draft went: in the Answer box, waiting above it, or open the ticket to use it.
+- **Live demo:** Reply drafts is on. Draft a reply on H-0012 puts a fixed Russian draft in the Answer box, saying only that IT is checking. Rewrite gives Kyrgyz or English.
 
 ## Optional applicant work phone
 OptionalApplicantWorkPhone1792680000000 replaces the original IT completion CHECK so absent applicant work phones do not require a fictitious verification timestamp. Assigned RingCentral number remains mandatory. Preserve the verification actor/timestamp consistency CHECK; rollback must refuse completed requests without legacy work-phone verification rather than inventing data. Preserve historical completed requests and all task IDs.

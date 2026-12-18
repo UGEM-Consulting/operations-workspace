@@ -129,6 +129,15 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | S81 slice 5 | engineer, database | limit-accounting | Later | Drafts counted in How Co-driver did; wrong "gives back" comment (comment fixed) | later |
 | 2026-12-18 | S81 slice 5 | engineer | missing-state | Later | Add below can pass 2,000 characters, 400 on Send | later |
 | 2026-12-18 | S81 slice 5 | database | migration-rollback | Later | 1793850000000 clashes with dispatch-group-slice-1 | later |
+| 2026-12-18 | S81 slice 5 fixes | privacy | privacy-scope | Should fix | Note-only check matched inside longer values (12 in 2012) | fixed |
+| 2026-12-18 | S81 slice 5 fixes | privacy, ux, tests | ai-output-trust | Should fix | Account-words refusal also refused "blocked" and "sign in again", the wording the prompt asks for | fixed |
+| 2026-12-18 | S81 slice 5 fixes | wording | wording | Should fix | Draft mark said "kept general" as if checked | fixed |
+| 2026-12-18 | S81 slice 5 fixes | accessibility | accessibility | Should fix | Answer box lost its hint for screen readers when there was no draft | fixed |
+| 2026-12-18 | S81 slice 5 fixes | engineer, ux | late-response | Later | A rewrite into a box IT emptied was offered instead of placed | fixed |
+| 2026-12-18 | S81 slice 5 fixes | engineer | missing-state | Later | Demo offered Draft a reply on NONE tickets | fixed |
+| 2026-12-18 | S81 slice 5 fixes | accessibility | accessibility | Later | Focus stayed in the panel when a draft was only offered | fixed |
+| 2026-12-18 | S81 slice 5 fixes | architect | duplicated-rule | Later | The web repeats the notes rule for the demo | later |
+| 2026-12-18 | S81 slice 5 fixes | tests | test-gap | Later | The draft pace limit isn't asserted | later |
 
 ## Proposed checks
 

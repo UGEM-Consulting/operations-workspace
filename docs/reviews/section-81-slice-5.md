@@ -45,3 +45,13 @@ Panel run Dec 18, 2026 (`/review-code`) on c19c11a..181bbb7. Reviewers: engineer
 - TEAM treated as a group: the sheet says team groups stay general.
 - A draft useId accepted by note() or useful(): that is the caller's own ticket use, so it is harmless.
 - lang on the textarea, and the cost shown only in the title: the same as existing patterns.
+
+## Fix check (pass 2)
+The fixes in f5f6eeb were checked by the privacy, accessibility, UX, wording, engineer and tests reviewers and the judge. All ten Should fix items held. Four new Should fix items were found in the fixes and fixed:
+1. **privacy-scope.** The note-only check matched a value inside a longer one (12 inside 2012). It now matches whole words only.
+2. **ai-output-trust.** The account-words refusal refused the general wording the prompt asks for. It is now a list of account details (suspended, 2-step or two-factor, verification, last sign-in, and the Russian words). "Blocked" and "sign in again" pass, and tests cover both.
+3. **wording.** The draft mark said "kept general". It now says "group: asked to stay general".
+4. **accessibility.** The Answer box lost its hint for screen readers when there was no draft. The hint is always described now.
+
+Later items fixed too: a rewrite into a box IT emptied is placed; the demo doesn't offer Draft a reply on NONE tickets; when a draft is only offered, focus moves to Add below.
+Left for later: the web's demo repeats the notes rule; the draft pace limit isn't asserted in a test.
