@@ -24,7 +24,7 @@ import { assertSignatureEmbeds, decodeSignature } from '../documents/images';
 import type { ClientContext } from '../documents/client-context';
 import { CompanyDocument, DocumentSignature, StaffSavedSignature } from '../documents/documents.entity';
 import { onboardingLimit } from './rate-limit';
-import { alreadyHere, approvalMatches } from './already-here';
+import { alreadyHere, approvalMatches, phoneKey, type HereMatch } from './already-here';
 import { DispatchMember } from '../dispatch/dispatch.entity';
 import type { EntityManager } from 'typeorm';
 
@@ -128,7 +128,7 @@ export class ReviewService {
   const employmentOptions=canReview&&!support&&!catchUp?await this.employmentOptions():null;
   // Who a support assists, and the dispatchers and teams a manager may pick instead while deciding.
   // Already here (section 37): read when the page opens, while nothing has been decided. Paperwork catch-up is the person it was made for.
-  const alreadyHereNow=!catchUp&&!['APPROVED','REJECTED'].includes(application.status)?(await this.matches(this.db,application.id,invitation.email,submissions.at(-1)?.fields??{})):null;
+  const alreadyHereNow=!catchUp&&!['APPROVED','REJECTED'].includes(application.status)?(await this.matches(this.db,application.id,invitation.email,submissions.at(-1)?.fields??{},invitation.id)):null;
   const supports=support?{supportsMemberId:invitation.supportsMemberId,supportsTeamId:invitation.supportsTeamId,supportType:invitation.supportType,options:await this.dispatcherOptions(invitation.supportsMemberId),teamOptions:await this.teamOptions(invitation.supportsTeamId),itSetupItems:SUPPORT_IT_ITEM_KEYS}:null;
   // Never disclose in-progress correction drafts to staff; only submitted revisions.
   return { application:{...application,fields:submissions.at(-1)?.fields ?? {}}, invitation, member:member??null, submissions, activity,
@@ -168,10 +168,22 @@ export class ReviewService {
   });
  }
  /** People and other open applications sharing the applicant's verified email or submitted personal phone. */
- private async matches(db: Pick<EntityManager, 'query'>, applicationId: string, email: string | null, source: object) {
+ private async matches(db: Pick<EntityManager, 'query'>, applicationId: string, email: string | null, source: object, invitationId: string): Promise<HereMatch[]> {
   const fields = source as Record<string, unknown>, phone = typeof fields.personalPhoneNumber === 'string' ? fields.personalPhoneNumber : null;
   // Another application shows only its manager and where it stands, never which one it is.
-  return ((await alreadyHere(db, [{ key: applicationId, email, phone, applicationId, skipMemberId: null }])).get(applicationId) ?? []).map(match => match.kind === 'APPLICATION' ? { ...match, applicationId: null } : match);
+  const found: HereMatch[] = ((await alreadyHere(db, [{ key: applicationId, email, phone, applicationId, skipMemberId: null }])).get(applicationId) ?? []).map(match => match.kind === 'APPLICATION' ? { ...match, applicationId: null } : match);
+  // Section 82 slice 2: a phone a manager let through for that person (the number they sent is the one let through), read-only.
+  const [through]: { memberId: string | null; phone: string | null; at: Date | null; by: string | null }[] = await db.query(`SELECT i."letThroughMemberId" AS "memberId", i."letThroughPhone" AS phone, i."letThroughAt" AS at,
+    CASE WHEN u.id IS NULL THEN NULL ELSE u."firstName" || ' ' || u."lastName" END AS by FROM invitations i LEFT JOIN users u ON u.id = i."letThroughBy" WHERE i.id = $1`, [invitationId]);
+  const letThrough = through?.at && phoneKey(through.phone) && phoneKey(through.phone) === phoneKey(phone) ? { by: through.by, at: new Date(through.at).toISOString() } : null;
+  const marked = found.map(match => letThrough && match.kind === 'MEMBER' && match.on === 'PHONE' && match.memberId === through!.memberId ? { ...match, letThrough } : match);
+  // And the people whose email this link was first stopped on, before it was claimed with another one.
+  const earlier: (Omit<HereMatch, 'on' | 'kind' | 'earlierStop' | 'letThrough'> & { at: Date })[] = await db.query(`SELECT d.id AS "memberId", d."firstName" || ' ' || d."lastName" AS name, d.position, d."supportType",
+    CASE WHEN d.status = 'LEFT' THEN 'LEFT' WHEN ${onLeaveSql('d')} THEN 'ON_LEAVE' ELSE d.status END AS status, d."leftAt", NULL AS "applicationId", NULL AS manager, max(s."at") AS at
+   FROM invitation_stops s JOIN dispatch_members d ON d.id = s."memberId" WHERE s."invitationId" = $1 AND s."on" = 'EMAIL' GROUP BY d.id`, [invitationId]);
+  const stopped = earlier.filter(person => !marked.some(match => match.on === 'EMAIL' && match.memberId === person.memberId))
+   .map(({ at, leftAt, ...person }): HereMatch => ({ ...person, on: 'EMAIL', kind: 'MEMBER', leftAt: leftAt ? new Date(leftAt).toISOString() : null, earlierStop: new Date(at).toISOString() }));
+  return [...marked, ...stopped];
  }
  /** Current dispatchers (not left or leaving, including those in IT setup) with where they work now, plus the one already picked. */
  async dispatcherOptions(current: string | null) {
@@ -238,7 +250,7 @@ export class ReviewService {
    if ((input.differentPerson || input.returningMemberId) && (input.decisionType !== 'APPROVE' || catchUpMemberId)) throw new BadRequestException('Who they are is confirmed when approving.');
    const submitted = await em.getRepository(ApplicationSubmission).findOne({where:{applicationId:id},order:{version:'DESC'}});
    // Checked again here, under the invitation lock: one person never gets two records (section 37).
-   const returningMemberId = input.decisionType === 'APPROVE' && !catchUpMemberId ? approvalMatches(await this.matches(em,id,invitation.email,submitted?.fields??{}),input) : null;
+   const returningMemberId = input.decisionType === 'APPROVE' && !catchUpMemberId ? approvalMatches(await this.matches(em,id,invitation.email,submitted?.fields??{},invitation.id),input) : null;
    // Under the invitation lock, so the applicant cannot upload or sign concurrently.
    const documents = await documentStatus(em,id,this.storage.enabled);
    const missing: RequestableItem[] = [...requiredApplicantFields(submitted?.fields ?? {},askedAs(invitation)),...documents.missing];

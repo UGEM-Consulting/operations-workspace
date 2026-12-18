@@ -15,6 +15,8 @@ export interface Environment {
   GOOGLE_OAUTH_CLIENT_ID?: string; GOOGLE_OAUTH_CLIENT_SECRET?: string; GOOGLE_OIDC_BASE: string;
   /** Section 75: 32 random bytes (base64) that encrypt each MC connection's service account key and OAuth secret at rest. Without it, MC connections can't be added. */
   GOOGLE_KEYS_ENCRYPTION_KEY?: string;
+  /** Section 82: 32 random bytes (base64) keying the hash of a phone an applicant was stopped on, so the number can't be read back. Required in production; development and tests use a fixed fictional key. */
+  PHONE_HASH_KEY?: string;
   /** Section 71 part B: Delete may move the Drive files to the manager first (Google's Data Transfer, an admin role for the whole organization). Off: Delete deletes the files with the account. */
   GOOGLE_DRIVE_TRANSFER: boolean;
 }
@@ -110,6 +112,7 @@ const schema = Joi.object({
   GOOGLE_OIDC_BASE: Joi.string().uri({ scheme: ['http', 'https'] }).default(GOOGLE_OIDC),
   // 32 random bytes, base64. Encrypts MC connections' Google keys and OAuth secrets (section 75); without it, adding one is refused.
   GOOGLE_KEYS_ENCRYPTION_KEY: Joi.string().base64().empty(''),
+  PHONE_HASH_KEY: Joi.string().base64().empty(''),
   GOOGLE_DRIVE_TRANSFER: Joi.boolean().default(false),
   DEPLOYMENT_PURPOSE: Joi.string().valid('local', 'staging', 'production'),
   SESSION_SECRET: Joi.string().min(32).required(),
@@ -167,6 +170,10 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
   if (env.GOOGLE_KEYS_ENCRYPTION_KEY && Buffer.from(env.GOOGLE_KEYS_ENCRYPTION_KEY, 'base64').length !== 32) throw new EnvironmentError('GOOGLE_KEYS_ENCRYPTION_KEY must be 32 random bytes encoded as base64');
   // Compared as bytes, so the same key written another way (no padding) still counts as the same.
   if (env.GOOGLE_KEYS_ENCRYPTION_KEY && sameKey(env.GOOGLE_KEYS_ENCRYPTION_KEY, [env.SESSION_SECRET, env.BFF_SHARED_SECRET, env.MFA_ENCRYPTION_KEY, env.PII_ENCRYPTION_KEY])) throw new EnvironmentError('GOOGLE_KEYS_ENCRYPTION_KEY must differ from the session, BFF, MFA and PII secrets');
+  // Section 82: a hosted API doesn't start without it, so stopped phones are never hashed with a key anyone could know.
+  if (env.NODE_ENV === 'production' && !env.PHONE_HASH_KEY) throw new EnvironmentError('PHONE_HASH_KEY is required: 32 random bytes encoded as base64');
+  if (env.PHONE_HASH_KEY && Buffer.from(env.PHONE_HASH_KEY, 'base64').length !== 32) throw new EnvironmentError('PHONE_HASH_KEY must be 32 random bytes encoded as base64');
+  if (env.PHONE_HASH_KEY && sameKey(env.PHONE_HASH_KEY, [env.SESSION_SECRET, env.BFF_SHARED_SECRET, env.MFA_ENCRYPTION_KEY, env.PII_ENCRYPTION_KEY, env.GOOGLE_KEYS_ENCRYPTION_KEY])) throw new EnvironmentError('PHONE_HASH_KEY must differ from every other key and secret');
   if (env.STORAGE_DRIVER === 'local' && !env.STORAGE_LOCAL_DIR) throw new EnvironmentError('STORAGE_DRIVER=local requires STORAGE_LOCAL_DIR');
   if (env.TELEGRAM_DELIVERY === 'bot') {
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_BOT_USERNAME) throw new EnvironmentError('TELEGRAM_DELIVERY=bot requires TELEGRAM_BOT_TOKEN and TELEGRAM_BOT_USERNAME');

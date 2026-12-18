@@ -87,7 +87,9 @@ export const invitationListSchema = z.array(z.looseObject({ id: text, status: te
   // Already here (section 37): the first person whose email this is, from an API with the check.
   alreadyHere: z.looseObject({ name: nullableText, status: text, leftAt: nullableText }).nullable().optional().catch(undefined),
   // Section 82: why a link was stopped, from an API with the refusal; dropped when it doesn't read.
-  stops: z.array(z.looseObject({ on: z.enum(['EMAIL', 'PHONE']), at: text, member: z.looseObject({ id: text, name: text, position: text, supportType: text, state: text }).nullable() })).optional().catch(undefined) }));
+  stops: z.array(z.looseObject({ on: z.enum(['EMAIL', 'PHONE']), at: text, member: z.looseObject({ id: text, name: text, position: text, supportType: text, state: text }).nullable() })).optional().catch(undefined),
+  phone: z.looseObject({ numbers: z.number(), latestAt: text, open: z.boolean(), locked: z.boolean(), number: nullableText }).nullable().optional().catch(undefined),
+  letThrough: z.looseObject({ at: text, by: nullableText, byYou: z.boolean(), undoable: z.boolean(), member: z.looseObject({ id: text, name: text, position: text, supportType: text, state: text }).nullable() }).nullable().optional().catch(undefined) }));
 
 /** GET /lists/mcs and /lists/job-titles (Admin › Lists, and choices in dispatch forms). */
 export const managedListSchema = z.looseObject({

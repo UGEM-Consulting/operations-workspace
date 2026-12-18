@@ -18,6 +18,8 @@ export interface HereMatch {
  // ONBOARDING, ACTIVE, ON_LEAVE or LEFT for a person; the application's status otherwise.
  status: string; leftAt: string | null;
  applicationId: string | null; manager: string | null;
+ // Section 82 slice 2: an email this link was first stopped on (when), and a phone match a manager let through (who, when).
+ earlierStop?: string | null; letThrough?: { by: string | null; at: string } | null;
 }
 export interface Probe { key: string; email: string | null; phone: string | null; applicationId: string | null; skipMemberId: string | null }
 
@@ -111,10 +113,13 @@ export async function refuseSecondApplication(db: Query, email: string, invitati
 export function approvalMatches(matches: HereMatch[], input: { differentPerson?: boolean; returningMemberId?: string }) {
  const people = matches.filter(match => match.kind === 'MEMBER');
  const current = people.filter(match => match.status !== 'LEFT');
- const sameEmail = current.find(match => match.on === 'EMAIL');
+ const sameEmail = current.find(match => match.on === 'EMAIL' && !match.earlierStop);
  if (sameEmail) throw new BadRequestException(`Their email belongs to ${sameEmail.name}, who works here now. One person can’t have two records: reject this application, or ask an administrator to correct ${sameEmail.name}’s email if it’s wrong.`);
- const samePhone = current.find(match => match.on === 'PHONE');
+ // A phone a manager let through for that person asks nothing more (section 82); an email the link was first stopped on does.
+ const samePhone = current.find(match => match.on === 'PHONE' && !match.letThrough);
  if (samePhone && !input.differentPerson) throw new BadRequestException(`Their phone matches ${samePhone.name}. Confirm they’re a different person before approving.`);
+ const earlier = current.find(match => match.earlierStop);
+ if (earlier && !input.differentPerson) throw new BadRequestException(`This link was first stopped on an email of ${earlier.name}. Confirm they’re a different person before approving.`);
  if (!input.returningMemberId) return null;
  if (!people.some(match => match.status === 'LEFT' && match.memberId === input.returningMemberId)) throw new BadRequestException('Choose someone who left and matches this application.');
  return input.returningMemberId;

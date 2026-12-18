@@ -115,6 +115,17 @@ export function invitations(role: string, userId: string): Invitation[] {
       stops: [{ on: 'EMAIL', at: at(-1), member: { id: uid(5, 11), name: 'Mia Torres', position: 'SUPPORT', supportType: 'UPDATER', state: 'ACTIVE' } }] },
     { ...base, id: uid(11, 206), email: 'lee.park@example.test', consumedAt: at(-2), status: 'OPENED', expiresAt: at(4), createdAt: at(-4), position: 'DISPATCHER', applicationReference: null, sent: null,
       stops: [{ on: 'EMAIL', at: at(-3), member: { id: uid(5, 1), name: 'Sam Rivera', position: 'DISPATCHER', supportType: 'SUPPORT', state: 'ACTIVE' } }] },
+    // Slice 2: stopped at Submit on a phone, let through by you (Undo until they submit), and locked after three numbers.
+    { ...base, id: uid(11, 207), email: 'sam.vega@example.test', consumedAt: at(-2), status: 'STOPPED', expiresAt: at(5), createdAt: at(-3), position: 'DISPATCHER', applicationReference: uid(7, 107), sent: null,
+      stops: [{ on: 'PHONE', at: at(-1), member: { id: uid(5, 2), name: 'Jordan Lee', position: 'DISPATCHER', supportType: 'SUPPORT', state: 'ACTIVE' } }],
+      phone: { numbers: 1, latestAt: at(-1), open: true, locked: false, number: '+1 202 555 0147' }, letThrough: null },
+    { ...base, id: uid(11, 208), email: 'drew.park@example.test', consumedAt: at(-3), status: 'OPENED', expiresAt: at(4), createdAt: at(-4), position: 'DISPATCHER', applicationReference: uid(7, 108), sent: null,
+      stops: [{ on: 'PHONE', at: at(-2), member: { id: uid(5, 3), name: 'Avery Chen', position: 'DISPATCHER', supportType: 'SUPPORT', state: 'ACTIVE' } }],
+      phone: { numbers: 1, latestAt: at(-2), open: false, locked: false, number: null },
+      letThrough: { at: at(-1), by: 'Alex Morgan', byYou: true, phone: '+1 202 555 0148', undoable: true, member: { id: uid(5, 3), name: 'Avery Chen', position: 'DISPATCHER', supportType: 'SUPPORT', state: 'ACTIVE' } } },
+    { ...base, id: uid(11, 209), email: 'kim.osei@example.test', consumedAt: at(-2), status: 'STOPPED', expiresAt: at(6), createdAt: at(-2), position: 'DISPATCHER', applicationReference: uid(7, 109), sent: null,
+      stops: [{ on: 'PHONE', at: at(0), member: { id: uid(5, 5), name: 'Marcus Bell', position: 'DISPATCHER', supportType: 'SUPPORT', state: 'ACTIVE' } }],
+      phone: { numbers: 3, latestAt: at(0), open: true, locked: true, number: '+1 202 555 0149' }, letThrough: null },
   ];
   const sent = APPLICANTS.filter(item => item.submitted !== null && item.submitted > -60 && managed(item, role, userId)).map((item): Invitation => ({ ...base, id: item.invitationId, email: item.email, consumedAt: at((item.submitted ?? 0) - 2), status: 'COMPLETED',
     expiresAt: at((item.submitted ?? 0) + 5), createdAt: at((item.submitted ?? 0) - 4), position: item.position ?? 'DISPATCHER', applicationReference: item.id,
