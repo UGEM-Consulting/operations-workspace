@@ -62,6 +62,7 @@ export const SECRET_CASES: SecretCase[] = [
   { id: 'plate', pattern: 'plate', text: 'The other car, plate ABC 123, drove off', secrets: ['ABC 123'] },
   { id: 'plate-state', pattern: 'plate', text: 'It had TX 7KR 2210 on the back', secrets: ['7KR 2210'] },
   { id: 'plate-russian', pattern: 'plate', text: 'госномер 01KG 123ABC, номер AB 12', secrets: ['01KG', '123ABC', 'AB 12'] },
+  { id: 'plate-russian-bare', pattern: 'plate', text: 'номер 01KG 123ABC у неё', secrets: ['01KG', '123ABC'] },
   { id: 'plate-spaced', pattern: 'plate', text: 'Their plate 01 KG 123 ABC was dirty', secrets: ['01 KG', '123 ABC'] },
   { id: 'claim-party', pattern: 'claim-party', text: 'Tolgonai Bekboeva was the witness', secrets: ['Tolgonai', 'Bekboeva'] },
   { id: 'claim-number', pattern: 'claim-number', text: 'Load LD-4471, policy 77', secrets: ['4471', '77'] },
