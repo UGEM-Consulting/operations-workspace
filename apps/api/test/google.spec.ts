@@ -14,7 +14,11 @@ describe('Google Workspace checks', () => {
   it('keeps only the fields the checks use, in lower case, and no sign-in for someone who never signed in', () => {
     expect(readUser({ id: '1', primaryEmail: 'Sam.Rivera@Example.test', aliases: ['SAM@example.test', 7], orgUnitPath: '/Dispatch', suspended: false, archived: true,
       lastLoginTime: '2026-12-08T14:02:00.000Z', phones: [{ value: '+12025550101' }], recoveryEmail: 'sam@example.test' }))
-      .toEqual({ googleId: '1', primaryEmail: 'sam.rivera@example.test', aliases: ['sam@example.test'], orgUnitPath: '/Dispatch', suspended: false, archived: true, lastLoginDay: '2026-12-08' });
+      .toEqual({ googleId: '1', primaryEmail: 'sam.rivera@example.test', aliases: ['sam@example.test'], orgUnitPath: '/Dispatch', suspended: false, archived: true, lastLoginDay: '2026-12-08',
+        twoStepOn: null, lastLoginAt: '2026-12-08T14:02:00.000Z' });
+    // Section 81 slice 4: 2-step as Google gives it; never signed in has no time.
+    expect(readUser({ id: '4', primaryEmail: 'two@example.test', isEnrolledIn2Sv: true, lastLoginTime: '1970-01-01T00:00:00.000Z' })).toMatchObject({ twoStepOn: true, lastLoginAt: null });
+    expect(readUser({ id: '5', primaryEmail: 'odd@example.test', isEnrolledIn2Sv: 'yes' })?.twoStepOn).toBeNull();
     expect(readUser({ id: '2', primaryEmail: 'new@example.test', lastLoginTime: '1970-01-01T00:00:00.000Z' })?.lastLoginDay).toBeNull();
     // The day is US Eastern: a 9 PM sign-in on Dec 8 is Dec 8, not Google's UTC Dec 9.
     expect(readUser({ id: '3', primaryEmail: 'late@example.test', lastLoginTime: '2026-12-09T02:00:00.000Z' })?.lastLoginDay).toBe('2026-12-08');

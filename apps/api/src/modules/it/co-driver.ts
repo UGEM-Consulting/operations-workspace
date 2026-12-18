@@ -443,9 +443,13 @@ export class CoDriverService {
     if (!emails.length) parts.unshift('Google: no company email recorded');
     else if (!read?.any) parts.unshift('Google: not checked here');
     else {
-      const found: { suspended: boolean; archived: boolean }[] = await this.db.query(`SELECT suspended, archived FROM google_directory_users
-        WHERE lower("primaryEmail") = ANY($1::text[]) OR aliases::text[] && $1::text[]`, [emails]);
-      parts.unshift(`Google ${!found.length ? 'Not found' : found.some(row => !row.suspended && !row.archived) ? 'Active' : found.some(row => row.archived) ? 'Archived' : 'Suspended'}`);
+      const found: { suspended: boolean; archived: boolean; twoStepOn: boolean | null; lastLoginAt: Date | null; readAt: Date }[] = await this.db.query(`SELECT suspended, archived, "twoStepOn", "lastLoginAt", "readAt"
+        FROM google_directory_users WHERE lower("primaryEmail") = ANY($1::text[]) OR aliases::text[] && $1::text[]`, [emails]);
+      // Section 81 slice 4 (part 7, approved Dec 17): 2-step and the last sign-in of the account the state is from, as a state and a
+      // time, and when the read was taken. Never the address. Left out until a read after this slice has stored them.
+      const shown = found.find(row => !row.suspended && !row.archived) ?? found.find(row => row.archived) ?? found[0];
+      const facts = shown && shown.twoStepOn !== null ? [`2-step ${shown.twoStepOn ? 'on' : 'off'}`, shown.lastLoginAt ? `last sign-in ${eastern(shown.lastLoginAt, true)}` : 'never signed in'] : [];
+      parts.unshift(`Google ${!found.length ? 'Not found' : found.some(row => !row.suspended && !row.archived) ? 'Active' : found.some(row => row.archived) ? 'Archived' : 'Suspended'}${facts.map(fact => ` · ${fact}`).join('')}${facts.length ? ` (read ${eastern(shown!.readAt, true)})` : ''}`);
     }
     return `Accounts of the person who asked: ${parts.join(' · ')}`;
   }

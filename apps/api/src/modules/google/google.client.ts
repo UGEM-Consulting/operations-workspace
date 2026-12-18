@@ -15,12 +15,15 @@ export const GOOGLE_SCOPES = ['https://www.googleapis.com/auth/admin.directory.u
 export const GOOGLE_WRITE_SCOPES = ['https://www.googleapis.com/auth/admin.directory.user', 'https://www.googleapis.com/auth/admin.directory.user.security'];
 /** Section 71 part B, slice 3: moving a leaver's Drive files to the manager before a deletion (its own token, so the other actions never hold it). */
 export const GOOGLE_TRANSFER_SCOPES = ['https://www.googleapis.com/auth/admin.datatransfer'];
-const USER_FIELDS = 'id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime';
+// Section 81 slice 4: 2-step enrolled comes in the same listing (part 7 of section 81, approved Dec 17, 2026).
+const USER_FIELDS = 'id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime,isEnrolledIn2Sv';
 const REQUEST_TIMEOUT_MS = 10_000;
 /** The most users one read pages through (500 a page); a domain larger than this needs a look before it is read. */
 const MAX_PAGES = 40;
 
-export interface DirectoryUser { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: string | null }
+export interface DirectoryUser { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: string | null;
+  /** Section 81 slice 4: 2-step enrolled (null when Google didn't say), and the last sign-in time (null when never). */
+  twoStepOn: boolean | null; lastLoginAt: string | null }
 /** A failure, named by a safe code only: never Google's message, an address or the key. */
 export class GoogleError extends Error {
   /** reason: Google's own short reason word for a refusal (failedPrecondition, invalid…), never its message. */
@@ -44,7 +47,8 @@ export function readUser(value: unknown): DirectoryUser | null {
   const login = time && !Number.isNaN(time.getTime()) ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(time) : null;
   return { googleId: user.id.slice(0, 64), primaryEmail: user.primaryEmail.toLowerCase().slice(0, 254), aliases: aliases.map(alias => alias.slice(0, 254)).slice(0, 50),
     orgUnitPath: typeof user.orgUnitPath === 'string' ? user.orgUnitPath.slice(0, 300) : '/', suspended: user.suspended === true, archived: user.archived === true,
-    lastLoginDay: login && /^\d{4}-\d{2}-\d{2}$/.test(login) ? login : null };
+    lastLoginDay: login && /^\d{4}-\d{2}-\d{2}$/.test(login) ? login : null,
+    twoStepOn: typeof user.isEnrolledIn2Sv === 'boolean' ? user.isEnrolledIn2Sv : null, lastLoginAt: login && time ? time.toISOString() : null };
 }
 
 /**

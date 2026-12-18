@@ -169,7 +169,7 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     // Only the company domain: other domains in the same Google account are other companies.
     for (const line of lists) expect(new URL(line.slice(4), 'http://fake').searchParams.get('domain')).toBe('example.test');
     expect(lists.some(line => line.includes('my_customer'))).toBe(false);
-    for (const line of lists) expect(decodeURIComponent(new URL(line.slice(4), 'http://fake').searchParams.get('fields') ?? '')).toBe('users(id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime),nextPageToken');
+    for (const line of lists) expect(decodeURIComponent(new URL(line.slice(4), 'http://fake').searchParams.get('fields') ?? '')).toBe('users(id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime,isEnrolledIn2Sv),nextPageToken');
     const stored = await db.query(`SELECT "primaryEmail", aliases, suspended, "lastLoginDay" FROM google_directory_users ORDER BY "primaryEmail"`);
     expect(stored.find((row: { primaryEmail: string }) => row.primaryEmail === 'old.temp.google@example.test')).toMatchObject({ suspended: true, lastLoginDay: null });
     expect(stored.find((row: { primaryEmail: string }) => row.primaryEmail === 'sam.google@example.test').aliases).toEqual(['sam.alias@example.test']);

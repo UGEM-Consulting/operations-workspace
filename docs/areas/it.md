@@ -230,5 +230,18 @@ CoDriverEffort1793820000000 adds claude_settings."coDriverEffort" (LOW, the defa
   - The cost estimate, used only when the API returns no usage, doubles at Careful.
 - **Live demo:** Settings shows Thinking at Quick; How Co-driver did has the Thinking test; every answer offers Ask again, more carefully.
 
+### Section 81 slice 4: 2-step and the last sign-in, stored with the directory read
+Part 7 was approved Dec 17, 2026 as a new AI use and added to the AGENTS.md AI line. DirectoryFacts1793830000000 adds google_directory_users."twoStepOn" and "lastLoginAt". Both are empty until the next read. The read is only a copy of Google, so the rollback drops them.
+
+- **Read:** the Directory listing names one more field, isEnrolledIn2Sv. It comes in the same response, under the same read-only role, with no new scope.
+  - readUser keeps 2-step as Google gives it (null when Google says nothing) and the last sign-in time (null when never signed in, as Google's 1970 date says).
+  - Every place that writes a directory row stores them: the full read, a checklist's read of one person, and the rows written after a Google action.
+- **Co-driver:** the account states line takes the two facts from the account the state is from, with when the read was taken: "Google Suspended · 2-step off · last sign-in Dec 12, 4:10 PM (read Dec 18, 6:00 AM)".
+  - Someone who never signed in shows "never signed in".
+  - A row from a read before this slice has no 2-step and shows the state alone, as before.
+  - It never sends the address. There is no Check now button and no live read: Read Google now (Settings › Google Workspace) refreshes the read, as before.
+- **Accounts register › Compared with Google:** each row adds "2-step on" or "2-step off", and the last sign-in time when the read has it (otherwise the day, as before). "What is read, and kept" names 2-step.
+- **Live demo:** What Claude read on H-0012 and H-0013 shows the two facts. Compared with Google shows 2-step on matching rows, and 2-step off on the suspended one.
+
 ## Optional applicant work phone
 OptionalApplicantWorkPhone1792680000000 replaces the original IT completion CHECK so absent applicant work phones do not require a fictitious verification timestamp. Assigned RingCentral number remains mandatory. Preserve the verification actor/timestamp consistency CHECK; rollback must refuse completed requests without legacy work-phone verification rather than inventing data. Preserve historical completed requests and all task IDs.

@@ -38,8 +38,11 @@ const googleSays = (row: CompareRow): ReactNode => {
   if (row.google.orgUnitPath && row.google.state !== 'NOT_FOUND') parts.push(`in ${row.google.orgUnitPath}`);
   if (row.google.member === true) parts.push('Dispatch group member');
   if (row.google.member === false && row.kind === 'GROUP_MISSING') parts.push('not in the Dispatch group');
-  // The day as a picked day (midday UTC), so the server and the browser show the same date.
-  return <>{parts.join(' · ')}{row.google.lastLoginDay && <> · signed in <LocalTime iso={`${row.google.lastLoginDay}T12:00:00.000Z`} format="date"/></>}</>;
+  // Section 81 slice 4: 2-step from the same read (an older API, or a read from before it, says nothing).
+  if (typeof row.google.twoStepOn === 'boolean' && row.google.state !== 'NOT_FOUND') parts.push(`2-step ${row.google.twoStepOn ? 'on' : 'off'}`);
+  // The time when the read has it; otherwise the day as a picked day (midday UTC), so the server and the browser show the same date.
+  return <>{parts.join(' · ')}{row.google.lastLoginAt ? <> · signed in <LocalTime iso={row.google.lastLoginAt} /></>
+    : row.google.lastLoginDay && <> · signed in <LocalTime iso={`${row.google.lastLoginDay}T12:00:00.000Z`} format="date"/></>}</>;
 };
 /** An email that may wrap only after its dots and the @ (a hidden break opportunity), never in the middle of a word. */
 const wrapEmail = (email: string) => email.split(/(?<=[.@])/).map((part, index) => <span key={index} className="whitespace-nowrap">{part}<wbr/></span>);
@@ -150,7 +153,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     </>}
     <div className="grid gap-4 lg:grid-cols-2 text-sm text-muted-foreground">
       <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Emails are compared ignoring capitals; Google aliases count as the same user. People here are everyone with a recorded company email: setups, managers’ records, accounts at other companies and hand-overs, plus staff sign-ins. The Dispatch group should hold every dispatcher working here, once IT finished their setup, and nobody who left; supports, updaters and accounts at other companies aren’t in it.</p></div>
-      <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s primary email, aliases, unit, suspended and archived state and last sign-in day, and the Dispatch group’s members. Not mail, files, phone numbers, recovery details or anything else Google holds. Only the latest read is kept.</p></div>
+      <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s primary email, aliases, unit, suspended and archived state, whether 2-step is on and the last sign-in, and the Dispatch group’s members. Not mail, files, phone numbers, recovery details or anything else Google holds. Only the latest read is kept.</p></div>
     </div>
     {marking && <Dialog open size="sm" onClose={() => setMarking(null)} busy={busy} protectChanges={false} title="Mark as known?"
       description={`${marking.email} leaves Needs a look until Google or the record changes. Nothing changes in Google or here.`}

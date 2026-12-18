@@ -22,7 +22,9 @@ export interface CompareRow {
   account?: string;
   kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string;
   here: { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
-  google: { state: GoogleUserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null } | null;
+  google: { state: GoogleUserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null;
+    /** Section 81 slice 4: an older API sends neither. */
+    twoStepOn?: boolean | null; lastLoginAt?: string | null } | null;
   known: { note: string; by: string | null; at: string } | null;
 }
 export interface GoogleCompare {

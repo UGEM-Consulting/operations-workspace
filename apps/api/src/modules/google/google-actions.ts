@@ -257,8 +257,8 @@ export class GoogleActionsService {
         if (!await this.stillLive(em, account)) return;
         await em.query(`DELETE FROM google_directory_users WHERE "connectionId" IS NOT DISTINCT FROM $3::uuid AND ("googleId" = $1 OR "primaryEmail" = $2 OR aliases @> ARRAY[$2]::varchar[])`, [user.googleId, user.primaryEmail, account.id]);
         await em.query(`DELETE FROM google_missed WHERE "connectionId" IS NOT DISTINCT FROM $3::uuid AND (email = $1 OR email = ANY($2::varchar[]))`, [user.primaryEmail, user.aliases, account.id]);
-        await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId") VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8)`,
-          [user.googleId, user.primaryEmail, user.aliases, user.orgUnitPath, user.suspended, user.archived, user.lastLoginDay, account.id]);
+        await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId", "twoStepOn", "lastLoginAt") VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, $9, $10)`,
+          [user.googleId, user.primaryEmail, user.aliases, user.orgUnitPath, user.suspended, user.archived, user.lastLoginDay, account.id, user.twoStepOn, user.lastLoginAt]);
       });
     } catch (error) { this.logger.warn(`Saving a Google action's result failed: ${(error as { code?: string })?.code ?? 'FAILED'}`); }
   }
@@ -295,7 +295,7 @@ export class GoogleActionsService {
       const answer = await account.client.createUser({ primaryEmail: email, givenName: dto.givenName.trim(), familyName: dto.familyName.trim(), password, orgUnitPath: unit });
       requestId = answer.requestId;
       const googleId = (answer.body as { id?: unknown }).id;
-      if (typeof googleId === 'string') made = { googleId, primaryEmail: email.toLowerCase(), aliases: [], orgUnitPath: unit, suspended: false, archived: false, lastLoginDay: null };
+      if (typeof googleId === 'string') made = { googleId, primaryEmail: email.toLowerCase(), aliases: [], orgUnitPath: unit, suspended: false, archived: false, lastLoginDay: null, twoStepOn: null, lastLoginAt: null };
     } catch (error) {
       if (!mayHaveLanded(error)) {
         await this.record('it_onboarding_activity', id, user.id, { action: 'CREATE', step: 'GOOGLE_WORKSPACE', result: 'FAILED', code: codeOf(error), reason: reasonOf(error) }, account);

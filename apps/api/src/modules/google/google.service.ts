@@ -74,7 +74,9 @@ export function readingHours(at: Date) {
 
 /** reading: another instance has the read; gone: the MC's connection was removed or its key replaced meanwhile (nothing saved). */
 type FullRead = { read: true; users: number; members: number | null; at: Date } | { read: false; reading: true } | { read: false; gone: true };
-interface Stored { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: string | null; readAt: Date }
+interface Stored { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: string | null; readAt: Date;
+  /** Section 81 slice 4: null until the first read after it (or when Google didn't say). */
+  twoStepOn: boolean | null; lastLoginAt: Date | string | null }
 interface Settings { checksOn: boolean; dispatchGroup: string | null; version: number; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastFailureCode: string | null;
   lastReadUsers: number | null; lastReadMs: number | null; groupReadAt: Date | null; groupFailureCode: string | null; signInOn: boolean; lastTestAt: Date | null; lastTest: unknown; updatedAt: Date | null; updatedBy: string | null;
   actionsOn: boolean; licensesConfirmedAt: Date | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: Date | null; forwardingOffConfirmedBy: string | null }
@@ -299,11 +301,11 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         const missed = (await em.query(`SELECT email FROM google_missed WHERE ${GoogleChecksService.owned(1)}`, [owner]) as { email: string }[]).map(row => row.email);
         for (let i = 0; i < users.length; i += 500) {
           const batch = users.slice(i, i + 500);
-          await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId")
-            SELECT x.id, x.email, coalesce((SELECT array_agg(a) FROM jsonb_array_elements_text(x.aliases) a), '{}'), x.unit, x.suspended, x.archived, x.login, $2::timestamptz, $4::uuid
-            FROM jsonb_to_recordset($1::jsonb) AS x(id text, email text, aliases jsonb, unit text, suspended boolean, archived boolean, login date)
+          await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId", "twoStepOn", "lastLoginAt")
+            SELECT x.id, x.email, coalesce((SELECT array_agg(a) FROM jsonb_array_elements_text(x.aliases) a), '{}'), x.unit, x.suspended, x.archived, x.login, $2::timestamptz, $4::uuid, x.two, x.at
+            FROM jsonb_to_recordset($1::jsonb) AS x(id text, email text, aliases jsonb, unit text, suspended boolean, archived boolean, login date, two boolean, at timestamptz)
             WHERE NOT (x.email = ANY($3::varchar[])) ON CONFLICT DO NOTHING`, [JSON.stringify(batch.filter(user => !user.aliases.some(alias => missed.includes(alias))).map(user => ({ id: user.googleId, email: user.primaryEmail, aliases: user.aliases, unit: user.orgUnitPath,
-            suspended: user.suspended, archived: user.archived, login: user.lastLoginDay }))), at, missed, owner]);
+            suspended: user.suspended, archived: user.archived, login: user.lastLoginDay, two: user.twoStepOn, at: user.lastLoginAt }))), at, missed, owner]);
         }
         if (membersSaved) {
           // Membership a checklist read after the listing started stays as it read it.
@@ -383,8 +385,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
           await em.query(`INSERT INTO google_missed (email, "missedAt", "connectionId") VALUES ($1, $2, $3) ON CONFLICT (email) DO UPDATE SET "missedAt" = $2, "connectionId" = $3`, [key, at, owner]);
         } else {
           await em.query(`DELETE FROM google_missed WHERE ${GoogleChecksService.owned(4)} AND (email = $1 OR email = $2 OR email = ANY($3::varchar[]))`, [key, live.primaryEmail, live.aliases, owner]);
-          await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-            [live.googleId, live.primaryEmail, live.aliases, live.orgUnitPath, live.suspended, live.archived, live.lastLoginDay, at, owner]);
+          await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId", "twoStepOn", "lastLoginAt") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+            [live.googleId, live.primaryEmail, live.aliases, live.orgUnitPath, live.suspended, live.archived, live.lastLoginDay, at, owner, live.twoStepOn, live.lastLoginAt]);
           // Saved only for the group read last, and only while it is still the Dispatch group (an administrator may have changed it meanwhile).
           const current = member !== null ? await this.state(source, em, ' FOR SHARE') : null;
           if (member !== null && current?.groupReadAt && current.dispatchGroup === settings.dispatchGroup) {
@@ -566,8 +568,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       for (const entry of directory) for (const email of [entry.primaryEmail, ...entry.aliases]) byEmail.set(email, entry);
       const groupEmails = new Set<string>((await this.db.query(`SELECT email FROM google_group_members WHERE ${GoogleChecksService.owned(1)}`, [source.id]) as { email: string }[]).map(row => row.email));
       const inGroup = (entry: Stored) => [entry.primaryEmail, ...entry.aliases].some(email => groupEmails.has(email));
-      const googleOf = (entry: Stored | undefined) => entry ? { state: stateOf(entry), orgUnitPath: entry.orgUnitPath, lastLoginDay: entry.lastLoginDay, member: groupKnown ? inGroup(entry) : null }
-        : { state: 'NOT_FOUND' as const, orgUnitPath: null, lastLoginDay: null, member: null };
+      const googleOf = (entry: Stored | undefined) => entry ? { state: stateOf(entry), orgUnitPath: entry.orgUnitPath, lastLoginDay: entry.lastLoginDay, member: groupKnown ? inGroup(entry) : null,
+        twoStepOn: entry.twoStepOn, lastLoginAt: entry.lastLoginAt }
+        : { state: 'NOT_FOUND' as const, orgUnitPath: null, lastLoginDay: null, member: null, twoStepOn: null, lastLoginAt: null };
       const put = (kind: CompareRow['kind'], email: string, here: Here, entry: Stored | undefined, hereState: string) => add(key, kind, email, here, googleOf(entry), hereState);
       const recorded = new Set<string>(mailboxes);
       const workingHere = new Set<string>();
@@ -670,4 +673,4 @@ type OpenWork = { memberId: string; removalId: string | null; removing: boolean;
 export type Here = { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
 /** One row of Compared with Google; account: 'main', an MC connection's id, or 'other' (a domain no connection reads). */
 export interface CompareRow { account: string; kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string; here: Here;
-  google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null } | null; known: { note: string; by: string | null; at: Date } | null; fingerprint: string }
+  google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null; twoStepOn: boolean | null; lastLoginAt: Date | string | null } | null; known: { note: string; by: string | null; at: Date } | null; fingerprint: string }

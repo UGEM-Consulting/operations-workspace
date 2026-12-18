@@ -57,7 +57,7 @@ export function googleCompare(): GoogleCompare {
   for (const account of register.accounts.filter(entry => entry.kind === 'EMAIL')) {
     const holder = account.holders[0];
     const here = holder ? { memberId: holder.memberId, name: holder.name, status: holder.status, removalId: null, setupId: null } : null;
-    const google = { state: 'ACTIVE' as const, orgUnitPath: '/Dispatch', lastLoginDay: at(-1).slice(0, 10), member: true };
+    const google = { state: 'ACTIVE' as const, orgUnitPath: '/Dispatch', lastLoginDay: at(-1).slice(0, 10), member: true, twoStepOn: true, lastLoginAt: at(-1) };
     if (account.value.endsWith('@bluebird.example.test')) rows.push({ account: uid(75, 1), kind: 'MATCHING', email: account.value, here, google: { ...google, member: null }, known: null });
     else if (!account.value.endsWith(`@${DOMAIN}`)) rows.push({ account: 'other', kind: 'OTHER_DOMAIN', email: account.value, here, google: null, known: null });
     else if (account.state === 'LEFT_OPEN') rows.push({ kind: 'LEFT_ACTIVE', email: account.value, here, google: { ...google, lastLoginDay: at(-9).slice(0, 10) }, known: null });
@@ -65,7 +65,7 @@ export function googleCompare(): GoogleCompare {
     else rows.push({ kind: 'MATCHING', email: account.value, here, google, known: null });
   }
   rows.push({ kind: 'NOT_IN_GOOGLE', email: `jamie.foxx@${DOMAIN}`, here: { name: 'Jamie Fox', status: 'ACTIVE' }, google: { state: 'NOT_FOUND', orgUnitPath: null, lastLoginDay: null, member: null }, known: null },
-    { kind: 'HELD_SUSPENDED', email: `casey.ward@${DOMAIN}`, here: { name: 'Casey Ward', status: 'ACTIVE' }, google: { state: 'SUSPENDED', orgUnitPath: '/Dispatch', lastLoginDay: at(-2).slice(0, 10), member: true }, known: null },
+    { kind: 'HELD_SUSPENDED', email: `casey.ward@${DOMAIN}`, here: { name: 'Casey Ward', status: 'ACTIVE' }, google: { state: 'SUSPENDED', orgUnitPath: '/Dispatch', lastLoginDay: at(-2).slice(0, 10), member: true, twoStepOn: false, lastLoginAt: at(-2) }, known: null },
     { kind: 'GROUP_MISSING', email: `dana.reed@${DOMAIN}`, here: { name: 'Dana Reed', status: 'ACTIVE' }, google: { state: 'ACTIVE', orgUnitPath: '/Dispatch', lastLoginDay: at(-1).slice(0, 10), member: false }, known: null },
     { kind: 'NOBODY_HERE', email: `old.temp@${DOMAIN}`, here: null, google: { state: 'SUSPENDED', orgUnitPath: '/', lastLoginDay: '2025-03-04', member: false }, known: null },
     { kind: 'GROUP_EXTRA', email: `printer@${DOMAIN}`, here: null, google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: null, member: true },

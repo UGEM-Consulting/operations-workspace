@@ -569,6 +569,24 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     } finally { await db.runMigrations(); expect(await latestApplied(db)).toBe(latest); }
   });
 
+  it('sends 2-step and the last sign-in with the Google state, and when the read was taken, never the address (section 81 slice 4)', async () => {
+    await turnOn();
+    const { open } = await tickets();
+    try {
+      // A read from before slice 4 (no 2-step stored): the state alone, as before.
+      await db.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", suspended, archived, "readAt") VALUES ('g-81-4', 'codriver.manager@example.test', true, false, '2026-12-18T11:00:00Z')`);
+      expect((await ask('it', { question: 'Why can’t they get into email?', ticketId: open.id }).expect(200)).body.sent).toContain('Accounts of the person who asked: Google Suspended\n');
+      // Read again: suspended, 2-step off, last signed in Dec 12 at 4:10 PM Eastern, read this morning at 6.
+      await db.query(`UPDATE google_directory_users SET "twoStepOn" = false, "lastLoginAt" = '2026-12-12T21:10:00Z' WHERE "googleId" = 'g-81-4'`);
+      const sent: string = (await ask('it', { question: 'Why can’t they get into email?', ticketId: open.id }).expect(200)).body.sent;
+      expect(sent).toContain('Accounts of the person who asked: Google Suspended · 2-step off · last sign-in Dec 12, 4:10 PM (read Dec 18, 6:00 AM)');
+      expect(sent).not.toContain('codriver.manager@example.test');
+      // Never signed in, 2-step on.
+      await db.query(`UPDATE google_directory_users SET "twoStepOn" = true, "lastLoginAt" = NULL, suspended = false WHERE "googleId" = 'g-81-4'`);
+      expect((await ask('it', { question: 'Why can’t they get into email?', ticketId: open.id }).expect(200)).body.sent).toContain('Google Active · 2-step on · never signed in (read Dec 18, 6:00 AM)');
+    } finally { await db.query(`DELETE FROM google_directory_users WHERE "googleId" = 'g-81-4'`); }
+  });
+
   it('refuses the slice 4 rollback once a question read a step or the Help list', async () => {
     const latest = await latestApplied(db), names = migrationNames(db), previous = names[names.indexOf('CoDriverSteps1793760000000') - 1];
     try {
