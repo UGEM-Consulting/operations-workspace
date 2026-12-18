@@ -30,6 +30,10 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run check:styles
+      # Migrations added against dev's (scripts/check-migrations.mjs): numbering, names, no drop or rename the old API
+      # reads, a rollback that refuses before it loses anything, and a test that runs it. A shallow fetch of dev is enough.
+      - run: git fetch --no-tags --depth=1 origin +refs/heads/dev:refs/remotes/origin/dev
+      - run: npm run check:migrations
       - run: npm test
       - run: npm run build
 
