@@ -30,6 +30,13 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run check:styles
+      # Migrations added against dev's (scripts/check-migrations.mjs): numbering, names, no drop, rename, retype, SET NOT
+      # NULL or NOT NULL column without a default, unless a reviewed comment says why; a rollback that refuses before it
+      # loses anything, or a reviewed comment; and a test that runs it. Its own fixtures first, so a rule that can't fire
+      # is seen. A shallow fetch of dev is enough.
+      - run: node --test scripts/check-migrations.test.mjs
+      - run: git fetch --no-tags --depth=1 origin +refs/heads/dev:refs/remotes/origin/dev
+      - run: npm run check:migrations
       - run: npm test
       - run: npm run build
 
