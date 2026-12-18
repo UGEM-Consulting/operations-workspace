@@ -151,6 +151,10 @@ export function itTasks(query: URLSearchParams): ItTasks {
     { kind: 'HELP', id: HELP_MANUAL_ID, signIn: 'DEVICE', name: 'Taylor Brooks', email: null, mc: null, status: 'COMPLETED', done: 1, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1),
       createdAt: at(-1), completedAt: at(-1), team: 'H-0014', assists: null, purpose: 'NONE', outcome: 'DONE', memberId: null,
       help: { source: 'MANUAL', askedHow: 'PERSON', closedHow: 'FIXED', startedAt: null, summary: 'Monitor stayed black after the weekend.' } },
+    // More help requests closed this week, so the board's Done column passes its first 10 and shows Show N more.
+    ...DONE_HELP.map(({ id, number, name, kind, words, closedHow, daysAgo }): Row => ({ kind: 'HELP', id, signIn: kind, name, email: null, mc: null, status: 'COMPLETED', done: 1, total: 1, dueOn: null, scheduled: false,
+      updatedAt: at(-daysAgo), createdAt: at(-daysAgo, -2), completedAt: at(-daysAgo), team: number, assists: null, purpose: 'DEPARTMENT', outcome: 'DONE', memberId: null,
+      help: { source: 'GROUP', askedHow: null, closedHow, startedAt: null, summary: words } })),
     { kind: 'SEAT', id: SEAT_ID, signIn: 'ADD', name: seat.person!.name, email: seat.request.signInEmail, mc: 'Northwind Freight', status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1), outcome: 'WAITING', completedAt: null, memberId: seat.request.memberId },
   ];
   // Section 67: each open task's due day; the first open one is two days overdue so the badge and tile show.
@@ -201,6 +205,15 @@ export function morningPlan(role: string) {
 // Section 69: one help request's page, with fictional words only.
 export const HELP_ID = '00000000-0000-4000-8000-000000069001';
 const HELP_FORWARD_ID = '00000000-0000-4000-8000-000000073001', HELP_MANUAL_ID = '00000000-0000-4000-8000-000000073002';
+/** Help requests from department groups closed in the last 7 days (fictional words only); each opens H-0014's page with its own number and words. */
+const DONE_HELP = ([
+  ['Avery Quinn', 'EMAIL', 'Outlook asks for the password again and again', 'FIXED', 0.2], ['Jamie Park', 'RINGCENTRAL', 'No sound on calls since this morning', 'FIXED', 0.5],
+  ['Drew Collins', 'LOAD_BOARD', 'Truckstop says the seat is in use', 'FIXED', 1.2], ['Robin Hayes', 'DEVICE', 'Laptop won’t charge', 'NOT_IT', 1.5],
+  ['Skyler Reed', 'SIGN_IN', 'Locked out of the workspace', 'FIXED', 2.1], ['Morgan Ellis', 'OTHER', 'Printer on the second floor is offline', 'NOTHING', 2.6],
+  ['Parker Lane', 'EMAIL', 'Shared mailbox disappeared', 'AUTO', 3.2], ['Reese Carter', 'RINGCENTRAL', 'Extension rings on the wrong phone', 'FIXED', 3.8],
+  ['Quinn Foster', 'LOAD_BOARD', 'DAT search keeps loading', 'FIXED', 4.4], ['Emerson Gray', 'DEVICE', 'Second monitor flickers', 'MANAGER', 5.1],
+  ['Rowan Blake', 'SIGN_IN', 'Two-step code never arrives', 'FIXED', 5.9],
+] as const).map(([name, kind, words, closedHow, daysAgo], index) => ({ id: uid(73, 300 + index), number: `H-00${String(index + 1).padStart(2, '0')}`, name, kind, words, closedHow, daysAgo }));
 /** Section 73: people IT can pick (GET it/help/people). */
 export const helpPeople = (q: string) => ({ people: [{ type: 'MEMBER', id: '00000000-0000-4000-8000-000000073101', name: 'Casey Morgan', detail: 'Dispatcher · Northwind Freight' },
   { type: 'MEMBER', id: '00000000-0000-4000-8000-000000073102', name: 'Riley Santos', detail: 'Support · Northwind Freight' }, { type: 'USER', id: '00000000-0000-4000-8000-000000073103', name: 'Morgan Diaz', detail: 'Staff' }]
@@ -214,6 +227,10 @@ export function helpTicket(id: string): HelpTicket | null {
     messages: [{ id: '00000000-0000-4000-8000-000000073201', author: 'ASKER', text: 'DAT keeps logging me out', hidden: null, delivery: null, createdAt: at(0, -4), byName: null,
         files: [{ id: '00000000-0000-4000-8000-000000073291', contentType: 'image/jpeg', fileName: null }] },
       { id: '00000000-0000-4000-8000-000000073202', author: 'NOTE', text: 'Asked them to sign out on the other computer and try again.', hidden: null, delivery: null, direct: true, createdAt: at(0, -3), byName: 'Kai Morgan', files: [] }] };
+  const done = DONE_HELP.find(entry => entry.id === id);
+  if (done) { const page = helpTicket(HELP_MANUAL_ID)!;
+    return { ...page, ticket: { ...page.ticket, id, number: done.number, kind: done.kind, suggestedKind: done.kind, askerName: done.name, closedAt: at(-done.daysAgo), closedHow: done.closedHow, createdAt: at(-done.daysAgo, -2), askedAt: at(-done.daysAgo, -2),
+      source: 'GROUP', chatKind: 'DEPARTMENT', groupPurpose: 'DISPATCH_MANAGERS', groupTitle: 'Dispatch managers', quiet: false, askedHow: null, addedFixed: false, reopenable: ['FIXED', 'AUTO'].includes(done.closedHow) }, messages: [{ ...page.messages[0]!, id: uid(73, 400 + DONE_HELP.indexOf(done)), text: done.words, createdAt: at(-done.daysAgo, -2) }] }; }
   if (id === HELP_MANUAL_ID) return { canWrite: true, ticket: { id, number: 'H-0014', status: 'DONE', kind: 'DEVICE', suggestedKind: 'DEVICE', language: null, urgent: false, mentioned: false, sortedBy: null,
     chatKind: 'NONE', groupPurpose: null, groupTitle: null, teamName: null, askerUsername: null, askerName: 'Taylor Brooks', matchedBy: 'NONE', staffName: null, staffRole: null, memberName: null,
     askerMemberId: null, dueAt: null, waitingSince: null, closedAt: at(-1), closedHow: 'FIXED', closedByName: 'Kai Morgan', linkedKind: null, linkedId: null, version: 1, createdAt: at(-1), privateChat: false,
