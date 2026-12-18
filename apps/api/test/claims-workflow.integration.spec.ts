@@ -25,6 +25,7 @@ import { usDay } from '../src/modules/safety/screening-rules';
 import { accidentDriver } from '../src/modules/updates/accident-alert';
 import { claimDueMessage } from '../src/modules/updates/notification-messages';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { contract, expectStaleVersion } from './contracts';
 import { jpeg } from './documents.fixtures';
 import { undoTo } from './migrations';
 type Agent = ReturnType<typeof request.agent>;
@@ -389,5 +390,19 @@ integration('Claims workflow (disposable PostgreSQL)', () => {
   expect(run.items.map(item => item.id).sort()).toEqual([open.id, settled.id].sort());
   expect(run.totals).toMatchObject({ claims: 2, open: 1, closed: 1, openReserves: 5000 });
   expect(run.totals!.paid.INSURANCE).toBe(1200);
+ });
+ // Versions (review log check 2; helpers in contracts.ts): every claim save from an older version is refused and changes nothing.
+ contract('claims: edit, status, note, payment, dates and hold from an older version are refused and change nothing', async () => {
+  const claim = await newClaim({ kind: 'CARGO' });
+  const stale = claim.version;
+  const url = `/api/claims/${claim.id}`;
+  await agents.manager.patch(url).set(headers).send({ version: stale, description: 'Moved on in another tab' }).expect(200);
+  const detail = async () => (await agents.manager.get(url).set(headers).expect(200)).body as unknown;
+  await expectStaleVersion(() => agents.manager.patch(url).set(headers).send({ version: stale, description: 'From an older tab' }), detail);
+  await expectStaleVersion(() => post(`claims/${claim.id}/status`, { version: stale, status: 'DENIED', note: 'Not covered' }, 409), detail);
+  await expectStaleVersion(() => post(`claims/${claim.id}/notes`, { version: stale, note: 'From an older tab' }, 409), detail);
+  await expectStaleVersion(() => post(`claims/${claim.id}/payments`, { version: stale, payer: 'INSURANCE', amount: 100 }, 409), detail);
+  await expectStaleVersion(() => post(`claims/${claim.id}/dates`, { version: stale, respondBy: addDays(usDay('latest'), 5) }, 409), detail);
+  await expectStaleVersion(() => post(`claims/${claim.id}/hold`, { version: stale, on: true, reason: 'Suit expected' }, 409), detail);
  });
 });

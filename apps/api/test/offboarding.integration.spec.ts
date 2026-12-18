@@ -26,6 +26,7 @@ import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { attemptKey, lockKey } from '../src/modules/auth/attempts';
 import { newestMigration, undoTo } from './migrations';
+import { contract, expectStaleVersion } from './contracts';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'other' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -331,7 +332,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await agents.it.patch('/api/settings/it-targets').set(headers).send({ ...targets, setupDays: 10 }).expect(403);
     await agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 1, setupDays: 16, accountDays: 3, signInDays: 1, seatDays: 2 }).expect(400);
     await agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 1, setupDays: 10, accountDays: 3, signInDays: 1, seatDays: 2 }).expect(200);
-    await agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 1, setupDays: 9, accountDays: 3, signInDays: 1, seatDays: 2 }).expect(409);
+    await expectStaleVersion(() => agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 1, setupDays: 9, accountDays: 3, signInDays: 1, seatDays: 2 }), () => db.query('SELECT * FROM it_targets'));
     const later = (await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body.items.find((row: { id: string }) => row.id === one.setupId).dueDay;
     expect(later > before).toBe(true);
     // A first day recorded at approval: due the day before it.
@@ -745,6 +746,26 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await db.query(`UPDATE it_removal_requests SET "dueOn" = "dueOn" - 31 WHERE id = $1`, [skyRemoval.id]);
     await catchUpFollowUps(db.manager);
     expect(await db.query(`SELECT 1 FROM removal_follow_ups WHERE "removalId" = $1`, [skyRemoval.id])).toEqual([]);
+  });
+
+  // Versions, concurrency and refusals (review log check 2; helpers in contracts.ts).
+  contract('IT checklists: a setup step or a removal step saved from an older version is refused and changes nothing', async () => {
+    const jordan = await dispatcher('Jordan', { setupDone: false });
+    const setupUrl = `/api/it/onboarding/${jordan.setupId}`;
+    const setupVersion = (await agents.it.get(setupUrl).set(headers).expect(200)).body.request.version as number;
+    await agents.it.patch(`${setupUrl}/tasks/SMS`).set(headers).send({ version: setupVersion, status: 'IN_PROGRESS' }).expect(200);
+    const setup = async () => (await agents.it.get(setupUrl).set(headers).expect(200)).body as unknown;
+    await expectStaleVersion(() => agents.it.patch(`${setupUrl}/tasks/SMS`).set(headers).send({ version: setupVersion, status: 'COMPLETED' }), setup);
+    await expectStaleVersion(() => agents.it.patch(`${setupUrl}/tasks/EQUIPMENT`).set(headers).send({ version: setupVersion, status: 'BLOCKED', notes: 'From an older tab' }), setup);
+
+    const riley = await dispatcher('Riley');
+    await leave(riley.memberId, { emailAfter: 'SUSPEND' });
+    const removalUrl = `/api/it/removals/${(await removalOf(riley.memberId)).id}`;
+    const removalVersion = (await agents.it.get(removalUrl).set(headers).expect(200)).body.request.version as number;
+    await agents.it.patch(`${removalUrl}/tasks/EQUIPMENT`).set(headers).send({ version: removalVersion, status: 'NOT_NEEDED' }).expect(200);
+    const removal = async () => (await agents.it.get(removalUrl).set(headers).expect(200)).body as unknown;
+    await expectStaleVersion(() => agents.it.patch(`${removalUrl}/tasks/EQUIPMENT`).set(headers).send({ version: removalVersion, status: 'COMPLETED' }), removal);
+    await expectStaleVersion(() => agents.it.patch(`${removalUrl}/tasks/SHARED_PASSWORDS`).set(headers).send({ version: removalVersion, status: 'COMPLETED' }), removal);
   });
 
   it('refuses to roll back while offboarding or hand-over history exists', async () => {

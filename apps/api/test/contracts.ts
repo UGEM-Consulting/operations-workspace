@@ -4,6 +4,29 @@
 //
 // Each helper takes a `send` (a supertest request, or a direct service call wrapped in viaService) and plain reads of the database,
 // so it works in any integration suite with that suite's own agents, headers and records.
+//
+// Covered so far (the `contract:` tests in each suite):
+//   it-guides            PATCH /api/it/guides (stale, two first saves), POST /api/it/guides/check (stale),
+//                        PATCH /api/claude-settings/it-admin and /co-driver (stale), POST /api/it/guides/draft (refusals spend no Claude use)
+//   co-driver            POST /api/co-driver/note (stale ticket), POST /api/co-driver/ask (refusals spend nothing; a limit refusal keeps its row)
+//   google-connections   POST /api/google/connections (two adds at once; a taken MC or domain spends no code),
+//                        POST …/:id/settings, …/:id/key, …/:id/remove (stale; a stale Replace key spends no code)
+//   claims-workflow      PATCH /api/claims/:id, POST …/status, …/notes, …/payments, …/dates, …/hold (stale)
+//   offboarding          PATCH /api/it/onboarding/:id/tasks/:key, /api/it/removals/:id/tasks/:key, /api/settings/it-targets (stale)
+//   help-requests        PATCH /api/settings/help (stale)
+//   leave-corrections    POST /api/applicant/submit on a phone of someone here now (the 409 keeps its stop, submits nothing)
+//
+// Versioned routes not yet covered (December 18, 2026; 166 mutations take a version, about 25 are covered above).
+// PATCH/PUT, the scanner's own list: /api/company-accounts/:id, /api/it/accounts/:id/contact, /api/it/accounts/:id/tasks/:key,
+//   /api/dispatch/teams/:id, /api/dispatch/members/:id, /api/dispatch/members/:id/existing, /api/google/settings,
+//   /api/insurance/policies/:id, /api/claim-reports/groups/:id, /api/claim-reports/settings, /api/claim-reports/:id/kind,
+//   /api/claude-settings, /api/claude-settings/translate, /api/claude-settings/claims-co-driver, /api/it/onboarding/:id/contact,
+//   /api/it/leave/:id/tasks/:key, /api/lists/mcs/:id, /api/lists/job-titles/:id, /api/lists/load-board-accounts/:id,
+//   /api/applicant/draft, /api/safety/drivers/:id, /api/safety/units/:id, /api/safety/owners/:id, /api/driver/application.
+// POST with a version, by area: Dispatch members, leave and promotions (about 28), Safety drivers, units and owners (about 50),
+//   claims (the rest of /api/claims/:id/…, 13), claim reports (6), policies (4), help tickets and possible requests (10),
+//   load board seats and requests (7), company accounts (1), onboarding reviews (1), claims Co-driver note (1).
+// Next most valuable: claims Co-driver note, claim reports settings, help ticket reply/close, Dispatch leave and rehire, Safety decision.
 import { HttpException } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 
