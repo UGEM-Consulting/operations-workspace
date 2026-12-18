@@ -76,12 +76,42 @@ Taken from the review-fix commits on dev (Section 75 slices 1–4, Section 71 pa
 ### Counts (seed)
 privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · wording 3 · ai-output-trust 3 · refusal-order 3 · limit-accounting 3 · design-mismatch 3 · scope-value 3 · deploy-overlap 3 · test-gap 3 · db-integrity 2 · accessibility 2 · late-response 2 · privacy-scope 2 · migration-rollback 1 · duplicated-rule 1 · demo-gap 1 · security-boundary 1
 
-62 findings in a week. About 60% of them (37) fall in types the five proposed checks below would catch or narrow: masking alone is 11.
+62 findings in the four days before the panel. About 60% of them (37) fall in types the five proposed checks below would catch or narrow: masking alone is 11.
 
 ## Reviews by the panel
 
 | Date | Change | Reviewer(s) | Type | Severity | Finding | Now |
 |---|---|---|---|---|---|---|
+| 2026-12-18 | S81 slice 2 (panel trial) | privacy, security | privacy-scope | Should fix | Save as a guide stores and later sends Claude's steps with no scan for unknown names or picture text | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | engineer, ux, wording | missing-state | Should fix | Saving over a checked guide silently unchecks it | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | engineer | missing-state | Should fix | A restore step's answer saves into the new-account setup guide | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | engineer, ux | missing-state | Should fix | Removal email step's guide choice defaults to Archive | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | ux, wording | stale-version | Should fix | 409 in Save as a guide loses IT's edited steps | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | accessibility | accessibility | Should fix | IT guides tabs have no shortLabel at 390px | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | wording, ux | wording | Should fix | "Drafted by Claude" vs the sheet's "From the Co-driver" | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | wording | wording | Should fix | Mark explained as "a name Co-driver never saw" though it covers emails, codes and numbers | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | wording | wording | Should fix | Kind label lower-cased in help guide descriptions | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | wording | demo-gap | Should fix | Demo labels SIGN_IN "Sign-in", API "Sign-in or password" | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | tests | test-gap | Should fix | Kind-guide test can't fail without the HELP exclusion or the checked filter | half fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | tests | test-gap | Should fix | HelpGuides rollback refusal untested | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | tests | test-gap | Should fix | 3-guide cap with a kind's guide untested | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | architect | duplicated-rule | Later | Mark regex in 3 copies and 4,000 limit hard-coded again | later |
+| 2026-12-18 | S81 slice 2 (panel trial) | database | deploy-overlap | Later | Older API reads a HELP guide as a step guide during overlap | later |
+| 2026-12-18 | S82 design (panel trial) | database, security, privacy | refusal-order | Should fix | Stops, used code and phone hash written in the refusing transaction roll back with the 409 | open |
+| 2026-12-18 | S82 design (panel trial) | database, architect | deploy-overlap | Should fix | Older web words the new 409s as a second application or a version conflict; a STOPPED status breaks its badge and Revoke | open |
+| 2026-12-18 | S82 design (panel trial) | architect, database, privacy, security | security-boundary | Should fix | HMAC secret for phone hashes unnamed, unvalidated, no deploy step | open |
+| 2026-12-18 | S82 design (panel trial) | database, architect, security, privacy | db-integrity | Should fix | Let-through on invitation columns, not the stop; dialog phone not checked against the stopped hash | open |
+| 2026-12-18 | S82 design (panel trial) | privacy, architect | privacy-scope | Should fix | Same-name card shows another MC's record details the viewer can't open | open |
+| 2026-12-18 | S82 design (panel trial) | ux | design-mismatch | Should fix | Invitations drawn with old tabs (Submitted, no Expired/Revoked), cut tabs at 390 | open |
+| 2026-12-18 | S82 design (panel trial) | accessibility | design-mismatch | Should fix | Approve drawn disabled; the built page keeps it enabled with a rail error | open |
+| 2026-12-18 | S82 design (panel trial) | ux, wording | wording | Should fix | Coming-back tick reworded and unticked, unlike the built one | open |
+| 2026-12-18 | S82 design (panel trial) | ux, accessibility | missing-state | Should fix | Same-name table loses Open at 1366/1440 | open |
+| 2026-12-18 | S82 design (panel trial) | ux | missing-state | Should fix | Picker for two leavers and mixed matches not drawn; locked let-through undefined | open |
+| 2026-12-18 | S82 design (panel trial) | architect | duplicated-rule | Should fix | Approval question computed in web and API; four new branches | open |
+| 2026-12-18 | S82 design (panel trial) | wording | wording | Should fix | Earlier stop and let-through worded several ways; "promote" said of a dispatcher | open |
+| 2026-12-18 | S82 design (panel trial) | accessibility | accessibility | Should fix | Refusals not announced, focus lost; row actions lack context | open |
+| 2026-12-18 | S82 design (panel trial) | security | role-scope | Should fix | Emergency administrator and new routes/BFF entries not stated | open |
+| 2026-12-18 | S82 design (panel trial) | database, privacy | migration-rollback | Later | invitation_stops FKs and Keeping records entry | later |
 
 ## Proposed checks
 
@@ -92,6 +122,11 @@ Proposed, not built: each waits for the user's word. Ordered by how many finding
 3. **Route and role inventory (role-scope, 5 findings).** An integration test boots the API, lists every route through Nest's DiscoveryService, and fails when one has neither `@Roles` nor `@Public` with a reason. It snapshots the role-to-route table, so a role gained or lost shows in the diff, and checks that the emergency administrator and View only get 403 on every write not in `EMERGENCY_WRITES`.
 4. **Demo page check at 390px (design-mismatch, accessibility, missing-state, demo-gap: 10 findings).** A Playwright run on the live demo in CI that opens every page in the navigation for each role at 390, 1366 and 1920px and fails on sideways scrolling, a console error, a 404 from the demo router (a missing demo record), more than one primary button in a page header or card, or an input or icon button with no accessible name (axe-core). It also saves the screenshots the design gate asks for.
 5. **Migration check script (migration-rollback, deploy-overlap: 4 findings).** `scripts/migration-check.mjs` in CI: a new migration's timestamp is above dev's newest, its class and file names agree, it has no DROP or RENAME of something the previous release reads, its `down` has a refusal before any DROP, and a new alert kind in the diff is either known to every outbox sender's kind list or flagged "needs a quiet time" in the PR.
+
+Additions from the panel's first two runs (Dec 18):
+- **To check 2:** a refusal's own writes survive. After a 409 that should record something (a stop, a used code), assert it was committed (S75 slice 1, S76 slice 3, S82 design). On the web, a dialog that loads once and saves a version keeps the typed text on a 409 (S75 slice 2, S76 slice 1, S81 slice 2).
+- **To check 5:** a migration whose `down` refuses must have a test that names its class and calls `undoTo` (S75 slice 2, S81 slice 2). A web unit test feeds each new API reason code or status to the previous release's label maps and 409 handlers, and fails on a raw enum word or a "changed in another tab" reading (S75 slice 4, S76 slice 1, S81 design, S82 design).
+- **6. Label maps agree (wording, demo-gap: now 3 cases).** A test that compares every label map for the same values (the demo's CO_DRIVER_ABOUT against KIND_LABEL, status labels across pages) and fails on any difference (S71 B slice 3, S81 design, S81 slice 2, S82 design).
 
 Also seen twice, not yet worth a check: **wording** (one label map per status or kind, a CI script could flag the same enum value labelled differently in two maps) and **late-response** (a shared hook for panel requests that drops answers for a page that's gone).
 
@@ -106,3 +141,5 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | Date | Change | Item | Type |
 |---|---|---|---|
 | 2026-12-17 | S81 design | Store 2-step and last sign-in with the directory read instead of a Check now button | scope-value |
+| 2026-12-18 | S81 slice 2 | One mark rule (MASK_KINDS) for the API, the web and Co-driver; SaveGuide beside GuideDialog | duplicated-rule |
+| 2026-12-18 | S82 design | Slice 3 as a warning only; drop Undo; a menu count for stops waiting | scope-value |

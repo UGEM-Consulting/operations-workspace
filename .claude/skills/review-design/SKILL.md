@@ -13,7 +13,7 @@ Arguments (all optional): `fixes` for pass 2; the rules sheet path; the screens 
 
 1. **Gather the design.**
    - The rules sheet (`docs/workflow/sheets/section-NN-*.md`). A section without a sheet isn't ready for review: say so and stop.
-   - The screens. Make each one viewable by a reviewer as an image: render them at 1920, 1366 and 390px (the Design System preview, or `preview_start` on the screens' preview server) and save screenshots in the scratchpad with names like `<screen>-390.png`. Phone screens are rendered in a real 390px frame, not shrunk.
+   - The screens. Make each one viewable by a reviewer as an image: render them at 1920, 1366 and 390px (the Design System preview, or `preview_start` on the screens' preview server) and save screenshots in the scratchpad with names like `<screen>-390.png`. Phone screens are rendered in a real 390px frame, not shrunk. Without the browser pane, headless Edge works: `msedge --headless=new --hide-scrollbars --screenshot=<png> --window-size=<w>,<h> file:///<frame.html>`, where frame.html holds an `<iframe>` of the screen at the exact width (Edge's window is never narrower than 500px, so a 390px screen must sit in an iframe).
    - The area doc(s) the section changes, and the existing pages it resembles (for the "same thing works the same way" check).
 
 2. **Pick the reviewers.** Always `review-ux`, `review-accessibility`, `review-wording` and `review-architect` (value and duplication). Add:
