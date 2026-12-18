@@ -300,7 +300,7 @@ const HELP_GUIDES: Record<string, { body: string; fromClaude: boolean; checked: 
 
 // Section 76 slice 2: the Co-driver chat, answered from fixed fictional words (the demo never asks Claude). The help ticket on the
 // page is read as the API would; questions about H-0012 (email, locked out), H-0013 (DAT signing out) or none get their own answer.
-const CO_DRIVER_ABOUT: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in', OTHER: 'Something else' };
+const CO_DRIVER_ABOUT: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in or password', OTHER: 'Something else' };
 export function coDriverPanel(ticketId: string | null, role: string, query?: URLSearchParams) {
   // Slice 4: a setup or removal checklist (its steps to pick from) and the Help list (how many requests patterns would read).
   const setup = query?.get('setupId') ? itDetail(query.get('setupId')!) : null, removal = query?.get('removalId') ? removalDetail(query.get('removalId')!) : null;
