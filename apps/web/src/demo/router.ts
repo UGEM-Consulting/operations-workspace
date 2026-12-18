@@ -276,7 +276,12 @@ export async function demoResponse(method: string, pathWithQuery: string, role: 
     if (!params) continue;
     if (roles && !roles.includes(chosen.role)) return json({ message: 'Forbidden' }, 403);
     const data = handler({ role: chosen.role, userId, query: new URLSearchParams(search), params, body: {} });
-    return data instanceof Response ? data : data === null || data === undefined ? notFound() : json(data);
+    return data instanceof Response ? data : data === null || data === undefined ? missing(path) : json(data);
   }
+  return missing(path);
+}
+// The visual check (scripts/check-visual.mjs) counts the reads the demo has no record for; it reads this line from the server output.
+function missing(path: string) {
+  if (process.env.DEMO_REPORT_MISSING === '1') console.warn(`[demo-missing] GET ${path}`);
   return notFound();
 }
