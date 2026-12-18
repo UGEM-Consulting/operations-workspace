@@ -330,6 +330,10 @@ export const itRemovalSchema = z.looseObject({
   followUps: z.array(followUpSchema).optional().catch(undefined),
   // Section 68 part 2: the step dialogs offer Draft the note; an older API sends none and they offer nothing.
   drafts: z.boolean().optional().catch(undefined),
+  // Section 84: the seats in Business software, what IT records and how many are left; an older API sends no record or count.
+  seats: z.array(z.looseObject({ id: text, account: text, provider: z.enum(['DAT', 'TRUCKSTOP']), signInEmail: text, status: text, sharedWith: z.array(text),
+    record: z.enum(['ENDED', 'NONE']).optional().catch(undefined), done: z.looseObject({ byName: nullableText, at: text }).nullable().optional().catch(undefined) })).optional().catch(undefined),
+  seatsLeft: z.number().optional().catch(undefined),
 });
 /** GET /it/onboarding/:id */
 export const itDetailSchema = z.looseObject({

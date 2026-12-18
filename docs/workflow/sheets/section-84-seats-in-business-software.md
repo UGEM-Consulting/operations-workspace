@@ -44,14 +44,14 @@ Sign-in emails show exactly where they show today (IT's pages, to the roles abov
 The person is locked first, as every seat writer already does (what follows it varies; the person lock is what keeps them apart). The new route reads the removal without a lock to learn the person, locks the person (FOR UPDATE), the seat, then the removal, and only then checks finished, cancelled, scheduled and the version. The seat routes don't change. The removal's finish (removalTask) also takes the person's lock before the removal's, which removes today's cycle between Change seat and finishing a removal. The removal's version moves by one with each recorded seat.
 
 ### Kept, and never kept
-- Kept: on the removal, one activity row per recorded seat (SEAT_RECORDED: the seat's id and DAT or Truckstop); the seat's own end through one helper beside endSeatsOnLeaving (endSeatAsLeft: status, endedHow LEFT, endedBy, endedAt, and its SEAT_CHANGED event with action END, left, seatId). One helper reads which seats are recorded, for the detail, the route and the Completed check. The stored list of a removal's seats keeps the shape it has today; the finished page reads it with the activity rows.
+- Kept: on the removal, one activity row per recorded seat (SEAT_RECORDED: the seat's id, DAT or Truckstop and the account's name); the seat's own end through one helper beside endSeatsOnLeaving (endSeatAsLeft: status, endedHow LEFT, endedBy, endedAt, and its SEAT_CHANGED event with action END, left, seatId). One helper reads which seats are recorded, for the detail, the route and the Completed check. The stored list of a removal's seats keeps the shape it has today; the finished page reads it with the activity rows.
 - Never asked for or logged: passwords. Nothing in this section asks IT to change or type one. Notes are free text: a password typed there would be kept with the notes and reach Co-driver masked as notes are, as on today's Shared passwords step.
 - Never: the sign-in email in any event or activity row (as today).
 - Co-driver gets nothing new: a step question still reads the step's fixed words, status and masked notes; the seats, sign-ins and who shares them stay on the page.
 - No migration: the activity and event rows are existing tables with JSON metadata.
 
 ### Messages and alerts
-None new. The removal timeline gets "Load board seat ended in DAT", with the account name (never the email). The dispatcher's History gets "Seat on Lakeside DAT ended when they left". The manager's "Access removed" notice is unchanged.
+None new. The removal timeline gets "Load board seat ended in DAT", with the account name (never the email). The dispatcher's History shows the seat's end as it already words a seat that ended as Left: "Seat on Lakeside DAT ended when IT removed access". The manager's "Access removed" notice is unchanged.
 
 ### Migration and rollback
 None.
@@ -76,3 +76,6 @@ demo/it.ts: the setup (Alex Kim) gets three seats: a real DAT account, a Truckst
 
 ### Slices
 One slice (1–2 days): the step list on the three checklists and phones; the removal route `POST it/removals/:id/seats/:seatId` (body: the removal's version) with its one BFF allowlist entry; `record`, `done` and `seatsLeft` in the detail; endSeatAsLeft and the recorded-seats helper; the date-bounded "ended with this leaving" rule; the Completed check and the reopen in refreshRemovalSeats; the person lock in removalTask; the shared-sign-in alert removed; history and timeline wording; demo records; tests (who may act, emergency administrator and View only 403, every refusal above, another member's seat id, two transactions at once with seat request Done and the new route, an older page completing with a seat open, a seat that becomes shared while the removal is open, a rehired person's old seat not listed).
+
+### Built (Dec 18, 2026)
+One slice on claude/seats-in-software-step-d76547. Differences from the screens, with the reason: below the widest screens (1536px) each seat's button or note sits under its details, not beside them, because the removal's main column at 1366 is too narrow for both (the account names wrapped a word per line); the history line keeps the existing wording for a seat ended as Left.

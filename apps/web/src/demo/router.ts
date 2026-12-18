@@ -218,6 +218,11 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   // Section 71 part B: Mark as done answers the removal's follow-ups with that one done (nothing is kept).
   const followUp = match('it/removals/:id/follow-ups/:id/done', path);
   if (followUp) return json((removalDetail(followUp[0])?.followUps ?? []).map(item => item.id === followUp[1] ? { ...item, doneAt: at(0), doneByName: 'You (demo)', version: item.version + 1 } : item));
+  // Section 84: recording a seat answers the removal with that seat done and one fewer left (nothing is kept).
+  const seat = match('it/removals/:id/seats/:id', path);
+  if (seat) { const removal = removalDetail(seat[0]); if (!removal) return notFound();
+    const seats = (removal.seats ?? []).map(item => item.id === seat[1] ? { ...item, status: 'ENDED', done: { byName: 'You (demo)', at: at(0) } } : item);
+    return json({ ...removal, seats, seatsLeft: seats.filter(item => item.record === 'ENDED' && !item.done).length, request: { ...removal.request, version: removal.request.version + 1 } }); }
   const recheck = match('google/checks/:id/:id', path);
   if (recheck) return googleCheck(recheck[0], recheck[1]) ? json(googleCheck(recheck[0], recheck[1])) : notFound();
   // Section 76 slice 2: a Co-driver question answers fixed fictional words; Useful and Save as a note keep nothing.

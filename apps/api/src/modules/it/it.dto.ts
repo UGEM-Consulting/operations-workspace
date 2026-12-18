@@ -50,6 +50,10 @@ export class AccountTaskDto extends TaskUpdateDto {
 export class FollowUpDoneDto {
  @IsInt() @Min(0) version!:number;
 }
+/** Section 84: IT recorded that it ended one load board seat; the removal's version only. */
+export class RemovalSeatDto {
+ @IsInt() @Min(0) version!:number;
+}
 export class RemovalTaskDto extends TaskUpdateDto {
  @IsOptional() @IsIn(EMAIL_DONE) emailDone?:EmailDone;
  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(RINGCENTRAL_OFF,{each:true}) ringCentralOff?:RingCentralOff[];

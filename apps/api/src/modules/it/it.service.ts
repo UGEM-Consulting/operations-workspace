@@ -3,7 +3,8 @@ import { targetSql } from './targets';
 import { sharedSignIns } from '../dispatch/account-details';
 import { ItAccountRequest } from '../company-accounts/account-requests.entity';
 import { photoPresence } from '../documents/member-photos';
-import { endSeatsOnLeaving, memberSeats, removalSeats, resumeLeaveSeats, syncRecordedSeats } from '../load-boards/seats';
+import { endSeatAsLeft, endSeatsOnLeaving, memberSeats, RECORD_SEATS_FIRST, recordedSeats, removalSeat, removalSeats, removalSeatViews, resumeLeaveSeats, seatsLeftToRecord, seatToRecord, syncRecordedSeats } from '../load-boards/seats';
+import { LoadBoardSeat, PROVIDER_LABELS } from '../load-boards/load-boards.entity';
 import { addSetupSeats } from '../load-boards/requests';
 import { companyEmailSql } from '../dispatch/lead-sign-in';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -170,14 +171,15 @@ export class ItService {
   // A new name given with this rehire (section 45): the name before, from the name change made in the same transaction as the setup.
   const [former]:{changes:{field:string;from:string|null}[]}[]=request.memberId?await em.query(`SELECT c.changes FROM member_detail_corrections c JOIN it_onboarding_requests r ON r.id = $1 AND r."memberId" = c."memberId" AND r."createdAt" = c."createdAt" WHERE c.kind = 'NEW_NAME' LIMIT 1`,[request.id]):[];
   const memberId=await setupMemberId(em,request);
-  const seats=memberId?(await memberSeats(em,memberId,true)).filter(seat=>seat.status!=='ENDED').map(seat=>({id:seat.id,accountId:seat.accountId,account:seat.account,provider:seat.provider,placeholder:seat.placeholder,mc:seat.mc,signInEmail:seat.signInEmail,status:seat.status})):[];
+  const seats=memberId?(await memberSeats(em,memberId,true)).filter(seat=>seat.status!=='ENDED').map(seat=>({id:seat.id,accountId:seat.accountId,account:seat.account,provider:seat.provider,placeholder:seat.placeholder,mc:seat.mc,signInEmail:seat.signInEmail,status:seat.status,sharedWith:seat.sharedWith.map(other=>other.name)})):[];
   // Section 71 part B: someone back whose removal had a forwarding rule still to remove (shown on their return checklist).
   const removalFollowUps=memberSetup(request)?await returnFollowUps(em,memberId):null;
   // Section 68 part 3: the checked IT guide for each step (a restore step gets none: its words differ from the guide's step).
   const guide=await checkedGuides(em,'SETUP');
   // Section 68 part 2: whether the step dialogs offer Draft the note and Draft a message to the vendor.
   const drafts=(await itAdminState(em)).draftsOn;
-  return {drafts,seats,removalFollowUps,request:{...request,status:itStatus(request,tasks),profilePhoto,formerName:former?nameBefore(former.changes):null,requestedByName:(loaded.raw[0]?.asker as string|null|undefined)??null},tasks:IT_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);// Someone coming back (section 41): a task that restores an old account says so.
+  // Section 84: whose page the step's seats link to (their page changes a seat; Update only adds).
+  return {drafts,seats,memberId,removalFollowUps,request:{...request,status:itStatus(request,tasks),profilePhoto,formerName:former?nameBefore(former.changes):null,requestedByName:(loaded.raw[0]?.asker as string|null|undefined)??null},tasks:IT_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);// Someone coming back (section 41): a task that restores an old account says so.
    return task?[{...task,label:template.label,description:request.restoreKeys?.includes(template.key)?(unclosed(template.key)?RESTORE_UNCLOSED[template.key]:RESTORE_TASKS[template.key]):template.description,optional:!!template.optional,guide:request.restoreKeys?.includes(template.key)?null:guide(template.key)}]:[];}),activity};
  }
   // Every required task must exist on a new dispatcher's setup. An optional task added later is missing only on requests created
@@ -398,8 +400,12 @@ export class ItService {
     (SELECT d."leftAt" FROM dispatch_members d LEFT JOIN existing_member_records e ON e."memberId" = d.id WHERE d.id = $3 AND coalesce(e."leftDateKnown", true)) AS "leftAt", (SELECT "firstName" || ' ' || "lastName" FROM users WHERE id = $4) AS "recordedBy"`,[removal.managerId,removal.forwardTo,removal.memberId,removal.createdBy]);
   // Anyone else using these sign-ins: IT changes the password rather than closing an account someone still needs.
   const shared=await sharedSignIns(em,removal.memberId,{dat:removal.profile.datEmail??null,truckstop:removal.profile.truckstopEmail??null});
-  // Their load board seats: live while IT works on it (who shares each sign-in now), as they were once it's finished.
-  const seats=removal.completedAt?((removal.profile as unknown as {seats?:unknown[]}).seats??[]):await removalSeats(em,removal.memberId);
+  // Their load board seats: live while IT works on it (who shares each sign-in now), as they were once it's finished. Section 84:
+  // each says whether IT records it (record: ENDED) or leaves it for the people staying who share it (NONE), and who recorded it.
+  const recorded=await recordedSeats(em,removal.id);
+  const listed=removal.completedAt?(removal.profile.seats??[]).map(seat=>({...seat,mc:null as string|null,placeholder:null as boolean|null})):(await removalSeatViews(em,removal.memberId)).map(view=>({...removalSeat(view),mc:view.mc,placeholder:view.placeholder}));
+  const seats=listed.map(seat=>{const done=recorded.get(seat.id);return {...seat,record:seatToRecord({sharedWith:seat.sharedWith}) ? 'ENDED' as const : 'NONE' as const,done:done?{byName:done.by,at:done.at}:null};});
+  const seatsLeft=removal.completedAt?0:seats.filter(seat=>seat.record==='ENDED'&&!seat.done).length;
   // Who this is (HandPhotosItScreen): which photos IT can open, through member-photos.
   const photos=await photoPresence(em,removal.memberId);
   // Section 71 part B: follow-ups after the removal (an older page ignores them).
@@ -407,7 +413,7 @@ export class ItService {
   // Section 68 part 3: the checked IT guide for each step; the email step's is the one for the manager's choice.
   const guide=await checkedGuides(em,'REMOVAL');
   const drafts=(await itAdminState(em)).draftsOn;
-  return {drafts,photos,sharedSignIns:shared,seats,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),handedOver:{email:handedOver(removal.profile,'EMAIL'),number:handedOver(removal.profile,'RINGCENTRAL')},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
+  return {drafts,photos,sharedSignIns:shared,seats,seatsLeft,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),handedOver:{email:handedOver(removal.profile,'EMAIL'),number:handedOver(removal.profile,'RINGCENTRAL')},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
    tasks:REMOVAL_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:template.description,optional:!!template.optional,guide:guide(template.key,template.key==='GOOGLE_WORKSPACE'?removal.emailAction:'')}]:[];}),activity};
  }
  /** Section 71 part B: a follow-up after a removal marked done (IT and administrators; the controller checks the role). */
@@ -426,6 +432,9 @@ export class ItService {
   if(input.emailDone&&key!=='GOOGLE_WORKSPACE')throw new BadRequestException('Only the Google Workspace task records what was done with the account.');
   if(input.ringCentralOff&&key!=='RINGCENTRAL')throw new BadRequestException('Only the RingCentral task records what was turned off.');
   return this.db.transaction(async em=>{
+   // The person first, then the removal (section 84): the order every seat writer takes, so finishing a removal can't cross a seat change.
+   const found=await em.getRepository(ItRemovalRequest).findOneBy({id});if(!found)throw new NotFoundException();
+   await em.getRepository(DispatchMember).findOne({where:{id:found.memberId},lock:{mode:'pessimistic_write'}});
    const removal=await em.getRepository(ItRemovalRequest).findOne({where:{id},lock:{mode:'pessimistic_write'}});if(!removal)throw new NotFoundException();
    if(removal.completedAt)throw new ConflictException('This removal is finished and cannot be changed.');
    if(removal.cancelledAt)throw new ConflictException('This removal was cancelled: the dispatcher is staying.');
@@ -436,6 +445,9 @@ export class ItService {
    if(scheduled&&(input.emailDone||input.ringCentralOff?.length))throw new BadRequestException('They’re still working: record what you did from their last day.');
    if(removal.version!==input.version)throw new ConflictException('This request changed. Reload before saving.');
    const task=await em.getRepository(ItRemovalTask).findOneBy({requestId:id,key});if(!task)throw new NotFoundException();
+   // Section 84: Business software completes, and the removal finishes, only once IT recorded each seat it must end.
+   const seatsLeft=await seatsLeftToRecord(em,id,await removalSeatViews(em,removal.memberId));
+   if(key==='BUSINESS_SOFTWARE'&&input.status==='COMPLETED'&&seatsLeft)throw new BadRequestException(RECORD_SEATS_FIRST);
    const notes=input.notes??task.notes;
    if(input.status==='BLOCKED'&&!notes.trim())throw new BadRequestException('Provide a reason for a blocked task.');
    // Section 40: what IT did with the email, and what it turned off in RingCentral, kept even when saved part way.
@@ -453,9 +465,11 @@ export class ItService {
    await em.getRepository(ItRemovalActivity).save({requestId:id,actorId:user.id,event:'TASK_UPDATED',metadata:{key,previousStatus:previous,newStatus:input.status,...(input.emailDone?{emailDone:input.emailDone}:{}),...(input.ringCentralOff?{ringCentralOff:removal.ringCentralOff.join(',')}:{})}});
    const tasks=await em.getRepository(ItRemovalTask).findBy({requestId:id});
    if(tasks.length>0&&tasks.every(removalTaskDone)){
+    if(seatsLeft)throw new BadRequestException(RECORD_SEATS_FIRST);
     removal.completedAt=new Date();
-    // Their access is gone: their load board seats end, kept as history.
+    // Their access is gone: their load board seats end, kept as history, and the removal keeps the list as it is now.
     await endSeatsOnLeaving(em,removal.memberId,user.id);
+    removal.profile={...removal.profile,seats:await removalSeats(em,removal.memberId)};
     // The manager who marked them as left learns their access is gone.
     await em.getRepository(PortalNotification).save({recipientId:removal.managerId,requestId:null,removalId:id,kind:'IT_REMOVAL_COMPLETED'});
     await em.getRepository(ItRemovalActivity).save({requestId:id,actorId:user.id,event:'IT_REMOVAL_COMPLETED',metadata:{}});
@@ -463,6 +477,37 @@ export class ItService {
     // Section 71 part B: a forwarding rule set by hand gets a dated follow-up to remove it (never holding the removal open).
     await openFollowUps(em,removal);
    }
+   removal.version+=1;await em.save(removal);return this.removalDetail(em,removal);
+  });
+ }
+ /**
+  * Section 84: IT records that it ended one of a leaver's load board seats in DAT or Truckstop. The seat ends now as having
+  * left (if it is still open). A seat someone staying shares needs nothing, so it is refused. Locks the person, the seat, then
+  * the removal, as every seat writer does.
+  */
+ async recordRemovalSeat(user:User,id:string,seatId:string,version:number){
+  this.allowIt(user);await onboardingLimit(this.db,'it-task:'+user.id,120,60);
+  return this.db.transaction(async em=>{
+   const found=await em.getRepository(ItRemovalRequest).findOneBy({id});if(!found)throw new NotFoundException();
+   await em.getRepository(DispatchMember).findOne({where:{id:found.memberId},lock:{mode:'pessimistic_write'}});
+   const seat=await em.getRepository(LoadBoardSeat).findOne({where:{id:seatId},lock:{mode:'pessimistic_write'}});
+   const removal=await em.getRepository(ItRemovalRequest).findOne({where:{id},lock:{mode:'pessimistic_write'}});if(!removal)throw new NotFoundException();
+   if(removal.completedAt)throw new ConflictException('This removal is finished and cannot be changed.');
+   if(removal.cancelledAt)throw new ConflictException('This removal was cancelled: the dispatcher is staying.');
+   if(removalScheduled(removal,usDay('latest')))throw new BadRequestException('They’re still working: record their seats from their last day.');
+   if(removal.version!==version)throw new ConflictException('This request changed. Reload before saving.');
+   const gone='This seat is no longer on the list: it was moved or ended on their page. Reload.';
+   // Only this person's seat, and only one the removal lists now (never a seat from an earlier leaving).
+   if(!seat||seat.memberId!==removal.memberId)throw new NotFoundException(gone);
+   const view=(await removalSeatViews(em,removal.memberId)).find(item=>item.id===seat.id);if(!view)throw new NotFoundException(gone);
+   if((await recordedSeats(em,id)).has(seat.id))throw new ConflictException('This seat is already recorded.');
+   const provider=PROVIDER_LABELS[view.provider];
+   if(!seatToRecord(view)){
+    const names=view.sharedWith.map(other=>other.name);const who=names.length>1?`${names.slice(0,-1).join(', ')} and ${names[names.length-1]}`:names[0];
+    throw new ConflictException(`${who} now also ${names.length>1?'use':'uses'} this sign-in, so leave it as it is in ${provider}. If you already removed the user there, add it back for ${who}. Then reload: a shared seat needs nothing more here.`);
+   }
+   await endSeatAsLeft(em,seat.id,user.id);
+   await em.getRepository(ItRemovalActivity).save({requestId:id,actorId:user.id,event:'SEAT_RECORDED',metadata:{seatId:seat.id,provider:view.provider,account:view.account}});
    removal.version+=1;await em.save(removal);return this.removalDetail(em,removal);
   });
  }

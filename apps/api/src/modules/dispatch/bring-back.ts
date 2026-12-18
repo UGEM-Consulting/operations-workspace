@@ -1,5 +1,5 @@
 import { askSeatChanges, seatChangesFor } from '../load-boards/requests';
-import { resumeLeaveSeats } from '../load-boards/seats';
+import { leavingSince, resumeLeaveSeats, WITH_LEAVING_MS } from '../load-boards/seats';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager, IsNull, QueryFailedError } from 'typeorm';
 import type { User } from '../users/user.entity';
@@ -55,8 +55,8 @@ export const UNDO_DAYS = 30;
 export const DELETED_EMAIL_DAYS = 20;
 const REHIRE_MAX_DAYS = 90, STALE = 'Someone else changed this record. Reload and try again.';
 const ON_RECORD = 'The record and its history stay as they are.';
-/** A period or link that ended with the leaving: finishLeaving ends them at leftAt, or a moment after (same-day rule). History uses it too. */
-export const WITH_LEAVING_MS = 36 * 3600_000;
+/** A period or link that ended with the leaving: finishLeaving ends them at leftAt, or a moment after (same-day rule). History uses it too; it lives with the seat rules (section 84). */
+export { WITH_LEAVING_MS };
 // Setups the leaving cancelled were cancelled in the transaction that created the removal.
 const WITH_REMOVAL_MS = 60_000;
 // What IT did on the removal, task by task, and the setup tasks that bring each back.
@@ -469,8 +469,8 @@ export class BringBackService {
   * stopped. Names, accounts and kinds for the dialog; never a sign-in, email or number.
   */
  private async notBack(em: EntityManager, member: DispatchMember) {
-  const [notice]: { since: Date }[] = await em.query(`SELECT "createdAt" AS since FROM member_notices WHERE "memberId" = $1 AND "finishedAt" IS NOT NULL ORDER BY "createdAt" DESC LIMIT 1`, [member.id]);
-  const since = notice && notice.since.getTime() < member.leftAt!.getTime() ? notice.since : new Date(member.leftAt!.getTime() - WITH_LEAVING_MS);
+  // When this leaving began: the same rule as the seats a removal lists (load-boards/seats.ts, section 84).
+  const since = await leavingSince(em, member.id) ?? new Date(member.leftAt!.getTime() - WITH_LEAVING_MS);
   const [drivers, supports, teams, seats, sharing] = await Promise.all([
    em.query(`SELECT DISTINCT ON (d.id) d."firstName" || ' ' || d."lastName" AS name, CASE WHEN n.id IS NULL THEN NULL ELSE n."firstName" || ' ' || n."lastName" END AS "now"
     FROM driver_assignments a JOIN drivers d ON d.id = a."driverId" LEFT JOIN driver_assignments o ON o."driverId" = d.id AND o."endedAt" IS NULL LEFT JOIN dispatch_members n ON n.id = o."memberId"
