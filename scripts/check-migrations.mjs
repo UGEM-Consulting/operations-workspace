@@ -39,7 +39,7 @@ const UP_RISKY = [
   [/\bALTER\s+(COLUMN\s+)?"?\w+"?\s+(SET\s+DATA\s+)?TYPE\b/gi, 'changes a column type'],
   [/\.(dropTable|dropColumns?|renameTable|renameColumn|changeColumns?)\(/g, 'drops, renames or changes through the query runner'],
   [/\bSET\s+NOT\s+NULL\b/gi, 'makes a column NOT NULL (the old API may still insert without it)'],
-  [/\bADD\s+(COLUMN\s+)?(IF\s+NOT\s+EXISTS\s+)?(?!CONSTRAINT\b)"?\w+"?\s[^,;`]*?\bNOT\s+NULL\b(?![^,;`]*\bDEFAULT\b)/gi, 'adds a NOT NULL column with no DEFAULT (the old API may still insert without it)'],
+  [/\bADD\s+(COLUMN\s+)?(IF\s+NOT\s+EXISTS\s+)?(?!CONSTRAINT\b)(?![^,;`]*\bDEFAULT\b)"?\w+"?\s[^,;`]*?\bNOT\s+NULL\b/gi, 'adds a NOT NULL column with no DEFAULT (the old API may still insert without it)'],
 ];
 const DOWN_LOSSY = [
   /\bDROP\s+(TABLE|COLUMN)\b/gi, /\bDELETE\s+FROM\b/gi, /\bTRUNCATE\b/gi, /\bUPDATE\s+(ONLY\s+)?(\$\{[^}]+\}|[\w."]+)(\s+(AS\s+)?\w+)?\s+SET\b/gi,
@@ -47,7 +47,8 @@ const DOWN_LOSSY = [
 ];
 const REFUSAL = /\bRAISE\s+EXCEPTION\b|\bthrow\s+new\b/g;
 // Comments blanked out (same length, lines kept), so a word in a comment is never read as a statement or a refusal.
-const code = text => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, comment => comment.replace(/[^\n]/g, ' '));
+// A // after a colon is a URL in a string ('https://…'), not a comment.
+const code = text => text.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/[^\n]*/g, comment => comment.replace(/[^\n]/g, ' '));
 
 const git = (...args) => { try { return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } };
 

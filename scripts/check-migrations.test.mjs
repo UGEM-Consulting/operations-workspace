@@ -69,13 +69,16 @@ describe('the migration check', () => {
       'await q.query(`ALTER TABLE things ALTER COLUMN d SET NOT NULL`);',
       'await q.query(`ALTER TABLE things ADD "e" text NOT NULL`);',
       'await q.query(`ALTER TABLE things ADD "f" text NOT NULL DEFAULT \'x\'`);',
+      'await q.query(`ALTER TABLE things ADD COLUMN "g" integer DEFAULT 0 NOT NULL`);',
       'await q.query(`ALTER TYPE user_role ADD VALUE \'NEW\'`);',
+      'await q.query(`ALTER TYPE claim_kind OWNER TO someone`);',
+      'await q.dropTable(\'things\');',
     ].join('\n    '), 'await q.query(`SELECT 1`);');
     rollbackTest('Risky1793100000000');
     const { code, out } = run();
     assert.equal(code, 1);
-    for (const what of ['drops a table or column', 'renames', 'changes a column type', 'makes a column NOT NULL', 'adds a NOT NULL column with no DEFAULT']) assert.ok(out.includes(`up ${what}`), what);
-    assert.equal(out.match(/: up /g)?.length, 5, out); // a NOT NULL with a DEFAULT and ADD VALUE are additive
+    for (const what of ['drops a table or column', 'renames', 'changes a column type', 'makes a column NOT NULL', 'adds a NOT NULL column with no DEFAULT', 'alters a type', 'drops, renames or changes through the query runner']) assert.ok(out.includes(`up ${what}`), what);
+    assert.equal(out.match(/: up /g)?.length, 7, out); // a NOT NULL with a DEFAULT and ADD VALUE are additive
   });
 
   it('passes the same up when each risky line carries a migration-check comment', () => {
@@ -86,11 +89,32 @@ describe('the migration check', () => {
 
   it('refuses a down that loses data before its refusal, including an aliased UPDATE and a "throw" in a comment', () => {
     migration('1793100000000', 'Lossy', 'await q.query(`SELECT 1`);',
-      `// never throw away anything here\n    await q.query(\`UPDATE dispatch_members d SET status = 'ACTIVE' FROM teams t WHERE t.id = d."teamId"\`);\n    ${REFUSE}`);
+      `// throw new Error('kept'); RAISE EXCEPTION, in a comment: not a refusal\n    await q.query(\`UPDATE dispatch_members d SET status = 'ACTIVE' FROM teams t WHERE t.id = d."teamId"\`);\n    ${REFUSE}`);
     rollbackTest('Lossy1793100000000');
     const { code, out } = run();
     assert.equal(code, 1);
     assert.match(out, /down loses data \(line 7\) with no refusal before it/);
+  });
+
+  it('finds every kind of loss in down before the refusal', () => {
+    const lossy = { Dropped: 'await q.query(`DROP TABLE things`);', Deleted: 'await q.query(`DELETE FROM things`);', Truncated: 'await q.query(`TRUNCATE things`);',
+      Retyped: 'await q.query(`ALTER TABLE things ALTER COLUMN c TYPE int USING 0`);', Runner: 'await q.dropColumn(\'things\', \'c\');' };
+    Object.entries(lossy).forEach(([name, statement], i) => migration(`17931${i}0000000`, name, 'await q.query(`SELECT 1`);', `${statement}\n    ${REFUSE}`));
+    rollbackTest(...Object.keys(lossy).map((name, i) => `${name}17931${i}0000000`));
+    const { out } = run();
+    for (const name of Object.keys(lossy)) assert.match(out, new RegExp(`-${name}\\.ts: down loses data`), name);
+  });
+
+  it('refuses a new migration on a shared timestamp the baseline lists for others only', () => {
+    migration('1793000000000', 'Twin', 'await q.query(`SELECT 1`);', 'await q.query(`SELECT 1`);');
+    baseline(['Old1793000000000', 'Twin1793000000000'], { 1793000000000: ['Old1793000000000', 'Twin1793000000000'] });
+    rollbackTest('Twin1793000000000');
+    git('add', '-A'); git('commit', '-qm', 'dev with a shared timestamp'); git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+    migration('1793000000000', 'Third', 'await q.query(`SELECT 1`);', 'await q.query(`SELECT 1`);');
+    rollbackTest('Twin1793000000000', 'Third1793000000000');
+    const { code, out } = run();
+    assert.equal(code, 1);
+    assert.match(out, /Third\.ts: timestamp 1793000000000 is also used by/);
   });
 
   it('finds a schema-qualified or templated UPDATE in down', () => {
