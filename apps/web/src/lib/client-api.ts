@@ -12,8 +12,8 @@ export class ApiError extends Error {
   /** Fields or items a refused request named (the API's `missing` list), for highlighting them on the form. */
   readonly missing: string[];
   /** Why a driver's link closed, when the API says (NEWER_LINK, with since: when Safety sent the newer one). */
-  readonly reason?: { code: string; since?: string };
-  constructor(message: string, kind: ApiErrorKind, status?: number, missing: string[] = [], reason?: { code: string; since?: string }) { super(message); this.name = 'ApiError'; this.kind = kind; this.status = status; this.missing = missing; this.reason = reason; }
+  readonly reason?: { code: string; since?: string; title?: string };
+  constructor(message: string, kind: ApiErrorKind, status?: number, missing: string[] = [], reason?: { code: string; since?: string; title?: string }) { super(message); this.name = 'ApiError'; this.kind = kind; this.status = status; this.missing = missing; this.reason = reason; }
 }
 
 export const apiMessages = {
@@ -81,10 +81,11 @@ export function responseError(path: string, status: number, data: unknown, json:
   return new ApiError(message ?? apiMessages.generic, 'request', status, json ? serverMissing(data) : [], json ? serverReason(data) : undefined);
 }
 
-function serverReason(data: unknown): { code: string; since?: string } | undefined {
+function serverReason(data: unknown): { code: string; since?: string; title?: string } | undefined {
   if (!data || typeof data !== 'object' || typeof (data as { reason?: unknown }).reason !== 'string') return undefined;
-  const { reason, since } = data as { reason: string; since?: unknown };
-  return { code: reason, ...(typeof since === 'string' ? { since } : {}) };
+  // title: a refusal's heading (section 82's ALREADY_HERE at the code).
+  const { reason, since, title } = data as { reason: string; since?: unknown; title?: unknown };
+  return { code: reason, ...(typeof since === 'string' ? { since } : {}), ...(typeof title === 'string' ? { title } : {}) };
 }
 
 function serverMissing(data: unknown): string[] {

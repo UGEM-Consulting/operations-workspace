@@ -122,6 +122,8 @@ export const KNOWN_REFERENCES = new Set([
   'application_submissions.applicationId', 'dispatch_members.applicationId', 'document_signatures.applicationId', 'document_views.applicationId', 'it_onboarding_requests.applicationId',
   'notification_deliveries.applicationId', 'signed_copies.applicationId', 'telegram_link_tokens.applicationId', 'applicant_update_deliveries.reviewId', 'it_onboarding_requests.approvalId',
   'applicant_challenges.invitationId', 'application_activity.invitationId', 'dispatcher_applications.invitationId',
+  // Section 82: a link's stops go with it (ON DELETE CASCADE); a deleted person's stop stays, naming nobody (ON DELETE SET NULL).
+  'invitation_stops.invitationId', 'invitation_stops.memberId',
   // dispatch_members and what hangs off them
   'dispatch_events.memberId', 'dispatch_members.previousMemberId', 'driver_assignments.memberId', 'driver_leave_covers.coverMemberId', 'existing_member_records.memberId', 'invitations.catchUpMemberId',
   'invitations.supportsMemberId', 'it_account_requests.memberId', 'it_leave_requests.memberId', 'it_onboarding_requests.memberId', 'it_removal_requests.memberId', 'member_assignments.memberId',

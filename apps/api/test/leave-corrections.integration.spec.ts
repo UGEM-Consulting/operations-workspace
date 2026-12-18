@@ -18,6 +18,7 @@ import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { CompanyAccountsModule } from '../src/modules/company-accounts/company-accounts.module';
 import { LeaveService } from '../src/modules/dispatch/leave.service';
 import { refuseSecondApplication } from '../src/modules/onboarding/already-here';
+import { issueDemoCode } from '../src/database/demo-verification';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 type Agent = ReturnType<typeof request.agent>;
@@ -136,6 +137,69 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
     });
   });
 
+  describe('refused because they already work here (section 82 slice 1)', () => {
+    const link = async (email?: string) => (await agents.manager.post('/api/onboarding/invitations').set(headers).send(email ? { email } : {}).expect(201)).body as { id: string; url: string };
+    /** The right code for this email on this link, as the applicant sends it. */
+    async function atTheCode(url: string, email: string, status: number) {
+      const agent = request.agent(app.getHttpServer());
+      const begin = await agent.post('/api/applicant/begin').set(headers).send({ email, token: url.split('#').pop() }).expect(201);
+      return agent.post('/api/applicant/verify').set(headers).send({ challengeId: begin.body.challengeId, code: await issueDemoCode(db, begin.body.challengeId, 'test') }).expect(status);
+    }
+    const row = async (id: string) => ((await agents.manager.get('/api/onboarding/invitations').set(headers).expect(200)).body as { id: string; status: string; stops: { on: string; member: { name: string; state: string } | null }[] }[]).find(item => item.id === id)!;
+    it('refuses someone here now at the code about their own record, keeps the stop, and Invitations says why', async () => {
+      const riley = await dispatcher('Riley');
+      const first = await link();
+      const refused = await atTheCode(first.url, 'Riley@example.test', 409);
+      expect(refused.body).toMatchObject({ reason: 'ALREADY_HERE', title: 'You’re already in the UGEM workspace as a dispatcher' });
+      expect(refused.body.message).toContain('If your MC, team or job title is changing, your manager can update your record.');
+      // Never who matched, their MC or their manager.
+      expect(JSON.stringify(refused.body)).not.toMatch(/Riley|Northwind|Fictional/);
+      // The link stays unclaimed and the code is used up; the same person again keeps the one stop.
+      await atTheCode(first.url, 'riley@example.test', 409);
+      expect(await db.query(`SELECT "consumedAt" FROM invitations WHERE id = $1`, [first.id])).toEqual([{ consumedAt: null }]);
+      expect(await db.query(`SELECT "memberId", "on" FROM invitation_stops WHERE "invitationId" = $1`, [first.id])).toEqual([{ memberId: riley.memberId, on: 'EMAIL' }]);
+      expect(await db.query(`SELECT count(*)::int AS n FROM applicant_challenges WHERE "invitationId" = $1 AND "consumedAt" IS NULL`, [first.id])).toEqual([{ n: 0 }]);
+      expect((await db.query(`SELECT event FROM application_activity WHERE "invitationId" = $1 AND event = 'STOPPED_ALREADY_HERE'`, [first.id])).length).toBe(2);
+      expect(await row(first.id)).toMatchObject({ status: 'STOPPED', stops: [{ on: 'EMAIL', member: { name: 'Riley Fictional', state: 'ACTIVE' } }] });
+      // Claimed later with another email: In progress again, with the stop kept as "Earlier stopped".
+      await atTheCode(first.url, 'sam.new@example.test', 201);
+      expect(await row(first.id)).toMatchObject({ status: 'OPENED', stops: [{ member: { name: 'Riley Fictional' } }] });
+      // A company email may be shared, so it gets the general message.
+      await dispatcher('Casey');
+      const general = await atTheCode((await link()).url, 'casey.work@example.test', 409);
+      expect(general.body).toMatchObject({ reason: 'ALREADY_HERE', title: 'You’re already in the UGEM workspace' });
+      expect(general.body.message).toBe('This email is already on file, so you don’t need a new application. Talk to the manager who sent you this link.');
+      // A link for one expected email made before they were here: the same refusal, with nothing else to try.
+      const expected = await link('drew@example.test');
+      await dispatcher('Drew');
+      await db.query(`UPDATE dispatch_members SET status = 'ONBOARDING' WHERE "firstName" = 'Drew'`);
+      expect((await atTheCode(expected.url, 'drew@example.test', 409)).body).toMatchObject({ reason: 'ALREADY_HERE_EXPECTED', title: 'You’re already joining UGEM as a dispatcher' });
+      // A deleted record's stop stays, naming nobody.
+      await db.query(`DELETE FROM invitation_stops WHERE "invitationId" <> $1`, [expected.id]);
+      await db.query(`UPDATE invitation_stops SET "memberId" = NULL`);
+      expect(await row(expected.id)).toMatchObject({ status: 'STOPPED', stops: [{ on: 'EMAIL', member: null }] });
+    });
+    it('refuses an expected email of someone here now when creating the link, and notes someone who left, who is welcomed back', async () => {
+      await dispatcher('Riley');
+      const jesse = await dispatcher('Jesse', { status: 'LEFT', phone: '+1 404 555 0100' });
+      const check = (email: string) => agents.manager.post('/api/onboarding/invitations/expected-email').set(headers).send({ email }).expect(201);
+      expect((await check('riley@example.test')).body).toMatchObject({ kind: 'HERE_NOW', message: 'Riley Fictional already works here as a dispatcher (Northwind Freight). If their MC, team or job title is changing, change it on their page; no new application is needed.' });
+      expect((await agents.manager.post('/api/onboarding/invitations').set(headers).send({ email: 'riley@example.test' }).expect(400)).body.message).toContain('Riley Fictional already works here');
+      const left = (await check('JESSE@example.test')).body;
+      expect(left).toMatchObject({ kind: 'LEFT', title: 'Jesse Fictional worked here before', open: { id: jesse.memberId } });
+      expect(left.message).toMatch(/^Dispatcher at Northwind Freight until .+\. You can bring them back with Rehire on their page/);
+      // While IT is still removing their access, Rehire isn't offered yet.
+      const [removal] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, '{}', 'SUSPEND', 'ARCHIVE', current_date) RETURNING id`, [jesse.memberId, users.manager.id]);
+      expect((await check('jesse@example.test')).body.message).toContain('Rehire is possible once IT has finished removing their access. Or create this link');
+      await db.query(`UPDATE it_removal_requests SET "cancelledAt" = now() WHERE id = $1`, [removal.id]);
+      expect((await check('nobody@example.test')).body).toEqual({ kind: 'NONE' });
+      // Someone who left isn't stopped: their own personal email welcomes them back.
+      const welcome = await atTheCode((await link('jesse@example.test')).url, 'jesse@example.test', 201);
+      expect(welcome.body.welcomeBack).toBe(true);
+      // Only the roles that create invitations may check an email.
+      await agents.it.post('/api/onboarding/invitations/expected-email').set(headers).send({ email: 'riley@example.test' }).expect(403);
+    });
+  });
   describe('corrections (section 36)', () => {
     it('lets an administrator correct details without touching the application, and IT’s open setup follows', async () => {
       const riley = await dispatcher('Riley');

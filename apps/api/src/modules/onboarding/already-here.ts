@@ -37,31 +37,32 @@ const SUBMITTED_PHONE = (phone: (value: string) => string) => `(SELECT s.* FROM 
  * recorded by hand, added contacts and the company email IT recorded. Load board sign-ins are shared, so never compared.
  * Each part is filtered by the wanted emails ($2) or phones ($3) itself, and phone parts are left out when no phone is asked.
  */
-function points(emails: boolean, phones: boolean) {
+export function points(emails: boolean, phones: boolean) {
  const email = (value: string) => `${value} = ANY($2::text[])`, phone = (value: string) => `${value} = ANY($3::text[])`;
  const parts: string[] = [];
  if (emails) parts.push(
-  `SELECT d.id AS "memberId", NULL::uuid AS "applicationId", 'EMAIL' AS kind, lower(coalesce(d."correctedDetails"->>'personalEmail', i.email)) AS value
+  // source: a personal email is the person's own; a company email may be shared (section 35), so at the code it gets the general message.
+  `SELECT d.id AS "memberId", NULL::uuid AS "applicationId", 'EMAIL' AS kind, lower(coalesce(d."correctedDetails"->>'personalEmail', i.email)) AS value, 'PERSONAL' AS source
    FROM dispatch_members d JOIN dispatcher_applications a ON a.id = d."applicationId" JOIN invitations i ON i.id = a."invitationId" WHERE ${email(`lower(coalesce(d."correctedDetails"->>'personalEmail', i.email))`)}`,
-  `SELECT e."memberId", NULL, 'EMAIL', lower(e."personalEmail") FROM existing_member_records e WHERE ${email('lower(e."personalEmail")')}`,
-  `SELECT e."memberId", NULL, 'EMAIL', lower(e."companyEmail") FROM existing_member_records e WHERE ${email('lower(e."companyEmail")')}`,
-  `SELECT c."memberId", NULL, 'EMAIL', lower(c.value) FROM member_contacts c WHERE c."removedAt" IS NULL AND c.kind = 'EMAIL' AND ${email('lower(c.value)')}`,
+  `SELECT e."memberId", NULL, 'EMAIL', lower(e."personalEmail"), 'PERSONAL' FROM existing_member_records e WHERE ${email('lower(e."personalEmail")')}`,
+  `SELECT e."memberId", NULL, 'EMAIL', lower(e."companyEmail"), 'COMPANY' FROM existing_member_records e WHERE ${email('lower(e."companyEmail")')}`,
+  `SELECT c."memberId", NULL, 'EMAIL', lower(c.value), 'PERSONAL' FROM member_contacts c WHERE c."removedAt" IS NULL AND c.kind = 'EMAIL' AND ${email('lower(c.value)')}`,
   // A company email handed over to them when its owner left (section 35): theirs now. Someone only using another person's isn't its owner.
-  `SELECT x."memberId", NULL, 'EMAIL', lower(x.value) FROM member_shared_accounts x WHERE x.kind = 'EMAIL' AND x."handedOverAt" IS NOT NULL AND x."endedAt" IS NULL AND ${email('lower(x.value)')}`,
+  `SELECT x."memberId", NULL, 'EMAIL', lower(x.value), 'COMPANY' FROM member_shared_accounts x WHERE x.kind = 'EMAIL' AND x."handedOverAt" IS NOT NULL AND x."endedAt" IS NULL AND ${email('lower(x.value)')}`,
   // An account at another of our companies (section 33) that isn't closed.
-  `SELECT x."memberId", NULL, 'EMAIL', lower(x."companyEmail") FROM member_company_accounts x WHERE x.status <> 'CLOSED' AND ${email('lower(x."companyEmail")')}`,
-  `SELECT coalesce(r."memberId", d.id), NULL, 'EMAIL', lower(r."companyEmail") FROM it_onboarding_requests r LEFT JOIN dispatch_members d ON d."applicationId" = r."applicationId"
+  `SELECT x."memberId", NULL, 'EMAIL', lower(x."companyEmail"), 'COMPANY' FROM member_company_accounts x WHERE x.status <> 'CLOSED' AND ${email('lower(x."companyEmail")')}`,
+  `SELECT coalesce(r."memberId", d.id), NULL, 'EMAIL', lower(r."companyEmail"), 'COMPANY' FROM it_onboarding_requests r LEFT JOIN dispatch_members d ON d."applicationId" = r."applicationId"
    WHERE r."cancelledAt" IS NULL AND ${email('lower(r."companyEmail")')}`,
-  `SELECT NULL, a.id, 'EMAIL', lower(i.email) FROM dispatcher_applications a JOIN invitations i ON i.id = a."invitationId" WHERE ${OPEN_APPLICATION} AND ${email('lower(i.email)')}`);
+  `SELECT NULL, a.id, 'EMAIL', lower(i.email), 'PERSONAL' FROM dispatcher_applications a JOIN invitations i ON i.id = a."invitationId" WHERE ${OPEN_APPLICATION} AND ${email('lower(i.email)')}`);
  if (phones) parts.push(
   // An administrator's correction replaces the application's phone (currentDetails), so each side checks the other isn't there.
-  `SELECT d.id AS "memberId", NULL::uuid AS "applicationId", 'PHONE' AS kind, ${phoneSql(`d."correctedDetails"->>'personalPhoneNumber'`)} AS value
+  `SELECT d.id AS "memberId", NULL::uuid AS "applicationId", 'PHONE' AS kind, ${phoneSql(`d."correctedDetails"->>'personalPhoneNumber'`)} AS value, 'PERSONAL' AS source
    FROM dispatch_members d WHERE d."applicationId" IS NOT NULL AND d."correctedDetails" ? 'personalPhoneNumber' AND ${phone(phoneSql(`d."correctedDetails"->>'personalPhoneNumber'`))}`,
-  `SELECT d.id, NULL, 'PHONE', ${phoneSql(`s.fields->>'personalPhoneNumber'`)} FROM ${SUBMITTED_PHONE(phone)}
+  `SELECT d.id, NULL, 'PHONE', ${phoneSql(`s.fields->>'personalPhoneNumber'`)}, 'PERSONAL' FROM ${SUBMITTED_PHONE(phone)}
    JOIN dispatch_members d ON d."applicationId" = s."applicationId" WHERE NOT d."correctedDetails" ? 'personalPhoneNumber'`,
-  `SELECT e."memberId", NULL, 'PHONE', ${phoneSql('e."personalPhone"')} FROM existing_member_records e WHERE ${phone(phoneSql('e."personalPhone"'))}`,
-  `SELECT c."memberId", NULL, 'PHONE', ${phoneSql('c.value')} FROM member_contacts c WHERE c."removedAt" IS NULL AND c.kind = 'PHONE' AND ${phone(phoneSql('c.value'))}`,
-  `SELECT NULL, a.id, 'PHONE', ${phoneSql(`s.fields->>'personalPhoneNumber'`)} FROM ${SUBMITTED_PHONE(phone)}
+  `SELECT e."memberId", NULL, 'PHONE', ${phoneSql('e."personalPhone"')}, 'PERSONAL' FROM existing_member_records e WHERE ${phone(phoneSql('e."personalPhone"'))}`,
+  `SELECT c."memberId", NULL, 'PHONE', ${phoneSql('c.value')}, 'PERSONAL' FROM member_contacts c WHERE c."removedAt" IS NULL AND c.kind = 'PHONE' AND ${phone(phoneSql('c.value'))}`,
+  `SELECT NULL, a.id, 'PHONE', ${phoneSql(`s.fields->>'personalPhoneNumber'`)}, 'PERSONAL' FROM ${SUBMITTED_PHONE(phone)}
    JOIN dispatcher_applications a ON a.id = s."applicationId" JOIN invitations i ON i.id = a."invitationId" WHERE ${OPEN_APPLICATION} AND a."submittedAt" IS NOT NULL`);
  return parts.join('\n UNION ALL ');
 }

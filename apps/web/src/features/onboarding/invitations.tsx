@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AlreadyHereTag } from './already-here';
 import { Copy, Plus, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -22,19 +22,32 @@ import { Checkbox, Input, Select,RadioGroup } from '@/components/ui/field';
 import { Table } from '@/components/ui/table';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { INVITATION_DEFAULTS } from '@/lib/navigation';
-import { Invitation, readApi, type DispatcherOption } from './types';
+import { Invitation, readApi, type DispatcherOption, type InvitationStop } from './types';
 import { EmploymentPicker, type Employment, type EmploymentOptions } from './employment-picker';
 import { supportName, supportWord, underMc } from '@/features/dispatch/types';
 const NO_EMPLOYMENT: Employment = { mcName: '', teamLead: '', jobTitle: '' };
 const PATH='/onboarding/invitations';
 // Invitation states in the manager's words; the badges use the same labels as the tabs.
-const STATUSES=[['PENDING','Not opened','neutral'],['OPENED','In progress','info'],['COMPLETED','Sent','success'],['EXPIRED','Expired','neutral'],['REVOKED','Revoked','danger']] as const;
+// Stopped (section 82) shows on top of Not opened and In progress while the link is unclaimed, and comes first.
+const STATUSES=[['STOPPED','Stopped','warning'],['PENDING','Not opened','neutral'],['OPENED','In progress','info'],['COMPLETED','Sent','success'],['EXPIRED','Expired','neutral'],['REVOKED','Revoked','danger']] as const;
 function InvitationBadge({status}:{status:string}){const [,label,tone]=STATUSES.find(([key])=>key===status)??[status,status,'neutral' as const];return <Badge label={label} tone={tone}/>;}
 // Once sent (section 44): the decision, and the word before its date.
 const DECISIONS={WAITING:['Waiting for review','info','Sent'],CHANGES_REQUESTED:['Changes requested','warning','Asked'],APPROVED:['Approved','success','Approved'],REJECTED:['Rejected','danger','Rejected']} as const;
 // A status a newer API adds gets a neutral label, never a broken page.
 const decision=(status:string)=>(DECISIONS as Record<string,readonly [string,'info'|'warning'|'success'|'danger'|'neutral',string]>)[status]??(['Sent','neutral','Sent'] as const);
 const EXPIRY=[3,7,14,30];
+const OPEN=['STOPPED','PENDING','OPENED'];
+// Section 82 (HereNowInvitationsScreen): why a link was stopped, in one plain line with who matched, linked to their page.
+const STATE_WORDS:Record<string,string>={ACTIVE:'Active',LEAVING:'Leaving',ON_LEAVE:'On leave',ONBOARDING:'Onboarding',LEFT:'Left'};
+const positionWord=(member:{position:string;supportType:string})=>member.position==='DISPATCHER'?'dispatcher':member.supportType==='UPDATER'?'updater':'support';
+function StopLine({stops,claimed}:{stops:InvitationStop[];claimed:boolean}){
+ const stop=stops[0];if(!stop)return null;
+ const more=new Set(stops.map(item=>item.member?.id??'deleted')).size-1;
+ const who=stop.member?<Link href={`/dispatch/dispatchers/${stop.member.id}`} className="text-primary underline-offset-4 hover:underline">{stop.member.name}, {STATE_WORDS[stop.member.state]??'Active'} {positionWord(stop.member)}</Link>:'someone whose record was deleted';
+ return <p className="mt-1 text-sm">{claimed?<>Earlier stopped, <LocalTime iso={stop.at} format="monthDay"/>: first verified an email of </>:<>{stop.on==='EMAIL'?'Email':'Phone'} already here, <LocalTime iso={stop.at} format="monthDay"/>: </>}{who}{more>0?` and ${more} more`:''}</p>;
+}
+type ExpectedCheck={kind:'HERE_NOW';message:string;open:{id:string;name:string}}|{kind:'LEFT';title:string;message:string;open:{id:string;name:string}}|{kind:'NONE'};
+const EMAIL_SHAPE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * Invitation links in the manager's scope (the most recent 200), filtered in the browser by the status and search in the URL.
@@ -54,7 +67,18 @@ export function Invitations({initial,filters,options=null,dispatchers=null,manag
  const [position,setPosition]=useState<'DISPATCHER'|'SUPPORT'|'UPDATER'>('DISPATCHER'),[supportsId,setSupportsId]=useState(''),[managerId,setManagerId]=useState('');
  const [assisting,setAssisting]=useState('DISPATCHER'),[supportsTeamId,setSupportsTeamId]=useState('');
  const mcName=(id:string)=>options?.mcs.find(mc=>mc.id===id)?.name;
+ // Section 82 (HereNowExpectedEmailScreen, HereNowExpectedLeftScreen): the expected email is checked half a second after typing
+ // stops, or when the field is left. Someone here now can't get a link; someone who left gets a note. An older API answers nothing.
+ const [check,setCheck]=useState<{email:string;result:ExpectedCheck}|null>(null),checkTimer=useRef<ReturnType<typeof setTimeout>|null>(null),checking=useRef('');
+ async function checkEmail(value:string){
+  if(checkTimer.current)clearTimeout(checkTimer.current);
+  const wanted=value.trim().toLowerCase();if(!EMAIL_SHAPE.test(wanted)){checking.current='';setCheck(null);return;}
+  if(checking.current===wanted)return;checking.current=wanted;
+  try{const result=await mutate<ExpectedCheck>('onboarding/invitations/expected-email','POST',{email:wanted});if(checking.current===wanted)setCheck({email:wanted,result});}catch{if(checking.current===wanted){checking.current='';setCheck(null);}}
+ }
+ function typeEmail(value:string){setEmail(value);if(checkTimer.current)clearTimeout(checkTimer.current);const wanted=value.trim().toLowerCase();if(check&&check.email!==wanted)setCheck(null);checkTimer.current=setTimeout(()=>void checkEmail(value),500);}
  const [optionsOpen,setOptionsOpen]=useState(false),[employment,setEmployment]=useState<Employment>(NO_EMPLOYMENT),[email,setEmail]=useState(''),[days,setDays]=useState(7),[linkDays,setLinkDays]=useState(7);
+ const shownCheck=check&&check.email===email.trim().toLowerCase()?check.result:null,refused=shownCheck?.kind==='HERE_NOW';
  // Closing the tab, links, Back and code that navigates all ask until the link is copied.
  useUnsavedChanges(!!url&&!copied,'Leave without copying the invitation link? It can’t be shown again.');
  async function refreshRows(){try{setRows(await readApi<Invitation[]>('onboarding/invitations'));}catch{setError('Your change was saved, but the list could not refresh. Reload the page to see the latest invitations.');}}
@@ -71,7 +95,7 @@ export function Invitations({initial,filters,options=null,dispatchers=null,manag
    const assignments=support?{position:'SUPPORT',...(wholeTeam?{supportsTeamId}:{supportsMemberId:supportsId}),...(position==='UPDATER'?{supportType:'UPDATER'}:{})}:withOptions?Object.fromEntries(Object.entries(employment).filter(([,value])=>value)):{};
    // Only another manager is sent, so an older API (which refuses the field) still creates the administrator's own invitations.
    const result=await mutate<{id:string;url:string}>('onboarding/invitations','POST',{...(withOptions&&email.trim()?{email:email.trim()}:{}),...assignments,...(withOptions&&managerId?{managerId}:{}),expirationDays:expiry});
-   setUrl(result.url);setLinkId(result.id);setLinkDays(expiry);setCopied(false);setCopyMessage('');setOptionsOpen(false);setEmail('');setEmployment(NO_EMPLOYMENT);setPosition('DISPATCHER');setSupportsId('');setAssisting('DISPATCHER');setSupportsTeamId('');setManagerId('');setLinkOpen(true);
+   setUrl(result.url);setLinkId(result.id);setLinkDays(expiry);setCopied(false);setCopyMessage('');setOptionsOpen(false);setEmail('');setCheck(null);checking.current='';setEmployment(NO_EMPLOYMENT);setPosition('DISPATCHER');setSupportsId('');setAssisting('DISPATCHER');setSupportsTeamId('');setManagerId('');setLinkOpen(true);
    await refreshRows();
   }catch(error){toast({tone:'danger',title:'Invitation not created',description:errorMessage(error,'Unable to create invitation.')});}finally{setPending(null);}
  }
@@ -83,7 +107,9 @@ export function Invitations({initial,filters,options=null,dispatchers=null,manag
  const matches=(row:Invitation)=>`${row.sent?.name??''} ${row.email??''} ${row.expectedEmail??''} ${row.mcName??''} ${row.teamLead??''} ${row.applicationReference??''}`.toLowerCase().includes(search);
  // Made between two days, from Reports (section 62): the tabs count only those.
  const created=filters.created??'';
- const searched=rows.filter(row=>matches(row)&&inDayRange(row.createdAt,created)),visible=searched.filter(row=>filters.status==='ALL'||row.status===filters.status);
+ // Stopped links first, then the newest (the server's order).
+ const searched=rows.filter(row=>matches(row)&&inDayRange(row.createdAt,created)),visible=searched.filter(row=>filters.status==='ALL'||row.status===filters.status)
+  .map((row,index)=>({row,index})).sort((a,b)=>Number(b.row.status==='STOPPED')-Number(a.row.status==='STOPPED')||a.index-b.index).map(({row})=>row);
  const filtered=filters.search!==''||filters.status!=='ALL'||created!=='';
  return <div className="space-y-6">
   <PageHeader title="Invitations" description="Create a private link for each applicant. Links aren’t emailed: send them yourself."
@@ -97,29 +123,31 @@ export function Invitations({initial,filters,options=null,dispatchers=null,manag
     ...STATUSES.map(([key,label])=>({key,label,count:searched.filter(row=>row.status===key).length})),{key:'ALL',label:'All',count:searched.length}]}/>
    <FilterChips chips={created?[{label:'Created',value:rangeLabel(created),removeHref:listHref(PATH,Object.entries({...filters,created:''}).filter(([key,value])=>value!==''&&INVITATION_DEFAULTS[key]!==value))}]:[]}/>
    <Table caption="Invitations in your scope" className="border-t border-border" rows={visible} rowKey={row=>row.id} columns={[
-    {key:'applicant',label:'Applicant',primary:true,cell:row=>row.consumedAt&&row.email?<div><Person name={row.sent?.name??row.email} secondary={row.sent?.name?row.email:'Verified email'} avatar={false}/>{row.alreadyHere&&<AlreadyHereTag match={row.alreadyHere}/>}</div>
-     :<Person name={row.status==='PENDING'?'Not opened yet':'Not claimed yet'} secondary={row.expectedEmail?`For ${row.expectedEmail}`:'Anyone with the link'} avatar={false}/>},
+    {key:'applicant',label:'Applicant',primary:true,cell:row=>row.consumedAt&&row.email?<div><Person name={row.sent?.name??row.email} secondary={row.sent?.name?row.email:'Verified email'} avatar={false}/>{row.alreadyHere&&<AlreadyHereTag match={row.alreadyHere}/>}{row.stops&&<StopLine stops={row.stops} claimed/>}</div>
+     :<div><Person name={row.status==='PENDING'?'Not opened yet':'Not claimed yet'} secondary={row.expectedEmail?`For ${row.expectedEmail}`:'Anyone with the link'} avatar={false}/>{row.stops&&<StopLine stops={row.stops} claimed={false}/>}</div>},
     // Once they verify their email, the reference they return with, to copy and send them while they fill in the form (InvitationReferenceScreen).
     ...(rows.some(row=>row.applicationReference!==undefined)?[{key:'reference',label:'Application reference',hideBelow:'2xl' as const,cell:(row:Invitation)=>row.applicationReference
      ?<span className="inline-flex flex-wrap items-center gap-1"><Link href={`/onboarding/applications/${row.applicationReference}`} className="font-mono text-[13px] text-primary underline-offset-4 hover:underline" title={`Open the application ${row.applicationReference}`}>{row.applicationReference.slice(0,8)}…{row.applicationReference.slice(-4)}</Link>
       <CopyButton text={row.applicationReference} label="Copy" size="sm" variant="ghost" onCopied={()=>toast({title:'Reference copied',description:`They return with it and a code sent to ${row.email??'their verified email'}.`})}/></span>
-     :['PENDING','OPENED'].includes(row.status)?<span className="text-[13px] text-muted-foreground">After they verify their email</span>:<span className="text-muted-foreground">—</span>}]:[]),
+     :OPEN.includes(row.status)?<span className="text-[13px] text-muted-foreground">After they verify their email</span>:<span className="text-muted-foreground">—</span>}]:[]),
     {key:'employment',label:'Employment',hideBelow:'xl',muted:true,cell:row=>(row.member??row).position==='SUPPORT'?`${supportName(row.member??row)} for ${row.supportsTeam?.name??row.supports?.name??'a dispatcher'}`:[row.jobTitle,row.mcName,row.teamLead].filter(Boolean).join(' · ')||(row.member?'Dispatcher':'Applicant provides')},
     {key:'status',label:'Status',cell:row=>row.sent?<Badge label={decision(row.sent.status)[0]} tone={decision(row.sent.status)[1]}/>:<InvitationBadge status={row.status}/>},
     {key:'created',label:'Created',nowrap:true,muted:true,hideBelow:'2xl' as const,cell:row=><LocalTime iso={row.createdAt} format="date"/>},
     {key:'expires',label:'Expires or decided',nowrap:true,muted:true,hideBelow:'md',cell:row=>row.sent?<>{decision(row.sent.status)[2]} <LocalTime iso={row.sent.at} format="date"/></>:row.status==='COMPLETED'?'Used':<LocalTime iso={row.expiresAt} format="date"/>},
-    {key:'action',label:'Action',srOnly:true,action:true,align:'right',cell:row=>['PENDING','OPENED'].includes(row.status)&&<Button variant="ghost" size="sm" className="text-danger" disabled={!!pending} onClick={()=>{setRevoking(row);setRevokeError('');}}>Revoke<span className="sr-only"> invitation created <LocalTime iso={row.createdAt}/></span></Button>},
+    {key:'action',label:'Action',srOnly:true,action:true,align:'right',cell:row=>OPEN.includes(row.status)&&<Button variant="ghost" size="sm" className="text-danger" disabled={!!pending} onClick={()=>{setRevoking(row);setRevokeError('');}}>Revoke<span className="sr-only"> invitation created <LocalTime iso={row.createdAt}/></span></Button>},
    ]} empty={filtered?<EmptyState compact title="No matching invitations" description="Try another status or search."/>
     :<EmptyState compact title="Create your first invitation" description="Each link lets one applicant verify their email and fill in their application." action={<Button disabled={!!pending} onClick={()=>void create(false)}><Plus aria-hidden="true" className="size-4"/>Create invitation</Button>}/>}
    footer={<p className="text-[13px] text-muted-foreground">{visible.length} invitation{visible.length===1?'':'s'} · the most recent 200 in your scope.</p>}/>
   </Card>
   {optionsOpen&&<Dialog open onClose={()=>setOptionsOpen(false)} busy={pending==='create'} title="Create an invitation" description="Every setting is optional. The applicant fills in everything else."
-   actions={<Button type="submit" form="invitation-options">{pending==='create'?'Creating…':'Create invitation'}</Button>}>
-   <form id="invitation-options" onSubmit={event=>{event.preventDefault();void create(true);}} className="space-y-4">
+   actions={<Button type="submit" form="invitation-options" disabled={refused}>{pending==='create'?'Creating…':'Create invitation'}</Button>}>
+   <form id="invitation-options" onSubmit={event=>{event.preventDefault();if(!refused)void create(true);}} className="space-y-4">
     {managers&&managers.length>0&&<Select id="invitation-manager" label="Responsible manager" name="managerId" value={managerId} onChange={event=>setManagerId(event.target.value)} width="md"
      options={[{value:'',label:`Me (${me||'you'})`},...managers.map(manager=>({value:manager.id,label:manager.name}))]}
      hint={managerId?`Shown to administrators only. ${managers.find(manager=>manager.id===managerId)?.name} reviews the application and gets the setup notice.`:'Shown to administrators only. The responsible manager reviews the application and gets the setup notice.'}/>}
-    <Input label="Applicant’s personal email" optional name="expectedEmail" type="email" value={email} onChange={event=>setEmail(event.target.value)} maxLength={254} placeholder="name@example.com" hint="If you add one, only that person can use the link. Otherwise the first applicant to verify their email claims it." width="full"/>
+    <Input label="Applicant’s personal email" optional name="expectedEmail" type="email" value={email} onChange={event=>typeEmail(event.target.value)} onBlur={event=>void checkEmail(event.target.value)} maxLength={254} placeholder="name@example.com" hint="If you add one, only that person can use the link. Otherwise the first applicant to verify their email claims it." error={shownCheck?.kind==='HERE_NOW'?shownCheck.message:undefined} width="full"/>
+    {shownCheck?.kind==='HERE_NOW'&&<Button asChild size="sm" variant="outline" className="self-start"><Link href={`/dispatch/dispatchers/${shownCheck.open.id}`}>Open {shownCheck.open.name}’s page</Link></Button>}
+    {shownCheck?.kind==='LEFT'&&<Alert tone="info" title={shownCheck.title}><p>{shownCheck.message}</p><p className="mt-2"><Link href={`/dispatch/dispatchers/${shownCheck.open.id}`} className="font-medium text-primary underline-offset-4 hover:underline">Open {shownCheck.open.name}’s page</Link></p></Alert>}
     {dispatchers&&<Select label="Position" name="position" value={position} onChange={event=>setPosition(event.target.value as 'DISPATCHER'|'SUPPORT'|'UPDATER')} width="full"
      options={[{value:'DISPATCHER',label:'Dispatcher'},{value:'SUPPORT',label:'Support'},{value:'UPDATER',label:'Updater'}]} hint={position==='DISPATCHER'?undefined:`${supportName({supportType:position})}s assist one dispatcher or a whole team. They skip the employment questions and need no IT setup.`}/>}
     {dispatchers&&position!=='DISPATCHER'&&options&&<RadioGroup name="assisting" label="They’ll assist" value={assisting} onChange={setAssisting} options={[{value:'DISPATCHER',label:'One dispatcher'},{value:'TEAM',label:'A whole team'}]}/>}

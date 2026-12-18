@@ -179,6 +179,16 @@ function match(pattern: string, path: string): string[] | null {
 
 /** A believable success for a write: the body echoed back with its version moved on. Nothing is kept. */
 function written(path: string, body: Record<string, unknown>, role: string) {
+  // Section 82: an Active updater's email is refused, someone who left gets a note (the API's words for these two people).
+  if (path === 'onboarding/invitations/expected-email' || (path === 'onboarding/invitations' && body.email === 'mia.t@example.test')) {
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const here = { kind: 'HERE_NOW', message: 'Mia Torres already works here as an updater (Northwind Freight). To make them a dispatcher, promote them from their page; no new application is needed.', open: { id: uid(5, 11), name: 'Mia Torres' } };
+    if (path === 'onboarding/invitations') return json({ message: here.message, statusCode: 400 }, 400);
+    if (email === 'mia.t@example.test') return json(here);
+    if (email === 'owen.p@example.test') return json({ kind: 'LEFT', title: 'Owen Price worked here before', open: { id: uid(5, 12), name: 'Owen Price' },
+      message: 'Dispatcher at Cedar Line Carriers until ' + new Date(at(-40)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }) + '. You can bring them back with Rehire on their page (same record; IT can restore their email and number), or create this link to collect new details, photos, NDA and SOP. Approval links the two records.' });
+    return json({ kind: 'NONE' });
+  }
   if (path === 'onboarding/invitations') return json({ id: uid(11, 900), url: 'http://localhost:3100/apply#demo-link-nothing-was-created', expiresAt: at(7), createdAt: at(0), status: 'PENDING', email: null, expectedEmail: body.expectedEmail ?? null }, 201);
   // Sign in with Google can't go to Google in the demo: linking says so instead of opening a page that isn't there.
   if (path === 'auth/google/link' || path === 'auth/google/start') return json({ message: 'The demo doesn’t go to Google. Nothing was linked.' }, 400);
