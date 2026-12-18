@@ -114,6 +114,23 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | S82 design (panel trial) | accessibility | accessibility | Should fix | Refusals not announced, focus lost; row actions lack context | open |
 | 2026-12-18 | S82 design (panel trial) | security | role-scope | Should fix | Emergency administrator and new routes/BFF entries not stated | open |
 | 2026-12-18 | S82 design (panel trial) | database, privacy | migration-rollback | Later | invitation_stops FKs and Keeping records entry | later |
+| 2026-12-18 | S84 design | database, architect | db-integrity | Should fix | Sheet's removal→person→seat lock order deadlocks against every refreshRemovalSeats caller | fixed in the sheet (person → seat → removal kept; removalTask takes the person lock) |
+| 2026-12-18 | S84 design | database | db-integrity | Should fix | A seat with a known sign-in joins after Completed and ends unrecorded | fixed in the sheet (reopen on any unrecorded seat; finish checks it) |
+| 2026-12-18 | S84 design | architect, security | duplicated-rule | Should fix | removalSeats lists every LEFT seat ever; bring-back limits to this leaving | fixed in the sheet (one date-bounded rule) |
+| 2026-12-18 | S84 design | security | security-boundary | Should fix | Route's object check must be the locked seat's memberId, not the JSON list | fixed in the sheet |
+| 2026-12-18 | S84 design | architect, ux, wording | scope-value | Should fix | Shared seat passwords in two steps plus an alert that never clears | fixed (default A: Business software; Shared passwords reworded; alert clears) |
+| 2026-12-18 | S84 design | architect | duplicated-rule | Should fix | Web picks the button and counts seats left; seat-ending code would get a third copy | fixed in the sheet (record, seatsLeft from the API; endSeatAsLeft) |
+| 2026-12-18 | S84 design | ux | missing-state | Should fix | Support setup or leave without Business software: seats shown nowhere | fixed (card kept only then; drawn) |
+| 2026-12-18 | S84 design | accessibility, ux | design-mismatch | Should fix | Update dialog drawn as radios with a disabled Completed, not the Status Select | fixed (Select, Completed left out, hint) |
+| 2026-12-18 | S84 design | accessibility, ux | accessibility | Should fix | Seat row cramped at 390, emails break mid-word; phone screen drops MC | fixed (rows stack below 640px, one component) |
+| 2026-12-18 | S84 design | ux, accessibility | missing-state | Should fix | Refusals screen breaks one word per line; refusal in the dialog not drawn | fixed (rows; SeatsRemovalRefusedScreen) |
+| 2026-12-18 | S84 design | accessibility | accessibility | Should fix | Focus lost after recording a seat; no status announcement | fixed (focus to next seat, status line) |
+| 2026-12-18 | S84 design | accessibility, wording | accessibility | Should fix | Disabled "From Dec 19" button with no reason it can reach | fixed (text "Record from Dec 19, their last day") |
+| 2026-12-18 | S84 design | wording | wording | Should fix | Buttons named as states, three patterns, "as Left" jargon, history and refusal text | fixed |
+| 2026-12-18 | S84 design | wording, ux | wording | Should fix | Setup caption says Update changes seats; design notes drawn as page text | fixed |
+| 2026-12-18 | S84 design | security | role-scope | Later | Emergency administrator and View only not in the role table or tests | done in the sheet |
+| 2026-12-18 | S84 design | privacy | privacy-scope | Later | Passwords typed in notes reach Co-driver; "never kept" overstated | sheet reworded; refusal on the Later list |
+| 2026-12-18 | S84 design | architect | scope-value | Later | Older-API no-seats fallback is dead code | done in the sheet (deleted in the slice) |
 
 ## Proposed checks
 
@@ -132,6 +149,11 @@ Additions from the panel's first two runs (Dec 18):
 
 Also seen twice, not yet worth a check: **wording** (one label map per status or kind, a CI script could flag the same enum value labelled differently in two maps) and **late-response** (a shared hook for panel requests that drops answers for a page that's gone).
 
+Additions from the S84 design (Dec 18):
+- **To check 2:** a lock-order test that runs each seat-changing route (Add seat, Change seat, seat request Done, the new removal seat route) beside completing a removal and fails on 40P01 or a 500 (S75 slice 1 ×2, S82 design, S84 design ×2).
+- **To check 4 (visual):** open each dialog in the demo, do its action or Cancel, and fail when focus ends on `<body>` (S76 slice 5, S82 design, S84 design).
+- **7. Status control (design-mismatch, 2 cases):** a web test that fails when a checklist Update dialog's status control isn't the Status Select (S82 design, S84 design).
+
 ## Built checks
 
 - **4. Visual check (built 2026-12-18, the user's word).** `npm run check:visual` (scripts/check-visual.mjs), a CI job on every branch's newest commit. It opens every menu page of every role in the live demo, and one page of each kind they link to (plus a short list of pages only a tab reaches), at 1366 and 390px, 4 tabs at once (about 4 minutes, 276 page loads). It fails on a new sideways scroll, browser error, read with no demo record, second main button in a header or card, or control with no accessible name. Known problems are in docs/workflow/visual-baseline.json, a ratchet like the style check. First baseline (10 known problems, all real on dev): IT guides › Help requests scrolls sideways at 390; the Documents page and an application page throw because the demo lacks their records; claim photo previews have no demo record; IT tasks' Possible requests card has two main buttons. Not covered yet: dialogs and panels, contrast, 1920. The page reviewers still look at those.
@@ -145,3 +167,5 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-17 | S81 design | Store 2-step and last sign-in with the directory read instead of a Check now button | scope-value |
 | 2026-12-18 | S81 slice 2 | One mark rule (MASK_KINDS) for the API, the web and Co-driver; SaveGuide beside GuideDialog | duplicated-rule |
 | 2026-12-18 | S82 design | Slice 3 as a warning only; drop Undo; a menu count for stops waiting | scope-value |
+| 2026-12-18 | S84 design | Refuse step notes that look like a password ("password/pw/pass:" and a token) so none reaches Co-driver | privacy-scope |
+| 2026-12-18 | S84 design | Per-seat ticks inside Update instead of buttons, if IT finds N dialogs slow | scope-value |
