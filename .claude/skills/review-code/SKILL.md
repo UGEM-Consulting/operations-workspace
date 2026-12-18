@@ -18,7 +18,7 @@ Arguments (all optional): `fixes` for pass 2; a base ref (default: the merge bas
    - The area doc(s) for the touched modules (AGENTS.md's Area docs list).
    - A name for the change (for example "Section 81 slice 2").
 
-2. **Make sure the checks ran.** The workflow runs the review after typecheck, lint and the touched tests. If they haven't run in this session, run `npm run typecheck` and `npm run lint` first; a failing check is fixed before the review, not reported by it.
+2. **Make sure the checks ran.** When pages change, include `npm run check:visual` (it starts the demo itself; a new problem is fixed before the review, never added to the baseline). The workflow runs the review after typecheck, lint and the touched tests. If they haven't run in this session, run `npm run typecheck` and `npm run lint` first; a failing check is fixed before the review, not reported by it.
 
 3. **Pick the reviewers** from the changed paths. Always: `review-engineer`, `review-architect`. Add:
    | Changed | Reviewers |

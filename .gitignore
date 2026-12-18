@@ -19,3 +19,5 @@ apps/web/AGENTS.md
 # Shared with every session: the review panel's reviewers and skills (docs/workflow/review-panel.md).
 !.claude/agents/
 !.claude/skills/
+# Screenshots from the visual check (scripts/check-visual.mjs).
+.visual-check/

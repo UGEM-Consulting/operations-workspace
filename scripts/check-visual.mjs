@@ -1,0 +1,210 @@
+// Visual check (review panel, proposed check 4; built 2026-12-18 at the user's word). Opens the live demo (fictional
+// records only) and visits every page in each role's menu, and one page of each kind they link to (a record, a tab), at
+// 1366 and 390px, in headless Chrome or Edge through the DevTools protocol, with no new dependency. A page fails when it:
+//   - scrolls sideways (the page is wider than the screen);
+//   - throws or logs an error in the browser;
+//   - reads something the demo has no record for (the demo router logs it when DEMO_REPORT_MISSING=1);
+//   - has more than one main (primary) button in its page header or in one card;
+//   - has a visible button, link or input with no accessible name.
+// Like the style check it is a ratchet: problems already in docs/workflow/visual-baseline.json are tolerated, a new one
+// fails. Fix one, then lower the baseline with --update; never raise it to let a new problem in.
+//   node scripts/check-visual.mjs            check against the baseline (starts the demo on DEMO_PORT, default 3199)
+//   node scripts/check-visual.mjs --update   write the current problems as the baseline
+//   CHROME_PATH=… the browser; VISUAL_OUT=dir for screenshots of failing pages (default .visual-check/);
+//   VISUAL_WORKERS=4 pages checked at once; VISUAL_WIDTHS=1366,390 (1920 found nothing 1366 didn't in the first runs).
+// Speed: the demo is a development server (its records are never in a build), so each page compiles on its first visit.
+// The check asks for every page at once first so they compile together, then checks them in parallel tabs, each tab its
+// own browser context with its own role, and moves on as soon as a page has had no network request for 300ms.
+import { spawn, execSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const root = resolve(new URL('..', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'));
+const baselineFile = join(root, 'docs', 'workflow', 'visual-baseline.json');
+const out = process.env.VISUAL_OUT ?? join(root, '.visual-check');
+const update = process.argv.includes('--update');
+const port = process.env.DEMO_PORT ?? '3199', base = `http://localhost:${port}`;
+const WIDTHS = (process.env.VISUAL_WIDTHS ?? '1366,390').split(',').map(Number);
+const WORKERS = Number(process.env.VISUAL_WORKERS ?? 4);
+const LINKED_MAX = 25; // linked pages per role, so a run stays short
+// Pages no link reaches (a tab that keeps its state in the URL, a view opened by a button), checked as the first role.
+// Add a page here when a slice adds one.
+const EXTRA = ['/it/guides?tab=help'];
+const COOKIE = 'workspace-demo-role';
+const started = Date.now();
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function browserPath() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const candidates = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
+  const found = candidates.find(existsSync);
+  if (found) return found;
+  try { return execSync('command -v google-chrome || command -v chromium', { encoding: 'utf8' }).trim(); } catch { throw new Error('No Chrome or Edge found: set CHROME_PATH.'); }
+}
+
+// The roles the demo's switcher offers, read from the file the banner uses (so a new role is checked too).
+const roles = [...readFileSync(join(root, 'apps/web/src/lib/demo-roles.ts'), 'utf8').matchAll(/\{ role: '(\w+)', label: '/g)].map(m => m[1]);
+// A page's kind: ids and numbers become :id and :n, and only a tab or view in the query counts, so each kind is opened once
+// and a record's id never makes a known problem look new.
+const kind = href => { const u = new URL(href, base); const tab = u.searchParams.get('tab') ?? u.searchParams.get('view');
+  return u.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\/\d+(?=\/|$)/g, '/:n') + (tab ? `?tab=${tab}` : ''); };
+
+// 1. The demo server, with missing records logged (a read has no page attached, so it is reported by what was read).
+let browser;
+rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); mkdirSync(out, { recursive: true });
+const server = spawn(process.execPath, [join(root, 'scripts/web-demo.cjs')], { env: { ...process.env, DEMO_PORT: port, DEMO_REPORT_MISSING: '1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+const missing = new Set();
+for (const stream of [server.stdout, server.stderr]) stream.on('data', chunk => { for (const line of String(chunk).split('\n')) if (line.includes('[demo-missing] GET ')) missing.add(kind('/' + line.slice(line.indexOf('[demo-missing] GET ') + 19).trim())); });
+// The demo server and the browser each start child processes: end the whole tree, or a leftover holds the port and the folder.
+const killTree = child => { if (!child?.pid) return; try { if (process.platform === 'win32') execSync(`taskkill /pid ${child.pid} /T /F`, { stdio: 'ignore' }); else process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* already gone */ } } };
+const stop = code => { killTree(server); killTree(browser); process.exit(code); };
+process.on('SIGINT', () => stop(130)); process.on('SIGTERM', () => stop(143));
+for (let i = 0; ; i++) { try { await fetch(`${base}/login`); break; } catch { if (i > 240) { console.error('The demo did not start.'); stop(2); } await sleep(500); } }
+
+// Ask for pages at once so the development server compiles them together (the answers are thrown away).
+const warm = (paths, role) => Promise.all(paths.map(path => fetch(base + path, { headers: { cookie: `${COOKIE}=${role}` }, redirect: 'manual' }).then(r => r.arrayBuffer()).catch(() => null)));
+
+// 2. The browser, one WebSocket, one tab per worker, each in its own context (its own cookie, so its own role).
+const debugPort = 9500 + Math.floor(Math.random() * 400);
+browser = spawn(browserPath(), ['--headless=new', '--disable-gpu', '--no-sandbox', '--hide-scrollbars', `--remote-debugging-port=${debugPort}`, `--user-data-dir=${join(out, '.profile')}`, 'about:blank'], { stdio: 'ignore', detached: process.platform !== 'win32' });
+let version;
+for (let i = 0; i < 80 && !version; i++) { try { version = await (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).json(); } catch { await sleep(250); } }
+if (!version) { console.error('The browser did not start.'); stop(2); }
+const ws = new WebSocket(version.webSocketDebuggerUrl);
+await new Promise(r => ws.addEventListener('open', r));
+let nextId = 0; const waiting = new Map(); const tabs = new Map();
+ws.addEventListener('message', event => {
+  const m = JSON.parse(event.data);
+  if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); return; }
+  const tab = m.sessionId && tabs.get(m.sessionId);
+  if (!tab) return;
+  if (m.method === 'Network.requestWillBeSent') { tab.inflight.add(m.params.requestId); tab.lastNet = Date.now(); }
+  if (m.method === 'Network.loadingFinished' || m.method === 'Network.loadingFailed') { tab.inflight.delete(m.params.requestId); tab.lastNet = Date.now(); }
+  if (m.method === 'Runtime.exceptionThrown') tab.errors.push(m.params.exceptionDetails.exception?.description?.split('\n')[0] ?? m.params.exceptionDetails.text);
+  if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') tab.errors.push(m.params.args.map(a => a.value ?? a.description ?? '').join(' ').split('\n')[0]);
+});
+const call = (method, params = {}, sessionId) => new Promise(r => { const n = ++nextId; waiting.set(n, r); ws.send(JSON.stringify({ id: n, method, params, ...(sessionId ? { sessionId } : {}) })); });
+
+async function newTab() {
+  const { result: { browserContextId } } = await call('Target.createBrowserContext');
+  const { result: { targetId } } = await call('Target.createTarget', { url: 'about:blank', browserContextId });
+  const { result: { sessionId } } = await call('Target.attachToTarget', { targetId, flatten: true });
+  const tab = { sessionId, inflight: new Set(), lastNet: 0, errors: [], role: null };
+  tabs.set(sessionId, tab);
+  tab.send = (method, params) => call(method, params, sessionId);
+  tab.js = async expr => (await tab.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result?.result?.value;
+  await tab.send('Runtime.enable'); await tab.send('Network.enable'); await tab.send('Page.enable');
+  return tab;
+}
+async function open(tab, role, path, width) {
+  if (tab.role !== role) { await tab.send('Network.setCookie', { name: COOKIE, value: role, url: base }); tab.role = role; }
+  await tab.send('Emulation.setDeviceMetricsOverride', { width, height: width < 768 ? 844 : 1000, deviceScaleFactor: 1, mobile: width < 768 });
+  tab.errors = []; tab.inflight.clear(); tab.lastNet = Date.now();
+  await tab.send('Page.navigate', { url: base + path });
+  const deadline = Date.now() + 90000;
+  while (Date.now() < deadline && !(await tab.js(`document.readyState === 'complete' && !!document.querySelector('h1')`))) await sleep(150);
+  // Quiet: nothing loading for 300ms (at most 10s more), so late cards and their errors are in.
+  const quiet = Date.now() + 10000;
+  while (Date.now() < quiet && (tab.inflight.size > 0 || Date.now() - tab.lastNet < 300)) await sleep(100);
+}
+
+// What the page shows, measured in the page itself.
+const MEASURE = `(() => {
+  const visible = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && !el.closest('[hidden],[aria-hidden="true"],[inert],dialog:not([open])'); };
+  const named = el => {
+    if ((el.getAttribute('aria-label') || '').trim() || (el.getAttribute('title') || '').trim()) return true;
+    const by = el.getAttribute('aria-labelledby'); if (by && by.split(/\\s+/).some(id => document.getElementById(id)?.textContent.trim())) return true;
+    if (el.labels && [...el.labels].some(l => l.textContent.trim())) return true;
+    if (el.closest('label')?.textContent.trim()) return true;
+    if (el.matches('input[type=submit],input[type=button]') && el.value) return true;
+    if (el.matches('input,select,textarea')) return false;
+    return !!(el.textContent.trim() || [...el.querySelectorAll('img[alt],svg[aria-label]')].some(i => (i.getAttribute('alt') || i.getAttribute('aria-label') || '').trim()));
+  };
+  const scope = document.querySelector('main') || document.body;
+  const unnamed = [...scope.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea,[role=button],[role=tab],[role=checkbox],[role=switch],[role=combobox]')]
+    .filter(el => visible(el) && !named(el)).map(el => el.outerHTML.replace(/\\s+/g, ' ').slice(0, 90));
+  const primary = el => el.matches('[data-slot=button]') && el.classList.contains('bg-primary') && visible(el);
+  const crowded = [];
+  const h1 = scope.querySelector('h1'), header = h1 && h1.closest('[class*="justify-between"]');
+  if (header) { const n = [...header.querySelectorAll('[data-slot=button]')].filter(primary).length; if (n > 1) crowded.push('page header: ' + n); }
+  for (const card of scope.querySelectorAll('[data-slot=card]')) {
+    const own = [...card.querySelectorAll('[data-slot=button]')].filter(b => primary(b) && b.closest('[data-slot=card]') === card && !b.closest('table'));
+    if (own.length > 1) crowded.push((card.querySelector('h2,h3')?.textContent.trim().slice(0, 40) || 'a card') + ': ' + own.length);
+  }
+  const links = [...document.querySelectorAll('main a[href^="/"]')].map(a => a.getAttribute('href'));
+  return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, unnamed, crowded, links };
+})()`;
+
+const problems = {};
+const add = (key, detail) => { (problems[key] ??= []).push(detail); };
+let loads = 0;
+// Runs jobs on the tabs, each tab taking the next job as soon as it is free.
+async function runAll(pool, jobs, work) {
+  let next = 0;
+  await Promise.all(pool.map(async tab => { while (next < jobs.length) { const job = jobs[next++]; await work(tab, job); } }));
+}
+async function check(tab, { role, path, width }) {
+  await open(tab, role, path, width);
+  const m = await tab.js(MEASURE) ?? { overflow: 0, unnamed: [], crowded: [], links: [] };
+  loads++;
+  const k = kind(path); let failed = false;
+  if (m.overflow > 1) { add(`sideways: ${k} @${width}`, `${role}: ${m.overflow}px`); failed = true; }
+  for (const error of new Set(tab.errors)) { add(`error: ${k}`, `${role} @${width}: ${error.slice(0, 160)}`); failed = true; }
+  for (const item of m.crowded) { add(`two main buttons: ${k} (${item.split(':')[0]})`, `${role} @${width}: ${item}`); failed = true; }
+  for (const item of new Set(m.unnamed)) { add(`no accessible name: ${k} ${item.slice(0, 60)}`, `${role} @${width}`); failed = true; }
+  if (failed) {
+    const shot = await tab.send('Page.captureScreenshot', { format: 'png' });
+    if (shot.result) writeFileSync(join(out, `${role}_${k}_${width}`.replace(/[^\w@-]+/g, '_') + '.png'), Buffer.from(shot.result.data, 'base64'));
+  }
+  return m.links;
+}
+
+// 3. Each role's landing page and menu (one tab per role at a time), then every menu page, then one linked page of each kind.
+const pool = await Promise.all(Array.from({ length: WORKERS }, newTab));
+const menus = {};
+await runAll(pool, roles, async (tab, role) => {
+  await open(tab, role, '/', WIDTHS[0]);
+  const landing = new URL(await tab.js('location.href')).pathname;
+  const menu = await tab.js(`[...document.querySelectorAll('nav[aria-label="Main navigation"] a[href^="/"]')].map(a => a.getAttribute('href'))`) ?? [];
+  menus[role] = [...new Set([landing, ...menu])].filter(p => !p.startsWith('/api/'));
+});
+const seen = new Set(roles.flatMap(role => menus[role].map(kind)));
+await Promise.all(roles.map(role => warm(menus[role], role)));
+console.log(`Menus read and pages compiled in ${Math.round((Date.now() - started) / 1000)}s.`);
+
+const found = {}; // links per role and menu page, read back in menu order so every run picks the same linked pages
+const menuJobs = roles.flatMap(role => menus[role].flatMap(path => WIDTHS.map(width => ({ role, path, width }))));
+await runAll(pool, menuJobs, async (tab, job) => { const links = await check(tab, job); if (job.width === WIDTHS[0]) found[`${job.role} ${job.path}`] = links ?? []; });
+
+const linked = Object.fromEntries(roles.map(role => [role, []]));
+for (const role of roles) {
+  const extra = role === roles[0] ? EXTRA : [];
+  for (const href of [...extra, ...menus[role].flatMap(path => found[`${role} ${path}`] ?? [])]) {
+    const k = kind(href);
+    if (href.startsWith('/api/') || seen.has(k) || linked[role].length >= LINKED_MAX + extra.length) continue;
+    seen.add(k); linked[role].push(href);
+  }
+}
+await Promise.all(roles.map(role => warm(linked[role], role)));
+const linkedJobs = roles.flatMap(role => linked[role].flatMap(path => WIDTHS.map(width => ({ role, path, width }))));
+await runAll(pool, linkedJobs, check);
+for (const read of missing) add(`no demo record: ${read}`, 'read by a page during the run');
+for (const role of roles) console.log(`${role}: ${menus[role].length} menu pages, ${linked[role].length} linked pages`);
+
+// 4. Compare with the baseline (a ratchet, as check-styles.mjs).
+const keys = Object.keys(problems).sort();
+const took = `${loads} page loads in ${Math.round((Date.now() - started) / 1000)}s`;
+if (update) {
+  writeFileSync(baselineFile, JSON.stringify({ note: 'Known visual problems (scripts/check-visual.mjs). Fix one, then run it with --update to lower this list; never add to it to let a new problem in.', known: keys }, null, 2) + '\n');
+  console.log(`Baseline written: ${keys.length} known problems (${took}).`);
+  stop(0);
+}
+const known = new Set(existsSync(baselineFile) ? JSON.parse(readFileSync(baselineFile, 'utf8')).known : []);
+const fresh = keys.filter(key => !known.has(key)), gone = [...known].filter(key => !problems[key]);
+console.log(`\n${took}: ${keys.length} problems, ${known.size} in the baseline.`);
+for (const key of fresh) console.log(`NEW  ${key}\n       ${problems[key].slice(0, 4).join('\n       ')}`);
+if (gone.length) console.log(`\nFixed since the baseline (lower it with --update):\n  ${gone.join('\n  ')}`);
+if (fresh.length) console.log(`\nScreenshots of failing pages: ${out}`);
+stop(fresh.length ? 1 : 0);
