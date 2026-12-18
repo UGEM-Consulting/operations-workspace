@@ -15,4 +15,7 @@ coverage/
 next-env.d.ts
 apps/web/AGENTS.md
 # Local Claude tool settings.
-.claude/
+.claude/*
+# Shared with every session: the review panel's reviewers and skills (docs/workflow/review-panel.md).
+!.claude/agents/
+!.claude/skills/
