@@ -23,8 +23,9 @@ import { completeMfa, enrolForTest } from './mfa-helpers';
  * 2. docs/workflow/route-roles.json holds role → routes and the writes the emergency administrator may send. A role gained or
  *    lost, or a write newly let through, shows in its diff; after a deliberate change
  *    rewrite it with:  UPDATE_ROUTE_ROLES=1 npm run test:api -- route-roles.integration
- * 3. View only and the emergency administrator get 403 on every route other than GET/HEAD, except what the guard's own
- *    emergencyMay allows (EMERGENCY_WRITES, EMERGENCY_READS). The guard runs before pipes, so empty bodies and made-up ids
+ * 3. View only gets 403 on every route other than GET/HEAD outside its own sign-in (auth/), and the emergency administrator on
+ *    every one the guard's own emergencyMay doesn't allow (EMERGENCY_WRITES, EMERGENCY_READS; what it allows is the snapshot's
+ *    EMERGENCY_ALLOWED, read in review). The guard runs before pipes, so empty bodies and made-up ids
  *    are enough: a 403 is the guard's, and anything else means the request got past it.
  * KNOWN_PROBLEMS is a ratchet: problems on dev when the check was built, each an open row in review-log.md. The test fails
  * on a new problem and on a listed one that no longer happens, so the list only shrinks.
@@ -100,11 +101,13 @@ integration('Route and role inventory (disposable PostgreSQL)', () => {
     const snapshot = snapshotOf(routes);
     const text = JSON.stringify(snapshot, null, 2) + '\n';
     if (process.env.UPDATE_ROUTE_ROLES) writeFileSync(SNAPSHOT, text);
-    expect(readFileSync(SNAPSHOT, 'utf8').replace(/\r\n/g, '\n')).toBe(text);
+    if (readFileSync(SNAPSHOT, 'utf8').replace(/\r\n/g, '\n') !== text)
+      throw new Error('docs/workflow/route-roles.json is out of date: a role or route changed. If that was meant, rewrite it with\n'
+        + '  UPDATE_ROUTE_ROLES=1 npm run test:api -- route-roles.integration\nand read its diff (after merging dev, rewrite it rather than resolving a conflict by hand).');
     expect(problems).toEqual(KNOWN_PROBLEMS.filter(problem => !problem.startsWith('view only') && !problem.startsWith('emergency')));
   });
 
-  it('refuses View only and the emergency administrator every change the guard does not allow the emergency account', async () => {
+  it('refuses View only every change but its own sign-in, and the emergency administrator every change the guard does not allow it', async () => {
     await db.query('TRUNCATE users, staff_sessions, login_attempts, staff_mfa CASCADE');
     const passwordHash = await hashPassword(password);
     const agents: Record<'viewer' | 'emergency', ReturnType<typeof request.agent>> = {} as never;
@@ -118,10 +121,14 @@ integration('Route and role inventory (disposable PostgreSQL)', () => {
       if (name === 'emergency') await db.query('UPDATE users SET emergency = true WHERE id = $1', [user.id]);
     }
     const problems: string[] = [];
-    const writes = routes.filter(route => !route.isPublic && !['GET', 'HEAD'].includes(route.method) && !emergencyMay(route.path.replace(/^\/api\//, '')));
-    for (const route of writes) {
+    const changes = routes.filter(route => !route.isPublic && !['GET', 'HEAD', 'UNLISTED'].includes(route.method));
+    // Each account is let off only its own: View only its own sign-in (auth/), the emergency account what emergencyMay allows.
+    const allowed = { viewer: (path: string) => path.startsWith('auth/'), emergency: emergencyMay };
+    const writes = changes.filter(route => !emergencyMay(route.path.replace(/^\/api\//, '')));
+    for (const route of changes) {
       const url = route.path.replace(/:[A-Za-z0-9_]+/g, randomUUID());
       for (const name of ['viewer', 'emergency'] as const) {
+        if (allowed[name](route.path.replace(/^\/api\//, ''))) continue;
         const call = agents[name][route.method.toLowerCase() as 'post'](url).set(headers);
         const { status } = await (route.method === 'DELETE' ? call : call.send({}));
         if (status !== 403) problems.push(`${name === 'viewer' ? 'view only' : 'emergency'} reaches ${key(route)} (${status})`);
@@ -146,7 +153,9 @@ function listRoutes(app: INestApplication): Route[] {
   const routes: Route[] = [];
   for (const wrapper of discovery.getControllers()) {
     const { instance, metatype } = wrapper as { instance: Record<string, unknown> | null; metatype: Type | null };
-    if (!instance || !metatype) continue;
+    // A request-scoped controller has no instance here; it would drop out of the inventory unseen.
+    if (!metatype) continue;
+    if (!instance) { routes.push({ method: 'UNLISTED', path: metatype.name, roles: undefined, isPublic: false }); continue; }
     const bases = [Reflect.getMetadata(PATH_METADATA, metatype) as string | string[] | undefined].flat().map(base => base ?? '');
     for (const name of scanner.getAllMethodNames(Object.getPrototypeOf(instance) as object)) {
       const handler = instance[name] as (...args: unknown[]) => unknown;
