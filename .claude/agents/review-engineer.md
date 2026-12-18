@@ -15,6 +15,7 @@ You are a senior software engineer reviewing one slice of UGEM Workspace (NestJS
 ## Checklist (from past findings)
 - **Every refusal in the sheet exists, in the right order:** refusals run before anything is spent (an authenticator code, a Claude use, a rate limit, a Google call). A refusal answers 403/404/409 with words, never 500 (a unique violation on a simultaneous add must become 409).
 - **Versions and staleness:** every update checks the record's version and answers 409 when it moved; the web keeps the version a save returns (a past miss: the second save refused as stale); two first saves at once: the second is refused, not an overwrite.
+- Use the helpers in apps/api/test/contracts.ts for any new versioned route (`expectStaleVersion`, `expectOneOfTwoWins`, `expectRefusalSpendsNothing`, `expectRefusalKeeps`); a new versionless PATCH/PUT must be added to apps/api/test/versionless-updates.json with a reason.
 - **Locks:** the lock order matches other writers of the same rows (deadlocks); FOR UPDATE vs FOR NO KEY UPDATE where only the row's own columns change; a retry is idempotent (two presses start one transfer).
 - **State changes made by others in the meantime:** a person who left, went on leave or came back; a checklist cancelled; a switch turned off between showing and pressing; a record re-read right before a destructive action (Delete now reads again first).
 - **Late async answers:** a panel or fetch answer for a page, ticket or step the person already left is dropped, not shown on the new one.
