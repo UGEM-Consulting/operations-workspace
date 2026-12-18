@@ -1,7 +1,8 @@
 import { createHmac } from 'node:crypto';
 import type { EntityManager } from 'typeorm';
 import { onLeaveSql } from '../dispatch/create-member';
-import { alreadyHere, phoneKey, points } from './already-here';
+import { alreadyHere, phoneKey, points, type HereMatch } from './already-here';
+import { nameKey } from '../../common/name-variants';
 
 /**
  * Section 82 slice 1 (approved Dec 18, 2026; docs/workflow/sheets/section-82-already-here-refuse.md): someone who works here now
@@ -165,4 +166,40 @@ export async function phoneAtSubmit(em: Query, invitationId: string, application
  await em.query(`INSERT INTO invitation_stops ("invitationId", "memberId", "on", "phoneHash") SELECT $1, unnest($2::uuid[]), 'PHONE', $3
   ON CONFLICT ("invitationId", "memberId", "phoneHash") WHERE "on" = 'PHONE' AND "memberId" IS NOT NULL DO UPDATE SET "at" = now()`, [invitationId, [...new Set(matches.map(match => match.memberId!))], hash]);
  return (await phoneState(em, invitationId)).numbers >= LOCK_AFTER ? 'LOCKED' : 'PHONE';
+}
+
+/**
+ * Slice 3: same name, a warning on the review page only. The first and last name of the applicant's legal and American names are
+ * compared, by spelling key (name-variants.ts: case, accents and common spellings fold, Cyrillic too), with everyone's American,
+ * legal and other names, here now or left. Worked out on each review (a few hundred people; no key column is stored). Never refuses.
+ */
+type NameFields = { firstName?: unknown; lastName?: unknown; preferredAmericanFirstName?: unknown; preferredAmericanLastName?: unknown };
+const pairKey = (first: unknown, last: unknown) => typeof first === 'string' && typeof last === 'string' && nameKey(first) && nameKey(last) ? `${nameKey(first)} ${nameKey(last)}` : null;
+/** An other name is kept as one text: its first word is the first name, the rest the last. */
+const splitName = (name: string) => { const words = name.trim().split(/\s+/); return words.length > 1 ? pairKey(words[0], words.slice(1).join(' ')) : null; };
+export async function sameName(db: Query, fields: NameFields, applicationId: string): Promise<HereMatch[]> {
+ const wanted = new Set([pairKey(fields.firstName, fields.lastName), pairKey(fields.preferredAmericanFirstName, fields.preferredAmericanLastName)].filter((key): key is string => !!key));
+ if (!wanted.size) return [];
+ const people: { memberId: string; firstName: string; lastName: string; legalFirstName: string | null; legalLastName: string | null; others: string[]; position: string; supportType: string; status: string; leftAt: Date | null; mc: string | null }[] = await db.query(
+  `SELECT d.id AS "memberId", d."firstName", d."lastName",
+    -- Their legal name: recorded by hand, or as their application gave it (an administrator's correction first).
+    -- Both parts from one source: what was recorded by hand when any was, else the application (each part as corrected).
+    CASE WHEN e."legalFirstName" IS NOT NULL OR e."legalLastName" IS NOT NULL THEN e."legalFirstName" ELSE coalesce(d."correctedDetails"->>'firstName', s.fields->>'firstName') END AS "legalFirstName",
+    CASE WHEN e."legalFirstName" IS NOT NULL OR e."legalLastName" IS NOT NULL THEN e."legalLastName" ELSE coalesce(d."correctedDetails"->>'lastName', s.fields->>'lastName') END AS "legalLastName", coalesce((SELECT array_agg(o.name) FROM member_other_names o WHERE o."memberId" = d.id), '{}') AS others,
+    d.position, d."supportType", CASE WHEN d.status = 'LEFT' THEN 'LEFT' WHEN ${onLeaveSql('d')} THEN 'ON_LEAVE' ELSE d.status END AS status,
+    CASE WHEN e."leftDateKnown" IS FALSE THEN NULL ELSE d."leftAt" END AS "leftAt", ${mcSql('d')} AS mc
+   FROM dispatch_members d LEFT JOIN existing_member_records e ON e."memberId" = d.id
+   LEFT JOIN LATERAL (SELECT fields FROM application_submissions WHERE "applicationId" = d."applicationId" ORDER BY version DESC LIMIT 1) s ON true
+   WHERE d."applicationId" IS DISTINCT FROM $1`, [applicationId]);
+ const matches: HereMatch[] = [];
+ for (const person of people) {
+  const by = pairKey(person.firstName, person.lastName) && wanted.has(pairKey(person.firstName, person.lastName)!) ? 'AMERICAN'
+   : pairKey(person.legalFirstName, person.legalLastName) && wanted.has(pairKey(person.legalFirstName, person.legalLastName)!) ? 'LEGAL'
+   : person.others.some(other => wanted.has(splitName(other) ?? '')) ? 'OTHER' : null;
+  if (!by) continue;
+  matches.push({ on: 'NAME', kind: 'MEMBER', memberId: person.memberId, name: `${person.firstName} ${person.lastName}`, position: person.position, supportType: person.supportType, status: person.status,
+   leftAt: person.leftAt ? new Date(person.leftAt).toISOString() : null, applicationId: null, manager: null, nameMatched: by, mc: person.mc,
+   legalName: person.legalFirstName && person.legalLastName ? `${person.legalFirstName} ${person.legalLastName}` : null });
+ }
+ return matches.sort((a, b) => Number(a.status === 'LEFT') - Number(b.status === 'LEFT') || (b.leftAt ?? '').localeCompare(a.leftAt ?? '') || (a.name ?? '').localeCompare(b.name ?? ''));
 }
