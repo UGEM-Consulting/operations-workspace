@@ -632,7 +632,7 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect(draft.draft).toBe('Hi, I’m checking RingCentral now. I’ll write to jordan.lee@example.test when it works.');
     const sent: string = draft.sent;
     expect(sent).toBe(claudeAsked.at(-1));
-    expect(sent).toContain('Reply in: English\nWhere: a group chat, where others can read it\nThe person’s last messages:\nThe person: ');
+    expect(sent).toContain('Reply in: English\nWhere: a group chat, where others can read it\nThe person’s last messages:\nThe person who asked: ');
     expect(sent).toContain('[email 1]');
     expect(sent).toContain('IT note: Called');
     expect(sent).toContain('Co-driver’s answer to IT:\nUnlock RingCentral for [the person], then ask them to sign in.');

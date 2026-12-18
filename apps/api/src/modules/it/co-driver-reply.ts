@@ -15,7 +15,7 @@ export const REPLY_LANGUAGES = ['en', 'ru', 'ky'] as const;
 export type ReplyLanguage = typeof REPLY_LANGUAGES[number];
 /** The person's last messages a draft reads, and IT's own messages and notes (the newest). */
 const ASKER_MESSAGES = 3, IT_MESSAGES = 10;
-const WHO: Record<string, string> = { ASKER: 'The person', IT: 'IT', NOTE: 'IT note' };
+const WHO: Record<string, string> = { ASKER: 'The person who asked', IT: 'IT', NOTE: 'IT note' };
 /** Account details a group must never read unless the person wrote them first (the sheet's I-1). */
 /**
  * Account details a group must never read unless the person wrote that same detail first (the sheet's I-1), each on its own: their
