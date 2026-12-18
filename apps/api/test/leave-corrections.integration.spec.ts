@@ -21,6 +21,7 @@ import { refuseSecondApplication } from '../src/modules/onboarding/already-here'
 import { issueDemoCode } from '../src/database/demo-verification';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { contract, count, expectRefusalKeeps, expectRefusalSpendsNothing } from './contracts';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -245,6 +246,22 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
       expect(detail.alreadyHere).toEqual([expect.objectContaining({ on: 'PHONE', name: 'Riley Fictional', letThrough: expect.objectContaining({ by: 'Fictional manager' }) })]);
       await approve(sam.applicationId, { version: await appVersion(sam.applicationId) }).expect(201);
     });
+    // Refusals (review log check 2; helpers in contracts.ts): the stop is committed with its own 409, and the application isn't submitted.
+    contract('Submit on a phone of someone here now: the 409 keeps its stop and submits nothing', async () => {
+      await dispatcher('Riley', { phone: '+1 202 555 0141' });
+      const sam = await claimed('sam.contract@example.test');
+      const fields = { ...fieldsFor('Sam', '(202) 555-0141'), mcName: 'Not listed', teamLead: 'Not listed' };
+      await sam.agent.patch('/api/applicant/draft').set(headers).send({ version: await appVersion(sam.applicationId), ...fields }).expect(200);
+      const send = async () => sam.agent.post('/api/applicant/submit').set(headers).send({ version: await appVersion(sam.applicationId), ...fields, accurate: true });
+      await expectRefusalKeeps(send, 409, () => count(db, `SELECT count(*) FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE'`, [sam.invitationId]));
+      // Again: the stop's time moves on, but nothing is submitted and no second stop is made for the same number.
+      await expectRefusalSpendsNothing(send, 409, {
+        stops: () => count(db, `SELECT count(*) FROM invitation_stops WHERE "invitationId" = $1`, [sam.invitationId]),
+        submitted: () => db.query(`SELECT status, "submittedAt" FROM dispatcher_applications WHERE id = $1`, [sam.applicationId]),
+        submissions: () => count(db, `SELECT count(*) FROM application_submissions WHERE "applicationId" = $1`, [sam.applicationId]),
+      });
+    });
+
     it('lets a phone through for everyone it matched, and shows a stop at Resubmit as Stopped', async () => {
       await dispatcher('Dana', { phone: '+1 505 555 0171' }); await dispatcher('Eli', { phone: '+1 505 555 0171' });
       const sam = await claimed('sam.shared@example.test');

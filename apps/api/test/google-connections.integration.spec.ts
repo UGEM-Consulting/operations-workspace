@@ -16,6 +16,7 @@ import { GoogleSources } from '../src/modules/google/google-sources';
 import type { INestApplication } from '@nestjs/common';
 import { Role, type User } from '../src/modules/users/user.entity';
 import { migrationNames, newestMigration, undoTo } from './migrations';
+import { contract, count, expectOneOfTwoWins, expectRefusalSpendsNothing, expectStaleVersion, viaService } from './contracts';
 
 // Section 75, slice 1 (approved Dec 15, 2026): other MCs' Google connections against a local fake of Google's token
 // endpoint and Directory API, in a dedicated *_test database. Fictional MCs, people, domains and keys only.
@@ -26,6 +27,8 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
   let db: DataSource, server: Server, connections: GoogleConnectionsService, checks: GoogleChecksService, close: () => Promise<void>;
   let tokenStatus = 200, connectionsApp: INestApplication;
   const issued: string[] = [], writes: string[] = [];
+  // Every authenticator code the services checked (each check spends one), for the refusal contracts.
+  const codesChecked: string[] = [];
   // Slice 3: what the fake Google lists for a domain (fixed), the users the actions made, and whether the change role refuses.
   type FakeUser = { id: string; primaryEmail: string; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginTime: string };
   const created: FakeUser[] = [];
@@ -82,7 +85,7 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
     // The administrator's authenticator code: MfaService is tested on its own; here "123456" is the right code.
     const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), GoogleConnectionsModule] })
-      .overrideProvider(MfaService).useValue({ checkManageCode: async (_user: User, code: string) => { if (code !== '123456') throw new UnauthorizedException('Invalid verification code'); } }).compile();
+      .overrideProvider(MfaService).useValue({ checkManageCode: async (_user: User, code: string) => { codesChecked.push(code); if (code !== '123456') throw new UnauthorizedException('Invalid verification code'); } }).compile();
     const app = module.createNestApplication(); await app.init(); connectionsApp = app;
     connections = app.get(GoogleConnectionsService); checks = app.get(GoogleChecksService);
     close = async () => { await app.close(); };
@@ -346,6 +349,46 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     expect(event.metadata).toMatchObject({ fields: ['signInOn'], signInOn: true });
     // Turning the checks off turns sign-in off; turning it off needs no code.
     expect((await connections.update(admin, id, { version: await version(), checksOn: false })).parts).toMatchObject({ checks: false, signIn: false });
+  });
+
+  // Versions, concurrency and refusals (review log check 2; helpers in contracts.ts). An MC and domain of their own; the rollback test clears them.
+  describe('contracts', () => {
+    let harbor: string;
+    const harborKey = (id = 'harbor000001') => keyFile('ugem@harbor-ws.iam.gserviceaccount.example.test', id);
+    const addHarbor = () => viaService(() => connections.add(admin, { mcId: harbor, domain: 'harbor.example.test', key: harborKey(), code: '123456' }));
+    const harborRow = () => db.query(`SELECT * FROM google_connections WHERE domain = 'harbor.example.test' AND "removedAt" IS NULL`);
+    const spent = { codes: async () => codesChecked.length, connections: () => count(db, `SELECT count(*) FROM google_connections`),
+      events: () => count(db, `SELECT count(*) FROM staff_security_events WHERE type LIKE 'GOOGLE_CONNECTION%'`) };
+    beforeAll(async () => {
+      harbor = (await db.query(`INSERT INTO mcs (name, "nameKey") VALUES ('Harbor Contracts Test', 'harbor contracts test') ON CONFLICT ("nameKey") DO UPDATE SET "archivedAt" = NULL RETURNING id`))[0].id as string;
+    });
+
+    contract('MC connection: two adds of the same MC and domain at once give one connection and a 409, never 500', async () => {
+      await expectOneOfTwoWins([addHarbor, addHarbor], () => count(db, `SELECT count(*) FROM google_connections WHERE "mcId" = $1 AND "removedAt" IS NULL`, [harbor]));
+    });
+
+    contract('MC connection: adding a taken MC or domain is refused before the authenticator code is spent', async () => {
+      expect((await expectRefusalSpendsNothing(addHarbor, 409, spent)).body).toMatchObject({ message: 'That MC already has a Google connection: one Google account per MC.' });
+      // An MC with no connection, on Harbor's domain: only the domain refuses it.
+      const takenDomain = () => viaService(() => connections.add(admin, { mcId: ridgeline, domain: 'harbor.example.test', key: keyFile('ugem@ridgeline-ws.iam.gserviceaccount.example.test'), code: '123456' }));
+      expect((await expectRefusalSpendsNothing(takenDomain, 409, spent)).body).toMatchObject({ message: 'That domain is already connected.' });
+      // A free MC and domain with Harbor's service account: refused on the account alone.
+      const sharedAccount = () => viaService(() => connections.add(admin, { mcId: ridgeline, domain: 'ridgeline.example.test', key: harborKey('harbor000004'), code: '123456' }));
+      expect((await expectRefusalSpendsNothing(sharedAccount, 400, spent)).body).toMatchObject({ message: expect.stringMatching(/^Another MC’s connection uses that service account/) });
+    });
+
+    contract('MC connection: settings and Replace key from an older version are refused, change nothing and spend no code', async () => {
+      const [{ id, version }] = await harborRow();
+      // Another administrator's save moved it on (a save that changes nothing keeps the version).
+      await db.query(`UPDATE google_connections SET version = version + 1 WHERE id = $1`, [id]);
+      await expectStaleVersion(() => viaService(() => connections.update(admin, id, { version, checksOn: false, dispatchGroup: 'dispatch@harbor.example.test' })), harborRow);
+      await expectStaleVersion(() => viaService(() => connections.replaceKey(admin, id, { version, key: harborKey('harbor000003'), code: '123456' })), harborRow);
+      await expectRefusalSpendsNothing(() => viaService(() => connections.replaceKey(admin, id, { version, key: harborKey('harbor000003'), code: '123456' })), 409, spent);
+      await expectStaleVersion(() => viaService(() => connections.remove(admin, id, { version, domain: 'harbor.example.test' })), harborRow);
+      // Once removed, Replace key is refused (404) before the code too.
+      await connections.remove(admin, id, { version: version + 1, domain: 'harbor.example.test' });
+      await expectRefusalSpendsNothing(() => viaService(() => connections.replaceKey(admin, id, { version: version + 2, key: harborKey('harbor000005'), code: '123456' })), 404, spent);
+    });
   });
 
   it('rolls back only while no connection exists', async () => {
