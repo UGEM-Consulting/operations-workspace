@@ -14,7 +14,7 @@ import { ClaudeClient, CO_DRIVER_COST_PER_PATTERNS, CO_DRIVER_COST_PER_QUESTION,
   type CoDriverAnswer, type CoDriverPatterns, type CoDriverState } from '../updates/claude';
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { ticketNumber } from '../updates/help-intake';
-import { KIND_LABEL, secretIn, type HelpKind } from '../updates/help-words';
+import { ANSWERS_ARE_NOTES_SQL, KIND_LABEL, secretIn, type HelpKind } from '../updates/help-words';
 import { maskText, type MaskKind } from '../updates/keywords';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { IT_CHECKLIST, REMOVAL_CHECKLIST, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
@@ -325,9 +325,13 @@ export class CoDriverService {
     const [month]: { used: number }[] = await this.db.query(`SELECT COALESCE((SELECT "coDriver" FROM claude_usage WHERE month = date_trunc('month', now() AT TIME ZONE 'America/New_York')::date), 0) AS used`);
     let ticket = null;
     if (ticketId) {
-      const [row] = await this.db.query(`SELECT id, number, kind, status, version FROM help_tickets WHERE id = $1 AND status <> 'ASKING'`, [ticketId]);
+      const [row] = await this.db.query(`SELECT id, number, kind, status, version, ${ANSWERS_ARE_NOTES_SQL} AS notes,
+        EXISTS (SELECT 1 FROM help_messages m WHERE m."ticketId" = help_tickets.id AND m.author = 'ASKER' AND m.text IS NOT NULL AND m.hidden IS NULL AND NOT m.deleted) AS asked
+        FROM help_tickets WHERE id = $1 AND status <> 'ASKING'`, [ticketId]);
       // Section 81 slice 2: its kind too, for Save as a guide.
       if (row) ticket = { id: row.id, number: ticketNumber(row.number), kind: row.kind as string | null, about: row.kind ? KIND_LABEL[row.kind as HelpKind] : null, closed: row.status === 'DONE' || row.status === 'CLOSED', version: row.version,
+        // Section 81 slice 5: whether Draft a reply can work here (open, messaged, and they wrote something), as co-driver/reply decides.
+        replyable: !(row.status === 'DONE' || row.status === 'CLOSED') && !row.notes && !!row.asked,
         // Slice 3: the ticket's screenshots to tick, only while Screenshots is on (none is read until a question goes with it).
         screenshots: settings.images ? (await this.screenshots(row.id)).map(shot => ({ id: shot.id, at: shot.at, offered: shot.offered,
           why: shot.offered ? null : shot.hidden ? 'HIDDEN' : 'TOO_LARGE' })) : [] };
@@ -817,11 +821,14 @@ export class CoDriverService {
     const settings = await this.on();
     if (!settings.replies) throw new ConflictException('Reply drafts are off. An administrator turns them on in Settings › Claude.');
     if (!this.claude.connected) throw new ServiceUnavailableException('Claude isn’t connected, so Co-driver can’t draft. Write it yourself.');
+    return settings;
+  }
+  /** The same per-person pace as questions, taken only once a draft passed every refusal (a refused one costs nothing). */
+  async paceReply(user: User) {
     await onboardingLimit(this.db, 'co-driver:' + user.id, 20, 900).catch((error: unknown) => {
       throw error instanceof HttpException && error.getStatus() === 429 ? new HttpException('Too many questions at once. Wait a few minutes.', 429) : error;
     });
     await this.cleanUp();
-    return settings;
   }
   /** The names a ticket's words are masked with, as a question about it masks them. */
   async namesFor(ticketId: string) { const { staff, groups, askers } = await this.names([ticketId]); return { staff, groups, asker: askers.get(ticketId) ?? [] }; }
@@ -842,7 +849,7 @@ export class CoDriverService {
       : `This month’s ${settings.limit} Co-driver questions are used. Ask an administrator to raise the limit in Settings › Claude. Nothing was sent.`);
     return reserved;
   }
-  /** Section 81 slice 5: how a draft ended, and its cost; a failed one gives the month's use back. */
+  /** Section 81 slice 5: how a draft ended, and its cost; a failed or refused one counts as failed, as a failed question does. */
   async settleReply(useId: string, month: string, outcome: string, cost: number) {
     if (outcome !== 'ANSWERED') await settleCoDriver(this.db, month, 'FAILED');
     await this.db.query(`UPDATE co_driver_uses SET outcome = $2, cost = $3 WHERE id = $1`, [useId, outcome, cost]);

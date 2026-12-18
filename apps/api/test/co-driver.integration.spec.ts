@@ -609,11 +609,24 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     expect(sent).toContain('[email 1]');
     expect(sent).toContain('IT note: Called');
     expect(sent).toContain('Co-driver’s answer to IT:\nUnlock RingCentral for [the person], then ask them to sign in.');
-    for (const secret of ['jordan.lee@example.test', '555-0142', 'Jordan', 'Okafor', 'Riley']) expect(sent).not.toContain(secret);
+    for (const secret of ['jordan', 'lee@example.test', '555-0142', '0199', '@bakyt_k', 'nurlan', 'okafor', 'riley']) expect(sent.toLowerCase()).not.toContain(secret);
+    // The answer comes from the page and is masked again: real values in it never reach Claude, and come back in the draft.
+    claudeAnswer = { text: 'I’ll call [number 1] now.' };
+    const fromPage = (await reply({ answer: 'Call Jordan Lee at 555-0142 or jordan.lee@example.test.' }).expect(200)).body;
+    for (const secret of ['jordan', '555-0142', 'lee@example.test']) expect(claudeAsked.at(-1)!.toLowerCase()).not.toContain(secret);
+    expect(fromPage.draft).toContain('555-0142');
+    expect(fromPage.draft).not.toContain('[number');
+    // Their last message in Russian (a declined name too): the draft is in Russian, and the name never goes.
+    await db.query(`INSERT INTO help_messages ("ticketId", author, text) VALUES ($1, 'ASKER', 'Это Джордана, почта не работает')`, [open.id]);
+    claudeAnswer = { text: 'Я сейчас проверяю.' };
+    expect((await reply({}).expect(200)).body).toMatchObject({ language: 'ru' });
+    expect(claudeAsked.at(-1)).toContain('Reply in: Russian');
+    expect(claudeAsked.at(-1)).not.toContain('Джордан');
     // Kept as a question that drafted, never the words.
     expect(await db.query(`SELECT outcome, "replyDraft", page FROM co_driver_uses WHERE id = $1`, [draft.useId])).toEqual([{ outcome: 'ANSWERED', replyDraft: true, page: 'TICKET' }]);
-    // Rewrite in Russian: one more question.
-    expect((await reply({ language: 'ru' }).expect(200)).body).toMatchObject({ language: 'ru', usedToday: 2 });
+    // Rewrite in English: one more question, and Claude is asked for English.
+    expect((await reply({ language: 'en' }).expect(200)).body).toMatchObject({ language: 'en', usedToday: 4 });
+    expect(claudeAsked.at(-1)).toContain('Reply in: English');
     // A closed request, and one whose answers are notes, have nobody to reply to.
     expect((await agents.it.post('/api/co-driver/reply').set(headers).send({ ticketId: done.id, answer: 'x' }).expect(409)).body.message).toBe('This request is closed: there is no reply to draft.');
     await db.query(`UPDATE help_tickets SET quiet = true WHERE id = $1`, [open.id]);
@@ -626,6 +639,57 @@ integration('Co-driver (disposable PostgreSQL)', () => {
     claudeAnswer = 500;
     await reply({}).expect(503);
     expect(await db.query(`SELECT "coDriverFailed" AS failed FROM claude_usage`)).toEqual([{ failed: 1 }]);
+  });
+
+  it('never offers a draft with a leftover mark, a password, a note-only detail or account words in a group, and refuses before anything counts (section 81 slice 5)', async () => {
+    await turnOn();
+    const { open, done } = await tickets();
+    await db.query(`UPDATE claude_settings SET "coDriverReplies" = true`);
+    // The panel offers Draft a reply only where it can work.
+    expect((await agents.it.get(`/api/co-driver?ticketId=${open.id}`).set(headers).expect(200)).body.ticket).toMatchObject({ replyable: true });
+    expect((await agents.it.get(`/api/co-driver?ticketId=${done.id}`).set(headers).expect(200)).body.ticket).toMatchObject({ replyable: false });
+    const reply = (body: object = {}) => agents.it.post('/api/co-driver/reply').set(headers).send({ ticketId: open.id, answer: 'Check RingCentral for [the person].', ...body });
+    await db.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'NOTE', $2, 'Their own email is jordan.home@example.test')`, [open.id, users.it.id]);
+    for (const [text, refusal] of [['Hi [the person], I’m checking it.', 'still held a hidden name'], ['Your new password is Hunter22!', 'password or code'],
+      ['I’ll write to [email 2] when it’s fixed.', 'internal notes'], ['Your Google account was suspended; I’m fixing it.', 'account details']] as const) {
+      claudeAnswer = { text };
+      expect((await reply().expect(503)).body.message).toContain(refusal);
+    }
+    // Refused after Claude answered: they count as tried (failed), never as drafts.
+    expect(await db.query(`SELECT count(*)::integer AS n FROM co_driver_uses WHERE "replyDraft" AND outcome = 'REFUSED'`)).toEqual([{ n: 4 }]);
+    expect((await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver).toMatchObject({ repliesDrafted: 0 });
+    // Refused before anything is sent or counted: a password in the answer, no message from them, too long, past the day's limit.
+    const asked = claudeAsked.length, before = await used();
+    await reply({ answer: 'Her password is Hunter22!' }).expect(400);
+    const [quietless] = await db.query(`INSERT INTO help_tickets (status, kind, "chatId", "chatKind", "askerTelegramId", "askerName", "matchedBy", source) VALUES ('WAITING_IT', 'EMAIL', '-100', 'TEAM', 903, 'Sam Rivers', 'NONE', 'GROUP') RETURNING id`);
+    expect((await agents.it.post('/api/co-driver/reply').set(headers).send({ ticketId: quietless.id, answer: 'x' }).expect(409)).body.message).toContain('haven’t written anything');
+    await db.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'NOTE', $2, $3)`, [open.id, users.it.id, 'long note '.repeat(1300)]);
+    await reply().expect(400);
+    await db.query(`DELETE FROM help_messages WHERE text LIKE 'long note %'`);
+    await db.query(`UPDATE claude_settings SET "coDriverDaily" = 4`);
+    expect((await reply().expect(409)).body.message).toContain('A draft counts as a question');
+    expect(claudeAsked.length).toBe(asked);
+    expect(await used()).toEqual(before);
+  });
+
+  it('turns Reply drafts on and off in Settings, keeping it when an older page leaves it out (section 81 slice 5)', async () => {
+    await turnOn();
+    const settings = (await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver;
+    expect(settings).toMatchObject({ replies: false, repliesDrafted: 0 });
+    const save = (agent: 'admin' | 'it', version: number, more: object) => agents[agent].patch('/api/claude-settings/co-driver').set(headers).send({ version, on: true, images: false, limit: 300, daily: 40, ...more });
+    await save('it', settings.version, { replies: true }).expect(403);
+    const { version } = (await save('admin', settings.version, { replies: true }).expect(200)).body;
+    expect((await agents.it.get('/api/co-driver').set(headers).expect(200)).body.can).toMatchObject({ drafts: true });
+    await save('admin', version, {}).expect(200);
+    expect((await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver.replies).toBe(true);
+    // One drafted, one that failed: only the drafted one counts in Settings.
+    const { open } = await tickets();
+    claudeAnswer = { text: 'I’m checking it now.' };
+    await agents.it.post('/api/co-driver/reply').set(headers).send({ ticketId: open.id, answer: 'Check it.' }).expect(200);
+    claudeAnswer = 500;
+    await agents.it.post('/api/co-driver/reply').set(headers).send({ ticketId: open.id, answer: 'Check it.' }).expect(503);
+    expect((await agents.admin.get('/api/claude-settings').set(headers).expect(200)).body.coDriver.repliesDrafted).toBe(1);
+    await db.query(`UPDATE claude_settings SET "coDriverReplies" = false`);
   });
 
   it('refuses the slice 5 rollback of section 81 once a reply was drafted', async () => {

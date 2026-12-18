@@ -300,7 +300,7 @@ export function coDriverPanel(ticketId: string | null, role: string, query?: URL
     return { id: file.id, at: message.createdAt, offered: !hidden, why: hidden ? 'HIDDEN' : null };
   }));
   return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList, can: { stream: true, reasons: true, guides: true, careful: true, drafts: true },
-    ticket: found ? { id: found.ticket.id, number: found.ticket.number, kind: found.ticket.kind ?? null, about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version, screenshots } : null };
+    ticket: found ? { id: found.ticket.id, number: found.ticket.number, kind: found.ticket.kind ?? null, replyable: !['DONE', 'CLOSED'].includes(found.ticket.status) && !found.ticket.quiet, about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version, screenshots } : null };
 }
 /**
  * Section 81 slice 1: a streamed answer as the API writes it: start (the use and what was sent), each cause and step once complete,

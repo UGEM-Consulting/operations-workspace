@@ -25,7 +25,9 @@ interface Similar { id: string; number: string; closedAt: string; first: string;
 interface Screenshot { id: string; at: string; offered: boolean; why: 'HIDDEN' | 'TOO_LARGE' | null }
 interface PanelTicket { id: string; number: string; about: string | null; closed: boolean; version: number; screenshots?: Screenshot[];
   /** Section 81 slice 2: its kind of request, for Save as a guide (an older API sends none). */
-  kind?: string | null }
+  kind?: string | null;
+  /** Section 81 slice 5: Draft a reply can work here (open, messaged, they wrote something); an older API sends none. */
+  replyable?: boolean }
 /** Section 81 slice 2: where Save as a guide goes: the ticket's kind of request, or the checklist step on the page. */
 type GuideTarget = { checklist: 'HELP' | 'SETUP' | 'REMOVAL'; stepKey: string; name: string; choice?: string | null };
 /** Slice 4: the setup or removal checklist on the page, with its steps to pick from. */
@@ -50,7 +52,7 @@ interface Turn {
   /** Section 81 slice 3: asked again, more carefully (at Careful, with the same page read). */
   again?: boolean;
   /** Section 81 slice 5: a reply was drafted from this answer (into the reply box), or why it couldn't be. */
-  replied?: { language: string; group: boolean } | null; replyProblem?: string;
+  replied?: { language: string; group: boolean; placed: 'placed' | 'offered' | null } | null; replyProblem?: string;
   /** Its first answer read screenshots, which are never sent again. */
   againWithoutPictures?: boolean;
   /** Section 81 slice 1: the steps ticked as done, in this tab only. */
@@ -243,8 +245,10 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
     update(turn.key, { replied: null, replyProblem: '' });
     try {
       const result = await draftReply(ticketId, answer);
-      offerReplyDraft({ ticketId, draft: result.draft, language: result.language, group: result.group, answer, chosen: false });
-      update(turn.key, { replied: { language: result.language, group: result.group } });
+      const placed = offerReplyDraft({ ticketId, draft: result.draft, language: result.language, group: result.group, answer, chosen: false });
+      update(turn.key, { replied: { language: result.language, group: result.group, placed } });
+      // On a phone the panel covers the ticket: close it, so the Answer box (now focused) is in view.
+      if (placed && window.matchMedia('(max-width: 639px)').matches) setOpen(false);
       setState(current => current && { ...current, usedToday: result.usedToday });
     } catch (failure) { update(turn.key, { replyProblem: errorMessage(failure, 'Co-driver couldn’t draft a reply. Try again, or write it yourself.') }); }
   }
@@ -373,7 +377,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         {reading && <div className="flex flex-wrap gap-1.5">{SUGGESTIONS[reading.kind].map(item => <Button key={item} variant="outline" size="sm" className="rounded-full" disabled={boxOff} onClick={() => void ask(item)}>{item}</Button>)}</div>}
       </div>}
       {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} subject={turn.readSubject ?? null} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} onAgain={state?.can?.careful && !turn.again && !turn.patterns ? () => void ask(turn.question, { subject: turn.readSubject ?? null, before: turn.key, pictures: turn.pictures }) : undefined} canRetry={!boxOff}
-        onReply={state?.can?.drafts && turn.readSubject?.kind === 'TICKET' && pageTicket?.id === turn.readSubject.id && !pageTicket.closed && !turn.patterns ? () => void reply(turn) : undefined}
+        onReply={state?.can?.drafts && turn.readSubject?.kind === 'TICKET' && pageTicket?.id === turn.readSubject.id && !!pageTicket.replyable && !turn.patterns ? () => void reply(turn) : undefined}
         reasons={!!state?.can?.reasons} onTicks={ticks => update(turn.key, { ticks })} showCost={!!state?.canSettings} guide={state?.can?.guides ? guideTarget(turn.readSubject ?? null, pageTicket) : null}
         onUseful={(useful, more = {}) => {
           // Not useful may say why (one tap) and add a note: each sent at once, never to Claude. Useful clears them.
@@ -488,7 +492,7 @@ function TurnView({ turn, subject, onStop, onRetry, onAgain, onReply, canRetry, 
       {turn.status !== 'thinking' && <p className="text-xs text-muted-foreground">Read {turn.read?.join(', ') ?? 'your question'}{showCost && turn.cost ? ` · $${turn.cost.toFixed(3)}` : ''}</p>}
       {turn.status !== 'thinking' && <div className="-mx-1.5 -mb-1 flex flex-wrap items-center gap-0.5">
         {turn.status === 'answered' && subject && subject.kind !== 'HELP_LIST' && <Button variant="ghost" size="sm" onClick={() => setSaving(true)}><FilePenLine aria-hidden="true" className="size-4" />Save as a note on {subject.kind === 'TICKET' ? subject.number : 'the step'}</Button>}
-        {turn.status === 'answered' && onReply && <Button variant="ghost" size="sm" disabled={!canRetry || turn.replied === null} onClick={onReply} title="A reply in their language, into the reply box. Never sent by itself; it counts as one more question."><MessageCircle aria-hidden="true" className="size-4" />{turn.replied === null ? 'Drafting…' : 'Draft a reply'}</Button>}
+        {turn.status === 'answered' && onReply && <Button variant="ghost" size="sm" disabled={!canRetry || turn.replied === null} onClick={onReply} title="A reply in their language, into the Answer box. Never sent by itself; it counts as one more question."><MessageCircle aria-hidden="true" className="size-4" />{turn.replied === null ? 'Drafting…' : 'Draft a reply'}</Button>}
         {turn.status === 'answered' && guide && !!turn.answer?.steps.length && <Button variant="ghost" size="sm" onClick={() => setGuiding(true)}><BookOpen aria-hidden="true" className="size-4" />Save as a guide</Button>}
         {turn.status === 'answered' && <>
           <Button variant="ghost" size="icon" aria-label="Useful" title="Useful" aria-pressed={turn.useful === true} className={cn(turn.useful === true && 'bg-accent')} onClick={() => onUseful(true)}><Check aria-hidden="true" className="size-4" /></Button>
@@ -497,7 +501,7 @@ function TurnView({ turn, subject, onStop, onRetry, onAgain, onReply, canRetry, 
         {turn.sent && <Button variant="ghost" size="sm" onClick={() => setWhat(true)}><Eye aria-hidden="true" className="size-4" />What Claude read</Button>}
         {turn.status === 'answered' && onAgain && <Button variant="ghost" size="sm" disabled={!canRetry} onClick={onAgain} title="The same question, thinking longer. It counts as one more question."><RotateCcw aria-hidden="true" className="size-4" />Ask again, more carefully</Button>}
       </div>}
-      {turn.replied && <p role="status" className="rounded-md bg-success/10 px-2.5 py-1.5 text-xs"><span className="font-semibold">Draft a reply: in the reply box. </span>Written in {REPLY_LANGUAGE[turn.replied.language as ReplyLanguage] ?? 'their language'} from this answer, their last messages and IT’s notes, masked{turn.replied.group ? ', kept general for the group' : ''}; names put back here. Never sent by itself.</p>}
+      {turn.replied && <p role="status" className="rounded-md bg-success/10 px-2.5 py-1.5 text-xs"><span className="font-semibold">{turn.replied.placed === 'placed' ? 'Draft a reply: in the Answer box. ' : turn.replied.placed === 'offered' ? 'Draft a reply: waiting above the Answer box. ' : 'Draft a reply: open the ticket to use it. '}</span>{turn.replied.placed === 'offered' ? 'The box had your words: choose Add below or Replace there. ' : ''}Written in {REPLY_LANGUAGE[turn.replied.language as ReplyLanguage] ?? 'their language'} from this answer, their last messages and IT’s notes, masked{turn.replied.group ? ', and asked to stay general for the group' : ''}; names put back by the workspace. Never sent by itself.</p>}
       {turn.replyProblem && <p role="alert" className="rounded-md bg-warning/15 px-2.5 py-1.5 text-xs">{turn.replyProblem}</p>}
       {turn.status === 'answered' && turn.useful === false && reasons && <Reasons reason={turn.reason ?? null} note={turn.note ?? null} onReason={reason => onUseful(false, { reason })} onNote={note => onUseful(false, { note })} />}
     </div>}

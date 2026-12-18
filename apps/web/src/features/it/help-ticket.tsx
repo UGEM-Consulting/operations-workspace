@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check, FileText, ShieldAlert } from 'lucide-react';
@@ -41,6 +41,8 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
   const [text, setText] = useState(''), [pending, setPending] = useState(''), [error, setError] = useState('');
   const [direct, setDirect] = useState(true), [closing, setClosing] = useState(false), [waiting, setWaiting] = useState(false);
   // Section 81 slice 5: a draft from the Co-driver in the reply box (marked until IT edits it), or one waiting while the box has IT's words.
+  const [announce, setAnnounce] = useState(''), textRef = useRef(text);
+  useEffect(() => { textRef.current = text; }, [text]);
   const [draft, setDraft] = useState<ReplyDraft | null>(null), [offered, setOffered] = useState<ReplyDraft | null>(null), [rewriting, setRewriting] = useState<ReplyLanguage | null>(null);
   const [picking, setPicking] = useState(false), [picked, setPicked] = useState<Parameters<typeof PersonPicker>[0]['value']>(null), [remember, setRemember] = useState(false), [rememberPicked, setRememberPicked] = useState(false);
   const open = ticket.status === 'WAITING_IT' || ticket.status === 'WAITING_THEM';
@@ -67,25 +69,39 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
     finally { setPending(''); }
   }
   const drafted = !!draft && text === draft.draft;
+  // Back to the Answer box after a choice that removes the button pressed, so keyboard and screen reader users aren't left at the top.
+  const toBox = (caretAtEnd = false) => requestAnimationFrame(() => {
+    const box = document.getElementById('help-reply') as HTMLTextAreaElement | null;
+    if (!box) return;
+    box.scrollIntoView({ block: 'center', behavior: 'smooth' }); box.focus({ preventScroll: true });
+    if (caretAtEnd) box.setSelectionRange(box.value.length, box.value.length);
+  });
   useEffect(() => onReplyDraft(incoming => {
-    if (incoming.ticketId !== ticket.id) return;
+    if (incoming.ticketId !== ticket.id || !open || quiet || !data.canWrite) return null;
     // The box already has IT's own words: ask first (Add below, or Replace). A draft still unedited is simply replaced.
-    if (text.trim() && !drafted) { setOffered(incoming); return; }
-    setOffered(null); setDraft(incoming); setText(incoming.draft);
-  }), [ticket.id, text, drafted]);
-  function takeDraft(how: 'below' | 'replace') {
-    if (!offered) return;
-    setText(how === 'below' ? `${text.trimEnd()}\n\n${offered.draft}` : offered.draft);
-    setDraft(how === 'replace' ? offered : null); setOffered(null);
+    if (text.trim() && !drafted) { setOffered(incoming); toBox(); return 'offered'; }
+    setOffered(null); setDraft(incoming); setText(incoming.draft); setAnnounce(''); toBox();
+    return 'placed';
+  }), [ticket.id, text, drafted, open, quiet, data.canWrite]);
+  function takeDraft(how: 'below' | 'replace' | 'keep') {
+    if (offered && how !== 'keep') {
+      setText(how === 'below' ? `${text.trimEnd()}\n\n${offered.draft}` : offered.draft);
+      setDraft(how === 'replace' ? offered : null);
+    }
+    setOffered(null); toBox(how === 'below');
   }
   async function rewrite(language: ReplyLanguage) {
     if (!draft) return;
-    setRewriting(language); setError('');
+    // What the box held when asked: a rewrite that lands after IT changed it (or sent it) asks first instead of replacing it.
+    const asked = text;
+    setRewriting(language); setError(''); setAnnounce('');
     try {
       const result = await draftReply(ticket.id, draft.answer, language);
       const next = { ...draft, draft: result.draft, language: result.language, group: result.group, chosen: true };
-      setDraft(next); setText(next.draft);
-    } catch (failure) { setError(errorMessage(failure, 'Co-driver couldn’t rewrite it. Try again, or write it yourself.')); }
+      if (textRef.current === asked) { setDraft(next); setText(next.draft); setAnnounce(`Rewritten in ${REPLY_LANGUAGE[next.language]}.`); }
+      else setOffered(next);
+      toBox();
+    } catch (failure) { setError(errorMessage(failure, 'Co-driver couldn’t rewrite it. Your Answer box is as you left it. Try again, or write it yourself.')); }
     finally { setRewriting(null); }
   }
   const photos = data.messages.flatMap(message => message.files.filter(file => file.contentType === 'image/jpeg').map(file => ({ src: `/api/backend/it/help/${ticket.id}/files/${file.id}`, title: 'Screenshot', alt: 'Screenshot sent with the help request' })));
@@ -137,26 +153,27 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
             </div>
           </div>}
           {data.canWrite && !quiet && <div className="space-y-3 border-t border-border pt-4">
-            {offered && open && <Alert tone="info" title="Co-driver drafted a reply">
-              <p>Your box already has your own words. Add the draft below them, or replace them?</p>
-              <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" onClick={() => takeDraft('below')}>Add below</Button><Button size="sm" variant="outline" onClick={() => takeDraft('replace')}>Replace</Button>
-                <Button size="sm" variant="ghost" onClick={() => setOffered(null)}>Keep mine</Button></div>
+            {offered && open && <Alert tone="info" role="status" title="Co-driver drafted a reply">
+              <p>The Answer box already has your words. Add the draft below them, or replace them?</p>
+              <div className="mt-2 flex flex-wrap gap-2"><Button variant="outline" className="max-sm:min-h-10" onClick={() => takeDraft('below')}>Add below</Button><Button variant="outline" className="max-sm:min-h-10" onClick={() => takeDraft('replace')}>Replace</Button>
+                <Button variant="ghost" className="max-sm:min-h-10" onClick={() => takeDraft('keep')}>Keep mine</Button></div>
             </Alert>}
             {drafted && open && <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" id="help-reply-draft">
               <span className="font-semibold text-foreground">Draft from the Co-driver</span> · {REPLY_LANGUAGE[draft.language]}{draft.chosen ? '' : ', the language of their last message'}{draft.group ? ' · group: kept general' : ''} · not sent</p>}
-            <Textarea id="help-reply" label={open ? 'Answer' : 'Internal note'} rows={4} maxLength={2000} value={text} onChange={event => setText(event.currentTarget.value)}
+            <Textarea id="help-reply" aria-describedby={drafted && open ? 'help-reply-draft help-reply-hint' : undefined} label={open ? 'Answer' : 'Internal note'} rows={4} maxLength={2000} value={text} onChange={event => setText(event.currentTarget.value)}
               hint={ticket.chatKind === 'TEAM' ? 'Team groups see only the number: your answer goes to them privately. Never send passwords or codes.' : 'Sent in the chat, signed IT. Never send passwords or codes.'} />
             <Notice message={error} error />
             <div className="flex flex-wrap gap-2">
-              {open && <><Button disabled={!text.trim() || !!pending} onClick={() => void act('reply', { text, mode: 'SEND' }, 'Sent', true)}>Send</Button>
-                <Button variant="outline" disabled={!text.trim() || !!pending} onClick={() => void act('reply', { text, mode: 'WAIT' }, 'Sent; waiting for them', true)}>Send and wait for them</Button></>}
-              <Button variant="ghost" disabled={!text.trim() || !!pending} onClick={() => void act('reply', { text, mode: 'NOTE' }, 'Note saved', true)}>Internal note</Button>
+              {open && <><Button disabled={!text.trim() || !!pending || !!rewriting} onClick={() => void act('reply', { text, mode: 'SEND' }, 'Sent', true)}>Send</Button>
+                <Button variant="outline" disabled={!text.trim() || !!pending || !!rewriting} onClick={() => void act('reply', { text, mode: 'WAIT' }, 'Sent; waiting for them', true)}>Send and wait for them</Button></>}
+              <Button variant="ghost" disabled={!text.trim() || !!pending || !!rewriting} onClick={() => void act('reply', { text, mode: 'NOTE' }, 'Note saved', true)}>Internal note</Button>
             </div>
+            <p role="status" className="sr-only">{announce}</p>
             {drafted && open && <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-border pt-3">
-              {(Object.keys(REPLY_LANGUAGE) as ReplyLanguage[]).filter(language => language !== draft.language).map(language => <Button key={language} size="sm" variant="ghost" disabled={!!rewriting || !!pending} onClick={() => void rewrite(language)}>
+              {(Object.keys(REPLY_LANGUAGE) as ReplyLanguage[]).filter(language => language !== draft.language).map(language => <Button key={language} variant="ghost" className="max-sm:min-h-10" disabled={!!rewriting || !!pending} onClick={() => void rewrite(language)}>
                 {rewriting === language ? 'Rewriting…' : `Rewrite in ${REPLY_LANGUAGE[language]}`}</Button>)}
-              <Button size="sm" variant="ghost" disabled={!!rewriting} onClick={() => { setText(''); setDraft(null); }}>Discard draft</Button>
-              <p className="w-full text-xs text-muted-foreground">It says only what your own messages and notes show you did{draft.group ? ', and in a group it names no account details they didn’t write' : ''}. Read it before you send; each rewrite is one more question.</p>
+              <Button variant="ghost" className="max-sm:min-h-10" disabled={!!rewriting} onClick={() => { setText(''); setDraft(null); setAnnounce('Draft discarded.'); toBox(); }}>Discard draft</Button>
+              <p className="w-full text-xs text-muted-foreground">Co-driver is asked to say only what your own messages and notes show you did{draft.group ? ', and in a group to name no account details they didn’t write' : ''}. Check that before you send; each rewrite is one more question.</p>
             </div>}
           </div>}
         </CardBody>

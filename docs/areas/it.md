@@ -247,7 +247,7 @@ Part 7 was approved Dec 17, 2026 as a new AI use and added to the AGENTS.md AI l
 Part 6 was approved Dec 17, 2026 as a new AI use and added to the AGENTS.md AI line. CoDriverReplies1793850000000 adds claude_settings."coDriverReplies" (off to start) and co_driver_uses."replyDraft". It is additive; the rollback refuses once a reply was drafted or Reply drafts was turned on.
 
 - **Settings › Claude › Co-driver › Reply drafts:** a switch of its own, with this month's drafts. PATCH claude-settings/co-driver takes an optional `replies`, and an older page keeps the current one. Turning it on needs the key.
-- **Draft a reply** (while GET co-driver says `can.drafts`): under an answer that read a ticket, while that ticket's page is open and the ticket is open. It isn't offered on patterns or steps.
+- **Draft a reply** (while GET co-driver says `can.drafts`): under an answer that read a ticket, while that ticket's page is open and GET co-driver's ticket says `replyable`. That means open, messaged, and with a message from them; it is decided by ANSWERS_ARE_NOTES_SQL in help-words.ts, the same rule help.ts uses. It isn't offered on patterns or steps.
   - POST co-driver/reply (co-driver-reply.ts) sends:
     - Co-driver's answer as the chat shows it, masked again (never trusted);
     - the person's last 3 messages;
@@ -258,10 +258,16 @@ Part 6 was approved Dec 17, 2026 as a new AI use and added to the AGENTS.md AI l
   - Claude (REPLY_SYSTEM) writes 2–4 sentences as IT:
     - It says something was done only when IT's own words say so.
     - In a team or department group it stays general and adds no suspended, 2-step or sign-in detail the person didn't write.
-    - It keeps the marks, and the workspace puts them back (putBack). A draft that would hold a password or code isn't shown.
+    - It addresses the person as "you" and keeps the numbered marks; the workspace puts them back (putBack).
+    - The workspace then refuses a draft (503, recorded as REFUSED, never counted as drafted) that:
+      - still holds a mark;
+      - would hold a password or code;
+      - in a group, uses a value only IT's internal notes held;
+      - in a group, names account details (suspended, 2-step, sign-in…) that the person didn't write.
   - The language is the one of the person's last message (helpLanguage: English, Russian or Kyrgyz), or the one picked.
   - It counts as one Co-driver question, under the day's and month's limits, kept as a use with replyDraft. The draft itself is never kept.
-  - A failed draft shows nothing and gives the month's use back; the day counts it, as it counts a failed question.
+  - A failed or refused draft shows nothing and counts as failed, as a failed question does; the day counts it too.
+  - The per-person pace is taken only once a draft passed every refusal.
   - **Refused:**
     - Reply drafts off: 409 "Reply drafts are off…".
     - A closed request: 409.
@@ -269,11 +275,14 @@ Part 6 was approved Dec 17, 2026 as a new AI use and added to the AGENTS.md AI l
     - No message from the person: 409.
     - A password in the answer sent back: 400.
     - Past the 12,000-character budget: 400, before anything counts.
-- **The reply box (help-ticket.tsx):** the panel hands the draft over with a browser event (reply-draft.ts).
+- **The Answer box (help-ticket.tsx):** the panel hands the draft over with a browser event (reply-draft.ts). The page answers whether it placed the draft or offered it, and the panel says which. On phones the panel closes.
   - An empty box, or one holding an unedited draft, takes it. One with IT's own words first asks: Add below, Replace, or Keep mine.
   - While unedited, the box is marked: "Draft from the Co-driver · Russian, the language of their last message · group: kept general · not sent".
   - It offers Rewrite in the other two languages (one more question each) and Discard draft.
+  - After each choice the Answer box is scrolled into view and focused, and rewrites are announced.
+  - While a rewrite runs, Send, Wait and Note are off. A rewrite that lands after the box changed is offered, never put over IT's words.
   - IT reads it and presses Send as before; nothing is sent by itself.
+- **Review:** the panel's report is in docs/reviews/section-81-slice-5.md.
 - **How Co-driver did:** drafts are left out of the Thinking test. The panel line under the answer says the draft is in the reply box.
 - **Live demo:** Reply drafts is on. Draft a reply on H-0012 puts a fixed Russian draft in the reply box, saying only that IT is checking. Rewrite gives Kyrgyz or English.
 

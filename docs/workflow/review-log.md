@@ -114,6 +114,21 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | S82 design (panel trial) | accessibility | accessibility | Should fix | Refusals not announced, focus lost; row actions lack context | open |
 | 2026-12-18 | S82 design (panel trial) | security | role-scope | Should fix | Emergency administrator and new routes/BFF entries not stated | open |
 | 2026-12-18 | S82 design (panel trial) | database, privacy | migration-rollback | Later | invitation_stops FKs and Keeping records entry | later |
+| 2026-12-18 | S81 slice 5 | engineer | ai-output-trust | Should fix | An unnumbered mark ([the person]) in the answer can be sent in a draft | fixed |
+| 2026-12-18 | S81 slice 5 | privacy | privacy-scope | Should fix | Values only in internal notes put back in clear in a group draft | fixed |
+| 2026-12-18 | S81 slice 5 | privacy, wording | ai-output-trust | Should fix | Pages promise "says only what IT did / names no account details", enforced only by the prompt | fixed |
+| 2026-12-18 | S81 slice 5 | security, engineer | refusal-order | Should fix | Pace limit taken before the password, closed, quiet and no-message refusals | fixed |
+| 2026-12-18 | S81 slice 5 | ux, engineer | late-response | Should fix | Rewrite overwrites IT's edits or lands after Send | fixed |
+| 2026-12-18 | S81 slice 5 | ux, engineer, architect | missing-state | Should fix | Draft a reply offered on quiet/NONE/no-message tickets; notes rule in a third place | fixed |
+| 2026-12-18 | S81 slice 5 | accessibility, ux, wording, engineer | accessibility | Should fix | Focus lost after offer, Discard and Rewrite; panel says "in the reply box" when only offered | fixed |
+| 2026-12-18 | S81 slice 5 | ux | design-mismatch | Should fix | Add below and Send both filled main buttons | fixed |
+| 2026-12-18 | S81 slice 5 | wording | wording | Should fix | "Answer" field called "reply box" / "Your box" | fixed |
+| 2026-12-18 | S81 slice 5 | tests | test-gap | Should fix | Limits, refusal order, secretIn, Russian rewrite, masking edge cases and PATCH replies untested | fixed |
+| 2026-12-18 | S81 slice 5 | architect | duplicated-rule | Later | Reply reservation copies ask()'s pace and limits | later |
+| 2026-12-18 | S81 slice 5 | architect | role-scope | Later | API doesn't check the answer is the caller's own on that ticket | later |
+| 2026-12-18 | S81 slice 5 | engineer, database | limit-accounting | Later | Drafts counted in How Co-driver did; wrong "gives back" comment (comment fixed) | later |
+| 2026-12-18 | S81 slice 5 | engineer | missing-state | Later | Add below can pass 2,000 characters, 400 on Send | later |
+| 2026-12-18 | S81 slice 5 | database | migration-rollback | Later | 1793850000000 clashes with dispatch-group-slice-1 | later |
 
 ## Proposed checks
 
@@ -129,6 +144,12 @@ Additions from the panel's first two runs (Dec 18):
 - **To check 2:** a refusal's own writes survive. After a 409 that should record something (a stop, a used code), assert it was committed (S75 slice 1, S76 slice 3, S82 design). On the web, a dialog that loads once and saves a version keeps the typed text on a 409 (S75 slice 2, S76 slice 1, S81 slice 2).
 - **To check 5:** a migration whose `down` refuses must have a test that names its class and calls `undoTo` (S75 slice 2, S81 slice 2). A web unit test feeds each new API reason code or status to the previous release's label maps and 409 handlers, and fails on a raw enum word or a "changed in another tab" reading (S75 slice 4, S76 slice 1, S81 design, S82 design).
 - **6. Label maps agree (wording, demo-gap: now 3 cases).** A test that compares every label map for the same values (the demo's CO_DRIVER_ABOUT against KIND_LABEL, status labels across pages) and fails on any difference (S71 B slice 3, S81 design, S81 slice 2, S82 design).
+
+From S81 slice 5 (Dec 18):
+- **To check 2:** each 4xx refusal of a Claude route asserts no co_driver_uses row, no claude_usage change, no pace bump and no Claude call (S75 slice 1, S76 slice 3, S82 design, S81 slice 5).
+- **7. Draft output table (ai-output-trust: S80 design, S81 design, S81 slice 5 twice).** Every Claude draft route run with a mocked answer holding a bracket mark, a password, and (for group replies) account words, and must refuse each.
+- **8. Focus after a self-removing button (accessibility: S76 slice 5, S82 design, S81 slice 5).** A web test helper that asserts document.activeElement isn't body after each button that unmounts itself in Co-driver and ticket components.
+- **late-response** is now seen three times (S76 slice 4 twice, S81 slice 5): an async state write after await in a client component checks a "still the same" token.
 
 Also seen twice, not yet worth a check: **wording** (one label map per status or kind, a CI script could flag the same enum value labelled differently in two maps) and **late-response** (a shared hook for panel requests that drops answers for a page that's gone).
 
