@@ -70,7 +70,7 @@ jobs:
         working-directory: apps/api
 
   visual:
-    name: Visual check (live demo at 1920, 1366 and 390)
+    name: Visual check (live demo at 1366 and 390)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Every menu page of every role in the live demo (fictional records only): fails on a page that scrolls sideways, a

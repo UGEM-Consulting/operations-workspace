@@ -96,6 +96,9 @@ async function newTab() {
   tab.send = (method, params) => call(method, params, sessionId);
   tab.js = async expr => (await tab.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true })).result?.result?.value;
   await tab.send('Runtime.enable'); await tab.send('Network.enable'); await tab.send('Page.enable');
+  // Scrollbars that take no room, as on phones and Macs: a desktop scrollbar (14px on Linux) would make every page that is
+  // exactly the screen wide look 14px too wide.
+  await tab.send('Emulation.setScrollbarsHidden', { hidden: true });
   return tab;
 }
 async function open(tab, role, path, width) {
