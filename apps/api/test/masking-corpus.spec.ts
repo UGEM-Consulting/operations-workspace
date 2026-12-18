@@ -1,5 +1,5 @@
 import { Marks, maskPlates } from '../src/modules/insurance/claims-co-driver';
-import { maskForCoDriver, maskStepText, ownValues } from '../src/modules/it/co-driver';
+import { escapeRegExp, maskForCoDriver, maskStepText, ownValues } from '../src/modules/it/co-driver';
 import { maskNumbered } from '../src/modules/it/it-claude';
 import { maskText } from '../src/modules/updates/keywords';
 import { CLAIM, KEEP_CASES, KNOWN_GROUPS, KNOWN_PEOPLE, type Pattern, PERSON, SECRET_CASES } from './masking-corpus';
@@ -16,19 +16,20 @@ const NAMES: Pattern[] = ['username', 'group-title', 'group-title-one-word', 'na
 const OWN: Pattern[] = ['own-name', 'ext', 'own-number', 'own-email'];
 const own = ownValues(PERSON.own.find(value => /^\d{3}$/.test(value))!, [{ phone: PERSON.own.find(value => /-/.test(value)), email: PERSON.own.find(value => value.includes('@')) }]);
 
-interface Masker { name: string; uses: string; promises: Pattern[]; claims?: boolean; mask: (text: string) => string }
+/** doesNotPromise: what the use leaves to its rules (a narrowed promise must change both lists, so it shows in review). */
+interface Masker { name: string; uses: string; promises: Pattern[]; doesNotPromise: Pattern[]; claims?: boolean; mask: (text: string) => string }
 const MASKERS: Masker[] = [
   { name: 'maskText', uses: 'claim keywords, claim translations, IT sorting, IT keywords in groups (section 61: no names, the settings say so)',
-    promises: BASE, mask: text => maskText(text) },
+    promises: BASE, doesNotPromise: [...NAMES, ...OWN, 'plate', 'claim-party', 'claim-number'], mask: text => maskText(text) },
   { name: 'maskForCoDriver', uses: 'Co-driver for IT: questions, earlier turns, help tickets, guides, similar tickets',
-    promises: [...BASE, ...NAMES, 'own-name'], mask: text => maskForCoDriver(text, PERSON.names, KNOWN_PEOPLE, KNOWN_GROUPS) },
+    promises: [...BASE, ...NAMES, 'own-name'], doesNotPromise: ['ext', 'own-number', 'own-email', 'plate', 'claim-party', 'claim-number'], mask: text => maskForCoDriver(text, PERSON.names, KNOWN_PEOPLE, KNOWN_GROUPS) },
   { name: 'maskStepText', uses: 'Co-driver on a setup or removal step (slice 4)',
-    promises: [...BASE, ...NAMES, ...OWN], mask: text => maskStepText(text, own, PERSON.names, KNOWN_PEOPLE, KNOWN_GROUPS) },
+    promises: [...BASE, ...NAMES, ...OWN], doesNotPromise: ['plate', 'claim-party', 'claim-number'], mask: text => maskStepText(text, own, PERSON.names, KNOWN_PEOPLE, KNOWN_GROUPS) },
   { name: 'maskNumbered', uses: 'Draft the note or a message to the vendor (section 68, slice 5)',
-    promises: [...BASE, ...NAMES, ...OWN], mask: text => maskNumbered(text, KNOWN_PEOPLE, KNOWN_GROUPS, { names: PERSON.names, own }).masked },
-  { name: 'maskPlates', uses: 'the claims pass for plates, before Marks runs maskForCoDriver', promises: ['plate'], mask: text => maskPlates(text, kind => `[${kind}]`) },
+    promises: [...BASE, ...NAMES, ...OWN], doesNotPromise: ['plate', 'claim-party', 'claim-number'], mask: text => maskNumbered(text, KNOWN_PEOPLE, KNOWN_GROUPS, { names: PERSON.names, own }).masked },
+  { name: 'maskPlates', uses: 'the claims pass for plates, before Marks runs maskForCoDriver', promises: ['plate'], doesNotPromise: [...BASE, ...NAMES, ...OWN, 'claim-party', 'claim-number'], mask: text => maskPlates(text, kind => `[${kind}]`) },
   { name: 'Marks.mask', uses: 'Co-driver for claims (section 80): reports, claims, earlier turns, questions', claims: true,
-    promises: [...BASE, ...NAMES, 'plate', 'claim-party', 'claim-number'],
+    promises: [...BASE, ...NAMES, 'plate', 'claim-party', 'claim-number'], doesNotPromise: OWN,
     mask: text => new Marks([...KNOWN_PEOPLE, ...CLAIM.party], KNOWN_GROUPS, CLAIM.party, CLAIM.numbers).mask(text) },
 ];
 
@@ -39,10 +40,11 @@ const MASKERS: Masker[] = [
  */
 const MAX_GAP = 'A known name that is an everyday word of 3 letters or fewer (Max, Sam, Don, Van, Art, May) is never masked, even mid-sentence (COMMON_WORDS in co-driver.ts)';
 const LINE_GAP = 'A capitalised English word that is a known name plus a case ending (Line, Linen for Lina) is masked: over-masking, so the sentence reaches Claude less readable';
-const KNOWN_GAPS: Record<string, string> = Object.fromEntries(['maskForCoDriver', 'maskStepText', 'maskNumbered', 'Marks.mask'].flatMap(name => [
+const PLATE_GAP = 'A plate written in four spaced groups (plate 01 KG 123 ABC) is not masked: a later group must hold a digit';
+const KNOWN_GAPS: Record<string, string> = { ...Object.fromEntries(['maskForCoDriver', 'maskStepText', 'maskNumbered', 'Marks.mask'].flatMap(name => [
   [`${name}:name-common-three-letter`, MAX_GAP],
   [`${name}:keep:sentence-start`, LINE_GAP],
-]));
+])), ...Object.fromEntries(['maskPlates', 'Marks.mask'].map(name => [`${name}:plate-spaced`, PLATE_GAP])) };
 
 const leaks = (masked: string, secrets: string[]) => secrets.filter(secret => masked.toLowerCase().includes(secret.toLowerCase()));
 
@@ -59,12 +61,13 @@ describe('Masking corpus', () => {
         });
       }
       const notPromised = [...new Set(SECRET_CASES.map(item => item.pattern))].filter(pattern => !masker.promises.includes(pattern));
-      if (notPromised.length) it(`does not promise: ${notPromised.join(', ')}`, () => expect(notPromised.length).toBeGreaterThan(0));
+      it(`does not promise: ${notPromised.join(', ') || '(nothing)'}`, () => expect([...notPromised].sort()).toEqual([...masker.doesNotPromise].sort()));
       for (const item of KEEP_CASES.filter(keep => !keep.claimsOnly || masker.claims)) {
         const gap = KNOWN_GAPS[`${masker.name}:keep:${item.id}`];
         it(`${gap ? 'known gap: ' : ''}keeps ${item.id} as written`, () => {
           const masked = masker.mask(item.text);
-          const lost = item.keep.filter(word => !masked.includes(word));
+          // Whole words only: Line must not count as kept because Linen is.
+          const lost = item.keep.filter(word => !new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(word)}(?![\\p{L}\\p{N}])`, 'u').test(masked));
           if (gap) expect({ masked, lostSome: lost.length > 0 }).toEqual({ masked, lostSome: true });
           else expect({ masked, lost }).toEqual({ masked, lost: [] });
         });
