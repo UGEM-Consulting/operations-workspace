@@ -111,7 +111,8 @@ export async function expectRefusalKeeps(send: Send, status: number, kept: Read)
 /**
  * Known failures (a ratchet). A contract test named here runs with it.failing: it passes while the bug is there and fails the
  * moment the bug is fixed, so the fix also removes its name from this list. Each has an open row in docs/workflow/review-log.md.
- * Never add a name to hide a new failure without that row.
+ * Never add a name to hide a new failure without that row. Before listing a test that checks several routes, split the failing
+ * route into a contract of its own, so the others stay checked meanwhile.
  */
 export const KNOWN_CONTRACT_FAILURES: readonly string[] = [];
 /** A contract test: an ordinary `it`, or `it.failing` while its name is in KNOWN_CONTRACT_FAILURES. */

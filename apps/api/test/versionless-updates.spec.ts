@@ -21,7 +21,7 @@ const named = (expression: ts.Expression): string[] => ts.isIdentifier(expressio
   : ts.isCallExpression(expression) ? expression.arguments.flatMap(named) : [];
 
 function scan() {
-  const dtos = new Map<string, Dto>(), routes: { route: string; dto: string; where: string }[] = [];
+  const dtos = new Map<string, Dto>(), defined = new Map<string, number>(), routes: { route: string; dto: string; where: string }[] = [];
   for (const file of files(SRC)) {
     const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
     const visit = (node: ts.Node) => {
@@ -29,6 +29,7 @@ function scan() {
         const members = new Set(node.members.flatMap(member => member.name && ts.isIdentifier(member.name) ? [member.name.text] : []));
         const parents = (node.heritageClauses ?? []).filter(clause => clause.token === ts.SyntaxKind.ExtendsKeyword).flatMap(clause => clause.types.flatMap(type => named(type.expression)));
         dtos.set(node.name.text, { members, parents });
+        defined.set(node.name.text, (defined.get(node.name.text) ?? 0) + 1);
         const controller = decorators(node).map(call).find(found => found?.name === 'Controller');
         if (controller) for (const member of node.members) {
           if (!ts.isMethodDeclaration(member)) continue;
@@ -50,7 +51,7 @@ function scan() {
     seen.add(name);
     return dto.members.has('version') || dto.parents.some(parent => hasVersion(parent, seen));
   };
-  return routes.map(route => ({ ...route, versioned: hasVersion(route.dto) }));
+  return routes.map(route => ({ ...route, versioned: hasVersion(route.dto), sameName: (defined.get(route.dto) ?? 0) > 1 }));
 }
 
 describe('PATCH and PUT routes without a version (ratchet)', () => {
@@ -62,6 +63,11 @@ describe('PATCH and PUT routes without a version (ratchet)', () => {
     // Guards the scanner itself: a parser change that finds nothing would pass every check below.
     expect(routes.length).toBeGreaterThan(30);
     expect(routes.find(route => route.route === 'PATCH /api/it/guides')).toMatchObject({ dto: 'GuideSaveDto', versioned: true });
+  });
+
+  it('reads each body by a class name defined once, so another file’s class can’t answer for it', () => {
+    // The scan finds DTOs by name; a second class of the same name (HoldDto, KeywordTryDto exist twice) could pass a versionless body.
+    expect(routes.filter(route => route.sameName).map(route => `${route.route} ${route.dto} (${route.where})`)).toEqual([]);
   });
 
   it('has no new versionless update: each needs a reviewer’s reason in versionless-updates.json', () => {

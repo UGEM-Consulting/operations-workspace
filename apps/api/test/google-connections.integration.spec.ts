@@ -368,8 +368,13 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     });
 
     contract('MC connection: adding a taken MC or domain is refused before the authenticator code is spent', async () => {
-      await expectRefusalSpendsNothing(addHarbor, 409, spent);
-      await expectRefusalSpendsNothing(() => viaService(() => connections.add(admin, { mcId: lakeside, domain: 'harbor.example.test', key: harborKey('harbor000002'), code: '123456' })), 409, spent);
+      expect((await expectRefusalSpendsNothing(addHarbor, 409, spent)).body).toMatchObject({ message: 'That MC already has a Google connection: one Google account per MC.' });
+      // An MC with no connection, on Harbor's domain: only the domain refuses it.
+      const takenDomain = () => viaService(() => connections.add(admin, { mcId: ridgeline, domain: 'harbor.example.test', key: keyFile('ugem@ridgeline-ws.iam.gserviceaccount.example.test'), code: '123456' }));
+      expect((await expectRefusalSpendsNothing(takenDomain, 409, spent)).body).toMatchObject({ message: 'That domain is already connected.' });
+      // A free MC and domain with Harbor's service account: refused on the account alone.
+      const sharedAccount = () => viaService(() => connections.add(admin, { mcId: ridgeline, domain: 'ridgeline.example.test', key: harborKey('harbor000004'), code: '123456' }));
+      expect((await expectRefusalSpendsNothing(sharedAccount, 400, spent)).body).toMatchObject({ message: expect.stringMatching(/^Another MC’s connection uses that service account/) });
     });
 
     contract('MC connection: settings and Replace key from an older version are refused, change nothing and spend no code', async () => {
@@ -380,6 +385,9 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
       await expectStaleVersion(() => viaService(() => connections.replaceKey(admin, id, { version, key: harborKey('harbor000003'), code: '123456' })), harborRow);
       await expectRefusalSpendsNothing(() => viaService(() => connections.replaceKey(admin, id, { version, key: harborKey('harbor000003'), code: '123456' })), 409, spent);
       await expectStaleVersion(() => viaService(() => connections.remove(admin, id, { version, domain: 'harbor.example.test' })), harborRow);
+      // Once removed, Replace key is refused (404) before the code too.
+      await connections.remove(admin, id, { version: version + 1, domain: 'harbor.example.test' });
+      await expectRefusalSpendsNothing(() => viaService(() => connections.replaceKey(admin, id, { version: version + 2, key: harborKey('harbor000005'), code: '123456' })), 404, spent);
     });
   });
 

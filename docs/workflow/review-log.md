@@ -115,6 +115,12 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | S82 design (panel trial) | security | role-scope | Should fix | Emergency administrator and new routes/BFF entries not stated | open |
 | 2026-12-18 | S82 design (panel trial) | database, privacy | migration-rollback | Later | invitation_stops FKs and Keeping records entry | later |
 | 2026-12-18 | Check 2 first run | contracts (google-connections) | refusal-order | Should fix | A stale Replace key on an MC's Google connection spent the administrator's authenticator code before its 409 | fixed in 5502b52 |
+| 2026-12-18 | Check 2 | engineer, tests | test-gap | Should fix | Taken-MC-or-domain contract stopped at the MC check; the domain and shared-account refusals were never reached | fixed in the review-fix commit |
+| 2026-12-18 | Check 2 | tests | test-gap | Should fix | Replace key's early 404 on a removed connection was untested for spending no code | fixed in the review-fix commit |
+| 2026-12-18 | Check 2 | architect | test-gap | Should fix | Scanner looked up a DTO by its bare class name; a same-named class could make a versionless body pass | fixed in the review-fix commit |
+| 2026-12-18 | Check 2 | engineer, tests | test-gap | Later | Scanner counts an optional `version?` (create and update DTOs) as versioned; POST is outside the scan | later |
+| 2026-12-18 | Check 2 | architect | scope-value | Later | Covered and not-covered route lists kept by hand in contracts.ts and the review log | later |
+| 2026-12-18 | Check 2 | engineer, tests | refusal-order | Later | A stale Co-driver note counts against its rate limit (60 per 15 min) before its 409 | later |
 
 ## Proposed checks
 
@@ -130,6 +136,9 @@ Additions from the panel's first two runs (Dec 18):
 - **To check 2 (the API part built with it; the web dialog part is not):** a refusal's own writes survive. After a 409 that should record something (a stop, a used code), assert it was committed (S75 slice 1, S76 slice 3, S82 design). On the web, a dialog that loads once and saves a version keeps the typed text on a 409 (S75 slice 2, S76 slice 1, S81 slice 2).
 - **To check 5:** a migration whose `down` refuses must have a test that names its class and calls `undoTo` (S75 slice 2, S81 slice 2). A web unit test feeds each new API reason code or status to the previous release's label maps and 409 handlers, and fails on a raw enum word or a "changed in another tab" reading (S75 slice 4, S76 slice 1, S81 design, S82 design).
 - **6. Label maps agree (wording, demo-gap: now 3 cases).** A test that compares every label map for the same values (the demo's CO_DRIVER_ABOUT against KIND_LABEL, status labels across pages) and fails on any difference (S71 B slice 3, S81 design, S81 slice 2, S82 design).
+
+From the check 2 review (Dec 18):
+- **Refusal tests name their refusal (test-gap: Check 2, S81 slice 2, S76 slice 4).** `expectRefusalSpendsNothing` and `expectStaleVersion` take the expected message or reason code, so a refusal test can't pass on an earlier refusal.
 
 Also seen twice, not yet worth a check: **wording** (one label map per status or kind, a CI script could flag the same enum value labelled differently in two maps) and **late-response** (a shared hook for panel requests that drops answers for a page that's gone).
 
@@ -149,3 +158,5 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-18 | S81 slice 2 | One mark rule (MASK_KINDS) for the API, the web and Co-driver; SaveGuide beside GuideDialog | duplicated-rule |
 | 2026-12-18 | S82 design | Slice 3 as a warning only; drop Undo; a menu count for stops waiting | scope-value |
 | 2026-12-18 | Check 2 | Staff account edits (PATCH /api/users/:id) take no version: two administrators editing one account at once, last writer wins per field | stale-version |
+| 2026-12-18 | Check 2 | Scanner: an optional `version?` needs its service guard listed; print versioned routes (PATCH, PUT, POST) no `contract(` names, replacing the hand lists | test-gap |
+| 2026-12-18 | Check 2 | Co-driver note: read the ticket version before the rate limit | refusal-order |
