@@ -78,7 +78,7 @@ export const reviewDetailSchema = z.looseObject({
   // A support application: the dispatcher they will assist (from an API with supports).
   supports: z.looseObject({ supportsMemberId: nullableText, options: z.array(z.looseObject({ id: text, name: text, status: text, mc: nullableText, team: nullableText })) }).nullable().optional(),
   // Already here (section 37): from an API with the check; dropped when it doesn't read.
-  alreadyHere: z.array(z.looseObject({ on: z.enum(['EMAIL', 'PHONE']), kind: z.enum(['MEMBER', 'APPLICATION']), memberId: nullableText, name: nullableText, status: text, leftAt: nullableText, manager: nullableText })).nullable().optional().catch(undefined),
+  alreadyHere: z.array(z.looseObject({ on: z.enum(['EMAIL', 'PHONE', 'NAME']), kind: z.enum(['MEMBER', 'APPLICATION']), memberId: nullableText, name: nullableText, status: text, leftAt: nullableText, manager: nullableText })).nullable().optional().catch(undefined),
 });
 
 /** GET /onboarding/invitations */

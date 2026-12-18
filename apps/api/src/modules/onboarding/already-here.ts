@@ -9,7 +9,7 @@ import { onLeaveSql } from '../dispatch/create-member';
  * approval is refused when the email belongs to someone who works here now. Nothing is stored and no event is written.
  */
 type Query = Pick<EntityManager, 'query'>;
-export type MatchOn = 'EMAIL' | 'PHONE';
+export type MatchOn = 'EMAIL' | 'PHONE' | 'NAME';
 export interface HereMatch {
  on: MatchOn;
  // A person's record, or another application nobody has decided yet (shown without the applicant's name).
@@ -20,6 +20,8 @@ export interface HereMatch {
  applicationId: string | null; manager: string | null;
  // Section 82 slice 2: an email this link was first stopped on (when), and a phone match a manager let through (who, when).
  earlierStop?: string | null; letThrough?: { by: string | null; at: string } | null;
+ // Slice 3: a same-name match (never refuses): which of their names matched, their MC and legal name.
+ nameMatched?: 'AMERICAN' | 'LEGAL' | 'OTHER'; mc?: string | null; legalName?: string | null;
 }
 export interface Probe { key: string; email: string | null; phone: string | null; applicationId: string | null; skipMemberId: string | null }
 
