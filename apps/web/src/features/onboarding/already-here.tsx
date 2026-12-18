@@ -10,7 +10,9 @@ import { Person } from '@/components/ui/avatar';
  * approved 2026-11-11): people and open applications that share an applicant's verified email or submitted personal phone.
  * The applicant never sees it. Another manager's application shows that manager's name, never the applicant's.
  */
-export interface HereMatch { on: 'EMAIL' | 'PHONE'; kind: 'MEMBER' | 'APPLICATION'; memberId: string | null; name: string | null; position: string | null; supportType: string | null; status: string; leftAt: string | null; applicationId: string | null; manager: string | null }
+export interface HereMatch { on: 'EMAIL' | 'PHONE'; kind: 'MEMBER' | 'APPLICATION'; memberId: string | null; name: string | null; position: string | null; supportType: string | null; status: string; leftAt: string | null; applicationId: string | null; manager: string | null;
+ /** Section 82 slice 2: an email this link was first stopped on (when), and a phone match a manager let through (who, when). */
+ earlierStop?: string | null; letThrough?: { by: string | null; at: string } | null }
 export interface HerePerson { name: string | null; status: string; leftAt: string | null; position?: string | null; supportType?: string | null }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' });
@@ -42,7 +44,7 @@ export function AlreadyHereCard({ matches, applicant }: { matches: HereMatch[]; 
     { key: 'who', label: 'Who', primary: true, cell: match => match.kind === 'MEMBER'
      ? <Person name={match.name ?? 'Someone here'} secondary={positionName(match)}/>
      : <Person name="An application" secondary={match.manager ? `${match.manager} is the manager` : 'Another application'} avatar={false}/> },
-    { key: 'on', label: 'Same', cell: match => match.on === 'EMAIL' ? 'Personal email' : 'Personal phone' },
+    { key: 'on', label: 'Same', cell: match => match.earlierStop ? `Email first tried on this link, ${day(match.earlierStop)}` : match.letThrough ? 'Personal phone, let through' : match.on === 'EMAIL' ? 'Personal email' : 'Personal phone' },
     { key: 'status', label: 'Status', cell: match => <MatchStatus match={match}/> },
     { key: 'open', label: 'Actions', srOnly: true, align: 'right', cell: match => match.memberId
      ? <Link className="text-sm font-medium text-primary underline-offset-4 hover:underline" href={`/dispatch/dispatchers/${match.memberId}`}>Open<span className="sr-only"> {match.name}</span></Link> : null },
@@ -59,20 +61,23 @@ export function hereSentence(matches: HereMatch[]) {
   if (match.status === 'LEFT') return `${name}, who left${match.leftAt ? ` on ${day(match.leftAt)}` : ''}`;
   return match.status === 'ON_LEAVE' ? `${name}, a ${position} on leave` : match.status === 'ONBOARDING' ? `${name}, an onboarding ${position}` : `${name}, an Active ${position}`;
  };
- return (['EMAIL', 'PHONE'] as const).flatMap(on => {
-  const people = matches.filter(match => match.on === on && match.kind === 'MEMBER').map(who), applications = matches.filter(match => match.on === on && match.kind === 'APPLICATION').length;
+ const earlier = matches.filter(match => match.earlierStop).map(who), through = matches.filter(match => match.letThrough);
+ return [...(['EMAIL', 'PHONE'] as const).flatMap(on => {
+  const people = matches.filter(match => match.on === on && match.kind === 'MEMBER' && !match.earlierStop).map(who), applications = matches.filter(match => match.on === on && match.kind === 'APPLICATION').length;
   const items = [...people, ...(applications ? [applications === 1 ? 'another application' : `${applications} other applications`] : [])];
   return items.length ? [`Their ${on === 'EMAIL' ? 'email' : 'phone'} matches ${listed(items)}.`] : [];
- }).join(' ');
+ }), ...(earlier.length ? [`This link was first opened with an email that belongs to ${listed(earlier)}.`] : []),
+  ...through.map(match => `${match.letThrough!.by ?? 'A manager'} let them send on ${day(match.letThrough!.at)}: not the same person as ${match.name ?? 'them'}.`)].join(' ');
 }
 
 /** What the approval asks, from the matches: nothing, "a different person" for a phone shared with someone here, or a rehire. */
 export function approvalQuestion(matches: HereMatch[] | null | undefined) {
  const people = (matches ?? []).filter(match => match.kind === 'MEMBER');
  const current = people.filter(hereNow);
- const email = current.find(match => match.on === 'EMAIL');
+ const email = current.find(match => match.on === 'EMAIL' && !match.earlierStop);
  if (email) return { kind: 'blocked' as const, name: email.name ?? 'someone here' };
- const phone = current.find(match => match.on === 'PHONE');
+ // A phone a manager let through asks nothing more; an email the link was first stopped on asks the same tick (section 82).
+ const phone = current.find(match => (match.on === 'PHONE' && !match.letThrough) || match.earlierStop);
  if (phone) return { kind: 'different' as const, name: phone.name ?? 'someone here' };
  const left = people.find(match => match.status === 'LEFT');
  if (left?.memberId) return { kind: 'returning' as const, name: left.name ?? 'someone who left', memberId: left.memberId };

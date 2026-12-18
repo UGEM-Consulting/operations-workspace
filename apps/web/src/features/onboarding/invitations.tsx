@@ -20,7 +20,7 @@ import { useUnsavedChanges } from '@/components/shell-context';
 import { EmptyState } from '@/components/ui/feedback';
 import { Checkbox, Input, Select,RadioGroup } from '@/components/ui/field';
 import { Table } from '@/components/ui/table';
-import { errorMessage, mutate } from '@/lib/client-api';
+import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { INVITATION_DEFAULTS } from '@/lib/navigation';
 import { Invitation, readApi, type DispatcherOption, type InvitationStop } from './types';
 import { EmploymentPicker, type Employment, type EmploymentOptions } from './employment-picker';
@@ -40,11 +40,15 @@ const OPEN=['STOPPED','PENDING','OPENED'];
 // Section 82 (HereNowInvitationsScreen): why a link was stopped, in one plain line with who matched, linked to their page.
 const STATE_WORDS:Record<string,string>={ACTIVE:'Active',LEAVING:'Leaving',ON_LEAVE:'On leave',ONBOARDING:'Onboarding',LEFT:'Left'};
 const positionWord=(member:{position:string;supportType:string})=>member.position==='DISPATCHER'?'dispatcher':member.supportType==='UPDATER'?'updater':'support';
-function StopLine({stops,claimed}:{stops:InvitationStop[];claimed:boolean}){
- const stop=stops[0];if(!stop)return null;
- const more=new Set(stops.map(item=>item.member?.id??'deleted')).size-1;
- const who=stop.member?<Link href={`/dispatch/dispatchers/${stop.member.id}`} className="text-primary underline-offset-4 hover:underline">{stop.member.name}, {STATE_WORDS[stop.member.state]??'Active'} {positionWord(stop.member)}</Link>:'someone whose record was deleted';
- return <p className="mt-1 text-sm">{claimed?<>Earlier stopped, <LocalTime iso={stop.at} format="monthDay"/>: first verified an email of </>:<>{stop.on==='EMAIL'?'Email':'Phone'} already here, <LocalTime iso={stop.at} format="monthDay"/>: </>}{who}{more>0?` and ${more} more`:''}</p>;
+const Who=({member,prefix=''}:{member:InvitationStop['member'];prefix?:string})=>member?<Link href={`/dispatch/dispatchers/${member.id}`} className="text-primary underline-offset-4 hover:underline">{prefix}{member.name}, {STATE_WORDS[member.state]??'Active'} {positionWord(member)}</Link>:<>someone whose record was deleted</>;
+/** The lines under the applicant: an email stop (or Earlier stopped once claimed), then the latest phone stop or a let-through. */
+function StopLine({row}:{row:Invitation}){
+ const email=(row.stops??[]).filter(stop=>stop.on==='EMAIL'),phone=(row.stops??[]).filter(stop=>stop.on==='PHONE'),lines=[];
+ if(email[0]){const more=new Set(email.map(item=>item.member?.id??'deleted')).size-1;
+  lines.push(<p key="email" className="mt-1 text-sm">{row.consumedAt?<>Earlier stopped, <LocalTime iso={email[0].at} format="monthDay"/>: first verified an email of </>:<>Email already here, <LocalTime iso={email[0].at} format="monthDay"/>: </>}<Who member={email[0].member}/>{more>0?` and ${more} more`:''}</p>);}
+ if(row.letThrough&&!row.phone?.open)lines.push(<p key="through" className="mt-1 text-sm">Let through by {row.letThrough.byYou?'you':row.letThrough.by??'a manager'}, <LocalTime iso={row.letThrough.at} format="monthDay"/>: <Who member={row.letThrough.member} prefix="not "/></p>);
+ else if(phone[0]&&row.phone?.open)lines.push(<p key="phone" className="mt-1 text-sm">{row.phone.locked?<>{row.phone.numbers} phones stopped, Submit locked. The latest, </>:<>Phone already here, </>}<LocalTime iso={phone[0].at} format="monthDay"/>: <Who member={phone[0].member}/></p>);
+ return lines.length?<>{lines}</>:null;
 }
 type ExpectedCheck={kind:'HERE_NOW';message:string;open:{id:string;name:string}}|{kind:'LEFT';title:string;message:string;open:{id:string;name:string}}|{kind:'NONE'};
 const EMAIL_SHAPE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -64,6 +68,14 @@ export function Invitations({initial,filters,options=null,dispatchers=null,manag
  const [pending,setPending]=useState<'create'|'revoke'|null>(null),[error,setError]=useState('');
  const [url,setUrl]=useState(''),[linkId,setLinkId]=useState(''),[linkOpen,setLinkOpen]=useState(false),[copied,setCopied]=useState(false),[copyMessage,setCopyMessage]=useState('');
  const [revoking,setRevoking]=useState<Invitation|null>(null),[revokeError,setRevokeError]=useState('');
+ // Section 82 slice 2 (HereNowLetThroughScreen): a phone stop let through for a different person, and Undo until they submit.
+ const [letting,setLetting]=useState<Invitation|null>(null),[letError,setLetError]=useState('');
+ async function letThrough(){if(!letting?.phone||pending)return;setPending('revoke');setLetError('');
+  try{await mutate(`onboarding/invitations/${letting.id}/let-through`,'POST',{seenAt:letting.phone.latestAt});setLetting(null);toast({title:'They can send now',description:'Their phone was let through. You can undo it until they submit.'});await refreshRows();}
+  catch(error){setLetError(errorMessage(error,'Unable to let them send.'));if(error instanceof ApiError&&error.kind==='conflict')await refreshRows();}finally{setPending(null);}}
+ async function undoLetThrough(row:Invitation){if(pending)return;setPending('revoke');
+  try{await mutate(`onboarding/invitations/${row.id}/undo-let-through`,'POST');toast({title:'Stop put back',description:'They can’t send with that phone until you let them again.'});}
+  catch(error){toast({tone:'danger',title:'Not undone',description:errorMessage(error,'Unable to undo.')});}finally{setPending(null);await refreshRows();}}
  const [position,setPosition]=useState<'DISPATCHER'|'SUPPORT'|'UPDATER'>('DISPATCHER'),[supportsId,setSupportsId]=useState(''),[managerId,setManagerId]=useState('');
  const [assisting,setAssisting]=useState('DISPATCHER'),[supportsTeamId,setSupportsTeamId]=useState('');
  const mcName=(id:string)=>options?.mcs.find(mc=>mc.id===id)?.name;
@@ -123,18 +135,21 @@ export function Invitations({initial,filters,options=null,dispatchers=null,manag
     ...STATUSES.map(([key,label])=>({key,label,count:searched.filter(row=>row.status===key).length})),{key:'ALL',label:'All',count:searched.length}]}/>
    <FilterChips chips={created?[{label:'Created',value:rangeLabel(created),removeHref:listHref(PATH,Object.entries({...filters,created:''}).filter(([key,value])=>value!==''&&INVITATION_DEFAULTS[key]!==value))}]:[]}/>
    <Table caption="Invitations in your scope" className="border-t border-border" rows={visible} rowKey={row=>row.id} columns={[
-    {key:'applicant',label:'Applicant',primary:true,cell:row=>row.consumedAt&&row.email?<div><Person name={row.sent?.name??row.email} secondary={row.sent?.name?row.email:'Verified email'} avatar={false}/>{row.alreadyHere&&<AlreadyHereTag match={row.alreadyHere}/>}{row.stops&&<StopLine stops={row.stops} claimed/>}</div>
-     :<div><Person name={row.status==='PENDING'?'Not opened yet':'Not claimed yet'} secondary={row.expectedEmail?`For ${row.expectedEmail}`:'Anyone with the link'} avatar={false}/>{row.stops&&<StopLine stops={row.stops} claimed={false}/>}</div>},
+    {key:'applicant',label:'Applicant',primary:true,cell:row=>row.consumedAt&&row.email?<div><Person name={row.sent?.name??row.email} secondary={row.sent?.name?row.email:'Verified email'} avatar={false}/>{row.alreadyHere&&<AlreadyHereTag match={row.alreadyHere}/>}<StopLine row={row}/></div>
+     :<div><Person name={row.status==='PENDING'?'Not opened yet':'Not claimed yet'} secondary={row.expectedEmail?`For ${row.expectedEmail}`:'Anyone with the link'} avatar={false}/><StopLine row={row}/></div>},
     // Once they verify their email, the reference they return with, to copy and send them while they fill in the form (InvitationReferenceScreen).
     ...(rows.some(row=>row.applicationReference!==undefined)?[{key:'reference',label:'Application reference',hideBelow:'2xl' as const,cell:(row:Invitation)=>row.applicationReference
      ?<span className="inline-flex flex-wrap items-center gap-1"><Link href={`/onboarding/applications/${row.applicationReference}`} className="font-mono text-[13px] text-primary underline-offset-4 hover:underline" title={`Open the application ${row.applicationReference}`}>{row.applicationReference.slice(0,8)}…{row.applicationReference.slice(-4)}</Link>
       <CopyButton text={row.applicationReference} label="Copy" size="sm" variant="ghost" onCopied={()=>toast({title:'Reference copied',description:`They return with it and a code sent to ${row.email??'their verified email'}.`})}/></span>
      :OPEN.includes(row.status)?<span className="text-[13px] text-muted-foreground">After they verify their email</span>:<span className="text-muted-foreground">—</span>}]:[]),
     {key:'employment',label:'Employment',hideBelow:'xl',muted:true,cell:row=>(row.member??row).position==='SUPPORT'?`${supportName(row.member??row)} for ${row.supportsTeam?.name??row.supports?.name??'a dispatcher'}`:[row.jobTitle,row.mcName,row.teamLead].filter(Boolean).join(' · ')||(row.member?'Dispatcher':'Applicant provides')},
-    {key:'status',label:'Status',cell:row=>row.sent?<Badge label={decision(row.sent.status)[0]} tone={decision(row.sent.status)[1]}/>:<InvitationBadge status={row.status}/>},
+    {key:'status',label:'Status',cell:row=>row.sent&&row.status!=='STOPPED'?<Badge label={decision(row.sent.status)[0]} tone={decision(row.sent.status)[1]}/>:<InvitationBadge status={row.status}/>},
     {key:'created',label:'Created',nowrap:true,muted:true,hideBelow:'2xl' as const,cell:row=><LocalTime iso={row.createdAt} format="date"/>},
     {key:'expires',label:'Expires or decided',nowrap:true,muted:true,hideBelow:'md',cell:row=>row.sent?<>{decision(row.sent.status)[2]} <LocalTime iso={row.sent.at} format="date"/></>:row.status==='COMPLETED'?'Used':<LocalTime iso={row.expiresAt} format="date"/>},
-    {key:'action',label:'Action',srOnly:true,action:true,align:'right',cell:row=>OPEN.includes(row.status)&&<Button variant="ghost" size="sm" className="text-danger" disabled={!!pending} onClick={()=>{setRevoking(row);setRevokeError('');}}>Revoke<span className="sr-only"> invitation created <LocalTime iso={row.createdAt}/></span></Button>},
+    {key:'action',label:'Action',srOnly:true,action:true,align:'right',cell:row=><div className="flex flex-wrap justify-end gap-2">
+     {row.phone?.open&&<Button variant="outline" size="sm" disabled={!!pending} onClick={()=>{setLetting(row);setLetError('');}}>{row.phone.locked?'Let the latest send…':'Let them send…'}</Button>}
+     {!row.phone?.open&&row.letThrough?.undoable&&<Button variant="ghost" size="sm" disabled={!!pending} onClick={()=>void undoLetThrough(row)}>Undo<span className="sr-only"> let through</span></Button>}
+     {OPEN.includes(row.status)&&<Button variant="ghost" size="sm" className="text-danger" disabled={!!pending} onClick={()=>{setRevoking(row);setRevokeError('');}}>Revoke<span className="sr-only"> invitation created <LocalTime iso={row.createdAt}/></span></Button>}</div>},
    ]} empty={filtered?<EmptyState compact title="No matching invitations" description="Try another status or search."/>
     :<EmptyState compact title="Create your first invitation" description="Each link lets one applicant verify their email and fill in their application." action={<Button disabled={!!pending} onClick={()=>void create(false)}><Plus aria-hidden="true" className="size-4"/>Create invitation</Button>}/>}
    footer={<p className="text-[13px] text-muted-foreground">{visible.length} invitation{visible.length===1?'':'s'} · the most recent 200 in your scope.</p>}/>
@@ -166,6 +181,13 @@ export function Invitations({initial,filters,options=null,dispatchers=null,manag
     <Button onClick={async()=>{try{await navigator.clipboard.writeText(url);setCopied(true);setCopyMessage('Link copied. You can now share it privately.');}catch{setCopyMessage('Select the link above and copy it manually, then confirm below.');}}}><Copy aria-hidden="true" className="size-4"/>{copied?'Copy link again':'Copy link'}</Button>
     <p role="status" className="text-sm">{copyMessage}</p>{!copied&&<Checkbox label="I’ve copied the link" onChange={event=>setCopied(event.target.checked)}/>}</div>
   </Dialog>}
+  {letting?.phone&&(()=>{const who=(letting.stops??[]).find(stop=>stop.on==='PHONE')?.member,name=who?.name??'someone here';
+   return <Dialog open size="sm" onClose={()=>setLetting(null)} title="Let them send their application?" busy={pending==='revoke'} protectChanges={false}
+    description={`${letting.email??'This applicant'} was stopped at Submit: their personal phone${letting.phone.number?`, ${letting.phone.number},`:''} belongs to ${name}${who?`, ${/^[AEIOU]/.test(STATE_WORDS[who.state]??'Active')?'an':'a'} ${STATE_WORDS[who.state]??'Active'} ${positionWord(who)}`:''}.`}
+    actions={<Button onClick={()=>void letThrough()}>{pending==='revoke'?'Letting them send…':'Let them send'}</Button>}>
+    <div className="space-y-3"><p className="text-sm">Only when this is someone else who shares the phone, for example family. If it’s {name.split(' ')[0]}, promote or correct their record instead of a second application.</p>
+     <p className="text-sm text-muted-foreground">Your name and the time are kept on the invitation, and the review page shows them. You can undo it until they submit.</p><Notice message={letError} error/></div>
+   </Dialog>;})()}
   {revoking&&<Dialog open size="sm" tone="danger" onClose={()=>setRevoking(null)} title="Revoke invitation?" description="This link will stop working. You will need to create a new invitation if the applicant still needs access." busy={pending==='revoke'} protectChanges={false} actions={<Button variant="destructive" onClick={()=>void revoke()}>{pending==='revoke'?'Revoking…':'Revoke invitation'}</Button>}>
    <div className="space-y-4"><p className="break-words font-medium">{revoking.expectedEmail??revoking.email??'Unclaimed invitation'}</p><p className="text-sm text-muted-foreground">Created <LocalTime iso={revoking.createdAt}/></p><p className="break-all text-xs text-muted-foreground">Reference: {revoking.id}</p><Notice message={revokeError} error/><PendingHint pending={pending==='revoke'}/></div>
   </Dialog>}

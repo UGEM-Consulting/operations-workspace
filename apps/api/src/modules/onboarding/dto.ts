@@ -5,7 +5,7 @@ import { CountersignatureDto } from '../documents/documents.dto';
 import { SUPPORT_TYPES, type SupportType } from '../dispatch/dispatch.entity';
 import { SUPPORT_IT_ITEM_KEYS, type SupportItItem } from '../it/it.entity';
 import { Type, Transform } from 'class-transformer';
-import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsOptional, Equals, IsBoolean, IsEmail, IsInt, IsObject, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsOptional, Equals, IsBoolean, IsEmail, IsInt, IsObject, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested, IsISO8601 } from 'class-validator';
 import { DAY_RANGE } from '../reports/period';
 const optional = () => ValidateIf((_object: unknown, value: unknown) => value !== undefined);
 const trim = () => Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value);
@@ -115,4 +115,8 @@ export class ResetCodeLimitDto {
 /** Create with options checks the expected email as the manager types it (section 82). */
 export class ExpectedEmailDto {
  @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim().toLowerCase() : value) @IsEmail() @MaxLength(254) email!: string;
+}
+/** Let them send… names the stop the manager saw (its time), so a link that changed meanwhile is refused as stale (section 82). */
+export class LetThroughDto {
+ @IsISO8601() seenAt!: string;
 }

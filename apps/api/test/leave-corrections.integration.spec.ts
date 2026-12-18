@@ -200,6 +200,102 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
       await agents.it.post('/api/onboarding/invitations/expected-email').set(headers).send({ email: 'riley@example.test' }).expect(403);
     });
   });
+  describe('stopped at Submit on a phone (section 82 slice 2)', () => {
+    const link = async () => (await agents.manager.post('/api/onboarding/invitations').set(headers).send({}).expect(201)).body as { id: string; url: string };
+    async function claimed(email: string) {
+      const created = await link(), agent = request.agent(app.getHttpServer());
+      const begin = await agent.post('/api/applicant/begin').set(headers).send({ email, token: created.url.split('#').pop() }).expect(201);
+      const verified = await agent.post('/api/applicant/verify').set(headers).send({ challengeId: begin.body.challengeId, code: await issueDemoCode(db, begin.body.challengeId, 'test') }).expect(201);
+      return { agent, invitationId: created.id, applicationId: verified.body.applicationId as string };
+    }
+    const appVersion = async (id: string) => (await db.query(`SELECT version FROM dispatcher_applications WHERE id = $1`, [id]))[0].version as number;
+    async function submit(who: { agent: Agent; applicationId: string }, phone: string, status: number) {
+      const fields = { ...fieldsFor('Sam', phone), mcName: 'Not listed', teamLead: 'Not listed' };
+      await who.agent.patch('/api/applicant/draft').set(headers).send({ version: await appVersion(who.applicationId), ...fields }).expect(200);
+      return who.agent.post('/api/applicant/submit').set(headers).send({ version: await appVersion(who.applicationId), ...fields, accurate: true }).expect(status);
+    }
+    type Row = { id: string; status: string; phone: { numbers: number; latestAt: string; open: boolean; locked: boolean; number: string | null } | null; letThrough: { byYou: boolean; undoable: boolean; member: { name: string } | null } | null };
+    const row = async (id: string) => ((await agents.manager.get('/api/onboarding/invitations').set(headers).expect(200)).body as Row[]).find(item => item.id === id)!;
+    it('stops Submit on a phone of someone here now, keeps the answers and a hash, and lets a different person through until they submit', async () => {
+      await dispatcher('Riley', { phone: '+1 202 555 0141' });
+      const sam = await claimed('sam.phone@example.test');
+      const stopped = await submit(sam, '(202) 555-0141', 409);
+      expect(stopped.body).toMatchObject({ reason: 'PHONE_ON_FILE' });
+      expect(stopped.body.message).toMatch(/^This phone number is already on file with us\./);
+      expect(JSON.stringify(stopped.body)).not.toMatch(/Riley|Northwind/);
+      // The answers are a saved draft; only a keyed hash of the number is kept.
+      expect((await db.query(`SELECT status, fields->>'personalPhoneNumber' AS phone FROM dispatcher_applications WHERE id = $1`, [sam.applicationId]))[0]).toEqual({ status: 'DRAFT', phone: '(202) 555-0141' });
+      const [stop] = await db.query(`SELECT "phoneHash" FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE'`, [sam.invitationId]);
+      expect(stop.phoneHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(stop.phoneHash).not.toContain('5550141');
+      let shown = await row(sam.invitationId);
+      expect(shown).toMatchObject({ status: 'STOPPED', phone: { numbers: 1, open: true, locked: false, number: '(202) 555-0141' } });
+      // A stale row, then Let them send; Undo puts the stop back; letting them through again lets them submit.
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/let-through`).set(headers).send({ seenAt: new Date(0).toISOString() }).expect(409);
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/let-through`).set(headers).send({ seenAt: shown.phone!.latestAt }).expect(201);
+      expect(await row(sam.invitationId)).toMatchObject({ status: 'OPENED', phone: { open: false }, letThrough: { byYou: true, undoable: true, member: { name: 'Riley Fictional' } } });
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/undo-let-through`).set(headers).send({}).expect(201);
+      await submit(sam, '+1 202 555 0141', 409);
+      shown = await row(sam.invitationId);
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/let-through`).set(headers).send({ seenAt: shown.phone!.latestAt }).expect(201);
+      await submit(sam, '+1 202 555 0141', 201);
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/undo-let-through`).set(headers).send({}).expect(409);
+      // The review page shows the match read-only, and approval asks no tick.
+      const detail = (await agents.manager.get(`/api/onboarding/applications/${sam.applicationId}`).set(headers).expect(200)).body;
+      expect(detail.alreadyHere).toEqual([expect.objectContaining({ on: 'PHONE', name: 'Riley Fictional', letThrough: expect.objectContaining({ by: 'Fictional manager' }) })]);
+      await approve(sam.applicationId, { version: await appVersion(sam.applicationId) }).expect(201);
+    });
+    it('lets a phone through for everyone it matched, and shows a stop at Resubmit as Stopped', async () => {
+      await dispatcher('Dana', { phone: '+1 505 555 0171' }); await dispatcher('Eli', { phone: '+1 505 555 0171' });
+      const sam = await claimed('sam.shared@example.test');
+      await submit(sam, '+1 505 555 0171', 409);
+      expect((await db.query(`SELECT count(*)::int AS n FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE'`, [sam.invitationId]))[0].n).toBe(2);
+      const seenAt = (await row(sam.invitationId)).phone!.latestAt;
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/let-through`).set(headers).send({ seenAt }).expect(201);
+      await submit(sam, '+1 505 555 0171', 201);
+      // Changes asked for, and a resubmit with another number of someone here now: Stopped again.
+      await dispatcher('Fay', { phone: '+1 505 555 0172' });
+      await db.query(`UPDATE dispatcher_applications SET status = 'CHANGES_REQUESTED', version = version + 1 WHERE id = $1`, [sam.applicationId]);
+      await db.query(`INSERT INTO application_reviews ("applicationId","reviewerId","decisionType","requestedFields","previousStatus","newStatus","applicationVersion",reason) VALUES ($1,$2,'REQUEST_CHANGES','["personalPhoneNumber"]','SUBMITTED','CHANGES_REQUESTED',$3,'Check your phone')`, [sam.applicationId, users.manager.id, await appVersion(sam.applicationId) - 1]);
+      await submit(sam, '+1 505 555 0172', 409);
+      expect(await row(sam.invitationId)).toMatchObject({ status: 'STOPPED', phone: { open: true, numbers: 2 } });
+    });
+    it('locks Submit at the third different stopped phone until the manager lets the latest through', async () => {
+      await dispatcher('Ana', { phone: '+1 303 555 0151' }); await dispatcher('Ben', { phone: '+1 303 555 0152' }); await dispatcher('Cat', { phone: '+1 303 555 0153' });
+      const sam = await claimed('sam.lock@example.test');
+      await submit(sam, '+1 303 555 0151', 409);
+      await submit(sam, '+1 303 555 0152', 409);
+      expect((await submit(sam, '+1 303 555 0153', 409)).body).toMatchObject({ reason: 'SUBMIT_LOCKED', message: 'We can’t send this application. Talk to the manager who sent you this link.' });
+      // Locked whatever phone they try, and the application says so.
+      expect((await submit(sam, '+1 303 555 0199', 409)).body.reason).toBe('SUBMIT_LOCKED');
+      expect((await sam.agent.get('/api/applicant/application').set(headers).expect(200)).body.submitLocked).toBe(true);
+      const shown = await row(sam.invitationId);
+      expect(shown.phone).toMatchObject({ numbers: 3, open: true, locked: true });
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/let-through`).set(headers).send({ seenAt: shown.phone!.latestAt }).expect(409);
+      // The latest stopped number is Cat's, but the form now holds 0199: nothing to let through until it holds that number again.
+      await submit(sam, '+1 303 555 0153', 409);
+      const again = await row(sam.invitationId);
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/let-through`).set(headers).send({ seenAt: again.phone!.latestAt }).expect(201);
+      expect((await sam.agent.get('/api/applicant/application').set(headers).expect(200)).body.submitLocked).toBeUndefined();
+      await submit(sam, '+1 303 555 0153', 201);
+    });
+    it('asks for the different-person tick when the link was first stopped on someone’s email', async () => {
+      await dispatcher('Riley');
+      const created = await link(), agent = request.agent(app.getHttpServer());
+      const open = async (email: string, status: number) => {
+        const begin = await agent.post('/api/applicant/begin').set(headers).send({ email, token: created.url.split('#').pop() }).expect(201);
+        return agent.post('/api/applicant/verify').set(headers).send({ challengeId: begin.body.challengeId, code: await issueDemoCode(db, begin.body.challengeId, 'test') }).expect(status);
+      };
+      await open('riley@example.test', 409);
+      const lee = { agent, applicationId: (await open('lee.other@example.test', 201)).body.applicationId as string };
+      await submit(lee, '+1 404 555 0161', 201);
+      const detail = (await agents.manager.get(`/api/onboarding/applications/${lee.applicationId}`).set(headers).expect(200)).body;
+      expect(detail.alreadyHere).toEqual([expect.objectContaining({ on: 'EMAIL', name: 'Riley Fictional', status: 'ACTIVE', earlierStop: expect.any(String) })]);
+      const version = await appVersion(lee.applicationId);
+      expect((await approve(lee.applicationId, { version }).expect(400)).body.message).toContain('This link was first stopped on an email of Riley Fictional');
+      await approve(lee.applicationId, { version, differentPerson: true }).expect(201);
+    });
+  });
   describe('corrections (section 36)', () => {
     it('lets an administrator correct details without touching the application, and IT’s open setup follows', async () => {
       const riley = await dispatcher('Riley');

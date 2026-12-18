@@ -1,6 +1,7 @@
+import { createHmac } from 'node:crypto';
 import type { EntityManager } from 'typeorm';
 import { onLeaveSql } from '../dispatch/create-member';
-import { points } from './already-here';
+import { alreadyHere, phoneKey, points } from './already-here';
 
 /**
  * Section 82 slice 1 (approved Dec 18, 2026; docs/workflow/sheets/section-82-already-here-refuse.md): someone who works here now
@@ -110,19 +111,58 @@ export async function recordEmailStops(db: Query, invitationId: string, memberId
   ON CONFLICT ("invitationId", "memberId") WHERE "on" = 'EMAIL' AND "memberId" IS NOT NULL DO UPDATE SET "at" = now()`, [invitationId, memberIds]);
 }
 
-export interface InvitationStop { on: 'EMAIL' | 'PHONE'; at: string; member: { id: string; name: string; position: string; supportType: string; state: HereState } | null }
+export interface InvitationStop { on: 'EMAIL' | 'PHONE'; at: string; hash?: string | null; member: { id: string; name: string; position: string; supportType: string; state: HereState } | null }
 /** Stops on these links, the latest first; a deleted record's stop keeps its kind and time with no person. */
 export async function stopsOf(db: Query, invitationIds: string[]): Promise<Map<string, InvitationStop[]>> {
  const result = new Map<string, InvitationStop[]>();
  if (!invitationIds.length) return result;
- const rows: { invitationId: string; on: 'EMAIL' | 'PHONE'; at: Date; id: string | null; name: string | null; position: string | null; supportType: string | null; state: HereState | null }[] = await db.query(
-  `SELECT s."invitationId", s."on", s."at", d.id, CASE WHEN d.id IS NULL THEN NULL ELSE d."firstName" || ' ' || d."lastName" END AS name, d.position, d."supportType",
+ const rows: { invitationId: string; on: 'EMAIL' | 'PHONE'; at: Date; hash: string | null; id: string | null; name: string | null; position: string | null; supportType: string | null; state: HereState | null }[] = await db.query(
+  `SELECT s."invitationId", s."on", s."at", s."phoneHash" AS hash, d.id, CASE WHEN d.id IS NULL THEN NULL ELSE d."firstName" || ' ' || d."lastName" END AS name, d.position, d."supportType",
     CASE WHEN d.id IS NULL THEN NULL ELSE ${stateSql('d')} END AS state
    FROM invitation_stops s LEFT JOIN dispatch_members d ON d.id = s."memberId" WHERE s."invitationId" = ANY($1) ORDER BY s."at" DESC`, [invitationIds]);
  for (const row of rows) {
   const list = result.get(row.invitationId) ?? [];
-  list.push({ on: row.on, at: new Date(row.at).toISOString(), member: row.id ? { id: row.id, name: row.name!, position: row.position!, supportType: row.supportType!, state: row.state! } : null });
+  list.push({ on: row.on, at: new Date(row.at).toISOString(), hash: row.hash, member: row.id ? { id: row.id, name: row.name!, position: row.position!, supportType: row.supportType!, state: row.state! } : null });
   result.set(row.invitationId, list);
  }
  return result;
+}
+
+/**
+ * Slice 2: a phone is kept only as a keyed hash of its digits (HMAC-SHA256), to tell a new number from one already stopped. Hosted
+ * APIs require PHONE_HASH_KEY (validateEnvironment); development and tests use this fixed fictional key.
+ */
+const FICTIONAL_PHONE_KEY = Buffer.alloc(32, 82).toString('base64');
+export const phoneHashOf = (key: string | undefined, phone: string) => createHmac('sha256', Buffer.from(key || FICTIONAL_PHONE_KEY, 'base64')).update(phoneKey(phone) ?? '').digest('hex');
+/** The third different stopped phone on one link locks Submit until the manager lets the latest through or revokes the link. */
+export const LOCK_AFTER = 3;
+export interface PhoneState { numbers: number; latest: { hash: string; at: Date; memberId: string | null } | null; locked: boolean; covered: boolean }
+/** How many different numbers were stopped on the link, the latest stop, whether a let-through covers it, and so whether Submit is locked. */
+export async function phoneState(db: Query, invitationId: string): Promise<PhoneState> {
+ const [count]: { numbers: number }[] = await db.query(`SELECT count(DISTINCT "phoneHash")::int AS numbers FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE'`, [invitationId]);
+ const [latest]: { hash: string; at: Date; memberId: string | null }[] = await db.query(`SELECT "phoneHash" AS hash, "at", "memberId" FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE' ORDER BY "at" DESC, "memberId" LIMIT 1`, [invitationId]);
+ const [through]: { hash: string | null; at: Date | null }[] = await db.query(`SELECT "letThroughHash" AS hash, "letThroughAt" AS at FROM invitations WHERE id = $1`, [invitationId]);
+ const covered = !!latest && !!through?.hash && through.hash === latest.hash && !!through.at && new Date(through.at).getTime() >= new Date(latest.at).getTime();
+ return { numbers: count?.numbers ?? 0, latest: latest ?? null, covered, locked: (count?.numbers ?? 0) >= LOCK_AFTER && !covered };
+}
+/**
+ * At Submit and Resubmit: a personal phone of someone here now stops it, unless a manager let that phone through for that person.
+ * Each person matched is kept as a stop with the number's hash; the third different number, or any phone while locked, locks Submit.
+ */
+export async function phoneAtSubmit(em: Query, invitationId: string, applicationId: string, phone: string | undefined, key: string | undefined): Promise<'OK' | 'PHONE' | 'LOCKED'> {
+ if ((await phoneState(em, invitationId)).locked) return 'LOCKED';
+ if (!phoneKey(phone)) return 'OK';
+ const matches = ((await alreadyHere(em, [{ key: 'phone', email: null, phone: phone ?? null, applicationId, skipMemberId: null }])).get('phone') ?? [])
+  .filter(match => match.kind === 'MEMBER' && match.on === 'PHONE' && match.status !== 'LEFT' && match.memberId);
+ if (!matches.length) return 'OK';
+ const hash = phoneHashOf(key, phone!);
+ // A let-through covers this number for everyone it was stopped on by then (a phone may match more than one person here).
+ const [through]: { hash: string | null; at: Date | null }[] = await em.query(`SELECT "letThroughHash" AS hash, "letThroughAt" AS at FROM invitations WHERE id = $1`, [invitationId]);
+ if (through?.hash === hash && through.at) {
+  const covered: { memberId: string }[] = await em.query(`SELECT DISTINCT "memberId" FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE' AND "phoneHash" = $2 AND "at" <= $3 AND "memberId" IS NOT NULL`, [invitationId, hash, through.at]);
+  if (matches.every(match => covered.some(row => row.memberId === match.memberId))) return 'OK';
+ }
+ await em.query(`INSERT INTO invitation_stops ("invitationId", "memberId", "on", "phoneHash") SELECT $1, unnest($2::uuid[]), 'PHONE', $3
+  ON CONFLICT ("invitationId", "memberId", "phoneHash") WHERE "on" = 'PHONE' AND "memberId" IS NOT NULL DO UPDATE SET "at" = now()`, [invitationId, [...new Set(matches.map(match => match.memberId!))], hash]);
+ return (await phoneState(em, invitationId)).numbers >= LOCK_AFTER ? 'LOCKED' : 'PHONE';
 }

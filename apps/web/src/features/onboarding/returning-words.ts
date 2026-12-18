@@ -22,6 +22,8 @@ const ACTIVITY: Record<string, string> = {
   ACCESS_EXTENDED: 'More time given',
   // Section 82: never names who matched.
   STOPPED_ALREADY_HERE: 'Stopped: already here',
+  LET_THROUGH: 'Let through as a different person',
+  LET_THROUGH_UNDONE: 'Let through undone',
 };
 /** An activity entry's title; anything else is worded as everywhere else (IT, NDA and SOP kept as they are). */
 export function activityTitle(event: string) {

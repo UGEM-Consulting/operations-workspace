@@ -14,7 +14,7 @@ import { assertSignatureEmbeds, cleanJpeg, decodeJpeg, decodeSignature, inspectS
 import { jpeg, pdfText, png, pngChunk, pngHeader, PNG_SIGNATURE } from './documents.fixtures';
 import { documentKey, driverConsentKey, driverDocumentKey, driverReportKey, photoKey, signedCopyKey, StorageService } from '../src/modules/storage/storage.service';
 import { allowedEndpoint, bodyLimit, isFileEndpoint } from '../../web/src/lib/bff-policy';
-const base = { DATABASE_URL: 'postgresql://localhost/test', CORS_ORIGINS: 'https://workspace.example.test', WEB_ORIGIN: 'https://workspace.example.test', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex') };
+const base = { PHONE_HASH_KEY: randomBytes(32).toString('base64'), DATABASE_URL: 'postgresql://localhost/test', CORS_ORIGINS: 'https://workspace.example.test', WEB_ORIGIN: 'https://workspace.example.test', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex') };
 // A fictional, non-functional service-account shape; never a real key.
 const key = Buffer.from(JSON.stringify({ type: 'service_account', project_id: 'fictional-project', client_email: 'uploader@fictional-project.example.test', private_key: '-----BEGIN PRIVATE KEY-----\nnot-a-key\n-----END PRIVATE KEY-----\n' })).toString('base64');
 const gcs = { ...base, NODE_ENV: 'production', STORAGE_DRIVER: 'gcs', GCS_BUCKET: 'fictional-onboarding-files', GCS_CREDENTIALS_BASE64: key };

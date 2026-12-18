@@ -70,6 +70,10 @@ services:
       # Changing or losing it makes stored MC keys unreadable: each MC then needs Replace key.
       - key: GOOGLE_KEYS_ENCRYPTION_KEY
         sync: false
+      # Section 82: keys the hash of a phone an applicant was stopped on. 32 random bytes as base64, different from every other key.
+      # The API doesn't start without it. Changing it later only resets the count of stopped phones on open links.
+      - key: PHONE_HASH_KEY
+        sync: false
 databases:
   - name: operations-postgres
     plan: basic-256mb

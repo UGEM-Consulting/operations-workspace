@@ -10,7 +10,7 @@ import { applicantEmploymentOptions, settleApplicantEmployment } from './applica
 import { accessEndedKey, activeAttempts, clientBucket, countAttempt, onboardingLimit, sendsKey } from './rate-limit';
 import { requireTransition } from './transitions';
 import { alreadyHere, refuseSecondApplication } from './already-here';
-import { atTheCode, expectedEmailCheck, peopleWithEmail, recordEmailStops, stopsOf } from './here-now';
+import { atTheCode, expectedEmailCheck, peopleWithEmail, phoneAtSubmit, phoneHashOf, phoneState, recordEmailStops, stateSql, stopsOf } from './here-now';
 import { randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -125,8 +125,35 @@ export class OnboardingService {
   // Section 82: links stopped because the applicant already works here. Stopped shows on top of Not opened and In progress while
   // nobody claimed the link; once claimed with another email it's "Earlier stopped", and an expired or revoked link keeps its status.
   const stops = await stopsOf(this.db, rows.map(row => row.id));
+  // Slice 2: phone stops, how many numbers, the latest, and a let-through (who, when, for whom, until they submit).
+  const phoned = rows.filter(row => stops.get(row.id)?.some(stop => stop.on === 'PHONE') || row.letThroughAt).map(row => row.id);
+  const phoneRows: { id: string; ltHash: string | null; ltAt: Date | null; ltBy: string | null; ltByName: string | null; ltMemberId: string | null; ltName: string | null; ltPosition: string | null; ltSupportType: string | null; ltState: string | null; submittedAt: Date | null; accessUntil: Date; phone: string | null }[] = phoned.length ? await this.db.query(`SELECT i.id,
+    i."letThroughHash" AS "ltHash", i."letThroughAt" AS "ltAt", i."letThroughBy" AS "ltBy", CASE WHEN u.id IS NULL THEN NULL ELSE u."firstName" || ' ' || u."lastName" END AS "ltByName",
+    d.id AS "ltMemberId", CASE WHEN d.id IS NULL THEN NULL ELSE d."firstName" || ' ' || d."lastName" END AS "ltName", d.position AS "ltPosition", d."supportType" AS "ltSupportType", CASE WHEN d.id IS NULL THEN NULL ELSE ${stateSql('d')} END AS "ltState",
+    a."submittedAt", a."applicantAccessUntil" AS "accessUntil", a.fields->>'personalPhoneNumber' AS phone
+   FROM invitations i JOIN dispatcher_applications a ON a."invitationId" = i.id LEFT JOIN users u ON u.id = i."letThroughBy" LEFT JOIN dispatch_members d ON d.id = i."letThroughMemberId" WHERE i.id = ANY($1)`, [phoned]) : [];
+  const phoneOf = new Map(phoneRows.map(row => [row.id, row]));
+  const phoneView = (row: Invitation) => {
+   const info = phoneOf.get(row.id), list = (stops.get(row.id) ?? []).filter(stop => stop.on === 'PHONE');
+   if (!info) return { phone: null, letThrough: null };
+   const latest = list[0], at = (value: Date | string | null) => value ? new Date(value).getTime() : 0;
+   const covered = !!latest && !!info.ltHash && info.ltHash === latest.hash && at(info.ltAt) >= at(latest.at);
+   const sentSince = !!latest && at(info.submittedAt) > at(latest.at), closed = !!row.revokedAt || new Date(info.accessUntil).getTime() <= Date.now();
+   const open = !!latest && !covered && !sentSince && !closed && !!latest.member;
+   const key = this.config.get<string>('PHONE_HASH_KEY');
+   return {
+    phone: latest ? { numbers: new Set(list.map(stop => stop.hash)).size, latestAt: latest.at, open, locked: new Set(list.map(stop => stop.hash)).size >= 3 && !covered,
+     // The number as their application holds it, for the Let them send dialog, only while it's the one stopped.
+     number: open && info.phone && phoneHashOf(key, info.phone) === latest.hash ? info.phone : null } : null,
+    letThrough: info.ltAt ? { at: new Date(info.ltAt).toISOString(), by: info.ltByName, byYou: info.ltBy === user.id, undoable: !(at(info.submittedAt) > at(info.ltAt)),
+     member: info.ltMemberId ? { id: info.ltMemberId, name: info.ltName!, position: info.ltPosition!, supportType: info.ltSupportType!, state: info.ltState! } : null } : null };
+  };
   const sentOf = new Map(sentRows.map(row => [row.invitationId, { status: ['SUBMITTED', 'RESUBMITTED'].includes(row.status) ? 'WAITING' : row.status, name: [row.first, row.last].filter(Boolean).join(' ').trim() || null, at: row.at }]));
-  return rows.map(row => ({ ...row, status: stops.has(row.id) && !row.consumedAt && ['PENDING', 'OPENED'].includes(invitationStatus(row)) ? 'STOPPED' : invitationStatus(row), stops: stops.get(row.id) ?? [], applicationReference: referenceOf.get(row.id) ?? null, sent: sentOf.get(row.id) ?? null, alreadyHere: hereOf(row.id), member: memberOf.get(row.id) ?? null, supports: row.supportsMemberId ? { id: row.supportsMemberId, name: names[row.supportsMemberId] ?? 'Dispatcher' } : null, supportsTeam: row.supportsTeamId ? { id: row.supportsTeamId, name: teamNames[row.supportsTeamId] ?? 'a team' } : null }));
+  return rows.map(row => { const phone = phoneView(row);
+   // Who let a phone through is shown as phone and letThrough below, never as the raw columns.
+   const invitation = Object.fromEntries(Object.entries(row).filter(([key]) => !key.startsWith('letThrough')));
+   const emailOpen = (stops.get(row.id) ?? []).some(stop => stop.on === 'EMAIL') && !row.consumedAt;
+   return { ...invitation, status: (emailOpen && ['PENDING', 'OPENED'].includes(invitationStatus(row))) || (phone.phone?.open && !['REVOKED', 'EXPIRED'].includes(invitationStatus(row))) ? 'STOPPED' : invitationStatus(row), stops: (stops.get(row.id) ?? []).map(stop => ({ on: stop.on, at: stop.at, member: stop.member })), ...phone, applicationReference: referenceOf.get(row.id) ?? null, sent: sentOf.get(row.id) ?? null, alreadyHere: hereOf(row.id), member: memberOf.get(row.id) ?? null, supports: row.supportsMemberId ? { id: row.supportsMemberId, name: names[row.supportsMemberId] ?? 'Dispatcher' } : null, supportsTeam: row.supportsTeamId ? { id: row.supportsTeamId, name: teamNames[row.supportsTeamId] ?? 'a team' } : null }; });
  }
  /** Create with options, as the manager types the expected email (section 82): who this is and what to do instead. */
  async checkExpectedEmail(user: User, email: string) {
@@ -299,7 +326,9 @@ export class OnboardingService {
    correction:correction ? {id:correction.id,reason:correction.reason,requestedFields:effectiveCorrections,createdAt:correction.createdAt} : null,
    editableFields, canEdit:editableFields.length>0, accessUntil:app.applicantAccessUntil, documents,
    // The choices for the employment step; a support has none, and neither does a closed application.
-   employmentOptions:editableFields.length>0&&askedAs(inv)!=='SUPPORT' ? await applicantEmploymentOptions(em) : null };
+   employmentOptions:editableFields.length>0&&askedAs(inv)!=='SUPPORT' ? await applicantEmploymentOptions(em) : null,
+   // Section 82: three different stopped phones lock Submit until the manager acts.
+   ...(!inv.catchUpMemberId && (await phoneState(em, inv.id)).locked ? { submitLocked: true } : {}) };
  }
  async current(req: Request) {
   const {application,invitation} = await this.applicant(this.db.manager,req);
@@ -315,6 +344,8 @@ export class OnboardingService {
   await this.limit('save:'+req.session.applicantApplicationId,60,60);
   // Review alerts for the assigned manager are queued with the submission and sent after it commits.
   let alerts: string[] = [];
+  // Section 82 slice 2: why Submit was refused on the phone (the answers are saved as a draft first).
+  let refused: 'PHONE' | 'LOCKED' | null = null;
   const view = await this.db.transaction(async em => {
    const { application: app, invitation: inv } = await this.applicant(em,req,true);
    // Retry only the most recent submission, never apply stale requests to a later correction cycle.
@@ -340,6 +371,10 @@ export class OnboardingService {
     if (view.documents.missing.length) throw new BadRequestException('Upload both photos and sign every required document before submitting.');
    }
    if (submit && inv.telegramRequired && !fields.telegram?.trim()) throw new BadRequestException('Telegram is required.');
+   // Section 82: a personal phone of someone here now stops Submit (never saying whose), unless a manager let that phone through;
+   // the third different number locks it. Catch-up paperwork is never checked.
+   const verdict = submit && !inv.catchUpMemberId ? await phoneAtSubmit(em, inv.id, app.id, fields.personalPhoneNumber, this.config.get<string>('PHONE_HASH_KEY')) : 'OK';
+   if (verdict !== 'OK') { refused = verdict; submit = false; }
    const correcting = app.status === 'CHANGES_REQUESTED';
    const nextStatus = submit ? (correcting ? 'RESUBMITTED' : 'SUBMITTED') : (app.status === 'INVITED' ? 'DRAFT' : app.status);
    if (app.status !== nextStatus) requireTransition(app.status,nextStatus);
@@ -352,12 +387,51 @@ export class OnboardingService {
     await em.getRepository(ApplicationSubmission).save({applicationId:app.id,version:app.version,fields:app.fields});
    }
    await em.save(app);
-   await this.activity(em,inv.id,submit ? (correcting ? 'APPLICATION_RESUBMITTED' : 'APPLICATION_SUBMITTED') : (correcting ? 'CORRECTIONS_SAVED' : 'DRAFT_SAVED'));
+   await this.activity(em,inv.id,refused ? 'STOPPED_ALREADY_HERE' : submit ? (correcting ? 'APPLICATION_RESUBMITTED' : 'APPLICATION_SUBMITTED') : (correcting ? 'CORRECTIONS_SAVED' : 'DRAFT_SAVED'));
    // Someone catching up shows on the Paperwork tab; there is no new alert for it.
    if (submit && !inv.catchUpMemberId) { alerts = await this.notifications.queueReviewWaiting(em,app); if (!correcting) await queueOnboarding(em,'ONB_REVIEW',app.id); }
    return this.applicantView(em,app,inv,documents);
   });
   this.notifications.dispatch(alerts);
+  // After the commit, so their answers and the stop are kept. The applicant reloads their application (its version moved on).
+  if (refused === 'LOCKED') throw new ConflictException({ statusCode: 409, error: 'Conflict', reason: 'SUBMIT_LOCKED', message: 'We can’t send this application. Talk to the manager who sent you this link.' });
+  if (refused) throw new ConflictException({ statusCode: 409, error: 'Conflict', reason: 'PHONE_ON_FILE', message: 'This phone number is already on file with us. If it’s yours, you may already be in the workspace: talk to the manager who sent you this link. If someone in your family uses this number, your manager can let you send. Your answers are saved.' });
   return view;
+ }
+ /** Let them send… (section 82 slice 2): a different person who shares the phone of the person on the link's latest phone stop. */
+ async letThrough(user: User, id: string, seenAt: string) {
+  return this.db.transaction(async em => {
+   const { inv, app, state } = await this.stoppedLink(em, user, id);
+   if (!state.latest) throw new BadRequestException('Only a link stopped on a phone can be let through.');
+   if (new Date(state.latest.at).toISOString() !== new Date(seenAt).toISOString()) throw new ConflictException('This link changed. Reload the page.');
+   if (state.covered) return { letThroughAt: inv.letThroughAt };
+   if (!state.latest.memberId) throw new BadRequestException('The person this phone matched no longer has a record. Ask them to submit again.');
+   if (app.submittedAt && app.submittedAt.getTime() > new Date(state.latest.at).getTime()) throw new ConflictException('They’ve sent their application since. Reload the page.');
+   const phone = app.fields.personalPhoneNumber, hash = phone ? phoneHashOf(this.config.get<string>('PHONE_HASH_KEY'), phone) : null;
+   if (!phone || hash !== state.latest.hash) throw new ConflictException('They’ve changed their phone since it was stopped. Reload the page.');
+   await em.query(`UPDATE invitations SET "letThroughBy" = $2, "letThroughMemberId" = $3, "letThroughPhone" = $4, "letThroughHash" = $5, "letThroughAt" = now() WHERE id = $1`, [inv.id, user.id, state.latest.memberId, phone, hash]);
+   await this.activity(em, inv.id, 'LET_THROUGH', user.id);
+   return { letThroughAt: new Date().toISOString() };
+  });
+ }
+ /** Undo puts the stop back, until they submit. */
+ async undoLetThrough(user: User, id: string) {
+  return this.db.transaction(async em => {
+   const { inv, app } = await this.stoppedLink(em, user, id);
+   if (!inv.letThroughAt) throw new ConflictException('This link changed. Reload the page.');
+   if (app.submittedAt && app.submittedAt.getTime() > inv.letThroughAt.getTime()) throw new ConflictException('They’ve already sent their application, so this can’t be undone.');
+   await em.query(`UPDATE invitations SET "letThroughBy" = NULL, "letThroughMemberId" = NULL, "letThroughPhone" = NULL, "letThroughHash" = NULL, "letThroughAt" = NULL WHERE id = $1`, [inv.id]);
+   await this.activity(em, inv.id, 'LET_THROUGH_UNDONE', user.id);
+   return { ok: true };
+  });
+ }
+ private async stoppedLink(em: EntityManager, user: User, id: string) {
+  const inv = await em.getRepository(Invitation).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+  if (!inv || inv.catchUpMemberId || !canAccessAssignedApplication(user,{ assignedManagerId: inv.managerId })) throw new NotFoundException();
+  if (inv.revokedAt) throw new ConflictException('This link was revoked. Reload the page.');
+  const app = await em.getRepository(DispatcherApplication).findOneByOrFail({ invitationId: inv.id });
+  if (['APPROVED', 'REJECTED'].includes(app.status)) throw new ConflictException('This application was decided. Reload the page.');
+  if (app.applicantAccessUntil.getTime() <= Date.now()) throw new ConflictException('Their time to finish this application ended. Give them more time first.');
+  return { inv, app, state: await phoneState(em, inv.id) };
  }
 }
