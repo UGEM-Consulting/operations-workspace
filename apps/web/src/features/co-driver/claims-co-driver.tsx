@@ -166,7 +166,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
       <p className="text-xs text-muted-foreground">{isClaim(reading) ? 'The claim’s fields, names as placeholders, amounts as numbers, notes and messages masked. Never photos, PDFs or file names.' : 'Its messages masked with numbered marks, each sender as a role, photos as a count. Never the photos.'}</p>
     </div>}
     {/* Slice 2: a claim in suit or on hold is never read. */}
-    {heldClaim && <div className="flex items-start gap-2 border-b border-border bg-warning/15 px-4 py-2.5 text-sm font-medium"><ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />{heldClaim.number} is {heldClaim.inSuit ? 'in suit' : 'on hold'}: Co-driver doesn’t read it. Sending a claim in suit to an outside service is the attorney’s call.</div>}
+    {heldClaim && <div className="flex items-start gap-2 border-b border-border bg-warning/15 px-4 py-2.5 text-sm font-medium"><ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />{heldClaim.number} is {heldClaim.inSuit ? 'in suit' : 'on hold'}: Co-driver doesn’t read it. Sending a claim {heldClaim.inSuit ? 'in suit' : 'under a litigation hold'} to an outside service is the attorney’s call.</div>}
     {!reading && subject && <p className="border-b border-border bg-muted px-4 py-2 text-xs text-muted-foreground">Not reading {subject.number}: only your words (masked) are read.</p>}
 
     <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-4 py-3.5" aria-live="polite">
@@ -183,7 +183,7 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
         {reading && isClaim(reading) && <div className="flex flex-wrap gap-1.5">{['Where does it stand?', 'What’s blocking filing?', ...(pageClaim?.open ? ['Fill in details'] : [])].map(item =>
           <Button key={item} variant="outline" size="sm" className="rounded-full" disabled={boxOff} onClick={() => void ask(item)}>{item}</Button>)}</div>}
       </div>}
-      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} canFill={fillHere(turn)} canDetails={detailsHere(turn)} canNote={isClaim(turn.readReport) && !heldClaim} onRestart={startOver} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} canRetry={!boxOff}
+      {conversation.turns.map(turn => <TurnView key={turn.key} turn={turn} canFill={fillHere(turn)} canDetails={detailsHere(turn)} canNote={isClaim(turn.readReport) && !heldClaim} onRestart={startOver} onFilled={() => setOpen(false)} onStop={() => stop.current?.abort()} onRetry={() => void ask(turn.question)} canRetry={!boxOff}
         onUseful={useful => { update(turn.key, { useful }); void mutate(`claims-co-driver/uses/${turn.useId}/useful`, 'POST', { useful }).catch(() => update(turn.key, { useful: turn.useful ?? null })); }} />)}
       {full && <Notice badge="Conversation is full" tone="neutral" text={`That was the ${state?.perConversation ?? 10}th question here. Start a new conversation to ask more.`}
         action={<Button variant="outline" size="sm" onClick={startOver}><RotateCcw aria-hidden="true" className="size-4" />New conversation</Button>} />}
@@ -212,19 +212,21 @@ function Notice({ badge, tone, text, action }: { badge: string; tone: 'info' | '
   </div>;
 }
 
-function TurnView({ turn, canFill, canDetails, canNote, onRestart, onStop, onRetry, canRetry, onUseful }: { turn: Turn; canFill: boolean; canDetails: boolean; canNote: boolean; onRestart: () => void; onStop: () => void; onRetry: () => void; canRetry: boolean; onUseful: (useful: boolean) => void }) {
+function TurnView({ turn, canFill, canDetails, canNote, onRestart, onFilled, onStop, onRetry, canRetry, onUseful }: { turn: Turn; canFill: boolean; canDetails: boolean; canNote: boolean; onRestart: () => void;
+  /** The chat closes once the form is filled, so it never covers the page's Save or Start claim (found on staging, Dec 17). */
+  onFilled: () => void; onStop: () => void; onRetry: () => void; canRetry: boolean; onUseful: (useful: boolean) => void }) {
   const [what, setWhat] = useState(false), [filled, setFilled] = useState(false), [saving, setSaving] = useState(false);
   const onClaim = isClaim(turn.readReport);
   /** Slice 2: Open Edit details hands the claim page the changes, with what each field had and the claim's version Co-driver read. */
   function details() {
     if (!turn.readReport || !turn.useId || !turn.fill?.length || turn.claimVersion === undefined) return;
     window.dispatchEvent(new CustomEvent<DetailsPrefill>(CLAIMS_DETAILS_EVENT, { detail: { claimId: turn.readReport.id, useId: turn.useId, version: turn.claimVersion, fields: turn.fill } }));
-    setFilled(true);
+    setFilled(true); onFilled();
   }
   function fill() {
     if (!turn.readReport || !turn.useId || !turn.fill?.length) return;
     window.dispatchEvent(new CustomEvent<ClaimsFillDetail>(CLAIMS_FILL_EVENT, { detail: { reportId: turn.readReport.id, useId: turn.useId, fields: turn.fill } }));
-    setFilled(true);
+    setFilled(true); onFilled();
   }
   return <>
     <p className="max-w-[85%] self-end whitespace-pre-wrap rounded-2xl rounded-br-sm bg-primary/15 px-3 py-2 text-sm">{turn.question}</p>
