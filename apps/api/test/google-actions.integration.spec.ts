@@ -517,9 +517,11 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
 
   it('refuses a rollback once actions were turned on', async () => {
     const latest = async () => (await db.query('SELECT name FROM migrations ORDER BY id DESC LIMIT 1'))[0].name;
-    // GoogleGroupManage refuses while a Manager test has passed (section 83); it is the newest migration on its branch.
+    // GoogleGroupManage refuses while a Manager test has passed (section 83).
     await db.query(`UPDATE google_settings SET "groupManagePassedAt" = now() WHERE id = 1`);
-    await expect(undoTo(db, 'GoogleActions1793670000000')).rejects.toThrow('Dispatch group Manager test');
+    await undoTo(db, 'GoogleGroupManage1793850000000');
+    expect(await latest()).toBe('GoogleGroupManage1793850000000');
+    await expect(db.undoLastMigration()).rejects.toThrow('Dispatch group Manager test');
     await db.query(`UPDATE google_settings SET "groupManagePassedAt" = NULL WHERE id = 1`);
     // DeleteNowFollowUps and RemovalFollowUps refuse while follow-ups are recorded (this file's Drive transfers).
     await expect(undoTo(db, 'GoogleActions1793670000000')).rejects.toThrow('Delete now follow-up');
