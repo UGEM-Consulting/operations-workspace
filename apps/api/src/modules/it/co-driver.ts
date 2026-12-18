@@ -19,7 +19,7 @@ import { maskText, type MaskKind } from '../updates/keywords';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { IT_CHECKLIST, REMOVAL_CHECKLIST, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
 import { guideSteps } from './guides';
-import { CYRILLIC_COMMON, lookUpName, nameKey, NAME_KEY_MIN, nameStems, type NameEntry } from './name-variants';
+import { CYRILLIC_COMMON, lookUpName, nameKey, NAME_KEY_MIN, nameStems, type NameEntry } from '../../common/name-variants';
 
 /**
  * Section 76 slice 2 (approved 2026-12-15): Co-driver, IT's floating assistant. IT specialists and everyday administrators ask a
