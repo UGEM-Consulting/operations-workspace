@@ -69,6 +69,37 @@ jobs:
       - run: npx jest --runInBand --forceExit --shard=${{ matrix.shard }}/4
         working-directory: apps/api
 
+  visual:
+    name: Visual check (live demo at 1366 and 390)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Every menu page of every role in the live demo (fictional records only): fails on a page that scrolls sideways, a
+    # browser error, a read the demo has no record for, two main buttons in one header or card, or a control with no
+    # name, when it isn't in docs/workflow/visual-baseline.json (scripts/check-visual.mjs). The newest commit of a branch
+    # only, as the integration suites. On dev and main it reports without failing the commit (on the step, as the audit
+    # below), so a slow demo start can never hold up a deploy: the gate is the feature branch, before the merge.
+    concurrency:
+      group: visual-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check:visual
+        continue-on-error: ${{ github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' }}
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-check-screenshots
+          path: .visual-check/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
   dependency-audit:
     name: Dependency audit (report only until fixed)
     runs-on: ubuntu-latest
