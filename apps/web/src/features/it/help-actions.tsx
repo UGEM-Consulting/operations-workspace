@@ -175,7 +175,7 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
   };
   const cardItem = (card: Card) => { const help = card.kind === 'HELP', key = `${card.kind}-${card.id}`;
             return <li key={key} draggable={help && !readOnly} onDragStart={() => setDragging(key)} onDragEnd={() => setDragging(null)}
-              className={`rounded-md border border-border bg-card p-3 text-sm shadow-xs ${help && !readOnly ? 'cursor-grab' : ''}`}>
+              className={`rounded-md border border-border bg-card p-3 text-sm shadow-xs wrap-anywhere ${help && !readOnly ? 'cursor-grab' : ''}`}>
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-xs text-muted-foreground">{help ? card.team : card.label}</span>
                 <span className="flex items-center gap-1">{card.assists === 'URGENT' && help && !card.completedAt && <Badge label="Urgent" tone="danger" />}
@@ -201,7 +201,7 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
     <Notice message={error} error />
     <div className="sm:hidden"><Select id="board-column" label="Column" width="full" value={phoneColumn} options={COLUMNS.map(column => ({ value: column.key, label: `${column.label} (${cards.filter(card => columnOf(card) === column.key).length})` }))}
       onChange={event => setPhoneColumn(event.currentTarget.value as Column)} /></div>
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {COLUMNS.map(column => { const inColumn = cards.filter(card => columnOf(card) === column.key);
         // Done: newest first (the API orders by due day), only the first DONE_SHOWN in view. The other columns are work still to do and show in full.
         if (column.key === 'DONE') inColumn.sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''));

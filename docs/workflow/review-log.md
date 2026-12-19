@@ -195,6 +195,8 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | IT board Done cap | architect | scope-value | Later | Third hand-copied Show N more / Show fewer block (help-actions, needs-you, morning-plan); share one ShowMore component | later |
 | 2026-12-18 | IT board Done cap | tests | test-gap | Later | Done split (newest first, 10 shown, header counts all, other columns whole) untested; extract splitColumn and test it | later |
 | 2026-12-18 | IT board Done cap | tests | test-gap | Later | Staging test list needs a Done cap line (desktop, and phone with Column = Done) | done in the final report |
+| 2026-12-18 | Staging visual check after c247913 | check:visual:staging | accessibility | Should fix | IT tasks scrolls 14px sideways at 390 for the System admin (widest: the top bar's Ctrl K chip); not from section 83 slice 1 | fixed: an unbroken word (a link, an email) in a board card's line or a possible request's message grew the one-column grid past the screen, and the whole layout with it; the grids are grid-cols-1 and the cards wrap-anywhere |
+| 2026-12-19 | Staging visual check after c247913 | check:visual | test-gap | Later | The sideways report names the right-most element, which on a phone is the top bar once the whole layout has widened, not what widened it; its class list is split on the letter s (`/s+/` inside a template string needs `\\s+`) | later |
 
 ## Proposed checks
 
