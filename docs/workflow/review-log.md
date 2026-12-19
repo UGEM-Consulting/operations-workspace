@@ -186,6 +186,24 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | IT board Done cap | architect | scope-value | Later | Third hand-copied Show N more / Show fewer block (help-actions, needs-you, morning-plan); share one ShowMore component | later |
 | 2026-12-18 | IT board Done cap | tests | test-gap | Later | Done split (newest first, 10 shown, header counts all, other columns whole) untested; extract splitColumn and test it | later |
 | 2026-12-18 | IT board Done cap | tests | test-gap | Later | Staging test list needs a Done cap line (desktop, and phone with Column = Done) | done in the final report |
+| 2026-12-19 | S84 slice | architect, database, engineer | missing-state | Should fix | leavingSince takes an earlier leaving's notice: a rehired person leaving today lists old LEFT seats (removal and notBack) | fixed (bounded by the newest return) |
+| 2026-12-19 | S84 slice | engineer | missing-state | Should fix | "They're staying" cancels after IT recorded a seat on the last day; the staying person's seat stays ended | fixed (SEAT_RECORDED counts as started) |
+| 2026-12-19 | S84 slice | engineer | role-scope | Should fix | "Their page" links on setup and leave go to a dispatcher page IT specialists can't open | fixed (canOpenMember; Lists wording for IT) |
+| 2026-12-19 | S84 slice | ux, wording | design-mismatch | Should fix | Seat already ended when they left shown as open; dialog says "Ends now" | fixed |
+| 2026-12-19 | S84 slice | wording, engineer | wording | Should fix | SEAT_RECORDED has no timeline title: "Task updated · Undefined" | fixed |
+| 2026-12-19 | S84 slice | wording | wording | Should fix | Status line "DAT account not recorded recorded." instead of "<account>: recorded." | fixed |
+| 2026-12-19 | S84 slice | accessibility | accessibility | Should fix | role=status line created with its text, so often not announced | fixed |
+| 2026-12-19 | S84 slice | wording | design-mismatch | Should fix | "including the load board seats below" shown above No load board seats recorded | fixed |
+| 2026-12-19 | S84 slice | tests | test-gap | Should fix | Sheet's cases untested: 404 passes on the 400, already-ended seat, cancelled 409, sharing changes, pre-deploy removal, finish and seat request Done races, notBack seats | fixed |
+| 2026-12-19 | S84 slice | accessibility | accessibility | Later | Seat button 32px tall on phones | later |
+| 2026-12-19 | S84 slice | ux, engineer | missing-state | Later | Already-Completed Business software: notes refused, Completed kept with the hint; unshared seat refuses another step's finish | later |
+| 2026-12-19 | S84 slice | engineer | missing-state | Later | Imported seat on a removal without Business software: no button, can't finish | later |
+| 2026-12-19 | S84 slice | engineer | db-integrity | Later | Two sharers finishing at once both leave the sign-in; "who is staying" said of a leaver | later |
+| 2026-12-19 | S84 slice | ux | demo-gap | Later | No demo for "not a step" card, already-ended seat, empty leave step | later |
+| 2026-12-19 | S84 slice | wording | wording | Later | Restore empty state vague; DAT caption shown to the GM | later |
+| 2026-12-19 | S84 slice | architect | scope-value | Later | sharedSignIns still sent, unread | later |
+| 2026-12-19 | S84 slice | architect | duplicated-rule | Later | Person → seat → removal lock order written twice | later |
+| 2026-12-19 | S84 slice | database | deploy-overlap | Later | Older removalTask against the new route can deadlock during the overlap | later |
 
 ## Proposed checks
 
@@ -216,6 +234,13 @@ Additions from the S84 design (Dec 18):
 - **To check 2:** a lock-order test that runs each seat-changing route (Add seat, Change seat, seat request Done, the new removal seat route) beside completing a removal and fails on 40P01 or a 500 (S75 slice 1 ×2, S82 design, S84 design ×2).
 - **To check 4 (visual):** open each dialog in the demo, do its action or Cancel, and fail when focus ends on `<body>` (S76 slice 5, S82 design, S84 design).
 - **8. Status control (design-mismatch, 2 cases):** a web test that fails when a checklist Update dialog's status control isn't the Status Select (S82 design, S84 design).
+
+From the S84 slice review (Dec 19):
+- **Activity titles (wording, 2 cases):** a web test that collects every `event:` an API writes to a checklist's activity table and fails when that page's activityTitle has no branch for it (S71 B slice 3, S84 slice).
+- **Live regions (accessibility, 3 cases):** a lint rule that fails on `role="status"` or `aria-live` inside a conditional render (S82 design, S84 design, S84 slice).
+- **To check 4 (visual):** follow every in-page link as the current role and fail on a page that role's menu refuses (S82 design, S84 slice).
+- **To "Refusal tests name their refusal":** a plain `.expect(4xx)` must assert its message too, so an earlier refusal can't make it pass (S81 slice 2, Check 2, S84 slice).
+- **One employment-cycle fixture (missing-state, duplicated-rule):** notice → leave → rehire → leave today with no notice, run against every "this leaving" helper (leavingSince, endedSeats, seatChangesFor, notBack) (S84 design, S84 slice).
 
 ## Built checks
 

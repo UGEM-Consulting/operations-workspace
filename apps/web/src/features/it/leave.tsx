@@ -74,11 +74,12 @@ export function ItLeave({ initial, readOnly = false, google = null }: { initial:
   : suspend && task.key === 'RINGCENTRAL' ? `${profile.callsWhileAway === 'VOICEMAIL' ? 'Send calls and texts to voicemail.' : `Forward calls and texts to ${forward}’s number.`} Keep the user and the number.`
   : !suspend && task.key === 'GOOGLE_WORKSPACE' ? `${sharedEmail.length ? 'Remove the ' + (profile.emailWhileAway === 'AUTO_REPLY' ? 'auto-reply' : `forwarding to ${forward}`) + '.' : `Remove the ${profile.emailWhileAway === 'AUTO_REPLY' ? 'auto-reply' : `forwarding to ${forward}`}, and restore the account if it was suspended.`}` : task.description;
  // Section 84: their load board seats sit in Business software (completing it suspends them; the restore resumes the ones it suspended).
- const memberHref = `/dispatch/dispatchers/${request.memberId}`;
+ // Only for those who can open the dispatcher page (from the first load); IT changes seats in Lists.
+ const memberHref = initial.canOpenMember ? `/dispatch/dispatchers/${request.memberId}` : null;
  const seatRows = (data.seats ?? []).map(seat => ({ ...seat, sharedWith: seat.sharedWith.map(other => other.name) }));
  const hasSoftwareStep = tasks.some(task => task.key === 'BUSINESS_SOFTWARE');
  const seatList = data.seats === undefined ? null : seatRows.length
-  ? <StepSeats seats={seatRows} memberHref={memberHref} sharedNote={suspend ? ': leave the sign-in as it is' : undefined}
+  ? <StepSeats seats={seatRows} memberHref={memberHref} moveHint sharedNote={suspend ? ': leave the sign-in as it is' : undefined}
     caption={suspend ? 'Completing this step marks these seats Suspended on their page. The restore checklist gives back the ones it suspended.' : 'Completing this step resumes the seats this leave suspended.'}/>
   : <NoSeats>{suspend ? 'Check DAT and Truckstop by hand, and sign them out of any user they use alone.' : 'Check DAT and Truckstop by hand.'}</NoSeats>;
  const toChecklist = (task: ItTask): ChecklistItem => ({ id: task.key, title: task.label, optional: task.optional, status: task.status, note: task.notes || undefined, description: describe(task),
@@ -115,7 +116,7 @@ export function ItLeave({ initial, readOnly = false, google = null }: { initial:
     {profile.teamLead && !suspend && <Card><CardHeader title="Team lead sign-in" description={`${profile.displayName} still leads ${profile.teamName ?? 'a team'}, so a Turn sign-in back on request waits in IT tasks, with a new password to give them.`}/>
      <CardBody><Badge label={request.signInWaiting === false ? 'Done in Sign-ins' : 'Waiting in Sign-ins'} tone={request.signInWaiting === false ? 'success' : 'info'}/></CardBody></Card>}
     {/* Section 84: with no Business software step on this checklist, the seats still show here. */}
-    {!hasSoftwareStep && seatRows.length > 0 && <Card><CardHeader title="Load board seats" description="Not a step on this checklist. Check them anyway."/><CardBody><StepSeats seats={seatRows} memberHref={memberHref}/></CardBody></Card>}
+    {!hasSoftwareStep && seatRows.length > 0 && <Card><CardHeader title="Load board seats" description="Not a step on this checklist. Check them anyway."/><CardBody><StepSeats seats={seatRows} memberHref={memberHref} moveHint/></CardBody></Card>}
     <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event => ({ id: event.id, tone: event.event.startsWith('IT_') || event.metadata.newStatus === 'COMPLETED' ? 'success' as const : event.metadata.newStatus === 'BLOCKED' ? 'warning' as const : 'neutral' as const, title: activityTitle(event), meta: <LocalTime iso={event.createdAt}/> }))}/></CardBody></Card>
    </div>
    <div className="min-w-0 space-y-6 xl:sticky xl:top-20">

@@ -79,7 +79,7 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
    const left=updated.seatsLeft??0;setData(updated);setRecording(null);
    // The seat's button is gone: focus moves to the next seat's button, else to the step's Update, once the page has redrawn.
    requestAnimationFrame(()=>requestAnimationFrame(()=>(document.querySelector<HTMLElement>('[data-seat-record]')??document.getElementById('removal-update-BUSINESS_SOFTWARE'))?.focus()));
-   setSeatStatus(`${recording.account} recorded. ${left===0?'No seats left to record.':`${left} ${left===1?'seat':'seats'} left to record.`}`);
+   setSeatStatus(`${recording.account}: recorded. ${left===0?'No seats left to record.':`${left} ${left===1?'seat':'seats'} left to record.`}`);
   }catch(error){setRecordError(errorMessage(error,'Unable to record. Reload and try again.'));}finally{setPending(null);}
  }
  const seatAction=(seat:RemovalSeat)=>{
@@ -92,9 +92,9 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
   if(scheduled)return <SeatNote>Record from <LocalTime iso={`${request.dueOn}T12:00:00Z`} format="date"/>, their last day</SeatNote>;
   return <Button variant="outline" size="sm" data-seat-record={seat.id} disabled={busy} aria-label={`Record ended in ${provider}: ${seat.account}`} onClick={()=>{setRecording(seat);setRecordError('');}}>Record ended in {provider}</Button>;
  };
- const toRecord=seats.filter(seat=>seat.record==='ENDED').length,left=data.seatsLeft;
- const seatCaption=closed||left===undefined||!toRecord?undefined:left>0?`Do it in DAT or Truckstop first, then record it here. Recording ends the seat on their page. ${left} of ${toRecord} still to record.${seats.some(seat=>seat.record==='NONE')?' A shared sign-in stays as it is.':''}`:'All seats recorded. Complete the step when their other apps are done.';
- const seatList=data.seats===undefined?null:seats.length?<StepSeats seats={seats} sharedNote={closed?undefined:', who is staying'} caption={seatCaption} status={seatStatus||undefined} action={seatAction}/>
+ const toRecord=seats.filter(seat=>seat.record==='ENDED').length,left=data.seatsLeft,alreadyEnded=seats.some(seat=>seat.record==='ENDED'&&!seat.done&&seat.status==='ENDED');
+ const seatCaption=closed||left===undefined||!toRecord?undefined:left>0?`Do it in DAT or Truckstop first, then record it here. Recording ends the seat on their page${alreadyEnded?' (one that already ended changes only the record)':''}. ${left} of ${toRecord} still to record.${seats.some(seat=>seat.record==='NONE')?' A shared sign-in stays as it is.':''}`:'All seats recorded. Complete the step when their other apps are done.';
+ const seatList=data.seats===undefined?null:seats.length?<StepSeats seats={seats} endedNote={!closed} sharedNote={closed?undefined:', who is staying'} caption={seatCaption} status={closed||readOnly?undefined:seatStatus} action={seatAction}/>
   :<NoSeats>Check DAT and Truckstop by hand for a user under their name or email, and remove it.</NoSeats>;
  // Completed waits until every seat IT records is recorded (section 84); before their last day the scheduled reason shows instead.
  const seatsHold=!!editing&&editing.key==='BUSINESS_SOFTWARE'&&!scheduled&&(data.seatsLeft??0)>0;
@@ -121,6 +121,8 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
  const sharing=profile.shared,handOver=sharing?.handOverTo??null,sharedOf=(kind:'EMAIL'|'RINGCENTRAL')=>sharing?.usedBy.find(item=>item.kind===kind);
  const borrowed=(kind:'EMAIL'|'RINGCENTRAL')=>sharing?.uses.find(item=>item.kind===kind&&!item.handedOver);
  const taskText=(task:ItTask)=>{
+  // Section 84: with no seats recorded, the step doesn't point at a list below.
+  if(task.key==='BUSINESS_SOFTWARE'&&data.seats&&!data.seats.length)return 'Remove their access to every business app they had. List the apps in notes; never store credentials.';
   const email=sharedOf('EMAIL'),number=sharedOf('RINGCENTRAL'),usedEmail=borrowed('EMAIL'),usedNumber=borrowed('RINGCENTRAL');
   if(task.key==='GOOGLE_WORKSPACE'&&handOver&&email)return `Keep ${email.value} for ${handOver}: change its password, sign it out everywhere and give the new one to ${handOver}. Don’t suspend it.${usedEmail?` ${profile.displayName} also used ${usedEmail.owner??'someone else'}’s email ${usedEmail.value}: change its password.`:''}`;
   if(task.key==='RINGCENTRAL'&&handOver&&number)return `Keep ${number.value} for ${handOver}: remove ${profile.displayName}’s user and give the number to ${handOver}’s.${current?'':' Record the number as Kept.'}`;
@@ -140,7 +142,7 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
  // The forwarding target changed after IT started on the email task, so what they set up may point at the wrong person.
  const forwardingMoved=!closed&&!cancelled&&request.emailAfter==='FORWARD'&&data.activity.some(event=>event.event==='MANAGER_HANDED_OVER'&&event.metadata.forwardingStarted===true);
  const activityTitle=(event:RemovalDetail['activity'][number])=>event.event==='REMOVAL_REQUEST_CREATED'?`Removal request created${recordedBy?` · recorded by ${recordedBy}`:''}`
-  :event.event==='MANAGER_HANDED_OVER'?'Handed over to another manager':event.event==='IT_REMOVAL_COMPLETED'?'Access removed':event.event==='LAST_DAY_CHANGED'?'Last day changed':event.event==='ACCOUNTS_CORRECTED'?'Manager corrected the recorded accounts':event.event==='REMOVAL_CANCELLED'?'Notice cancelled: the dispatcher is staying':event.event==='ACCESS_REMOVAL_REQUESTED'?'Manager asked to remove access now':event.event==='GOOGLE_ACTION'?googleActionTitle(event.metadata)
+  :event.event==='MANAGER_HANDED_OVER'?'Handed over to another manager':event.event==='IT_REMOVAL_COMPLETED'?'Access removed':event.event==='LAST_DAY_CHANGED'?'Last day changed':event.event==='ACCOUNTS_CORRECTED'?'Manager corrected the recorded accounts':event.event==='REMOVAL_CANCELLED'?'Notice cancelled: the dispatcher is staying':event.event==='ACCESS_REMOVAL_REQUESTED'?'Manager asked to remove access now':event.event==='SEAT_RECORDED'?`Load board seat ended in ${event.metadata.provider==='TRUCKSTOP'?'Truckstop':'DAT'} · ${String(event.metadata.account??'')}`:event.event==='GOOGLE_ACTION'?googleActionTitle(event.metadata)
   :event.event==='FOLLOW_UP_DONE'?(event.metadata.kind==='DELETE_NOW'?(event.metadata.deleted?'Deleted in Google after the Drive transfer':'Delete now done by hand'):'Forwarding rule removed')
   :event.event==='FOLLOW_UP_CANCELLED'?'They’re back: Delete now cancelled, nothing deleted':event.event==='FOLLOW_UP_DUE_NOW'?'They’re back: removing the forwarding rule is due now':event.event==='FOLLOW_UP_HANDED_OVER'?'Forwarding moved to the new manager: change the rule':`Task updated · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`;
  const activityTone=(event:RemovalDetail['activity'][number])=>event.event==='IT_REMOVAL_COMPLETED'||event.metadata.newStatus==='COMPLETED'?'success' as const:event.metadata.newStatus==='BLOCKED'?'warning' as const:'neutral' as const;
@@ -228,8 +230,8 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
  {recording&&<Dialog open onClose={()=>setRecording(null)} title={`Record ${profile.displayName}’s seat as ended in ${PROVIDER_NAME[recording.provider]}?`} description={`${recording.account} · ${recording.signInEmail}`} busy={pending==='seat'} protectChanges={false} closeLabel={recordError?'Close':'Cancel'}
   actions={recordError?<Button onClick={()=>{setRecording(null);void refresh();}}><RefreshCw aria-hidden="true" className="size-4"/>Reload</Button>:<Button onClick={()=>void record()} disabled={busy}>{pending==='seat'?'Recording…':`Record ended in ${PROVIDER_NAME[recording.provider]}`}</Button>}>
   {recordError?<Alert tone="danger" role="alert" title="Not recorded"><p>{recordError}</p></Alert>
-   :<div className="space-y-3 text-sm"><p>Do this in {PROVIDER_NAME[recording.provider]} first: remove the user, or the sign-in, from {recording.account}. Nobody staying uses this sign-in.</p>
-    <DescriptionList layout="rows" items={[{label:'The seat',value:'Ends now. Their page shows it as Ended when they left.'},{label:'Recorded',value:`Ended in ${PROVIDER_NAME[recording.provider]}, by you, now`},{label:`In ${PROVIDER_NAME[recording.provider]}`,value:'Nothing changes from here'}]}/>
+   :<div className="space-y-3 text-sm"><p>Do this in {PROVIDER_NAME[recording.provider]} first: remove the user, or the sign-in, from {recording.account}. Nobody staying uses this sign-in.{recording.status==='ENDED'?' The seat already ended when they left, but their access may still be open.':''}</p>
+    <DescriptionList layout="rows" items={[{label:'The seat',value:recording.status==='ENDED'?'Already ended on their page. This changes only the record.':'Ends now. Their page shows it as Ended when they left.'},{label:'Recorded',value:`Ended in ${PROVIDER_NAME[recording.provider]}, by you, now`},{label:`In ${PROVIDER_NAME[recording.provider]}`,value:'Nothing changes from here'}]}/>
     <p className="text-xs text-muted-foreground">This can’t be undone here.</p><PendingHint pending={pending==='seat'}/></div>}
  </Dialog>}
  </div>;

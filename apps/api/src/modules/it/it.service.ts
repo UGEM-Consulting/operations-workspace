@@ -141,6 +141,8 @@ export const NOTICE_ROLES=[Role.SYSTEM_ADMIN,Role.DISPATCHER_MANAGER,Role.GENERA
 export class ItService {
  constructor(private readonly db:DataSource,private readonly alerts:NotificationsService,private readonly config:ConfigService){}
  private allowRead(user:User){if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.IT_SPECIALIST,Role.GENERAL_MANAGER].includes(user.role))throw new ForbiddenException();}
+ /** Section 84: whether the step's "their page" links can open the dispatcher page (administrators and the GM; IT can't). */
+ private canOpenMember(user:User){return user.role===Role.SYSTEM_ADMIN||user.role===Role.GENERAL_MANAGER;}
  private allowIt(user:User){if(user.status!==UserStatus.ACTIVE||![Role.SYSTEM_ADMIN,Role.IT_SPECIALIST].includes(user.role))throw new ForbiddenException();}
  async queue(user:User,input:ItQueueDto){
   this.allowRead(user);
@@ -240,7 +242,7 @@ export class ItService {
    return this.detail(em,request);
   });
  }
- async get(user:User,id:string){this.allowRead(user);const request=await this.db.getRepository(ItOnboardingRequest).findOneBy({id});if(!request)throw new NotFoundException();await approvedApplication(this.db.manager,request);return this.detail(this.db.manager,request);}
+ async get(user:User,id:string){this.allowRead(user);const request=await this.db.getRepository(ItOnboardingRequest).findOneBy({id});if(!request)throw new NotFoundException();await approvedApplication(this.db.manager,request);return {...await this.detail(this.db.manager,request),canOpenMember:this.canOpenMember(user)};}
  private async locked(em:EntityManager,id:string,version:number){
   const request=await em.getRepository(ItOnboardingRequest).findOne({where:{id},lock:{mode:'pessimistic_write'}});
   if(!request)throw new NotFoundException();await approvedApplication(em,request);
@@ -530,7 +532,7 @@ export class ItService {
  private leaveScheduled(request:Pick<ItLeaveRequest,'kind'|'dueOn'|'completedAt'>){return request.kind==='SUSPEND'&&!request.completedAt&&request.dueOn>usDay('latest');}
  async getLeave(user:User,id:string){
   this.allowRead(user);const request=await this.db.getRepository(ItLeaveRequest).findOneBy({id});if(!request)throw new NotFoundException();
-  return this.leaveDetail(this.db.manager,request);
+  return {...await this.leaveDetail(this.db.manager,request),canOpenMember:this.canOpenMember(user)};
  }
  async leaveTask(user:User,id:string,key:string,input:TaskUpdateDto){
   this.allowIt(user);await onboardingLimit(this.db,'it-task:'+user.id,120,60);

@@ -111,16 +111,18 @@ export async function refreshRemovalSeats(em: EntityManager, memberId: string, a
 /** How long around a last day counts as "with the leaving" (36 hours). */
 export const WITH_LEAVING_MS = 36 * 3600_000;
 /**
- * When their current leaving began: the newest notice that wasn't cancelled, if it came before their last day; else a day
- * and a half before the day they left; null when they have neither (still working, no notice). One rule for the seats a
- * removal lists and the seats Rehire names (section 84).
+ * When their current leaving began: the newest notice of this period of work that wasn't cancelled, if it came before their
+ * last day; else a day and a half before the day they left; null when they have neither (still working, no notice). A period
+ * of work starts at their newest return (Rehire or Undo, member_returns), as Rehire's endedSeats counts it, so nothing from
+ * an earlier leaving counts. One rule for the seats a removal lists and the seats Rehire names (section 84).
  */
 export async function leavingSince(em: Query, memberId: string): Promise<Date | null> {
- const [row]: { notice: Date | null; leftAt: Date | null }[] = await em.query(`SELECT (SELECT n."createdAt" FROM member_notices n WHERE n."memberId" = d.id AND n."cancelledAt" IS NULL ORDER BY n."createdAt" DESC LIMIT 1) AS notice, d."leftAt"
-  FROM dispatch_members d WHERE d.id = $1`, [memberId]);
+ const [row]: { notice: Date | null; leftAt: Date | null; back: Date | null }[] = await em.query(`SELECT r.back, d."leftAt",
+   (SELECT n."createdAt" FROM member_notices n WHERE n."memberId" = d.id AND n."cancelledAt" IS NULL AND n."createdAt" > coalesce(r.back, '-infinity') ORDER BY n."createdAt" DESC LIMIT 1) AS notice
+  FROM dispatch_members d CROSS JOIN LATERAL (SELECT max(m."createdAt") AS back FROM member_returns m WHERE m."memberId" = d.id) r WHERE d.id = $1`, [memberId]);
  if (!row) return null;
- if (row.notice && (!row.leftAt || row.notice.getTime() < row.leftAt.getTime())) return row.notice;
- return row.leftAt ? new Date(row.leftAt.getTime() - WITH_LEAVING_MS) : null;
+ const since = row.notice && (!row.leftAt || row.notice.getTime() < row.leftAt.getTime()) ? row.notice : row.leftAt ? new Date(row.leftAt.getTime() - WITH_LEAVING_MS) : null;
+ return since && row.back && since.getTime() < row.back.getTime() ? row.back : since;
 }
 /**
  * The seats a removal lists, as people read them: open ones, and the seats that ended with this leaving (their access may

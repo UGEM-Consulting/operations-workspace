@@ -133,9 +133,10 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
  const created=data.activity.find(event=>event.event==='IT_REQUEST_CREATED')?.createdAt??data.activity[0]?.createdAt;
  const rcParts=tasks.some(task=>task.key==='RINGCENTRAL')?tasks.filter(task=>isPart(task.key)):[];
  // Section 84: their load board seats sit in Approved business software, as on their page; Update adds one, their page changes one.
- const memberHref=data.memberId?`/dispatch/dispatchers/${data.memberId}`:null;
+ // Only for those who can open the dispatcher page (from the first load: a save's answer doesn't repeat it); IT changes seats in Lists.
+ const memberHref=data.memberId&&initial.canOpenMember?`/dispatch/dispatchers/${data.memberId}`:null;
  const seatRows=(data.seats??[]).map(seat=>({...seat,sharedWith:seat.sharedWith??[]}));
- const setupSeats=data.seats===undefined?null:seatRows.length?<StepSeats seats={seatRows} memberHref={memberHref} caption={closed?undefined:<>Add a seat with Update.{memberHref?<> Change a seat on <Link className="text-foreground underline underline-offset-4" href={memberHref}>their page</Link>.</>:null} The sign-in email only, never a password.</>}/>
+ const setupSeats=data.seats===undefined?null:seatRows.length?<StepSeats seats={seatRows} memberHref={memberHref} moveHint caption={closed?undefined:<>Add a seat with Update.{memberHref?<> Change a seat on <Link className="text-foreground underline underline-offset-4" href={memberHref}>their page</Link>.</>:' Change a seat from its account in Lists › Load board accounts.'} The sign-in email only, never a password.</>}/>
   :<NoSeats>If they’ll use DAT or Truckstop, add the seat with Update.</NoSeats>;
  const toChecklist=(task:ItTask):ChecklistItem=>{const own=task.key==='RINGCENTRAL'?rcParts:[],status=own.length?combined([task,...own]):task.status;
   const updatedAt=[task,...own].map(item=>item.updatedAt).sort().pop()!;
@@ -182,7 +183,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
     <div className="mt-3 border-t border-border">{sections.map((section,index)=><Checklist key={section.items[0].key} className={index>0?'border-t border-border':undefined} heading={section.heading} titleAs={section.heading?'h4':'h3'} items={section.items.map(toChecklist)}/>)}</div>
    </Card>
    {/* Section 84: with no Business software step on this checklist (a support's setup), the seats still show here. */}
-   {!tasks.some(task=>task.key==='BUSINESS_SOFTWARE')&&seatRows.length>0&&<Card><CardHeader title="Load board seats" description="Not a step on this checklist. Check them anyway."/><CardBody><StepSeats seats={seatRows} memberHref={memberHref}/></CardBody></Card>}
+   {!tasks.some(task=>task.key==='BUSINESS_SOFTWARE')&&seatRows.length>0&&<Card><CardHeader title="Load board seats" description="Not a step on this checklist. Check them anyway."/><CardBody><StepSeats seats={seatRows} memberHref={memberHref} moveHint/></CardBody></Card>}
    <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event=>({id:event.id,tone:activityTone(event),title:event.event==='GOOGLE_ACTION'?googleActionTitle(event.metadata):event.event==='CO_DRIVER_NOTE'?`From the Co-driver, checked by ${String(event.metadata.checkedBy??'IT')} · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`:`${statusLabel(event.event)}${event.metadata.key?` · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`:''}`,meta:<LocalTime iso={event.createdAt}/>,body:event.event==='CO_DRIVER_NOTE'&&event.metadata.text?<p className="whitespace-pre-wrap">{String(event.metadata.text)}</p>:undefined}))}/></CardBody></Card>
   </div>
   <div className="min-w-0 space-y-6 xl:sticky xl:top-20 xl:-mx-1 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:overscroll-contain xl:px-1 xl:pb-1">

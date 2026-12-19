@@ -15,9 +15,15 @@ export const sharedNames=names;
  * who else uses it, and what the step offers for it: under the details (beside them on the widest screens, where the column
  * has room), the button full width on phones.
  */
-export function StepSeats({seats,memberHref,sharedNote,caption,status,action}:{seats:StepSeat[];memberHref?:string|null;
+export function StepSeats({seats,memberHref,moveHint=false,endedNote=false,sharedNote,caption,status,action}:{seats:StepSeat[];memberHref?:string|null;
+ /** An open removal: a seat that already ended when they left says so (their access may still be open). */
+ endedNote?:boolean;
+ /** Without a link, say where an older sign-in moves to (setup and leave). */
+ moveHint?:boolean;
  /** Words after "Also used by …" (a removal: ", who is staying"; a suspend: ": leave the sign-in as it is"). */
- sharedNote?:string;caption?:ReactNode;status?:string;action?:(seat:StepSeat)=>ReactNode}){
+ sharedNote?:string;caption?:ReactNode;
+ /** After a save (a removal): kept in the page while empty, so a screen reader announces it when it fills. */
+ status?:string;action?:(seat:StepSeat)=>ReactNode}){
  const heading=useId();
  return <div className="mt-3">
   <p id={heading} className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Load board seats · {seats.length}</p>
@@ -28,13 +34,14 @@ export function StepSeats({seats,memberHref,sharedNote,caption,status,action}:{s
      <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">{[PROVIDER_NAME[seat.provider],seat.mc].filter(Boolean).join(' · ')}{seat.status==='SUSPENDED'&&<Badge label="Suspended" tone="warning"/>}</span>
      <span className="block break-all text-sm text-foreground">{seat.signInEmail}</span>
      {seat.sharedWith.length>0&&<span className="block text-xs text-muted-foreground">Also used by {names(seat.sharedWith)}{sharedNote??''}</span>}
-     {seat.placeholder&&<span className="block text-xs text-muted-foreground">Recorded before the list{memberHref?<>. Move it to its real account on <Link className="text-foreground underline underline-offset-4" href={memberHref}>their page</Link>.</>:null}</span>}
+     {endedNote&&seat.status==='ENDED'&&<span className="block text-xs text-muted-foreground">Seat ended when they left. Their access may still be open.</span>}
+     {seat.placeholder&&<span className="block text-xs text-muted-foreground">Recorded before the list{memberHref?<>. Move it to its real account on <Link className="text-foreground underline underline-offset-4" href={memberHref}>their page</Link>.</>:moveHint?'. Move it to its real account in Lists › Load board accounts.':null}</span>}
     </div>
     {right?<div className="min-w-0 2xl:max-w-60 2xl:shrink-0 2xl:text-right [&>button]:w-full sm:[&>button]:w-auto">{right}</div>:null}
    </li>;})}
   </ul>
   {caption&&<p className="mt-2 text-xs leading-5 text-muted-foreground">{caption}</p>}
-  {status&&<p role="status" className="mt-2 text-xs font-medium text-foreground">{status}</p>}
+  {status!==undefined&&<p role="status" className={`text-xs font-medium text-foreground${status?' mt-2':''}`}>{status}</p>}
  </div>;
 }
 /** The step with no seats recorded, and what to check by hand. */

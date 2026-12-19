@@ -18,6 +18,8 @@ export interface SetupSeat {id:string;accountId:string;account:string;provider:'
  /** Section 84: who else uses the same sign-in; an older API sends none. */
  sharedWith?:string[]}
 export interface ItDetail {seats?:SetupSeat[];
+ /** Section 84: whether this viewer can open the dispatcher page (administrators and the GM); IT changes seats from Lists. */
+ canOpenMember?:boolean;
  /** Section 84: the person the setup is for, to link their page; empty before they have a record. */
  memberId?:string|null;
  /** Section 68 part 2: the step dialogs offer Draft the note and Draft a message to the vendor. */
@@ -69,7 +71,7 @@ export interface RemovalRequest {id:string;memberId:string;version:number;status
 /** Leave (section 35): suspending accounts while someone is away (SUSPEND), and restoring them (RESTORE). */
 export interface LeaveProfile {displayName:string;position:string;companyEmail:string|null;ringCentralNumber:string|null;mcName:string|null;teamName:string|null;firstDay:string;backOn:string;emailWhileAway:'FORWARD'|'AUTO_REPLY'|null;callsWhileAway:'FORWARD'|'VOICEMAIL'|null;forwardToName:string|null;datEmail:string|null;truckstopEmail:string|null;teamLead?:boolean;sharedWith?:{email:string[];number:string[]};}
 export interface LeaveRequest {id:string;memberId:string;kind:'SUSPEND'|'RESTORE';version:number;status:TaskStatus;scheduled:boolean;dueOn:string;completedAt:string|null;cancelledAt:string|null;managerName:string|null;profile:LeaveProfile;suspended?:{by:string|null;at:string}|null;signInWaiting?:boolean;leaveEnded?:'RETURNED'|'CANCELLED'|'LEAVING'|null;}
-export interface LeaveDetail {seats?:{id:string;account:string;provider:'DAT'|'TRUCKSTOP';mc?:string|null;placeholder?:boolean;signInEmail:string;status:string;sharedWith:{name:string}[]}[];photos?:{profile:boolean;id:boolean};request:LeaveRequest;tasks:ItTask[];activity:ItDetail['activity'];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};}
+export interface LeaveDetail {canOpenMember?:boolean;seats?:{id:string;account:string;provider:'DAT'|'TRUCKSTOP';mc?:string|null;placeholder?:boolean;signInEmail:string;status:string;sharedWith:{name:string}[]}[];photos?:{profile:boolean;id:boolean};request:LeaveRequest;tasks:ItTask[];activity:ItDetail['activity'];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};}
 /** Section 71 part B: a follow-up after a removal (removing a forwarding rule set by hand). */
 export interface RemovalFollowUp {id:string;kind:'REMOVE_FORWARDING'|'DELETE_NOW';
  /** DELETE_NOW (slice 3): Google's Drive transfer to the manager. An older API sends none. */
