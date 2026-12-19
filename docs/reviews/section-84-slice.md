@@ -20,3 +20,33 @@ Seat button 32px on phones (the step's own Update is the same); an already-Compl
 
 ## Dropped
 The first screenshot set (retaken); a brief row lock on another member's seat before the 404 (same roles may change seats); the status line not cleared on Refresh (nitpick); FOR NO KEY UPDATE (codebase-wide).
+
+## Testing section 84 on staging
+
+**Deployed:** dev at the merge commit, once merged (the API on Render, the web on Vercel; staging deploys itself).
+**Before you start:** as an administrator, add two fictional dispatchers (Riley Test and Sky Test) and a load board account in Lists › Load board accounts (for example "Test DAT"). Give Riley two seats there: one with riley.test@example.test, one with shared.test@example.test; give Sky a seat with shared.test@example.test. Give Riley a DAT sign-in on their record the older way (Edit recorded details), so it shows as "DAT account not recorded".
+
+| # | Sign in as | Do | You should see | Where |
+|---|---|---|---|---|
+| 1 | Dispatch manager | Mark Riley as leaving with today as the last day | The removal opens in IT tasks | Computer |
+| 2 | IT specialist | Open Riley's removal, Business software | "Load board seats · 3": the own seat with Record ended in DAT, the shared one with "Nothing to do: leave it in DAT for Sky Test", the older sign-in with its button; no separate seats card, no yellow "change its password" alert | Computer |
+| 3 | IT specialist | Update on Business software | Status has no Completed; the hint says how many seats are left | Computer |
+| 4 | IT specialist | Record ended in DAT on Riley's own seat, confirm | The row reads "Ended in DAT · you · time"; "…: recorded. 1 seat left to record."; focus on the next seat's button; Activity: "Load board seat ended in DAT · Test DAT" | Computer |
+| 5 | IT specialist | Record the older sign-in too, then complete every step | The removal finishes; Riley's page shows the seats as ended when they left; Sky keeps theirs | Computer |
+| 6 | IT specialist | Open the same removal on a phone | The rows stacked, each done line readable, no sideways scroll | Phone |
+| 7 | GM | Open a removal with seats | The same rows, no buttons | Phone |
+| 8 | IT specialist | Open a setup for someone with a seat | The seats in Approved business software; "Change a seat from its account in Lists › Load board accounts" (no link) | Computer |
+| 9 | Administrator | Open the same setup | "Change a seat on their page" links to the dispatcher page | Computer |
+
+**Edge cases from the rules sheet**
+- [ ] A removal before their last day → each seat says "Record from <day>, their last day"; no button
+- [ ] Two tabs: record a seat in one, then try it in the other → "This request changed. Reload before saving." in the dialog, with Reload
+- [ ] Sky starts sharing Riley's own sign-in while the removal is open, then press Record → "Sky Test now also uses this sign-in…", and the row turns into "Nothing to do" after Reload
+- [ ] Record a seat on the last day of a notice, then the manager presses They're staying → "IT has started removing their access… Talk to IT."
+- [ ] Someone with no seats → "No load board seats recorded" with what to check by hand, and the step doesn't say "below"
+- [ ] Suspend for leave → seats in Business software, a shared one "leave the sign-in as it is"
+
+**Not on staging:** a rehired person leaving again and a removal finished before this deploy are covered by the API tests (load-boards.integration), not by hand.
+
+## Pass 2 (fixes check), Dec 19
+Engineer, tests, database (with the architect's finding) and UX (with the accessibility and wording findings) checked a4b71007: every pass-1 Should fix is fixed. New Should fix, fixed without another review: the "Their access may still be open" line showed on seats already recorded and on shared ones (now only on a seat still to record); the demo didn't send canOpenMember, so administrators and the GM never saw the link there; the seat request race could skip itself (the request is now required). Later: notBack checked through Undo/Rehire over HTTP; a test for canOpenMember. No Blocker, so no third pass.

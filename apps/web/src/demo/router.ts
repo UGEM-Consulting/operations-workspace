@@ -14,6 +14,8 @@ import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 import { googleCheck, googleCompare, googleConnection, googleConnections, googleSettings, googleStatus } from './google.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
+// Section 84: as the API, only administrators and the GM can open the dispatcher page the setup and leave steps link to.
+const withMemberLinks = <T extends object>(detail: T | null, role: string) => detail && { ...detail, canOpenMember: role === 'SYSTEM_ADMIN' || role === 'GENERAL_MANAGER' };
 interface Ask { role: string; userId: string; query: URLSearchParams; params: string[]; body: Record<string, unknown> }
 type Handler = (ask: Ask) => unknown;
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -93,10 +95,10 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['settings/help', ['SYSTEM_ADMIN'], () => helpSettings()],
   // Section 74: possible requests from group messages.
   ['it/help-possible', IT, ({ role }) => helpPossible(role)],
-  ['it/onboarding/:id', IT, ({ params }) => itDetail(params[0])],
+  ['it/onboarding/:id', IT, ({ params, role }) => withMemberLinks(itDetail(params[0]), role)],
   ['it/onboarding/:id/photo', IT, ({ params }) => portrait(setupPerson(params[0]) ?? params[0])],
   ['it/removals/:id', IT, ({ params }) => removalDetail(params[0])],
-  ['it/leave/:id', IT, ({ params }) => leaveDetail(params[0])],
+  ['it/leave/:id', IT, ({ params, role }) => withMemberLinks(leaveDetail(params[0]), role)],
   ['it/accounts/:id', IT, ({ params }) => accountRequest(params[0])],
   ['load-board-requests/:id', [...IT, 'DISPATCHER_MANAGER'], ({ params }) => seatRequest(params[0])],
   // Insurance (phase 4): the claims manager, the GM and administrators.

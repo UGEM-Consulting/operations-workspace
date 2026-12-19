@@ -94,7 +94,7 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
  };
  const toRecord=seats.filter(seat=>seat.record==='ENDED').length,left=data.seatsLeft,alreadyEnded=seats.some(seat=>seat.record==='ENDED'&&!seat.done&&seat.status==='ENDED');
  const seatCaption=closed||left===undefined||!toRecord?undefined:left>0?`Do it in DAT or Truckstop first, then record it here. Recording ends the seat on their page${alreadyEnded?' (one that already ended changes only the record)':''}. ${left} of ${toRecord} still to record.${seats.some(seat=>seat.record==='NONE')?' A shared sign-in stays as it is.':''}`:'All seats recorded. Complete the step when their other apps are done.';
- const seatList=data.seats===undefined?null:seats.length?<StepSeats seats={seats} endedNote={!closed} sharedNote={closed?undefined:', who is staying'} caption={seatCaption} status={closed||readOnly?undefined:seatStatus} action={seatAction}/>
+ const seatList=data.seats===undefined?null:seats.length?<StepSeats seats={seats} endedNote={seat=>{const item=seat as RemovalSeat;return !closed&&item.record==='ENDED'&&!item.done&&item.status==='ENDED';}} sharedNote={closed?undefined:', who is staying'} caption={seatCaption} status={closed||readOnly?undefined:seatStatus} action={seatAction}/>
   :<NoSeats>Check DAT and Truckstop by hand for a user under their name or email, and remove it.</NoSeats>;
  // Completed waits until every seat IT records is recorded (section 84); before their last day the scheduled reason shows instead.
  const seatsHold=!!editing&&editing.key==='BUSINESS_SOFTWARE'&&!scheduled&&(data.seatsLeft??0)>0;

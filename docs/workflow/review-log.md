@@ -204,6 +204,10 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-19 | S84 slice | architect | scope-value | Later | sharedSignIns still sent, unread | later |
 | 2026-12-19 | S84 slice | architect | duplicated-rule | Later | Person → seat → removal lock order written twice | later |
 | 2026-12-19 | S84 slice | database | deploy-overlap | Later | Older removalTask against the new route can deadlock during the overlap | later |
+| 2026-12-19 | S84 slice (fixes) | ux | wording | Should fix | "Their access may still be open" shown on recorded and shared seats | fixed |
+| 2026-12-19 | S84 slice (fixes) | ux, engineer | demo-gap | Should fix | Demo setup and leave sent no canOpenMember, so admins never saw the link | fixed |
+| 2026-12-19 | S84 slice (fixes) | tests | test-gap | Should fix | Seat request race skipped itself when the request was refused | fixed |
+| 2026-12-19 | S84 slice (fixes) | tests | test-gap | Later | notBack's seats not checked through Undo/Rehire over HTTP; canOpenMember untested | later |
 
 ## Proposed checks
 

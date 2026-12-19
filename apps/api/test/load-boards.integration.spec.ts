@@ -382,14 +382,12 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
     const skyVersion = (await profile(sky)).version;
     await agents.manager.post(`/api/dispatch/members/${sky}/leave`).set(headers).send({ version: skyVersion, leftAt: addDays(usDay('latest'), 10), reason: 'Moved on.' }).expect(201);
     const [skyRemoval] = await db.query(`SELECT id, version FROM it_removal_requests WHERE "memberId" = $1`, [sky]);
-    const asked = (await agents.manager.post('/api/load-board-requests').set(headers).send({ memberId: sky, accountId: board, signInEmail: 'sky.board@example.test' })).body;
-    if (asked?.id) {
-      const [done, recordSky] = await Promise.all([
-        agents.it.post(`/api/load-board-requests/${asked.id}/done`).set(headers).send({ version: asked.version }),
-        agents.it.post(`/api/it/removals/${skyRemoval.id}/seats/${skySeat}`).set(headers).send({ version: skyRemoval.version })]);
-      expect(done.status).toBeLessThan(500);
-      expect(recordSky.status).toBeLessThan(500);
-    }
+    const asked = (await agents.manager.post('/api/load-board-requests').set(headers).send({ memberId: sky, accountId: board, signInEmail: 'sky.board@example.test' }).expect(201)).body;
+    const [done, recordSky] = await Promise.all([
+      agents.it.post(`/api/load-board-requests/${asked.id}/done`).set(headers).send({ version: asked.version }),
+      agents.it.post(`/api/it/removals/${skyRemoval.id}/seats/${skySeat}`).set(headers).send({ version: skyRemoval.version })]);
+    expect(done.status).toBeLessThan(500);
+    expect(recordSky.status).toBeLessThan(500);
   }, 90000);
 
   it('uses one leaving bound for removals and Rehire', async () => {
