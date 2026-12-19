@@ -38,14 +38,14 @@ The Dispatch group line stays as today: Member, Not a member, or unknown (group 
 - Over 30 actions per person per hour across all Google buttons → 429, as today.
 
 ### Kept, and never kept
-- Kept: when the test step last passed (per company); each press as a GOOGLE_ACTION history entry (who, when, add or remove, the group, the domain and MC, Google's request number).
+- Kept: when the test step last passed (per company); each press as a GOOGLE_ACTION history entry (who, when, add or remove, the group, the domain and MC, Google's request number). Slice 2 (built Dec 19, 2026): a press on Compared with Google goes in the dispatch record's History (dispatch_events GOOGLE_ACTION, never the email); for a staff sign-in, or with nobody here, in the security history (GOOGLE_GROUP_CHANGED: action, result, domain, MC, Google's request number; no addresses), the staff member's or the presser's.
 - Never kept or sent: the group's settings, other groups, other members' details beyond today's member list read, and nothing about mail.
 
 ### Messages and alerts
 None new. A failure shows on the checklist only.
 
 ### Migration and rollback
-Additive: `groupManagePassedAt` on google_settings and on google_connections. The rollback refuses once any company's test step has passed.
+Additive: `groupManagePassedAt` on google_settings and on google_connections. The rollback refuses once any company's test step has passed. Slice 2 (DispatchGroupHistory1793870000000): the dispatch_events event list gains GOOGLE_ACTION (a superset, so an older API writes as before); the rollback refuses once one is recorded. GOOGLE_GROUP_CHANGED needs no migration (the security event type has no list).
 
 ### During the deploy
 API first, then web. An older web shows no buttons (the step stays by hand). An older API answers 404 to the new routes, and the newer web hides the buttons. No quiet time needed.

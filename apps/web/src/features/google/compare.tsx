@@ -82,14 +82,26 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     catch (failure) { setError(errorMessage(failure, 'That didn’t work. Try again.')); }
     finally { setBusy(false); }
   }
+  /** Who the row is, for the Add and Remove dialog: a dispatcher, a staff sign-in (by role), someone who left, or nobody here. */
+  const whoIs = (row: CompareRow) => !row.here ? (row.group === 'REMOVE' ? 'Nobody here holds this email. ' : '')
+    : row.group === 'ADD' ? `${row.here.name} is a dispatcher working here. `
+    : row.here.userId ? `${row.here.name} (${STATUS[row.here.status] ?? 'staff'}) isn’t a dispatcher. `
+    : row.here.status === 'LEFT' ? `${row.here.name} left. ` : `${row.here.name} isn’t a dispatcher working here. `;
+  /** Where the press is recorded (google-actions.ts compareGroup): a dispatch record's History, a staff member's security history, or yours. */
+  const recordedWhere = (row: CompareRow) => row.here?.memberId ? `In ${row.here.name}’s History, with your name and Google’s request number`
+    : row.here?.userId ? `In ${row.here.name}’s security history (Staff accounts), with your name` : 'In your own security history (Staff accounts), with your name';
   async function changeGroup(row: CompareRow) {
     setBusy(true); setError('');
     try {
       const done = await mutate<{ done: 'ADDED' | 'REMOVED' | null; already?: boolean; unconfirmed?: boolean; recorded?: boolean }>('google/compare/group', 'POST', { kind: row.kind, email: row.email, account: row.account });
-      const unsaved = done.recorded === false ? ' It couldn’t be saved in the History.' : '';
-      toast(done.unconfirmed ? { title: 'Google didn’t confirm it', description: `Check Google now before trying again.${unsaved}` }
-        : { title: done.already ? 'Google already matched' : row.group === 'ADD' ? 'Added to the Dispatch group' : 'Removed from the Dispatch group', description: unsaved.trim() || undefined });
-      setGrouping(null); router.refresh();
+      const unsaved = done.recorded === false ? ' It couldn’t be recorded.' : '';
+      // Something to act on (not confirmed, or not recorded) stays until it is dismissed, with the alert icon.
+      toast(done.unconfirmed ? { tone: 'danger', title: 'Google didn’t confirm it', description: `Check Google now before trying again.${unsaved}` }
+        : { tone: done.recorded === false ? 'danger' : 'success', title: done.already ? 'Google already matched' : row.group === 'ADD' ? 'Added to the Dispatch group' : 'Removed from the Dispatch group', description: unsaved.trim() || undefined });
+      setGrouping(null);
+      // The row (and its button) goes on refresh: keep keyboard focus on the differences card, which stays.
+      requestAnimationFrame(() => document.getElementById('google-differences')?.focus());
+      router.refresh();
     } catch (failure) { setError(errorMessage(failure, 'Google didn’t do it. Nothing was changed.')); router.refresh(); }
     finally { setBusy(false); }
   }
@@ -163,7 +175,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
         {lists.other.length > 0 && <>{lists.other.length} {lists.other.length === 1 ? 'email is' : 'emails are'} at other domains, in Google accounts the workspace doesn’t read. They’re listed under Not checked, never as missing from Google; their steps stay by hand. </>}
         {overview && notChecked.length > 0 && <>Not read now: {notChecked.map(entry => `${entry.mcName} (${NOT_CHECKED[entry.reason] ?? 'not read'})`).join(', ')}.</>}</Alert>}
       <Card>
-        <div id="google-differences" className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
+        <div id="google-differences" tabIndex={-1} className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
           <Input id="google-search" label="Search" placeholder="Email or person" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)}/>
         </div>
         <Tabs label="Compared with Google" value={tab} onValueChange={setTab} className="px-4 sm:px-5" items={[{ key: 'look', label: 'Needs a look', count: lists.look.length },
@@ -184,12 +196,12 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     </Dialog>}
     {grouping && <Dialog open size="sm" onClose={() => setGrouping(null)} busy={busy} protectChanges={false}
       title={grouping.group === 'ADD' ? `Add ${grouping.email} to the Dispatch group?` : `Remove ${grouping.email} from the Dispatch group?`}
-      description={`${grouping.here ? `${grouping.here.name} ${grouping.group === 'ADD' ? 'is a dispatcher working here' : `(${STATUS[grouping.here.status] ?? 'recorded here'}) isn’t a dispatcher`}. ` : grouping.group === 'REMOVE' ? 'Nobody here holds this email. ' : ''}This runs in Google now.`}
+      description={`${whoIs(grouping)}This runs in Google now.`}
       actions={<Button disabled={busy} onClick={() => void changeGroup(grouping)}>{grouping.group === 'ADD' ? <UserPlus aria-hidden="true" className="size-4"/> : <UserMinus aria-hidden="true" className="size-4"/>}{busy ? 'Working in Google…' : grouping.group === 'ADD' ? 'Add in Google' : 'Remove in Google'}</Button>}>
       <div className="space-y-3">
         <DescriptionList layout="rows" items={[{ label: 'Group', value: groupOf(grouping) ?? whose(grouping) },
           { label: 'Then', value: grouping.group === 'ADD' ? 'As a member only, never a manager or owner. They get the group’s email and what is shared with the group.' : 'They stop getting the group’s email and lose what is shared only with the group.' },
-          { label: 'Recorded', value: grouping.here ? `In ${grouping.here.name}’s History, with your name and Google’s request number` : 'In your own security history, with Google’s request number' }]}/>
+          { label: 'Recorded', value: recordedWhere(grouping) }]}/>
         {grouping.group === 'REMOVE' && <p className="text-sm text-muted-foreground">If they should be in the group (for example, they cover dispatch on weekends), close this and use Mark as known with the reason instead.</p>}
         <Notice message={error} error/>
       </div>

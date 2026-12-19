@@ -433,19 +433,41 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
 
     // A dispatcher's setup at Lakeside's domain: Add to Lakeside's own group, with Lakeside's key only.
     const [{ id: memberId }] = await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt") VALUES ('Jess','GroupSlice','ACTIVE','DISPATCHER',now()) RETURNING id`);
+
+    // Compared with Google: Jess's recorded Lakeside email isn't in Lakeside's group. Add goes through Lakeside's key only, is
+    // recorded in Jess's History with the MC, and the same email sent as the main company's row changes nothing.
+    await db.query(`INSERT INTO existing_member_records ("memberId","addedBy","companyEmail") VALUES ($1, $2, 'jess.moreno@lakeside.example.test')`, [memberId, admin.id]);
+    await db.query(`UPDATE google_connections SET "lastReadAt" = now() - interval '2 hours' WHERE id = $1`, [id]);
+    expect(await checks.readNow(itUser, id)).toMatchObject({ read: true });
+    const missing = (await checks.compare(itUser)).rows.find(row => row.email === 'jess.moreno@lakeside.example.test' && row.kind === 'GROUP_MISSING');
+    expect(missing).toMatchObject({ account: id, group: 'ADD', here: { memberId } });
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'jess.moreno@lakeside.example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+    expect(mcGroup.has('jess.moreno@lakeside.example.test')).toBe(false);
+    writes.length = 0;
+    expect(await checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'jess.moreno@lakeside.example.test', account: id })).toMatchObject({ done: 'ADDED', recorded: true });
+    expect(mcGroup.get('jess.moreno@lakeside.example.test')).toBe('MEMBER');
+    // Lakeside's own group (groups/lk), never the main company's.
+    expect(writes).toEqual(['POST /v1/groups/lk/memberships']);
+    const [compared] = await db.query(`SELECT metadata FROM dispatch_events WHERE "memberId" = $1 AND event = 'GOOGLE_ACTION'`, [memberId]);
+    expect(compared.metadata).toMatchObject({ action: 'GROUP_ADD', result: 'DONE', from: 'COMPARE', group: 'dispatch@lakeside.example.test', domain: 'lakeside.example.test', mc: 'Lakeside Connections Test' });
+    // Back out of the group by hand, and the record gone, for the checklist's Add below.
+    mcGroup.delete('jess.moreno@lakeside.example.test');
+    await db.query(`DELETE FROM existing_member_records WHERE "memberId" = $1`, [memberId]);
+    await db.query(`DELETE FROM dispatch_events WHERE "memberId" = $1`, [memberId]);
     const [{ id: setupId }] = await db.query(`INSERT INTO it_onboarding_requests (purpose, "memberId", "managerId", "requestedBy", profile, "companyEmail") VALUES ('REHIRE', $1, $2, $2, $3, 'jess.moreno@lakeside.example.test') RETURNING id`,
       [memberId, admin.id, JSON.stringify({ preferredAmericanFirstName: 'Jess', preferredAmericanLastName: 'Moreno', proposedDisplayName: 'Jess Moreno', mcName: 'Lakeside', teamLead: '', jobTitle: '' })]);
     await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key) VALUES ($1, 'DISPATCH_GROUP')`, [setupId]);
     expect((await checks.forChecklist(itUser, 'setup', setupId, true)).actions?.group).toEqual({ email: 'jess.moreno@lakeside.example.test', group: 'dispatch@lakeside.example.test', action: 'ADD', back: true });
-    issued.length = 0;
+    writes.length = 0;
     expect(await actions.group(itUser, 'setup', setupId, { action: 'ADD' })).toMatchObject({ done: 'ADDED', already: false, recorded: true });
     expect(mcGroup.get('jess.moreno@lakeside.example.test')).toBe('MEMBER');
-    expect(issued.length).toBeGreaterThan(0); expect(issued.every(account => account === LAKESIDE_SA)).toBe(true);
+    // Through Lakeside's own group (groups/lk) only, never the main company's.
+    expect(writes).toEqual(['POST /v1/groups/lk/memberships']);
     const [history] = await db.query(`SELECT metadata FROM it_onboarding_activity WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION'`, [setupId]);
     expect(history.metadata).toMatchObject({ action: 'GROUP_ADD', result: 'DONE', group: 'dispatch@lakeside.example.test', domain: 'lakeside.example.test', mc: 'Lakeside Connections Test' });
 
     // Google refuses (no longer a Manager): nothing changed, and that MC's pass is cleared, never the main company's.
-    await db.query(`UPDATE google_settings SET "groupManagePassedAt" = NULL WHERE id = 1`);
+    await db.query(`UPDATE google_settings SET "groupManagePassedAt" = now() WHERE id = 1`);
     const [{ id: removalId }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'SUSPEND', CURRENT_DATE) RETURNING id`,
       [memberId, admin.id, JSON.stringify({ displayName: 'Jess Moreno', position: 'DISPATCHER', companyEmail: 'jess.moreno@lakeside.example.test' })]);
     await db.query(`INSERT INTO it_removal_tasks ("requestId", key) VALUES ($1, 'DISPATCH_GROUP')`, [removalId]);
@@ -453,6 +475,8 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     await expect(actions.group(itUser, 'removal', removalId, { action: 'REMOVE' })).rejects.toMatchObject({ status: 409, response: { reason: 'GROUP_NOT_MANAGER' } });
     expect(mcGroup.get('jess.moreno@lakeside.example.test')).toBe('MEMBER');
     expect((await connections.one(admin, id)).actions!.groupManagePassedAt).toBeNull();
+    expect((await db.query(`SELECT "groupManagePassedAt" FROM google_settings WHERE id = 1`))[0].groupManagePassedAt).not.toBeNull();
+    await db.query(`UPDATE google_settings SET "groupManagePassedAt" = NULL WHERE id = 1`);
     mcGroup.set(LAKESIDE_SA, 'MANAGER');
     await connections.test(admin, id);
     expect(await actions.group(itUser, 'removal', removalId, { action: 'REMOVE' })).toMatchObject({ done: 'REMOVED' });

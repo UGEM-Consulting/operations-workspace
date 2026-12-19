@@ -378,9 +378,12 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
    case 'LEAVING_REASON_SET': add(id, at, 'AWAY', 'pen-line', 'Leaving reason recorded', row.by, m.decision && m.category ? 'Whose decision it was and the main reason.' : m.decision ? 'Whose decision it was.' : 'The main reason.'); break;
    // Section 83 slice 2: Add or Remove on Compared with Google (a checklist's presses stay in that checklist's own history).
    case 'GOOGLE_ACTION': {
-    const adding = m.action === 'GROUP_ADD', where = m.mc ? `${m.mc}’s Dispatch group` : 'the Dispatch group';
-    const title = m.result === 'FAILED' ? `${adding ? 'Adding to' : 'Removing from'} ${where} in Google didn’t work` : `${adding ? 'Added to' : 'Removed from'} ${where} in Google`;
-    const detail = [m.group ? `${m.group}, from Compared with Google.` : 'From Compared with Google.', m.already ? 'Google already matched.' : null, m.result === 'UNKNOWN' ? 'Google didn’t confirm it.' : null].filter(Boolean).join(' ');
+    // The checklist's own words (features/google/actions.tsx): never "Added" for a press Google didn't confirm or that changed nothing.
+    const adding = m.action === 'GROUP_ADD', where = m.mc ? `${/s$/i.test(m.mc) ? `${m.mc}’` : `${m.mc}’s`} Dispatch group` : 'the Dispatch group';
+    const tried = `${adding ? 'Add to' : 'Remove from'} ${where} in Google`;
+    const title = m.result === 'FAILED' ? `${tried} didn’t work, nothing changed` : m.result === 'UNKNOWN' ? `${tried}: not confirmed (no answer from Google)`
+     : m.already ? `${adding ? 'Already in' : 'Already out of'} ${where} in Google` : `${adding ? 'Added to' : 'Removed from'} ${where} in Google`;
+    const detail = m.group ? `${m.group}, from Compared with Google.` : 'From Compared with Google.';
     add(id, at, 'IT', 'users', title, row.by, detail); break;
    }
    case 'CLOSE_ACCOUNTS_ASKED': add(id, at, 'IT', 'monitor', 'IT asked to close their accounts', row.by, m.forward ? 'Email forwarded for 30 days.' : null); break;

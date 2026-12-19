@@ -578,8 +578,12 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     // another company). Supports and updaters never get that step. Missing counts only once IT finished their setup (ACTIVE);
     // a new hire still onboarding may already be in it, which isn't extra.
     const belongs = (holder: Holder) => holder.status !== 'LEFT' && positions.get(holder.memberId) === 'DISPATCHER' && holder.sources.some(source => source !== 'OTHER_COMPANY');
-    const due = (holder: Holder) => belongs(holder) && holder.status === 'ACTIVE' && !work.get(holder.memberId)?.groupPending;
+    // Section 83 slice 2: never while their removal is open (someone on their last day is still ACTIVE): Add on Compared with
+    // Google would put a leaver back in the group after IT took them out on the removal checklist.
+    const due = (holder: Holder) => belongs(holder) && holder.status === 'ACTIVE' && !work.get(holder.memberId)?.groupPending && !work.get(holder.memberId)?.removalId;
     const rows: CompareRow[] = [];
+    // Section 83 slice 2: In group, shouldn't be rows whose Remove stays by hand (account key and email).
+    const keepByHand = new Set<string>();
     const add = (account: string, kind: CompareRow['kind'], email: string, here: Here, google: CompareRow['google'], hereState: string) => {
       const mark = kind === 'MATCHING' || kind === 'OTHER_DOMAIN' ? undefined : knownBy.get(`${account}:${kind}:${email}`);
       // Marked as known holds until Google or the record changes (a new fingerprint).
@@ -657,7 +661,14 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
           const emails = entry ? [entry.primaryEmail, ...entry.aliases] : [email];
           if (emails.some(value => wanted.has(value))) continue;
           const staffHere = emails.map(value => staffBy.get(value)).find(Boolean);
-          put('GROUP_EXTRA', entry?.primaryEmail ?? email, staffHere ? { userId: staffHere.id, name: staffHere.name, status: staffHere.role } : null, entry, 'NONE');
+          // Section 83 slice 2: the dispatch record that holds the email is named first (a support, someone who left), so Remove
+          // says who it is and goes in their History; a staff sign-in next; else nobody here.
+          const record = recordedAccounts.find(account => account.kind === 'EMAIL' && emails.includes(emailKey(account.value)));
+          const holders = record?.holders.filter(holder => holder.status !== 'LEFT') ?? [], left = record?.holders.filter(holder => holder.status === 'LEFT') ?? [];
+          // A dispatcher working here whose account is recorded at another company (that MC's own group may want them): by hand.
+          if (holders.some(holder => holder.status !== 'LEFT' && positions.get(holder.memberId) === 'DISPATCHER')) keepByHand.add(`${key}:${entry?.primaryEmail ?? email}`);
+          const here = holders.length || left.length ? hereOf(holders, left, record?.users ?? []) : staffHere ? { userId: staffHere.id, name: staffHere.name, status: staffHere.role } : null;
+          put('GROUP_EXTRA', entry?.primaryEmail ?? email, here, entry, 'NONE');
         }
       }
     }
@@ -674,9 +685,10 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const groupKeys = await this.actions.groupAccounts(user);
     const domains = new Map(summaries.map(summary => [summary.key, summary.domain]));
     for (const row of rows) {
-      if (!groupKeys.has(row.account) || !row.google) continue;
+      // A row marked as known was left alone on purpose: no button (Not known any more brings it back to Needs a look).
+      if (!groupKeys.has(row.account) || !row.google || row.known) continue;
       if (row.kind === 'GROUP_MISSING' && row.google.state === 'ACTIVE') row.group = 'ADD';
-      if (row.kind === 'GROUP_EXTRA' && row.google.state !== 'NOT_FOUND' && this.domainOf(row.email) === domains.get(row.account)) row.group = 'REMOVE';
+      if (row.kind === 'GROUP_EXTRA' && row.google.state !== 'NOT_FOUND' && this.domainOf(row.email) === domains.get(row.account) && !keepByHand.has(`${row.account}:${row.email}`)) row.group = 'REMOVE';
     }
     const order: Record<string, number> = { LEFT_ACTIVE: 0, STAFF_SUSPENDED: 1, HELD_SUSPENDED: 2, NOT_IN_GOOGLE: 3, NOBODY_HERE: 4, GROUP_MISSING: 5, GROUP_EXTRA: 6, OTHER_DOMAIN: 7, MATCHING: 8 };
     rows.sort((a, b) => order[a.kind] - order[b.kind] || a.email.localeCompare(b.email));

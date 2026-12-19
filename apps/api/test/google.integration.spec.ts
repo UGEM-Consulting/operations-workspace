@@ -10,7 +10,7 @@ import { databaseOptions } from '../src/database/options';
 import { GoogleModule } from '../src/modules/google/google.module';
 import { GoogleChecksService } from '../src/modules/google/google.service';
 import { Role, type User } from '../src/modules/users/user.entity';
-import { undoTo } from './migrations';
+import { latestApplied, newestMigration, undoTo } from './migrations';
 
 // Section 71 part 2 (read-only Google checks, approved to build Dec 10, 2026) against a local fake of Google's token
 // endpoint and Directory API, in a dedicated *_test database. Fictional people and emails only.
@@ -263,9 +263,16 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     // Gone from Needs a look; pressed again, the difference isn't there any more.
     await expect(checks.compareGroup(admin, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
 
-    // DispatchGroupHistory refuses to roll back once such an event is in a History.
-    await undoTo(db, 'DispatchGroupHistory1793870000000');
-    await expect(db.undoLastMigration()).rejects.toThrow('recorded in a History');
+    // DispatchGroupHistory refuses to roll back once such an event is in a History (the schema is put back for later tests).
+    const before = newestMigration(db);
+    try {
+      await undoTo(db, 'DispatchGroupHistory1793870000000');
+      expect(await latestApplied(db)).toBe('DispatchGroupHistory1793870000000');
+      await expect(db.undoLastMigration()).rejects.toThrow('recorded in a History');
+    } finally {
+      await db.runMigrations();
+      expect(await latestApplied(db)).toBe(before);
+    }
     // Back as the other tests expect: Alex out of the group again, no group buttons, nothing that blocks a rollback.
     group.delete('alex.google@example.test'); directory.splice(directory.findIndex(user => user.id === 'g10'), 1);
     await db.query(`DELETE FROM dispatch_events WHERE event = 'GOOGLE_ACTION'`);

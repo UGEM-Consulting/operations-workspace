@@ -52,7 +52,10 @@ const STEP: Record<string, [string, string]> = { SIGN_IN: ['Signed in to Google'
 /** Steps that never make the key fail (the connection is Connected without them). */
 const OWN_STEPS = new Set(['CHANGE_ROLE', 'MANAGE_GROUP']);
 /** A failed Manage the Dispatch group step, in words (Google not answering keeps its own words). */
-const MANAGE_WORDS = 'Not a Manager of the Dispatch group (or the Cloud Identity API is off). Everything else works; the group stays by hand';
+const MANAGE_WORDS = 'Not a Manager of the Dispatch group, or the Cloud Identity API is off. The group stays by hand; the other steps don’t depend on this one';
+/** Google refused a group button since the last test passed (the API cleared the pass; an older API sends nothing). */
+const refusedSince = (connection: GoogleConnection) => !!connection.actions && 'groupManagePassedAt' in connection.actions && connection.actions.groupManagePassedAt === null
+  && !!connection.lastTest?.steps.some(step => step.key === 'MANAGE_GROUP' && step.ok);
 const UNANSWERED = new Set(['TIMEOUT', 'NETWORK', 'HTTP_5XX', 'BAD_ANSWER', 'HTTP_429']);
 const TEST_WORDS: Record<string, string> = { KEY_UNREADABLE: 'The stored key can’t be opened with this server’s GOOGLE_KEYS_ENCRYPTION_KEY: replace the key',
   NO_USER_IN_UNITS: 'Nobody is in /Dispatch, /Support or /Leavers yet, so the change role couldn’t be checked. Move someone there on purpose, then test again',
@@ -311,7 +314,7 @@ export function GoogleConnectionView({ connection, openReplace = false }: { conn
         { label: 'Service account', value: <span className="break-all">{connection.serviceAccount}</span> },
         { label: 'Key', value: <>{connection.keyId ? `ID ${connection.keyId} · ` : ''}stored encrypted · added <LocalTime iso={connection.keyAddedAt}/>{connection.keyAddedBy ? ` by ${connection.keyAddedBy}` : ''}{connection.replaceBy ? <> · replace by <LocalTime iso={connection.replaceBy}/></> : null}</> },
         { label: 'Sign-in client', value: connection.signInClient ? <span className="break-all">{connection.signInClient.clientId} · secret {connection.signInClient.secretStored ? 'stored encrypted' : 'not stored'}</span> : 'Not added (optional)' },
-        { label: 'Last test', value: connection.lastTestAt ? <><LocalTime iso={connection.lastTestAt}/> · {!test?.steps.filter(step => !OWN_STEPS.has(step.key)).every(step => step.ok) ? 'something failed' : test.steps.every(step => step.ok) ? 'everything worked' : test.steps.find(step => step.key === 'CHANGE_ROLE')?.ok === false ? 'key works; change role not confirmed' : 'everything worked; the Dispatch group stays by hand'}</> : 'Not tested yet' },
+        { label: 'Last test', value: connection.lastTestAt ? <><LocalTime iso={connection.lastTestAt}/> · {!test?.steps.filter(step => !OWN_STEPS.has(step.key)).every(step => step.ok) ? 'something failed' : test.steps.every(step => step.ok) ? (refusedSince(connection) ? 'everything worked then; Google has since refused the Dispatch group (it stays by hand until a test passes)' : 'everything worked') : test.steps.find(step => step.key === 'CHANGE_ROLE')?.ok === false ? 'key works; change role not confirmed' : 'key works; Manage the Dispatch group not confirmed (the group stays by hand)'}</> : 'Not tested yet' },
         ...(connection.checks ? [{ label: 'Last read', value: connection.checks.lastGoodReadAt ? <><LocalTime iso={connection.checks.lastGoodReadAt}/>{connection.checks.users !== null ? ` · ${connection.checks.users} users` : ''}</> : connection.parts.checks ? 'Within the hour, in business hours' : 'Checks are off' }] : []),
       ]}/></CardBody></Card>
       {connection.checks ? <ChecksCard key={connection.version} connection={connection}/> : <Card><CardHeader title="Parts" description="Each comes with a later update and stays off until then."/><CardBody className="space-y-3">
@@ -432,7 +435,10 @@ function RolesCard({ connection }: { connection: GoogleConnection }) {
       {line(change ? change.ok : null, 'Role 2 · Users: create, update, archive, suspend · 3 units', changeWhy ?? 'One-click actions in /Dispatch, /Support and /Leavers')}
       {line(change ? change.ok : null, 'Role 2 · Users: security settings · 3 units', changeWhy ?? 'Sign out everywhere; remove app passwords and app access')}
       {/* Section 83 slice 2: the Manager role of the MC's own Dispatch group (no admin group role). */}
-      {group && line(manage ? manage.ok : null, `Manager of ${group}`, manage && !manage.ok ? `${UNANSWERED.has(manage.code ?? '') ? failureWords(manage.code) : MANAGE_WORDS}. Guide step 7 says how.` : `Add and remove members of ${possessive(connection.mc.name)} Dispatch group only`)}
+      {group && (refusedSince(connection)
+        ? line(false, `Manager of ${group}`, 'Google refused it since the last test: the group stays by hand. Fix it in the Admin console (guide step 7), then Test connection.')
+        : line(manage ? manage.ok : null, `Manager of ${group}`, manage && !manage.ok ? `${UNANSWERED.has(manage.code ?? '') ? failureWords(manage.code) : MANAGE_WORDS}. Guide step 7 says how.`
+          : manage ? `Add and remove members of ${possessive(connection.mc.name)} Dispatch group only` : 'Not tested yet: Test connection checks it, read only.'))}
     </ul>
     {!change && <p className="mt-3 text-sm text-muted-foreground">Not tested yet: Test connection checks the change role without changing anyone.</p>}
   </CardBody></Card>;

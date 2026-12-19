@@ -195,6 +195,18 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | IT board Done cap | architect | scope-value | Later | Third hand-copied Show N more / Show fewer block (help-actions, needs-you, morning-plan); share one ShowMore component | later |
 | 2026-12-18 | IT board Done cap | tests | test-gap | Later | Done split (newest first, 10 shown, header counts all, other columns whole) untested; extract splitColumn and test it | later |
 | 2026-12-18 | IT board Done cap | tests | test-gap | Later | Staging test list needs a Done cap line (desktop, and phone with Column = Done) | done in the final report |
+| 2026-12-19 | S83 slice 2 | engineer | missing-state | Should fix | Compare offers Add to the Dispatch group for a dispatcher whose removal is open and due | open |
+| 2026-12-19 | S83 slice 2 | engineer | missing-state | Should fix | In group, shouldn't be ignores dispatch holders; MC OTHER_COMPANY accounts offered Remove, "Nobody here holds this email" | open |
+| 2026-12-19 | S83 slice 2 | ux | design-mismatch | Should fix | Add/Remove offered on Marked as known rows | open |
+| 2026-12-19 | S83 slice 2 | wording | wording | Should fix | History and security labels say added/changed for failed, unconfirmed and already | open |
+| 2026-12-19 | S83 slice 2 | wording | wording | Should fix | Recorded line names History for staff; header says nothing changes a record | open |
+| 2026-12-19 | S83 slice 2 | ux, wording | missing-state | Should fix | MC page shows Manager passed and "everything worked" after Google refused | open |
+| 2026-12-19 | S83 slice 2 | accessibility | accessibility | Should fix | Unconfirmed and not-recorded toasts use the success tone and vanish | open |
+| 2026-12-19 | S83 slice 2 | accessibility | accessibility | Should fix | Focus falls to body after Add/Remove removes the row | open |
+| 2026-12-19 | S83 slice 2 | tests | test-gap | Should fix | MC Compare untested; "never the main company's" assertion can't fail | open |
+| 2026-12-19 | S83 slice 2 | tests | test-gap | Should fix | undoTo mid-test never restores the schema | open |
+| 2026-12-19 | S83 slice 2 | database, architect | migration-rollback | Should fix | Sheet lacks slice 2's CHECK change and event; google.md says slice 2 not built | open |
+| 2026-12-19 | S83 slice 2 | architect | duplicated-rule | Later | MANAGE_GROUP step and not-answering codes copied (main, MC, web) | later |
 
 ## Proposed checks
 
@@ -225,6 +237,11 @@ From the masking corpus review (Dec 18):
 From the check 2 review (Dec 18):
 - **Refusal tests name their refusal (test-gap: Check 2, S81 slice 2, S76 slice 4).** `expectRefusalSpendsNothing` and `expectStaleVersion` take the expected message or reason code, so a refusal test can't pass on an earlier refusal.
 
+From S83 slice 2 (Dec 19):
+- **To check 9:** extend it to dialogs that close and refresh a table row (S76 slice 5, S82 design, S81 slice 5, S83 slice 2).
+- **undoInside helper (test-gap: S83 slice 2; checks 5 and 6 undoTo rows).** `undoInside(db, name, fn)` rolls back, runs fn, re-runs the migrations in finally and asserts latestApplied === newestMigration; check:migrations fails on a bare undoTo in a spec that isn't the file's last test.
+- **To duplicated masking regexes:** also flag Google's not-answering code list (TIMEOUT, NETWORK, HTTP_5XX, BAD_ANSWER, HTTP_429) written in more than one file (S81 slice 2, masking corpus, S83 slice 2).
+
 Also seen twice, not yet worth a check: **wording** (one label map per status or kind, a CI script could flag the same enum value labelled differently in two maps) and **late-response** (a shared hook for panel requests that drops answers for a page that's gone).
 
 ## Built checks
@@ -253,3 +270,13 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-18 | IT board Done cap | Draw the Done cap (10 + Show N more) on ItBoardDoneScreen and ItBoardPhoneScreen | design-mismatch |
 | 2026-12-18 | IT board Done cap | One ShowMore component for the board, Needs you and the morning plan | scope-value |
 | 2026-12-18 | IT board Done cap | splitColumn helper and board-columns.test.ts for the Done split | test-gap |
+| 2026-12-19 | S83 slice 2 | Guard Test connection's pass by the group it tested (main and MC) | db-integrity |
+| 2026-12-19 | S83 slice 2 | Compare: record a shared email's Add on the due holder, not holders[0] | missing-state |
+| 2026-12-19 | S83 slice 2 | One helper for the Manager test step; the web reads the API's passed instead of OWN_STEPS/UNANSWERED | duplicated-rule |
+| 2026-12-19 | S83 slice 2 | One google action log for presses with no checklist; accountForDomain instead of x@domain in groupAccounts | scope-value |
+| 2026-12-19 | S83 slice 2 | compareGroup: limit before rebuilding the comparison; allowed() after GROUP_OFF | refusal-order |
+| 2026-12-19 | S83 slice 2 | Tests: MC MANAGE_GROUP timeout, compareGroup as the emergency administrator, GOOGLE_ACTION titles, Compare Remove of a group Manager | test-gap |
+| 2026-12-19 | S83 slice 2 | Compare dialog: Close instead of the main button after a refusal retrying won't fix | missing-state |
+| 2026-12-19 | S83 slice 2 | Compare Add/Remove: 40px on phones; name the buttons with the email | accessibility |
+| 2026-12-19 | S83 slice 2 | possessive() for MC names in History and Compare; whose(row) in the dialog title and toast; "couldn't be recorded" | wording |
+| 2026-12-19 | S83 slice 2 | dispatch_events CHECK: NOT VALID + VALIDATE next time | migration-rollback |
