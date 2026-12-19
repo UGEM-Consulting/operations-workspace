@@ -28,9 +28,12 @@ export interface CompareRow {
     /** Section 81 slice 4: an older API sends neither. */
     twoStepOn?: boolean | null; lastLoginAt?: string | null } | null;
   known: { note: string; by: string | null; at: string } | null;
+  /** Section 83 slice 2: the Dispatch group button this row offers now; an older API sends none. */
+  group?: 'ADD' | 'REMOVE';
 }
 export interface GoogleCompare {
   on: boolean; domain: string | null; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null; users: number | null; readMs: number | null; hasGroup: boolean; groupFailureCode?: string | null;
+  dispatchGroup?: string | null;
   rows: CompareRow[]; counts: { needsLook: number; known: number; matching: number; otherDomain: number };
   /** Section 75: one per Google account whose checks are on, the main company first, and MC connections not read; an older API sends none. */
   accounts?: CompareAccount[]; notChecked?: { connectionId: string; mcName: string; domain: string; reason: string }[];
@@ -38,6 +41,8 @@ export interface GoogleCompare {
 export interface CompareAccount {
   key: string; connectionId: string | null; mcName: string | null; domain: string; lastReadAt: string | null; lastGoodReadAt: string | null; failureCode: string | null;
   users: number | null; readMs: number | null; groupFailureCode: string | null; hasGroup: boolean; counts: { needsLook: number; known: number; matching: number; otherDomain: number };
+  /** Section 83 slice 2: this account's Dispatch group, for the Add and Remove dialogs; an older API sends none. */
+  dispatchGroup?: string | null;
 }
 export interface GoogleSettings {
   version: number; checksOn: boolean; dispatchGroup: string | null; connected: boolean; domain: string | null; serviceAccount: string | null;
@@ -76,7 +81,9 @@ export interface GoogleConnection {
   /** Slice 3: the change role's last passed test and the two Admin console ticks; an older API sends none. */
   /** Slice 4: how many staff linked their Google account at this MC; an older API sends none. */
   signIn?: { linked: number };
-  actions?: { changeRolePassedAt: string | null; licensesConfirmedAt: string | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: string | null; forwardingOffConfirmedBy: string | null };
+  actions?: { changeRolePassedAt: string | null; licensesConfirmedAt: string | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: string | null; forwardingOffConfirmedBy: string | null;
+    /** Section 83 slice 2: the last test found the service account a Manager of this MC's Dispatch group; an older API sends none. */
+    groupManagePassedAt?: string | null };
 }
 export interface GoogleConnections {
   encryptionReady: boolean; mainDomain: string | null; redirectUris?: string[];

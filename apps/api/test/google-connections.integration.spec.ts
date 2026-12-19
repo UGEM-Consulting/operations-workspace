@@ -33,6 +33,9 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
   type FakeUser = { id: string; primaryEmail: string; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginTime: string };
   const created: FakeUser[] = [];
   let refuseChange = false;
+  // Section 83 slice 2: Lakeside's own Dispatch group in the fake Cloud Identity (email → role), its service account a Manager.
+  const LAKESIDE_SA = 'ugem@lakeside-ws.iam.gserviceaccount.example.test';
+  const mcGroup = new Map<string, string>([[LAKESIDE_SA, 'MANAGER']]);
   const fixed = new Map<string, FakeUser[]>();
   const listed = (domain: string) => { if (!fixed.has(domain)) fixed.set(domain, [
     { id: `${domain}-1`, primaryEmail: `jess.moreno@${domain}`, orgUnitPath: '/Dispatch', suspended: false, archived: false, lastLoginTime: '2026-12-10T14:00:00.000Z' },
@@ -72,7 +75,25 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
           if (req.method === 'PUT') return refuseChange ? send(403, { error: { errors: [{ reason: 'forbidden' }] } }) : found ? (Object.assign(found, JSON.parse(body || '{}')), send(200, { id: found.id })) : send(404, {});
           return found ? send(200, found) : send(404, {});
         }
+        // Section 83 slice 2: Lakeside's Dispatch group, read through the Directory and changed through Cloud Identity.
+        const lakesideGroup = url.pathname.match(/^\/admin\/directory\/v1\/groups\/dispatch%40lakeside\.example\.test\/(members|hasMember\/(.+))$/i);
+        if (lakesideGroup?.[2]) return send(200, { isMember: mcGroup.has(decodeURIComponent(lakesideGroup[2]).toLowerCase()) });
+        // The service account itself isn't listed (as the other tests' fakes), so slice 2's read of this group finds no one.
+        if (lakesideGroup) return send(200, { members: [...mcGroup.keys()].filter(email => email !== LAKESIDE_SA).map(email => ({ email, type: 'USER' })) });
         if (/\/groups\/[^/]+\/members$/.test(url.pathname)) return send(200, { members: [] });
+        if (url.pathname === '/v1/groups:lookup') return url.searchParams.get('groupKey.id') === 'dispatch@lakeside.example.test' ? send(200, { name: 'groups/lk' }) : send(404, {});
+        if (url.pathname === '/v1/groups/lk/memberships:lookup') { const id = url.searchParams.get('memberKey.id') ?? ''; return mcGroup.has(id) ? send(200, { name: `groups/lk/memberships/${Buffer.from(id).toString('hex')}` }) : send(404, {}); }
+        // Only a Manager (or Owner) may change members, as in Google.
+        const managing = ['MANAGER', 'OWNER'].includes(mcGroup.get(LAKESIDE_SA) ?? '');
+        if (url.pathname.startsWith('/v1/groups/lk/memberships') && req.method !== 'GET' && !managing) return send(403, { error: { code: 403, status: 'PERMISSION_DENIED' } });
+        if (url.pathname === '/v1/groups/lk/memberships' && req.method === 'POST') { mcGroup.set((JSON.parse(body) as { preferredMemberKey: { id: string } }).preferredMemberKey.id, 'MEMBER'); return send(200, { done: true, response: {} }); }
+        const lkMembership = url.pathname.match(/^\/v1\/groups\/lk\/memberships\/([0-9a-f]+)$/);
+        if (lkMembership) {
+          const id = Buffer.from(lkMembership[1], 'hex').toString();
+          if (!mcGroup.has(id)) return send(404, {});
+          if (req.method === 'DELETE') { mcGroup.delete(id); return send(200, { done: true, response: {} }); }
+          return send(200, { name: url.pathname.slice(4), roles: mcGroup.get(id) === 'MEMBER' ? [{ name: 'MEMBER' }] : [{ name: 'MEMBER' }, { name: mcGroup.get(id) }] });
+        }
         return send(404, {});
       });
     });
@@ -389,6 +410,104 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
       await connections.remove(admin, id, { version: version + 1, domain: 'harbor.example.test' });
       await expectRefusalSpendsNothing(() => viaService(() => connections.replaceKey(admin, id, { version: version + 2, key: harborKey('harbor000005'), code: '123456' })), 404, spent);
     });
+  });
+
+  it('section 83 slice 2: an MC’s Dispatch group buttons go through its own connection, once its Manager test passed', async () => {
+    const actions = connectionsApp.get(GoogleActionsService);
+    const [{ id }] = await db.query(`SELECT id FROM google_connections WHERE "removedAt" IS NULL`);
+    const version = async () => (await connections.one(admin, id)).version;
+    await connections.test(admin, id);
+    await connections.update(admin, id, { version: await version(), checksOn: true, dispatchGroup: 'dispatch@lakeside.example.test' });
+    await connections.update(admin, id, { version: await version(), checksOn: true, dispatchGroup: 'dispatch@lakeside.example.test', actionsOn: true, licensesConfirmed: true, code: '123456' });
+    // Test connection: not a Manager (a member only) fails the optional step and keeps the connection Connected.
+    mcGroup.set(LAKESIDE_SA, 'MEMBER');
+    const failed = await connections.test(admin, id);
+    expect(failed.steps.slice(-2)).toEqual([{ key: 'READ_GROUP', ok: true, count: 0 }, { key: 'MANAGE_GROUP', ok: false, code: 'NOT_MANAGER' }]);
+    expect(await connections.one(admin, id)).toMatchObject({ state: 'CONNECTED', actions: { groupManagePassedAt: null } });
+    mcGroup.set(LAKESIDE_SA, 'MANAGER');
+    writes.length = 0;
+    expect((await connections.test(admin, id)).steps.at(-1)).toEqual({ key: 'MANAGE_GROUP', ok: true });
+    // Read only: the change role's empty update is the test's only write, never one to the group.
+    expect(writes.filter(write => write.split(' ')[1].startsWith('/v1/'))).toEqual([]);
+    expect((await connections.one(admin, id)).actions!.groupManagePassedAt).toEqual(expect.any(Date));
+
+    // A dispatcher's setup at Lakeside's domain: Add to Lakeside's own group, with Lakeside's key only.
+    const [{ id: memberId }] = await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt") VALUES ('Jess','GroupSlice','ACTIVE','DISPATCHER',now()) RETURNING id`);
+
+    // Compared with Google: Jess's recorded Lakeside email isn't in Lakeside's group. Add goes through Lakeside's key only, is
+    // recorded in Jess's History with the MC, and the same email sent as the main company's row changes nothing.
+    await db.query(`INSERT INTO existing_member_records ("memberId","addedBy","companyEmail") VALUES ($1, $2, 'jess.moreno@lakeside.example.test')`, [memberId, admin.id]);
+    await db.query(`UPDATE google_connections SET "lastReadAt" = now() - interval '2 hours' WHERE id = $1`, [id]);
+    expect(await checks.readNow(itUser, id)).toMatchObject({ read: true });
+    const missing = (await checks.compare(itUser)).rows.find(row => row.email === 'jess.moreno@lakeside.example.test' && row.kind === 'GROUP_MISSING');
+    expect(missing).toMatchObject({ account: id, group: 'ADD', here: { memberId } });
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'jess.moreno@lakeside.example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+    expect(mcGroup.has('jess.moreno@lakeside.example.test')).toBe(false);
+    writes.length = 0;
+    expect(await checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'jess.moreno@lakeside.example.test', account: id })).toMatchObject({ done: 'ADDED', recorded: true });
+    expect(mcGroup.get('jess.moreno@lakeside.example.test')).toBe('MEMBER');
+    // Lakeside's own group (groups/lk), never the main company's.
+    expect(writes).toEqual(['POST /v1/groups/lk/memberships']);
+    const [compared] = await db.query(`SELECT metadata FROM dispatch_events WHERE "memberId" = $1 AND event = 'GOOGLE_ACTION'`, [memberId]);
+    expect(compared.metadata).toMatchObject({ action: 'GROUP_ADD', result: 'DONE', from: 'COMPARE', group: 'dispatch@lakeside.example.test', domain: 'lakeside.example.test', mc: 'Lakeside Connections Test' });
+    // A dispatcher working here whose Lakeside address is recorded only as an account at another company: in Lakeside's
+    // group it shows as In group, shouldn't be, but its Remove stays by hand (that MC's group may want them).
+    const [{ id: leeId }] = await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt") VALUES ('Lee','GroupSlice','ACTIVE','DISPATCHER',now()) RETURNING id`);
+    await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail",status,"createdBy") VALUES ($1,'Lakeside','owner@lakeside.example.test','ACTIVE',$2)`, [leeId, admin.id]);
+    mcGroup.set('owner@lakeside.example.test', 'MEMBER');
+    await db.query(`UPDATE google_connections SET "lastReadAt" = now() - interval '2 hours' WHERE id = $1`, [id]);
+    await checks.readNow(itUser, id);
+    const kept = (await checks.compare(itUser)).rows.find(row => row.email === 'owner@lakeside.example.test' && row.kind === 'GROUP_EXTRA');
+    expect(kept).toMatchObject({ account: id, here: { memberId: leeId } });
+    expect(kept?.group).toBeUndefined();
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_EXTRA', email: 'owner@lakeside.example.test', account: id })).rejects.toMatchObject({ status: 409 });
+    expect(mcGroup.get('owner@lakeside.example.test')).toBe('MEMBER');
+    mcGroup.delete('owner@lakeside.example.test');
+    await db.query(`DELETE FROM member_company_accounts WHERE "memberId" = $1`, [leeId]); await db.query(`DELETE FROM dispatch_members WHERE id = $1`, [leeId]);
+
+    // Back out of the group by hand, and the record gone, for the checklist's Add below.
+    mcGroup.delete('jess.moreno@lakeside.example.test');
+    await db.query(`DELETE FROM existing_member_records WHERE "memberId" = $1`, [memberId]);
+    await db.query(`DELETE FROM dispatch_events WHERE "memberId" = $1`, [memberId]);
+    const [{ id: setupId }] = await db.query(`INSERT INTO it_onboarding_requests (purpose, "memberId", "managerId", "requestedBy", profile, "companyEmail") VALUES ('REHIRE', $1, $2, $2, $3, 'jess.moreno@lakeside.example.test') RETURNING id`,
+      [memberId, admin.id, JSON.stringify({ preferredAmericanFirstName: 'Jess', preferredAmericanLastName: 'Moreno', proposedDisplayName: 'Jess Moreno', mcName: 'Lakeside', teamLead: '', jobTitle: '' })]);
+    await db.query(`INSERT INTO it_onboarding_tasks ("requestId", key) VALUES ($1, 'DISPATCH_GROUP')`, [setupId]);
+    expect((await checks.forChecklist(itUser, 'setup', setupId, true)).actions?.group).toEqual({ email: 'jess.moreno@lakeside.example.test', group: 'dispatch@lakeside.example.test', action: 'ADD', back: true });
+    writes.length = 0;
+    expect(await actions.group(itUser, 'setup', setupId, { action: 'ADD' })).toMatchObject({ done: 'ADDED', already: false, recorded: true });
+    expect(mcGroup.get('jess.moreno@lakeside.example.test')).toBe('MEMBER');
+    // Through Lakeside's own group (groups/lk) only, never the main company's.
+    expect(writes).toEqual(['POST /v1/groups/lk/memberships']);
+    const [history] = await db.query(`SELECT metadata FROM it_onboarding_activity WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION'`, [setupId]);
+    expect(history.metadata).toMatchObject({ action: 'GROUP_ADD', result: 'DONE', group: 'dispatch@lakeside.example.test', domain: 'lakeside.example.test', mc: 'Lakeside Connections Test' });
+
+    // Google refuses (no longer a Manager): nothing changed, and that MC's pass is cleared, never the main company's.
+    await db.query(`UPDATE google_settings SET "groupManagePassedAt" = now() WHERE id = 1`);
+    const [{ id: removalId }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'SUSPEND', CURRENT_DATE) RETURNING id`,
+      [memberId, admin.id, JSON.stringify({ displayName: 'Jess Moreno', position: 'DISPATCHER', companyEmail: 'jess.moreno@lakeside.example.test' })]);
+    await db.query(`INSERT INTO it_removal_tasks ("requestId", key) VALUES ($1, 'DISPATCH_GROUP')`, [removalId]);
+    mcGroup.set(LAKESIDE_SA, 'MEMBER');
+    await expect(actions.group(itUser, 'removal', removalId, { action: 'REMOVE' })).rejects.toMatchObject({ status: 409, response: { reason: 'GROUP_NOT_MANAGER' } });
+    expect(mcGroup.get('jess.moreno@lakeside.example.test')).toBe('MEMBER');
+    expect((await connections.one(admin, id)).actions!.groupManagePassedAt).toBeNull();
+    expect((await db.query(`SELECT "groupManagePassedAt" FROM google_settings WHERE id = 1`))[0].groupManagePassedAt).not.toBeNull();
+    await db.query(`UPDATE google_settings SET "groupManagePassedAt" = NULL WHERE id = 1`);
+    mcGroup.set(LAKESIDE_SA, 'MANAGER');
+    await connections.test(admin, id);
+    expect(await actions.group(itUser, 'removal', removalId, { action: 'REMOVE' })).toMatchObject({ done: 'REMOVED' });
+    expect(mcGroup.has('jess.moreno@lakeside.example.test')).toBe(false);
+
+    // A new Dispatch group, or a new key, clears the pass until it is tested again.
+    await connections.update(admin, id, { version: await version(), checksOn: true, dispatchGroup: 'dispatchers@lakeside.example.test' });
+    expect((await connections.one(admin, id)).actions!.groupManagePassedAt).toBeNull();
+    await connections.update(admin, id, { version: await version(), checksOn: true, dispatchGroup: 'dispatch@lakeside.example.test' });
+    await connections.test(admin, id);
+    const replaced = await connections.replaceKey(admin, id, { version: await version(), key: keyFile(LAKESIDE_SA, 'slice83key01'), code: '123456' });
+    expect(replaced.actions!.groupManagePassedAt).toBeNull();
+    for (const table of ['it_onboarding_activity', 'it_onboarding_tasks']) await db.query(`DELETE FROM ${table} WHERE "requestId" = $1`, [setupId]);
+    for (const table of ['it_removal_activity', 'it_removal_tasks']) await db.query(`DELETE FROM ${table} WHERE "requestId" = $1`, [removalId]);
+    await db.query(`DELETE FROM it_onboarding_requests WHERE id = $1`, [setupId]); await db.query(`DELETE FROM it_removal_requests WHERE id = $1`, [removalId]);
+    await db.query(`DELETE FROM dispatch_members WHERE id = $1`, [memberId]);
   });
 
   it('rolls back only while no connection exists', async () => {

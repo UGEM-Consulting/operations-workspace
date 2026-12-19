@@ -35,6 +35,12 @@ export class KnownDto {
   /** Section 75: the Google account the row belongs to ('main' or an MC connection's id); an older page sends none. */
   @IsOptional() @IsString() @Matches(ACCOUNT) account?: string;
 }
+/** Section 83 slice 2: Add or Remove on a Dispatch group row of Compared with Google. */
+export class CompareGroupDto {
+  @IsIn(['GROUP_MISSING', 'GROUP_EXTRA']) kind!: 'GROUP_MISSING' | 'GROUP_EXTRA';
+  @IsString() @MaxLength(254) email!: string;
+  @IsString() @Matches(ACCOUNT) account!: string;
+}
 /** Read Google now: one MC's connection (section 75), or the main company's when left out. */
 export class ReadNowDto {
   @IsOptional() @IsUUID() connectionId?: string;
@@ -531,7 +537,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const checking = await this.sources.checking();
     const accounts = [...(mainOn ? [{ source: main!, settings }] : []), ...await Promise.all(checking.map(async source => ({ source, settings: await this.state(source) })))];
     const headOf = (state: Settings) => ({ lastReadAt: state.lastReadAt, lastGoodReadAt: state.lastGoodReadAt, failureCode: state.lastFailureCode, users: state.lastReadUsers,
-      readMs: state.lastReadMs, groupFailureCode: state.dispatchGroup ? state.groupFailureCode : null, hasGroup: !!state.dispatchGroup && !!state.groupReadAt });
+      readMs: state.lastReadMs, groupFailureCode: state.dispatchGroup ? state.groupFailureCode : null, hasGroup: !!state.dispatchGroup && !!state.groupReadAt,
+      // Section 83 slice 2: the group the Add and Remove dialogs name (IT sees it on the checklists already).
+      dispatchGroup: state.dispatchGroup });
     // The main company's read, as before (an older page shows only these); section 75's accounts follow.
     const head = { on: accounts.length > 0, domain: this.google.domain, ...headOf(settings) };
     // MC connections that aren't read: Google refused the key, not tested yet, or the checks are off.
@@ -570,8 +578,12 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     // another company). Supports and updaters never get that step. Missing counts only once IT finished their setup (ACTIVE);
     // a new hire still onboarding may already be in it, which isn't extra.
     const belongs = (holder: Holder) => holder.status !== 'LEFT' && positions.get(holder.memberId) === 'DISPATCHER' && holder.sources.some(source => source !== 'OTHER_COMPANY');
-    const due = (holder: Holder) => belongs(holder) && holder.status === 'ACTIVE' && !work.get(holder.memberId)?.groupPending;
+    // Section 83 slice 2: never while their removal is open (someone on their last day is still ACTIVE): Add on Compared with
+    // Google would put a leaver back in the group after IT took them out on the removal checklist.
+    const due = (holder: Holder) => belongs(holder) && holder.status === 'ACTIVE' && !work.get(holder.memberId)?.groupPending && !work.get(holder.memberId)?.removalId;
     const rows: CompareRow[] = [];
+    // Section 83 slice 2: In group, shouldn't be rows whose Remove stays by hand (account key and email).
+    const keepByHand = new Set<string>();
     const add = (account: string, kind: CompareRow['kind'], email: string, here: Here, google: CompareRow['google'], hereState: string) => {
       const mark = kind === 'MATCHING' || kind === 'OTHER_DOMAIN' ? undefined : knownBy.get(`${account}:${kind}:${email}`);
       // Marked as known holds until Google or the record changes (a new fingerprint).
@@ -649,7 +661,14 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
           const emails = entry ? [entry.primaryEmail, ...entry.aliases] : [email];
           if (emails.some(value => wanted.has(value))) continue;
           const staffHere = emails.map(value => staffBy.get(value)).find(Boolean);
-          put('GROUP_EXTRA', entry?.primaryEmail ?? email, staffHere ? { userId: staffHere.id, name: staffHere.name, status: staffHere.role } : null, entry, 'NONE');
+          // Section 83 slice 2: the dispatch record that holds the email is named first (a support, someone who left), so Remove
+          // says who it is and goes in their History; a staff sign-in next; else nobody here.
+          const record = recordedAccounts.find(account => account.kind === 'EMAIL' && emails.includes(emailKey(account.value)));
+          const holders = record?.holders.filter(holder => holder.status !== 'LEFT') ?? [], left = record?.holders.filter(holder => holder.status === 'LEFT') ?? [];
+          // A dispatcher working here whose account is recorded at another company (that MC's own group may want them): by hand.
+          if (holders.some(holder => holder.status !== 'LEFT' && positions.get(holder.memberId) === 'DISPATCHER')) keepByHand.add(`${key}:${entry?.primaryEmail ?? email}`);
+          const here = holders.length || left.length ? hereOf(holders, left, record?.users ?? []) : staffHere ? { userId: staffHere.id, name: staffHere.name, status: staffHere.role } : null;
+          put('GROUP_EXTRA', entry?.primaryEmail ?? email, here, entry, 'NONE');
         }
       }
     }
@@ -660,6 +679,16 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       if (checked.has(this.domainOf(email))) continue;
       const holders = account.holders.filter(holder => holder.status !== 'LEFT'), left = account.holders.filter(holder => holder.status === 'LEFT');
       add('other', 'OTHER_DOMAIN', email, hereOf(holders, left, account.users), null, account.state);
+    }
+    // Section 83 slice 2: the Dispatch group buttons, for the accounts whose buttons run now. Add only for an active user;
+    // Remove only for the account's own users (an outside member of a group stays by hand).
+    const groupKeys = await this.actions.groupAccounts(user);
+    const domains = new Map(summaries.map(summary => [summary.key, summary.domain]));
+    for (const row of rows) {
+      // A row marked as known was left alone on purpose: no button (Not known any more brings it back to Needs a look).
+      if (!groupKeys.has(row.account) || !row.google || row.known) continue;
+      if (row.kind === 'GROUP_MISSING' && row.google.state === 'ACTIVE') row.group = 'ADD';
+      if (row.kind === 'GROUP_EXTRA' && row.google.state !== 'NOT_FOUND' && this.domainOf(row.email) === domains.get(row.account) && !keepByHand.has(`${row.account}:${row.email}`)) row.group = 'REMOVE';
     }
     const order: Record<string, number> = { LEFT_ACTIVE: 0, STAFF_SUSPENDED: 1, HELD_SUSPENDED: 2, NOT_IN_GOOGLE: 3, NOBODY_HERE: 4, GROUP_MISSING: 5, GROUP_EXTRA: 6, OTHER_DOMAIN: 7, MATCHING: 8 };
     rows.sort((a, b) => order[a.kind] - order[b.kind] || a.email.localeCompare(b.email));
@@ -690,6 +719,18 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     if (!saved) throw new ConflictException('This email is already marked as known for another Google account’s difference.');
     return { marked: true };
   }
+  /**
+   * Section 83 slice 2: Add or Remove on a Dispatch group row, worked out again now (as Mark as known does), so the button
+   * acts only on a difference that is still there and offered.
+   */
+  async compareGroup(user: User, dto: CompareGroupDto) {
+    if (!READERS.includes(user.role)) throw new NotFoundException();
+    const email = emailKey(dto.email);
+    const { rows } = await this.compare(user);
+    const row = rows.find(entry => entry.kind === dto.kind && entry.email === email && entry.account === dto.account);
+    if (!row?.group) throw new ConflictException('This difference isn’t there any more, or its button isn’t offered now. Reload to see the latest.');
+    return this.actions.compareGroup(user, row, row.group);
+  }
   async unmarkKnown(user: User, dto: UnknownDto) {
     if (!READERS.includes(user.role)) throw new NotFoundException();
     await this.db.query(`DELETE FROM google_known WHERE kind = $1 AND "valueKey" = $2${dto.account ? ' AND "connectionId" IS NOT DISTINCT FROM $3::uuid' : ''}`,
@@ -702,4 +743,6 @@ type OpenWork = { memberId: string; removalId: string | null; removing: boolean;
 export type Here = { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
 /** One row of Compared with Google; account: 'main', an MC connection's id, or 'other' (a domain no connection reads). */
 export interface CompareRow { account: string; kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string; here: Here;
-  google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null; twoStepOn: boolean | null; lastLoginAt: Date | string | null } | null; known: { note: string; by: string | null; at: Date } | null; fingerprint: string }
+  google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null; twoStepOn: boolean | null; lastLoginAt: Date | string | null } | null; known: { note: string; by: string | null; at: Date } | null; fingerprint: string;
+  /** Section 83 slice 2: the Dispatch group button this row offers now (Add on Not in Dispatch group, Remove on In group, shouldn't be). */
+  group?: 'ADD' | 'REMOVE' }

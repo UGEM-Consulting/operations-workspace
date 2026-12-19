@@ -220,6 +220,8 @@ function written(path: string, body: Record<string, unknown>, role: string) {
     return json({ ...detail, request: { ...detail.request, version: (typeof body.version === 'number' ? body.version : detail.request.version) + 1 },
       tasks: detail.tasks.map(task => task.key === step[1] && typeof body.status === 'string' ? { ...task, status: body.status, updatedAt: at(0) } : task) });
   }
+  // Section 83 slice 2: Add or Remove on Compared with Google answers as Google would; nothing changes.
+  if (path === 'google/compare/group') return json({ email: body.email, group: 'the Dispatch group (demo)', done: body.kind === 'GROUP_MISSING' ? 'ADDED' : 'REMOVED', already: false, unconfirmed: false, recorded: true });
   // Section 83: the Dispatch group buttons (and Archive's tick) answer as Google would; nothing changes.
   if (google?.[2] === 'group') return json({ email: 'demo', group: 'the Dispatch group (demo)', done: body.action === 'ADD' ? 'ADDED' : 'REMOVED', already: false, unconfirmed: false });
   if (google) return google[2] === 'close' ? json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED', ...(body.group === true ? { group: { done: 'REMOVED' } } : {}) })

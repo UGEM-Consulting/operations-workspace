@@ -21,7 +21,9 @@ export const DISPATCH_EVENTS = ['MEMBER_MOVED', 'MEMBER_LEFT', 'MEMBER_UPDATED',
  // Section 48: load board seat requests (action and source flags only, never a sign-in).
  'SEAT_REQUESTED', 'SEAT_REQUEST_SENT', 'SEAT_REQUEST_DECLINED', 'SEAT_REQUEST_CANCELLED', 'SEAT_REQUEST_CANT',
  // Section 62: a leaving reason set or changed later (which of the two changed, and whether they were on notice; never the values).
- 'LEAVING_REASON_SET'] as const;
+ 'LEAVING_REASON_SET',
+ // Section 83 slice 2: Add to or Remove from the Dispatch group on Compared with Google (the group, domain and MC, result, Google's request number).
+ 'GOOGLE_ACTION'] as const;
 /** Whose decision leaving was and the main reason (section 62), for Reports; the free text stays in leftReason. */
 export const LEAVING_DECISIONS = ['THEM', 'COMPANY', 'UNKNOWN'] as const;
 export const LEAVING_CATEGORIES = ['JOB', 'PAY', 'PERSONAL', 'MOVED', 'ROLE', 'OTHER', 'UNKNOWN'] as const;
