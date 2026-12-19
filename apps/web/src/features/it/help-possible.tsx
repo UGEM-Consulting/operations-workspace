@@ -31,7 +31,7 @@ export function PossibleRequests({ data }: { data: HelpPossible }) {
   if (!data.possible.length) return null;
   return <Card>
     <CardHeader title={`Possible requests (${data.total ?? data.possible.length})`} description="Group messages with a problem word that look like problems for IT. Nobody was told anything. Create a request, add it to their open one, or mark it not IT’s." />
-    <CardBody>{(data.total ?? 0) > data.possible.length && <p className="mb-3 text-[13px] text-muted-foreground">Showing {data.possible.length} of {data.total}, urgent and oldest first. Decide these to see the rest.</p>}<ul className="grid gap-3">{data.possible.map(item => <li key={item.id}><PossibleCard item={item} canWrite={data.canWrite} /></li>)}</ul>
+    <CardBody>{(data.total ?? 0) > data.possible.length && <p className="mb-3 text-[13px] text-muted-foreground">Showing {data.possible.length} of {data.total}, urgent and oldest first. Decide these to see the rest.</p>}<ul className="grid grid-cols-1 gap-3">{data.possible.map(item => <li key={item.id}><PossibleCard item={item} canWrite={data.canWrite} /></li>)}</ul>
       <p className="mt-3 text-[13px] text-muted-foreground">An ordinary one nobody acts on is forgotten after 3 business days. An urgent one stays until IT decides.</p></CardBody>
   </Card>;
 }
@@ -48,7 +48,7 @@ function PossibleCard({ item, canWrite }: { item: Item; canWrite: boolean }) {
     } catch (failure) { setError(errorMessage(failure)); }
     finally { setBusy(''); }
   }
-  return <div className="space-y-2 rounded-md border border-border p-3 sm:px-4">
+  return <div className="space-y-2 rounded-md border border-border p-3 wrap-anywhere sm:px-4">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <p className="text-sm"><span className="font-semibold">{item.name}</span>{item.role && <span className="text-muted-foreground"> · {item.role}</span>}</p>
       <p className="text-[13px] text-muted-foreground">{item.group ?? 'A group'} · <LocalTime iso={item.messageAt} /></p>
