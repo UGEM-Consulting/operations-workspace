@@ -35,6 +35,12 @@ export class KnownDto {
   /** Section 75: the Google account the row belongs to ('main' or an MC connection's id); an older page sends none. */
   @IsOptional() @IsString() @Matches(ACCOUNT) account?: string;
 }
+/** Section 83 slice 2: Add or Remove on a Dispatch group row of Compared with Google. */
+export class CompareGroupDto {
+  @IsIn(['GROUP_MISSING', 'GROUP_EXTRA']) kind!: 'GROUP_MISSING' | 'GROUP_EXTRA';
+  @IsString() @MaxLength(254) email!: string;
+  @IsString() @Matches(ACCOUNT) account!: string;
+}
 /** Read Google now: one MC's connection (section 75), or the main company's when left out. */
 export class ReadNowDto {
   @IsOptional() @IsUUID() connectionId?: string;
@@ -661,6 +667,15 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       const holders = account.holders.filter(holder => holder.status !== 'LEFT'), left = account.holders.filter(holder => holder.status === 'LEFT');
       add('other', 'OTHER_DOMAIN', email, hereOf(holders, left, account.users), null, account.state);
     }
+    // Section 83 slice 2: the Dispatch group buttons, for the accounts whose buttons run now. Add only for an active user;
+    // Remove only for the account's own users (an outside member of a group stays by hand).
+    const groupKeys = await this.actions.groupAccounts(user);
+    const domains = new Map(summaries.map(summary => [summary.key, summary.domain]));
+    for (const row of rows) {
+      if (!groupKeys.has(row.account) || !row.google) continue;
+      if (row.kind === 'GROUP_MISSING' && row.google.state === 'ACTIVE') row.group = 'ADD';
+      if (row.kind === 'GROUP_EXTRA' && row.google.state !== 'NOT_FOUND' && this.domainOf(row.email) === domains.get(row.account)) row.group = 'REMOVE';
+    }
     const order: Record<string, number> = { LEFT_ACTIVE: 0, STAFF_SUSPENDED: 1, HELD_SUSPENDED: 2, NOT_IN_GOOGLE: 3, NOBODY_HERE: 4, GROUP_MISSING: 5, GROUP_EXTRA: 6, OTHER_DOMAIN: 7, MATCHING: 8 };
     rows.sort((a, b) => order[a.kind] - order[b.kind] || a.email.localeCompare(b.email));
     const countsOf = (list: CompareRow[]) => {
@@ -690,6 +705,18 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     if (!saved) throw new ConflictException('This email is already marked as known for another Google account’s difference.');
     return { marked: true };
   }
+  /**
+   * Section 83 slice 2: Add or Remove on a Dispatch group row, worked out again now (as Mark as known does), so the button
+   * acts only on a difference that is still there and offered.
+   */
+  async compareGroup(user: User, dto: CompareGroupDto) {
+    if (!READERS.includes(user.role)) throw new NotFoundException();
+    const email = emailKey(dto.email);
+    const { rows } = await this.compare(user);
+    const row = rows.find(entry => entry.kind === dto.kind && entry.email === email && entry.account === dto.account);
+    if (!row?.group) throw new ConflictException('This difference isn’t there any more, or its button isn’t offered now. Reload to see the latest.');
+    return this.actions.compareGroup(user, row, row.group);
+  }
   async unmarkKnown(user: User, dto: UnknownDto) {
     if (!READERS.includes(user.role)) throw new NotFoundException();
     await this.db.query(`DELETE FROM google_known WHERE kind = $1 AND "valueKey" = $2${dto.account ? ' AND "connectionId" IS NOT DISTINCT FROM $3::uuid' : ''}`,
@@ -702,4 +729,6 @@ type OpenWork = { memberId: string; removalId: string | null; removing: boolean;
 export type Here = { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
 /** One row of Compared with Google; account: 'main', an MC connection's id, or 'other' (a domain no connection reads). */
 export interface CompareRow { account: string; kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string; here: Here;
-  google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null; twoStepOn: boolean | null; lastLoginAt: Date | string | null } | null; known: { note: string; by: string | null; at: Date } | null; fingerprint: string }
+  google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null; twoStepOn: boolean | null; lastLoginAt: Date | string | null } | null; known: { note: string; by: string | null; at: Date } | null; fingerprint: string;
+  /** Section 83 slice 2: the Dispatch group button this row offers now (Add on Not in Dispatch group, Remove on In group, shouldn't be). */
+  group?: 'ADD' | 'REMOVE' }
