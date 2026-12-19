@@ -147,8 +147,10 @@ export function SearchSuggest({ source, label, value, onChange, onSubmit, onClea
   const seeAll = source === 'dispatchers' && onSubmit && items.length > 0 && answer?.total !== null;
 
   return <div className={cn('relative', className)} style={style}>
-    {iconOnPhone && phone ? <Button variant="ghost" size="icon" aria-label={label} onClick={() => setOpen(true)}><Search aria-hidden="true" className="size-5" /></Button>
-    : <form role="search" onSubmit={event => { event.preventDefault(); submit(); }}>
+    {/* The screen's width picks the button or the box from the first paint: the phone state is known only after hydration,
+        and until then a phone's top bar was wider than the screen. */}
+    {iconOnPhone && <Button variant="ghost" size="icon" aria-label={label} onClick={() => setOpen(true)} className="sm:hidden"><Search aria-hidden="true" className="size-5" /></Button>}
+    {!(iconOnPhone && phone) && <form role="search" className={iconOnPhone ? 'max-sm:hidden' : undefined} onSubmit={event => { event.preventDefault(); submit(); }}>
       <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
       <input ref={input} type="search" role="combobox" aria-label={label} placeholder={label} value={value} maxLength={100} autoComplete="off" autoFocus={autoFocus}
         aria-expanded={open && !phone && (items.length > 0 || nothing || short)} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
