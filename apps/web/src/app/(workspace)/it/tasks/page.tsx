@@ -22,7 +22,7 @@ import { HELP_KIND as HELP_KIND_LABEL, HelpBoard, NewHelpRequest } from '@/featu
 import { PossibleRequests } from '@/features/it/help-possible';
 import { helpPossibleSchema, type HelpPossible } from '@/lib/api-schemas';
 // Section 73: where a help request came from and how it closed, as Reports' help numbers name them.
-const HELP_SOURCE:Record<string,string>={FORWARD:'Forwarded',MANUAL:'Added by IT',GROUP:'/it in a group',MENTION:'Mentioning or tagging IT',PRIVATE:'Private chat',KEYWORD:'An IT word in a group'};
+const HELP_SOURCE:Record<string,string>={FORWARD:'Forwarded',MANUAL:'Added by IT',GROUP:'/it in a group',MENTION:'Mentioning or tagging IT',PRIVATE:'Private chat',KEYWORD:'An IT word in a group',CODRIVER:'Co-driver for staff'};
 const HELP_CLOSED:Record<string,string>={FIXED:'Fixed',AUTO:'Closed for no answer',NOT_IT:'Not IT’s',NOTHING:'Nothing for IT',MANAGER:'Ask your manager',OPEN:'Still open'};
 /** Section 67: when an unfinished task is due, overdue ones in red (it/due.ts in the API decides the day). */
 function DueCell({task}:{task:ItTasks['items'][number]}){

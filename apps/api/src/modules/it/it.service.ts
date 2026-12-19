@@ -113,7 +113,7 @@ const HELP_SOURCE_SQL:Record<string,string>={
  MENTION:`h.source IN ('MENTION','TAG') OR (h.source IS NULL AND h.mentioned)`,
  GROUP:`h.source = 'GROUP' OR (h.source IS NULL AND NOT h.mentioned AND h."chatKind" <> 'PRIVATE')`,
  PRIVATE:`h.source = 'PRIVATE' OR (h.source IS NULL AND NOT h.mentioned AND h."chatKind" = 'PRIVATE')`,
- FORWARD:`h.source = 'FORWARD'`,MANUAL:`h.source = 'MANUAL'`,KEYWORD:`h.source = 'KEYWORD'`};
+ FORWARD:`h.source = 'FORWARD'`,MANUAL:`h.source = 'MANUAL'`,KEYWORD:`h.source = 'KEYWORD'`,CODRIVER:`h.source = 'CODRIVER'`};
 const VIEW_SQL:Record<ItTasksDto['view'],string>={board:BOARD_SQL,help:`kind = 'HELP' AND status <> 'COMPLETED'`,today:`"dueDay"::date = $2::date`,overdue:`"dueDay"::date < $2::date`,open:`status <> 'COMPLETED' AND NOT ${SCHEDULED} AND ${WITH_IT}`,setup:`kind = 'SETUP' AND status <> 'COMPLETED'`,signin:`kind = 'SIGN_IN' AND status <> 'COMPLETED'`,leave:`kind IN ('SUSPEND','RESTORE') AND status <> 'COMPLETED'`,accounts:`kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') AND status <> 'COMPLETED'`,seats:`kind = 'SEAT' AND status <> 'COMPLETED'`,removal:`kind = 'REMOVAL' AND status <> 'COMPLETED' AND NOT ${SCHEDULED}`,scheduled:SCHEDULED,finished:`status = 'COMPLETED' AND kind <> 'HELP'`,all:'true'};
 /**
  * IT access requires the approved application and the APPROVE review a new dispatcher's request was created from. A

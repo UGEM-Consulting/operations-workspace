@@ -3,7 +3,7 @@ import { IsBoolean, IsIn, IsInt, IsOptional, IsString, MaxLength, Min } from 'cl
 import { DataSource, type EntityManager } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { ClaudeClient, itAdminState, itAdminUsed, releaseGuide, reserveGuide } from '../updates/claude';
+import { ClaudeClient, itAdminState, STAFF_GUIDES_NEEDED, itAdminUsed, releaseGuide, reserveGuide } from '../updates/claude';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { HELP_KINDS, KIND_LABEL, secretIn, STAFF_TOPIC_LABEL } from '../updates/help-words';
 import { EMAIL_ACTIONS, IT_CHECKLIST, REMOVAL_CHECKLIST, type EmailAction } from './it.entity';
@@ -106,7 +106,7 @@ export class ItGuidesService {
    // Section 81 slice 6: guides IT writes for everyone, the only thing Co-driver for staff reads; newest change first.
    staff: rows.filter(row => row.checklist === 'STAFF').sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
     .map(row => withGuide({ checklist: 'STAFF' as const, stepKey: row.stepKey, choice: '', label: row.title ?? row.stepKey, description: '', choiceLabel: null as string | null })),
-   staffChecked: rows.filter(row => row.checklist === 'STAFF' && row.checkedAt).length,
+   staffChecked: rows.filter(row => row.checklist === 'STAFF' && row.checkedAt).length, staffNeeded: STAFF_GUIDES_NEEDED,
    // What staff asked this month that no guide covered, as counts per topic (never the words), so IT knows what to write next.
    staffGaps: (await this.db.query(`SELECT topic, count FROM co_driver_staff_gaps WHERE month = date_trunc('month', now() AT TIME ZONE 'America/New_York')::date ORDER BY count DESC, topic`) as { topic: string; count: number }[])
     .map(row => ({ topic: row.topic, label: STAFF_TOPIC_LABEL[row.topic] ?? 'Something else', count: row.count })),

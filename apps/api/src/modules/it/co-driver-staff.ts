@@ -1,5 +1,6 @@
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpException, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Req,
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpException, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Req, Res,
   ServiceUnavailableException } from '@nestjs/common';
+import type { Response } from 'express';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsOptional, IsString, IsUUID, Matches, MaxLength, ValidateNested } from 'class-validator';
 import { DataSource } from 'typeorm';
@@ -16,7 +17,9 @@ import { kindKeyboard, queueHelpAlert, ticketNumber, ticketText, type HelpAction
 import { helpLanguage, secretIn, STAFF_TOPICS, staffTopicOf, suggestKind } from '../updates/help-words';
 import { TelegramClient } from '../updates/telegram.client';
 import { STAFF_CO_DRIVER_ROLES, UserStatus, type User } from '../users/user.entity';
-import { CoDriverUsefulDto, knownNames, maskForCoDriver } from './co-driver';
+import { CoDriverUsefulDto, knownNames, maskStepText, ownValues } from './co-driver';
+/** Staff tap one of three reasons for Not useful, and write no note (the sheet; nothing would show a note). */
+export const STAFF_NOT_USEFUL_REASONS = ['WRONG', 'DIDNT_FIX', 'TOO_LONG'] as const;
 
 /**
  * Section 81 slice 6 (part 8, approved Dec 17, 2026; built early and off, on the user's word Dec 19): Co-driver for staff, "Ask IT how".
@@ -83,6 +86,20 @@ export class StaffCoDriverService {
     if (!settings.on || await staffGuidesChecked(this.db) < STAFF_GUIDES_NEEDED) throw new ConflictException({ message: 'Co-driver for staff is off.', reason: 'OFF' });
     return settings;
   }
+  /** Send to IT asks no Claude: only the switch counts (a guide edited meanwhile never stops someone's request reaching IT). */
+  private async switchOn() {
+    const settings = await staffCoDriverState(this.db);
+    if (!settings.on) throw new ConflictException({ message: 'Co-driver for staff is off.', reason: 'OFF' });
+  }
+  /**
+   * The asker's own values, masked as whole values (section 81 slice 4's rule for a person): their sign-in email and, when they are on a
+   * dispatch record too (their sign-in's member), the extension, numbers and emails of their newest IT setup.
+   */
+  private async own(user: User): Promise<string[]> {
+    const [setup]: { extension: string | null; profile: Record<string, unknown> | null }[] = await this.db.query(`SELECT r."ringCentralExtension" AS extension, r.profile
+      FROM it_onboarding_requests r JOIN dispatch_members d ON d.id = r."memberId" WHERE d."accountUserId" = $1 ORDER BY r."createdAt" DESC LIMIT 1`, [user.id]);
+    return ownValues(setup?.extension ?? null, [{ email: user.email }, setup?.profile ?? null]);
+  }
   private async askedToday(q: Pick<DataSource, 'query'>, userId: string): Promise<number> {
     const [row]: { n: number }[] = await q.query(`SELECT count(*)::integer AS n FROM co_driver_uses WHERE "userId" = $1 AND kind = 'STAFF'
       AND "createdAt" >= (date_trunc('day', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York') AND outcome IS DISTINCT FROM 'LIMIT' AND outcome IS DISTINCT FROM 'STOPPED'`, [userId]);
@@ -111,7 +128,10 @@ export class StaffCoDriverService {
     const settings = await this.on();
     if ([dto.question, ...dto.history.flatMap(turn => [turn.question, turn.answer])].some(text => secretIn(text)))
       throw new BadRequestException('This looks like a password or code. Never type those here. Nothing was sent.');
-    if (!this.claude.connected) throw new ServiceUnavailableException('Claude isn’t connected, so Co-driver can’t answer. Send it to IT instead.');
+    // The per-person pace first: a question no guide covers spends nothing, but is still paced, so the gap counts stay honest.
+    await onboardingLimit(this.db, 'staff-co-driver:' + user.id, 20, 900).catch((error: unknown) => {
+      throw error instanceof HttpException && error.getStatus() === 429 ? new HttpException('Too many questions at once. Wait a few minutes.', 429) : error;
+    });
     const guides: StaffGuide[] = await this.db.query(`SELECT "stepKey", coalesce(title, "stepKey") AS title, body FROM it_guides WHERE checklist = 'STAFF' AND "checkedAt" IS NOT NULL ORDER BY "updatedAt" DESC`);
     const matched = matchStaffGuides(dto.question, guides);
     if (!matched.length) {
@@ -120,15 +140,15 @@ export class StaffCoDriverService {
         ON CONFLICT (month, topic) DO UPDATE SET count = co_driver_staff_gaps.count + 1`, [staffTopicOf(dto.question)]);
       return { outcome: 'NO_GUIDE', usedToday: await this.askedToday(this.db, user.id), daily: settings.daily };
     }
-    await onboardingLimit(this.db, 'staff-co-driver:' + user.id, 20, 900).catch((error: unknown) => {
-      throw error instanceof HttpException && error.getStatus() === 429 ? new HttpException('Too many questions at once. Wait a few minutes.', 429) : error;
-    });
+    if (!this.claude.connected) throw new ServiceUnavailableException('Co-driver can’t answer just now. Send it to IT instead.');
     await this.cleanUp();
 
-    // Masked as IT's questions are, with the asker's own names as [the person]; the guides are company text, masked the same way.
-    const known = await knownNames(this.db), asker = [user.firstName, user.lastName].filter(Boolean);
-    const mask = (text: string) => maskForCoDriver(text, asker, known?.people ?? [], known?.groups ?? []);
-    const guideLines = matched.map((guide, index) => `Guide ${index + 1} “${mask(guide.title)}”:\n${mask(guide.body.slice(0, GUIDE_CHARS))}`);
+    // The question and the conversation are masked as a person's words are on a checklist step: their own names as [the person], their
+    // own extension, numbers and emails as whole values, any extension after "ext", every name the workspace knows, emails, long numbers
+    // and codes. IT's checked guides are company text written for everyone and go as written (the sheet), so their steps read right.
+    const known = await knownNames(this.db), asker = [user.firstName, user.lastName].filter(Boolean), own = await this.own(user);
+    const mask = (text: string) => maskStepText(text, own, asker, known?.people ?? [], known?.groups ?? []);
+    const guideLines = matched.map((guide, index) => `Guide ${index + 1} “${guide.title}”:\n${guide.body.slice(0, GUIDE_CHARS)}`);
     const question = `Question: ${mask(dto.question)}`;
     // The earliest questions of a long conversation go first when it is too long; the question and its guides always go.
     let turns = dto.history.slice(-STAFF_PER_CONVERSATION).map(turn => `They asked: ${mask(turn.question)}\nCo-driver answered: ${mask(turn.answer)}`);
@@ -148,7 +168,7 @@ export class StaffCoDriverService {
     });
     if ('refused' in reserved) throw new ConflictException(reserved.refused === 'DAILY'
       ? { message: `You’ve asked today’s ${settings.daily}. Send it to IT instead, or ask tomorrow.`, reason: 'DAILY' }
-      : { message: 'Co-driver for staff has answered this month’s questions. Send it to IT instead.', reason: 'MONTH' });
+      : { message: 'This month’s questions for staff are used. Send it to IT instead, or ask next month.', reason: 'MONTH' });
 
     const priced = await this.claude.staffCoDriver(content, matched.length, signal);
     const result = priced.result;
@@ -167,9 +187,10 @@ export class StaffCoDriverService {
   /** Useful or Not useful (with a reason) on one of your own staff answers, as IT's. */
   async useful(user: User, id: string, dto: CoDriverUsefulDto) {
     this.allow(user);
-    if (dto.useful && (dto.reason || dto.note)) throw new BadRequestException('A reason goes only with Not useful.');
-    const note = dto.note?.trim() || null;
-    if (note && secretIn(note)) throw new BadRequestException('This looks like a password or code. Remove it first.');
+    if (dto.useful && dto.reason) throw new BadRequestException('A reason goes only with Not useful.');
+    if (dto.note !== undefined) throw new BadRequestException('Staff give a reason only.');
+    if (dto.reason && !(STAFF_NOT_USEFUL_REASONS as readonly string[]).includes(dto.reason)) throw new BadRequestException('Pick one of the reasons.');
+    const note = null;
     const rows = await updatedRows<{ reason: string | null; note: string | null }>(this.db, `UPDATE co_driver_uses SET useful = $3,
       "notUsefulReason" = CASE WHEN $3 THEN NULL ELSE coalesce($4, "notUsefulReason") END,
       "notUsefulNote" = CASE WHEN $3 THEN NULL WHEN $6 THEN $5 ELSE "notUsefulNote" END
@@ -185,7 +206,7 @@ export class StaffCoDriverService {
    */
   async send(user: User, dto: StaffSendDto) {
     this.allow(user);
-    await this.on();
+    await this.switchOn();
     if (secretIn(dto.question) || (dto.answer && secretIn(dto.answer))) throw new BadRequestException('This looks like a password or code. Remove it before sending. Nothing was sent.');
     if (dto.useId) {
       const [use] = await this.db.query(`SELECT 1 FROM co_driver_uses WHERE id = $1 AND "userId" = $2 AND kind = 'STAFF'`, [dto.useId, user.id]);
@@ -207,9 +228,10 @@ export class StaffCoDriverService {
           addBusinessHours(new Date(), hours), dto.key]);
       if (!ticket) return null;
       await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text) VALUES ($1, 'ASKER', NULL, $2)`, [ticket.id, question]);
+      // What Co-driver showed them comes from their browser, so it is kept as their own words, never as Co-driver's or IT's.
       const answer = dto.answer?.trim();
-      if (answer) await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text, "createdAt") VALUES ($1, 'NOTE', NULL, $2, now() + interval '1 millisecond')`,
-        [ticket.id, `Co-driver told them: ${answer}`.slice(0, 4000)]);
+      if (answer) await em.query(`INSERT INTO help_messages ("ticketId", author, "userId", text, "createdAt") VALUES ($1, 'ASKER', NULL, $2, now() + interval '1 millisecond')`,
+        [ticket.id, `From my Co-driver chat: ${answer}`.slice(0, 4000)]);
       // With Telegram: the bot's ticket message in their private chat, as for a request they wrote there.
       if (chatId && this.bot.enabled) actions.push({ op: 'send', chatId, text: ticketText({ number: ticket.number, kind: null, status: 'WAITING_IT', chatKind: 'PRIVATE' }),
         keyboard: kindKeyboard(ticket.number, suggested), record: { ticketId: ticket.id } });
@@ -244,7 +266,14 @@ export class StaffCoDriverService {
 export class StaffCoDriverController {
   constructor(private readonly coDriver: StaffCoDriverService) {}
   @Roles(...STAFF_ASKERS) @Get('co-driver/staff') state(@Req() req: AuthRequest) { return this.coDriver.state(req.currentUser); }
-  @Roles(...STAFF_ASKERS) @Post('co-driver/staff/ask') @HttpCode(200) ask(@Req() req: AuthRequest, @Body() dto: StaffAskDto) { return this.coDriver.ask(req.currentUser, dto); }
+  /** Stop in the chat (or leaving the page) closes the request: Claude is stopped and, if it hadn't answered, the question comes back. */
+  @Roles(...STAFF_ASKERS) @Post('co-driver/staff/ask') @HttpCode(200)
+  async ask(@Req() req: AuthRequest, @Res() res: Response, @Body() dto: StaffAskDto): Promise<void> {
+    const stop = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) stop.abort(); });
+    const result = await this.coDriver.ask(req.currentUser, dto, stop.signal);
+    if (!res.writableEnded && !res.destroyed) res.status(200).json(result);
+  }
   @Roles(...STAFF_ASKERS) @Post('co-driver/staff/send') @HttpCode(200) send(@Req() req: AuthRequest, @Body() dto: StaffSendDto) { return this.coDriver.send(req.currentUser, dto); }
   @Roles(...STAFF_ASKERS) @Post('co-driver/staff/uses/:id/useful') @HttpCode(200)
   useful(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CoDriverUsefulDto) { return this.coDriver.useful(req.currentUser, id, dto); }

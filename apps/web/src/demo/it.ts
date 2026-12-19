@@ -3,7 +3,7 @@ import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, Remova
 import type { AccountRequestDetail } from '@/features/it/accounts';
 import type { HelpPossible, HelpSettings, HelpTicket, NeedsYou } from '@/lib/api-schemas';
 import type { SeatRequestDetail } from '@/features/it/seat-request';
-import { at, byId, day, fullName, midday, placeOf, staffName, uid, type Person } from './world.ts';
+import { at, byId, day, fullName, midday, placeOf, STAFF, staffName, uid, type Person } from './world.ts';
 
 const IT = staffName('it');
 const SETUP_TASKS: [string, string, string, boolean?][] = [
@@ -151,6 +151,10 @@ export function itTasks(query: URLSearchParams): ItTasks {
     { kind: 'HELP', id: HELP_MANUAL_ID, signIn: 'DEVICE', name: 'Taylor Brooks', email: null, mc: null, status: 'COMPLETED', done: 1, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1),
       createdAt: at(-1), completedAt: at(-1), team: 'H-0014', assists: null, purpose: 'NONE', outcome: 'DONE', memberId: null,
       help: { source: 'MANUAL', askedHow: 'PERSON', closedHow: 'FIXED', startedAt: null, summary: 'Monitor stayed black after the weekend.' } },
+    // Section 81 slice 6: sent from Co-driver for staff; no Telegram, so IT calls or emails.
+    { kind: 'HELP', id: HELP_CODRIVER_ID, signIn: 'SIGN_IN', name: staffName('manager'), email: null, mc: null, status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(0, -2),
+      createdAt: at(0, -2), completedAt: null, team: 'H-0031', assists: null, purpose: 'NONE', outcome: 'WAITING_IT', memberId: null,
+      help: { source: 'CODRIVER', askedHow: null, closedHow: null, startedAt: null, summary: 'it asks for a code I don’t have' } },
     // More help requests closed this week, so the board's Done column passes its first 10 and shows Show N more.
     ...DONE_HELP.map(({ id, number, name, kind, words, closedHow, daysAgo }): Row => ({ kind: 'HELP', id, signIn: kind, name, email: null, mc: null, status: 'COMPLETED', done: 1, total: 1, dueOn: null, scheduled: false,
       updatedAt: at(-daysAgo), createdAt: at(-daysAgo, -2), completedAt: at(-daysAgo), team: number, assists: null, purpose: 'DEPARTMENT', outcome: 'DONE', memberId: null,
@@ -205,6 +209,8 @@ export function morningPlan(role: string) {
 // Section 69: one help request's page, with fictional words only.
 export const HELP_ID = '00000000-0000-4000-8000-000000069001';
 const HELP_FORWARD_ID = '00000000-0000-4000-8000-000000073001', HELP_MANUAL_ID = '00000000-0000-4000-8000-000000073002';
+/** Section 81 slice 6: a request sent to IT from Co-driver for staff by a manager without Telegram linked. */
+export const HELP_CODRIVER_ID = '00000000-0000-4000-8000-000000081601';
 /** Help requests from department groups closed in the last 7 days (fictional words only); each opens H-0014's page with its own number and words. */
 const DONE_HELP = ([
   ['Avery Quinn', 'EMAIL', 'Outlook asks for the password again and again', 'FIXED', 0.2], ['Jamie Park', 'RINGCENTRAL', 'No sound on calls since this morning', 'FIXED', 0.5],
@@ -237,6 +243,12 @@ export function helpTicket(id: string): HelpTicket | null {
     source: 'MANUAL', quiet: true, askedHow: 'PERSON', askedAt: at(-1), addedFixed: true, canRemember: false, remembered: false, reopenable: true },
     messages: [{ id: '00000000-0000-4000-8000-000000073211', author: 'ASKER', text: 'Monitor stayed black after the weekend.', hidden: null, delivery: null, createdAt: at(-1), byName: null, files: [] },
       { id: '00000000-0000-4000-8000-000000073212', author: 'BOT', text: 'Added by IT, already fixed.', hidden: null, delivery: null, createdAt: at(-1), byName: 'Kai Morgan', files: [] }] };
+  if (id === HELP_CODRIVER_ID) return { canWrite: true, ticket: { id, number: 'H-0031', status: 'WAITING_IT', kind: null, suggestedKind: 'SIGN_IN', language: 'en', urgent: false, mentioned: false, sortedBy: null,
+    chatKind: 'NONE', groupPurpose: null, groupTitle: null, teamName: null, askerUsername: null, askerName: null, matchedBy: 'STAFF', staffName: staffName('manager'), staffRole: 'DISPATCHER_MANAGER', memberName: null,
+    askerMemberId: null, dueAt: at(0, 2), waitingSince: null, closedAt: null, closedHow: null, closedByName: null, linkedKind: null, linkedId: null, version: 1, createdAt: at(0, -2), privateChat: false,
+    source: 'CODRIVER', quiet: true, askedAt: at(0, -2), canRemember: false, remembered: false, reopenable: false, askerUserId: STAFF.manager.id, staffEmail: STAFF.manager.email, staffPhone: '555-0142' },
+    messages: [{ id: '00000000-0000-4000-8000-000000081611', author: 'ASKER', text: 'it asks for a code I don’t have', hidden: null, delivery: null, createdAt: at(0, -2), byName: null, files: [] },
+      { id: '00000000-0000-4000-8000-000000081612', author: 'ASKER', text: 'From my Co-driver chat: IT hasn’t written a guide for this yet. Send it to IT and they’ll help you.', hidden: null, delivery: null, createdAt: at(0, -2), byName: null, files: [] }] };
   if (id !== HELP_ID) return null;
   return { canWrite: true, ticket: { id, number: 'H-0012', status: 'WAITING_IT', kind: 'EMAIL', suggestedKind: 'EMAIL', language: 'ru', urgent: true, mentioned: false, sortedBy: null,
     chatKind: 'DEPARTMENT', groupPurpose: 'DISPATCH_MANAGERS', groupTitle: 'Dispatch managers', teamName: null, askerUsername: 'jordanlee', askerName: 'Jordan Lee', matchedBy: 'USERNAME',
@@ -296,8 +308,8 @@ export function itGuides(role: string) {
     // Section 81 slice 6: five checked guides for staff (so Co-driver for staff is on), and what staff asked this month with no guide.
     staff: STAFF_GUIDES.map((guide, i) => ({ checklist: 'STAFF' as const, stepKey: guide.slug, choice: '', label: guide.title, description: '', choiceLabel: null,
       guide: { body: [guide.text, ...guide.steps.map((step, n) => `${n + 1}. ${step}`)].filter(Boolean).join('\n'), fromClaude: false, checked: true, checkedAt: at(-4 - i), checkedByName: staffName('it'), updatedAt: at(-4 - i), updatedByName: staffName('it'), version: 2 } })),
-    staffGaps: [{ topic: 'SIGN_IN_CODE', label: 'A sign-in code that doesn’t come', count: 4 }, { topic: 'PRINTER', label: 'The office printer', count: 2 }, { topic: 'RINGCENTRAL_FAX', label: 'Sending a fax from RingCentral', count: 1 }],
-    staffChecked: STAFF_GUIDES.length };
+    staffGaps: [{ topic: 'SIGN_IN', label: 'Sign-in or password', count: 4 }, { topic: 'DEVICE', label: 'Computer or phone', count: 2 }, { topic: 'RINGCENTRAL', label: 'RingCentral', count: 1 }],
+    staffChecked: STAFF_GUIDES.length, staffNeeded: 5 };
 }
 /** Section 81 slice 6: IT's guides for staff, the only thing Co-driver for staff answers from (fictional how-tos). */
 const STAFF_GUIDES: { slug: string; title: string; words: RegExp; text: string; steps: string[] }[] = [

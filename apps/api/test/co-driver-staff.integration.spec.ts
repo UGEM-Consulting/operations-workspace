@@ -38,7 +38,7 @@ const GUIDES = [
 integration('Co-driver for staff (disposable PostgreSQL)', () => {
   let app: INestApplication, db: DataSource, closeSessions: () => Promise<void>, claude: Server;
   let env: ReturnType<typeof validateEnvironment>, headers: Record<string, string>;
-  let claudeAnswer: object | number = ANSWER;
+  let claudeAnswer: object | number = ANSWER, claudeWait = 0;
   const claudeAsked: string[] = [], claudeSystems: string[] = [];
   const password = randomBytes(24).toString('base64url');
   const users: Record<Key, User> = {} as never, agents: Record<Key, Agent> = {} as never;
@@ -70,15 +70,17 @@ integration('Co-driver for staff (disposable PostgreSQL)', () => {
   }
 
   beforeAll(async () => {
-    claude = createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => {
+    claude = createServer((req, res) => { let body = ''; req.on('data', chunk => { body += chunk; }); req.on('end', () => void (async () => {
       const input = JSON.parse(body || '{}');
       claudeAsked.push(String(input.messages?.[0]?.content ?? ''));
       claudeSystems.push(String(input.system ?? ''));
+      if (claudeWait) await new Promise(resolve => setTimeout(resolve, claudeWait));
+      if (res.destroyed) return;
       res.writeHead(typeof claudeAnswer === 'number' ? claudeAnswer : 200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(typeof claudeAnswer === 'number' ? { type: 'error', error: { type: 'api_error', message: 'fake' } }
         : { id: 'msg_fake', type: 'message', role: 'assistant', model: input.model, content: [{ type: 'text', text: JSON.stringify(claudeAnswer) }], stop_reason: 'end_turn', stop_sequence: null,
           usage: { input_tokens: 3000, output_tokens: 500 } }));
-    }); });
+    })()); });
     await new Promise<void>(resolve => claude.listen(0, '127.0.0.1', resolve));
     env = validateEnvironment({ NODE_ENV: 'test', DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000',
       WEB_ORIGIN: 'http://localhost:3000', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), SESSION_TTL_SECONDS: 3600, MFA_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
@@ -91,7 +93,7 @@ integration('Co-driver for staff (disposable PostgreSQL)', () => {
     app = module.createNestApplication(); closeSessions = installSessions(app, env); configureApp(app, env.CORS_ORIGINS); await app.init();
   }, 30000);
   beforeEach(async () => {
-    claudeAsked.length = 0; claudeSystems.length = 0; claudeAnswer = ANSWER;
+    claudeAsked.length = 0; claudeSystems.length = 0; claudeAnswer = ANSWER; claudeWait = 0;
     await db.query('TRUNCATE users, staff_sessions, login_attempts, help_tickets CASCADE');
     await reset();
     const passwordHash = await hashPassword(password);
@@ -135,6 +137,11 @@ integration('Co-driver for staff (disposable PostgreSQL)', () => {
     await agents.it.patch('/api/it/guides').set(headers).send({ checklist: 'STAFF', stepKey: keys[4], version: one.guide.version, title: one.label, body: `${GUIDES[4].body} Then press Done.`, fromClaude: false }).expect(200);
     expect(await me('manager')).toBe(false);
     expect((await ask('manager', { question: 'How do I reset my Google password?' }).expect(409)).body).toMatchObject({ reason: 'OFF' });
+    // Send to IT asks no Claude: a guide edited meanwhile never stops someone's request reaching IT. Turned off, it is refused and makes nothing.
+    await send('manager', { question: 'How do I reset my Google password?' }).expect(200);
+    await db.query(`UPDATE claude_settings SET "staffCoDriverOn" = false`);
+    expect((await send('manager', { question: 'How do I reset my Google password?' }).expect(409)).body).toMatchObject({ reason: 'OFF' });
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 1 }]);
     expect(claudeAsked).toEqual([]);
   });
 
@@ -180,12 +187,15 @@ integration('Co-driver for staff (disposable PostgreSQL)', () => {
     await writeGuides(); await turnOn(200);
     const history = [{ question: 'I am Fictional Lindqvist, does Okafor know?', answer: 'From IT’s guide “Sign in to DAT”: Open dat.com.' }];
     const body = (await ask('manager', { question: 'Lindqvist here: how do I reset my Google password? write me at lindqvist@example.test', history }).expect(200)).body;
+    // Their own sign-in email is masked as a whole value, wherever it is written.
+    expect(claudeAsked[0]).not.toContain('staffcodriver.manager@example.test');
     expect(body).toEqual({ outcome: 'ANSWERED', useId: expect.any(String), answer: { guide: 'Reset my Google password', text: ANSWER.answer, steps: ANSWER.steps }, usedToday: 1, daily: 10 });
     const [sent] = claudeAsked;
     // Their own name is [the person], other staff are [name], the email is masked; the earlier turn goes too.
     expect(sent).toContain('Question: [the person] here: how do I reset my Google password? write me at [email]');
     expect(sent).toContain('They asked: I am [the person] [the person], does [name] know?');
-    expect(sent).toMatch(/Guides:\nGuide 1 “Reset my Google password”:/);
+    // IT's checked guides go as written: company text for everyone, so its steps read right in the answer.
+    expect(sent).toContain(`Guides:\nGuide 1 “Reset my Google password”:\n${GUIDES[0].body}`);
     // Only guides that match go; who asks, their role and the page never do.
     expect(sent).not.toContain('Connect Telegram to the workspace');
     expect(sent).not.toMatch(/Lindqvist|Okafor|DISPATCHER|manager|Dispatch/i);
@@ -196,8 +206,14 @@ integration('Co-driver for staff (disposable PostgreSQL)', () => {
     claudeAsked.length = 0;
     await ask('safety', { question: 'как настроить RingCentral на новом телефоне?' }).expect(200);
     expect(claudeAsked[0]).toContain('Guide 1 “RingCentral on my phone”');
-    // Useful on your own answer; Not useful with a reason; someone else's is not found.
+    // An extension after "ext", a phone, an @username and their own email written in a question never go as written.
+    claudeAsked.length = 0;
+    await ask('safety', { question: 'RingCentral on my phone: ext 318 rings, 555-0142 doesn’t, ask @fict_user or staffcodriver.safety@example.test' }).expect(200);
+    expect(claudeAsked[0]).not.toMatch(/318|0142|@fict_user|staffcodriver\.safety/);
+    // Useful on your own answer; Not useful with one of the three staff reasons, never a note; someone else's is not found.
     await agents.manager.post(`/api/co-driver/staff/uses/${body.useId}/useful`).set(headers).send({ useful: false, reason: 'WRONG' }).expect(200);
+    await agents.manager.post(`/api/co-driver/staff/uses/${body.useId}/useful`).set(headers).send({ useful: false, reason: 'UNSAFE' }).expect(400);
+    await agents.manager.post(`/api/co-driver/staff/uses/${body.useId}/useful`).set(headers).send({ useful: false, note: 'Wrong guide' }).expect(400);
     await agents.safety.post(`/api/co-driver/staff/uses/${body.useId}/useful`).set(headers).send({ useful: true }).expect(404);
   });
 
@@ -212,6 +228,16 @@ integration('Co-driver for staff (disposable PostgreSQL)', () => {
     expect((await ask('manager', { question: 'How do I reset my Google password?' }).expect(200)).body).toMatchObject({ outcome: 'ERROR', usedToday: 3 });
     expect(await staffUsed()).toEqual({ used: 3, failed: 1 });
     expect((await db.query(`SELECT outcome FROM co_driver_uses ORDER BY "createdAt"`)).map((row: { outcome: string }) => row.outcome)).toEqual(['UNCOVERED', 'UNCOVERED', 'ERROR']);
+  });
+
+  it('gives a question back when Stop closes it before Claude answered', async () => {
+    await writeGuides(); await turnOn();
+    claudeWait = 1500;
+    await expect(agents.manager.post('/api/co-driver/staff/ask').set(headers).send({ question: 'How do I reset my Google password?', history: [] }).timeout(300)).rejects.toThrow();
+    for (let waited = 0; waited < 5000 && !(await db.query(`SELECT 1 FROM co_driver_uses WHERE outcome IS NOT NULL`)).length; waited += 100) await new Promise(resolve => setTimeout(resolve, 100));
+    expect(await db.query(`SELECT outcome FROM co_driver_uses`)).toEqual([{ outcome: 'STOPPED' }]);
+    expect(await staffUsed()).toEqual({ used: 0, failed: 0 });
+    expect((await agents.manager.get('/api/co-driver/staff').set(headers).expect(200)).body.usedToday).toBe(0);
   });
 
   it('refuses a password and the limits before anything is sent', async () => {
@@ -237,20 +263,28 @@ integration('Co-driver for staff (disposable PostgreSQL)', () => {
     expect(ticket).toMatchObject({ status: 'WAITING_IT', source: 'CODRIVER', chatKind: 'NONE', quiet: true, askerUserId: users.manager.id, matchedBy: 'STAFF', due: true, requestKey: key });
     expect(await db.query(`SELECT author, "userId", text FROM help_messages WHERE "ticketId" = $1 ORDER BY "createdAt"`, [ticket.id])).toEqual([
       { author: 'ASKER', userId: null, text: 'How do I reset my Google password?' },
-      { author: 'NOTE', userId: null, text: 'Co-driver told them: From IT’s guide “Reset my Google password”: press Forgot password.' }]);
+      { author: 'ASKER', userId: null, text: 'From my Co-driver chat: From IT’s guide “Reset my Google password”: press Forgot password.' }]);
     // The same answer sent again finds the request already made; another person's key is refused.
     expect((await send('manager', { key, question: 'How do I reset my Google password?' }).expect(200)).body).toEqual({ ...first, already: true });
     await send('safety', { key, question: 'How do I reset my Google password?' }).expect(409);
     expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 1 }]);
+    // Two presses at once with one key make one request, and both say which.
+    const twice = randomUUID();
+    const [a, b] = await Promise.all([send('manager', { key: twice, question: 'How do I set up email on my phone?' }), send('manager', { key: twice, question: 'How do I set up email on my phone?' })]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(a.body.number).toBe(b.body.number);
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 2 }]);
+    await db.query(`DELETE FROM help_tickets WHERE "requestKey" = $1`, [twice]);
     // IT reads it as any request.
-    expect((await agents.it.get(`/api/it/help/${ticket.id}`).set(headers).expect(200)).body.ticket).toMatchObject({ source: 'CODRIVER', chatKind: 'NONE' });
+    expect((await agents.it.get(`/api/it/help/${ticket.id}`).set(headers).expect(200)).body.ticket).toMatchObject({ source: 'CODRIVER', chatKind: 'NONE', staffEmail: 'staffcodriver.manager@example.test' });
     // With Telegram linked it is their private chat with the help bot, so IT's replies go there.
     await db.query(`INSERT INTO staff_telegram_links ("userId", "chatId") VALUES ($1, '7700123')`, [users.safety.id]);
     expect((await send('safety', { question: 'How do I set up RingCentral on my phone?' }).expect(200)).body.telegram).toBe(true);
     expect(await db.query(`SELECT "chatKind", "chatId", "privateChatId", "askerTelegramId"::text AS asker, quiet FROM help_tickets WHERE "askerUserId" = $1`, [users.safety.id]))
       .toEqual([{ chatKind: 'PRIVATE', chatId: '7700123', privateChatId: '7700123', asker: '7700123', quiet: false }]);
-    // A password is never sent to IT this way either.
+    // A password is never sent to IT this way either, and nothing is made.
     await send('manager', { question: 'My password is Hunter22!' }).expect(400);
+    expect(await db.query(`SELECT count(*)::integer AS n FROM help_tickets`)).toEqual([{ n: 2 }]);
     expect(claudeAsked).toEqual([]);
   });
 

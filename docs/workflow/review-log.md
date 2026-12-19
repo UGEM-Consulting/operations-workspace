@@ -197,6 +197,22 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | IT board Done cap | tests | test-gap | Later | Staging test list needs a Done cap line (desktop, and phone with Column = Done) | done in the final report |
 | 2026-12-18 | Staging visual check after c247913 | check:visual:staging | accessibility | Should fix | IT tasks scrolls 14px sideways at 390 for the System admin (widest: the top bar's Ctrl K chip); not from section 83 slice 1 | fixed: an unbroken word (a link, an email) in a board card's line or a possible request's message grew the one-column grid past the screen, and the whole layout with it; the grids are grid-cols-1 and the cards wrap-anywhere |
 | 2026-12-19 | Staging visual check after c247913 | check:visual | test-gap | Later | The sideways report names the right-most element, which on a phone is the top bar once the whole layout has widened, not what widened it; its class list is split on the letter s (`/s+/` inside a template string needs `\\s+`) | later |
+| 2026-12-19 | S81 slice 6 | engineer | limit-accounting | Should fix | Staff ask controller passes no abort signal; Stop still counts | fixed |
+| 2026-12-19 | S81 slice 6 | privacy, tests | privacy-masking | Should fix | Staff questions masked without ext and own values | fixed |
+| 2026-12-19 | S81 slice 6 | security, architect, engineer | ai-output-trust | Should fix | Send to IT stores browser text as a Co-driver note, later read as an IT note | fixed |
+| 2026-12-19 | S81 slice 6 | engineer | ai-output-trust | Should fix | Guides masked with no put-back; answers show [marks] | fixed |
+| 2026-12-19 | S81 slice 6 | engineer, ux | missing-state | Should fix | Editing or removing a guide can switch staff Co-driver off; Send to IT then refused | fixed |
+| 2026-12-19 | S81 slice 6 | engineer, database | missing-state | Should fix | CODRIVER missing from help-source report, filter and labels | fixed |
+| 2026-12-19 | S81 slice 6 | ux | missing-state | Should fix | No-Telegram banner without the asker's contact | fixed |
+| 2026-12-19 | S81 slice 6 | wording | wording | Should fix | 503 says Send to IT with no button; false check toast | fixed |
+| 2026-12-19 | S81 slice 6 | architect | scope-value | Should fix | Staff Not useful notes kept, shown nowhere | fixed |
+| 2026-12-19 | S81 slice 6 | ux, wording | demo-gap | Should fix | Demo staffGaps topics the API can't return | fixed |
+| 2026-12-19 | S81 slice 6 | accessibility | accessibility | Should fix | Guides tabs off screen at 390; panel focus lost | fixed |
+| 2026-12-19 | S81 slice 6 | engineer, security | refusal-order | Later | No-guide questions unpaced; 503 before no guide | fixed |
+| 2026-12-19 | S81 slice 6 | architect | duplicated-rule | Later | Staff gate written twice; STAFF_TOPICS a third word list | later |
+| 2026-12-19 | S81 slice 6 | architect | scope-value | Later | Third floating panel copy; fifth answerHours copy; worth check after a month on | later |
+| 2026-12-19 | S81 slice 6 | tests, database | test-gap | Later | Simultaneous same-title create; other rollback conditions | later |
+| 2026-12-19 | S81 slice 6 | wording, ux | wording | Later | Bot asks "What's it about?" for a written question; "Staff, connected Telegram" without Telegram | later |
 
 ## Proposed checks
 
@@ -226,6 +242,14 @@ From the masking corpus review (Dec 18):
 
 From the check 2 review (Dec 18):
 - **Refusal tests name their refusal (test-gap: Check 2, S81 slice 2, S76 slice 4).** `expectRefusalSpendsNothing` and `expectStaleVersion` take the expected message or reason code, so a refusal test can't pass on an earlier refusal.
+
+From S81 slice 6 (Dec 19):
+- **limit-accounting (S76 slice 2, S81 design, S81 slice 6):** a scan that fails when a controller method calling a Claude-backed service passes no AbortSignal.
+- **To check 1 (privacy-masking):** every masker a Co-driver service calls is listed in the corpus MASKERS with what it promises; a staff question promises BASE + NAMES + OWN.
+- **To check 8 (ai-output-trust, S81 slice 5 twice, S81 slice 6):** a help_messages row written from browser text is never a NOTE without a user or marked as Co-driver's.
+- **missing-state:** a test that every value the help_tickets source CHECK allows appears in HELP_SOURCES, the DTO's IsIn, HELP_SOURCE_SQL and the web's HELP_SOURCE map.
+- **demo-gap (S81 slice 2, S81 slice 6):** demo-records.test checks keys like staffGaps[].topic against the API's exported list.
+- **To check 9 (accessibility):** add a visual-check rule that the selected tab is inside the viewport at 390.
 
 Also seen twice, not yet worth a check: **wording** (one label map per status or kind, a CI script could flag the same enum value labelled differently in two maps) and **late-response** (a shared hook for panel requests that drops answers for a page that's gone).
 

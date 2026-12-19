@@ -110,7 +110,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
   const photos = data.messages.flatMap(message => message.files.filter(file => file.contentType === 'image/jpeg').map(file => ({ src: `/api/backend/it/help/${ticket.id}/files/${file.id}`, title: 'Screenshot', alt: 'Screenshot sent with the help request' })));
   const author = (message: HelpTicket['messages'][number]) => message.author === 'ASKER' ? who
     : message.author === 'OTHER' ? ticket.source === 'TAG' ? `${ticket.flaggedByName ?? 'Someone'}, who flagged it` : ticket.source === 'FORWARD' ? `${ticket.forwardedByName ?? 'Whoever forwarded it'}, a note` : 'Someone else in the chat'
-    : message.author === 'IT' ? `IT${message.byName ? ` (${message.byName})` : ''}` : message.author === 'BOT' && message.byName ? message.byName : message.author === 'NOTE' ? !message.byName && message.text?.startsWith('Co-driver told them:') ? 'Co-driver' : message.fromCoDriver ? `From the Co-driver${message.byName ? `, checked by ${message.byName}` : ''}` : `${message.direct ? 'Answered them directly' : 'Internal note'}${message.byName ? ` · ${message.byName}` : ''}` : 'The bot';
+    : message.author === 'IT' ? `IT${message.byName ? ` (${message.byName})` : ''}` : message.author === 'BOT' && message.byName ? message.byName : message.author === 'NOTE' ? message.fromCoDriver ? `From the Co-driver${message.byName ? `, checked by ${message.byName}` : ''}` : `${message.direct ? 'Answered them directly' : 'Internal note'}${message.byName ? ` · ${message.byName}` : ''}` : 'The bot';
   return <div className="space-y-6">
     {/* The shared record header (UX review of staging, item 7): the number as title, its badges beside it, the breadcrumb back to IT tasks. */}
     <PageCrumb label={ticket.number} />
@@ -124,7 +124,11 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
         {open && ticket.dueAt && <> · Answer by <LocalTime iso={ticket.dueAt} format="datetime" /></>}
         {!open && ticket.closedHow && <> · {CLOSED_HOW[ticket.closedHow] ?? 'Closed'}{ticket.closedByName ? ` by ${ticket.closedByName}` : ''}</>}</>} />
     {/* Section 81 slice 6: sent from Co-driver for staff by someone without Telegram linked: nobody can be messaged, so answers are notes. */}
-    {ticket.source === 'CODRIVER' && ticket.chatKind === 'NONE' && <Alert tone="info" title="No Telegram: call or email them"><p>{who} sent this from Co-driver for staff and hasn’t linked Telegram, so the bot can’t answer them. Call or email them; answers here stay internal notes.</p></Alert>}
+    {ticket.source === 'CODRIVER' && ticket.chatKind === 'NONE' && <Alert tone="info" title="No Telegram: call or email them"><p>{who} sent this from Co-driver for staff and hasn’t linked Telegram, so the bot can’t answer them. Call or email them; answers here stay internal notes.</p>
+      {/* Their work email (and phone when the API has one), for a staff asker only. */}
+      {ticket.askerUserId && (ticket.staffEmail || ticket.staffPhone) && <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+        {ticket.staffEmail && <a href={`mailto:${ticket.staffEmail}`} className="break-all font-medium underline underline-offset-4">{ticket.staffEmail}</a>}
+        {ticket.staffPhone && <a href={`tel:${ticket.staffPhone}`} className="font-medium underline underline-offset-4">{ticket.staffPhone}</a>}</p>}</Alert>}
     <Alert tone="warning" title="Check who it is first">
       <p>Never reset a password, unlock an account or reset two-step verification from a ticket alone. Call the number on their record, or check in person, first.</p>
     </Alert>

@@ -539,7 +539,9 @@ function Steps({ steps, checkWho, ticks, onTicks }: { steps: string[]; checkWho:
 }
 
 /** Section 81 slice 1: why it wasn't useful, noted on one tap; a note is optional. Both kept for How Co-driver did, never sent to Claude. */
-export function Reasons({ reason, note, onReason, onNote, options = NOT_USEFUL }: { reason: string | null; note: string | null; onReason: (reason: string) => void; onNote: (note: string) => void;
+export function Reasons({ reason, note, onReason, onNote, options = NOT_USEFUL }: { reason: string | null; note: string | null; onReason: (reason: string) => void;
+  /** Section 81 slice 6: Co-driver for staff keeps no note, so it passes none and the note box doesn't show. */
+  onNote?: (note: string) => void;
   /** Section 81 slice 6: Co-driver for staff offers only the reasons that fit an answer from a guide (it reads no page). */
   options?: { key: string; label: string }[] }) {
   const [text, setText] = useState(note ?? ''), id = useId();
@@ -550,8 +552,10 @@ export function Reasons({ reason, note, onReason, onNote, options = NOT_USEFUL }
         {reason === item.key && <Check aria-hidden="true" className="size-4" />}{item.label}</Button>)}
     </div>
     {reason && <p role="status" className="text-xs text-muted-foreground">Noted for How Co-driver did. Tap another reason to change it.</p>}
-    <Textarea id={`co-driver-note-${id}`} label="Anything to add? (optional)" hint="Kept with this question, never sent to Claude. Up to 200 characters." rows={2} maxLength={200} value={text} onChange={event => setText(event.target.value)} />
-    <div><Button variant="outline" size="sm" disabled={text.trim() === (note ?? '')} onClick={() => onNote(text.trim())}>{note && !text.trim() ? 'Remove the note' : note ? 'Save the note' : 'Add the note'}</Button></div>
+    {onNote && <>
+      <Textarea id={`co-driver-note-${id}`} label="Anything to add? (optional)" hint="Kept with this question, never sent to Claude. Up to 200 characters." rows={2} maxLength={200} value={text} onChange={event => setText(event.target.value)} />
+      <div><Button variant="outline" size="sm" disabled={text.trim() === (note ?? '')} onClick={() => onNote(text.trim())}>{note && !text.trim() ? 'Remove the note' : note ? 'Save the note' : 'Add the note'}</Button></div>
+    </>}
   </div>;
 }
 

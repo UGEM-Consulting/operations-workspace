@@ -189,13 +189,13 @@ function StaffCoDriverPart({ sc, connected }: { sc: StaffCoDriverSettings; conne
     discard: () => setForm(start()),
     save: () => mutate('claude-settings/staff-co-driver', 'PATCH', { version: sc.version, on: form.on, limit: Number(form.limit), daily: Number(form.daily) }).then(() => undefined) });
   const short = sc.checkedGuides < sc.needed;
-  return <UseRow control={<Switch id="claude-staff-codriver" label={<>Co-driver for staff<UnsavedMark show={changes > 0} /></>} description="Off to start. Sends only the question and earlier ones in the conversation, masked, and the matching checked guides for staff; with no matching guide nothing is sent. Never a record, a ticket, a page or who is asking."
+  return <UseRow control={<Switch id="claude-staff-codriver" label={<>Co-driver for staff<UnsavedMark show={changes > 0} /></>} description="Sends only the question and earlier ones in the conversation, masked, and the matching checked guides for staff; with no matching guide nothing is sent. Never a record, a ticket, a page or who is asking."
     checked={form.on} disabled={!form.on && (!connected || short)} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
     month={[count(sc.used), 'this month']} cost={[dollars(sc.cost ?? sc.used * sc.costPerQuestion), `about $${sc.costPerQuestion} each`]}
     sent={<SentList items={['The question, masked, and this conversation’s earlier questions and answers (up to 10).', 'IT’s checked guides for staff that match the question. With none, nothing is sent and it doesn’t count.', 'Never who is asking, a record, a ticket, the page or a screenshot.']} />}>
     {short && <p className="text-sm text-muted-foreground">Write at least {sc.needed} guides for staff first: {sc.checkedGuides} of {sc.needed} checked. <Link href="/it/guides?tab=staff" className="text-foreground underline underline-offset-4">IT guides › For staff</Link></p>}
     <div className="grid gap-4 sm:grid-cols-2">
-      <Limit id="claude-staff-codriver-limit" label="Questions a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} hint="Apart from IT’s." />
+      <Limit id="claude-staff-codriver-limit" label="Questions a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} hint="Apart from IT’s Co-driver." />
       <Limit id="claude-staff-codriver-daily" label="Each person a day" value={form.daily} onChange={daily => setForm(current => ({ ...current, daily }))} max={1000} hint="Resets at midnight Eastern." />
     </div>
     {(sc.failed > 0 || sc.useful + sc.notUseful > 0) && <p className="text-sm text-muted-foreground">This month: {sc.failed ? `${count(sc.failed)} couldn’t be answered · ` : ''}marked {count(sc.useful)} useful, {count(sc.notUseful)} not.</p>}

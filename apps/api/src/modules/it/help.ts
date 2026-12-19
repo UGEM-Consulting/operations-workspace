@@ -143,7 +143,9 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
   async detail(user: User, id: string) {
     this.allow(user, READERS);
     const [ticket] = await this.db.query(`SELECT h.*, g.purpose AS "groupPurpose", g.title AS "groupTitle", t.name AS "teamName",
-      u."firstName" || ' ' || u."lastName" AS "staffName", u.role AS "staffRole", d."firstName" || ' ' || d."lastName" AS "memberName", d.position AS "memberPosition", d."supportType" AS "memberSupportType",
+      u."firstName" || ' ' || u."lastName" AS "staffName", u.role AS "staffRole",
+      -- Section 81 slice 6: a request from Co-driver for staff without Telegram is answered by call or email, so IT sees their work email.
+      u.email AS "staffEmail", d."firstName" || ' ' || d."lastName" AS "memberName", d.position AS "memberPosition", d."supportType" AS "memberSupportType",
       c."firstName" || ' ' || c."lastName" AS "closedByName", fw."firstName" || ' ' || fw."lastName" AS "forwardedByName", fw.role AS "forwardedByRole",
       cf."firstName" || ' ' || cf."lastName" AS "confirmedByName",
       -- Section 73: opens again by hand (move) only when fixed or closed for no answer in the last 7 days.
