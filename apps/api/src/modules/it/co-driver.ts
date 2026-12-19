@@ -155,11 +155,11 @@ const AUTHOR: Record<string, string> = { ASKER: 'The person who asked', OTHER: '
 const GROUP: Record<string, string> = { DEPARTMENT: 'a department group', TEAM: 'a team group', PRIVATE: 'a private chat with the bot', NONE: 'added by IT (a call, an email or in person)' };
 /** The checklist steps whose checked guides help with each kind of request, and with words in the question. */
 const GUIDE_STEPS: Record<string, string[]> = { EMAIL: ['GOOGLE_WORKSPACE', 'DISPATCH_GROUP'], SIGN_IN: ['GOOGLE_WORKSPACE'], RINGCENTRAL: ['RINGCENTRAL', 'SMS', 'CALL_RECORDING'],
-  LOAD_BOARD: ['SHARED_PASSWORDS'], DEVICE: ['EQUIPMENT', 'BUSINESS_SOFTWARE'] };
+  LOAD_BOARD: ['BUSINESS_SOFTWARE'], DEVICE: ['EQUIPMENT', 'BUSINESS_SOFTWARE'] };
 const GUIDE_WORDS: [RegExp, string[]][] = [
   [/google|gmail|e-?mail|workspace|2-?step|two-step|admin console/i, ['GOOGLE_WORKSPACE', 'DISPATCH_GROUP']],
   [/ring ?central|\brc\b|phone|sms|text message|extension|call/i, ['RINGCENTRAL', 'SMS', 'CALL_RECORDING']],
-  [/\bdat\b|truckstop|load ?board|\bseat/i, ['SHARED_PASSWORDS']],
+  [/\bdat\b|truckstop|load ?board|\bseat/i, ['BUSINESS_SOFTWARE']],
   [/laptop|headset|computer|printer|monitor/i, ['EQUIPMENT']],
   [/software|install|\bapp\b/i, ['BUSINESS_SOFTWARE']],
 ];

@@ -158,12 +158,247 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
     const [removal] = await db.query(`SELECT id, profile FROM it_removal_requests WHERE "memberId" = $1`, [riley]);
     expect(removal.profile.seats).toEqual([expect.objectContaining({ account: 'YouPro DAT', signInEmail: 'ryan.sands@example.test', sharedWith: [] })]);
     let detail = (await agents.it.get(`/api/it/removals/${removal.id}`).set(headers).expect(200)).body;
-    expect(detail.seats).toHaveLength(1);
-    for (const task of detail.tasks) {
-      detail = (await agents.it.patch(`/api/it/removals/${removal.id}/tasks/${task.key}`).set(headers).send({ version: detail.request.version, status: task.optional ? 'NOT_NEEDED' : 'COMPLETED' }).expect(200)).body;
-    }
+    expect(detail.seats).toEqual([expect.objectContaining({ account: 'YouPro DAT', record: 'ENDED', done: null })]);
+    expect(detail.seatsLeft).toBe(1);
+    // Section 84: Business software waits for the seat, and so does the removal's finish.
+    const step = (key: string, body: Row = {}) => agents.it.patch(`/api/it/removals/${removal.id}/tasks/${key}`).set(headers).send({ version: detail.request.version, status: 'COMPLETED', ...body });
+    expect((await step('BUSINESS_SOFTWARE').expect(400)).body.message).toBe('Record each load board seat first, with its button in the Business software step. Reload if you don’t see the buttons.');
+    for (const task of detail.tasks.filter((item: Row) => item.key !== 'BUSINESS_SOFTWARE')) detail = (await step(String(task.key), task.optional ? { status: 'NOT_NEEDED' } : {}).expect(200)).body;
+    await db.query(`UPDATE it_removal_tasks SET status = 'COMPLETED' WHERE "requestId" = $1 AND key = 'BUSINESS_SOFTWARE'`, [removal.id]);
+    await db.query(`UPDATE it_removal_tasks SET status = 'PENDING' WHERE "requestId" = $1 AND key = 'SHARED_PASSWORDS'`, [removal.id]);
+    expect((await step('SHARED_PASSWORDS').expect(400)).body.message).toMatch(/^Record each load board seat first/);
+    expect((await db.query(`SELECT "completedAt" FROM it_removal_requests WHERE id = $1`, [removal.id]))[0].completedAt).toBeNull();
+    // Recording it ends the seat now, as having left, with an event in their history and a row on the removal.
+    const [open] = await seatsOf(riley);
+    detail = (await agents.it.post(`/api/it/removals/${removal.id}/seats/${open.id}`).set(headers).send({ version: detail.request.version }).expect(200)).body;
+    expect(detail.seats).toEqual([expect.objectContaining({ record: 'ENDED', done: { byName: 'Fictional it', at: expect.any(String) } })]);
+    expect(detail.seatsLeft).toBe(0);
+    expect((await seatsOf(riley)).map((row: Row) => [row.status, row.endedHow, row.endedBy])).toEqual([['ENDED', 'LEFT', users.it.id]]);
+    expect(await db.query(`SELECT metadata FROM dispatch_events WHERE "memberId" = $1 AND event = 'SEAT_CHANGED'`, [riley])).toEqual([{ metadata: { action: 'END', left: true, seatId: open.id } }]);
+    expect(await db.query(`SELECT event, metadata FROM it_removal_activity WHERE "requestId" = $1 AND event = 'SEAT_RECORDED'`, [removal.id])).toEqual([{ event: 'SEAT_RECORDED', metadata: { seatId: open.id, provider: 'DAT', account: 'YouPro DAT' } }]);
+    detail = (await step('SHARED_PASSWORDS').expect(200)).body;
     expect(detail.request.completedAt).not.toBeNull();
-    expect((await seatsOf(riley)).map((row: Row) => [row.status, row.endedHow])).toEqual([['ENDED', 'LEFT']]);
+    // The finished removal keeps the list as it was, with who recorded each seat.
+    expect(detail.seats).toEqual([expect.objectContaining({ status: 'ENDED', done: expect.objectContaining({ byName: 'Fictional it' }) })]);
+  });
+
+  it('leaves a sign-in someone staying shares for them, and refuses what isn’t this removal’s to record', async () => {
+    const riley = await addOne('Riley'), sky = await addOne('Sky'), youpro = await account('YouPro DAT'), board = await account('Board Truckstop', 'TRUCKSTOP');
+    await seat(riley, youpro, 'shared.desk@example.test').expect(201);
+    await seat(sky, youpro, 'shared.desk@example.test').expect(201);
+    const own = (await seat(riley, board, 'riley.board@example.test').expect(201)).body.id as string;
+    const skyOwn = (await seat(sky, board, 'sky.board@example.test').expect(201)).body.id as string;
+    const { version } = await profile(riley);
+    await agents.manager.post(`/api/dispatch/members/${riley}/leave`).set(headers).send({ version, leftAt: usDay('latest'), reason: 'Moved on.' }).expect(201);
+    const [removal] = await db.query(`SELECT id FROM it_removal_requests WHERE "memberId" = $1`, [riley]);
+    let detail = (await agents.it.get(`/api/it/removals/${removal.id}`).set(headers).expect(200)).body;
+    const shared = detail.seats.find((item: Row) => item.account === 'YouPro DAT');
+    expect(shared).toMatchObject({ record: 'NONE', sharedWith: ['Sky Fictional'] });
+    expect(detail.seatsLeft).toBe(1);
+    const recordSeat = (id: string, body: Row = { version: detail.request.version }, agent = agents.it) => agent.post(`/api/it/removals/${removal.id}/seats/${id}`).set(headers).send(body);
+    expect((await recordSeat(shared.id).expect(409)).body.message).toBe('Sky Fictional now also uses this sign-in, so leave it as it is in DAT. If you already removed the user there, add it back for Sky Fictional. Then reload: a shared seat needs nothing more here.');
+    // Someone else's seat, a stale version, a manager: refused, nothing changes.
+    expect((await recordSeat(skyOwn).expect(404)).body.message).toBe('This seat is no longer on the list: it was moved or ended on their page. Reload.');
+    await recordSeat(own, { version: detail.request.version + 1 }).expect(409);
+    await recordSeat(own, { version: detail.request.version }, agents.manager).expect(403);
+    await recordSeat(own, { version: detail.request.version, password: 'x' }).expect(400);
+    expect((await seatsOf(sky)).every((row: Row) => row.status === 'ACTIVE')).toBe(true);
+    detail = (await recordSeat(own).expect(200)).body;
+    expect((await recordSeat(own).expect(409)).body.message).toBe('This seat is already recorded.');
+    // The shared one needs nothing: the removal finishes, ending Riley's seat as having left; Sky keeps theirs.
+    for (const task of detail.tasks) detail = (await agents.it.patch(`/api/it/removals/${removal.id}/tasks/${task.key}`).set(headers).send({ version: detail.request.version, status: task.optional ? 'NOT_NEEDED' : 'COMPLETED' }).expect(200)).body;
+    expect(detail.request.completedAt).not.toBeNull();
+    expect((await seatsOf(riley)).map((row: Row) => [row.status, row.endedHow])).toEqual([['ENDED', 'LEFT'], ['ENDED', 'LEFT']]);
+    expect((await seatsOf(sky)).map((row: Row) => row.status)).toEqual(['ACTIVE', 'ACTIVE']);
+    expect((await recordSeat(own).expect(409)).body.message).toBe('This removal is finished and cannot be changed.');
+  });
+
+  it('waits for their last day, and never lists a seat from an earlier leaving', async () => {
+    const riley = await addOne('Riley'), youpro = await account('YouPro DAT');
+    const old = (await seat(riley, youpro, 'old.riley@example.test').expect(201)).body.id as string;
+    // A seat that ended when they left once before (they were rehired since).
+    await db.query(`UPDATE member_load_board_seats SET status = 'ENDED', "endedHow" = 'LEFT', "endedAt" = now() - interval '400 days' WHERE id = $1`, [old]);
+    const open = (await seat(riley, await account('Northwind DAT'), 'riley.now@example.test').expect(201)).body.id as string;
+    const { version } = await profile(riley);
+    await agents.manager.post(`/api/dispatch/members/${riley}/leave`).set(headers).send({ version, leftAt: addDays(usDay('latest'), 10), reason: 'Moved on.' }).expect(201);
+    const [removal] = await db.query(`SELECT id, profile FROM it_removal_requests WHERE "memberId" = $1`, [riley]);
+    expect(removal.profile.seats.map((item: Row) => item.id)).toEqual([open]);
+    const detail = (await agents.it.get(`/api/it/removals/${removal.id}`).set(headers).expect(200)).body;
+    expect(detail.seats.map((item: Row) => item.id)).toEqual([open]);
+    await agents.it.post(`/api/it/removals/${removal.id}/seats/${old}`).set(headers).send({ version: detail.request.version }).expect(400);
+    expect((await agents.it.post(`/api/it/removals/${removal.id}/seats/${open}`).set(headers).send({ version: detail.request.version }).expect(400)).body.message).toBe('They’re still working: record their seats from their last day.');
+  });
+
+  it('reopens Business software for a seat not yet recorded, even with a sign-in already listed', async () => {
+    const riley = await addOne('Riley'), youpro = await account('YouPro DAT');
+    const first = (await seat(riley, youpro, 'riley.desk@example.test').expect(201)).body.id as string;
+    const { version } = await profile(riley);
+    // Still working (a seat can be added during their notice); the first seat counts as recorded.
+    await agents.manager.post(`/api/dispatch/members/${riley}/leave`).set(headers).send({ version, leftAt: addDays(usDay('latest'), 10), reason: 'Moved on.' }).expect(201);
+    const [removal] = await db.query(`SELECT id FROM it_removal_requests WHERE "memberId" = $1`, [riley]);
+    await db.query(`INSERT INTO it_removal_activity ("requestId", "actorId", event, metadata) VALUES ($1, $2, 'SEAT_RECORDED', $3)`, [removal.id, users.it.id, { seatId: first, provider: 'DAT', account: 'YouPro DAT' }]);
+    await db.query(`UPDATE it_removal_tasks SET status = 'COMPLETED' WHERE "requestId" = $1 AND key = 'BUSINESS_SOFTWARE'`, [removal.id]);
+    // The same sign-in on another account: known to the list before section 84, so it never reopened the step.
+    await seat(riley, await account('Board Truckstop', 'TRUCKSTOP'), 'riley.desk@example.test').expect(201);
+    const [task] = await db.query(`SELECT status FROM it_removal_tasks WHERE "requestId" = $1 AND key = 'BUSINESS_SOFTWARE'`, [removal.id]);
+    expect(task.status).toBe('PENDING');
+  });
+
+  it('records a seat and changes another of theirs at once without a deadlock', async () => {
+    const riley = await addOne('Riley'), youpro = await account('YouPro DAT'), board = await account('Board Truckstop', 'TRUCKSTOP');
+    const one = (await seat(riley, youpro, 'riley.one@example.test').expect(201)).body.id as string;
+    const two = (await seat(riley, board, 'riley.two@example.test').expect(201)).body.id as string;
+    const { version } = await profile(riley);
+    await agents.manager.post(`/api/dispatch/members/${riley}/leave`).set(headers).send({ version, leftAt: usDay('latest'), reason: 'Moved on.' }).expect(201);
+    const [removal] = await db.query(`SELECT id, version FROM it_removal_requests WHERE "memberId" = $1`, [riley]);
+    await new Promise<void>(resolve => { const server = app.getHttpServer(); if (server.listening) resolve(); else server.listen(0, () => resolve()); });
+    const [record, change] = await Promise.all([
+      agents.it.post(`/api/it/removals/${removal.id}/seats/${one}`).set(headers).send({ version: removal.version }),
+      agents.it.post(`/api/load-board-seats/${two}`).set(headers).send({ version: 1, action: 'EMAIL', signInEmail: 'riley.two.new@example.test' })]);
+    // One may see the other's change (a 409 asks for a reload); neither fails with a deadlock.
+    expect([200, 409]).toContain(record.status);
+    expect([201, 409]).toContain(change.status);
+  });
+
+  // Section 84 review: the cases the sheet names.
+  const leaveToday = async (memberId: string) => {
+    const { version } = await profile(memberId);
+    await agents.manager.post(`/api/dispatch/members/${memberId}/leave`).set(headers).send({ version, leftAt: usDay('latest'), reason: 'Moved on.' }).expect(201);
+    const [removal] = await db.query(`SELECT id FROM it_removal_requests WHERE "memberId" = $1 AND "cancelledAt" IS NULL`, [memberId]);
+    return removal.id as string;
+  };
+  // Two requests at once on one agent: the server must already listen, or supertest starts it twice and one has no address.
+  const listening = () => new Promise<void>(resolve => { const server = app.getHttpServer(); if (server.listening) resolve(); else server.listen(0, () => resolve()); });
+  const detailOf = async (removalId: string) => (await agents.it.get(`/api/it/removals/${removalId}`).set(headers).expect(200)).body;
+  const recorded = (removalId: string) => db.query(`SELECT metadata FROM it_removal_activity WHERE "requestId" = $1 AND event = 'SEAT_RECORDED'`, [removalId]);
+
+  it('never lists a seat from before their rehire, even after a notice that time, and refuses it with 404 on a removal due today', async () => {
+    const riley = await addOne('Riley'), youpro = await account('YouPro DAT');
+    const old = (await seat(riley, youpro, 'old.riley@example.test').expect(201)).body.id as string;
+    // Their first leaving: a notice, the seat ended as Left, then a rehire. Leaving today saves no new notice.
+    await db.query(`INSERT INTO member_notices ("memberId", "lastDay", reason, "recordedBy", "createdAt", "finishedAt") VALUES ($1, (now() - interval '390 days')::date, 'First time.', $2, now() - interval '400 days', now() - interval '390 days')`, [riley, users.manager.id]);
+    await db.query(`UPDATE member_load_board_seats SET status = 'ENDED', "endedHow" = 'LEFT', "endedAt" = now() - interval '390 days' WHERE id = $1`, [old]);
+    await db.query(`INSERT INTO member_returns ("memberId", kind, "leftAt", "previousJoinedAt", "firstDay", "createdAt") VALUES ($1, 'REHIRE', now() - interval '390 days', now() - interval '900 days', (now() - interval '200 days')::date, now() - interval '200 days')`, [riley]);
+    const open = (await seat(riley, await account('Northwind DAT'), 'riley.now@example.test').expect(201)).body.id as string;
+    const removal = await leaveToday(riley);
+    const detail = await detailOf(removal);
+    expect(detail.seats.map((item: Row) => item.id)).toEqual([open]);
+    expect(detail.seatsLeft).toBe(1);
+    expect((await agents.it.post(`/api/it/removals/${removal}/seats/${old}`).set(headers).send({ version: detail.request.version }).expect(404)).body.message).toBe('This seat is no longer on the list: it was moved or ended on their page. Reload.');
+    expect(await recorded(removal)).toEqual([]);
+  });
+
+  it('records a seat that already ended when they left without ending it again', async () => {
+    const riley = await addOne('Riley'), youpro = await account('YouPro DAT');
+    const id = (await seat(riley, youpro, 'riley.desk@example.test').expect(201)).body.id as string;
+    const removal = await leaveToday(riley);
+    // Ended with this leaving before IT's removal (as for someone recorded as Left from a file).
+    await db.query(`UPDATE member_load_board_seats SET status = 'ENDED', "endedHow" = 'LEFT', "endedAt" = now() - interval '1 hour', "endedBy" = NULL WHERE id = $1`, [id]);
+    const before = await db.query(`SELECT "endedAt", "endedBy" FROM member_load_board_seats WHERE id = $1`, [id]);
+    let detail = await detailOf(removal);
+    expect(detail.seats).toEqual([expect.objectContaining({ id, status: 'ENDED', record: 'ENDED', done: null })]);
+    detail = (await agents.it.post(`/api/it/removals/${removal}/seats/${id}`).set(headers).send({ version: detail.request.version }).expect(200)).body;
+    expect(detail.seatsLeft).toBe(0);
+    expect(await db.query(`SELECT "endedAt", "endedBy" FROM member_load_board_seats WHERE id = $1`, [id])).toEqual(before);
+    expect(await db.query(`SELECT 1 FROM dispatch_events WHERE "memberId" = $1 AND event = 'SEAT_CHANGED'`, [riley])).toEqual([]);
+    expect(await recorded(removal)).toHaveLength(1);
+  });
+
+  it('refuses a cancelled removal, and stops They’re staying once IT recorded a seat', async () => {
+    const riley = await addOne('Riley'), youpro = await account('YouPro DAT');
+    const id = (await seat(riley, youpro, 'riley.desk@example.test').expect(201)).body.id as string;
+    const { version } = await profile(riley);
+    // Notice given earlier; now it is their last day, so IT may record and the manager may still cancel.
+    await agents.manager.post(`/api/dispatch/members/${riley}/leave`).set(headers).send({ version, leftAt: addDays(usDay('latest'), 10), reason: 'Moved on.' }).expect(201);
+    await db.query(`UPDATE member_notices SET "lastDay" = $2 WHERE "memberId" = $1`, [riley, usDay('latest')]);
+    const [removal] = await db.query(`UPDATE it_removal_requests SET "dueOn" = $2 WHERE "memberId" = $1 RETURNING id`, [riley, usDay('latest')]);
+    let detail = await detailOf(removal[0].id);
+    await agents.it.post(`/api/it/removals/${removal[0].id}/seats/${id}`).set(headers).send({ version: detail.request.version }).expect(200);
+    const member = await profile(riley);
+    expect((await agents.manager.post(`/api/dispatch/members/${riley}/cancel-notice`).set(headers).send({ version: member.version, reason: 'Staying.' }).expect(409)).body.message)
+      .toBe('IT has started removing their access, so this notice can’t be cancelled. Talk to IT.');
+    // A removal cancelled another way is refused before anything changes.
+    const other = await addOne('Sky'), skySeat = (await seat(other, youpro, 'sky.desk@example.test').expect(201)).body.id as string;
+    const skyRemoval = await leaveToday(other);
+    await db.query(`UPDATE it_removal_requests SET "cancelledAt" = now() WHERE id = $1`, [skyRemoval]);
+    detail = await detailOf(skyRemoval);
+    expect((await agents.it.post(`/api/it/removals/${skyRemoval}/seats/${skySeat}`).set(headers).send({ version: detail.request.version }).expect(409)).body.message).toBe('This removal was cancelled: the dispatcher is staying.');
+    expect(await recorded(skyRemoval)).toEqual([]);
+  });
+
+  it('stops holding Completed when a seat becomes shared, and holds it again when the sharing ends', async () => {
+    const riley = await addOne('Riley'), sky = await addOne('Sky'), youpro = await account('YouPro DAT');
+    await seat(riley, youpro, 'shared.desk@example.test').expect(201);
+    const removal = await leaveToday(riley);
+    expect((await detailOf(removal)).seatsLeft).toBe(1);
+    // A colleague who stays starts using the same sign-in: nothing to record any more.
+    const skySeat = (await seat(sky, youpro, 'shared.desk@example.test').expect(201)).body;
+    let detail = await detailOf(removal);
+    expect(detail.seats).toEqual([expect.objectContaining({ record: 'NONE', sharedWith: ['Sky Fictional'] })]);
+    expect(detail.seatsLeft).toBe(0);
+    detail = (await agents.it.patch(`/api/it/removals/${removal}/tasks/BUSINESS_SOFTWARE`).set(headers).send({ version: detail.request.version, status: 'COMPLETED' }).expect(200)).body;
+    // They stop: the seat needs a record again, and the removal can't finish without it.
+    await agents.it.post(`/api/load-board-seats/${skySeat.id}`).set(headers).send({ version: skySeat.version, action: 'END', on: usDay('latest') }).expect(201);
+    detail = await detailOf(removal);
+    expect(detail.seatsLeft).toBe(1);
+    for (const task of detail.tasks.filter((item: Row) => item.key !== 'BUSINESS_SOFTWARE')) {
+      const response = await agents.it.patch(`/api/it/removals/${removal}/tasks/${task.key}`).set(headers).send({ version: detail.request.version, status: task.optional ? 'NOT_NEEDED' : 'COMPLETED' });
+      if (response.status === 400) { expect(response.body.message).toMatch(/^Record each load board seat first/); break; }
+      detail = response.body;
+    }
+    expect((await detailOf(removal)).request.completedAt).toBeNull();
+  });
+
+  it('shows a removal finished before section 84 with its stored seats and nothing to record', async () => {
+    const riley = await addOne('Riley'), youpro = await account('YouPro DAT');
+    await seat(riley, youpro, 'riley.desk@example.test').expect(201);
+    const removal = await leaveToday(riley);
+    // Finished by the older API: the seats ended at the finish, no record rows.
+    await db.query(`UPDATE member_load_board_seats SET status = 'ENDED', "endedHow" = 'LEFT', "endedAt" = now() WHERE "memberId" = $1`, [riley]);
+    await db.query(`UPDATE it_removal_requests SET "completedAt" = now() WHERE id = $1`, [removal]);
+    const detail = await detailOf(removal);
+    expect(detail.seatsLeft).toBe(0);
+    expect(detail.seats).toEqual([expect.objectContaining({ account: 'YouPro DAT', done: null })]);
+  });
+
+  it('finishes a removal, records a seat and does a seat request at once without a deadlock', async () => {
+    const riley = await addOne('Riley'), youpro = await account('YouPro DAT'), board = await account('Board Truckstop', 'TRUCKSTOP');
+    const one = (await seat(riley, youpro, 'riley.one@example.test').expect(201)).body.id as string;
+    const two = (await seat(riley, board, 'riley.two@example.test').expect(201)).body;
+    const removal = await leaveToday(riley);
+    let detail = (await agents.it.post(`/api/it/removals/${removal}/seats/${one}`).set(headers).send({ version: (await detailOf(removal)).request.version }).expect(200)).body;
+    detail = (await agents.it.post(`/api/it/removals/${removal}/seats/${two.id}`).set(headers).send({ version: detail.request.version }).expect(200)).body;
+    const last = detail.tasks.filter((item: Row) => item.status !== 'COMPLETED' && item.status !== 'NOT_NEEDED');
+    for (const task of last.slice(0, -1)) detail = (await agents.it.patch(`/api/it/removals/${removal}/tasks/${task.key}`).set(headers).send({ version: detail.request.version, status: task.optional ? 'NOT_NEEDED' : 'COMPLETED' }).expect(200)).body;
+    const final = last[last.length - 1];
+    await listening();
+    const [finish, change] = await Promise.all([
+      agents.it.patch(`/api/it/removals/${removal}/tasks/${final.key}`).set(headers).send({ version: detail.request.version, status: final.optional ? 'NOT_NEEDED' : 'COMPLETED' }),
+      agents.it.post(`/api/load-board-seats/${two.id}`).set(headers).send({ version: two.version, action: 'END', on: usDay('latest') })]);
+    expect([200, 400, 409]).toContain(finish.status);
+    expect([201, 409]).toContain(change.status);
+    // A seat request done for someone on notice, against recording one of their seats.
+    const sky = await addOne('Sky'), skySeat = (await seat(sky, youpro, 'sky.one@example.test').expect(201)).body.id as string;
+    const skyVersion = (await profile(sky)).version;
+    await agents.manager.post(`/api/dispatch/members/${sky}/leave`).set(headers).send({ version: skyVersion, leftAt: addDays(usDay('latest'), 10), reason: 'Moved on.' }).expect(201);
+    const [skyRemoval] = await db.query(`SELECT id, version FROM it_removal_requests WHERE "memberId" = $1`, [sky]);
+    const asked = (await agents.manager.post('/api/load-board-requests').set(headers).send({ memberId: sky, accountId: board, signInEmail: 'sky.board@example.test' }).expect(201)).body;
+    const [done, recordSky] = await Promise.all([
+      agents.it.post(`/api/load-board-requests/${asked.id}/done`).set(headers).send({ version: asked.version }),
+      agents.it.post(`/api/it/removals/${skyRemoval.id}/seats/${skySeat}`).set(headers).send({ version: skyRemoval.version })]);
+    expect(done.status).toBeLessThan(500);
+    expect(recordSky.status).toBeLessThan(500);
+  }, 90000);
+
+  it('uses one leaving bound for removals and Rehire', async () => {
+    const { leavingSince } = await import('../src/modules/load-boards/seats');
+    const riley = await addOne('Riley');
+    await db.query(`INSERT INTO member_notices ("memberId", "lastDay", reason, "recordedBy", "createdAt", "finishedAt") VALUES ($1, (now() - interval '390 days')::date, 'First time.', $2, now() - interval '400 days', now() - interval '390 days')`, [riley, users.manager.id]);
+    await db.query(`INSERT INTO member_returns ("memberId", kind, "leftAt", "previousJoinedAt", "firstDay", "createdAt") VALUES ($1, 'REHIRE', now() - interval '390 days', now() - interval '900 days', (now() - interval '200 days')::date, now() - interval '200 days')`, [riley]);
+    await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [riley]);
+    const since = await leavingSince(db.manager, riley);
+    // Not the notice from their first time: a day and a half before this leaving.
+    expect(since!.getTime()).toBeGreaterThan(Date.now() - 2 * 24 * 3600_000);
   });
 
   it('reopens Load boards on an open removal when a seat is added during their notice', async () => {

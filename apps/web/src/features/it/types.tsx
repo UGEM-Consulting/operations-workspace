@@ -14,8 +14,14 @@ export interface ItTask {id:string;key:string;label:string;description:string;op
  guide?:{body:string;checkedAt:string;checkedByName:string|null}|null;}
 export function taskDone(task:Pick<ItTask,'status'>){return task.status==='COMPLETED'||task.status==='NOT_NEEDED';}
 // Section 48: the person's open load board seats, so Approved business software shows what they have; an older API sends none.
-export interface SetupSeat {id:string;accountId:string;account:string;provider:'DAT'|'TRUCKSTOP';placeholder:boolean;mc:string|null;signInEmail:string;status:string}
+export interface SetupSeat {id:string;accountId:string;account:string;provider:'DAT'|'TRUCKSTOP';placeholder:boolean;mc:string|null;signInEmail:string;status:string;
+ /** Section 84: who else uses the same sign-in; an older API sends none. */
+ sharedWith?:string[]}
 export interface ItDetail {seats?:SetupSeat[];
+ /** Section 84: whether this viewer can open the dispatcher page (administrators and the GM); IT changes seats from Lists. */
+ canOpenMember?:boolean;
+ /** Section 84: the person the setup is for, to link their page; empty before they have a record. */
+ memberId?:string|null;
  /** Section 68 part 2: the step dialogs offer Draft the note and Draft a message to the vendor. */
  drafts?:boolean;
  /** Section 71 part B: someone back whose removal still has a follow-up (a forwarding rule to remove). An older API sends none. */
@@ -65,7 +71,7 @@ export interface RemovalRequest {id:string;memberId:string;version:number;status
 /** Leave (section 35): suspending accounts while someone is away (SUSPEND), and restoring them (RESTORE). */
 export interface LeaveProfile {displayName:string;position:string;companyEmail:string|null;ringCentralNumber:string|null;mcName:string|null;teamName:string|null;firstDay:string;backOn:string;emailWhileAway:'FORWARD'|'AUTO_REPLY'|null;callsWhileAway:'FORWARD'|'VOICEMAIL'|null;forwardToName:string|null;datEmail:string|null;truckstopEmail:string|null;teamLead?:boolean;sharedWith?:{email:string[];number:string[]};}
 export interface LeaveRequest {id:string;memberId:string;kind:'SUSPEND'|'RESTORE';version:number;status:TaskStatus;scheduled:boolean;dueOn:string;completedAt:string|null;cancelledAt:string|null;managerName:string|null;profile:LeaveProfile;suspended?:{by:string|null;at:string}|null;signInWaiting?:boolean;leaveEnded?:'RETURNED'|'CANCELLED'|'LEAVING'|null;}
-export interface LeaveDetail {seats?:{id:string;account:string;provider:'DAT'|'TRUCKSTOP';mc?:string|null;signInEmail:string;status:string;sharedWith:{name:string}[]}[];photos?:{profile:boolean;id:boolean};request:LeaveRequest;tasks:ItTask[];activity:ItDetail['activity'];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};}
+export interface LeaveDetail {canOpenMember?:boolean;seats?:{id:string;account:string;provider:'DAT'|'TRUCKSTOP';mc?:string|null;placeholder?:boolean;signInEmail:string;status:string;sharedWith:{name:string}[]}[];photos?:{profile:boolean;id:boolean};request:LeaveRequest;tasks:ItTask[];activity:ItDetail['activity'];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};}
 /** Section 71 part B: a follow-up after a removal (removing a forwarding rule set by hand). */
 export interface RemovalFollowUp {id:string;kind:'REMOVE_FORWARDING'|'DELETE_NOW';
  /** DELETE_NOW (slice 3): Google's Drive transfer to the manager. An older API sends none. */
@@ -74,8 +80,13 @@ export interface RemovalDetail {drafts?:boolean;photos?:{profile:boolean;id:bool
  /** Section 71 part B: follow-ups after the removal. An older API sends none. */
  followUps?:RemovalFollowUp[];sharedSignIns?:{dat:{id:string;name:string}[];truckstop:{id:string;name:string}[]};
  /** Their load board seats (section 33): live while open, as they were once finished. An older API sends none. */
- seats?:RemovalSeat[];}
+ seats?:RemovalSeat[];
+ /** Section 84: how many seats IT still has to record; an older API sends none. */
+ seatsLeft?:number;}
 /** An account at another company, as the removal kept it (section 33). */
 export interface RemovalCompanyAccount {id:string;company:string;nameUsed:string|null;companyEmail:string|null;ringCentralNumber:string|null;ringCentralExtension:string|null;status:string;keptFor:string[];}
-export interface RemovalSeat {id:string;account:string;provider:'DAT'|'TRUCKSTOP';signInEmail:string;status:string;sharedWith:string[];}
+export interface RemovalSeat {id:string;account:string;provider:'DAT'|'TRUCKSTOP';signInEmail:string;status:string;sharedWith:string[];
+ /** Section 84, from the API (an older one sends none): the MC, whether it holds an older sign-in, whether IT records it
+  * (ENDED) or leaves it for the people staying who share it (NONE), and who recorded it. */
+ mc?:string|null;placeholder?:boolean|null;record?:'ENDED'|'NONE';done?:{byName:string|null;at:string}|null;}
 

@@ -86,32 +86,79 @@ export async function placeholderAccount(em: Query, provider: Provider): Promise
  return account;
 }
 /**
- * An open removal lists the seats IT must end (or change the password of, when shared). A seat change while it's open
- * updates that list and reopens Load boards (business software) if IT had already completed it.
+ * An open removal lists the seats IT must end. A seat change while it's open updates that list, and Business software
+ * reopens (or is added) when the change brings a seat IT must record (section 84), whatever its sign-in. Any other seat
+ * not yet recorded holds back Completed and the removal's finish instead (removalTask).
  */
 export async function refreshRemovalSeats(em: EntityManager, memberId: string, actorId: string) {
  const removal = await em.getRepository(ItRemovalRequest).findOne({ where: { memberId, cancelledAt: IsNull(), completedAt: IsNull() }, lock: { mode: 'pessimistic_write' } });
  if (!removal) return;
- const seats = await removalSeats(em, memberId);
- const profile = removal.profile, earlier = profile.seats ?? [];
+ const views = await removalSeatViews(em, memberId);
+ const seats = views.map(removalSeat), earlier = removal.profile.seats ?? [];
  if (JSON.stringify(earlier) === JSON.stringify(seats)) return;
- removal.profile = { ...profile, seats };
+ removal.profile = { ...removal.profile, seats };
  removal.version += 1; await em.save(removal);
- // Only a sign-in IT hasn't been told about reopens the step: one already listed, or recorded the older way, doesn't.
- const known = (seat: RemovalSeat) => earlier.some(item => item.account === seat.account && item.signInEmail === seat.signInEmail) || [profile.datEmail, profile.truckstopEmail].includes(seat.signInEmail);
- if (!seats.some(seat => !known(seat))) return;
+ // A seat already listed, or holding a sign-in the removal already showed (recorded the older way), doesn't reopen the step.
+ const shown = [removal.profile.datEmail, removal.profile.truckstopEmail];
+ if (!views.some(seat => seatToRecord(seat) && !earlier.some(item => item.id === seat.id) && !shown.includes(seat.signInEmail))) return;
  const task = await em.getRepository(ItRemovalTask).findOneBy({ requestId: removal.id, key: 'BUSINESS_SOFTWARE' });
  const added = !task, reopened = task?.status === 'COMPLETED';
+ if (!added && !reopened) return;
  if (!task) await em.getRepository(ItRemovalTask).save({ requestId: removal.id, key: 'BUSINESS_SOFTWARE', status: 'PENDING', notes: '' });
- else if (reopened) { task.status = 'PENDING'; task.updatedBy = actorId; await em.save(task); }
+ else { task.status = 'PENDING'; task.updatedBy = actorId; await em.save(task); }
  await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId, event: 'ACCOUNTS_CORRECTED', metadata: { reopened, added, seats: true } });
 }
+/** How long around a last day counts as "with the leaving" (36 hours). */
+export const WITH_LEAVING_MS = 36 * 3600_000;
 /**
- * The seats a removal lists: open ones, and for someone already recorded as Left, the seats that ended with their leaving
- * (their access may still be open, which is why IT is asked). IT's own removal ends the open ones.
+ * When their current leaving began: the newest notice of this period of work that wasn't cancelled, if it came before their
+ * last day; else a day and a half before the day they left; null when they have neither (still working, no notice). A period
+ * of work starts at their newest return (Rehire or Undo, member_returns), as Rehire's endedSeats counts it, so nothing from
+ * an earlier leaving counts. One rule for the seats a removal lists and the seats Rehire names (section 84).
  */
+export async function leavingSince(em: Query, memberId: string): Promise<Date | null> {
+ const [row]: { notice: Date | null; leftAt: Date | null; back: Date | null }[] = await em.query(`SELECT r.back, d."leftAt",
+   (SELECT n."createdAt" FROM member_notices n WHERE n."memberId" = d.id AND n."cancelledAt" IS NULL AND n."createdAt" > coalesce(r.back, '-infinity') ORDER BY n."createdAt" DESC LIMIT 1) AS notice
+  FROM dispatch_members d CROSS JOIN LATERAL (SELECT max(m."createdAt") AS back FROM member_returns m WHERE m."memberId" = d.id) r WHERE d.id = $1`, [memberId]);
+ if (!row) return null;
+ const since = row.notice && (!row.leftAt || row.notice.getTime() < row.leftAt.getTime()) ? row.notice : row.leftAt ? new Date(row.leftAt.getTime() - WITH_LEAVING_MS) : null;
+ return since && row.back && since.getTime() < row.back.getTime() ? row.back : since;
+}
+/**
+ * The seats a removal lists, as people read them: open ones, and the seats that ended with this leaving (their access may
+ * still be open, which is why IT is asked), never a seat from an earlier leaving. sharedWith is who staying uses the same
+ * sign-in now, for ended seats too.
+ */
+export async function removalSeatViews(em: Query, memberId: string): Promise<SeatView[]> {
+ const since = await leavingSince(em, memberId);
+ const seats = (await memberSeats(em, memberId, true)).filter(seat => seat.status !== 'ENDED' || (seat.endedHow === 'LEFT' && !!since && !!seat.endedAt && new Date(seat.endedAt).getTime() >= since.getTime()));
+ const users = await signInUsers(em, [...new Set(seats.map(seat => seat.signInEmail))]);
+ return seats.map(seat => ({ ...seat, sharedWith: users.filter(user => user.email === seat.signInEmail && user.memberId !== memberId).map(({ memberId: id, name }) => ({ id, name })) }));
+}
 export async function removalSeats(em: Query, memberId: string) {
- return (await memberSeats(em, memberId, true)).filter(seat => seat.status !== 'ENDED' || seat.endedHow === 'LEFT').map(removalSeat);
+ return (await removalSeatViews(em, memberId)).map(removalSeat);
+}
+/** Who recorded each seat on this removal, and when (section 84): one row per seat, from the removal's activity. */
+export async function recordedSeats(em: Query, removalId: string): Promise<Map<string, { by: string | null; at: Date }>> {
+ const rows: { seatId: string; by: string | null; at: Date }[] = await em.query(`SELECT DISTINCT ON (a.metadata->>'seatId') a.metadata->>'seatId' AS "seatId", u."firstName" || ' ' || u."lastName" AS by, a."createdAt" AS at
+  FROM it_removal_activity a LEFT JOIN users u ON u.id = a."actorId" WHERE a."requestId" = $1 AND a.event = 'SEAT_RECORDED' ORDER BY a.metadata->>'seatId', a."createdAt"`, [removalId]);
+ return new Map(rows.map(row => [row.seatId, { by: row.by, at: row.at }]));
+}
+/** A seat someone staying shares needs nothing from IT (the user, Dec 18: no password change); every other one is recorded. */
+export const seatToRecord = (seat: { sharedWith: readonly unknown[] }) => seat.sharedWith.length === 0;
+/** How many listed seats IT still has to record on this removal. */
+export async function seatsLeftToRecord(em: Query, removalId: string, views: SeatView[]) {
+ const recorded = await recordedSeats(em, removalId);
+ return views.filter(seat => seatToRecord(seat) && !recorded.has(seat.id)).length;
+}
+export const RECORD_SEATS_FIRST = 'Record each load board seat first, with its button in the Business software step. Reload if you don’t see the buttons.';
+/** One seat ends as having left, with its event in their history (section 84); false when it had already ended. */
+export async function endSeatAsLeft(em: EntityManager, seatId: string, actorId: string) {
+ const [rows]: [{ memberId: string }[], number] = await em.query(`UPDATE member_load_board_seats SET status = 'ENDED', "endedAt" = now(), "endedHow" = 'LEFT', "endedBy" = $2, "suspendedAt" = NULL, version = version + 1, "updatedAt" = now()
+  WHERE id = $1 AND status <> 'ENDED' RETURNING "memberId"`, [seatId, actorId]);
+ if (!rows.length) return false;
+ await em.query(`INSERT INTO dispatch_events ("memberId", event, "actorId", metadata) VALUES ($1, 'SEAT_CHANGED', $2, $3)`, [rows[0].memberId, actorId, { action: 'END', left: true, seatId }]);
+ return true;
 }
 /** What a removal keeps of a seat: no ids beyond the seat's, and who else shares the sign-in when it was taken. */
 export const removalSeat = (seat: SeatView) => ({ id: seat.id, account: seat.account, provider: seat.provider, signInEmail: seat.signInEmail, status: seat.status, sharedWith: seat.sharedWith.map(user => user.name) }) satisfies RemovalSeat;

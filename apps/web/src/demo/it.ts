@@ -19,8 +19,8 @@ const REMOVAL_TASKS: [string, string, string, boolean?][] = [
   ['GOOGLE_WORKSPACE', 'Google Workspace', 'Archive, suspend or delete the account as the manager chose, and sign it out everywhere. Record what you did.'],
   ['DISPATCH_GROUP', 'Dispatch group membership', 'Remove them from the Dispatch group.'],
   ['RINGCENTRAL', 'RingCentral', 'Disable the user, with SMS and call recording (inbound and outbound) turned off. Don’t delete it: the number stays with the disabled user.'],
-  ['BUSINESS_SOFTWARE', 'Business software', 'Remove their access to every business app they had, including any load board sign-ins listed here. List the apps in notes; never store credentials.'],
-  ['SHARED_PASSWORDS', 'Shared passwords', 'Change any shared password they knew, such as load board or carrier portal logins.'],
+  ['BUSINESS_SOFTWARE', 'Business software', 'Remove their access to every business app they had, including the load board seats below. List the apps in notes; never store credentials.'],
+  ['SHARED_PASSWORDS', 'Shared passwords', 'Change any shared password they knew, such as carrier portal logins.'],
   ['EQUIPMENT', 'Equipment', 'Record the laptop and headset as returned, or Not needed when they used their own.', true],
 ];
 const tasks = (id: string, list: [string, string, string, boolean?][], statuses: TaskOutcome[]): (ItTask)[] =>
@@ -49,11 +49,28 @@ function setupRequest(setup: typeof SETUPS[number]): { request: ItRequest; list:
     ringCentralExtension: done ? item.extension ?? null : null, profilePhoto: true, workPhoneVerifiedAt: null, completedAt: done ? at(setup.created + 3) : null, cancelledAt: null, updatedAt: at(done ? setup.created + 3 : -1),
     note: setup.purpose === 'SUPPORT' ? 'A company email only, for load board sign-ins.' : null, requestedByName: setup.purpose === 'SUPPORT' ? staffName('manager') : null } };
 }
+// Section 84: load board seats in the Business software step. Nina's setup holds three (one shared, one older sign-in); a
+// removal due today has one to record, one shared (nothing to do) and one recorded; the scheduled one waits for the last day.
+const SEAT_DAT = uid(8, 1), SEAT_TS = uid(8, 2);
+const setupSeats = (setupId: string): ItDetail['seats'] => setupId !== uid(14, 6) ? [] : [
+  { id: uid(22, 1), accountId: SEAT_DAT, account: 'Northwind DAT', provider: 'DAT', placeholder: false, mc: 'Northwind Freight', signInEmail: 'nina.okafor@northwind.example.test', status: 'ACTIVE', sharedWith: [] },
+  { id: uid(22, 2), accountId: SEAT_TS, account: 'Northwind Truckstop', provider: 'TRUCKSTOP', placeholder: false, mc: 'Northwind Freight', signInEmail: 'loads.harbor@example.test', status: 'ACTIVE', sharedWith: ['Avery Chen'] },
+  { id: uid(22, 3), accountId: uid(8, 9), account: 'DAT account not recorded', provider: 'DAT', placeholder: true, mc: null, signInEmail: 'nokafor.dat@example.test', status: 'ACTIVE', sharedWith: [] }];
+function removalSeats(removalId: string, done: boolean): Pick<RemovalDetail, 'seats' | 'seatsLeft'> {
+  const byIt = { byName: IT, at: at(0, -1) };
+  if (removalId === uid(19, 15)) return { seatsLeft: 1, seats: [
+    { id: uid(22, 11), account: 'Northwind DAT', provider: 'DAT', mc: 'Northwind Freight', placeholder: false, signInEmail: 'priya.shah@northwind.example.test', status: 'ACTIVE', sharedWith: [], record: 'ENDED', done: null },
+    { id: uid(22, 12), account: 'Northwind Truckstop', provider: 'TRUCKSTOP', mc: 'Northwind Freight', placeholder: false, signInEmail: 'loads.harbor@example.test', status: 'ACTIVE', sharedWith: ['Avery Chen'], record: 'NONE', done: null },
+    { id: uid(22, 13), account: 'DAT account not recorded', provider: 'DAT', mc: null, placeholder: true, signInEmail: 'pshah.dat@example.test', status: 'ENDED', sharedWith: [], record: 'ENDED', done: byIt }] };
+  if (removalId === uid(19, 5)) return { seatsLeft: 1, seats: [{ id: uid(22, 21), account: 'Bluebird DAT', provider: 'DAT', mc: 'Bluebird Logistics', placeholder: false, signInEmail: 'marcus.bell@example.test', status: 'ACTIVE', sharedWith: [], record: 'ENDED', done: null }] };
+  if (removalId === uid(19, 12)) return { seatsLeft: 0, seats: [{ id: uid(22, 31), account: 'Northwind DAT', provider: 'DAT', mc: null, placeholder: null, signInEmail: 'owen.price@example.test', status: 'ENDED', sharedWith: [], record: 'ENDED', done: done ? { byName: staffName('it'), at: midday(-39) } : null }] };
+  return { seatsLeft: 0, seats: [] };
+}
 export function itDetail(id: string): ItDetail | null {
   const setup = SETUPS.find(entry => entry.id === id);
   if (!setup) return null;
   const { request, list } = setupRequest(setup);
-  return { drafts: true, request, tasks: list.map(task => ({ ...task, guide: checkedGuide('SETUP', task.key) })), seats: [], activity: [{ id: `${id}-a1`, event: 'IT_REQUEST_CREATED', createdAt: at(setup.created), metadata: {} },
+  return { drafts: true, request, tasks: list.map(task => ({ ...task, guide: checkedGuide('SETUP', task.key) })), seats: setupSeats(id), memberId: setup.person, activity: [{ id: `${id}-a1`, event: 'IT_REQUEST_CREATED', createdAt: at(setup.created), metadata: {} },
     ...list.filter(task => task.status !== 'PENDING').map((task, index) => ({ id: `${id}-a${index + 2}`, event: 'TASK_UPDATED', createdAt: task.updatedAt, metadata: { key: task.key, previousStatus: 'PENDING', newStatus: task.status } }))].reverse() };
 }
 /** GET it/onboarding?status= (the dashboard's IT row): setups by status. */
@@ -79,7 +96,7 @@ export function removalDetail(id: string): RemovalDetail | null {
   const deleting = 'deleting' in removal;
   // Delete works only on the main company domain, so this example uses it.
   const companyEmail = deleting ? `${item.firstName.toLowerCase()}.${item.lastName.toLowerCase()}@northwind.example.test` : item.companyEmail ?? null;
-  return { drafts: true, photos: { profile: true, id: true }, seats: [],
+  return { drafts: true, photos: { profile: true, id: true }, ...removalSeats(id, done),
     request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), emailAfter: deleting ? 'SUSPEND' : 'FORWARD',
       forwardToName: staffName(done ? (item.managerKey ?? 'manager') : 'manager2'), managerName: staffName(item.managerKey ?? 'manager'), recordedByName: staffName(item.managerKey ?? 'manager'), leftAt: item.left !== undefined ? midday(item.left) : null, note: null,
       numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: deleting ? 'DELETE' : 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : [],
@@ -101,7 +118,9 @@ export function leaveDetail(id: string): LeaveDetail | null {
   const item = byId(uid(5, 3))!, { mc, team } = placeOf(item);
   const list: ItTask[] = [['GOOGLE_WORKSPACE', 'Google Workspace', 'Turn on the auto-reply the manager chose; don’t suspend a shared email.'], ['RINGCENTRAL', 'RingCentral', 'Forward calls to the manager while they’re away.'],
     ['BUSINESS_SOFTWARE', 'Business software', 'Suspend their business app access while they’re away.']].map(([key, label, description]) => ({ id: `${id}-${key}`, key, label, description, optional: key === 'BUSINESS_SOFTWARE', status: 'COMPLETED', notes: '', updatedAt: at(-5) }));
-  return { photos: { profile: true, id: true }, seats: [], tasks: list, activity: [{ id: `${id}-a1`, event: 'SUSPEND_REQUEST_CREATED', createdAt: at(-12), metadata: {} }],
+  return { photos: { profile: true, id: true }, seats: [
+    { id: uid(22, 41), account: 'Northwind DAT', provider: 'DAT', mc: 'Northwind Freight', placeholder: false, signInEmail: 'avery.chen@northwind.example.test', status: 'SUSPENDED', sharedWith: [] },
+    { id: uid(22, 42), account: 'Northwind Truckstop', provider: 'TRUCKSTOP', mc: 'Northwind Freight', placeholder: false, signInEmail: 'loads.harbor@example.test', status: 'ACTIVE', sharedWith: [{ name: 'Priya Shah' }] }], tasks: list, activity: [{ id: `${id}-a1`, event: 'SUSPEND_REQUEST_CREATED', createdAt: at(-12), metadata: {} }],
     request: { id, memberId: item.id, kind: 'SUSPEND', version: 4, status: 'COMPLETED', scheduled: false, dueOn: day(-5), completedAt: at(-5), cancelledAt: null, managerName: staffName('manager'), suspended: { by: IT, at: at(-5) }, leaveEnded: null,
       profile: { displayName: fullName(item), position: 'DISPATCHER', companyEmail: item.companyEmail ?? null, ringCentralNumber: item.ringCentral ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, firstDay: day(-5), backOn: day(16),
         emailWhileAway: 'AUTO_REPLY', callsWhileAway: 'FORWARD', forwardToName: staffName('manager'), datEmail: null, truckstopEmail: null } } };

@@ -114,6 +114,26 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | S82 design (panel trial) | accessibility | accessibility | Should fix | Refusals not announced, focus lost; row actions lack context | open |
 | 2026-12-18 | S82 design (panel trial) | security | role-scope | Should fix | Emergency administrator and new routes/BFF entries not stated | open |
 | 2026-12-18 | S82 design (panel trial) | database, privacy | migration-rollback | Later | invitation_stops FKs and Keeping records entry | later |
+| 2026-12-18 | S84 design | database, architect | db-integrity | Should fix | Sheet's removal→person→seat lock order deadlocks against every refreshRemovalSeats caller | fixed in the sheet (person → seat → removal kept; removalTask takes the person lock) |
+| 2026-12-18 | S84 design | database | db-integrity | Should fix | A seat with a known sign-in joins after Completed and ends unrecorded | fixed in the sheet (reopen on any unrecorded seat; finish checks it) |
+| 2026-12-18 | S84 design | architect, security | duplicated-rule | Should fix | removalSeats lists every LEFT seat ever; bring-back limits to this leaving | fixed in the sheet (one date-bounded rule) |
+| 2026-12-18 | S84 design | security | security-boundary | Should fix | Route's object check must be the locked seat's memberId, not the JSON list | fixed in the sheet |
+| 2026-12-18 | S84 design | architect, ux, wording | scope-value | Should fix | Shared seat passwords in two steps plus an alert that never clears | fixed (default A: Business software; Shared passwords reworded; alert clears) |
+| 2026-12-18 | S84 design | architect | duplicated-rule | Should fix | Web picks the button and counts seats left; seat-ending code would get a third copy | fixed in the sheet (record, seatsLeft from the API; endSeatAsLeft) |
+| 2026-12-18 | S84 design | ux | missing-state | Should fix | Support setup or leave without Business software: seats shown nowhere | fixed (card kept only then; drawn) |
+| 2026-12-18 | S84 design | accessibility, ux | design-mismatch | Should fix | Update dialog drawn as radios with a disabled Completed, not the Status Select | fixed (Select, Completed left out, hint) |
+| 2026-12-18 | S84 design | accessibility, ux | accessibility | Should fix | Seat row cramped at 390, emails break mid-word; phone screen drops MC | fixed (rows stack below 640px, one component) |
+| 2026-12-18 | S84 design | ux, accessibility | missing-state | Should fix | Refusals screen breaks one word per line; refusal in the dialog not drawn | fixed (rows; SeatsRemovalRefusedScreen) |
+| 2026-12-18 | S84 design | accessibility | accessibility | Should fix | Focus lost after recording a seat; no status announcement | fixed (focus to next seat, status line) |
+| 2026-12-18 | S84 design | accessibility, wording | accessibility | Should fix | Disabled "From Dec 19" button with no reason it can reach | fixed (text "Record from Dec 19, their last day") |
+| 2026-12-18 | S84 design | wording | wording | Should fix | Buttons named as states, three patterns, "as Left" jargon, history and refusal text | fixed |
+| 2026-12-18 | S84 design | wording, ux | wording | Should fix | Setup caption says Update changes seats; design notes drawn as page text | fixed |
+| 2026-12-18 | S84 design | security | role-scope | Later | Emergency administrator and View only not in the role table or tests | done in the sheet |
+| 2026-12-18 | S84 design | privacy | privacy-scope | Later | Passwords typed in notes reach Co-driver; "never kept" overstated | sheet reworded; refusal on the Later list |
+| 2026-12-18 | S84 design | architect | scope-value | Later | Older-API no-seats fallback is dead code | done in the sheet (deleted in the slice) |
+| 2026-12-18 | S84 design (fixes) | ux | missing-state | Should fix | Refused dialog kept the confirmation's "Nobody staying uses this sign-in" under the refusal | fixed (refusal replaces the body) |
+| 2026-12-18 | S84 design (fixes) | database | deploy-overlap | Should fix | Removals open or finished before the deploy have no seat records: the finish would refuse, finished pages look undone | fixed in the sheet (buttons on open ones; neutral line on finished ones; tested) |
+| 2026-12-18 | S84 design (fixes) | wording | wording | Later | 404 text and the shared-now alert differed between sheet and screen | fixed |
 | 2026-12-18 | S81 slice 5 | engineer | ai-output-trust | Should fix | An unnumbered mark ([the person]) in the answer can be sent in a draft | fixed |
 | 2026-12-18 | S81 slice 5 | privacy | privacy-scope | Should fix | Values only in internal notes put back in clear in a group draft | fixed |
 | 2026-12-18 | S81 slice 5 | privacy, wording | ai-output-trust | Should fix | Pages promise "says only what IT did / names no account details", enforced only by the prompt | fixed |
@@ -195,6 +215,28 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | IT board Done cap | architect | scope-value | Later | Third hand-copied Show N more / Show fewer block (help-actions, needs-you, morning-plan); share one ShowMore component | later |
 | 2026-12-18 | IT board Done cap | tests | test-gap | Later | Done split (newest first, 10 shown, header counts all, other columns whole) untested; extract splitColumn and test it | later |
 | 2026-12-18 | IT board Done cap | tests | test-gap | Later | Staging test list needs a Done cap line (desktop, and phone with Column = Done) | done in the final report |
+| 2026-12-19 | S84 slice | architect, database, engineer | missing-state | Should fix | leavingSince takes an earlier leaving's notice: a rehired person leaving today lists old LEFT seats (removal and notBack) | fixed (bounded by the newest return) |
+| 2026-12-19 | S84 slice | engineer | missing-state | Should fix | "They're staying" cancels after IT recorded a seat on the last day; the staying person's seat stays ended | fixed (SEAT_RECORDED counts as started) |
+| 2026-12-19 | S84 slice | engineer | role-scope | Should fix | "Their page" links on setup and leave go to a dispatcher page IT specialists can't open | fixed (canOpenMember; Lists wording for IT) |
+| 2026-12-19 | S84 slice | ux, wording | design-mismatch | Should fix | Seat already ended when they left shown as open; dialog says "Ends now" | fixed |
+| 2026-12-19 | S84 slice | wording, engineer | wording | Should fix | SEAT_RECORDED has no timeline title: "Task updated · Undefined" | fixed |
+| 2026-12-19 | S84 slice | wording | wording | Should fix | Status line "DAT account not recorded recorded." instead of "<account>: recorded." | fixed |
+| 2026-12-19 | S84 slice | accessibility | accessibility | Should fix | role=status line created with its text, so often not announced | fixed |
+| 2026-12-19 | S84 slice | wording | design-mismatch | Should fix | "including the load board seats below" shown above No load board seats recorded | fixed |
+| 2026-12-19 | S84 slice | tests | test-gap | Should fix | Sheet's cases untested: 404 passes on the 400, already-ended seat, cancelled 409, sharing changes, pre-deploy removal, finish and seat request Done races, notBack seats | fixed |
+| 2026-12-19 | S84 slice | accessibility | accessibility | Later | Seat button 32px tall on phones | later |
+| 2026-12-19 | S84 slice | ux, engineer | missing-state | Later | Already-Completed Business software: notes refused, Completed kept with the hint; unshared seat refuses another step's finish | later |
+| 2026-12-19 | S84 slice | engineer | missing-state | Later | Imported seat on a removal without Business software: no button, can't finish | later |
+| 2026-12-19 | S84 slice | engineer | db-integrity | Later | Two sharers finishing at once both leave the sign-in; "who is staying" said of a leaver | later |
+| 2026-12-19 | S84 slice | ux | demo-gap | Later | No demo for "not a step" card, already-ended seat, empty leave step | later |
+| 2026-12-19 | S84 slice | wording | wording | Later | Restore empty state vague; DAT caption shown to the GM | later |
+| 2026-12-19 | S84 slice | architect | scope-value | Later | sharedSignIns still sent, unread | later |
+| 2026-12-19 | S84 slice | architect | duplicated-rule | Later | Person → seat → removal lock order written twice | later |
+| 2026-12-19 | S84 slice | database | deploy-overlap | Later | Older removalTask against the new route can deadlock during the overlap | later |
+| 2026-12-19 | S84 slice (fixes) | ux | wording | Should fix | "Their access may still be open" shown on recorded and shared seats | fixed |
+| 2026-12-19 | S84 slice (fixes) | ux, engineer | demo-gap | Should fix | Demo setup and leave sent no canOpenMember, so admins never saw the link | fixed |
+| 2026-12-19 | S84 slice (fixes) | tests | test-gap | Should fix | Seat request race skipped itself when the request was refused | fixed |
+| 2026-12-19 | S84 slice (fixes) | tests | test-gap | Later | notBack's seats not checked through Undo/Rehire over HTTP; canOpenMember untested | later |
 | 2026-12-19 | S83 slice 2 | engineer | missing-state | Should fix | Compare offers Add to the Dispatch group for a dispatcher whose removal is open and due | fixed on claude/dispatch-group-slice-2 |
 | 2026-12-19 | S83 slice 2 | engineer | missing-state | Should fix | In group, shouldn't be ignores dispatch holders; MC OTHER_COMPANY accounts offered Remove, "Nobody here holds this email" | fixed on claude/dispatch-group-slice-2 |
 | 2026-12-19 | S83 slice 2 | ux | design-mismatch | Should fix | Add/Remove offered on Marked as known rows | fixed on claude/dispatch-group-slice-2 |
@@ -253,6 +295,18 @@ From S83 slice 2 (Dec 19):
 
 Also seen twice, not yet worth a check: **wording** (one label map per status or kind, a CI script could flag the same enum value labelled differently in two maps) and **late-response** (a shared hook for panel requests that drops answers for a page that's gone).
 
+Additions from the S84 design (Dec 18):
+- **To check 2:** a lock-order test that runs each seat-changing route (Add seat, Change seat, seat request Done, the new removal seat route) beside completing a removal and fails on 40P01 or a 500 (S75 slice 1 ×2, S82 design, S84 design ×2).
+- **To check 4 (visual):** open each dialog in the demo, do its action or Cancel, and fail when focus ends on `<body>` (S76 slice 5, S82 design, S84 design).
+- **8. Status control (design-mismatch, 2 cases):** a web test that fails when a checklist Update dialog's status control isn't the Status Select (S82 design, S84 design).
+
+From the S84 slice review (Dec 19):
+- **Activity titles (wording, 2 cases):** a web test that collects every `event:` an API writes to a checklist's activity table and fails when that page's activityTitle has no branch for it (S71 B slice 3, S84 slice).
+- **Live regions (accessibility, 3 cases):** a lint rule that fails on `role="status"` or `aria-live` inside a conditional render (S82 design, S84 design, S84 slice).
+- **To check 4 (visual):** follow every in-page link as the current role and fail on a page that role's menu refuses (S82 design, S84 slice).
+- **To "Refusal tests name their refusal":** a plain `.expect(4xx)` must assert its message too, so an earlier refusal can't make it pass (S81 slice 2, Check 2, S84 slice).
+- **One employment-cycle fixture (missing-state, duplicated-rule):** notice → leave → rehire → leave today with no notice, run against every "this leaving" helper (leavingSince, endedSeats, seatChangesFor, notBack) (S84 design, S84 slice).
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -273,6 +327,8 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-17 | S81 design | Store 2-step and last sign-in with the directory read instead of a Check now button | scope-value |
 | 2026-12-18 | S81 slice 2 | One mark rule (MASK_KINDS) for the API, the web and Co-driver; SaveGuide beside GuideDialog | duplicated-rule |
 | 2026-12-18 | S82 design | Slice 3 as a warning only; drop Undo; a menu count for stops waiting | scope-value |
+| 2026-12-18 | S84 design | Refuse step notes that look like a password ("password/pw/pass:" and a token) so none reaches Co-driver | privacy-scope |
+| 2026-12-18 | S84 design | Per-seat ticks inside Update instead of buttons, if IT finds N dialogs slow | scope-value |
 | 2026-12-18 | Check 2 | Staff account edits (PATCH /api/users/:id) take no version: two administrators editing one account at once, last writer wins per field | stale-version |
 | 2026-12-18 | Check 2 | Scanner: an optional `version?` needs its service guard listed; print versioned routes (PATCH, PUT, POST) no `contract(` names, replacing the hand lists | test-gap |
 | 2026-12-18 | Check 2 | Co-driver note: read the ticket version before the rate limit | refusal-order |
