@@ -70,7 +70,7 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 75: MC Google connections (add, test, replace the key, remove; administrators, the API checks).
     (method === 'POST' && (path === 'google/connections' || /^google\/connections\/[0-9a-f-]{36}\/(test|key|settings|remove)$/.test(path))) ||
     // Section 71 part 3: one-click actions (Create, Restore, Archive or Suspend, Sign out and set a new password).
-    (method === 'POST' && /^google\/actions\/(setup\/[0-9a-f-]{36}\/(create|restore)|removal\/[0-9a-f-]{36}\/(close|new-password|delete|delete-now|transfer|transfer-check))$/.test(path)) ||
+    (method === 'POST' && /^google\/actions\/(setup\/[0-9a-f-]{36}\/(create|restore|group)|removal\/[0-9a-f-]{36}\/(close|new-password|delete|delete-now|transfer|transfer-check|group))$/.test(path)) ||
     // Section 71 part 1, Sign in with Google: start and finish a sign-in, link and unlink their own Google account, and an
     // administrator's unlink in Staff accounts. Google's code arrives on /login/google and is sent here as JSON.
     (method === 'POST' && ['auth/google/start', 'auth/google/callback', 'auth/google/link', 'auth/google/unlink'].includes(path)) ||
@@ -169,7 +169,7 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 68 parts 1 and 2 (section 76 slice 5): the morning plan and the note and vendor drafts.
     (method === 'POST' && (path === 'it/morning-plan' || path === 'it/drafts')) ||
     // Section 76 slice 2: Co-driver's panel state, a question, Useful or Not useful, and Save as a note.
-    (method === 'GET' && path === 'co-driver') || (method === 'POST' && (path === 'co-driver/ask' || path === 'co-driver/note' || match(`co-driver/uses/${ID}/useful`, path))) ||
+    (method === 'GET' && path === 'co-driver') || (method === 'POST' && (path === 'co-driver/ask' || path === 'co-driver/note' || path === 'co-driver/reply' || match(`co-driver/uses/${ID}/useful`, path))) ||
     // Section 80 slice 1: Co-driver for claims, its panel state, a question, and Useful or Not useful.
     (method === 'GET' && path === 'claims-co-driver') || (method === 'POST' && (path === 'claims-co-driver/ask' || path === 'claims-co-driver/note' || match(`claims-co-driver/uses/${ID}/useful`, path))) ||
     (method === 'POST' && (path === 'claim-reports/refresh' || path === 'claim-reports/settings/draft' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/(pin|separate|continue|not-same)`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||

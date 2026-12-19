@@ -18,7 +18,7 @@ export type Pattern =
 /** Names the workspace knows (staff, dispatchers, other names, people who asked IT), as knownNames gives them. */
 export const KNOWN_PEOPLE = [
   'Azamat Ozubekov', 'Gulnara Temirkulova', 'Nuriya Sabyrkanova', 'Darya Kenzhebaeva', 'Aidai Duishokeeva', 'Dani Usenkulova',
-  'Eli Tashbolotov', 'Will Brenzaro', 'Max Abylkasov', 'Lina Zhumabekova', 'ozubek_az',
+  'Eli Tashbolotov', 'Will Brenzaro', 'Max Abylkasov', 'Sam Kubatbekov', 'Don Abdyrov', 'Ray Toktogulov', 'Art Usenaliev', 'Guy Mamatkulov', 'Van Sydykov', 'May Sultanbekova', 'Lina Zhumabekova', 'ozubek_az',
 ];
 /** Telegram group titles and team names. */
 export const KNOWN_GROUPS = ['Dispatch Bishkek 3', 'Ordovan'];
@@ -55,6 +55,10 @@ export const SECRET_CASES: SecretCase[] = [
   { id: 'name-three-letter', pattern: 'name-three-letter', text: 'Eli called twice; Эли тоже', secrets: ['Eli', 'Эли'] },
   { id: 'name-common-word', pattern: 'name-common-word', text: 'Will called about the headset', secrets: ['Will'] },
   { id: 'name-common-three-letter', pattern: 'name-common-word', text: 'Max called about the seat', secrets: ['Max'] },
+  { id: 'name-short-mid-sentence', pattern: 'name-common-word', text: 'I asked Sam, then Don, and Макс said no', secrets: ['Sam', 'Don', 'Макс'] },
+  { id: 'name-short-cyrillic-case', pattern: 'name-common-word', text: 'Передай Максу, у Макса ноутбук, с Максом, Максга жаз', secrets: ['Максу', 'Макса', 'Максом', 'Максга'] },
+  { id: 'name-short-possessive', pattern: 'name-common-word', text: "Max's seat and Sam’s headset", secrets: ['Max', 'Sam'] },
+  { id: 'name-may', pattern: 'name-common-word', text: 'May called from the yard', secrets: ['May'] },
   { id: 'own-name', pattern: 'own-name', text: 'Kanykei Myrzabaeva asked; Каныкей и Мырзабаевой нужен пароль', secrets: ['Kanykei', 'Myrzabaeva', 'Каныкей', 'Мырзабаевой'] },
   { id: 'own-number-short', pattern: 'own-number', text: 'Her line 214 rings in the office', secrets: ['214'] },
   { id: 'own-number', pattern: 'own-number', text: 'Her cell is 555-0187', secrets: ['0187'] },
@@ -74,9 +78,11 @@ export const KEEP_CASES: KeepCase[] = [
   { id: 'common-lower', text: 'it will work if you mark it done; max 3 seats', keep: ['will', 'mark', 'max'] },
   { id: 'english-starts-like-a-name', text: 'the line went dead, a random early general reset of the jacket list', keep: ['line', 'random', 'early', 'general', 'jacket'] },
   { id: 'sentence-start', text: 'Line 3 is down. Linen order too.', keep: ['Line', 'Linen'] },
+  { id: 'short-words-lower', text: "Don't worry, Don’t panic: the van, the art and a guy. May I? Can you? max 2", keep: ["Don't", 'Don’t', 'van', 'art', 'guy', 'May', 'Can', 'max'] },
   { id: 'short-words', text: 'The IT group: May I do it? A load board seat', keep: ['The', 'May', 'A', 'load board seat'] },
   { id: 'role-words', text: 'Check Admin console and the IT Support group, then Safety', keep: ['Admin console', 'IT Support', 'Safety'] },
   { id: 'russian-everyday', text: 'День прошёл, данные пропали, вера в завтра, ноутбук сломался', keep: ['День', 'данные', 'вера', 'завтра', 'ноутбук'] },
+  { id: 'russian-short-words', text: 'Сам сделаю, не надо. Сама перезагрузила. Рай, а не работа', keep: ['Сам', 'Сама', 'Рай'] },
   { id: 'kyrgyz-everyday', text: 'ал келди, жакшы', keep: ['ал', 'келди', 'жакшы'] },
   { id: 'safe-numbers', text: '2 pallets on I-80 at 10:30 on 08.12.2026, 100kg', keep: ['2 pallets', 'I-80', '10:30', '08.12.2026', '100kg'] },
   { id: 'claim-labels', text: 'See R-0011 and C-0010', keep: ['R-0011', 'C-0010'], claimsOnly: true },

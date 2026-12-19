@@ -6,7 +6,7 @@ import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
-import { accountRequest, coDriverAnswer, coDriverLines, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson } from './it.ts';
+import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
 import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
@@ -212,7 +212,17 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path === 'settings/help/keywords/try') return json({ result: 'POSSIBLE', word: 'не работает', urgent: false, claude: { verdict: 'IT', sure: 'HIGH', kind: 'EMAIL', broken: false, summary: 'Demo: an email problem' } });
   // Part 3: a one-click action answers as Google would; nothing is created or changed, and the password is made up.
   const google = match('google/actions/:id/:id/:id', path);
-  if (google) return google[2] === 'close' ? json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED' })
+  // A checklist step saved: the checklist answers with that step as sent (the version moved on), so the page shows it; nothing is kept.
+  const step = match('it/onboarding/:id/tasks/:id', path) ?? match('it/removals/:id/tasks/:id', path);
+  if (step) {
+    const detail = path.startsWith('it/onboarding/') ? itDetail(step[0]) : removalDetail(step[0]);
+    if (!detail) return notFound();
+    return json({ ...detail, request: { ...detail.request, version: (typeof body.version === 'number' ? body.version : detail.request.version) + 1 },
+      tasks: detail.tasks.map(task => task.key === step[1] && typeof body.status === 'string' ? { ...task, status: body.status, updatedAt: at(0) } : task) });
+  }
+  // Section 83: the Dispatch group buttons (and Archive's tick) answer as Google would; nothing changes.
+  if (google?.[2] === 'group') return json({ email: 'demo', group: 'the Dispatch group (demo)', done: body.action === 'ADD' ? 'ADDED' : 'REMOVED', already: false, unconfirmed: false });
+  if (google) return google[2] === 'close' ? json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED', ...(body.group === true ? { group: { done: 'REMOVED' } } : {}) })
     : google[2] === 'delete' ? json(body.files === 'MOVE' ? { email: 'demo', emailDone: 'SUSPENDED', moving: true, to: 'the manager (demo)', unconfirmed: false, skipped: [] } : { email: 'demo', emailDone: 'DELETED', unconfirmed: false })
     // Section 71 part B, slice 3: the transfer's buttons answer the removal's follow-ups as they are (nothing changes in the demo).
     : ['delete-now', 'transfer', 'transfer-check'].includes(google[2]) ? json(removalDetail(google[1])?.followUps ?? [])
@@ -230,6 +240,8 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   // Section 76 slice 2: a Co-driver question answers fixed fictional words; Useful and Save as a note keep nothing.
   // Section 81 slice 1: a streamed question plays its answer back as JSON lines, part by part (all at once here).
   if (path === 'co-driver/ask') return body.stream === true ? new Response(coDriverLines(coDriverAnswer(body)), { headers: { 'content-type': 'application/x-ndjson' } }) : json(coDriverAnswer(body));
+  // Section 81 slice 5: a fixed draft in the person's language (or the one picked), claiming nothing IT hasn't done.
+  if (path === 'co-driver/reply') return json(coDriverReply(body));
   if (path === 'co-driver/note') return json(typeof body.ticketId === 'string' ? { version: (typeof body.version === 'number' ? body.version : 1) + 1 } : { saved: true });
   if (match('co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true, reason: body.useful === true ? null : typeof body.reason === 'string' ? body.reason : null, note: body.useful === true ? null : typeof body.note === 'string' ? body.note : null });
   // Section 80: a claims question answers fixed fictional words; a report already handled is refused as the API does.

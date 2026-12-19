@@ -23,7 +23,10 @@ const STEP: Record<string, [string, string]> = {
   SIGN_IN: ['Signed in to Google', 'The service account key was accepted.'],
   READ_USERS: ['Read users across the domain', 'Every unit, with only the fields the checks use.'],
   READ_GROUP: ['Read the Dispatch group', 'Its direct members.'],
+  MANAGE_GROUP: ['Manage the Dispatch group', 'The service account is a Manager of the group: the group buttons are on with one-click actions.'],
 };
+/** Section 83: the group step is optional; failing it leaves the group by hand and never fails the connection. */
+const OPTIONAL = new Set(['MANAGE_GROUP']);
 
 /**
  * Settings › Google Workspace › Main company (sections 71 and 78). The read-only checks, the Dispatch group and the one-click
@@ -51,7 +54,8 @@ export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
     finally { setBusy(false); }
   }
   const lastTest = settings.lastTest;
-  const testOk = lastTest ? lastTest.steps.every(step => step.ok) : null;
+  const testOk = lastTest ? lastTest.steps.filter(step => !OPTIONAL.has(step.key)).every(step => step.ok) : null;
+  const groupManaged = !!actions?.groupManagePassedAt;
   return <div className="space-y-6">
     {!settings.connected && <Alert tone="info" title="Not connected">Add the service account key (GOOGLE_SERVICE_ACCOUNT_KEY_BASE64) and the company domain (GOOGLE_WORKSPACE_DOMAIN) in the API’s secret settings on Render, then deploy. The key is never shown here. docs/google-workspace-plan.md lists the Google-side setup.</Alert>}
     <Card><CardHeader title={<>Checks<UnsavedMark show={+(form.checksOn !== settings.checksOn) + +((form.group.trim().toLowerCase() || null) !== settings.dispatchGroup) > 0}/></>}
@@ -80,11 +84,13 @@ export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
         { label: 'Domain', value: settings.domain ? `${settings.domain} only. Other MCs’ emails are in separate Google accounts and stay by hand` : 'Not set' },
         { label: 'Service account', value: settings.serviceAccount ? `${settings.serviceAccount} (a custom admin role; no robot user)` : 'Not set' },
         { label: 'May read', value: 'Every user and the Dispatch group’s members' },
-        { label: 'May change', value: actions?.on ? 'Users in /Dispatch, /Support and /Leavers only, when IT presses a button (never groups or Gmail)' : 'Nothing while the actions are off' },
+        { label: 'May change', value: actions?.on ? `Users in /Dispatch, /Support and /Leavers${groupManaged && settings.dispatchGroup ? `, and members of ${settings.dispatchGroup} (as its Manager)` : ''} only, when IT presses a button (never other groups or Gmail)` : 'Nothing while the actions are off' },
+        // An older API sends no groupManagePassedAt: nothing is said about the group buttons then.
+        ...(settings.dispatchGroup && actions && 'groupManagePassedAt' in actions ? [{ label: 'Dispatch group buttons', value: groupManaged ? <>On with one-click actions: the last test found the service account a Manager of the group (<LocalTime iso={actions.groupManagePassedAt!}/>)</> : 'By hand: the last test didn’t find the service account a Manager of the group. Add it as Manager in the Admin console, then test again.' }] : []),
         { label: 'Key', value: 'In the server’s secret settings (never shown here); Google expires it after 90 days' },
         ...(settings.signIn ? [{ label: 'Sign-in client', value: settings.signIn.configured ? <>Set up. Its redirect {settings.signIn.redirectUris.length === 1 ? 'address' : 'addresses'}: {settings.signIn.redirectUris.map((uri, index) => <span key={uri}>{index ? ', ' : ''}<code className="break-all">{uri}</code></span>)}</>
           : <>Not set up: GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET in the server’s secret settings, with the redirect {settings.signIn.redirectUris.map((uri, index) => <span key={uri}>{index ? ', ' : ''}<code className="break-all">{uri}</code></span>)}</> }] : []),
-        { label: 'Last test', value: settings.lastTestAt ? <><LocalTime iso={settings.lastTestAt}/> · {testOk ? 'everything worked' : 'something failed'}</> : 'Not tested yet' },
+        { label: 'Last test', value: settings.lastTestAt ? <><LocalTime iso={settings.lastTestAt}/> · {!testOk ? 'something failed' : lastTest!.steps.every(step => step.ok) ? 'everything worked' : 'everything worked; the Dispatch group stays by hand'}</> : 'Not tested yet' },
         { label: 'Last read', value: settings.lastReadAt ? <><LocalTime iso={settings.lastReadAt}/> · {settings.lastFailureCode ? failureWords(settings.lastFailureCode) : `${settings.lastReadUsers ?? settings.users} users`}</> : 'Not read yet' },
         ...(settings.updatedAt ? [{ label: 'Last changed', value: <><LocalTime iso={settings.updatedAt}/>{settings.updatedBy ? ` by ${settings.updatedBy}` : ''}</> }] : []),
       ]}/></div>
@@ -95,7 +101,9 @@ export function GoogleSettingsView({ settings }: { settings: GoogleSettings }) {
       <ul className="space-y-3">{test.steps.map(step => <li key={step.key} className="flex gap-3">
         {step.ok ? <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success"/> : <X aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger"/>}
         <span className="text-sm"><span className="font-medium">{STEP[step.key]?.[0] ?? step.key}</span>{step.ok ? '' : ': failed'}
-          <span className="block text-muted-foreground">{step.ok ? `${STEP[step.key]?.[1] ?? ''}${step.count !== undefined ? ` ${step.count} found.` : ''}` : failureWords(step.code)}</span></span></li>)}</ul>
+          <span className="block text-muted-foreground">{step.ok ? `${STEP[step.key]?.[1] ?? ''}${step.count !== undefined ? ` ${step.count} found.` : ''}` : failureWords(step.code)}</span>
+          {/* DispatchGroupTestMissingScreen: how to make the workspace a Manager of the group; everything else works meanwhile. */}
+          {!step.ok && step.key === 'MANAGE_GROUP' && <span className="mt-1 block text-muted-foreground">Optional: everything else works and the group stays by hand. For the group buttons, enable the Cloud Identity API in the service account’s Cloud project, then in the Admin console (Directory › Groups › the Dispatch group › Members) add <code className="break-all">{settings.serviceAccount}</code> with the role Manager, and test again.</span>}</span></li>)}</ul>
     </Dialog>}
   </div>;
 }
@@ -123,7 +131,7 @@ function MainActionsDanger({ settings }: { settings: GoogleSettings }) {
   const blocked = !settings.connected && settings.checksOn ? 'Google isn’t connected: fix the connection (Technical details) first.' : actions.on ? null : !settings.connected ? 'Connect Google first.' : !settings.checksOn ? 'Turn read-only checks on first.' : null;
   return <DangerZone description="These change accounts in Google. Each asks first and takes effect at once.">
     <DangerRow id="danger-google-actions" title="One-click actions on IT checklists" state={<Badge label={actions.on ? 'On' : 'Off'} tone={actions.on ? 'success' : 'neutral'}/>}
-      text="Buttons on IT’s checklists: Create, Archive or Suspend, Restore, and a new password for a kept email, in /Dispatch, /Support and /Leavers only. Nothing runs by itself; each button asks and is recorded."
+      text="Buttons on IT’s checklists: Create, Archive or Suspend, Restore, and a new password for a kept email, in /Dispatch, /Support and /Leavers only, and adding to or removing from the Dispatch group once the test finds the workspace a Manager of it. Nothing runs by itself; each button asks and is recorded."
       blocked={blocked} action={actions.on ? 'Turn off…' : 'Turn on…'} onAction={() => { setAsking(true); setError(''); }}/>
     {asking && <Dialog open size="sm" tone={actions.on ? undefined : 'danger'} onClose={() => setAsking(false)} busy={busy} protectChanges={false}
       title={actions.on ? 'Turn off one-click actions?' : 'Turn on one-click actions?'}

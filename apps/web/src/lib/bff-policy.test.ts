@@ -133,6 +133,9 @@ describe('offboarding and manager hand-over through the BFF', () => {
     assert.equal(allowedEndpoint('POST', `google/actions/removal/${ID}/delete`), true);
     for (const action of ['delete-now', 'transfer', 'transfer-check']) assert.equal(allowedEndpoint('POST', `google/actions/removal/${ID}/${action}`), true);
     assert.equal(allowedEndpoint('GET', `google/actions/removal/${ID}/delete`), false);
+    // Section 83: the Dispatch group buttons.
+    for (const kind of ['setup', 'removal']) assert.equal(allowedEndpoint('POST', `google/actions/${kind}/${ID}/group`), true);
+    assert.equal(allowedEndpoint('POST', `google/actions/leave/${ID}/group`), false);
     assert.equal(allowedEndpoint('GET', `it/removals/${ID}/follow-ups/${ID}/done`), false);
     assert.equal(allowedEndpoint('POST', `users/${ID}/open-records`), false);
     for (const action of ['last-day', 'cancel-notice', 'remove-access']) assert.equal(allowedEndpoint('POST', `dispatch/members/${ID}/${action}`), true, action);
@@ -353,6 +356,9 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.equal(allowedEndpoint('PATCH', 'it/guides'), true);
     // Section 81 slice 2: Save as a guide reads the guides from the Co-driver panel.
     assert.equal(allowedEndpoint('GET', 'it/guides'), true);
+    // Section 81 slice 5: Draft a reply from the Co-driver panel and the reply box.
+    assert.equal(allowedEndpoint('POST', 'co-driver/reply'), true);
+    assert.equal(allowedEndpoint('GET', 'co-driver/reply'), false);
     assert.equal(allowedEndpoint('POST', 'it/guides/check'), true);
     assert.equal(allowedEndpoint('POST', 'it/guides/draft'), true);
     assert.equal(allowedEndpoint('DELETE', 'it/guides'), false);

@@ -28,7 +28,7 @@ import { ItDetail, ItTask, taskDone, taskOutcomes, TaskOutcome, type SetupSeat }
 import { TaskGuide } from './guides';
 import { NoSeats, StepSeats } from './step-seats';
 import { CheckGoogleButton, GoogleCheckAlerts, googleLine } from '@/features/google/checks';
-import { GoogleActionButtons, googleActionTitle } from '@/features/google/actions';
+import { GoogleActionButtons, GoogleGroupButton, googleActionTitle } from '@/features/google/actions';
 import type { GoogleCheck } from '@/features/google/types';
 import { accountLabel } from '@/features/load-boards/requests';
 import { PROVIDER, type LoadBoardAccount } from '@/features/load-boards/seats';
@@ -142,7 +142,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
   const updatedAt=[task,...own].map(item=>item.updatedAt).sort().pop()!;
   return {id:task.key,title:task.label,optional:task.optional,status,note:task.notes||undefined,
   description:own.length?`${task.description} ${own.map(part=>`${RC_PARTS.find(item=>item.key===part.key)!.label} ${part.status==='COMPLETED'?'on':part.status==='BLOCKED'?'blocked':'not on yet'}`).join(' · ')}.`:task.description,
-  meta:(status!=='PENDING'||googleLine(google,task.key))&&<>{status!=='PENDING'&&<>Updated <LocalTime iso={updatedAt}/></>}{googleLine(google,task.key)}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<ItDetail> check={google} kind="setup" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(item=>taskDone(item))} onSaved={setData}/>}</>,
+  meta:(status!=='PENDING'||googleLine(google,task.key))&&<>{status!=='PENDING'&&<>Updated <LocalTime iso={updatedAt}/></>}{googleLine(google,task.key)}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<ItDetail> check={google} kind="setup" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(item=>taskDone(item))} onSaved={setData}/>}{task.key==='DISPATCH_GROUP'&&!closed&&!readOnly&&<GoogleGroupButton<ItDetail> check={google} kind="setup" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='DISPATCH_GROUP').every(item=>taskDone(item))} onSaved={setData}/>}</>,
   extra:task.key==='BUSINESS_SOFTWARE'&&setupSeats?<>{setupSeats}{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.guide?<TaskGuide guide={task.guide}/>:undefined,
   action:!closed&&!readOnly&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>Update<span className="sr-only">: {task.label}</span></Button>};};
  // RingCentral, SMS and call recording are one group, and the company email with the Dispatch group (a Google group) another

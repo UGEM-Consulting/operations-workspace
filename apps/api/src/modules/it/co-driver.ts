@@ -11,10 +11,10 @@ import { onboardingLimit } from '../onboarding/rate-limit';
 import { NoSsn } from '../safety/pii';
 import { cleanJpeg } from '../documents/images';
 import { ClaudeClient, CO_DRIVER_COST_PER_PATTERNS, CO_DRIVER_COST_PER_QUESTION, CO_DRIVER_COST_PER_SCREENSHOT, CO_DRIVER_MAX_CHARS, coDriverState, type CoDriverEffort, reserveCoDriver, roundCost, settleCoDriver,
-  type CoDriverAnswer, type CoDriverPatterns } from '../updates/claude';
+  type CoDriverAnswer, type CoDriverPatterns, type CoDriverState } from '../updates/claude';
 import { TelegramClient, TelegramError } from '../updates/telegram.client';
 import { ticketNumber } from '../updates/help-intake';
-import { KIND_LABEL, secretIn, type HelpKind } from '../updates/help-words';
+import { ANSWERS_ARE_NOTES_SQL, KIND_LABEL, secretIn, type HelpKind } from '../updates/help-words';
 import { maskText, type MaskKind } from '../updates/keywords';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { IT_CHECKLIST, REMOVAL_CHECKLIST, RESTORE_TASKS, RESTORE_UNCLOSED } from './it.entity';
@@ -27,7 +27,7 @@ import { CYRILLIC_COMMON, lookUpName, nameKey, NAME_KEY_MIN, nameStems, type Nam
  * and keeps only the fact of the question (co_driver_uses). The conversation itself lives in the browser tab: the page sends the
  * earlier questions and answers with each new one. Co-driver never acts: a person reads, decides and saves a note if they want.
  */
-const ASKERS = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST];
+export const ASKERS = [Role.SYSTEM_ADMIN, Role.IT_SPECIALIST];
 /** Up to 10 questions per conversation (the default the user accepted on Dec 15). */
 export const CO_DRIVER_PER_CONVERSATION = 10;
 const SIMILAR_DAYS = 90, SIMILAR_MAX = 5, GUIDES_MAX = 3;
@@ -86,7 +86,7 @@ export class CoDriverUsefulDto {
 /** Section 81 slice 1: what a streamed question sends, one JSON line each: start (the use and what was sent), each complete part, then done. */
 export type CoDriverEvent = { type: 'start'; useId: string; sent: string; read: string[] } | { type: 'part'; answer: CoDriverAnswer; checkWho: boolean };
 /** What this API can do beyond section 76, so a newer page offers only that (an older API sends none). */
-export const CO_DRIVER_CAN = { stream: true, reasons: true, guides: true, careful: true } as const;
+export const CO_DRIVER_CAN = { stream: true, reasons: true, guides: true, careful: true, drafts: false } as const;
 export class CoDriverNoteDto {
   /** The answered question it comes from: yours, about this ticket or step. */
   @IsUUID() useId!: string;
@@ -191,6 +191,13 @@ const COMMON_WORDS = new Set(['a', 'an', 'and', 'the', 'to', 'of', 'in', 'on', '
   'young', 'king', 'hall', 'white', 'black', 'brown', 'green', 'gray', 'grey', 'rose', 'joy', 'hope', 'page', 'case', 'lane', 'price', 'ward', 'chase', 'park', 'dean', 'frank', 'guy', 'ray',
   'june', 'august', 'april', 'summer', 'sunny', 'best', 'rich', 'major', 'love', 'faith', 'star', 'can', 'don', 'van', 'art', 'max', 'sam']);
 /**
+ * The short common words that are mostly names: masked when capitalised, as Will and Mark are ("Max called"). Every other common
+ * word of 3 letters or fewer (The, It, May, Can) is never masked: it would take the first word of many sentences. Found by the
+ * masking corpus (Dec 18): before, these were never masked either.
+ */
+const SHORT_NAMES = new Set(['joy', 'guy', 'ray', 'don', 'van', 'art', 'max', 'sam']);
+const neverMasked = (word: string) => word.length <= 3 && COMMON_WORDS.has(word.toLowerCase()) && !SHORT_NAMES.has(word.toLowerCase());
+/**
  * Role and place words a test or shared account may carry as a name ("Stage Admin", "IT Support"): never masked, since "Admin
  * console" or "the IT group" must reach Claude as written (found on staging, Dec 16). Nobody is identified by these alone.
  */
@@ -213,17 +220,22 @@ function nameIndex(names: string[], kind: NameEntry['kind']): Map<string, NameEn
     const key = nameKey(word);
     if (key.length < NAME_KEY_MIN || ROLE_WORDS.has(word.toLowerCase()) || ROLE_KEYS.has(key)) continue;
     const common = COMMON_WORDS.has(word.toLowerCase()) || COMMON_KEYS.has(key);
-    // As in the exact pass, a common word of 3 letters or fewer is never a name to mask.
-    if (common && word.length <= 3) continue;
+    // As in the exact pass, a common word of 3 letters or fewer is never a name to mask, unless it is one of the SHORT_NAMES.
+    if (common && neverMasked(word)) continue;
+    // Across scripts, a short name only with a key of 4 or more (Max: Макс, Максу): Sam's or Ray's key would take Russian Сам (myself)
+    // and Рай (paradise). Written in Latin they are masked by the exact pass.
+    if (SHORT_NAMES.has(word.toLowerCase()) && key.length < 4) continue;
     const before = index.get(key);
-    index.set(key, { kind, common: (before?.common ?? true) && common });
+    index.set(key, { kind, common: (before?.common ?? true) && common, shortName: !!before?.shortName || SHORT_NAMES.has(word.toLowerCase()) });
     // Russian replaces a name's last -а in its cases (Гульнары, Гульнаре for Gulnara; Петровой for Petrova): its stem, with an ending.
     for (const stem of common ? [] : nameStems(key)) if (!index.has(stem) || index.get(stem)!.stem) index.set(stem, { kind, common: false, stem: true });
   }
   nameIndexes.set(names, index);
   return index;
 }
-const wordPattern = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\\p{N}_])@?(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags);
+/** A word followed by 't is a contraction (Don't, Won't), never a name. */
+const NOT_CONTRACTION = "(?!['’]t(?![\\p{L}\\p{N}_]))";
+const wordPattern = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\\p{N}_])@?(?:${words.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])${NOT_CONTRACTION}`, flags);
 /**
  * Masks text for Claude: maskText (emails, long numbers, codes), then group titles as [group], then the asker's names as [the person]
  * and every other name the workspace knows as [name] (staff, dispatchers and supports, other names, names on accounts, people who
@@ -240,8 +252,8 @@ export function maskForCoDriver(text: string, asker: string[], others: string[],
     if (list.length) masked = masked.replace(new RegExp(`(?<![\\p{L}\\p{N}_])(?:${list.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, flags), value => mark('group', value));
   const replace = (names: string[], kind: MaskKind) => {
     const words = splitName(names).filter(word => !ROLE_WORDS.has(word.toLowerCase()) && !ROLE_KEYS.has(nameKey(word)));
-    // A common word of 3 letters or fewer (The, It, May) is never masked: it would take the first word of many sentences.
-    const plain = words.filter(word => !COMMON_WORDS.has(word.toLowerCase())), common = words.filter(word => COMMON_WORDS.has(word.toLowerCase()) && word.length > 3);
+    // A common word of 3 letters or fewer (The, It, May) is never masked, except SHORT_NAMES (Max), which is masked when capitalised.
+    const plain = words.filter(word => !COMMON_WORDS.has(word.toLowerCase())), common = words.filter(word => COMMON_WORDS.has(word.toLowerCase()) && !neverMasked(word));
     if (plain.length) masked = masked.replace(wordPattern(plain, 'giu'), value => mark(kind, value));
     const capitalised = common.map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
     if (capitalised.length) masked = masked.replace(wordPattern(capitalised, 'gu'), value => mark(kind, value));
@@ -253,7 +265,7 @@ export function maskForCoDriver(text: string, asker: string[], others: string[],
   // ([Азамат] written by someone); the asker's names come first.
   const askerIndex = nameIndex(asker, 'the person'), othersIndex = nameIndex(others, 'name');
   if (askerIndex.size || othersIndex.size)
-    masked = masked.replace(/\[(?:name|the person|group|email|code|number)\]|(?<![\p{L}\p{N}_])[\p{L}\p{M}]+(?![\p{L}\p{N}_])/gu, word => {
+    masked = masked.replace(/\[(?:name|the person|group|email|code|number)\]|(?<![\p{L}\p{N}_])[\p{L}\p{M}]+(?![\p{L}\p{N}_])(?!['’]t(?![\p{L}\p{N}_]))/gu, word => {
       if (word.startsWith('[')) return word;
       const found = lookUpName(word, askerIndex) ?? lookUpName(word, othersIndex);
       return found ? mark(found.kind, word) : word;
@@ -320,7 +332,7 @@ export class CoDriverService {
     return settings;
   }
   /** Questions this person asked today (US Eastern), not counting ones refused for a limit or stopped before Claude answered. */
-  private async askedToday(q: Pick<DataSource, 'query'>, userId: string): Promise<number> {
+  async askedToday(q: Pick<DataSource, 'query'>, userId: string): Promise<number> {
     const [row]: { n: number }[] = await q.query(`SELECT count(*)::integer AS n FROM co_driver_uses WHERE "userId" = $1 AND kind = 'IT'
       AND "createdAt" >= (date_trunc('day', now() AT TIME ZONE 'America/New_York') AT TIME ZONE 'America/New_York') AND outcome IS DISTINCT FROM 'LIMIT' AND outcome IS DISTINCT FROM 'STOPPED'`, [userId]);
     return row?.n ?? 0;
@@ -334,9 +346,13 @@ export class CoDriverService {
     const [month]: { used: number }[] = await this.db.query(`SELECT COALESCE((SELECT "coDriver" FROM claude_usage WHERE month = date_trunc('month', now() AT TIME ZONE 'America/New_York')::date), 0) AS used`);
     let ticket = null;
     if (ticketId) {
-      const [row] = await this.db.query(`SELECT id, number, kind, status, version FROM help_tickets WHERE id = $1 AND status <> 'ASKING'`, [ticketId]);
+      const [row] = await this.db.query(`SELECT id, number, kind, status, version, ${ANSWERS_ARE_NOTES_SQL} AS notes,
+        EXISTS (SELECT 1 FROM help_messages m WHERE m."ticketId" = help_tickets.id AND m.author = 'ASKER' AND m.text IS NOT NULL AND m.hidden IS NULL AND NOT m.deleted) AS asked
+        FROM help_tickets WHERE id = $1 AND status <> 'ASKING'`, [ticketId]);
       // Section 81 slice 2: its kind too, for Save as a guide.
       if (row) ticket = { id: row.id, number: ticketNumber(row.number), kind: row.kind as string | null, about: row.kind ? KIND_LABEL[row.kind as HelpKind] : null, closed: row.status === 'DONE' || row.status === 'CLOSED', version: row.version,
+        // Section 81 slice 5: whether Draft a reply can work here (open, messaged, and they wrote something), as co-driver/reply decides.
+        replyable: !(row.status === 'DONE' || row.status === 'CLOSED') && !row.notes && !!row.asked,
         // Slice 3: the ticket's screenshots to tick, only while Screenshots is on (none is read until a question goes with it).
         screenshots: settings.images ? (await this.screenshots(row.id)).map(shot => ({ id: shot.id, at: shot.at, offered: shot.offered,
           why: shot.offered ? null : shot.hidden ? 'HIDDEN' : 'TOO_LARGE' })) : [] };
@@ -351,7 +367,8 @@ export class CoDriverService {
     return { connected: this.claude.connected, usedToday: await this.askedToday(this.db, user.id), daily: settings.daily, monthFull: month.used >= settings.limit, monthLimit: settings.limit, images: settings.images,
       perConversation: CO_DRIVER_PER_CONVERSATION, canSettings: user.role === Role.SYSTEM_ADMIN, ticket, step, helpList,
       // Section 81 slice 3: Ask again, more carefully only while Thinking is Quick (at Careful it would ask the same way again).
-      can: { ...CO_DRIVER_CAN, careful: settings.effort === 'LOW' } };
+      // Section 81 slice 5: Draft a reply only while Reply drafts is on.
+      can: { ...CO_DRIVER_CAN, careful: settings.effort === 'LOW', drafts: settings.replies } };
   }
 
   /** Slice 4: a setup or removal checklist with its steps in the checklist's order; null when there is none. */
@@ -811,6 +828,49 @@ export class CoDriverService {
     await this.db.query(`INSERT INTO ${table} ("requestId", "actorId", event, metadata) VALUES ($1, $2, 'CO_DRIVER_NOTE', $3::jsonb)`,
       [id, user.id, JSON.stringify({ key: dto.stepKey, text: dto.text.trim(), checkedBy: `${user.firstName} ${user.lastName}`.trim() })]);
     return { saved: true };
+  }
+
+  /**
+   * Section 81 slice 5: what Draft a reply may use. Co-driver and Reply drafts on, the key, and the asker one of Co-driver's (never the
+   * emergency administrator); then the same per-person pace as questions.
+   */
+  async allowReply(user: User) {
+    this.allow(user);
+    const settings = await this.on();
+    if (!settings.replies) throw new ConflictException('Reply drafts are off. An administrator turns them on in Settings › Claude.');
+    if (!this.claude.connected) throw new ServiceUnavailableException('Claude isn’t connected, so Co-driver can’t draft. Write it yourself.');
+    return settings;
+  }
+  /** The same per-person pace as questions, taken only once a draft passed every refusal (a refused one costs nothing). */
+  async paceReply(user: User) {
+    await onboardingLimit(this.db, 'co-driver:' + user.id, 20, 900).catch((error: unknown) => {
+      throw error instanceof HttpException && error.getStatus() === 429 ? new HttpException('Too many questions at once. Wait a few minutes.', 429) : error;
+    });
+    await this.cleanUp();
+  }
+  /** The names a ticket's words are masked with, as a question about it masks them. */
+  async namesFor(ticketId: string) { const { staff, groups, askers } = await this.names([ticketId]); return { staff, groups, asker: askers.get(ticketId) ?? [] }; }
+  /** Section 81 slice 5: one more question for a draft, under the day's and month's limits like any, kept as a reply draft. */
+  async reserveReply(user: User, settings: CoDriverState, ticketId: string): Promise<{ useId: string; month: string }> {
+    const reserved = await this.db.transaction(async em => {
+      await em.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, ['co-driver:' + user.id]);
+      const record = (outcome: string | null) => em.query(`INSERT INTO co_driver_uses ("userId", page, "ticketId", outcome, effort, "replyDraft") VALUES ($1, 'TICKET', $2, $3, $4, true) RETURNING id`,
+        [user.id, ticketId, outcome, outcome ? null : 'LOW']) as Promise<{ id: string }[]>;
+      if (await this.askedToday(em, user.id) >= settings.daily) { await record('LIMIT'); return { refused: 'DAILY' as const }; }
+      const month = await reserveCoDriver(em, settings.limit);
+      if (!month) { await record('LIMIT'); return { refused: 'MONTH' as const }; }
+      const [use] = await record(null);
+      return { useId: use.id, month };
+    });
+    if ('refused' in reserved) throw new ConflictException(reserved.refused === 'DAILY'
+      ? `You’ve asked today’s ${settings.daily}. A draft counts as a question. It resets at midnight US Eastern. Nothing was sent.`
+      : `This month’s ${settings.limit} Co-driver questions are used. Ask an administrator to raise the limit in Settings › Claude. Nothing was sent.`);
+    return reserved;
+  }
+  /** Section 81 slice 5: how a draft ended, and its cost; a failed or refused one counts as failed, as a failed question does. */
+  async settleReply(useId: string, month: string, outcome: string, cost: number) {
+    if (outcome !== 'ANSWERED') await settleCoDriver(this.db, month, 'FAILED');
+    await this.db.query(`UPDATE co_driver_uses SET outcome = $2, cost = $3 WHERE id = $1`, [useId, outcome, cost]);
   }
 
   /** Deletes uses older than 13 months, at most once a day per instance (whichever question comes first). */

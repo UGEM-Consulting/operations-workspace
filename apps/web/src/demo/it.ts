@@ -34,7 +34,8 @@ const profile = (item: Person) => { const { mc, team } = placeOf(item), lead = t
 
 /** The setups: Nina's under way (one task blocked), Riley's and Kai's support setups not started (Kai's email at Bluebird's own Google), and two finished. */
 const SETUPS = [
-  { id: uid(14, 6), person: uid(5, 6), statuses: ['COMPLETED', 'COMPLETED', 'IN_PROGRESS', 'PENDING', 'PENDING', 'PENDING', 'BLOCKED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -3 },
+  // Section 83: Nina's Dispatch group step is still open, so it offers Add to the Dispatch group.
+  { id: uid(14, 6), person: uid(5, 6), statuses: ['COMPLETED', 'IN_PROGRESS', 'IN_PROGRESS', 'PENDING', 'PENDING', 'PENDING', 'BLOCKED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -3 },
   { id: uid(14, 10), person: uid(5, 10), statuses: ['PENDING'] as TaskOutcome[], purpose: 'SUPPORT' as const, created: -1, only: ['GOOGLE_WORKSPACE'] },
   // Section 75, slice 3: a support whose email is at Bluebird's own Google account (connected, actions on): Create offered there.
   { id: uid(14, 16), person: uid(5, 16), statuses: ['PENDING'] as TaskOutcome[], purpose: 'SUPPORT' as const, created: -1, only: ['GOOGLE_WORKSPACE'], email: 'kai.morales@bluebird.example.test' },
@@ -84,7 +85,8 @@ export const REMOVALS = [
   // Section 71 part B: someone who left and came back; the forwarding rule from their removal is due at once ("They're back").
   { id: uid(19, 9), person: uid(5, 9), due: -12, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false, returned: true },
   // Section 71 part B: a Delete still to do, so the Google step offers Delete (the Drive files go with the account: no Data Transfer).
-  { id: uid(19, 15), person: uid(5, 4), due: 0, statuses: ['PENDING', 'COMPLETED', 'PENDING', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false, deleting: true },
+  // Section 83: its Dispatch group step is open too, so it offers Remove from the Dispatch group.
+  { id: uid(19, 15), person: uid(5, 4), due: 0, statuses: ['PENDING', 'PENDING', 'PENDING', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false, deleting: true },
 ];
 export function removalDetail(id: string): RemovalDetail | null {
   const removal = REMOVALS.find(entry => entry.id === id);
@@ -335,8 +337,8 @@ export function coDriverPanel(ticketId: string | null, role: string, query?: URL
     const hidden = !!message.hidden || messages.some(other => other.hidden && new Date(other.createdAt).getTime() <= sent && new Date(other.createdAt).getTime() > sent - 600_000);
     return { id: file.id, at: message.createdAt, offered: !hidden, why: hidden ? 'HIDDEN' : null };
   }));
-  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList, can: { stream: true, reasons: true, guides: true, careful: true },
-    ticket: found ? { id: found.ticket.id, number: found.ticket.number, kind: found.ticket.kind ?? null, about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version, screenshots } : null };
+  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList, can: { stream: true, reasons: true, guides: true, careful: true, drafts: true },
+    ticket: found ? { id: found.ticket.id, number: found.ticket.number, kind: found.ticket.kind ?? null, replyable: !['DONE', 'CLOSED'].includes(found.ticket.status) && !found.ticket.quiet && found.ticket.chatKind !== 'NONE', about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version, screenshots } : null };
 }
 /**
  * Section 81 slice 1: a streamed answer as the API writes it: start (the use and what was sent), each cause and step once complete,
@@ -410,4 +412,15 @@ Question: ${question} (demo: nothing was sent)` });
     answer: { answer: 'From our checked guide “Removal · Google Workspace (archive)”:', causes: [], look: [],
       steps: ['Admin console › Users › the user › Reset sign-in cookies, then Reset password.', 'More options › Archive user (their mail and Drive stay with the company).', 'Back here: mark the removal step Completed.'], similar: [] },
     sent: `Our checked guide “Removal · Google Workspace (archive)”: 1. Admin console › Users › the user › Reset sign-in cookies…\n\nQuestion: ${question} (demo: nothing was sent)` });
+}
+
+/** Section 81 slice 5: Draft a reply in the demo: fixed words in each language, saying only that IT is checking (nothing was done yet). */
+const DEMO_REPLIES: Record<string, string> = {
+  ru: 'Джордан, я сейчас проверяю вашу почту. Пожалуйста, выйдите из Gmail на телефоне и войдите снова через «Войти с Google». Я напишу, когда всё будет в порядке.',
+  ky: 'Жордан, мен азыр почтаңызды текшерип жатам. Телефондогу Gmailден чыгып, «Google менен кирүү» аркылуу кайра кириңиз. Баары жайында болгондо жазам.',
+  en: 'Jordan, I’m checking your email now. Please sign out of Gmail on your phone and sign in again with Sign in with Google. I’ll write when it’s sorted.',
+};
+export function coDriverReply(body: Record<string, unknown>) {
+  const language = body.language === 'en' || body.language === 'ky' ? body.language : 'ru';
+  return { useId: '00000000-0000-4000-8000-000000081505', draft: DEMO_REPLIES[language], language, group: true, sent: 'Reply in: Russian (demo: nothing was sent)', usedToday: 4, daily: 40 };
 }

@@ -434,7 +434,9 @@ export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClai
     failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number(),
     cost: z.number().optional().catch(undefined), results: z.boolean().optional().catch(undefined),
     // Section 81 slice 3: Thinking, and whether How Co-driver did has the Thinking test.
-    effort: z.enum(['LOW', 'MEDIUM']).optional().catch(undefined), thinking: z.boolean().optional().catch(undefined) }).optional().catch(undefined),
+    effort: z.enum(['LOW', 'MEDIUM']).optional().catch(undefined), thinking: z.boolean().optional().catch(undefined),
+    // Section 81 slice 5: Reply drafts, and how many this month.
+    replies: z.boolean().optional().catch(undefined), repliesDrafted: z.number().optional().catch(undefined) }).optional().catch(undefined),
   // Section 80: Co-driver for claims, its own switch and limits; an older API sends none and the row doesn't show.
   claimsCoDriver: z.looseObject({ on: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), used: z.number().catch(0),
     failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number(), cost: z.number().optional().catch(undefined) }).optional().catch(undefined) });
