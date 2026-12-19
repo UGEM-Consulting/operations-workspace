@@ -748,10 +748,11 @@ export class GoogleActionsService {
     // The row's own Google account only: an outside member of a group (another company's address) stays by hand.
     if (!target || (target.account.id ?? 'main') !== row.account) throw new ConflictException({ message: 'The Dispatch group buttons don’t reach this email: change it by hand in the Admin console.', reason: 'GROUP_OFF' });
     const record = async (metadata: Record<string, string | boolean | null>, account: Pick<Account, 'domain' | 'mcName'>) => {
-      const entry = { ...metadata, email: row.email, from: 'COMPARE', domain: account.domain, ...(account.mcName ? { mc: account.mcName } : {}) };
+      const entry = { ...metadata, from: 'COMPARE', domain: account.domain, ...(account.mcName ? { mc: account.mcName } : {}) };
       try {
         if (row.here?.memberId) await this.db.query(`INSERT INTO dispatch_events ("memberId", event, "actorId", metadata) VALUES ($1, 'GOOGLE_ACTION', $2, $3)`, [row.here.memberId, user.id, JSON.stringify(entry)]);
-        else await this.db.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $2, 'GOOGLE_GROUP_CHANGED', $3)`, [row.here?.userId ?? user.id, user.id, JSON.stringify(entry)]);
+        // A staff member's security history keeps no addresses (mfa.entity.ts): the group's address is left out there.
+        else await this.db.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $2, 'GOOGLE_GROUP_CHANGED', $3)`, [row.here?.userId ?? user.id, user.id, JSON.stringify({ ...entry, group: undefined, someoneElse: !row.here?.userId })]);
         return true;
       } catch (error) { this.logger.error(`Recording a Google action failed: ${(error as { code?: string })?.code ?? 'FAILED'}`); return false; }
     };

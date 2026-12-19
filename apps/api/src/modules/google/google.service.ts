@@ -537,7 +537,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const checking = await this.sources.checking();
     const accounts = [...(mainOn ? [{ source: main!, settings }] : []), ...await Promise.all(checking.map(async source => ({ source, settings: await this.state(source) })))];
     const headOf = (state: Settings) => ({ lastReadAt: state.lastReadAt, lastGoodReadAt: state.lastGoodReadAt, failureCode: state.lastFailureCode, users: state.lastReadUsers,
-      readMs: state.lastReadMs, groupFailureCode: state.dispatchGroup ? state.groupFailureCode : null, hasGroup: !!state.dispatchGroup && !!state.groupReadAt });
+      readMs: state.lastReadMs, groupFailureCode: state.dispatchGroup ? state.groupFailureCode : null, hasGroup: !!state.dispatchGroup && !!state.groupReadAt,
+      // Section 83 slice 2: the group the Add and Remove dialogs name (IT sees it on the checklists already).
+      dispatchGroup: state.dispatchGroup });
     // The main company's read, as before (an older page shows only these); section 75's accounts follow.
     const head = { on: accounts.length > 0, domain: this.google.domain, ...headOf(settings) };
     // MC connections that aren't read: Google refused the key, not tested yet, or the checks are off.
