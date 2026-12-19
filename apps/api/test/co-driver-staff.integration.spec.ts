@@ -254,7 +254,7 @@ integration('Co-driver for staff (disposable PostgreSQL)', () => {
     expect(await staffUsed()).toEqual({ used: 1, failed: 0 });
   });
 
-  it('sends a question to IT as the person’s own request: private chat with Telegram, a note of the answer, once per key', async () => {
+  it('sends a question to IT as the person’s own request: private chat with Telegram, the answer as their own words, once per key', async () => {
     await writeGuides(); await turnOn(200);
     const key = randomUUID();
     const first = (await send('manager', { key, question: 'How do I reset my Google password?', answer: 'From IT’s guide “Reset my Google password”: press Forgot password.' }).expect(200)).body;

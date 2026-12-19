@@ -41,3 +41,13 @@ Ready to merge after the Should fix items. There are no Blockers: the switch is 
 - The alert's "in Telegram": that is an alert route's label, not the alert text.
 - A history answer over 6,000 characters: the panel doesn't send more than its own answers.
 - "Supports" on the approved Settings card: supports have no sign-in role; the card's word is the user's to decide.
+
+## Fix check (pass 2)
+The reviewers who raised a Should fix checked only their findings against 2c0482f; the judge confirmed every one fixed, or fixed differently and right. **For the user:** staff guides now go to Claude as IT wrote them (only the question and the conversation are masked), as the sheet says; the AGENTS.md AI line says so.
+
+Three new Should fix items were found in the fixes and fixed without another pass:
+1. **demo-gap.** The demo showed a phone number in the "No Telegram" banner that the API never sends. The banner shows the work email only.
+2. **accessibility.** A failed Send to IT dropped focus: the button now stays focusable while sending (aria-disabled).
+3. **accessibility.** On the first open focus was lost while the panel loaded: the box is focused once it is ready.
+
+Left for later: a test of own values from a linked IT setup; a test of the CODRIVER source filter and report row (a repeat type: proposed as a check); the demo report rows for KEYWORD and CODRIVER; the guide warning shown while the switch is already off; "Noted for How Co-driver did" in the staff panel; the OFF refusal offering Send to IT that is also off; focus after Remove's confirm and Try again; every 400 treated as a password.

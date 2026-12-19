@@ -548,7 +548,7 @@ export const helpTicketSchema = z.looseObject({
     remembered: z.boolean().optional().catch(undefined), reopenable: z.boolean().optional().catch(undefined), hiddenAccount: z.boolean().optional().catch(undefined), askerUserId: nullableText.optional().catch(undefined),
     memberPosition: nullableText.optional().catch(undefined), memberSupportType: nullableText.optional().catch(undefined),
     // Section 81 slice 6: a staff asker's work email and phone, for a request from Co-driver for staff without Telegram; an older API sends none.
-    staffEmail: nullableText.optional().catch(undefined), staffPhone: nullableText.optional().catch(undefined) }),
+    staffEmail: nullableText.optional().catch(undefined) }),
   messages: z.array(z.looseObject({ id: text, author: text, text: nullableText, hidden: nullableText, delivery: nullableText, createdAt: text, byName: nullableText, direct: z.boolean().optional().catch(undefined),
     // Section 76: a note saved from a Co-driver answer, checked by the person who saved it.
     fromCoDriver: z.boolean().optional().catch(undefined),

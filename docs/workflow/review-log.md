@@ -213,6 +213,10 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-19 | S81 slice 6 | architect | scope-value | Later | Third floating panel copy; fifth answerHours copy; worth check after a month on | later |
 | 2026-12-19 | S81 slice 6 | tests, database | test-gap | Later | Simultaneous same-title create; other rollback conditions | later |
 | 2026-12-19 | S81 slice 6 | wording, ux | wording | Later | Bot asks "What's it about?" for a written question; "Staff, connected Telegram" without Telegram | later |
+| 2026-12-19 | S81 slice 6 fixes | ux | demo-gap | Should fix | Demo banner phone the API never sends | fixed |
+| 2026-12-19 | S81 slice 6 fixes | accessibility | accessibility | Should fix | Focus lost after a failed Send to IT and on the first open | fixed |
+| 2026-12-19 | S81 slice 6 fixes | tests, database | test-gap | Later | Own values from a linked setup; CODRIVER filter and report row untested (repeat: propose a check) | later |
+| 2026-12-19 | S81 slice 6 fixes | architect, wording | wording | Later | Guide warning while already off; "Noted for How Co-driver did"; OFF offers Send to IT | later |
 
 ## Proposed checks
 

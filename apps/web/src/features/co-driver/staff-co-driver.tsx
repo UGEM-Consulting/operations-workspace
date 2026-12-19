@@ -94,7 +94,9 @@ function Chat({ userId, firstName }: { userId: string; firstName: string }) {
   useEffect(() => { if (open) void load(); }, [open, load]);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [turns.length, open]);
   // Opening puts focus in the question box.
-  useEffect(() => { if (open) requestAnimationFrame(() => box.current?.focus()); }, [open]);
+  // The box is off until the panel's state arrives, so focus waits for it.
+  const ready = !!state;
+  useEffect(() => { if (open && ready) requestAnimationFrame(() => box.current?.focus()); }, [open, ready]);
 
   const answered = turns.filter(turn => turn.status === 'answered' && turn.answer);
   const counted = turns.filter(turn => turn.useId).length;
@@ -210,7 +212,7 @@ function Bubble({ badge, tone, children }: { badge: string; tone: 'info' | 'warn
 function TurnView({ turn, onStop, onRetry, canRetry, onSend, onUseful }: { turn: Turn; onStop: () => void; onRetry: () => void; canRetry: boolean; onSend: () => void;
   onUseful: (useful: boolean, reason?: string) => void }) {
   const canSend = ['answered', 'no-guide', 'not-covered', 'failed'].includes(turn.status) || (turn.status === 'refused' && !!turn.sendable);
-  const sendButton = !turn.sent && canSend && <Button variant="outline" size="sm" className="max-sm:min-h-10" disabled={turn.sending} onClick={onSend}><Send aria-hidden="true" className="size-4" />{turn.sending ? 'Sending…' : 'Send to IT'}</Button>;
+  const sendButton = !turn.sent && canSend && <Button variant="outline" size="sm" className="max-sm:min-h-10" aria-disabled={turn.sending || undefined} onClick={() => { if (!turn.sending) onSend(); }}><Send aria-hidden="true" className="size-4" />{turn.sending ? 'Sending…' : 'Send to IT'}</Button>;
   const sentLine = turn.sent && <p id={sentId(turn.key)} tabIndex={-1} role="status" className="flex items-start gap-1.5 rounded-sm text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring"><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />
     <span>Sent to IT as {turn.sent.number} at <LocalTime iso={turn.sent.at} format="time" />. {turn.sent.telegram ? 'IT will answer you in Telegram.' : 'IT will call or email you.'}</span></p>;
   const sendError = turn.sendError && <p role="alert" className="text-sm text-danger">{turn.sendError}</p>;

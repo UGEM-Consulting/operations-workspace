@@ -10,12 +10,12 @@
 | 3 | IT specialist | Add a sixth guide with the word [the person] in it, Mark as checked | Refused: "Replace [the person] first…" | Computer |
 | 4 | Administrator | Settings › Claude › Co-driver for staff: turn on, Save | Saved; the card says 5 of 5 | Computer |
 | 5 | Dispatch manager | Any page | A Co-driver button, subtitle "Ask IT how · Claude"; no page chip, no screenshot button | Computer |
-| 6 | Dispatch manager | Ask "how do I reset my email password?" | An answer that starts "From IT's guide “Reset my Google password”" with its steps, in English; "Answered from 1 guide for staff"; no cost | Computer |
+| 6 | Dispatch manager | Ask "how do I reset my email password?" | An answer that starts "From IT's guide “Reset my Google password”" with its steps as IT wrote them, in English; "Answered from 1 guide for staff"; no cost | Computer |
 | 7 | Dispatch manager | Ask "как настроить RingCentral на новом телефоне?" | The RingCentral guide, in Russian | Computer |
 | 8 | Dispatch manager | Ask "where is the fuel card policy?" | "IT hasn't written a guide for this yet", "Nothing was sent to Claude and it didn't count"; today's count doesn't go up | Computer |
-| 9 | IT specialist | IT guides › For staff | "Asked with no guide this month: Something else · 1" (never the question) | Computer |
-| 10 | Dispatch manager (Telegram not linked) | On the answer from step 6, Send to IT | "Sent to IT as H-…, at …. IT will call or email you." Pressing it again shows the same request | Computer |
-| 11 | IT specialist | Open that request | The question as their message, a note "Co-driver told them: …", "No Telegram: call or email them", due as any request | Computer |
+| 9 | IT specialist | IT guides › For staff | "Asked with no guide this month": Something else, once (never the question) | Computer |
+| 10 | Dispatch manager (Telegram not linked) | On the answer from step 6, Send to IT | "Sent to IT as H-… at …. IT will call or email you." Pressing it again shows the same request | Computer |
+| 11 | IT specialist | Open that request | The question as their message, then "From my Co-driver chat: …" as their second message, "No Telegram: call or email them" with their work email, due as any request | Computer |
 | 12 | Safety staff (Telegram linked) | Ask anything, Send to IT | "IT will answer you in Telegram." The help bot's ticket message arrives in their private chat; IT's reply from the ticket reaches them there | Phone |
 | 13 | IT, administrator, GM, claims manager | Any page | No staff Co-driver button (IT and administrators keep IT's Co-driver, the claims manager keeps claims') | Computer |
 | 14 | IT specialist | Edit one staff guide (it becomes Not checked) | The Dispatch manager's button goes after a reload (4 of 5) | Computer |
@@ -24,7 +24,9 @@
 **Edge cases**
 - [ ] A question with a password ("my password is …") is refused and nothing is sent.
 - [ ] After 10 questions in a day: "You've asked today's 10. Send it to IT instead, or ask tomorrow." with Send to IT.
-- [ ] Not useful on an answer offers the reasons and keeps the one tapped.
+- [ ] Not useful on an answer offers three reasons (Wrong, Didn't fix it, Too long) and keeps the one tapped.
+- [ ] Edit one of exactly 5 checked guides: the dialog warns first that Co-driver for staff stops until 5 are checked again. Remove asks first.
+- [ ] Press Stop while Co-driver is thinking: the question doesn't count.
 
 **Not on staging:** nothing; every step can be tested there.
 

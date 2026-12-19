@@ -246,7 +246,7 @@ export function helpTicket(id: string): HelpTicket | null {
   if (id === HELP_CODRIVER_ID) return { canWrite: true, ticket: { id, number: 'H-0031', status: 'WAITING_IT', kind: null, suggestedKind: 'SIGN_IN', language: 'en', urgent: false, mentioned: false, sortedBy: null,
     chatKind: 'NONE', groupPurpose: null, groupTitle: null, teamName: null, askerUsername: null, askerName: null, matchedBy: 'STAFF', staffName: staffName('manager'), staffRole: 'DISPATCHER_MANAGER', memberName: null,
     askerMemberId: null, dueAt: at(0, 2), waitingSince: null, closedAt: null, closedHow: null, closedByName: null, linkedKind: null, linkedId: null, version: 1, createdAt: at(0, -2), privateChat: false,
-    source: 'CODRIVER', quiet: true, askedAt: at(0, -2), canRemember: false, remembered: false, reopenable: false, askerUserId: STAFF.manager.id, staffEmail: STAFF.manager.email, staffPhone: '555-0142' },
+    source: 'CODRIVER', quiet: true, askedAt: at(0, -2), canRemember: false, remembered: false, reopenable: false, askerUserId: STAFF.manager.id, staffEmail: STAFF.manager.email },
     messages: [{ id: '00000000-0000-4000-8000-000000081611', author: 'ASKER', text: 'it asks for a code I don’t have', hidden: null, delivery: null, createdAt: at(0, -2), byName: null, files: [] },
       { id: '00000000-0000-4000-8000-000000081612', author: 'ASKER', text: 'From my Co-driver chat: IT hasn’t written a guide for this yet. Send it to IT and they’ll help you.', hidden: null, delivery: null, createdAt: at(0, -2), byName: null, files: [] }] };
   if (id !== HELP_ID) return null;
