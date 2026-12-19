@@ -184,7 +184,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     </Dialog>}
     {grouping && <Dialog open size="sm" onClose={() => setGrouping(null)} busy={busy} protectChanges={false}
       title={grouping.group === 'ADD' ? `Add ${grouping.email} to the Dispatch group?` : `Remove ${grouping.email} from the Dispatch group?`}
-      description={`${grouping.here ? `${grouping.here.name} is ${grouping.group === 'ADD' ? 'a dispatcher working here' : `${STATUS[grouping.here.status] ?? 'recorded here'}, not a dispatcher`}. ` : grouping.group === 'REMOVE' ? 'Nobody here holds this email. ' : ''}This runs in Google now.`}
+      description={`${grouping.here ? `${grouping.here.name} ${grouping.group === 'ADD' ? 'is a dispatcher working here' : `(${STATUS[grouping.here.status] ?? 'recorded here'}) isn’t a dispatcher`}. ` : grouping.group === 'REMOVE' ? 'Nobody here holds this email. ' : ''}This runs in Google now.`}
       actions={<Button disabled={busy} onClick={() => void changeGroup(grouping)}>{grouping.group === 'ADD' ? <UserPlus aria-hidden="true" className="size-4"/> : <UserMinus aria-hidden="true" className="size-4"/>}{busy ? 'Working in Google…' : grouping.group === 'ADD' ? 'Add in Google' : 'Remove in Google'}</Button>}>
       <div className="space-y-3">
         <DescriptionList layout="rows" items={[{ label: 'Group', value: groupOf(grouping) ?? whose(grouping) },
