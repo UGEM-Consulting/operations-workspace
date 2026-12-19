@@ -247,6 +247,31 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     expect(find((await checks.compare({ ...admin, emergency: true } as User)).rows, 'alex.google@example.test')?.group).toBeUndefined();
     await expect(checks.compareGroup(manager, { kind: 'GROUP_MISSING', email: 'alex.google@example.test', account: 'main' })).rejects.toThrow('Not Found');
 
+    // Never Add while their removal is open (on their last day they're still ACTIVE): no row, and the route refuses.
+    const [{ id: alexId }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Alex' AND "lastName" = 'Google'`);
+    const [{ id: leaving }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'SUSPEND', CURRENT_DATE) RETURNING id`,
+      [alexId, manager.id, JSON.stringify({ displayName: 'Alex Google', position: 'DISPATCHER', companyEmail: 'alex.google@example.test' })]);
+    expect(find((await checks.compare(itUser)).rows, 'alex.google@example.test')).toBeUndefined();
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'alex.google@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+    expect(group.has('alex.google@example.test')).toBe(false);
+    await db.query(`DELETE FROM it_removal_requests WHERE id = $1`, [leaving]);
+    // A row marked as known gets no button, and the route refuses it; Not known any more brings the button back.
+    await checks.markKnown(itUser, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', note: 'Covers dispatch on weekends.', account: 'main' });
+    expect(find((await checks.compare(itUser)).rows, 'google.manager@example.test')?.group).toBeUndefined();
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+    expect(group.has('google.manager@example.test')).toBe(true);
+    await checks.unmarkKnown(itUser, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', account: 'main' });
+    expect(find((await checks.compare(itUser)).rows, 'google.manager@example.test')?.group).toBe('REMOVE');
+    // A support in the group is named by their dispatch record, and Remove goes in their History.
+    group.add('riley.google@example.test');
+    await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    await checks.readNow(itUser);
+    const [{ id: rileyId }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Riley' AND "lastName" = 'Google'`);
+    expect(find((await checks.compare(itUser)).rows, 'riley.google@example.test')).toMatchObject({ kind: 'GROUP_EXTRA', group: 'REMOVE', here: { memberId: rileyId } });
+    expect(await checks.compareGroup(itUser, { kind: 'GROUP_EXTRA', email: 'riley.google@example.test', account: 'main' })).toMatchObject({ done: 'REMOVED' });
+    expect(group.has('riley.google@example.test')).toBe(false);
+    expect(await db.query(`SELECT 1 FROM dispatch_events WHERE "memberId" = $1 AND event = 'GOOGLE_ACTION'`, [rileyId])).toHaveLength(1);
+
     // Add: as a member, recorded in Alex's History (the group, never the email); the row is no longer a difference.
     expect(await checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'Alex.Google@example.test', account: 'main' })).toMatchObject({ done: 'ADDED', already: false, unconfirmed: false, recorded: true });
     expect(group.has('alex.google@example.test')).toBe(true);

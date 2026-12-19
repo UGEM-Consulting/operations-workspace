@@ -66,7 +66,7 @@ export function guideSteps(mcName?: string, domain?: string): Step[] {
       '**One-click actions**: **Turn on…** in the MC’s Danger zone. It asks for your authenticator code.',
       '**Sign in with Google**: turn it on in **Settings › Sign-in**, once the client is added. If a new release is being deployed, wait until it has finished.',
       'For the Dispatch group buttons (step 7): set **Dispatch group** on the MC’s page, **Save changes**, then **Test connection**. Once **Manage the Dispatch group** passes, the buttons come with **One-click actions**.',
-      '~If the test fails: **Signed in** failed → the key was deleted, expired or blocked: make a new key (steps 3–4). **Read users** failed → the Admin SDK API isn’t on (step 2), the read role isn’t assigned (step 5), or the domain isn’t in this account (step 1). **Change role** failed → the second role is missing for that unit, or the person there is an admin (steps 5–6). Nobody in the units → step 6. **Manage the Dispatch group** failed → step 7 (everything else still works).'] },
+      '~If the test fails: **Signed in** failed → the key was deleted, expired or blocked: make a new key (steps 3–4). **Read users** failed → the Admin SDK API isn’t on (step 2), the read role isn’t assigned (step 5), or the domain isn’t in this account (step 1). **Change role** failed → the second role is missing for that unit, or the person there is an admin (steps 5–6). Nobody in the units → step 6. **Manage the Dispatch group** failed → step 7 (the other steps don’t depend on this one).'] },
   ];
 }
 

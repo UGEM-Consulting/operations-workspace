@@ -30,3 +30,6 @@ Test connection's pass not guarded by the group tested (engineer-3); a shared em
 
 ## Proposed checks
 Check 9 extended to dialogs that close and refresh a row; an undoInside helper; the not-answering code list in the duplicated-rule script (review-log.md).
+
+## Fix check (pass 2)
+All 11 Should fix items fixed (8c30aa22). Four new Should fix items from the fix check, fixed without another review as the workflow says: the MC page's "refused" words for a pass cleared by a new group or key (ux), the Recorded line's page and the main company's Last test words (wording), and tests for no Add during a removal, the dispatch holder named, no button on a known row and an MC Remove kept by hand (tests). Later: any open removal hides Not in Dispatch group; focus timing; History title tests.

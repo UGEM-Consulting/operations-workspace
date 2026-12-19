@@ -195,18 +195,24 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | IT board Done cap | architect | scope-value | Later | Third hand-copied Show N more / Show fewer block (help-actions, needs-you, morning-plan); share one ShowMore component | later |
 | 2026-12-18 | IT board Done cap | tests | test-gap | Later | Done split (newest first, 10 shown, header counts all, other columns whole) untested; extract splitColumn and test it | later |
 | 2026-12-18 | IT board Done cap | tests | test-gap | Later | Staging test list needs a Done cap line (desktop, and phone with Column = Done) | done in the final report |
-| 2026-12-19 | S83 slice 2 | engineer | missing-state | Should fix | Compare offers Add to the Dispatch group for a dispatcher whose removal is open and due | open |
-| 2026-12-19 | S83 slice 2 | engineer | missing-state | Should fix | In group, shouldn't be ignores dispatch holders; MC OTHER_COMPANY accounts offered Remove, "Nobody here holds this email" | open |
-| 2026-12-19 | S83 slice 2 | ux | design-mismatch | Should fix | Add/Remove offered on Marked as known rows | open |
-| 2026-12-19 | S83 slice 2 | wording | wording | Should fix | History and security labels say added/changed for failed, unconfirmed and already | open |
-| 2026-12-19 | S83 slice 2 | wording | wording | Should fix | Recorded line names History for staff; header says nothing changes a record | open |
-| 2026-12-19 | S83 slice 2 | ux, wording | missing-state | Should fix | MC page shows Manager passed and "everything worked" after Google refused | open |
-| 2026-12-19 | S83 slice 2 | accessibility | accessibility | Should fix | Unconfirmed and not-recorded toasts use the success tone and vanish | open |
-| 2026-12-19 | S83 slice 2 | accessibility | accessibility | Should fix | Focus falls to body after Add/Remove removes the row | open |
-| 2026-12-19 | S83 slice 2 | tests | test-gap | Should fix | MC Compare untested; "never the main company's" assertion can't fail | open |
-| 2026-12-19 | S83 slice 2 | tests | test-gap | Should fix | undoTo mid-test never restores the schema | open |
-| 2026-12-19 | S83 slice 2 | database, architect | migration-rollback | Should fix | Sheet lacks slice 2's CHECK change and event; google.md says slice 2 not built | open |
+| 2026-12-19 | S83 slice 2 | engineer | missing-state | Should fix | Compare offers Add to the Dispatch group for a dispatcher whose removal is open and due | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | engineer | missing-state | Should fix | In group, shouldn't be ignores dispatch holders; MC OTHER_COMPANY accounts offered Remove, "Nobody here holds this email" | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | ux | design-mismatch | Should fix | Add/Remove offered on Marked as known rows | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | wording | wording | Should fix | History and security labels say added/changed for failed, unconfirmed and already | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | wording | wording | Should fix | Recorded line names History for staff; header says nothing changes a record | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | ux, wording | missing-state | Should fix | MC page shows Manager passed and "everything worked" after Google refused | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | accessibility | accessibility | Should fix | Unconfirmed and not-recorded toasts use the success tone and vanish | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | accessibility | accessibility | Should fix | Focus falls to body after Add/Remove removes the row | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | tests | test-gap | Should fix | MC Compare untested; "never the main company's" assertion can't fail | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | tests | test-gap | Should fix | undoTo mid-test never restores the schema | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | database, architect | migration-rollback | Should fix | Sheet lacks slice 2's CHECK change and event; google.md says slice 2 not built | fixed on claude/dispatch-group-slice-2 |
 | 2026-12-19 | S83 slice 2 | architect | duplicated-rule | Later | MANAGE_GROUP step and not-answering codes copied (main, MC, web) | later |
+| 2026-12-19 | S83 slice 2 (fix check) | ux | missing-state | Should fix | MC page said Google refused when the Manager pass was cleared by a new group or key | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 (fix check) | wording | wording | Should fix | Recorded line pointed to Staff accounts (security history is Admin › Security); main company's Last test still said "everything worked" | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 (fix check) | tests | test-gap | Should fix | No test for no Add during a removal, the dispatch holder named, no button on a known row, MC Remove kept by hand | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 (fix check) | engineer | missing-state | Later | Any open removal (not only one due) hides Not in Dispatch group, so the row shows as Matching | later |
+| 2026-12-19 | S83 slice 2 (fix check) | accessibility | accessibility | Later | Focus after Add/Remove moves on the next animation frame; a useEffect on grouping null would be sturdier | later |
+| 2026-12-19 | S83 slice 2 (fix check) | tests | test-gap | Later | GOOGLE_ACTION History titles (not confirmed, already, didn't work, MC possessive) untested | later |
 
 ## Proposed checks
 

@@ -450,6 +450,21 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     expect(writes).toEqual(['POST /v1/groups/lk/memberships']);
     const [compared] = await db.query(`SELECT metadata FROM dispatch_events WHERE "memberId" = $1 AND event = 'GOOGLE_ACTION'`, [memberId]);
     expect(compared.metadata).toMatchObject({ action: 'GROUP_ADD', result: 'DONE', from: 'COMPARE', group: 'dispatch@lakeside.example.test', domain: 'lakeside.example.test', mc: 'Lakeside Connections Test' });
+    // A dispatcher working here whose Lakeside address is recorded only as an account at another company: in Lakeside's
+    // group it shows as In group, shouldn't be, but its Remove stays by hand (that MC's group may want them).
+    const [{ id: leeId }] = await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt") VALUES ('Lee','GroupSlice','ACTIVE','DISPATCHER',now()) RETURNING id`);
+    await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail",status,"createdBy") VALUES ($1,'Lakeside','owner@lakeside.example.test','ACTIVE',$2)`, [leeId, admin.id]);
+    mcGroup.set('owner@lakeside.example.test', 'MEMBER');
+    await db.query(`UPDATE google_connections SET "lastReadAt" = now() - interval '2 hours' WHERE id = $1`, [id]);
+    await checks.readNow(itUser, id);
+    const kept = (await checks.compare(itUser)).rows.find(row => row.email === 'owner@lakeside.example.test' && row.kind === 'GROUP_EXTRA');
+    expect(kept).toMatchObject({ account: id, here: { memberId: leeId } });
+    expect(kept?.group).toBeUndefined();
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_EXTRA', email: 'owner@lakeside.example.test', account: id })).rejects.toMatchObject({ status: 409 });
+    expect(mcGroup.get('owner@lakeside.example.test')).toBe('MEMBER');
+    mcGroup.delete('owner@lakeside.example.test');
+    await db.query(`DELETE FROM member_company_accounts WHERE "memberId" = $1`, [leeId]); await db.query(`DELETE FROM dispatch_members WHERE id = $1`, [leeId]);
+
     // Back out of the group by hand, and the record gone, for the checklist's Add below.
     mcGroup.delete('jess.moreno@lakeside.example.test');
     await db.query(`DELETE FROM existing_member_records WHERE "memberId" = $1`, [memberId]);

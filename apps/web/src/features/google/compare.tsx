@@ -89,7 +89,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     : row.here.status === 'LEFT' ? `${row.here.name} left. ` : `${row.here.name} isn’t a dispatcher working here. `;
   /** Where the press is recorded (google-actions.ts compareGroup): a dispatch record's History, a staff member's security history, or yours. */
   const recordedWhere = (row: CompareRow) => row.here?.memberId ? `In ${row.here.name}’s History, with your name and Google’s request number`
-    : row.here?.userId ? `In ${row.here.name}’s security history (Staff accounts), with your name` : 'In your own security history (Staff accounts), with your name';
+    : row.here?.userId ? `In ${row.here.name}’s security history (Admin › Security), with your name` : 'In your own security history (Admin › Security, seen by administrators), with your name';
   async function changeGroup(row: CompareRow) {
     setBusy(true); setError('');
     try {
