@@ -5,7 +5,7 @@ import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { ClaudeClient, itAdminState, itAdminUsed, releaseGuide, reserveGuide } from '../updates/claude';
 import { Role, UserStatus, type User } from '../users/user.entity';
-import { HELP_KINDS, KIND_LABEL } from '../updates/help-words';
+import { HELP_KINDS, KIND_LABEL, secretIn, STAFF_TOPIC_LABEL } from '../updates/help-words';
 import { EMAIL_ACTIONS, IT_CHECKLIST, REMOVAL_CHECKLIST, type EmailAction } from './it.entity';
 
 /**
@@ -14,9 +14,14 @@ import { EMAIL_ACTIONS, IT_CHECKLIST, REMOVAL_CHECKLIST, type EmailAction } from
  * Claude may draft one from the step's own words and the choice only (company text; never a person or a record), and a draft
  * is never shown on a checklist until someone edits it as needed and marks it checked. Editing a checked guide unchecks it.
  */
-export const GUIDE_CHECKLISTS = ['SETUP', 'REMOVAL', 'HELP'] as const;
+export const GUIDE_CHECKLISTS = ['SETUP', 'REMOVAL', 'HELP', 'STAFF'] as const;
 export type GuideChecklist = typeof GUIDE_CHECKLISTS[number];
-export const GUIDE_MAX = 4000;
+export const GUIDE_MAX = 4000, STAFF_TITLE_MAX = 120;
+/** Section 81 slice 6: a staff guide's step is a short slug of its title, made when it is first saved. */
+const STAFF_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
+function slugOf(title: string) {
+ return title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, '') || 'guide';
+}
 const CHOICE_WORDS: Record<EmailAction, string> = { ARCHIVE: 'Archive the account', SUSPEND: 'Suspend the account', DELETE: 'Delete the account' };
 /** Every step a guide can be written for: setup's and removal's checklists, and removal's email step once per manager's choice. */
 export function guideSteps() {
@@ -34,7 +39,10 @@ export function guideSteps() {
 export function helpGuideSteps() {
  return HELP_KINDS.map(kind => ({ checklist: 'HELP' as const, stepKey: kind as string, choice: '', label: KIND_LABEL[kind], description: `How IT handles a help request about ${KIND_LABEL[kind].toLowerCase()}.`, choiceLabel: null as string | null }));
 }
-const findStep = (checklist: string, stepKey: string, choice: string) => [...guideSteps(), ...helpGuideSteps()].find(step => step.checklist === checklist && step.stepKey === stepKey && step.choice === choice);
+const findStep = (checklist: string, stepKey: string, choice: string) => checklist === 'STAFF'
+ // Section 81 slice 6: guides for staff aren't fixed steps; IT adds them, each under its own slug (a new one has none yet).
+ ? (choice === '' && (stepKey === '' || STAFF_SLUG.test(stepKey)) ? { checklist: 'STAFF' as const, stepKey, choice: '', label: '', description: '', choiceLabel: null as string | null } : undefined)
+ : [...guideSteps(), ...helpGuideSteps()].find(step => step.checklist === checklist && step.stepKey === stepKey && step.choice === choice);
 /** A mark left from Co-driver's answer ([the person], [name 2]): a guide is never checked with one in it. */
 export const GUIDE_MARK = /\[(?:name|the person|group|email|code|number)(?: \d+)?\]/i;
 
@@ -50,13 +58,15 @@ export class GuideSaveDto extends GuideStepDto {
  @IsString() @MaxLength(GUIDE_MAX) body!: string;
  /** The words kept are Claude's draft, maybe edited (shown as Drafted by Claude until checked). */
  @IsBoolean() fromClaude!: boolean;
+ /** Section 81 slice 6: a staff guide's title ("Reset my Google password"); needed for a staff guide, ignored for the others. */
+ @IsOptional() @IsString() @MaxLength(STAFF_TITLE_MAX) title?: string;
 }
 export class GuideCheckDto extends GuideStepDto {
  @IsInt() @Min(1) version!: number;
 }
 
-interface GuideRow { checklist: GuideChecklist; stepKey: string; choice: string; body: string; fromClaude: boolean; checkedAt: Date | null; checkedByName: string | null; updatedAt: Date; updatedByName: string | null; version: number }
-const GUIDE_SELECT = `SELECT g.checklist, g."stepKey", g.choice, g.body, g."fromClaude", g."checkedAt", g."updatedAt", g.version,
+interface GuideRow { checklist: GuideChecklist; stepKey: string; choice: string; title: string | null; body: string; fromClaude: boolean; checkedAt: Date | null; checkedByName: string | null; updatedAt: Date; updatedByName: string | null; version: number }
+const GUIDE_SELECT = `SELECT g.checklist, g."stepKey", g.choice, g.title, g.body, g."fromClaude", g."checkedAt", g."updatedAt", g.version,
  (SELECT "firstName" || ' ' || "lastName" FROM users WHERE id = g."checkedBy") AS "checkedByName", (SELECT "firstName" || ' ' || "lastName" FROM users WHERE id = g."updatedBy") AS "updatedByName"
  FROM it_guides g`;
 
@@ -93,6 +103,13 @@ export class ItGuidesService {
    items: guideSteps().map(step => withGuide(step)),
    // Section 81 slice 2: the kinds of help request apart, so an older page (which reads only Setup and Removal) is unchanged.
    help: helpGuideSteps().map(step => withGuide(step)),
+   // Section 81 slice 6: guides IT writes for everyone, the only thing Co-driver for staff reads; newest change first.
+   staff: rows.filter(row => row.checklist === 'STAFF').sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+    .map(row => withGuide({ checklist: 'STAFF' as const, stepKey: row.stepKey, choice: '', label: row.title ?? row.stepKey, description: '', choiceLabel: null as string | null })),
+   staffChecked: rows.filter(row => row.checklist === 'STAFF' && row.checkedAt).length,
+   // What staff asked this month that no guide covered, as counts per topic (never the words), so IT knows what to write next.
+   staffGaps: (await this.db.query(`SELECT topic, count FROM co_driver_staff_gaps WHERE month = date_trunc('month', now() AT TIME ZONE 'America/New_York')::date ORDER BY count DESC, topic`) as { topic: string; count: number }[])
+    .map(row => ({ topic: row.topic, label: STAFF_TOPIC_LABEL[row.topic] ?? 'Something else', count: row.count })),
   };
   function withGuide<T extends { checklist: string; stepKey: string; choice: string }>(step: T) {
    const row = rows.find(item => item.checklist === step.checklist && item.stepKey === step.stepKey && item.choice === step.choice);
@@ -106,6 +123,7 @@ export class ItGuidesService {
   await onboardingLimit(this.db, 'it-guide:' + user.id, 120, 60);
   const step = this.step(dto), body = dto.body.trim(), choice = step.choice;
   if (body.length > GUIDE_MAX) throw new BadRequestException(`Keep the guide under ${GUIDE_MAX.toLocaleString('en-US')} characters.`);
+  if (step.checklist === 'STAFF') return this.saveStaff(user, dto, body);
   return this.db.transaction(async em => {
    const [current]: { version: number }[] = await em.query(`SELECT version FROM it_guides WHERE checklist = $1 AND "stepKey" = $2 AND choice = $3 FOR UPDATE`, [step.checklist, step.stepKey, choice]);
    // Someone else saved or wrote one meanwhile: the page reloads rather than overwrite it.
@@ -123,6 +141,38 @@ export class ItGuidesService {
       ON CONFLICT (checklist, "stepKey", choice) DO NOTHING RETURNING version`, [step.checklist, step.stepKey, choice, body, dto.fromClaude, user.id]);
    if (!row) throw new ConflictException('This guide changed since you opened it. Reload the page and try again.');
    return { removed: false, version: row.version };
+  });
+ }
+
+ /**
+  * Section 81 slice 6: a guide for staff. A new one (no step yet) needs a title and words and gets a slug of its title; an existing
+  * one is changed under its version (unchecked again, as any guide), or removed with empty words. Written by IT, never by Claude.
+  */
+ private async saveStaff(user: User, dto: GuideSaveDto, body: string) {
+  const title = dto.title?.trim().replace(/\s+/g, ' ') ?? '';
+  if (dto.fromClaude) throw new BadRequestException('A guide for staff is written by IT.');
+  if (secretIn(title) || secretIn(body)) throw new BadRequestException('This looks like a password or code. Never write those in a guide.');
+  return this.db.transaction(async em => {
+   if (!dto.stepKey) {
+    if (dto.version) throw new BadRequestException('A new guide has no version yet.');
+    if (!title || !body) throw new BadRequestException('Write a title and the guide.');
+    // A slug of the title, with a number when another guide has it ("reset-google-password-2").
+    const base = slugOf(title), taken: { stepKey: string }[] = await em.query(`SELECT "stepKey" FROM it_guides WHERE checklist = 'STAFF' AND ("stepKey" = $1 OR "stepKey" LIKE $1 || '-%')`, [base]);
+    let stepKey = base;
+    for (let n = 2; taken.some(row => row.stepKey === stepKey); n++) stepKey = `${base}-${n}`;
+    const [row]: { version: number }[] = await em.query(`INSERT INTO it_guides (checklist, "stepKey", choice, title, body, "fromClaude", "updatedBy") VALUES ('STAFF', $1, '', $2, $3, false, $4)
+     ON CONFLICT (checklist, "stepKey", choice) DO NOTHING RETURNING version`, [stepKey, title, body, user.id]);
+    if (!row) throw new ConflictException('Another guide was just saved with this title. Reload the page and try again.');
+    return { removed: false, version: row.version, stepKey };
+   }
+   const [current]: { version: number }[] = await em.query(`SELECT version FROM it_guides WHERE checklist = 'STAFF' AND "stepKey" = $1 AND choice = '' FOR UPDATE`, [dto.stepKey]);
+   if (!current) throw new NotFoundException('That guide was removed. Reload the page.');
+   if (current.version !== dto.version) throw new ConflictException('This guide changed since you opened it. Reload the page and try again.');
+   if (!body) { await em.query(`DELETE FROM it_guides WHERE checklist = 'STAFF' AND "stepKey" = $1 AND choice = ''`, [dto.stepKey]); return { removed: true, stepKey: dto.stepKey }; }
+   const [row] = await updatedRows<{ version: number }>(em, `UPDATE it_guides SET body = $2, title = coalesce(nullif($3, ''), title), "fromClaude" = false, "updatedBy" = $4, "updatedAt" = now(), "checkedBy" = NULL, "checkedAt" = NULL,
+    version = version + 1 WHERE checklist = 'STAFF' AND "stepKey" = $1 AND choice = '' AND version = $5 RETURNING version`, [dto.stepKey, body, title, user.id, current.version]);
+   if (!row) throw new ConflictException('This guide changed since you opened it. Reload the page and try again.');
+   return { removed: false, version: row.version, stepKey: dto.stepKey };
   });
  }
 
@@ -149,7 +199,7 @@ export class ItGuidesService {
   this.allowWrite(user);
   const step = this.step(dto);
   // Claude drafts a checklist step from its own words only; a kind of help request is written by IT (or kept from Co-driver).
-  if (step.checklist === 'HELP') throw new BadRequestException('Draft with Claude is for checklist steps. Write this guide, or keep one from a Co-driver answer.');
+  if (step.checklist === 'HELP' || step.checklist === 'STAFF') throw new BadRequestException('Draft with Claude is for checklist steps. Write this guide, or keep one from a Co-driver answer.');
   const admin = await itAdminState(this.db);
   if (!admin.guidesOn) throw new ConflictException('Draft with Claude is off. An administrator turns it on in Settings › Claude.');
   if (!this.claude.connected) throw new ServiceUnavailableException('Claude isn’t connected, so it can’t draft a guide. Write it yourself.');

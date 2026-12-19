@@ -179,7 +179,10 @@ export interface ClaudeSettings { on: boolean; askOnlyClaims: boolean; monthlyLi
   /** Section 76: Co-driver's switches and limits; an older API sends none and the card doesn't show. */
   coDriver?: CoDriverSettings;
   /** Section 80: Co-driver for claims, apart from IT's; an older API sends none and the row doesn't show. */
-  claimsCoDriver?: ClaimsCoDriverSettings }
+  claimsCoDriver?: ClaimsCoDriverSettings;
+  /** Section 81 slice 6: Co-driver for staff, with its own limits; an older API sends none and the card doesn't show. */
+  staffCoDriver?: StaffCoDriverSettings }
+export interface StaffCoDriverSettings { on: boolean; limit: number; daily: number; version: number; checkedGuides: number; needed: number; used: number; failed: number; useful: number; notUseful: number; costPerQuestion: number; cost?: number }
 export interface ClaimsCoDriverSettings { on: boolean; limit: number; daily: number; version: number; used: number; failed: number; useful: number; notUseful: number; costPerQuestion: number; cost?: number }
 export interface ItAdminSettings { guidesOn: boolean; limit: number; version: number; guidesDrafted: number; costPerGuide: number;
   /** Section 76 slice 5 (section 68 parts 1 and 2): an older API sends none and the card leaves them out. */

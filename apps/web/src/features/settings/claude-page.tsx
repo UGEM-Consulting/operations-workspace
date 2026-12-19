@@ -12,7 +12,7 @@ import { Switch } from '@/components/ui/switch';
 import { CoDriverIcon } from '@/components/ui/co-driver-icon';
 import { mutate } from '@/lib/client-api';
 import type { HelpSettings } from '@/lib/api-schemas';
-import type { ClaimsCoDriverSettings, ClaudeSettings, CoDriverSettings, ItAdminSettings, TranslateSettings } from '@/features/insurance/types';
+import type { ClaimsCoDriverSettings, ClaudeSettings, CoDriverSettings, ItAdminSettings, StaffCoDriverSettings, TranslateSettings } from '@/features/insurance/types';
 import { TryMessageCard, WhatIsSent } from '@/features/insurance/claude';
 import { UnsavedMark, useSettingsPart } from './save-bar';
 
@@ -180,20 +180,43 @@ function ClaimsCoDriverPart({ cc, connected }: { cc: ClaimsCoDriverSettings; con
   </UseRow>;
 }
 
+/** Section 81 slice 6: Co-driver for staff ("Ask IT how"), its own switch and limits; it turns on only with enough checked guides for staff. */
+function StaffCoDriverPart({ sc, connected }: { sc: StaffCoDriverSettings; connected: boolean }) {
+  const start = () => ({ on: sc.on, limit: String(sc.limit), daily: String(sc.daily) });
+  const [form, setForm] = useState(start);
+  const changes = +(form.on !== sc.on) + +(form.limit !== String(sc.limit)) + +(form.daily !== String(sc.daily));
+  useSettingsPart({ label: 'Co-driver for staff', order: 45, changes, invalidId: !wholeUpTo(form.limit, 100_000) ? 'claude-staff-codriver-limit' : !wholeUpTo(form.daily, 1000) ? 'claude-staff-codriver-daily' : null,
+    discard: () => setForm(start()),
+    save: () => mutate('claude-settings/staff-co-driver', 'PATCH', { version: sc.version, on: form.on, limit: Number(form.limit), daily: Number(form.daily) }).then(() => undefined) });
+  const short = sc.checkedGuides < sc.needed;
+  return <UseRow control={<Switch id="claude-staff-codriver" label={<>Co-driver for staff<UnsavedMark show={changes > 0} /></>} description="Off to start. Sends only the question and earlier ones in the conversation, masked, and the matching checked guides for staff; with no matching guide nothing is sent. Never a record, a ticket, a page or who is asking."
+    checked={form.on} disabled={!form.on && (!connected || short)} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
+    month={[count(sc.used), 'this month']} cost={[dollars(sc.cost ?? sc.used * sc.costPerQuestion), `about $${sc.costPerQuestion} each`]}
+    sent={<SentList items={['The question, masked, and this conversation’s earlier questions and answers (up to 10).', 'IT’s checked guides for staff that match the question. With none, nothing is sent and it doesn’t count.', 'Never who is asking, a record, a ticket, the page or a screenshot.']} />}>
+    {short && <p className="text-sm text-muted-foreground">Write at least {sc.needed} guides for staff first: {sc.checkedGuides} of {sc.needed} checked. <Link href="/it/guides?tab=staff" className="text-foreground underline underline-offset-4">IT guides › For staff</Link></p>}
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Limit id="claude-staff-codriver-limit" label="Questions a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} hint="Apart from IT’s." />
+      <Limit id="claude-staff-codriver-daily" label="Each person a day" value={form.daily} onChange={daily => setForm(current => ({ ...current, daily }))} max={1000} hint="Resets at midnight Eastern." />
+    </div>
+    {(sc.failed > 0 || sc.useful + sc.notUseful > 0) && <p className="text-sm text-muted-foreground">This month: {sc.failed ? `${count(sc.failed)} couldn’t be answered · ` : ''}marked {count(sc.useful)} useful, {count(sc.notUseful)} not.</p>}
+  </UseRow>;
+}
+
 /**
  * Settings › Claude (section 78): every use of Claude grouped by who it serves, each with its switch, this month and the cost.
  * Each part saves to its own record with its own version through the page's save bar.
  */
 export function ClaudeSettingsPage({ settings, help, helpFailed, keywords, keywordsOn }: { settings: ClaudeSettings; help: HelpSettings | null; helpFailed: boolean; keywords: string[] | null; keywordsOn: boolean }) {
   const connected = settings.connected;
-  const { translate, itAdmin: ia, coDriver: cd, claimsCoDriver: cc } = settings;
+  const { translate, itAdmin: ia, coDriver: cd, claimsCoDriver: cc, staffCoDriver: sc } = settings;
   const hs = help?.settings;
   const total = (settings.costPerMessage === null ? 0 : settings.used * settings.costPerMessage)
     + (translate ? translate.translated * translate.costPerTranslation + translate.drafted * translate.costPerDraft : 0)
     + ((hs?.claudeUsed ?? 0) + (help?.keywords?.checked ?? 0)) * HELP_COST
     + (ia ? ia.guidesDrafted * ia.costPerGuide + (ia.plansWritten ?? 0) * (ia.costPerPlan ?? 0.02) + (ia.notesDrafted ?? 0) * (ia.costPerNote ?? 0.01) : 0)
     + (cd ? cd.cost ?? cd.used * cd.costPerQuestion : 0)
-    + (cc ? cc.cost ?? cc.used * cc.costPerQuestion : 0);
+    + (cc ? cc.cost ?? cc.used * cc.costPerQuestion : 0)
+    + (sc ? sc.cost ?? sc.used * sc.costPerQuestion : 0);
   return <>
     <Card>
       <div className="p-4 sm:p-5">
@@ -228,6 +251,10 @@ export function ClaudeSettingsPage({ settings, help, helpFailed, keywords, keywo
       foot={<><p className="text-sm text-muted-foreground">This month: {cd.failed ? `${count(cd.failed)} couldn’t be answered · ` : ''}marked {count(cd.useful)} useful, {count(cd.notUseful)} not.{cd.cost === undefined ? ' Costs are estimates until measured.' : ''}</p>
         {cd.results && <Button asChild size="sm" variant="ghost"><Link href="/settings/claude/co-driver">How Co-driver did<ChevronRight aria-hidden="true" className="size-4" /></Link></Button>}</>}>
       <CoDriverPart key={cd.version} cd={cd} connected={connected} />
+    </GroupCard>}
+
+    {sc && <GroupCard title="Co-driver for staff" description="“Ask IT how” for dispatch managers, team leads and Safety (the claims manager has Co-driver for claims): how-to questions answered from IT’s checked guides for staff. Staff never see a cost.">
+      <StaffCoDriverPart key={sc.version} sc={sc} connected={connected} />
     </GroupCard>}
   </>;
 }

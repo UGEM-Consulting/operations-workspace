@@ -172,6 +172,9 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'GET' && path === 'co-driver') || (method === 'POST' && (path === 'co-driver/ask' || path === 'co-driver/note' || path === 'co-driver/reply' || match(`co-driver/uses/${ID}/useful`, path))) ||
     // Section 80 slice 1: Co-driver for claims, its panel state, a question, and Useful or Not useful.
     (method === 'GET' && path === 'claims-co-driver') || (method === 'POST' && (path === 'claims-co-driver/ask' || path === 'claims-co-driver/note' || match(`claims-co-driver/uses/${ID}/useful`, path))) ||
+    // Section 81 slice 6: Co-driver for staff ("Ask IT how"), its panel, a question, Send to IT, Useful or Not useful, and its settings.
+    (method === 'GET' && path === 'co-driver/staff') || (method === 'POST' && (path === 'co-driver/staff/ask' || path === 'co-driver/staff/send' || match(`co-driver/staff/uses/${ID}/useful`, path))) ||
+    (method === 'PATCH' && path === 'claude-settings/staff-co-driver') ||
     (method === 'POST' && (path === 'claim-reports/refresh' || path === 'claim-reports/settings/draft' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/(pin|separate|continue|not-same)`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
     // Section 54: a link that plays or downloads a video for a few minutes (JSON; the video itself comes from private storage). A
     // POST, since the first one fetches the video from Telegram and stores it.
@@ -210,6 +213,9 @@ export function bodyLimit(path: string): number {
   if (path === 'co-driver/ask') return 4_400_000;
   // Section 80: a claims question with up to 9 earlier questions and answers (no pictures).
   if (path === 'claims-co-driver/ask') return 400_000;
+  // Section 81 slice 6: a staff question with up to 10 earlier questions and answers, and Send to IT with the answer as shown (up to 6,000 characters).
+  if (path === 'co-driver/staff/ask') return 400_000;
+  if (path === 'co-driver/staff/send') return 64_000;
   return 16384;
 }
 export function validMutation(headers: Headers, origins: string[]): boolean {

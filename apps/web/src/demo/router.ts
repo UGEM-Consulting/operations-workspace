@@ -6,7 +6,7 @@ import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
-import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson } from './it.ts';
+import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
 import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
@@ -131,6 +131,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['claude-settings', ['SYSTEM_ADMIN'], () => claudeSettings()],
   // Section 80: the claims Co-driver's panel, for the Claims manager and the administrator.
   ['claims-co-driver', ['SYSTEM_ADMIN', 'INSURANCE_CLAIMS_MANAGER'], ({ query, role }) => claimsCoDriverPanel(query.get('reportId'), role, query.get('claimId'))],
+  // Section 81 slice 6: Co-driver for staff's panel, for the staff roles (the demo shows it for the Dispatch manager).
+  ['co-driver/staff', ['DISPATCHER_MANAGER', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'], () => staffCoDriverPanel()],
   ['claude-settings/results', ['SYSTEM_ADMIN'], ({ query }) => claudeResults(query.get('period'))],
   ['claude-settings/co-driver-results', ['SYSTEM_ADMIN'], () => coDriverResults()],
   ['settings/security', ['SYSTEM_ADMIN'], () => securitySettings()],
@@ -245,6 +247,11 @@ function written(path: string, body: Record<string, unknown>, role: string) {
     return json(answer);
   }
   if (match('claims-co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true });
+  // Section 81 slice 6: Co-driver for staff answers from the demo's guides for staff, or no guide; Send to IT answers H-0031 (nothing is kept).
+  if (path === 'co-driver/staff/ask') return json(staffCoDriverAnswer(body));
+  if (path === 'co-driver/staff/send') return json(staffCoDriverSend());
+  if (match('co-driver/staff/uses/:id/useful', path)) return json({ useful: body.useful === true });
+  if (path === 'claude-settings/staff-co-driver') return json({ version: (typeof body.version === 'number' ? body.version : 1) + 1 });
   // Slice 2: Save as a note answers saved; nothing is kept.
   if (path === 'claims-co-driver/note') return json({ version: (typeof body.version === 'number' ? body.version : 1) + 1 });
   // Section 68 parts 1 and 2: the morning plan and the note and vendor drafts, with made-up words (the demo doesn't ask Claude).

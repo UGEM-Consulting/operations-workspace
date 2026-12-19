@@ -225,7 +225,9 @@ export const claudeSettings = (): ClaudeSettings => ({ on: true, askOnlyClaims: 
   // Section 76 slice 2: Co-driver on, with this month's questions, failures and Useful marks.
   coDriver: { on: true, images: true, limit: 300, daily: 40, version: 2, used: 112, failed: 3, useful: 61, notUseful: 9, costPerQuestion: 0.05, cost: 4.87, results: true, effort: 'LOW', thinking: true, replies: true, repliesDrafted: 7 },
   // Section 80: Co-driver for claims, with its own limits.
-  claimsCoDriver: { on: true, limit: 400, daily: 60, version: 2, used: 86, failed: 2, useful: 51, notUseful: 6, costPerQuestion: 0.05, cost: 5.12 } });
+  claimsCoDriver: { on: true, limit: 400, daily: 60, version: 2, used: 86, failed: 2, useful: 51, notUseful: 6, costPerQuestion: 0.05, cost: 5.12 },
+  // Section 81 slice 6: Co-driver for staff, on with the five checked guides for staff.
+  staffCoDriver: { on: true, limit: 200, daily: 10, version: 1, checkedGuides: 5, needed: 5, used: 23, failed: 0, useful: 14, notUseful: 2, costPerQuestion: 0.02, cost: 0.41 } });
 /** Section 80: the claims Co-driver's panel; on New claim from a report, that report's chip. */
 export function claimsCoDriverPanel(reportId: string | null, role: string, claimId: string | null = null) {
   const found = reportId ? REPORTS.find(item => item.id === reportId) : undefined;

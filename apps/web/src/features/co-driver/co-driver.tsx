@@ -539,12 +539,14 @@ function Steps({ steps, checkWho, ticks, onTicks }: { steps: string[]; checkWho:
 }
 
 /** Section 81 slice 1: why it wasn't useful, noted on one tap; a note is optional. Both kept for How Co-driver did, never sent to Claude. */
-function Reasons({ reason, note, onReason, onNote }: { reason: string | null; note: string | null; onReason: (reason: string) => void; onNote: (note: string) => void }) {
+export function Reasons({ reason, note, onReason, onNote, options = NOT_USEFUL }: { reason: string | null; note: string | null; onReason: (reason: string) => void; onNote: (note: string) => void;
+  /** Section 81 slice 6: Co-driver for staff offers only the reasons that fit an answer from a guide (it reads no page). */
+  options?: { key: string; label: string }[] }) {
   const [text, setText] = useState(note ?? ''), id = useId();
   return <div className="grid gap-2 rounded-md border border-border bg-card p-2.5">
     <p className="text-sm font-semibold">Why wasn’t it useful?</p>
     <div role="group" aria-label="Why wasn’t it useful?" className="flex flex-wrap gap-1.5">
-      {NOT_USEFUL.map(item => <Button key={item.key} size="sm" variant={reason === item.key ? 'default' : 'outline'} aria-pressed={reason === item.key} onClick={() => onReason(item.key)}>
+      {options.map(item => <Button key={item.key} size="sm" variant={reason === item.key ? 'default' : 'outline'} aria-pressed={reason === item.key} onClick={() => onReason(item.key)}>
         {reason === item.key && <Check aria-hidden="true" className="size-4" />}{item.label}</Button>)}
     </div>
     {reason && <p role="status" className="text-xs text-muted-foreground">Noted for How Co-driver did. Tap another reason to change it.</p>}

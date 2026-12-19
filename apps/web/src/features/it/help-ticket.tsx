@@ -55,6 +55,8 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
     : ticket.source === 'FORWARD' ? `Forwarded to the bot by ${ticket.forwardedByName ?? 'someone here'}`
     : ticket.source === 'KEYWORD' ? `${group} · found by an IT word, created by IT`
     : ticket.source === 'TAG' ? `${group} · flagged by ${ticket.flaggedByName ?? 'someone in the group'}`
+    // Section 81 slice 6: Send to IT from Co-driver for staff.
+    : ticket.source === 'CODRIVER' ? 'From Co-driver for staff'
     : ticket.chatKind === 'PRIVATE' ? 'Private chat with the bot' : group;
   const who = ticket.staffName ?? ticket.memberName ?? ticket.askerName ?? (ticket.askerUsername ? `@${ticket.askerUsername}` : 'Someone in Telegram');
   async function act(path: string, body: Record<string, unknown>, done: string, clear = false): Promise<boolean> {
@@ -108,7 +110,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
   const photos = data.messages.flatMap(message => message.files.filter(file => file.contentType === 'image/jpeg').map(file => ({ src: `/api/backend/it/help/${ticket.id}/files/${file.id}`, title: 'Screenshot', alt: 'Screenshot sent with the help request' })));
   const author = (message: HelpTicket['messages'][number]) => message.author === 'ASKER' ? who
     : message.author === 'OTHER' ? ticket.source === 'TAG' ? `${ticket.flaggedByName ?? 'Someone'}, who flagged it` : ticket.source === 'FORWARD' ? `${ticket.forwardedByName ?? 'Whoever forwarded it'}, a note` : 'Someone else in the chat'
-    : message.author === 'IT' ? `IT${message.byName ? ` (${message.byName})` : ''}` : message.author === 'BOT' && message.byName ? message.byName : message.author === 'NOTE' ? message.fromCoDriver ? `From the Co-driver${message.byName ? `, checked by ${message.byName}` : ''}` : `${message.direct ? 'Answered them directly' : 'Internal note'}${message.byName ? ` · ${message.byName}` : ''}` : 'The bot';
+    : message.author === 'IT' ? `IT${message.byName ? ` (${message.byName})` : ''}` : message.author === 'BOT' && message.byName ? message.byName : message.author === 'NOTE' ? !message.byName && message.text?.startsWith('Co-driver told them:') ? 'Co-driver' : message.fromCoDriver ? `From the Co-driver${message.byName ? `, checked by ${message.byName}` : ''}` : `${message.direct ? 'Answered them directly' : 'Internal note'}${message.byName ? ` · ${message.byName}` : ''}` : 'The bot';
   return <div className="space-y-6">
     {/* The shared record header (UX review of staging, item 7): the number as title, its badges beside it, the breadcrumb back to IT tasks. */}
     <PageCrumb label={ticket.number} />
@@ -121,6 +123,8 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
         {ticket.startedAt && open && <> · In progress since <LocalTime iso={ticket.startedAt} format="datetime" /></>}
         {open && ticket.dueAt && <> · Answer by <LocalTime iso={ticket.dueAt} format="datetime" /></>}
         {!open && ticket.closedHow && <> · {CLOSED_HOW[ticket.closedHow] ?? 'Closed'}{ticket.closedByName ? ` by ${ticket.closedByName}` : ''}</>}</>} />
+    {/* Section 81 slice 6: sent from Co-driver for staff by someone without Telegram linked: nobody can be messaged, so answers are notes. */}
+    {ticket.source === 'CODRIVER' && ticket.chatKind === 'NONE' && <Alert tone="info" title="No Telegram: call or email them"><p>{who} sent this from Co-driver for staff and hasn’t linked Telegram, so the bot can’t answer them. Call or email them; answers here stay internal notes.</p></Alert>}
     <Alert tone="warning" title="Check who it is first">
       <p>Never reset a password, unlock an account or reset two-step verification from a ticket alone. Call the number on their record, or check in person, first.</p>
     </Alert>
@@ -145,7 +149,7 @@ export function HelpTicketPage({ data }: { data: HelpTicket }) {
           </ol>
           {data.canWrite && quiet && <div className="space-y-3 border-t border-border pt-4">
             <Textarea id="help-note" label="Note" rows={4} maxLength={2000} value={text} onChange={event => setText(event.currentTarget.value)}
-              hint={ticket.source === 'MANUAL' ? 'Added by IT: nobody is messaged, so answers are notes. Never write passwords or codes.' : ticket.source === 'KEYWORD' ? 'From a group message: nobody was told in the group, so answer them directly; answers are notes. Never write passwords or codes.' : 'You forwarded it, so you’re already talking to them: answers are notes. Never write passwords or codes.'} />
+              hint={ticket.source === 'MANUAL' ? 'Added by IT: nobody is messaged, so answers are notes. Never write passwords or codes.' : ticket.source === 'CODRIVER' ? 'From Co-driver for staff, without Telegram: call or email them; answers are notes. Never write passwords or codes.' : ticket.source === 'KEYWORD' ? 'From a group message: nobody was told in the group, so answer them directly; answers are notes. Never write passwords or codes.' : 'You forwarded it, so you’re already talking to them: answers are notes. Never write passwords or codes.'} />
             <Checkbox label="I answered them directly" description="Counts as IT’s first answer." checked={direct} onChange={event => setDirect(event.currentTarget.checked)} />
             <Notice message={error} error />
             <div className="flex flex-wrap gap-2">

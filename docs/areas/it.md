@@ -286,5 +286,34 @@ Part 6 was approved Dec 17, 2026 as a new AI use and added to the AGENTS.md AI l
 - **How Co-driver did:** drafts are left out of the Thinking test. The panel line under the answer says where the draft went: in the Answer box, waiting above it, or open the ticket to use it.
 - **Live demo:** Reply drafts is on. Draft a reply on H-0012 puts a fixed Russian draft in the Answer box, saying only that IT is checking. Rewrite gives Kyrgyz or English.
 
+### Section 81 slice 6: Co-driver for staff, "Ask IT how"
+Part 8 was approved Dec 17, 2026 as a new AI use (more roles). The sheet said to build it a month after slices 1–5; the user decided on Dec 19 to build it now with its switch off, so the month now applies to turning it on. It was added to the AGENTS.md AI line. StaffCoDriver1793870000000 adds:
+- claude_settings: "staffCoDriverOn" (off), "staffCoDriverLimit" (200 a month), "staffCoDriverDaily" (10 a person a day) and their own version;
+- claude_usage: "staffCoDriver" and "staffCoDriverFailed";
+- co_driver_uses: kind STAFF and the outcome UNCOVERED (Claude read the matching guides and said none answers; it counted);
+- it_guides: checklist STAFF and a title (its step is a slug of the title);
+- co_driver_staff_gaps: per month and topic, how many staff questions found no guide (a count, never the words);
+- help_tickets: source CODRIVER (the sheet's WORKSPACE doesn't fit varchar(8)) and "requestKey" (unique), so the same answer sent twice finds the request already made.
+
+It is additive. The rollback refuses once it was set up or used, a staff guide was written, a gap was counted or a request was sent from it.
+
+- **Who (STAFF_CO_DRIVER_ROLES in user.entity.ts):** dispatch managers, team leads, the Safety Director, Safety leads and Safety staff. Never IT or administrators (IT's own Co-driver), the GM, View only, the claims manager (Co-driver for claims) or the emergency administrator: the routes answer 403. auth/me's `staffCoDriver` is true only for those roles while it is on with at least 5 checked staff guides; a guide edited since (unchecked) can drop it below 5, and then questions are refused as off too.
+- **Settings › Claude › Co-driver for staff:** a switch with its own limits, saved apart (PATCH claude-settings/staff-co-driver, with its version). Turning it on needs the Claude key and at least 5 checked staff guides: "Write at least 5 guides for staff first: 2 of 5 checked." It can always be turned off, and its limits changed while off.
+- **IT guides › For staff:** guides IT writes for everyone ("Reset my Google password"). A new one (stepKey empty) needs a title and words and gets a slug of its title (with -2 when taken; "guide" for a title with no Latin letters). Editing unchecks it, as any guide; empty words remove it. Written by IT only: Draft with Claude and fromClaude are refused, and so are passwords and codes. A mark left from an answer is refused a check as before. The page also shows "Asked with no guide this month": counts per topic (Email, Sign-in or password, RingCentral, Load board, Computer or phone, Telegram, The workspace, Something else), never the words or who asked.
+- **Asking (POST co-driver/staff/ask, co-driver-staff.ts):**
+  - Refused before anything is sent: off or under 5 guides (409 OFF), a password or code in the question or the conversation (400), Claude not connected (503).
+  - **No matching guide:** the checked staff guides that share a topic (STAFF_TOPICS in help-words.ts, English and Russian) or a title word with the question, best first, at most 3. With none, nothing is sent and nothing counts: the topic's count for the month goes up by one and the chat says "IT hasn't written a guide for this yet" with Send to IT.
+  - Then the per-person pace (20 in 15 minutes), the day's limit and the month's (409 DAILY "You've asked today's 10. Send it to IT instead, or ask tomorrow." or MONTH), under a per-person lock, as claims'.
+  - **What is sent:** the question and up to 10 earlier questions and answers of the conversation (the earliest dropped first past 16,000 characters), masked with maskForCoDriver (their own first and last name as [the person], every name the workspace knows, emails, numbers and codes), and the matching guides, numbered Guide 1, 2…, masked the same way. Never who is asking, their role, the page, a record, a ticket, a screenshot or account states.
+  - **Claude (STAFF_CO_DRIVER_SYSTEM)** answers only from one guide, in the question's language, as a sentence and the guide's steps; guide 0 when none answers it or the question is about a password, a code, someone else's account or getting around a company rule. A guide number that wasn't sent is read as 0.
+  - The answer names its guide; staff never see a cost, What Claude read, screenshots or patterns. NOT_COVERED (guide 0) and a failure each count as a question; a failure counts as failed.
+  - Useful and Not useful (with a reason) on your own answers: POST co-driver/staff/uses/:id/useful.
+- **Send to IT (POST co-driver/staff/send):** on every answer and on "no guide yet". The question becomes the person's own help request (source CODRIVER, matched to them, due as any), with Co-driver's answer, if any, as an internal note "Co-driver told them: …". The browser sends one key per question; the same key again answers with the request already made ("Sent to IT as H-0031 at 2:14 PM"), and another person's key is refused.
+  - With Telegram linked, it is their private chat with the help bot: the bot sends the ticket message there, as for a request they wrote there, and IT's replies go there. "IT will answer you in Telegram."
+  - Without, nobody is messaged: the request is quiet (answers are notes) and the ticket shows "No Telegram: call or email them". "IT will call or email you."
+  - IT gets the usual new-request alert. A password in the question or answer is refused.
+- **Kept:** each staff question as a co_driver_uses row of kind STAFF (never the words), for 13 months; the topic counts for 13 months; a request made by Send to IT, as any request. The conversation is never kept.
+- **Live demo:** the Dispatch manager role shows Co-driver for staff. IT guides has five checked staff guides, and Settings shows the card.
+
 ## Optional applicant work phone
 OptionalApplicantWorkPhone1792680000000 replaces the original IT completion CHECK so absent applicant work phones do not require a fictitious verification timestamp. Assigned RingCentral number remains mandatory. Preserve the verification actor/timestamp consistency CHECK; rollback must refuse completed requests without legacy work-phone verification rather than inventing data. Preserve historical completed requests and all task IDs.

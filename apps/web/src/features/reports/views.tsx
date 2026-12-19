@@ -293,7 +293,7 @@ export function ItView({ data }: { data: ItReport }) {
 // Rates show from 10 requests, as Reports decided (section 62).
 const RATE_MINIMUM = 10;
 const HELP_KIND: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in or password', OTHER: 'Something else', NONE: 'Not sorted' };
-const HELP_SOURCE: Record<string, string> = { FORWARD: 'Forwarded to the bot', MANUAL: 'Added by IT', GROUP: '/it in a group', MENTION: 'Mentioning or tagging IT', PRIVATE: 'Private chat with the bot', KEYWORD: 'An IT word in a group' };
+const HELP_SOURCE: Record<string, string> = { FORWARD: 'Forwarded to the bot', MANUAL: 'Added by IT', GROUP: '/it in a group', MENTION: 'Mentioning or tagging IT', PRIVATE: 'Private chat with the bot', KEYWORD: 'An IT word in a group', CODRIVER: 'Co-driver for staff' };
 const HELP_CLOSED: Record<string, string> = { FIXED: 'Fixed', AUTO: 'Closed for no answer', NOT_IT: 'Not IT’s', MANAGER: 'Ask your manager', NOTHING: 'Nothing for IT', OPEN: 'Still open' };
 const hours = (value: number | null) => value === null ? '—' : value < 1 ? `${Math.max(1, Math.round(value * 60))} min` : `${Math.round(value * 10) / 10} h`;
 /**

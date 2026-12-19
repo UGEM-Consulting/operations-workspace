@@ -393,5 +393,18 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.deepEqual(forwardedQuery('claims-co-driver'), ['reportId', 'claimId']);
     assert.equal(bodyLimit('claims-co-driver/ask'), 400_000);
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/claims-co-driver'), true);
+    // Section 81 slice 6: Co-driver for staff, its panel, a question, Send to IT, Useful and its settings; no query is passed on.
+    assert.equal(allowedEndpoint('GET', 'co-driver/staff'), true);
+    assert.equal(allowedEndpoint('POST', 'co-driver/staff/ask'), true);
+    assert.equal(allowedEndpoint('POST', 'co-driver/staff/send'), true);
+    assert.equal(allowedEndpoint('POST', 'co-driver/staff/uses/00000000-0000-4000-8000-000000000001/useful'), true);
+    assert.equal(allowedEndpoint('POST', 'co-driver/staff/uses/not-an-id/useful'), false);
+    assert.equal(allowedEndpoint('GET', 'co-driver/staff/ask'), false);
+    assert.equal(allowedEndpoint('POST', 'co-driver/staff'), false);
+    assert.equal(allowedEndpoint('PATCH', 'claude-settings/staff-co-driver'), true);
+    assert.equal(allowedEndpoint('POST', 'claude-settings/staff-co-driver'), false);
+    assert.deepEqual(forwardedQuery('co-driver/staff'), []);
+    assert.equal(bodyLimit('co-driver/staff/ask'), 400_000);
+    assert.equal(bodyLimit('co-driver/staff/send'), 64_000);
   });
 });
