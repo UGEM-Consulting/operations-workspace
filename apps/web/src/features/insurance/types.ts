@@ -186,7 +186,9 @@ export interface ItAdminSettings { guidesOn: boolean; limit: number; version: nu
   planOn?: boolean; draftsOn?: boolean; plansWritten?: number; notesDrafted?: number; costPerPlan?: number; costPerNote?: number }
 export interface CoDriverSettings { on: boolean; images: boolean; limit: number; daily: number; version: number; used: number; failed: number; useful: number; notUseful: number; costPerQuestion: number; cost?: number; results?: boolean;
   /** Section 81 slice 3: Thinking, Quick (LOW) or Careful (MEDIUM); an older API sends none and the choice doesn't show. */
-  effort?: 'LOW' | 'MEDIUM'; thinking?: boolean }
+  effort?: 'LOW' | 'MEDIUM'; thinking?: boolean;
+  /** Section 81 slice 5: Draft a reply on tickets, and how many were drafted this month; an older API sends neither. */
+  replies?: boolean; repliesDrafted?: number }
 export interface TranslateSettings { on: boolean; limit: number; version: number; translated: number; drafted: number; costPerTranslation: number; costPerDraft: number }
 // Section 64: is Claude helping, and which keywords find real claims. Read only; an older API answers 404 and neither card shows.
 /** GET claude-settings/results?period= (administrators only): Claude's answers against what happened to each possible claim. */

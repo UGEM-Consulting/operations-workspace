@@ -114,6 +114,30 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-18 | S82 design (panel trial) | accessibility | accessibility | Should fix | Refusals not announced, focus lost; row actions lack context | open |
 | 2026-12-18 | S82 design (panel trial) | security | role-scope | Should fix | Emergency administrator and new routes/BFF entries not stated | open |
 | 2026-12-18 | S82 design (panel trial) | database, privacy | migration-rollback | Later | invitation_stops FKs and Keeping records entry | later |
+| 2026-12-18 | S81 slice 5 | engineer | ai-output-trust | Should fix | An unnumbered mark ([the person]) in the answer can be sent in a draft | fixed |
+| 2026-12-18 | S81 slice 5 | privacy | privacy-scope | Should fix | Values only in internal notes put back in clear in a group draft | fixed |
+| 2026-12-18 | S81 slice 5 | privacy, wording | ai-output-trust | Should fix | Pages promise "says only what IT did / names no account details", enforced only by the prompt | fixed |
+| 2026-12-18 | S81 slice 5 | security, engineer | refusal-order | Should fix | Pace limit taken before the password, closed, quiet and no-message refusals | fixed |
+| 2026-12-18 | S81 slice 5 | ux, engineer | late-response | Should fix | Rewrite overwrites IT's edits or lands after Send | fixed |
+| 2026-12-18 | S81 slice 5 | ux, engineer, architect | missing-state | Should fix | Draft a reply offered on quiet/NONE/no-message tickets; notes rule in a third place | fixed |
+| 2026-12-18 | S81 slice 5 | accessibility, ux, wording, engineer | accessibility | Should fix | Focus lost after offer, Discard and Rewrite; panel says "in the reply box" when only offered | fixed |
+| 2026-12-18 | S81 slice 5 | ux | design-mismatch | Should fix | Add below and Send both filled main buttons | fixed |
+| 2026-12-18 | S81 slice 5 | wording | wording | Should fix | "Answer" field called "reply box" / "Your box" | fixed |
+| 2026-12-18 | S81 slice 5 | tests | test-gap | Should fix | Limits, refusal order, secretIn, Russian rewrite, masking edge cases and PATCH replies untested | fixed |
+| 2026-12-18 | S81 slice 5 | architect | duplicated-rule | Later | Reply reservation copies ask()'s pace and limits | later |
+| 2026-12-18 | S81 slice 5 | architect | role-scope | Later | API doesn't check the answer is the caller's own on that ticket | later |
+| 2026-12-18 | S81 slice 5 | engineer, database | limit-accounting | Later | Drafts counted in How Co-driver did; wrong "gives back" comment (comment fixed) | later |
+| 2026-12-18 | S81 slice 5 | engineer | missing-state | Later | Add below can pass 2,000 characters, 400 on Send | later |
+| 2026-12-18 | S81 slice 5 | database | migration-rollback | Later | 1793850000000 clashes with dispatch-group-slice-1 | later |
+| 2026-12-18 | S81 slice 5 fixes | privacy | privacy-scope | Should fix | Note-only check matched inside longer values (12 in 2012) | fixed |
+| 2026-12-18 | S81 slice 5 fixes | privacy, ux, tests | ai-output-trust | Should fix | Account-words refusal also refused "blocked" and "sign in again", the wording the prompt asks for | fixed |
+| 2026-12-18 | S81 slice 5 fixes | wording | wording | Should fix | Draft mark said "kept general" as if checked | fixed |
+| 2026-12-18 | S81 slice 5 fixes | accessibility | accessibility | Should fix | Answer box lost its hint for screen readers when there was no draft | fixed |
+| 2026-12-18 | S81 slice 5 fixes | engineer, ux | late-response | Later | A rewrite into a box IT emptied was offered instead of placed | fixed |
+| 2026-12-18 | S81 slice 5 fixes | engineer | missing-state | Later | Demo offered Draft a reply on NONE tickets | fixed |
+| 2026-12-18 | S81 slice 5 fixes | accessibility | accessibility | Later | Focus stayed in the panel when a draft was only offered | fixed |
+| 2026-12-18 | S81 slice 5 fixes | architect | duplicated-rule | Later | The web repeats the notes rule for the demo | later |
+| 2026-12-18 | S81 slice 5 fixes | tests | test-gap | Later | The draft pace limit isn't asserted | later |
 | 2026-12-18 | Masking corpus (check 1) | corpus | privacy-masking | Should fix | The spoken dative of an -ия name (Нурие for Nuriya) wasn't masked | fixed (name-variants.ts) |
 | 2026-12-18 | Masking corpus (check 1) | corpus | privacy-masking | Should fix | A known name that is an everyday word of 3 letters or fewer (Max, Sam, Don, Van, Art) is never masked, even mid-sentence ("Max called"); in KNOWN_GAPS | fixed (the user's word): SHORT_NAMES are masked when capitalised, not in Don't; May stays never masked (the month), in KNOWN_GAPS |
 | 2026-12-18 | Masking corpus (check 1) | corpus | privacy-masking | Later | A capitalised English word that is a known name plus a case ending (Line, Linen when Lina is known) is masked: over-masking, less readable; in KNOWN_GAPS | open (the user decides) |
@@ -188,6 +212,12 @@ Additions from the panel's first two runs (Dec 18):
 - **6. Built 2026-12-18, see Built checks.** ~~Label maps agree (wording, demo-gap: now 3 cases).~~
 - **7. Each check script has fixtures (test-gap).** Every `scripts/check-*.mjs` ships a node:test suite with one failing fixture per rule, run in CI's quick job, so a rule whose pattern can't fire is seen (the "broken regexes in tests" findings; checks 5 and 6 review, items 1 and 2). check-migrations has one; check-styles and check-visual don't.
 
+From S81 slice 5 (Dec 18):
+- **To check 2:** each 4xx refusal of a Claude route asserts no co_driver_uses row, no claude_usage change, no pace bump and no Claude call (S75 slice 1, S76 slice 3, S82 design, S81 slice 5).
+- **8. Draft output table (ai-output-trust: S80 design, S81 design, S81 slice 5 twice).** Every Claude draft route run with a mocked answer holding a bracket mark, a password, and (for group replies) account words, and must refuse each.
+- **9. Focus after a self-removing button (accessibility: S76 slice 5, S82 design, S81 slice 5).** A web test helper that asserts document.activeElement isn't body after each button that unmounts itself in Co-driver and ticket components.
+- **late-response** is now seen three times (S76 slice 4 twice, S81 slice 5): an async state write after await in a client component checks a "still the same" token.
+
 From the masking corpus review (Dec 18):
 - **To check 1:** a self-check that every letters-and-digits token and every known name in a secret case is covered by its secrets list, so a fixture can't list only the half that gets masked; and a spy in the Co-driver integration suites that the people and groups lists passed to the maskers aren't empty when names were seeded.
 - **Duplicated masking regexes (duplicated-rule, now 2 cases):** a CI script that fails when the mark regex, the "ext" rule or the own-value whole-match appears in more than one file under apps/ (S81 slice 2, masking corpus).
@@ -195,7 +225,7 @@ From the masking corpus review (Dec 18):
 From the check 2 review (Dec 18):
 - **Refusal tests name their refusal (test-gap: Check 2, S81 slice 2, S76 slice 4).** `expectRefusalSpendsNothing` and `expectStaleVersion` take the expected message or reason code, so a refusal test can't pass on an earlier refusal.
 
-Also seen twice, not yet worth a check: **late-response** (a shared hook for panel requests that drops answers for a page that's gone).
+Also seen twice, not yet worth a check: **wording** (one label map per status or kind, a CI script could flag the same enum value labelled differently in two maps) and **late-response** (a shared hook for panel requests that drops answers for a page that's gone).
 
 ## Built checks
 

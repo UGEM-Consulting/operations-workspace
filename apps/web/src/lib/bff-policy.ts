@@ -169,7 +169,7 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 68 parts 1 and 2 (section 76 slice 5): the morning plan and the note and vendor drafts.
     (method === 'POST' && (path === 'it/morning-plan' || path === 'it/drafts')) ||
     // Section 76 slice 2: Co-driver's panel state, a question, Useful or Not useful, and Save as a note.
-    (method === 'GET' && path === 'co-driver') || (method === 'POST' && (path === 'co-driver/ask' || path === 'co-driver/note' || match(`co-driver/uses/${ID}/useful`, path))) ||
+    (method === 'GET' && path === 'co-driver') || (method === 'POST' && (path === 'co-driver/ask' || path === 'co-driver/note' || path === 'co-driver/reply' || match(`co-driver/uses/${ID}/useful`, path))) ||
     // Section 80 slice 1: Co-driver for claims, its panel state, a question, and Useful or Not useful.
     (method === 'GET' && path === 'claims-co-driver') || (method === 'POST' && (path === 'claims-co-driver/ask' || path === 'claims-co-driver/note' || match(`claims-co-driver/uses/${ID}/useful`, path))) ||
     (method === 'POST' && (path === 'claim-reports/refresh' || path === 'claim-reports/settings/draft' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/(pin|separate|continue|not-same)`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||

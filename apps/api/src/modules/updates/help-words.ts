@@ -37,6 +37,8 @@ export function suggestKind(text: string): HelpKind | null {
   for (const kind of ['LOAD_BOARD', 'RINGCENTRAL', 'EMAIL', 'DEVICE', 'SIGN_IN'] as (keyof typeof WORDS)[]) if (WORDS[kind].some(word => boundary(folded, word))) return kind;
   return null;
 }
+/** Section 73: a request whose answers are notes (IT added, forwarded or found it, or it has no chat): nobody is messaged. One rule, in SQL. */
+export const ANSWERS_ARE_NOTES_SQL = `(quiet OR "chatKind" = 'NONE')`;
 /** The language a ticket was written in: Kyrgyz by its own letters or words, Russian for other Cyrillic, else English. */
 export function helpLanguage(text: string): 'en' | 'ru' | 'ky' {
   if (/[ңөүҢӨҮ]/.test(text) || /(иштебей|кирүү|болбой)/i.test(text)) return 'ky';
