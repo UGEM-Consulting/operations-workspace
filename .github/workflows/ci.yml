@@ -3,6 +3,13 @@
 # run on the newest commit of a branch (a newer push cancels an older run), split into 4 parallel shards, each with its own
 # throwaway PostgreSQL: about 5 minutes instead of 18 in one job. Every shard must pass.
 # It deploys nothing and needs no secrets (fictional data only, generated keys inside the tests).
+#
+# On a feature branch, the "scope" job skips only what the branch can't break (scripts/ci-scope.mjs): it looks at
+# everything the branch changes against dev, not just the newest push. API-only work skips the web build and the visual
+# check; web-only work skips the API build and integration suites; docs-only work runs the quick script checks alone.
+# Both apps' typecheck, lint and unit tests run when either app changed, because each app's tests read the other's files.
+# Root config, the lockfile, scripts, CI, packages, docs/**/*.json and unknown paths run everything. dev, main and pull
+# requests always run everything: they deploy, and Render waits for every check on the commit.
 name: CI
 
 on:
@@ -16,10 +23,34 @@ env:
   NEXT_TELEMETRY_DISABLED: '1'
 
 jobs:
+  scope:
+    name: What this branch needs checked
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      api: ${{ steps.scope.outputs.api }}
+      web: ${{ steps.scope.outputs.web }}
+      all: ${{ steps.scope.outputs.all }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history, so the branch can be compared with where it left dev.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test scripts/ci-scope.test.mjs
+      - id: scope
+        run: node scripts/ci-scope.mjs
+
   checks:
     name: Typecheck, lint, unit tests, build
+    needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      API: ${{ needs.scope.outputs.api }}
+      WEB: ${{ needs.scope.outputs.web }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,8 +58,15 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm run lint
+        if: env.API == 'true' || env.WEB == 'true'
+      - run: npm run typecheck --workspace=@operations/api
+        if: env.API == 'true' || env.WEB == 'true'
+      - run: npm run typecheck --workspace=@operations/web
+        if: env.WEB == 'true'
+      - run: npm run lint --workspace=@operations/api
+        if: env.API == 'true' || env.WEB == 'true'
+      - run: npm run lint --workspace=@operations/web
+        if: env.WEB == 'true'
       - run: npm run check:styles
       # Migrations added against dev's (scripts/check-migrations.mjs): numbering, names, no drop, rename, retype, SET NOT
       # NULL or NOT NULL column without a default, unless a reviewed comment says why; a rollback that refuses before it
@@ -37,11 +75,19 @@ jobs:
       - run: node --test scripts/check-migrations.test.mjs
       - run: git fetch --no-tags --depth=1 origin +refs/heads/dev:refs/remotes/origin/dev
       - run: npm run check:migrations
-      - run: npm test
-      - run: npm run build
+      - run: npm test --workspace=@operations/api
+        if: env.API == 'true' || env.WEB == 'true'
+      - run: npm test --workspace=@operations/web
+        if: env.API == 'true' || env.WEB == 'true'
+      - run: npm run build --workspace=@operations/api
+        if: env.API == 'true'
+      - run: npm run build --workspace=@operations/web
+        if: env.WEB == 'true'
 
   api-integration:
     name: API integration tests (PostgreSQL, shard ${{ matrix.shard }}/4)
+    needs: scope
+    if: needs.scope.outputs.api == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -78,6 +124,8 @@ jobs:
 
   visual:
     name: Visual check (live demo at 1366 and 390)
+    needs: scope
+    if: needs.scope.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Every menu page of every role in the live demo (fictional records only): fails on a page that scrolls sideways, a
@@ -109,6 +157,8 @@ jobs:
 
   dependency-audit:
     name: Dependency audit (report only until fixed)
+    needs: scope
+    if: needs.scope.outputs.all == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -124,6 +174,8 @@ jobs:
 
   unused-code:
     name: Unused code report (knip)
+    needs: scope
+    if: needs.scope.outputs.api == 'true' || needs.scope.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # A report in the run's summary, never a failure (on the step, for the same reason as the audit above).
