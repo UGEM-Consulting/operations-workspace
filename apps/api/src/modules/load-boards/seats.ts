@@ -87,7 +87,8 @@ export async function placeholderAccount(em: Query, provider: Provider): Promise
 }
 /**
  * An open removal lists the seats IT must end. A seat change while it's open updates that list, and Business software
- * reopens (or is added) whenever a seat IT must record isn't recorded yet (section 84), whatever its sign-in.
+ * reopens (or is added) when the change brings a seat IT must record (section 84), whatever its sign-in. Any other seat
+ * not yet recorded holds back Completed and the removal's finish instead (removalTask).
  */
 export async function refreshRemovalSeats(em: EntityManager, memberId: string, actorId: string) {
  const removal = await em.getRepository(ItRemovalRequest).findOne({ where: { memberId, cancelledAt: IsNull(), completedAt: IsNull() }, lock: { mode: 'pessimistic_write' } });
@@ -97,7 +98,9 @@ export async function refreshRemovalSeats(em: EntityManager, memberId: string, a
  if (JSON.stringify(earlier) === JSON.stringify(seats)) return;
  removal.profile = { ...removal.profile, seats };
  removal.version += 1; await em.save(removal);
- if (!await seatsLeftToRecord(em, removal.id, views)) return;
+ // A seat already listed, or holding a sign-in the removal already showed (recorded the older way), doesn't reopen the step.
+ const shown = [removal.profile.datEmail, removal.profile.truckstopEmail];
+ if (!views.some(seat => seatToRecord(seat) && !earlier.some(item => item.id === seat.id) && !shown.includes(seat.signInEmail))) return;
  const task = await em.getRepository(ItRemovalTask).findOneBy({ requestId: removal.id, key: 'BUSINESS_SOFTWARE' });
  const added = !task, reopened = task?.status === 'COMPLETED';
  if (!added && !reopened) return;
