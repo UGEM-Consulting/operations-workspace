@@ -19,6 +19,7 @@ import { SafetyModule } from '../src/modules/safety/safety.module';
 import { ReportsModule } from '../src/modules/reports/reports.module';
 import { InsuranceModule } from '../src/modules/insurance/insurance.module';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { addDays, usDay } from '../src/modules/safety/screening-rules';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'gm' | 'manager' | 'it' | 'claims' | 'lead' | 'viewer';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -61,7 +62,8 @@ integration('Reports and leaving reasons (section 62, disposable PostgreSQL)', (
   it('records whose decision leaving was and the main reason, from marking as left, a later change and a file', async () => {
     const riley = await addOne('Riley');
     let page = await profile(riley);
-    await agents.manager.post(`/api/dispatch/members/${riley}/leave`).set(headers).send({ version: page.version, leftAt: '2026-11-20', reason: 'Took a day job elsewhere.', leftDecision: 'THEM', leftCategory: 'JOB' }).expect(201);
+    // Yesterday (US Eastern), not a fixed day: Undo leaving below is open only for 30 days after the last day.
+    await agents.manager.post(`/api/dispatch/members/${riley}/leave`).set(headers).send({ version: page.version, leftAt: addDays(usDay('latest'), -1), reason: 'Took a day job elsewhere.', leftDecision: 'THEM', leftCategory: 'JOB' }).expect(201);
     page = await profile(riley);
     expect(page).toMatchObject({ leftDecision: 'THEM', leftCategory: 'JOB', leftReason: 'Took a day job elsewhere.' });
     await agents.manager.post(`/api/dispatch/members/${riley}/leaving-reason`).set(headers).send({ version: page.version, decision: 'COMPANY', category: 'MAYBE' }).expect(400);
