@@ -19,7 +19,9 @@ Screens: Design System section 86 (PaidSeats*Screen). Review: docs/reviews/secti
 - People who left with a seat still open count, as the register counts them today.
 - Suspended seats count (default, confirm: we think DAT keeps a suspended user in a seat).
 
-**Shared code:** one function in load-boards/seats.ts gives the register's "used" and decides what a change does. The dialogs' "Who else uses this sign-in" line uses the same rule.
+**Shared code:** one function in load-boards/seats.ts gives the register's "used" and decides what a change does.
+
+**Not changed:** the dialogs' "Who else uses this sign-in" line, and section 84's seats to record. They keep signInUsers (people staying, any account), because changing it would change section 84: two leavers sharing a sign-in would each see the other and never record it.
 
 **Ending a seat frees one** only when no other open seat on that account has the same sign-in.
 
@@ -34,7 +36,7 @@ Screens: Design System section 86 (PaidSeats*Screen). Review: docs/reviews/secti
   - No, not bought: paid stays, and the register shows Over by 1 until a seat is freed or paid is changed with Edit.
 - **Adding when a seat is free:** one line, "Uses 1 of the 2 free seats. Nothing to buy."
 - **Ending a seat:** one line, "Frees a seat: Lakeside DAT will have 1 free." Nothing is asked. To cancel seats with DAT, IT changes paid with Edit.
-- **Ending on an account that is over:** one line, "Brings Bluebird DAT back to 11 of 11."
+- **Ending on an account that is over:** one line, "Frees a seat: Bluebird DAT will be Full." (or "…will still be Over by 1." when it stays over).
 - **A move** is an end on the old account and an add on the new one, each shown on its own.
 
 **DAT without paid seats recorded:** one line, "Record paid seats from the invoice in the Accounts register to see free seats here." This is plain text, not a link, so the step isn't left unsaved.
@@ -69,31 +71,44 @@ The answer travels with the save it belongs to. There is no new route, and nothi
 ### How a save decides, and the contract
 - **What the page sends:** each dialog's detail sends `paidSeat`: the account, its billing (FIXED or PER_SEAT), its paid and used numbers, and what the page shows (NONE, LINE or ASK_BUY). The save sends `paidSeat: { shown, paid, answer }`, with answer YES or NO when asked and null otherwise. The web sends it only when the detail it loaded had `paidSeat`.
 - **A missing field** means an older page: the seat is saved as today, and paid stays as it is.
-- **A present field** is checked. Under the account lock, the API works out what should show from the shared rule. If that differs from `shown`, or paid differs from what the page saw, it refuses with 409 reason PAID_SEAT_CHANGED, and the answer carries the current numbers and what to show. An unrelated edit to the account, such as a rename, never refuses: the account's version isn't used.
+- **A present field** is checked under the account lock. Only one case refuses: the buy question applies now (a new sign-in on a full DAT account) and the save carries no answer. That happens when the page didn't show it because a free seat was taken meanwhile.
+  - The answer is 409 reason PAID_SEAT_CHANGED, with the current numbers and ASK_BUY.
+  - In every other case the save goes through and answers with the fresh numbers, even if the page's line was out of date. A one-click Seat ended or Seat moved is never refused for a number that changed.
+  - A Yes always adds 1, because the seat was bought.
+  - An unrelated edit to the account, such as a rename, never refuses: the account's version isn't used.
+- **On a one-click request card:** the 409 opens the confirmation with "Nothing was saved", the question and focus on it. In a dialog, the block refreshes in place with the same alert.
 - **Writing paid:** one function, `changePaidSeats(em, accountId, change, actorId, why, seatId?)` in load-boards/seats.ts, writes paid and its History row. The seat routes (for Yes, bought one) and the register's Edit both use it.
 - **What each save answers:** each seat route answers with the account's new version and paid.
 
 ### Locks
-The order every seat writer takes:
-1. The setup request (setup only).
+The order the seat writers take today stays, and the account comes after the seat:
+1. The setup request (setup only) or the seat request (IT tasks).
 2. The person.
-3. The seat.
-4. Every DAT account involved, in id order, FOR NO KEY UPDATE. This is taken before inserting a seat and before counting sign-ins.
-5. The removal, last.
+3. The removal, where a writer takes it before the seat today (done() does).
+4. The seat.
+5. Every DAT account involved, in id order, FOR NO KEY UPDATE. This is taken before inserting a seat and before counting sign-ins.
+6. The removal, where a writer takes it after the seat today (section 84's record).
+
+An end takes no account lock: it never writes paid, and its line may be out of date.
 
 The register's paid Edit also switches to FOR NO KEY UPDATE, which doesn't conflict with the foreign key's KEY SHARE from inserting a seat. Two seats added at once to a full account can't both skip the question: the second waits for the lock and then sees no free seat. This order is recorded in docs/areas/dispatch-accounts.md.
 
 ### Refused, and why
-- **What the page showed no longer applies** → 409 PAID_SEAT_CHANGED, for example "Lakeside DAT changed while this was open: a seat was freed, so it now has 6 of 7 paid seats used. Check below and save again."
-  - The dialog stays open, the block refreshes from the answer, and any answer clears.
-  - Focus moves to the block, and an alert announces it.
+- **The buy question applies now, and the save had no answer** → 409 PAID_SEAT_CHANGED, for example "Northwind DAT changed while this was open: its last free seat was taken, so it now has 11 of 11 paid seats used. Did you buy another seat?"
+  - The confirmation opens (or the dialog's block refreshes) with the question.
+  - Focus moves to its first answer, and an alert announces it.
   - The seat isn't saved.
 - **No answer while the question shows.** The dialog checks first, shows the error under the question (RadioGroup gains `error`, linked with aria-describedby and aria-invalid) and focuses the first answer. The API backstop is 400, "Choose whether you bought a seat in DAT."
 - **Paid would go above 1,000** → 400, "Paid seats must be between 0 and 1,000. Correct them in the Accounts register." PaidSeatsDto takes the same message.
 - **Everything the seat routes refuse today** still applies. An answer never lets a refused change through.
 
 ### Kept, and never kept
-- **Kept:** load_board_accounts."paidSeats" for DAT, as today; Truckstop accounts keep none. Each change writes a list_events UPDATED row for the account with: fields paidSeats; the numbers before and after; why (SEAT_ADDED for Yes, bought one, or EDITED); and the seat's id. **(Default, confirm)**
+- **Truckstop accounts with paid seats already recorded:** the numbers stay in the column, untouched. There is no data change, so nothing to roll back. The API ignores them:
+  - paidSeats is null on Truckstop boards;
+  - they are left out of Used of paid, counts.overPaid, Needs attention and the CSV's Paid column;
+  - POST accounts-register/paid-seats refuses a Truckstop account with 400, "Truckstop bills per seat: there are no paid seats to record."
+  - A test covers a Truckstop account with paid recorded.
+- **Kept:** load_board_accounts."paidSeats" for DAT, as today. Each change writes a list_events UPDATED row for the account with: fields paidSeats; the numbers before and after; why (SEAT_ADDED for Yes, bought one, or EDITED); and the seat's id. **(Default, confirm)**
   - Section 67 and admin.md said list_events hold field names, never values. A seat count isn't a price or personal data.
   - If approved, admin.md gets an exception line for this one field.
 - **Not stored:** a "No" answer. Over shows it.
@@ -116,7 +131,7 @@ None: paidSeats and list_events exist, and the CHECKs already allow LOAD_BOARD_A
 - Lakeside DAT: 7 of 7 (Full).
 - Bluebird DAT: 12 of 11 (Over by 1).
 - Cedar DAT: paid not recorded.
-- Northwind Truckstop: billed per seat.
+- Northwind Truckstop: billed per seat, with an old paid number recorded that is ignored.
 - Casey Hart's removal shows the "frees a seat" line.
 - Seat requests: an add on a full DAT account, an add with a free seat, a move between DAT accounts and an end on Truckstop.
 - A DAT account's Paid seats card.
@@ -146,3 +161,4 @@ None: paidSeats and list_events exist, and the CHECKs already allow LOAD_BOARD_A
 ### Questions only the user can answer
 1. Does a suspended DAT user still take a seat? The default counts it as used.
 2. Is every DAT account a fixed pool, and every Truckstop account per seat? The default sets billing by provider.
+3. Should History keep the paid numbers before and after ("Paid seats 6 → 7")? Section 67 kept only the field name. The default keeps them: a seat count isn't a price or personal data.

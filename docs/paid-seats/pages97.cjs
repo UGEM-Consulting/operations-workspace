@@ -36,7 +36,7 @@ const PAIDQ = q => { const id = `pq-${++qid}`; return `h('div', { className: 'pa
 // DAT is a fixed pool of seats (the user, Dec 21): ending a seat frees one, adding uses one; only adding with none free asks.
 const FREES_LINE = (account, used, paid) => PAIDQ({ account, nums: NUMS(used, paid), line: T(`Frees a seat: ${account} will have ${paid - used + 1} free.`) });
 const FREE_LINE = (account, used, paid) => PAIDQ({ account, nums: NUMS(used, paid), line: T(`Uses 1 of the ${paid - used} free seats. Nothing to buy.`) });
-const OVER_LINE = (account, used, paid) => PAIDQ({ account, nums: NUMS(used, paid), line: T(`Brings ${account} back to ${used - 1} of ${paid}.`) });
+const OVER_LINE = (account, used, paid) => PAIDQ({ account, nums: NUMS(used, paid), line: T(used - 1 > paid ? `Frees a seat: ${account} will still be Over by ${used - 1 - paid}.` : `Frees a seat: ${account} will be Full.`) });
 const BUY_Q = (account, used, paid, who, extra = {}) => PAIDQ({ account, nums: NUMS(used, paid), ask: `${account} has no free seat. In DAT, did you buy another seat for ${who}?`, ...extra,
   yes: ['Yes, bought one', `Paid seats go from ${paid} to ${paid + 1}.`], no: ['No, not bought', `Paid stays ${paid}. The register shows Over by 1 until a seat is freed or paid seats are changed there with Edit.`] });
 // Truckstop bills per user, through a request to Truckstop each time (the user, Dec 21): no paid number, a reminder only.
@@ -65,11 +65,11 @@ const HISTORY = shell('lists', crumbs('Admin', 'Lists', 'Load board accounts', '
     h(U.Table, { caption: 'Earlier seats on Lakeside DAT', columns: [{ key: 'p', label: 'Person' }, { key: 'e', label: 'Sign-in email' }, { key: 'd', label: 'Dates', hideBelow: 'lg' }, { key: 's', label: 'Status' }],
       rows: [{ p: h(U.Person, { name: 'Casey Hart', secondary: 'Dispatcher' }), e: 'casey.hart@example.test', d: 'Mar 2 – Dec 21, 2026', s: h('span', { className: 'who' }, ${BADGE('neutral', 'Ended')}, h('span', { className: 'small muted' }, 'Ended when they left')) },
         { p: h(U.Person, { name: 'Morgan Ellis', secondary: 'Support' }), e: 'morgan.ellis@example.test', d: 'Jan 5 – Jun 30, 2026', s: h('span', { className: 'who' }, ${BADGE('neutral', 'Ended')}, h('span', { className: 'small muted' }, 'Moved to another account')) }] })),
-  h(U.Card, { title: 'Paid seats', description: 'Now 6 paid. Only IT and administrators see this card.' },
+  h(U.Card, { title: 'Paid seats', description: 'Now 7 paid. Each change, newest first.' },
     h('ul', { className: 'paidlist' },
-      h('li', null, h('span', { className: 'who' }, h('b', null, 'Paid seats 7 → 6'), h('span', { className: 'small muted' }, 'Morgan Ellis · cancelled in DAT when recording Casey Hart’s seat as ended')), h('span', { className: 'when' }, 'Dec 21, 2026, 5:10 PM')),
-      h('li', null, h('span', { className: 'who' }, h('b', null, 'Paid seats 6 → 7'), h('span', { className: 'small muted' }, 'Bekten Orunbaev · bought in DAT for Riley Stone’s seat')), h('span', { className: 'when' }, 'Oct 6, 2026, 9:14 AM')),
-      h('li', null, h('span', { className: 'who' }, h('b', null, 'Paid seats set to 6'), h('span', { className: 'small muted' }, 'Bekten Orunbaev · edited in the Accounts register')), h('span', { className: 'when' }, 'Sep 30, 2026, 11:02 AM'))))`);
+      h('li', null, h('span', { className: 'who' }, h('b', null, 'Paid seats 6 → 7'), h('span', { className: 'small muted' }, 'Morgan Ellis · bought in DAT when recording Jordan Vale’s seat as added')), h('span', { className: 'when' }, 'Dec 21, 2026, 5:10 PM')),
+      h('li', null, h('span', { className: 'who' }, h('b', null, 'Paid seats 7 → 6'), h('span', { className: 'small muted' }, 'Bekten Orunbaev · edited in the Accounts register')), h('span', { className: 'when' }, 'Oct 6, 2026, 9:14 AM')),
+      h('li', null, h('span', { className: 'who' }, h('b', null, 'Paid seats set to 7'), h('span', { className: 'small muted' }, 'Bekten Orunbaev · edited in the Accounts register')), h('span', { className: 'when' }, 'Sep 30, 2026, 11:02 AM'))))`);
 
 // ── Slice 2: IT's daily places: a removal's Record ended in DAT, and IT tasks › Load board seat ───────────────────────────────
 const REMOVAL_OPEN = base.body;
@@ -102,7 +102,7 @@ const REQ_END_TS = REQUEST({ person: 'Pat Lowe', meta: 'Support · Northwind Fre
   items: [['Seat now', 'Northwind Truckstop · Truckstop'], ['Sign-in email', 'pat.lowe@example.test'], ['Paid seats', TSROW(false)]] });
 const REQ_MOVE = REQUEST({ person: 'Riley Stone', meta: 'Dispatcher · Lakeside Logistics', card: 'Move this seat', verb: 'Seat moved',
   items: [['Seat now', 'Lakeside DAT · DAT'], ['Move to', 'Northwind DAT'], ['Provider', 'DAT'], ['MC', 'Northwind Freight'], ['Sign-in email', 'riley.stone@example.test'],
-    ['Paid seats', `h('span', { className: 'who' }, h('span', null, 'Frees a seat on Lakeside DAT (1 free after).'), h('span', null, 'Uses 1 of the 2 free seats on Northwind DAT.'))`]] });
+    ['Paid seats', `h('span', { className: 'who' }, h('span', null, 'Frees a seat: Lakeside DAT will have 1 free.'), h('span', null, 'Uses 1 of the 2 free seats on Northwind DAT. Nothing to buy.'))`]] });
 const CONFIRM = (title, description, verb, blocks) => `h(U.Dialog, { title: '${esc(title)}', description: '${esc(description)}', actions: [h(U.Button, { key: 'a' }, '${verb}')] },
     h('div', { className: 'stack' }, ${blocks.join(', ')}))`;
 const ADD_DLG = (extra) => CONFIRM('Seat added: Jordan Vale’s Lakeside DAT?', 'Sign-in jordan.vale@example.test.', 'Seat added', [`h('p', { className: 'small', style: { margin: 0 } }, 'Add the user in DAT first.')`, BUY_Q('Lakeside DAT', 7, 7, 'Jordan Vale', extra)]);
@@ -117,12 +117,14 @@ const MOVE_DLG = `h(U.Dialog, { title: 'Move to another account: Riley Stone’s
       ${FREE_LINE('Northwind DAT', 9, 11)}))`;
 const END_SEAT_DLG = `h(U.Dialog, { tone: 'danger', title: 'End the seat: Riley Stone’s Northwind Truckstop', description: 'Sign-in riley.stone@example.test.', actions: [h(U.Button, { key: 'a', variant: 'destructive' }, 'End seat')] },
     h('div', { className: 'stack' },
+      h('p', { className: 'small', style: { margin: 0 } }, 'They no longer use this account. The seat stays in its history.'),
       h(U.Input, { label: 'From', type: 'date', value: '2026-12-21', width: 'sm' }),
       ${TS('Northwind Truckstop', 11, false)}))`;
 const ADD_SEAT_DLG = `h(U.Dialog, { title: 'Add a load board seat', description: 'Riley Stone. Nobody is messaged.', actions: [h(U.Button, { key: 'a' }, 'Add seat')] },
     h('div', { className: 'stack' },
       h(U.Select, { label: 'Load board account', value: 'lk', width: 'full', options: [{ value: 'lk', label: 'Lakeside DAT · DAT · Lakeside Logistics' }] }),
       h(U.RadioGroup, { label: 'Sign-in email', value: 'c', options: [{ value: 'c', label: 'riley.stone@example.test', description: 'Company email' }, { value: 'o', label: 'Another email' }] }),
+      h('p', { className: 'small muted', style: { margin: 0 } }, 'The email only. Never a password, here or in notes. Sharing a sign-in is allowed and shown.'),
       h(U.Input, { label: 'Started on', type: 'date', value: '2026-12-21', width: 'sm' }),
       ${BUY_Q('Lakeside DAT', 7, 7, 'Riley Stone')}))`;
 const SETUP_DLG = `h(U.Dialog, { title: 'Approved business software', description: 'Alex Kim · setup', actions: [h(U.Button, { key: 'a' }, 'Save')] },
@@ -152,15 +154,17 @@ const STATES = shell('it', crumbs('IT'), `h(U.PageHeader, { title: 'Paid seats: 
     ${STATE('A sign-in already in use on the account (added, or ended for one of the people sharing it): one line', PAIDQ({ account: 'Lakeside DAT', nums: NUMS(7, 7), line: T('loads.lake@example.test is still in use on Lakeside DAT. No seat changes.') }))},
     ${STATE('No block at all', NOTHING('“DAT account not recorded” and “Truckstop account not recorded”; suspending or resuming (a suspended seat still counts, default, confirm); recording a seat on a removal that had already ended with this leaving; seats ended when a removal finishes.'))},
     ${STATE('Unanswered: the dialog checks before sending, and focus moves to the first answer', BUY_Q('Lakeside DAT', 7, 7, 'Jordan Vale', { error: 'Choose whether you bought a seat in DAT.' }))})`);
-const REFUSED_DLG = `h(U.Dialog, { title: 'Seat added: Jordan Vale’s Lakeside DAT?', description: 'Sign-in jordan.vale@example.test.', actions: [h(U.Button, { key: 'a' }, 'Seat added')] },
+const REFUSED_DLG = `h(U.Dialog, { title: 'Seat added: Dana Reed’s Northwind DAT?', description: 'Sign-in dana.reed@example.test.', actions: [h(U.Button, { key: 'a' }, 'Seat added')] },
     h('div', { className: 'stack' },
-      h('div', { role: 'alert' }, h(U.Alert, { tone: 'danger', title: 'Nothing was saved' }, 'Lakeside DAT changed while this was open: a seat was freed, so it now has 6 of 7 paid seats used. Check below and save again.')),
-      ${FREE_LINE('Lakeside DAT', 6, 7)}))`;
-const REFUSALS = shell('it', crumbs('IT tasks', 'Jordan Vale'), `h(U.PageHeader, { title: 'Paid seats: refused', meta: ['The dialog stays open and the seat isn’t saved'] }),
+      h('div', { role: 'alert' }, h(U.Alert, { tone: 'danger', title: 'Nothing was saved' }, 'Northwind DAT changed while this was open: its last free seat was taken, so it now has 11 of 11 paid seats used.')),
+      ${BUY_Q('Northwind DAT', 11, 11, 'Dana Reed')}))`;
+const REFUSALS = shell('it', crumbs('IT tasks', 'Dana Reed'), `h(U.PageHeader, { title: 'Paid seats: refused', meta: ['Seat added was pressed on a card that said a seat was free'] }),
   h(U.Card, { title: 'Refused, and what it says' }, h(U.DescriptionList, { layout: 'rows', items: [
-    ${[['What the page showed no longer applies (409 PAID_SEAT_CHANGED)', 'Lakeside DAT changed while this was open: a seat was freed, so it now has 6 of 7 paid seats used. Check below and save again. The block refreshes from the answer, any answer clears, and focus moves to the block.'],
+    ${[['The buy question applies now and the save had no answer (409 PAID_SEAT_CHANGED)', 'Northwind DAT changed while this was open: its last free seat was taken, so it now has 11 of 11 paid seats used. The confirmation opens with the question, focus on its first answer. Nothing was saved.'],
+      ['Any other out-of-date number', 'Not refused: the seat is saved and the page shows the fresh numbers. A one-click Seat ended or Seat moved is never refused for this.'],
       ['No answer while the question shows (400, backstop)', 'Choose whether you bought a seat in DAT. The dialog checks first, so this is rare.'],
       ['Paid would go above 1,000 (400)', 'Paid seats must be between 0 and 1,000. Correct them in the Accounts register.'],
+      ['Edit on a Truckstop account (400)', 'Truckstop bills per seat: there are no paid seats to record.'],
       ['Anything the seat change refuses today', 'The same words as now (sections 33, 48 and 84). An answer never lets a refused change through.'],
       ['An older page sends no answer', 'Not refused: the seat is saved as today and paid stays as it is.']].map(([a, b]) => `{ label: '${esc(a)}', value: '${esc(b)}' }`).join(',\n    ')}] }))`);
 const PHONE = `h('div', { className: 'dlgbg' }, ${ADD_DLG()})`;
@@ -178,6 +182,6 @@ module.exports = [
   page('PaidSeatsAddSeatScreen', 1440, 1100, 'Slice 3 · An administrator’s Add a load board seat on a full DAT account (the built dialog) with the question', withDialog(PROFILE, ADD_SEAT_DLG)),
   page('PaidSeatsSetupScreen', 900, 1300, 'Slice 3 · Setup › Approved business software: each new seat row shows its block once its account is chosen', `h('div', { className: 'dlgbg' }, ${SETUP_DLG})`),
   page('PaidSeatsStatesScreen', 1440, 2300, 'States: the one question (DAT, none free), the lines (free, ends, over, not recorded, Truckstop, sign-in in use), no block, and unanswered', STATES),
-  page('PaidSeatsRefusedScreen', 1440, 1000, 'Refused: what the page showed no longer applies (409 PAID_SEAT_CHANGED); the block refreshes and focus moves to it', withDialog(REFUSALS, REFUSED_DLG)),
+  page('PaidSeatsRefusedScreen', 1440, 1000, 'Refused: Seat added on a card that showed a free seat, after the last one was taken (409 PAID_SEAT_CHANGED); the confirmation opens with the question', withDialog(REFUSALS, REFUSED_DLG)),
   page('PaidSeatsPhoneScreen', 390, 1150, 'Phone: Seat added on a full DAT account with the question, the two answers as full-width cards', PHONE),
 ];

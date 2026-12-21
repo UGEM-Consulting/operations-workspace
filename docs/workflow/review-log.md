@@ -287,6 +287,25 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-21 | IT due past due (63cb90ca) | architect | duplicated-rule | Later | Removal page decides Overdue vs Due today with the browser's today() | later |
 | 2026-12-21 | IT due past due (63cb90ca) | tests | test-gap | Later | No evening-Eastern createdAt case pinning SQL vs usDay agreement | later |
 
+| 2026-12-21 | S86 design | architect, database | duplicated-rule | Should fix | Register's used and the frees/needs rule disagreed (leavers, capitals, account) | fixed |
+| 2026-12-21 | S86 design | architect, database, ux | stale-version | Should fix | Account version a weak signal; API decides again under the lock; one writer for paid | fixed |
+| 2026-12-21 | S86 design | ux, wording | missing-state | Should fix | Ending a seat on an Over account asked, with untrue words | moot (ending never asks) |
+| 2026-12-21 | S86 design | database | db-integrity | Should fix | No account lock or order for seat writers | fixed |
+| 2026-12-21 | S86 design | database | db-integrity | Should fix | Recording a seat already ended lowered paid twice | moot (ending never asks) |
+| 2026-12-21 | S86 design | database | deploy-overlap | Should fix | Missing vs null answer not defined | fixed |
+| 2026-12-21 | S86 design | ux | missing-state | Should fix | One-click request cards and four dialogs not drawn | fixed |
+| 2026-12-21 | S86 design | accessibility | accessibility | Should fix | No-answer state, RadioGroup error and focus after 409 | fixed |
+| 2026-12-21 | S86 design | ux, wording | design-mismatch | Should fix | History, Who, Move dialog and request card redrawn unlike the built pages | fixed |
+| 2026-12-21 | S86 design | ux | role-scope | Should fix | Paid counts on Lists reached dispatch managers and the GM | fixed |
+| 2026-12-21 | S86 design | wording | wording | Should fix | Full / None free / none free; reviewer notes as page text; 0-1000 words | fixed |
+| 2026-12-21 | S86 design | architect | scope-value | Should fix | One slice for four routes, dialogs, register, History and locks | fixed (3 slices) |
+| 2026-12-21 | S86 design (fixes) | database | duplicated-rule | Should fix | New rule would have replaced section 84's who-else rule | fixed |
+| 2026-12-21 | S86 design (fixes) | database, ux | scope-value | Should fix | 409 for a stale line on one-click saves; 409 with nowhere to show on cards | fixed |
+| 2026-12-21 | S86 design (fixes) | database | lock-order | Should fix | Written lock order didn't match done() | fixed |
+| 2026-12-21 | S86 design (fixes) | database, ux | missing-state | Should fix | Truckstop paid already recorded | fixed |
+| 2026-12-21 | S86 design (fixes) | ux, wording | design-mismatch | Should fix | History card showed a cancel that can't happen; numbers disagreed | fixed |
+| 2026-12-21 | S86 design (fixes) | wording | wording | Should fix | Move lines worded two ways; over line wrong when over by 2; reviewer note on the card | fixed |
+
 ## Proposed checks
 
 Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
@@ -346,6 +365,13 @@ From the S84 slice review (Dec 19):
 From the IT due past due fix (Dec 21):
 - **Due-day parity (duplicated-rule):** a test that runs datedDueSql in PostgreSQL and removalDueDay in TypeScript over one fixture table (normal last day, remove now, a leaving recorded late, an evening Eastern createdAt) and fails when they differ; with a check: script that fails when a removal or leave due-day comparison ("dueOn" beside createdAt or removeNowAt in GREATEST or coalesce) appears outside it/due.ts (S80 design I-5, S82 design, S84 design ×2, S81 slices 2 and 5, S83 slice 2, IT due past due ×3).
 - **To "Refusal tests name their refusal" (test-gap):** each new or changed ItService list filter needs an integration case that returns one row and leaves out a matching one, enforced by a test that lists the input.* filter keys and checks each is used in a spec (S81 slice 2, S76 slice 4, S83 slice 2, IT due past due).
+
+
+From S86 design (Dec 21):
+- **Seat-count parity (duplicated-rule):** one fixture (a leaver's open seat, mixed-case emails, a sign-in on two accounts) run through the register's used and the frees/takes rule, failing when they disagree (S84 design, S85 design, S86 design).
+- **Lock-order helper (db-integrity):** two crossing seat changes at once (move A↔B, removal record vs request done), failing on a deadlock or a doubled count (S84 design, S84 slice, S86 design).
+- **Older-body test per changed route (deploy-overlap):** post the previous version's body without the new optional field and expect the old behaviour (S81 design, S82 design, S84 design, S86 design).
+- **Built-strings diff (design-mismatch):** list the titles, labels and buttons of the dialogs a design says it extends and flag any built string the screen changed (S82 design, S84 design, S86 design).
 
 ## Built checks
 
