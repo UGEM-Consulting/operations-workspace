@@ -344,7 +344,7 @@ export function MemberProfileView({ member, mcs, teams, jobTitles, dispatchers =
             <DescriptionList layout="rows" items={[
               { label: 'Company email', value: emailNow ? emailNow[0].toUpperCase() + emailNow.slice(1) : removal.completedAt ? 'Removed' : 'Being removed' },
               { label: 'RingCentral', value: removal.numberHandedOver ? `Kept for ${removal.handedOverTo ?? 'the person staying'}` : removal.tasks.find(task => task.key === 'RINGCENTRAL')?.status === 'COMPLETED' ? (removal.emailAction ? 'User disabled' : 'Removed') : 'Being removed' },
-              { label: removal.completedAt ? 'Removed' : 'Remove by', value: <LocalTime iso={removal.completedAt ?? `${removal.dueOn}T12:00:00Z`} format="date" /> }]} />
+              { label: removal.completedAt ? 'Removed' : 'Remove by', value: <LocalTime iso={removal.completedAt ?? `${removal.dueDay ?? removal.dueOn}T12:00:00Z`} format="date" /> }]} />
           </CardBody>
         </Card>}
         {removalOpen && !removal?.scheduled && <Card><CardHeader title="When it’s done" /><CardBody><p className="text-[13px] leading-5 text-muted-foreground">You get a notification here when IT finishes. The workspace never messages the person who left.</p></CardBody></Card>}

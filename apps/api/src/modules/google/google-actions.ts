@@ -8,7 +8,7 @@ import { onboardingLimit } from '../onboarding/rate-limit';
 import { usDay } from '../safety/screening-rules';
 import { removalFollowUps } from '../it/follow-ups';
 import { Role, type User } from '../users/user.entity';
-import { GoogleClient, GoogleError, type DirectoryClient, type DirectoryUser } from './google.client';
+import { GoogleClient, GoogleError, type DirectoryClient, type DirectoryUser, type GroupMembership } from './google.client';
 import { GoogleSources, possessive } from './google-sources';
 
 /**
@@ -34,6 +34,12 @@ export class GoogleCreateDto {
 }
 export class GoogleCloseDto {
   @IsIn(['ARCHIVE', 'SUSPEND']) action!: 'ARCHIVE' | 'SUSPEND';
+  /** Section 83: also remove them from the Dispatch group, once the account is closed (an older page sends none: no). */
+  @IsOptional() @IsBoolean() group?: boolean;
+}
+/** Section 83: Add to (a setup or restore) or Remove from (a removal) the Dispatch group. */
+export class GoogleGroupDto {
+  @IsIn(['ADD', 'REMOVE']) action!: 'ADD' | 'REMOVE';
 }
 /** Section 71 part B, slice 2: Delete asks for the email typed, as the dialog does. */
 export class GoogleDeleteDto {
@@ -63,6 +69,13 @@ export interface GoogleOffers {
    * others here still use: deleted by hand once they don't).
    */
   waiting?: 'LICENSES' | 'SCHEDULED' | 'DELETE' | 'DELETED' | 'SHARED' | 'MOVING';
+  /**
+   * Section 83: what the Dispatch group step offers (the main company's group, or a connected MC's): Add on a dispatcher's setup or restore
+   * who isn't a member, Remove on a removal while they are one. groupAlso: Archive and Suspend may remove them in the same
+   * step (the dialog's tick).
+   */
+  group?: { email: string; group: string; action: 'ADD' | 'REMOVE'; back?: boolean };
+  groupAlso?: { group: string };
 }
 type State = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' | 'NOT_FOUND';
 const stateOf = (user: Pick<DirectoryUser, 'suspended' | 'archived'> | null): State => !user ? 'NOT_FOUND' : user.archived ? 'ARCHIVED' : user.suspended ? 'SUSPENDED' : 'ACTIVE';
@@ -104,6 +117,9 @@ interface Account { id: string | null; domain: string; mcName: string | null; cl
 /** Why an email gets no actions: the main connection's are off, or an MC's connection can't act now (by hand in its Admin console). */
 type NoAccount = { off: true } | { byHand: string } | null;
 const isAccount = (value: Account | NoAccount): value is Account => !!value && 'client' in value;
+/** Section 83: a company's Dispatch group whose buttons may run, and the account they go through. */
+interface GroupTarget { account: Account; group: string }
+interface GroupChange { group: string; account: Account; already: boolean; unconfirmed: boolean; requestId: string | null }
 
 @Injectable()
 export class GoogleActionsService {
@@ -159,10 +175,11 @@ export class GoogleActionsService {
   private async setup(id: string) {
     const [row] = await this.db.query(`SELECT r.id, r.purpose, r.profile, r."companyEmail", r."completedAt" IS NULL AND r."cancelledAt" IS NULL AS open,
       (SELECT status FROM it_onboarding_tasks t WHERE t."requestId" = r.id AND t.key = 'GOOGLE_WORKSPACE') AS step,
+      (SELECT status FROM it_onboarding_tasks t WHERE t."requestId" = r.id AND t.key = 'DISPATCH_GROUP') AS "groupStep",
       r."restoreKeys" @> ARRAY['GOOGLE_WORKSPACE'] AS "restoreEmail",
       (SELECT m.position FROM dispatch_members m WHERE m.id = r."memberId" OR (r."memberId" IS NULL AND m."applicationId" = r."applicationId") LIMIT 1) AS position
       FROM it_onboarding_requests r WHERE r.id = $1`, [id]) as { id: string; purpose: string; profile: { preferredAmericanFirstName?: string | null; preferredAmericanLastName?: string | null };
-      companyEmail: string | null; open: boolean; step: string | null; position: string | null; restoreEmail: boolean }[];
+      companyEmail: string | null; open: boolean; step: string | null; groupStep: string | null; position: string | null; restoreEmail: boolean }[];
     return row ?? null;
   }
   private unitOf(setup: { purpose: string; position: string | null }) { return setup.purpose === 'SUPPORT' || setup.position === 'SUPPORT' ? UNITS.SUPPORT : UNITS.DISPATCH; }
@@ -171,9 +188,10 @@ export class GoogleActionsService {
   private async removal(id: string) {
     const [row] = await this.db.query(`SELECT id, profile, "emailAction", "emailAfter", "dueOn"::text AS "dueOn", "removeNowAt", "completedAt", "completedAt" IS NULL AND "cancelledAt" IS NULL AND "reversedAt" IS NULL AS open,
       (SELECT status FROM it_removal_tasks t WHERE t."requestId" = r.id AND t.key = 'GOOGLE_WORKSPACE') AS step,
+      (SELECT status FROM it_removal_tasks t WHERE t."requestId" = r.id AND t.key = 'DISPATCH_GROUP') AS "groupStep",
       (SELECT "firstName" || ' ' || "lastName" FROM users u WHERE u.id = r."managerId") AS manager, r."managerId", (SELECT email FROM users u WHERE u.id = r."managerId") AS "managerEmail", r."reversedAt"
       FROM it_removal_requests r WHERE id = $1`, [id]) as
-      { manager: string | null; managerId: string; managerEmail: string | null; reversedAt: Date | null; id: string; profile: RemovalProfile; emailAction: EmailAction; emailAfter: string; dueOn: string; removeNowAt: Date | null; completedAt: Date | null; open: boolean; step: string | null }[];
+      { manager: string | null; managerId: string; managerEmail: string | null; reversedAt: Date | null; id: string; profile: RemovalProfile; emailAction: EmailAction; emailAfter: string; dueOn: string; removeNowAt: Date | null; completedAt: Date | null; open: boolean; step: string | null; groupStep: string | null }[];
     return row ?? null;
   }
   /**
@@ -189,9 +207,51 @@ export class GoogleActionsService {
   }
 
   /** What the Google Workspace step offers, from the checklist and what Google says now (the checks' read). */
-  async offers(user: User, kind: 'setup' | 'removal' | 'leave', id: string, state: State | null): Promise<GoogleOffers | null> {
+  async offers(user: User, kind: 'setup' | 'removal' | 'leave', id: string, state: State | null, member: boolean | null = null): Promise<GoogleOffers | null> {
     // The emergency administrator changes only what it exists for (AuthGuard refuses these routes), so it gets no buttons.
     if (!ACTORS.includes(user.role) || user.emergency || kind === 'leave' || state === null || !await this.anyOn()) return null;
+    const workspace = await this.workspaceOffers(kind, id, state);
+    const group = await this.groupOffers(kind, id, state, member);
+    return { ...workspace, ...group };
+  }
+  /**
+   * Section 83: the Dispatch group step's offers, through the email's own company (the main company's, or since slice 2 a
+   * connected MC's), only while its actions are on, its group is set and its last test found the service account a Manager
+   * of it, from a read that knows the membership.
+   */
+  private async groupOffers(kind: 'setup' | 'removal', id: string, state: State, member: boolean | null): Promise<Pick<GoogleOffers, 'group' | 'groupAlso'>> {
+    if (member === null || state === 'NOT_FOUND') return {};
+    if (kind === 'setup') {
+      const setup = await this.setup(id);
+      if (!setup?.open || setup.groupStep === null || setup.groupStep === 'COMPLETED' || !setup.companyEmail) return {};
+      // Dispatchers only: supports and updaters are never in the Dispatch group.
+      if (this.unitOf(setup) !== UNITS.DISPATCH || member || state !== 'ACTIVE') return {};
+      const target = await this.groupTarget(setup.companyEmail);
+      if (!target) return {};
+      // back: a rehire or restore ("Add back to the Dispatch group").
+      return { group: { email: setup.companyEmail, group: target.group, action: 'ADD', ...(setup.purpose === 'REHIRE' || setup.purpose === 'RESTORE' ? { back: true } : {}) } };
+    }
+    const removal = await this.removal(id);
+    const email = removal?.profile.companyEmail;
+    if (!removal?.open || !email || !member || this.kept(removal.profile) || removalScheduled(removal, usDay('latest'))) return {};
+    const step = removal.groupStep;
+    if (step === null || step === 'COMPLETED') return {};
+    const target = await this.groupTarget(email);
+    return target ? { group: { email, group: target.group, action: 'REMOVE' }, groupAlso: { group: target.group } } : {};
+  }
+  /**
+   * The Dispatch group an email's buttons change and the account they go through: its company's (main or a connected MC's)
+   * while that account's actions run, a group is set and the Manager test passed; else null (by hand).
+   */
+  private async groupTarget(email: string): Promise<GroupTarget | null> {
+    const account = await this.account(email);
+    if (!isAccount(account)) return null;
+    const [row] = await (account.id
+      ? this.db.query(`SELECT "dispatchGroup", "groupManagePassedAt" FROM google_connections WHERE id = $1 AND "removedAt" IS NULL`, [account.id])
+      : this.db.query(`SELECT "dispatchGroup", "groupManagePassedAt" FROM google_settings WHERE id = 1`)) as { dispatchGroup: string | null; groupManagePassedAt: Date | null }[];
+    return row?.dispatchGroup && row.groupManagePassedAt ? { account, group: row.dispatchGroup } : null;
+  }
+  private async workspaceOffers(kind: 'setup' | 'removal', id: string, state: State): Promise<GoogleOffers> {
     if (kind === 'setup') {
       const setup = await this.setup(id);
       if (!setup || !this.workspaceOpen(setup) || !setup.companyEmail) return {};
@@ -220,6 +280,24 @@ export class GoogleActionsService {
     if (removal.emailAction === 'DELETE' && await this.moving(id)) return { waiting: 'MOVING' };
     if (removal.emailAction === 'DELETE') return removal.emailAfter === 'FORWARD' ? {} : this.shared(removal.profile) ? { waiting: 'SHARED' } : { delete: { email, manager: removal.manager, moveTo: this.driveTransfer && removal.managerEmail && this.inDomain(removal.managerEmail) ? removal.manager : null } };
     return isClosed(state) ? {} : { close: { email, action: removal.emailAction, forward: removal.emailAfter === 'FORWARD' } };
+  }
+
+  /**
+   * Section 83 slice 2: the Google accounts ('main' or an MC connection's id) whose Dispatch group buttons may run now for
+   * this person, for Compared with Google's rows (IT and administrators, never the emergency administrator).
+   */
+  async groupAccounts(user: User): Promise<Set<string>> {
+    const keys = new Set<string>();
+    if (!ACTORS.includes(user.role) || user.emergency) return keys;
+    // Never on staging (the user's decision, Dec 21, 2026): staging reads the companies' real Google but holds only test
+    // records, so every real member of a group would show as In group, shouldn't be with a Remove button. Checklists keep
+    // theirs (they act on a test person's own setup or removal).
+    if (this.config.get<string>('DEPLOYMENT_PURPOSE') === 'staging') return keys;
+    const main = this.sources.main();
+    if (main && await this.groupTarget(`x@${main.domain}`)) keys.add('main');
+    const rows: { domain: string }[] = await this.db.query(`SELECT domain FROM google_connections WHERE "removedAt" IS NULL AND "actionsOn" AND "dispatchGroup" IS NOT NULL AND "groupManagePassedAt" IS NOT NULL`);
+    for (const row of rows) { const target = await this.groupTarget(`x@${row.domain}`); if (target?.account.id) keys.add(target.account.id); }
+    return keys;
   }
 
   /** Slice 3: Google is moving (or has moved) this removal's Drive files: never deleted except by Delete now. */
@@ -257,8 +335,8 @@ export class GoogleActionsService {
         if (!await this.stillLive(em, account)) return;
         await em.query(`DELETE FROM google_directory_users WHERE "connectionId" IS NOT DISTINCT FROM $3::uuid AND ("googleId" = $1 OR "primaryEmail" = $2 OR aliases @> ARRAY[$2]::varchar[])`, [user.googleId, user.primaryEmail, account.id]);
         await em.query(`DELETE FROM google_missed WHERE "connectionId" IS NOT DISTINCT FROM $3::uuid AND (email = $1 OR email = ANY($2::varchar[]))`, [user.primaryEmail, user.aliases, account.id]);
-        await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId") VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8)`,
-          [user.googleId, user.primaryEmail, user.aliases, user.orgUnitPath, user.suspended, user.archived, user.lastLoginDay, account.id]);
+        await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId", "twoStepOn", "lastLoginAt") VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, $9, $10)`,
+          [user.googleId, user.primaryEmail, user.aliases, user.orgUnitPath, user.suspended, user.archived, user.lastLoginDay, account.id, user.twoStepOn, user.lastLoginAt]);
       });
     } catch (error) { this.logger.warn(`Saving a Google action's result failed: ${(error as { code?: string })?.code ?? 'FAILED'}`); }
   }
@@ -295,7 +373,7 @@ export class GoogleActionsService {
       const answer = await account.client.createUser({ primaryEmail: email, givenName: dto.givenName.trim(), familyName: dto.familyName.trim(), password, orgUnitPath: unit });
       requestId = answer.requestId;
       const googleId = (answer.body as { id?: unknown }).id;
-      if (typeof googleId === 'string') made = { googleId, primaryEmail: email.toLowerCase(), aliases: [], orgUnitPath: unit, suspended: false, archived: false, lastLoginDay: null };
+      if (typeof googleId === 'string') made = { googleId, primaryEmail: email.toLowerCase(), aliases: [], orgUnitPath: unit, suspended: false, archived: false, lastLoginDay: null, twoStepOn: null, lastLoginAt: null };
     } catch (error) {
       if (!mayHaveLanded(error)) {
         await this.record('it_onboarding_activity', id, user.id, { action: 'CREATE', step: 'GOOGLE_WORKSPACE', result: 'FAILED', code: codeOf(error), reason: reasonOf(error) }, account);
@@ -389,8 +467,11 @@ export class GoogleActionsService {
     } else if (!parts.includes(emailDone)) parts.push(emailDone);
     await this.remember({ ...found, archived: emailDone === 'ARCHIVED' || found.archived, suspended: emailDone === 'SUSPENDED' || found.suspended, orgUnitPath: isClosed(now) ? found.orgUnitPath : UNITS.LEAVERS }, account);
     const recorded = await this.record('it_removal_activity', id, user.id, { action: dto.action, step: 'GOOGLE_WORKSPACE', result: 'DONE', done: parts, skipped, skippedWhy: why, requestIds }, account);
+    // Section 83: the dialog's tick. Only after the account is closed; if Google refuses the group change, the account stays
+    // closed and the answer says why, for the Dispatch group step's own button (Try again).
+    const group = dto.group && removal.groupStep !== null && removal.groupStep !== 'COMPLETED' ? await this.alsoRemove(user, id, email) : null;
     // Forwarding stays by hand: the page leaves the step for IT to complete once the routing rule is set.
-    return { email, done: parts, emailDone, forward: removal.emailAfter === 'FORWARD', skipped: skipped.map(part => `${SKIP_WORDS[part]} (${why[skipped.indexOf(part)]})`), recorded };
+    return { email, done: parts, emailDone, forward: removal.emailAfter === 'FORWARD', skipped: skipped.map(part => `${SKIP_WORDS[part]} (${why[skipped.indexOf(part)]})`), recorded, ...(group ? { group } : {}) };
   }
 
   /**
@@ -622,6 +703,174 @@ export class GoogleActionsService {
     await this.db.query(`UPDATE removal_follow_ups SET "transferId" = $2 WHERE id = $1`, [pending.id, transferId]);
     await this.record('it_removal_activity', id, user.id, { action: 'MOVE_FILES', step: 'GOOGLE_WORKSPACE', result: 'DONE', done: ['TRANSFER_STARTED'] });
     return removalFollowUps(this.db, id);
+  }
+
+  /**
+   * Section 83: Add to or Remove from the Dispatch group, from its checklist step. Add: a dispatcher's setup or restore,
+   * as a member only. Remove: a removal on or after the last day. Reads Google first (already matching changes nothing and
+   * says so), never changes an owner's or manager's membership, then reads the group again to confirm. The page completes
+   * the step through the usual task route, as for the other buttons.
+   */
+  async group(user: User, kind: 'setup' | 'removal', id: string, dto: GoogleGroupDto) {
+    await this.allowed(user);
+    if ((kind === 'setup') !== (dto.action === 'ADD')) throw new BadRequestException('A setup adds to the Dispatch group; a removal removes from it.');
+    let email: string | null | undefined, table: 'it_onboarding_activity' | 'it_removal_activity';
+    if (kind === 'setup') {
+      const setup = await this.setup(id);
+      if (!setup) throw new NotFoundException();
+      if (!setup.open || setup.groupStep === null || setup.groupStep === 'COMPLETED') throw new ConflictException('This setup has no open Dispatch group step.');
+      email = setup.companyEmail;
+      if (!email) throw new BadRequestException('Record the company email on the Google Workspace step first.');
+      if (this.unitOf(setup) !== UNITS.DISPATCH) throw new ConflictException({ message: 'Only dispatchers belong in the Dispatch group.', reason: 'NOT_DISPATCHER' });
+      table = 'it_onboarding_activity';
+    } else {
+      const removal = await this.removal(id);
+      if (!removal) throw new NotFoundException();
+      if (!removal.open || removal.groupStep === null || removal.groupStep === 'COMPLETED') throw new ConflictException('This removal has no open Dispatch group step.');
+      if (removalScheduled(removal, usDay('latest'))) throw new ConflictException('This removal isn’t due yet.');
+      email = removal.profile.companyEmail;
+      if (!email) throw new BadRequestException('Change the Dispatch group by hand.');
+      if (this.kept(removal.profile)) throw new ConflictException('This email is handed over to someone staying: change the Dispatch group by hand if it should.');
+      table = 'it_removal_activity';
+    }
+    const record = (metadata: Record<string, string | boolean | null>, account: Pick<Account, 'domain' | 'mcName'>) => this.record(table, id, user.id, metadata, account);
+    return this.groupResult(email, dto.action, await this.changeGroup(email, dto.action, (error, account) => record({ action: `GROUP_${dto.action}`, step: 'DISPATCH_GROUP', result: 'FAILED', code: codeOf(error), reason: reasonOf(error) }, account)), record);
+  }
+  /** Writes a confirmed (or unconfirmed) group change's history entry and says how it went. */
+  private async groupResult(email: string, action: 'ADD' | 'REMOVE', result: GroupChange, record: (metadata: Record<string, string | boolean | null>, account: Pick<Account, 'domain' | 'mcName'>) => Promise<boolean>) {
+    const recorded = await record({ action: `GROUP_${action}`, step: 'DISPATCH_GROUP', group: result.group, result: result.unconfirmed ? 'UNKNOWN' : 'DONE', already: result.already, requestId: result.requestId }, result.account);
+    return { email, group: result.group, done: result.unconfirmed ? null : action === 'ADD' ? 'ADDED' as const : 'REMOVED' as const, already: result.already, unconfirmed: result.unconfirmed, recorded };
+  }
+  /**
+   * Section 83 slice 2: Add or Remove from Accounts register › Compared with Google, for a row the comparison worked out
+   * just now (GroupChecks.compareGroup finds it): Add on Not in Dispatch group, Remove on In group, shouldn't be. Recorded in
+   * the person's History (a dispatcher's, or a staff sign-in's); with nobody here, in the history of the one who pressed it.
+   */
+  async compareGroup(user: User, row: { email: string; account: string; here: { memberId?: string; userId?: string } | null }, action: 'ADD' | 'REMOVE') {
+    await this.allowed(user);
+    const target = await this.groupTarget(row.email);
+    // The row's own Google account only: an outside member of a group (another company's address) stays by hand.
+    if (!target || (target.account.id ?? 'main') !== row.account) throw new ConflictException({ message: 'The Dispatch group buttons don’t reach this email: change it by hand in the Admin console.', reason: 'GROUP_OFF' });
+    const record = async (metadata: Record<string, string | boolean | null>, account: Pick<Account, 'domain' | 'mcName'>) => {
+      const entry = { ...metadata, from: 'COMPARE', domain: account.domain, ...(account.mcName ? { mc: account.mcName } : {}) };
+      try {
+        if (row.here?.memberId) await this.db.query(`INSERT INTO dispatch_events ("memberId", event, "actorId", metadata) VALUES ($1, 'GOOGLE_ACTION', $2, $3)`, [row.here.memberId, user.id, JSON.stringify(entry)]);
+        // A staff member's security history keeps no addresses (mfa.entity.ts): the group's address is left out there.
+        else await this.db.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $2, 'GOOGLE_GROUP_CHANGED', $3)`, [row.here?.userId ?? user.id, user.id, JSON.stringify({ ...entry, group: undefined, someoneElse: !row.here?.userId })]);
+        return true;
+      } catch (error) { this.logger.error(`Recording a Google action failed: ${(error as { code?: string })?.code ?? 'FAILED'}`); return false; }
+    };
+    return this.groupResult(row.email, action, await this.changeGroup(row.email, action, (error, account) => record({ action: `GROUP_${action}`, result: 'FAILED', code: codeOf(error), reason: reasonOf(error) }, account), target), record);
+  }
+  /**
+   * One change to a company's Dispatch group, through that company's own connection. Refuses (409, nothing changed) while
+   * the buttons can't run, for an email no connection here acts for, for an owner or manager of the group, and when Google
+   * refuses; a refusal that says the workspace isn't a Manager any more clears that company's test pass, so the buttons hide
+   * until an administrator fixes it and tests again.
+   */
+  private async changeGroup(email: string, action: 'ADD' | 'REMOVE', failed?: (error: unknown, account: Pick<Account, 'domain' | 'mcName'>) => Promise<unknown>, found?: GroupTarget): Promise<GroupChange> {
+    const target = found ?? await this.groupTarget(email);
+    if (!target) {
+      if (!isAccount(await this.account(email))) throw new ConflictException({ message: 'No Google connection here acts for this email’s company: change the Dispatch group by hand.', reason: 'OTHER_DOMAIN' });
+      throw new ConflictException({ message: 'The Dispatch group buttons aren’t set up: change it by hand in the Admin console, then update the step.', reason: 'GROUP_OFF' });
+    }
+    const { account, group } = target, google = account.client;
+    const fail = async (error: unknown, reading = false): Promise<never> => {
+      await failed?.(error, account);
+      // Not a Manager any more (removed from the group, made a member, or the Cloud Identity API turned off).
+      if (codeOf(error) === 'HTTP_403' || codeOf(error) === 'NO_GROUP') {
+        if (account.id) await this.db.query(`UPDATE google_connections SET "groupManagePassedAt" = NULL WHERE id = $1`, [account.id]);
+        else await this.db.query(`UPDATE google_settings SET "groupManagePassedAt" = NULL WHERE id = 1`);
+        throw new ConflictException({ message: `Google refused: the workspace isn’t a Manager of ${group} (or the Cloud Identity API is off). An administrator adds it as Manager in the Admin console, then runs Test connection. Nothing was changed.`, reason: 'GROUP_NOT_MANAGER' });
+      }
+      // Already a member, said by Google, and the read again didn't confirm it: a group's words, not an account's.
+      if (codeOf(error) === 'HTTP_409') throw new ConflictException({ message: 'Google says they’re already in the group, but reading it again didn’t confirm it. Check Google now before trying again.', reason: 'HTTP_409' });
+      // A failure while only reading never changed anything.
+      refused(error, {}, reading || !mayHaveLanded(error));
+    };
+    const done = (result: Omit<GroupChange, 'group' | 'account'>): GroupChange => ({ ...result, group, account });
+    // The Google user first: its primary address is what Cloud Identity knows (a recorded alias would look like "not a member").
+    let person: DirectoryUser | null;
+    try { person = await google.getUser(email); } catch (error) { return fail(error, true); }
+    // Google takes a deleted account out of every group itself: Remove finds it already out.
+    if (!person && action === 'REMOVE') return done({ already: true, unconfirmed: false, requestId: null });
+    if (!person) throw new ConflictException({ message: `${email} isn’t a user in Google. Nothing was changed.`, reason: 'NOT_FOUND' });
+    // Only an active user is added (never a suspended or archived account, or another group that happens to have this address).
+    if (action === 'ADD' && stateOf(person) !== 'ACTIVE') throw new ConflictException({ message: `${email} isn’t active in Google, so it isn’t added to the Dispatch group. Nothing was changed.`, reason: 'NOT_ACTIVE' });
+    const primary = person.primaryEmail.toLowerCase();
+    let name: string | null = null, membership: GroupMembership | null = null;
+    try {
+      name = await google.groupName(group);
+      if (!name) throw new GoogleError('NO_GROUP');
+      membership = await google.membership(name, primary);
+    } catch (error) { return fail(error, true); }
+    if (membership?.roles.some(role => role === 'MANAGER' || role === 'OWNER')) throw new ConflictException({ message: `${email} manages this group. Change it by hand in the Admin console.`, reason: 'GROUP_MANAGER' });
+    // In the group, but not directly (through a group inside it): the workspace changes direct memberships only.
+    if (action === 'REMOVE' && !membership) {
+      // Cloud Identity finds no direct membership: the Directory must agree they're out before "already out" is said.
+      let still: boolean | null;
+      try { still = await google.isMember(group, primary); } catch (error) { return fail(error, true); }
+      if (still) throw new ConflictException({ message: `Google still lists ${email} in ${group} (perhaps through another group). Nothing was changed: change it by hand in the Admin console.`, reason: 'GROUP_NESTED' });
+    }
+    // Already as asked (by hand, or an earlier try whose answer was lost): nothing changes in Google, and the step can be completed.
+    if (action === 'ADD' ? !!membership : !membership) { await this.rememberMember(target, primary, action === 'ADD'); return done({ already: true, unconfirmed: false, requestId: null }); }
+    const matches = async () => { const now = await google.membership(name, primary).catch(() => undefined); return now !== undefined && (action === 'ADD' ? !!now : !now); };
+    const readBack = async () => {
+      for (let attempt = 0; attempt < READ_BACK_TRIES; attempt++) {
+        if (attempt) await new Promise(wait => setTimeout(wait, READ_BACK_GAP_MS));
+        if (await matches()) return true;
+      }
+      return false;
+    };
+    let requestId: string | null = null, unconfirmed = false, already = false;
+    try {
+      const answer = action === 'ADD' ? await google.addMember(name, primary) : await google.removeMember(membership!.name);
+      requestId = answer.requestId;
+      // Cloud Identity answers with an operation; one not finished yet is read back before anything is said.
+      if ((answer.body as { done?: unknown }).done === false) unconfirmed = !await readBack();
+    } catch (error) {
+      // Someone did it by hand between the read and the change: Google says so, and the group is read again to be sure.
+      const race = (action === 'ADD' && codeOf(error) === 'HTTP_409') || (action === 'REMOVE' && codeOf(error) === 'HTTP_404');
+      if (race && await matches()) already = true;
+      else if (!mayHaveLanded(error)) return fail(error);
+      // No readable answer: read the group again before saying anything.
+      else unconfirmed = !await readBack();
+    }
+    if (!unconfirmed) await this.rememberMember(target, primary, action === 'ADD');
+    return done({ already, unconfirmed, requestId });
+  }
+  /** Archive or Suspend's tick: removes them from the Dispatch group and says how it went, never throwing (the account is closed already). */
+  private async alsoRemove(user: User, id: string, email: string): Promise<{ done: 'REMOVED' | null; already?: boolean; unconfirmed?: boolean; message?: string }> {
+    try {
+      const record = (metadata: Record<string, string | boolean | null>, account: Pick<Account, 'domain' | 'mcName'>) => this.record('it_removal_activity', id, user.id, metadata, account);
+      const result = await this.changeGroup(email, 'REMOVE', (error, account) => record({ action: 'GROUP_REMOVE', step: 'DISPATCH_GROUP', result: 'FAILED', code: codeOf(error), reason: reasonOf(error) }, account));
+      const { done, already, unconfirmed } = await this.groupResult(email, 'REMOVE', result, record);
+      return { done: done === 'REMOVED' ? done : null, already, unconfirmed };
+    } catch (error) {
+      const message = (error as { response?: { message?: unknown } }).response?.message;
+      return { done: null, message: typeof message === 'string' ? message : 'Google didn’t remove them from the Dispatch group.' };
+    }
+  }
+  /**
+   * A confirmed group change is written into the saved reading at once (as remember does), while that group is still the
+   * one read for that company (and an MC's connection is still live with the same key).
+   */
+  private async rememberMember({ account, group }: GroupTarget, email: string, member: boolean) {
+    try {
+      await this.db.transaction(async em => {
+        await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);
+        if (!await this.stillLive(em, account)) return;
+        const [settings] = await (account.id
+          ? em.query(`SELECT "dispatchGroup", "groupReadAt" FROM google_connections WHERE id = $1 FOR SHARE`, [account.id])
+          : em.query(`SELECT "dispatchGroup", "groupReadAt" FROM google_settings WHERE id = 1 FOR SHARE`)) as { dispatchGroup: string | null; groupReadAt: Date | null }[];
+        if (!settings?.groupReadAt || settings.dispatchGroup !== group) return;
+        const key = email.toLowerCase();
+        const [user] = await em.query(`SELECT "primaryEmail", aliases FROM google_directory_users WHERE "connectionId" IS NOT DISTINCT FROM $2::uuid AND ("primaryEmail" = $1 OR aliases @> ARRAY[$1]::varchar[])`, [key, account.id]) as { primaryEmail: string; aliases: string[] }[];
+        const all = user ? [user.primaryEmail, ...user.aliases] : [key];
+        await em.query(`DELETE FROM google_group_members WHERE "connectionId" IS NOT DISTINCT FROM $2::uuid AND email = ANY($1::varchar[])`, [all, account.id]);
+        if (member) await em.query(`INSERT INTO google_group_members (email, "readAt", "connectionId") VALUES ($1, now(), $2) ON CONFLICT DO NOTHING`, [user?.primaryEmail ?? key, account.id]);
+      });
+    } catch (error) { this.logger.warn(`Saving a Google action's result failed: ${(error as { code?: string })?.code ?? 'FAILED'}`); }
   }
 
   /** An email handed over to someone staying: signed out everywhere and a new temporary password; it stays active in its unit. */

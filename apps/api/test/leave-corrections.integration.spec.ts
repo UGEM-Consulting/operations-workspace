@@ -18,8 +18,10 @@ import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { CompanyAccountsModule } from '../src/modules/company-accounts/company-accounts.module';
 import { LeaveService } from '../src/modules/dispatch/leave.service';
 import { refuseSecondApplication } from '../src/modules/onboarding/already-here';
+import { issueDemoCode } from '../src/database/demo-verification';
 import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
+import { contract, count, expectRefusalKeeps, expectRefusalSpendsNothing } from './contracts';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -136,6 +138,215 @@ integration('Leave, corrections and the already-here check (disposable PostgreSQ
     });
   });
 
+  describe('refused because they already work here (section 82 slice 1)', () => {
+    const link = async (email?: string) => (await agents.manager.post('/api/onboarding/invitations').set(headers).send(email ? { email } : {}).expect(201)).body as { id: string; url: string };
+    /** The right code for this email on this link, as the applicant sends it. */
+    async function atTheCode(url: string, email: string, status: number) {
+      const agent = request.agent(app.getHttpServer());
+      const begin = await agent.post('/api/applicant/begin').set(headers).send({ email, token: url.split('#').pop() }).expect(201);
+      return agent.post('/api/applicant/verify').set(headers).send({ challengeId: begin.body.challengeId, code: await issueDemoCode(db, begin.body.challengeId, 'test') }).expect(status);
+    }
+    const row = async (id: string) => ((await agents.manager.get('/api/onboarding/invitations').set(headers).expect(200)).body as { id: string; status: string; stops: { on: string; member: { name: string; state: string } | null }[] }[]).find(item => item.id === id)!;
+    it('refuses someone here now at the code about their own record, keeps the stop, and Invitations says why', async () => {
+      const riley = await dispatcher('Riley');
+      const first = await link();
+      const refused = await atTheCode(first.url, 'Riley@example.test', 409);
+      expect(refused.body).toMatchObject({ reason: 'ALREADY_HERE', title: 'You’re already in the UGEM workspace as a dispatcher' });
+      expect(refused.body.message).toContain('If your MC, team or job title is changing, your manager can update your record.');
+      // Never who matched, their MC or their manager.
+      expect(JSON.stringify(refused.body)).not.toMatch(/Riley|Northwind|Fictional/);
+      // The link stays unclaimed and the code is used up; the same person again keeps the one stop.
+      await atTheCode(first.url, 'riley@example.test', 409);
+      expect(await db.query(`SELECT "consumedAt" FROM invitations WHERE id = $1`, [first.id])).toEqual([{ consumedAt: null }]);
+      expect(await db.query(`SELECT "memberId", "on" FROM invitation_stops WHERE "invitationId" = $1`, [first.id])).toEqual([{ memberId: riley.memberId, on: 'EMAIL' }]);
+      expect(await db.query(`SELECT count(*)::int AS n FROM applicant_challenges WHERE "invitationId" = $1 AND "consumedAt" IS NULL`, [first.id])).toEqual([{ n: 0 }]);
+      expect((await db.query(`SELECT event FROM application_activity WHERE "invitationId" = $1 AND event = 'STOPPED_ALREADY_HERE'`, [first.id])).length).toBe(2);
+      expect(await row(first.id)).toMatchObject({ status: 'STOPPED', stops: [{ on: 'EMAIL', member: { name: 'Riley Fictional', state: 'ACTIVE' } }] });
+      // Claimed later with another email: In progress again, with the stop kept as "Earlier stopped".
+      await atTheCode(first.url, 'sam.new@example.test', 201);
+      expect(await row(first.id)).toMatchObject({ status: 'OPENED', stops: [{ member: { name: 'Riley Fictional' } }] });
+      // A company email may be shared, so it gets the general message.
+      await dispatcher('Casey');
+      const general = await atTheCode((await link()).url, 'casey.work@example.test', 409);
+      expect(general.body).toMatchObject({ reason: 'ALREADY_HERE', title: 'You’re already in the UGEM workspace' });
+      expect(general.body.message).toBe('This email is already on file, so you don’t need a new application. Talk to the manager who sent you this link.');
+      // A link for one expected email made before they were here: the same refusal, with nothing else to try.
+      const expected = await link('drew@example.test');
+      await dispatcher('Drew');
+      await db.query(`UPDATE dispatch_members SET status = 'ONBOARDING' WHERE "firstName" = 'Drew'`);
+      expect((await atTheCode(expected.url, 'drew@example.test', 409)).body).toMatchObject({ reason: 'ALREADY_HERE_EXPECTED', title: 'You’re already joining UGEM as a dispatcher' });
+      // A deleted record's stop stays, naming nobody.
+      await db.query(`DELETE FROM invitation_stops WHERE "invitationId" <> $1`, [expected.id]);
+      await db.query(`UPDATE invitation_stops SET "memberId" = NULL`);
+      expect(await row(expected.id)).toMatchObject({ status: 'STOPPED', stops: [{ on: 'EMAIL', member: null }] });
+    });
+    it('refuses an expected email of someone here now when creating the link, and notes someone who left, who is welcomed back', async () => {
+      await dispatcher('Riley');
+      const jesse = await dispatcher('Jesse', { status: 'LEFT', phone: '+1 404 555 0100' });
+      const check = (email: string) => agents.manager.post('/api/onboarding/invitations/expected-email').set(headers).send({ email }).expect(201);
+      expect((await check('riley@example.test')).body).toMatchObject({ kind: 'HERE_NOW', message: 'Riley Fictional already works here as a dispatcher (Northwind Freight). If their MC, team or job title is changing, change it on their page; no new application is needed.' });
+      expect((await agents.manager.post('/api/onboarding/invitations').set(headers).send({ email: 'riley@example.test' }).expect(400)).body.message).toContain('Riley Fictional already works here');
+      const left = (await check('JESSE@example.test')).body;
+      expect(left).toMatchObject({ kind: 'LEFT', title: 'Jesse Fictional worked here before', open: { id: jesse.memberId } });
+      expect(left.message).toMatch(/^Dispatcher at Northwind Freight until .+\. You can bring them back with Rehire on their page/);
+      // While IT is still removing their access, Rehire isn't offered yet.
+      const [removal] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, '{}', 'SUSPEND', 'ARCHIVE', current_date) RETURNING id`, [jesse.memberId, users.manager.id]);
+      expect((await check('jesse@example.test')).body.message).toContain('Rehire is possible once IT has finished removing their access. Or create this link');
+      await db.query(`UPDATE it_removal_requests SET "cancelledAt" = now() WHERE id = $1`, [removal.id]);
+      expect((await check('nobody@example.test')).body).toEqual({ kind: 'NONE' });
+      // Someone who left isn't stopped: their own personal email welcomes them back.
+      const welcome = await atTheCode((await link('jesse@example.test')).url, 'jesse@example.test', 201);
+      expect(welcome.body.welcomeBack).toBe(true);
+      // Only the roles that create invitations may check an email.
+      await agents.it.post('/api/onboarding/invitations/expected-email').set(headers).send({ email: 'riley@example.test' }).expect(403);
+    });
+  });
+  describe('stopped at Submit on a phone (section 82 slice 2)', () => {
+    const link = async () => (await agents.manager.post('/api/onboarding/invitations').set(headers).send({}).expect(201)).body as { id: string; url: string };
+    async function claimed(email: string) {
+      const created = await link(), agent = request.agent(app.getHttpServer());
+      const begin = await agent.post('/api/applicant/begin').set(headers).send({ email, token: created.url.split('#').pop() }).expect(201);
+      const verified = await agent.post('/api/applicant/verify').set(headers).send({ challengeId: begin.body.challengeId, code: await issueDemoCode(db, begin.body.challengeId, 'test') }).expect(201);
+      return { agent, invitationId: created.id, applicationId: verified.body.applicationId as string };
+    }
+    const appVersion = async (id: string) => (await db.query(`SELECT version FROM dispatcher_applications WHERE id = $1`, [id]))[0].version as number;
+    async function submit(who: { agent: Agent; applicationId: string }, phone: string, status: number) {
+      const fields = { ...fieldsFor('Sam', phone), mcName: 'Not listed', teamLead: 'Not listed' };
+      await who.agent.patch('/api/applicant/draft').set(headers).send({ version: await appVersion(who.applicationId), ...fields }).expect(200);
+      return who.agent.post('/api/applicant/submit').set(headers).send({ version: await appVersion(who.applicationId), ...fields, accurate: true }).expect(status);
+    }
+    type Row = { id: string; status: string; phone: { numbers: number; latestAt: string; open: boolean; locked: boolean; number: string | null } | null; letThrough: { byYou: boolean; undoable: boolean; member: { name: string } | null } | null };
+    const row = async (id: string) => ((await agents.manager.get('/api/onboarding/invitations').set(headers).expect(200)).body as Row[]).find(item => item.id === id)!;
+    it('stops Submit on a phone of someone here now, keeps the answers and a hash, and lets a different person through until they submit', async () => {
+      await dispatcher('Riley', { phone: '+1 202 555 0141' });
+      const sam = await claimed('sam.phone@example.test');
+      const stopped = await submit(sam, '(202) 555-0141', 409);
+      expect(stopped.body).toMatchObject({ reason: 'PHONE_ON_FILE' });
+      expect(stopped.body.message).toMatch(/^This phone number is already on file with us\./);
+      expect(JSON.stringify(stopped.body)).not.toMatch(/Riley|Northwind/);
+      // The answers are a saved draft; only a keyed hash of the number is kept.
+      expect((await db.query(`SELECT status, fields->>'personalPhoneNumber' AS phone FROM dispatcher_applications WHERE id = $1`, [sam.applicationId]))[0]).toEqual({ status: 'DRAFT', phone: '(202) 555-0141' });
+      const [stop] = await db.query(`SELECT "phoneHash" FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE'`, [sam.invitationId]);
+      expect(stop.phoneHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(stop.phoneHash).not.toContain('5550141');
+      let shown = await row(sam.invitationId);
+      expect(shown).toMatchObject({ status: 'STOPPED', phone: { numbers: 1, open: true, locked: false, number: '(202) 555-0141' } });
+      // A stale row, then Let them send; Undo puts the stop back; letting them through again lets them submit.
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/let-through`).set(headers).send({ seenAt: new Date(0).toISOString() }).expect(409);
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/let-through`).set(headers).send({ seenAt: shown.phone!.latestAt }).expect(201);
+      expect(await row(sam.invitationId)).toMatchObject({ status: 'OPENED', phone: { open: false }, letThrough: { byYou: true, undoable: true, member: { name: 'Riley Fictional' } } });
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/undo-let-through`).set(headers).send({}).expect(201);
+      await submit(sam, '+1 202 555 0141', 409);
+      shown = await row(sam.invitationId);
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/let-through`).set(headers).send({ seenAt: shown.phone!.latestAt }).expect(201);
+      await submit(sam, '+1 202 555 0141', 201);
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/undo-let-through`).set(headers).send({}).expect(409);
+      // The review page shows the match read-only, and approval asks no tick.
+      const detail = (await agents.manager.get(`/api/onboarding/applications/${sam.applicationId}`).set(headers).expect(200)).body;
+      expect(detail.alreadyHere).toEqual([expect.objectContaining({ on: 'PHONE', name: 'Riley Fictional', letThrough: expect.objectContaining({ by: 'Fictional manager' }) })]);
+      await approve(sam.applicationId, { version: await appVersion(sam.applicationId) }).expect(201);
+    });
+    // Refusals (review log check 2; helpers in contracts.ts): the stop is committed with its own 409, and the application isn't submitted.
+    contract('Submit on a phone of someone here now: the 409 keeps its stop and submits nothing', async () => {
+      await dispatcher('Riley', { phone: '+1 202 555 0141' });
+      const sam = await claimed('sam.contract@example.test');
+      const fields = { ...fieldsFor('Sam', '(202) 555-0141'), mcName: 'Not listed', teamLead: 'Not listed' };
+      await sam.agent.patch('/api/applicant/draft').set(headers).send({ version: await appVersion(sam.applicationId), ...fields }).expect(200);
+      const send = async () => sam.agent.post('/api/applicant/submit').set(headers).send({ version: await appVersion(sam.applicationId), ...fields, accurate: true });
+      await expectRefusalKeeps(send, 409, () => count(db, `SELECT count(*) FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE'`, [sam.invitationId]));
+      // Again: the stop's time moves on, but nothing is submitted and no second stop is made for the same number.
+      await expectRefusalSpendsNothing(send, 409, {
+        stops: () => count(db, `SELECT count(*) FROM invitation_stops WHERE "invitationId" = $1`, [sam.invitationId]),
+        submitted: () => db.query(`SELECT status, "submittedAt" FROM dispatcher_applications WHERE id = $1`, [sam.applicationId]),
+        submissions: () => count(db, `SELECT count(*) FROM application_submissions WHERE "applicationId" = $1`, [sam.applicationId]),
+      });
+    });
+
+    it('lets a phone through for everyone it matched, and shows a stop at Resubmit as Stopped', async () => {
+      await dispatcher('Dana', { phone: '+1 505 555 0171' }); await dispatcher('Eli', { phone: '+1 505 555 0171' });
+      const sam = await claimed('sam.shared@example.test');
+      await submit(sam, '+1 505 555 0171', 409);
+      expect((await db.query(`SELECT count(*)::int AS n FROM invitation_stops WHERE "invitationId" = $1 AND "on" = 'PHONE'`, [sam.invitationId]))[0].n).toBe(2);
+      const seenAt = (await row(sam.invitationId)).phone!.latestAt;
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/let-through`).set(headers).send({ seenAt }).expect(201);
+      await submit(sam, '+1 505 555 0171', 201);
+      // Changes asked for, and a resubmit with another number of someone here now: Stopped again.
+      await dispatcher('Fay', { phone: '+1 505 555 0172' });
+      await db.query(`UPDATE dispatcher_applications SET status = 'CHANGES_REQUESTED', version = version + 1 WHERE id = $1`, [sam.applicationId]);
+      await db.query(`INSERT INTO application_reviews ("applicationId","reviewerId","decisionType","requestedFields","previousStatus","newStatus","applicationVersion",reason) VALUES ($1,$2,'REQUEST_CHANGES','["personalPhoneNumber"]','SUBMITTED','CHANGES_REQUESTED',$3,'Check your phone')`, [sam.applicationId, users.manager.id, await appVersion(sam.applicationId) - 1]);
+      await submit(sam, '+1 505 555 0172', 409);
+      expect(await row(sam.invitationId)).toMatchObject({ status: 'STOPPED', phone: { open: true, numbers: 2 } });
+    });
+    it('locks Submit at the third different stopped phone until the manager lets the latest through', async () => {
+      await dispatcher('Ana', { phone: '+1 303 555 0151' }); await dispatcher('Ben', { phone: '+1 303 555 0152' }); await dispatcher('Cat', { phone: '+1 303 555 0153' });
+      const sam = await claimed('sam.lock@example.test');
+      await submit(sam, '+1 303 555 0151', 409);
+      await submit(sam, '+1 303 555 0152', 409);
+      expect((await submit(sam, '+1 303 555 0153', 409)).body).toMatchObject({ reason: 'SUBMIT_LOCKED', message: 'We can’t send this application. Talk to the manager who sent you this link.' });
+      // Locked whatever phone they try, and the application says so.
+      expect((await submit(sam, '+1 303 555 0199', 409)).body.reason).toBe('SUBMIT_LOCKED');
+      expect((await sam.agent.get('/api/applicant/application').set(headers).expect(200)).body.submitLocked).toBe(true);
+      const shown = await row(sam.invitationId);
+      expect(shown.phone).toMatchObject({ numbers: 3, open: true, locked: true });
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/let-through`).set(headers).send({ seenAt: shown.phone!.latestAt }).expect(409);
+      // The latest stopped number is Cat's, but the form now holds 0199: nothing to let through until it holds that number again.
+      await submit(sam, '+1 303 555 0153', 409);
+      const again = await row(sam.invitationId);
+      await agents.manager.post(`/api/onboarding/invitations/${sam.invitationId}/let-through`).set(headers).send({ seenAt: again.phone!.latestAt }).expect(201);
+      expect((await sam.agent.get('/api/applicant/application').set(headers).expect(200)).body.submitLocked).toBeUndefined();
+      await submit(sam, '+1 303 555 0153', 201);
+    });
+    it('asks for the different-person tick when the link was first stopped on someone’s email', async () => {
+      await dispatcher('Riley');
+      const created = await link(), agent = request.agent(app.getHttpServer());
+      const open = async (email: string, status: number) => {
+        const begin = await agent.post('/api/applicant/begin').set(headers).send({ email, token: created.url.split('#').pop() }).expect(201);
+        return agent.post('/api/applicant/verify').set(headers).send({ challengeId: begin.body.challengeId, code: await issueDemoCode(db, begin.body.challengeId, 'test') }).expect(status);
+      };
+      await open('riley@example.test', 409);
+      const lee = { agent, applicationId: (await open('lee.other@example.test', 201)).body.applicationId as string };
+      await submit(lee, '+1 404 555 0161', 201);
+      const detail = (await agents.manager.get(`/api/onboarding/applications/${lee.applicationId}`).set(headers).expect(200)).body;
+      expect(detail.alreadyHere).toEqual([expect.objectContaining({ on: 'EMAIL', name: 'Riley Fictional', status: 'ACTIVE', earlierStop: expect.any(String) })]);
+      const version = await appVersion(lee.applicationId);
+      expect((await approve(lee.applicationId, { version }).expect(400)).body.message).toContain('This link was first stopped on an email of Riley Fictional');
+      await approve(lee.applicationId, { version, differentPerson: true }).expect(201);
+    });
+  });
+  describe('same name (section 82 slice 3)', () => {
+    it('warns on the same name by spelling key, never refuses, and takes someone who left as coming back only when they match', async () => {
+      const aibek = await dispatcher('Aibek', { phone: '+1 606 555 0181' });
+      const sammy = await dispatcher('Sam', { status: 'LEFT', phone: '+1 606 555 0182' });
+      // Sammy Rivera's legal name (an administrator's correction) is written in Cyrillic: Айбек folds with Aybek and Aibek.
+      await db.query(`UPDATE dispatch_members SET "firstName" = 'Sammy', "lastName" = 'Rivera', "correctedDetails" = '{"firstName": "Айбек", "lastName": "Fictional"}' WHERE id = $1`, [sammy.memberId]);
+      await dispatcher('Nobody', { phone: '+1 606 555 0183' });
+      const applicant = await submitted('Aybek', 'aybek.new@example.test', '+1 606 555 0189');
+      const detail = (await agents.manager.get(`/api/onboarding/applications/${applicant.applicationId}`).set(headers).expect(200)).body;
+      expect(detail.alreadyHere).toEqual([
+        expect.objectContaining({ on: 'NAME', memberId: aibek.memberId, name: 'Aibek Fictional', nameMatched: 'AMERICAN', status: 'ACTIVE', mc: 'Northwind Freight' }),
+        expect.objectContaining({ on: 'NAME', memberId: sammy.memberId, name: 'Sammy Rivera', nameMatched: 'LEGAL', status: 'LEFT', legalName: 'Айбек Fictional' })]);
+      // Never refuses; "coming back" only for someone who left and still matches by name.
+      expect((await approve(applicant.applicationId, { returningMemberId: aibek.memberId }).expect(400)).body.message).toContain('Choose someone who left');
+      await approve(applicant.applicationId, { returningMemberId: sammy.memberId }).expect(201);
+      expect((await db.query(`SELECT count(*)::int AS n FROM dispatch_members WHERE "previousMemberId" = $1`, [sammy.memberId]))[0].n).toBe(1);
+    });
+    it('finds a name someone used before (their other names)', async () => {
+      const kept = await dispatcher('Kept', { status: 'LEFT', phone: '+1 808 555 0101' });
+      await db.query(`INSERT INTO member_other_names ("memberId", name, "addedBy") VALUES ($1, 'Нурлан  Fictional', $2)`, [kept.memberId, users.manager.id]);
+      const applicant = await submitted('Nurlan', 'nurlan.new@example.test', '+1 808 555 0109');
+      const detail = (await agents.manager.get(`/api/onboarding/applications/${applicant.applicationId}`).set(headers).expect(200)).body;
+      expect(detail.alreadyHere).toEqual([expect.objectContaining({ on: 'NAME', memberId: kept.memberId, nameMatched: 'OTHER', status: 'LEFT' })]);
+    });
+    it('lists two people who left with the same name, and none when only their first names match', async () => {
+      const first = await dispatcher('Jesse', { status: 'LEFT', phone: '+1 707 555 0191' }), second = await dispatcher('Jessie', { status: 'LEFT', phone: '+1 707 555 0192' });
+      await db.query(`UPDATE dispatch_members SET "firstName" = 'Jesse' WHERE id = $1`, [second.memberId]);
+      const applicant = await submitted('Jesse', 'jesse.new@example.test', '+1 707 555 0199');
+      const detail = (await agents.manager.get(`/api/onboarding/applications/${applicant.applicationId}`).set(headers).expect(200)).body;
+      expect(detail.alreadyHere.map((match: { memberId: string; status: string }) => [match.memberId, match.status]).sort()).toEqual([[first.memberId, 'LEFT'], [second.memberId, 'LEFT']].sort());
+      await db.query(`UPDATE dispatch_members SET "lastName" = 'Otherwise', "correctedDetails" = '{"lastName": "Otherwise"}' WHERE id IN ($1, $2)`, [first.memberId, second.memberId]);
+      expect((await agents.manager.get(`/api/onboarding/applications/${applicant.applicationId}`).set(headers).expect(200)).body.alreadyHere).toEqual([]);
+    });
+  });
   describe('corrections (section 36)', () => {
     it('lets an administrator correct details without touching the application, and IT’s open setup follows', async () => {
       const riley = await dispatcher('Riley');

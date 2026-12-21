@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
-import { Check, Ellipsis, Mail, RefreshCw, Undo2 } from 'lucide-react';
+import { Check, Ellipsis, ExternalLink, Mail, RefreshCw, Undo2, UserMinus, UserPlus } from 'lucide-react';
 import { Alert, Notice } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -10,6 +10,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
 import { Input, Select, Textarea } from '@/components/ui/field';
 import { LocalTime } from '@/components/ui/local-time';
+import { DescriptionList } from '@/components/ui/description-list';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { Tabs } from '@/components/ui/tabs';
@@ -19,9 +20,10 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { failureWords, type CompareAccount, type CompareKind, type CompareRow, type GoogleCompare } from './types';
 
 /**
- * Accounts register › Compared with Google (section 71 part 2: GoogleMismatchScreen, GoogleMismatchPhoneScreen). Read only:
- * nothing here changes Google or a record. Mark as known keeps a row out of Needs a look, with why, until Google or the
- * record changes.
+ * Accounts register › Compared with Google (section 71 part 2: GoogleMismatchScreen, GoogleMismatchPhoneScreen). Mark as
+ * known keeps a row out of Needs a look, with why, until Google or the record changes. Section 83 slice 2
+ * (DispatchGroupCompareScreen, DispatchGroupCompareRemoveScreen): Add on Not in Dispatch group and Remove on In group,
+ * shouldn't be, when the API offers them; each asks first and runs in Google. Nothing else here changes Google.
  */
 const KIND: Record<string, [string, StatusTone]> = {
   LEFT_ACTIVE: ['Left, still active', 'danger'], STAFF_SUSPENDED: ['Staff sign-in, suspended', 'warning'], HELD_SUSPENDED: ['Suspended, still working', 'warning'], NOT_IN_GOOGLE: ['Not in Google', 'warning'],
@@ -38,8 +40,12 @@ const googleSays = (row: CompareRow): ReactNode => {
   if (row.google.orgUnitPath && row.google.state !== 'NOT_FOUND') parts.push(`in ${row.google.orgUnitPath}`);
   if (row.google.member === true) parts.push('Dispatch group member');
   if (row.google.member === false && row.kind === 'GROUP_MISSING') parts.push('not in the Dispatch group');
-  // The day as a picked day (midday UTC), so the server and the browser show the same date.
-  return <>{parts.join(' · ')}{row.google.lastLoginDay && <> · signed in <LocalTime iso={`${row.google.lastLoginDay}T12:00:00.000Z`} format="date"/></>}</>;
+  // Section 81 slice 4: 2-step from the same read (an older API, or a read from before it, says nothing).
+  if (typeof row.google.twoStepOn === 'boolean' && row.google.state !== 'NOT_FOUND') parts.push(`2-step ${row.google.twoStepOn ? 'on' : 'off'}`);
+  // The time when the read has it; otherwise the day as a picked day (midday UTC), so the server and the browser show the same date.
+  return <>{parts.join(' · ')}{row.google.lastLoginAt ? <> · signed in <LocalTime iso={row.google.lastLoginAt} /></>
+    : row.google.lastLoginDay ? <> · signed in <LocalTime iso={`${row.google.lastLoginDay.slice(0, 10)}T12:00:00.000Z`} format="date"/></>
+    : typeof row.google.twoStepOn === 'boolean' && row.google.state !== 'NOT_FOUND' ? ' · never signed in' : null}</>;
 };
 /** An email that may wrap only after its dots and the @ (a hidden break opportunity), never in the middle of a word. */
 const wrapEmail = (email: string) => email.split(/(?<=[.@])/).map((part, index) => <span key={index} className="whitespace-nowrap">{part}<wbr/></span>);
@@ -60,6 +66,10 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [marking, setMarking] = useState<CompareRow | null>(null), [note, setNote] = useState('');
   const [mailbox, setMailbox] = useState<CompareRow | null>(null);
+  const [grouping, setGrouping] = useState<CompareRow | null>(null);
+  // The group a row's dialog names: its own account's (an older API sends none: then the dialog says the Dispatch group).
+  const groupOf = (row: CompareRow) => accounts.find(entry => entry.key === row.account)?.dispatchGroup ?? (accounts.length ? null : data.dispatchGroup) ?? null;
+  const whose = (row: CompareRow) => { const mc = accounts.find(entry => entry.key === row.account)?.mcName; return mc ? `${mc}’s Dispatch group` : 'the Dispatch group'; };
   const q = search.trim().toLowerCase();
   const match = (row: CompareRow) => !q || row.email.includes(q) || (row.here?.name.toLowerCase().includes(q) ?? false);
   const differs = rowsShown.filter(row => row.kind !== 'MATCHING' && row.kind !== 'OTHER_DOMAIN');
@@ -72,6 +82,29 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     catch (failure) { setError(errorMessage(failure, 'That didn’t work. Try again.')); }
     finally { setBusy(false); }
   }
+  /** Who the row is, for the Add and Remove dialog: a dispatcher, a staff sign-in (by role), someone who left, or nobody here. */
+  const whoIs = (row: CompareRow) => !row.here ? (row.group === 'REMOVE' ? 'Nobody here holds this email. ' : '')
+    : row.group === 'ADD' ? `${row.here.name} is a dispatcher working here. `
+    : row.here.userId ? `${row.here.name} (${STATUS[row.here.status] ?? 'staff'}) isn’t a dispatcher. `
+    : row.here.status === 'LEFT' ? `${row.here.name} left. ` : `${row.here.name} isn’t a dispatcher working here. `;
+  /** Where the press is recorded (google-actions.ts compareGroup): a dispatch record's History, a staff member's security history, or yours. */
+  const recordedWhere = (row: CompareRow) => row.here?.memberId ? `In ${row.here.name}’s History, with your name and Google’s request number`
+    : row.here?.userId ? `In ${row.here.name}’s security history (Admin › Security), with your name` : 'In your own security history (Admin › Security, seen by administrators), with your name';
+  async function changeGroup(row: CompareRow) {
+    setBusy(true); setError('');
+    try {
+      const done = await mutate<{ done: 'ADDED' | 'REMOVED' | null; already?: boolean; unconfirmed?: boolean; recorded?: boolean }>('google/compare/group', 'POST', { kind: row.kind, email: row.email, account: row.account });
+      const unsaved = done.recorded === false ? ' It couldn’t be recorded.' : '';
+      // Something to act on (not confirmed, or not recorded) stays until it is dismissed, with the alert icon.
+      toast(done.unconfirmed ? { tone: 'danger', title: 'Google didn’t confirm it', description: `Check Google now before trying again.${unsaved}` }
+        : { tone: done.recorded === false ? 'danger' : 'success', title: done.already ? 'Google already matched' : row.group === 'ADD' ? 'Added to the Dispatch group' : 'Removed from the Dispatch group', description: unsaved.trim() || undefined });
+      setGrouping(null);
+      // The row (and its button) goes on refresh: keep keyboard focus on the differences card, which stays.
+      requestAnimationFrame(() => document.getElementById('google-differences')?.focus());
+      router.refresh();
+    } catch (failure) { setError(errorMessage(failure, 'Google didn’t do it. Nothing was changed.')); router.refresh(); }
+    finally { setBusy(false); }
+  }
   async function readNow() {
     setBusy(true);
     try {
@@ -82,15 +115,19 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     finally { setBusy(false); }
   }
   const action = (row: CompareRow) => {
-    const open = row.here?.removalId ? <Button asChild size="sm" variant="outline"><Link href={`/it/tasks/removals/${row.here.removalId}`}>Open removal</Link></Button>
+    // Section 83 slice 2: a group button offered here puts Open setup or Open removal in the menu (one main button a row).
+    const opening = row.here?.removalId ? { label: 'Open removal', href: `/it/tasks/removals/${row.here.removalId}` } : row.here?.setupId ? { label: 'Open setup', href: `/it/tasks/${row.here.setupId}` } : null;
+    const groupButton = row.group && <Button size="sm" variant="outline" disabled={busy} onClick={() => { setGrouping(row); setError(''); }}>{row.group === 'ADD' ? <UserPlus aria-hidden="true" className="size-4"/> : <UserMinus aria-hidden="true" className="size-4"/>}{row.group === 'ADD' ? 'Add' : 'Remove'}</Button>;
+    const open = groupButton ? null : row.here?.removalId ? <Button asChild size="sm" variant="outline"><Link href={`/it/tasks/removals/${row.here.removalId}`}>Open removal</Link></Button>
       : row.here?.setupId ? <Button asChild size="sm" variant="outline"><Link href={`/it/tasks/${row.here.setupId}`}>Open setup</Link></Button> : null;
     if (row.kind === 'MATCHING' || row.kind === 'OTHER_DOMAIN') return null;
     const items = [
+      ...(groupButton && opening ? [{ label: opening.label, icon: ExternalLink, onSelect: () => router.push(opening.href) }] : []),
       ...(row.known ? [{ label: 'Not known any more', icon: Undo2, onSelect: () => void run('google/known/remove', { kind: row.kind, email: row.email, ...(row.account ? { account: row.account } : {}) }, 'Back in Needs a look') }]
         : [{ label: 'Mark as known', icon: Check, onSelect: () => { setMarking(row); setNote(''); setError(''); } }]),
       ...(row.kind === 'NOBODY_HERE' ? [{ label: 'Record as company mailbox', icon: Mail, onSelect: () => { setMailbox(row); setNote(''); setError(''); } }] : []),
     ];
-    return <span className="flex items-center justify-end gap-2">{open}<DropdownMenu label={`Actions for ${row.email}`} triggerIcon={Ellipsis} align="end" items={items}/></span>;
+    return <span className="flex items-center justify-end gap-2">{groupButton}{open}<DropdownMenu label={`Actions for ${row.email}`} triggerIcon={Ellipsis} align="end" items={items}/></span>;
   };
   const table = (rows: CompareRow[], caption: string) => <Table caption={caption} rows={rows.filter(match)} rowKey={row => `${row.account ?? ''}:${row.kind}:${row.email}`} className="border-t border-border"
     empty={<p className="px-5 py-6 text-sm text-muted-foreground">Nothing here.</p>} columns={[
@@ -138,7 +175,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
         {lists.other.length > 0 && <>{lists.other.length} {lists.other.length === 1 ? 'email is' : 'emails are'} at other domains, in Google accounts the workspace doesn’t read. They’re listed under Not checked, never as missing from Google; their steps stay by hand. </>}
         {overview && notChecked.length > 0 && <>Not read now: {notChecked.map(entry => `${entry.mcName} (${NOT_CHECKED[entry.reason] ?? 'not read'})`).join(', ')}.</>}</Alert>}
       <Card>
-        <div id="google-differences" className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
+        <div id="google-differences" tabIndex={-1} className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">
           <Input id="google-search" label="Search" placeholder="Email or person" width="md" value={search} onChange={event => setSearch(event.currentTarget.value)}/>
         </div>
         <Tabs label="Compared with Google" value={tab} onValueChange={setTab} className="px-4 sm:px-5" items={[{ key: 'look', label: 'Needs a look', count: lists.look.length },
@@ -150,12 +187,24 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
     </>}
     <div className="grid gap-4 lg:grid-cols-2 text-sm text-muted-foreground">
       <div><h2 className="mb-1 text-sm font-semibold text-foreground">Matching rules</h2><p>Emails are compared ignoring capitals; Google aliases count as the same user. People here are everyone with a recorded company email: setups, managers’ records, accounts at other companies and hand-overs, plus staff sign-ins. The Dispatch group should hold every dispatcher working here, once IT finished their setup, and nobody who left; supports, updaters and accounts at other companies aren’t in it.</p></div>
-      <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s primary email, aliases, unit, suspended and archived state and last sign-in day, and the Dispatch group’s members. Not mail, files, phone numbers, recovery details or anything else Google holds. Only the latest read is kept.</p></div>
+      <div><h2 className="mb-1 text-sm font-semibold text-foreground">What is read, and kept</h2><p>Each user’s primary email, aliases, unit, suspended and archived state, whether 2-step is on and the last sign-in, and the Dispatch group’s members. Not mail, files, phone numbers, recovery details or anything else Google holds. Only the latest read is kept.</p></div>
     </div>
     {marking && <Dialog open size="sm" onClose={() => setMarking(null)} busy={busy} protectChanges={false} title="Mark as known?"
       description={`${marking.email} leaves Needs a look until Google or the record changes. Nothing changes in Google or here.`}
       actions={<Button disabled={busy || !note.trim()} onClick={() => void run('google/known', { kind: marking.kind, email: marking.email, note: note.trim(), ...(marking.account ? { account: marking.account } : {}) }, 'Marked as known')}>{busy ? 'Saving…' : 'Mark as known'}</Button>}>
       <div className="space-y-3"><Textarea id="known-note" label="Why" rows={3} maxLength={500} value={note} onChange={event => setNote(event.currentTarget.value)} hint="Staff text, shown to IT and administrators. Never passwords."/><Notice message={error} error/></div>
+    </Dialog>}
+    {grouping && <Dialog open size="sm" onClose={() => setGrouping(null)} busy={busy} protectChanges={false}
+      title={grouping.group === 'ADD' ? `Add ${grouping.email} to the Dispatch group?` : `Remove ${grouping.email} from the Dispatch group?`}
+      description={`${whoIs(grouping)}This runs in Google now.`}
+      actions={<Button disabled={busy} onClick={() => void changeGroup(grouping)}>{grouping.group === 'ADD' ? <UserPlus aria-hidden="true" className="size-4"/> : <UserMinus aria-hidden="true" className="size-4"/>}{busy ? 'Working in Google…' : grouping.group === 'ADD' ? 'Add in Google' : 'Remove in Google'}</Button>}>
+      <div className="space-y-3">
+        <DescriptionList layout="rows" items={[{ label: 'Group', value: groupOf(grouping) ?? whose(grouping) },
+          { label: 'Then', value: grouping.group === 'ADD' ? 'As a member only, never a manager or owner. They get the group’s email and what is shared with the group.' : 'They stop getting the group’s email and lose what is shared only with the group.' },
+          { label: 'Recorded', value: recordedWhere(grouping) }]}/>
+        {grouping.group === 'REMOVE' && <p className="text-sm text-muted-foreground">If they should be in the group (for example, they cover dispatch on weekends), close this and use Mark as known with the reason instead.</p>}
+        <Notice message={error} error/>
+      </div>
     </Dialog>}
     {mailbox && <Dialog open size="sm" onClose={() => setMailbox(null)} busy={busy} protectChanges={false} title="Record as a company mailbox?"
       description={`${mailbox.email} belongs to no person (a shared desk address and the like). It joins the Accounts register as a company mailbox; nothing changes in Google.`}

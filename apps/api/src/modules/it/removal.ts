@@ -127,7 +127,7 @@ export async function createRemoval(em: EntityManager, alerts: NotificationsServ
  mcName: string | null; teamName: string | null; suspendedOnLeave?: boolean; handOverToId?: string | null;
 }) {
  const { setup } = input;
- // Their load board seats (section 33): IT ends each, or changes its password when someone else shares the sign-in.
+ // Their load board seats (section 33): IT ends each one only they use (section 84); a shared one stays for the others.
  const seats = await removalSeats(em, input.memberId);
  // Their accounts at other companies (section 33): every one that isn't closed, with a support's checklist gaining its steps.
  const companyAccounts = await removalCompanyAccounts(em, input.memberId);

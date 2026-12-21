@@ -55,7 +55,9 @@ export function ReviewActions({firstDayOffered=false,id,version,employment:initi
  // Already here (section 37): an email someone here uses stops approval; a shared phone asks whether it's a different person; someone who left may be coming back.
  // Section 67 part 2: an optional first day makes IT setup due the day before; sent only when the API offers it.
  const [firstDay,setFirstDay]=useState('');
- const question=catchUpName?null:approvalQuestion(alreadyHere),[differentPerson,setDifferentPerson]=useState(false),[returning,setReturning]=useState(true);
+ const question=catchUpName?null:approvalQuestion(alreadyHere),[differentPerson,setDifferentPerson]=useState(false),[returning,setReturning]=useState(!(question?.kind==='returning'&&question.byName));
+ // Section 82 slice 3 (SameNameTwoLeftScreen): two or more people who left match; none chosen means a different person.
+ const [picked,setPicked]=useState('none');
  function approve(){
   if(catchUpName){setRailError('');open('APPROVE');return;}
   if(question?.kind==='different'&&!differentPerson){setRailError(`Confirm they’re a different person from ${question.name}.`);return;}
@@ -80,7 +82,7 @@ export function ReviewActions({firstDayOffered=false,id,version,employment:initi
    ...(action==='APPROVE'&&supports?{...(wholeTeam?{supportsTeamId}:{supportsMemberId:supportsId}),...(supportType!==(supports.supportType??'SUPPORT')?{supportType}:{}),...(itOffered&&itSetup.length?{itSetup}:{})}:{}),
    ...(action==='APPROVE'&&firstDayOffered&&!supports&&!catchUpName&&firstDay?{firstDay}:{}),
    ...(action==='APPROVE'&&!supports&&!catchUpName?{employment:{mcName:employment.mcName.trim(),teamLead:employment.teamLead.trim(),jobTitle:employment.jobTitle.trim()}}:{}),
-   ...(action==='APPROVE'&&question?.kind==='different'?{differentPerson:true}:{}),...(action==='APPROVE'&&question?.kind==='returning'&&returning?{returningMemberId:question.memberId}:{}),
+   ...(action==='APPROVE'&&question?.kind==='different'?{differentPerson:true}:{}),...(action==='APPROVE'&&question?.kind==='returning'&&returning?{returningMemberId:question.memberId}:{}),...(action==='APPROVE'&&question?.kind==='pick'&&picked!=='none'?{returningMemberId:picked}:{}),
    ...(action==='APPROVE'&&countersign?{countersignature:{...(useSaved?{useSavedSignature:true}:{typedName:countersignName,signature:signature?.image,signatureMethod:signature?.method}),agreed:true,...(titleAsked&&countersignTitle.trim()?{title:countersignTitle.trim()}:{})}}:{})});
    // Only once the approval has gone through, and a failed save never affects it.
    if(action==='APPROVE'&&countersign&&saveForLater&&!useSaved&&!savedSignature&&signature){
@@ -130,6 +132,8 @@ export function ReviewActions({firstDayOffered=false,id,version,employment:initi
      {question?.kind==='different'&&<><p className="rounded-md bg-warning-background px-3 py-2 text-[13px] leading-5 text-warning">Approving creates a new dispatcher record. Tick below if {applicantName?.split(' ')[0]??'they'} {applicantName?'isn’t':'aren’t'} {question.name}.</p>
       <Checkbox name="differentPerson" checked={differentPerson} onChange={event=>setDifferentPerson(event.target.checked)} label={`${applicantName??'They'} ${applicantName?'is':'are'} a different person from ${question.name}.`} description="For example, family members who share a phone."/></>}
      {question?.kind==='returning'&&<Checkbox name="returning" checked={returning} onChange={event=>setReturning(event.target.checked)} label={`This is ${question.name} coming back.`} description="Their new record links to the one they left. Untick if they’re a different person."/>}
+     {question?.kind==='pick'&&<RadioGroup name="returningPick" label={`Is ${applicantName?.split(' ')[0]??'this applicant'} one of them coming back?`} value={picked} onChange={setPicked}
+      options={[...question.people.map(person=>({value:person.memberId,label:`Yes, ${person.name}`,description:person.detail})),{value:'none',label:'No, a different person',description:'Approving makes a new record, linked to neither'}]}/>}
      {blocked&&<p className="text-[13px] leading-5 text-warning">Approval needs complete applicant information, photos and signatures. Request corrections for {requiredFields.map(field=>itemLabels[field]).join(', ')}.</p>}
      <Notice message={railError} error/>
      <Button className="w-full" disabled={blocked||question?.kind==='blocked'} onClick={approve}><CircleCheck aria-hidden="true" className="size-4"/>{countersign?'Approve and countersign NDA':'Approve'}</Button>

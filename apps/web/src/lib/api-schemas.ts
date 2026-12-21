@@ -31,6 +31,8 @@ export const identitySchema = z.looseObject({
   coDriver: z.boolean().optional().catch(undefined),
   // Section 80: whether the claims Co-driver button shows on Insurance pages; an older API sends none (no button).
   claimsCoDriver: z.boolean().optional().catch(undefined),
+  // Section 81 slice 6: whether Co-driver for staff ("Ask IT how") shows; an older API sends none (no button).
+  staffCoDriver: z.boolean().optional().catch(undefined),
 });
 /** GET /workspace/counts: sidebar counts and unread notifications (null when the role has none). */
 // GET notifications: the bell's list (IT and, since section 59, Safety notices). Unknown kinds keep the neutral wording.
@@ -78,14 +80,18 @@ export const reviewDetailSchema = z.looseObject({
   // A support application: the dispatcher they will assist (from an API with supports).
   supports: z.looseObject({ supportsMemberId: nullableText, options: z.array(z.looseObject({ id: text, name: text, status: text, mc: nullableText, team: nullableText })) }).nullable().optional(),
   // Already here (section 37): from an API with the check; dropped when it doesn't read.
-  alreadyHere: z.array(z.looseObject({ on: z.enum(['EMAIL', 'PHONE']), kind: z.enum(['MEMBER', 'APPLICATION']), memberId: nullableText, name: nullableText, status: text, leftAt: nullableText, manager: nullableText })).nullable().optional().catch(undefined),
+  alreadyHere: z.array(z.looseObject({ on: z.enum(['EMAIL', 'PHONE', 'NAME']), kind: z.enum(['MEMBER', 'APPLICATION']), memberId: nullableText, name: nullableText, status: text, leftAt: nullableText, manager: nullableText })).nullable().optional().catch(undefined),
 });
 
 /** GET /onboarding/invitations */
 export const invitationListSchema = z.array(z.looseObject({ id: text, status: text, email: nullableText, expectedEmail: nullableText, expiresAt: text, createdAt: text, position: text.optional(),
   applicationReference: nullableText.optional().catch(undefined),
   // Already here (section 37): the first person whose email this is, from an API with the check.
-  alreadyHere: z.looseObject({ name: nullableText, status: text, leftAt: nullableText }).nullable().optional().catch(undefined) }));
+  alreadyHere: z.looseObject({ name: nullableText, status: text, leftAt: nullableText }).nullable().optional().catch(undefined),
+  // Section 82: why a link was stopped, from an API with the refusal; dropped when it doesn't read.
+  stops: z.array(z.looseObject({ on: z.enum(['EMAIL', 'PHONE']), at: text, member: z.looseObject({ id: text, name: text, position: text, supportType: text, state: text }).nullable() })).optional().catch(undefined),
+  phone: z.looseObject({ numbers: z.number(), latestAt: text, open: z.boolean(), locked: z.boolean(), number: nullableText }).nullable().optional().catch(undefined),
+  letThrough: z.looseObject({ at: text, by: nullableText, byYou: z.boolean(), undoable: z.boolean(), member: z.looseObject({ id: text, name: text, position: text, supportType: text, state: text }).nullable() }).nullable().optional().catch(undefined) }));
 
 /** GET /lists/mcs and /lists/job-titles (Admin › Lists, and choices in dispatch forms). */
 export const managedListSchema = z.looseObject({
@@ -312,13 +318,18 @@ const guideItemFields = { stepKey: text, choice: z.string(), label: text, descri
 export const itGuidesSchema = z.looseObject({ canEdit: z.boolean(), draftOn: z.boolean().catch(false),
   items: z.array(z.looseObject({ checklist: z.enum(['SETUP', 'REMOVAL']), ...guideItemFields })),
   // Section 81 slice 2: a guide for each kind of help request; an older API sends none.
-  help: z.array(z.looseObject({ checklist: z.literal('HELP'), ...guideItemFields })).optional().catch(undefined) });
+  help: z.array(z.looseObject({ checklist: z.literal('HELP'), ...guideItemFields })).optional().catch(undefined),
+  // Section 81 slice 6: guides for staff (stepKey a slug, label the title), this month's questions asked with no guide (a topic and a
+  // count, never the words) and how many are checked; an older API sends none and the tab doesn't show.
+  staff: z.array(z.looseObject({ checklist: z.literal('STAFF'), ...guideItemFields })).optional().catch(undefined),
+  staffGaps: z.array(z.looseObject({ topic: text, label: text, count: z.number() })).optional().catch(undefined),
+  staffChecked: z.number().optional().catch(undefined), staffNeeded: z.number().optional().catch(undefined) });
 export type ItGuides = z.infer<typeof itGuidesSchema>;
 /** GET /it/removals/:id */
 const followUpSchema = z.looseObject({ id: text, kind: text, email: text, dueOn: text, due: z.boolean().optional().catch(undefined),
   transferStatus: z.enum(['RUNNING', 'DONE', 'FAILED']).nullable().optional().catch(undefined), transferStarted: z.boolean().optional().catch(undefined), transferDoneAt: nullableText.optional().catch(undefined), transferToName: nullableText.optional().catch(undefined), returnedAt: nullableText, handedOverAt: nullableText, forwardToName: nullableText, doneAt: nullableText, doneByName: nullableText, cancelledAt: nullableText, version: z.number() });
 export const itRemovalSchema = z.looseObject({
-  request: z.looseObject({ id: text, memberId: text, version: z.number(), status: text, scheduled: z.boolean(), dueOn: text, emailAfter: text, numberOutcome: nullableText, completedAt: nullableText, cancelledAt: nullableText, removeNowAt: nullableText,
+  request: z.looseObject({ id: text, memberId: text, version: z.number(), status: text, scheduled: z.boolean(), dueOn: text, dueDay: text.optional().catch(undefined), emailAfter: text, numberOutcome: nullableText, completedAt: nullableText, cancelledAt: nullableText, removeNowAt: nullableText,
     profile: z.looseObject({ displayName: text, companyEmail: nullableText, ringCentralNumber: nullableText, mcName: nullableText, teamName: nullableText, setUpAt: nullableText }) }),
   tasks: z.array(z.looseObject({ id: text, key: text, label: text, status: text, optional: z.boolean(), guide: taskGuideSchema })),
   activity: z.array(z.looseObject({ id: text, event: text, createdAt: text, metadata: z.record(z.string(), z.unknown()) })),
@@ -326,6 +337,10 @@ export const itRemovalSchema = z.looseObject({
   followUps: z.array(followUpSchema).optional().catch(undefined),
   // Section 68 part 2: the step dialogs offer Draft the note; an older API sends none and they offer nothing.
   drafts: z.boolean().optional().catch(undefined),
+  // Section 84: the seats in Business software, what IT records and how many are left; an older API sends no record or count.
+  seats: z.array(z.looseObject({ id: text, account: text, provider: z.enum(['DAT', 'TRUCKSTOP']), signInEmail: text, status: text, sharedWith: z.array(text),
+    record: z.enum(['ENDED', 'NONE']).optional().catch(undefined), done: z.looseObject({ byName: nullableText, at: text }).nullable().optional().catch(undefined) })).optional().catch(undefined),
+  seatsLeft: z.number().optional().catch(undefined),
 });
 /** GET /it/onboarding/:id */
 export const itDetailSchema = z.looseObject({
@@ -426,9 +441,14 @@ export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClai
     failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number(),
     cost: z.number().optional().catch(undefined), results: z.boolean().optional().catch(undefined),
     // Section 81 slice 3: Thinking, and whether How Co-driver did has the Thinking test.
-    effort: z.enum(['LOW', 'MEDIUM']).optional().catch(undefined), thinking: z.boolean().optional().catch(undefined) }).optional().catch(undefined),
+    effort: z.enum(['LOW', 'MEDIUM']).optional().catch(undefined), thinking: z.boolean().optional().catch(undefined),
+    // Section 81 slice 5: Reply drafts, and how many this month.
+    replies: z.boolean().optional().catch(undefined), repliesDrafted: z.number().optional().catch(undefined) }).optional().catch(undefined),
   // Section 80: Co-driver for claims, its own switch and limits; an older API sends none and the row doesn't show.
   claimsCoDriver: z.looseObject({ on: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), used: z.number().catch(0),
+    failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number(), cost: z.number().optional().catch(undefined) }).optional().catch(undefined),
+  // Section 81 slice 6: Co-driver for staff, its own switch and limits, and how many checked guides for staff it needs; an older API sends none.
+  staffCoDriver: z.looseObject({ on: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), checkedGuides: z.number().catch(0), needed: z.number().catch(5), used: z.number().catch(0),
     failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number(), cost: z.number().optional().catch(undefined) }).optional().catch(undefined) });
 /** GET /claude-settings/results (administrators; section 64). A value an older or newer API words differently is dropped. */
 /** GET /claude-settings/co-driver-results (administrators; section 81 slice 1): How Co-driver did, this month. */
@@ -530,7 +550,9 @@ export const helpTicketSchema = z.looseObject({
     askedAt: nullableText.optional().catch(undefined), startedAt: nullableText.optional().catch(undefined), addedFixed: z.boolean().optional().catch(undefined),
     confirmedByName: nullableText.optional().catch(undefined), confirmedAt: nullableText.optional().catch(undefined), canRemember: z.boolean().optional().catch(undefined),
     remembered: z.boolean().optional().catch(undefined), reopenable: z.boolean().optional().catch(undefined), hiddenAccount: z.boolean().optional().catch(undefined), askerUserId: nullableText.optional().catch(undefined),
-    memberPosition: nullableText.optional().catch(undefined), memberSupportType: nullableText.optional().catch(undefined) }),
+    memberPosition: nullableText.optional().catch(undefined), memberSupportType: nullableText.optional().catch(undefined),
+    // Section 81 slice 6: a staff asker's work email and phone, for a request from Co-driver for staff without Telegram; an older API sends none.
+    staffEmail: nullableText.optional().catch(undefined) }),
   messages: z.array(z.looseObject({ id: text, author: text, text: nullableText, hidden: nullableText, delivery: nullableText, createdAt: text, byName: nullableText, direct: z.boolean().optional().catch(undefined),
     // Section 76: a note saved from a Co-driver answer, checked by the person who saved it.
     fromCoDriver: z.boolean().optional().catch(undefined),
@@ -568,14 +590,18 @@ export const googleCheckSchema = z.looseObject({ on: z.boolean(), domain: nullab
   account: z.looseObject({ connectionId: nullableText, mcName: nullableText }).nullable().optional().catch(undefined) });
 /** GET google/compare (IT and administrators). */
 export const googleCompareSchema = z.looseObject({ on: z.boolean(), domain: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText,
-  users: z.number().nullable(), readMs: z.number().nullable(), hasGroup: z.boolean(), groupFailureCode: nullableText.optional(),
+  users: z.number().nullable(), readMs: z.number().nullable(), hasGroup: z.boolean(), groupFailureCode: nullableText.optional(), dispatchGroup: nullableText.optional().catch(undefined),
   rows: z.array(z.looseObject({ account: text.optional(), kind: text, email: text, here: z.looseObject({ name: text, status: text }).nullable(),
-    google: z.looseObject({ state: googleState, orgUnitPath: nullableText, lastLoginDay: nullableText, member: z.boolean().nullable() }).nullable(),
-    known: z.looseObject({ note: text, by: nullableText, at: text }).nullable() })),
+    google: z.looseObject({ state: googleState, orgUnitPath: nullableText, lastLoginDay: nullableText, member: z.boolean().nullable(),
+      // Section 81 slice 4: 2-step and the last sign-in time from the same read; an older API sends neither.
+      twoStepOn: z.boolean().nullable().optional().catch(undefined), lastLoginAt: nullableText.optional().catch(undefined) }).nullable(),
+    known: z.looseObject({ note: text, by: nullableText, at: text }).nullable(),
+    // Section 83 slice 2: the Dispatch group button a row offers; an older API sends none, and an unknown value offers none.
+    group: z.enum(['ADD', 'REMOVE']).optional().catch(undefined) })),
   counts: z.looseObject({ needsLook: z.number(), known: z.number(), matching: z.number(), otherDomain: z.number() }),
   // Section 75: one per Google account whose checks are on, and MC connections not read; an older API sends none.
   accounts: z.array(z.looseObject({ key: text, connectionId: nullableText, mcName: nullableText, domain: text, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText,
-    users: z.number().nullable(), readMs: z.number().nullable(), groupFailureCode: nullableText, hasGroup: z.boolean(),
+    users: z.number().nullable(), readMs: z.number().nullable(), groupFailureCode: nullableText, hasGroup: z.boolean(), dispatchGroup: nullableText.optional().catch(undefined),
     counts: z.looseObject({ needsLook: z.number(), known: z.number(), matching: z.number(), otherDomain: z.number() }) })).optional().catch(undefined),
   notChecked: z.array(z.looseObject({ connectionId: text, mcName: text, domain: text, reason: text })).optional().catch(undefined) });
 /** GET google/settings (administrators). */
@@ -598,7 +624,7 @@ export const googleConnectionSchema = z.looseObject({ id: text, domain: text, mc
   checks: z.looseObject({ dispatchGroup: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText, users: z.number().nullable(), groupFailureCode: nullableText }).optional().catch(undefined),
   // Slice 3: the change role's last pass and the two Admin console ticks; an older API sends none.
   actions: z.looseObject({ changeRolePassedAt: nullableText, licensesConfirmedAt: nullableText, licensesConfirmedBy: nullableText, forwardingOffConfirmedAt: nullableText,
-    forwardingOffConfirmedBy: nullableText }).optional().catch(undefined),
+    forwardingOffConfirmedBy: nullableText, groupManagePassedAt: nullableText.optional().catch(undefined) }).optional().catch(undefined),
   // Slice 4: how many staff linked their Google account at this MC; an older API sends none.
   signIn: z.looseObject({ linked: z.number() }).optional().catch(undefined) });
 /** GET google/connections: the main connection and every MC connection (section 75; an older API answers 404). */

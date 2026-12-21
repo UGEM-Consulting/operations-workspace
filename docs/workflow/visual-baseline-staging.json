@@ -1,0 +1,8 @@
+{
+  "note": "Known visual problems (scripts/check-visual.mjs). Fix one, then run it with --update to lower this list; never add to it to let a new problem in.",
+  "known": [
+    "sideways: /safety/consents @390",
+    "sideways: /safety/expiring/permits @390",
+    "two main buttons: /safety/consents (Consent forms)"
+  ]
+}

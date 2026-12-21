@@ -19,8 +19,13 @@ describe('IT due dates', () => {
     expect(addBusinessDays('2027-12-30', 1)).toBe('2028-01-03');
   });
   it('dues a removal on the remove-now day, else its last day, as Reports › IT does', () => {
+    const eastern = (at: Date) => at.toISOString().slice(0, 10), asked = new Date('2026-12-08T15:00:00Z');
+    expect(removalDueDay({ dueOn: '2026-12-12', removeNowAt: null, createdAt: asked }, eastern)).toBe('2026-12-12');
+    expect(removalDueDay({ dueOn: '2026-12-12', removeNowAt: new Date('2026-12-09T15:00:00Z'), createdAt: asked }, eastern)).toBe('2026-12-09');
+  });
+  it('never dues a removal before the day IT was asked: a last day recorded after it passed is due that day', () => {
     const eastern = (at: Date) => at.toISOString().slice(0, 10);
-    expect(removalDueDay({ dueOn: '2026-12-12', removeNowAt: null }, eastern)).toBe('2026-12-12');
-    expect(removalDueDay({ dueOn: '2026-12-12', removeNowAt: new Date('2026-12-09T15:00:00Z') }, eastern)).toBe('2026-12-09');
+    // Left on Friday, recorded on Monday: due Monday, not three days overdue the moment it reaches IT.
+    expect(removalDueDay({ dueOn: '2026-12-18', removeNowAt: null, createdAt: new Date('2026-12-21T15:00:00Z') }, eastern)).toBe('2026-12-21');
   });
 });

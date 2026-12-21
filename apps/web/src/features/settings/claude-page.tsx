@@ -12,7 +12,7 @@ import { Switch } from '@/components/ui/switch';
 import { CoDriverIcon } from '@/components/ui/co-driver-icon';
 import { mutate } from '@/lib/client-api';
 import type { HelpSettings } from '@/lib/api-schemas';
-import type { ClaimsCoDriverSettings, ClaudeSettings, CoDriverSettings, ItAdminSettings, TranslateSettings } from '@/features/insurance/types';
+import type { ClaimsCoDriverSettings, ClaudeSettings, CoDriverSettings, ItAdminSettings, StaffCoDriverSettings, TranslateSettings } from '@/features/insurance/types';
 import { TryMessageCard, WhatIsSent } from '@/features/insurance/claude';
 import { UnsavedMark, useSettingsPart } from './save-bar';
 
@@ -128,18 +128,18 @@ function ItAdminPart({ ia, connected }: { ia: ItAdminSettings; connected: boolea
   </>;
 }
 function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: boolean }) {
-  const start = () => ({ on: cd.on, images: cd.images, limit: String(cd.limit), daily: String(cd.daily), effort: cd.effort });
+  const start = () => ({ on: cd.on, images: cd.images, limit: String(cd.limit), daily: String(cd.daily), effort: cd.effort, replies: cd.replies });
   const [form, setForm] = useState(start);
-  const changes = +(form.on !== cd.on) + +(form.images !== cd.images) + +(form.limit !== String(cd.limit)) + +(form.daily !== String(cd.daily)) + +(form.effort !== cd.effort);
+  const changes = +(form.on !== cd.on) + +(form.images !== cd.images) + +(form.limit !== String(cd.limit)) + +(form.daily !== String(cd.daily)) + +(form.effort !== cd.effort) + +(form.replies !== cd.replies);
   useSettingsPart({ label: 'Co-driver', order: 40, changes, invalidId: !wholeUpTo(form.limit, 100_000) ? 'claude-codriver-limit' : !wholeUpTo(form.daily, 1000) ? 'claude-codriver-daily' : null,
     discard: () => setForm(start()),
-    save: () => mutate('claude-settings/co-driver', 'PATCH', { version: cd.version, on: form.on, images: form.images, limit: Number(form.limit), daily: Number(form.daily), ...(form.effort ? { effort: form.effort } : {}) }).then(() => undefined) });
+    save: () => mutate('claude-settings/co-driver', 'PATCH', { version: cd.version, on: form.on, images: form.images, limit: Number(form.limit), daily: Number(form.daily), ...(form.effort ? { effort: form.effort } : {}), ...(typeof form.replies === 'boolean' ? { replies: form.replies } : {}) }).then(() => undefined) });
   const monthly = wholeUpTo(form.limit, 100_000) ? Number(form.limit) : cd.limit;
   return <>
     <UseRow control={<Switch id="claude-codriver" label={<>Co-driver<UnsavedMark show={changes > 0} /></>} description="Shows the Co-driver button on every page for IT. Off: the button doesn’t show."
       checked={form.on} disabled={!connected && !form.on} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
       month={[count(cd.used), 'this month']} cost={[dollars(cd.cost ?? cd.used * cd.costPerQuestion), `about $${cd.costPerQuestion} each`]}
-      sent={<SentList items={['The question, masked.', 'On a ticket or checklist step: its messages and notes masked, senders as roles only, the group as a kind, and account states only.', 'Checked IT guides, and up to 5 similar closed tickets without names.', 'Never names, usernames, group names, emails, phone numbers, extensions, passwords, codes, SSNs, test results, medical details, ID photos or anything from Dispatch, Safety, Insurance or Onboarding.']} />}>
+      sent={<SentList items={['The question, masked.', 'On a ticket or checklist step: its messages and notes masked, senders as roles only, the group as a kind, and account states (Google 2-step and last sign-in, no addresses).', 'Checked IT guides, and up to 5 similar closed tickets without names.', 'Never names, usernames, group names, emails, phone numbers, extensions, passwords, codes, SSNs, test results, medical details, ID photos or anything from Dispatch, Safety, Insurance or Onboarding.']} />}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Limit id="claude-codriver-limit" label="Questions a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} />
         <Limit id="claude-codriver-daily" label="Each person a day" value={form.daily} onChange={daily => setForm(current => ({ ...current, daily }))} max={1000} hint="Resets at midnight Eastern." />
@@ -152,6 +152,11 @@ function CoDriverPart({ cd, connected }: { cd: CoDriverSettings; connected: bool
     <UseRow control={<Switch id="claude-codriver-images" label="Screenshots" description="IT may tick a ticket’s screenshot or paste one, for one question. Hiding can’t cover what a picture shows."
       checked={form.images} onCheckedChange={images => setForm(current => ({ ...current, images }))} />}
       month={['—', 'counted with questions']} cost={['$0.01', 'more each']} sent={<SentList items={['The one picture, as a JPEG with its metadata removed, for that question only, never stored.']} />} />
+    {/* Section 81 slice 5: an older API sends no replies, and the switch doesn't show. */}
+    {typeof form.replies === 'boolean' && <UseRow control={<Switch id="claude-codriver-replies" label="Reply drafts" description="Draft a reply under an answer on a ticket: in the person’s language, into the Answer box, never sent by itself. It is asked to say only what IT’s own messages and notes show was done, and to stay general in a group; IT checks it before sending."
+      checked={form.replies} disabled={!connected && !form.replies} onCheckedChange={replies => setForm(current => ({ ...current, replies }))} />}
+      month={[count(cd.repliesDrafted ?? 0), 'this month, counted with questions']} cost={[dollars((cd.repliesDrafted ?? 0) * cd.costPerQuestion), `about $${cd.costPerQuestion} each`]}
+      sent={<SentList items={['Co-driver’s answer, the person’s last 3 messages and IT’s own messages and notes on the ticket, masked and numbered; whether it is a group or a private chat; the language.', 'Never a hidden message. Names and numbers are put back in the draft here, never sent.']} />} />}
   </>;
 }
 
@@ -175,20 +180,43 @@ function ClaimsCoDriverPart({ cc, connected }: { cc: ClaimsCoDriverSettings; con
   </UseRow>;
 }
 
+/** Section 81 slice 6: Co-driver for staff ("Ask IT how"), its own switch and limits; it turns on only with enough checked guides for staff. */
+function StaffCoDriverPart({ sc, connected }: { sc: StaffCoDriverSettings; connected: boolean }) {
+  const start = () => ({ on: sc.on, limit: String(sc.limit), daily: String(sc.daily) });
+  const [form, setForm] = useState(start);
+  const changes = +(form.on !== sc.on) + +(form.limit !== String(sc.limit)) + +(form.daily !== String(sc.daily));
+  useSettingsPart({ label: 'Co-driver for staff', order: 45, changes, invalidId: !wholeUpTo(form.limit, 100_000) ? 'claude-staff-codriver-limit' : !wholeUpTo(form.daily, 1000) ? 'claude-staff-codriver-daily' : null,
+    discard: () => setForm(start()),
+    save: () => mutate('claude-settings/staff-co-driver', 'PATCH', { version: sc.version, on: form.on, limit: Number(form.limit), daily: Number(form.daily) }).then(() => undefined) });
+  const short = sc.checkedGuides < sc.needed;
+  return <UseRow control={<Switch id="claude-staff-codriver" label={<>Co-driver for staff<UnsavedMark show={changes > 0} /></>} description="Sends only the question and earlier ones in the conversation, masked, and the matching checked guides for staff; with no matching guide nothing is sent. Never a record, a ticket, a page or who is asking."
+    checked={form.on} disabled={!form.on && (!connected || short)} onCheckedChange={on => setForm(current => ({ ...current, on }))} />}
+    month={[count(sc.used), 'this month']} cost={[dollars(sc.cost ?? sc.used * sc.costPerQuestion), `about $${sc.costPerQuestion} each`]}
+    sent={<SentList items={['The question, masked, and this conversation’s earlier questions and answers (up to 10).', 'IT’s checked guides for staff that match the question. With none, nothing is sent and it doesn’t count.', 'Never who is asking, a record, a ticket, the page or a screenshot.']} />}>
+    {short && <p className="text-sm text-muted-foreground">Write at least {sc.needed} guides for staff first: {sc.checkedGuides} of {sc.needed} checked. <Link href="/it/guides?tab=staff" className="text-foreground underline underline-offset-4">IT guides › For staff</Link></p>}
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Limit id="claude-staff-codriver-limit" label="Questions a month" value={form.limit} onChange={limit => setForm(current => ({ ...current, limit }))} max={100_000} hint="Apart from IT’s Co-driver." />
+      <Limit id="claude-staff-codriver-daily" label="Each person a day" value={form.daily} onChange={daily => setForm(current => ({ ...current, daily }))} max={1000} hint="Resets at midnight Eastern." />
+    </div>
+    {(sc.failed > 0 || sc.useful + sc.notUseful > 0) && <p className="text-sm text-muted-foreground">This month: {sc.failed ? `${count(sc.failed)} couldn’t be answered · ` : ''}marked {count(sc.useful)} useful, {count(sc.notUseful)} not.</p>}
+  </UseRow>;
+}
+
 /**
  * Settings › Claude (section 78): every use of Claude grouped by who it serves, each with its switch, this month and the cost.
  * Each part saves to its own record with its own version through the page's save bar.
  */
 export function ClaudeSettingsPage({ settings, help, helpFailed, keywords, keywordsOn }: { settings: ClaudeSettings; help: HelpSettings | null; helpFailed: boolean; keywords: string[] | null; keywordsOn: boolean }) {
   const connected = settings.connected;
-  const { translate, itAdmin: ia, coDriver: cd, claimsCoDriver: cc } = settings;
+  const { translate, itAdmin: ia, coDriver: cd, claimsCoDriver: cc, staffCoDriver: sc } = settings;
   const hs = help?.settings;
   const total = (settings.costPerMessage === null ? 0 : settings.used * settings.costPerMessage)
     + (translate ? translate.translated * translate.costPerTranslation + translate.drafted * translate.costPerDraft : 0)
     + ((hs?.claudeUsed ?? 0) + (help?.keywords?.checked ?? 0)) * HELP_COST
     + (ia ? ia.guidesDrafted * ia.costPerGuide + (ia.plansWritten ?? 0) * (ia.costPerPlan ?? 0.02) + (ia.notesDrafted ?? 0) * (ia.costPerNote ?? 0.01) : 0)
     + (cd ? cd.cost ?? cd.used * cd.costPerQuestion : 0)
-    + (cc ? cc.cost ?? cc.used * cc.costPerQuestion : 0);
+    + (cc ? cc.cost ?? cc.used * cc.costPerQuestion : 0)
+    + (sc ? sc.cost ?? sc.used * sc.costPerQuestion : 0);
   return <>
     <Card>
       <div className="p-4 sm:p-5">
@@ -223,6 +251,10 @@ export function ClaudeSettingsPage({ settings, help, helpFailed, keywords, keywo
       foot={<><p className="text-sm text-muted-foreground">This month: {cd.failed ? `${count(cd.failed)} couldn’t be answered · ` : ''}marked {count(cd.useful)} useful, {count(cd.notUseful)} not.{cd.cost === undefined ? ' Costs are estimates until measured.' : ''}</p>
         {cd.results && <Button asChild size="sm" variant="ghost"><Link href="/settings/claude/co-driver">How Co-driver did<ChevronRight aria-hidden="true" className="size-4" /></Link></Button>}</>}>
       <CoDriverPart key={cd.version} cd={cd} connected={connected} />
+    </GroupCard>}
+
+    {sc && <GroupCard title="Co-driver for staff" description="“Ask IT how” for dispatch managers, team leads and Safety (the claims manager has Co-driver for claims): how-to questions answered from IT’s checked guides for staff. Staff never see a cost.">
+      <StaffCoDriverPart key={sc.version} sc={sc} connected={connected} />
     </GroupCard>}
   </>;
 }

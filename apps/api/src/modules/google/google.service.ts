@@ -35,6 +35,12 @@ export class KnownDto {
   /** Section 75: the Google account the row belongs to ('main' or an MC connection's id); an older page sends none. */
   @IsOptional() @IsString() @Matches(ACCOUNT) account?: string;
 }
+/** Section 83 slice 2: Add or Remove on a Dispatch group row of Compared with Google. */
+export class CompareGroupDto {
+  @IsIn(['GROUP_MISSING', 'GROUP_EXTRA']) kind!: 'GROUP_MISSING' | 'GROUP_EXTRA';
+  @IsString() @MaxLength(254) email!: string;
+  @IsString() @Matches(ACCOUNT) account!: string;
+}
 /** Read Google now: one MC's connection (section 75), or the main company's when left out. */
 export class ReadNowDto {
   @IsOptional() @IsUUID() connectionId?: string;
@@ -74,10 +80,25 @@ export function readingHours(at: Date) {
 
 /** reading: another instance has the read; gone: the MC's connection was removed or its key replaced meanwhile (nothing saved). */
 type FullRead = { read: true; users: number; members: number | null; at: Date } | { read: false; reading: true } | { read: false; gone: true };
-interface Stored { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: string | null; readAt: Date }
+/**
+ * The last sign-in day as the picked day it is (YYYY-MM-DD). node-postgres reads a `date` column as a Date at local midnight, which
+ * reached the page as a full timestamp the page couldn't read as a day ("signed in –"); a day already in text is kept.
+ */
+export function signInDay(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  if (typeof value === 'string') return /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null;
+  if (Number.isNaN(value.getTime())) return null;
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${value.getFullYear()}-${two(value.getMonth() + 1)}-${two(value.getDate())}`;
+}
+interface Stored { googleId: string; primaryEmail: string; aliases: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginDay: Date | string | null; readAt: Date;
+  /** Section 81 slice 4: null until the first read after it (or when Google didn't say). */
+  twoStepOn: boolean | null; lastLoginAt: Date | string | null }
 interface Settings { checksOn: boolean; dispatchGroup: string | null; version: number; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastFailureCode: string | null;
   lastReadUsers: number | null; lastReadMs: number | null; groupReadAt: Date | null; groupFailureCode: string | null; signInOn: boolean; lastTestAt: Date | null; lastTest: unknown; updatedAt: Date | null; updatedBy: string | null;
-  actionsOn: boolean; licensesConfirmedAt: Date | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: Date | null; forwardingOffConfirmedBy: string | null }
+  actionsOn: boolean; licensesConfirmedAt: Date | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: Date | null; forwardingOffConfirmedBy: string | null;
+  /** Section 83: when Test connection last found the service account a Manager of the Dispatch group (NULL: the group stays by hand). */
+  groupManagePassedAt: Date | null }
 
 /**
  * Section 71 part 2, read-only checks (approved to build Dec 10, 2026): the workspace reads Google and shows what it says
@@ -169,7 +190,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         linked: (await this.db.query(`SELECT count(*)::integer AS n FROM staff_google_links WHERE "connectionId" IS NULL`))[0].n as number },
       // Part 3: the actions switch and what an administrator confirmed (the Directory API can't show either setting).
       actions: { on: row.actionsOn, licensesConfirmedAt: row.licensesConfirmedAt, licensesConfirmedBy: await this.nameOf(row.licensesConfirmedBy),
-        forwardingOffConfirmedAt: row.forwardingOffConfirmedAt, forwardingOffConfirmedBy: await this.nameOf(row.forwardingOffConfirmedBy) },
+        forwardingOffConfirmedAt: row.forwardingOffConfirmedAt, forwardingOffConfirmedBy: await this.nameOf(row.forwardingOffConfirmedBy),
+        // Section 83: the Dispatch group buttons show while the last test found the service account a Manager of the group.
+        groupManagePassedAt: row.groupManagePassedAt },
       updatedBy: await this.nameOf(row.updatedBy) };
   }
   private async nameOf(id: string | null) {
@@ -203,7 +226,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       if (fields.includes('dispatchGroup')) await em.query(`DELETE FROM google_group_members WHERE "connectionId" IS NULL`);
       const confirm = (field: string, column: string) => !fields.includes(field) ? '' : `, "${column}At" = ${field === 'licensesConfirmed' ? (licenses ? 'now()' : 'NULL') : (forwardingOff ? 'now()' : 'NULL')}, "${column}By" = ${(field === 'licensesConfirmed' ? licenses : forwardingOff) ? '$3' : 'NULL'}`;
       const [[saved]] = await em.query(`UPDATE google_settings SET "checksOn" = $1, "dispatchGroup" = $2, "signInOn" = $4, "actionsOn" = $5, version = version + 1, "updatedBy" = $3, "updatedAt" = now()
-        ${fields.includes('dispatchGroup') ? ', "groupReadAt" = NULL' : ''}${confirm('licensesConfirmed', 'licensesConfirmed')}${confirm('forwardingOffConfirmed', 'forwardingOffConfirmed')} WHERE id = 1 RETURNING version`,
+        ${fields.includes('dispatchGroup') ? ', "groupReadAt" = NULL, "groupManagePassedAt" = NULL' : ''}${confirm('licensesConfirmed', 'licensesConfirmed')}${confirm('forwardingOffConfirmed', 'forwardingOffConfirmed')} WHERE id = 1 RETURNING version`,
       [dto.checksOn, group, user.id, signInOn, actionsOn]);
       await em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, 'GOOGLE_SETTINGS_CHANGED', $2)`,
         [user.id, JSON.stringify({ fields, checksOn: dto.checksOn, ...(fields.includes('signInOn') ? { signInOn } : {}), ...(fields.includes('actionsOn') ? { actionsOn } : {}),
@@ -229,8 +252,22 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       try { steps.push({ key: 'READ_GROUP', ok: true, count: (await this.google.groupMembers(dispatchGroup)).length }); }
       catch (error) { steps.push({ key: 'READ_GROUP', ok: false, code: error instanceof GoogleError ? error.code : 'FAILED' }); }
     }
+    // Section 83: Manage the Dispatch group, read only (the service account looked up in the group). Optional: it never
+    // fails the key. A pass records the time; a refusal clears it (the buttons hide); Google not answering leaves it.
+    let manage: 'PASSED' | 'REFUSED' | null = null;
+    if (dispatchGroup && steps.every(step => step.ok)) {
+      try {
+        const ok = await this.google.managesGroup(dispatchGroup);
+        steps.push({ key: 'MANAGE_GROUP', ok, ...(ok ? {} : { code: 'NOT_MANAGER' }) });
+        manage = ok ? 'PASSED' : 'REFUSED';
+      } catch (error) {
+        const code = codeOf(error);
+        steps.push({ key: 'MANAGE_GROUP', ok: false, code });
+        if (!['TIMEOUT', 'NETWORK', 'HTTP_5XX', 'BAD_ANSWER', 'HTTP_429'].includes(code)) manage = 'REFUSED';
+      }
+    }
     const result = { at: new Date().toISOString(), steps };
-    await this.db.query(`UPDATE google_settings SET "lastTestAt" = now(), "lastTest" = $1 WHERE id = 1`, [JSON.stringify(result)]);
+    await this.db.query(`UPDATE google_settings SET "lastTestAt" = now(), "lastTest" = $1${manage === 'PASSED' ? ', "groupManagePassedAt" = now()' : manage === 'REFUSED' ? ', "groupManagePassedAt" = NULL' : ''} WHERE id = 1`, [JSON.stringify(result)]);
     return result;
   }
 
@@ -299,11 +336,11 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
         const missed = (await em.query(`SELECT email FROM google_missed WHERE ${GoogleChecksService.owned(1)}`, [owner]) as { email: string }[]).map(row => row.email);
         for (let i = 0; i < users.length; i += 500) {
           const batch = users.slice(i, i + 500);
-          await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId")
-            SELECT x.id, x.email, coalesce((SELECT array_agg(a) FROM jsonb_array_elements_text(x.aliases) a), '{}'), x.unit, x.suspended, x.archived, x.login, $2::timestamptz, $4::uuid
-            FROM jsonb_to_recordset($1::jsonb) AS x(id text, email text, aliases jsonb, unit text, suspended boolean, archived boolean, login date)
+          await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId", "twoStepOn", "lastLoginAt")
+            SELECT x.id, x.email, coalesce((SELECT array_agg(a) FROM jsonb_array_elements_text(x.aliases) a), '{}'), x.unit, x.suspended, x.archived, x.login, $2::timestamptz, $4::uuid, x.two, x.at
+            FROM jsonb_to_recordset($1::jsonb) AS x(id text, email text, aliases jsonb, unit text, suspended boolean, archived boolean, login date, two boolean, at timestamptz)
             WHERE NOT (x.email = ANY($3::varchar[])) ON CONFLICT DO NOTHING`, [JSON.stringify(batch.filter(user => !user.aliases.some(alias => missed.includes(alias))).map(user => ({ id: user.googleId, email: user.primaryEmail, aliases: user.aliases, unit: user.orgUnitPath,
-            suspended: user.suspended, archived: user.archived, login: user.lastLoginDay }))), at, missed, owner]);
+            suspended: user.suspended, archived: user.archived, login: user.lastLoginDay, two: user.twoStepOn, at: user.lastLoginAt }))), at, missed, owner]);
         }
         if (membersSaved) {
           // Membership a checklist read after the listing started stays as it read it.
@@ -383,8 +420,8 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
           await em.query(`INSERT INTO google_missed (email, "missedAt", "connectionId") VALUES ($1, $2, $3) ON CONFLICT (email) DO UPDATE SET "missedAt" = $2, "connectionId" = $3`, [key, at, owner]);
         } else {
           await em.query(`DELETE FROM google_missed WHERE ${GoogleChecksService.owned(4)} AND (email = $1 OR email = $2 OR email = ANY($3::varchar[]))`, [key, live.primaryEmail, live.aliases, owner]);
-          await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-            [live.googleId, live.primaryEmail, live.aliases, live.orgUnitPath, live.suspended, live.archived, live.lastLoginDay, at, owner]);
+          await em.query(`INSERT INTO google_directory_users ("googleId", "primaryEmail", aliases, "orgUnitPath", suspended, archived, "lastLoginDay", "readAt", "connectionId", "twoStepOn", "lastLoginAt") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+            [live.googleId, live.primaryEmail, live.aliases, live.orgUnitPath, live.suspended, live.archived, live.lastLoginDay, at, owner, live.twoStepOn, live.lastLoginAt]);
           // Saved only for the group read last, and only while it is still the Dispatch group (an administrator may have changed it meanwhile).
           const current = member !== null ? await this.state(source, em, ' FOR SHARE') : null;
           if (member !== null && current?.groupReadAt && current.dispatchGroup === settings.dispatchGroup) {
@@ -442,10 +479,10 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     };
     line('GOOGLE_WORKSPACE', state, loaded.expect);
     if (read.member !== null && read.user && loaded.group !== undefined) line('DISPATCH_GROUP', read.member ? 'MEMBER' : 'NOT_MEMBER', loaded.group);
-    const shown = read.user ? { primaryEmail: read.user.primaryEmail, orgUnitPath: read.user.orgUnitPath, lastLoginDay: read.user.lastLoginDay, state } : null;
+    const shown = read.user ? { primaryEmail: read.user.primaryEmail, orgUnitPath: read.user.orgUnitPath, lastLoginDay: signInDay(read.user.lastLoginDay), state } : null;
     // Part 3: what the Google Workspace step offers now, only from a read that reached Google (never from an old one). Section
     // 75, slice 3: an MC's email gets them through its own connection, when that connection's actions are on.
-    const actions = read.reachable ? await this.actions.offers(user, kind, id, state) : null;
+    const actions = read.reachable ? await this.actions.offers(user, kind, id, state, read.user ? read.member : null) : null;
     return { ...base, otherDomain: false, reachable: read.reachable, checkedAt: read.checkedAt, user: shown, member: read.user ? read.member : null, lines, ...(actions ? { actions } : {}) };
   }
 
@@ -500,7 +537,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     const checking = await this.sources.checking();
     const accounts = [...(mainOn ? [{ source: main!, settings }] : []), ...await Promise.all(checking.map(async source => ({ source, settings: await this.state(source) })))];
     const headOf = (state: Settings) => ({ lastReadAt: state.lastReadAt, lastGoodReadAt: state.lastGoodReadAt, failureCode: state.lastFailureCode, users: state.lastReadUsers,
-      readMs: state.lastReadMs, groupFailureCode: state.dispatchGroup ? state.groupFailureCode : null, hasGroup: !!state.dispatchGroup && !!state.groupReadAt });
+      readMs: state.lastReadMs, groupFailureCode: state.dispatchGroup ? state.groupFailureCode : null, hasGroup: !!state.dispatchGroup && !!state.groupReadAt,
+      // Section 83 slice 2: the group the Add and Remove dialogs name (IT sees it on the checklists already).
+      dispatchGroup: state.dispatchGroup });
     // The main company's read, as before (an older page shows only these); section 75's accounts follow.
     const head = { on: accounts.length > 0, domain: this.google.domain, ...headOf(settings) };
     // MC connections that aren't read: Google refused the key, not tested yet, or the checks are off.
@@ -539,8 +578,12 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     // another company). Supports and updaters never get that step. Missing counts only once IT finished their setup (ACTIVE);
     // a new hire still onboarding may already be in it, which isn't extra.
     const belongs = (holder: Holder) => holder.status !== 'LEFT' && positions.get(holder.memberId) === 'DISPATCHER' && holder.sources.some(source => source !== 'OTHER_COMPANY');
-    const due = (holder: Holder) => belongs(holder) && holder.status === 'ACTIVE' && !work.get(holder.memberId)?.groupPending;
+    // Section 83 slice 2: never while their removal is open (someone on their last day is still ACTIVE): Add on Compared with
+    // Google would put a leaver back in the group after IT took them out on the removal checklist.
+    const due = (holder: Holder) => belongs(holder) && holder.status === 'ACTIVE' && !work.get(holder.memberId)?.groupPending && !work.get(holder.memberId)?.removalId;
     const rows: CompareRow[] = [];
+    // Section 83 slice 2: In group, shouldn't be rows whose Remove stays by hand (account key and email).
+    const keepByHand = new Set<string>();
     const add = (account: string, kind: CompareRow['kind'], email: string, here: Here, google: CompareRow['google'], hereState: string) => {
       const mark = kind === 'MATCHING' || kind === 'OTHER_DOMAIN' ? undefined : knownBy.get(`${account}:${kind}:${email}`);
       // Marked as known holds until Google or the record changes (a new fingerprint).
@@ -566,8 +609,9 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       for (const entry of directory) for (const email of [entry.primaryEmail, ...entry.aliases]) byEmail.set(email, entry);
       const groupEmails = new Set<string>((await this.db.query(`SELECT email FROM google_group_members WHERE ${GoogleChecksService.owned(1)}`, [source.id]) as { email: string }[]).map(row => row.email));
       const inGroup = (entry: Stored) => [entry.primaryEmail, ...entry.aliases].some(email => groupEmails.has(email));
-      const googleOf = (entry: Stored | undefined) => entry ? { state: stateOf(entry), orgUnitPath: entry.orgUnitPath, lastLoginDay: entry.lastLoginDay, member: groupKnown ? inGroup(entry) : null }
-        : { state: 'NOT_FOUND' as const, orgUnitPath: null, lastLoginDay: null, member: null };
+      const googleOf = (entry: Stored | undefined) => entry ? { state: stateOf(entry), orgUnitPath: entry.orgUnitPath, lastLoginDay: signInDay(entry.lastLoginDay), member: groupKnown ? inGroup(entry) : null,
+        twoStepOn: entry.twoStepOn, lastLoginAt: entry.lastLoginAt }
+        : { state: 'NOT_FOUND' as const, orgUnitPath: null, lastLoginDay: null, member: null, twoStepOn: null, lastLoginAt: null };
       const put = (kind: CompareRow['kind'], email: string, here: Here, entry: Stored | undefined, hereState: string) => add(key, kind, email, here, googleOf(entry), hereState);
       const recorded = new Set<string>(mailboxes);
       const workingHere = new Set<string>();
@@ -617,7 +661,14 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
           const emails = entry ? [entry.primaryEmail, ...entry.aliases] : [email];
           if (emails.some(value => wanted.has(value))) continue;
           const staffHere = emails.map(value => staffBy.get(value)).find(Boolean);
-          put('GROUP_EXTRA', entry?.primaryEmail ?? email, staffHere ? { userId: staffHere.id, name: staffHere.name, status: staffHere.role } : null, entry, 'NONE');
+          // Section 83 slice 2: the dispatch record that holds the email is named first (a support, someone who left), so Remove
+          // says who it is and goes in their History; a staff sign-in next; else nobody here.
+          const record = recordedAccounts.find(account => account.kind === 'EMAIL' && emails.includes(emailKey(account.value)));
+          const holders = record?.holders.filter(holder => holder.status !== 'LEFT') ?? [], left = record?.holders.filter(holder => holder.status === 'LEFT') ?? [];
+          // A dispatcher working here whose account is recorded at another company (that MC's own group may want them): by hand.
+          if (holders.some(holder => holder.status !== 'LEFT' && positions.get(holder.memberId) === 'DISPATCHER')) keepByHand.add(`${key}:${entry?.primaryEmail ?? email}`);
+          const here = holders.length || left.length ? hereOf(holders, left, record?.users ?? []) : staffHere ? { userId: staffHere.id, name: staffHere.name, status: staffHere.role } : null;
+          put('GROUP_EXTRA', entry?.primaryEmail ?? email, here, entry, 'NONE');
         }
       }
     }
@@ -628,6 +679,16 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       if (checked.has(this.domainOf(email))) continue;
       const holders = account.holders.filter(holder => holder.status !== 'LEFT'), left = account.holders.filter(holder => holder.status === 'LEFT');
       add('other', 'OTHER_DOMAIN', email, hereOf(holders, left, account.users), null, account.state);
+    }
+    // Section 83 slice 2: the Dispatch group buttons, for the accounts whose buttons run now. Add only for an active user;
+    // Remove only for the account's own users (an outside member of a group stays by hand).
+    const groupKeys = await this.actions.groupAccounts(user);
+    const domains = new Map(summaries.map(summary => [summary.key, summary.domain]));
+    for (const row of rows) {
+      // A row marked as known was left alone on purpose: no button (Not known any more brings it back to Needs a look).
+      if (!groupKeys.has(row.account) || !row.google || row.known) continue;
+      if (row.kind === 'GROUP_MISSING' && row.google.state === 'ACTIVE') row.group = 'ADD';
+      if (row.kind === 'GROUP_EXTRA' && row.google.state !== 'NOT_FOUND' && this.domainOf(row.email) === domains.get(row.account) && !keepByHand.has(`${row.account}:${row.email}`)) row.group = 'REMOVE';
     }
     const order: Record<string, number> = { LEFT_ACTIVE: 0, STAFF_SUSPENDED: 1, HELD_SUSPENDED: 2, NOT_IN_GOOGLE: 3, NOBODY_HERE: 4, GROUP_MISSING: 5, GROUP_EXTRA: 6, OTHER_DOMAIN: 7, MATCHING: 8 };
     rows.sort((a, b) => order[a.kind] - order[b.kind] || a.email.localeCompare(b.email));
@@ -658,6 +719,18 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     if (!saved) throw new ConflictException('This email is already marked as known for another Google account’s difference.');
     return { marked: true };
   }
+  /**
+   * Section 83 slice 2: Add or Remove on a Dispatch group row, worked out again now (as Mark as known does), so the button
+   * acts only on a difference that is still there and offered.
+   */
+  async compareGroup(user: User, dto: CompareGroupDto) {
+    if (!READERS.includes(user.role)) throw new NotFoundException();
+    const email = emailKey(dto.email);
+    const { rows } = await this.compare(user);
+    const row = rows.find(entry => entry.kind === dto.kind && entry.email === email && entry.account === dto.account);
+    if (!row?.group) throw new ConflictException('This difference isn’t there any more, or its button isn’t offered now. Reload to see the latest.');
+    return this.actions.compareGroup(user, row, row.group);
+  }
   async unmarkKnown(user: User, dto: UnknownDto) {
     if (!READERS.includes(user.role)) throw new NotFoundException();
     await this.db.query(`DELETE FROM google_known WHERE kind = $1 AND "valueKey" = $2${dto.account ? ' AND "connectionId" IS NOT DISTINCT FROM $3::uuid' : ''}`,
@@ -670,4 +743,6 @@ type OpenWork = { memberId: string; removalId: string | null; removing: boolean;
 export type Here = { memberId?: string; userId?: string; name: string; status: string; removalId?: string | null; setupId?: string | null } | null;
 /** One row of Compared with Google; account: 'main', an MC connection's id, or 'other' (a domain no connection reads). */
 export interface CompareRow { account: string; kind: CompareKind | 'MATCHING' | 'OTHER_DOMAIN'; email: string; here: Here;
-  google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null } | null; known: { note: string; by: string | null; at: Date } | null; fingerprint: string }
+  google: { state: UserState; orgUnitPath: string | null; lastLoginDay: string | null; member: boolean | null; twoStepOn: boolean | null; lastLoginAt: Date | string | null } | null; known: { note: string; by: string | null; at: Date } | null; fingerprint: string;
+  /** Section 83 slice 2: the Dispatch group button this row offers now (Add on Not in Dispatch group, Remove on In group, shouldn't be). */
+  group?: 'ADD' | 'REMOVE' }

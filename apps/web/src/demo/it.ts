@@ -3,7 +3,7 @@ import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, Remova
 import type { AccountRequestDetail } from '@/features/it/accounts';
 import type { HelpPossible, HelpSettings, HelpTicket, NeedsYou } from '@/lib/api-schemas';
 import type { SeatRequestDetail } from '@/features/it/seat-request';
-import { at, byId, day, fullName, midday, placeOf, staffName, uid, type Person } from './world.ts';
+import { at, byId, day, fullName, midday, placeOf, STAFF, staffName, uid, type Person } from './world.ts';
 
 const IT = staffName('it');
 const SETUP_TASKS: [string, string, string, boolean?][] = [
@@ -19,8 +19,8 @@ const REMOVAL_TASKS: [string, string, string, boolean?][] = [
   ['GOOGLE_WORKSPACE', 'Google Workspace', 'Archive, suspend or delete the account as the manager chose, and sign it out everywhere. Record what you did.'],
   ['DISPATCH_GROUP', 'Dispatch group membership', 'Remove them from the Dispatch group.'],
   ['RINGCENTRAL', 'RingCentral', 'Disable the user, with SMS and call recording (inbound and outbound) turned off. Don’t delete it: the number stays with the disabled user.'],
-  ['BUSINESS_SOFTWARE', 'Business software', 'Remove their access to every business app they had, including any load board sign-ins listed here. List the apps in notes; never store credentials.'],
-  ['SHARED_PASSWORDS', 'Shared passwords', 'Change any shared password they knew, such as load board or carrier portal logins.'],
+  ['BUSINESS_SOFTWARE', 'Business software', 'Remove their access to every business app they had, including the load board seats below. List the apps in notes; never store credentials.'],
+  ['SHARED_PASSWORDS', 'Shared passwords', 'Change any shared password they knew, such as carrier portal logins.'],
   ['EQUIPMENT', 'Equipment', 'Record the laptop and headset as returned, or Not needed when they used their own.', true],
 ];
 const tasks = (id: string, list: [string, string, string, boolean?][], statuses: TaskOutcome[]): (ItTask)[] =>
@@ -34,7 +34,8 @@ const profile = (item: Person) => { const { mc, team } = placeOf(item), lead = t
 
 /** The setups: Nina's under way (one task blocked), Riley's and Kai's support setups not started (Kai's email at Bluebird's own Google), and two finished. */
 const SETUPS = [
-  { id: uid(14, 6), person: uid(5, 6), statuses: ['COMPLETED', 'COMPLETED', 'IN_PROGRESS', 'PENDING', 'PENDING', 'PENDING', 'BLOCKED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -3 },
+  // Section 83: Nina's Dispatch group step is still open, so it offers Add to the Dispatch group.
+  { id: uid(14, 6), person: uid(5, 6), statuses: ['COMPLETED', 'IN_PROGRESS', 'IN_PROGRESS', 'PENDING', 'PENDING', 'PENDING', 'BLOCKED'] as TaskOutcome[], purpose: 'DISPATCHER' as const, created: -3 },
   { id: uid(14, 10), person: uid(5, 10), statuses: ['PENDING'] as TaskOutcome[], purpose: 'SUPPORT' as const, created: -1, only: ['GOOGLE_WORKSPACE'] },
   // Section 75, slice 3: a support whose email is at Bluebird's own Google account (connected, actions on): Create offered there.
   { id: uid(14, 16), person: uid(5, 16), statuses: ['PENDING'] as TaskOutcome[], purpose: 'SUPPORT' as const, created: -1, only: ['GOOGLE_WORKSPACE'], email: 'kai.morales@bluebird.example.test' },
@@ -48,11 +49,28 @@ function setupRequest(setup: typeof SETUPS[number]): { request: ItRequest; list:
     ringCentralExtension: done ? item.extension ?? null : null, profilePhoto: true, workPhoneVerifiedAt: null, completedAt: done ? at(setup.created + 3) : null, cancelledAt: null, updatedAt: at(done ? setup.created + 3 : -1),
     note: setup.purpose === 'SUPPORT' ? 'A company email only, for load board sign-ins.' : null, requestedByName: setup.purpose === 'SUPPORT' ? staffName('manager') : null } };
 }
+// Section 84: load board seats in the Business software step. Nina's setup holds three (one shared, one older sign-in); a
+// removal due today has one to record, one shared (nothing to do) and one recorded; the scheduled one waits for the last day.
+const SEAT_DAT = uid(8, 1), SEAT_TS = uid(8, 2);
+const setupSeats = (setupId: string): ItDetail['seats'] => setupId !== uid(14, 6) ? [] : [
+  { id: uid(22, 1), accountId: SEAT_DAT, account: 'Northwind DAT', provider: 'DAT', placeholder: false, mc: 'Northwind Freight', signInEmail: 'nina.okafor@northwind.example.test', status: 'ACTIVE', sharedWith: [] },
+  { id: uid(22, 2), accountId: SEAT_TS, account: 'Northwind Truckstop', provider: 'TRUCKSTOP', placeholder: false, mc: 'Northwind Freight', signInEmail: 'loads.harbor@example.test', status: 'ACTIVE', sharedWith: ['Avery Chen'] },
+  { id: uid(22, 3), accountId: uid(8, 9), account: 'DAT account not recorded', provider: 'DAT', placeholder: true, mc: null, signInEmail: 'nokafor.dat@example.test', status: 'ACTIVE', sharedWith: [] }];
+function removalSeats(removalId: string, done: boolean): Pick<RemovalDetail, 'seats' | 'seatsLeft'> {
+  const byIt = { byName: IT, at: at(0, -1) };
+  if (removalId === uid(19, 15)) return { seatsLeft: 1, seats: [
+    { id: uid(22, 11), account: 'Northwind DAT', provider: 'DAT', mc: 'Northwind Freight', placeholder: false, signInEmail: 'priya.shah@northwind.example.test', status: 'ACTIVE', sharedWith: [], record: 'ENDED', done: null },
+    { id: uid(22, 12), account: 'Northwind Truckstop', provider: 'TRUCKSTOP', mc: 'Northwind Freight', placeholder: false, signInEmail: 'loads.harbor@example.test', status: 'ACTIVE', sharedWith: ['Avery Chen'], record: 'NONE', done: null },
+    { id: uid(22, 13), account: 'DAT account not recorded', provider: 'DAT', mc: null, placeholder: true, signInEmail: 'pshah.dat@example.test', status: 'ENDED', sharedWith: [], record: 'ENDED', done: byIt }] };
+  if (removalId === uid(19, 5)) return { seatsLeft: 1, seats: [{ id: uid(22, 21), account: 'Bluebird DAT', provider: 'DAT', mc: 'Bluebird Logistics', placeholder: false, signInEmail: 'marcus.bell@example.test', status: 'ACTIVE', sharedWith: [], record: 'ENDED', done: null }] };
+  if (removalId === uid(19, 12)) return { seatsLeft: 0, seats: [{ id: uid(22, 31), account: 'Northwind DAT', provider: 'DAT', mc: null, placeholder: null, signInEmail: 'owen.price@example.test', status: 'ENDED', sharedWith: [], record: 'ENDED', done: done ? { byName: staffName('it'), at: midday(-39) } : null }] };
+  return { seatsLeft: 0, seats: [] };
+}
 export function itDetail(id: string): ItDetail | null {
   const setup = SETUPS.find(entry => entry.id === id);
   if (!setup) return null;
   const { request, list } = setupRequest(setup);
-  return { drafts: true, request, tasks: list.map(task => ({ ...task, guide: checkedGuide('SETUP', task.key) })), seats: [], activity: [{ id: `${id}-a1`, event: 'IT_REQUEST_CREATED', createdAt: at(setup.created), metadata: {} },
+  return { drafts: true, request, tasks: list.map(task => ({ ...task, guide: checkedGuide('SETUP', task.key) })), seats: setupSeats(id), memberId: setup.person, activity: [{ id: `${id}-a1`, event: 'IT_REQUEST_CREATED', createdAt: at(setup.created), metadata: {} },
     ...list.filter(task => task.status !== 'PENDING').map((task, index) => ({ id: `${id}-a${index + 2}`, event: 'TASK_UPDATED', createdAt: task.updatedAt, metadata: { key: task.key, previousStatus: 'PENDING', newStatus: task.status } }))].reverse() };
 }
 /** GET it/onboarding?status= (the dashboard's IT row): setups by status. */
@@ -67,7 +85,8 @@ export const REMOVALS = [
   // Section 71 part B: someone who left and came back; the forwarding rule from their removal is due at once ("They're back").
   { id: uid(19, 9), person: uid(5, 9), due: -12, statuses: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED', 'NOT_NEEDED'] as TaskOutcome[], scheduled: false, returned: true },
   // Section 71 part B: a Delete still to do, so the Google step offers Delete (the Drive files go with the account: no Data Transfer).
-  { id: uid(19, 15), person: uid(5, 4), due: 0, statuses: ['PENDING', 'COMPLETED', 'PENDING', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false, deleting: true },
+  // Section 83: its Dispatch group step is open too, so it offers Remove from the Dispatch group.
+  { id: uid(19, 15), person: uid(5, 4), due: 0, statuses: ['PENDING', 'PENDING', 'PENDING', 'PENDING', 'PENDING', 'PENDING'] as TaskOutcome[], scheduled: false, deleting: true },
 ];
 export function removalDetail(id: string): RemovalDetail | null {
   const removal = REMOVALS.find(entry => entry.id === id);
@@ -77,13 +96,15 @@ export function removalDetail(id: string): RemovalDetail | null {
   const deleting = 'deleting' in removal;
   // Delete works only on the main company domain, so this example uses it.
   const companyEmail = deleting ? `${item.firstName.toLowerCase()}.${item.lastName.toLowerCase()}@northwind.example.test` : item.companyEmail ?? null;
-  return { drafts: true, photos: { profile: true, id: true }, seats: [],
-    request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), emailAfter: deleting ? 'SUSPEND' : 'FORWARD',
+  return { drafts: true, photos: { profile: true, id: true }, ...removalSeats(id, done),
+    request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), dueDay: day(removal.due), emailAfter: deleting ? 'SUSPEND' : 'FORWARD',
       forwardToName: staffName(done ? (item.managerKey ?? 'manager') : 'manager2'), managerName: staffName(item.managerKey ?? 'manager'), recordedByName: staffName(item.managerKey ?? 'manager'), leftAt: item.left !== undefined ? midday(item.left) : null, note: null,
       numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: deleting ? 'DELETE' : 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : [],
       handedOver: { email: false, number: false },
       profile: { displayName: fullName(item), position: item.position, companyEmail, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: [] } },
-    tasks: list.map(task => ({ ...task, guide: checkedGuide('REMOVAL', task.key, task.key === 'GOOGLE_WORKSPACE' ? (deleting ? 'DELETE' : 'ARCHIVE') : '') })), activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} }],
+    tasks: list.map(task => ({ ...task, guide: checkedGuide('REMOVAL', task.key, task.key === 'GOOGLE_WORKSPACE' ? (deleting ? 'DELETE' : 'ARCHIVE') : '') })), activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} },
+      // Section 84: the older DAT sign-in recorded as ended (the timeline names the account, never the sign-in).
+      ...(id === uid(19, 15) ? [{ id: `${id}-a2`, event: 'SEAT_RECORDED', createdAt: at(0, -1), metadata: { seatId: uid(22, 13), provider: 'DAT', account: 'DAT account not recorded' } }] : [])],
     // Section 71 part B: a finished removal whose forwarding rule (30 days after the last day) is due.
     followUps: done && item.companyEmail ? [{ ...forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day('returned' in removal ? 0 : removal.due + 30)), ...('returned' in removal ? { returnedAt: at(0, -2) } : {}) }] : [] };
 }
@@ -99,7 +120,9 @@ export function leaveDetail(id: string): LeaveDetail | null {
   const item = byId(uid(5, 3))!, { mc, team } = placeOf(item);
   const list: ItTask[] = [['GOOGLE_WORKSPACE', 'Google Workspace', 'Turn on the auto-reply the manager chose; don’t suspend a shared email.'], ['RINGCENTRAL', 'RingCentral', 'Forward calls to the manager while they’re away.'],
     ['BUSINESS_SOFTWARE', 'Business software', 'Suspend their business app access while they’re away.']].map(([key, label, description]) => ({ id: `${id}-${key}`, key, label, description, optional: key === 'BUSINESS_SOFTWARE', status: 'COMPLETED', notes: '', updatedAt: at(-5) }));
-  return { photos: { profile: true, id: true }, seats: [], tasks: list, activity: [{ id: `${id}-a1`, event: 'SUSPEND_REQUEST_CREATED', createdAt: at(-12), metadata: {} }],
+  return { photos: { profile: true, id: true }, seats: [
+    { id: uid(22, 41), account: 'Northwind DAT', provider: 'DAT', mc: 'Northwind Freight', placeholder: false, signInEmail: 'avery.chen@northwind.example.test', status: 'SUSPENDED', sharedWith: [] },
+    { id: uid(22, 42), account: 'Northwind Truckstop', provider: 'TRUCKSTOP', mc: 'Northwind Freight', placeholder: false, signInEmail: 'loads.harbor@example.test', status: 'ACTIVE', sharedWith: [{ name: 'Priya Shah' }] }], tasks: list, activity: [{ id: `${id}-a1`, event: 'SUSPEND_REQUEST_CREATED', createdAt: at(-12), metadata: {} }],
     request: { id, memberId: item.id, kind: 'SUSPEND', version: 4, status: 'COMPLETED', scheduled: false, dueOn: day(-5), completedAt: at(-5), cancelledAt: null, managerName: staffName('manager'), suspended: { by: IT, at: at(-5) }, leaveEnded: null,
       profile: { displayName: fullName(item), position: 'DISPATCHER', companyEmail: item.companyEmail ?? null, ringCentralNumber: item.ringCentral ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, firstDay: day(-5), backOn: day(16),
         emailWhileAway: 'AUTO_REPLY', callsWhileAway: 'FORWARD', forwardToName: staffName('manager'), datEmail: null, truckstopEmail: null } } };
@@ -149,6 +172,14 @@ export function itTasks(query: URLSearchParams): ItTasks {
     { kind: 'HELP', id: HELP_MANUAL_ID, signIn: 'DEVICE', name: 'Taylor Brooks', email: null, mc: null, status: 'COMPLETED', done: 1, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1),
       createdAt: at(-1), completedAt: at(-1), team: 'H-0014', assists: null, purpose: 'NONE', outcome: 'DONE', memberId: null,
       help: { source: 'MANUAL', askedHow: 'PERSON', closedHow: 'FIXED', startedAt: null, summary: 'Monitor stayed black after the weekend.' } },
+    // Section 81 slice 6: sent from Co-driver for staff; no Telegram, so IT calls or emails.
+    { kind: 'HELP', id: HELP_CODRIVER_ID, signIn: 'SIGN_IN', name: staffName('manager'), email: null, mc: null, status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(0, -2),
+      createdAt: at(0, -2), completedAt: null, team: 'H-0031', assists: null, purpose: 'NONE', outcome: 'WAITING_IT', memberId: null,
+      help: { source: 'CODRIVER', askedHow: null, closedHow: null, startedAt: null, summary: 'it asks for a code I don’t have' } },
+    // More help requests closed this week, so the board's Done column passes its first 10 and shows Show N more.
+    ...DONE_HELP.map(({ id, number, name, kind, words, closedHow, daysAgo }): Row => ({ kind: 'HELP', id, signIn: kind, name, email: null, mc: null, status: 'COMPLETED', done: 1, total: 1, dueOn: null, scheduled: false,
+      updatedAt: at(-daysAgo), createdAt: at(-daysAgo, -2), completedAt: at(-daysAgo), team: number, assists: null, purpose: 'DEPARTMENT', outcome: 'DONE', memberId: null,
+      help: { source: 'GROUP', askedHow: null, closedHow, startedAt: null, summary: words } })),
     { kind: 'SEAT', id: SEAT_ID, signIn: 'ADD', name: seat.person!.name, email: seat.request.signInEmail, mc: 'Northwind Freight', status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1), outcome: 'WAITING', completedAt: null, memberId: seat.request.memberId },
   ];
   // Section 67: each open task's due day; the first open one is two days overdue so the badge and tile show.
@@ -199,6 +230,17 @@ export function morningPlan(role: string) {
 // Section 69: one help request's page, with fictional words only.
 export const HELP_ID = '00000000-0000-4000-8000-000000069001';
 const HELP_FORWARD_ID = '00000000-0000-4000-8000-000000073001', HELP_MANUAL_ID = '00000000-0000-4000-8000-000000073002';
+/** Section 81 slice 6: a request sent to IT from Co-driver for staff by a manager without Telegram linked. */
+export const HELP_CODRIVER_ID = '00000000-0000-4000-8000-000000081601';
+/** Help requests from department groups closed in the last 7 days (fictional words only); each opens H-0014's page with its own number and words. */
+const DONE_HELP = ([
+  ['Avery Quinn', 'EMAIL', 'Outlook asks for the password again and again', 'FIXED', 0.2], ['Jamie Park', 'RINGCENTRAL', 'No sound on calls since this morning', 'FIXED', 0.5],
+  ['Drew Collins', 'LOAD_BOARD', 'Truckstop says the seat is in use', 'FIXED', 1.2], ['Robin Hayes', 'DEVICE', 'Laptop won’t charge', 'NOT_IT', 1.5],
+  ['Skyler Reed', 'SIGN_IN', 'Locked out of the workspace', 'FIXED', 2.1], ['Morgan Ellis', 'OTHER', 'Printer on the second floor is offline', 'NOTHING', 2.6],
+  ['Parker Lane', 'EMAIL', 'Shared mailbox disappeared', 'AUTO', 3.2], ['Reese Carter', 'RINGCENTRAL', 'Extension rings on the wrong phone', 'FIXED', 3.8],
+  ['Quinn Foster', 'LOAD_BOARD', 'DAT search keeps loading', 'FIXED', 4.4], ['Emerson Gray', 'DEVICE', 'Second monitor flickers', 'MANAGER', 5.1],
+  ['Rowan Blake', 'SIGN_IN', 'Two-step code never arrives', 'FIXED', 5.9],
+] as const).map(([name, kind, words, closedHow, daysAgo], index) => ({ id: uid(73, 300 + index), number: `H-00${String(index + 1).padStart(2, '0')}`, name, kind, words, closedHow, daysAgo }));
 /** Section 73: people IT can pick (GET it/help/people). */
 export const helpPeople = (q: string) => ({ people: [{ type: 'MEMBER', id: '00000000-0000-4000-8000-000000073101', name: 'Casey Morgan', detail: 'Dispatcher · Northwind Freight' },
   { type: 'MEMBER', id: '00000000-0000-4000-8000-000000073102', name: 'Riley Santos', detail: 'Support · Northwind Freight' }, { type: 'USER', id: '00000000-0000-4000-8000-000000073103', name: 'Morgan Diaz', detail: 'Staff' }]
@@ -212,12 +254,22 @@ export function helpTicket(id: string): HelpTicket | null {
     messages: [{ id: '00000000-0000-4000-8000-000000073201', author: 'ASKER', text: 'DAT keeps logging me out', hidden: null, delivery: null, createdAt: at(0, -4), byName: null,
         files: [{ id: '00000000-0000-4000-8000-000000073291', contentType: 'image/jpeg', fileName: null }] },
       { id: '00000000-0000-4000-8000-000000073202', author: 'NOTE', text: 'Asked them to sign out on the other computer and try again.', hidden: null, delivery: null, direct: true, createdAt: at(0, -3), byName: 'Kai Morgan', files: [] }] };
+  const done = DONE_HELP.find(entry => entry.id === id);
+  if (done) { const page = helpTicket(HELP_MANUAL_ID)!;
+    return { ...page, ticket: { ...page.ticket, id, number: done.number, kind: done.kind, suggestedKind: done.kind, askerName: done.name, closedAt: at(-done.daysAgo), closedHow: done.closedHow, createdAt: at(-done.daysAgo, -2), askedAt: at(-done.daysAgo, -2),
+      source: 'GROUP', chatKind: 'DEPARTMENT', groupPurpose: 'DISPATCH_MANAGERS', groupTitle: 'Dispatch managers', quiet: false, askedHow: null, addedFixed: false, reopenable: ['FIXED', 'AUTO'].includes(done.closedHow) }, messages: [{ ...page.messages[0]!, id: uid(73, 400 + DONE_HELP.indexOf(done)), text: done.words, createdAt: at(-done.daysAgo, -2) }] }; }
   if (id === HELP_MANUAL_ID) return { canWrite: true, ticket: { id, number: 'H-0014', status: 'DONE', kind: 'DEVICE', suggestedKind: 'DEVICE', language: null, urgent: false, mentioned: false, sortedBy: null,
     chatKind: 'NONE', groupPurpose: null, groupTitle: null, teamName: null, askerUsername: null, askerName: 'Taylor Brooks', matchedBy: 'NONE', staffName: null, staffRole: null, memberName: null,
     askerMemberId: null, dueAt: null, waitingSince: null, closedAt: at(-1), closedHow: 'FIXED', closedByName: 'Kai Morgan', linkedKind: null, linkedId: null, version: 1, createdAt: at(-1), privateChat: false,
     source: 'MANUAL', quiet: true, askedHow: 'PERSON', askedAt: at(-1), addedFixed: true, canRemember: false, remembered: false, reopenable: true },
     messages: [{ id: '00000000-0000-4000-8000-000000073211', author: 'ASKER', text: 'Monitor stayed black after the weekend.', hidden: null, delivery: null, createdAt: at(-1), byName: null, files: [] },
       { id: '00000000-0000-4000-8000-000000073212', author: 'BOT', text: 'Added by IT, already fixed.', hidden: null, delivery: null, createdAt: at(-1), byName: 'Kai Morgan', files: [] }] };
+  if (id === HELP_CODRIVER_ID) return { canWrite: true, ticket: { id, number: 'H-0031', status: 'WAITING_IT', kind: null, suggestedKind: 'SIGN_IN', language: 'en', urgent: false, mentioned: false, sortedBy: null,
+    chatKind: 'NONE', groupPurpose: null, groupTitle: null, teamName: null, askerUsername: null, askerName: null, matchedBy: 'STAFF', staffName: staffName('manager'), staffRole: 'DISPATCHER_MANAGER', memberName: null,
+    askerMemberId: null, dueAt: at(0, 2), waitingSince: null, closedAt: null, closedHow: null, closedByName: null, linkedKind: null, linkedId: null, version: 1, createdAt: at(0, -2), privateChat: false,
+    source: 'CODRIVER', quiet: true, askedAt: at(0, -2), canRemember: false, remembered: false, reopenable: false, askerUserId: STAFF.manager.id, staffEmail: STAFF.manager.email },
+    messages: [{ id: '00000000-0000-4000-8000-000000081611', author: 'ASKER', text: 'it asks for a code I don’t have', hidden: null, delivery: null, createdAt: at(0, -2), byName: null, files: [] },
+      { id: '00000000-0000-4000-8000-000000081612', author: 'ASKER', text: 'From my Co-driver chat: IT hasn’t written a guide for this yet. Send it to IT and they’ll help you.', hidden: null, delivery: null, createdAt: at(0, -2), byName: null, files: [] }] };
   if (id !== HELP_ID) return null;
   return { canWrite: true, ticket: { id, number: 'H-0012', status: 'WAITING_IT', kind: 'EMAIL', suggestedKind: 'EMAIL', language: 'ru', urgent: true, mentioned: false, sortedBy: null,
     chatKind: 'DEPARTMENT', groupPurpose: 'DISPATCH_MANAGERS', groupTitle: 'Dispatch managers', teamName: null, askerUsername: 'jordanlee', askerName: 'Jordan Lee', matchedBy: 'USERNAME',
@@ -273,8 +325,44 @@ export function itGuides(role: string) {
     // Section 81 slice 2: a guide for each kind of help request: Email and RingCentral checked, Load board kept from Co-driver with a mark left.
     help: Object.entries(CO_DRIVER_ABOUT).map(([kind, label]) => { const guide = HELP_GUIDES[kind];
       return { checklist: 'HELP' as const, stepKey: kind, choice: '', label, description: `How IT handles a help request about ${label.toLowerCase()}.`, choiceLabel: null,
-        guide: guide ? { body: guide.body, fromClaude: guide.fromClaude, checked: guide.checked, checkedAt: guide.checked ? at(-5) : null, checkedByName: guide.checked ? staffName('it') : null, updatedAt: at(-5), updatedByName: staffName('it'), version: guide.checked ? 2 : 1 } : null }; }) };
+        guide: guide ? { body: guide.body, fromClaude: guide.fromClaude, checked: guide.checked, checkedAt: guide.checked ? at(-5) : null, checkedByName: guide.checked ? staffName('it') : null, updatedAt: at(-5), updatedByName: staffName('it'), version: guide.checked ? 2 : 1 } : null }; }),
+    // Section 81 slice 6: five checked guides for staff (so Co-driver for staff is on), and what staff asked this month with no guide.
+    staff: STAFF_GUIDES.map((guide, i) => ({ checklist: 'STAFF' as const, stepKey: guide.slug, choice: '', label: guide.title, description: '', choiceLabel: null,
+      guide: { body: [guide.text, ...guide.steps.map((step, n) => `${n + 1}. ${step}`)].filter(Boolean).join('\n'), fromClaude: false, checked: true, checkedAt: at(-4 - i), checkedByName: staffName('it'), updatedAt: at(-4 - i), updatedByName: staffName('it'), version: 2 } })),
+    staffGaps: [{ topic: 'SIGN_IN', label: 'Sign-in or password', count: 4 }, { topic: 'DEVICE', label: 'Computer or phone', count: 2 }, { topic: 'RINGCENTRAL', label: 'RingCentral', count: 1 }],
+    staffChecked: STAFF_GUIDES.length, staffNeeded: 5 };
 }
+/** Section 81 slice 6: IT's guides for staff, the only thing Co-driver for staff answers from (fictional how-tos). */
+const STAFF_GUIDES: { slug: string; title: string; words: RegExp; text: string; steps: string[] }[] = [
+  { slug: 'reset-my-google-password', title: 'Reset my Google password', words: /password|парол/i, text: '',
+    steps: ['Open accounts.google.com on your phone and press Forgot password.', 'Google sends a code to your recovery phone. Never share it with anyone, IT included.', 'No recovery phone? Send this to IT.'] },
+  { slug: 'ringcentral-on-my-phone', title: 'RingCentral on my phone', words: /ringcentral|рингцентрал/i, text: '',
+    steps: ['Install RingCentral from the App Store or Google Play.', 'Press Sign in with Google and use your work email.', 'Allow the microphone and notifications.'] },
+  { slug: 'sign-in-to-dat', title: 'Sign in to DAT', words: /\bdat\b|load board/i, text: 'Your DAT seat works on one computer at a time.',
+    steps: ['Sign out of DAT on any other computer first.', 'Open one.dat.com and sign in with your work email.', 'Still says the seat is in use? Send this to IT.'] },
+  { slug: 'set-up-email-on-my-phone', title: 'Set up email on my phone', words: /email|e-mail|почт/i, text: '',
+    steps: ['Install the Gmail app.', 'Add an account › Google, and sign in with your work email.', 'Approve the sign-in on your computer if Google asks.'] },
+  { slug: 'connect-telegram-to-the-workspace', title: 'Connect Telegram to the workspace', words: /telegram|телеграм/i, text: '',
+    steps: ['In the workspace, open Account security.', 'Under Telegram alerts, press Connect Telegram.', 'Telegram opens the help bot: press Start.'] },
+];
+const STAFF_RU: Record<string, { title: string; steps: string[] }> = {
+  'ringcentral-on-my-phone': { title: 'RingCentral на телефоне', steps: ['Установите RingCentral из App Store или Google Play.', 'Нажмите Sign in with Google и войдите рабочей почтой.', 'Разрешите микрофон и уведомления.'] },
+};
+/** GET co-driver/staff: the panel, as for a dispatch manager with Telegram linked. */
+export const staffCoDriverPanel = () => ({ connected: true, usedToday: 2, daily: 10, monthFull: false, perConversation: 10, telegram: true });
+/**
+ * POST co-driver/staff/ask: an answer from the guide whose words match (in Russian when asked in Russian), or no guide (nothing sent).
+ * "it asks for a code I don’t have" has no guide, as on the approved screen.
+ */
+export function staffCoDriverAnswer(body: Record<string, unknown>) {
+  const question = typeof body.question === 'string' ? body.question : '';
+  const guide = /code|код/i.test(question) ? undefined : STAFF_GUIDES.find(item => item.words.test(question));
+  if (!guide) return { outcome: 'NO_GUIDE', usedToday: 2, daily: 10 };
+  const russian = /[а-яё]/i.test(question) ? STAFF_RU[guide.slug] : undefined;
+  return { outcome: 'ANSWERED', useId: uid(81, 600 + STAFF_GUIDES.indexOf(guide)), answer: russian ? { guide: russian.title, text: '', steps: russian.steps } : { guide: guide.title, text: guide.text, steps: guide.steps }, usedToday: 3, daily: 10 };
+}
+/** POST co-driver/staff/send: the help request it would make (nothing is kept). */
+export const staffCoDriverSend = () => ({ number: 'H-0031', at: at(0), telegram: true, already: false });
 const HELP_GUIDES: Record<string, { body: string; fromClaude: boolean; checked: boolean }> = {
   EMAIL: { body: '1. Admin console › Users › the user: check it says Active.\n2. Security › Sign-in cookies › Reset.\n3. Ask them to sign in again at mail.google.com, with Sign in with Google.', fromClaude: false, checked: true },
   RINGCENTRAL: { body: '1. RingCentral Admin › Users › the user › Security: Unlock if it says Locked.\n2. Ask them to quit the app and choose Sign in with Google.', fromClaude: true, checked: true },
@@ -283,7 +371,7 @@ const HELP_GUIDES: Record<string, { body: string; fromClaude: boolean; checked: 
 
 // Section 76 slice 2: the Co-driver chat, answered from fixed fictional words (the demo never asks Claude). The help ticket on the
 // page is read as the API would; questions about H-0012 (email, locked out), H-0013 (DAT signing out) or none get their own answer.
-const CO_DRIVER_ABOUT: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in', OTHER: 'Something else' };
+const CO_DRIVER_ABOUT: Record<string, string> = { EMAIL: 'Email', RINGCENTRAL: 'RingCentral', LOAD_BOARD: 'Load board', DEVICE: 'Computer or phone', SIGN_IN: 'Sign-in or password', OTHER: 'Something else' };
 export function coDriverPanel(ticketId: string | null, role: string, query?: URLSearchParams) {
   // Slice 4: a setup or removal checklist (its steps to pick from) and the Help list (how many requests patterns would read).
   const setup = query?.get('setupId') ? itDetail(query.get('setupId')!) : null, removal = query?.get('removalId') ? removalDetail(query.get('removalId')!) : null;
@@ -299,8 +387,8 @@ export function coDriverPanel(ticketId: string | null, role: string, query?: URL
     const hidden = !!message.hidden || messages.some(other => other.hidden && new Date(other.createdAt).getTime() <= sent && new Date(other.createdAt).getTime() > sent - 600_000);
     return { id: file.id, at: message.createdAt, offered: !hidden, why: hidden ? 'HIDDEN' : null };
   }));
-  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList, can: { stream: true, reasons: true, guides: true, careful: true },
-    ticket: found ? { id: found.ticket.id, number: found.ticket.number, kind: found.ticket.kind ?? null, about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version, screenshots } : null };
+  return { connected: true, usedToday: 3, daily: 40, monthFull: false, monthLimit: 300, perConversation: 10, canSettings: role === 'SYSTEM_ADMIN', images: true, step, helpList, can: { stream: true, reasons: true, guides: true, careful: true, drafts: true },
+    ticket: found ? { id: found.ticket.id, number: found.ticket.number, kind: found.ticket.kind ?? null, replyable: !['DONE', 'CLOSED'].includes(found.ticket.status) && !found.ticket.quiet && found.ticket.chatKind !== 'NONE', about: found.ticket.kind ? CO_DRIVER_ABOUT[found.ticket.kind] ?? null : null, closed: ['DONE', 'CLOSED'].includes(found.ticket.status), version: found.ticket.version, screenshots } : null };
 }
 /**
  * Section 81 slice 1: a streamed answer as the API writes it: start (the use and what was sent), each cause and step once complete,
@@ -365,13 +453,24 @@ Question: ${question} (demo: nothing was sent)` });
       causes: [{ text: 'Their Google session expired after a password change, so the mail app keeps asking again (the hidden message was a password they tried).', sure: 'MOST_LIKELY' },
         { text: 'The account was suspended by mistake with a removal.', sure: 'POSSIBLE' }, { text: 'A Google outage: no other ticket about email today.', sure: 'UNLIKELY' }],
       steps: ['Admin console › Users › the user: check it says Active.', 'Security › Sign-in cookies › Reset.', 'Ask them to sign in again at mail.google.com in a private window, with Sign in with Google.'] },
-    sent: `Ticket about: Email · open 1 hour · urgent\nGroup: a department group\nThe person who asked (9:12 AM): Почта не открывается с утра\nIT note (10:02 AM): Probably the expired session again; call them first.\nAccounts of the person who asked: Google Active · RingCentral Assigned · Load board seat No\nOur checked guide “Setup · Google Workspace”: 1. Admin console › Users › Add new user…\nSimilar closed tickets:\nA (Dec 14): Monitor stayed black after the weekend. · IT closed it: Fixed\n\nQuestion: ${question} (demo: nothing was sent)` });
+    sent: `Ticket about: Email · open 1 hour · urgent\nGroup: a department group\nThe person who asked (9:12 AM): Почта не открывается с утра\nIT note (10:02 AM): Probably the expired session again; call them first.\nAccounts of the person who asked: Google Active · 2-step off · last sign-in Dec 12, 4:10 PM (read Dec 18, 6:00 AM) · RingCentral Assigned · Load board seat No\nOur checked guide “Setup · Google Workspace”: 1. Admin console › Users › Add new user…\nSimilar closed tickets:\nA (Dec 14): Monitor stayed black after the weekend. · IT closed it: Fixed\n\nQuestion: ${question} (demo: nothing was sent)` });
   if (kind === 'LOAD_BOARD') return withPictures({ ...base, checkWho: false, similar: [], read: ['the ticket', 'account states'],
     answer: { answer: 'DAT signs a seat out when the same seat is used on two computers at once.', causes: [{ text: 'The seat is open on another computer (a support or the old laptop).', sure: 'MOST_LIKELY' }, { text: 'The seat was suspended in the Accounts register.', sure: 'POSSIBLE' }],
       steps: ['Ask them to sign out of DAT on every other computer.', 'Accounts register › DAT seats: check whose seat it is.', 'Sign in again on one computer only.'], look: ['Accounts register › DAT seats'], similar: [] },
-    sent: `Ticket about: Load board · open 4 hours · not urgent\nGroup: a private chat with the bot\nThe person who asked (8:40 AM): DAT keeps logging me out\nIT note (9:00 AM): Asked them to sign out on the other computer and try again.\nAccounts of the person who asked: Google Active · RingCentral Assigned · Load board seat Yes (DAT)\n\nQuestion: ${question} (demo: nothing was sent)` });
+    sent: `Ticket about: Load board · open 4 hours · not urgent\nGroup: a private chat with the bot\nThe person who asked (8:40 AM): DAT keeps logging me out\nIT note (9:00 AM): Asked them to sign out on the other computer and try again.\nAccounts of the person who asked: Google Active · 2-step on · last sign-in Dec 17, 8:31 AM (read Dec 18, 6:00 AM) · RingCentral Assigned · Load board seat Yes (DAT)\n\nQuestion: ${question} (demo: nothing was sent)` });
   return withPictures({ ...base, checkWho: false, similar: [], read: ['your question', '1 guide'],
     answer: { answer: 'From our checked guide “Removal · Google Workspace (archive)”:', causes: [], look: [],
       steps: ['Admin console › Users › the user › Reset sign-in cookies, then Reset password.', 'More options › Archive user (their mail and Drive stay with the company).', 'Back here: mark the removal step Completed.'], similar: [] },
     sent: `Our checked guide “Removal · Google Workspace (archive)”: 1. Admin console › Users › the user › Reset sign-in cookies…\n\nQuestion: ${question} (demo: nothing was sent)` });
+}
+
+/** Section 81 slice 5: Draft a reply in the demo: fixed words in each language, saying only that IT is checking (nothing was done yet). */
+const DEMO_REPLIES: Record<string, string> = {
+  ru: 'Джордан, я сейчас проверяю вашу почту. Пожалуйста, выйдите из Gmail на телефоне и войдите снова через «Войти с Google». Я напишу, когда всё будет в порядке.',
+  ky: 'Жордан, мен азыр почтаңызды текшерип жатам. Телефондогу Gmailден чыгып, «Google менен кирүү» аркылуу кайра кириңиз. Баары жайында болгондо жазам.',
+  en: 'Jordan, I’m checking your email now. Please sign out of Gmail on your phone and sign in again with Sign in with Google. I’ll write when it’s sorted.',
+};
+export function coDriverReply(body: Record<string, unknown>) {
+  const language = body.language === 'en' || body.language === 'ky' ? body.language : 'ru';
+  return { useId: '00000000-0000-4000-8000-000000081505', draft: DEMO_REPLIES[language], language, group: true, sent: 'Reply in: Russian (demo: nothing was sent)', usedToday: 4, daily: 40 };
 }

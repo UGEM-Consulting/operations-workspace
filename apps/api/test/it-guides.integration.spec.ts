@@ -20,6 +20,7 @@ import { checkedGuides } from '../src/modules/it/guides';
 import { EmailService } from '../src/modules/email/email.service';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { latestApplied, undoTo } from './migrations';
+import { contract, count, expectOneOfTwoWins, expectRefusalSpendsNothing, expectStaleVersion } from './contracts';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'it' | 'gm' | 'manager';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -100,7 +101,7 @@ integration('IT guides and the Co-driver settings (disposable PostgreSQL)', () =
     // A second writer who opened the step before it had a guide doesn't overwrite it.
     await agents.admin.patch('/api/it/guides').set(headers).send({ ...removalStep, body: 'Other words', fromClaude: false }).expect(409);
     await agents.it.post('/api/it/guides/check').set(headers).send({ ...removalStep, version: 2 }).expect(409);
-    // The emergency administrator never checks a guide, although its path ends in /check like the reads it may run.
+    // The emergency administrator never checks a guide: the guard refuses it (the file checks it may run are named), and so does the service.
     await db.query('UPDATE users SET emergency = true WHERE id = $1', [users.admin.id]);
     try { await agents.admin.post('/api/it/guides/check').set(headers).send({ ...removalStep, version: 1 }).expect(403); }
     finally { await db.query('UPDATE users SET emergency = false WHERE id = $1', [users.admin.id]); }
@@ -143,15 +144,40 @@ integration('IT guides and the Co-driver settings (disposable PostgreSQL)', () =
     expect((await checkedGuides(db, 'SETUP'))('RINGCENTRAL', '')).toBeNull();
   });
 
-  it('keeps the first of two first guides saved at once and refuses the other', async () => {
+  // Versions, concurrency and refusals (review log check 2; helpers in contracts.ts).
+  contract('IT guide: two first saves of the same step at once keep one and refuse the other', async () => {
     const step = { checklist: 'SETUP', stepKey: 'SMS' };
-    const answers = await Promise.all([
-      agents.it.patch('/api/it/guides').set(headers).send({ ...step, body: 'From IT', fromClaude: false }),
-      agents.admin.patch('/api/it/guides').set(headers).send({ ...step, body: 'From the administrator', fromClaude: false }),
-    ]);
-    expect(answers.map(answer => answer.status).sort()).toEqual([200, 409]);
-    const kept = answers[0].status === 200 ? 'From IT' : 'From the administrator';
-    expect(await db.query(`SELECT body, version FROM it_guides WHERE "stepKey" = 'SMS'`)).toEqual([{ body: kept, version: 1 }]);
+    const won = await expectOneOfTwoWins([
+      () => agents.it.patch('/api/it/guides').set(headers).send({ ...step, body: 'From IT', fromClaude: false }),
+      () => agents.admin.patch('/api/it/guides').set(headers).send({ ...step, body: 'From the administrator', fromClaude: false }),
+    ], () => count(db, `SELECT count(*) FROM it_guides WHERE "stepKey" = 'SMS'`));
+    expect(await db.query(`SELECT body, version FROM it_guides WHERE "stepKey" = 'SMS'`)).toEqual([{ body: won === 0 ? 'From IT' : 'From the administrator', version: 1 }]);
+  });
+
+  contract('IT guide: a save, a check or a remove from an older version is refused and changes nothing', async () => {
+    await agents.it.patch('/api/it/guides').set(headers).send({ ...removalStep, body: '1. Archive.', fromClaude: false }).expect(200);
+    await agents.it.patch('/api/it/guides').set(headers).send({ ...removalStep, version: 1, body: '1. Archive the user.', fromClaude: false }).expect(200);
+    const guides = () => db.query('SELECT * FROM it_guides');
+    await expectStaleVersion(() => agents.admin.patch('/api/it/guides').set(headers).send({ ...removalStep, version: 1, body: 'From an older tab', fromClaude: false }), guides);
+    await expectStaleVersion(() => agents.admin.post('/api/it/guides/check').set(headers).send({ ...removalStep, version: 1 }), guides);
+    await expectStaleVersion(() => agents.admin.patch('/api/it/guides').set(headers).send({ ...removalStep, version: 1, body: ' ', fromClaude: false }), guides);
+  });
+
+  contract('Claude settings: the IT and admin card and the Co-driver card refuse an older version and change nothing', async () => {
+    const settings = () => db.query('SELECT * FROM claude_settings');
+    await agents.admin.patch('/api/claude-settings/it-admin').set(headers).send({ version: 1, guidesOn: true, limit: 5 }).expect(200);
+    await expectStaleVersion(() => agents.admin.patch('/api/claude-settings/it-admin').set(headers).send({ version: 1, guidesOn: false, limit: 9 }), settings);
+    await agents.admin.patch('/api/claude-settings/co-driver').set(headers).send({ version: 1, on: true, images: false, limit: 300, daily: 40 }).expect(200);
+    await expectStaleVersion(() => agents.admin.patch('/api/claude-settings/co-driver').set(headers).send({ version: 1, on: false, images: true, limit: 10, daily: 2 }), settings);
+  });
+
+  contract('IT guide draft: refused when off, at the limit or for another role before Claude is asked or a use is counted', async () => {
+    const spent = { claudeCalls: async () => claudeAsked.length, uses: () => db.query('SELECT month, "guidesDrafted" FROM claude_usage ORDER BY month'), guides: () => count(db, 'SELECT count(*) FROM it_guides') };
+    await expectRefusalSpendsNothing(() => agents.it.post('/api/it/guides/draft').set(headers).send(removalStep), 409, spent);
+    await db.query(`UPDATE claude_settings SET "guidesOn" = true, "itAdminLimit" = 1`);
+    await agents.it.post('/api/it/guides/draft').set(headers).send(removalStep).expect(200);
+    await expectRefusalSpendsNothing(() => agents.it.post('/api/it/guides/draft').set(headers).send({ checklist: 'SETUP', stepKey: 'SMS' }), 409, spent);
+    await expectRefusalSpendsNothing(() => agents.manager.post('/api/it/guides/draft').set(headers).send(removalStep), 403, spent);
   });
 
   it('drafts with Claude from the step’s words only, under the IT and admin limit, and gives a failed draft back', async () => {

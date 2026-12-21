@@ -11,7 +11,7 @@ export const metadata = { title: 'Compared with Google' };
 export default async function Page() {
   await requirePage('accountsregister');
   const response = await apiRequest('google/compare');
-  const header = <><PageCrumb label="Compared with Google"/><PageHeader title="Accounts register · Compared with Google" description="Every company email recorded here against Google’s users. Read only: nothing here changes Google or a record." /></>;
+  const header = <><PageCrumb label="Compared with Google"/><PageHeader title="Accounts register · Compared with Google" description="Every company email recorded here against Google’s users. Add and Remove on a Dispatch group row change Google, and each asks first. Nothing else here changes Google." /></>;
   if (response.status === 404) return <div className="space-y-6">{header}<Alert tone="info" title="Not available yet"><p>The API hasn’t been updated with this page yet.</p></Alert></div>;
   if (!response.ok) throw new Error('Unable to compare with Google');
   const data = await readResponse<GoogleCompare>(response, 'Compared with Google', googleCompareSchema);

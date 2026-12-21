@@ -4,7 +4,7 @@ import { validateEnvironment } from '../src/config/environment';
 import { EmailService, deliveryFailureCode } from '../src/modules/email/email.service';
 import { verificationEmail } from '../src/modules/email/verification-email';
 import { generateVerificationCode, VERIFICATION_CODE_PATTERN } from '../src/modules/onboarding/verification-code';
-const base = { NODE_ENV: 'production', DATABASE_URL: 'postgresql://localhost/operations', WEB_ORIGIN: 'https://workspace.example.test', CORS_ORIGINS: 'https://workspace.example.test', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex') };
+const base = { PHONE_HASH_KEY: randomBytes(32).toString('base64'), NODE_ENV: 'production', DATABASE_URL: 'postgresql://localhost/operations', WEB_ORIGIN: 'https://workspace.example.test', CORS_ORIGINS: 'https://workspace.example.test', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex') };
 const password = randomBytes(12).toString('hex');
 const smtp = { ...base, EMAIL_DELIVERY: 'smtp', SMTP_HOST: 'smtp.gmail.com', SMTP_PORT: '465', SMTP_USER: 'sender@example.test', SMTP_PASSWORD: password, EMAIL_FROM: 'Operations <sender@example.test>' };
 const local = { ...smtp, NODE_ENV: 'development', WEB_ORIGIN: 'http://localhost:3000', CORS_ORIGINS: 'http://localhost:3000', SMTP_HOST: 'localhost', SMTP_PORT: '1025', SMTP_USER: '', SMTP_PASSWORD: '' };

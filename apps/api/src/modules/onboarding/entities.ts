@@ -41,6 +41,13 @@ export class Invitation {
  @Column('timestamptz', { nullable: true }) consumedAt!: Date | null;
  @Column('timestamptz', { nullable: true }) revokedAt!: Date | null;
  @Column('timestamptz', { nullable: true }) completedAt!: Date | null;
+ // Section 82: a manager let a different person send with a phone that belongs to someone here now (letThroughMemberId), for that
+ // one phone (the number as the application holds it, and its keyed hash, never sent out) until undone.
+ @Column('uuid', { nullable: true }) letThroughBy!: string | null;
+ @Column('uuid', { nullable: true }) letThroughMemberId!: string | null;
+ @Column('varchar', { nullable: true }) letThroughPhone!: string | null;
+ @Column('varchar', { nullable: true, select: false }) letThroughHash!: string | null;
+ @Column('timestamptz', { nullable: true }) letThroughAt!: Date | null;
 }
 @Entity('dispatcher_applications')
 export class DispatcherApplication {

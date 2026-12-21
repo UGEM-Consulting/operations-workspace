@@ -133,6 +133,12 @@ describe('offboarding and manager hand-over through the BFF', () => {
     assert.equal(allowedEndpoint('POST', `google/actions/removal/${ID}/delete`), true);
     for (const action of ['delete-now', 'transfer', 'transfer-check']) assert.equal(allowedEndpoint('POST', `google/actions/removal/${ID}/${action}`), true);
     assert.equal(allowedEndpoint('GET', `google/actions/removal/${ID}/delete`), false);
+    // Section 83: the Dispatch group buttons.
+    for (const kind of ['setup', 'removal']) assert.equal(allowedEndpoint('POST', `google/actions/${kind}/${ID}/group`), true);
+    assert.equal(allowedEndpoint('POST', `google/actions/leave/${ID}/group`), false);
+    // Section 83 slice 2: Add or Remove on Compared with Google.
+    assert.equal(allowedEndpoint('POST', 'google/compare/group'), true);
+    assert.equal(allowedEndpoint('GET', 'google/compare/group'), false);
     assert.equal(allowedEndpoint('GET', `it/removals/${ID}/follow-ups/${ID}/done`), false);
     assert.equal(allowedEndpoint('POST', `users/${ID}/open-records`), false);
     for (const action of ['last-day', 'cancel-notice', 'remove-access']) assert.equal(allowedEndpoint('POST', `dispatch/members/${ID}/${action}`), true, action);
@@ -353,6 +359,9 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.equal(allowedEndpoint('PATCH', 'it/guides'), true);
     // Section 81 slice 2: Save as a guide reads the guides from the Co-driver panel.
     assert.equal(allowedEndpoint('GET', 'it/guides'), true);
+    // Section 81 slice 5: Draft a reply from the Co-driver panel and the reply box.
+    assert.equal(allowedEndpoint('POST', 'co-driver/reply'), true);
+    assert.equal(allowedEndpoint('GET', 'co-driver/reply'), false);
     assert.equal(allowedEndpoint('POST', 'it/guides/check'), true);
     assert.equal(allowedEndpoint('POST', 'it/guides/draft'), true);
     assert.equal(allowedEndpoint('DELETE', 'it/guides'), false);
@@ -387,5 +396,18 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.deepEqual(forwardedQuery('claims-co-driver'), ['reportId', 'claimId']);
     assert.equal(bodyLimit('claims-co-driver/ask'), 400_000);
     assert.equal(allowedEndpoint('PATCH', 'claude-settings/claims-co-driver'), true);
+    // Section 81 slice 6: Co-driver for staff, its panel, a question, Send to IT, Useful and its settings; no query is passed on.
+    assert.equal(allowedEndpoint('GET', 'co-driver/staff'), true);
+    assert.equal(allowedEndpoint('POST', 'co-driver/staff/ask'), true);
+    assert.equal(allowedEndpoint('POST', 'co-driver/staff/send'), true);
+    assert.equal(allowedEndpoint('POST', 'co-driver/staff/uses/00000000-0000-4000-8000-000000000001/useful'), true);
+    assert.equal(allowedEndpoint('POST', 'co-driver/staff/uses/not-an-id/useful'), false);
+    assert.equal(allowedEndpoint('GET', 'co-driver/staff/ask'), false);
+    assert.equal(allowedEndpoint('POST', 'co-driver/staff'), false);
+    assert.equal(allowedEndpoint('PATCH', 'claude-settings/staff-co-driver'), true);
+    assert.equal(allowedEndpoint('POST', 'claude-settings/staff-co-driver'), false);
+    assert.deepEqual(forwardedQuery('co-driver/staff'), []);
+    assert.equal(bodyLimit('co-driver/staff/ask'), 400_000);
+    assert.equal(bodyLimit('co-driver/staff/send'), 64_000);
   });
 });

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { validateEnvironment } from '../src/config/environment';
 import { statusMessage } from '../src/modules/updates/status-messages';
 
-const base = { NODE_ENV: 'test', DATABASE_URL: 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000', WEB_ORIGIN: 'http://localhost:3000',
+const base = { PHONE_HASH_KEY: randomBytes(32).toString('base64'), NODE_ENV: 'test', DATABASE_URL: 'postgresql://localhost/operations_m2_test', CORS_ORIGINS: 'http://localhost:3000', WEB_ORIGIN: 'http://localhost:3000',
   SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex') };
 const bot = { TELEGRAM_DELIVERY: 'bot', TELEGRAM_BOT_TOKEN: `12345678:${'a'.repeat(35)}`, TELEGRAM_BOT_USERNAME: 'ugem_updates_bot' };
 const production = { ...base, NODE_ENV: 'production', DEPLOYMENT_PURPOSE: 'production', WEB_ORIGIN: 'https://workspace.example.test', CORS_ORIGINS: 'https://workspace.example.test', STORAGE_DRIVER: 'gcs' };

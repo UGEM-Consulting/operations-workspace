@@ -2,7 +2,7 @@
 
 Approved by the user 2026-12-15. The session that drew a Design System section runs this review on its own screens before showing them, fixes what it finds, and gives the user the screens with a short note of the judgement calls left for them. It doesn't replace the user's approval; it means they only judge what needs a decision.
 
-Run it as a fresh pass, for example as a subagent given the screens, the rules sheet and this checklist, and nothing else. Look at each screen at 1920, 1366 and 390px.
+Run it with `/review-design` ([review-panel.md](review-panel.md)): the UX, accessibility, wording and architect reviewers (plus privacy, security and database when the sheet needs them) each look at the screens and the rules sheet from one angle, in parallel, and a judge checks and ranks their findings as Blocker, Should fix or Later. This checklist is the base of their briefs. Each screen is looked at in 1920, 1366 and 390px.
 
 ## 1. Flow and structure (first: a flaw here makes the visual check moot)
 - **The journey:** walk each role's task from where they start (their home, an alert, a Telegram message) to done. Count the steps and pages. Is any step unnecessary, or hidden?
@@ -22,7 +22,7 @@ Run it as a fresh pass, for example as a subagent given the screens, the rules s
 - **Components:** existing components are used; any new one is named with the reason it's needed.
 
 ## Output
-- Fix what the checklist finds in the screens.
+- Fix every Blocker and Should fix in the screens; the findings go to [review-log.md](review-log.md), Later items to its Later list.
 - Write a short note for the user listing the judgement calls you didn't settle (two options, with your recommendation).
 - Then show the screens and the rules sheet together for approval.
 

@@ -16,7 +16,7 @@ import { Role, User, UserStatus } from '../users/user.entity';
 import { HelpBot } from '../updates/help-bot';
 import { addBusinessHours, businessDaysPassed } from '../updates/help-hours';
 import { decideMention, forwardText, privateHelpLine, privateLink, queueHelpAlert, statusKeyboard, ticketNumber, ticketText, type HelpAction } from '../updates/help-intake';
-import { HELP_KINDS, secretIn } from '../updates/help-words';
+import { ANSWERS_ARE_NOTES_SQL, HELP_KINDS, secretIn } from '../updates/help-words';
 import { checkedProblemWords } from '../updates/help-keywords';
 import { HelpPossibleService } from './help-possible';
 import { MAX_TELEGRAM_PDF_BYTES, TelegramClient } from '../updates/telegram.client';
@@ -143,7 +143,9 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
   async detail(user: User, id: string) {
     this.allow(user, READERS);
     const [ticket] = await this.db.query(`SELECT h.*, g.purpose AS "groupPurpose", g.title AS "groupTitle", t.name AS "teamName",
-      u."firstName" || ' ' || u."lastName" AS "staffName", u.role AS "staffRole", d."firstName" || ' ' || d."lastName" AS "memberName", d.position AS "memberPosition", d."supportType" AS "memberSupportType",
+      u."firstName" || ' ' || u."lastName" AS "staffName", u.role AS "staffRole",
+      -- Section 81 slice 6: a request from Co-driver for staff without Telegram is answered by call or email, so IT sees their work email.
+      u.email AS "staffEmail", d."firstName" || ' ' || d."lastName" AS "memberName", d.position AS "memberPosition", d."supportType" AS "memberSupportType",
       c."firstName" || ' ' || c."lastName" AS "closedByName", fw."firstName" || ' ' || fw."lastName" AS "forwardedByName", fw.role AS "forwardedByRole",
       cf."firstName" || ' ' || cf."lastName" AS "confirmedByName",
       -- Section 73: opens again by hand (move) only when fixed or closed for no answer in the last 7 days.
@@ -184,7 +186,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
   private async locked(em: EntityManager, id: string, version: number) {
     const [ticket]: Ticket[] = await em.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt",
       -- Section 73: answers are notes when IT forwarded it or added it by hand (IT talks to them directly).
-      quiet OR "chatKind" = 'NONE' AS quiet FROM help_tickets WHERE id = $1 AND status <> 'ASKING' FOR UPDATE`, [id]);
+      ${ANSWERS_ARE_NOTES_SQL} AS quiet FROM help_tickets WHERE id = $1 AND status <> 'ASKING' FOR UPDATE`, [id]);
     if (!ticket) throw new NotFoundException();
     if (ticket.version !== version) throw new ConflictException('This request changed meanwhile. Reload and try again.');
     return ticket;
@@ -469,7 +471,7 @@ export class HelpService implements OnApplicationBootstrap, BeforeApplicationShu
     await this.db.query(`DELETE FROM help_tickets WHERE status = 'ASKING' AND NOT mentioned AND "createdAt" < now() - interval '1 day'`);
     // Section 73: comments no forward followed (expireComments runs every minute; this catches any it missed).
     await this.expireComments();
-    const waiting: Ticket[] = await this.db.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt", quiet OR "chatKind" = 'NONE' AS quiet,
+    const waiting: Ticket[] = await this.db.query(`SELECT id, number, status, kind, "chatId", "chatKind", "threadId", "askerTelegramId", "botMessageId", "privateChatId", version, "closedAt", ${ANSWERS_ARE_NOTES_SQL} AS quiet,
       -- A team group's asker who never opened the private chat counts from IT's latest answer, so the ticket can't wait forever.
       coalesce("waitingSince", (SELECT max(m."createdAt") FROM help_messages m WHERE m."ticketId" = t.id AND m.author = 'IT')) AS "waitingSince"
       FROM help_tickets t WHERE status = 'WAITING_THEM' AND ("waitingSince" IS NOT NULL OR ("chatKind" = 'TEAM' AND "privateChatId" IS NULL))`);

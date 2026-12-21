@@ -16,9 +16,17 @@ class FileProbeController {
   @Post('echo') echo(@Body() body: unknown) { return { received: typeof body }; }
   @Get('manual') manual(@Res() res: Response) { res.setHeader('Cache-Control', 'private, no-cache'); res.type('application/pdf').send(Buffer.from('%PDF')); }
 }
-const environment = { SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), WEB_ORIGIN: 'https://workspace.example.test', DATABASE_URL: 'postgresql://local:local@localhost:5432/test', CORS_ORIGINS: 'http://localhost:3000' };
+const environment = { PHONE_HASH_KEY: randomBytes(32).toString('base64'), SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), WEB_ORIGIN: 'https://workspace.example.test', DATABASE_URL: 'postgresql://local:local@localhost:5432/test', CORS_ORIGINS: 'http://localhost:3000' };
 
 describe('Environment and database safety', () => {
+  it('requires its own PHONE_HASH_KEY in production (section 82): 32 bytes, different from every other secret', () => {
+    const without = { ...environment, PHONE_HASH_KEY: undefined };
+    expect(() => validateEnvironment({ ...without, NODE_ENV: 'production' })).toThrow('PHONE_HASH_KEY is required');
+    expect(() => validateEnvironment({ ...environment, PHONE_HASH_KEY: randomBytes(16).toString('base64') })).toThrow('32 random bytes');
+    const shared = randomBytes(32).toString('base64');
+    expect(() => validateEnvironment({ ...environment, PHONE_HASH_KEY: shared, MFA_ENCRYPTION_KEY: shared })).toThrow('must differ');
+    expect(() => validateEnvironment({ ...without })).not.toThrow();
+  });
   it('requires a PostgreSQL connection URL', () => {
     expect(() => validateEnvironment({ CORS_ORIGINS: 'http://localhost:3000' })).toThrow();
     expect(() => validateEnvironment({ ...environment, DATABASE_URL: 'https://example.com' })).toThrow();

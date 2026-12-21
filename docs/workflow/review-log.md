@@ -1,0 +1,390 @@
+# Review log
+
+Every review by the panel ([review-panel.md](review-panel.md)) adds its findings here: one row each, newest at the bottom. The last column says what happened (open, fixed, not a problem, later). Types and severities are defined in review-panel.md.
+
+When a type has two findings a machine could have caught, it goes to **Proposed checks** below. The user decides which are built; a built check is moved to **Built checks**, and the reviewers stop looking for what it covers.
+
+## Seeded from past reviews (Dec 11–17, 2026)
+
+Taken from the review-fix commits on dev (Section 75 slices 1–4, Section 71 part B slice 3, Section 76 slices 1–5 and the Co-driver fix check, Section 79), the staging-test fixes of section 76, and the design reviews of sections 80 and 81 (`docs/reviews/section-80-review.md` on `claude/review-section-80-9a96df`, `docs/reviews/section-81-review.md` on `claude/review-section-81`). Severity is set on today's bar after the fact; all of these were fixed or decided.
+
+| Date | Change | Source | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-14 | S75 slice 1 | 3f6c0f6 | refusal-order | Should fix | A taken MC or domain spent the authenticator code before being refused | fixed |
+| 2026-12-14 | S75 slice 1 | 3f6c0f6 | db-integrity | Should fix | A simultaneous add of the same domain answered 500, not 409 | fixed |
+| 2026-12-14 | S75 slice 1 | 3f6c0f6 | stale-version | Should fix | A connection test wrote its result after the key it tested was replaced | fixed |
+| 2026-12-14 | S75 slice 1 | 3f6c0f6 | role-scope | Should fix | The emergency administrator saw MC connections | fixed |
+| 2026-12-14 | S75 slice 1 | 3f6c0f6 | design-mismatch | Should fix | Pages not as designed: Add not in the header, two main buttons, state badge not in the header | fixed |
+| 2026-12-14 | S75 slice 1 | 3f6c0f6 | refusal-order | Should fix | A wrong authenticator code answered 401, read by the web as a session that ended | fixed |
+| 2026-12-14 | S75 slice 1 (2nd) | ed41412 | db-integrity | Should fix | One service account per live connection needed a unique index; MC row locked FOR UPDATE held up referencing rows | fixed |
+| 2026-12-14 | S75 slice 1 (2nd) | ed41412 | accessibility | Should fix | Phones flashed the computer's Replace key button; width check caused a hydration mismatch | fixed |
+| 2026-12-15 | S71 B slice 3 | e6df48e | stale-version | Blocker | A plain Delete could wipe an account while a Drive transfer was running | fixed |
+| 2026-12-15 | S71 B slice 3 | e6df48e | stale-version | Should fix | Try again didn't claim the failed row first: two presses started two transfers | fixed |
+| 2026-12-15 | S71 B slice 3 | e6df48e | design-mismatch | Should fix | A failed transfer had two main buttons | fixed |
+| 2026-12-15 | S71 B slice 3 | e6df48e | demo-gap | Should fix | Demo had no running, done or failed transfers | fixed |
+| 2026-12-15 | S71 B slice 3 | e6df48e | wording | Should fix | Activity words missing for Delete now done and cancelled | fixed |
+| 2026-12-15 | S75 slice 2 | e402797 | stale-version | Should fix | The Checks card didn't reload on a stale version; reads went on after Replace key before a test passed | fixed |
+| 2026-12-15 | S75 slice 2 | e402797 | role-scope | Should fix | The emergency administrator got a key reminder | fixed |
+| 2026-12-15 | S75 slice 2 | e402797 | migration-rollback | Should fix | Rollback didn't refuse once an MC's checks had been used | fixed |
+| 2026-12-15 | S75 slice 2 | e402797 | security-boundary | Should fix | Remove and Replace key didn't drop the opened key from memory | fixed |
+| 2026-12-15 | S75 slice 3 | 5a3be2f | role-scope | Should fix | Delete now and Try again ran under an MC's switch though they act on the main domain | fixed |
+| 2026-12-15 | S75 slice 3 | 5a3be2f | wording | Should fix | "Something failed" where the key worked and only the change role wasn't confirmed; "nothing" for "nobody was changed" | fixed |
+| 2026-12-15 | S75 slice 4 | 7e2d93a | deploy-overlap | Should fix | A login page loaded before an MC's sign-in was on didn't switch to the email step; deploy order unstated | fixed |
+| 2026-12-15 | S76 slice 1 | a039b6b | stale-version | Should fix | Two first saves of the same step at once: the second overwrote the first | fixed |
+| 2026-12-15 | S76 slice 1 | a039b6b | stale-version | Should fix | The Claude cards kept an old version, so a second save was refused as stale | fixed |
+| 2026-12-15 | S76 slice 1 | a039b6b | role-scope | Should fix | The emergency administrator could mark a guide checked | fixed |
+| 2026-12-15 | S76 slice 1 | a039b6b | limit-accounting | Should fix | A failed draft didn't give its use back to the month it was counted in | fixed |
+| 2026-12-15 | S76 slice 1 | a039b6b | deploy-overlap | Should fix | Deploy order (API first) and one migration per slice not in the sheet | fixed |
+| 2026-12-15 | S76 slice 2 | 12ee98d | privacy-masking | Blocker | Masking missed names the workspace knows, Telegram group titles and @usernames | fixed |
+| 2026-12-15 | S76 slice 2 | 12ee98d | privacy-masking | Blocker | Earlier turns weren't checked for passwords and SSNs | fixed |
+| 2026-12-15 | S76 slice 2 | 12ee98d | role-scope | Should fix | Save as a note and Useful worked with Co-driver off | fixed |
+| 2026-12-15 | S76 slice 2 | 12ee98d | limit-accounting | Should fix | Stop didn't say the use comes back only if Claude hadn't answered | fixed |
+| 2026-12-15 | S76 slice 2 | 12ee98d | test-gap | Should fix | Tests used surnames that are English words | fixed |
+| 2026-12-15 | S76 slice 2 (fix check) | 4023122 | privacy-masking | Should fix | Short everyday words masked as names; a one-word group title masked everywhere | fixed |
+| 2026-12-16 | S76 slice 2 (staging) | 94771fc | privacy-masking | Should fix | Team names and refused text (staging test) | fixed |
+| 2026-12-16 | S76 slice 3 | be69cbc | refusal-order | Should fix | Picture refusals came after the rate limit | fixed |
+| 2026-12-16 | S76 slice 3 | be69cbc | missing-state | Should fix | A refused picture lost the question; a picture held when Screenshots went off was still sent | fixed |
+| 2026-12-16 | S76 slice 3 (staging) | 8cf90a2 | privacy-masking | Should fix | Role words not masked (staging test) | fixed |
+| 2026-12-16 | S76 slice 4 | f1f24c2 | privacy-masking | Blocker | The person's legal names, added-by-hand name and extension weren't masked | fixed |
+| 2026-12-16 | S76 slice 4 | f1f24c2 | late-response | Should fix | A late panel answer for another page was shown | fixed |
+| 2026-12-16 | S76 slice 4 | f1f24c2 | test-gap | Should fix | Two broken regexes in tests | fixed |
+| 2026-12-16 | S76 slice 4 (fix check) | 5c26ad7 | late-response | Should fix | A late panel error for a page IT left was shown | fixed |
+| 2026-12-16 | S76 slice 4 (fix check) | 5c26ad7 | privacy-masking | Should fix | Own numbers and emails masked inside other words, not as whole values | fixed |
+| 2026-12-16 | S76 slice 5 | ae8aaca | privacy-masking | Blocker | Drafts weren't masked as a step question's notes (extension, names, numbers) | fixed |
+| 2026-12-16 | S76 slice 5 | ae8aaca | accessibility | Should fix | Discard didn't return focus; no status line for a ready draft | fixed |
+| 2026-12-16 | S76 slice 5 | ae8aaca | missing-state | Should fix | Use as note bypassed the dialog's discard question | fixed |
+| 2026-12-16 | S79 | f17cbd5 | missing-state | Should fix | No guide step for Google not answering or a key this server can't open | fixed |
+| 2026-12-17 | Co-driver fixes | 615ff79 | privacy-masking | Blocker | Declined Russian and Kyrgyz names and names in brackets weren't masked | fixed |
+| 2026-12-17 | Co-driver fixes | 615ff79 | test-gap | Should fix | No fictional declined surnames or refused-answer cost in tests | fixed |
+| 2026-12-17 | Co-driver fixes (fix check) | dcd9358 | privacy-masking | Should fix | -ия names, vowel endings and Latin lower case masked wrongly | fixed |
+| 2026-12-17 | S80 design | review I-1 | privacy-masking | Blocker | "Never sent" promised VINs, plates and unknown names that maskText can't mask | decided |
+| 2026-12-17 | S80 design | review I-2 | privacy-scope | Blocker | A claim in suit or on hold was still sent to Claude | decided |
+| 2026-12-17 | S80 design | review I-3 | ai-output-trust | Should fix | No fixed list of fields Co-driver may prepare (money, MC could be changed) | decided |
+| 2026-12-17 | S80 design | review I-4 | ai-output-trust | Should fix | Numbers put back from unnumbered masking; Claude could pick the wrong one | decided |
+| 2026-12-17 | S80 design | review I-5 | duplicated-rule | Should fix | Key dates computed by Claude and by the page | decided |
+| 2026-12-17 | S80 design | review I-6 | scope-value | Should fix | Slices too large; plain search gives most of the value without Claude | decided |
+| 2026-12-17 | S80 design | review I-8 | privacy-scope | Should fix | Patterns per driver and truck judged people | decided |
+| 2026-12-17 | S80 design | review M-6/M-7 | missing-state | Should fix | No state for a report with nothing to read; phone states missing | decided |
+| 2026-12-17 | S81 design | review I-1 | ai-output-trust | Blocker | A reply draft said IT had done things it hadn't | decided |
+| 2026-12-17 | S81 design | review I-2 | scope-value | Should fix | The Quick vs Careful figures didn't measure what they claimed | decided |
+| 2026-12-17 | S81 design | review I-4 | scope-value | Later | Live checks could be a stored read, not a button | decided |
+| 2026-12-17 | S81 design | review S1/S3 | wording | Should fix | Name clash "Is Claude helping?"; Device vs "Computer or phone" | decided |
+| 2026-12-17 | S81 design | review S2 | design-mismatch | Should fix | Settings drawn in the old layout, not section 78's | decided |
+| 2026-12-17 | S81 design | review S4 | limit-accounting | Should fix | A stopped answer that showed parts had no outcome of its own | decided |
+| 2026-12-17 | S81 design | review S5 | deploy-overlap | Should fix | How the web notices an older API wasn't stated | decided |
+
+### Counts (seed)
+privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · wording 3 · ai-output-trust 3 · refusal-order 3 · limit-accounting 3 · design-mismatch 3 · scope-value 3 · deploy-overlap 3 · test-gap 3 · db-integrity 2 · accessibility 2 · late-response 2 · privacy-scope 2 · migration-rollback 1 · duplicated-rule 1 · demo-gap 1 · security-boundary 1
+
+62 findings in the four days before the panel. About 60% of them (37) fall in types the five proposed checks below would catch or narrow: masking alone is 11.
+
+## Reviews by the panel
+
+| Date | Change | Reviewer(s) | Type | Severity | Finding | Now |
+|---|---|---|---|---|---|---|
+| 2026-12-18 | S81 slice 2 (panel trial) | privacy, security | privacy-scope | Should fix | Save as a guide stores and later sends Claude's steps with no scan for unknown names or picture text | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | engineer, ux, wording | missing-state | Should fix | Saving over a checked guide silently unchecks it | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | engineer | missing-state | Should fix | A restore step's answer saves into the new-account setup guide | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | engineer, ux | missing-state | Should fix | Removal email step's guide choice defaults to Archive | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | ux, wording | stale-version | Should fix | 409 in Save as a guide loses IT's edited steps | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | accessibility | accessibility | Should fix | IT guides tabs have no shortLabel at 390px | dropped: the screenshots show they fit |
+| 2026-12-18 | S81 slice 2 (panel trial) | wording, ux | wording | Should fix | "Drafted by Claude" vs the sheet's "From the Co-driver" | fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | wording | wording | Should fix | Mark explained as "a name Co-driver never saw" though it covers emails, codes and numbers | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | wording | wording | Should fix | Kind label lower-cased in help guide descriptions | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | wording | demo-gap | Should fix | Demo labels SIGN_IN "Sign-in", API "Sign-in or password" | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | tests | test-gap | Should fix | Kind-guide test can't fail without the HELP exclusion or the checked filter | half fixed in b0ba414 |
+| 2026-12-18 | S81 slice 2 (panel trial) | tests | test-gap | Should fix | HelpGuides rollback refusal untested | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | tests | test-gap | Should fix | 3-guide cap with a kind's guide untested | open (on dev) |
+| 2026-12-18 | S81 slice 2 (panel trial) | architect | duplicated-rule | Later | Mark regex in 3 copies and 4,000 limit hard-coded again | later |
+| 2026-12-18 | S81 slice 2 (panel trial) | database | deploy-overlap | Later | Older API reads a HELP guide as a step guide during overlap | later |
+| 2026-12-18 | S81 slice 2 visual (panel trial) | ux, accessibility | accessibility | Should fix | Long state badge can't wrap: Help requests tab 102px sideways at 390, Review dialog's Save off-screen | open (on dev) |
+| 2026-12-18 | S81 slice 2 visual (panel trial) | ux | wording | Should fix | Same guide "From the Co-driver" in the list, "Drafted by Claude" in its dialog | open (on dev) |
+| 2026-12-18 | S82 design (panel trial) | database, security, privacy | refusal-order | Should fix | Stops, used code and phone hash written in the refusing transaction roll back with the 409 | open |
+| 2026-12-18 | S82 design (panel trial) | database, architect | deploy-overlap | Should fix | Older web words the new 409s as a second application or a version conflict; a STOPPED status breaks its badge and Revoke | open |
+| 2026-12-18 | S82 design (panel trial) | architect, database, privacy, security | security-boundary | Should fix | HMAC secret for phone hashes unnamed, unvalidated, no deploy step | open |
+| 2026-12-18 | S82 design (panel trial) | database, architect, security, privacy | db-integrity | Should fix | Let-through on invitation columns, not the stop; dialog phone not checked against the stopped hash | open |
+| 2026-12-18 | S82 design (panel trial) | privacy, architect | privacy-scope | Should fix | Same-name card shows another MC's record details the viewer can't open | open |
+| 2026-12-18 | S82 design (panel trial) | ux | design-mismatch | Should fix | Invitations drawn with old tabs (Submitted, no Expired/Revoked), cut tabs at 390 | open |
+| 2026-12-18 | S82 design (panel trial) | accessibility | design-mismatch | Should fix | Approve drawn disabled; the built page keeps it enabled with a rail error | open |
+| 2026-12-18 | S82 design (panel trial) | ux, wording | wording | Should fix | Coming-back tick reworded and unticked, unlike the built one | open |
+| 2026-12-18 | S82 design (panel trial) | ux, accessibility | missing-state | Should fix | Same-name table loses Open at 1366/1440 | open |
+| 2026-12-18 | S82 design (panel trial) | ux | missing-state | Should fix | Picker for two leavers and mixed matches not drawn; locked let-through undefined | open |
+| 2026-12-18 | S82 design (panel trial) | architect | duplicated-rule | Should fix | Approval question computed in web and API; four new branches | open |
+| 2026-12-18 | S82 design (panel trial) | wording | wording | Should fix | Earlier stop and let-through worded several ways; "promote" said of a dispatcher | open |
+| 2026-12-18 | S82 design (panel trial) | accessibility | accessibility | Should fix | Refusals not announced, focus lost; row actions lack context | open |
+| 2026-12-18 | S82 design (panel trial) | security | role-scope | Should fix | Emergency administrator and new routes/BFF entries not stated | open |
+| 2026-12-18 | S82 design (panel trial) | database, privacy | migration-rollback | Later | invitation_stops FKs and Keeping records entry | later |
+| 2026-12-18 | S84 design | database, architect | db-integrity | Should fix | Sheet's removal→person→seat lock order deadlocks against every refreshRemovalSeats caller | fixed in the sheet (person → seat → removal kept; removalTask takes the person lock) |
+| 2026-12-18 | S84 design | database | db-integrity | Should fix | A seat with a known sign-in joins after Completed and ends unrecorded | fixed in the sheet (reopen on any unrecorded seat; finish checks it) |
+| 2026-12-18 | S84 design | architect, security | duplicated-rule | Should fix | removalSeats lists every LEFT seat ever; bring-back limits to this leaving | fixed in the sheet (one date-bounded rule) |
+| 2026-12-18 | S84 design | security | security-boundary | Should fix | Route's object check must be the locked seat's memberId, not the JSON list | fixed in the sheet |
+| 2026-12-18 | S84 design | architect, ux, wording | scope-value | Should fix | Shared seat passwords in two steps plus an alert that never clears | fixed (default A: Business software; Shared passwords reworded; alert clears) |
+| 2026-12-18 | S84 design | architect | duplicated-rule | Should fix | Web picks the button and counts seats left; seat-ending code would get a third copy | fixed in the sheet (record, seatsLeft from the API; endSeatAsLeft) |
+| 2026-12-18 | S84 design | ux | missing-state | Should fix | Support setup or leave without Business software: seats shown nowhere | fixed (card kept only then; drawn) |
+| 2026-12-18 | S84 design | accessibility, ux | design-mismatch | Should fix | Update dialog drawn as radios with a disabled Completed, not the Status Select | fixed (Select, Completed left out, hint) |
+| 2026-12-18 | S84 design | accessibility, ux | accessibility | Should fix | Seat row cramped at 390, emails break mid-word; phone screen drops MC | fixed (rows stack below 640px, one component) |
+| 2026-12-18 | S84 design | ux, accessibility | missing-state | Should fix | Refusals screen breaks one word per line; refusal in the dialog not drawn | fixed (rows; SeatsRemovalRefusedScreen) |
+| 2026-12-18 | S84 design | accessibility | accessibility | Should fix | Focus lost after recording a seat; no status announcement | fixed (focus to next seat, status line) |
+| 2026-12-18 | S84 design | accessibility, wording | accessibility | Should fix | Disabled "From Dec 19" button with no reason it can reach | fixed (text "Record from Dec 19, their last day") |
+| 2026-12-18 | S84 design | wording | wording | Should fix | Buttons named as states, three patterns, "as Left" jargon, history and refusal text | fixed |
+| 2026-12-18 | S84 design | wording, ux | wording | Should fix | Setup caption says Update changes seats; design notes drawn as page text | fixed |
+| 2026-12-18 | S84 design | security | role-scope | Later | Emergency administrator and View only not in the role table or tests | done in the sheet |
+| 2026-12-18 | S84 design | privacy | privacy-scope | Later | Passwords typed in notes reach Co-driver; "never kept" overstated | sheet reworded; refusal on the Later list |
+| 2026-12-18 | S84 design | architect | scope-value | Later | Older-API no-seats fallback is dead code | done in the sheet (deleted in the slice) |
+| 2026-12-18 | S84 design (fixes) | ux | missing-state | Should fix | Refused dialog kept the confirmation's "Nobody staying uses this sign-in" under the refusal | fixed (refusal replaces the body) |
+| 2026-12-18 | S84 design (fixes) | database | deploy-overlap | Should fix | Removals open or finished before the deploy have no seat records: the finish would refuse, finished pages look undone | fixed in the sheet (buttons on open ones; neutral line on finished ones; tested) |
+| 2026-12-18 | S84 design (fixes) | wording | wording | Later | 404 text and the shared-now alert differed between sheet and screen | fixed |
+| 2026-12-18 | S81 slice 5 | engineer | ai-output-trust | Should fix | An unnumbered mark ([the person]) in the answer can be sent in a draft | fixed |
+| 2026-12-18 | S81 slice 5 | privacy | privacy-scope | Should fix | Values only in internal notes put back in clear in a group draft | fixed |
+| 2026-12-18 | S81 slice 5 | privacy, wording | ai-output-trust | Should fix | Pages promise "says only what IT did / names no account details", enforced only by the prompt | fixed |
+| 2026-12-18 | S81 slice 5 | security, engineer | refusal-order | Should fix | Pace limit taken before the password, closed, quiet and no-message refusals | fixed |
+| 2026-12-18 | S81 slice 5 | ux, engineer | late-response | Should fix | Rewrite overwrites IT's edits or lands after Send | fixed |
+| 2026-12-18 | S81 slice 5 | ux, engineer, architect | missing-state | Should fix | Draft a reply offered on quiet/NONE/no-message tickets; notes rule in a third place | fixed |
+| 2026-12-18 | S81 slice 5 | accessibility, ux, wording, engineer | accessibility | Should fix | Focus lost after offer, Discard and Rewrite; panel says "in the reply box" when only offered | fixed |
+| 2026-12-18 | S81 slice 5 | ux | design-mismatch | Should fix | Add below and Send both filled main buttons | fixed |
+| 2026-12-18 | S81 slice 5 | wording | wording | Should fix | "Answer" field called "reply box" / "Your box" | fixed |
+| 2026-12-18 | S81 slice 5 | tests | test-gap | Should fix | Limits, refusal order, secretIn, Russian rewrite, masking edge cases and PATCH replies untested | fixed |
+| 2026-12-18 | S81 slice 5 | architect | duplicated-rule | Later | Reply reservation copies ask()'s pace and limits | later |
+| 2026-12-18 | S81 slice 5 | architect | role-scope | Later | API doesn't check the answer is the caller's own on that ticket | later |
+| 2026-12-18 | S81 slice 5 | engineer, database | limit-accounting | Later | Drafts counted in How Co-driver did; wrong "gives back" comment (comment fixed) | later |
+| 2026-12-18 | S81 slice 5 | engineer | missing-state | Later | Add below can pass 2,000 characters, 400 on Send | later |
+| 2026-12-18 | S81 slice 5 | database | migration-rollback | Later | 1793850000000 clashes with dispatch-group-slice-1 | later |
+| 2026-12-18 | S81 slice 5 fixes | privacy | privacy-scope | Should fix | Note-only check matched inside longer values (12 in 2012) | fixed |
+| 2026-12-18 | S81 slice 5 fixes | privacy, ux, tests | ai-output-trust | Should fix | Account-words refusal also refused "blocked" and "sign in again", the wording the prompt asks for | fixed |
+| 2026-12-18 | S81 slice 5 fixes | wording | wording | Should fix | Draft mark said "kept general" as if checked | fixed |
+| 2026-12-18 | S81 slice 5 fixes | accessibility | accessibility | Should fix | Answer box lost its hint for screen readers when there was no draft | fixed |
+| 2026-12-18 | S81 slice 5 fixes | engineer, ux | late-response | Later | A rewrite into a box IT emptied was offered instead of placed | fixed |
+| 2026-12-18 | S81 slice 5 fixes | engineer | missing-state | Later | Demo offered Draft a reply on NONE tickets | fixed |
+| 2026-12-18 | S81 slice 5 fixes | accessibility | accessibility | Later | Focus stayed in the panel when a draft was only offered | fixed |
+| 2026-12-18 | S81 slice 5 fixes | architect | duplicated-rule | Later | The web repeats the notes rule for the demo | later |
+| 2026-12-18 | S81 slice 5 fixes | tests | test-gap | Later | The draft pace limit isn't asserted | later |
+| 2026-12-18 | Masking corpus (check 1) | corpus | privacy-masking | Should fix | The spoken dative of an -ия name (Нурие for Nuriya) wasn't masked | fixed (name-variants.ts) |
+| 2026-12-18 | Masking corpus (check 1) | corpus | privacy-masking | Should fix | A known name that is an everyday word of 3 letters or fewer (Max, Sam, Don, Van, Art) is never masked, even mid-sentence ("Max called"); in KNOWN_GAPS | fixed (the user's word): SHORT_NAMES are masked when capitalised, not in Don't; May stays never masked (the month), in KNOWN_GAPS |
+| 2026-12-18 | Masking corpus (check 1) | corpus | privacy-masking | Later | A capitalised English word that is a known name plus a case ending (Line, Linen when Lina is known) is masked: over-masking, less readable; in KNOWN_GAPS | open (the user decides) |
+| 2026-12-18 | Short-name fix | corpus | privacy-masking | Should fix | A short everyday-word name with a Cyrillic case ending (Максу for Max) wasn't masked (privacy, engineer) | fixed: a short name with a 4+ letter key (Max) takes endings when capitalised in Cyrillic |
+| 2026-12-18 | Short-name fix | engineer, tests | privacy-masking | Should fix | Cross-script matching of Sam and Ray masked Russian Сам, Сама and Рай | fixed: 3-letter short names aren't matched across scripts; keep case added |
+| 2026-12-18 | Short-name fix | tests | test-gap | Should fix | No case pinned possessives (Max's, Sam’s) or the curly Don’t beside the new contraction rule | fixed: cases added |
+| 2026-12-18 | Short-name fix | tests | privacy-masking | Later | May as a name is never masked (the month, May I); in KNOWN_GAPS | open (the user decides) |
+| 2026-12-18 | Short-name fix | engineer | privacy-masking | Later | Capitalised short names that are also words are masked when someone has that name (Dry Van, X-Ray): readability only | later |
+| 2026-12-18 | Masking corpus (check 1) | privacy | privacy-masking | Should fix | it.md and claims.md said capitalised everyday-word names are masked; short ones (Max, Sam) never are | fixed: the docs state the limit (the code fix is the open row above) |
+| 2026-12-18 | Masking corpus (check 1) | tests | test-gap | Should fix | Kyrgyz plate case listed only the masked half; 123ABC and "01 KG 123 ABC" reached Claude | fixed: maskPlates takes a 6-character group (01KG 123ABC after plate, tag or госномер); the four-group spelling is in KNOWN_GAPS, open |
+| 2026-12-18 | Masking corpus (check 1, fix check) | tests, privacy | privacy-masking | Should fix | After the bare word номер a Kyrgyz plate is half masked (01KG masked, 123ABC sent); widening that rule masks words like груза in "номер груза 447655", so it is in KNOWN_GAPS | open (the user decides) |
+| 2026-12-18 | Masking corpus (check 1) | tests | test-gap | Should fix | Keep check matched substrings (Line inside Linen), so the ratchet could flip wrongly | fixed: whole words |
+| 2026-12-18 | Masking corpus (check 1) | privacy | privacy-masking | Should fix | review-privacy.md no longer asked for full name and own-value lists at each call; the corpus can't see that | fixed |
+| 2026-12-18 | Masking corpus (check 1) | architect | duplicated-rule | Later | Own-value and ext regexes in co-driver.ts, it-claude.ts (own values in claims-co-driver.ts too) | later |
+| 2026-12-18 | Masking corpus (check 1) | tests, engineer | test-gap | Later | "does not promise" test couldn't fail | fixed: each masker pins its doesNotPromise list |
+| 2026-12-18 | Masking corpus (check 1) | privacy | privacy-scope | Later | Boundary test is a text grep; a branded MaskedText type would close aliases and forwarding methods | later |
+| 2026-12-18 | Route inventory (check 3) | check | role-scope | Should fix | The guard's file-link read pattern also matched three writes, so the emergency administrator could send a driver their application link, link a claim to a driver or unit, and link a help request to an IT task | fixed on claude/check-route-roles-620417 |
+| 2026-12-18 | Route inventory (check 3) | check | role-scope | Later | The guard's `/check$` read pattern lets the emergency administrator reach POST it/guides/check (marks a guide checked); only the service refuses it (it-guides test). Narrow the pattern or name the reads | fixed on claude/check-route-roles-620417 (the file checks are named) |
+| 2026-12-18 | Route inventory (check 3) | tests, security, engineer | test-gap | Should fix | 403 sweep never sent View only the writes emergencyMay allows (users, settings/security, retention…), so VIEWER added there would pass | fixed on claude/check-route-roles-620417 |
+| 2026-12-18 | Route inventory (check 3) | security, engineer | role-scope | Should fix | review-security Guard item said CI covers refusals; dropped the human read of new PUBLIC (prefix) and EMERGENCY_ALLOWED lines and the guides-checked reminder | fixed on claude/check-route-roles-620417 |
+| 2026-12-18 | Route inventory (check 3) | architect, engineer | scope-value | Later | route-roles.json keyed by role conflicts across branches; not in AGENTS.md (failure now names UPDATE_ROUTE_ROLES) | later |
+| 2026-12-18 | Route inventory (check 3) | architect | duplicated-rule | Later | Guard's "non-GET + strip /api/ + emergencyMay" rule written three times (guard, test filter, snapshot) | later |
+| 2026-12-18 | Route inventory (check 3) | tests | test-gap | Later | Sweep accepts any 403, so a service ForbiddenException could mask a guard leak; assert the message | later |
+| 2026-12-18 | Route inventory (check 3) | engineer | test-gap | Later | Request-scoped controller (no instance) skipped silently by listRoutes | fixed on claude/check-route-roles-620417 |
+| 2026-12-18 | Check 2 first run | contracts (google-connections) | refusal-order | Should fix | A stale Replace key on an MC's Google connection spent the administrator's authenticator code before its 409 | fixed in 5502b52 |
+| 2026-12-18 | Check 2 | engineer, tests | test-gap | Should fix | Taken-MC-or-domain contract stopped at the MC check; the domain and shared-account refusals were never reached | fixed in d8e2ddd |
+| 2026-12-18 | Check 2 | tests | test-gap | Should fix | Replace key's early 404 on a removed connection was untested for spending no code | fixed in d8e2ddd |
+| 2026-12-18 | Check 2 | architect | test-gap | Should fix | Scanner looked up a DTO by its bare class name; a same-named class could make a versionless body pass | fixed in d8e2ddd |
+| 2026-12-18 | Check 2 | engineer, tests | test-gap | Later | Scanner counts an optional `version?` (create and update DTOs) as versioned; POST is outside the scan | later |
+| 2026-12-18 | Check 2 | architect | scope-value | Later | Covered and not-covered route lists kept by hand in contracts.ts and the review log | later |
+| 2026-12-18 | Check 2 | engineer, tests | refusal-order | Later | A stale Co-driver note counts against its rate limit (60 per 15 min) before its 409 | later |
+| 2026-12-18 | Checks 5 and 6 (first run on dev) | check:migrations | migration-rollback | Should fix | DirectoryFacts and PhoneStops share timestamp 1793840000000 (both on dev and staging, not main); renumbering an applied one would run it again on staging, so it is baselined | open |
+| 2026-12-18 | Checks 5 and 6 (first run on dev) | check:migrations | test-gap | Should fix | No undoTo test names HelpGuides, CoDriverReasons, InvitationStops, PhoneStops or DirectoryFacts (and 13 older ones): their rollback refusals are untested | open |
+| 2026-12-18 | Checks 5 and 6 (first run on dev) | check:migrations | migration-rollback | Later | DirectoryFacts' down drops its columns with no refusal; the migration says it is only a copy of Google (true, so a comment would do). 6 older downs lose data before any refusal | later |
+| 2026-12-18 | Checks 5 and 6 (first run on dev) | label-maps test | demo-gap | Should fix | Demo labels SIGN_IN "Sign-in", API "Sign-in or password" (the panel's row above) | fixed on claude/check-migrations-labels-adacb2 |
+| 2026-12-18 | Checks 5 and 6 (first run on dev) | label-maps test | wording | Should fix | A closed help request's reason worded four ways (IT tasks "Closed for no answer", help ticket "Closed by itself: no answer for 3 business days", Co-driver "Closed: no answer"; "Ask your manager" vs "Told to ask their manager") | open |
+| 2026-12-18 | Checks 5 and 6 (first run on dev) | label-maps test | wording | Should fix | A claim's OWN_EQUIPMENT is "Our truck", "Our truck or trailer" and "Our equipment"; AUTO_LIABILITY "Auto liability" vs "Accident" | open |
+| 2026-12-18 | Checks 5 and 6 (first run on dev) | label-maps test | wording | Should fix | IT tasks says Sign-in, Suspend, Restore where Needs you and the morning plan say Team lead sign-in, Suspend for leave, Restore after leave | open |
+| 2026-12-18 | Checks 5 and 6 (first run on dev) | label-maps test | wording | Later | Smaller ones in the test's KNOWN list: certainty "likely" vs "fairly sure", the two Co-driver Stopped lines, Google's "in"/"across the domain", search's Awaiting review, History's "company email"/"texting", Add existing drivers' DL | later |
+| 2026-12-18 | Checks 5 and 6 (panel review) | engineer, tests | test-gap | Should fix | Migration check's down rule missed aliased, qualified and templated UPDATE, and took "throw" in a comment as the refusal | fixed on claude/check-migrations-labels-adacb2 |
+| 2026-12-18 | Checks 5 and 6 (panel review) | tests | test-gap | Should fix | No fixture test showed check-migrations rules 1, 2, the baseline guard or rule 5 failing; rule 5 passed on a class name in a comment | fixed on claude/check-migrations-labels-adacb2 (scripts/check-migrations.test.mjs) |
+| 2026-12-18 | Checks 5 and 6 (panel review) | wording | wording | Should fix | Review log still said the label-map check wasn't built | fixed on claude/check-migrations-labels-adacb2 |
+| 2026-12-18 | Checks 5 and 6 (panel review) | engineer, database | migration-rollback | Later | Shared-timestamp exemption didn't require the judged file itself to be listed | fixed on claude/check-migrations-labels-adacb2 |
+| 2026-12-18 | Checks 5 and 6 (panel review) | engineer, database, tests | deploy-overlap | Later | Up rules missed SET NOT NULL and NOT NULL without default (now checked); new CHECK/UNIQUE, DROP DEFAULT and dropped unique indexes named as the reviewer's job | fixed on claude/check-migrations-labels-adacb2 |
+| 2026-12-18 | Checks 5 and 6 (panel review) | architect | scope-value | Later | KNOWN/REVIEWED/REASON_CODES can grow unchecked; docs said "only shrinks" | docs reworded; a dev comparison is later |
+| 2026-12-18 | Checks 5 and 6 (panel review) | wording | wording | Later | AGENTS.md and ci.yml described the migration check incompletely; KNOWN said Open for Later items | fixed on claude/check-migrations-labels-adacb2 |
+| 2026-12-18 | Checks 5 and 6 (panel review) | engineer | test-gap | Later | 409 reason rule is per file, not per handler | header says so; later |
+| 2026-12-18 | Checks 5 and 6 (panel review) | architect | scope-value | Later | Web tests read API sources; API authors won't run them locally | AGENTS.md Conventions line says to |
+| 2026-12-18 | Checks 5 and 6 (fix check) | engineer | test-gap | Later | NOT NULL rule refused DEFAULT written before NOT NULL; // in a URL string read as a comment | fixed on claude/check-migrations-labels-adacb2 |
+| 2026-12-18 | Checks 5 and 6 (fix check) | tests | test-gap | Should fix | The "throw in a comment" fixture couldn't fail on the comment ("throw away" never matched) | fixed on claude/check-migrations-labels-adacb2 |
+| 2026-12-18 | Checks 5 and 6 (fix check) | tests | test-gap | Later | No fixture for ALTER TYPE in up, the query-runner rules, each lossy verb in down, or a new file on a shared timestamp | fixed on claude/check-migrations-labels-adacb2 (11 cases) |
+| 2026-12-18 | Checks 5 and 6 (fix check) | engineer | test-gap | Later | /* inside a SQL string can blank across up and down (fails loudly as "no up or no down") | later |
+| 2026-12-18 | Checks 5 and 6 (fix check) | wording | wording | Later | ci.yml and AGENTS.md said "no NOT NULL" where the rule is SET NOT NULL or no default; small doc mismatches | fixed on claude/check-migrations-labels-adacb2 |
+| 2026-12-18 | IT board Done cap | ux | design-mismatch | Later | ItBoardDoneScreen and ItBoardPhoneScreen don't draw the Done cap of 10 + Show N more (polish fix, recorded in docs/areas/it.md) | later |
+| 2026-12-18 | IT board Done cap | architect | scope-value | Later | Third hand-copied Show N more / Show fewer block (help-actions, needs-you, morning-plan); share one ShowMore component | later |
+| 2026-12-18 | IT board Done cap | tests | test-gap | Later | Done split (newest first, 10 shown, header counts all, other columns whole) untested; extract splitColumn and test it | later |
+| 2026-12-18 | IT board Done cap | tests | test-gap | Later | Staging test list needs a Done cap line (desktop, and phone with Column = Done) | done in the final report |
+| 2026-12-19 | S84 slice | architect, database, engineer | missing-state | Should fix | leavingSince takes an earlier leaving's notice: a rehired person leaving today lists old LEFT seats (removal and notBack) | fixed (bounded by the newest return) |
+| 2026-12-19 | S84 slice | engineer | missing-state | Should fix | "They're staying" cancels after IT recorded a seat on the last day; the staying person's seat stays ended | fixed (SEAT_RECORDED counts as started) |
+| 2026-12-19 | S84 slice | engineer | role-scope | Should fix | "Their page" links on setup and leave go to a dispatcher page IT specialists can't open | fixed (canOpenMember; Lists wording for IT) |
+| 2026-12-19 | S84 slice | ux, wording | design-mismatch | Should fix | Seat already ended when they left shown as open; dialog says "Ends now" | fixed |
+| 2026-12-19 | S84 slice | wording, engineer | wording | Should fix | SEAT_RECORDED has no timeline title: "Task updated · Undefined" | fixed |
+| 2026-12-19 | S84 slice | wording | wording | Should fix | Status line "DAT account not recorded recorded." instead of "<account>: recorded." | fixed |
+| 2026-12-19 | S84 slice | accessibility | accessibility | Should fix | role=status line created with its text, so often not announced | fixed |
+| 2026-12-19 | S84 slice | wording | design-mismatch | Should fix | "including the load board seats below" shown above No load board seats recorded | fixed |
+| 2026-12-19 | S84 slice | tests | test-gap | Should fix | Sheet's cases untested: 404 passes on the 400, already-ended seat, cancelled 409, sharing changes, pre-deploy removal, finish and seat request Done races, notBack seats | fixed |
+| 2026-12-19 | S84 slice | accessibility | accessibility | Later | Seat button 32px tall on phones | later |
+| 2026-12-19 | S84 slice | ux, engineer | missing-state | Later | Already-Completed Business software: notes refused, Completed kept with the hint; unshared seat refuses another step's finish | later |
+| 2026-12-19 | S84 slice | engineer | missing-state | Later | Imported seat on a removal without Business software: no button, can't finish | later |
+| 2026-12-19 | S84 slice | engineer | db-integrity | Later | Two sharers finishing at once both leave the sign-in; "who is staying" said of a leaver | later |
+| 2026-12-19 | S84 slice | ux | demo-gap | Later | No demo for "not a step" card, already-ended seat, empty leave step | later |
+| 2026-12-19 | S84 slice | wording | wording | Later | Restore empty state vague; DAT caption shown to the GM | later |
+| 2026-12-19 | S84 slice | architect | scope-value | Later | sharedSignIns still sent, unread | later |
+| 2026-12-19 | S84 slice | architect | duplicated-rule | Later | Person → seat → removal lock order written twice | later |
+| 2026-12-19 | S84 slice | database | deploy-overlap | Later | Older removalTask against the new route can deadlock during the overlap | later |
+| 2026-12-19 | S84 slice (fixes) | ux | wording | Should fix | "Their access may still be open" shown on recorded and shared seats | fixed |
+| 2026-12-19 | S84 slice (fixes) | ux, engineer | demo-gap | Should fix | Demo setup and leave sent no canOpenMember, so admins never saw the link | fixed |
+| 2026-12-19 | S84 slice (fixes) | tests | test-gap | Should fix | Seat request race skipped itself when the request was refused | fixed |
+| 2026-12-19 | S84 slice (fixes) | tests | test-gap | Later | notBack's seats not checked through Undo/Rehire over HTTP; canOpenMember untested | later |
+| 2026-12-19 | S83 slice 2 | engineer | missing-state | Should fix | Compare offers Add to the Dispatch group for a dispatcher whose removal is open and due | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | engineer | missing-state | Should fix | In group, shouldn't be ignores dispatch holders; MC OTHER_COMPANY accounts offered Remove, "Nobody here holds this email" | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | ux | design-mismatch | Should fix | Add/Remove offered on Marked as known rows | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | wording | wording | Should fix | History and security labels say added/changed for failed, unconfirmed and already | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | wording | wording | Should fix | Recorded line names History for staff; header says nothing changes a record | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | ux, wording | missing-state | Should fix | MC page shows Manager passed and "everything worked" after Google refused | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | accessibility | accessibility | Should fix | Unconfirmed and not-recorded toasts use the success tone and vanish | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | accessibility | accessibility | Should fix | Focus falls to body after Add/Remove removes the row | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | tests | test-gap | Should fix | MC Compare untested; "never the main company's" assertion can't fail | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | tests | test-gap | Should fix | undoTo mid-test never restores the schema | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | database, architect | migration-rollback | Should fix | Sheet lacks slice 2's CHECK change and event; google.md says slice 2 not built | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 | architect | duplicated-rule | Later | MANAGE_GROUP step and not-answering codes copied (main, MC, web) | later |
+| 2026-12-19 | S83 slice 2 (fix check) | ux | missing-state | Should fix | MC page said Google refused when the Manager pass was cleared by a new group or key | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 (fix check) | wording | wording | Should fix | Recorded line pointed to Staff accounts (security history is Admin › Security); main company's Last test still said "everything worked" | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 (fix check) | tests | test-gap | Should fix | No test for no Add during a removal, the dispatch holder named, no button on a known row, MC Remove kept by hand | fixed on claude/dispatch-group-slice-2 |
+| 2026-12-19 | S83 slice 2 (fix check) | engineer | missing-state | Later | Any open removal (not only one due) hides Not in Dispatch group, so the row shows as Matching | later |
+| 2026-12-19 | S83 slice 2 (fix check) | accessibility | accessibility | Later | Focus after Add/Remove moves on the next animation frame; a useEffect on grouping null would be sturdier | later |
+| 2026-12-19 | S83 slice 2 (fix check) | tests | test-gap | Later | GOOGLE_ACTION History titles (not confirmed, already, didn't work, MC possessive) untested | later |
+| 2026-12-18 | Staging visual check after c247913 | check:visual:staging | accessibility | Should fix | IT tasks scrolls 14px sideways at 390 for the System admin (widest: the top bar's Ctrl K chip); not from section 83 slice 1 | fixed: an unbroken word (a link, an email) in a board card's line or a possible request's message grew the one-column grid past the screen, and the whole layout with it; the grids are grid-cols-1 and the cards wrap-anywhere |
+| 2026-12-19 | Staging visual check after c247913 | check:visual | test-gap | Later | The sideways report names the right-most element, which on a phone is the top bar once the whole layout has widened, not what widened it; its class list is split on the letter s (`/s+/` inside a template string needs `\\s+`) | later |
+| 2026-12-19 | S81 slice 6 | engineer | limit-accounting | Should fix | Staff ask controller passes no abort signal; Stop still counts | fixed |
+| 2026-12-19 | S81 slice 6 | privacy, tests | privacy-masking | Should fix | Staff questions masked without ext and own values | fixed |
+| 2026-12-19 | S81 slice 6 | security, architect, engineer | ai-output-trust | Should fix | Send to IT stores browser text as a Co-driver note, later read as an IT note | fixed |
+| 2026-12-19 | S81 slice 6 | engineer | ai-output-trust | Should fix | Guides masked with no put-back; answers show [marks] | fixed |
+| 2026-12-19 | S81 slice 6 | engineer, ux | missing-state | Should fix | Editing or removing a guide can switch staff Co-driver off; Send to IT then refused | fixed |
+| 2026-12-19 | S81 slice 6 | engineer, database | missing-state | Should fix | CODRIVER missing from help-source report, filter and labels | fixed |
+| 2026-12-19 | S81 slice 6 | ux | missing-state | Should fix | No-Telegram banner without the asker's contact | fixed |
+| 2026-12-19 | S81 slice 6 | wording | wording | Should fix | 503 says Send to IT with no button; false check toast | fixed |
+| 2026-12-19 | S81 slice 6 | architect | scope-value | Should fix | Staff Not useful notes kept, shown nowhere | fixed |
+| 2026-12-19 | S81 slice 6 | ux, wording | demo-gap | Should fix | Demo staffGaps topics the API can't return | fixed |
+| 2026-12-19 | S81 slice 6 | accessibility | accessibility | Should fix | Guides tabs off screen at 390; panel focus lost | fixed |
+| 2026-12-19 | S81 slice 6 | engineer, security | refusal-order | Later | No-guide questions unpaced; 503 before no guide | fixed |
+| 2026-12-19 | S81 slice 6 | architect | duplicated-rule | Later | Staff gate written twice; STAFF_TOPICS a third word list | later |
+| 2026-12-19 | S81 slice 6 | architect | scope-value | Later | Third floating panel copy; fifth answerHours copy; worth check after a month on | later |
+| 2026-12-19 | S81 slice 6 | tests, database | test-gap | Later | Simultaneous same-title create; other rollback conditions | later |
+| 2026-12-19 | S81 slice 6 | wording, ux | wording | Later | Bot asks "What's it about?" for a written question; "Staff, connected Telegram" without Telegram | later |
+| 2026-12-19 | S81 slice 6 fixes | ux | demo-gap | Should fix | Demo banner phone the API never sends | fixed |
+| 2026-12-19 | S81 slice 6 fixes | accessibility | accessibility | Should fix | Focus lost after a failed Send to IT and on the first open | fixed |
+| 2026-12-19 | S81 slice 6 fixes | tests, database | test-gap | Later | Own values from a linked setup; CODRIVER filter and report row untested (repeat: propose a check) | later |
+| 2026-12-19 | S81 slice 6 fixes | architect, wording | wording | Later | Guide warning while already off; "Noted for How Co-driver did"; OFF offers Send to IT | later |
+| 2026-12-19 | Staging visual check after c247913 | check:visual | test-gap | Later | The sideways report names the right-most element, which on a phone is the top bar once the whole layout has widened, not what widened it; its class list is split on the letter s (`/s+/` inside a template string needs `\\s+`) | fixed: it names the element sticking out furthest past its own parent, and inside it the longest unbroken word by length (never the word) |
+| 2026-12-19 | Check-visual culprit fix (first run) | check:visual | accessibility | Should fix | The 14px of the staging finding was the top bar itself: until hydration a phone's top bar drew the full search box, not the search button, 13px past the header; a slow load (staging, or a busy demo) was measured before the swap. Every page had it, so it came and went | fixed: the screen's width picks the button or the box from the first paint (sm:hidden and max-sm:hidden) |
+| 2026-12-21 | IT due past due (63cb90ca) | engineer, architect | duplicated-rule | Should fix | Dispatcher page "Remove by" shows raw dueOn while IT screens use the floored due day | fixed in the fixes commit |
+| 2026-12-21 | IT due past due (63cb90ca) | tests | test-gap | Should fix | late=1 filter's new createdAt floor untested; reverting it keeps every suite green | fixed in the fixes commit |
+| 2026-12-21 | IT due past due (63cb90ca) | architect | duplicated-rule | Later | Late filter writes its own copy of datedDueSql (third form of the rule) | fixed in the fixes commit |
+| 2026-12-21 | IT due past due (63cb90ca) | engineer | wording | Later | admin.md Reports on-time rule omits the "never before IT was asked" floor | fixed in the fixes commit |
+| 2026-12-21 | IT due past due (63cb90ca) | engineer, tests | demo-gap | Later | No demo removal recorded after its last day (dueDay always = dueOn) | later |
+| 2026-12-21 | IT due past due (63cb90ca) | architect | duplicated-rule | Later | Removal page decides Overdue vs Due today with the browser's today() | later |
+| 2026-12-21 | IT due past due (63cb90ca) | tests | test-gap | Later | No evening-Eastern createdAt case pinning SQL vs usDay agreement | later |
+
+## Proposed checks
+
+Proposed, not built: each waits for the user's word. Ordered by how many findings it would have caught.
+
+1. **Built 2026-12-18, see Built checks.** ~~Masking corpus test (privacy-masking, 11 findings).~~ One fixture of fictional text holding every pattern the rules promise to mask: Latin and Cyrillic names with Russian and Kyrgyz case endings, names in brackets, short names that are also words, extensions after "ext", 4+ digit numbers, emails, codes, @usernames, group titles, VINs and plates. A test runs it through every masking function (`maskText`, `maskNumbered`, `maskForCoDriver`, `maskPlates`) and fails if any pattern survives or an everyday word is masked. Add with it a CI grep that only `modules/updates/claude.ts` talks to Anthropic, so no new Claude call skips the masked path. A new pattern found in review is added to the fixture, not to a rule.
+2. **Built 2026-12-18, see Built checks.** ~~Concurrency and staleness helper (stale-version, db-integrity, refusal-order: 11 findings).~~ A test helper for any versioned mutation: send an old version (expect 409, nothing changed), send two first saves at once (expect one 200 and one 409, never 500), and a refusal case that checks nothing was spent (no code used, no Claude use counted). Plus a CI script that lists update DTOs with no `version` field, for the reviewer to confirm.
+3. **Built 2026-12-18, see Built checks.** ~~Route and role inventory (role-scope, 5 findings).~~ An integration test boots the API, lists every route through Nest's DiscoveryService, and fails when one has neither `@Roles` nor `@Public` with a reason. It snapshots the role-to-route table, so a role gained or lost shows in the diff, and checks that the emergency administrator and View only get 403 on every write not in `EMERGENCY_WRITES`.
+4. **Built 2026-12-18, see Built checks.** ~~Demo page check at 390px (design-mismatch, accessibility, missing-state, demo-gap: 10 findings).~~ A Playwright run on the live demo in CI that opens every page in the navigation for each role at 390, 1366 and 1920px and fails on sideways scrolling, a console error, a 404 from the demo router (a missing demo record), more than one primary button in a page header or card, or an input or icon button with no accessible name (axe-core). It also saves the screenshots the design gate asks for.
+5. **Built 2026-12-18, see Built checks.** ~~Migration check script (migration-rollback, deploy-overlap: 4 findings).~~ Not built from it: a new alert kind known to every outbox sender (the deploy-overlap sheet covers it).
+
+Additions from the panel's first two runs (Dec 18):
+- **To check 2 (the API part built with it; the web dialog part is not):** a refusal's own writes survive. After a 409 that should record something (a stop, a used code), assert it was committed (S75 slice 1, S76 slice 3, S82 design). On the web, a dialog that loads once and saves a version keeps the typed text on a 409 (S75 slice 2, S76 slice 1, S81 slice 2).
+- **To check 5:** built with it (see Built checks), except the previous release's label maps: the 409 test reads today's web only.
+- **6. Built 2026-12-18, see Built checks.** ~~Label maps agree (wording, demo-gap: now 3 cases).~~
+- **7. Each check script has fixtures (test-gap).** Every `scripts/check-*.mjs` ships a node:test suite with one failing fixture per rule, run in CI's quick job, so a rule whose pattern can't fire is seen (the "broken regexes in tests" findings; checks 5 and 6 review, items 1 and 2). check-migrations has one; check-styles and check-visual don't.
+
+From S81 slice 5 (Dec 18):
+- **To check 2:** each 4xx refusal of a Claude route asserts no co_driver_uses row, no claude_usage change, no pace bump and no Claude call (S75 slice 1, S76 slice 3, S82 design, S81 slice 5).
+- **8. Draft output table (ai-output-trust: S80 design, S81 design, S81 slice 5 twice).** Every Claude draft route run with a mocked answer holding a bracket mark, a password, and (for group replies) account words, and must refuse each.
+- **9. Focus after a self-removing button (accessibility: S76 slice 5, S82 design, S81 slice 5).** A web test helper that asserts document.activeElement isn't body after each button that unmounts itself in Co-driver and ticket components.
+- **late-response** is now seen three times (S76 slice 4 twice, S81 slice 5): an async state write after await in a client component checks a "still the same" token.
+
+From the masking corpus review (Dec 18):
+- **To check 1:** a self-check that every letters-and-digits token and every known name in a secret case is covered by its secrets list, so a fixture can't list only the half that gets masked; and a spy in the Co-driver integration suites that the people and groups lists passed to the maskers aren't empty when names were seeded.
+- **Duplicated masking regexes (duplicated-rule, now 2 cases):** a CI script that fails when the mark regex, the "ext" rule or the own-value whole-match appears in more than one file under apps/ (S81 slice 2, masking corpus).
+
+From the check 2 review (Dec 18):
+- **Refusal tests name their refusal (test-gap: Check 2, S81 slice 2, S76 slice 4).** `expectRefusalSpendsNothing` and `expectStaleVersion` take the expected message or reason code, so a refusal test can't pass on an earlier refusal.
+
+From S81 slice 6 (Dec 19):
+- **limit-accounting (S76 slice 2, S81 design, S81 slice 6):** a scan that fails when a controller method calling a Claude-backed service passes no AbortSignal.
+- **To check 1 (privacy-masking):** every masker a Co-driver service calls is listed in the corpus MASKERS with what it promises; a staff question promises BASE + NAMES + OWN.
+- **To check 8 (ai-output-trust, S81 slice 5 twice, S81 slice 6):** a help_messages row written from browser text is never a NOTE without a user or marked as Co-driver's.
+- **missing-state:** a test that every value the help_tickets source CHECK allows appears in HELP_SOURCES, the DTO's IsIn, HELP_SOURCE_SQL and the web's HELP_SOURCE map.
+- **demo-gap (S81 slice 2, S81 slice 6):** demo-records.test checks keys like staffGaps[].topic against the API's exported list.
+- **To check 9 (accessibility):** add a visual-check rule that the selected tab is inside the viewport at 390.
+
+From S83 slice 2 (Dec 19):
+- **To check 9:** extend it to dialogs that close and refresh a table row (S76 slice 5, S82 design, S81 slice 5, S83 slice 2).
+- **undoInside helper (test-gap: S83 slice 2; checks 5 and 6 undoTo rows).** `undoInside(db, name, fn)` rolls back, runs fn, re-runs the migrations in finally and asserts latestApplied === newestMigration; check:migrations fails on a bare undoTo in a spec that isn't the file's last test.
+- **To duplicated masking regexes:** also flag Google's not-answering code list (TIMEOUT, NETWORK, HTTP_5XX, BAD_ANSWER, HTTP_429) written in more than one file (S81 slice 2, masking corpus, S83 slice 2).
+
+Also seen twice, not yet worth a check: **wording** (one label map per status or kind, a CI script could flag the same enum value labelled differently in two maps) and **late-response** (a shared hook for panel requests that drops answers for a page that's gone).
+
+Additions from the S84 design (Dec 18):
+- **To check 2:** a lock-order test that runs each seat-changing route (Add seat, Change seat, seat request Done, the new removal seat route) beside completing a removal and fails on 40P01 or a 500 (S75 slice 1 ×2, S82 design, S84 design ×2).
+- **To check 4 (visual):** open each dialog in the demo, do its action or Cancel, and fail when focus ends on `<body>` (S76 slice 5, S82 design, S84 design).
+- **8. Status control (design-mismatch, 2 cases):** a web test that fails when a checklist Update dialog's status control isn't the Status Select (S82 design, S84 design).
+
+From the S84 slice review (Dec 19):
+- **Activity titles (wording, 2 cases):** a web test that collects every `event:` an API writes to a checklist's activity table and fails when that page's activityTitle has no branch for it (S71 B slice 3, S84 slice).
+- **Live regions (accessibility, 3 cases):** a lint rule that fails on `role="status"` or `aria-live` inside a conditional render (S82 design, S84 design, S84 slice).
+- **To check 4 (visual):** follow every in-page link as the current role and fail on a page that role's menu refuses (S82 design, S84 slice).
+- **To "Refusal tests name their refusal":** a plain `.expect(4xx)` must assert its message too, so an earlier refusal can't make it pass (S81 slice 2, Check 2, S84 slice).
+- **One employment-cycle fixture (missing-state, duplicated-rule):** notice → leave → rehire → leave today with no notice, run against every "this leaving" helper (leavingSince, endedSeats, seatChangesFor, notBack) (S84 design, S84 slice).
+
+From the IT due past due fix (Dec 21):
+- **Due-day parity (duplicated-rule):** a test that runs datedDueSql in PostgreSQL and removalDueDay in TypeScript over one fixture table (normal last day, remove now, a leaving recorded late, an evening Eastern createdAt) and fails when they differ; with a check: script that fails when a removal or leave due-day comparison ("dueOn" beside createdAt or removeNowAt in GREATEST or coalesce) appears outside it/due.ts (S80 design I-5, S82 design, S84 design ×2, S81 slices 2 and 5, S83 slice 2, IT due past due ×3).
+- **To "Refusal tests name their refusal" (test-gap):** each new or changed ItService list filter needs an integration case that returns one row and leaves out a matching one, enforced by a test that lists the input.* filter keys and checks each is used in a spec (S81 slice 2, S76 slice 4, S83 slice 2, IT due past due).
+
+## Built checks
+
+- **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
+- **3. Route and role inventory (built 2026-12-18, the user's word).** `apps/api/test/route-roles.integration.spec.ts`, in CI's API integration shards. It boots the real AppModule and lists every route through Nest's DiscoveryService (495 routes, 321 of them changes, on dev). It fails when a route has neither `@Roles` (handler or class) nor `@Public()`, and when a public route isn't in the test's commented PUBLIC_ROUTES or PUBLIC_PREFIXES (the applicant and driver controllers). `docs/workflow/route-roles.json` is the role → routes snapshot plus EMERGENCY_ALLOWED, the administrator writes the guard still lets the emergency administrator send; a role gained or lost, or a write newly let through, shows in its diff (rewrite it with `UPDATE_ROUTE_ROLES=1 npm run test:api -- route-roles.integration`). It sends every change outside View only's own sign-in (`auth/`) as View only, and every change outside EMERGENCY_ALLOWED as the emergency administrator, with an empty body and made-up ids, and expects 403 (the guard answers before validation), with controls that the same sessions get past the guard where allowed. KNOWN_PROBLEMS in the test is a ratchet; empty when built. First run found three writes the emergency administrator could reach through the file-link pattern (fixed with the check); POST it/guides/check, reached through `/check$` and refused only in its service, was fixed after (the file checks are named). Not covered: object-level scope (whose record, which MC, a switch being on) and refusals made in services, which the security reviewer still checks.
+
+- **4. Visual check (built 2026-12-18, the user's word).** `npm run check:visual` (scripts/check-visual.mjs), a CI job on every branch's newest commit. It opens every menu page of every role in the live demo, and one page of each kind they link to (plus a short list of pages only a tab reaches), at 1366 and 390px, 4 tabs at once (about 4 minutes, 276 page loads). It fails on a new sideways scroll, browser error, read with no demo record, second main button in a header or card, or control with no accessible name. Known problems are in docs/workflow/visual-baseline.json, a ratchet like the style check. First baseline (10 known problems, all real on dev): IT guides › Help requests scrolls sideways at 390; the Documents page and an application page throw because the demo lacks their records; claim photo previews have no demo record; IT tasks' Possible requests card has two main buttons. Not covered yet: dialogs and panels, contrast, 1920. The page reviewers still look at those.
+- **5. Migration check (built 2026-12-18, the user's word).** `npm run check:migrations` (scripts/check-migrations.mjs), a step in CI's quick job after a shallow fetch of dev. Every migration not in docs/workflow/migration-baseline.json (the 125 that existed; the list never grows) must: have a timestamp no other migration uses, above dev's newest when it is new on the branch; agree in file and class name; not drop, rename, retype, set NOT NULL or add a NOT NULL column with no default in `up` (ALTER TYPE … ADD VALUE is fine) without a `// migration-check: <why>` comment a reviewer confirms; refuse (RAISE EXCEPTION or throw new, never in a comment) in `down` before the first statement that loses data, or carry the same comment; and be named, in a string, by an API test that calls `undoTo`. Its own fixtures (scripts/check-migrations.test.mjs, 11 cases, each shown to fail when its rule is removed) run first in CI. `--all` also reports the baselined ones (30 problems, see the rows of Dec 18). With it, `apps/web/src/lib/conflict-reasons.test.ts` lists every 409 reason code the API sends (a new one fails until the pages calling it are checked) and fails a web file that handles a 409 and calls a module sending codes without reading `error.reason?.code`, unless its REVIEWED list says why that's right (8 files today: they show the server's words, or their route's 409 has no code). Not covered: paths built from variables, the previous release's web, new alert kinds.
+- **6. Label maps agree (built 2026-12-18, the user's word).** `apps/web/src/lib/label-maps.test.ts` reads every object in the web, the demo and the API whose keys are enum values and whose values are words (about 450), and compares two maps when they share 3+ values and agree on at least half: one family. A value they label differently fails unless the test's commented KNOWN list has it; an entry no longer seen fails too. An added entry doesn't fail, so reviewers check every line added to KNOWN. First run: the demo's SIGN_IN (fixed) and 35 known differences, some as meant (short forms, role names), the open and later ones in the rows of Dec 18. Not covered: labels written inline in pages and sentences, and maps that disagree on most values.
+
+- **2. Versions, concurrency and refusals (built 2026-12-18, the user's word).** `apps/api/test/contracts.ts`: `expectStaleVersion` (an older version answers 409 and changes nothing), `expectOneOfTwoWins` (two first saves at once: one success and one 409, never 500, one row), `expectRefusalSpendsNothing` (no code, Claude use, rate-limit or written row spent) and `expectRefusalKeeps` (a refusal's own record, such as a stop, is committed with its 409). Applied as `contract:` tests in the IT guides, Co-driver, MC Google connections, claims workflow, offboarding (IT checklist steps, IT targets), help requests and leave-corrections suites: about 25 of the 166 versioned mutations; the file lists the rest. Known bugs it finds go in `KNOWN_CONTRACT_FAILURES` (a ratchet: `it.failing` until fixed) with an open row here; empty at the start. `apps/api/test/versionless-updates.spec.ts` (unit tests, every commit) lists PATCH/PUT routes whose body has no `version` against `versionless-updates.json`, each with a reason (4 today: MFA policy, applicant update switches, alert routes, staff accounts); a new one fails until a reviewer adds it, and the list only shrinks. First run found one bug: a stale Replace key spent the administrator's authenticator code before its 409 (fixed on the same branch). The reviewers still look at versioned routes the contracts don't cover, and at the web keeping typed text on a 409.
+
+## Later list
+
+Items a review marked Later. Each leaves the list when built or dropped.
+
+| Date | Change | Item | Type |
+|---|---|---|---|
+| 2026-12-17 | S81 design | Store 2-step and last sign-in with the directory read instead of a Check now button | scope-value |
+| 2026-12-18 | S81 slice 2 | One mark rule (MASK_KINDS) for the API, the web and Co-driver; SaveGuide beside GuideDialog | duplicated-rule |
+| 2026-12-18 | S82 design | Slice 3 as a warning only; drop Undo; a menu count for stops waiting | scope-value |
+| 2026-12-18 | S84 design | Refuse step notes that look like a password ("password/pw/pass:" and a token) so none reaches Co-driver | privacy-scope |
+| 2026-12-18 | S84 design | Per-seat ticks inside Update instead of buttons, if IT finds N dialogs slow | scope-value |
+| 2026-12-18 | Check 2 | Staff account edits (PATCH /api/users/:id) take no version: two administrators editing one account at once, last writer wins per field | stale-version |
+| 2026-12-18 | Check 2 | Scanner: an optional `version?` needs its service guard listed; print versioned routes (PATCH, PUT, POST) no `contract(` names, replacing the hand lists | test-gap |
+| 2026-12-18 | Check 2 | Co-driver note: read the ticket version before the rate limit | refusal-order |
+| 2026-12-18 | IT board Done cap | Draw the Done cap (10 + Show N more) on ItBoardDoneScreen and ItBoardPhoneScreen | design-mismatch |
+| 2026-12-18 | IT board Done cap | One ShowMore component for the board, Needs you and the morning plan | scope-value |
+| 2026-12-18 | IT board Done cap | splitColumn helper and board-columns.test.ts for the Done split | test-gap |
+| 2026-12-19 | S83 slice 2 | Guard Test connection's pass by the group it tested (main and MC) | db-integrity |
+| 2026-12-19 | S83 slice 2 | Compare: record a shared email's Add on the due holder, not holders[0] | missing-state |
+| 2026-12-19 | S83 slice 2 | One helper for the Manager test step; the web reads the API's passed instead of OWN_STEPS/UNANSWERED | duplicated-rule |
+| 2026-12-19 | S83 slice 2 | One google action log for presses with no checklist; accountForDomain instead of x@domain in groupAccounts | scope-value |
+| 2026-12-19 | S83 slice 2 | compareGroup: limit before rebuilding the comparison; allowed() after GROUP_OFF | refusal-order |
+| 2026-12-19 | S83 slice 2 | Tests: MC MANAGE_GROUP timeout, compareGroup as the emergency administrator, GOOGLE_ACTION titles, Compare Remove of a group Manager | test-gap |
+| 2026-12-19 | S83 slice 2 | Compare dialog: Close instead of the main button after a refusal retrying won't fix | missing-state |
+| 2026-12-19 | S83 slice 2 | Compare Add/Remove: 40px on phones; name the buttons with the email | accessibility |
+| 2026-12-19 | S83 slice 2 | possessive() for MC names in History and Compare; whose(row) in the dialog title and toast; "couldn't be recorded" | wording |
+| 2026-12-19 | S83 slice 2 | dispatch_events CHECK: NOT VALID + VALIDATE next time | migration-rollback |
+| 2026-12-21 | IT due past due | A demo removal recorded after its last day (dueDay later than dueOn) | demo-gap |
+| 2026-12-21 | IT due past due | Removal page reads overdue from the API instead of comparing with the browser's date | duplicated-rule |
+| 2026-12-21 | IT due past due | An evening-Eastern createdAt test pinning the list's and the removal page's dueDay | test-gap |

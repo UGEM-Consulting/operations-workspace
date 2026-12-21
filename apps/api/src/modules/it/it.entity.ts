@@ -156,8 +156,8 @@ export const REMOVAL_CHECKLIST: readonly {key:string;label:string;description:st
  {key:'GOOGLE_WORKSPACE',label:'Google Workspace',description:'Archive, suspend or delete the account as the manager chose, and sign it out everywhere. Record what you did.'},
  {key:'DISPATCH_GROUP',label:'Dispatch group membership',description:'Remove them from the Dispatch group.'},
  {key:'RINGCENTRAL',label:'RingCentral',description:'Disable the user, with SMS and call recording (inbound and outbound) turned off. Don’t delete it: the number stays with the disabled user.'},
- {key:'BUSINESS_SOFTWARE',label:'Business software',description:'Remove their access to every business app they had, including any load board sign-ins listed here. List the apps in notes; never store credentials.'},
- {key:'SHARED_PASSWORDS',label:'Shared passwords',description:'Change any shared password they knew, such as load board or carrier portal logins.'},
+ {key:'BUSINESS_SOFTWARE',label:'Business software',description:'Remove their access to every business app they had, including the load board seats below. List the apps in notes; never store credentials.'},
+ {key:'SHARED_PASSWORDS',label:'Shared passwords',description:'Change any shared password they knew, such as carrier portal logins.'},
  {key:'EQUIPMENT',label:'Equipment',description:'Record the laptop and headset as returned, or Not needed when they used their own.',optional:true},
 ];
 export function removalTaskDone(task:Pick<ItRemovalTask,'key'|'status'>){return task.status==='COMPLETED'||(task.status==='NOT_NEEDED'&&REMOVAL_CHECKLIST.some(item=>item.key===task.key&&item.optional));}

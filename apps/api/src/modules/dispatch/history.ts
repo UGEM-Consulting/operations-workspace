@@ -79,7 +79,7 @@ const words = (fields: string[]) => fields.map(field => FIELD_WORDS[field] ?? fi
 // Onboarding steps worth reading; sends, failures and drafts stay out, and IT's own entries come from its requests.
 const ACTIVITY: Record<string, string | null> = { INVITATION_CREATED: 'Invitation created', INVITATION_CLAIMED: 'Invitation opened', APPLICANT_VERIFIED: 'Email verified', APPLICATION_SUBMITTED: 'Application sent',
  APPLICATION_RESUBMITTED: 'Corrections sent', APPLICATION_CHANGES_REQUESTED: 'Changes asked for', APPLICATION_APPROVED: 'Application approved', APPLICATION_REJECTED: 'Application rejected', EMPLOYMENT_CONFIRMED: 'Employment confirmed',
- NDA_COUNTERSIGNED: 'NDA countersigned', INVITATION_REVOKED: 'Link revoked', ACCESS_EXTENDED: 'More time given', MANAGER_CHANGED: 'Responsible manager changed', DRAFT_SAVED: null, VERIFICATION_EMAIL_SENT: null,
+ NDA_COUNTERSIGNED: 'NDA countersigned', INVITATION_REVOKED: 'Link revoked', ACCESS_EXTENDED: 'More time given', MANAGER_CHANGED: 'Responsible manager changed', STOPPED_ALREADY_HERE: 'Stopped: already here', LET_THROUGH: 'Let through as a different person', LET_THROUGH_UNDONE: 'Let through undone', DRAFT_SAVED: null, VERIFICATION_EMAIL_SENT: null,
  VERIFICATION_EMAIL_FAILED: null, CODE_NOT_SENT_DAILY_LIMIT: null, CODE_NOT_SENT_ACCESS_ENDED: null, CODE_LIMIT_RESET: null, INVITATION_ADDRESS_LIMIT: null, IT_REQUEST_CREATED: null, IT_ONBOARDING_COMPLETED: null };
 const activityTitle = (event: string) => event in ACTIVITY ? ACTIVITY[event] : `${event.charAt(0)}${event.slice(1).toLowerCase().replace(/_/g, ' ')}`;
 const IT_ITEMS: Record<string, string> = { GOOGLE_WORKSPACE: 'company email', RINGCENTRAL: 'RingCentral number', SMS: 'texting', CALL_RECORDING: 'call recording', BUSINESS_SOFTWARE: 'business software', EQUIPMENT: 'equipment' };
@@ -376,6 +376,16 @@ export async function memberHistory(db: Q, memberId: string): Promise<{ entries:
    case 'LEFT_DAY_RECORDED': add(id, at, 'AWAY', 'calendar', 'Last day added', row.by, m.reasonChanged ? 'With the reason they left.' : null); break;
    // Section 62: whose decision it was or the main reason, set or changed later (never the values here).
    case 'LEAVING_REASON_SET': add(id, at, 'AWAY', 'pen-line', 'Leaving reason recorded', row.by, m.decision && m.category ? 'Whose decision it was and the main reason.' : m.decision ? 'Whose decision it was.' : 'The main reason.'); break;
+   // Section 83 slice 2: Add or Remove on Compared with Google (a checklist's presses stay in that checklist's own history).
+   case 'GOOGLE_ACTION': {
+    // The checklist's own words (features/google/actions.tsx): never "Added" for a press Google didn't confirm or that changed nothing.
+    const adding = m.action === 'GROUP_ADD', where = m.mc ? `${/s$/i.test(m.mc) ? `${m.mc}’` : `${m.mc}’s`} Dispatch group` : 'the Dispatch group';
+    const tried = `${adding ? 'Add to' : 'Remove from'} ${where} in Google`;
+    const title = m.result === 'FAILED' ? `${tried} didn’t work, nothing changed` : m.result === 'UNKNOWN' ? `${tried}: not confirmed (no answer from Google)`
+     : m.already ? `${adding ? 'Already in' : 'Already out of'} ${where} in Google` : `${adding ? 'Added to' : 'Removed from'} ${where} in Google`;
+    const detail = m.group ? `${m.group}, from Compared with Google.` : 'From Compared with Google.';
+    add(id, at, 'IT', 'users', title, row.by, detail); break;
+   }
    case 'CLOSE_ACCOUNTS_ASKED': add(id, at, 'IT', 'monitor', 'IT asked to close their accounts', row.by, m.forward ? 'Email forwarded for 30 days.' : null); break;
    case 'CATCH_UP_LINK_CREATED': add(id, at, 'DETAILS', 'link', 'Catch-up link sent', row.by); break;
    case 'PAPERWORK_ACCEPTED': add(id, at, 'DETAILS', 'file-text', 'Paperwork accepted', row.by); break;

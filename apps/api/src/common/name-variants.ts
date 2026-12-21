@@ -51,7 +51,8 @@ export const CYRILLIC_COMMON = ['вера', 'надежда', 'любовь', '�
  * A known name, ready to look a word up in: what it is masked as, whether it is an everyday word (capitalised only, no endings), and
  * whether this key is a stem (a name ending in -а with the а taken off: Гульнар- for Gulnara), which matches only with an ending.
  */
-export interface NameEntry { kind: 'the person' | 'name'; common: boolean; stem?: boolean }
+/** shortName: an everyday word that is mostly a name (Max): as written in Cyrillic, capitalised, it also takes case endings (Максу, Макса). */
+export interface NameEntry { kind: 'the person' | 'name'; common: boolean; stem?: boolean; shortName?: boolean }
 /** Keys of 3 letters or more only: a 2-letter key (Al, Ли) would take Kyrgyz "ал" (he). A 3-letter one only when capitalised (Ден, not день). */
 export const NAME_KEY_MIN = 3;
 /** Endings count only on a name key of 4 or more (Азамату, Аселге), and on a stem of 3 or more (Юлии for Yulia). */
@@ -60,7 +61,8 @@ const ENDING_BASE_MIN = 4, STEM_MIN = 3;
  * Russian and Kyrgyz case endings, by spelling key (ы and у read i and u, so Kyrgyz vowel harmony folds): only these count, so an
  * English word that starts with a name (general, jacket) never does. Kyrgyz plurals, alone or with a case (Азаматтарга).
  */
-const CASES = ['a', 'u', 'e', 'i', 'om', 'em', 'oi', 'ei', 'iu', 'ia', 'oiu', 'eiu', 'iei', 'ov', 'ev', 'in', 'ina', 'im', 'ih', 'ah', 'am', 'ami', 'ia',
+// 'ie': the spoken dative of an -ия name (Нурие for Nuriya, beside the written Нурии), found by the masking corpus (Dec 18).
+const CASES = ['a', 'u', 'e', 'i', 'ie', 'om', 'em', 'oi', 'ei', 'iu', 'ia', 'oiu', 'eiu', 'iei', 'ov', 'ev', 'in', 'ina', 'im', 'ih', 'ah', 'am', 'ami', 'ia',
   'ga', 'ka', 'ge', 'ke', 'go', 'ko', 'gu', 'ku', 'da', 'ta', 'de', 'te', 'do', 'to', 'dan', 'tan', 'den', 'ten', 'don', 'ton', 'nan', 'nen', 'non',
   'din', 'tin', 'nin', 'dun', 'tun', 'nun', 'di', 'ti', 'ni', 'du', 'tu', 'nu', 'na', 'ne', 'no', 'un', 'dagi', 'tagi', 'degi', 'tegi'];
 const PLURALS = ['tar', 'ter', 'dar', 'der', 'lar', 'ler', 'tor', 'dor', 'lor'];
@@ -99,7 +101,9 @@ export function lookUpName(word: string, names: Map<string, NameEntry>): NameEnt
   const latinLower = !capitalised && !isCyrillic(word);
   for (let length = key.length - 1; length >= Math.max(STEM_MIN, key.length - ENDING_LONGEST); length--) {
     const base = key.slice(0, length), found = names.get(base);
-    if (!found || found.common || (!found.stem && length < ENDING_BASE_MIN)) continue;
+    // A short name (Max, Sam) takes an ending only capitalised in Cyrillic (Максу, Саму), where it can't be an English word.
+    const shortCase = !!found?.shortName && capitalised && isCyrillic(word);
+    if (!found || (found.common && !shortCase) || (!found.stem && !shortCase && length < ENDING_BASE_MIN)) continue;
     const ending = endingOf(base, key.slice(length));
     if (ending && !(latinLower && VOWEL.test(ending))) return found;
   }

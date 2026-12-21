@@ -6,20 +6,20 @@ Approved by the user 2026-12-14 (workflow review, item 2). This replaces reviewi
 Once, before the slice's first merge to dev, after the session has run typecheck, lint, tests and build.
 
 ## Pass 1: every angle at once
-Run the review with these four angles in parallel, for example as `/code-review high` or as four subagents, each given the diff and the section's rules sheet and nothing else:
+Run `/review-code` ([review-panel.md](review-panel.md)). It picks the expert reviewers the diff needs (engineer and architect always; database, security, privacy, tests, UX, accessibility and wording by what changed), runs them in parallel on the diff and the rules sheet, and a judge checks every finding against the code, removes duplicates and ranks them on one bar:
+- **Blocker:** harms staff, data, security or the law. Fixed before merging.
+- **Should fix:** a real bug or clear UX problem. Fixed in this slice.
+- **Later:** goes to the Later list in [review-log.md](review-log.md). Not fixed now.
 
-1. **Correctness against the rules sheet.** Every role, state, refusal and edge case in the sheet is handled, and nothing is built that the sheet leaves out. Check versions and locks, the lock order, idempotent retries, US Eastern days, and the newer and older answers the web must read.
-2. **Privacy and security.** Role metadata on every route; scope loaded from PostgreSQL; the BFF allowlist, CSRF and Origin rules; nothing personal in logs, events, audit rows, URLs or outside services; secrets never printed; uploads limited to what is authorized.
-3. **Migration and deploy safety.** The migration is additive, its rollback refuses what it would lose, and entities are registered. Check what an older API or web does during the overlap (new alert kinds, new fields, new routes) and that the deploy order is stated.
-4. **Matches the design.** The pages match the approved screens at 1920, 1366 and 390px, with one main button and a menu, and the live demo shows the new fields. This angle needs the screenshots described in [design-review.md](design-review.md) (After the build); without them it isn't done.
+Nitpicks aren't reported. The reviewers' checklists cover what this file used to list: correctness against the rules sheet (versions, locks, idempotent retries, US Eastern days, newer and older answers), privacy and security, migration and deploy safety, and matching the design. When pages change, `/review-code` includes the visual check: screenshots of each changed page and state at 1920, 1366 and 390px from the live demo (`.claude/skills/review-code/screens.mjs` takes plain pages and measures sideways overflow; overflow at 390 is a Should fix). The same screenshots serve [design-review.md](design-review.md) (After the build).
 
-Report findings as one list, most severe first. The building session fixes all of them (or writes why one is not a problem) in one commit titled "<section>: fixes from the review".
+The building session fixes every Blocker and Should fix (or writes why one is not a problem) in one commit titled "<section>: fixes from the review". The findings go to the review log.
 
 ## Pass 2: the fixes only
-A fresh review looks only at the fix commit and the findings it answers: was each one fixed, and did a fix break something nearby. It does not review the whole slice again.
+`/review-code fixes` looks only at the fix commit and the findings it answers, with the reviewers who raised them: was each one fixed, and did a fix break something nearby. It does not review the whole slice again.
 
 ## A third pass
-Only when pass 2 finds something serious (a security or privacy gap, data loss, a wrong rollback, or a broken page). It covers only that finding. Anything smaller is fixed and goes to staging, where the test list catches what is left.
+Only when pass 2 finds a Blocker (a security or privacy gap, data loss, a wrong rollback, or a broken page). It covers only that finding. Anything smaller is fixed and goes to staging, where the test list catches what is left.
 
 ## After the review
 Write the staging test list ([staging-test-list.md](staging-test-list.md)) and ask the user to merge to dev.

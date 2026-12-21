@@ -119,6 +119,18 @@ describe('live demo records', () => {
     assert.ok(guides.help?.some(step => step.guide?.body.includes('[the person]') && !step.guide.checked), 'a kept guide with a mark');
     assert.equal(itGuidesSchema.parse(await (await demoResponse('GET', 'it/guides', 'GENERAL_MANAGER')).json()).canEdit, false);
     assert.equal((await demoResponse('GET', 'it/guides', 'DISPATCHER_MANAGER')).status, 403);
+    // Section 81 slice 6: five checked guides for staff and what staff asked with no guide; Co-driver for staff for the Dispatch manager only,
+    // one question answered from a guide, one with no guide, and Send to IT answering H-0031.
+    assert.deepEqual([guides.staff?.length, guides.staffChecked, guides.staff?.every(step => step.guide?.checked)], [5, 5, true]);
+    assert.ok(guides.staffGaps?.length);
+    assert.equal(identitySchema.parse(await (await demoResponse('GET', 'auth/me', 'DISPATCHER_MANAGER')).json()).staffCoDriver, true);
+    for (const role of ['SYSTEM_ADMIN', 'IT_SPECIALIST', 'GENERAL_MANAGER', 'INSURANCE_CLAIMS_MANAGER']) assert.equal(identitySchema.parse(await (await demoResponse('GET', 'auth/me', role)).json()).staffCoDriver, false, role);
+    assert.equal((await demoResponse('GET', 'co-driver/staff', 'DISPATCHER_MANAGER')).status, 200);
+    assert.equal((await demoResponse('GET', 'co-driver/staff', 'IT_SPECIALIST')).status, 403);
+    const staffAsk = async (question: string) => await (await demoResponse('POST', 'co-driver/staff/ask', 'DISPATCHER_MANAGER', JSON.stringify({ question, history: [] }))).json() as { outcome: string; answer?: { guide: string } };
+    assert.deepEqual(await staffAsk('как настроить RingCentral на новом телефоне?').then(answer => [answer.outcome, answer.answer?.guide]), ['ANSWERED', 'RingCentral на телефоне']);
+    assert.equal((await staffAsk('it asks for a code I don’t have')).outcome, 'NO_GUIDE');
+    assert.equal((await (await demoResponse('POST', 'co-driver/staff/send', 'DISPATCHER_MANAGER', JSON.stringify({ key: '00000000-0000-4000-8000-000000000001', question: 'x' }))).json() as { number: string }).number, 'H-0031');
     // Section 76 slice 2: the Co-driver button for IT and everyday administrators only, the panel with a ticket's chip, and an answer.
     assert.equal(identitySchema.parse(await (await demoResponse('GET', 'auth/me', 'IT_SPECIALIST')).json()).coDriver, true);
     assert.equal(identitySchema.parse(await (await demoResponse('GET', 'auth/me', 'GENERAL_MANAGER')).json()).coDriver, false);
@@ -198,6 +210,7 @@ describe('live demo records', () => {
     // Section 76 slice 1: the IT and admin card and Co-driver's card come with the settings.
     const settings = claudeSettingsSchema.parse(await read('claude-settings'));
     assert.ok(settings.itAdmin && settings.coDriver, 'IT and admin and Co-driver settings');
+    assert.ok(settings.staffCoDriver, 'Co-driver for staff settings (section 81 slice 6)');
     assert.equal((await demoResponse('GET', 'claude-settings', 'INSURANCE_CLAIMS_MANAGER')).status, 403);
     // Section 64: Is Claude helping? for this month, a month by name and the last 3 months (administrators only).
     for (const period of ['', '?period=2026-11', '?period=last3']) valid(claudeResultsSchema, await read(`claude-settings/results${period}`), `Claude results ${period}`);

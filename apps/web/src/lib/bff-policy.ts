@@ -24,7 +24,7 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && (/^notifications\/[0-9a-f-]{36}\/read$/.test(path) || path === 'notifications/read-all')) ||
     // IT tasks (setups and removals together) and the removal checklist after a dispatcher left.
     (method === 'GET' && match(`it/removals/${ID}`, path)) || (method === 'PATCH' && match(`it/removals/${ID}/tasks/[A-Z_]+`, path)) ||
-    (method === 'POST' && match(`it/removals/${ID}/follow-ups/${ID}/done`, path)) ||
+    (method === 'POST' && match(`it/removals/${ID}/follow-ups/${ID}/done`, path)) || (method === 'POST' && match(`it/removals/${ID}/seats/${ID}`, path)) ||
     // Leave: suspending accounts while someone is away, and restoring them.
     (method === 'GET' && match(`it/leave/${ID}`, path)) || (method === 'PATCH' && match(`it/leave/${ID}/tasks/[A-Z_]+`, path)) ||
     // A team lead's sign-in: create it, turn it back on or turn it off.
@@ -44,6 +44,9 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'GET' && /^onboarding\/applications\/[0-9a-f-]{36}$/.test(path)) ||
     (method === 'POST' && /^onboarding\/applications\/[0-9a-f-]{36}\/reviews$/.test(path)) ||
     (method === 'POST' && /^onboarding\/invitations\/[0-9a-f-]{36}\/revoke$/.test(path)) ||
+    // Section 82: Create with options checks the expected email as the manager types it.
+    (method === 'POST' && path === 'onboarding/invitations/expected-email') ||
+    (method === 'POST' && /^onboarding\/invitations\/[0-9a-f-]{36}\/(let-through|undo-let-through)$/.test(path)) ||
     (method === 'POST'  && ['auth/login', 'auth/logout', 'users'].includes(path)) ||
     // Own password: the forced change after an administrator-set password, or a change from Account security.
     (method === 'POST' && path === 'auth/password') ||
@@ -62,12 +65,12 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 74: possible requests from group messages, and Try a message.
     (method === 'GET' && path === 'it/help-possible') || (method === 'POST' && (match(`it/help-possible/${ID}/(create|add|not-it)`, path) || path === 'settings/help/keywords/try')) ||
     // Section 71 part 2: Google read-only checks (settings, Test connection, Read Google now, Mark as known, Check Google now).
-    (method === 'PATCH' && path === 'google/settings') || (method === 'POST' && ['google/settings/test', 'google/read', 'google/known', 'google/known/remove'].includes(path)) ||
+    (method === 'PATCH' && path === 'google/settings') || (method === 'POST' && ['google/settings/test', 'google/read', 'google/known', 'google/known/remove', 'google/compare/group'].includes(path)) ||
     (method === 'POST' && /^google\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
     // Section 75: MC Google connections (add, test, replace the key, remove; administrators, the API checks).
     (method === 'POST' && (path === 'google/connections' || /^google\/connections\/[0-9a-f-]{36}\/(test|key|settings|remove)$/.test(path))) ||
     // Section 71 part 3: one-click actions (Create, Restore, Archive or Suspend, Sign out and set a new password).
-    (method === 'POST' && /^google\/actions\/(setup\/[0-9a-f-]{36}\/(create|restore)|removal\/[0-9a-f-]{36}\/(close|new-password|delete|delete-now|transfer|transfer-check))$/.test(path)) ||
+    (method === 'POST' && /^google\/actions\/(setup\/[0-9a-f-]{36}\/(create|restore|group)|removal\/[0-9a-f-]{36}\/(close|new-password|delete|delete-now|transfer|transfer-check|group))$/.test(path)) ||
     // Section 71 part 1, Sign in with Google: start and finish a sign-in, link and unlink their own Google account, and an
     // administrator's unlink in Staff accounts. Google's code arrives on /login/google and is sent here as JSON.
     (method === 'POST' && ['auth/google/start', 'auth/google/callback', 'auth/google/link', 'auth/google/unlink'].includes(path)) ||
@@ -166,9 +169,12 @@ export function allowedEndpoint(method: string, path: string): boolean {
     // Section 68 parts 1 and 2 (section 76 slice 5): the morning plan and the note and vendor drafts.
     (method === 'POST' && (path === 'it/morning-plan' || path === 'it/drafts')) ||
     // Section 76 slice 2: Co-driver's panel state, a question, Useful or Not useful, and Save as a note.
-    (method === 'GET' && path === 'co-driver') || (method === 'POST' && (path === 'co-driver/ask' || path === 'co-driver/note' || match(`co-driver/uses/${ID}/useful`, path))) ||
+    (method === 'GET' && path === 'co-driver') || (method === 'POST' && (path === 'co-driver/ask' || path === 'co-driver/note' || path === 'co-driver/reply' || match(`co-driver/uses/${ID}/useful`, path))) ||
     // Section 80 slice 1: Co-driver for claims, its panel state, a question, and Useful or Not useful.
     (method === 'GET' && path === 'claims-co-driver') || (method === 'POST' && (path === 'claims-co-driver/ask' || path === 'claims-co-driver/note' || match(`claims-co-driver/uses/${ID}/useful`, path))) ||
+    // Section 81 slice 6: Co-driver for staff ("Ask IT how"), its panel, a question, Send to IT, Useful or Not useful, and its settings.
+    (method === 'GET' && path === 'co-driver/staff') || (method === 'POST' && (path === 'co-driver/staff/ask' || path === 'co-driver/staff/send' || match(`co-driver/staff/uses/${ID}/useful`, path))) ||
+    (method === 'PATCH' && path === 'claude-settings/staff-co-driver') ||
     (method === 'POST' && (path === 'claim-reports/refresh' || path === 'claim-reports/settings/draft' || match(`claim-reports/${ID}/(not-a-claim|add)`, path) || match(`claim-reports/groups/${ID}/(pin|separate|continue|not-same)`, path))) || (method === 'PATCH' && (path === 'claim-reports/settings' || match(`claim-reports/(groups/${ID}|${ID}/kind)`, path))) ||
     // Section 54: a link that plays or downloads a video for a few minutes (JSON; the video itself comes from private storage). A
     // POST, since the first one fetches the video from Telegram and stores it.
@@ -207,6 +213,9 @@ export function bodyLimit(path: string): number {
   if (path === 'co-driver/ask') return 4_400_000;
   // Section 80: a claims question with up to 9 earlier questions and answers (no pictures).
   if (path === 'claims-co-driver/ask') return 400_000;
+  // Section 81 slice 6: a staff question with up to 10 earlier questions and answers, and Send to IT with the answer as shown (up to 6,000 characters).
+  if (path === 'co-driver/staff/ask') return 400_000;
+  if (path === 'co-driver/staff/send') return 64_000;
   return 16384;
 }
 export function validMutation(headers: Headers, origins: string[]): boolean {

@@ -1,0 +1,15 @@
+{
+  "note": "Known visual problems (scripts/check-visual.mjs). Fix one, then run it with --update to lower this list; never add to it to let a new problem in.",
+  "known": [
+    "error: /onboarding/applications/:id",
+    "error: /onboarding/documents",
+    "no demo record: /claim-reports/:id/photos/:id/preview",
+    "no demo record: /documents",
+    "no demo record: /onboarding/applications/:id",
+    "no demo record: /onboarding/applications/:id/returning",
+    "sideways: /it/guides?tab=help @390",
+    "two main buttons: /it/tasks (Possible requests (2))",
+    "two main buttons: /it/tasks?tab=help (Possible requests (2))",
+    "two main buttons: /it/tasks?tab=open (Possible requests (2))"
+  ]
+}

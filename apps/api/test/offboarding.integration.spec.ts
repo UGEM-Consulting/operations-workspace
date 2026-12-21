@@ -19,6 +19,7 @@ import { LeavingSweeper } from '../src/modules/dispatch/leaving-sweeper';
 import { DispatchService } from '../src/modules/dispatch/dispatch.service';
 import { ItService } from '../src/modules/it/it.service';
 import { catchUpFollowUps } from '../src/modules/it/follow-ups';
+import { overdueRemovals } from '../src/modules/updates/overdue';
 import { SystemHealthModule } from '../src/modules/health/system-health';
 import { recordRun } from '../src/modules/health/job-runs';
 import { ReviewService } from '../src/modules/onboarding/review.service';
@@ -26,6 +27,7 @@ import { addDays, usDay } from '../src/modules/safety/screening-rules';
 import { completeMfa, enrolForTest } from './mfa-helpers';
 import { attemptKey, lockKey } from '../src/modules/auth/attempts';
 import { newestMigration, undoTo } from './migrations';
+import { contract, expectStaleVersion } from './contracts';
 type Agent = ReturnType<typeof request.agent>;
 type Key = 'admin' | 'manager' | 'other' | 'it';
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -235,7 +237,8 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const dispatch = app.get(DispatchService), overdue = async () => db.query(`SELECT kind, "recipientId" FROM notification_deliveries WHERE kind IN ('IT_REMOVAL_OVERDUE','IT_OVERDUE_TO_GM') ORDER BY kind`);
     // Wednesday Dec 9, 2026, 9 AM Eastern; the removal was due Tuesday.
     const wednesday = new Date('2026-12-09T14:00:00Z'), thursday = new Date('2026-12-10T14:00:00Z'), saturday = new Date('2026-12-12T15:00:00Z');
-    await db.query(`UPDATE it_removal_requests SET "dueOn" = '2026-12-09'`);
+    // Asked well before then: a removal is never due before the day IT was asked.
+    await db.query(`UPDATE it_removal_requests SET "dueOn" = '2026-12-09', "createdAt" = '2026-12-01T15:00:00Z'`);
     // Due today isn't overdue: nothing is recorded, so a later run looks again.
     expect(await dispatch.sweepOverdue(wednesday)).toEqual({ queued: false });
     expect(await db.query('SELECT * FROM it_overdue_runs')).toEqual([]);
@@ -280,6 +283,34 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     const admin = (await agents.admin.get('/api/it/tasks/needs-you').set(headers).expect(200)).body;
     expect(admin.messages.map((box: { outbox: string }) => box.outbox)).toEqual(['STAFF', 'APPLICANT', 'GROUPS', 'SAFETY', 'ANNOUNCEMENTS']);
     await agents.manager.get('/api/it/tasks/needs-you').set(headers).expect(403);
+  });
+
+  it('never makes a new removal overdue: a last day recorded after it passed is due the day IT is asked', async () => {
+    // Their last day was three days ago and the manager records it only now: IT has the removal today, due today.
+    const taylor = await dispatcher('Taylor');
+    await leave(taylor.memberId, { leftAt: ahead(-3) });
+    const removal = await removalOf(taylor.memberId), today = usDay('latest');
+    expect(removal.dueOn).toBe(ahead(-3));
+    const row = (await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body.items.find((item: { id: string }) => item.id === removal.id);
+    expect(row).toMatchObject({ dueDay: today, overdue: false, overdueDays: null });
+    expect((await agents.it.get('/api/it/tasks?view=overdue').set(headers).expect(200)).body.items).toEqual([]);
+    expect((await agents.it.get('/api/it/tasks?view=today').set(headers).expect(200)).body.items.map((item: { id: string }) => item.id)).toEqual([removal.id]);
+    expect((await agents.it.get('/api/it/tasks/needs-you').set(headers).expect(200)).body.tasks).toEqual([expect.objectContaining({ id: removal.id, dueDay: today, overdue: false })]);
+    expect((await agents.it.get(`/api/it/removals/${removal.id}`).set(headers).expect(200)).body.request).toMatchObject({ dueOn: ahead(-3), dueDay: today });
+    expect(await overdueRemovals(db.manager, 0)).toEqual({ count: 0, oldest: null });
+    // Left undone, it is overdue from tomorrow, counted from the day IT was asked.
+    expect(await overdueRemovals(db.manager, 0, new Date(Date.now() + 86_400_000))).toEqual({ count: 1, oldest: today });
+    // The dispatcher's page says the same day.
+    expect((await agents.manager.get(`/api/dispatch/members/${taylor.memberId}`).set(headers).expect(200)).body.removal).toMatchObject({ dueOn: ahead(-3), dueDay: today });
+    // One IT had on time and left past its day is overdue as before.
+    await db.query(`UPDATE it_removal_requests SET "createdAt" = now() - interval '5 days' WHERE id = $1`, [removal.id]);
+    expect((await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body.items.find((item: { id: string }) => item.id === removal.id)).toMatchObject({ dueDay: ahead(-3), overdue: true, overdueDays: 3 });
+    // Reports › IT's "finished late" list: finished the day IT was asked is on time; asked before the last day and finished after it is late.
+    const late = async () => (await agents.it.get('/api/it/tasks?view=all&kind=REMOVAL&late=1').set(headers).expect(200)).body.items.map((item: { id: string }) => item.id);
+    await db.query(`UPDATE it_removal_requests SET "createdAt" = now(), "completedAt" = now(), profile = profile - 'ringCentralNumber' WHERE id = $1`, [removal.id]);
+    expect(await late()).toEqual([]);
+    await db.query(`UPDATE it_removal_requests SET "createdAt" = now() - interval '5 days' WHERE id = $1`, [removal.id]);
+    expect(await late()).toEqual([removal.id]);
   });
 
   it('keeps the emergency administrator out of everyday work and alerts the other administrators when it signs in (section 67)', async () => {
@@ -331,7 +362,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await agents.it.patch('/api/settings/it-targets').set(headers).send({ ...targets, setupDays: 10 }).expect(403);
     await agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 1, setupDays: 16, accountDays: 3, signInDays: 1, seatDays: 2 }).expect(400);
     await agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 1, setupDays: 10, accountDays: 3, signInDays: 1, seatDays: 2 }).expect(200);
-    await agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 1, setupDays: 9, accountDays: 3, signInDays: 1, seatDays: 2 }).expect(409);
+    await expectStaleVersion(() => agents.admin.patch('/api/settings/it-targets').set(headers).send({ version: 1, setupDays: 9, accountDays: 3, signInDays: 1, seatDays: 2 }), () => db.query('SELECT * FROM it_targets'));
     const later = (await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body.items.find((row: { id: string }) => row.id === one.setupId).dueDay;
     expect(later > before).toBe(true);
     // A first day recorded at approval: due the day before it.
@@ -745,6 +776,26 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     await db.query(`UPDATE it_removal_requests SET "dueOn" = "dueOn" - 31 WHERE id = $1`, [skyRemoval.id]);
     await catchUpFollowUps(db.manager);
     expect(await db.query(`SELECT 1 FROM removal_follow_ups WHERE "removalId" = $1`, [skyRemoval.id])).toEqual([]);
+  });
+
+  // Versions, concurrency and refusals (review log check 2; helpers in contracts.ts).
+  contract('IT checklists: a setup step or a removal step saved from an older version is refused and changes nothing', async () => {
+    const jordan = await dispatcher('Jordan', { setupDone: false });
+    const setupUrl = `/api/it/onboarding/${jordan.setupId}`;
+    const setupVersion = (await agents.it.get(setupUrl).set(headers).expect(200)).body.request.version as number;
+    await agents.it.patch(`${setupUrl}/tasks/SMS`).set(headers).send({ version: setupVersion, status: 'IN_PROGRESS' }).expect(200);
+    const setup = async () => (await agents.it.get(setupUrl).set(headers).expect(200)).body as unknown;
+    await expectStaleVersion(() => agents.it.patch(`${setupUrl}/tasks/SMS`).set(headers).send({ version: setupVersion, status: 'COMPLETED' }), setup);
+    await expectStaleVersion(() => agents.it.patch(`${setupUrl}/tasks/EQUIPMENT`).set(headers).send({ version: setupVersion, status: 'BLOCKED', notes: 'From an older tab' }), setup);
+
+    const riley = await dispatcher('Riley');
+    await leave(riley.memberId, { emailAfter: 'SUSPEND' });
+    const removalUrl = `/api/it/removals/${(await removalOf(riley.memberId)).id}`;
+    const removalVersion = (await agents.it.get(removalUrl).set(headers).expect(200)).body.request.version as number;
+    await agents.it.patch(`${removalUrl}/tasks/EQUIPMENT`).set(headers).send({ version: removalVersion, status: 'NOT_NEEDED' }).expect(200);
+    const removal = async () => (await agents.it.get(removalUrl).set(headers).expect(200)).body as unknown;
+    await expectStaleVersion(() => agents.it.patch(`${removalUrl}/tasks/EQUIPMENT`).set(headers).send({ version: removalVersion, status: 'COMPLETED' }), removal);
+    await expectStaleVersion(() => agents.it.patch(`${removalUrl}/tasks/SHARED_PASSWORDS`).set(headers).send({ version: removalVersion, status: 'COMPLETED' }), removal);
   });
 
   it('refuses to roll back while offboarding or hand-over history exists', async () => {

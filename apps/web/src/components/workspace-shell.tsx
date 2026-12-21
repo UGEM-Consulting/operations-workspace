@@ -16,6 +16,7 @@ import { Breadcrumbs } from './ui/breadcrumbs';
 import { Button } from './ui/button';
 import { CoDriver } from '@/features/co-driver/co-driver';
 import { ClaimsCoDriver, isClaimsPage } from '@/features/co-driver/claims-co-driver';
+import { StaffCoDriver } from '@/features/co-driver/staff-co-driver';
 
 /** Sidebar, top bar (breadcrumbs, notifications, appearance) and page. Counts are null when they could not be loaded. */
 export function WorkspaceShell({ identity, counts, collapsed = false, children }: { identity: Identity; counts: WorkspaceCounts | null; collapsed?: boolean; children: ReactNode }) {
@@ -35,7 +36,9 @@ function TopSearch() {
 function CoDriverDock({ identity }: { identity: Identity }) {
   const pathname = usePathname(), tab = useSearchParams().get('tab');
   if (identity.claimsCoDriver && isClaimsPage(pathname, tab, identity.user.role)) return <ClaimsCoDriver userId={identity.user.id} firstName={identity.user.firstName} />;
-  return identity.coDriver ? <CoDriver userId={identity.user.id} firstName={identity.user.firstName} /> : null;
+  if (identity.coDriver) return <CoDriver userId={identity.user.id} firstName={identity.user.firstName} />;
+  // Section 81 slice 6: Co-driver for staff, only for those who have neither of the others (the API never gives both; never two buttons).
+  return identity.staffCoDriver && !identity.claimsCoDriver ? <StaffCoDriver userId={identity.user.id} firstName={identity.user.firstName} /> : null;
 }
 function Shell({ identity, counts, initiallyCollapsed, children }: { identity: Identity; counts: WorkspaceCounts | null; initiallyCollapsed: boolean; children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(initiallyCollapsed);
@@ -88,7 +91,7 @@ function Shell({ identity, counts, initiallyCollapsed, children }: { identity: I
       </header>
       <main ref={main} id="main" tabIndex={-1} className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-6 outline-none sm:px-8 sm:py-8 xl:px-10"><SessionEndedAlert />{children}</main>
       {/* Room under the page for the Co-driver button, so it never covers a page's own buttons at the bottom. */}
-      <footer className={cn('mx-4 border-t py-5 text-xs text-muted-foreground sm:mx-8 xl:mx-10', (identity.coDriver || identity.claimsCoDriver) && 'pb-24')}>{brand.displayName} · Internal workspace</footer>
+      <footer className={cn('mx-4 border-t py-5 text-xs text-muted-foreground sm:mx-8 xl:mx-10', (identity.coDriver || identity.claimsCoDriver || identity.staffCoDriver) && 'pb-24')}>{brand.displayName} · Internal workspace</footer>
       <CoDriverDock identity={identity} />
     </div>
     <dialog ref={drawer} id="workspace-drawer" aria-label="Workspace navigation" onClose={() => setOpen(false)} className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-dvh w-[min(320px,90vw)] max-w-none border-0 bg-sidebar p-0 backdrop:bg-overlay">

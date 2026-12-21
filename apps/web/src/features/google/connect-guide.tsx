@@ -12,7 +12,7 @@ export { GUIDE_INTRO, guideStepFor } from './connect-guide-steps';
 
 /**
  * Section 79 (approved Dec 16, 2026; McGoogleGuideScreen, McGoogleGuideAllOpenScreen, McGoogleGuidePhoneScreen): how to connect
- * an MC's Google account, as eight ordered steps with where each happens, one line, and "How to do it" with the exact clicks.
+ * an MC's Google account, as nine ordered steps (eight before section 83 slice 2) with where each happens, one line, and "How to do it" with the exact clicks.
  * Fixed text: nothing is kept, and only the redirect addresses come from the API. Step 1 of the Add dialog shows it, and the
  * "How to connect" link opens it on its own (also on a phone, where adding waits for a computer).
  */
@@ -22,7 +22,7 @@ function Rich({ text }: { text: string }) {
     : part.startsWith('**') ? <b key={index} className="font-semibold">{part.slice(2, -2)}</b> : <Fragment key={index}>{part}</Fragment>)}</>;
 }
 
-/** The eight steps as an ordered list, every "How to do it" closed. */
+/** The nine steps as an ordered list, every "How to do it" closed. */
 export function ConnectGuide({ mcName, domain, redirectUris }: { mcName?: string; domain?: string; redirectUris?: string[] }) {
   return <ol role="list" className="m-0 list-none rounded-md border border-border p-0" aria-label={`Steps to connect ${mcName ? `${mcName}’s` : 'an MC’s'} Google account`}>
     {guideSteps(mcName, domain).map((step, index) => <li key={index} className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-2 border-t border-border p-3 first:border-t-0 sm:grid-cols-[1.75rem_minmax(0,1fr)] sm:gap-3 sm:p-4">

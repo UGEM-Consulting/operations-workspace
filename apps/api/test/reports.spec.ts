@@ -204,11 +204,16 @@ describe('Safety', () => {
 
 describe('IT', () => {
  it('counts a removal on time when it finished by its day, and a suspend checklist from the first day away', () => {
-  const data: ItData = { blocked: { checklists: 0, tasks: 0 }, removals: [{ dueOn: '2026-11-10', removeNowAt: null, completedAt: at('2026-11-10', 20), cancelled: false }, { dueOn: '2026-11-10', removeNowAt: null, completedAt: at('2026-11-12'), cancelled: false }],
+  const data: ItData = { blocked: { checklists: 0, tasks: 0 }, removals: [{ dueOn: '2026-11-10', removeNowAt: null, createdAt: at('2026-11-03'), completedAt: at('2026-11-10', 20), cancelled: false }, { dueOn: '2026-11-10', removeNowAt: null, createdAt: at('2026-11-03'), completedAt: at('2026-11-12'), cancelled: false }],
    checklists: [{ kind: 'LEAVE_SUSPEND', asked: easternStart('2026-11-20'), completedAt: at('2026-11-20', 17), cancelled: false }] };
   const report = itReport(data, range('2026-10-01', '2026-12-08'), null);
   expect(report.onTime).toMatchObject({ onTime: 1, late: 1, total: 2, share: 50 });
   expect(report.days.find(row => row.kind === 'LEAVE_SUSPEND')?.medianDays).toBeLessThan(1);
+ });
+ it('counts a removal recorded after its last day on time when IT finished it the day it was asked', () => {
+  const data: ItData = { blocked: { checklists: 0, tasks: 0 }, checklists: [],
+   removals: [{ dueOn: '2026-11-06', removeNowAt: null, createdAt: at('2026-11-09'), completedAt: at('2026-11-09', 20), cancelled: false }] };
+  expect(itReport(data, range('2026-10-01', '2026-12-08'), null).onTime).toMatchObject({ onTime: 1, late: 0, total: 1 });
  });
  it('times help requests in IT’s hours, from when they wrote only when IT forwarded it, and leaves hand-added ones out of the first answer (section 73)', () => {
   const t = (iso: string) => new Date(iso), none = { closedAt: null, closedHow: null, askedAt: null, firstAnswerAt: null, addedFixed: false, urgent: false, itForwarded: false };

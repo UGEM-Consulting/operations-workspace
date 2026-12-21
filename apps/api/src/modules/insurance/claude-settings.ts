@@ -4,7 +4,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Ma
 import { DataSource } from 'typeorm';
 import { updatedRows } from '../../common/changed-rows';
 import { onboardingLimit } from '../onboarding/rate-limit';
-import { CLAUDE_COST_PER_DRAFT, CLAUDE_COST_PER_GUIDE, CLAUDE_COST_PER_NOTE, CLAUDE_COST_PER_PLAN, CLAUDE_COST_PER_MESSAGE, CLAUDE_COST_PER_TRANSLATION, CLAUDE_MODEL, CO_DRIVER_COST_PER_QUESTION, ClaudeClient, claimsCoDriverState, claimsCoDriverUsage, claudeFellBack, claudeIgnored, claudeState, coDriverState, coDriverUsage, countClaude, itAdminState, reserveClaude, translateState, CO_DRIVER_EFFORTS, type CoDriverEffort } from '../updates/claude';
+import { CLAUDE_COST_PER_DRAFT, CLAUDE_COST_PER_GUIDE, CLAUDE_COST_PER_NOTE, CLAUDE_COST_PER_PLAN, CLAUDE_COST_PER_MESSAGE, CLAUDE_COST_PER_TRANSLATION, CLAUDE_MODEL, CO_DRIVER_COST_PER_QUESTION, ClaudeClient, claimsCoDriverState, claimsCoDriverUsage, STAFF_GUIDES_NEEDED, staffCoDriverState, staffCoDriverUsage, staffGuidesChecked, claudeFellBack, claudeIgnored, claudeState, coDriverState, coDriverUsage, coDriverRepliesDrafted, countClaude, itAdminState, reserveClaude, translateState, CO_DRIVER_EFFORTS, type CoDriverEffort } from '../updates/claude';
 import { checkedKeywords, keywordKey, keywordMatch, maskText, MAX_KEYWORD_LENGTH, MAX_KEYWORDS } from '../updates/keywords';
 import { hashtagClaim, hashtagReport, readCommand, TRY_FRAME } from '../updates/claim-intake';
 import { TelegramClient } from '../updates/telegram.client';
@@ -43,9 +43,18 @@ export class CoDriverSettingsDto {
  @IsInt() @Min(0) @Max(1000) daily!: number;
  /** Section 81 slice 3: Thinking, Quick (LOW) or Careful (MEDIUM); an older page leaves it out and keeps the current one. */
  @IsOptional() @IsIn(CO_DRIVER_EFFORTS) effort?: CoDriverEffort;
+ /** Section 81 slice 5: Reply drafts; an older page leaves it out and keeps the current one. */
+ @IsOptional() @IsBoolean() replies?: boolean;
 }
 /** Section 80: Co-driver for claims, its own switch and limits (off to start, 400 a month, 60 a person a day). */
 export class ClaimsCoDriverSettingsDto {
+ @IsInt() @Min(1) version!: number;
+ @IsBoolean() on!: boolean;
+ @IsInt() @Min(0) @Max(100000) limit!: number;
+ @IsInt() @Min(0) @Max(1000) daily!: number;
+}
+/** Section 81 slice 6: Co-driver for staff, its own switch and limits, saved apart with its own version. */
+export class StaffCoDriverSettingsDto {
  @IsInt() @Min(1) version!: number;
  @IsBoolean() on!: boolean;
  @IsInt() @Min(0) @Max(100000) limit!: number;
@@ -100,7 +109,7 @@ export class ClaudeSettingsService {
   const thinking: { effort: string | null; again: boolean; questions: number; useful: number; marked: number; cost: number | null; first: Date | null; last: Date | null }[] = await this.db.query(`SELECT
    coalesce(effort, 'LOW') AS effort, "askedAgain" AS again, count(*)::integer AS questions, count(*) FILTER (WHERE useful)::integer AS useful, count(*) FILTER (WHERE useful IS NOT NULL)::integer AS marked,
    round(avg(cost), 4)::float AS cost, min("createdAt") AS first, max("createdAt") AS last
-   FROM co_driver_uses WHERE ${it} AND outcome IN ('ANSWERED','PARTIAL') GROUP BY 1, 2`);
+   FROM co_driver_uses WHERE ${it} AND outcome IN ('ANSWERED','PARTIAL') AND NOT "replyDraft" GROUP BY 1, 2`);
   const stepLabel = (setup: boolean, key: string | null) => `${setup ? 'Setup' : 'Removal'} › ${(setup ? IT_CHECKLIST : REMOVAL_CHECKLIST).find(step => step.key === key)?.label ?? 'a step'}`;
   return { month: totals?.label ?? '', questions: totals?.questions ?? 0, partial: totals?.partial ?? 0, useful: totals?.useful ?? 0, notUseful: totals?.notUseful ?? 0, notesCount: totals?.notes ?? 0,
    thinking: [['LOW', false], ['MEDIUM', false], ['MEDIUM', true]].map(([effort, again]) => { const row = thinking.find(item => item.effort === effort && item.again === again);
@@ -120,9 +129,11 @@ export class ClaudeSettingsService {
    translate: { on: translate.on, limit: translate.limit, version: translate.version, translated: translate.translated, drafted: translate.drafted, costPerTranslation: CLAUDE_COST_PER_TRANSLATION, costPerDraft: CLAUDE_COST_PER_DRAFT },
    // Section 68 and section 76 (slice 1): IT guide drafts under the IT and admin limit, and Co-driver's switches and limits.
    itAdmin: { ...await itAdminState(this.db), costPerGuide: CLAUDE_COST_PER_GUIDE, costPerPlan: CLAUDE_COST_PER_PLAN, costPerNote: CLAUDE_COST_PER_NOTE },
-   coDriver: { ...await coDriverState(this.db), ...await coDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION, results: true, thinking: true },
+   coDriver: { ...await coDriverState(this.db), ...await coDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION, results: true, thinking: true, repliesDrafted: await coDriverRepliesDrafted(this.db) },
    // Section 80: Co-driver for claims, apart from IT's (an older web ignores it).
-   claimsCoDriver: { ...await claimsCoDriverState(this.db), ...await claimsCoDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION } };
+   claimsCoDriver: { ...await claimsCoDriverState(this.db), ...await claimsCoDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION },
+   // Section 81 slice 6: on only with at least 5 checked staff guides; an older page simply doesn't read this.
+   staffCoDriver: { ...await staffCoDriverState(this.db), ...await staffCoDriverUsage(this.db), costPerQuestion: CO_DRIVER_COST_PER_QUESTION, checkedGuides: await staffGuidesChecked(this.db), needed: STAFF_GUIDES_NEEDED } };
  }
  /** Section 68: IT guide drafts and the IT and admin limit, with their own version (a card of their own, a save of their own). */
  async updateItAdmin(user: User, dto: ItAdminSettingsDto) {
@@ -138,9 +149,11 @@ export class ClaudeSettingsService {
  /** Section 76: Co-driver's switches and limits, with their own version. */
  async updateCoDriver(user: User, dto: CoDriverSettingsDto) {
   this.requireAdmin(user);
+  // Section 81 slice 5: turning Reply drafts on needs the key too.
+  if (dto.replies && !this.claude.connected && !(await coDriverState(this.db)).replies) throw new BadRequestException('Claude isn’t connected: the Claude API key isn’t set on the server yet.');
   if (dto.on && !this.claude.connected && !(await coDriverState(this.db)).on) throw new BadRequestException('Claude isn’t connected: the Claude API key isn’t set on the server yet.');
-  const [row] = await updatedRows(this.db, `UPDATE claude_settings SET "coDriverOn" = $2, "coDriverImages" = $3, "coDriverLimit" = $4, "coDriverDaily" = $5, "updatedBy" = $6, "coDriverEffort" = coalesce($7, "coDriverEffort"), "coDriverVersion" = "coDriverVersion" + 1, "updatedAt" = now()
-   WHERE id = 1 AND "coDriverVersion" = $1 RETURNING "coDriverVersion" AS version`, [dto.version, dto.on, dto.images, dto.limit, dto.daily, user.id, dto.effort ?? null]);
+  const [row] = await updatedRows(this.db, `UPDATE claude_settings SET "coDriverOn" = $2, "coDriverImages" = $3, "coDriverLimit" = $4, "coDriverDaily" = $5, "updatedBy" = $6, "coDriverEffort" = coalesce($7, "coDriverEffort"), "coDriverReplies" = coalesce($8, "coDriverReplies"), "coDriverVersion" = "coDriverVersion" + 1, "updatedAt" = now()
+   WHERE id = 1 AND "coDriverVersion" = $1 RETURNING "coDriverVersion" AS version`, [dto.version, dto.on, dto.images, dto.limit, dto.daily, user.id, dto.effort ?? null, dto.replies ?? null]);
   if (!row) throw new ConflictException('The Co-driver settings changed since you opened them. Reload the page and try again.');
   return row;
  }
@@ -151,6 +164,23 @@ export class ClaudeSettingsService {
   const [row] = await updatedRows(this.db, `UPDATE claude_settings SET "claimsCoDriverOn" = $2, "claimsCoDriverLimit" = $3, "claimsCoDriverDaily" = $4, "updatedBy" = $5, "claimsCoDriverVersion" = "claimsCoDriverVersion" + 1, "updatedAt" = now()
    WHERE id = 1 AND "claimsCoDriverVersion" = $1 RETURNING "claimsCoDriverVersion" AS version`, [dto.version, dto.on, dto.limit, dto.daily, user.id]);
   if (!row) throw new ConflictException('The Co-driver for claims settings changed since you opened them. Reload the page and try again.');
+  return row;
+ }
+ /**
+  * Section 81 slice 6: Co-driver for staff. Turning it on needs the key and at least 5 checked staff guides (the outside review's I-3);
+  * one already on can be sent back as it is (its limits changed), and it can always be turned off.
+  */
+ async updateStaffCoDriver(user: User, dto: StaffCoDriverSettingsDto) {
+  this.requireAdmin(user);
+  const now = await staffCoDriverState(this.db);
+  if (dto.on && !now.on) {
+   if (!this.claude.connected) throw new BadRequestException('Claude isn’t connected: the Claude API key isn’t set on the server yet.');
+   const checked = await staffGuidesChecked(this.db);
+   if (checked < STAFF_GUIDES_NEEDED) throw new BadRequestException(`Write at least ${STAFF_GUIDES_NEEDED} guides for staff first: ${checked} of ${STAFF_GUIDES_NEEDED} checked.`);
+  }
+  const [row] = await updatedRows(this.db, `UPDATE claude_settings SET "staffCoDriverOn" = $2, "staffCoDriverLimit" = $3, "staffCoDriverDaily" = $4, "updatedBy" = $5, "staffCoDriverVersion" = "staffCoDriverVersion" + 1, "updatedAt" = now()
+   WHERE id = 1 AND "staffCoDriverVersion" = $1 RETURNING "staffCoDriverVersion" AS version`, [dto.version, dto.on, dto.limit, dto.daily, user.id]);
+  if (!row) throw new ConflictException('The Co-driver for staff settings changed since you opened them. Reload the page and try again.');
   return row;
  }
  async update(user: User, dto: ClaudeSettingsDto) {

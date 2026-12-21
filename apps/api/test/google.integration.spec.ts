@@ -10,12 +10,12 @@ import { databaseOptions } from '../src/database/options';
 import { GoogleModule } from '../src/modules/google/google.module';
 import { GoogleChecksService } from '../src/modules/google/google.service';
 import { Role, type User } from '../src/modules/users/user.entity';
-import { undoTo } from './migrations';
+import { latestApplied, newestMigration, undoTo } from './migrations';
 
 // Section 71 part 2 (read-only Google checks, approved to build Dec 10, 2026) against a local fake of Google's token
 // endpoint and Directory API, in a dedicated *_test database. Fictional people and emails only.
 const integration = process.env.TEST_DATABASE_URL ? describe : describe.skip;
-interface FakeUser { id: string; primaryEmail: string; aliases?: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginTime: string }
+interface FakeUser { id: string; primaryEmail: string; aliases?: string[]; orgUnitPath: string; suspended: boolean; archived: boolean; lastLoginTime: string; isEnrolledIn2Sv?: boolean }
 integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
   let db: DataSource, server: Server, checks: GoogleChecksService, close: () => Promise<void>;
   const asked: string[] = [];
@@ -61,6 +61,22 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
       if (listed) {
         const hook = beforeMembers; beforeMembers = null;
         return void (hook ? hook() : Promise.resolve()).then(() => send(200, { members: [...group].map(email => ({ email, type: 'USER' })) }));
+      }
+      // Section 83 slice 2: Cloud Identity's group calls (served on the same host), with the service account a Manager.
+      if (url.pathname === '/v1/groups:lookup') return url.searchParams.get('groupKey.id') === groupName ? send(200, { name: 'groups/g1' }) : send(404, {});
+      if (url.pathname === '/v1/groups/g1/memberships:lookup') {
+        const id = url.searchParams.get('memberKey.id') ?? '';
+        return group.has(id) || id === 'reader@project.iam.gserviceaccount.example.test' ? send(200, { name: `groups/g1/memberships/${Buffer.from(id).toString('hex')}` }) : send(404, {});
+      }
+      if (url.pathname === '/v1/groups/g1/memberships' && req.method === 'POST') {
+        let body = ''; req.on('data', chunk => { body += chunk; });
+        return void req.on('end', () => { group.add((JSON.parse(body) as { preferredMemberKey: { id: string } }).preferredMemberKey.id); send(200, { done: true, response: {} }); });
+      }
+      const membership = url.pathname.match(/^\/v1\/groups\/g1\/memberships\/([0-9a-f]+)$/);
+      if (membership) {
+        const id = Buffer.from(membership[1], 'hex').toString();
+        if (req.method === 'DELETE') { group.delete(id); return send(200, { done: true, response: {} }); }
+        return send(200, { name: url.pathname.slice(4), roles: id === 'reader@project.iam.gserviceaccount.example.test' ? [{ name: 'MEMBER' }, { name: 'MANAGER' }] : [{ name: 'MEMBER' }] });
       }
       return send(404, {});
     });
@@ -112,8 +128,8 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     // whose mailbox was suspended while they still work here is its own difference.
     await member('Riley', 'ACTIVE', 'riley.google@example.test', 'SUPPORT'); await member('Morgan', 'ONBOARDING', 'morgan.google@example.test');
     await member('Taylor', 'ACTIVE', 'taylor.google@example.test');
-    directory.push(person('g1', 'sam.google@example.test', { aliases: ['sam.alias@example.test'] }), person('g2', 'alex.google@example.test'), person('g3', 'casey.google@example.test'),
-      person('g4', 'old.temp.google@example.test', { orgUnitPath: '/', suspended: true, lastLoginTime: '1970-01-01T00:00:00.000Z' }),
+    directory.push(person('g1', 'sam.google@example.test', { aliases: ['sam.alias@example.test'] }), person('g2', 'alex.google@example.test', { isEnrolledIn2Sv: true }), person('g3', 'casey.google@example.test'),
+      person('g4', 'old.temp.google@example.test', { orgUnitPath: '/', suspended: true, lastLoginTime: '1970-01-01T00:00:00.000Z', isEnrolledIn2Sv: false }),
       person('g5', 'google.admin@example.test', { orgUnitPath: '/IT', suspended: true }), person('g6', 'riley.google@example.test'), person('g7', 'morgan.google@example.test'),
       person('g8', 'taylor.google@example.test', { suspended: true }), person('g9', 'former.google@example.test'));
     group.add('sam.google@example.test').add('printer.google@example.test');
@@ -123,7 +139,8 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     // Leaves the Google checks as a fresh database has them, so another test file can still roll GoogleChecks back (it refuses
     // while the checks were turned on, the settings changed or a difference was marked as known).
     await db?.query(`TRUNCATE google_known, google_group_members, google_directory_users, google_missed, company_mailboxes`).catch(() => undefined);
-    await db?.query(`UPDATE google_settings SET "checksOn" = false, "dispatchGroup" = NULL, version = 1 WHERE id = 1`).catch(() => undefined);
+    // The Dispatch group Manager test passed here stops GoogleGroupManage's rollback in later suites: it goes too.
+    await db?.query(`UPDATE google_settings SET "checksOn" = false, "dispatchGroup" = NULL, "actionsOn" = false, "groupManagePassedAt" = NULL, version = 1 WHERE id = 1`).catch(() => undefined);
     await db?.query(`UPDATE users SET status = 'INACTIVE' WHERE email LIKE '%.google@example.test' OR email LIKE 'google.%@example.test'`).catch(() => undefined); await close?.(); await db?.destroy(); await new Promise(done => server?.close(done)); });
 
   it('keeps the settings to administrators and records who changed them', async () => {
@@ -152,7 +169,9 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
 
   it('tests the connection without keeping anything from Google', async () => {
     const result = await checks.test(admin);
-    expect(result.steps).toEqual([{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 9 }, { key: 'READ_GROUP', ok: true, count: 2 }]);
+    expect(result.steps).toEqual([{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 9 }, { key: 'READ_GROUP', ok: true, count: 2 },
+      // Section 83: the service account is a Manager of the group in the fake's Cloud Identity (looked up, read only).
+      { key: 'MANAGE_GROUP', ok: true }]);
     expect(Number((await db.query(`SELECT count(*) AS n FROM google_directory_users`))[0].n)).toBe(0);
     // Signing in that never got an answer fails Sign-in, never Read users.
     tokenBroken = true;
@@ -169,8 +188,14 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     // Only the company domain: other domains in the same Google account are other companies.
     for (const line of lists) expect(new URL(line.slice(4), 'http://fake').searchParams.get('domain')).toBe('example.test');
     expect(lists.some(line => line.includes('my_customer'))).toBe(false);
-    for (const line of lists) expect(decodeURIComponent(new URL(line.slice(4), 'http://fake').searchParams.get('fields') ?? '')).toBe('users(id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime),nextPageToken');
-    const stored = await db.query(`SELECT "primaryEmail", aliases, suspended, "lastLoginDay" FROM google_directory_users ORDER BY "primaryEmail"`);
+    for (const line of lists) expect(decodeURIComponent(new URL(line.slice(4), 'http://fake').searchParams.get('fields') ?? '')).toBe('users(id,primaryEmail,aliases,orgUnitPath,suspended,archived,lastLoginTime,isEnrolledIn2Sv),nextPageToken');
+    const stored = await db.query(`SELECT "primaryEmail", aliases, suspended, "lastLoginDay", "twoStepOn", "lastLoginAt" FROM google_directory_users ORDER BY "primaryEmail"`);
+    // Section 81 slice 4: 2-step and the last sign-in time as Google gave them; nothing when Google said nothing or never signed in.
+    const fact = (email: string) => stored.find((row: { primaryEmail: string }) => row.primaryEmail === email);
+    expect(fact('alex.google@example.test')).toMatchObject({ twoStepOn: true });
+    expect(fact('alex.google@example.test').lastLoginAt.toISOString()).toBe('2026-12-08T14:00:00.000Z');
+    expect(fact('old.temp.google@example.test')).toMatchObject({ twoStepOn: false, lastLoginAt: null });
+    expect(fact('casey.google@example.test')).toMatchObject({ twoStepOn: null });
     expect(stored.find((row: { primaryEmail: string }) => row.primaryEmail === 'old.temp.google@example.test')).toMatchObject({ suspended: true, lastLoginDay: null });
     expect(stored.find((row: { primaryEmail: string }) => row.primaryEmail === 'sam.google@example.test').aliases).toEqual(['sam.alias@example.test']);
     // A second Read Google now within a minute reads nothing.
@@ -190,11 +215,96 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
       'riley.google@example.test': 'MATCHING', 'morgan.google@example.test': 'MATCHING', 'former.google@example.test': 'NOBODY_HERE',
     });
     expect(result.rows.filter(row => row.email === 'taylor.google@example.test').map(row => row.kind)).toEqual(['HELD_SUSPENDED']);
+    // The sign-in day as a plain day, never the timestamp the database read gives (the page showed "signed in –").
+    expect(result.rows.find(row => row.email === 'sam.google@example.test')?.google?.lastLoginDay).toBe('2026-12-08');
     expect(result.rows.find(row => row.email === 'former.google@example.test')?.here).toMatchObject({ status: 'INACTIVE' });
     // Another company's email is never reported as missing from Google.
     expect(result.rows.filter(row => row.email === 'diego.google@bluebird.example.test')).toHaveLength(1);
     expect(result.rows.find(row => row.email === 'casey.google@example.test')?.here).toMatchObject({ name: 'Casey Google', status: 'LEFT' });
     await expect(checks.compare(manager)).rejects.toThrow('Not Found');
+  });
+
+  it('offers Add and Remove on the Dispatch group rows once the Manager test passed, and records each in the person’s History (section 83 slice 2)', async () => {
+    const find = (rows: { email: string; kind: string; group?: string }[], email: string) => rows.find(row => row.email === email && row.kind.startsWith('GROUP_'));
+    // No buttons while the group buttons can't run (actions off, no Manager test).
+    expect(find((await checks.compare(itUser)).rows, 'alex.google@example.test')).toMatchObject({ kind: 'GROUP_MISSING' });
+    expect(find((await checks.compare(itUser)).rows, 'alex.google@example.test')?.group).toBeUndefined();
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'alex.google@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+    const [{ dispatchGroup }] = await db.query(`SELECT "dispatchGroup" FROM google_settings WHERE id = 1`);
+    expect(dispatchGroup).toBe(groupName);
+    await db.query(`UPDATE google_settings SET "actionsOn" = true, "groupManagePassedAt" = now() WHERE id = 1`);
+    // A staff member in the group (a dispatch manager is not a dispatcher): Remove, once Google is read again.
+    directory.push(person('g10', 'google.manager@example.test')); group.add('google.manager@example.test');
+    await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    await checks.readNow(itUser);
+    const rows = (await checks.compare(itUser)).rows;
+    expect(find(rows, 'alex.google@example.test')).toMatchObject({ kind: 'GROUP_MISSING', group: 'ADD' });
+    expect(find(rows, 'google.manager@example.test')).toMatchObject({ kind: 'GROUP_EXTRA', group: 'REMOVE', here: { userId: manager.id } });
+    // Not a user in Google (an outside address in the group): no Remove, by hand.
+    expect(find(rows, 'printer.google@example.test')).toMatchObject({ kind: 'GROUP_EXTRA' });
+    expect(find(rows, 'printer.google@example.test')?.group).toBeUndefined();
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_EXTRA', email: 'printer.google@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+    // The emergency administrator gets no buttons; a dispatch manager can't use the route.
+    expect(find((await checks.compare({ ...admin, emergency: true } as User)).rows, 'alex.google@example.test')?.group).toBeUndefined();
+    await expect(checks.compareGroup(manager, { kind: 'GROUP_MISSING', email: 'alex.google@example.test', account: 'main' })).rejects.toThrow('Not Found');
+
+    // Never Add while their removal is open (on their last day they're still ACTIVE): no row, and the route refuses.
+    const [{ id: alexId }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Alex' AND "lastName" = 'Google'`);
+    const [{ id: leaving }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'SUSPEND', CURRENT_DATE) RETURNING id`,
+      [alexId, manager.id, JSON.stringify({ displayName: 'Alex Google', position: 'DISPATCHER', companyEmail: 'alex.google@example.test' })]);
+    expect(find((await checks.compare(itUser)).rows, 'alex.google@example.test')).toBeUndefined();
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'alex.google@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+    expect(group.has('alex.google@example.test')).toBe(false);
+    await db.query(`DELETE FROM it_removal_requests WHERE id = $1`, [leaving]);
+    // A row marked as known gets no button, and the route refuses it; Not known any more brings the button back.
+    await checks.markKnown(itUser, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', note: 'Covers dispatch on weekends.', account: 'main' });
+    expect(find((await checks.compare(itUser)).rows, 'google.manager@example.test')?.group).toBeUndefined();
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+    expect(group.has('google.manager@example.test')).toBe(true);
+    await checks.unmarkKnown(itUser, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', account: 'main' });
+    expect(find((await checks.compare(itUser)).rows, 'google.manager@example.test')?.group).toBe('REMOVE');
+    // A support in the group is named by their dispatch record, and Remove goes in their History.
+    group.add('riley.google@example.test');
+    await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    await checks.readNow(itUser);
+    const [{ id: rileyId }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Riley' AND "lastName" = 'Google'`);
+    expect(find((await checks.compare(itUser)).rows, 'riley.google@example.test')).toMatchObject({ kind: 'GROUP_EXTRA', group: 'REMOVE', here: { memberId: rileyId } });
+    expect(await checks.compareGroup(itUser, { kind: 'GROUP_EXTRA', email: 'riley.google@example.test', account: 'main' })).toMatchObject({ done: 'REMOVED' });
+    expect(group.has('riley.google@example.test')).toBe(false);
+    expect(await db.query(`SELECT 1 FROM dispatch_events WHERE "memberId" = $1 AND event = 'GOOGLE_ACTION'`, [rileyId])).toHaveLength(1);
+
+    // Add: as a member, recorded in Alex's History (the group, never the email); the row is no longer a difference.
+    expect(await checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'Alex.Google@example.test', account: 'main' })).toMatchObject({ done: 'ADDED', already: false, unconfirmed: false, recorded: true });
+    expect(group.has('alex.google@example.test')).toBe(true);
+    const [added] = await db.query(`SELECT e.metadata FROM dispatch_events e JOIN dispatch_members m ON m.id = e."memberId" WHERE m."firstName" = 'Alex' AND m."lastName" = 'Google' AND e.event = 'GOOGLE_ACTION'`);
+    expect(added.metadata).toMatchObject({ action: 'GROUP_ADD', result: 'DONE', from: 'COMPARE', group: groupName, domain: 'example.test', already: false });
+    expect(JSON.stringify(added.metadata)).not.toContain('alex.google');
+    expect(find((await checks.compare(itUser)).rows, 'alex.google@example.test')).toBeUndefined();
+    // Remove: out of the group, recorded in the staff member's security history with no address at all.
+    expect(await checks.compareGroup(admin, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', account: 'main' })).toMatchObject({ done: 'REMOVED', recorded: true });
+    expect(group.has('google.manager@example.test')).toBe(false);
+    const [removed] = await db.query(`SELECT "actorId", metadata FROM staff_security_events WHERE "userId" = $1 AND type = 'GOOGLE_GROUP_CHANGED'`, [manager.id]);
+    expect(removed).toMatchObject({ actorId: admin.id, metadata: { action: 'GROUP_REMOVE', result: 'DONE', from: 'COMPARE', domain: 'example.test', someoneElse: false } });
+    expect(JSON.stringify(removed.metadata)).not.toMatch(/@/);
+    // Gone from Needs a look; pressed again, the difference isn't there any more.
+    await expect(checks.compareGroup(admin, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+
+    // DispatchGroupHistory refuses to roll back once such an event is in a History (the schema is put back for later tests).
+    const before = newestMigration(db);
+    try {
+      await undoTo(db, 'DispatchGroupHistory1793870000000');
+      expect(await latestApplied(db)).toBe('DispatchGroupHistory1793870000000');
+      await expect(db.undoLastMigration()).rejects.toThrow('recorded in a History');
+    } finally {
+      await db.runMigrations();
+      expect(await latestApplied(db)).toBe(before);
+    }
+    // Back as the other tests expect: Alex out of the group again, no group buttons, nothing that blocks a rollback.
+    group.delete('alex.google@example.test'); directory.splice(directory.findIndex(user => user.id === 'g10'), 1);
+    await db.query(`DELETE FROM dispatch_events WHERE event = 'GOOGLE_ACTION'`);
+    await db.query(`DELETE FROM google_group_members WHERE email = 'alex.google@example.test'`);
+    await db.query(`UPDATE google_settings SET "actionsOn" = false, "groupManagePassedAt" = NULL, "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    await checks.readNow(itUser);
   });
 
   it('keeps a difference marked as known out of Needs a look until Google changes', async () => {

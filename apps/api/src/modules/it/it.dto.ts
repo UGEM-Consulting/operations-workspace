@@ -50,6 +50,10 @@ export class AccountTaskDto extends TaskUpdateDto {
 export class FollowUpDoneDto {
  @IsInt() @Min(0) version!:number;
 }
+/** Section 84: IT recorded that it ended one load board seat; the removal's version only. */
+export class RemovalSeatDto {
+ @IsInt() @Min(0) version!:number;
+}
 export class RemovalTaskDto extends TaskUpdateDto {
  @IsOptional() @IsIn(EMAIL_DONE) emailDone?:EmailDone;
  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsIn(RINGCENTRAL_OFF,{each:true}) ringCentralOff?:RingCentralOff[];
@@ -83,6 +87,6 @@ export class ItTasksDto {
  // about, where it came from, and how it closed.
  @IsOptional() @Matches(DAY_RANGE) opened?:string;
  @IsOptional() @IsIn(['EMAIL','RINGCENTRAL','LOAD_BOARD','DEVICE','SIGN_IN','OTHER','NONE']) helpKind?:string;
- @IsOptional() @IsIn(['FORWARD','MANUAL','GROUP','MENTION','PRIVATE','KEYWORD']) helpSource?:string;
+ @IsOptional() @IsIn(['FORWARD','MANUAL','GROUP','MENTION','PRIVATE','KEYWORD','CODRIVER']) helpSource?:string;
  @IsOptional() @IsIn(['FIXED','AUTO','NOT_IT','NOTHING','MANAGER','OPEN']) helpClosed?:string;
 }

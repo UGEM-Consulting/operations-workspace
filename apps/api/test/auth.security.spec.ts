@@ -7,7 +7,7 @@ import { Role, UserStatus } from '../src/modules/users/user.entity';
 import { allowedEndpoint, validMutation } from '../../web/src/lib/bff-policy';
 
 describe('Security configuration and future assignment policy', () => {
-  const env = validateEnvironment({ DATABASE_URL: 'postgresql://localhost/test', CORS_ORIGINS: 'https://workspace.example.test', WEB_ORIGIN: 'https://workspace.example.test', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), NODE_ENV: 'production' });
+  const env = validateEnvironment({ DATABASE_URL: 'postgresql://localhost/test', CORS_ORIGINS: 'https://workspace.example.test', WEB_ORIGIN: 'https://workspace.example.test', SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), PHONE_HASH_KEY: randomBytes(32).toString('base64'), NODE_ENV: 'production' });
   it('uses host-only Secure HttpOnly SameSite cookies in production', () => {
     const options = sessionOptions(env, new session.MemoryStore());
     expect(options.cookie).toMatchObject({ secure: true, httpOnly: true, sameSite: 'lax', path: '/', maxAge: 28800000 });

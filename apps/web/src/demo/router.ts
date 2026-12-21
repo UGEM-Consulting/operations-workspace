@@ -6,7 +6,7 @@ import { demoRole, identityFor } from './access.ts';
 import { dispatchDrivers, dispatchSummary, driverOptions, existingOptions, leadTeam, memberList, memberProfile, memberSuggest, paperwork, promotions, teamDetail, teamList, LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
 import { invitations, reviewDetail, reviewQueue, reviewSummary } from './onboarding.ts';
 import { announcementDetail, announcementList, announcementOptions, notifications, search, workspaceCounts } from './workspace.ts';
-import { accountRequest, coDriverAnswer, coDriverLines, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson } from './it.ts';
+import { accountRequest, coDriverAnswer, coDriverLines, coDriverReply, coDriverPanel, coDriverResults, itGuides, helpSettings, helpPeople, helpPossible, helpTicket, itDetail, itQueue, itTasks, needsYou, leaveDetail, morningPlan, removalDetail, seatRequest, setupPerson, staffCoDriverAnswer, staffCoDriverPanel, staffCoDriverSend } from './it.ts';
 import { accountsRegister, itCover, itTargets, loadBoardAccount, loadBoardAccounts, retention, retentionDue, retentionRuns, securitySettings, seatPeople, staffSecurity, systemHealth, telegramGroups, users } from './admin.ts';
 import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups, claimIncidents, claims, duplicates, lossRun, claudeResults, claudeSettings, keywordResults, tryKeywords, companyDocs, importOptions, mcDocuments, policies, reportStart, reports } from './insurance.ts';
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
@@ -14,6 +14,8 @@ import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 import { googleCheck, googleCompare, googleConnection, googleConnections, googleSettings, googleStatus } from './google.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
+// Section 84: as the API, only administrators and the GM can open the dispatcher page the setup and leave steps link to.
+const withMemberLinks = <T extends object>(detail: T | null, role: string) => detail && { ...detail, canOpenMember: role === 'SYSTEM_ADMIN' || role === 'GENERAL_MANAGER' };
 interface Ask { role: string; userId: string; query: URLSearchParams; params: string[]; body: Record<string, unknown> }
 type Handler = (ask: Ask) => unknown;
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -93,10 +95,10 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['settings/help', ['SYSTEM_ADMIN'], () => helpSettings()],
   // Section 74: possible requests from group messages.
   ['it/help-possible', IT, ({ role }) => helpPossible(role)],
-  ['it/onboarding/:id', IT, ({ params }) => itDetail(params[0])],
+  ['it/onboarding/:id', IT, ({ params, role }) => withMemberLinks(itDetail(params[0]), role)],
   ['it/onboarding/:id/photo', IT, ({ params }) => portrait(setupPerson(params[0]) ?? params[0])],
   ['it/removals/:id', IT, ({ params }) => removalDetail(params[0])],
-  ['it/leave/:id', IT, ({ params }) => leaveDetail(params[0])],
+  ['it/leave/:id', IT, ({ params, role }) => withMemberLinks(leaveDetail(params[0]), role)],
   ['it/accounts/:id', IT, ({ params }) => accountRequest(params[0])],
   ['load-board-requests/:id', [...IT, 'DISPATCHER_MANAGER'], ({ params }) => seatRequest(params[0])],
   // Insurance (phase 4): the claims manager, the GM and administrators.
@@ -131,6 +133,8 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   ['claude-settings', ['SYSTEM_ADMIN'], () => claudeSettings()],
   // Section 80: the claims Co-driver's panel, for the Claims manager and the administrator.
   ['claims-co-driver', ['SYSTEM_ADMIN', 'INSURANCE_CLAIMS_MANAGER'], ({ query, role }) => claimsCoDriverPanel(query.get('reportId'), role, query.get('claimId'))],
+  // Section 81 slice 6: Co-driver for staff's panel, for the staff roles (the demo shows it for the Dispatch manager).
+  ['co-driver/staff', ['DISPATCHER_MANAGER', 'TEAM_LEAD', 'SAFETY_MANAGER', 'SAFETY_LEAD', 'SAFETY_STAFF'], () => staffCoDriverPanel()],
   ['claude-settings/results', ['SYSTEM_ADMIN'], ({ query }) => claudeResults(query.get('period'))],
   ['claude-settings/co-driver-results', ['SYSTEM_ADMIN'], () => coDriverResults()],
   ['settings/security', ['SYSTEM_ADMIN'], () => securitySettings()],
@@ -179,6 +183,16 @@ function match(pattern: string, path: string): string[] | null {
 
 /** A believable success for a write: the body echoed back with its version moved on. Nothing is kept. */
 function written(path: string, body: Record<string, unknown>, role: string) {
+  // Section 82: an Active updater's email is refused, someone who left gets a note (the API's words for these two people).
+  if (path === 'onboarding/invitations/expected-email' || (path === 'onboarding/invitations' && body.email === 'mia.t@example.test')) {
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const here = { kind: 'HERE_NOW', message: 'Mia Torres already works here as an updater (Northwind Freight). To make them a dispatcher, promote them from their page; no new application is needed.', open: { id: uid(5, 11), name: 'Mia Torres' } };
+    if (path === 'onboarding/invitations') return json({ message: here.message, statusCode: 400 }, 400);
+    if (email === 'mia.t@example.test') return json(here);
+    if (email === 'owen.p@example.test') return json({ kind: 'LEFT', title: 'Owen Price worked here before', open: { id: uid(5, 12), name: 'Owen Price' },
+      message: 'Dispatcher at Cedar Line Carriers until ' + new Date(at(-40)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }) + '. You can bring them back with Rehire on their page (same record; IT can restore their email and number), or create this link to collect new details, photos, NDA and SOP. Approval links the two records.' });
+    return json({ kind: 'NONE' });
+  }
   if (path === 'onboarding/invitations') return json({ id: uid(11, 900), url: 'http://localhost:3100/apply#demo-link-nothing-was-created', expiresAt: at(7), createdAt: at(0), status: 'PENDING', email: null, expectedEmail: body.expectedEmail ?? null }, 201);
   // Sign in with Google can't go to Google in the demo: linking says so instead of opening a page that isn't there.
   if (path === 'auth/google/link' || path === 'auth/google/start') return json({ message: 'The demo doesn’t go to Google. Nothing was linked.' }, 400);
@@ -200,7 +214,19 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path === 'settings/help/keywords/try') return json({ result: 'POSSIBLE', word: 'не работает', urgent: false, claude: { verdict: 'IT', sure: 'HIGH', kind: 'EMAIL', broken: false, summary: 'Demo: an email problem' } });
   // Part 3: a one-click action answers as Google would; nothing is created or changed, and the password is made up.
   const google = match('google/actions/:id/:id/:id', path);
-  if (google) return google[2] === 'close' ? json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED' })
+  // A checklist step saved: the checklist answers with that step as sent (the version moved on), so the page shows it; nothing is kept.
+  const step = match('it/onboarding/:id/tasks/:id', path) ?? match('it/removals/:id/tasks/:id', path);
+  if (step) {
+    const detail = path.startsWith('it/onboarding/') ? itDetail(step[0]) : removalDetail(step[0]);
+    if (!detail) return notFound();
+    return json({ ...detail, request: { ...detail.request, version: (typeof body.version === 'number' ? body.version : detail.request.version) + 1 },
+      tasks: detail.tasks.map(task => task.key === step[1] && typeof body.status === 'string' ? { ...task, status: body.status, updatedAt: at(0) } : task) });
+  }
+  // Section 83 slice 2: Add or Remove on Compared with Google answers as Google would; nothing changes.
+  if (path === 'google/compare/group') return json({ email: body.email, group: 'the Dispatch group (demo)', done: body.kind === 'GROUP_MISSING' ? 'ADDED' : 'REMOVED', already: false, unconfirmed: false, recorded: true });
+  // Section 83: the Dispatch group buttons (and Archive's tick) answer as Google would; nothing changes.
+  if (google?.[2] === 'group') return json({ email: 'demo', group: 'the Dispatch group (demo)', done: body.action === 'ADD' ? 'ADDED' : 'REMOVED', already: false, unconfirmed: false });
+  if (google) return google[2] === 'close' ? json({ email: 'demo', done: ['SIGNED_OUT', 'APP_PASSWORDS', 'APP_ACCESS', 'SUSPENDED'], emailDone: 'SUSPENDED', ...(body.group === true ? { group: { done: 'REMOVED' } } : {}) })
     : google[2] === 'delete' ? json(body.files === 'MOVE' ? { email: 'demo', emailDone: 'SUSPENDED', moving: true, to: 'the manager (demo)', unconfirmed: false, skipped: [] } : { email: 'demo', emailDone: 'DELETED', unconfirmed: false })
     // Section 71 part B, slice 3: the transfer's buttons answer the removal's follow-ups as they are (nothing changes in the demo).
     : ['delete-now', 'transfer', 'transfer-check'].includes(google[2]) ? json(removalDetail(google[1])?.followUps ?? [])
@@ -208,11 +234,20 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   // Section 71 part B: Mark as done answers the removal's follow-ups with that one done (nothing is kept).
   const followUp = match('it/removals/:id/follow-ups/:id/done', path);
   if (followUp) return json((removalDetail(followUp[0])?.followUps ?? []).map(item => item.id === followUp[1] ? { ...item, doneAt: at(0), doneByName: 'You (demo)', version: item.version + 1 } : item));
+  // Section 84: recording a seat answers the removal with that seat done and one fewer left (nothing is kept).
+  const seat = match('it/removals/:id/seats/:id', path);
+  if (seat) { const removal = removalDetail(seat[0]); if (!removal) return notFound();
+    const seats = (removal.seats ?? []).map(item => item.id === seat[1] ? { ...item, status: 'ENDED', done: { byName: 'You (demo)', at: at(0) } } : item);
+    const done = seats.find(item => item.id === seat[1]);
+    const activity = [...removal.activity, ...(done ? [{ id: `${seat[1]}-recorded`, event: 'SEAT_RECORDED', createdAt: at(0), metadata: { seatId: done.id, provider: done.provider, account: done.account } }] : [])];
+    return json({ ...removal, seats, activity, seatsLeft: seats.filter(item => item.record === 'ENDED' && !item.done).length, request: { ...removal.request, version: removal.request.version + 1 } }); }
   const recheck = match('google/checks/:id/:id', path);
   if (recheck) return googleCheck(recheck[0], recheck[1]) ? json(googleCheck(recheck[0], recheck[1])) : notFound();
   // Section 76 slice 2: a Co-driver question answers fixed fictional words; Useful and Save as a note keep nothing.
   // Section 81 slice 1: a streamed question plays its answer back as JSON lines, part by part (all at once here).
   if (path === 'co-driver/ask') return body.stream === true ? new Response(coDriverLines(coDriverAnswer(body)), { headers: { 'content-type': 'application/x-ndjson' } }) : json(coDriverAnswer(body));
+  // Section 81 slice 5: a fixed draft in the person's language (or the one picked), claiming nothing IT hasn't done.
+  if (path === 'co-driver/reply') return json(coDriverReply(body));
   if (path === 'co-driver/note') return json(typeof body.ticketId === 'string' ? { version: (typeof body.version === 'number' ? body.version : 1) + 1 } : { saved: true });
   if (match('co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true, reason: body.useful === true ? null : typeof body.reason === 'string' ? body.reason : null, note: body.useful === true ? null : typeof body.note === 'string' ? body.note : null });
   // Section 80: a claims question answers fixed fictional words; a report already handled is refused as the API does.
@@ -223,6 +258,11 @@ function written(path: string, body: Record<string, unknown>, role: string) {
     return json(answer);
   }
   if (match('claims-co-driver/uses/:id/useful', path)) return json({ useful: body.useful === true });
+  // Section 81 slice 6: Co-driver for staff answers from the demo's guides for staff, or no guide; Send to IT answers H-0031 (nothing is kept).
+  if (path === 'co-driver/staff/ask') return json(staffCoDriverAnswer(body));
+  if (path === 'co-driver/staff/send') return json(staffCoDriverSend());
+  if (match('co-driver/staff/uses/:id/useful', path)) return json({ useful: body.useful === true });
+  if (path === 'claude-settings/staff-co-driver') return json({ version: (typeof body.version === 'number' ? body.version : 1) + 1 });
   // Slice 2: Save as a note answers saved; nothing is kept.
   if (path === 'claims-co-driver/note') return json({ version: (typeof body.version === 'number' ? body.version : 1) + 1 });
   // Section 68 parts 1 and 2: the morning plan and the note and vendor drafts, with made-up words (the demo doesn't ask Claude).
@@ -266,7 +306,12 @@ export async function demoResponse(method: string, pathWithQuery: string, role: 
     if (!params) continue;
     if (roles && !roles.includes(chosen.role)) return json({ message: 'Forbidden' }, 403);
     const data = handler({ role: chosen.role, userId, query: new URLSearchParams(search), params, body: {} });
-    return data instanceof Response ? data : data === null || data === undefined ? notFound() : json(data);
+    return data instanceof Response ? data : data === null || data === undefined ? missing(path) : json(data);
   }
+  return missing(path);
+}
+// The visual check (scripts/check-visual.mjs) counts the reads the demo has no record for; it reads this line from the server output.
+function missing(path: string) {
+  if (process.env.DEMO_REPORT_MISSING === '1') console.warn(`[demo-missing] GET ${path}`);
   return notFound();
 }

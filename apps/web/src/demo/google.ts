@@ -32,9 +32,11 @@ export function googleCheck(kind: string, id: string): GoogleCheck | null {
     return { ...base, email, otherDomain: false, member: state === 'ACTIVE' ? group === 'COMPLETED' && !notAdded : null,
       user: state === 'ACTIVE' ? { primaryEmail: email, orgUnitPath: '/Dispatch', lastLoginDay: null, state } : null,
       lines: { GOOGLE_WORKSPACE: line(workspace, state, 'ACTIVE'), ...(state === 'ACTIVE' ? { DISPATCH_GROUP: line(group, group === 'COMPLETED' && !notAdded ? 'MEMBER' : 'NOT_MEMBER', 'MEMBER') } : {}) },
-      // Part 3: a setup whose account isn't in Google yet offers Create in Google.
+      // Part 3: a setup whose account isn't in Google yet offers Create in Google. Section 83: an active one not in the
+      // Dispatch group, with its step open, offers Add to the Dispatch group.
       actions: state === 'NOT_FOUND' ? { create: { email, givenName: String((detail.request as { profile: { preferredAmericanFirstName?: string | null } }).profile.preferredAmericanFirstName ?? ''),
-        familyName: String((detail.request as { profile: { preferredAmericanLastName?: string | null } }).profile.preferredAmericanLastName ?? ''), unit: '/Dispatch' } } : {} };
+        familyName: String((detail.request as { profile: { preferredAmericanLastName?: string | null } }).profile.preferredAmericanLastName ?? ''), unit: '/Dispatch' } }
+        : group !== undefined && group !== 'COMPLETED' ? { group: { email, group: `dispatch@${DOMAIN}`, action: 'ADD' as const } } : {} };
   }
   if (kind === 'removal') {
     const state = workspace === 'COMPLETED' ? 'SUSPENDED' as const : 'ACTIVE' as const;
@@ -42,9 +44,11 @@ export function googleCheck(kind: string, id: string): GoogleCheck | null {
       user: { primaryEmail: email, orgUnitPath: state === 'ACTIVE' ? '/Dispatch' : '/Leavers', lastLoginDay: at(-3).slice(0, 10), state },
       lines: { GOOGLE_WORKSPACE: line(workspace, state, 'SUSPENDED'), DISPATCH_GROUP: line(group, group === 'COMPLETED' ? 'NOT_MEMBER' : 'MEMBER', 'NOT_MEMBER') },
       // Part 3: an account still active offers what the manager chose, once the removal is due (as the API does).
-      actions: state !== 'ACTIVE' ? {} : (detail.request as { scheduled?: boolean }).scheduled ? { waiting: 'SCHEDULED' as const }
-        : (detail.request as { emailAction?: string }).emailAction === 'DELETE' ? { delete: { email, manager: staffName('manager'), moveTo: null } }
-        : { close: { email, action: (detail.request as { emailAction?: string }).emailAction === 'ARCHIVE' ? 'ARCHIVE' as const : 'SUSPEND' as const } } };
+      // Section 83: a member with the group step open, once the removal is due, offers Remove (and the tick in Archive or Suspend).
+      actions: (detail.request as { scheduled?: boolean }).scheduled ? (state === 'ACTIVE' ? { waiting: 'SCHEDULED' as const } : {}) : {
+        ...(state !== 'ACTIVE' ? {} : (detail.request as { emailAction?: string }).emailAction === 'DELETE' ? { delete: { email, manager: staffName('manager'), moveTo: null } }
+          : { close: { email, action: (detail.request as { emailAction?: string }).emailAction === 'ARCHIVE' ? 'ARCHIVE' as const : 'SUSPEND' as const } }),
+        ...(group !== undefined && group !== 'COMPLETED' ? { group: { email, group: `dispatch@${DOMAIN}`, action: 'REMOVE' as const }, groupAlso: { group: `dispatch@${DOMAIN}` } } : {}) } };
   }
   // The demo leave chose an auto-reply, so the account stays active (it needs mail for the auto-reply).
   return { ...base, email, otherDomain: false, user: { primaryEmail: email, orgUnitPath: '/Dispatch', lastLoginDay: at(-6).slice(0, 10), state: 'ACTIVE' },
@@ -57,7 +61,7 @@ export function googleCompare(): GoogleCompare {
   for (const account of register.accounts.filter(entry => entry.kind === 'EMAIL')) {
     const holder = account.holders[0];
     const here = holder ? { memberId: holder.memberId, name: holder.name, status: holder.status, removalId: null, setupId: null } : null;
-    const google = { state: 'ACTIVE' as const, orgUnitPath: '/Dispatch', lastLoginDay: at(-1).slice(0, 10), member: true };
+    const google = { state: 'ACTIVE' as const, orgUnitPath: '/Dispatch', lastLoginDay: at(-1).slice(0, 10), member: true, twoStepOn: true, lastLoginAt: at(-1) };
     if (account.value.endsWith('@bluebird.example.test')) rows.push({ account: uid(75, 1), kind: 'MATCHING', email: account.value, here, google: { ...google, member: null }, known: null });
     else if (!account.value.endsWith(`@${DOMAIN}`)) rows.push({ account: 'other', kind: 'OTHER_DOMAIN', email: account.value, here, google: null, known: null });
     else if (account.state === 'LEFT_OPEN') rows.push({ kind: 'LEFT_ACTIVE', email: account.value, here, google: { ...google, lastLoginDay: at(-9).slice(0, 10) }, known: null });
@@ -65,8 +69,11 @@ export function googleCompare(): GoogleCompare {
     else rows.push({ kind: 'MATCHING', email: account.value, here, google, known: null });
   }
   rows.push({ kind: 'NOT_IN_GOOGLE', email: `jamie.foxx@${DOMAIN}`, here: { name: 'Jamie Fox', status: 'ACTIVE' }, google: { state: 'NOT_FOUND', orgUnitPath: null, lastLoginDay: null, member: null }, known: null },
-    { kind: 'HELD_SUSPENDED', email: `casey.ward@${DOMAIN}`, here: { name: 'Casey Ward', status: 'ACTIVE' }, google: { state: 'SUSPENDED', orgUnitPath: '/Dispatch', lastLoginDay: at(-2).slice(0, 10), member: true }, known: null },
-    { kind: 'GROUP_MISSING', email: `dana.reed@${DOMAIN}`, here: { name: 'Dana Reed', status: 'ACTIVE' }, google: { state: 'ACTIVE', orgUnitPath: '/Dispatch', lastLoginDay: at(-1).slice(0, 10), member: false }, known: null },
+    { kind: 'HELD_SUSPENDED', email: `casey.ward@${DOMAIN}`, here: { name: 'Casey Ward', status: 'ACTIVE' }, google: { state: 'SUSPENDED', orgUnitPath: '/Dispatch', lastLoginDay: at(-2).slice(0, 10), member: true, twoStepOn: false, lastLoginAt: at(-2) }, known: null },
+    // Section 83 slice 2: Add on Not in Dispatch group, Remove on In group, shouldn't be (a Safety Manager in the group).
+    { kind: 'GROUP_MISSING', email: `dana.reed@${DOMAIN}`, here: { name: 'Dana Reed', status: 'ACTIVE' }, google: { state: 'ACTIVE', orgUnitPath: '/Dispatch', lastLoginDay: at(-1).slice(0, 10), member: false }, known: null, group: 'ADD' },
+    { kind: 'GROUP_EXTRA', email: `${STAFF.safetyManager.firstName.toLowerCase()}.${STAFF.safetyManager.lastName.toLowerCase()}@${DOMAIN}`, here: { userId: STAFF.safetyManager.id, name: `${STAFF.safetyManager.firstName} ${STAFF.safetyManager.lastName}`, status: 'SAFETY_STAFF' },
+      google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: at(-1).slice(0, 10), member: true }, known: null, group: 'REMOVE' },
     { kind: 'NOBODY_HERE', email: `old.temp@${DOMAIN}`, here: null, google: { state: 'SUSPENDED', orgUnitPath: '/', lastLoginDay: '2025-03-04', member: false }, known: null },
     { kind: 'GROUP_EXTRA', email: `printer@${DOMAIN}`, here: null, google: { state: 'ACTIVE', orgUnitPath: '/', lastLoginDay: null, member: true },
       known: { note: 'The office printer sends scans to the group.', by: 'Morgan Ellis', at: at(-20) } });
@@ -75,23 +82,25 @@ export function googleCompare(): GoogleCompare {
   for (const row of rows) row.account ??= 'main';
   const countsOf = (list: typeof rows) => { const differs = list.filter(row => row.kind !== 'MATCHING' && row.kind !== 'OTHER_DOMAIN');
     return { needsLook: differs.filter(row => !row.known).length, known: differs.filter(row => row.known).length, matching: list.filter(row => row.kind === 'MATCHING').length, otherDomain: list.filter(row => row.kind === 'OTHER_DOMAIN').length }; };
-  const accounts = [{ key: 'main', connectionId: null, mcName: null, domain: DOMAIN, lastReadAt: at(0, -0.4), lastGoodReadAt: at(0, -0.4), failureCode: null, users: 64, readMs: 2100, groupFailureCode: null, hasGroup: true },
-    { key: uid(75, 1), connectionId: uid(75, 1), mcName: BLUEBIRD.name, domain: 'bluebird.example.test', lastReadAt: at(0, -0.3), lastGoodReadAt: at(0, -0.3), failureCode: null, users: 18, readMs: 900, groupFailureCode: null, hasGroup: false }]
+  const accounts = [{ key: 'main', connectionId: null, mcName: null, domain: DOMAIN, lastReadAt: at(0, -0.4), lastGoodReadAt: at(0, -0.4), failureCode: null, users: 64, readMs: 2100, groupFailureCode: null, hasGroup: true, dispatchGroup: `dispatch@${DOMAIN}` },
+    { key: uid(75, 1), connectionId: uid(75, 1), mcName: BLUEBIRD.name, domain: 'bluebird.example.test', lastReadAt: at(0, -0.3), lastGoodReadAt: at(0, -0.3), failureCode: null, users: 18, readMs: 900, groupFailureCode: null, hasGroup: true, dispatchGroup: 'dispatch@bluebird.example.test' }]
     .map(account => ({ ...account, counts: countsOf(rows.filter(row => row.account === account.key)) }));
   const differs = rows.filter(row => row.kind !== 'MATCHING' && row.kind !== 'OTHER_DOMAIN');
-  return { accounts, notChecked: [{ connectionId: uid(75, 2), mcName: CEDAR.name, domain: 'cedar.example.test', reason: 'NEEDS_KEY' }], on: true, domain: DOMAIN, lastReadAt: at(0, -0.4), lastGoodReadAt: at(0, -0.4), failureCode: null, users: 64, readMs: 2100, hasGroup: true, rows,
+  return { accounts, notChecked: [{ connectionId: uid(75, 2), mcName: CEDAR.name, domain: 'cedar.example.test', reason: 'NEEDS_KEY' }], on: true, domain: DOMAIN, lastReadAt: at(0, -0.4), lastGoodReadAt: at(0, -0.4), failureCode: null, users: 64, readMs: 2100, hasGroup: true, dispatchGroup: `dispatch@${DOMAIN}`, rows,
     counts: { needsLook: differs.filter(row => !row.known).length, known: differs.filter(row => row.known).length, matching: rows.filter(row => row.kind === 'MATCHING').length,
       otherDomain: rows.filter(row => row.kind === 'OTHER_DOMAIN').length } };
 }
 
 export const googleSettings = (): GoogleSettings => ({ version: 2, checksOn: true, dispatchGroup: `dispatch@${DOMAIN}`, connected: true, domain: DOMAIN,
   serviceAccount: 'ugem-workspace@ugem-integration.iam.gserviceaccount.example.test', lastReadAt: at(0, -0.4), lastGoodReadAt: at(0, -0.4), lastFailureCode: null,
-  lastReadUsers: 64, lastReadMs: 2100, users: 64, lastTestAt: at(-1), lastTest: { at: at(-1), steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 64 }, { key: 'READ_GROUP', ok: true, count: 23 }] },
+  lastReadUsers: 64, lastReadMs: 2100, users: 64, lastTestAt: at(-1), lastTest: { at: at(-1), steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 64 }, { key: 'READ_GROUP', ok: true, count: 23 }, { key: 'MANAGE_GROUP', ok: true }] },
   updatedAt: at(-1), updatedBy: 'Morgan Ellis',
   // Section 71 part 1: Sign in with Google is set up and on; two people linked it.
   signIn: { on: true, configured: true, redirectUris: ['http://localhost:3100/login/google'], linked: 2 },
   // Part 3: actions on, both settings confirmed.
-  actions: { on: true, licensesConfirmedAt: at(-2), licensesConfirmedBy: 'Morgan Ellis', forwardingOffConfirmedAt: at(-2), forwardingOffConfirmedBy: 'Morgan Ellis' } });
+  actions: { on: true, licensesConfirmedAt: at(-2), licensesConfirmedBy: 'Morgan Ellis', forwardingOffConfirmedAt: at(-2), forwardingOffConfirmedBy: 'Morgan Ellis',
+    // Section 83: the last test found the service account a Manager of the Dispatch group.
+    groupManagePassedAt: at(-1) } });
 /** Account security's Sign in with Google card: offered, and linked for administrators (to show both states). */
 export const googleStatus = (role: string | undefined) => ({ available: true, linked: role === 'SYSTEM_ADMIN' ? { email: 'morgan.ellis@example.test', emailDiffers: false, linkedAt: at(-30), lastSignInAt: at(0, -2) } : null });
 
@@ -102,12 +111,15 @@ const DEMO_CONNECTIONS = (): GoogleConnection[] => [
   { id: uid(75, 1), domain: 'bluebird.example.test', mc: { id: BLUEBIRD.id, name: BLUEBIRD.name, mcNumber: BLUEBIRD.number, accountsOnly: false }, state: 'CONNECTED', version: 3,
     serviceAccount: 'ugem-checks@bluebird-ws.iam.gserviceaccount.example.test', keyId: '…4f2a91', keyAddedAt: at(-2), keyAddedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}`, replaceBy: at(88),
     signInClient: { clientId: '7741-demo.apps.googleusercontent.example.test', secretStored: true }, parts: { checks: true, actions: true, signIn: true },
-    lastTestAt: at(-2, 0.1), lastTest: { at: at(-2, 0.1), steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 18, inUnits: 12 }, { key: 'CHANGE_ROLE', ok: true }] },
+    lastTestAt: at(-2, 0.1), lastTest: { at: at(-2, 0.1), steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 18, inUnits: 12 }, { key: 'CHANGE_ROLE', ok: true },
+      // Section 83 slice 2: its Dispatch group is read and the service account is a Manager of it.
+      { key: 'READ_GROUP', ok: true, count: 6 }, { key: 'MANAGE_GROUP', ok: true }] },
     keyRefusedAt: null, keyRefusedCode: null, createdAt: at(-2), removedAt: null,
-    // Slice 2: its checks are on, read every hour; no Dispatch group set for Bluebird.
-    checks: { dispatchGroup: null, lastReadAt: at(0, -0.3), lastGoodReadAt: at(0, -0.3), failureCode: null, users: 18, groupFailureCode: null },
+    // Slice 2: its checks are on, read every hour, with its own Dispatch group.
+    checks: { dispatchGroup: 'dispatch@bluebird.example.test', lastReadAt: at(0, -0.3), lastGoodReadAt: at(0, -0.3), failureCode: null, users: 18, groupFailureCode: null },
     // Slice 3: its actions are on: the change role passed the test and both Admin console ticks are given.
-    actions: { changeRolePassedAt: at(-2, 0.1), licensesConfirmedAt: at(-2, 0.2), licensesConfirmedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}`, forwardingOffConfirmedAt: at(-2, 0.2), forwardingOffConfirmedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}` },
+    actions: { changeRolePassedAt: at(-2, 0.1), licensesConfirmedAt: at(-2, 0.2), licensesConfirmedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}`, forwardingOffConfirmedAt: at(-2, 0.2), forwardingOffConfirmedBy: `${STAFF.admin.firstName} ${STAFF.admin.lastName}`,
+      groupManagePassedAt: at(-2, 0.1) },
     // Slice 4: Sign in with Google is on for bluebird.example.test, with its own sign-in client; two staff linked it.
     signIn: { linked: 2 } },
   { id: uid(75, 2), domain: 'cedar.example.test', mc: { id: CEDAR.id, name: CEDAR.name, mcNumber: CEDAR.number, accountsOnly: false }, state: 'NEEDS_KEY', version: 2,

@@ -1,4 +1,5 @@
 import { businessMorning, overdueRemovals } from '../updates/overdue';
+import { datedDueSql } from '../it/due';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { photoSummary } from '../documents/member-photos';
 import { askForMoveAccounts } from '../company-accounts/account-requests';
@@ -225,7 +226,7 @@ export class DispatchService {
   const canOpenApplication = !!application && (everyRecord(user.role) || application.assignedManagerId === user.id);
   const existing = await this.existingRecord(user, id);
   // On notice or after they left: IT's removal progress (never IT notes) and what happens to their company email.
-  const [removalRow] = await this.db.query(`SELECT r.id, r."dueOn"::text AS "dueOn", r."completedAt", r."emailAfter", r."emailAction", r."emailDone", r."numberOutcome", r."removeNowAt", r."removeNowReason",
+  const [removalRow] = await this.db.query(`SELECT r.id, r."dueOn"::text AS "dueOn", ${datedDueSql('r.')}::text AS "dueDay", r."completedAt", r."emailAfter", r."emailAction", r."emailDone", r."numberOutcome", r."removeNowAt", r."removeNowReason",
     -- Handed over to someone staying (section 35): kept open for them, so nothing was archived or turned off.
     CASE WHEN r.profile->'shared'->>'handOverToId' IS NULL THEN NULL ELSE r.profile->'shared'->>'handOverTo' END AS "handedOverTo",
     coalesce(r.profile->'shared'->>'handOverToId' IS NOT NULL AND r.profile->'shared'->'usedBy' @> '[{"kind":"EMAIL"}]', false) AS "emailHandedOver",
@@ -684,7 +685,9 @@ export class DispatchService {
    if (notice.lastDay < usDay('earliest')) throw new ConflictException('Their last day has passed, so this notice can’t be cancelled. Talk to IT.');
    const removal = await this.openRemoval(em, id);
    if (removal) {
-    const started = removal.removeNowAt || removal.completedAt || (await em.getRepository(ItRemovalTask).findBy({ requestId: removal.id })).some(task => task.status !== 'PENDING' || task.notes.trim());
+    // A load board seat IT recorded (section 84) has ended: the removal has started too.
+    const started = removal.removeNowAt || removal.completedAt || (await em.getRepository(ItRemovalTask).findBy({ requestId: removal.id })).some(task => task.status !== 'PENDING' || task.notes.trim())
+     || (await em.query(`SELECT 1 FROM it_removal_activity WHERE "requestId" = $1 AND event = 'SEAT_RECORDED' LIMIT 1`, [removal.id])).length > 0;
     if (started) throw new ConflictException('IT has started removing their access, so this notice can’t be cancelled. Talk to IT.');
     removal.cancelledAt = new Date(); removal.version += 1; await em.save(removal);
     await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId: user.id, event: 'REMOVAL_CANCELLED', metadata: {} });

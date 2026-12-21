@@ -3,11 +3,17 @@ import assert from 'node:assert/strict';
 import { guideStepFor, guideSteps } from './connect-guide-steps.ts';
 
 describe('How to connect an MC’s Google account (section 79)', () => {
-  it('lists the eight steps in order, only the sign-in client optional, and ends here', () => {
+  it('lists the nine steps in order, only the Dispatch group and the sign-in client optional, and ends here', () => {
     const steps = guideSteps('Northwind Freight', 'northwind.example.test');
-    assert.equal(steps.length, 8);
-    assert.deepEqual(steps.map(step => !!step.optional), [false, false, false, false, false, false, true, false]);
-    assert.equal(steps[7].where, 'here');
+    assert.equal(steps.length, 9);
+    assert.deepEqual(steps.map(step => !!step.optional), [false, false, false, false, false, false, true, true, false]);
+    assert.equal(steps[8].where, 'here');
+    // Section 83 slice 2: step 7 makes the service account a Manager of the MC's own Dispatch group, never an admin group role.
+    assert.match(steps[6].title, /Manager of the group/);
+    assert.match(steps[6].line, /Northwind Freight’s Dispatch group/);
+    assert.ok(steps[6].clicks.some(click => click.includes('Cloud Identity API')));
+    assert.ok(steps[6].clicks.some(click => click.includes('dispatch@northwind.example.test')));
+    assert.match(guideSteps('Bluebird Logistics')[6].line, /Bluebird Logistics’ Dispatch group/);
     assert.equal(steps.filter(step => step.copies).length, 1);
   });
 
@@ -32,6 +38,8 @@ describe('How to connect an MC’s Google account (section 79)', () => {
     assert.equal(guideStepFor('CHANGE_ROLE', 'HTTP_403'), 'steps 5 and 6');
     assert.equal(guideStepFor('CHANGE_ROLE', 'NO_USER_IN_UNITS'), 'step 6');
     assert.equal(guideStepFor('READ_GROUP'), null);
+    assert.equal(guideStepFor('MANAGE_GROUP', 'NOT_MANAGER'), 'step 7');
+    assert.equal(guideStepFor('MANAGE_GROUP', 'TIMEOUT'), null);
   });
 
   it('sends no one to the guide when Google didn’t answer or this server can’t open the key', () => {
