@@ -52,6 +52,7 @@ export const businessDaySql = (start: string, n: string, holidays: string) => `(
 /**
  * The day a removal had to be done by (Reports › IT uses the same): the remove-now day, else the last day, but never before the
  * US Eastern day IT was asked (createdAt). A leaving recorded after the last day reaches IT due that day, not already overdue.
+ * datedDueSql is its SQL twin (remove now sets dueOn to that day): change both together.
  */
 export const removalDueDay = (row: { dueOn: string; removeNowAt: Date | null; createdAt: Date }, easternDay: (at: Date) => string) => {
   const day = row.removeNowAt ? easternDay(row.removeNowAt) : row.dueOn, asked = easternDay(row.createdAt);

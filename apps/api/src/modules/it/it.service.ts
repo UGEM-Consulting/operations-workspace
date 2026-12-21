@@ -209,7 +209,7 @@ export class ItService {
    ...(input.opened?[`kind = 'HELP' AND ${eastern('"createdAt"')} BETWEEN '${input.opened.split('..')[0]}'::date AND '${input.opened.split('..')[1]}'::date`]:[]),
    ...(input.helpKind?[`kind = 'HELP' AND ${input.helpKind==='NONE'?'"signIn" IS NULL':`"signIn" = '${input.helpKind}'`}`]:[]),
    ...(input.helpSource?[`kind = 'HELP' AND EXISTS (SELECT 1 FROM help_tickets h WHERE h.id = rows.id AND (${HELP_SOURCE_SQL[input.helpSource]}))`]:[]),
-   ...(input.helpClosed?[`kind = 'HELP' AND ${input.helpClosed==='OPEN'?`status <> 'COMPLETED'`:`EXISTS (SELECT 1 FROM help_tickets h WHERE h.id = rows.id AND h."closedHow" = '${input.helpClosed}')`}`]:[]),...(input.late?[`kind = 'REMOVAL' AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} > GREATEST(coalesce(${eastern('"removeNowAt"')}, "dueOn"::date), ${eastern('"createdAt"')})`]:[])];
+   ...(input.helpClosed?[`kind = 'HELP' AND ${input.helpClosed==='OPEN'?`status <> 'COMPLETED'`:`EXISTS (SELECT 1 FROM help_tickets h WHERE h.id = rows.id AND h."closedHow" = '${input.helpClosed}')`}`]:[]),...(input.late?[`kind = 'REMOVAL' AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} > ${datedDueSql()}`]:[])];
   const where=`(${VIEW_SQL[input.view]}) AND ($1 = '' OR concat(name,' ',email,' ',mc,' ',CASE WHEN kind = 'HELP' THEN team END) ILIKE $1)${reported.map(condition=>` AND (${condition})`).join('')}`;
   const [rows,[count],[stats]]=await Promise.all([
    // waitingDays: whole US Eastern days an unfinished task has waited since IT was asked (shown on setups and account requests).

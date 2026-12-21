@@ -300,9 +300,17 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     expect(await overdueRemovals(db.manager, 0)).toEqual({ count: 0, oldest: null });
     // Left undone, it is overdue from tomorrow, counted from the day IT was asked.
     expect(await overdueRemovals(db.manager, 0, new Date(Date.now() + 86_400_000))).toEqual({ count: 1, oldest: today });
+    // The dispatcher's page says the same day.
+    expect((await agents.manager.get(`/api/dispatch/members/${taylor.memberId}`).set(headers).expect(200)).body.removal).toMatchObject({ dueOn: ahead(-3), dueDay: today });
     // One IT had on time and left past its day is overdue as before.
     await db.query(`UPDATE it_removal_requests SET "createdAt" = now() - interval '5 days' WHERE id = $1`, [removal.id]);
     expect((await agents.it.get('/api/it/tasks?view=open').set(headers).expect(200)).body.items.find((item: { id: string }) => item.id === removal.id)).toMatchObject({ dueDay: ahead(-3), overdue: true, overdueDays: 3 });
+    // Reports › IT's "finished late" list: finished the day IT was asked is on time; asked before the last day and finished after it is late.
+    const late = async () => (await agents.it.get('/api/it/tasks?view=all&kind=REMOVAL&late=1').set(headers).expect(200)).body.items.map((item: { id: string }) => item.id);
+    await db.query(`UPDATE it_removal_requests SET "createdAt" = now(), "completedAt" = now(), profile = profile - 'ringCentralNumber' WHERE id = $1`, [removal.id]);
+    expect(await late()).toEqual([]);
+    await db.query(`UPDATE it_removal_requests SET "createdAt" = now() - interval '5 days' WHERE id = $1`, [removal.id]);
+    expect(await late()).toEqual([removal.id]);
   });
 
   it('keeps the emergency administrator out of everyday work and alerts the other administrators when it signs in (section 67)', async () => {
