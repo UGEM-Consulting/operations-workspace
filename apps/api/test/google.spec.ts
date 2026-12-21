@@ -2,6 +2,8 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { validateEnvironment } from '../src/config/environment';
 import { readUser } from '../src/modules/google/google.client';
 import { signInDay } from '../src/modules/google/google.service';
+import { GoogleActionsService } from '../src/modules/google/google-actions';
+import { Role, type User } from '../src/modules/users/user.entity';
 import { readingHours } from '../src/modules/google/google.service';
 
 // Section 71 part 2 (read-only Google checks, approved to build Dec 10, 2026): how Google's answers are read, when the
@@ -10,6 +12,20 @@ const key = (extra: Record<string, unknown> = {}) => Buffer.from(JSON.stringify(
   private_key: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }), ...extra })).toString('base64');
 const base = { SESSION_SECRET: randomBytes(32).toString('hex'), BFF_SHARED_SECRET: randomBytes(32).toString('hex'), WEB_ORIGIN: 'http://localhost:3000',
   DATABASE_URL: 'postgresql://local:local@localhost:5432/test', CORS_ORIGINS: 'http://localhost:3000' };
+
+describe('Dispatch group buttons on Compared with Google (section 83)', () => {
+  // Staging reads the companies' real Google with only test records, so every real member would look like one to remove.
+  it('offers none on staging, before anything is read', async () => {
+    const config = (purpose: string) => ({ get: (name: string) => name === 'DEPLOYMENT_PURPOSE' ? purpose : undefined });
+    const nothingRead = { query: () => { throw new Error('read'); } }, noSources = { main: () => { throw new Error('read'); } };
+    const itUser = { id: 'u1', role: Role.IT_SPECIALIST } as User;
+    const staging = new GoogleActionsService(nothingRead as never, {} as never, config('staging') as never, noSources as never);
+    expect([...await staging.groupAccounts(itUser)]).toEqual([]);
+    // Elsewhere it goes on to look the companies up.
+    const production = new GoogleActionsService(nothingRead as never, {} as never, config('production') as never, noSources as never);
+    await expect(production.groupAccounts(itUser)).rejects.toThrow('read');
+  });
+});
 
 describe('Google Workspace checks', () => {
   it('keeps only the fields the checks use, in lower case, and no sign-in for someone who never signed in', () => {

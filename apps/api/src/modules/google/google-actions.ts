@@ -289,6 +289,10 @@ export class GoogleActionsService {
   async groupAccounts(user: User): Promise<Set<string>> {
     const keys = new Set<string>();
     if (!ACTORS.includes(user.role) || user.emergency) return keys;
+    // Never on staging (the user's decision, Dec 21, 2026): staging reads the companies' real Google but holds only test
+    // records, so every real member of a group would show as In group, shouldn't be with a Remove button. Checklists keep
+    // theirs (they act on a test person's own setup or removal).
+    if (this.config.get<string>('DEPLOYMENT_PURPOSE') === 'staging') return keys;
     const main = this.sources.main();
     if (main && await this.groupTarget(`x@${main.domain}`)) keys.add('main');
     const rows: { domain: string }[] = await this.db.query(`SELECT domain FROM google_connections WHERE "removedAt" IS NULL AND "actionsOn" AND "dispatchGroup" IS NOT NULL AND "groupManagePassedAt" IS NOT NULL`);
