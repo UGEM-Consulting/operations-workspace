@@ -102,7 +102,9 @@ export function removalDetail(id: string): RemovalDetail | null {
       numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: deleting ? 'DELETE' : 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : [],
       handedOver: { email: false, number: false },
       profile: { displayName: fullName(item), position: item.position, companyEmail, ringCentralNumber: item.ringCentral ?? null, ringCentralExtension: item.extension ?? null, mcName: mc?.name ?? null, teamName: team?.name ?? null, setUpAt: midday(item.joined + 3), companyAccounts: [] } },
-    tasks: list.map(task => ({ ...task, guide: checkedGuide('REMOVAL', task.key, task.key === 'GOOGLE_WORKSPACE' ? (deleting ? 'DELETE' : 'ARCHIVE') : '') })), activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} }],
+    tasks: list.map(task => ({ ...task, guide: checkedGuide('REMOVAL', task.key, task.key === 'GOOGLE_WORKSPACE' ? (deleting ? 'DELETE' : 'ARCHIVE') : '') })), activity: [{ id: `${id}-a1`, event: 'REMOVAL_REQUEST_CREATED', createdAt: at(-5), metadata: {} },
+      // Section 84: the older DAT sign-in recorded as ended (the timeline names the account, never the sign-in).
+      ...(id === uid(19, 15) ? [{ id: `${id}-a2`, event: 'SEAT_RECORDED', createdAt: at(0, -1), metadata: { seatId: uid(22, 13), provider: 'DAT', account: 'DAT account not recorded' } }] : [])],
     // Section 71 part B: a finished removal whose forwarding rule (30 days after the last day) is due.
     followUps: done && item.companyEmail ? [{ ...forwardingFollowUp(id, item.companyEmail, staffName(item.managerKey ?? 'manager'), day('returned' in removal ? 0 : removal.due + 30)), ...('returned' in removal ? { returnedAt: at(0, -2) } : {}) }] : [] };
 }

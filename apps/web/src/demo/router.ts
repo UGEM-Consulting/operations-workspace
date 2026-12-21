@@ -236,7 +236,9 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   const seat = match('it/removals/:id/seats/:id', path);
   if (seat) { const removal = removalDetail(seat[0]); if (!removal) return notFound();
     const seats = (removal.seats ?? []).map(item => item.id === seat[1] ? { ...item, status: 'ENDED', done: { byName: 'You (demo)', at: at(0) } } : item);
-    return json({ ...removal, seats, seatsLeft: seats.filter(item => item.record === 'ENDED' && !item.done).length, request: { ...removal.request, version: removal.request.version + 1 } }); }
+    const done = seats.find(item => item.id === seat[1]);
+    const activity = [...removal.activity, ...(done ? [{ id: `${seat[1]}-recorded`, event: 'SEAT_RECORDED', createdAt: at(0), metadata: { seatId: done.id, provider: done.provider, account: done.account } }] : [])];
+    return json({ ...removal, seats, activity, seatsLeft: seats.filter(item => item.record === 'ENDED' && !item.done).length, request: { ...removal.request, version: removal.request.version + 1 } }); }
   const recheck = match('google/checks/:id/:id', path);
   if (recheck) return googleCheck(recheck[0], recheck[1]) ? json(googleCheck(recheck[0], recheck[1])) : notFound();
   // Section 76 slice 2: a Co-driver question answers fixed fictional words; Useful and Save as a note keep nothing.
