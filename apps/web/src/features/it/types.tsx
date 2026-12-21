@@ -63,7 +63,7 @@ export type NumberOutcome='KEPT'|'FORWARDED'|'RELEASED';
 /** Turned off when a RingCentral user is disabled (section 40). */
 export type RingCentralOff='USER'|'SMS'|'INBOUND_RECORDING'|'OUTBOUND_RECORDING';
 export const RINGCENTRAL_OFF:{value:RingCentralOff;label:string}[]=[{value:'USER',label:'User disabled'},{value:'SMS',label:'SMS'},{value:'INBOUND_RECORDING',label:'Inbound call recording'},{value:'OUTBOUND_RECORDING',label:'Outbound call recording'}];
-export interface RemovalRequest {id:string;memberId:string;version:number;status:TaskStatus;scheduled:boolean;removeNowAt:string|null;cancelledAt:string|null;dueOn:string;emailAfter:'FORWARD'|'SUSPEND';forwardToName:string|null;managerName:string|null;recordedByName?:string|null;leftAt:string|null;note?:string|null;numberOutcome:NumberOutcome|null;profile:RemovalProfile;completedAt:string|null;
+export interface RemovalRequest {id:string;memberId:string;version:number;status:TaskStatus;scheduled:boolean;removeNowAt:string|null;cancelledAt:string|null;dueOn:string;/** When IT must finish: the last day, never before the day IT was asked (the API decides; an older API sends none). */dueDay?:string;emailAfter:'FORWARD'|'SUSPEND';forwardToName:string|null;managerName:string|null;recordedByName?:string|null;leftAt:string|null;note?:string|null;numberOutcome:NumberOutcome|null;profile:RemovalProfile;completedAt:string|null;
  /** Section 40; an older API sends none of these. */
  emailAction?:EmailAction;emailDone?:EmailDone|null;ringCentralOff?:RingCentralOff[];
  /** Their email or number goes to someone staying, so IT keeps it open: the API's rule (handedOver), never worked out here. */

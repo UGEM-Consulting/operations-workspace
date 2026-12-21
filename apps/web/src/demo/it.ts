@@ -97,7 +97,7 @@ export function removalDetail(id: string): RemovalDetail | null {
   // Delete works only on the main company domain, so this example uses it.
   const companyEmail = deleting ? `${item.firstName.toLowerCase()}.${item.lastName.toLowerCase()}@northwind.example.test` : item.companyEmail ?? null;
   return { drafts: true, photos: { profile: true, id: true }, ...removalSeats(id, done),
-    request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), emailAfter: deleting ? 'SUSPEND' : 'FORWARD',
+    request: { id, memberId: item.id, version: 3, status: removal.scheduled ? 'PENDING' : statusOf(list), scheduled: removal.scheduled, removeNowAt: null, cancelledAt: null, dueOn: day(removal.due), dueDay: day(removal.due), emailAfter: deleting ? 'SUSPEND' : 'FORWARD',
       forwardToName: staffName(done ? (item.managerKey ?? 'manager') : 'manager2'), managerName: staffName(item.managerKey ?? 'manager'), recordedByName: staffName(item.managerKey ?? 'manager'), leftAt: item.left !== undefined ? midday(item.left) : null, note: null,
       numberOutcome: done ? 'KEPT' : null, completedAt: done ? midday(removal.due + 1) : null, emailAction: deleting ? 'DELETE' : 'ARCHIVE', emailDone: done ? 'ARCHIVED' : null, ringCentralOff: done ? ['USER', 'SMS', 'INBOUND_RECORDING', 'OUTBOUND_RECORDING'] : [],
       handedOver: { email: false, number: false },

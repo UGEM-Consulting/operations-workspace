@@ -1,4 +1,4 @@
-import { businessDaySql, holidaysAround } from './due';
+import { businessDaySql, datedDueSql, holidaysAround, removalDueDay } from './due';
 import { targetSql } from './targets';
 import { sharedSignIns } from '../dispatch/account-details';
 import { ItAccountRequest } from '../company-accounts/account-requests.entity';
@@ -81,7 +81,7 @@ const HELP_ROWS=`SELECT 'HELP', h.id, coalesce(hd."firstName" || ' ' || hd."last
  FROM help_tickets h LEFT JOIN dispatch_members hd ON hd.id = h."askerMemberId" LEFT JOIN users hu ON hu.id = h."askerUserId" WHERE h.status <> 'ASKING'`;
 const unionRows=(signIns:boolean,leave:boolean,accounts=false,seats=false,help=false)=>[SETUP_AND_REMOVAL_ROWS,...(signIns?[SIGN_IN_ROWS]:[]),...(leave?[LEAVE_ROWS]:[]),...(accounts?[ACCOUNT_ROWS]:[]),...(seats?[SEAT_ROWS]:[]),...(help?[HELP_ROWS]:[])].join(' UNION ALL ');
 // Every unfinished task's due day (it/due.ts, decided Dec 9, 2026): removals and leave by their day, the rest in business days from when IT was asked.
-const dueSql=(holidays:string)=>`CASE WHEN "completedAt" IS NOT NULL THEN NULL WHEN kind IN ('REMOVAL','SUSPEND','RESTORE') THEN "dueOn"::date
+const dueSql=(holidays:string)=>`CASE WHEN "completedAt" IS NOT NULL THEN NULL WHEN kind IN ('REMOVAL','SUSPEND','RESTORE') THEN ${datedDueSql()}
   WHEN kind = 'SETUP' AND purpose IN ('REHIRE','RESTORE') THEN GREATEST((SELECT x."firstDay" FROM member_returns x WHERE x."setupRequestId" = u.id LIMIT 1) - 1, ${businessDaySql('"createdAt"','1',holidays)})
   WHEN kind = 'SETUP' AND (SELECT f."firstDay" FROM it_onboarding_requests f WHERE f.id = u.id) IS NOT NULL THEN GREATEST((SELECT f."firstDay" FROM it_onboarding_requests f WHERE f.id = u.id) - 1, ${businessDaySql('"createdAt"','1',holidays)})
   WHEN kind = 'SETUP' THEN ${businessDaySql('"createdAt"',targetSql('setupDays'),holidays)} WHEN kind IN ('CLOSE_ACCOUNT','MOVE_ACCOUNTS') THEN ${businessDaySql('"createdAt"',targetSql('accountDays'),holidays)}
@@ -209,7 +209,7 @@ export class ItService {
    ...(input.opened?[`kind = 'HELP' AND ${eastern('"createdAt"')} BETWEEN '${input.opened.split('..')[0]}'::date AND '${input.opened.split('..')[1]}'::date`]:[]),
    ...(input.helpKind?[`kind = 'HELP' AND ${input.helpKind==='NONE'?'"signIn" IS NULL':`"signIn" = '${input.helpKind}'`}`]:[]),
    ...(input.helpSource?[`kind = 'HELP' AND EXISTS (SELECT 1 FROM help_tickets h WHERE h.id = rows.id AND (${HELP_SOURCE_SQL[input.helpSource]}))`]:[]),
-   ...(input.helpClosed?[`kind = 'HELP' AND ${input.helpClosed==='OPEN'?`status <> 'COMPLETED'`:`EXISTS (SELECT 1 FROM help_tickets h WHERE h.id = rows.id AND h."closedHow" = '${input.helpClosed}')`}`]:[]),...(input.late?[`kind = 'REMOVAL' AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} > coalesce(${eastern('"removeNowAt"')}, "dueOn"::date)`]:[])];
+   ...(input.helpClosed?[`kind = 'HELP' AND ${input.helpClosed==='OPEN'?`status <> 'COMPLETED'`:`EXISTS (SELECT 1 FROM help_tickets h WHERE h.id = rows.id AND h."closedHow" = '${input.helpClosed}')`}`]:[]),...(input.late?[`kind = 'REMOVAL' AND "completedAt" IS NOT NULL AND ${eastern('"completedAt"')} > ${datedDueSql()}`]:[])];
   const where=`(${VIEW_SQL[input.view]}) AND ($1 = '' OR concat(name,' ',email,' ',mc,' ',CASE WHEN kind = 'HELP' THEN team END) ILIKE $1)${reported.map(condition=>` AND (${condition})`).join('')}`;
   const [rows,[count],[stats]]=await Promise.all([
    // waitingDays: whole US Eastern days an unfinished task has waited since IT was asked (shown on setups and account requests).
@@ -415,7 +415,7 @@ export class ItService {
   // Section 68 part 3: the checked IT guide for each step; the email step's is the one for the manager's choice.
   const guide=await checkedGuides(em,'REMOVAL');
   const drafts=(await itAdminState(em)).draftsOn;
-  return {drafts,photos,sharedSignIns:shared,seats,seatsLeft,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),handedOver:{email:handedOver(removal.profile,'EMAIL'),number:handedOver(removal.profile,'RINGCENTRAL')},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
+  return {drafts,photos,sharedSignIns:shared,seats,seatsLeft,followUps,request:{...removal,status:itStatus(removal,tasks),scheduled:removalScheduled(removal,usDay('latest')),dueDay:removalDueDay(removal,at=>usDay('latest',at)),handedOver:{email:handedOver(removal.profile,'EMAIL'),number:handedOver(removal.profile,'RINGCENTRAL')},managerName:names.manager as string|null,recordedByName:names.recordedBy as string|null,forwardToName:names.forwardTo as string|null,leftAt:names.leftAt as Date|null},
    tasks:REMOVAL_CHECKLIST.flatMap(template=>{const task=tasks.find(item=>item.key===template.key);return task?[{...task,label:template.label,description:template.description,optional:!!template.optional,guide:guide(template.key,template.key==='GOOGLE_WORKSPACE'?removal.emailAction:'')}]:[];}),activity};
  }
  /** Section 71 part B: a follow-up after a removal marked done (IT and administrators; the controller checks the role). */

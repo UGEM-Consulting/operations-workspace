@@ -1352,10 +1352,12 @@ integration('Safety drivers (disposable PostgreSQL)', () => {
     const [twin] = await db.query(`INSERT INTO driver_trucks (unit, kind, "ownerId", vin, year, make) VALUES ('233', 'SEMI', $1, $2, 2020, 'Volvo') RETURNING id`, [owner.id, vin(9)]) as { id: string }[];
     const twinUnit = { number: '233', kind: 'SEMI', ownerId: owner.id, vin: vin(9), year: 2020, make: 'Volvo VNL' };
     await agents.lead.patch(`/api/safety/units/${twin.id}`).set(headers).send({ version: 1, ...twinUnit }).expect(200);
-    // A new type keeps only the permits it carries, so the others stop showing on Expiring documents.
-    await post(agents.lead, `units/${twin.id}/dates`, { version: 2, permits: [{ kind: 'OR', expiresOn: addDays(today(), 10) }, { kind: 'NM', expiresOn: addDays(today(), 10) }] }).expect(201);
+    // A new type keeps only the permits it carries, so the others stop showing on Expiring documents. Never Dec 31: a
+    // permit ending then is a year-end renewal, counted apart from the list (as on Dec 21, when 10 days ahead is Dec 31).
+    const soon = [10, 11].map(days => addDays(today(), days)).find(day => !day.endsWith('-12-31'))!;
+    await post(agents.lead, `units/${twin.id}/dates`, { version: 2, permits: [{ kind: 'OR', expiresOn: soon }, { kind: 'NM', expiresOn: soon }] }).expect(201);
     await agents.lead.patch(`/api/safety/units/${twin.id}`).set(headers).send({ version: 3, ...twinUnit, kind: 'PICKUP' }).expect(200);
-    expect((await agents.lead.get(`/api/safety/units/${twin.id}`).set(headers).expect(200)).body.permits).toEqual([{ kind: 'NM', expiresOn: addDays(today(), 10) }]);
+    expect((await agents.lead.get(`/api/safety/units/${twin.id}`).set(headers).expect(200)).body.permits).toEqual([{ kind: 'NM', expiresOn: soon }]);
     expect((await agents.staff.get('/api/safety/expiring').set(headers).expect(200)).body.units.items.filter((row: { unitId: string }) => row.unitId === twin.id).map((row: { document: string }) => row.document)).toEqual(['PERMIT:NM']);
     // An archived unit doesn't change.
     await post(agents.lead, `units/${twin.id}/status`, { version: 4, status: 'ARCHIVED' }).expect(201);

@@ -71,7 +71,8 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
  const needsOutcome=!current&&editing?.key==='RINGCENTRAL'&&!!profile.ringCentralNumber;
  const needsEmailDone=current&&!scheduled&&editing?.key==='GOOGLE_WORKSPACE'&&!!profile.companyEmail&&!emailHanded;
  const needsTicks=current&&!scheduled&&editing?.key==='RINGCENTRAL'&&!!profile.ringCentralNumber&&!numberHanded;
- const due=!closed&&!scheduled&&request.dueOn<=today();
+ // The API's due day: a leaving recorded after the last day is due the day IT was asked (an older API sends none).
+ const dueDay=request.dueDay??request.dueOn,due=!closed&&!scheduled&&dueDay<=today();
  async function record(){
   if(!recording||busy)return;setPending('seat');setRecordError('');
   try{
@@ -149,7 +150,7 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
  return <div className="space-y-6">
  <PageCrumb label={profile.displayName}/>
  <PageHeader title={profile.displayName} badge={cancelled?<Badge label="Cancelled" tone="neutral"/>:closed?<StatusBadge status="COMPLETED"/>:scheduled?<Badge label="Scheduled" tone="info"/>:<Badge label="Remove access" tone="danger"/>}
-  meta={[request.leftAt&&<>Left <LocalTime iso={request.leftAt} format="date"/></>,scheduled?<>Last day <LocalTime iso={`${request.dueOn}T12:00:00Z`} format="date"/></>:null,scheduled?'Remove at the end of that day':<>Remove by end of <LocalTime iso={`${request.dueOn}T12:00:00Z`} format="date"/></>,recordedBy&&`Recorded by ${recordedBy}`].filter(Boolean)}
+  meta={[request.leftAt&&<>Left <LocalTime iso={request.leftAt} format="date"/></>,scheduled?<>Last day <LocalTime iso={`${request.dueOn}T12:00:00Z`} format="date"/></>:null,scheduled?'Remove at the end of that day':<>Remove by end of <LocalTime iso={`${dueDay}T12:00:00Z`} format="date"/></>,recordedBy&&`Recorded by ${recordedBy}`].filter(Boolean)}
   action={!closed&&<div className="flex flex-wrap items-start gap-2">{!readOnly&&<CheckGoogleButton check={google} kind="removal" id={request.id}/>}<Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending==='refresh'?'Refreshing…':'Refresh'}</Button></div>}/>
  <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
   <div className="min-w-0 space-y-6">
@@ -166,7 +167,7 @@ export function ItRemoval({initial,readOnly=false,google=null}:{initial:RemovalD
     :request.removeNowAt&&!closed?<Alert tone="danger" title="Remove access now"><p>A manager asked for this <LocalTime iso={request.removeNowAt}/>, before the dispatcher’s last day. Remove sign-in first: email, then RingCentral.</p></Alert>
     :closed?<Alert tone="success" title="Access removed"><p>Finished <LocalTime iso={request.completedAt}/>. The manager was notified and this checklist is read-only.</p></Alert>
     :blocked.length>0?<Alert tone="warning" title={blocked.length===1?'1 task is blocked':`${blocked.length} tasks are blocked`}><ul className="space-y-1">{blocked.map(task=><li key={task.key}><span className="font-medium">{task.label}:</span> {task.notes}</li>)}</ul></Alert>
-    :due&&<Alert tone="warning" title={request.dueOn<today()?'Overdue':'Due today'}><p>Their last day has come. Remove sign-in first: email, then RingCentral.</p></Alert>}
+    :due&&<Alert tone="warning" title={dueDay<today()?'Overdue':'Due today'}><p>Their last day has come. Remove sign-in first: email, then RingCentral.</p></Alert>}
    <GoogleCheckAlerts check={google}/>
    {/* Section 71 part B: above the checklist, so a phone shows it near the top. */}
    <RemovalFollowUps removalId={request.id} initial={data.followUps} readOnly={readOnly}/>

@@ -8,10 +8,10 @@ import { buckets, daysFrom, easternDay, easternStart, inRange, median, pair, sha
  * when IT could act: a setup from when it was asked (an approval creates it in the same transaction), a leave's suspend
  * checklist from the first day away (leave can be recorded up to 30 days ahead), a load board seat from when it was sent to
  * IT (a team lead's ask waits for a manager first). Removals done by the last day: finished on or before their day (the day a
- * manager asked to remove access now, else the last day). Cancelled checklists are left out.
+ * manager asked to remove access now, else the last day, never before the day IT was asked). Cancelled checklists are left out.
  */
 interface Done { kind: string; asked: Date; completedAt: Date | null; cancelled: boolean }
-interface RemovalRow { dueOn: string; removeNowAt: Date | null; completedAt: Date | null; cancelled: boolean }
+interface RemovalRow { dueOn: string; removeNowAt: Date | null; createdAt: Date; completedAt: Date | null; cancelled: boolean }
 /** Section 73: one help request, as counted (never who asked). source is read from its chat for tickets from before section 73. */
 interface HelpRow { createdAt: Date; closedAt: Date | null; closedHow: string | null; kind: string | null; source: string; itForwarded: boolean; askedAt: Date | null;
   firstAnswerAt: Date | null; addedFixed: boolean; urgent: boolean }
@@ -30,7 +30,7 @@ export async function loadIt(db: DataSource): Promise<ItData> {
   db.query(`SELECT 'SEAT' AS kind, COALESCE("sentAt", "createdAt") AS asked, CASE WHEN status = 'DONE' THEN "doneAt" END AS "completedAt", (status IN ('CANCELLED','DECLINED')) AS cancelled
    FROM load_board_seat_requests WHERE status <> 'ASKED'`),
   // A removal IT finished stays finished when a rehire or Undo leaving later reverses it (reversedAt also sets cancelledAt).
-  db.query(`SELECT "dueOn"::text AS "dueOn", "removeNowAt", "completedAt", ("cancelledAt" IS NOT NULL AND NOT ("completedAt" IS NOT NULL AND "reversedAt" IS NOT NULL)) AS cancelled FROM it_removal_requests`),
+  db.query(`SELECT "dueOn"::text AS "dueOn", "removeNowAt", "createdAt", "completedAt", ("cancelledAt" IS NOT NULL AND NOT ("completedAt" IS NOT NULL AND "reversedAt" IS NOT NULL)) AS cancelled FROM it_removal_requests`),
   // Section 73: help requests (never who asked). A ticket IT forwarded has a quiet answer and IT had it when they wrote.
   db.query(`SELECT "createdAt", "closedAt", "closedHow", kind, urgent, "addedFixed", "askedAt", "firstAnswerAt", (source = 'FORWARD' AND quiet) AS "itForwarded",
     CASE WHEN source IS NOT NULL THEN CASE WHEN source = 'TAG' THEN 'MENTION' ELSE source END WHEN mentioned THEN 'MENTION' WHEN "chatKind" = 'PRIVATE' THEN 'PRIVATE' ELSE 'GROUP' END AS source
@@ -44,7 +44,7 @@ export async function loadIt(db: DataSource): Promise<ItData> {
     UNION ALL SELECT t."requestId" FROM it_account_tasks t JOIN it_account_requests r ON r.id = t."requestId" WHERE t.status = 'BLOCKED' AND r."completedAt" IS NULL AND r."cancelledAt" IS NULL) x`),
   db.query(`SELECT outcome, "messageAt", "decidedAt" FROM help_possible_outcomes`),
  ]);
- const removalDone = (removals as RemovalRow[]).map(x => ({ kind: 'REMOVAL', asked: easternStart(x.dueOn), completedAt: x.completedAt, cancelled: x.cancelled }));
+ const removalDone = (removals as RemovalRow[]).map(x => ({ kind: 'REMOVAL', asked: easternStart(dueDay(x)), completedAt: x.completedAt, cancelled: x.cancelled }));
  return { checklists: [...setups, ...leave, ...accounts, ...seats, ...removalDone], removals, blocked, help, answerHours: settings?.answerHours ?? 4, possible };
 }
 
