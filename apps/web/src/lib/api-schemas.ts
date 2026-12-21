@@ -337,6 +337,10 @@ export const itRemovalSchema = z.looseObject({
   followUps: z.array(followUpSchema).optional().catch(undefined),
   // Section 68 part 2: the step dialogs offer Draft the note; an older API sends none and they offer nothing.
   drafts: z.boolean().optional().catch(undefined),
+  // Section 84: the seats in Business software, what IT records and how many are left; an older API sends no record or count.
+  seats: z.array(z.looseObject({ id: text, account: text, provider: z.enum(['DAT', 'TRUCKSTOP']), signInEmail: text, status: text, sharedWith: z.array(text),
+    record: z.enum(['ENDED', 'NONE']).optional().catch(undefined), done: z.looseObject({ byName: nullableText, at: text }).nullable().optional().catch(undefined) })).optional().catch(undefined),
+  seatsLeft: z.number().optional().catch(undefined),
 });
 /** GET /it/onboarding/:id */
 export const itDetailSchema = z.looseObject({
@@ -586,16 +590,18 @@ export const googleCheckSchema = z.looseObject({ on: z.boolean(), domain: nullab
   account: z.looseObject({ connectionId: nullableText, mcName: nullableText }).nullable().optional().catch(undefined) });
 /** GET google/compare (IT and administrators). */
 export const googleCompareSchema = z.looseObject({ on: z.boolean(), domain: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText,
-  users: z.number().nullable(), readMs: z.number().nullable(), hasGroup: z.boolean(), groupFailureCode: nullableText.optional(),
+  users: z.number().nullable(), readMs: z.number().nullable(), hasGroup: z.boolean(), groupFailureCode: nullableText.optional(), dispatchGroup: nullableText.optional().catch(undefined),
   rows: z.array(z.looseObject({ account: text.optional(), kind: text, email: text, here: z.looseObject({ name: text, status: text }).nullable(),
     google: z.looseObject({ state: googleState, orgUnitPath: nullableText, lastLoginDay: nullableText, member: z.boolean().nullable(),
       // Section 81 slice 4: 2-step and the last sign-in time from the same read; an older API sends neither.
       twoStepOn: z.boolean().nullable().optional().catch(undefined), lastLoginAt: nullableText.optional().catch(undefined) }).nullable(),
-    known: z.looseObject({ note: text, by: nullableText, at: text }).nullable() })),
+    known: z.looseObject({ note: text, by: nullableText, at: text }).nullable(),
+    // Section 83 slice 2: the Dispatch group button a row offers; an older API sends none, and an unknown value offers none.
+    group: z.enum(['ADD', 'REMOVE']).optional().catch(undefined) })),
   counts: z.looseObject({ needsLook: z.number(), known: z.number(), matching: z.number(), otherDomain: z.number() }),
   // Section 75: one per Google account whose checks are on, and MC connections not read; an older API sends none.
   accounts: z.array(z.looseObject({ key: text, connectionId: nullableText, mcName: nullableText, domain: text, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText,
-    users: z.number().nullable(), readMs: z.number().nullable(), groupFailureCode: nullableText, hasGroup: z.boolean(),
+    users: z.number().nullable(), readMs: z.number().nullable(), groupFailureCode: nullableText, hasGroup: z.boolean(), dispatchGroup: nullableText.optional().catch(undefined),
     counts: z.looseObject({ needsLook: z.number(), known: z.number(), matching: z.number(), otherDomain: z.number() }) })).optional().catch(undefined),
   notChecked: z.array(z.looseObject({ connectionId: text, mcName: text, domain: text, reason: text })).optional().catch(undefined) });
 /** GET google/settings (administrators). */
@@ -618,7 +624,7 @@ export const googleConnectionSchema = z.looseObject({ id: text, domain: text, mc
   checks: z.looseObject({ dispatchGroup: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, failureCode: nullableText, users: z.number().nullable(), groupFailureCode: nullableText }).optional().catch(undefined),
   // Slice 3: the change role's last pass and the two Admin console ticks; an older API sends none.
   actions: z.looseObject({ changeRolePassedAt: nullableText, licensesConfirmedAt: nullableText, licensesConfirmedBy: nullableText, forwardingOffConfirmedAt: nullableText,
-    forwardingOffConfirmedBy: nullableText }).optional().catch(undefined),
+    forwardingOffConfirmedBy: nullableText, groupManagePassedAt: nullableText.optional().catch(undefined) }).optional().catch(undefined),
   // Slice 4: how many staff linked their Google account at this MC; an older API sends none.
   signIn: z.looseObject({ linked: z.number() }).optional().catch(undefined) });
 /** GET google/connections: the main connection and every MC connection (section 75; an older API answers 404). */

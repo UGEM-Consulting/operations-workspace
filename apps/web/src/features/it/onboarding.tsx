@@ -26,6 +26,7 @@ import { ApiError, errorMessage, mutate } from '@/lib/client-api';
 import { readApi } from '@/features/onboarding/types';
 import { ItDetail, ItTask, taskDone, taskOutcomes, TaskOutcome, type SetupSeat } from './types';
 import { TaskGuide } from './guides';
+import { NoSeats, StepSeats } from './step-seats';
 import { CheckGoogleButton, GoogleCheckAlerts, googleLine } from '@/features/google/checks';
 import { GoogleActionButtons, GoogleGroupButton, googleActionTitle } from '@/features/google/actions';
 import type { GoogleCheck } from '@/features/google/types';
@@ -131,12 +132,18 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
  const blocked=tasks.filter(task=>task.status==='BLOCKED');
  const created=data.activity.find(event=>event.event==='IT_REQUEST_CREATED')?.createdAt??data.activity[0]?.createdAt;
  const rcParts=tasks.some(task=>task.key==='RINGCENTRAL')?tasks.filter(task=>isPart(task.key)):[];
+ // Section 84: their load board seats sit in Approved business software, as on their page; Update adds one, their page changes one.
+ // Only for those who can open the dispatcher page (from the first load: a save's answer doesn't repeat it); IT changes seats in Lists.
+ const memberHref=data.memberId&&initial.canOpenMember?`/dispatch/dispatchers/${data.memberId}`:null;
+ const seatRows=(data.seats??[]).map(seat=>({...seat,sharedWith:seat.sharedWith??[]}));
+ const setupSeats=data.seats===undefined?null:seatRows.length?<StepSeats seats={seatRows} memberHref={memberHref} moveHint caption={closed?undefined:<>Add a seat with Update.{memberHref?<> Change a seat on <Link className="text-foreground underline underline-offset-4" href={memberHref}>their page</Link>.</>:' Change a seat from its account in Lists › Load board accounts.'} The sign-in email only, never a password.</>}/>
+  :<NoSeats>If they’ll use DAT or Truckstop, add the seat with Update.</NoSeats>;
  const toChecklist=(task:ItTask):ChecklistItem=>{const own=task.key==='RINGCENTRAL'?rcParts:[],status=own.length?combined([task,...own]):task.status;
   const updatedAt=[task,...own].map(item=>item.updatedAt).sort().pop()!;
   return {id:task.key,title:task.label,optional:task.optional,status,note:task.notes||undefined,
   description:own.length?`${task.description} ${own.map(part=>`${RC_PARTS.find(item=>item.key===part.key)!.label} ${part.status==='COMPLETED'?'on':part.status==='BLOCKED'?'blocked':'not on yet'}`).join(' · ')}.`:task.description,
   meta:(status!=='PENDING'||googleLine(google,task.key))&&<>{status!=='PENDING'&&<>Updated <LocalTime iso={updatedAt}/></>}{googleLine(google,task.key)}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<ItDetail> check={google} kind="setup" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(item=>taskDone(item))} onSaved={setData}/>}{task.key==='DISPATCH_GROUP'&&!closed&&!readOnly&&<GoogleGroupButton<ItDetail> check={google} kind="setup" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='DISPATCH_GROUP').every(item=>taskDone(item))} onSaved={setData}/>}</>,
-  extra:task.guide?<TaskGuide guide={task.guide}/>:undefined,
+  extra:task.key==='BUSINESS_SOFTWARE'&&setupSeats?<>{setupSeats}{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.guide?<TaskGuide guide={task.guide}/>:undefined,
   action:!closed&&!readOnly&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>Update<span className="sr-only">: {task.label}</span></Button>};};
  // RingCentral, SMS and call recording are one group, and the company email with the Dispatch group (a Google group) another
  // (section 47); each shows where the first of its tasks falls in the checklist.
@@ -175,6 +182,8 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
      actions={<Progress className="w-44" label="Progress" value={rowsDone} max={shown.length}/>}/>
     <div className="mt-3 border-t border-border">{sections.map((section,index)=><Checklist key={section.items[0].key} className={index>0?'border-t border-border':undefined} heading={section.heading} titleAs={section.heading?'h4':'h3'} items={section.items.map(toChecklist)}/>)}</div>
    </Card>
+   {/* Section 84: with no Business software step on this checklist (a support's setup), the seats still show here. */}
+   {!tasks.some(task=>task.key==='BUSINESS_SOFTWARE')&&seatRows.length>0&&<Card><CardHeader title="Load board seats" description="Not a step on this checklist. Check them anyway."/><CardBody><StepSeats seats={seatRows} memberHref={memberHref} moveHint/></CardBody></Card>}
    <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event=>({id:event.id,tone:activityTone(event),title:event.event==='GOOGLE_ACTION'?googleActionTitle(event.metadata):event.event==='CO_DRIVER_NOTE'?`From the Co-driver, checked by ${String(event.metadata.checkedBy??'IT')} · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`:`${statusLabel(event.event)}${event.metadata.key?` · ${TASK_NAMES[String(event.metadata.key)]??statusLabel(String(event.metadata.key))}`:''}`,meta:<LocalTime iso={event.createdAt}/>,body:event.event==='CO_DRIVER_NOTE'&&event.metadata.text?<p className="whitespace-pre-wrap">{String(event.metadata.text)}</p>:undefined}))}/></CardBody></Card>
   </div>
   <div className="min-w-0 space-y-6 xl:sticky xl:top-20 xl:-mx-1 xl:max-h-[calc(100dvh-6rem)] xl:overflow-y-auto xl:overscroll-contain xl:px-1 xl:pb-1">

@@ -684,7 +684,9 @@ export class DispatchService {
    if (notice.lastDay < usDay('earliest')) throw new ConflictException('Their last day has passed, so this notice can’t be cancelled. Talk to IT.');
    const removal = await this.openRemoval(em, id);
    if (removal) {
-    const started = removal.removeNowAt || removal.completedAt || (await em.getRepository(ItRemovalTask).findBy({ requestId: removal.id })).some(task => task.status !== 'PENDING' || task.notes.trim());
+    // A load board seat IT recorded (section 84) has ended: the removal has started too.
+    const started = removal.removeNowAt || removal.completedAt || (await em.getRepository(ItRemovalTask).findBy({ requestId: removal.id })).some(task => task.status !== 'PENDING' || task.notes.trim())
+     || (await em.query(`SELECT 1 FROM it_removal_activity WHERE "requestId" = $1 AND event = 'SEAT_RECORDED' LIMIT 1`, [removal.id])).length > 0;
     if (started) throw new ConflictException('IT has started removing their access, so this notice can’t be cancelled. Talk to IT.');
     removal.cancelledAt = new Date(); removal.version += 1; await em.save(removal);
     await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId: user.id, event: 'REMOVAL_CANCELLED', metadata: {} });

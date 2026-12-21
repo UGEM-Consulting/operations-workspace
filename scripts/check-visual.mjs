@@ -160,11 +160,26 @@ const MEASURE = `(() => {
     if (own.length > 1) crowded.push((card.querySelector('h2,h3')?.textContent.trim().slice(0, 40) || 'a card') + ': ' + own.length);
   }
   const links = [...document.querySelectorAll('main a[href^="/"]')].map(a => a.getAttribute('href'));
-  // The element that sticks out furthest past the right edge, named by tag, classes and text, so the problem says what to fix.
+  // What makes the page wider, named by tag, classes and text, so the problem says what to fix: the element past the
+  // screen's edge that sticks out furthest past its own parent (a grid column grown by a long word, a row that can't wrap).
+  // The right-most element isn't it: once the layout has widened, on a phone that is the top bar's last control.
+  // Inside it, the element holding the longest unbroken word (tag, classes and its length, not the word): usually the cause.
   const edge = document.documentElement.clientWidth;
-  let widest = null;
-  for (const el of document.body.querySelectorAll('*')) { const r = el.getBoundingClientRect(); if (r.width && r.right > edge + 1 && (!widest || r.right > widest.right)) widest = { right: r.right, el }; }
-  const culprit = widest ? widest.el.tagName.toLowerCase() + '.' + String(widest.el.className).split(/s+/).slice(0, 4).join('.') + ' "' + widest.el.textContent.trim().slice(0, 40) + '"' : '';
+  const label = el => el.tagName.toLowerCase() + '.' + String(el.className).split(/\\s+/).filter(Boolean).slice(0, 4).join('.');
+  let cause = null, widest = null;
+  for (const el of document.body.querySelectorAll('*')) {
+    const r = el.getBoundingClientRect(), parent = el.parentElement?.getBoundingClientRect();
+    if (!r.width || r.right <= edge + 1) continue;
+    if (!widest || r.right > widest.right) widest = { right: r.right, el };
+    const past = parent ? r.right - parent.right : 0;
+    if (past > 1 && (!cause || past > cause.past)) cause = { past, el };
+  }
+  const found = cause?.el ?? widest?.el;
+  let line = null;
+  if (found) for (const el of found.querySelectorAll('*')) { if (el.children.length) continue;
+    const word = Math.max(0, ...el.textContent.split(/\\s+/).map(w => w.length)); if (word > (line?.word ?? 0)) line = { el, word }; }
+  const culprit = found ? label(found) + ' "' + found.textContent.trim().slice(0, 40) + '"' + (cause ? ' (' + Math.round(cause.past) + 'px past its parent)' : '')
+    + (line && line.word > 30 ? ', longest word: ' + line.word + ' characters in ' + label(line.el) : '') : '';
   return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, unnamed, crowded, links, culprit };
 })()`;
 

@@ -48,6 +48,10 @@ export enum SecurityEventType {
   GOOGLE_LINKED = 'GOOGLE_LINKED', GOOGLE_UNLINKED = 'GOOGLE_UNLINKED', GOOGLE_SIGN_IN_REFUSED = 'GOOGLE_SIGN_IN_REFUSED',
   // View-only access given, taken away or changed (section 39): departments added and removed, and where files changed.
   USER_VIEW_ACCESS_CHANGED = 'USER_VIEW_ACCESS_CHANGED',
+  // Section 83 slice 2: Add to or Remove from a Dispatch group on Compared with Google, on the staff member it changed (or on
+  // the one who pressed it, when nobody here holds the email): add or remove, the result, the domain and MC, Google's request
+  // number; never the email or the group's address.
+  GOOGLE_GROUP_CHANGED = 'GOOGLE_GROUP_CHANGED',
 }
 // Metadata only: never codes, secrets, session identifiers or addresses.
 @Entity('staff_security_events')

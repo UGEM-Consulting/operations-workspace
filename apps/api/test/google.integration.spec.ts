@@ -10,7 +10,7 @@ import { databaseOptions } from '../src/database/options';
 import { GoogleModule } from '../src/modules/google/google.module';
 import { GoogleChecksService } from '../src/modules/google/google.service';
 import { Role, type User } from '../src/modules/users/user.entity';
-import { undoTo } from './migrations';
+import { latestApplied, newestMigration, undoTo } from './migrations';
 
 // Section 71 part 2 (read-only Google checks, approved to build Dec 10, 2026) against a local fake of Google's token
 // endpoint and Directory API, in a dedicated *_test database. Fictional people and emails only.
@@ -61,6 +61,22 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
       if (listed) {
         const hook = beforeMembers; beforeMembers = null;
         return void (hook ? hook() : Promise.resolve()).then(() => send(200, { members: [...group].map(email => ({ email, type: 'USER' })) }));
+      }
+      // Section 83 slice 2: Cloud Identity's group calls (served on the same host), with the service account a Manager.
+      if (url.pathname === '/v1/groups:lookup') return url.searchParams.get('groupKey.id') === groupName ? send(200, { name: 'groups/g1' }) : send(404, {});
+      if (url.pathname === '/v1/groups/g1/memberships:lookup') {
+        const id = url.searchParams.get('memberKey.id') ?? '';
+        return group.has(id) || id === 'reader@project.iam.gserviceaccount.example.test' ? send(200, { name: `groups/g1/memberships/${Buffer.from(id).toString('hex')}` }) : send(404, {});
+      }
+      if (url.pathname === '/v1/groups/g1/memberships' && req.method === 'POST') {
+        let body = ''; req.on('data', chunk => { body += chunk; });
+        return void req.on('end', () => { group.add((JSON.parse(body) as { preferredMemberKey: { id: string } }).preferredMemberKey.id); send(200, { done: true, response: {} }); });
+      }
+      const membership = url.pathname.match(/^\/v1\/groups\/g1\/memberships\/([0-9a-f]+)$/);
+      if (membership) {
+        const id = Buffer.from(membership[1], 'hex').toString();
+        if (req.method === 'DELETE') { group.delete(id); return send(200, { done: true, response: {} }); }
+        return send(200, { name: url.pathname.slice(4), roles: id === 'reader@project.iam.gserviceaccount.example.test' ? [{ name: 'MEMBER' }, { name: 'MANAGER' }] : [{ name: 'MEMBER' }] });
       }
       return send(404, {});
     });
@@ -153,8 +169,8 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
   it('tests the connection without keeping anything from Google', async () => {
     const result = await checks.test(admin);
     expect(result.steps).toEqual([{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 9 }, { key: 'READ_GROUP', ok: true, count: 2 },
-      // Section 83: the fake has no Cloud Identity, so the optional group step fails and the group stays by hand.
-      { key: 'MANAGE_GROUP', ok: false, code: 'NO_GROUP' }]);
+      // Section 83: the service account is a Manager of the group in the fake's Cloud Identity (looked up, read only).
+      { key: 'MANAGE_GROUP', ok: true }]);
     expect(Number((await db.query(`SELECT count(*) AS n FROM google_directory_users`))[0].n)).toBe(0);
     // Signing in that never got an answer fails Sign-in, never Read users.
     tokenBroken = true;
@@ -205,6 +221,89 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     expect(result.rows.filter(row => row.email === 'diego.google@bluebird.example.test')).toHaveLength(1);
     expect(result.rows.find(row => row.email === 'casey.google@example.test')?.here).toMatchObject({ name: 'Casey Google', status: 'LEFT' });
     await expect(checks.compare(manager)).rejects.toThrow('Not Found');
+  });
+
+  it('offers Add and Remove on the Dispatch group rows once the Manager test passed, and records each in the person’s History (section 83 slice 2)', async () => {
+    const find = (rows: { email: string; kind: string; group?: string }[], email: string) => rows.find(row => row.email === email && row.kind.startsWith('GROUP_'));
+    // No buttons while the group buttons can't run (actions off, no Manager test).
+    expect(find((await checks.compare(itUser)).rows, 'alex.google@example.test')).toMatchObject({ kind: 'GROUP_MISSING' });
+    expect(find((await checks.compare(itUser)).rows, 'alex.google@example.test')?.group).toBeUndefined();
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'alex.google@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+    const [{ dispatchGroup }] = await db.query(`SELECT "dispatchGroup" FROM google_settings WHERE id = 1`);
+    expect(dispatchGroup).toBe(groupName);
+    await db.query(`UPDATE google_settings SET "actionsOn" = true, "groupManagePassedAt" = now() WHERE id = 1`);
+    // A staff member in the group (a dispatch manager is not a dispatcher): Remove, once Google is read again.
+    directory.push(person('g10', 'google.manager@example.test')); group.add('google.manager@example.test');
+    await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    await checks.readNow(itUser);
+    const rows = (await checks.compare(itUser)).rows;
+    expect(find(rows, 'alex.google@example.test')).toMatchObject({ kind: 'GROUP_MISSING', group: 'ADD' });
+    expect(find(rows, 'google.manager@example.test')).toMatchObject({ kind: 'GROUP_EXTRA', group: 'REMOVE', here: { userId: manager.id } });
+    // Not a user in Google (an outside address in the group): no Remove, by hand.
+    expect(find(rows, 'printer.google@example.test')).toMatchObject({ kind: 'GROUP_EXTRA' });
+    expect(find(rows, 'printer.google@example.test')?.group).toBeUndefined();
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_EXTRA', email: 'printer.google@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+    // The emergency administrator gets no buttons; a dispatch manager can't use the route.
+    expect(find((await checks.compare({ ...admin, emergency: true } as User)).rows, 'alex.google@example.test')?.group).toBeUndefined();
+    await expect(checks.compareGroup(manager, { kind: 'GROUP_MISSING', email: 'alex.google@example.test', account: 'main' })).rejects.toThrow('Not Found');
+
+    // Never Add while their removal is open (on their last day they're still ACTIVE): no row, and the route refuses.
+    const [{ id: alexId }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Alex' AND "lastName" = 'Google'`);
+    const [{ id: leaving }] = await db.query(`INSERT INTO it_removal_requests ("memberId", "managerId", "createdBy", profile, "emailAfter", "emailAction", "dueOn") VALUES ($1, $2, $2, $3, 'SUSPEND', 'SUSPEND', CURRENT_DATE) RETURNING id`,
+      [alexId, manager.id, JSON.stringify({ displayName: 'Alex Google', position: 'DISPATCHER', companyEmail: 'alex.google@example.test' })]);
+    expect(find((await checks.compare(itUser)).rows, 'alex.google@example.test')).toBeUndefined();
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'alex.google@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+    expect(group.has('alex.google@example.test')).toBe(false);
+    await db.query(`DELETE FROM it_removal_requests WHERE id = $1`, [leaving]);
+    // A row marked as known gets no button, and the route refuses it; Not known any more brings the button back.
+    await checks.markKnown(itUser, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', note: 'Covers dispatch on weekends.', account: 'main' });
+    expect(find((await checks.compare(itUser)).rows, 'google.manager@example.test')?.group).toBeUndefined();
+    await expect(checks.compareGroup(itUser, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+    expect(group.has('google.manager@example.test')).toBe(true);
+    await checks.unmarkKnown(itUser, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', account: 'main' });
+    expect(find((await checks.compare(itUser)).rows, 'google.manager@example.test')?.group).toBe('REMOVE');
+    // A support in the group is named by their dispatch record, and Remove goes in their History.
+    group.add('riley.google@example.test');
+    await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    await checks.readNow(itUser);
+    const [{ id: rileyId }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Riley' AND "lastName" = 'Google'`);
+    expect(find((await checks.compare(itUser)).rows, 'riley.google@example.test')).toMatchObject({ kind: 'GROUP_EXTRA', group: 'REMOVE', here: { memberId: rileyId } });
+    expect(await checks.compareGroup(itUser, { kind: 'GROUP_EXTRA', email: 'riley.google@example.test', account: 'main' })).toMatchObject({ done: 'REMOVED' });
+    expect(group.has('riley.google@example.test')).toBe(false);
+    expect(await db.query(`SELECT 1 FROM dispatch_events WHERE "memberId" = $1 AND event = 'GOOGLE_ACTION'`, [rileyId])).toHaveLength(1);
+
+    // Add: as a member, recorded in Alex's History (the group, never the email); the row is no longer a difference.
+    expect(await checks.compareGroup(itUser, { kind: 'GROUP_MISSING', email: 'Alex.Google@example.test', account: 'main' })).toMatchObject({ done: 'ADDED', already: false, unconfirmed: false, recorded: true });
+    expect(group.has('alex.google@example.test')).toBe(true);
+    const [added] = await db.query(`SELECT e.metadata FROM dispatch_events e JOIN dispatch_members m ON m.id = e."memberId" WHERE m."firstName" = 'Alex' AND m."lastName" = 'Google' AND e.event = 'GOOGLE_ACTION'`);
+    expect(added.metadata).toMatchObject({ action: 'GROUP_ADD', result: 'DONE', from: 'COMPARE', group: groupName, domain: 'example.test', already: false });
+    expect(JSON.stringify(added.metadata)).not.toContain('alex.google');
+    expect(find((await checks.compare(itUser)).rows, 'alex.google@example.test')).toBeUndefined();
+    // Remove: out of the group, recorded in the staff member's security history with no address at all.
+    expect(await checks.compareGroup(admin, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', account: 'main' })).toMatchObject({ done: 'REMOVED', recorded: true });
+    expect(group.has('google.manager@example.test')).toBe(false);
+    const [removed] = await db.query(`SELECT "actorId", metadata FROM staff_security_events WHERE "userId" = $1 AND type = 'GOOGLE_GROUP_CHANGED'`, [manager.id]);
+    expect(removed).toMatchObject({ actorId: admin.id, metadata: { action: 'GROUP_REMOVE', result: 'DONE', from: 'COMPARE', domain: 'example.test', someoneElse: false } });
+    expect(JSON.stringify(removed.metadata)).not.toMatch(/@/);
+    // Gone from Needs a look; pressed again, the difference isn't there any more.
+    await expect(checks.compareGroup(admin, { kind: 'GROUP_EXTRA', email: 'google.manager@example.test', account: 'main' })).rejects.toMatchObject({ status: 409 });
+
+    // DispatchGroupHistory refuses to roll back once such an event is in a History (the schema is put back for later tests).
+    const before = newestMigration(db);
+    try {
+      await undoTo(db, 'DispatchGroupHistory1793870000000');
+      expect(await latestApplied(db)).toBe('DispatchGroupHistory1793870000000');
+      await expect(db.undoLastMigration()).rejects.toThrow('recorded in a History');
+    } finally {
+      await db.runMigrations();
+      expect(await latestApplied(db)).toBe(before);
+    }
+    // Back as the other tests expect: Alex out of the group again, no group buttons, nothing that blocks a rollback.
+    group.delete('alex.google@example.test'); directory.splice(directory.findIndex(user => user.id === 'g10'), 1);
+    await db.query(`DELETE FROM dispatch_events WHERE event = 'GOOGLE_ACTION'`);
+    await db.query(`DELETE FROM google_group_members WHERE email = 'alex.google@example.test'`);
+    await db.query(`UPDATE google_settings SET "actionsOn" = false, "groupManagePassedAt" = NULL, "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
+    await checks.readNow(itUser);
   });
 
   it('keeps a difference marked as known out of Needs a look until Google changes', async () => {

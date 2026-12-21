@@ -26,6 +26,7 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { SignIn } from '@/features/dispatch/sign-in';
 import { readApi } from '@/features/onboarding/types';
 import { type ItTask, type LeaveDetail, taskDone, taskOutcomes, type TaskOutcome } from './types';
+import { NoSeats, StepSeats } from './step-seats';
 
 const TASK_NAMES: Record<string, string> = { GOOGLE_WORKSPACE: 'Google Workspace', RINGCENTRAL: 'RingCentral', BUSINESS_SOFTWARE: 'Business software' };
 const PLANNING: readonly TaskOutcome[] = ['PENDING', 'IN_PROGRESS', 'BLOCKED'];
@@ -72,7 +73,17 @@ export function ItLeave({ initial, readOnly = false, google = null }: { initial:
   : suspend && task.key === 'RINGCENTRAL' && sharedNumber.length ? `${names(sharedNumber)} also ${sharedNumber.length === 1 ? 'uses' : 'use'} this number, and forwarding or voicemail changes it for them too, so check with the manager first. Then ${profile.callsWhileAway === 'VOICEMAIL' ? 'send calls and texts to voicemail' : `forward calls and texts to ${forward}’s number`}, and keep the user and the number.`
   : suspend && task.key === 'RINGCENTRAL' ? `${profile.callsWhileAway === 'VOICEMAIL' ? 'Send calls and texts to voicemail.' : `Forward calls and texts to ${forward}’s number.`} Keep the user and the number.`
   : !suspend && task.key === 'GOOGLE_WORKSPACE' ? `${sharedEmail.length ? 'Remove the ' + (profile.emailWhileAway === 'AUTO_REPLY' ? 'auto-reply' : `forwarding to ${forward}`) + '.' : `Remove the ${profile.emailWhileAway === 'AUTO_REPLY' ? 'auto-reply' : `forwarding to ${forward}`}, and restore the account if it was suspended.`}` : task.description;
+ // Section 84: their load board seats sit in Business software (completing it suspends them; the restore resumes the ones it suspended).
+ // Only for those who can open the dispatcher page (from the first load); IT changes seats in Lists.
+ const memberHref = initial.canOpenMember ? `/dispatch/dispatchers/${request.memberId}` : null;
+ const seatRows = (data.seats ?? []).map(seat => ({ ...seat, sharedWith: seat.sharedWith.map(other => other.name) }));
+ const hasSoftwareStep = tasks.some(task => task.key === 'BUSINESS_SOFTWARE');
+ const seatList = data.seats === undefined ? null : seatRows.length
+  ? <StepSeats seats={seatRows} memberHref={memberHref} moveHint sharedNote={suspend ? ': leave the sign-in as it is' : undefined}
+    caption={suspend ? 'Completing this step marks these seats Suspended on their page. The restore checklist gives back the ones it suspended.' : 'Completing this step resumes the seats this leave suspended.'}/>
+  : <NoSeats>{suspend ? 'Check DAT and Truckstop by hand, and sign them out of any user they use alone.' : 'Check DAT and Truckstop by hand.'}</NoSeats>;
  const toChecklist = (task: ItTask): ChecklistItem => ({ id: task.key, title: task.label, optional: task.optional, status: task.status, note: task.notes || undefined, description: describe(task),
+  extra: task.key === 'BUSINESS_SOFTWARE' && seatList ? seatList : undefined,
   meta: (task.status !== 'PENDING' || googleLine(google, task.key)) && <>{task.status !== 'PENDING' && <>Updated <LocalTime iso={task.updatedAt}/></>}{googleLine(google, task.key)}</>,
   action: !closed && !readOnly && <Button variant="outline" size="sm" disabled={busy} onClick={() => open(task)}>{scheduled ? 'Add note' : 'Update'}<span className="sr-only">: {task.label}</span></Button> });
  const blocked = tasks.filter(task => task.status === 'BLOCKED');
@@ -104,10 +115,8 @@ export function ItLeave({ initial, readOnly = false, google = null }: { initial:
     </Card>
     {profile.teamLead && !suspend && <Card><CardHeader title="Team lead sign-in" description={`${profile.displayName} still leads ${profile.teamName ?? 'a team'}, so a Turn sign-in back on request waits in IT tasks, with a new password to give them.`}/>
      <CardBody><Badge label={request.signInWaiting === false ? 'Done in Sign-ins' : 'Waiting in Sign-ins'} tone={request.signInWaiting === false ? 'success' : 'info'}/></CardBody></Card>}
-    {/* Their load board seats (section 48): completing Business software suspends them; the restore resumes the ones it suspended. */}
-    {data.seats && data.seats.length > 0 && <Card><CardHeader title="Load board seats" description={request.kind === 'SUSPEND' ? 'Completing Business software marks these Suspended on their page.' : 'Completing Business software resumes the seats this leave suspended.'} />
-      <CardBody><ul className="grid gap-2 text-sm">{data.seats.map(seat => <li key={seat.id}><span className="font-medium">{seat.account}</span><span className="text-muted-foreground"> · {[seat.provider === 'DAT' ? 'DAT' : 'Truckstop', seat.mc].filter(Boolean).join(' · ')}{seat.status === 'SUSPENDED' ? ' · suspended' : ''}</span>
-        <span className="block break-all text-[13px] text-muted-foreground">{seat.signInEmail}{seat.sharedWith.length ? ` · also used by ${seat.sharedWith.map(other => other.name).join(', ')}` : ''}</span></li>)}</ul></CardBody></Card>}
+    {/* Section 84: with no Business software step on this checklist, the seats still show here. */}
+    {!hasSoftwareStep && seatRows.length > 0 && <Card><CardHeader title="Load board seats" description="Not a step on this checklist. Check them anyway."/><CardBody><StepSeats seats={seatRows} memberHref={memberHref} moveHint/></CardBody></Card>}
     <Card><CardHeader title="Activity"/><CardBody><Timeline items={[...data.activity].reverse().map(event => ({ id: event.id, tone: event.event.startsWith('IT_') || event.metadata.newStatus === 'COMPLETED' ? 'success' as const : event.metadata.newStatus === 'BLOCKED' ? 'warning' as const : 'neutral' as const, title: activityTitle(event), meta: <LocalTime iso={event.createdAt}/> }))}/></CardBody></Card>
    </div>
    <div className="min-w-0 space-y-6 xl:sticky xl:top-20">

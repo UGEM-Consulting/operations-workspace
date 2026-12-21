@@ -74,7 +74,9 @@ interface Row { id: string; domain: string; mcId: string; mcName: string; mcNumb
   signInOn: boolean; lastTestAt: Date | null; lastTest: unknown; testPassedAt: Date | null; keyRefusedAt: Date | null; keyRefusedCode: string | null; createdAt: Date;
   removedAt: Date | null; version: number; dispatchGroup: string | null; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastFailureCode: string | null;
   lastReadUsers: number | null; groupReadAt: Date | null; groupFailureCode: string | null;
-  licensesConfirmedAt: Date | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: Date | null; forwardingOffConfirmedBy: string | null; changeRolePassedAt: Date | null }
+  licensesConfirmedAt: Date | null; licensesConfirmedBy: string | null; forwardingOffConfirmedAt: Date | null; forwardingOffConfirmedBy: string | null; changeRolePassedAt: Date | null;
+  /** Section 83 slice 2: when Test connection last found the service account a Manager of this MC's Dispatch group. */
+  groupManagePassedAt: Date | null }
 type TestStep = { key: string; ok: boolean; count?: number; inUnits?: number; code?: string };
 
 @Injectable()
@@ -127,7 +129,9 @@ export class GoogleConnectionsService {
         groupFailureCode: row.dispatchGroup ? row.groupFailureCode : null },
       // Slice 3: what the actions need besides the switch: the change role's last pass and the two Admin console ticks.
       actions: { changeRolePassedAt: row.changeRolePassedAt, licensesConfirmedAt: row.licensesConfirmedAt, licensesConfirmedBy: await this.nameOf(row.licensesConfirmedBy),
-        forwardingOffConfirmedAt: row.forwardingOffConfirmedAt, forwardingOffConfirmedBy: await this.nameOf(row.forwardingOffConfirmedBy) },
+        forwardingOffConfirmedAt: row.forwardingOffConfirmedAt, forwardingOffConfirmedBy: await this.nameOf(row.forwardingOffConfirmedBy),
+        // Section 83 slice 2: the Dispatch group buttons show while the last test found the workspace a Manager of the group.
+        groupManagePassedAt: row.groupManagePassedAt },
       // Slice 4: how many staff linked their Google account at this MC (removed with the connection).
       signIn: { linked: Number((await this.db.query(`SELECT count(*)::int AS n FROM staff_google_links WHERE "connectionId" = $1`, [row.id]))[0]?.n ?? 0) } };
   }
@@ -226,6 +230,7 @@ export class GoogleConnectionsService {
         "keyAddedAt" = CASE WHEN $5::text IS NULL THEN "keyAddedAt" ELSE now() END, "keyAddedBy" = CASE WHEN $5::text IS NULL THEN "keyAddedBy" ELSE $2 END,
         "testPassedAt" = CASE WHEN $5::text IS NULL THEN "testPassedAt" END, "keyRefusedAt" = CASE WHEN $5::text IS NULL THEN "keyRefusedAt" END,
         "keyRefusedCode" = CASE WHEN $5::text IS NULL THEN "keyRefusedCode" END, "changeRolePassedAt" = CASE WHEN $5::text IS NULL THEN "changeRolePassedAt" END,
+        "groupManagePassedAt" = CASE WHEN $5::text IS NULL THEN "groupManagePassedAt" END,
         "oauthClientId" = coalesce($6, "oauthClientId"), "oauthSecretCiphertext" = coalesce($7, "oauthSecretCiphertext") WHERE id = $1`,
       [id, user.id, key?.client_email.slice(0, 254) ?? null, key?.private_key_id?.slice(0, 100) ?? null, key ? box.seal(JSON.stringify({ type: 'service_account', ...key }), GoogleSources.aad(id, row.domain, 'key')) : null,
         dto.oauthClientId ?? null, dto.oauthClientSecret ? box.seal(dto.oauthClientSecret, GoogleSources.aad(id, row.domain, 'oauth')) : null]);
@@ -273,12 +278,22 @@ export class GoogleConnectionsService {
         try { steps.push({ key: 'READ_GROUP', ok: true, count: (await client.groupMembers(row.dispatchGroup)).length }); }
         catch (error) { steps.push({ key: 'READ_GROUP', ok: false, code: codeOf(error) }); }
       }
+      // Section 83 slice 2: Manage the Dispatch group, read only (the service account looked up in the group), as for the main
+      // company. Optional: it never fails the key. A pass records the time; a refusal clears it; Google not answering leaves it.
+      if (row.dispatchGroup && steps.find(step => step.key === 'READ_GROUP')?.ok) {
+        try {
+          const ok = await client.managesGroup(row.dispatchGroup);
+          steps.push({ key: 'MANAGE_GROUP', ok, ...(ok ? {} : { code: 'NOT_MANAGER' }) });
+        } catch (error) { steps.push({ key: 'MANAGE_GROUP', ok: false, code: codeOf(error) }); }
+      }
     }
-    const passed = steps.filter(step => step.key !== 'READ_GROUP' && step.key !== 'CHANGE_ROLE').every(step => step.ok);
+    const passed = steps.filter(step => step.key !== 'READ_GROUP' && step.key !== 'CHANGE_ROLE' && step.key !== 'MANAGE_GROUP').every(step => step.ok);
     // The change role: a pass records it; a refusal clears it (the actions stop until a test passes again); Google not
     // answering, or the step not reached, leaves what was recorded.
     const role = steps.find(step => step.key === 'CHANGE_ROLE');
     const roleState = !role ? null : role.ok ? 'PASSED' : UNANSWERED.includes(role.code ?? '') || role.code === 'NO_USER_IN_UNITS' ? null : 'FAILED';
+    const manage = steps.find(step => step.key === 'MANAGE_GROUP');
+    const manageState = !manage ? null : manage.ok ? 'PASSED' : UNANSWERED.includes(manage.code ?? '') ? null : 'FAILED';
     const refused = steps.find(step => step.key === 'SIGN_IN' && !step.ok && (KEY_REFUSED.test(step.code ?? '') || step.code === 'KEY_UNREADABLE'));
     const result = { at: new Date().toISOString(), steps, signInClient: !!row.oauthClientId };
     // A passed test makes it Connected; Google refusing the key makes it Needs a new key; anything else (Google unreachable) leaves the state.
@@ -286,8 +301,9 @@ export class GoogleConnectionsService {
       "testPassedAt" = CASE WHEN $3 THEN now() ELSE "testPassedAt" END,
       "keyRefusedAt" = CASE WHEN $3 THEN NULL WHEN $4::varchar IS NOT NULL THEN coalesce("keyRefusedAt", now()) ELSE "keyRefusedAt" END,
       "keyRefusedCode" = CASE WHEN $3 THEN NULL WHEN $4::varchar IS NOT NULL THEN $4::varchar ELSE "keyRefusedCode" END,
-      "changeRolePassedAt" = CASE $6::varchar WHEN 'PASSED' THEN now() WHEN 'FAILED' THEN NULL ELSE "changeRolePassedAt" END
-      WHERE id = $1 AND "removedAt" IS NULL AND "keyCiphertext" = $5`, [id, JSON.stringify(result), passed, refused?.code ?? null, row.keyCiphertext, roleState]);
+      "changeRolePassedAt" = CASE $6::varchar WHEN 'PASSED' THEN now() WHEN 'FAILED' THEN NULL ELSE "changeRolePassedAt" END,
+      "groupManagePassedAt" = CASE $7::varchar WHEN 'PASSED' THEN now() WHEN 'FAILED' THEN NULL ELSE "groupManagePassedAt" END
+      WHERE id = $1 AND "removedAt" IS NULL AND "keyCiphertext" = $5`, [id, JSON.stringify(result), passed, refused?.code ?? null, row.keyCiphertext, roleState, manageState]);
     // The key was replaced or the connection removed while Google answered: this result is the old key's.
     if (!updated) throw new ConflictException('This connection changed while it was being tested. Reload and test again.');
     return result;
@@ -351,6 +367,7 @@ export class GoogleConnectionsService {
       // A tick records who and when (once); unticking clears both.
       await em.query(`UPDATE google_connections SET "checksOn" = $2, "dispatchGroup" = $3, "actionsOn" = $6, "signInOn" = $9,
         "groupReadAt" = CASE WHEN $4 THEN NULL ELSE "groupReadAt" END, "groupFailureCode" = CASE WHEN $4 THEN NULL ELSE "groupFailureCode" END,
+        "groupManagePassedAt" = CASE WHEN $4 THEN NULL ELSE "groupManagePassedAt" END,
         "licensesConfirmedAt" = CASE WHEN NOT $7 THEN NULL ELSE coalesce("licensesConfirmedAt", now()) END, "licensesConfirmedBy" = CASE WHEN NOT $7 THEN NULL WHEN "licensesConfirmedAt" IS NULL THEN $5 ELSE "licensesConfirmedBy" END,
         "forwardingOffConfirmedAt" = CASE WHEN NOT $8 THEN NULL ELSE coalesce("forwardingOffConfirmedAt", now()) END, "forwardingOffConfirmedBy" = CASE WHEN NOT $8 THEN NULL WHEN "forwardingOffConfirmedAt" IS NULL THEN $5 ELSE "forwardingOffConfirmedBy" END,
         version = version + 1, "updatedAt" = now(), "updatedBy" = $5 WHERE id = $1`, [id, dto.checksOn, group, fields.includes('dispatchGroup'), user.id, actionsOn, licenses, forwardingOff, signInOn]);
@@ -395,7 +412,7 @@ export class GoogleConnectionsService {
       }
       await em.query(`UPDATE google_connections SET "removedAt" = now(), "removedBy" = $2, "keyCiphertext" = NULL, "oauthSecretCiphertext" = NULL,
         "checksOn" = false, "actionsOn" = false, "signInOn" = false, version = version + 1, "updatedAt" = now(), "updatedBy" = $2,
-        "dispatchGroup" = NULL, "readingUntil" = NULL, "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL, "groupReadAt" = NULL, "groupFailureCode" = NULL, "lastTest" = NULL
+        "dispatchGroup" = NULL, "readingUntil" = NULL, "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL, "groupReadAt" = NULL, "groupFailureCode" = NULL, "lastTest" = NULL, "groupManagePassedAt" = NULL
         WHERE id = $1`, [id, user.id]);
       await this.event(em, user, 'GOOGLE_CONNECTION_REMOVED', { connectionId: id, domain: row.domain, readings: counts.google_directory_users, known: counts.google_known, links: counts.staff_google_links });
       return { removed: true, readings: counts.google_directory_users, known: counts.google_known, links: counts.staff_google_links };

@@ -46,7 +46,20 @@ const mcLine = (connection: GoogleConnection) => [connection.domain, connection.
 const ORDER: Record<string, number> = { NEEDS_KEY: 0, NOT_TESTED: 1 };
 const STEP: Record<string, [string, string]> = { SIGN_IN: ['Signed in to Google', 'The MC’s own key was accepted.'], READ_USERS: ['Read users in the domain', 'Only the fields the checks use.'],
   READ_GROUP: ['Read the Dispatch group', 'Its members, for the group checks.'],
-  CHANGE_ROLE: ['Change role in /Dispatch, /Support and /Leavers', 'Checked on one user there without changing anyone: the one-click actions can be turned on.'] };
+  CHANGE_ROLE: ['Change role in /Dispatch, /Support and /Leavers', 'Checked on one user there without changing anyone: the one-click actions can be turned on.'],
+  // Section 83 slice 2: optional, like the change role: it never makes the key fail.
+  MANAGE_GROUP: ['Manage the Dispatch group', 'The service account is a Manager of the group: its buttons come with the one-click actions.'] };
+/** Steps that never make the key fail (the connection is Connected without them). */
+const OWN_STEPS = new Set(['CHANGE_ROLE', 'MANAGE_GROUP']);
+/** A failed Manage the Dispatch group step, in words (Google not answering keeps its own words). */
+const MANAGE_WORDS = 'Not a Manager of the Dispatch group, or the Cloud Identity API is off. The group stays by hand; the other steps don’t depend on this one';
+/**
+ * The last test passed Manage the Dispatch group but the pass is cleared now: Google refused a group button since, or the
+ * group or the key changed (an older API sends nothing). The words say all three, since the page can't tell which.
+ */
+const unconfirmedSince = (connection: GoogleConnection) => !!connection.actions && 'groupManagePassedAt' in connection.actions && connection.actions.groupManagePassedAt === null
+  && !!connection.lastTest?.steps.some(step => step.key === 'MANAGE_GROUP' && step.ok);
+const UNANSWERED = new Set(['TIMEOUT', 'NETWORK', 'HTTP_5XX', 'BAD_ANSWER', 'HTTP_429']);
 const TEST_WORDS: Record<string, string> = { KEY_UNREADABLE: 'The stored key can’t be opened with this server’s GOOGLE_KEYS_ENCRYPTION_KEY: replace the key',
   NO_USER_IN_UNITS: 'Nobody is in /Dispatch, /Support or /Leavers yet, so the change role couldn’t be checked. Move someone there on purpose, then test again',
   HTTP_403: 'The service account’s change role is missing or doesn’t reach these units: check its second admin role in the MC’s Admin console' };
@@ -58,13 +71,13 @@ async function readKeyFile(file: File | undefined) { return file ? (file.size > 
 
 function TestResult({ result, name, ticks, redirectUris, onClose }: { result: GoogleConnectionTest; name: string; ticks: string[]; redirectUris?: string[]; onClose: () => void }) {
   // The change role is its own step: the key works (Connected) even while the actions can't be turned on yet.
-  const passed = result.steps.filter(step => step.key !== 'CHANGE_ROLE').every(step => step.ok);
+  const passed = result.steps.filter(step => !OWN_STEPS.has(step.key)).every(step => step.ok);
   return <Dialog open size="sm" onClose={onClose} protectChanges={false} closeLabel="Close" title={`Test connection: ${name}`} description="Asked that MC’s Google as its own service account. Nobody was changed (the change role is checked with an empty update).">
     <ul className="space-y-3">
       {result.steps.map(step => <li key={step.key} className="flex gap-3">
         {step.ok ? <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success"/> : <X aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger"/>}
         <span className="text-sm"><span className="font-medium">{STEP[step.key]?.[0] ?? step.key}</span>{step.ok ? '' : ': failed'}
-          <span className="block text-muted-foreground">{step.ok ? `${STEP[step.key]?.[1] ?? ''}${step.count !== undefined ? ` ${step.count} users${step.inUnits !== undefined ? `, ${step.inUnits} in /Dispatch, /Support or /Leavers` : ''}.` : ''}` : <>{TEST_WORDS[step.code ?? ''] ?? failureWords(step.code)}{guideStepFor(step.key, step.code) && <> See <ConnectGuideLink redirectUris={redirectUris} icon={false}>{guideStepFor(step.key, step.code)} of How to connect an MC’s Google account</ConnectGuideLink>.</>}</>}</span></span></li>)}
+          <span className="block text-muted-foreground">{step.ok ? `${STEP[step.key]?.[1] ?? ''}${step.count !== undefined ? ` ${step.count} users${step.inUnits !== undefined ? `, ${step.inUnits} in /Dispatch, /Support or /Leavers` : ''}.` : ''}` : <>{step.key === 'MANAGE_GROUP' && !UNANSWERED.has(step.code ?? '') ? MANAGE_WORDS : TEST_WORDS[step.code ?? ''] ?? failureWords(step.code)}{guideStepFor(step.key, step.code) && <> See <ConnectGuideLink redirectUris={redirectUris} icon={false}>{guideStepFor(step.key, step.code)} of How to connect an MC’s Google account</ConnectGuideLink>.</>}</>}</span></span></li>)}
       {result.signInClient === false && <li className="flex gap-3"><CircleDashed aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>
         <span className="text-sm"><span className="font-medium">Not added yet: sign-in client</span><span className="block text-muted-foreground">Sign in with Google stays off for this domain until it is.</span></span></li>}
       {passed && ticks.length > 0 && <li className="flex gap-3"><CircleDashed aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>
@@ -185,7 +198,7 @@ function AddConnectionDialog({ data, onClose }: { data: GoogleConnections; onClo
         ...(clientId.trim() ? { oauthClientId: clientId.trim(), oauthClientSecret: secret.trim() } : {}) });
       // Tested at once, as the design's Save and test: the page then shows the result and its state.
       const tested = await mutate<GoogleConnectionTest>(`google/connections/${saved.id}/test`, 'POST').catch(() => null);
-      toast({ title: !tested ? `${saved.mc.name} added. Test it on its page.` : tested.steps.filter(step => step.key !== 'CHANGE_ROLE').every(step => step.ok) ? `${saved.mc.name} added and connected` : `${saved.mc.name} added, but the test failed: see its page` });
+      toast({ title: !tested ? `${saved.mc.name} added. Test it on its page.` : tested.steps.filter(step => !OWN_STEPS.has(step.key)).every(step => step.ok) ? `${saved.mc.name} added and connected` : `${saved.mc.name} added, but the test failed: see its page` });
       onClose(); router.push(`/settings/google/${saved.id}`);
     } catch (failure) { setError(errorMessage(failure, 'Couldn’t add the connection. Try again.')); }
     finally { setBusy(false); }
@@ -304,7 +317,7 @@ export function GoogleConnectionView({ connection, openReplace = false }: { conn
         { label: 'Service account', value: <span className="break-all">{connection.serviceAccount}</span> },
         { label: 'Key', value: <>{connection.keyId ? `ID ${connection.keyId} · ` : ''}stored encrypted · added <LocalTime iso={connection.keyAddedAt}/>{connection.keyAddedBy ? ` by ${connection.keyAddedBy}` : ''}{connection.replaceBy ? <> · replace by <LocalTime iso={connection.replaceBy}/></> : null}</> },
         { label: 'Sign-in client', value: connection.signInClient ? <span className="break-all">{connection.signInClient.clientId} · secret {connection.signInClient.secretStored ? 'stored encrypted' : 'not stored'}</span> : 'Not added (optional)' },
-        { label: 'Last test', value: connection.lastTestAt ? <><LocalTime iso={connection.lastTestAt}/> · {!test?.steps.filter(step => step.key !== 'CHANGE_ROLE').every(step => step.ok) ? 'something failed' : test.steps.every(step => step.ok) ? 'everything worked' : 'key works; change role not confirmed'}</> : 'Not tested yet' },
+        { label: 'Last test', value: connection.lastTestAt ? <><LocalTime iso={connection.lastTestAt}/> · {!test?.steps.filter(step => !OWN_STEPS.has(step.key)).every(step => step.ok) ? 'something failed' : test.steps.every(step => step.ok) ? (unconfirmedSince(connection) ? 'everything worked then; Manage the Dispatch group isn’t confirmed now (Google refused it, or the group or key changed): test again' : 'everything worked') : test.steps.find(step => step.key === 'CHANGE_ROLE')?.ok === false ? 'key works; change role not confirmed' : 'key works; Manage the Dispatch group not confirmed (the group stays by hand)'}</> : 'Not tested yet' },
         ...(connection.checks ? [{ label: 'Last read', value: connection.checks.lastGoodReadAt ? <><LocalTime iso={connection.checks.lastGoodReadAt}/>{connection.checks.users !== null ? ` · ${connection.checks.users} users` : ''}</> : connection.parts.checks ? 'Within the hour, in business hours' : 'Checks are off' }] : []),
       ]}/></CardBody></Card>
       {connection.checks ? <ChecksCard key={connection.version} connection={connection}/> : <Card><CardHeader title="Parts" description="Each comes with a later update and stays off until then."/><CardBody className="space-y-3">
@@ -367,7 +380,7 @@ function ChecksCard({ connection }: { connection: GoogleConnection }) {
         hint={`The group at ${connection.domain} that holds this MC’s dispatchers. Empty: no group checks for ${connection.mc.name}.`} onChange={event => patch({ group: event.currentTarget.value })}/>
       {checks.groupFailureCode && <Notice message={`The last read couldn’t read this group: ${failureWords(checks.groupFailureCode)}. Users were still read.`} error/>}
       {connection.signIn && <p className="border-t border-border pt-4 text-sm text-muted-foreground">Sign in with Google is {connection.parts.signIn ? 'on' : 'off'}{connection.signIn.linked ? ` (${connection.signIn.linked} linked)` : ''}. It’s turned on and off on <Link href="/settings/sign-in" className="text-foreground underline underline-offset-4">Settings › Sign-in</Link>.</p>}
-      <p className="text-sm text-muted-foreground">Not offered for any MC: Delete, auto-reply, forwarding and group changes (done by hand in the MC’s Admin console).</p>
+      <p className="text-sm text-muted-foreground">Dispatch group buttons work here too while Test connection confirms the Manager role (guide step 7). Not offered for any MC: Delete, auto-reply and forwarding (done by hand in the MC’s Admin console).</p>
     </CardBody></Card>
     {confirmations && <Card><CardHeader title={<>Before Create in Google<UnsavedMark show={confirmChanges > 0}/></>} description={`Google’s Directory can’t show these, so you confirm them in ${possessive(connection.mc.name)} Admin console. Saved with the page; Create waits for both.`}/><CardBody className="space-y-3">
       <Checkbox id="mc-google-forwarding" label={`Automatic forwarding to outside addresses is off for ${connection.domain}`} checked={form.forwardingOff}
@@ -400,7 +413,7 @@ export function PartCodeDialog({ part, connection, onClose, onSaved }: { part: '
   }
   const actions = part === 'actions';
   return <Dialog open size="sm" onClose={onClose} busy={busy} title={actions ? `Turn on one-click actions for ${connection.mc.name}` : `Turn on Sign in with Google for ${connection.mc.name}`}
-    description={actions ? `IT’s buttons will change accounts in ${possessive(connection.mc.name)} Google: create, restore, archive or suspend, and new passwords, in /Dispatch, /Support and /Leavers only.`
+    description={actions ? `IT’s buttons will change accounts in ${possessive(connection.mc.name)} Google: create, restore, archive or suspend, and new passwords, in /Dispatch, /Support and /Leavers only, and members of its Dispatch group once the test confirms the Manager role.`
       : `Staff whose email is @${connection.domain} can link their Google account and sign in with it, through ${possessive(connection.mc.name)} own sign-in client. Two-step verification still applies.`}
     actions={<Button disabled={busy || !code.trim()} onClick={() => void save()}>{busy ? 'Turning on…' : actions ? 'Turn on actions' : 'Turn on sign-in'}</Button>}>
     <div className="space-y-4">
@@ -413,7 +426,8 @@ export function PartCodeDialog({ part, connection, onClose, onSaved }: { part: '
 /** Slice 3: what the MC's service account may do, from the last test (McGoogleConnectionScreen). */
 function RolesCard({ connection }: { connection: GoogleConnection }) {
   const steps = connection.lastTest?.steps ?? [];
-  const read = steps.some(step => step.key === 'READ_USERS' && step.ok), change = steps.find(step => step.key === 'CHANGE_ROLE');
+  const read = steps.some(step => step.key === 'READ_USERS' && step.ok), change = steps.find(step => step.key === 'CHANGE_ROLE'), manage = steps.find(step => step.key === 'MANAGE_GROUP');
+  const group = connection.checks?.dispatchGroup ?? null;
   const line = (ok: boolean | null, title: string, what: string) => <li className="flex gap-3">
     {ok ? <CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success"/> : ok === false ? <X aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger"/> : <CircleDashed aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground"/>}
     <span className="text-sm"><span className="font-medium">{title}</span><span className="block text-muted-foreground">{what}</span></span></li>;
@@ -423,6 +437,11 @@ function RolesCard({ connection }: { connection: GoogleConnection }) {
       {line(connection.lastTest ? read : null, 'Role 1 · Users: read · Groups: read · whole domain', `Checks for everyone at ${connection.domain}`)}
       {line(change ? change.ok : null, 'Role 2 · Users: create, update, archive, suspend · 3 units', changeWhy ?? 'One-click actions in /Dispatch, /Support and /Leavers')}
       {line(change ? change.ok : null, 'Role 2 · Users: security settings · 3 units', changeWhy ?? 'Sign out everywhere; remove app passwords and app access')}
+      {/* Section 83 slice 2: the Manager role of the MC's own Dispatch group (no admin group role). */}
+      {group && (unconfirmedSince(connection)
+        ? line(null, `Manager of ${group}`, 'Not confirmed since the last test (Google refused it, or the group or key changed): the group stays by hand. Test connection checks it; guide step 7 says how to fix a refusal.')
+        : line(manage ? manage.ok : null, `Manager of ${group}`, manage && !manage.ok ? `${UNANSWERED.has(manage.code ?? '') ? failureWords(manage.code) : MANAGE_WORDS}. Guide step 7 says how.`
+          : manage ? `Add and remove members of ${possessive(connection.mc.name)} Dispatch group only` : 'Not tested yet: Test connection checks it, read only.'))}
     </ul>
     {!change && <p className="mt-3 text-sm text-muted-foreground">Not tested yet: Test connection checks the change role without changing anyone.</p>}
   </CardBody></Card>;
@@ -448,7 +467,7 @@ function McDangerZone({ connection, onRemove }: { connection: GoogleConnection; 
     : !confirmations?.changeRolePassedAt || !confirmations.licensesConfirmedAt ? 'Test the connection and confirm both first: the change role must pass, and licenses must be confirmed (Before Create in Google).' : null;
   return <DangerZone description="These change accounts in Google or remove this connection. Each asks first and takes effect at once.">
     {confirmations && <DangerRow title="One-click actions on IT checklists" state={<Badge label={on ? 'On' : 'Off'} tone={on ? 'success' : 'neutral'}/>}
-      text={`Create, restore, archive or suspend, and new passwords, in ${possessive(connection.mc.name)} /Dispatch, /Support and /Leavers only. Turning on asks for your authenticator code.`}
+      text={`Create, restore, archive or suspend, and new passwords, in ${possessive(connection.mc.name)} /Dispatch, /Support and /Leavers only, and the Dispatch group once the test confirms the Manager role. Turning on asks for your authenticator code.`}
       blocked={blocked} action={on ? 'Turn off…' : 'Turn on…'} onAction={() => { setAsking(on ? 'off' : 'on'); setError(''); }}/>}
     <DangerRow title="Remove this connection" state={null} text={`${connection.domain} goes back to being checked by hand and its staff can’t sign in with Google. You type the domain to confirm.`}
       action="Remove connection…" onAction={onRemove}/>

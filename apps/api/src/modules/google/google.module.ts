@@ -8,7 +8,7 @@ import { ItModule } from '../it/it.module';
 import { Role } from '../users/user.entity';
 import { GoogleClient } from './google.client';
 import { GoogleActionsService, GoogleCloseDto, GoogleCreateDto, GoogleDeleteDto, GoogleDeleteNowDto, GoogleGroupDto } from './google-actions';
-import { GoogleChecksService, GoogleSettingsDto, KnownDto, ReadNowDto, UnknownDto } from './google.service';
+import { CompareGroupDto, GoogleChecksService, GoogleSettingsDto, KnownDto, ReadNowDto, UnknownDto } from './google.service';
 import { GoogleSources } from './google-sources';
 
 /**
@@ -27,6 +27,8 @@ export class GoogleController {
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('read') @HttpCode(200) read(@Req() req: AuthRequest, @Body() dto: ReadNowDto) { return this.checks.readNow(req.currentUser, dto.connectionId); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('known') @HttpCode(200) known(@Req() req: AuthRequest, @Body() dto: KnownDto) { return this.checks.markKnown(req.currentUser, dto); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('known/remove') @HttpCode(200) unknown(@Req() req: AuthRequest, @Body() dto: UnknownDto) { return this.checks.unmarkKnown(req.currentUser, dto); }
+  // Section 83 slice 2: Add or Remove on a Dispatch group row of Compared with Google.
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('compare/group') @HttpCode(200) compareGroup(@Req() req: AuthRequest, @Body() dto: CompareGroupDto) { return this.checks.compareGroup(req.currentUser, dto); }
   @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER) @Get('checks/:kind/:id')
   checklist(@Req() req: AuthRequest, @Param('kind') kind: string, @Param('id', ParseUUIDPipe) id: string) { return this.checks.forChecklist(req.currentUser, kind, id); }
   /** Check Google now on a checklist: that person read again, whatever the age of the last read (rate-limited per person). */

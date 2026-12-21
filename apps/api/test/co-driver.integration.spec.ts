@@ -175,14 +175,14 @@ integration('Co-driver (disposable PostgreSQL)', () => {
 
   it('answers a question with no page from the checked guides only, records the use, and takes Useful on your own answer', async () => {
     await turnOn();
-    await db.query(`INSERT INTO it_guides (checklist, "stepKey", body, "checkedAt", "checkedBy") VALUES ('REMOVAL', 'SHARED_PASSWORDS', 'Change the DAT password. Ask Fictional Okafor.', now(), $1)`, [users.admin.id]);
+    await db.query(`INSERT INTO it_guides (checklist, "stepKey", body, "checkedAt", "checkedBy") VALUES ('REMOVAL', 'BUSINESS_SOFTWARE', 'End the DAT seat. Ask Fictional Okafor.', now(), $1)`, [users.admin.id]);
     await db.query(`INSERT INTO it_guides (checklist, "stepKey", body) VALUES ('SETUP', 'RINGCENTRAL', 'An unchecked draft about DAT seats')`);
     claudeAnswer = HOW_TO;
     const answer = (await ask('it', { question: 'How do I free a DAT seat when someone leaves?' }).expect(200)).body;
     // The real cost, from the usage the API returned.
     expect(answer).toMatchObject({ outcome: 'ANSWERED', answer: HOW_TO, similar: [], changed: false, checkWho: false, usedToday: 1, daily: 40, cost: 0.04 });
     expect(answer.sent).toBe(claudeAsked[0]);
-    expect(answer.sent).toContain('Our checked guide “Removal · Shared passwords”: Change the DAT password. Ask [name] [name].');
+    expect(answer.sent).toContain('Our checked guide “Removal · Business software”: End the DAT seat. Ask [name] [name].');
     expect(answer.sent).not.toContain('unchecked draft');
     expect(answer.sent).toMatch(/Question: How do I free a DAT seat when someone leaves\?$/);
     expect(await db.query(`SELECT page, "ticketId", outcome, useful, cost::float AS cost FROM co_driver_uses`)).toEqual([{ page: 'NONE', ticketId: null, outcome: 'ANSWERED', useful: null, cost: 0.04 }]);
