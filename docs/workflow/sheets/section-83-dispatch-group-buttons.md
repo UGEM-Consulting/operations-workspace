@@ -19,7 +19,7 @@ Everyone else gets nothing; the routes answer 403 (404 for the settings routes, 
   - Setup checklist (dispatchers only): **Add to the Dispatch group**.
   - Removal checklist: **Remove from the Dispatch group**. The Archive, Suspend and Delete dialogs get a tick, **Also remove from the Dispatch group**, ticked when they are a member, so a leaver takes one click. **(default, confirm)**
   - Restore checklist: **Add back to the Dispatch group**.
-  - Compared with Google: **Add** on "Not in Dispatch group", **Remove** on "In group, shouldn't be". **(default, confirm)**
+  - Compared with Google: **Add** on "Not in Dispatch group", **Remove** on "In group, shouldn't be". **(default, confirm)** Never on staging (the user's decision, Dec 21, 2026): staging reads the companies' real Google with only test records; checklists keep their buttons there.
   - Leave: no button (the step isn't on leave checklists).
 - A confirmed result completes the checklist step with the person's name and Google's request number, as Create does today.
 
