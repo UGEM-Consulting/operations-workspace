@@ -9,7 +9,9 @@ export interface RcSettings {
   version: number; checksOn: boolean; state: RcState; configured: boolean; jwtExpiresAt: string | null;
   /** Staging: how many test users it reads (RINGCENTRAL_ONLY_EMAILS); 0 everywhere else. */
   onlyTestUsers: number;
-  lastTestAt: string | null; lastTest: RcTest | null; testPassedAt: string | null; refusedAt: string | null; lastFailureCode: string | null;
+  lastTestAt: string | null; lastTest: RcTest | null; testPassedAt: string | null; refusedAt: string | null;
+  /** Which refusal: RC_TOKEN_400 (the JWT) or RC_TOKEN_401 (the client ID or secret); kept until a test passes. An older API sends none. */
+  refusedCode?: string | null; lastFailureCode: string | null;
   lastReadAt: string | null; lastGoodReadAt: string | null; updatedAt: string | null; updatedBy: string | null;
 }
 

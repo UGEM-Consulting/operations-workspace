@@ -15,7 +15,7 @@ export type RcState = 'NOT_CONFIGURED' | 'CONNECTED' | 'REFUSED';
 export interface RcTestStep { key: 'SIGN_IN' | 'READ_USERS' | 'READ_NUMBERS' | 'FIELDS' | 'ROLE'; ok: boolean; count?: number; companyCount?: number; extension?: string | null; code?: string; warning?: boolean }
 interface Row {
   version: number; checksOn: boolean; lastTestAt: Date | null; lastTest: { at: string; passed: boolean; steps: RcTestStep[] } | null; testPassedAt: Date | null;
-  refusedAt: Date | null; lastFailureCode: string | null; lastReadAt: Date | null; lastGoodReadAt: Date | null; updatedBy: string | null; updatedAt: Date | null;
+  refusedAt: Date | null; refusedCode: string | null; lastFailureCode: string | null; lastReadAt: Date | null; lastGoodReadAt: Date | null; updatedBy: string | null; updatedAt: Date | null;
 }
 /** Test connection: at most 10 per person per 15 minutes (each asks RingCentral for a token, and its Auth group allows 5 a minute). */
 const TESTS = 10, TEST_WINDOW_SECONDS = 15 * 60;
@@ -50,7 +50,7 @@ export class RingCentralService {
     return { version: row.version, checksOn: row.checksOn, state: this.stateOf(row), configured: this.client.configured, jwtExpiresAt: this.client.jwtExpiresAt,
       // On staging: how many test users it reads (0 everywhere else: every user).
       onlyTestUsers: this.client.onlyEmails.length,
-      lastTestAt: row.lastTestAt, lastTest: row.lastTest, testPassedAt: row.testPassedAt, refusedAt: row.refusedAt, lastFailureCode: row.lastFailureCode,
+      lastTestAt: row.lastTestAt, lastTest: row.lastTest, testPassedAt: row.testPassedAt, refusedAt: row.refusedAt, refusedCode: row.refusedCode, lastFailureCode: row.lastFailureCode,
       lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, updatedAt: row.updatedAt, updatedBy: await this.nameOf(row.updatedBy) };
   }
 
@@ -108,7 +108,9 @@ export class RingCentralService {
     const result = { at: new Date().toISOString(), passed, steps };
     await this.db.query(`UPDATE rc_settings SET "lastTestAt" = now(), "lastTest" = $1, "lastFailureCode" = $2,
       "testPassedAt" = CASE WHEN $3 THEN now() ELSE "testPassedAt" END,
-      "refusedAt" = CASE WHEN $3 THEN NULL WHEN $4 THEN coalesce("refusedAt", now()) ELSE "refusedAt" END WHERE id = 1`, [JSON.stringify(result), failure, passed, refused]);
+      "refusedAt" = CASE WHEN $3 THEN NULL WHEN $4 THEN coalesce("refusedAt", now()) ELSE "refusedAt" END,
+      -- Which refusal it is (the JWT, or the client ID and secret) stays until a pass, whatever later tests fail with.
+      "refusedCode" = CASE WHEN $3 THEN NULL WHEN $4 THEN $2 ELSE "refusedCode" END WHERE id = 1`, [JSON.stringify(result), failure, passed, refused]);
     return result;
   }
 }

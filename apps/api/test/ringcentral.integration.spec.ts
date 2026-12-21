@@ -53,7 +53,7 @@ integration('RingCentral settings (disposable PostgreSQL)', () => {
     const app = module.createNestApplication(); await app.init();
     rc = app.get(RingCentralService);
     close = async () => { await app.close(); };
-    await db.query(`UPDATE rc_settings SET "checksOn" = false, version = 1, "lastTestAt" = NULL, "lastTest" = NULL, "testPassedAt" = NULL, "refusedAt" = NULL, "lastFailureCode" = NULL WHERE id = 1`);
+    await db.query(`UPDATE rc_settings SET "checksOn" = false, version = 1, "lastTestAt" = NULL, "lastTest" = NULL, "testPassedAt" = NULL, "refusedAt" = NULL, "refusedCode" = NULL, "lastFailureCode" = NULL WHERE id = 1`);
     const staff = async (email: string, role: string) => {
       const [found] = await db.query(`SELECT id FROM users WHERE lower(email) = $1`, [email]);
       if (found) { await db.query(`UPDATE users SET status = 'ACTIVE', role = $2 WHERE id = $1`, [found.id, role]); return found.id as string; }
@@ -63,6 +63,8 @@ integration('RingCentral settings (disposable PostgreSQL)', () => {
     await db.query(`DELETE FROM login_attempts`);
   }, 60000);
   // Leaves rc_settings as a fresh database has it, so another suite can roll RingCentralSettings back.
+  // Each test starts with a fresh Test connection limit, so adding tests never trips the 10-in-15-minutes refusal.
+  beforeEach(async () => { await db.query(`DELETE FROM login_attempts`); });
   /** A refusal that changes nothing: the error, its words, the version kept and no new security event. */
   const expectRefusalKeeps = async (action: () => Promise<unknown>, type: new (...args: never[]) => Error, words: string, version: number) => {
     const [{ n }] = await db.query(`SELECT count(*)::integer AS n FROM staff_security_events WHERE type = 'RC_SETTINGS_CHANGED'`);
@@ -73,7 +75,7 @@ integration('RingCentral settings (disposable PostgreSQL)', () => {
     expect((await db.query(`SELECT count(*)::integer AS n FROM staff_security_events WHERE type = 'RC_SETTINGS_CHANGED'`))[0].n).toBe(n);
   };
   afterAll(async () => {
-    await db?.query(`UPDATE rc_settings SET "checksOn" = false, version = 1, "lastTestAt" = NULL, "lastTest" = NULL, "testPassedAt" = NULL, "refusedAt" = NULL, "lastFailureCode" = NULL, "updatedBy" = NULL, "updatedAt" = NULL WHERE id = 1`).catch(() => undefined);
+    await db?.query(`UPDATE rc_settings SET "checksOn" = false, version = 1, "lastTestAt" = NULL, "lastTest" = NULL, "testPassedAt" = NULL, "refusedAt" = NULL, "refusedCode" = NULL, "lastFailureCode" = NULL, "updatedBy" = NULL, "updatedAt" = NULL WHERE id = 1`).catch(() => undefined);
     await db?.query(`UPDATE users SET status = 'INACTIVE' WHERE email LIKE 'rc.%@example.test'`).catch(() => undefined);
     await close?.(); await db?.destroy(); await new Promise(done => server?.close(done));
   });
@@ -118,17 +120,20 @@ integration('RingCentral settings (disposable PostgreSQL)', () => {
     const refused = await rc.test(admin);
     expect(refused).toMatchObject({ passed: false, steps: [{ key: 'SIGN_IN', ok: false, code: 'RC_TOKEN_400' }] });
     const settings = await rc.settings(admin);
-    expect(settings).toMatchObject({ state: 'REFUSED', lastFailureCode: 'RC_TOKEN_400', checksOn: true });
+    expect(settings).toMatchObject({ state: 'REFUSED', refusedCode: 'RC_TOKEN_400', lastFailureCode: 'RC_TOKEN_400', checksOn: true });
     const since = settings.refusedAt;
     // While refused the checks can't go on (they are on here: turn them off first, then try): refused, nothing changed.
     await rc.update(admin, { version: 2, checksOn: false });
     await expectRefusalKeeps(() => rc.update(admin, { version: 3, checksOn: true }), BadRequestException, 'Connect RingCentral first', 3);
-    // A second refusal keeps when it started.
+    // A second refusal keeps when it started; a later failure of another kind keeps which refusal it was.
     await rc.test(admin);
     expect((await rc.settings(admin)).refusedAt).toEqual(since);
+    tokenStatus = 503;
+    await rc.test(admin);
+    expect(await rc.settings(admin)).toMatchObject({ state: 'REFUSED', refusedCode: 'RC_TOKEN_400', lastFailureCode: 'RC_TOKEN_5XX', refusedAt: since });
     tokenStatus = 200;
     await rc.test(admin);
-    expect(await rc.settings(admin)).toMatchObject({ state: 'CONNECTED', refusedAt: null, lastFailureCode: null });
+    expect(await rc.settings(admin)).toMatchObject({ state: 'CONNECTED', refusedAt: null, refusedCode: null, lastFailureCode: null });
     expect((await rc.settings(admin)).checksOn).toBe(false);
   });
 

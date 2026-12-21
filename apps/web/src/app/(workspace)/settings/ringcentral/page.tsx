@@ -9,7 +9,7 @@ export const metadata = { title: 'RingCentral' };
 
 /** The page's one line: where the connection stands. */
 function StateLine({ settings }: { settings: RcSettings }) {
-  if (settings.state === 'REFUSED') return <>{settings.lastFailureCode === 'RC_TOKEN_401' ? 'RingCentral refused the app’s client ID or secret' : 'RingCentral refused the JWT'}{settings.refusedAt ? <> · since <LocalTime iso={settings.refusedAt}/></> : null}{settings.lastGoodReadAt ? <> · last good read <LocalTime iso={settings.lastGoodReadAt}/></> : null}.</>;
+  if (settings.state === 'REFUSED') return <>{settings.refusedCode === 'RC_TOKEN_401' ? 'RingCentral refused the app’s client ID or secret' : 'RingCentral refused the JWT'}{settings.refusedAt ? <> · since <LocalTime iso={settings.refusedAt}/></> : null}{settings.lastGoodReadAt ? <> · last good read <LocalTime iso={settings.lastGoodReadAt}/></> : null}.</>;
   if (settings.state === 'CONNECTED') return <>Connected · the main company’s RingCentral account{settings.onlyTestUsers ? ' · test users only (staging)' : ''}{settings.lastTestAt ? <> · last test <LocalTime iso={settings.lastTestAt}/>, {settings.lastTest?.passed ? 'everything passed' : 'something failed'}</> : null}.</>;
   return <>Not connected. IT’s RingCentral steps work as today, by hand.</>;
 }

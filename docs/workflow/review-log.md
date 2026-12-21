@@ -317,6 +317,8 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-21 | S85 slice 1 | engineer | missing-state | Later | CONNECTED survives a replaced JWT with no retest | later |
 | 2026-12-21 | S85 slice 1 | ux | missing-state | Later | Switch off empties the copy without asking (slice 2) | later |
 | 2026-12-21 | S85 slice 1 | wording, privacy, accessibility | wording | Later | Raw step key title; "Never reads forwarding" wording; 32px button on phones | fixed (first two); later (button) |
+| 2026-12-21 | S85 slice 1 fixes | wording | inconsistent-terms | Should fix | Refused headline keyed on lastFailureCode (a later timeout reworded a refused secret as a refused JWT); switch and badge still said JWT | fixed (refusedCode) |
+| 2026-12-21 | S85 slice 1 fixes | ux, tests | test-gap | Later | Focus can fall to body if the dialog closes before the refresh; TIMEOUT warning not asserted | later |
 
 ## Proposed checks
 

@@ -59,12 +59,12 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
   // The last test's role warning stays on the page, so it is seen before the checks go on even after the dialog closes.
   const roleWarning = settings.lastTest?.steps.find(step => step.key === 'ROLE' && step.warning) ?? null;
   const checksSwitch = <Switch id="rc-checks" label={<>Read-only checks<UnsavedMark show={checksOn !== settings.checksOn}/></>}
-    description={settings.state === 'REFUSED' ? 'Paused while RingCentral refuses the JWT.' : connected ? 'Turns on RingCentral’s lines on IT’s checklists when they arrive in the next update. Nothing reads RingCentral until then.' : checksOn ? 'On, but RingCentral isn’t connected. Nothing is read.' : 'Turns on after Test connection passes.'}
+    description={settings.state === 'REFUSED' ? 'Paused while RingCentral refuses the connection.' : connected ? 'Turns on RingCentral’s lines on IT’s checklists when they arrive in the next update. Nothing reads RingCentral until then.' : checksOn ? 'On, but RingCentral isn’t connected. Nothing is read.' : 'Turns on after Test connection passes.'}
     checked={checksOn} disabled={!checksOn && !connected} onCheckedChange={setChecksOn}/>;
 
   return <div className="space-y-6">
     {/* A wrong client ID or secret (RC_TOKEN_401) is told apart from a refused JWT, since its fix is different. */}
-    {settings.state === 'REFUSED' && (settings.lastFailureCode === 'RC_TOKEN_401'
+    {settings.state === 'REFUSED' && (settings.refusedCode === 'RC_TOKEN_401'
       ? <Alert tone="danger" title="RingCentral refused the app’s client ID or secret">Checks are paused, and checklists show no RingCentral line until Test connection passes. Check the client ID and secret in the server’s settings against the app in the developer console.</Alert>
       : <Alert tone="danger" title="RingCentral refused the JWT">Checks are paused, and checklists show no RingCentral line until a new JWT passes Test connection. Make a new JWT for the integration user in the developer console and put it in the server’s settings.</Alert>)}
 

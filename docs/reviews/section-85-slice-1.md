@@ -28,3 +28,12 @@ Reviewers: engineer, architect, database, security, privacy, tests, ux, accessib
 - **test() doesn't move the version:** intended. Turning the switch on re-reads the test result under FOR UPDATE.
 - **Footer "Not built yet":** folded into item 3.
 - **Staging list items:** not a code finding; they are in the staging test list.
+
+## Pass 2 (/review-code fixes, range 1b3ce570..8c8ed121)
+Reviewers: engineer, ux (with accessibility-1), tests (with privacy-1), wording (with architect-1). Every pass-1 Should fix was confirmed fixed, and no fix broke its callers.
+- **New Should fix (wording, inconsistent-terms and misleading-words): fixed without another review, as review.md says.** The refused headline was chosen from lastFailureCode, so a later timeout flipped a refused client ID or secret back to "refused the JWT". The switch and Overview's badge still said "JWT".
+  - rc_settings gains refusedCode (the migration isn't merged yet, so it changes in place), set with refusedAt and kept until a pass.
+  - The page, the alert, Needs you and the badge ("Client ID refused") are keyed on it, and the switch says "refuses the connection".
+  - Tested in both the API and web suites. The rules sheet's Refused line notes the client ID wording.
+- **Later, done:** a per-test reset of the Test connection limit; two more fail-closed filter cases (another user, more pages); an emergencyMay test for the exact RingCentral routes; the area doc's stale main-company note.
+- **Later, open:** focus can fall to the page if the dialog closes before the refresh lands; the TIMEOUT test doesn't assert that a warning was logged.

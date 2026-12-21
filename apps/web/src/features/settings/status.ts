@@ -99,11 +99,11 @@ export function settingsStatus(input: SettingsInputs, now = Date.now()): Setting
   // RingCentral (section 85): connected or not, the checks, and a refused or expiring JWT under Needs you.
   if (input.ringcentral) {
     const rc = input.ringcentral;
-    const states: AreaState['states'] = [rc.state === 'REFUSED' ? { label: 'JWT refused', tone: 'danger' } : rc.state === 'CONNECTED' ? { label: 'Connected', tone: 'success' } : { label: 'Not connected', tone: 'neutral' }];
+    const states: AreaState['states'] = [rc.state === 'REFUSED' ? { label: rc.refusedCode === 'RC_TOKEN_401' ? 'Client ID refused' : 'JWT refused', tone: 'danger' } : rc.state === 'CONNECTED' ? { label: 'Connected', tone: 'success' } : { label: 'Not connected', tone: 'neutral' }];
     if (rc.state !== 'NOT_CONFIGURED') states.push({ label: !rc.checksOn ? 'Checks off' : rc.state === 'REFUSED' ? 'Checks paused' : 'Checks on', tone: rc.checksOn && rc.state === 'CONNECTED' ? 'info' : 'neutral' });
     areas.ringcentral = { page: 'ringcentral', states };
-    if (rc.state === 'REFUSED') needs.push({ key: 'rc-refused', page: 'ringcentral', tone: 'danger', title: rc.lastFailureCode === 'RC_TOKEN_401' ? 'RingCentral refused the app’s client ID or secret' : 'RingCentral refused the JWT',
-      text: rc.lastFailureCode === 'RC_TOKEN_401' ? 'Checks are paused and checklists show no RingCentral line until Test connection passes.' : 'Checks are paused and checklists show no RingCentral line until a new JWT passes Test connection.', action: 'Open RingCentral', href: '/settings/ringcentral' });
+    if (rc.state === 'REFUSED') needs.push({ key: 'rc-refused', page: 'ringcentral', tone: 'danger', title: rc.refusedCode === 'RC_TOKEN_401' ? 'RingCentral refused the app’s client ID or secret' : 'RingCentral refused the JWT',
+      text: rc.refusedCode === 'RC_TOKEN_401' ? 'Checks are paused and checklists show no RingCentral line until Test connection passes.' : 'Checks are paused and checklists show no RingCentral line until a new JWT passes Test connection.', action: 'Open RingCentral', href: '/settings/ringcentral' });
     else if (rc.configured && rc.jwtExpiresAt && Date.parse(rc.jwtExpiresAt) - now < 14 * DAY) {
       const gone = Date.parse(rc.jwtExpiresAt) <= now;
       needs.push({ key: 'rc-expiry', page: 'ringcentral', tone: gone ? 'danger' : 'warning', title: gone ? 'RingCentral’s JWT has expired' : 'Replace RingCentral’s JWT soon',

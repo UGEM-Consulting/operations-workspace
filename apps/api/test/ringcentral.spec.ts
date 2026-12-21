@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { validateEnvironment } from '../src/config/environment';
+import { emergencyMay } from '../src/modules/auth/auth.guard';
 import { jwtExpiry, moreThanRead, pickNumber, pickUser, RcError, RingCentralClient } from '../src/modules/ringcentral/ringcentral.client';
 
 // Section 85, slice 1 (option A, approved Dec 21, 2026): RingCentral's environment settings and the read-only client, against
@@ -166,6 +167,15 @@ describe('RingCentral client against a local fake (section 85)', () => {
     expect(asked.some(line => line.includes('page=2'))).toBe(false);
   });
 
+  it.each([
+    ['another user', { records: [{ id: 202, extensionNumber: '214', name: 'Someone Else', type: 'User', status: 'Enabled', contact: { email: 'someone.else@example.test' } }], paging: { totalPages: 1 } }],
+    ['more pages', { records: [{ id: 201, extensionNumber: '990', name: 'Workspace Test', type: 'User', status: 'Enabled', contact: { email: 'workspace.test@example.test' } }], paging: { totalPages: 2 } }],
+  ])('on staging also stops on %s in the answer', async (_label, body) => {
+    handle = (req, res, url) => url.pathname === '/restapi/oauth/token' ? send(res, 200, { access_token: 'fake-token', expires_in: 3600 }) : send(res, 200, body);
+    await expect(client({ RINGCENTRAL_ONLY_EMAILS: 'workspace.test@example.test' }).listUsers()).rejects.toMatchObject({ code: 'FILTER_IGNORED' });
+    expect(asked.some(line => line.includes('page=2'))).toBe(false);
+  });
+
   it('maps a RingCentral that doesn’t answer to TIMEOUT', async () => {
     const timeout = AbortSignal.timeout.bind(AbortSignal);
     jest.spyOn(AbortSignal, 'timeout').mockImplementation(() => timeout(50));
@@ -216,5 +226,15 @@ describe('RingCentral client against a local fake (section 85)', () => {
     };
     await client().listUsers();
     expect(tokens).toBe(2);
+  });
+});
+
+describe('The emergency administrator and RingCentral (section 85)', () => {
+  it('may send exactly the switch and Test connection, never another RingCentral route', () => {
+    expect(emergencyMay('ringcentral/settings')).toBe(true);
+    expect(emergencyMay('ringcentral/settings/test')).toBe(true);
+    expect(emergencyMay('ringcentral/settingsX')).toBe(false);
+    expect(emergencyMay('ringcentral/settings/read')).toBe(false);
+    expect(emergencyMay('ringcentral/read')).toBe(false);
   });
 });

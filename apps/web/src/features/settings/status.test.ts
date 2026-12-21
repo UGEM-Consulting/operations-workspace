@@ -72,6 +72,10 @@ describe('Settings status (section 78)', () => {
     assert.equal(need?.title, 'RingCentral refused the JWT');
     assert.equal(need?.tone, 'danger');
     assert.equal(refused.marks.ringcentral, 'danger');
+    // A wrong client ID or secret is worded apart from a refused JWT, from the refusal's own code.
+    const secret = settingsStatus(inputs({ ringcentral: rc({ state: 'REFUSED', refusedAt: '2026-12-16T12:00:00Z', refusedCode: 'RC_TOKEN_401', lastFailureCode: 'TIMEOUT' }) }), NOW);
+    assert.equal(secret.needs.find(item => item.key === 'rc-refused')?.title, 'RingCentral refused the app’s client ID or secret');
+    assert.deepEqual(secret.areas.ringcentral?.states.map(state => state.label), ['Client ID refused', 'Checks paused']);
     // 14 days before the JWT expires, Overview reminds; after it, it says so.
     const soon = settingsStatus(inputs({ ringcentral: rc({ jwtExpiresAt: '2026-12-26T00:00:00Z' }) }), NOW).needs.find(item => item.key === 'rc-expiry');
     assert.equal(soon?.tone, 'warning');
