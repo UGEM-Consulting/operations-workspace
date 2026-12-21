@@ -133,9 +133,14 @@ export class RingCentralClient {
   async listUsers(): Promise<RcUser[]> {
     if (this.onlyEmails.length) {
       const users = new Map<string, RcUser>();
-      for (const email of this.onlyEmails) for (const user of await this.pages(`/restapi/v1.0/account/~/extension`, { type: 'User', email }, pickUser)) {
-        // Kept only when RingCentral's answer is that user: anything else it sent is dropped here.
-        if (user.email === email) users.set(user.id, user);
+      for (const email of this.onlyEmails) {
+        // One small page only, and it must hold that user alone: if RingCentral didn't filter, stop at once (fail closed),
+        // so staging never pages through the account's real staff.
+        const answer = await this.get(`/restapi/v1.0/account/~/extension?${new URLSearchParams({ type: 'User', email, perPage: '5', page: '1' })}`) as { records?: unknown; paging?: { totalPages?: unknown } };
+        if (!Array.isArray(answer.records)) throw new RcError('BAD_ANSWER');
+        const picked = answer.records.map(pickUser);
+        if (answer.records.length > 1 || (typeof answer.paging?.totalPages === 'number' && answer.paging.totalPages > 1) || picked.some(user => user?.email !== email)) throw new RcError('FILTER_IGNORED');
+        for (const user of picked) if (user) users.set(user.id, user);
       }
       return [...users.values()];
     }

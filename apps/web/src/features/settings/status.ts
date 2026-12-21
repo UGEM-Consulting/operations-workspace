@@ -25,8 +25,8 @@ export interface SettingsInputs {
 export interface SettingsStatus { areas: Partial<Record<SettingsPage, AreaState>>; needs: Need[]; marks: Partial<Record<SettingsPage, 'warning' | 'danger'>> }
 
 const DAY = 86_400_000;
-/** A date (and time) in the workspace's time zone, written the same on the server and in the browser (Needs you's text is a string). */
-const eastern = (iso: string, time = true) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', ...(time ? { hour: 'numeric', minute: '2-digit' } : { year: 'numeric' }) }).format(new Date(iso));
+/** A day in the workspace's time zone, written the same on the server and in the browser (Needs you's text is a string). */
+const easternDay = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(iso));
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const nearLimit = (used: number | undefined, limit: number | undefined) => used !== undefined && limit !== undefined && limit > 0 && used / limit >= 0.9;
 
@@ -102,12 +102,12 @@ export function settingsStatus(input: SettingsInputs, now = Date.now()): Setting
     const states: AreaState['states'] = [rc.state === 'REFUSED' ? { label: 'JWT refused', tone: 'danger' } : rc.state === 'CONNECTED' ? { label: 'Connected', tone: 'success' } : { label: 'Not connected', tone: 'neutral' }];
     if (rc.state !== 'NOT_CONFIGURED') states.push({ label: !rc.checksOn ? 'Checks off' : rc.state === 'REFUSED' ? 'Checks paused' : 'Checks on', tone: rc.checksOn && rc.state === 'CONNECTED' ? 'info' : 'neutral' });
     areas.ringcentral = { page: 'ringcentral', states };
-    if (rc.state === 'REFUSED') needs.push({ key: 'rc-refused', page: 'ringcentral', tone: 'danger', title: 'RingCentral refused the JWT',
-      text: `Checks are paused and checklists show no RingCentral line until a new JWT passes Test connection.${rc.refusedAt ? ` Since ${eastern(rc.refusedAt)}.` : ''}`, action: 'Open RingCentral', href: '/settings/ringcentral' });
+    if (rc.state === 'REFUSED') needs.push({ key: 'rc-refused', page: 'ringcentral', tone: 'danger', title: rc.lastFailureCode === 'RC_TOKEN_401' ? 'RingCentral refused the app’s client ID or secret' : 'RingCentral refused the JWT',
+      text: rc.lastFailureCode === 'RC_TOKEN_401' ? 'Checks are paused and checklists show no RingCentral line until Test connection passes.' : 'Checks are paused and checklists show no RingCentral line until a new JWT passes Test connection.', action: 'Open RingCentral', href: '/settings/ringcentral' });
     else if (rc.configured && rc.jwtExpiresAt && Date.parse(rc.jwtExpiresAt) - now < 14 * DAY) {
       const gone = Date.parse(rc.jwtExpiresAt) <= now;
       needs.push({ key: 'rc-expiry', page: 'ringcentral', tone: gone ? 'danger' : 'warning', title: gone ? 'RingCentral’s JWT has expired' : 'Replace RingCentral’s JWT soon',
-        text: `${gone ? 'It expired' : 'It expires'} ${eastern(rc.jwtExpiresAt, false)}. Make a new JWT for the integration user in the developer console and put it in the server’s settings.`, action: 'Open RingCentral', href: '/settings/ringcentral' });
+        text: `${gone ? 'It expired' : 'It expires'} ${easternDay(rc.jwtExpiresAt)}. Make a new JWT for the integration user in the developer console and put it in the server’s settings.`, action: 'Open RingCentral', href: '/settings/ringcentral' });
     }
   }
 

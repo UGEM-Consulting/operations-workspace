@@ -71,7 +71,6 @@ describe('Settings status (section 78)', () => {
     const need = refused.needs.find(item => item.key === 'rc-refused');
     assert.equal(need?.title, 'RingCentral refused the JWT');
     assert.equal(need?.tone, 'danger');
-    assert.match(need?.text ?? '', /Since Dec 16, 7:00 AM\.$/);
     assert.equal(refused.marks.ringcentral, 'danger');
     // 14 days before the JWT expires, Overview reminds; after it, it says so.
     const soon = settingsStatus(inputs({ ringcentral: rc({ jwtExpiresAt: '2026-12-26T00:00:00Z' }) }), NOW).needs.find(item => item.key === 'rc-expiry');

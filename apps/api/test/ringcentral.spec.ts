@@ -139,9 +139,7 @@ describe('RingCentral client against a local fake (section 85)', () => {
     handle = (req, res, url) => {
       if (url.pathname === '/restapi/oauth/token') return send(res, 200, { access_token: 'fake-token', expires_in: 3600 });
       if (url.pathname === '/restapi/v1.0/account/~/extension') {
-        // Even if RingCentral sent someone else as well, only the listed user is kept.
-        return send(res, 200, { records: [{ id: 201, extensionNumber: '990', name: 'Workspace Test', type: 'User', status: 'Enabled', contact: { email: url.searchParams.get('email') } },
-          { id: 202, extensionNumber: '214', name: 'Someone Else', type: 'User', status: 'Enabled', contact: { email: 'someone.else@example.test' } }], paging: { totalPages: 1 } });
+        return send(res, 200, { records: [{ id: 201, extensionNumber: '990', name: 'Workspace Test', type: 'User', status: 'Enabled', contact: { email: url.searchParams.get('email') } }], paging: { totalPages: 1 } });
       }
       if (url.pathname === '/restapi/v1.0/account/~/extension/201/phone-number') return send(res, 200, { records: [{ phoneNumber: '+15550100190', usageType: 'DirectNumber' }], paging: { totalPages: 1 } });
       return send(res, 404, {});
@@ -152,6 +150,28 @@ describe('RingCentral client against a local fake (section 85)', () => {
     expect(await rc.listNumbers(users)).toEqual([{ numberKey: '5550100190', usageType: 'DirectNumber', userId: '201' }]);
     expect(asked.some(line => line.includes('/restapi/v2/accounts/~/phone-numbers'))).toBe(false);
     expect(asked.filter(line => line.startsWith('GET /restapi/v1.0/account/~/extension?')).every(line => line.includes('email=workspace.test%40example.test'))).toBe(true);
+  });
+
+  it('on staging stops at once, reading nothing more, when RingCentral ignores the email filter', async () => {
+    handle = (req, res, url) => {
+      if (url.pathname === '/restapi/oauth/token') return send(res, 200, { access_token: 'fake-token', expires_in: 3600 });
+      // RingCentral answering with the whole account, page after page.
+      return send(res, 200, { records: [{ id: 201, extensionNumber: '990', name: 'Workspace Test', type: 'User', status: 'Enabled', contact: { email: 'workspace.test@example.test' } },
+        { id: 202, extensionNumber: '214', name: 'Someone Else', type: 'User', status: 'Enabled', contact: { email: 'someone.else@example.test', mobilePhone: '+15550100199' } }], paging: { totalPages: 30 } });
+    };
+    await expect(client({ RINGCENTRAL_ONLY_EMAILS: 'workspace.test@example.test' }).listUsers()).rejects.toMatchObject({ code: 'FILTER_IGNORED' });
+    const reads = asked.filter(line => line.startsWith('GET /restapi/v1.0/account/~/extension?'));
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toContain('page=1');
+    expect(asked.some(line => line.includes('page=2'))).toBe(false);
+  });
+
+  it('maps a RingCentral that doesn’t answer to TIMEOUT', async () => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    jest.spyOn(AbortSignal, 'timeout').mockImplementation(() => timeout(50));
+    handle = () => undefined;
+    await expect(client().signIn()).rejects.toMatchObject({ code: 'TIMEOUT' });
+    expect(warnings.join('\n')).not.toMatch(/127\.0\.0\.1|oauth/);
   });
 
   it('honours Retry-After: no call until the wait is over', async () => {

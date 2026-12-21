@@ -14,8 +14,6 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { UnsavedMark, useSettingsPart } from '@/features/settings/save-bar';
 import { rcExtension, rcFailureWords, type RcSettings, type RcTest, type RcTestStep } from './types';
 
-const DAY = 86_400_000;
-
 /** One Test connection step in words: its title, and the line under it (never a code). */
 function stepWords(step: RcTestStep, settings: RcSettings): { title: string; line: React.ReactNode } {
   if (!step.ok && !step.warning) {
@@ -28,10 +26,10 @@ function stepWords(step: RcTestStep, settings: RcSettings): { title: string; lin
     case 'READ_NUMBERS': return { title: 'Read direct numbers', line: `${step.count ?? 0} ${step.count === 1 ? 'number' : 'numbers'} on users${settings.onlyTestUsers ? '' : ` · ${step.companyCount ?? 0} company ${step.companyCount === 1 ? 'number' : 'numbers'}`}` };
     case 'FIELDS': return { title: 'Only the fields we keep', line: 'Contact details RingCentral sends are dropped before saving; calls, messages and recordings are never asked for' };
     case 'ROLE':
-      if (step.ok) return { title: 'The integration user can only read', line: `Its role can view users and change nothing${step.extension ? ` · ext. ${step.extension}` : ''}` };
+      if (step.ok) return { title: 'The integration user can only read', line: `Its role showed no permission to change users${step.extension ? ` · ext. ${step.extension}` : ''}` };
       if (step.code === 'MORE_THAN_READ') return { title: 'The integration user can do more than read', line: 'Its role can also change users. Give it only the custom role “Workspace read” in the Admin Portal; the checks work either way.' };
       return { title: 'Couldn’t check the integration user’s role', line: 'Check in the Admin Portal that it has only the custom role “Workspace read”; the checks work either way.' };
-    default: return { title: step.key, line: null };
+    default: return { title: step.ok ? 'Another check passed' : 'Another check failed', line: rcFailureWords(step.code) };
   }
 }
 
@@ -55,18 +53,20 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
     catch (failure) { setError(errorMessage(failure, 'Couldn’t test the connection. Try again.')); }
     finally { setBusy(false); }
   }
-  const testAction = <Button ref={testButton} size="sm" variant="outline" disabled={busy} onClick={() => void runTest()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Testing…' : 'Test connection'}</Button>;
+  const testAction = <Button ref={testButton} size="sm" variant="outline" disabled={busy || !settings.configured} onClick={() => void runTest()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Testing…' : 'Test connection'}</Button>;
   const lastFailed = settings.lastTest && !settings.lastTest.passed ? settings.lastTest.steps.find(step => !step.ok && !step.warning) : null;
   const extension = rcExtension(settings.lastTest);
-  const emptiedOn = settings.lastGoodReadAt ? new Date(Date.parse(settings.lastGoodReadAt) + 30 * DAY).toISOString() : null;
+  // The last test's role warning stays on the page, so it is seen before the checks go on even after the dialog closes.
+  const roleWarning = settings.lastTest?.steps.find(step => step.key === 'ROLE' && step.warning) ?? null;
   const checksSwitch = <Switch id="rc-checks" label={<>Read-only checks<UnsavedMark show={checksOn !== settings.checksOn}/></>}
-    description={settings.state === 'REFUSED' ? 'Paused while RingCentral refuses the JWT.' : connected ? 'Shows what RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of RingCentral’s users, and the marks made on it.' : 'Turns on after Test connection passes.'}
+    description={settings.state === 'REFUSED' ? 'Paused while RingCentral refuses the JWT.' : connected ? 'Turns on RingCentral’s lines on IT’s checklists when they arrive in the next update. Nothing reads RingCentral until then.' : checksOn ? 'On, but RingCentral isn’t connected. Nothing is read.' : 'Turns on after Test connection passes.'}
     checked={checksOn} disabled={!checksOn && !connected} onCheckedChange={setChecksOn}/>;
 
   return <div className="space-y-6">
-    {settings.state === 'REFUSED' && <Alert tone="danger" title="RingCentral refused the JWT">
-      Checks are paused, and checklists show no RingCentral line until a new JWT passes Test connection. Make a new JWT for the integration user in the developer console and put it in the server’s settings.
-      {emptiedOn ? <> The stored copy is emptied after 30 days without a good read (<LocalTime iso={emptiedOn} format="date"/>).</> : null}</Alert>}
+    {/* A wrong client ID or secret (RC_TOKEN_401) is told apart from a refused JWT, since its fix is different. */}
+    {settings.state === 'REFUSED' && (settings.lastFailureCode === 'RC_TOKEN_401'
+      ? <Alert tone="danger" title="RingCentral refused the app’s client ID or secret">Checks are paused, and checklists show no RingCentral line until Test connection passes. Check the client ID and secret in the server’s settings against the app in the developer console.</Alert>
+      : <Alert tone="danger" title="RingCentral refused the JWT">Checks are paused, and checklists show no RingCentral line until a new JWT passes Test connection. Make a new JWT for the integration user in the developer console and put it in the server’s settings.</Alert>)}
 
     {settings.state === 'NOT_CONFIGURED' ? <>
       <Card><CardHeader title="Before you connect" description="Done once, in RingCentral, by a Super Admin." actions={testAction}/>
@@ -82,9 +82,10 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
           <Notice message={error} error/>
         </CardBody></Card>
       <Card><CardBody className="pt-5">{checksSwitch}</CardBody></Card>
-    </> : <Card><CardHeader title="Checks" description="Reads RingCentral every hour from 7 AM to 7 PM Eastern and when a checklist opens. Never changes RingCentral." actions={testAction}/>
+    </> : <Card><CardHeader title="Checks" description="Test connection reads RingCentral once, now. Never changes RingCentral." actions={testAction}/>
       <CardBody className="space-y-4">
         {checksSwitch}
+        {roleWarning && <Alert tone="warning" title={stepWords(roleWarning, settings).title}>{stepWords(roleWarning, settings).line}</Alert>}
         {lastFailed && settings.state === 'CONNECTED' && <Alert tone="warning" title="The last test failed"><LocalTime iso={settings.lastTest!.at}/>: {rcFailureWords(lastFailed.code)}</Alert>}
         <Notice message={error} error/>
       </CardBody></Card>}
@@ -96,15 +97,15 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
         { label: 'Credential', value: <>Client ID, secret and JWT in the server’s settings (never shown here) · {settings.jwtExpiresAt ? <>JWT expires <LocalTime iso={settings.jwtExpiresAt} format="date"/>; Overview reminds you 14 days before</> : 'the JWT has no expiry date: make a new one with an expiry date'}</> },
         { label: 'Reads', value: settings.onlyTestUsers ? `Only the ${settings.onlyTestUsers} test ${settings.onlyTestUsers === 1 ? 'user' : 'users'} listed for staging (RINGCENTRAL_ONLY_EMAILS), and their own numbers` : 'Every user, and the account’s direct and company numbers' },
         { label: 'Keeps', value: 'Each user’s name, email, extension and status, and their direct numbers. The rest of what RingCentral sends is dropped before saving' },
-        { label: 'Never reads', value: 'Calls, recordings, voicemail, SMS, contacts, presence, devices, emergency addresses, forwarding' },
+        { label: 'Never asks for or keeps', value: 'Calls, recordings, voicemail, SMS, contacts, presence, devices, emergency addresses, forwarding' },
         { label: 'Changes in RingCentral', value: 'Nothing' },
         { label: 'Last test', value: settings.lastTestAt ? <><LocalTime iso={settings.lastTestAt}/> · {settings.lastTest?.passed ? 'everything passed' : 'something failed'}</> : 'Not tested yet' },
         ...(settings.updatedAt ? [{ label: 'Last changed', value: <><LocalTime iso={settings.updatedAt}/>{settings.updatedBy ? ` by ${settings.updatedBy}` : ''}</> }] : []),
       ]}/></div>
     </Disclosure>}
 
-    {connected && <Alert tone="info" title="Only the main company’s account">Numbers at MCs with their own RingCentral account show as Checked by hand. Connecting those is option D, approved separately.</Alert>}
-    <p className="text-sm text-muted-foreground">Each change is a staff security event (which setting, and who). Nothing here changes RingCentral. Not built yet: reading RingCentral, its lines on IT’s checklists, and Compared with RingCentral.</p>
+    {/* Slice 2 brings back the approved screen's “Only the main company’s account” note, with the checklist lines it describes. */}
+    <p className="text-sm text-muted-foreground">Each change is recorded under Security. Nothing here changes RingCentral.</p>
 
     {test && <Dialog open size="sm" onClose={() => { setTest(null); testButton.current?.focus(); }} protectChanges={false} title="Test connection"
       description="Asked RingCentral as the integration user, just now. Nothing was changed." closeLabel="Close">

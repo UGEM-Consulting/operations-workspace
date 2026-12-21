@@ -302,6 +302,21 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-21 | S85 design | wording | wording | Should fix | Untrue copy: tile hint, read-only line, status codes, a missing guide, Disable dialog | fixed |
 | 2026-12-21 | S85 design | ux | missing-state | Should fix | Accounts register header with both Compare links not drawn | fixed |
 | 2026-12-21 | S85 design | architect | scope-value | Should fix | Slice 2 was a week of work; split into lines and compare | fixed |
+| 2026-12-21 | S85 slice 1 | engineer, accessibility, ux | missing-state | Should fix | Key on version:state remounts after a test, which loses the result dialog, the ROLE warning, the unsaved switch and focus | fixed |
+| 2026-12-21 | S85 slice 1 | privacy, engineer | privacy-scope | Should fix | Staging email filter fails open: an ignored filter pages the whole account before dropping | fixed |
+| 2026-12-21 | S85 slice 1 | wording, architect | wording | Should fix | Checks, switch and info alert describe slice 2's hourly read; footnote says it isn't built | fixed |
+| 2026-12-21 | S85 slice 1 | ux | design-mismatch | Should fix | Test connection enabled with no credential (Google disables it) | fixed |
+| 2026-12-21 | S85 slice 1 | architect | duplicated-rule | Should fix | Web works out the 30-day emptying date; the API should send emptiesAt | fixed |
+| 2026-12-21 | S85 slice 1 | wording, engineer | wording | Should fix | Failure words give no next step; RC_TOKEN_401 headlined as a refused JWT | fixed |
+| 2026-12-21 | S85 slice 1 | wording | wording | Should fix | Needs you gives an Eastern time with no zone; the page gives local time | fixed |
+| 2026-12-21 | S85 slice 1 | tests | test-gap | Should fix | /555/ over row_to_json can match timestamps (flaky) | fixed |
+| 2026-12-21 | S85 slice 1 | tests | test-gap | Should fix | No TIMEOUT test; no failure-after-sign-in (READ_USERS RC_403) test | fixed |
+| 2026-12-21 | S85 slice 1 | tests, engineer | test-gap | Later | Switch and Test don't use the contracts.ts helpers (stale, race, refusal spends nothing) | fixed (race and refusal-keeps tests added) |
+| 2026-12-21 | S85 slice 1 | tests | test-gap | Later | Retry, Retry-After, paging, ROLE UNKNOWN and web fallback edge cases | later |
+| 2026-12-21 | S85 slice 1 | architect | scope-value | Later | Switch can turn on in slice 1 with nothing reading; ROLE check unverified | later |
+| 2026-12-21 | S85 slice 1 | engineer | missing-state | Later | CONNECTED survives a replaced JWT with no retest | later |
+| 2026-12-21 | S85 slice 1 | ux | missing-state | Later | Switch off empties the copy without asking (slice 2) | later |
+| 2026-12-21 | S85 slice 1 | wording, privacy, accessibility | wording | Later | Raw step key title; "Never reads forwarding" wording; 32px button on phones | fixed (first two); later (button) |
 
 ## Proposed checks
 
@@ -368,6 +383,12 @@ From the section 85 design review (Dec 21):
 - **Tabs reachable at 390 (accessibility):** extend the visual check so every tab in a tab list is reachable without being clipped at 390px, and a badge's box never overlaps a button's;
 - **One word per record kind (wording):** extend the label-map check to inline button and menu labels naming a register record kind ("Company mailbox" / "Company line");
 - **Pre-filled dialogs keep the status (design-mismatch):** a checklist Update dialog opened pre-filled never preselects a status the step doesn't already have.
+
+From the section 85 slice 1 review (Dec 21):
+- **Versioned routes use the contract helpers (test-gap):** a unit test listing every versioned PATCH/PUT route that fails when its suite neither calls expectStaleVersion/expectOneOfTwoWins nor names it in contracts.ts's rest list;
+- **Keys that remount (missing-state):** a check that fails when a page's key= on a component holding dialog or form state includes more than the version, unless a comment explains it;
+- **Dates from the API (duplicated-rule):** a check that fails on day arithmetic (* DAY, 86_400_000) over an API timestamp in apps/web/src/features outside an allowlist (also the IT due past due rows);
+- **Privacy assertions match whole values (test-gap):** an expectNoPersonalData(row, fixtures) helper matching full fixture values, and no bare /555/-style fragments.
 
 ## Built checks
 
