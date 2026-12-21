@@ -149,10 +149,17 @@ Everyone else gets nothing, View only included. The compare and line routes answ
 API first (routes, tables and job). An older API answers 404, so the newer web hides the lines, the Settings page and the register link. An older web simply shows nothing new. No quiet time is needed.
 
 ### Staging
-RingCentral no longer has a free sandbox (shut down Dec 31, 2024).
-- **(a) No connection** on staging: tested against a localhost fake in tests and in the demo only. **(Default for A, confirm.)**
-- **(b) A paid Developer plan account** (about $10–12 a month, 2 extensions, separate from the company's), holding fictional people only. Recommended before B, so Disable and Enable are first pressed on a test account.
-- A second JWT on the real account is **not allowed**: it would copy real staff details into staging.
+RingCentral no longer has a free sandbox (shut down Dec 31, 2024). The user (Dec 21): staging has no connection yet, but can be tested with a test user.
+
+- **Test users only (default, confirm).**
+  - Staging connects to one real RingCentral account through its own app and JWT, never production's.
+  - It reads **only the users it is told to**: RINGCENTRAL_ONLY_EMAILS, a list of test users' emails. Staging refuses to start without that list.
+  - The extension list is asked with the email filter, and numbers are read per user with the per-extension call. No other staff member's name, email or number reaches staging.
+  - Compared with RingCentral on staging shows only those users, so "Nobody here" stays empty.
+  - The test user has a fictional name (for example "Workspace Test"), and staging records hold it with example.test details where the workspace allows. A RingCentral user may need a licence; IT reuses a spare one if there is one.
+- **Never on staging:** an unfiltered read of a real account. It would copy real staff details into staging.
+- **Before B:** Disable and Enable are first pressed on that test user, on staging.
+- **Tests and the demo** keep using a localhost fake.
 
 ### Live demo
 - Alex Kim's setup shows Use these.
@@ -188,7 +195,11 @@ RingCentral no longer has a free sandbox (shut down Dec 31, 2024).
 - for B later: which fields Edit Extensions lets the role change, and whether the Audit Trail names the integration user.
 
 ### Questions only the user can answer
-1. Which RingCentral plan (Core, Advanced or Ultra)? Is it one account for every MC, or do some MCs have their own? Is it one account with several sites?
-2. Who is a Super Admin there, and can they add the integration user and the custom role, and create the app in the developer console?
-3. Staging: (a) no connection (the default), or pay for a Developer plan account?
-4. When B comes: should Disable also take the user out of call queues? Today's step doesn't ask for it.
+Answered by the user on Dec 21:
+- **Accounts:** every MC has its own RingCentral account. So the main company's account comes first (A), and every MC needs option D: a private app works with its own account only, so each MC makes its own app in its own developer console (or one public app is published, which RingCentral reviews more closely; to decide with D).
+- **Super Admin:** the user is a Super Admin. They add the integration user, the custom role and the app in each account.
+- **Staging:** no connection yet. It is tested with a test user (see Staging).
+
+Still open:
+1. Which RingCentral plan (Core, Advanced or Ultra)? It is needed to confirm API access and the custom roles. And which account comes first: the main company's?
+2. Option B only: should Disable also take the user out of call queues? Explained to the user Dec 21; it can wait until B.
