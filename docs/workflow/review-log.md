@@ -286,6 +286,22 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-21 | IT due past due (63cb90ca) | engineer, tests | demo-gap | Later | No demo removal recorded after its last day (dueDay always = dueOn) | later |
 | 2026-12-21 | IT due past due (63cb90ca) | architect | duplicated-rule | Later | Removal page decides Overdue vs Due today with the browser's today() | later |
 | 2026-12-21 | IT due past due (63cb90ca) | tests | test-gap | Later | No evening-Eastern createdAt case pinning SQL vs usDay agreement | later |
+| 2026-12-21 | S85 design | privacy | privacy-masking | Should fix | Staging option (c) copied real staff into staging | fixed |
+| 2026-12-21 | S85 design | privacy, security | security-boundary | Should fix | Risk text understated what Read Accounts and Edit Extensions reach | fixed |
+| 2026-12-21 | S85 design | privacy | privacy-masking | Should fix | Whole contact block received; no allowlist pick; copy and marks kept with no end | fixed |
+| 2026-12-21 | S85 design | architect, database | duplicated-rule | Should fix | Holders rule, phone key (E.164 vs 10 digits) and step verdict rebuilt instead of reused | fixed |
+| 2026-12-21 | S85 design | database | db-integrity | Should fix | No lease, lock or readAt rule for the RingCentral read | fixed |
+| 2026-12-21 | S85 design | security | security-boundary | Should fix | No RC_SETTINGS_CHANGED security event | fixed |
+| 2026-12-21 | S85 design | ux | role-scope | Should fix | Edit recorded details offered to IT, who can't use it; no row menu; undefined Add to someone's record | fixed |
+| 2026-12-21 | S85 design | ux, wording | missing-state | Should fix | Compare alerts and Settings not configured / JWT refused not drawn | fixed |
+| 2026-12-21 | S85 design | accessibility, ux | accessibility | Should fix | 390 Compare: two phone designs, badge covered, tabs cut, tile label hits arrow | fixed |
+| 2026-12-21 | S85 design | accessibility, ux | accessibility | Should fix | Use these: Status preselected, refusal not drawn, aria-label lacks visible text | fixed |
+| 2026-12-21 | S85 design | accessibility | accessibility | Should fix | Focus after actions and status announcements unstated | fixed |
+| 2026-12-21 | S85 design | ux, wording | wording | Should fix | "Check again" clashed with the built "Check Google now" | fixed |
+| 2026-12-21 | S85 design | wording | wording | Should fix | "Company line" vs the built "Company mailbox" | fixed |
+| 2026-12-21 | S85 design | wording | wording | Should fix | Untrue copy: tile hint, read-only line, status codes, a missing guide, Disable dialog | fixed |
+| 2026-12-21 | S85 design | ux | missing-state | Should fix | Accounts register header with both Compare links not drawn | fixed |
+| 2026-12-21 | S85 design | architect | scope-value | Should fix | Slice 2 was a week of work; split into lines and compare | fixed |
 
 ## Proposed checks
 
@@ -347,6 +363,12 @@ From the IT due past due fix (Dec 21):
 - **Due-day parity (duplicated-rule):** a test that runs datedDueSql in PostgreSQL and removalDueDay in TypeScript over one fixture table (normal last day, remove now, a leaving recorded late, an evening Eastern createdAt) and fails when they differ; with a check: script that fails when a removal or leave due-day comparison ("dueOn" beside createdAt or removeNowAt in GREATEST or coalesce) appears outside it/due.ts (S80 design I-5, S82 design, S84 design ×2, S81 slices 2 and 5, S83 slice 2, IT due past due ×3).
 - **To "Refusal tests name their refusal" (test-gap):** each new or changed ItService list filter needs an integration case that returns one row and leaves out a matching one, enforced by a test that lists the input.* filter keys and checks each is used in a spec (S81 slice 2, S76 slice 4, S83 slice 2, IT due past due).
 
+From the section 85 design review (Dec 21):
+- **Phone key in one place (duplicated-rule):** a CI script that fails when a phone-key normalisation (digits only with a leading 1 dropped) appears outside onboarding/already-here.ts; accounts-register.ts:13 is the baseline to remove;
+- **Tabs reachable at 390 (accessibility):** extend the visual check so every tab in a tab list is reachable without being clipped at 390px, and a badge's box never overlaps a button's;
+- **One word per record kind (wording):** extend the label-map check to inline button and menu labels naming a register record kind ("Company mailbox" / "Company line");
+- **Pre-filled dialogs keep the status (design-mismatch):** a checklist Update dialog opened pre-filled never preselects a status the step doesn't already have.
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -388,3 +410,5 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-21 | IT due past due | A demo removal recorded after its last day (dueDay later than dueOn) | demo-gap |
 | 2026-12-21 | IT due past due | Removal page reads overdue from the API instead of comparing with the browser's date | duplicated-rule |
 | 2026-12-21 | IT due past due | An evening-Eastern createdAt test pinning the list's and the removal page's dueDay | test-gap |
+| 2026-12-21 | S85 design | Draw the expiring-JWT reminder and Not known any more; phone button names; StatCard label vs arrow on phones (Google too) | missing-state |
+| 2026-12-21 | S85 design | Hourly read vs read on demand; Mark as known in A or later (left to the user) | scope-value |
