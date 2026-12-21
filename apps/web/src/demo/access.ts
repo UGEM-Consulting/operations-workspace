@@ -56,5 +56,7 @@ export function identityFor(role: string | undefined) {
   // Section 76: the Co-driver button, on in the demo for IT and everyday administrators.
   return { user: { ...user, status: 'ACTIVE', mfaEnabled: true, mfaMethod: 'TOTP' as const }, navigation, viewAccess: [], landingPage, coDriver: chosen.role === IT || chosen.role === ADMIN,
     // Section 80: the claims Co-driver for the Claims manager and the administrator (never the GM for now).
-    claimsCoDriver: chosen.role === ADMIN || chosen.role === CLAIMS };
+    claimsCoDriver: chosen.role === ADMIN || chosen.role === CLAIMS,
+    // Section 81 slice 6: Co-driver for staff ("Ask IT how"), shown in the demo for the Dispatch manager.
+    staffCoDriver: chosen.role === DM };
 }

@@ -42,7 +42,7 @@ async function proxy(req: NextRequest, context: { params: Promise<{ path: string
         // Signature evidence. Vercel sets x-forwarded-for to the real client address; the API trusts these only with the BFF secret.
         'x-client-ip': req.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? '', 'x-client-user-agent': req.headers.get('user-agent')?.slice(0, 500) ?? '' },
       // Section 76: Stop in the Co-driver chat ends the question at the API too, so a use Claude hadn't answered comes back.
-      cache: 'no-store', redirect: 'manual', signal: path === 'co-driver/ask' || path === 'claims-co-driver/ask' ? AbortSignal.any([AbortSignal.timeout(90000), req.signal]) : AbortSignal.timeout(90000) });
+      cache: 'no-store', redirect: 'manual', signal: path === 'co-driver/ask' || path === 'claims-co-driver/ask' || path === 'co-driver/staff/ask' ? AbortSignal.any([AbortSignal.timeout(90000), req.signal]) : AbortSignal.timeout(90000) });
     const type = upstream.headers.get('content-type')?.split(';')[0].trim();
     // Private photos and PDFs pass through as files of an allowlisted type; everything else is JSON.
     if (upstream.ok && isFileEndpoint(path) && (type === 'image/jpeg' || type === 'application/pdf' || ((type === 'video/mp4' || type === 'video/quicktime') && isVideoEndpoint(path)))) {

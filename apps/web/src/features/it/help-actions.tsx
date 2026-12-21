@@ -191,6 +191,7 @@ export function HelpBoard({ cards, readOnly }: { cards: Card[]; readOnly: boolea
                 {help && card.help?.source === 'FORWARD' && <Badge label="Forwarded" tone="neutral" />}
                 {help && card.help?.source === 'MANUAL' && <Badge label={ASKED_HOW[card.help.askedHow ?? ''] ?? 'Added by IT'} tone="neutral" />}
                 {help && card.help?.source === 'TAG' && <Badge label="Tagged" tone="neutral" />}
+                {help && card.help?.source === 'CODRIVER' && <Badge label="Co-driver for staff" tone="neutral" />}
                 {!card.completedAt && card.overdue && <Badge label={`Overdue${card.overdueDays ? ` ${card.overdueDays} day${card.overdueDays === 1 ? '' : 's'}` : ''}`} tone="danger" />}
                 {!card.completedAt && !card.overdue && card.dueDay && card.dueDay === today && <Badge label="Due today" tone="warning" />}
                 {!help && card.total > 1 && <span className="text-[13px] text-muted-foreground">{card.done} of {card.total}</span>}

@@ -116,7 +116,8 @@ integration('MC Google connections (disposable PostgreSQL)', () => {
     const mc = async (name: string, archivedAt: string | null = null) => (await db.query(`INSERT INTO mcs (name, "nameKey", "archivedAt") VALUES ($1::varchar, lower($1::varchar), $2::timestamptz) ON CONFLICT ("nameKey") DO UPDATE SET "archivedAt" = EXCLUDED."archivedAt" RETURNING id`, [name, archivedAt]))[0].id as string;
     lakeside = await mc('Lakeside Connections Test'); ridgeline = await mc('Ridgeline Connections Test'); archived = await mc('Old Harbor Connections Test', '2026-01-01');
   }, 60_000);
-  afterAll(async () => { await db?.query(`DELETE FROM google_directory_users; DELETE FROM google_known; DELETE FROM google_connections`); await close?.(); await db?.destroy(); await new Promise(done => server?.close(done)); });
+  // The main company's Dispatch group Manager test too: left passed, it stops GoogleGroupManage's rollback in later suites.
+  afterAll(async () => { await db?.query(`DELETE FROM google_directory_users; DELETE FROM google_known; DELETE FROM google_connections; UPDATE google_settings SET "groupManagePassedAt" = NULL WHERE id = 1`); await close?.(); await db?.destroy(); await new Promise(done => server?.close(done)); });
 
   const add = (over: Record<string, unknown> = {}) => connections.add(admin, { mcId: lakeside, domain: 'lakeside.example.test', key: keyFile('ugem@lakeside-ws.iam.gserviceaccount.example.test'), code: '123456', ...over });
 

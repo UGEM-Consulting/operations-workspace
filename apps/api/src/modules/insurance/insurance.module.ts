@@ -6,7 +6,7 @@ import { AuthRequest } from '../auth/session';
 import type { FileResult } from '../documents/documents.service';
 import { CLAIMS_ROLES, Role } from '../users/user.entity';
 import { ClaimsCoDriverController, ClaimsCoDriverService } from './claims-co-driver';
-import { ClaimsCoDriverSettingsDto, ClaudeSettingsDto, ClaudeSettingsService, CoDriverSettingsDto, ItAdminSettingsDto, KeywordTryDto, ResultsQuery, TranslateSettingsDto } from './claude-settings';
+import { ClaimsCoDriverSettingsDto, ClaudeSettingsDto, ClaudeSettingsService, CoDriverSettingsDto, ItAdminSettingsDto, KeywordTryDto, ResultsQuery, StaffCoDriverSettingsDto, TranslateSettingsDto } from './claude-settings';
 import { CLAIM_AGES, ClaimsService } from './claims';
 import { ClaimVideoUploadsService } from './claim-video-uploads';
 import { ClaimsImportService } from './claims-import';
@@ -189,6 +189,8 @@ class ClaudeSettingsController {
  @Patch('co-driver') updateCoDriver(@Req() req: AuthRequest, @Body() dto: CoDriverSettingsDto) { return this.claude.updateCoDriver(req.currentUser, dto); }
  // Section 80: Co-driver for claims, its own switch and limits, saved apart with its own version.
  @Patch('claims-co-driver') updateClaimsCoDriver(@Req() req: AuthRequest, @Body() dto: ClaimsCoDriverSettingsDto) { return this.claude.updateClaimsCoDriver(req.currentUser, dto); }
+ // Section 81 slice 6: Co-driver for staff, its own switch and limits, saved apart with its own version.
+ @Patch('staff-co-driver') updateStaffCoDriver(@Req() req: AuthRequest, @Body() dto: StaffCoDriverSettingsDto) { return this.claude.updateStaffCoDriver(req.currentUser, dto); }
 }
 
 @Module({ imports: [StorageModule, UpdatesModule], controllers: [CompanyDocsController, PoliciesController, ClaimsController, ClaimReportsController, ClaudeSettingsController, ClaimsCoDriverController], providers: [ClaudeSettingsService, ClaimsCoDriverService, CompanyDocsService, PoliciesService, ClaimsService, ClaimWorkflowService, ClaimVideoUploadsService, ClaimsImportService, ClaimReportsService, InsuranceRemindersService],

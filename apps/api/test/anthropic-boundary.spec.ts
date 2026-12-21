@@ -21,6 +21,7 @@ const CLAUDE_CALLERS = [
   'apps/api/src/modules/insurance/claude-settings.ts', // Try a message: maskText
   'apps/api/src/modules/it/co-driver.ts', // Co-driver for IT: maskForCoDriver, maskStepText
   'apps/api/src/modules/it/co-driver-reply.ts', // Draft a reply (section 81 slice 5): maskNumbered, refused with any mark left
+  'apps/api/src/modules/it/co-driver-staff.ts', // Co-driver for staff (section 81 slice 6): maskForCoDriver; nothing sent without a matching staff guide
   'apps/api/src/modules/it/guides.ts', // how to do a step: the step's words and the manager's choice only
   'apps/api/src/modules/it/it-claude.ts', // morning plan (numbered rows, no names) and drafts: maskNumbered
   'apps/api/src/modules/updates/claim-bot.ts', // claim reports: maskText

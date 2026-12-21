@@ -30,6 +30,9 @@ const REASON_CODES: Record<string, string[]> = {
   'api/src/modules/insurance/claim-video-uploads.ts': ['NOT_FINISHED', 'UPLOAD_ENDED', 'VIDEO_LIMIT'],
   'api/src/modules/insurance/claims-co-driver.ts': ['IN_CLAIM', 'NOT_A_CLAIM', 'NO_WORDS', 'ON_HOLD'],
   'api/src/modules/insurance/claims.ts': ['ON_HOLD'],
+  // Section 81 slice 6: Co-driver for staff is off (also DAILY and MONTH, written in a ternary the scan doesn't see); all read by
+  // features/co-driver/staff-co-driver.tsx, which checks the code first.
+  'api/src/modules/it/co-driver-staff.ts': ['OFF'],
   'api/src/modules/onboarding/onboarding.service.ts': ['ALREADY_HERE', 'ALREADY_HERE_EXPECTED', 'PHONE_ON_FILE', 'SUBMIT_LOCKED'],
 };
 
@@ -39,6 +42,9 @@ const REVIEWED: Record<string, string> = {
   'web/src/app/(workspace)/dispatch/dispatchers/[id]/paperwork/page.tsx': 'GET onboarding/applications/:id: its 409 (not ready) carries no code',
   'web/src/app/(workspace)/onboarding/applications/[id]/page.tsx': 'GET onboarding/applications/:id: its 409 (not sent yet) carries no code',
   'web/src/app/(workspace)/insurance/claims/new/page.tsx': 'GET claim-reports/:id/start: its 409 (report handled) carries no code',
+  // Dec 19 (section 81 slice 6 made the it module send codes): these call only IT routes whose 409s carry no code.
+  'web/src/features/co-driver/co-driver.tsx': 'IT’s Co-driver and it/guides: a 409 there carries no code (shows the server’s words or reads the guide again); Co-driver for staff’s codes are read in staff-co-driver.tsx',
+  'web/src/features/settings/help-settings.tsx': 'settings/help: its 409 (changed meanwhile) carries no code; shows the server’s words and refreshes',
   'web/src/features/google/connections.tsx': 'shows the server’s words (errorMessage) and refreshes',
   'web/src/features/google/settings.tsx': 'shows the server’s words (errorMessage) and refreshes',
   'web/src/features/it/follow-ups.tsx': 'Google calls show the server’s words; only Mark as done reads a 409 as already done, and its route sends no code',

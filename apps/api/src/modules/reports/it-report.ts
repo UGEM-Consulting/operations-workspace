@@ -83,7 +83,7 @@ export function itReport(data: ItData, r: Range, compare: Range | null) {
   help: data.help ? { ...helpReport(data.help, data.answerHours ?? 4, r, compare, list, unit), ...(data.possible ? { possible: possibleReport(data.possible, r) } : {}) } : null,
  };
 }
-export const HELP_SOURCES = ['FORWARD', 'MANUAL', 'GROUP', 'MENTION', 'PRIVATE', 'KEYWORD'];
+export const HELP_SOURCES = ['FORWARD', 'MANUAL', 'GROUP', 'MENTION', 'PRIVATE', 'KEYWORD', 'CODRIVER'];
 /**
  * Section 74: possible requests from group messages that IT decided in the period: created, added to an open request, not IT's,
  * and forgotten after 3 business days; the median time from the message to IT's decision in IT's hours. Counts only.

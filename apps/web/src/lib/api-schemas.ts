@@ -31,6 +31,8 @@ export const identitySchema = z.looseObject({
   coDriver: z.boolean().optional().catch(undefined),
   // Section 80: whether the claims Co-driver button shows on Insurance pages; an older API sends none (no button).
   claimsCoDriver: z.boolean().optional().catch(undefined),
+  // Section 81 slice 6: whether Co-driver for staff ("Ask IT how") shows; an older API sends none (no button).
+  staffCoDriver: z.boolean().optional().catch(undefined),
 });
 /** GET /workspace/counts: sidebar counts and unread notifications (null when the role has none). */
 // GET notifications: the bell's list (IT and, since section 59, Safety notices). Unknown kinds keep the neutral wording.
@@ -316,7 +318,12 @@ const guideItemFields = { stepKey: text, choice: z.string(), label: text, descri
 export const itGuidesSchema = z.looseObject({ canEdit: z.boolean(), draftOn: z.boolean().catch(false),
   items: z.array(z.looseObject({ checklist: z.enum(['SETUP', 'REMOVAL']), ...guideItemFields })),
   // Section 81 slice 2: a guide for each kind of help request; an older API sends none.
-  help: z.array(z.looseObject({ checklist: z.literal('HELP'), ...guideItemFields })).optional().catch(undefined) });
+  help: z.array(z.looseObject({ checklist: z.literal('HELP'), ...guideItemFields })).optional().catch(undefined),
+  // Section 81 slice 6: guides for staff (stepKey a slug, label the title), this month's questions asked with no guide (a topic and a
+  // count, never the words) and how many are checked; an older API sends none and the tab doesn't show.
+  staff: z.array(z.looseObject({ checklist: z.literal('STAFF'), ...guideItemFields })).optional().catch(undefined),
+  staffGaps: z.array(z.looseObject({ topic: text, label: text, count: z.number() })).optional().catch(undefined),
+  staffChecked: z.number().optional().catch(undefined), staffNeeded: z.number().optional().catch(undefined) });
 export type ItGuides = z.infer<typeof itGuidesSchema>;
 /** GET /it/removals/:id */
 const followUpSchema = z.looseObject({ id: text, kind: text, email: text, dueOn: text, due: z.boolean().optional().catch(undefined),
@@ -439,6 +446,9 @@ export const claudeSettingsSchema = z.looseObject({ on: z.boolean(), askOnlyClai
     replies: z.boolean().optional().catch(undefined), repliesDrafted: z.number().optional().catch(undefined) }).optional().catch(undefined),
   // Section 80: Co-driver for claims, its own switch and limits; an older API sends none and the row doesn't show.
   claimsCoDriver: z.looseObject({ on: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), used: z.number().catch(0),
+    failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number(), cost: z.number().optional().catch(undefined) }).optional().catch(undefined),
+  // Section 81 slice 6: Co-driver for staff, its own switch and limits, and how many checked guides for staff it needs; an older API sends none.
+  staffCoDriver: z.looseObject({ on: z.boolean(), limit: z.number(), daily: z.number(), version: z.number(), checkedGuides: z.number().catch(0), needed: z.number().catch(5), used: z.number().catch(0),
     failed: z.number().catch(0), useful: z.number().catch(0), notUseful: z.number().catch(0), costPerQuestion: z.number(), cost: z.number().optional().catch(undefined) }).optional().catch(undefined) });
 /** GET /claude-settings/results (administrators; section 64). A value an older or newer API words differently is dropped. */
 /** GET /claude-settings/co-driver-results (administrators; section 81 slice 1): How Co-driver did, this month. */
@@ -540,7 +550,9 @@ export const helpTicketSchema = z.looseObject({
     askedAt: nullableText.optional().catch(undefined), startedAt: nullableText.optional().catch(undefined), addedFixed: z.boolean().optional().catch(undefined),
     confirmedByName: nullableText.optional().catch(undefined), confirmedAt: nullableText.optional().catch(undefined), canRemember: z.boolean().optional().catch(undefined),
     remembered: z.boolean().optional().catch(undefined), reopenable: z.boolean().optional().catch(undefined), hiddenAccount: z.boolean().optional().catch(undefined), askerUserId: nullableText.optional().catch(undefined),
-    memberPosition: nullableText.optional().catch(undefined), memberSupportType: nullableText.optional().catch(undefined) }),
+    memberPosition: nullableText.optional().catch(undefined), memberSupportType: nullableText.optional().catch(undefined),
+    // Section 81 slice 6: a staff asker's work email and phone, for a request from Co-driver for staff without Telegram; an older API sends none.
+    staffEmail: nullableText.optional().catch(undefined) }),
   messages: z.array(z.looseObject({ id: text, author: text, text: nullableText, hidden: nullableText, delivery: nullableText, createdAt: text, byName: nullableText, direct: z.boolean().optional().catch(undefined),
     // Section 76: a note saved from a Co-driver answer, checked by the person who saved it.
     fromCoDriver: z.boolean().optional().catch(undefined),

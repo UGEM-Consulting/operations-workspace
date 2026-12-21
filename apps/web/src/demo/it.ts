@@ -3,7 +3,7 @@ import type { ItDetail, ItQueue, ItRequest, ItTask, ItTasks, LeaveDetail, Remova
 import type { AccountRequestDetail } from '@/features/it/accounts';
 import type { HelpPossible, HelpSettings, HelpTicket, NeedsYou } from '@/lib/api-schemas';
 import type { SeatRequestDetail } from '@/features/it/seat-request';
-import { at, byId, day, fullName, midday, placeOf, staffName, uid, type Person } from './world.ts';
+import { at, byId, day, fullName, midday, placeOf, STAFF, staffName, uid, type Person } from './world.ts';
 
 const IT = staffName('it');
 const SETUP_TASKS: [string, string, string, boolean?][] = [
@@ -172,6 +172,10 @@ export function itTasks(query: URLSearchParams): ItTasks {
     { kind: 'HELP', id: HELP_MANUAL_ID, signIn: 'DEVICE', name: 'Taylor Brooks', email: null, mc: null, status: 'COMPLETED', done: 1, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1),
       createdAt: at(-1), completedAt: at(-1), team: 'H-0014', assists: null, purpose: 'NONE', outcome: 'DONE', memberId: null,
       help: { source: 'MANUAL', askedHow: 'PERSON', closedHow: 'FIXED', startedAt: null, summary: 'Monitor stayed black after the weekend.' } },
+    // Section 81 slice 6: sent from Co-driver for staff; no Telegram, so IT calls or emails.
+    { kind: 'HELP', id: HELP_CODRIVER_ID, signIn: 'SIGN_IN', name: staffName('manager'), email: null, mc: null, status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(0, -2),
+      createdAt: at(0, -2), completedAt: null, team: 'H-0031', assists: null, purpose: 'NONE', outcome: 'WAITING_IT', memberId: null,
+      help: { source: 'CODRIVER', askedHow: null, closedHow: null, startedAt: null, summary: 'it asks for a code I don’t have' } },
     // More help requests closed this week, so the board's Done column passes its first 10 and shows Show N more.
     ...DONE_HELP.map(({ id, number, name, kind, words, closedHow, daysAgo }): Row => ({ kind: 'HELP', id, signIn: kind, name, email: null, mc: null, status: 'COMPLETED', done: 1, total: 1, dueOn: null, scheduled: false,
       updatedAt: at(-daysAgo), createdAt: at(-daysAgo, -2), completedAt: at(-daysAgo), team: number, assists: null, purpose: 'DEPARTMENT', outcome: 'DONE', memberId: null,
@@ -226,6 +230,8 @@ export function morningPlan(role: string) {
 // Section 69: one help request's page, with fictional words only.
 export const HELP_ID = '00000000-0000-4000-8000-000000069001';
 const HELP_FORWARD_ID = '00000000-0000-4000-8000-000000073001', HELP_MANUAL_ID = '00000000-0000-4000-8000-000000073002';
+/** Section 81 slice 6: a request sent to IT from Co-driver for staff by a manager without Telegram linked. */
+export const HELP_CODRIVER_ID = '00000000-0000-4000-8000-000000081601';
 /** Help requests from department groups closed in the last 7 days (fictional words only); each opens H-0014's page with its own number and words. */
 const DONE_HELP = ([
   ['Avery Quinn', 'EMAIL', 'Outlook asks for the password again and again', 'FIXED', 0.2], ['Jamie Park', 'RINGCENTRAL', 'No sound on calls since this morning', 'FIXED', 0.5],
@@ -258,6 +264,12 @@ export function helpTicket(id: string): HelpTicket | null {
     source: 'MANUAL', quiet: true, askedHow: 'PERSON', askedAt: at(-1), addedFixed: true, canRemember: false, remembered: false, reopenable: true },
     messages: [{ id: '00000000-0000-4000-8000-000000073211', author: 'ASKER', text: 'Monitor stayed black after the weekend.', hidden: null, delivery: null, createdAt: at(-1), byName: null, files: [] },
       { id: '00000000-0000-4000-8000-000000073212', author: 'BOT', text: 'Added by IT, already fixed.', hidden: null, delivery: null, createdAt: at(-1), byName: 'Kai Morgan', files: [] }] };
+  if (id === HELP_CODRIVER_ID) return { canWrite: true, ticket: { id, number: 'H-0031', status: 'WAITING_IT', kind: null, suggestedKind: 'SIGN_IN', language: 'en', urgent: false, mentioned: false, sortedBy: null,
+    chatKind: 'NONE', groupPurpose: null, groupTitle: null, teamName: null, askerUsername: null, askerName: null, matchedBy: 'STAFF', staffName: staffName('manager'), staffRole: 'DISPATCHER_MANAGER', memberName: null,
+    askerMemberId: null, dueAt: at(0, 2), waitingSince: null, closedAt: null, closedHow: null, closedByName: null, linkedKind: null, linkedId: null, version: 1, createdAt: at(0, -2), privateChat: false,
+    source: 'CODRIVER', quiet: true, askedAt: at(0, -2), canRemember: false, remembered: false, reopenable: false, askerUserId: STAFF.manager.id, staffEmail: STAFF.manager.email },
+    messages: [{ id: '00000000-0000-4000-8000-000000081611', author: 'ASKER', text: 'it asks for a code I don’t have', hidden: null, delivery: null, createdAt: at(0, -2), byName: null, files: [] },
+      { id: '00000000-0000-4000-8000-000000081612', author: 'ASKER', text: 'From my Co-driver chat: IT hasn’t written a guide for this yet. Send it to IT and they’ll help you.', hidden: null, delivery: null, createdAt: at(0, -2), byName: null, files: [] }] };
   if (id !== HELP_ID) return null;
   return { canWrite: true, ticket: { id, number: 'H-0012', status: 'WAITING_IT', kind: 'EMAIL', suggestedKind: 'EMAIL', language: 'ru', urgent: true, mentioned: false, sortedBy: null,
     chatKind: 'DEPARTMENT', groupPurpose: 'DISPATCH_MANAGERS', groupTitle: 'Dispatch managers', teamName: null, askerUsername: 'jordanlee', askerName: 'Jordan Lee', matchedBy: 'USERNAME',
@@ -313,8 +325,44 @@ export function itGuides(role: string) {
     // Section 81 slice 2: a guide for each kind of help request: Email and RingCentral checked, Load board kept from Co-driver with a mark left.
     help: Object.entries(CO_DRIVER_ABOUT).map(([kind, label]) => { const guide = HELP_GUIDES[kind];
       return { checklist: 'HELP' as const, stepKey: kind, choice: '', label, description: `How IT handles a help request about ${label.toLowerCase()}.`, choiceLabel: null,
-        guide: guide ? { body: guide.body, fromClaude: guide.fromClaude, checked: guide.checked, checkedAt: guide.checked ? at(-5) : null, checkedByName: guide.checked ? staffName('it') : null, updatedAt: at(-5), updatedByName: staffName('it'), version: guide.checked ? 2 : 1 } : null }; }) };
+        guide: guide ? { body: guide.body, fromClaude: guide.fromClaude, checked: guide.checked, checkedAt: guide.checked ? at(-5) : null, checkedByName: guide.checked ? staffName('it') : null, updatedAt: at(-5), updatedByName: staffName('it'), version: guide.checked ? 2 : 1 } : null }; }),
+    // Section 81 slice 6: five checked guides for staff (so Co-driver for staff is on), and what staff asked this month with no guide.
+    staff: STAFF_GUIDES.map((guide, i) => ({ checklist: 'STAFF' as const, stepKey: guide.slug, choice: '', label: guide.title, description: '', choiceLabel: null,
+      guide: { body: [guide.text, ...guide.steps.map((step, n) => `${n + 1}. ${step}`)].filter(Boolean).join('\n'), fromClaude: false, checked: true, checkedAt: at(-4 - i), checkedByName: staffName('it'), updatedAt: at(-4 - i), updatedByName: staffName('it'), version: 2 } })),
+    staffGaps: [{ topic: 'SIGN_IN', label: 'Sign-in or password', count: 4 }, { topic: 'DEVICE', label: 'Computer or phone', count: 2 }, { topic: 'RINGCENTRAL', label: 'RingCentral', count: 1 }],
+    staffChecked: STAFF_GUIDES.length, staffNeeded: 5 };
 }
+/** Section 81 slice 6: IT's guides for staff, the only thing Co-driver for staff answers from (fictional how-tos). */
+const STAFF_GUIDES: { slug: string; title: string; words: RegExp; text: string; steps: string[] }[] = [
+  { slug: 'reset-my-google-password', title: 'Reset my Google password', words: /password|парол/i, text: '',
+    steps: ['Open accounts.google.com on your phone and press Forgot password.', 'Google sends a code to your recovery phone. Never share it with anyone, IT included.', 'No recovery phone? Send this to IT.'] },
+  { slug: 'ringcentral-on-my-phone', title: 'RingCentral on my phone', words: /ringcentral|рингцентрал/i, text: '',
+    steps: ['Install RingCentral from the App Store or Google Play.', 'Press Sign in with Google and use your work email.', 'Allow the microphone and notifications.'] },
+  { slug: 'sign-in-to-dat', title: 'Sign in to DAT', words: /\bdat\b|load board/i, text: 'Your DAT seat works on one computer at a time.',
+    steps: ['Sign out of DAT on any other computer first.', 'Open one.dat.com and sign in with your work email.', 'Still says the seat is in use? Send this to IT.'] },
+  { slug: 'set-up-email-on-my-phone', title: 'Set up email on my phone', words: /email|e-mail|почт/i, text: '',
+    steps: ['Install the Gmail app.', 'Add an account › Google, and sign in with your work email.', 'Approve the sign-in on your computer if Google asks.'] },
+  { slug: 'connect-telegram-to-the-workspace', title: 'Connect Telegram to the workspace', words: /telegram|телеграм/i, text: '',
+    steps: ['In the workspace, open Account security.', 'Under Telegram alerts, press Connect Telegram.', 'Telegram opens the help bot: press Start.'] },
+];
+const STAFF_RU: Record<string, { title: string; steps: string[] }> = {
+  'ringcentral-on-my-phone': { title: 'RingCentral на телефоне', steps: ['Установите RingCentral из App Store или Google Play.', 'Нажмите Sign in with Google и войдите рабочей почтой.', 'Разрешите микрофон и уведомления.'] },
+};
+/** GET co-driver/staff: the panel, as for a dispatch manager with Telegram linked. */
+export const staffCoDriverPanel = () => ({ connected: true, usedToday: 2, daily: 10, monthFull: false, perConversation: 10, telegram: true });
+/**
+ * POST co-driver/staff/ask: an answer from the guide whose words match (in Russian when asked in Russian), or no guide (nothing sent).
+ * "it asks for a code I don’t have" has no guide, as on the approved screen.
+ */
+export function staffCoDriverAnswer(body: Record<string, unknown>) {
+  const question = typeof body.question === 'string' ? body.question : '';
+  const guide = /code|код/i.test(question) ? undefined : STAFF_GUIDES.find(item => item.words.test(question));
+  if (!guide) return { outcome: 'NO_GUIDE', usedToday: 2, daily: 10 };
+  const russian = /[а-яё]/i.test(question) ? STAFF_RU[guide.slug] : undefined;
+  return { outcome: 'ANSWERED', useId: uid(81, 600 + STAFF_GUIDES.indexOf(guide)), answer: russian ? { guide: russian.title, text: '', steps: russian.steps } : { guide: guide.title, text: guide.text, steps: guide.steps }, usedToday: 3, daily: 10 };
+}
+/** POST co-driver/staff/send: the help request it would make (nothing is kept). */
+export const staffCoDriverSend = () => ({ number: 'H-0031', at: at(0), telegram: true, already: false });
 const HELP_GUIDES: Record<string, { body: string; fromClaude: boolean; checked: boolean }> = {
   EMAIL: { body: '1. Admin console › Users › the user: check it says Active.\n2. Security › Sign-in cookies › Reset.\n3. Ask them to sign in again at mail.google.com, with Sign in with Google.', fromClaude: false, checked: true },
   RINGCENTRAL: { body: '1. RingCentral Admin › Users › the user › Security: Unlock if it says Locked.\n2. Ask them to quit the app and choose Sign in with Google.', fromClaude: true, checked: true },

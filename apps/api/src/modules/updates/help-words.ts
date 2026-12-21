@@ -118,3 +118,16 @@ export function mentionRules(text: string): 'NOTHING' | 'NEEDS_HELP' | 'REQUEST'
   if (ASKING.some(phrase => hasPhrase(folded, phrase))) return 'REQUEST';
   return null;
 }
+
+/** Section 81 slice 6: What a staff question is about, for matching guides and for counting questions no guide covered (never the words). */
+export const STAFF_TOPICS: { key: string; label: string; words: RegExp }[] = [
+  { key: 'EMAIL', label: 'Email', words: /google|gmail|e-?mail|inbox|почт|имейл|мейл/i },
+  { key: 'SIGN_IN', label: 'Sign-in or password', words: /sign ?in|log ?in|password|2-?step|two-step|verification|парол|войти|вход|логин/i },
+  { key: 'RINGCENTRAL', label: 'RingCentral', words: /ring ?central|\brc\b|phone|extension|\bsms\b|voicemail|телефон|звон|добавочн/i },
+  { key: 'LOAD_BOARD', label: 'Load board', words: /\bdat\b|truckstop|load ?board|борд/i },
+  { key: 'DEVICE', label: 'Computer or phone', words: /laptop|computer|printer|monitor|headset|keyboard|ноутбук|компьютер|принтер|монитор|наушник/i },
+  { key: 'TELEGRAM', label: 'Telegram', words: /telegram|телеграм/i },
+  { key: 'WORKSPACE', label: 'The workspace', words: /workspace|воркспейс/i },
+];
+export const STAFF_TOPIC_LABEL: Record<string, string> = { ...Object.fromEntries(STAFF_TOPICS.map(topic => [topic.key, topic.label])), OTHER: 'Something else' };
+export const staffTopicOf = (text: string) => STAFF_TOPICS.find(topic => topic.words.test(text))?.key ?? 'OTHER';
