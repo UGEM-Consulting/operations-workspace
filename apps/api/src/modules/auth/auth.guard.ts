@@ -6,7 +6,7 @@ import { MfaService } from './mfa.service';
 import { MFA_STAGES, PUBLIC, ROLES } from './policy';
 import { AuthRequest, MfaStage } from './session';
 /** What the emergency administrator may change (section 67); every other change is refused. */
-export const EMERGENCY_WRITES = ['auth/', 'users', 'security', 'settings/', 'claude-settings', 'telegram/', 'retention/', 'staff/', 'notifications/', 'system-health/'];
+export const EMERGENCY_WRITES = ['auth/', 'users', 'security', 'settings/', 'ringcentral/settings', 'claude-settings', 'telegram/', 'retention/', 'staff/', 'notifications/', 'system-health/'];
 /**
  * Reads sent as POSTs (so their checks apply, or because the first one fetches and keeps a file): the emergency account may
  * read anything, so these pass too. None changes a record anyone works on. A file's link only: a bare `:id/link` is a write

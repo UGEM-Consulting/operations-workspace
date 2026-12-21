@@ -1,0 +1,114 @@
+import { BadRequestException, ConflictException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import { IsBoolean, IsInt, Min } from 'class-validator';
+import { DataSource } from 'typeorm';
+import { countAttempt } from '../onboarding/rate-limit';
+import { Role, type User } from '../users/user.entity';
+import { RcError, REFUSED_CODES, RingCentralClient } from './ringcentral.client';
+
+export class RcSettingsDto {
+  @IsInt() @Min(1) version!: number;
+  @IsBoolean() checksOn!: boolean;
+}
+/** Settings › RingCentral's three states (section 85): no credential or no passing test yet, connected, or the JWT refused. */
+export type RcState = 'NOT_CONFIGURED' | 'CONNECTED' | 'REFUSED';
+/** One step of Test connection: counts and safe codes only. warning: shown, but never fails the test. */
+export interface RcTestStep { key: 'SIGN_IN' | 'READ_USERS' | 'READ_NUMBERS' | 'FIELDS' | 'ROLE'; ok: boolean; count?: number; companyCount?: number; extension?: string | null; code?: string; warning?: boolean }
+interface Row {
+  version: number; checksOn: boolean; lastTestAt: Date | null; lastTest: { at: string; passed: boolean; steps: RcTestStep[] } | null; testPassedAt: Date | null;
+  refusedAt: Date | null; lastFailureCode: string | null; lastReadAt: Date | null; lastGoodReadAt: Date | null; updatedBy: string | null; updatedAt: Date | null;
+}
+/** Test connection: at most 10 per person per 15 minutes (each asks RingCentral for a token, and its Auth group allows 5 a minute). */
+const TESTS = 10, TEST_WINDOW_SECONDS = 15 * 60;
+const NOT_SET_UP = 'RingCentral isn’t set up: add the client ID, secret and JWT in the server’s settings first.';
+
+/**
+ * Section 85, slice 1: Settings › RingCentral. Administrators only (others get 404, as Google's settings): the Read-only
+ * checks switch and Test connection. Nothing here changes RingCentral; Test connection reads and keeps counts and safe
+ * codes only. Each change of the switch is an RC_SETTINGS_CHANGED staff security event (field names and the switch).
+ */
+@Injectable()
+export class RingCentralService {
+  constructor(private readonly db: DataSource, private readonly client: RingCentralClient) {}
+
+  private async row(): Promise<Row> {
+    const [row] = await this.db.query(`SELECT * FROM rc_settings WHERE id = 1`);
+    return row as Row;
+  }
+  /** The connection's state: the credential in the server's settings, a passing test, and RingCentral not refusing the JWT. */
+  stateOf(row: Pick<Row, 'testPassedAt' | 'refusedAt'>): RcState {
+    if (!this.client.configured) return 'NOT_CONFIGURED';
+    if (row.refusedAt) return 'REFUSED';
+    return row.testPassedAt ? 'CONNECTED' : 'NOT_CONFIGURED';
+  }
+  private async nameOf(id: string | null) {
+    return id ? (await this.db.query(`SELECT "firstName" || ' ' || "lastName" AS name FROM users WHERE id = $1`, [id]))[0]?.name as string ?? null : null;
+  }
+
+  async settings(user: User) {
+    if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException();
+    const row = await this.row();
+    return { version: row.version, checksOn: row.checksOn, state: this.stateOf(row), configured: this.client.configured, jwtExpiresAt: this.client.jwtExpiresAt,
+      // On staging: how many test users it reads (0 everywhere else: every user).
+      onlyTestUsers: this.client.onlyEmails.length,
+      lastTestAt: row.lastTestAt, lastTest: row.lastTest, testPassedAt: row.testPassedAt, refusedAt: row.refusedAt, lastFailureCode: row.lastFailureCode,
+      lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, updatedAt: row.updatedAt, updatedBy: await this.nameOf(row.updatedBy) };
+  }
+
+  /** The switch: turning it on needs a connection (a passing test, the JWT not refused); turning it off never is refused. */
+  async update(user: User, dto: RcSettingsDto) {
+    if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException();
+    return this.db.transaction(async em => {
+      const [row]: Row[] = await em.query(`SELECT version, "checksOn", "testPassedAt", "refusedAt" FROM rc_settings WHERE id = 1 FOR UPDATE`);
+      if (row.version !== dto.version) throw new ConflictException('These settings were changed by someone else. Reload to see them.');
+      if (row.checksOn === dto.checksOn) return { version: row.version };
+      if (dto.checksOn && this.stateOf(row) !== 'CONNECTED') throw new BadRequestException('Connect RingCentral first: run Test connection.');
+      // Slice 2 empties the stored copy of RingCentral's users here when the checks go off.
+      const [[saved]] = await em.query(`UPDATE rc_settings SET "checksOn" = $1, version = version + 1, "updatedBy" = $2, "updatedAt" = now() WHERE id = 1 RETURNING version`, [dto.checksOn, user.id]);
+      await em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, 'RC_SETTINGS_CHANGED', $2)`,
+        [user.id, JSON.stringify({ fields: ['checksOn'], checksOn: dto.checksOn })]);
+      return { version: saved.version as number };
+    });
+  }
+
+  /**
+   * Test connection: signs in (a new token), reads the users and numbers, and looks at the integration user's own role,
+   * changing nothing. Keeps only counts and safe codes. A pass connects; RingCentral refusing the JWT marks it refused (and
+   * the time it started) until a later test passes.
+   */
+  async test(user: User) {
+    if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException();
+    if (!this.client.configured) throw new BadRequestException(NOT_SET_UP);
+    if (await countAttempt(this.db, `rc-test:${user.id}`, TEST_WINDOW_SECONDS) > TESTS) throw new HttpException('Too many tests. Try again in a few minutes.', 429);
+    const steps: RcTestStep[] = [];
+    const codeOf = (error: unknown) => error instanceof RcError ? error.code : 'FAILED';
+    // Signing in is its own step, so a timeout before a token is never shown as signed in.
+    try { await this.client.signIn(); steps.push({ key: 'SIGN_IN', ok: true }); } catch (error) { steps.push({ key: 'SIGN_IN', ok: false, code: codeOf(error) }); }
+    if (steps[0].ok) {
+      try {
+        const users = await this.client.listUsers();
+        steps.push({ key: 'READ_USERS', ok: true, count: users.length });
+        try {
+          const numbers = await this.client.listNumbers(users);
+          steps.push({ key: 'READ_NUMBERS', ok: true, count: numbers.filter(number => number.usageType === 'DirectNumber').length, companyCount: numbers.filter(number => number.usageType !== 'DirectNumber').length });
+          // What RingCentral sent beyond the allowlist was dropped in the client before anything kept it.
+          steps.push({ key: 'FIELDS', ok: true });
+        } catch (error) { steps.push({ key: 'READ_NUMBERS', ok: false, code: codeOf(error) }); }
+      } catch (error) { steps.push({ key: 'READ_USERS', ok: false, code: codeOf(error) }); }
+    }
+    // The integration user's own role: a warning only, never a failure (the checks work either way).
+    if (steps.every(step => step.ok)) {
+      try {
+        const self = await this.client.self();
+        steps.push({ key: 'ROLE', ok: self.moreThanRead === false, extension: self.extension, ...(self.moreThanRead === false ? {} : { code: self.moreThanRead ? 'MORE_THAN_READ' : 'UNKNOWN', warning: true }) });
+      } catch (error) { steps.push({ key: 'ROLE', ok: false, code: codeOf(error), warning: true }); }
+    }
+    const passed = steps.filter(step => !step.warning).every(step => step.ok);
+    const failure = steps.find(step => !step.ok && !step.warning)?.code ?? null;
+    const refused = !!failure && REFUSED_CODES.includes(failure);
+    const result = { at: new Date().toISOString(), passed, steps };
+    await this.db.query(`UPDATE rc_settings SET "lastTestAt" = now(), "lastTest" = $1, "lastFailureCode" = $2,
+      "testPassedAt" = CASE WHEN $3 THEN now() ELSE "testPassedAt" END,
+      "refusedAt" = CASE WHEN $3 THEN NULL WHEN $4 THEN coalesce("refusedAt", now()) ELSE "refusedAt" END WHERE id = 1`, [JSON.stringify(result), failure, passed, refused]);
+    return result;
+  }
+}

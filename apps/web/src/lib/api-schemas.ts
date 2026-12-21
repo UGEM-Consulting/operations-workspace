@@ -613,6 +613,12 @@ export const googleSettingsSchema = z.looseObject({ version: z.number(), checksO
   updatedAt: nullableText, updatedBy: nullableText,
   // Section 71 part 1: Sign in with Google (an older API sends none).
   signIn: z.looseObject({ on: z.boolean(), configured: z.boolean(), redirectUris: z.array(text), linked: z.number() }).optional().catch(undefined) });
+/** Section 85: Settings › RingCentral (administrators). Never a credential; the last test is counts and safe codes. */
+export const rcSettingsSchema = z.looseObject({ version: z.number(), checksOn: z.boolean(), state: z.enum(['NOT_CONFIGURED', 'CONNECTED', 'REFUSED']).catch('NOT_CONFIGURED'),
+  configured: z.boolean(), jwtExpiresAt: nullableText.catch(null), onlyTestUsers: z.number().catch(0),
+  lastTestAt: nullableText, lastTest: z.looseObject({ at: text, passed: z.boolean(), steps: z.array(z.looseObject({ key: text, ok: z.boolean(), count: z.number().optional(), companyCount: z.number().optional(),
+    extension: nullableText.optional(), code: text.optional(), warning: z.boolean().optional() })) }).nullable().catch(null),
+  testPassedAt: nullableText, refusedAt: nullableText, lastFailureCode: nullableText, lastReadAt: nullableText, lastGoodReadAt: nullableText, updatedAt: nullableText, updatedBy: nullableText });
 /** Section 75: one MC's Google connection (administrators). The API never sends a key or secret, only whether one is stored. */
 const googleParts = z.looseObject({ checks: z.boolean(), actions: z.boolean(), signIn: z.boolean() });
 export const googleConnectionSchema = z.looseObject({ id: text, domain: text, mc: z.looseObject({ id: text, name: text, mcNumber: nullableText, accountsOnly: z.boolean() }),
