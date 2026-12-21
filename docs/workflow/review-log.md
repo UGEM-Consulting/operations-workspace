@@ -313,7 +313,7 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-21 | S85 slice 1 | tests | test-gap | Should fix | No TIMEOUT test; no failure-after-sign-in (READ_USERS RC_403) test | fixed |
 | 2026-12-21 | S85 slice 1 | tests, engineer | test-gap | Later | Switch and Test don't use the contracts.ts helpers (stale, race, refusal spends nothing) | fixed (race and refusal-keeps tests added) |
 | 2026-12-21 | S85 slice 1 | tests | test-gap | Later | Retry, Retry-After, paging, ROLE UNKNOWN and web fallback edge cases | later |
-| 2026-12-21 | S85 slice 1 | architect | scope-value | Later | Switch can turn on in slice 1 with nothing reading; ROLE check unverified | later |
+| 2026-12-21 | S85 slice 1 | architect | scope-value | Later | Switch can turn on in slice 1 with nothing reading; ROLE check unverified | fixed (switch kept off until slice 2, the user's decision); ROLE check later |
 | 2026-12-21 | S85 slice 1 | engineer | missing-state | Later | CONNECTED survives a replaced JWT with no retest | later |
 | 2026-12-21 | S85 slice 1 | ux | missing-state | Later | Switch off empties the copy without asking (slice 2) | later |
 | 2026-12-21 | S85 slice 1 | wording, privacy, accessibility | wording | Later | Raw step key title; "Never reads forwarding" wording; 32px button on phones | fixed (first two); later (button) |

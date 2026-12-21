@@ -14,6 +14,9 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { UnsavedMark, useSettingsPart } from '@/features/settings/save-bar';
 import { rcExtension, rcFailureWords, type RcSettings, type RcTest, type RcTestStep } from './types';
 
+/** Slice 1: the switch stays off until slice 2 brings the read it controls (the API refuses it too). */
+const CHECKS_BUILT = false;
+
 /** One Test connection step in words: its title, and the line under it (never a code). */
 function stepWords(step: RcTestStep, settings: RcSettings): { title: string; line: React.ReactNode } {
   if (!step.ok && !step.warning) {
@@ -59,8 +62,10 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
   // The last test's role warning stays on the page, so it is seen before the checks go on even after the dialog closes.
   const roleWarning = settings.lastTest?.steps.find(step => step.key === 'ROLE' && step.warning) ?? null;
   const checksSwitch = <Switch id="rc-checks" label={<>Read-only checks<UnsavedMark show={checksOn !== settings.checksOn}/></>}
-    description={settings.state === 'REFUSED' ? 'Paused while RingCentral refuses the connection.' : connected ? 'Turns on RingCentral’s lines on IT’s checklists when they arrive in the next update. Nothing reads RingCentral until then.' : checksOn ? 'On, but RingCentral isn’t connected. Nothing is read.' : 'Turns on after Test connection passes.'}
-    checked={checksOn} disabled={!checksOn && !connected} onCheckedChange={setChecksOn}/>;
+    description={settings.state === 'REFUSED' ? 'Paused while RingCentral refuses the connection.' : checksOn && !connected ? 'On, but RingCentral isn’t connected. Nothing is read.'
+      : !CHECKS_BUILT ? 'Comes with RingCentral’s lines on IT’s checklists in the next update. Nothing reads RingCentral until then.' : connected ? 'Shows what RingCentral says on IT’s checklists and in Compared with RingCentral.' : 'Turns on after Test connection passes.'}
+    // Slice 1: it can't be turned on until slice 2 brings the read (the user's decision, Dec 21); one already on can go off.
+    checked={checksOn} disabled={!checksOn && !CHECKS_BUILT} onCheckedChange={setChecksOn}/>;
 
   return <div className="space-y-6">
     {/* A wrong client ID or secret (RC_TOKEN_401) is told apart from a refused JWT, since its fix is different. */}

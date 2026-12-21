@@ -18,7 +18,7 @@ Reviewers: engineer, architect, database, security, privacy, tests, ux, accessib
 
 ## Later
 - Retry guard, Retry-After default and cap, nextPage, ROLE UNKNOWN and web fallback tests.
-- The switch can be turned on in slice 1 with nothing reading, which locks the rollback. Whether to leave it disabled until slice 2 is the user's call. The permission names behind the ROLE check are still to verify.
+- The switch can be turned on in slice 1 with nothing reading, which locks the rollback. **Decided by the user, Dec 21: keep it disabled until slice 2.** Done: the API refuses turning it on (CHECKS_BUILT), and the page shows it off and disabled. The permission names behind the ROLE check are still to verify.
 - CONNECTED survives a replaced JWT with no retest: store a hash of the credential with testPassedAt.
 - Slice 2: turning the switch off empties the copy and the marks without asking. Ask first, or move it to a Danger zone.
 - The Test connection button is 32px on phones (the shared card-header pattern).

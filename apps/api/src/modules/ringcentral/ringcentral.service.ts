@@ -19,6 +19,11 @@ interface Row {
 }
 /** Test connection: at most 10 per person per 15 minutes (each asks RingCentral for a token, and its Auth group allows 5 a minute). */
 const TESTS = 10, TEST_WINDOW_SECONDS = 15 * 60;
+/**
+ * Slice 1 (the user's decision, Dec 21, 2026): the switch stays off until slice 2 brings the read it controls, so it never
+ * says the checks are on while nothing reads RingCentral (and never blocks this slice's rollback). Turning off still works.
+ */
+const CHECKS_BUILT = false;
 const NOT_SET_UP = 'RingCentral isn’t set up: add the client ID, secret and JWT in the server’s settings first.';
 
 /**
@@ -62,6 +67,7 @@ export class RingCentralService {
       if (row.version !== dto.version) throw new ConflictException('These settings were changed by someone else. Reload to see them.');
       if (row.checksOn === dto.checksOn) return { version: row.version };
       if (dto.checksOn && this.stateOf(row) !== 'CONNECTED') throw new BadRequestException('Connect RingCentral first: run Test connection.');
+      if (dto.checksOn && !CHECKS_BUILT) throw new BadRequestException('The checks come with the next update: nothing reads RingCentral yet.');
       // Slice 2 empties the stored copy of RingCentral's users here when the checks go off.
       const [[saved]] = await em.query(`UPDATE rc_settings SET "checksOn" = $1, version = version + 1, "updatedBy" = $2, "updatedAt" = now() WHERE id = 1 RETURNING version`, [dto.checksOn, user.id]);
       await em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, 'RC_SETTINGS_CHANGED', $2)`,
