@@ -2,6 +2,7 @@
  * When IT work is due (section 67, decided Dec 9, 2026). One rule for IT tasks, Needs you and Reports › IT:
  * - a removal: the day a manager asked to remove access now, else the last day (dueOn);
  * - leave: the first day away to suspend, the day back to restore (dueOn);
+ * - neither before the day IT was asked: a last day recorded after it passed is due the day it reaches IT (datedDueSql);
  * - a setup: 3 business days after it was asked for (the approval); company account requests 3; team lead sign-ins 1;
  *   load board seats 2 (from when the request reached IT).
  * Business days are Monday to Friday, skipping US federal holidays (observed). Days are US Eastern calendar days.
@@ -48,5 +49,13 @@ export function addBusinessDays(day: string, n: number): string {
  */
 export const businessDaySql = (start: string, n: string, holidays: string) => `(SELECT d::date FROM generate_series((${start} AT TIME ZONE 'America/New_York')::date + 1, (${start} AT TIME ZONE 'America/New_York')::date + 30, interval '1 day') d
   WHERE extract(isodow FROM d) < 6 AND d::date::text <> ALL(${holidays}) ORDER BY d OFFSET (${n}) - 1 LIMIT 1)`;
-/** The day a removal had to be done by (Reports › IT uses the same): the remove-now day, else the last day. */
-export const removalDueDay = (row: { dueOn: string; removeNowAt: Date | null }, easternDay: (at: Date) => string) => row.removeNowAt ? easternDay(row.removeNowAt) : row.dueOn;
+/**
+ * The day a removal had to be done by (Reports › IT uses the same): the remove-now day, else the last day, but never before the
+ * US Eastern day IT was asked (createdAt). A leaving recorded after the last day reaches IT due that day, not already overdue.
+ */
+export const removalDueDay = (row: { dueOn: string; removeNowAt: Date | null; createdAt: Date }, easternDay: (at: Date) => string) => {
+  const day = row.removeNowAt ? easternDay(row.removeNowAt) : row.dueOn, asked = easternDay(row.createdAt);
+  return day > asked ? day : asked;
+};
+/** The same in SQL for removals and leave (a "dueOn" day and the "createdAt" IT was asked), with an optional table alias. */
+export const datedDueSql = (alias = '') => `GREATEST(${alias}"dueOn"::date, (${alias}"createdAt" AT TIME ZONE 'America/New_York')::date)`;
