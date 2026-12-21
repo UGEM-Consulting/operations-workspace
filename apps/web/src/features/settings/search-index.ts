@@ -39,6 +39,8 @@ export const SEARCH_INDEX: SearchEntry[] = [
   { label: 'Dispatch group', words: 'google group members', where: 'Google Workspace › Main company', href: '/settings/google#google-group' },
   { label: 'Before Create in Google', words: 'licenses licences forwarding confirm admin console', where: 'Google Workspace › Main company', href: '/settings/google#google-licenses', needs: 'googleActions' },
   { label: 'One-click actions on IT checklists', words: 'google create archive suspend restore password buttons', where: 'Google Workspace › Danger zone', href: '/settings/google#danger-google-actions', needs: 'googleActions' },
+  { label: 'RingCentral connection and Test connection', words: 'ringcentral phone numbers extensions jwt integration user', where: 'RingCentral', href: '/settings/ringcentral' },
+  { label: 'RingCentral read-only checks', words: 'ringcentral phone compare checklist read', where: 'RingCentral', href: '/settings/ringcentral#rc-checks' },
   // Settings that live on other Admin pages.
   { label: 'Telegram groups and where each alert goes', words: 'alerts notifications routes link group bot', where: 'Admin › Telegram', href: '/telegram', nav: 'telegram' },
   { label: 'Delete records past their period', words: 'retention keeping records holds deleting', where: 'Admin › Keeping records', href: '/retention', nav: 'retention' },

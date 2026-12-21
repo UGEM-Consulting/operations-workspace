@@ -55,7 +55,7 @@ Everyone else gets nothing, View only included. The compare and line routes answ
 - **Connection:**
   - **Not configured** (RcSettingsScreen): the setup steps and Test connection. The switch turns on only after a pass.
   - **Connected.**
-  - **RingCentral refused the JWT** (RcSettingsRefusedScreen): the checks pause and checklists show no lines. Overview lists it under Needs you in those words.
+  - **RingCentral refused the JWT** (RcSettingsRefusedScreen): the checks pause and checklists show no lines. Overview lists it under Needs you in those words; a refused client ID or secret (built in slice 1) is worded “RingCentral refused the app’s client ID or secret”.
 - **Each line** is MATCHES, DIFFERS or INFO, from `stepVerdict()`. DIFFERS appears only when IT marked the step Completed and RingCentral says otherwise.
   - A setup expects the recorded number on a user with the recorded extension, Enabled. NotActivated (a new user who hasn't signed in yet) is INFO, never DIFFERS.
   - A removal expects Disabled, unless the number was handed over.
