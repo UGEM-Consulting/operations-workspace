@@ -1,10 +1,10 @@
-## Section 85: RingCentral, read-only checks first (drawn Dec 21, 2026; revised after its design review the same day; for approval)
+## Section 85: RingCentral, read-only checks first (drawn Dec 21, 2026; revised after its design review the same day; option A with C approved by the user Dec 21, 2026, starting with the main company's account)
 
 **Why:** the user asked on Dec 21, 2026: "can we integrate RingCentral as well?"
 
 Today RingCentral is recorded by hand: the number and extension sit on the Accounts card, and IT's checklist steps ask IT to set up, disable or re-enable the user in the Admin Portal. Nobody sees when the records and RingCentral drift apart, for example a leaver who is still enabled, a typo, or a number on the wrong user.
 
-This follows Google's path (sections 71, 75 and 83): read first, then buttons, then more accounts, each approved on its own. **Nothing is built until approved.** AGENTS.md doesn't authorize any RingCentral call yet. Approving this sheet adds option A (with C) to AGENTS.md; B and D each need their own word later. Screens: Design System section 85 (RcOptionsScreen and 17 more). Review: docs/reviews/section-85-ringcentral-design.md.
+This follows Google's path (sections 71, 75 and 83): read first, then buttons, then more accounts, each approved on its own. **Approved Dec 21, 2026: option A with C**, for the main company's account first, with the defaults in this sheet (hourly read, Mark as known, staging with listed test users only). AGENTS.md now authorizes it. B and D each need their own word later. Screens: Design System section 85 (RcOptionsScreen and 17 more). Review: docs/reviews/section-85-ringcentral-design.md.
 
 ### The options (RcOptionsScreen)
 | | What IT gets | Reads and keeps | Risk | Effort |
