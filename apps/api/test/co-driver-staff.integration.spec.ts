@@ -299,7 +299,7 @@ integration('Co-driver for staff (disposable PostgreSQL)', () => {
   });
 
   it('refuses the slice 6 rollback once Co-driver for staff was set up or used', async () => {
-    const latest = await latestApplied(db), names = migrationNames(db), previous = names[names.indexOf('StaffCoDriver1793870000000') - 1];
+    const latest = await latestApplied(db), names = migrationNames(db), previous = names[names.indexOf('StaffCoDriver1793880000000') - 1];
     try {
       await writeGuides(1);
       await expect(undoTo(db, previous)).rejects.toThrow('Co-driver for staff was set up or used');

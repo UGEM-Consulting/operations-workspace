@@ -287,7 +287,7 @@ Part 6 was approved Dec 17, 2026 as a new AI use and added to the AGENTS.md AI l
 - **Live demo:** Reply drafts is on. Draft a reply on H-0012 puts a fixed Russian draft in the Answer box, saying only that IT is checking. Rewrite gives Kyrgyz or English.
 
 ### Section 81 slice 6: Co-driver for staff, "Ask IT how"
-Part 8 was approved Dec 17, 2026 as a new AI use (more roles). The sheet said to build it a month after slices 1–5; the user decided on Dec 19 to build it now with its switch off, so the month now applies to turning it on. It was added to the AGENTS.md AI line. StaffCoDriver1793870000000 adds:
+Part 8 was approved Dec 17, 2026 as a new AI use (more roles). The sheet said to build it a month after slices 1–5; the user decided on Dec 19 to build it now with its switch off, so the month now applies to turning it on. It was added to the AGENTS.md AI line. StaffCoDriver1793880000000 adds:
 - claude_settings: "staffCoDriverOn" (off), "staffCoDriverLimit" (200 a month), "staffCoDriverDaily" (10 a person a day) and their own version;
 - claude_usage: "staffCoDriver" and "staffCoDriverFailed";
 - co_driver_uses: kind STAFF and the outcome UNCOVERED (Claude read the matching guides and said none answers; it counted);

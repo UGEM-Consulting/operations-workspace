@@ -1,6 +1,6 @@
 ## Testing section 81, slice 6 on staging (Co-driver for staff, "Ask IT how")
 
-**Deployed:** dev at `<commit after merge>`. Staging deploys the API (Render) and the web (Vercel) from dev on its own. The API runs one migration on start (StaffCoDriver1793870000000).
+**Deployed:** dev at `<commit after merge>`. Staging deploys the API (Render) and the web (Vercel) from dev on its own. The API runs one migration on start (StaffCoDriver1793880000000).
 **Before you start:** the Claude key connected. Co-driver for staff stays off until you turn it on in step 4, and on production it stays off until a month of slices 1–5 has passed (your decision of Dec 19). Use the staging Dispatch manager and Safety staff test accounts; link Telegram for one of them only. Write the guides as fictional company how-tos, no names or numbers. Each answered question costs one staff question; a question with no guide costs nothing.
 
 | # | Sign in as | Do | You should see | Where |

@@ -11,7 +11,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  *   answer sent twice finds the request already made.
  * Additive. The rollback refuses once Co-driver for staff was set up or used, a staff guide was written or a request was sent from it.
  */
-export class StaffCoDriver1793870000000 implements MigrationInterface {
+export class StaffCoDriver1793880000000 implements MigrationInterface {
   async up(q: QueryRunner): Promise<void> {
     await q.query(`ALTER TABLE claude_settings ADD "staffCoDriverOn" boolean NOT NULL DEFAULT false, ADD "staffCoDriverLimit" integer NOT NULL DEFAULT 200,
       ADD "staffCoDriverDaily" integer NOT NULL DEFAULT 10, ADD "staffCoDriverVersion" integer NOT NULL DEFAULT 1`);
