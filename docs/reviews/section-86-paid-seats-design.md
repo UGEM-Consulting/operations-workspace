@@ -51,3 +51,21 @@ DAT is a fixed number of seats that users are assigned to. Truckstop bills per u
 - Ask only when a seat ends, and add the buy question later. This is moot now: the buy question is the only one.
 - Some built lines (End seat's "They no longer use this account…") are kept in the build even where the drawing is short.
 - The over-1,000 words in the register's own Edit dialog could read "Enter a number from 0 to 1,000."
+
+## After the review: the buy question removed (the user, Dec 21)
+The company can't buy DAT seats without first getting DAT's approval, so "Did you buy another seat?" was removed.
+- **Adding to a full DAT account** now shows a warning line, and the save goes through. The register shows Over until a seat is ended or paid is changed with Edit.
+- **Nothing is ever asked.** That removes the `paidSeat` save field, the 409 PAID_SEAT_CHANGED, the no-answer state, RadioGroup's error and the account locks. These findings are now moot:
+  - stale-version;
+  - lock order;
+  - missing vs null answer;
+  - the no-answer state and focus;
+  - the one-click 409.
+- **What remains:**
+  - the shared counting rule;
+  - one-line blocks, with the built words kept;
+  - the register's Full, free and Over;
+  - History before and after on Edit;
+  - Truckstop's old paid numbers ignored.
+- **Slices:** two (about 1 day each).
+- **No new review pass:** the change only removes a question. There's no new rule, route or write.
