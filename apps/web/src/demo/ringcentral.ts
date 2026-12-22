@@ -56,7 +56,7 @@ export function rcCompare(role: string): RcCompare {
     row('NOBODY_HERE', '2025550190', { rc: { state: 'ENABLED', extension: '901', name: 'Front desk', email: null } }),
     row('NOBODY_HERE', '2025550191', { rc: { state: 'ENABLED', extension: '905', name: 'Conference room', email: null }, known: { note: 'The meeting room phone, kept for calls with brokers.', by: 'Morgan Ellis', at: at(-12) } }),
     row('NOT_CHECKED', '2025550150', { here: here('Taylor Brooks'), reason: 'OTHER_COMPANY' }),
-    ...accountsRegister().accounts.filter(account => account.kind === 'NUMBER' && digits(account.value) !== leaverKey).map((account, index) => row('MATCHING', digits(account.value), { extension: String(240 + index),
+    ...accountsRegister().accounts.filter(account => account.kind === 'NUMBER' && account.state === 'IN_USE').map((account, index) => row('MATCHING', digits(account.value), { extension: String(240 + index),
       here: here(account.holders[0].name, { memberId: account.holders[0].memberId }), rc: rc(String(240 + index), account.holders[0].name) }))];
   return { on: true, refusedCode: null, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), failureCode: null, users: 58, numbers: 60, onlyTestUsers: 0, canChange: true, canOpenMember: role === 'SYSTEM_ADMIN', rows };
 }

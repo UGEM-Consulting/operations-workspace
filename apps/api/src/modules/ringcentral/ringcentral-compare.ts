@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { ConfigService } from '@nestjs/config';
 import { IsIn, IsString, Matches, MaxLength } from 'class-validator';
 import { DataSource } from 'typeorm';
-import { AccountsRegisterService } from '../it/accounts-register';
+import { AccountsRegisterService, registerAccess } from '../it/accounts-register';
 import { openItWork } from '../it/open-work';
 import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { NoSsn } from '../safety/pii';
@@ -199,10 +199,7 @@ export class RingCentralCompareService implements OnModuleInit {
     const row = await this.service.row(), state = this.service.stateOf(row), on = row.checksOn && state !== 'NOT_CONFIGURED';
     return { on, refusedCode: on ? row.refusedCode : null, lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, failureCode: row.lastFailureCode, users: row.lastReadUsers, numbers: row.lastReadNumbers,
       onlyTestUsers: this.service.onlyTestUsers,
-      // A dispatcher's page is for administrators (section 84): IT asks their manager.
-      // The emergency administrator reads it and changes nothing (the guard refuses their writes).
-      canChange: !user.emergency,
-      canOpenMember: user.role === Role.SYSTEM_ADMIN && !user.emergency,
+      ...registerAccess(user),
       rows: on && row.lastGoodReadAt ? await this.rows() : [] };
   }
   /** For the register's link and Needs you on IT's home: whether the checks are on, and how many leavers are still enabled. */

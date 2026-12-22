@@ -1,6 +1,6 @@
 # Section 87: Accounts register, act from the row
 
-**Status:** drawn Dec 22, 2026, revised after its design review the same day, approved by the user the same day with every default. Nothing is built yet.
+**Status:** drawn Dec 22, 2026, revised after its design review the same day, approved by the user the same day with every default. Slice 1 is built.
 
 **Why:** the review of the register (docs/reviews/accounts-register-2026-12-21.md, findings 7 to 10) found that it flags accounts but gives IT nothing to do about them. The states themselves were fixed on Dec 22 (findings 1 to 6). The user asked for the design, with a "checked, it's closed" button and a warning when two people here hold the same number.
 
