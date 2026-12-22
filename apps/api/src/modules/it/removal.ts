@@ -6,7 +6,7 @@ import { removalSeats } from '../load-boards/seats';
 import { removalCompanyAccounts } from '../company-accounts/accounts';
 import { accountOwners, removalSharing } from '../dispatch/shared-accounts';
 import { ExistingMemberRecord } from '../dispatch/dispatch.entity';
-import { phoneKey } from '../onboarding/already-here';
+import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
 import { ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, REMOVAL_CHECKLIST, type EmailAction } from './it.entity';
 
 /** What IT is told when it records Deleted for an email the manager asked to forward. */
@@ -38,6 +38,28 @@ export async function sameSetups(em: EntityManager, memberId: string, locked: Pi
  const now = await em.getRepository(ItOnboardingRequest).createQueryBuilder('r').select('r.id')
   .where(`r."cancelledAt" IS NULL AND r.id IN (${MEMBER_SETUP_IDS})`, { memberId }).getMany();
  if (now.some(row => !locked.some(item => item.id === row.id))) throw new ConflictException('Someone just asked IT to set something up for them. Reload and try again.');
+}
+/**
+ * An old company email or RingCentral number stops being theirs: it moves to the retired columns of these setups (locked by the
+ * caller) and of the manager's record, so nothing reads it as theirs any more: the page, a team lead sign-in, who owns an email or
+ * number, their next removal, the Accounts register. Nothing is deleted. A rehire that doesn't restore them retires whatever is
+ * there (true); a finished move only the values IT was asked about (a string), so a different one stays.
+ */
+export async function retireAccounts(em: EntityManager, memberId: string, setupIds: string[], retire: { email?: string | boolean | null; number?: string | boolean | null }) {
+ const run = async (table: 'it_onboarding_requests' | 'existing_member_records', column: string, value: string | true, retired: string, clears: string, key: (expr: string) => string, only = '') => {
+  const setups = table === 'it_onboarding_requests', match = value === true ? `"${column}" IS NOT NULL` : `${key(`"${column}"`)} = ${key('$2::text')}`;
+  await em.query(`UPDATE ${table} SET ${retired} = "${column}", "${column}" = NULL${clears}, "accountsRetiredAt" = now()${setups ? ', version = version + 1, "updatedAt" = now()' : ''}
+   WHERE ${setups ? 'id = ANY($1)' : '"memberId" = $1'} AND ${match}${only}`, [setups ? setupIds : memberId, ...(value === true ? [] : [value])]);
+ };
+ const email = (expr: string) => `lower(trim(${expr}))`;
+ if (retire.email) for (const table of ['it_onboarding_requests', 'existing_member_records'] as const) await run(table, 'companyEmail', retire.email, '"retiredCompanyEmail"', '', email);
+ if (retire.number) {
+  const clears = ', "retiredRingCentralExtension" = coalesce("ringCentralExtension", "retiredRingCentralExtension"), "ringCentralExtension" = NULL';
+  // A dispatcher setup finished before company emails were recorded has none, and its check (NOT VALID, but applied to every
+  // update) would refuse this one: its number stays there, and the register reads a moved one as the closed account's.
+  await run('it_onboarding_requests', 'assignedRingCentralPhoneNumber', retire.number, '"retiredRingCentralNumber"', clears, phoneSqlOf, ` AND (purpose <> 'DISPATCHER' OR "completedAt" IS NULL OR "companyEmail" IS NOT NULL OR "retiredCompanyEmail" IS NOT NULL)`);
+  await run('existing_member_records', 'ringCentralNumber', retire.number, '"retiredRingCentralNumber"', clears, phoneSqlOf);
+ }
 }
 /** The same setups without a lock, plus the one a removal names (cancelled when they left), newest first. */
 export async function memberSetups(em: EntityManager, memberId: string, include: string | null = null) {

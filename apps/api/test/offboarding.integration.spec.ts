@@ -18,6 +18,7 @@ import { DispatchModule } from '../src/modules/dispatch/dispatch.module';
 import { LeavingSweeper } from '../src/modules/dispatch/leaving-sweeper';
 import { DispatchService } from '../src/modules/dispatch/dispatch.service';
 import { ItService } from '../src/modules/it/it.service';
+import { retireAccounts } from '../src/modules/it/removal';
 import { catchUpFollowUps } from '../src/modules/it/follow-ups';
 import { overdueRemovals } from '../src/modules/updates/overdue';
 import { SystemHealthModule } from '../src/modules/health/system-health';
@@ -473,7 +474,11 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     it('keeps what IT recorded for someone who leaves before their setup finishes, until the removal is done', async () => {
       const casey = await dispatcher('Casey', { setupDone: false });
       await db.query(`UPDATE it_onboarding_requests SET "companyEmail" = 'casey.new@example.test', "assignedRingCentralPhoneNumber" = '(202) 555-0111' WHERE id = $1`, [casey.setupId]);
+      // Cancelled and on no removal (here, asked for by mistake): never listed.
+      await db.query(`INSERT INTO it_onboarding_requests ("memberId",purpose,"managerId","requestedBy",profile,"companyEmail","cancelledAt") VALUES ($1,'SUPPORT',$2,$2,'{}','casey.never@example.test',now())`, [casey.memberId, users.manager.id]);
+      expect(await state('casey.never@example.test')).toBeUndefined();
       await leave(casey.memberId);
+      expect(await state('casey.never@example.test')).toBeUndefined();
       expect([await state('casey.new@example.test'), await state('(202) 555-0111')]).toEqual(['LEFT_OPEN', 'LEFT_OPEN']);
       await finish(casey.memberId);
       expect([await state('casey.new@example.test'), await state('(202) 555-0111')]).toEqual(['CLOSED', 'CLOSED']);
@@ -495,8 +500,36 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       expect(await state('+1 202 555 0190')).toBe('LEFT_OPEN');
       await mailbox('+1 202 555 0190', 'NUMBER');
       expect(await state('+1 202 555 0190')).toBe('MAILBOX');
+      // Recorded again after they left, the email is answered too, and keeps its note.
+      await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind: 'EMAIL', value: 'lee.work@example.test' }).expect(201);
+      expect((await register()).accounts.find(account => account.value === 'lee.work@example.test')).toMatchObject({ state: 'MAILBOX', mailbox: { note: 'Desk' } });
       await finish(lee.memberId);
       expect(await state('lee.work@example.test')).toBe('MAILBOX');
+    });
+
+    it('keeps an account handed over open when the person it went to leaves, until their removal is done', async () => {
+      const ana = await dispatcher('Ana'), ben = await dispatcher('Ben');
+      await db.query(`UPDATE it_onboarding_requests SET "assignedRingCentralPhoneNumber" = '+1 202 555 0144' WHERE id = $1`, [ana.setupId]);
+      await db.query(`INSERT INTO member_shared_accounts ("memberId","ownerMemberId",kind,value,"createdBy") VALUES ($1,$2,'RINGCENTRAL','+1 202 555 0144',$3)`, [ben.memberId, ana.memberId, users.manager.id]);
+      await leave(ana.memberId, { handOverTo: ben.memberId }); await finish(ana.memberId);
+      expect(await state('+1 202 555 0144')).toBe('IN_USE');
+      await leave(ben.memberId);
+      const open = (await register()).accounts.find(account => account.value === '+1 202 555 0144')!;
+      expect([open.state, open.holders.filter(holder => !holder.closed).map(holder => holder.memberId)]).toEqual(['LEFT_OPEN', [ben.memberId]]);
+      await finish(ben.memberId);
+      expect(await state('+1 202 555 0144')).toBe('CLOSED');
+    });
+
+    it('retires a number without failing on a dispatcher setup finished before company emails were recorded', async () => {
+      const old = await dispatcher('Old');
+      const check = `CHECK (purpose <> 'DISPATCHER' OR "completedAt" IS NULL OR "companyEmail" IS NOT NULL OR "retiredCompanyEmail" IS NOT NULL) NOT VALID`;
+      await db.query('ALTER TABLE it_onboarding_requests DROP CONSTRAINT it_completion_company_email_check');
+      try { await db.query(`UPDATE it_onboarding_requests SET "companyEmail" = NULL WHERE id = $1`, [old.setupId]); }
+      finally { await db.query(`ALTER TABLE it_onboarding_requests ADD CONSTRAINT it_completion_company_email_check ${check}`); }
+      await record(old.memberId, { number: '(202) 555-0190' });
+      await retireAccounts(db.manager, old.memberId, [old.setupId], { number: '+1 202 555 0190' });
+      expect(await db.query(`SELECT "ringCentralNumber", "retiredRingCentralNumber" FROM existing_member_records WHERE "memberId" = $1`, [old.memberId])).toEqual([{ ringCentralNumber: null, retiredRingCentralNumber: '(202) 555-0190' }]);
+      expect((await db.query(`SELECT "assignedRingCentralPhoneNumber" AS number FROM it_onboarding_requests WHERE id = $1`, [old.setupId]))[0].number).toBe('+1 202 555 0190');
     });
 
     it('says No owner for an email someone uses that nobody holds, and In use when someone here holds what a leaver had', async () => {

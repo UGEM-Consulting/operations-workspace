@@ -323,6 +323,15 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     expect(listed.find(entry => entry.email === 'old.temp.google@example.test')?.kind).toBe('MATCHING');
     expect(listed.find(entry => entry.email === 'group.google@example.test')).toBeUndefined();
     await expect(checks.markKnown(itUser, { kind: 'NOBODY_HERE', email: 'old.temp.google@example.test', note: 'x' })).rejects.toThrow('isn’t there any more');
+    // Not a mailbox but an email closed at a company someone moved from: active names them, suspended is as it should be.
+    await db.query('DELETE FROM company_mailboxes');
+    const [{ id: samId }] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Sam' AND "lastName" = 'Google'`);
+    await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail",status,"closedAt","createdBy") VALUES ($1,'Earlier','Old.Temp.Google@example.test','CLOSED',now(),$2)`, [samId, itUser.id]);
+    try {
+      expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toMatchObject({ kind: 'NOBODY_HERE', here: { memberId: samId, name: 'Sam Google' } });
+      await db.query(`UPDATE google_directory_users SET suspended = true WHERE "primaryEmail" = 'old.temp.google@example.test'`);
+      expect((await checks.compare(itUser)).rows.find(entry => entry.email === 'old.temp.google@example.test')).toBeUndefined();
+    } finally { await db.query(`UPDATE google_directory_users SET suspended = false WHERE "primaryEmail" = 'old.temp.google@example.test'`); await db.query('DELETE FROM member_company_accounts WHERE "memberId" = $1', [samId]); }
   });
 
   it('reads one person again only when the last read is old or IT asks, and shows the last read when Google is down', async () => {

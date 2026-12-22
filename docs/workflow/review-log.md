@@ -375,6 +375,17 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S86 slice 1 (88a5127d) | ux | design-mismatch | Later | Over line and "Accounts register" in the card aren't links | fixed |
 | 2026-12-22 | S86 slice 1 (88a5127d) | tests | test-gap | Later | Capitals, archived filter and seat words untested | fixed |
 | 2026-12-22 | S86 slice 1 (88a5127d) | ux | demo-gap | Later | Demo shows sign-in emails to a dispatch manager; the API sends null (older) | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer, tests | missing-state | Should fix | Handed-over account shows Closed once the recipient leaves | fixed |
+| 2026-12-22 | Register states (c0918294) | database | db-integrity | Should fix | Retiring a number fails the NOT VALID email check on old dispatcher setups, so a move never finishes | fixed |
+| 2026-12-22 | Register states (c0918294) | architect | duplicated-rule | Should fix | Retiring an old account written twice (move, rehire) | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer | missing-state | Should fix | Suspended old email after a move is "nobody here" on Compared with Google | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer, architect, database | wording | Should fix | "Replaced when they came back" shown after a move | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer | missing-state | Should fix | A mailbox recorded before they left can't be confirmed again | fixed |
+| 2026-12-22 | Register states (c0918294) | tests | test-gap | Should fix | Other setups and older moves untested; hand-over untested | fixed |
+| 2026-12-22 | Register states (c0918294) | engineer, database | db-integrity | Later | Move locks the person before their setups | fixed |
+| 2026-12-22 | Register states (c0918294) | database | db-integrity | Later | Leaving time read per row without an index | fixed |
+| 2026-12-22 | Register states (c0918294) | tests | test-gap | Later | A cancelled setup on no removal untested | fixed |
+| 2026-12-22 | Register states (c0918294) | architect | scope-value | Later | movedAway stays until older moves are retired | later |
 
 ## Proposed checks
 
@@ -510,3 +521,4 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-21 | S85 design | Draw the expiring-JWT reminder and Not known any more; phone button names; StatCard label vs arrow on phones (Google too) | missing-state |
 | 2026-12-21 | S85 design | Hourly read vs read on demand; Mark as known in A or later (left to the user) | scope-value |
 | 2026-12-22 | S86 slice 1 | Over worked out in the web and in counts.overPaid: one function with slice 2's seatLine | duplicated-rule |
+| 2026-12-22 | Register states | Retire the old values of moves finished before Dec 22 (count on production first), then drop movedAway | scope-value |

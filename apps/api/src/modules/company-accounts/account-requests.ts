@@ -4,8 +4,8 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { DispatchEvent, DispatchMember, ExistingMemberRecord } from '../dispatch/dispatch.entity';
 import { ItOnboardingActivity, ItOnboardingRequest, PortalNotification, itStatus, type EmailAction, type EmailDone } from '../it/it.entity';
-import { checkEmailChoice, FORWARDING_NOT_DELETED, memberSetups, setupAccounts } from '../it/removal';
-import { phoneKey, phoneSqlOf } from '../onboarding/already-here';
+import { checkEmailChoice, FORWARDING_NOT_DELETED, lockSetupRequests, memberSetups, retireAccounts, setupAccounts } from '../it/removal';
+import { phoneKey } from '../onboarding/already-here';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { Role, UserStatus, type User } from '../users/user.entity';
 import { checkEmailFree, refreshRemovalAccounts } from './accounts';
@@ -194,6 +194,8 @@ export class AccountRequestsService {
   await em.getRepository(ItAccountActivity).save({ requestId: request.id, actorId: user.id, event: 'IT_ACCOUNT_COMPLETED', metadata: {} });
  }
  private async moveAccounts(em: EntityManager, user: User, request: ItAccountRequest) {
+  // Their setups before the person: the order leaving, a promotion and IT's setups take them in.
+  const setups = await lockSetupRequests(em, request.memberId);
   const member = await em.getRepository(DispatchMember).findOne({ where: { id: request.memberId }, lock: { mode: 'pessimistic_write' } });
   if (!member) return;
   const main = await mainAccounts(em, member.id), keptEmail = request.profile.keep[0]?.value ?? null;
@@ -229,7 +231,7 @@ export class AccountRequestsService {
   }
   // They're that account's now: a copy on the manager's record or another setup of theirs is retired, as a rehire does, so nothing
   // reads it as theirs any more (the Accounts register, who owns an email or number, their next removal). A different value stays.
-  await this.retireMoved(em, member.id, main);
+  await retireAccounts(em, member.id, setups.map(setup => setup.id), { email: main.companyEmail, number: main.ringCentralNumber });
   // The new ones become their main accounts, where their main accounts are kept: IT's newest setup, else the manager's record.
   const values = { companyEmail: request.newCompanyEmail, ringCentralNumber: request.newRingCentralNumber, ringCentralExtension: request.newRingCentralExtension };
   if (main.setup) {
@@ -243,20 +245,6 @@ export class AccountRequestsService {
    await em.getRepository(CompanyAccount).save({ memberId: member.id, mcId: to?.id ?? null, companyName: to ? null : request.profile.toMc ?? 'New company', nameUsed: null, ...values, status: 'ACTIVE', createdBy: user.id, sourceName: null });
   }
   member.version += 1; await em.save(member);
- }
- private async retireMoved(em: EntityManager, memberId: string, main: { companyEmail: string | null; ringCentralNumber: string | null }) {
-  const setups = (await memberSetups(em, memberId)).map(setup => setup.id);
-  if (main.companyEmail) {
-   const set = `SET "retiredCompanyEmail" = "companyEmail", "companyEmail" = NULL, "accountsRetiredAt" = now()`, same = `lower(trim("companyEmail")) = lower(trim($2))`;
-   await em.query(`UPDATE it_onboarding_requests ${set}, version = version + 1, "updatedAt" = now() WHERE id = ANY($1) AND ${same}`, [setups, main.companyEmail]);
-   await em.query(`UPDATE existing_member_records ${set} WHERE "memberId" = $1 AND ${same}`, [memberId, main.companyEmail]);
-  }
-  if (main.ringCentralNumber) {
-   const set = (column: string) => `SET "retiredRingCentralNumber" = "${column}", "retiredRingCentralExtension" = "ringCentralExtension", "${column}" = NULL, "ringCentralExtension" = NULL, "accountsRetiredAt" = now()`;
-   const same = (column: string) => `${phoneSqlOf(`"${column}"`)} = $2`, number = phoneKey(main.ringCentralNumber);
-   await em.query(`UPDATE it_onboarding_requests ${set('assignedRingCentralPhoneNumber')}, version = version + 1, "updatedAt" = now() WHERE id = ANY($1) AND ${same('assignedRingCentralPhoneNumber')}`, [setups, number]);
-   await em.query(`UPDATE existing_member_records ${set('ringCentralNumber')} WHERE "memberId" = $1 AND ${same('ringCentralNumber')}`, [memberId, number]);
-  }
  }
  /** Open requests of someone, for their page. */
  open(memberId: string) {

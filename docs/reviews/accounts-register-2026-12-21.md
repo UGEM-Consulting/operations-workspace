@@ -123,4 +123,17 @@ Built as recommended: no migration, no new screen or wording. A test covers each
 - **4:** every mailbox is listed. Compared with Google doesn't call one "not in Google" when nobody holds or uses it: it may be a group.
 - **5:** a finished move retires the old values from the record and other setups. Moves finished earlier are read correctly by the register; their records aren't changed.
 
-**After it ships:** some accounts shown as Closed will be flagged as still open, because no removal ever named them. IT checks each one. There is still no way to say "checked, it's closed" except Company mailbox; a proper button belongs to the designed second slice (findings 7–10).
+**After it ships:** some accounts shown as Closed will be flagged as still open, because no removal ever named them. IT checks each one. There is still no way to say "checked, it's closed" except Company mailbox; a proper button belongs to the designed second slice (findings 7–10). Marks as known on Compared with Google come back once for a row whose state changed.
+
+### Code review of the fixes (c0918294)
+Engineer, architect, database and tests; no page was changed, so no page reviewers. The building session judged the findings itself against the code (no separate judge). No Blockers. All fixed:
+- An account handed to someone who later left showed Closed while still open (engineer, tests).
+- Finishing a move could fail every time for someone with a dispatcher setup from before company emails were recorded (database).
+- "Retire an old account" was written twice; moves and rehires now share retireAccounts (architect).
+- After a move, Compared with Google called a correctly suspended old email "nobody here" (engineer).
+- IT's setup page said "replaced when they came back" after a move: now "replaced later" (engineer, architect, database).
+- A mailbox recorded before someone left couldn't be confirmed again: recording it again now counts, and the row keeps its Company mailbox button (engineer).
+- Tests that couldn't fail for the other setups and older moves (tests).
+- Taken too: setups are locked before the person, as elsewhere; leaving times are read once, only when a mailbox exists.
+
+Later: moves finished before Dec 22 leave their old values on the records; once they are retired (count them first), the register's movedAway rule can go.

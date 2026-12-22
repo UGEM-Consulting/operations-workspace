@@ -44,10 +44,8 @@ export class AccountsRegisterService {
    */
   async register() {
     const key = (expr: string, kind: Kind) => kind === 'EMAIL' ? `lower(trim(${expr}))` : phoneSqlOf(expr);
-    // When someone was marked as left: the day alone can't say whether a mailbox was recorded before or after it.
-    const leftRecorded = `CASE WHEN d.status = 'LEFT' THEN coalesce((SELECT max(l."createdAt") FROM dispatch_events l WHERE l."memberId" = d.id AND l.event = 'MEMBER_LEFT'), d."leftAt") END`;
     const part = (kind: Kind, column: string, from: string, source: string, closed: string) =>
-      `SELECT '${kind}' AS kind, ${key(column, kind)} AS key, ${column} AS value, d.id AS "memberId", d."firstName" || ' ' || d."lastName" AS name, d.status::text AS status, ${leftRecorded} AS "leftAt", '${source}' AS source, ${closed} AS closed ${from} AND ${column} IS NOT NULL`;
+      `SELECT '${kind}' AS kind, ${key(column, kind)} AS key, ${column} AS value, d.id AS "memberId", d."firstName" || ' ' || d."lastName" AS name, d.status::text AS status, d."leftAt" AS "leftAt", '${source}' AS source, ${closed} AS closed ${from} AND ${column} IS NOT NULL`;
     // Whether IT's removal of this person (not cancelled or reversed) lists this email or number: their main accounts, accounts at
     // other companies, or a shared one. A finished removal closes only what it listed, so an account it never named (an older
     // number, a different email on the manager's record, one recorded since) still shows as open.
@@ -70,7 +68,9 @@ export class AccountsRegisterService {
     const setup = (column: string, kind: Kind) => part(kind, column, `FROM it_onboarding_requests r JOIN dispatch_members d ON d.id = r."memberId" OR (r."memberId" IS NULL AND d."applicationId" = r."applicationId")
       WHERE (r."cancelledAt" IS NULL OR ${listed(column, kind, false)}) AND NOT ${movedAway(column, kind)}`, 'IT', listed(column, kind, true));
     const elsewhere = (column: string, kind: Kind) => part(kind, column, `FROM member_company_accounts x JOIN dispatch_members d ON d.id = x."memberId" WHERE x.status <> 'CLOSED'`, 'OTHER_COMPANY', listed(column, kind, true));
-    const handed = (kind: Kind) => part(kind, 's.value', `FROM member_shared_accounts s JOIN dispatch_members d ON d.id = s."memberId" WHERE s.kind = '${kind === 'EMAIL' ? 'EMAIL' : 'RINGCENTRAL'}' AND s."handedOverAt" IS NOT NULL AND s."endedAt" IS NULL`, 'HANDED_OVER', listed('s.value', kind, true));
+    // One handed over to someone who has left since is still theirs to close: the first owner's removal kept it open for them.
+    const handed = (kind: Kind) => part(kind, 's.value', `FROM member_shared_accounts s JOIN dispatch_members d ON d.id = s."memberId" WHERE s.kind = '${kind === 'EMAIL' ? 'EMAIL' : 'RINGCENTRAL'}' AND s."handedOverAt" IS NOT NULL
+      AND (s."endedAt" IS NULL OR (s."endedHow" = 'LEFT' AND d.status = 'LEFT'))`, 'HANDED_OVER', listed('s.value', kind, true));
     const sources: Source[] = await this.db.query([
       record('e."companyEmail"', 'EMAIL'), record('e."ringCentralNumber"', 'NUMBER'), setup('r."companyEmail"', 'EMAIL'), setup('r."assignedRingCentralPhoneNumber"', 'NUMBER'),
       elsewhere('x."companyEmail"', 'EMAIL'), elsewhere('x."ringCentralNumber"', 'NUMBER'), handed('EMAIL'), handed('NUMBER'),
@@ -79,6 +79,9 @@ export class AccountsRegisterService {
       s.value, d.id AS "memberId", d."firstName" || ' ' || d."lastName" AS name FROM member_shared_accounts s JOIN dispatch_members d ON d.id = s."memberId"
       WHERE s."endedAt" IS NULL AND s."handedOverAt" IS NULL AND d.status <> 'LEFT'`);
     const mailboxes: { id: string; kind: Kind; valueKey: string; note: string | null; createdAt: Date }[] = await this.db.query(`SELECT id, kind, "valueKey", note, "createdAt" FROM company_mailboxes`);
+    // When each was marked as left: the day alone can't say whether a mailbox was recorded before or after it.
+    const leftWhen = new Map(mailboxes.length ? (await this.db.query(`SELECT "memberId", max("createdAt") AS at FROM dispatch_events WHERE event = 'MEMBER_LEFT' GROUP BY 1`) as { memberId: string; at: Date }[]).map(entry => [entry.memberId, entry.at]) : []);
+    const leftSince = (holder: { memberId: string; leftAt: Date | null }, recorded: Date) => (leftWhen.get(holder.memberId) ?? holder.leftAt ?? recorded) > recorded;
     const rows = new Map<string, { kind: Kind; key: string; value: string; holders: Map<string, { memberId: string; name: string; status: string; leftAt: Date | null; sources: Set<string>; closed: boolean }>;
       users: { memberId: string; name: string }[] }>();
     const row = (kind: Kind, key: string, value: string) => {
@@ -103,7 +106,7 @@ export class AccountsRegisterService {
       const mailbox = mailboxes.find(box => box.kind === account.kind && box.valueKey === account.key) ?? null;
       // Someone working here comes first. Recording a mailbox answers a leaver's open account only when IT recorded it after they
       // left: one recorded earlier says nothing about someone who held it since.
-      const state: RegisterState = owners.length ? 'IN_USE' : leftOpen.some(holder => !mailbox || (holder.leftAt !== null && holder.leftAt > mailbox.createdAt)) ? 'LEFT_OPEN'
+      const state: RegisterState = owners.length ? 'IN_USE' : leftOpen.some(holder => !mailbox || leftSince(holder, mailbox.createdAt)) ? 'LEFT_OPEN'
         : mailbox ? 'MAILBOX' : account.users.length ? 'NO_OWNER' : 'CLOSED';
       return { kind: account.kind, value: account.value, state, mailbox: mailbox ? { id: mailbox.id, note: mailbox.note } : null,
         holders: holders.map(holder => ({ memberId: holder.memberId, name: holder.name, status: holder.status, sources: [...holder.sources].sort(), closed: holder.closed })),
@@ -128,8 +131,9 @@ export class AccountsRegisterService {
       throw new BadRequestException(dto.kind === 'EMAIL' ? 'Enter a company email.' : 'Enter a RingCentral number.');
     return this.db.transaction(async em => {
       // One statement whatever happens meanwhile (a second save, or another administrator removing it): recorded already, it keeps
-      // what was recorded and takes a new note when one is given, and the page simply shows it saved.
-      const [row] = await em.query('INSERT INTO company_mailboxes (kind, "valueKey", note, "createdBy") VALUES ($1, $2, $3, $4) ON CONFLICT (kind, "valueKey") DO UPDATE SET note = coalesce(EXCLUDED.note, company_mailboxes.note) RETURNING id, (xmax <> 0) AS already', [dto.kind, valueKey, dto.note?.trim() || null, user.id]);
+      // what was recorded and takes a new note when one is given, and the page simply shows it saved. Its date moves on: this is
+      // IT's answer now, also about someone who left since the first time.
+      const [row] = await em.query('INSERT INTO company_mailboxes (kind, "valueKey", note, "createdBy") VALUES ($1, $2, $3, $4) ON CONFLICT (kind, "valueKey") DO UPDATE SET note = coalesce(EXCLUDED.note, company_mailboxes.note), "createdAt" = now() RETURNING id, (xmax <> 0) AS already', [dto.kind, valueKey, dto.note?.trim() || null, user.id]);
       if (row.already) return { id: row.id, already: true };
       await mailboxEvent(em, row.id, user.id, 'CREATED', dto.kind);
       return { id: row.id };
