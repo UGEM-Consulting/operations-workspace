@@ -158,6 +158,8 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
   const reactions: number[] = [], pins: number[] = [], deleted: number[] = [], pinRefused = new Set<string>(), deletedPins = new Set<number>(), sendRefused = new Set<string>(), sendLimited = new Set<string>();
   // How many of the next reads Telegram refuses because another read is open (409).
   let conflicts = 0;
+  // Telegram not answering a file (a passing failure of the service, not of the file).
+  let filesDown = false;
   let botMessage = 70000;
   const tap = (data: string, messageId: number, chat: { id: number; type: string } = driverGroup, from: object = sam) => updates.push({ update_id: nextUpdate++, callback_query: { id: `tap-${nextUpdate}`, data, from, message: { message_id: messageId, chat } } });
   const bot = { id: 999, is_bot: true, username: 'ugem_claims_bot', first_name: 'UGEM Workspace' };
@@ -203,6 +205,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
       if (method === 'pinChatMessage') { if (pinRefused.has(String(input.chat_id))) return reply(400, { ok: false, description: 'Bad Request: not enough rights to manage pinned messages in the chat' });
         pins.push(input.message_id); return reply(200, { ok: true, result: true }); }
       // Section 54: a video's real size; "vid-huge" is larger than Telegram lets a bot fetch, though the message didn't say so.
+      if (method === 'getFile' && filesDown) return reply(502, { ok: false });
       if (method === 'getFile' && input.file_id === 'vid-gone') return reply(400, { ok: false, description: 'Bad Request: wrong file_id or the file is temporarily unavailable' });
       if (method === 'getFile' && input.file_id === 'vid-toobig') return reply(400, { ok: false, description: 'Bad Request: file is too big' });
       if (method === 'getFile' && input.file_id === 'vid-nosize') return reply(200, { ok: true, result: { file_id: input.file_id, file_path: 'videos/vid-nosize.mp4' } });
@@ -239,7 +242,7 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     await db.query(`UPDATE claim_settings SET "languageWords" = '{}'::jsonb`);
     await db.query(`TRUNCATE claude_usage, claim_keyword_merges`);
     claudeAsked.length = 0; claudeAnswer = { verdict: 'CLAIM', kind: 'CARGO', sure: 'HIGH', summary: 'A load got wet.', language: 'Russian' };
-    updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); sendLimited.clear(); conflicts = 0;
+    updates.length = 0; sent.length = 0; edits.length = 0; taps.length = 0; reactions.length = 0; pins.length = 0; deleted.length = 0; pinRefused.clear(); deletedPins.clear(); sendRefused.clear(); sendLimited.clear(); conflicts = 0; filesDown = false;
     manager = await db.getRepository(User).save({ firstName: 'Dana', lastName: 'Claims', email: 'dana.claims@example.test', role: Role.INSURANCE_CLAIMS_MANAGER, status: UserStatus.ACTIVE, passwordHash: await hashPassword(password) });
     const secret = await enrolForTest(db, env.MFA_ENCRYPTION_KEY!, manager.id);
     agent = request.agent(app.getHttpServer());
