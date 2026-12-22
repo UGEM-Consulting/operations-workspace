@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays } from './compare-words.ts';
+import { fromRingCentral, RC_KIND, RC_TILES, rcFix, rcHere, rcMatches, rcNumber, rcSays } from './compare-words.ts';
 import type { RcCompareRow } from './types.ts';
 
 const row = (over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind: 'LEFT_ENABLED', key: '2025550177', number: '2025550177', extension: '231', extensionHas: null, reason: null, companyLine: false, usedBy: [], seen: '', known: null,
@@ -17,6 +17,7 @@ test('each row says who holds the number here and what RingCentral says', () => 
   assert.equal(rcHere(row({ companyLine: true })), 'Company line');
   assert.match(rcSays(row({ kind: 'NOT_CHECKED', rc: null, reason: 'NO_EMAIL' })), /no company email/);
   assert.match(rcHere(row({ usedBy: ['Blake Ray'] })), /used by Blake Ray$/);
+  assert.match(rcHere(row({ usedBy: ['Casey Hart', 'Blake Ray'] })), /also used by Blake Ray$/);
   // Only IT can put RingCentral right; the record is the manager's.
   assert.deepEqual((['LEFT_ENABLED', 'DISABLED_WORKING', 'ON_OTHER_USER', 'EXT_DIFFERS', 'NOT_IN_RC'] as const).map(kind => rcFix(row({ kind })).portal), [true, true, false, false, false]);
   // A state a newer API adds is never shown as enabled.
@@ -30,4 +31,9 @@ test('every difference is counted on exactly one tile, and has a label', () => {
   const kinds = RC_TILES.flatMap(tile => tile.kinds);
   assert.equal(new Set(kinds).size, kinds.length);
   assert.deepEqual([...kinds, 'MATCHING', 'NOT_CHECKED'].sort(), Object.keys(RC_KIND).sort());
+});
+test('Use these covers each of that user’s numbers however typed, and nothing typed instead', () => {
+  const filled = { number: '2025550142', others: ['2025550143'] };
+  for (const typed of ['(202) 555-0142', '+1 202 555 0143', '202-555-0142']) assert.equal(fromRingCentral(filled, typed), true, typed);
+  assert.equal(fromRingCentral(filled, '(202) 555-0199'), false); assert.equal(fromRingCentral(null, '(202) 555-0142'), false);
 });

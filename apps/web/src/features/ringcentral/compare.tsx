@@ -119,7 +119,7 @@ export function RcComparePage({ data, what }: { data: RcCompare; what: string | 
     {data.onlyTestUsers > 0 && <Alert tone="info" title="Staging reads only its test users">Everyone else’s number shows as Not in RingCentral or Not checked here. Production reads every user.</Alert>}
     {data.lastGoodReadAt && <>
       {/* A tile shows its rows of Needs a look, whichever list was open (also when it is pressed again) and whatever was searched. */}
-      <div onClick={() => { setTab('look'); setSearch(''); }} className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">{RC_TILES.map(item => <StatCard key={item.what} label={item.label} value={look.filter(row => (item.kinds as string[]).includes(row.kind)).length} detail={item.detail} tone={item.tone}
+      <div onClick={event => { if (event.ctrlKey || event.metaKey || event.shiftKey || !(event.target as HTMLElement).closest('a')) return; setTab('look'); setSearch(''); }} className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">{RC_TILES.map(item => <StatCard key={item.what} label={item.label} value={look.filter(row => (item.kinds as string[]).includes(row.kind)).length} detail={item.detail} tone={item.tone}
         current={item.what === tile?.what} href={`/it/accounts-register/ringcentral?what=${item.what}#${LIST}`}/>)}</div>
       <Card>
         <div id={LIST} role="group" aria-label="The list’s search and filters" tabIndex={-1} className="flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5">

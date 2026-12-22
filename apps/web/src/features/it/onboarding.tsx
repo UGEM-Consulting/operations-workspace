@@ -30,7 +30,8 @@ import { NoSeats, StepSeats } from './step-seats';
 import { GoogleCheckAlerts, googleLine } from '@/features/google/checks';
 import { RcCheckAlerts, rcLine, RcUseThese, useCheckNow } from '@/features/ringcentral/checks';
 import type { RcCheck, RcLine } from '@/features/ringcentral/types';
-import { phoneKeyOf, phoneLabel } from '@/lib/phone';
+import { phoneLabel } from '@/lib/phone';
+import { fromRingCentral } from '@/features/ringcentral/compare-words';
 import { GoogleActionButtons, GoogleGroupButton, googleActionTitle } from '@/features/google/actions';
 import type { GoogleCheck } from '@/features/google/types';
 import { accountLabel } from '@/features/load-boards/requests';
@@ -119,7 +120,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
    const extrasChanged=Object.keys(extras).length>0;
    if(accountChanged||extrasChanged){
     const saved=await mutate<ItDetail>(`it/onboarding/${request.id}/contact`,'PATCH',{version,workPhoneVerified:editing.key==='RINGCENTRAL'?verified:!!request.workPhoneVerifiedAt,
-     ...(!accountChanged?{}:editing.key==='GOOGLE_WORKSPACE'?{companyEmail:account.trim()}:{assignedRingCentralPhoneNumber:account.trim()}),...extras,...(filled&&[filled.number,...filled.others].some(number=>phoneKeyOf(number)===phoneKeyOf(account))?{fromRingCentral:true}:{}),...(formerAsked&&formerOk?{previousOwnerConfirmed:true}:{})});
+     ...(!accountChanged?{}:editing.key==='GOOGLE_WORKSPACE'?{companyEmail:account.trim()}:{assignedRingCentralPhoneNumber:account.trim()}),...extras,...(fromRingCentral(filled,account)?{fromRingCentral:true}:{}),...(formerAsked&&formerOk?{previousOwnerConfirmed:true}:{})});
     setData(saved);version=saved.request.version;
    }
    // The step first whenever its own status or notes changed, so nothing typed is lost if a part then finishes the request;

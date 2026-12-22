@@ -1,6 +1,6 @@
 import type { StatusTone } from '../../components/ui/status-badge.tsx';
 import { dayLabel } from '../../lib/navigation.ts';
-import { phoneLabel } from '../../lib/phone.ts';
+import { phoneKeyOf, phoneLabel } from '../../lib/phone.ts';
 import { STATUS as RC_STATUS } from './words.ts';
 import type { RcCompareKind, RcCompareRow } from './types.ts';
 
@@ -20,10 +20,10 @@ const STATUS: Record<string, string> = { ACTIVE: 'Active', ONBOARDING: 'Onboardi
 /** "Casey Hart · left Dec 19 · removal open": who the number is recorded for here. */
 export function rcHere(row: RcCompareRow): string {
   if (row.companyLine) return 'Company line';
-  const used = row.usedBy.length ? `used by ${row.usedBy.join(', ')}` : '';
+  const others = row.usedBy.filter(user => user !== row.here?.name), used = others.length ? `${others.length < row.usedBy.length ? 'also ' : ''}used by ${others.join(', ')}` : '';
   if (!row.here) return upper(used) || 'No record';
   const { name, status, leftOn, removalId, setupId, userId } = row.here;
-  return [name, userId ? 'staff sign-in' : status === 'LEFT' && leftOn ? `left ${dayLabel(leftOn, false)}` : STATUS[status] ?? 'Recorded', removalId ? 'removal open' : setupId ? 'setup open' : '', row.usedBy.includes(name) ? '' : used].filter(Boolean).join(' · ');
+  return [name, userId ? 'staff sign-in' : status === 'LEFT' && leftOn ? `left ${dayLabel(leftOn, false)}` : STATUS[status] ?? 'Recorded', removalId ? 'removal open' : setupId ? 'setup open' : '', used].filter(Boolean).join(' · ');
 }
 /** What RingCentral says about the number, or why it wasn't checked. */
 export function rcSays(row: RcCompareRow): string {
@@ -51,3 +51,5 @@ export function rcFix(row: RcCompareRow): { text: string; portal: boolean } {
     default: return { text: 'Ask their manager to correct the record', portal: false };
   }
 }
+/** Whether the number being saved is one Use these offered, however it is typed: then one recorded for someone else is refused. */
+export const fromRingCentral = (filled: { number: string; others: string[] } | null, typed: string) => !!filled && [filled.number, ...filled.others].some(number => phoneKeyOf(number) === phoneKeyOf(typed));

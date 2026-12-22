@@ -227,6 +227,9 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     await rcUser('103', '216', 'casey.rccmp@example.test', 'Enabled', '5550100144');
     await db.query(`INSERT INTO member_shared_accounts ("memberId",kind,value,"createdBy") VALUES ($1,'RINGCENTRAL','(555) 010-0144',$2)`, [blake, admin.id]);
     expect((await rows())[0]).toMatchObject({ kind: 'LEFT_ENABLED', usedBy: ['Blake Rccmp'], here: { memberId: casey } });
+    // Gone from RingCentral while Blake is recorded as using it: still shown.
+    await db.query(`DELETE FROM rc_numbers`); expect((await rows())[0]).toMatchObject({ kind: 'NOT_IN_RC', usedBy: ['Blake Rccmp'] });
+    await db.query(`INSERT INTO rc_numbers ("numberKey","usageType","userId","readAt") VALUES ('5550100144','DirectNumber','103',now())`);
     await db.query(`UPDATE member_shared_accounts SET "handedOverAt" = now() WHERE "memberId" = $1`, [blake]);
     // Still on the leaver's own user: IT moves the number, never disables Blake.
     expect((await rows())[0]).toMatchObject({ kind: 'ON_OTHER_USER', here: { memberId: blake } });
@@ -239,6 +242,11 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     const id = await setup(harper); expect(await kinds()).toEqual({});
     await db.query(`UPDATE it_onboarding_tasks SET status = 'COMPLETED' WHERE "requestId" = $1`, [id]); expect(await kinds()).toEqual({ 5550100185: 'NOT_RECORDED' });
     await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [harper]); expect(await kinds()).toEqual({ 5550100185: 'LEFT_ENABLED' });
+    // A second number of a user whose number is recorded is no difference; a leaver's user is listed once.
+    await person('Alex'); await rcUser('101', '214', 'alex.rccmp@example.test', 'Enabled', '5550100142', '5550100143');
+    expect(await kinds()).toMatchObject({ 5550100142: 'MATCHING', 5550100143: 'MATCHING' });
+    await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE "firstName" = 'Alex' AND "lastName" = 'Rccmp'`);
+    expect(await kinds()).toEqual({ 5550100142: 'LEFT_ENABLED', 5550100185: 'LEFT_ENABLED' });
     // A leaver's number no user has: nobody can use it.
     await person('Casey', { status: 'LEFT', number: '(555) 010-0144' }); expect((await kinds())['5550100144']).toBeUndefined();
   });

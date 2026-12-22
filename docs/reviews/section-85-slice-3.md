@@ -23,3 +23,6 @@ Reviewers: engineer, architect, database, security, privacy, tests, ux, accessib
 ## Later
 Done in the same commit: a mark sends the row's version (409 when it changed), 40px buttons on phones, the setup steps' words, the Filled in alert read out, the deploy note, Keeping records.
 Open: GET ringcentral/status runs the whole comparison, also for the register's link; extensions could come from register(); Matching has no pages; Use these could be withheld when someone holds the number (changes the approved screen); Google's page has the same ended-mark, cancel and typed-reason gaps.
+
+## Pass 2 (judge, on 68717946)
+Every item above confirmed real and fixed. Two new Should fix items, from the fixes themselves, fixed without another pass as review.md says: a second number of a recorded user was called not recorded; a leaver's missing number someone still uses was hidden. The five Later items (holder order in the mark's hash, clicks between tiles, the "used by" words, the sheet, a tested helper for Use these) are done too.

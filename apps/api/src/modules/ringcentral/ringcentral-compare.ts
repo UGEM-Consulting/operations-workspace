@@ -105,13 +105,15 @@ export class RingCentralCompareService implements OnModuleInit {
       const user = userId ? userBy.get(userId) : undefined;
       return user ? { state: rcStatus(user.status), extension: user.extension, name: user.name, email: user.email } : null;
     };
-    const recorded = new Set<string>(lines);
-    for (const account of accounts) {
+    const recorded = new Set<string>(lines), ownUser = new Set<string>();
+    // Always in one order, so a mark's hash never turns on which holder the database listed first.
+    for (const account of accounts.map(entry => ({ ...entry, holders: [...entry.holders].sort((a, b) => a.memberId.localeCompare(b.memberId)) }))) {
       const key = account.kind === 'NUMBER' ? phoneKey(account.value) : null;
       if (!key) continue;
       recorded.add(key);
       const working = account.holders.filter(holder => holder.status !== 'LEFT'), person = working[0] ?? (account.state === 'NO_OWNER' ? account.users[0] : undefined) ?? account.holders[0] ?? account.users[0];
       const at = person ? work.get(person.memberId) : undefined, held = numberBy.get(key), rc = says(held?.userId), userId = held?.userId ?? null;
+      if (userId) for (const holder of account.holders) ownUser.add(`${holder.memberId}:${userId}`);
       const extension = person ? extensions.get(`${person.memberId}:${key}`) ?? null : null;
       const row: Omit<RcCompareRow, 'kind' | 'known' | 'seen'> = { key, number: numberOf(key), extension, rc, extensionHas: null, reason: null, companyLine: lines.has(key), usedBy: account.users.map(user => user.name),
         here: person ? { memberId: person.memberId, name: person.name, status: 'status' in person ? person.status : 'ACTIVE', leftOn: leftOn.get(person.memberId) ?? null, removalId: at?.removalId ?? null, setupId: at?.setupId ?? null } : null };
@@ -119,7 +121,7 @@ export class RingCentralCompareService implements OnModuleInit {
       const usable = rc && rc.state !== 'DISABLED';
       if (!held) {
         // Someone who left and no user has their number: nobody can use it, as on their removal (the register still lists it).
-        if (!working.length && !row.companyLine && account.state !== 'NO_OWNER') continue;
+        if (!working.length && !row.companyLine && !account.users.length) continue;
         if (account.state === 'CLOSED' || working.some(holder => work.get(holder.memberId)?.pending.includes('RINGCENTRAL'))) continue;
         // Only the main company's account is read. A number not in it is missing only for someone known to be the main company's.
         const emails = account.holders.flatMap(holder => emailsOf.get(holder.memberId) ?? []);
@@ -157,7 +159,10 @@ export class RingCentralCompareService implements OnModuleInit {
       if (!person && holder) {
         const at = work.get(holder.memberId);
         if (at?.pending.includes('RINGCENTRAL')) continue;
-        add({ kind: holder.status === 'LEFT' ? 'LEFT_ENABLED' : 'NOT_RECORDED', key: number.numberKey, number: numberOf(number.numberKey), extension: null, rc, extensionHas: null, reason: null, companyLine: false, usedBy: [],
+        // Another number of a user whose number is recorded: a record holds one, so there is nothing to put right (a leaver's user is listed once).
+        const second = ownUser.has(`${holder.memberId}:${number.userId}`);
+        if (second && holder.status === 'LEFT') continue;
+        add({ kind: holder.status === 'LEFT' ? 'LEFT_ENABLED' : second ? 'MATCHING' : 'NOT_RECORDED', key: number.numberKey, number: numberOf(number.numberKey), extension: null, rc, extensionHas: null, reason: null, companyLine: false, usedBy: [],
           here: { memberId: holder.memberId, name: holder.name, status: holder.status, leftOn: leftOn.get(holder.memberId) ?? null, removalId: at?.removalId ?? null, setupId: at?.setupId ?? null } }, 'NONE', number.userId);
         continue;
       }

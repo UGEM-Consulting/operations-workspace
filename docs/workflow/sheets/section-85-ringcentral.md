@@ -68,6 +68,7 @@ Everyone else gets nothing, View only included. The compare and line routes answ
   - EXT_DIFFERS: the number's user has another extension.
   - ON_OTHER_USER: the number's user has someone else's email.
   - DISABLED_WORKING: someone working here whose user is Disabled. Not shown while their removal is due or done.
+  - NOT_RECORDED (added in slice 3's review): an Enabled user with the company email of someone working here, whose number nobody recorded. Never offered as a company line. Not while their setup's RingCentral step is open.
   - NOBODY_HERE: an Enabled user with a direct number nobody holds. Not shown once it is recorded as a company line.
   - MATCHING.
   - NOT_CHECKED: a number at an MC with no connection.
