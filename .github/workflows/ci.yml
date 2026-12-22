@@ -129,8 +129,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Every menu page of every role in the live demo (fictional records only): fails on a page that scrolls sideways, a
-    # browser error, a read the demo has no record for, two main buttons in one header or card, or a control with no
-    # name, when it isn't in docs/workflow/visual-baseline.json (scripts/check-visual.mjs). The newest commit of a branch
+    # browser error, a read the demo has no record for, two main buttons in one header or card, a control with no
+    # name, or a link that is a 404 or refused to a role that is shown it, when it isn't in docs/workflow/visual-baseline.json (scripts/check-visual.mjs). The newest commit of a branch
     # only, as the integration suites. On dev and main it reports without failing the commit (on the step, as the audit
     # below), so a slow demo start can never hold up a deploy: the gate is the feature branch, before the merge.
     concurrency:
