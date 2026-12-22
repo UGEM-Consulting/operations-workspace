@@ -14,7 +14,7 @@ const STYLE = base.style
   + '.fail{margin:0}.fail>div{padding:var(--space-3) var(--space-5);border-top:1px solid var(--border);display:grid;gap:var(--space-1);font:400 14px/20px var(--font-sans)}.fail dt{font-weight:500}.fail dd{margin:0;color:var(--muted-foreground)}.fail dd+dd{color:var(--foreground)}'
   + '.jl{list-style:none;margin:0;padding:0}.jl li{display:grid;gap:var(--space-1);padding:var(--space-3) var(--space-4);border-top:1px solid var(--border)}.jl li:first-child{border-top:0}.jl .top{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--space-3)}.jl b{font:500 14px/20px var(--font-sans)}.jl .top>span{flex:none}.jl .link{display:flex;align-items:center;min-height:40px;font:500 14px/20px var(--font-sans)}'
   + '.more{display:flex;align-items:center;gap:var(--space-2);min-height:44px;padding:0 var(--space-4);border-top:1px solid var(--border);font:500 14px/20px var(--font-sans);color:var(--primary)}'
-  + '.up{transform:rotate(180deg)}.states{display:grid;gap:var(--space-6)}.states h2{margin:0 0 var(--space-2);font:600 14px/20px var(--font-sans)}'
+  + '.none{margin:0;padding:var(--space-4) var(--space-5);border-top:1px solid var(--border)}.up{transform:rotate(180deg)}.states{display:grid;gap:var(--space-6)}.states h2{margin:0 0 var(--space-2);font:600 14px/20px var(--font-sans)}'
   + '@media (max-width:1279px){body .jobs,body .two{grid-template-columns:minmax(0,1fr)}}'
   + '@media (max-width:639px){.urg li{grid-template-columns:24px minmax(0,1fr)!important;padding:var(--space-3) var(--space-4)!important}.urg li>button{grid-column:2;justify-self:start;min-height:44px}.fail>div,.jl li,.more,.urg li{padding-left:0!important;padding-right:0!important}}';
 const page = (name, width, height, subtitle, body) => ({ name, group: G, width, height, subtitle, body, style: STYLE, pre: PRE });
@@ -54,9 +54,16 @@ const J = {
 const OK = ['telegram', 'staff', 'applicant', 'groups', 'ann', 'leaving', 'insurance', 'copiesA', 'copiesD', 'scan', 'videos', 'help', 'follow', 'mc'].map(key => J[key]);
 const QUIET = [J.retention, J.rc, J.transfers];
 const STATE = ([, , , state, lines = []]) => `h('div', { className: 'cell' }, ${[BADGE(TONE[state], state), ...lines.map(LINE)].join(', ')})`;
-const JOBS = rows => `h(U.Card, { title: 'Background jobs', description: 'What needs a look comes first. Finished means the run ended, even if it failed or had nothing to do.', flush: true },
+const ROWSCARD = rows => `h(U.Card, { title: 'Background jobs', description: 'What needs a look comes first. Finished means the run ended, even if it failed or had nothing to do.', flush: true },
       h(U.Table, { caption: 'Background jobs', columns: [{ key: 'j', label: 'Job', primary: true }, { key: 'l', label: 'Last finished', nowrap: true, muted: true }, { key: 's', label: 'State' }],
         rows: [${rows.map(row => `{ j: h('div', { className: 'cell' }, h('span', null, '${esc(row[0])}'), h('small', null, '${esc(row[1])}')), l: '${row[2]}', s: ${STATE(row)} }`).join(',\n        ')}] }))`;
+// At every width: the jobs that need a look (10 at most), then the rest behind one line, as Needs you does.
+const JOBS = (rows, open) => {
+  const bad = rows.filter(row => TONE[row[3]] === 'danger'), first = bad.slice(0, 10), rest = [...bad.slice(10), ...rows.filter(row => !bad.includes(row))];
+  const table = list => ROWSCARD(list).replace(/^[\s\S]*?flush: true },\s*/, '').replace(/\)$/, '');
+  return ROWSCARD(rows).replace(/flush: true },[\s\S]*$/, () => `flush: true }, ${first.length ? table(first) : `h('p', { className: 'small muted none' }, 'No job needs a look.')`}, ${MORE(open ? 'Show fewer jobs' : first.length ? `Show ${rest.length} other jobs` : `Show all ${rest.length} jobs`, open)}${open ? `, ${table(rest)}` : ''})`);
+};
+const MORE = (text, open) => `h('div', { className: 'more' }, h(U.Icon, { name: 'chevron-down', size: 'sm'${open ? ", className: 'up'" : ''} }), '${text}')`;
 const SETUP = `h(U.Card, { title: 'Set up', description: 'Shown only here, to administrators.' }, h(U.DescriptionList, { layout: 'rows', items: [{ label: 'File storage', value: 'Google Cloud Storage' }, { label: 'Email', value: 'Set up' }, { label: 'Telegram bot', value: 'Set up' }, { label: 'Claude', value: 'On · 143 of 2000 this month' }, { label: 'Google Workspace', value: 'Read-only checks on' }, { label: 'Database', value: 'PostgreSQL 16.16' }] }))`;
 const MESSAGES = `h(U.Card, { title: 'Messages not delivered', description: 'The last 30 days, newest first.' }, h('p', { className: 'small muted', style: { margin: 0 } }, 'Nothing undelivered.'))`;
 const FAIL = items => `h(U.Card, { title: 'What these problems mean', description: 'Each problem once, with what to do.', flush: true }, h('dl', { className: 'fail' }, ${items.map(([t, means, todo]) => `h('div', null, h('dt', null, '${esc(t)}'), h('dd', null, '${esc(means)}'), h('dd', null, h('b', null, 'What to do: '), '${esc(todo)}'))`).join(', ')}))`;
@@ -68,16 +75,22 @@ const WORDS = {
 const HEAD = `h(U.PageHeader, { title: 'System health', description: 'Messages that weren’t delivered, the background jobs and what is set up.' })`;
 const SEE = `h(U.Button, { size: 'sm', variant: 'outline', iconRight: 'arrow-down' }, 'See background jobs')`;
 const ALERT = (tone, title, text, see) => `h(U.Alert, { tone: '${tone}', title: '${esc(title)}'${see ? `, actions: ${SEE}` : ''} }${text ? `, '${esc(text)}'` : ''})`;
-const HEALTH = (alert, rows, words) => shell('health', crumbs('Admin', 'System health'), [HEAD, alert, MESSAGES, `h('div', { className: 'jobs' }, ${JOBS(rows)}, h('div', { className: 'stack' }, ${[...(words ? [FAIL(words)] : []), SETUP].join(', ')}))`].join(',\n  '));
+const HEALTH = (alert, rows, words, open) => shell('health', crumbs('Admin', 'System health'), [HEAD, alert, MESSAGES, `h('div', { className: 'jobs' }, ${JOBS(rows, open)}, h('div', { className: 'stack' }, ${[...(words ? [FAIL(words)] : []), SETUP].join(', ')}))`].join(',\n  '));
 
 const NEEDS = HEALTH(ALERT('warning', 'Failing: Reading Google Workspace · Late: Safety reminders', 'No undelivered messages in the last 30 days.', true), [J.google, J.safety, ...OK, ...QUIET], [WORDS.key, WORDS.late]);
 const G_OK = ['Reading Google Workspace', J.google[1], 'Dec 22, 9:58 AM', 'Working'], S_OK = ['Safety reminders', J.safety[1], 'Dec 22, 10:15 AM', 'Working'];
 const GREEN = HEALTH(ALERT('success', 'Everything is working', 'No undelivered messages in the last 30 days. Every job that is on and set up is running on time. 2 jobs are turned off.'), [...OK.slice(0, 6), S_OK, ...OK.slice(6, 13), G_OK, OK[13], ...QUIET]);
+const OPENALL = HEALTH(ALERT('warning', 'Failing: Reading Google Workspace · Late: Safety reminders', 'No undelivered messages in the last 30 days.', true), [J.google, J.safety, ...OK, ...QUIET], [WORDS.key, WORDS.late], true);
+// A big outage: every list stops at its limit.
+const STOPPED = row => [row[0], row[1], /7 PM/.test(row[1]) ? 'Dec 21, 6:58 PM' : 'Dec 22, 6:40 AM', 'Late', [['Should have finished by ' + (/7 PM/.test(row[1]) ? '9:58 AM' : /hour/.test(row[1]) ? '9:40 AM' : /10 min/.test(row[1]) ? '7:10 AM' : '6:55 AM')]]];
+const MISSED = [['Setup complete', 'Applicant updates', 'An applicant'], ['Review waiting', 'Staff alerts', 'A dispatch manager'], ['Removal waiting', 'Telegram groups', 'IT’s group'], ['Document reminder', 'Safety reminders', 'A driver'], ['Announcement', 'Announcements', 'A team’s group']];
+const MANY = `h(U.Card, { title: 'Messages not delivered', description: 'The last 30 days: stuck ones first, then the newest. Showing 100 of 130.', flush: true }, h(U.Table, { caption: 'Messages not delivered', columns: [{ key: 'w', label: 'When', nowrap: true, muted: true }, { key: 'k', label: 'What', primary: true }, { key: 't', label: 'To' }, { key: 'y', label: 'Why' }], rows: [${Array.from({ length: 10 }, (_, i) => [MISSED[i % 5], i]).map(([[what, box, to], i]) => `{ w: '${esc(`Dec 22, 6:${39 - i * 2} AM`)}', k: h('div', { className: 'cell' }, h('span', null, '${esc(what)}'), h('small', null, '${box}')), t: '${esc(to)}', y: h('div', { className: 'cell' }, ${BADGE(i < 2 ? 'warning' : 'danger', i < 2 ? 'Stuck sending' : 'Not delivered')}${i < 2 ? '' : ", h('small', null, 'Couldn’t reach the service')"}) }`).join(', ')}] }), ${MORE('Show 90 more')})`;
+const OUTAGE = HEALTH(ALERT('warning', 'Late: Reading Telegram, Staff alerts and 13 more jobs', '130 messages not delivered in the last 30 days.', true), [...OK.slice(0, 6), J.safety, ...OK.slice(6).filter(row => row !== J.scan), G_OK].map(STOPPED).concat([J.scan], QUIET), [WORDS.late, ['Couldn’t reach the service', 'The server couldn’t reach the service at all.', 'Usually brief. If it lasts more than an hour, check the service’s status and the server’s logs.']]).replace(MESSAGES, MANY);
 const LOST = (name, every) => [name, every, 'Dec 20, 5:43 PM', 'No longer set up', [['Worked until Dec 20, 5:43 PM'], ['The Telegram bot isn’t set up any more']]];
 const LOSTPAGE = HEALTH(ALERT('warning', 'No longer set up: Reading Telegram, Telegram group messages and 1 more job', 'Telegram alerts are being skipped. 4 messages not delivered in the last 30 days.', true),
   [LOST(...J.telegram), LOST(...J.groups), LOST(...J.ann), [...J.staff, [['Emails only: the Telegram bot isn’t set up']]], ...OK.filter(row => ![J.telegram, J.staff, J.groups, J.ann].includes(row)), G_OK, S_OK, ...QUIET], [WORDS.setup]).replace(MESSAGES, `h(U.Card, { title: 'Messages not delivered', description: 'The last 30 days, newest first.' }, h('p', { className: 'small muted', style: { margin: 0 } }, '4 messages, listed as today.'))`).replace("{ label: 'Telegram bot', value: 'Set up' }", "{ label: 'Telegram bot', value: 'Not set up' }");
 
-const ONE = (title, text, rows) => `h('section', null, h('h2', null, '${esc(title)}'), h('p', { className: 'small muted', style: { margin: '0 0 var(--space-2)' } }, '${esc(text)}'), ${JOBS(rows).replace(/title: 'Background jobs', description: '[^']*', /, '')})`;
+const ONE = (title, text, rows) => `h('section', null, h('h2', null, '${esc(title)}'), h('p', { className: 'small muted', style: { margin: '0 0 var(--space-2)' } }, '${esc(text)}'), ${ROWSCARD(rows).replace(/title: 'Background jobs', description: '[^']*', /, '')})`;
 const STATES = `h('div', { className: 'page' }, h('div', { className: 'states', style: { padding: 'var(--space-6)' } }, ${[
   ONE('Needs a look', 'These are named in the banner and in Needs you.', [J.google, J.safety, LOST(...J.telegram),
     ['Safety reminders', J.safety[1], 'Dec 21, 6:40 AM', 'Late', [['Should have finished by Dec 21, 7:10 AM'], ['Server restarted Dec 22, 10:19 AM']]],
@@ -120,9 +133,11 @@ const PHONEOPEN = PHONEPAGE(PBAD, PJOBS([J.google, J.safety], 'Show fewer jobs',
 const PHONEHOME = shell('home', crumbs('Home'), `h(U.PageHeader, { title: 'Good morning, Morgan' }), ${TILES('tiles2')}, ${CARD([TWOJOBS, ...REST])}`);
 
 module.exports = [
-  page('JobHealthNeedsLookScreen', 1440, 2000, 'Something needs a look: the banner names the jobs, which come first in the list; Off is grey and says where it was turned off', NEEDS),
-  page('JobHealthWorkingScreen', 1440, 1700, 'Everything is working: green only when every job runs on time; jobs turned off are said, not counted', GREEN),
-  page('JobHealthLostSetupScreen', 1440, 1900, 'A setting lost in a deploy: its jobs worked before, so they count as a problem and never as Off', LOSTPAGE),
+  page('JobHealthNeedsLookScreen', 1440, 1200, 'Something needs a look: the banner names the jobs, which come first in the list; Off is grey and says where it was turned off', NEEDS),
+  page('JobHealthWorkingScreen', 1440, 1000, 'Everything is working: green only when every job runs on time; jobs turned off are said, not counted', GREEN),
+  page('JobHealthAllJobsScreen', 1440, 2000, 'The other jobs opened: Show fewer jobs folds them again', OPENALL),
+  page('JobHealthOutageScreen', 1440, 2000, 'A big outage: ten jobs and ten messages show, the rest behind one line, and the page says when a list is cut', OUTAGE),
+  page('JobHealthLostSetupScreen', 1440, 1200, 'A setting lost in a deploy: its jobs worked before, so they count as a problem and never as Off', LOSTPAGE),
   page('JobHealthStatesScreen', 1100, 1600, 'Every state a job can show, with its line', STATES),
   page('JobHealthHomeScreen', 1440, 800, 'The administrator’s home: one row at the top of Needs you for all jobs', HOME),
   page('JobHealthNeedsYouRowsScreen', 900, 900, 'The Needs you row in each case, and when nothing else needs you', ROWS),

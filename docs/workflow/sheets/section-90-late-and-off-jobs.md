@@ -64,7 +64,11 @@ One typed list beside `JOBS`; a job can't be added without its row. The timers r
 - **See background jobs** is a link to that card. The card's title takes the focus and clears the top bar. The Needs you row lands there too.
 - **Background jobs** lists what needs a look first, then the rest as today, then Off and Not set up. "Last run" becomes "Last finished"; never is "Not yet". The card says "Finished means the run ended, even if it failed or had nothing to do." A time that isn't today shows its date.
 - **What these problems mean** (today "What these failures mean") sits beside the jobs, above Set up; in one column right after them. It gains Late, No longer set up, a key that can't be opened, a key not tested, and a Monday run that didn't finish. Reading Telegram late adds: "Don't wait: Telegram keeps unread messages for about a day."
-- **Whenever the page is one column** (phones, tablets, a zoomed laptop) the jobs that need a look are listed, and the rest open with "Show 17 other jobs". With none: "No job needs a look" and "Show all 19 jobs". It opens and closes like Needs you's "Show more". Links there are at least 40px high.
+- **No list grows without a limit,** at any width. Each opens and closes like Needs you's "Show more":
+  - **Jobs:** the ones that need a look, 10 at most; the rest open with "Show 17 other jobs". With none: "No job needs a look" and "Show all 19 jobs".
+  - **Messages not delivered:** 10, then "Show 90 more". Stuck ones come first, then the newest. The page still reads 100 at most, and now says so: "Showing 100 of 130" (finding 13).
+  - **What these problems mean:** 5, then "Show 2 more".
+  - On a phone, links in these lists are at least 40px high.
 - **On a phone the banner's link and every Needs you row's button go under the text,** 44px high. This changes all Needs you rows, not only the new one.
 
 ### Needs you (administrators)
@@ -102,7 +106,7 @@ A failing Google read, late Safety reminders, one Off, one Not set up, one Nothi
 
 ### Not included
 - **A Telegram message or email for a job that stays down.** First see how the row works. Telegram can't report its own outage, so it needs its own design.
-- The other review findings: sign-in emails (4), waiting messages (5), 30-day warnings (8), missing words (9), wrong advice (10), links on messages (11), Try again (12), the 100-row cut (13). Counting skipped alerts is with 5.
+- The other review findings: sign-in emails (4), waiting messages (5), 30-day warnings (8), missing words (9), wrong advice (10), links on messages (11), Try again (12). Counting skipped alerts is with 5.
 - **A lost Drive transfer (404).** Moving files is turned off by the user's decision of Dec 15, so no transfer can be running.
 - Restarting or running a job from the page.
 

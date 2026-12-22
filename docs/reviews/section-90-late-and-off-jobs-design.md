@@ -1,6 +1,6 @@
 # Section 90, System health, late and switched-off jobs: design review (Dec 22, 2026)
 
-Rules sheet: docs/workflow/sheets/section-90-late-and-off-jobs.md. Screens: Design System section 90 (10 JobHealth*Screen; source copy docs/late-jobs/pages101.cjs).
+Rules sheet: docs/workflow/sheets/section-90-late-and-off-jobs.md. Screens: Design System section 90 (12 JobHealth*Screen; source copy docs/late-jobs/pages101.cjs).
 
 ## Pass 1
 - **Reviewers:** UX, accessibility, wording and architect (always); database (a migration). Not privacy or security: no personal data, nothing sent outside, and the one new read is administrators only.
@@ -27,6 +27,9 @@ Each reviewer checked its own findings: all fixed, or fixed another way that is 
 - The green banner could still contradict itself while the bot isn't set up: blue, "Telegram isn't set up".
 - The jobs fold whenever the page is one column, not only on phones.
 - RingCentral's refusal uses the workspace's own words.
+
+## After the review
+The user asked for limits on the lists (Dec 22): jobs, messages and advice stop at 10, 10 and 5, at every width, with the pattern Needs you already uses. This takes in finding 13. Not seen by the reviewers.
 
 ## For the build
 - Slice 1's tests: for every job, its lock held, its setup missing, its switch off, its service failing. A job without a row in the list fails.
