@@ -129,7 +129,7 @@ export function accountsRegister(): AccountsRegister {
   const accounts: AccountsRegister['accounts'] = [
     ...working.map(person => ({ kind: 'EMAIL', value: person.companyEmail!, state: 'IN_USE', mailbox: null, holders: [holder(PEOPLE.indexOf(person), ['IT'])], users: [] })),
     ...working.filter(person => person.ringCentral).map(person => ({ kind: 'NUMBER', value: person.ringCentral!, state: 'IN_USE', mailbox: null, holders: [holder(PEOPLE.indexOf(person), ['IT'])], users: [] })),
-    { kind: 'EMAIL', value: 'former.dispatcher@northwind.example.test', state: 'LEFT_OPEN', mailbox: null, holders: [{ memberId: uid(32, 1), name: 'Casey Morgan', status: 'LEFT', sources: ['RECORD'], closed: false }], users: [] },
+    { kind: 'EMAIL', value: 'former.dispatcher@northwind.example.test', state: 'LEFT_OPEN', mailbox: null, holders: [holder(PEOPLE.findIndex(person => person.status === 'LEFT'), ['RECORD'])], users: [] },
     { kind: 'EMAIL', value: 'dispatch.desk@northwind.example.test', state: 'MAILBOX', mailbox: { id: uid(32, 2), note: 'Shared dispatch desk' }, holders: [], users: [{ memberId: PEOPLE[1].id, name: fullName(PEOPLE[1]) }] },
   ];
   const seats = LOAD_BOARD_ACCOUNTS.flatMap(account => loadBoardAccount(account.id)!.using.map(seat => ({ id: seat.id, accountId: account.id, signInEmail: seat.signInEmail!, status: seat.status, memberId: seat.memberId, name: seat.name, memberStatus: seat.memberStatus })));

@@ -1,7 +1,7 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { DataSource, EntityManager } from 'typeorm';
-import { Roles } from '../auth/policy';
+import { canOpenMemberPage, Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { Role } from '../users/user.entity';
 import { phoneSqlOf } from '../onboarding/already-here';
@@ -175,7 +175,10 @@ export class AccountsRegisterService {
 @Controller('accounts-register')
 export class AccountsRegisterController {
   constructor(private readonly register: AccountsRegisterService) {}
-  @Roles(...IT_ROLES) @Get() list() { return this.register.register(); }
+  @Roles(...IT_ROLES) @Get() async list(@Req() req: AuthRequest) {
+    // Names link to the dispatcher's page only for those who can open it: IT specialists read plain names.
+    return { ...await this.register.register(), canOpenMember: canOpenMemberPage(req.currentUser) };
+  }
   @Roles(...IT_ROLES) @Post('mailboxes') add(@Req() req: AuthRequest, @Body() dto: MailboxDto) { return this.register.addMailbox(req.currentUser, dto); }
   @Roles(...IT_ROLES) @Post('mailboxes/:id/remove') @HttpCode(200) remove(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string) { return this.register.removeMailbox(req.currentUser, id); }
   @Roles(...IT_ROLES) @Post('paid-seats') @HttpCode(200) paid(@Req() req: AuthRequest, @Body() dto: PaidSeatsDto) { return this.register.paidSeats(req.currentUser, dto); }

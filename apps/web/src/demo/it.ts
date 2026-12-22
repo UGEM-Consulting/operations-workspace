@@ -5,7 +5,7 @@ import type { HelpPossible, HelpSettings, HelpTicket, NeedsYou } from '@/lib/api
 import type { SeatRequestDetail } from '@/features/it/seat-request';
 import { seatPool } from './admin.ts';
 import { LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
-import { at, byId, day, fullName, midday, placeOf, STAFF, staffName, uid, type Person } from './world.ts';
+import { at, byId, day, fullName, midday, placeOf, STAFF, staffName, TEAMS, uid, type Person } from './world.ts';
 
 const IT = staffName('it');
 const SETUP_TASKS: [string, string, string, boolean?][] = [
@@ -175,6 +175,8 @@ export function itTasks(query: URLSearchParams): ItTasks {
   const removals: Row[] = REMOVALS.map(entry => removalDetail(entry.id)!).map(({ request, tasks: list }) => ({ kind: 'REMOVAL', id: request.id, name: request.profile.displayName, email: request.profile.companyEmail, mc: request.profile.mcName,
     status: request.status, done: list.filter(task => task.status === 'COMPLETED' || task.status === 'NOT_NEEDED').length, total: list.length, dueOn: request.dueOn, scheduled: request.scheduled, updatedAt: at(-1), completedAt: request.completedAt, memberId: request.memberId }));
   const leave = leaveDetail(LEAVE_ID)!, account = accountRequest(ACCOUNT_ID)!;
+  const signIns = TEAMS.filter(team => team.leadId).slice(0, 2).map((team, index): Row => { const lead = byId(team.leadId!)!; return { kind: 'SIGN_IN', id: uid(87, index + 1), signIn: index ? 'TURN_ON' : 'CREATE', name: fullName(lead), email: lead.companyEmail ?? null,
+    mc: team.mc.name, team: team.name, status: index ? 'COMPLETED' : 'PENDING', done: index, total: 1, dueOn: null, scheduled: false, createdAt: at(-1), updatedAt: at(-1), completedAt: index ? at(-1) : null, memberId: lead.id }; });
   const others: Row[] = [
     { kind: 'SUSPEND', id: LEAVE_ID, name: leave.request.profile.displayName, email: leave.request.profile.companyEmail, mc: leave.request.profile.mcName, status: 'COMPLETED', done: 3, total: 3, dueOn: leave.request.dueOn, scheduled: false, updatedAt: at(-5), completedAt: at(-5), memberId: leave.request.memberId },
     { kind: 'CLOSE_ACCOUNT', id: ACCOUNT_ID, name: account.request.profile.displayName, email: null, mc: 'Cedar Line Carriers', status: 'BLOCKED', done: 1, total: 3, dueOn: null, scheduled: false, updatedAt: at(-1), completedAt: null, memberId: account.request.memberId },
@@ -197,6 +199,8 @@ export function itTasks(query: URLSearchParams): ItTasks {
     ...DONE_HELP.map(({ id, number, name, kind, words, closedHow, daysAgo }): Row => ({ kind: 'HELP', id, signIn: kind, name, email: null, mc: null, status: 'COMPLETED', done: 1, total: 1, dueOn: null, scheduled: false,
       updatedAt: at(-daysAgo), createdAt: at(-daysAgo, -2), completedAt: at(-daysAgo), team: number, assists: null, purpose: 'DEPARTMENT', outcome: 'DONE', memberId: null,
       help: { source: 'GROUP', askedHow: null, closedHow, startedAt: null, summary: words } })),
+    // Team lead sign-ins: a step done from the list, with no page of its own. One waits, one was done this week.
+    ...signIns,
     ...SEAT_ASKS.map(ask => ({ ask, seat: seatRequest(ask.id)! })).map(({ ask, seat }): Row => ({ kind: 'SEAT', id: ask.id, signIn: ask.kind, name: seat.person!.name, email: seat.request.signInEmail ?? seat.request.seatSignIn, mc: ask.mc, status: 'PENDING', done: 0, total: 1, dueOn: null, scheduled: false, updatedAt: at(-1), outcome: 'WAITING', completedAt: null, memberId: seat.request.memberId })),
   ];
   // Section 67: each open task's due day; the first open one is two days overdue so the badge and tile show.
@@ -205,7 +209,7 @@ export function itTasks(query: URLSearchParams): ItTasks {
     : { ...row, dueDay: row === firstOpen ? day(-2) : day(index % 3), overdue: row === firstOpen, overdueDays: row === firstOpen ? 2 : null }), open = (row: Row) => !row.completedAt && !row.scheduled;
   const view = query.get('view') ?? 'open', search = (query.get('search') ?? '').trim().toLowerCase();
   const inView: Record<string, (row: Row) => boolean> = { open, setup: row => row.kind === 'SETUP' && !row.completedAt, removal: row => row.kind === 'REMOVAL' && !row.completedAt, scheduled: row => row.scheduled,
-    signin: row => row.kind === 'SIGN_IN', leave: row => (row.kind === 'SUSPEND' || row.kind === 'RESTORE') && !row.completedAt, accounts: row => (row.kind === 'CLOSE_ACCOUNT' || row.kind === 'MOVE_ACCOUNTS') && !row.completedAt,
+    signin: row => row.kind === 'SIGN_IN' && !row.completedAt, leave: row => (row.kind === 'SUSPEND' || row.kind === 'RESTORE') && !row.completedAt, accounts: row => (row.kind === 'CLOSE_ACCOUNT' || row.kind === 'MOVE_ACCOUNTS') && !row.completedAt,
     seats: row => row.kind === 'SEAT' && !row.completedAt, help: row => row.kind === 'HELP' && !row.completedAt,
     // Section 73: the board, as the API decides it: the Open tab, help requests waiting for the person, and the last 7 days finished.
     board: row => open(row) && (row.kind !== 'HELP' || row.status === 'PENDING') || (row.kind === 'HELP' && row.outcome === 'WAITING_THEM') || (!!row.completedAt && Date.parse(row.completedAt) > Date.now() - 7 * 86_400_000), finished: row => !!row.completedAt, all: () => true, overdue: row => !!row.overdue, today: row => !row.overdue && row.dueDay === day(0) };
@@ -213,7 +217,7 @@ export function itTasks(query: URLSearchParams): ItTasks {
   const items = all.filter(inView[view] ?? open).map(row => view === 'board' ? { ...row, column: column(row) } : row).filter(row => !search || [row.name ?? '', row.email ?? '', row.mc ?? ''].some(value => value.toLowerCase().includes(search)));
   return { items, total: items.length, page: 1, pageCount: 1, pageSize: 20,
     stats: { open: all.filter(open).length, setup: all.filter(inView.setup).length, removal: all.filter(inView.removal).length, scheduled: all.filter(inView.scheduled).length, nextScheduled: day(9), finished: all.filter(inView.finished).length, all: all.length,
-      removalsDue: 0, setupsWaiting: all.filter(row => row.kind === 'SETUP' && row.status === 'PENDING').length, blocked: all.filter(row => row.status === 'BLOCKED').length, finishedThisMonth: 1, signIns: 0, leave: all.filter(inView.leave).length,
+      removalsDue: 0, setupsWaiting: all.filter(row => row.kind === 'SETUP' && row.status === 'PENDING').length, blocked: all.filter(row => row.status === 'BLOCKED').length, finishedThisMonth: 1, signIns: all.filter(inView.signin).length, leave: all.filter(inView.leave).length,
       accounts: all.filter(inView.accounts).length, seats: all.filter(inView.seats).length, help: all.filter(inView.help).length,
       overdue: all.filter(inView.overdue).length, dueToday: all.filter(row => row.dueDay === day(0)).length, oldestOverdue: day(-2) } };
 }
