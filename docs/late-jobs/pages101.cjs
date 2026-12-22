@@ -3,6 +3,8 @@
 // a look; Needs you gets one row for jobs. Built from section 67's screens and the page as built. Fictional people and MCs.
 const p76 = require('./pages76.cjs');
 const base = p76.find(x => x.name === 'SystemHealthScreen');
+// The built menu has no count on System health.
+const PRE = base.pre.replace("icon: 'server-off', count: 2", "icon: 'server-off'");
 const G = 'System health: late and switched-off jobs';
 const STYLE = base.style
   + '.two{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:var(--space-6);align-items:start}'
@@ -14,8 +16,8 @@ const STYLE = base.style
   + '.more{display:flex;align-items:center;gap:var(--space-2);min-height:44px;padding:0 var(--space-4);border-top:1px solid var(--border);font:500 14px/20px var(--font-sans);color:var(--primary)}'
   + '.states{display:grid;gap:var(--space-6)}.states h2{margin:0 0 var(--space-2);font:600 14px/20px var(--font-sans)}'
   + '@media (max-width:1279px){body .jobs,body .two{grid-template-columns:minmax(0,1fr)}}'
-  + '@media (max-width:639px){.urg li{grid-template-columns:24px minmax(0,1fr)!important;padding:var(--space-3) var(--space-4)!important}.urg li>button{grid-column:2;justify-self:start;min-height:44px}}';
-const page = (name, width, height, subtitle, body) => ({ name, group: G, width, height, subtitle, body, style: STYLE, pre: base.pre });
+  + '@media (max-width:639px){.urg li{grid-template-columns:24px minmax(0,1fr)!important;padding:var(--space-3) var(--space-4)!important}.urg li>button{grid-column:2;justify-self:start;min-height:44px}.fail>div,.jl li,.more,.urg li{padding-left:0!important;padding-right:0!important}}';
+const page = (name, width, height, subtitle, body) => ({ name, group: G, width, height, subtitle, body, style: STYLE, pre: PRE });
 const esc = text => text.replace(/'/g, '’');
 const crumbs = (...labels) => `[${labels.map(label => `{ label: '${label}' }`).join(', ')}]`;
 const shell = (active, crumb, body) => `h(Shell, { active: '${active}', sections: ADM_NAV, user: BEKA, crumbs: ${crumb} },
@@ -74,8 +76,8 @@ const WAITING = name => [name[0], name[1], 'Dec 22, 1:12 AM', 'Waiting', [['Serv
 const RESTART = HEALTH(ALERT('info', '3 jobs haven’t run since the server restarted', 'The server restarted at 10:19 AM. Each job has its usual time to run before it counts as late.', true),
   [WAITING([...J.leaving.slice(0, 2), 0, 0, 'Late after 10:49 AM']), WAITING([...J.safety.slice(0, 2), 0, 0, 'Late after 10:49 AM']), WAITING([...J.insurance.slice(0, 2), 0, 0, 'Late after 1:19 PM']), ...OK.filter(row => ![J.leaving, J.insurance].includes(row)), G_OK, ...QUIET]);
 const LOST = (name, every) => [name, every, 'Dec 20, 5:43 PM', 'Not set up', [['Worked until Dec 20. The Telegram bot isn’t set up any more']], 'danger'];
-const LOSTPAGE = HEALTH(ALERT('danger', 'Reading Telegram and Telegram group messages have lost their setup · and 1 more job', '4 messages not delivered in the last 30 days.', true),
-  [LOST(...J.telegram), LOST(...J.groups), LOST(...J.ann), ...OK.filter(row => ![J.telegram, J.groups, J.ann].includes(row)), G_OK, S_OK, ...QUIET], [WORDS.setup]).replace(MESSAGES, `h(U.Card, { title: 'Messages not delivered', description: 'The list is as it is today.' })`).replace("{ label: 'Telegram bot', value: 'Set up' }", "{ label: 'Telegram bot', value: 'Not set up' }");
+const LOSTPAGE = HEALTH(ALERT('warning', 'Reading Telegram and Telegram group messages have lost their setup · and 1 more job', '4 messages not delivered in the last 30 days.', true),
+  [LOST(...J.telegram), LOST(...J.groups), LOST(...J.ann), ...OK.filter(row => ![J.telegram, J.groups, J.ann].includes(row)), G_OK, S_OK, ...QUIET], [WORDS.setup]).replace(MESSAGES, `h(U.Card, { title: 'Messages not delivered', description: 'The last 30 days, newest first.' }, h('p', { className: 'small muted', style: { margin: 0 } }, '4 messages, listed as today.'))`).replace("{ label: 'Telegram bot', value: 'Set up' }", "{ label: 'Telegram bot', value: 'Not set up' }");
 
 const ONE = (title, text, rows) => `h('section', null, h('h2', null, '${esc(title)}'), h('p', { className: 'small muted', style: { margin: '0 0 var(--space-2)' } }, '${esc(text)}'), ${JOBS(rows).replace(/title: 'Background jobs', description: '[^']*', /, '')})`;
 const STATES = `h('div', { className: 'page' }, h('div', { className: 'states', style: { padding: 'var(--space-6)' } }, ${[
@@ -83,7 +85,7 @@ const STATES = `h('div', { className: 'page' }, h('div', { className: 'states', 
     ['Keeping records', J.retention[1], 'Dec 22, 9:36 AM', 'Failing', [['Stopped: a new kind of record it doesn’t know'], ['Runs again Monday, Dec 28']]],
     ['Keeping claim videos', J.videos[1], 'Not yet', 'Late', [['Should have finished by 9:15 AM']]],
     ['Reading Google Workspace: Harbor Line', J.google[1], 'Dec 21, 6:20 PM', 'Late', [['Should have finished by 9:20 AM']]]]),
-  ONE('Doesn’t need a look', 'None of these changes the banner’s colour, except Waiting, which makes it blue.', [WAITING([...J.leaving.slice(0, 2), 0, 0, 'Late after 10:49 AM']), J.staff, J.retention,
+  ONE('Doesn’t need a look', 'None of these changes the banner’s color, except Waiting, which makes it blue.', [WAITING([...J.leaving.slice(0, 2), 0, 0, 'Late after 10:49 AM']), J.staff, J.retention,
     ['Keeping records', J.retention[1], 'Dec 22, 9:36 AM', 'Off', [['Deleting is turned off in', 'Keeping records']]], J.rc,
     ['Reading Google Workspace', J.google[1], 'Dec 19, 4:10 PM', 'Off', [['Checks turned off in', 'Settings › Google Workspace']]],
     ['Reading Google Workspace: Lakeside Carriers', J.google[1], 'Dec 19, 4:11 PM', 'Off', [['Checks turned off in', 'Settings › Google Workspace']]], J.transfers,
