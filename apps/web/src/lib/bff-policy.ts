@@ -69,6 +69,8 @@ export function allowedEndpoint(method: string, path: string): boolean {
     (method === 'POST' && /^google\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
     // Section 85 slice 1: Settings › RingCentral's switch and Test connection (administrators, the API checks).
     (method === 'PATCH' && path === 'ringcentral/settings') || (method === 'POST' && path === 'ringcentral/settings/test') ||
+    // Slice 2: Check now on a checklist's RingCentral step.
+    (method === 'POST' && /^ringcentral\/checks\/(setup|removal|leave)\/[0-9a-f-]{36}$/.test(path)) ||
     // Section 75: MC Google connections (add, test, replace the key, remove; administrators, the API checks).
     (method === 'POST' && (path === 'google/connections' || /^google\/connections\/[0-9a-f-]{36}\/(test|key|settings|remove)$/.test(path))) ||
     // Section 71 part 3: one-click actions (Create, Restore, Archive or Suspend, Sign out and set a new password).

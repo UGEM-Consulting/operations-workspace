@@ -319,6 +319,29 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-21 | S85 slice 1 | wording, privacy, accessibility | wording | Later | Raw step key title; "Never reads forwarding" wording; 32px button on phones | fixed (first two); later (button) |
 | 2026-12-21 | S85 slice 1 fixes | wording | inconsistent-terms | Should fix | Refused headline keyed on lastFailureCode (a later timeout reworded a refused secret as a refused JWT); switch and badge still said JWT | fixed (refusedCode) |
 | 2026-12-21 | S85 slice 1 fixes | ux, tests | test-gap | Later | Focus can fall to body if the dialog closes before the refresh; TIMEOUT warning not asserted | later |
+| 2026-12-22 | S85 slice 2 | engineer, ux | missing-state | Should fix | Line and red alert don't follow a saved step or Refresh | fixed |
+| 2026-12-22 | S85 slice 2 | engineer, tests | db-integrity | Should fix | Failed full read moves lastReadAt, so a number is called missing; BUSY untested | fixed |
+| 2026-12-22 | S85 slice 2 | engineer | missing-state | Should fix | Handed-over number still on the leaver's user shows green | fixed |
+| 2026-12-22 | S85 slice 2 | ux, wording | missing-state | Should fix | Found by email never says enabled or disabled | fixed |
+| 2026-12-22 | S85 slice 2 | architect | duplicated-rule | Should fix | Removal line ignores company_mailboxes | fixed |
+| 2026-12-22 | S85 slice 2 | engineer, wording | missing-state | Should fix | Number with no email called not in RingCentral without a look | fixed |
+| 2026-12-22 | S85 slice 2 | wording, ux, engineer | wording | Should fix | Status line contradicts the alert, says Checked when nothing was, or is empty | fixed |
+| 2026-12-22 | S85 slice 2 | ux, engineer, wording | missing-state | Should fix | Failing hourly read hidden; Test overwrites its failure code | fixed |
+| 2026-12-22 | S85 slice 2 | accessibility | accessibility | Should fix | Check now drops focus while busy | fixed |
+| 2026-12-22 | S85 slice 2 | tests | test-gap | Should fix | Staging person read, leave, 429 and credential-removed emptying untested | fixed |
+| 2026-12-22 | S85 slice 2 | architect, privacy | privacy-scope | Later | rc_missed not in the Kept list; a day, not 5 minutes | fixed (table dropped) |
+| 2026-12-22 | S85 slice 2 | engineer, security | role-scope | Later | Emergency administrator sees the check button | fixed |
+| 2026-12-22 | S85 slice 2 | wording, architect | wording | Later | Google messages name the old button; ambiguous alert, extension and plurals | fixed |
+| 2026-12-22 | S85 slice 2 | wording | missing-state | Later | Unassigned treated as not activated | fixed |
+| 2026-12-22 | S85 slice 2 | database | db-integrity | Later | tick should empty when checks are off; emptyCopy lock order | fixed |
+| 2026-12-22 | S85 slice 2 | architect | duplicated-rule | Later | accountHolders(only) beside accountOwners | fixed (accountOwners used) |
+| 2026-12-22 | S85 slice 2 | tests | test-gap | Later | Hourly refusal, rc_numbers guard, BFF entry, shared email and 404 fallback | fixed |
+| 2026-12-22 | S85 slice 2 | engineer | missing-state | Later | Checklist-started full read not on System health | fixed |
+| 2026-12-22 | S85 slice 2 fixes | engineer | stale-read | Should fix | A saved step judged by a read from before the save (false red), Google too | fixed |
+| 2026-12-22 | S85 slice 2 fixes | ux | missing-state | Should fix | Kept number whose user is not activated turned red | fixed |
+| 2026-12-22 | S85 slice 2 fixes | ux | wording | Should fix | Delete now's message names a button that isn't there | fixed |
+| 2026-12-22 | S85 slice 2 fixes | tests | flaky-test | Should fix | Newer-read test waits on itself for 6 seconds | fixed |
+| 2026-12-22 | S85 slice 2 fixes | engineer | missing-state | Later | Half-failed save doesn't refresh the lines; kept number with a handed-over email stays amber | later |
 
 ## Proposed checks
 
@@ -391,6 +414,12 @@ From the section 85 slice 1 review (Dec 21):
 - **Keys that remount (missing-state):** a check that fails when a page's key= on a component holding dialog or form state includes more than the version, unless a comment explains it;
 - **Dates from the API (duplicated-rule):** a check that fails on day arithmetic (* DAY, 86_400_000) over an API timestamp in apps/web/src/features outside an allowlist (also the IT due past due rows);
 - **Privacy assertions match whole values (test-gap):** an expectNoPersonalData(row, fixtures) helper matching full fixture values, and no bare /555/-style fragments.
+
+From the section 85 slice 2 review (Dec 22):
+- **Every line state worded (missing-state):** a table test over each line state, for setup, removal and leave, reachable, waiting, off and by hand; fails on an empty summary, "Checked" with nothing checked, or no account status;
+- **Who holds a number, one fixture (duplicated-rule):** recorded, handed over, other company, company line and left, run through register(), accountOwners() and the removal line; fails when they disagree;
+- **Focus through a busy header action (accessibility):** focus isn't on the body during and after an action that sets busy;
+- **Staging case for every RingCentral fetch (test-gap):** a unit test listing the client's methods that fetch users or numbers; fails when one has no RINGCENTRAL_ONLY_EMAILS case.
 
 ## Built checks
 

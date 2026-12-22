@@ -89,7 +89,7 @@ integration('RingCentral settings (disposable PostgreSQL)', () => {
     await expectRefusalKeeps(() => rc.update(admin, { version: 1, checksOn: true }), BadRequestException, 'Connect RingCentral first: run Test connection.', 1);
   });
 
-  it('tests the connection, keeping counts and safe codes only; the checks stay off until slice 2', async () => {
+  it('tests the connection, keeping counts and safe codes only, and then lets the checks go on', async () => {
     const result = await rc.test(admin);
     expect(result.passed).toBe(true);
     expect(result.steps).toEqual([{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 2 }, { key: 'READ_NUMBERS', ok: true, count: 2, companyCount: 1 },
@@ -98,16 +98,12 @@ integration('RingCentral settings (disposable PostgreSQL)', () => {
     // Nothing RingCentral said about a person is kept: no names, emails, numbers or addresses.
     expect(row.kept).not.toMatch(/example\.test|5550100|Fictional Way|Alex|Casey|fake-token/);
     expect((await rc.settings(admin)).state).toBe('CONNECTED');
-    // Slice 1: nothing reads RingCentral yet, so the checks can't go on even once connected (the user's decision, Dec 21).
-    await expectRefusalKeeps(() => rc.update(admin, { version: 1, checksOn: true }), BadRequestException, 'next update', 1);
-    // A row with the checks on (nothing in slice 1 sets it) can always be turned off, versioned and recorded.
-    await db.query(`UPDATE rc_settings SET "checksOn" = true WHERE id = 1`);
-    expect(await rc.update(admin, { version: 1, checksOn: false })).toEqual({ version: 2 });
-    await expect(rc.update(admin, { version: 1, checksOn: true })).rejects.toBeInstanceOf(ConflictException);
+    expect(await rc.update(admin, { version: 1, checksOn: true })).toEqual({ version: 2 });
+    await expect(rc.update(admin, { version: 1, checksOn: false })).rejects.toBeInstanceOf(ConflictException);
     const [event] = await db.query(`SELECT metadata FROM staff_security_events WHERE type = 'RC_SETTINGS_CHANGED' AND "actorId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [admin.id]);
-    expect(event.metadata).toEqual({ fields: ['checksOn'], checksOn: false });
+    expect(event.metadata).toEqual({ fields: ['checksOn'], checksOn: true });
     // The same value again changes nothing and records nothing.
-    expect(await rc.update(admin, { version: 2, checksOn: false })).toEqual({ version: 2 });
+    expect(await rc.update(admin, { version: 2, checksOn: true })).toEqual({ version: 2 });
     expect((await rc.settings(admin)).updatedBy).toBe('Fictional Staff');
   });
 
@@ -119,24 +115,25 @@ integration('RingCentral settings (disposable PostgreSQL)', () => {
     permissions = [{ permission: { id: 'ReadAccounts' }, scopes: ['Account'] }];
   });
 
-  it('marks the JWT refused until a later test passes', async () => {
+  it('marks the JWT refused until a later test passes; the checks can still go off', async () => {
     tokenStatus = 400;
     const refused = await rc.test(admin);
     expect(refused).toMatchObject({ passed: false, steps: [{ key: 'SIGN_IN', ok: false, code: 'RC_TOKEN_400' }] });
     const settings = await rc.settings(admin);
-    expect(settings).toMatchObject({ state: 'REFUSED', refusedCode: 'RC_TOKEN_400', lastFailureCode: 'RC_TOKEN_400', checksOn: false });
+    expect(settings).toMatchObject({ state: 'REFUSED', refusedCode: 'RC_TOKEN_400', checksOn: true });
     const since = settings.refusedAt;
-    // While refused the checks can't go on: refused, nothing changed.
-    await expectRefusalKeeps(() => rc.update(admin, { version: 2, checksOn: true }), BadRequestException, 'Connect RingCentral first', 2);
+    // While refused the checks go off but not on again: refused, nothing changed.
+    expect(await rc.update(admin, { version: 2, checksOn: false })).toEqual({ version: 3 });
+    await expectRefusalKeeps(() => rc.update(admin, { version: 3, checksOn: true }), BadRequestException, 'Connect RingCentral first', 3);
     // A second refusal keeps when it started; a later failure of another kind keeps which refusal it was.
     await rc.test(admin);
     expect((await rc.settings(admin)).refusedAt).toEqual(since);
     tokenStatus = 503;
     await rc.test(admin);
-    expect(await rc.settings(admin)).toMatchObject({ state: 'REFUSED', refusedCode: 'RC_TOKEN_400', lastFailureCode: 'RC_TOKEN_5XX', refusedAt: since });
+    expect(await rc.settings(admin)).toMatchObject({ state: 'REFUSED', refusedCode: 'RC_TOKEN_400', lastTest: { passed: false }, refusedAt: since });
     tokenStatus = 200;
     await rc.test(admin);
-    expect(await rc.settings(admin)).toMatchObject({ state: 'CONNECTED', refusedAt: null, refusedCode: null, lastFailureCode: null });
+    expect(await rc.settings(admin)).toMatchObject({ state: 'CONNECTED', refusedAt: null, refusedCode: null });
     expect((await rc.settings(admin)).checksOn).toBe(false);
   });
 
@@ -146,7 +143,8 @@ integration('RingCentral settings (disposable PostgreSQL)', () => {
     usersStatus = 200;
     expect(failed).toMatchObject({ passed: false, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: false, code: 'RC_403' }] });
     // An earlier pass still stands (only a refused JWT disconnects), and the failure shows on the page.
-    expect(await rc.settings(admin)).toMatchObject({ state: 'CONNECTED', lastFailureCode: 'RC_403', lastTest: { passed: false } });
+    // The read's own failure code is the read's: a test never writes it.
+    expect(await rc.settings(admin)).toMatchObject({ state: 'CONNECTED', lastFailureCode: null, lastTest: { passed: false } });
     // On a fresh connection that never passed, the same failure leaves it not connected and the switch off.
     await db.query(`UPDATE rc_settings SET "testPassedAt" = NULL WHERE id = 1`);
     usersStatus = 403; await rc.test(admin); usersStatus = 200;
@@ -157,14 +155,13 @@ integration('RingCentral settings (disposable PostgreSQL)', () => {
   });
 
   it('two saves at once: one wins, the other gets 409', async () => {
-    // Turning off is the only change slice 1 allows: two at once from a row with the checks on.
-    await db.query(`UPDATE rc_settings SET "checksOn" = true WHERE id = 1`);
     const { version } = await rc.settings(admin);
-    const results = await Promise.allSettled([rc.update(admin, { version, checksOn: false }), rc.update(admin, { version, checksOn: false })]);
+    const results = await Promise.allSettled([rc.update(admin, { version, checksOn: true }), rc.update(admin, { version, checksOn: true })]);
     expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
     const lost = results.find(result => result.status === 'rejected') as PromiseRejectedResult;
     expect(lost.reason).toBeInstanceOf(ConflictException);
-    expect(await rc.settings(admin)).toMatchObject({ version: version + 1, checksOn: false });
+    expect(await rc.settings(admin)).toMatchObject({ version: version + 1, checksOn: true });
+    await rc.update(admin, { version: version + 1, checksOn: false });
   });
 
   it('allows 10 tests per person per 15 minutes', async () => {

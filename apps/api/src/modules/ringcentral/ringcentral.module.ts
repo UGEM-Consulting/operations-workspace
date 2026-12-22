@@ -1,22 +1,29 @@
-import { Body, Controller, Get, HttpCode, Module, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Req } from '@nestjs/common';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
 import { Role } from '../users/user.entity';
 import { RingCentralClient } from './ringcentral.client';
+import { RingCentralReadService } from './ringcentral-read';
 import { RcSettingsDto, RingCentralService } from './ringcentral.service';
 
 /**
  * Section 85: RingCentral, read-only checks (option A, approved Dec 21, 2026). Slice 1 is the connection: Settings ›
- * RingCentral, administrators only. Its routes sit under ringcentral/, never settings/ or staff/; the emergency
- * administrator may send only the settings ones (auth.guard's EMERGENCY_WRITES), as the rules sheet's table says.
+ * RingCentral, administrators only. Slice 2 is the read and what it says on IT's checklists (IT, administrators and the GM).
+ * Its routes sit under ringcentral/, never settings/ or staff/; the emergency administrator may send only the settings ones
+ * (auth.guard's EMERGENCY_EXACT), as the rules sheet's table says.
  */
 @Controller('ringcentral')
 export class RingCentralController {
-  constructor(private readonly service: RingCentralService) {}
+  constructor(private readonly service: RingCentralService, private readonly checks: RingCentralReadService) {}
   @Roles(Role.SYSTEM_ADMIN) @Get('settings') settings(@Req() req: AuthRequest) { return this.service.settings(req.currentUser); }
   @Roles(Role.SYSTEM_ADMIN) @Patch('settings') update(@Req() req: AuthRequest, @Body() dto: RcSettingsDto) { return this.service.update(req.currentUser, dto); }
   @Roles(Role.SYSTEM_ADMIN) @Post('settings/test') @HttpCode(200) test(@Req() req: AuthRequest) { return this.service.test(req.currentUser); }
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN, Role.GENERAL_MANAGER) @Get('checks/:kind/:id')
+  checklist(@Req() req: AuthRequest, @Param('kind') kind: string, @Param('id', ParseUUIDPipe) id: string) { return this.checks.forChecklist(req.currentUser, kind, id); }
+  /** Check now on a checklist: that person read again, whatever the age of the last read (60 per person per 15 minutes). */
+  @Roles(Role.IT_SPECIALIST, Role.SYSTEM_ADMIN) @Post('checks/:kind/:id') @HttpCode(200)
+  recheck(@Req() req: AuthRequest, @Param('kind') kind: string, @Param('id', ParseUUIDPipe) id: string) { return this.checks.forChecklist(req.currentUser, kind, id, true); }
 }
 
-@Module({ controllers: [RingCentralController], providers: [RingCentralClient, RingCentralService], exports: [RingCentralClient, RingCentralService] })
+@Module({ controllers: [RingCentralController], providers: [RingCentralClient, RingCentralService, RingCentralReadService] })
 export class RingCentralModule {}

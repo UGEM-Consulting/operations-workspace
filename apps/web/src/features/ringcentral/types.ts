@@ -12,7 +12,10 @@ export interface RcSettings {
   lastTestAt: string | null; lastTest: RcTest | null; testPassedAt: string | null; refusedAt: string | null;
   /** Which refusal: RC_TOKEN_400 (the JWT) or RC_TOKEN_401 (the client ID or secret); kept until a test passes. An older API sends none. */
   refusedCode?: string | null; lastFailureCode: string | null;
-  lastReadAt: string | null; lastGoodReadAt: string | null; updatedAt: string | null; updatedBy: string | null;
+  lastReadAt: string | null; lastGoodReadAt: string | null;
+  /** Slice 2: the last read's counts, and when the copy is emptied without another good read; an older API sends none. */
+  lastReadUsers?: number | null; lastReadNumbers?: number | null; emptiesAt?: string | null;
+  updatedAt: string | null; updatedBy: string | null;
 }
 
 /** RingCentral's safe codes in words (never the code itself on a page, as the rules sheet asks). */
@@ -27,6 +30,31 @@ const WORDS: Record<string, string> = {
   TOO_MANY_PAGES: 'RingCentral has more users than the workspace reads at once. Tell the workspace’s developer.',
   FILTER_IGNORED: 'RingCentral sent more than the listed test users, so staging stopped reading. Check RINGCENTRAL_ONLY_EMAILS, and tell the workspace’s developer.', NOT_SET_UP: 'RingCentral isn’t set up in the server’s settings.',
 };
-export const rcFailureWords = (code: string | null | undefined) => code ? WORDS[code] ?? 'The test failed. Try again in a few minutes.' : null;
+export const rcFailureWords = (code: string | null | undefined, what: 'test' | 'read' = 'test') => code ? WORDS[code] ?? `The ${what} failed. Try again in a few minutes.` : null;
 /** The integration user's extension, from the last test's role step. */
 export const rcExtension = (test: RcTest | null) => test?.steps.find(step => step.key === 'ROLE')?.extension ?? null;
+
+/** Slice 2: what RingCentral says under a checklist's RingCentral step (GET ringcentral/checks/:kind/:id). */
+export type RcLineState = 'ENABLED' | 'DISABLED' | 'NOT_ACTIVATED' | 'OTHER_EXTENSION' | 'NOT_FOUND' | 'UNKNOWN';
+export interface RcLine { verdict: 'MATCHES' | 'DIFFERS' | 'INFO'; state: RcLineState; expected: RcLineState | null;
+  /** RingCentral's extension for the user it found. */
+  extension: string | null;
+  /** Found by company email, since no number is recorded here. */
+  byEmail?: boolean;
+  /** IT recorded the number as the company's own, no person's: it may stay on. */
+  companyLine?: boolean;
+  /** A number kept for someone else that is still on the leaver's own user. */
+  theirs?: boolean;
+  /** Who here holds a leaver's number now, so its user stays enabled. */
+  keptFor?: string }
+export interface RcCheck {
+  on: boolean;
+  /** RingCentral refused the credential just now: the checks are paused. */
+  refused: boolean;
+  /** Not in the main company's account, the only one connected. */
+  byHand: boolean;
+  reachable: boolean;
+  /** RingCentral's rate limit asked the workspace to wait. */
+  waiting: boolean;
+  checkedAt: string | null; number: string | null; lines: { RINGCENTRAL?: RcLine };
+}

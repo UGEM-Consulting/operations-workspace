@@ -16,6 +16,7 @@ export const JOB: Record<string, { label: string; every: string }> = {
   CLAIM_VIDEOS: { label: 'Keeping claim videos', every: 'Every minute' },
   HELP_REQUESTS: { label: 'Help requests: closing ones nobody answered', every: 'Every 10 minutes' },
   GOOGLE_READ: { label: 'Reading Google Workspace', every: 'Every hour, 7 AM to 7 PM Eastern' },
+  RC_READ: { label: 'Reading RingCentral', every: 'Every hour, 7 AM to 7 PM Eastern' },
   REMOVAL_FOLLOW_UPS: { label: 'Follow-ups after removals: catching up', every: 'Every hour' },
   GOOGLE_TRANSFERS: { label: 'Google: moving leavers’ Drive files', every: 'Every 15 minutes, 7 AM to 7 PM Eastern' },
 };

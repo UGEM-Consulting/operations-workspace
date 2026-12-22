@@ -32,7 +32,7 @@ Before choosing A over 0, check how many setups and removals happen each month (
 - **Code:** a new module, `apps/api/src/modules/ringcentral` (client, read, lines, compare). Its routes sit under `ringcentral/`, never under `settings/` or `staff/`, so the emergency administrator's write exceptions never reach them.
 
 ### Reuse, not copies
-- **Who holds a number here:** the Accounts register's rule. Slice 2 exports AccountsRegisterService's sources as one `accountHolders()`, used by the register, the lines and the compare. Its sources are records, setups, accounts at other companies, shared and handed-over numbers, the "removed" rule and company_mailboxes.
+- **Who holds a number here:** the Accounts register's rule. The lines use section 35's `accountOwners()` (slice 2). Slice 3 exports AccountsRegisterService's sources as one `accountHolders()`, used by the register and the compare. Its sources are records, setups, accounts at other companies, shared and handed-over numbers, the "removed" rule and company_mailboxes.
 - **Phone key:** every comparison and `rc_numbers.numberKey` use the existing `phoneKey`/`phoneSqlOf` from onboarding/already-here.ts. That is digits only, without a leading 1, so it matches RingCentral's E.164 numbers.
 - **Line verdict:** slice 2 moves Google's inline MATCHES / DIFFERS / INFO rule (google.service forChecklist) into one exported `stepVerdict()`, used by both Google and RingCentral.
 
@@ -58,7 +58,7 @@ Everyone else gets nothing, View only included. The compare and line routes answ
   - **RingCentral refused the JWT** (RcSettingsRefusedScreen): the checks pause and checklists show no lines. Overview lists it under Needs you in those words; a refused client ID or secret (built in slice 1) is worded “RingCentral refused the app’s client ID or secret”.
 - **Each line** is MATCHES, DIFFERS or INFO, from `stepVerdict()`. DIFFERS appears only when IT marked the step Completed and RingCentral says otherwise.
   - A setup expects the recorded number on a user with the recorded extension, Enabled. NotActivated (a new user who hasn't signed in yet) is INFO, never DIFFERS.
-  - A removal expects Disabled, unless the number was handed over.
+  - A removal expects Disabled, unless the number was handed over or someone working here holds it now. While a kept number is still on the leaver's own user it is INFO ("Still on their own user"), since IT moves it to the other person's; a number recorded as the company's own is INFO (slice 2's review, Dec 22).
   - A restore expects Enabled.
   - Leave is INFO only.
   - On a finished, cancelled or reversed checklist every line is INFO.
@@ -182,7 +182,7 @@ RingCentral no longer has a free sandbox (shut down Dec 31, 2024). The user (Dec
 
 ### Slices
 1. **Connection** (1–2 days): environment settings and validation; the client (in-memory token, single-flight renewal, limits, safe codes); Settings › RingCentral with its three states, Test connection and RC_SETTINGS_CHANGED; rc_settings. No menu item.
-2. **Checklist lines** (2 days): the read with its lease and lock, rc_directory_users and rc_numbers, `accountHolders()` and `stepVerdict()`, the lines on setup, removal, restore and leave, the combined header button and the status line.
+2. **Checklist lines** (2 days): the read with its lease and lock, rc_directory_users and rc_numbers, `stepVerdict()`, the lines on setup, removal, restore and leave, the combined header button and the status line.
 3. **Compared with RingCentral** (2 days): the page and its alerts, the register link, the Needs you count, Mark as known with rc_known, Record as company line with the wording by kind, and C's Use these.
 4. **B: Disable and Enable**: its own approval and sheet.
 5. **D: each MC's account**: only if MCs have their own, with its own approval.
