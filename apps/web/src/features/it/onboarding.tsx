@@ -28,8 +28,9 @@ import { ItDetail, ItTask, taskDone, taskOutcomes, TaskOutcome, type SetupSeat }
 import { TaskGuide } from './guides';
 import { NoSeats, StepSeats } from './step-seats';
 import { GoogleCheckAlerts, googleLine } from '@/features/google/checks';
-import { RcCheckAlerts, rcLine, useCheckNow } from '@/features/ringcentral/checks';
-import type { RcCheck } from '@/features/ringcentral/types';
+import { RcCheckAlerts, rcLine, RcUseThese, useCheckNow } from '@/features/ringcentral/checks';
+import type { RcCheck, RcLine } from '@/features/ringcentral/types';
+import { phoneLabel } from '@/lib/phone';
 import { GoogleActionButtons, GoogleGroupButton, googleActionTitle } from '@/features/google/actions';
 import type { GoogleCheck } from '@/features/google/types';
 import { accountLabel } from '@/features/load-boards/requests';
@@ -73,6 +74,8 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
  // Section 44: an email or number that was someone's who left is saved once IT ticks that it's theirs now; asked when the API says so.
  const [formerAsked,setFormerAsked]=useState(false),[formerOk,setFormerOk]=useState(false);
  const [turnedOn,setTurnedOn]=useState<string[]>([]),[account,setAccount]=useState(''),[verified,setVerified]=useState(false),[extension,setExtension]=useState(''),[dat,setDat]=useState(''),[truckstop,setTruckstop]=useState('');
+ // Section 85: what Use these filled in, until the dialog closes; a number changed by hand is no longer RingCentral's.
+ const [filled,setFilled]=useState<NonNullable<RcLine['fill']>|null>(null);
  // A setup cancelled because the dispatcher left is read-only too; their removal checklist takes over.
  const {request,tasks}=data,profile=request.profile,cancelled=!!request.cancelledAt,closed=!!request.completedAt||cancelled,busy=!!pending;
  // The RingCentral step carries SMS and call recording when the request has them.
@@ -93,7 +96,8 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
  const recorded=(key:string)=>key==='GOOGLE_WORKSPACE'?request.companyEmail??'':key==='RINGCENTRAL'?request.assignedRingCentralPhoneNumber??'':'';
  const legacyPhone=!!profile.workPhoneNumber?.trim();
  async function refresh(){setPending('refresh');try{setData(await readApi<ItDetail>(`it/onboarding/${request.id}`));router.refresh();toast({title:'Request refreshed'});}catch(error){toast({tone:'danger',title:'Request not refreshed',description:errorMessage(error,'Unable to refresh.')});}finally{setPending(null);}}
- function open(task:ItTask){setNewSeats([]);setTurnedOn(task.key==='RINGCENTRAL'?tasks.filter(item=>isPart(item.key)&&item.status==='COMPLETED').map(item=>item.key):[]);setFormerAsked(false);setFormerOk(false);setEditing(task);setTaskStatus(task.status);setTaskError('');setAccount(recorded(task.key));setVerified(!!request.workPhoneVerifiedAt);setExtension(request.ringCentralExtension??'');setDat(request.datEmail??'');setTruckstop(request.truckstopEmail??'');}
+ function useThese(fill:NonNullable<RcLine['fill']>){const task=tasks.find(item=>item.key==='RINGCENTRAL');if(!task)return;open(task);setAccount(phoneLabel(fill.number));setExtension(fill.extension??'');setFilled(fill);}
+ function open(task:ItTask){setFilled(null);setNewSeats([]);setTurnedOn(task.key==='RINGCENTRAL'?tasks.filter(item=>isPart(item.key)&&item.status==='COMPLETED').map(item=>item.key):[]);setFormerAsked(false);setFormerOk(false);setEditing(task);setTaskStatus(task.status);setTaskError('');setAccount(recorded(task.key));setVerified(!!request.workPhoneVerifiedAt);setExtension(request.ringCentralExtension??'');setDat(request.datEmail??'');setTruckstop(request.truckstopEmail??'');}
  async function update(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();if(!editing||busy)return;
   const values=new FormData(event.currentTarget),notes=String(values.get('notes')??'');
@@ -115,7 +119,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
    const extrasChanged=Object.keys(extras).length>0;
    if(accountChanged||extrasChanged){
     const saved=await mutate<ItDetail>(`it/onboarding/${request.id}/contact`,'PATCH',{version,workPhoneVerified:editing.key==='RINGCENTRAL'?verified:!!request.workPhoneVerifiedAt,
-     ...(!accountChanged?{}:editing.key==='GOOGLE_WORKSPACE'?{companyEmail:account.trim()}:{assignedRingCentralPhoneNumber:account.trim()}),...extras,...(formerAsked&&formerOk?{previousOwnerConfirmed:true}:{})});
+     ...(!accountChanged?{}:editing.key==='GOOGLE_WORKSPACE'?{companyEmail:account.trim()}:{assignedRingCentralPhoneNumber:account.trim()}),...extras,...(filled&&account.trim()===phoneLabel(filled.number)?{fromRingCentral:true}:{}),...(formerAsked&&formerOk?{previousOwnerConfirmed:true}:{})});
     setData(saved);version=saved.request.version;
    }
    // The step first whenever its own status or notes changed, so nothing typed is lost if a part then finishes the request;
@@ -126,6 +130,8 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
    for(const part of changing){const status=planned(part);
     updated=await mutate<ItDetail>(`it/onboarding/${request.id}/tasks/${part.key}`,'PATCH',{version,status,...(status==='BLOCKED'&&part.status!=='BLOCKED'?{notes}:{})});setData(updated);version=updated.request.version;}
    setEditing(null);
+   // The button that opened the dialog goes once a number is recorded: focus stays on the step.
+   if(filled)requestAnimationFrame(()=>document.getElementById('it-update-RINGCENTRAL')?.focus());
    // Finishing changes the IT tasks count in the sidebar, which comes from the server layout.
    // Google's and RingCentral's lines follow the saved step.
    router.refresh();
@@ -146,9 +152,9 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
   const updatedAt=[task,...own].map(item=>item.updatedAt).sort().pop()!;
   return {id:task.key,title:task.label,optional:task.optional,status,note:task.notes||undefined,
   description:own.length?`${task.description} ${own.map(part=>`${RC_PARTS.find(item=>item.key===part.key)!.label} ${part.status==='COMPLETED'?'on':part.status==='BLOCKED'?'blocked':'not on yet'}`).join(' · ')}.`:task.description,
-  meta:(status!=='PENDING'||googleLine(google,task.key)||rcLine(rc,task.key))&&<>{status!=='PENDING'&&<>Updated <LocalTime iso={updatedAt}/></>}{googleLine(google,task.key)}{rcLine(rc,task.key)}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<ItDetail> check={google} kind="setup" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(item=>taskDone(item))} onSaved={setData}/>}{task.key==='DISPATCH_GROUP'&&!closed&&!readOnly&&<GoogleGroupButton<ItDetail> check={google} kind="setup" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='DISPATCH_GROUP').every(item=>taskDone(item))} onSaved={setData}/>}</>,
+  meta:(status!=='PENDING'||googleLine(google,task.key)||rcLine(rc,task.key))&&<>{status!=='PENDING'&&<>Updated <LocalTime iso={updatedAt}/></>}{googleLine(google,task.key)}{rcLine(rc,task.key)}{task.key==='RINGCENTRAL'&&!closed&&!readOnly&&!emergency&&!request.assignedRingCentralPhoneNumber&&<RcUseThese line={rc?.lines.RINGCENTRAL} onUse={useThese}/>}{task.key==='GOOGLE_WORKSPACE'&&!closed&&!readOnly&&<GoogleActionButtons<ItDetail> check={google} kind="setup" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='GOOGLE_WORKSPACE').every(item=>taskDone(item))} onSaved={setData}/>}{task.key==='DISPATCH_GROUP'&&!closed&&!readOnly&&<GoogleGroupButton<ItDetail> check={google} kind="setup" requestId={request.id} version={request.version} lastOpen={tasks.filter(item=>item.key!=='DISPATCH_GROUP').every(item=>taskDone(item))} onSaved={setData}/>}</>,
   extra:task.key==='BUSINESS_SOFTWARE'&&setupSeats?<>{setupSeats}{task.guide?<div className="mt-3"><TaskGuide guide={task.guide}/></div>:null}</>:task.guide?<TaskGuide guide={task.guide}/>:undefined,
-  action:!closed&&!readOnly&&<Button variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>Update<span className="sr-only">: {task.label}</span></Button>};};
+  action:!closed&&!readOnly&&<Button id={`it-update-${task.key}`} variant="outline" size="sm" disabled={busy} onClick={()=>open(task)}>Update<span className="sr-only">: {task.label}</span></Button>};};
  // RingCentral, SMS and call recording are one group, and the company email with the Dispatch group (a Google group) another
  // (section 47); each shows where the first of its tasks falls in the checklist.
  const groupOf=(key:string)=>GROUPS.find(group=>group.keys.includes(key));
@@ -177,7 +183,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
     :closed?<Alert tone="success" title="Setup complete"><p>Finished <LocalTime iso={request.completedAt}/>. The manager was notified and this checklist is read-only.</p></Alert>
     :blocked.length>0&&<Alert tone="warning" title={blocked.length===1?'1 task is blocked':`${blocked.length} tasks are blocked`}><ul className="space-y-1">{blocked.map(task=><li key={task.key}><span className="font-medium">{task.label}:</span> {task.notes}</li>)}</ul></Alert>}
    <GoogleCheckAlerts check={google}/>
-   <RcCheckAlerts check={rc}/>
+   <RcCheckAlerts check={rc} compare={!readOnly&&!emergency}/>
    {/* Section 71 part B: someone back whose mail a forwarding rule still sends away. */}
    {/* Section 71 part B, slice 3 (GoogleRestoreFilesMovedScreen): their files went to the manager before a deletion; Google can't reverse it. */}
    {data.removalFollowUps?.moved&&!closed&&<Alert tone="warning" title={`Their Drive files ${data.removalFollowUps.moved.running?'are being moved':data.removalFollowUps.moved.partly?'may have been partly moved':'were moved'} to ${data.removalFollowUps.moved.to??'their manager'}`}><p>Move them back by hand: the account comes back with an empty Drive. Google can’t stop or reverse a transfer, so the files stay with {data.removalFollowUps.moved.to??'the manager'} until then.</p></Alert>}
@@ -214,6 +220,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
  </div>
  {editing&&<Dialog open onClose={()=>setEditing(null)} title={`Update ${editing.label}`} description="Record the outcome of your manual setup work." busy={pending==='task'} actions={<Button form="it-task-editor" type="submit">{pending==='task'?'Saving…':completing?'Complete onboarding':'Save task'}</Button>}>
  <form id="it-task-editor" onSubmit={update} className="space-y-4">
+ {filled&&editing.key==='RINGCENTRAL'&&!taskError&&<Alert tone="info" title="Filled in from RingCentral"><p>Check them, then save. Nothing is recorded until you do.{filled.others.length>0&&` RingCentral also has ${filled.others.map(number=>phoneLabel(number)).join(', ')} on this user: change the number if it’s that one.`}</p></Alert>}
  {field&&<Input label={field.label} name="account" type={field.type} required={!allowed(taskStatus)||!!recorded(editing.key)} optional={allowed(taskStatus)&&!recorded(editing.key)} maxLength={field.max} value={account}
   onChange={event=>{setAccount(event.target.value);setFormerAsked(false);setFormerOk(false);if(!event.target.value.trim()&&!allowed(taskStatus))setTaskStatus(allowed(editing.status)?editing.status:'IN_PROGRESS');}}
   placeholder={field.placeholder} autoComplete="off" width="md" hint={field.hint??'The manager sees it on the employee details.'}/>}

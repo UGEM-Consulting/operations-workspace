@@ -1,4 +1,5 @@
 import type { StatusTone } from '../../components/ui/status-badge.tsx';
+import { phoneLabel } from '../../lib/phone.ts';
 import type { RcCheck, RcLine } from './types.ts';
 
 /** Section 85, slice 2 (RcStatesScreen): the badge on the RingCentral step's line. Red only when IT marked it Completed and RingCentral differs. */
@@ -17,16 +18,16 @@ export function rcLabel(line: RcLine): { tone: StatusTone; label: string } {
     default: return { tone: 'neutral', label: 'Status not clear in RingCentral' };
   }
 }
-const STATUS: Partial<Record<RcLine['state'], string>> = { ENABLED: 'enabled', DISABLED: 'disabled', NOT_ACTIVATED: 'waiting for their first sign-in' };
+export const STATUS: Partial<Record<RcLine['state'], string>> = { ENABLED: 'enabled', DISABLED: 'disabled', NOT_ACTIVATED: 'waiting for their first sign-in' };
 /** The words beside the badge: what was found, never a code. */
 export function rcDetail(check: RcCheck, line: RcLine): string {
-  const ext = line.extension ? `ext. ${line.extension}` : 'no extension', where = check.number ? `${check.number} on ${ext}` : ext;
+  const ext = line.extension ? `ext. ${line.extension}` : 'no extension', where = check.number ? `${phoneLabel(check.number)} on ${ext}` : ext;
   if (line.theirs) return `${where}; give the number to ${line.keptFor}’s user`;
   if (line.byEmail) return `by the company email, ${ext}${STATUS[line.state] ? `, ${STATUS[line.state]}` : ''}; no number recorded here`;
   if (line.companyLine && line.state !== 'NOT_FOUND') return `${where}, recorded here as the company’s own number`;
   if (line.keptFor && line.state !== 'NOT_FOUND') return `${where}, kept for ${line.keptFor}, who has the number now`;
   switch (line.state) {
-    case 'NOT_FOUND': return check.number ? `no user has ${check.number}` : 'no user with their company email';
+    case 'NOT_FOUND': return check.number ? `no user has ${phoneLabel(check.number)}` : 'no user with their company email';
     case 'OTHER_EXTENSION': return `RingCentral has ${where}, not the extension recorded here`;
     default: return STATUS[line.state] ? `${where}, ${STATUS[line.state]}` : where;
   }

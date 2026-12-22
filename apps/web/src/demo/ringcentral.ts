@@ -1,13 +1,14 @@
 // Section 85 in the live demo: Settings › RingCentral, connected to a fictional main company account, the checks on.
 // Counts only; nothing names a person. Test connection answers the stored test and changes nothing.
-import type { RcCheck, RcLine, RcSettings, RcTest } from '../features/ringcentral/types.ts';
+import type { RcCheck, RcCompare, RcCompareRow, RcLine, RcSettings, RcTest } from '../features/ringcentral/types.ts';
+import { accountsRegister } from './admin.ts';
 import { itDetail, leaveDetail, removalDetail } from './it.ts';
-import { at } from './world.ts';
+import { at, byId, fullName, midday, uid } from './world.ts';
 
 const TEST = (): RcTest => ({ at: at(0, -0.2), passed: true, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: true, count: 58 },
   { key: 'READ_NUMBERS', ok: true, count: 54, companyCount: 6 }, { key: 'FIELDS', ok: true }, { key: 'ROLE', ok: true, extension: '990' }] });
 export const rcSettings = (): RcSettings => ({ version: 2, checksOn: true, state: 'CONNECTED', configured: true, jwtExpiresAt: at(91), onlyTestUsers: 0,
-  lastTestAt: at(0, -0.2), lastTest: TEST(), testPassedAt: at(0, -0.2), refusedAt: null, lastFailureCode: null, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), lastReadUsers: 58, lastReadNumbers: 60, emptiesAt: at(30, -0.1),
+  lastTestAt: at(0, -0.2), lastTest: TEST(), testPassedAt: at(0, -0.2), refusedAt: null, lastFailureCode: null, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), lastReadUsers: 58, lastReadNumbers: 60, emptiesAt: at(30, -0.1), marks: 1,
   updatedAt: at(-1), updatedBy: 'Morgan Ellis' });
 export const rcTest = (): RcTest => ({ ...TEST(), at: at(0) });
 
@@ -28,7 +29,31 @@ export function rcCheck(kind: string, id: string): RcCheck | null {
   const closed = !!detail.request.completedAt, extension = setup?.request.ringCentralExtension ?? removal?.request.profile.ringCentralExtension ?? '214';
   const line = (state: RcLine['state'], expected: RcLine['expected'], judged = true): RcCheck => ({ ...base, lines: { RINGCENTRAL: { state, expected, extension: state === 'NOT_FOUND' ? null : extension,
     verdict: closed || !judged || expected === null ? 'INFO' : state === expected ? 'MATCHES' : status === 'COMPLETED' ? 'DIFFERS' : 'INFO' } } });
-  if (setup) return number ? line('ENABLED', 'ENABLED') : { ...line('ENABLED', 'ENABLED', false), lines: { RINGCENTRAL: { ...line('ENABLED', 'ENABLED', false).lines.RINGCENTRAL!, byEmail: true } } };
+  if (setup) return number ? line('ENABLED', 'ENABLED') : { ...line('ENABLED', 'ENABLED', false), lines: { RINGCENTRAL: { ...line('ENABLED', 'ENABLED', false).lines.RINGCENTRAL!, byEmail: true,
+    // Slice 3: Use these fills in the step's dialog.
+    ...(closed ? {} : { fill: { number: '2025550142', extension: '214', others: [] } }) } } };
   if (removal) return line(closed ? 'DISABLED' : 'ENABLED', 'DISABLED');
   return line('ENABLED', null);
+}
+
+/** Slice 3: Compared with RingCentral. The register's numbers match, except the open removal's; then one row of each other difference. */
+export function rcCompare(role: string): RcCompare {
+  const removal = removalDetail(uid(19, 15))!, leaver = byId(uid(5, 4))!;
+  const digits = (value: string) => value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  const row = (kind: RcCompareRow['kind'], number: string, over: Partial<RcCompareRow> = {}): RcCompareRow => ({ kind, key: number, number, extension: null, here: null, rc: null, extensionHas: null, reason: null, companyLine: false, known: null, ...over });
+  const here = (name: string, over: Partial<NonNullable<RcCompareRow['here']>> = {}) => ({ memberId: uid(32, 10), name, status: 'ACTIVE', leftOn: null, removalId: null, setupId: null, ...over });
+  const rc = (extension: string, name: string, state: 'ENABLED' | 'DISABLED' = 'ENABLED') => ({ state, extension, name, email: `${name.toLowerCase().replace(' ', '.')}@northwind.example.test` });
+  const leaverKey = digits(leaver.ringCentral ?? '2025550177');
+  const rows: RcCompareRow[] = [
+    row('LEFT_ENABLED', leaverKey, { extension: '231', here: here(fullName(leaver), { memberId: leaver.id, status: 'LEFT', leftOn: midday(-3).slice(0, 10), removalId: removal.request.id }), rc: rc('231', fullName(leaver)) }),
+    row('NOT_IN_RC', '2025550163', { extension: '218', here: here('Jordan Vale'), extensionHas: '2025550136' }),
+    row('EXT_DIFFERS', '2025550128', { extension: '207', here: here('Sam Rowe'), rc: rc('270', 'Sam Rowe') }),
+    row('ON_OTHER_USER', '2025550159', { extension: '222', here: here('Riley Stone'), rc: rc('224', 'Morgan Ash') }),
+    row('DISABLED_WORKING', '2025550181', { extension: '233', here: here('Drew Lane'), rc: rc('233', 'Drew Lane', 'DISABLED') }),
+    row('NOBODY_HERE', '2025550190', { rc: { state: 'ENABLED', extension: '901', name: 'Front desk', email: null } }),
+    row('NOBODY_HERE', '2025550191', { rc: { state: 'ENABLED', extension: '905', name: 'Conference room', email: null }, known: { note: 'The meeting room phone, kept for calls with brokers.', by: 'Morgan Ellis', at: at(-12) } }),
+    row('NOT_CHECKED', '2025550150', { here: here('Taylor Brooks'), reason: 'OTHER_COMPANY' }),
+    ...accountsRegister().accounts.filter(account => account.kind === 'NUMBER' && digits(account.value) !== leaverKey).map((account, index) => row('MATCHING', digits(account.value), { extension: String(240 + index),
+      here: here(account.holders[0].name, { memberId: account.holders[0].memberId }), rc: rc(String(240 + index), account.holders[0].name) }))];
+  return { on: true, refusedCode: null, lastReadAt: at(0, -0.1), lastGoodReadAt: at(0, -0.1), failureCode: null, users: 58, numbers: 60, onlyTestUsers: 0, canOpenMember: role === 'SYSTEM_ADMIN', rows };
 }

@@ -1,4 +1,4 @@
-import { HttpException, Injectable, Logger, NotFoundException, type BeforeApplicationShutdown, type OnApplicationBootstrap } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, Logger, NotFoundException, type BeforeApplicationShutdown, type OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, type EntityManager } from 'typeorm';
 import { accountOwners } from '../dispatch/shared-accounts';
@@ -8,7 +8,7 @@ import { handedOver, type LeaveProfile, type RemovalProfile } from '../it/it.ent
 import { stepVerdict, type StepVerdict } from '../it/step-verdict';
 import { phoneKey } from '../onboarding/already-here';
 import { countAttempt } from '../onboarding/rate-limit';
-import type { User } from '../users/user.entity';
+import { Role, type User } from '../users/user.entity';
 import { RcError, REFUSED_CODES, RingCentralClient, type RcNumber, type RcUser } from './ringcentral.client';
 import { COPY_DAYS, emptyCopy, RingCentralService, type RcRow } from './ringcentral.service';
 
@@ -27,11 +27,17 @@ const CHECKS = 60, CHECK_WINDOW_SECONDS = 15 * 60;
 /** What RingCentral says about the checklist's person. */
 export type RcLineState = 'ENABLED' | 'DISABLED' | 'NOT_ACTIVATED' | 'OTHER_EXTENSION' | 'NOT_FOUND' | 'UNKNOWN';
 /** extension: RingCentral's, for the user found. byEmail: found by company email, no number being recorded here. companyLine: IT recorded the number as nobody's own (company_mailboxes). theirs: a kept number still sits on the leaver's own user, so IT hasn't moved it yet. keptFor: who here holds a leaver's number now, so its user stays enabled. */
-export interface RcLine { verdict: StepVerdict; state: RcLineState; expected: RcLineState | null; extension: string | null; byEmail?: true; companyLine?: true; theirs?: true; keptFor?: string }
+/** fill: what Use these puts in the setup's dialog, for IT to check and save: RingCentral's number and extension (others: more numbers on that user). */
+export interface RcFill { number: string; extension: string | null; others: string[] }
+export interface RcLine { verdict: StepVerdict; state: RcLineState; expected: RcLineState | null; extension: string | null; byEmail?: true; companyLine?: true; theirs?: true; keptFor?: string; fill?: RcFill }
 interface Target { numberKey: string | null; email: string | null }
 interface Checklist extends Target { kind: 'setup' | 'removal' | 'leave'; number: string | null; extension: string | null; status: string | undefined; /** When the step (or a setup's record) was last saved: a read from before it proves nothing about it. */ since: Date | null; open: boolean; expected: RcLineState | null; keptFor: string | null; companyLine: boolean }
 interface Found { user: { id: string; extension: string | null; status: string; email?: string | null } | null; readAt: Date | null }
 
+/** A kept number as it is recorded and dialled: a US number's ten digits, any other with its plus. */
+export const numberOf = (key: string) => key.length === 10 ? key : `+${key}`;
+/** The company's own domain (the Google checks' setting) tells its people from other MCs', who have their own RingCentral. */
+export const otherCompany = (email: string | null, domain: string | undefined) => !!email && !(domain && email.endsWith(`@${domain.toLowerCase()}`));
 /** A RingCentral status as the lines name it. Frozen can't be used, as Disabled; an unknown word is never judged. */
 export function rcStatus(status: string): RcLineState {
   return status === 'Enabled' ? 'ENABLED' : status === 'Disabled' || status === 'Frozen' ? 'DISABLED' : status === 'NotActivated' ? 'NOT_ACTIVATED' : 'UNKNOWN';
@@ -83,8 +89,10 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
     // The credential removed, or the checks off (turned off by an older API during a deploy too): the copy goes. Otherwise a
     // row unread for 30 days goes (a good read replaces every row).
     if (!this.client.configured || !(await this.service.row()).checksOn) { await this.db.transaction(em => emptyCopy(em)); return; }
-    for (const table of ['rc_directory_users', 'rc_numbers']) await this.db.query(`DELETE FROM ${table} WHERE "readAt" < $1::timestamptz - make_interval(days => $2)`, [now, COPY_DAYS]);
     const row = await this.service.row();
+    // 30 days without a good read: everything goes, IT's marks too.
+    if (row.lastGoodReadAt && now.getTime() - row.lastGoodReadAt.getTime() > COPY_DAYS * 86_400_000) { await this.db.transaction(em => emptyCopy(em)); return; }
+    for (const table of ['rc_directory_users', 'rc_numbers']) await this.db.query(`DELETE FROM ${table} WHERE "readAt" < $1::timestamptz - make_interval(days => $2)`, [now, COPY_DAYS]);
     if (!readingHours(now) || !this.isOn(row) || this.reading) return;
     if (now.getTime() - (row.lastReadAt?.getTime() ?? 0) < (row.lastFailureCode ? RETRY_MS : HOURLY_MS)) return;
     await this.trackedRead().catch(error => this.logger.warn(`RingCentral read failed: ${this.codeOf(error)}`));
@@ -215,18 +223,28 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
     if (force && await countAttempt(this.db, `rc-check:${user.id}`, CHECK_WINDOW_SECONDS) > CHECKS) throw new HttpException('Too many checks. Try again in a few minutes.', 429);
     // Only the main company's account is connected. Someone with an email at another domain is checked only when the last read
     // has their number, and is otherwise by hand, never "missing". Staging reads only its test users.
-    if (!this.client.mayRead(checklist.email) || (this.otherCompany(checklist.email) && !(await this.stored(checklist)).user)) return { ...base, byHand: true };
+    if (!this.client.mayRead(checklist.email) || (otherCompany(checklist.email, this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN')) && !(await this.stored(checklist)).user)) return { ...base, byHand: true };
     const found = await this.person(checklist, force, checklist.since);
     if (found.refused) return { ...base, on: false, refused: true };
     const answer = { ...base, reachable: found.reachable, waiting: found.waiting, checkedAt: found.readAt };
     // Couldn't be reached and not in the last read: nothing was checked, so nothing is said to be missing.
     if (!found.reachable && !found.user) return answer;
-    return { ...answer, lines: { RINGCENTRAL: rcLine(checklist, found.user) } };
+    const fill = await this.fill(user, checklist, found);
+    return { ...answer, lines: { RINGCENTRAL: { ...rcLine(checklist, found.user), ...(fill ? { fill } : {}) } } };
   }
-  /** The company's own domain (the Google checks' setting) tells its people from other MCs', who have their own RingCentral. */
-  private otherCompany(email: string | null) {
-    const domain = this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN');
-    return !!email && !(domain && email.endsWith(`@${domain.toLowerCase()}`));
+  /** Use these (option C): an open setup with no number recorded, whose company email has a RingCentral user that is on. */
+  private async fill(user: User, checklist: Checklist, found: Found): Promise<RcFill | undefined> {
+    if (checklist.kind !== 'setup' || !checklist.open || checklist.numberKey || !found.user || !['ENABLED', 'NOT_ACTIVATED'].includes(rcStatus(found.user.status)) || user.role === Role.GENERAL_MANAGER || user.emergency) return undefined;
+    const keys = (await this.db.query(`SELECT "numberKey" FROM rc_numbers WHERE "userId" = $1 AND "usageType" = 'DirectNumber' ORDER BY "numberKey"`, [found.user.id]) as { numberKey: string }[]).map(row => numberOf(row.numberKey));
+    return keys.length ? { number: keys[0], extension: found.user.extension, others: keys.slice(1) } : undefined;
+  }
+  /** Read RingCentral now (Compared with RingCentral): a full read, unless one ran within the last minute; why, when it couldn't. */
+  async readNow(): Promise<{ read: boolean; recent?: boolean; reading?: boolean; failureCode?: string }> {
+    const row = await this.service.row();
+    if (!this.isOn(row)) throw new BadRequestException('The RingCentral checks are off, or RingCentral refused the workspace’s sign-in. An administrator fixes it in Settings › RingCentral.');
+    if (row.lastReadAt && Date.now() - row.lastReadAt.getTime() < FORCE_GAP_MS) return { read: false, recent: true };
+    try { return await this.trackedRead() ? { read: true } : { read: false, reading: true }; }
+    catch (error) { return { read: false, failureCode: this.codeOf(error) }; }
   }
 
   private async checklist(kind: 'setup' | 'removal' | 'leave', id: string): Promise<Checklist | null> {

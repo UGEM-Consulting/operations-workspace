@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { AlertTriangle, CalendarClock, ChevronDown, KeyRound, Lock, Mail, Pause, Send, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarClock, ChevronDown, KeyRound, Lock, Mail, Pause, PhoneOff, Send, Trash2 } from 'lucide-react';
 import { followUpTitle } from '@/features/it/follow-up-words';
 import type { NeedsYou as NeedsYouData, StaffSecurity } from '@/lib/api-schemas';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -16,7 +16,7 @@ export type Row = { key: string; tone: 'danger' | 'warning' | 'info'; icon: type
  * Section 67's Needs you rows: overdue and due-today IT work, blocked tasks, messages that failed or are stuck (administrators),
  * and security problems (administrators). Most urgent first; each row opens what it names.
  */
-export function needsYouRows(data: NeedsYouData, security: StaffSecurity | null): Row[] {
+export function needsYouRows(data: NeedsYouData, security: StaffSecurity | null, leftInRingCentral = 0): Row[] {
   const rows: Row[] = [];
   for (const task of data.tasks.filter(task => task.overdue)) rows.push({ key: task.id, tone: 'danger', icon: AlertTriangle, title: `${TASK[task.kind] ?? 'IT task'} ${task.overdueDays ?? 1} day${task.overdueDays === 1 ? '' : 's'} overdue: ${task.name ?? 'someone'}`, detail: `Was due ${task.dueDay ? dayLabel(task.dueDay) : 'earlier'}`, href: taskHref(task.kind, task.id), action: 'Open' });
   // Section 74: possible requests from group messages waiting for IT to decide; an urgent one past its hour is overdue.
@@ -24,6 +24,8 @@ export function needsYouRows(data: NeedsYouData, security: StaffSecurity | null)
     title: `${data.possible.count} possible ${data.possible.count === 1 ? 'request' : 'requests'} from group messages to decide${data.possible.overdue ? `, ${data.possible.overdue} urgent overdue` : data.possible.urgent ? `, ${data.possible.urgent} urgent` : ''}`,
     detail: 'Create a request, add it to their open one, or mark it not IT’s', href: '/it/tasks?view=help', action: 'Open' });
   for (const person of security?.people.filter(person => person.lockedUntil) ?? []) rows.push({ key: `lock-${person.id}`, tone: 'danger', icon: Lock, title: `Locked out after wrong codes: ${person.firstName} ${person.lastName}`, detail: 'Unlock after checking with them', href: '/staff-security', action: 'Open Security' });
+  // Section 85: leavers whose RingCentral user is still enabled (Compared with RingCentral, that list).
+  if (leftInRingCentral) rows.push({ key: 'rc-left', tone: 'danger', icon: PhoneOff, title: `${leftInRingCentral} left, still enabled in RingCentral`, detail: 'They can still call and text from their number', href: '/it/accounts-register/ringcentral?what=left', action: 'Open' });
   // Section 71 part B: follow-ups after removals, from their day (someone back first).
   for (const followUp of data.followUps ?? []) rows.push(followUp.kind === 'DELETE_NOW' ? { key: `fu-${followUp.id}`, tone: followUp.transferStatus === 'FAILED' ? 'danger' : 'warning', icon: followUp.transferStatus === 'FAILED' ? AlertTriangle : Trash2,
     title: followUp.transferStatus === 'FAILED' ? `The transfer for ${followUp.name ?? followUp.email} failed: nothing was deleted` : `Delete now: ${followUp.name ?? followUp.email}’s files were moved to ${followUp.transferToName ?? 'the manager'}`,

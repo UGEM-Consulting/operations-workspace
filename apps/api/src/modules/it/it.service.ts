@@ -267,6 +267,8 @@ export class ItService {
    const [owner]=await em.query(`SELECT id FROM dispatch_members WHERE id = $1 OR "applicationId" = $2 LIMIT 1`,[request.memberId,request.applicationId]) as {id:string}[];
    const shownName=(request.profile as {proposedDisplayName?:string|null;displayName?:string|null}).proposedDisplayName??(request.profile as {displayName?:string|null}).displayName;
    const firstName=shownName?.trim().split(' ')[0]||null;
+   if(input.fromRingCentral&&assigned){const [holder]=await accountOwners(em,'RINGCENTRAL',assigned,owner?.id??null);
+    if(holder)throw new BadRequestException(`This number is already recorded for ${holder.name}. Check it in Compared with RingCentral, or on ${holder.name}’s page. Your notes are kept.`);}
    const confirmedPrevious:string[]=[];
    for(const [field,kind,value,before,label] of [['companyEmail','EMAIL',companyEmail,request.companyEmail,'company email'],['ringCentralNumber','RINGCENTRAL',assigned,request.assignedRingCentralPhoneNumber,'RingCentral number']] as const){
     if(!value||sharedKey(kind,value)===sharedKey(kind,before??''))continue;

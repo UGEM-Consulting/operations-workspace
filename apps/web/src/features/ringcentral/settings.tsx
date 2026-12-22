@@ -48,6 +48,8 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
   const testButton = useRef<HTMLButtonElement>(null);
   const connected = settings.state === 'CONNECTED';
   useSettingsPart({ label: 'RingCentral', order: 10, changes: +(checksOn !== settings.checksOn), discard: () => setChecksOn(settings.checksOn),
+    // Turning them off clears IT's own marks, which turning them on again doesn't bring back: asked before saving.
+    confirm: !checksOn && settings.checksOn && settings.marks ? `Turning the RingCentral checks off also clears ${settings.marks} ${settings.marks === 1 ? 'difference' : 'differences'} IT marked as known on Compared with RingCentral. Turning them on again doesn’t bring ${settings.marks === 1 ? 'it' : 'them'} back.` : null,
     save: () => mutate('ringcentral/settings', 'PATCH', { version: settings.version, checksOn }).then(() => undefined) });
   async function runTest() {
     setBusy(true); setError('');
@@ -62,7 +64,7 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
   const roleWarning = settings.lastTest?.steps.find(step => step.key === 'ROLE' && step.warning) ?? null;
   const checksSwitch = <Switch id="rc-checks" label={<>Read-only checks<UnsavedMark show={checksOn !== settings.checksOn}/></>}
     description={settings.state === 'REFUSED' ? 'Paused while RingCentral refuses the connection.' : checksOn && !connected ? 'On, but RingCentral isn’t connected. Nothing is read.'
-      : connected ? 'Shows what RingCentral says on IT’s checklists. Turning it off empties the stored copy of RingCentral’s users.' : 'Turns on after Test connection passes.'}
+      : connected ? 'Shows what RingCentral says on IT’s checklists and in Compared with RingCentral. Turning it off empties the stored copy of RingCentral’s users, and the marks made on it.' : 'Turns on after Test connection passes.'}
     checked={checksOn} disabled={!checksOn && !connected} onCheckedChange={setChecksOn}/>;
 
   return <div className="space-y-6">
@@ -76,9 +78,9 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
       <Card><CardHeader title="Before you connect" description="Done once, in RingCentral, by a Super Admin." actions={testAction}/>
         <CardBody className="space-y-4">
           <ol className="list-decimal space-y-2 pl-5 text-sm">
-            <li>In the Admin Portal, add a user “UGEM Workspace” with no number and the custom role “Workspace read”, which can only view users.</li>
-            <li>Signed in as that user, in the developer console, create a private server-only app with JWT auth and only the Read Accounts permission. The app acts with that user’s role, so the role is the real limit.</li>
-            <li>Make a JWT for that user, limited to this app only, with an expiry date (a JWT never expires unless you set one).</li>
+            <li>In the Admin Portal, add a user “UGEM Workspace” with no number and the custom role “Workspace read”: Developer Portal Access and Third Party Apps, nothing that changes users.</li>
+            <li>As yourself, in the developer console, create a private server-only app with JWT auth and only the Read Accounts permission. The app acts with that user’s role, so the role is the real limit.</li>
+            <li>Signed in as that user, in the developer console, make a JWT, limited to this app only, with an expiry date (a JWT never expires unless you set one).</li>
             <li>Put the client ID, secret and JWT in the server’s settings (RINGCENTRAL_CLIENT_ID, RINGCENTRAL_CLIENT_SECRET and RINGCENTRAL_JWT), then run Test connection here.</li>
           </ol>
           {!settings.configured && <p className="text-sm text-muted-foreground">The server has no RingCentral credential yet, so Test connection can’t run.</p>}

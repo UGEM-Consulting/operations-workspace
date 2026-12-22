@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
@@ -9,7 +10,8 @@ import { Badge } from '@/components/ui/status-badge';
 import { googleChecks, googleSummary } from '@/features/google/checks';
 import type { GoogleCheck } from '@/features/google/types';
 import { errorMessage, mutate } from '@/lib/client-api';
-import type { RcCheck } from './types';
+import { phoneLabel } from '@/lib/phone';
+import type { RcCheck, RcLine } from './types';
 import { rcChecks, rcDetail, rcLabel, rcSummary } from './words';
 
 /**
@@ -29,14 +31,14 @@ export function rcLine(check: RcCheck | null | undefined, key: string): ReactNod
 }
 
 /** Above the checklist: a completed step RingCentral disagrees with, or nothing could be checked. */
-export function RcCheckAlerts({ check }: { check: RcCheck | null | undefined }) {
+export function RcCheckAlerts({ check, compare = false }: { check: RcCheck | null | undefined; /** They may open Compared with RingCentral (IT and administrators). */ compare?: boolean }) {
   if (!check?.on) return null;
   const line = check.lines.RINGCENTRAL;
   if (!line && !check.reachable) return <Alert tone="warning" title={check.waiting ? 'RingCentral asked us to wait' : 'Couldn’t reach RingCentral'}>Nothing was checked, so the RingCentral step shows no result. The checklist still works: record what you did as before.</Alert>;
   if (line?.verdict !== 'DIFFERS') return null;
   return <Alert tone="danger" title="RingCentral doesn’t match this checklist">{line.expected === 'DISABLED'
-    ? <>The RingCentral step is marked Completed, but the user isn’t disabled, so calls and texts{check.number ? <> to {check.number}</> : ''} can still reach their RingCentral apps. Disable the user in the Admin Portal.</>
-    : <>The RingCentral step is marked Completed, but RingCentral says otherwise. Nothing was changed: check the user in the Admin Portal, then update the step if it needs it.</>}</Alert>;
+    ? <>The RingCentral step is marked Completed, but the user isn’t disabled, so calls and texts{check.number ? <> to {phoneLabel(check.number)}</> : ''} can still reach their RingCentral apps. Disable the user in the Admin Portal.</>
+    : <>The RingCentral step is marked Completed, but RingCentral says otherwise. Nothing was changed: check the user in the Admin Portal, then update the step if it needs it.</>}{compare && <> See it in <Link className="underline underline-offset-4" href="/it/accounts-register/ringcentral">Compared with RingCentral</Link>.</>}</Alert>;
 }
 
 /**
@@ -73,4 +75,15 @@ export function useCheckNow(google: GoogleCheck | null | undefined, rc: RcCheck 
     // Always mounted, so a screen reader hears the result.
     status: <div ref={statusLine} role="status" tabIndex={-1}>{result && <p className="mt-3 text-sm font-medium">{result.at && <>Checked <LocalTime iso={result.at} format="time"/>: </>}{result.text}</p>}</div>,
   };
+}
+
+/** Use these (option C, RcSetupFillScreen): RingCentral's number and extension for the step's dialog. Nothing is recorded until IT saves. */
+export function RcUseThese({ line, onUse }: { line: RcLine | undefined; onUse: (fill: NonNullable<RcLine['fill']>) => void }) {
+  const fill = line?.fill;
+  if (!fill) return null;
+  const what = [fill.extension && `ext. ${fill.extension}`, phoneLabel(fill.number)].filter(Boolean).join(' and ');
+  return <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+    <Button size="sm" variant="outline" className="max-sm:w-full" aria-label={`Use these: ${what}`} onClick={() => onUse(fill)}>Use these</Button>
+    <span>{what}{fill.others.length ? ` (also ${fill.others.map(number => phoneLabel(number)).join(', ')})` : ''}</span>
+  </span>;
 }
