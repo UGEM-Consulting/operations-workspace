@@ -447,6 +447,9 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
     expect(await checks.readNow(itUser)).toMatchObject({ read: true, members: null });
     expect(await checks.compare(itUser)).toMatchObject({ failureCode: null, groupFailureCode: 'HTTP_404', hasGroup: false });
+    // System health says so too, until the group can be read.
+    const job = async () => (await db.query(`SELECT "failureCode", "lastFailedAt" IS NOT NULL AND ("lastOkAt" IS NULL OR "lastFailedAt" > "lastOkAt") AS failing FROM job_runs WHERE job = 'GOOGLE_READ'`))[0];
+    expect(await job()).toEqual({ failureCode: 'HTTP_404', failing: true });
     // Membership is unknown until the group can be read: no group rows, and no group line on a checklist.
     expect((await checks.compare(itUser)).rows.filter(row => row.kind === 'GROUP_MISSING' || row.kind === 'GROUP_EXTRA')).toEqual([]);
     expect((await checks.person('sam.google@example.test')).member).toBeNull();
@@ -454,6 +457,7 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     await db.query(`UPDATE google_settings SET "lastReadAt" = now() - interval '2 minutes' WHERE id = 1`);
     await checks.readNow(itUser);
     expect((await checks.compare(itUser)).groupFailureCode).toBeNull();
+    expect((await job()).failing).toBe(false);
   });
 
   it('lets one API instance read at a time', async () => {

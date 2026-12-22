@@ -30,6 +30,8 @@ import { Badge, StatusBadge, statusLabel } from '@/components/ui/status-badge';
 import { PageHeader } from '@/components/workspace-ui';
 import { errorMessage, mutate } from '@/lib/client-api';
 import { readApi } from '@/features/onboarding/types';
+import { seatLine } from '@/features/load-boards/seat-count';
+import { SeatLines } from '@/features/load-boards/seat-lines';
 import { type ItTask, type NumberOutcome, RINGCENTRAL_OFF, type RemovalDetail, type RemovalSeat, type RingCentralOff, taskDone, taskOutcomes, type TaskOutcome } from './types';
 import { TaskGuide } from './guides';
 import { actionWord, doneWord, emailDoneOptions, startDone, emailAfterText, emailStepText, type EmailDone } from './email-words';
@@ -238,6 +240,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=
   {recordError?<Alert tone="danger" role="alert" title="Not recorded"><p>{recordError}</p></Alert>
    :<div className="space-y-3 text-sm"><p>Do this in {PROVIDER_NAME[recording.provider]} first: remove the user, or the sign-in{recording.placeholder?'':<>, from {recording.account}</>}. Nobody staying uses this sign-in.{recording.status==='ENDED'?' The seat already ended when they left, but their access may still be open.':''}</p>
     <DescriptionList layout="rows" items={[{label:'The seat',value:recording.status==='ENDED'?'Already ended on their page. This changes only the record.':'Ends now. Their page shows it as Ended when they left.'},{label:'Recorded',value:`Ended in ${PROVIDER_NAME[recording.provider]}, by you, now`},{label:`In ${PROVIDER_NAME[recording.provider]}`,value:'Nothing changes from here'}]}/>
+    <SeatLines lines={[recording.status==='ENDED'?null:seatLine(recording.account,recording.pool,'END',recording.signInEmail)]}/>
     <p className="text-xs text-muted-foreground">This can’t be undone here.</p><PendingHint pending={pending==='seat'}/></div>}
  </Dialog>}
  </div>;

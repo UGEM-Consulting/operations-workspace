@@ -189,6 +189,25 @@ describe('live demo records', () => {
     const free = boards.filter(board => board.paidSeats !== null).map(board => Math.sign(board.paidSeats! - board.used));
     assert.ok([-1, 0, 1].every(state => free.includes(state)), 'an account over, one full and one with free seats');
     assert.ok(boards.some(board => board.placeholder) && boards.some(board => board.billing === 'FIXED' && !board.placeholder && board.paidSeats === null));
+    // Section 86, slice 2: the pool behind each seat line is what the register counts, and never sent to a manager.
+    const pools = async (role: string) => loadBoardAccountsSchema.parse(await read('lists/load-board-accounts', role)).items.map(item => item.pool);
+    assert.deepEqual((await pools('IT_SPECIALIST')).filter(Boolean).map(pool => pool!.used), boards.filter(board => !board.placeholder).map(board => board.used));
+    assert.ok((await pools('DISPATCHER_MANAGER')).every(pool => !pool));
+    // Read as the pages read them, since a pool that is missing or malformed would only be dropped: every waiting request has the
+    // accounts it changes, every seat still to record on a real account has its own, and the GM's request has none.
+    const seatQueue = (await read('it/tasks?view=all&signIns=1&leave=1&accounts=1&seats=1') as { items: { kind: string; id: string; signIn?: string }[] }).items;
+    const asks = seatQueue.filter(item => item.kind === 'SEAT');
+    assert.ok(asks.length >= 5);
+    for (const item of asks) {
+      const { pools } = seatRequestDetailSchema.parse(await read(`load-board-requests/${item.id}`));
+      assert.deepEqual([!!pools?.from, !!pools?.to], [item.signIn !== 'ADD', item.signIn !== 'END'], `pools of ${item.id}`);
+      assert.equal(seatRequestDetailSchema.parse(await read(`load-board-requests/${item.id}`, 'GENERAL_MANAGER')).pools, undefined);
+    }
+    let toRecord = 0;
+    for (const item of seatQueue.filter(entry => entry.kind === 'REMOVAL'))
+      for (const seat of itRemovalSchema.parse(await read(`it/removals/${item.id}`)).seats ?? [])
+        if (seat.record === 'ENDED' && seat.status !== 'ENDED' && !seat.placeholder) { toRecord++; assert.ok(seat.pool, `pool of ${seat.account}`); }
+    assert.ok(toRecord > 0);
     valid(seatPeopleSchema, await read('load-board-seats/people'), 'seat people');
     valid(staffSecuritySchema, await read('security'), 'security');
     valid(systemHealthSchema, await read('system-health'), 'system health');

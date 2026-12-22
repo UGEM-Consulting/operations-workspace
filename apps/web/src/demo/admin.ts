@@ -3,6 +3,7 @@
 import type { StaffUser } from '@/lib/auth';
 import type { AccountList, AccountPage } from '@/features/load-boards/accounts';
 import type { SeatPerson } from '@/features/load-boards/seats';
+import type { SeatPool } from '@/features/load-boards/seat-count';
 import type { TelegramData } from '@/features/telegram/groups';
 import type { DueList, RetentionOverview, RetentionRun } from '@/features/retention/retention';
 import type { AccountsRegister, ItCover, ItTargets, StaffSecurity, SystemHealth } from '@/lib/api-schemas';
@@ -12,10 +13,18 @@ import { MCS, PEOPLE, STAFF, TEAMS, at, day, fullName, midday, placeOf, staffNam
 /** Who uses an account: people at its MC with that provider, on the MC's first account of it only. */
 const holdersOf = (account: typeof LOAD_BOARD_ACCOUNTS[number]) => LOAD_BOARD_ACCOUNTS.find(entry => entry.mc === account.mc && entry.provider === account.provider) !== account || !account.mc ? []
   : PEOPLE.filter(item => item.status !== 'LEFT' && (item.loadBoards ?? []).includes(account.provider === 'DAT' ? 'DAT' : 'Truckstop') && placeOf(item).mc?.name === account.mc);
+/** An account's seats for the seat lines (section 86), for IT and administrators; extra adds a sign-in the demo's people don't hold. */
+export function seatPool(accountId: string, extra?: string): SeatPool | null {
+  const account = LOAD_BOARD_ACCOUNTS.find(entry => entry.id === accountId);
+  if (!account || account.placeholder) return null;
+  const signIns = holdersOf(account).map(item => (item.companyEmail ?? item.personalEmail).toLowerCase());
+  if (extra && !signIns.includes(extra)) signIns.push(extra);
+  return { billing: account.provider === 'TRUCKSTOP' ? 'PER_SEAT' : 'FIXED', seats: LOAD_BOARD_SEATS[accountId] ?? null, used: new Set(signIns).size, signIns };
+}
 /** GET lists/load-board-accounts */
-export const loadBoardAccounts = (): AccountList => ({
+export const loadBoardAccounts = (role = 'SYSTEM_ADMIN'): AccountList => ({
   items: LOAD_BOARD_ACCOUNTS.map(account => ({ id: account.id, name: account.name, provider: account.provider, placeholder: !!account.placeholder, archived: false, version: 1, mcId: MCS.find(mc => mc.name === account.mc)?.id ?? null, mc: account.mc,
-    mcArchived: false, companyName: null, people: holdersOf(account).length })),
+    mcArchived: false, companyName: null, people: holdersOf(account).length, pool: ['SYSTEM_ADMIN', 'IT_SPECIALIST'].includes(role) ? seatPool(account.id) ?? undefined : undefined })),
   counts: { active: LOAD_BOARD_ACCOUNTS.length, archived: 0 }, mcs: MCS.map(mc => ({ id: mc.id, name: mc.name, archived: false })),
 });
 /** GET lists/load-board-accounts/:id: who holds a seat on it now. */
