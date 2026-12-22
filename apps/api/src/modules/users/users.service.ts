@@ -97,8 +97,9 @@ export class UsersService {
   }
   async update(id: string, dto: UpdateUserDto, actor: User) {
     if (dto.generatePassword && dto.password) throw new BadRequestException('Choose a password or generate one, not both');
-    // Someone resetting their own password has Account security, which asks for the current one.
-    if (dto.generatePassword && id === actor.id) throw new BadRequestException('Change your own password in Account security');
+    // Your own password, typed or generated, changes only in Account security, which asks for the current one: an open browser
+    // is never enough to lock its owner out.
+    if ((dto.generatePassword || dto.password) && id === actor.id) throw new BadRequestException('Change your own password in Account security');
     const generatedPassword = dto.generatePassword ? generatePassword() : undefined;
     const newPassword = generatedPassword ?? dto.password;
     const passwordHash = newPassword ? await hashPassword(newPassword) : undefined;
@@ -129,8 +130,8 @@ export class UsersService {
         if (passwordHash) {
           changed.push('password');
           user.passwordHash = passwordHash;
-          // Someone else chose it, so it is replaced at the next sign-in; an administrator's own choice is not.
-          user.mustChangePassword = id !== actor.id;
+          // Someone else chose it (never the owner, refused above), so it is replaced at the next sign-in.
+          user.mustChangePassword = true;
         }
         const events = CHANGE_EVENTS.filter(event => event.fields.some(field => changed.includes(field)));
         const sessionsRevoked = events.some(event => event.revokes);
