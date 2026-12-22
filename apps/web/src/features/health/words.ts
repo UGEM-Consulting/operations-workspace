@@ -9,7 +9,7 @@ export const JOB: Record<string, { label: string; every: string }> = {
   LEAVING: { label: 'Last days, leave and overdue removals', every: 'Every 10 minutes' },
   SAFETY_REMINDERS: { label: 'Safety reminders', every: 'Every 10 minutes' },
   INSURANCE_REMINDERS: { label: 'Insurance reminders', every: 'Every hour' },
-  RETENTION: { label: 'Keeping records', every: 'Every hour' },
+  RETENTION: { label: 'Keeping records', every: 'Mondays, checked every hour' },
   SIGNED_COPIES_APPLICANTS: { label: 'Saving new hires’ signed copies', every: 'Every 2 minutes' },
   SIGNED_COPIES_DRIVERS: { label: 'Saving drivers’ signed copies', every: 'Every 2 minutes' },
   SCAN_SWEEPER: { label: 'Clearing leftover files', every: 'Every 6 hours' },
@@ -19,6 +19,28 @@ export const JOB: Record<string, { label: string; every: string }> = {
   RC_READ: { label: 'Reading RingCentral', every: 'Every hour, 7 AM to 7 PM Eastern' },
   REMOVAL_FOLLOW_UPS: { label: 'Follow-ups after removals: catching up', every: 'Every hour' },
   GOOGLE_TRANSFERS: { label: 'Google: moving leavers’ Drive files', every: 'Every 15 minutes, 7 AM to 7 PM Eastern' },
+};
+// Section 90: a job's state, as the API decides it (health/job-states.ts). NOT_RECORDED is only an older API's.
+export const STATE: Record<string, { label: string; tone: 'danger' | 'success' | 'neutral' }> = {
+  FAILING: { label: 'Failing', tone: 'danger' }, LATE: { label: 'Late', tone: 'danger' }, LOST_SETUP: { label: 'No longer set up', tone: 'danger' }, NOT_SET_UP: { label: 'Not set up', tone: 'neutral' },
+  OFF: { label: 'Off', tone: 'neutral' }, NOTHING_YET: { label: 'Nothing to do yet', tone: 'neutral' }, WORKING: { label: 'Working', tone: 'success' }, NOT_RECORDED: { label: 'Not recorded', tone: 'neutral' } };
+/** What a job that isn't set up is missing, before "isn’t set up". */
+const BOT = 'The Telegram bot', SEND = 'Neither email nor the Telegram bot', STORAGE = 'File storage', GOOGLE_KEY = 'The Google key';
+export const MISSING: Record<string, string> = { TELEGRAM_READ: BOT, TELEGRAM_GROUPS: BOT, ANNOUNCEMENTS: BOT, STAFF_ALERTS: SEND, APPLICANT_UPDATES: SEND, SAFETY_REMINDERS: SEND,
+  SIGNED_COPIES_APPLICANTS: STORAGE, SIGNED_COPIES_DRIVERS: STORAGE, SCAN_SWEEPER: STORAGE, CLAIM_VIDEOS: STORAGE, GOOGLE_READ: GOOGLE_KEY, GOOGLE_TRANSFERS: GOOGLE_KEY, RC_READ: 'The RingCentral credential' };
+/** Why a job's reads are paused; the setting it names follows as a link. */
+export const REASON: Record<string, string> = { KEY_REFUSED: 'Google refused the key. Replace it in', KEY_UNREADABLE: 'Its key can’t be opened on this server. Replace it in',
+  KEY_NOT_TESTED: 'The new key hasn’t been tested. Test it in', RC_REFUSED: 'RingCentral refused the workspace’s sign-in. Fix it in' };
+const LATE = { means: 'The job hasn’t finished a run when it should have, so its work is waiting.', todo: 'If the server just restarted, wait 15 minutes. If it doesn’t finish soon, restart the API service on Render, which starts every job again.' };
+/** The problems a job can have that no failure code says, for What these problems mean. */
+export const JOB_HELP: Record<string, { title: string; means: string; todo: string }> = {
+  LATE: { title: 'Late', ...LATE },
+  LATE_TELEGRAM: { title: 'Late', means: LATE.means, todo: `${LATE.todo} For Reading Telegram, don’t wait: Telegram keeps unread messages for about a day.` },
+  LOST_SETUP: { title: 'No longer set up', means: 'The server no longer has the setting this job needs, so its work has stopped.', todo: 'Check the API’s secret settings on Render. A deploy may have lost one. Then restart the API service.' },
+  KEY_UNREADABLE: { title: 'The key can’t be opened', means: 'The MC’s Google key is stored locked, and this server can’t unlock it, so its Google isn’t read.', todo: 'If other MCs say the same, check the key that locks them in the API’s secret settings on Render. If it’s only this one, use Replace key in Settings › Google Workspace.' },
+  KEY_NOT_TESTED: { title: 'The new key hasn’t been tested', means: 'Google is read again only once a test of the new key passes.', todo: 'Open the MC’s connection in Settings › Google Workspace and use Test connection.' },
+  RC_REFUSED: { title: 'RingCentral refused the sign-in', means: 'RingCentral no longer accepts the workspace’s credential, so reading it is paused.', todo: 'Open Settings › RingCentral, follow what it says about the credential, then use Test connection.' },
+  DIDNT_FINISH: { title: 'Didn’t finish on Monday', means: 'The server stopped in the middle of the weekly deleting, so some records past their time may still be here. Nothing was deleted that shouldn’t be.', todo: 'Nothing: it carries on next Monday. If it happens again, check whether the server restarts early on Mondays.' },
 };
 export const TO: Record<string, string> = { SYSTEM_ADMIN: 'An administrator', DISPATCHER_MANAGER: 'A dispatch manager', IT_SPECIALIST: 'An IT specialist', TEAM_LEAD: 'A team lead',
   SAFETY_MANAGER: 'The Safety Director', SAFETY_LEAD: 'A Safety lead', SAFETY_STAFF: 'A Safety Manager', VIEWER: 'A View only account', GENERAL_MANAGER: 'A general manager',
@@ -60,8 +82,8 @@ export const FAILURE_HELP: Record<string, { means: string; todo: string }> = {
   EENVELOPE: { means: 'The email server refused the address, usually because it doesn’t exist.', todo: 'Correct the person’s email address, then use Try again if it’s offered.' },
   EMESSAGE: { means: 'The email server refused the message itself.', todo: 'Use Try again once; if it fails again, check the email server’s settings.' },
   HTTP_403: { means: 'Google refused: the service account isn’t allowed to do it. Google can also answer this for a Dispatch group email that doesn’t exist.', todo: 'For Reading Google Workspace, first check the Dispatch group’s email in Settings › Google Workspace. If it’s right, check the service account’s role and domain-wide delegation in Google Admin, as Settings › Google Workspace describes.' },
-  TOKEN_HTTP_400: { means: 'Google refused the service account’s key.', todo: 'Make a new key in Google Cloud and add it in Settings › Google Workspace.' },
-  BAD_KEY: { means: 'The service account’s key can’t be used to sign in.', todo: 'Make a new key in Google Cloud and add it in Settings › Google Workspace.' },
+  TOKEN_HTTP_400: { means: 'Google refused the service account’s key.', todo: 'Make a new key in Google Cloud. For the main company, replace it in the API’s secret settings on Render. For another MC, use Replace key in Settings › Google Workspace.' },
+  BAD_KEY: { means: 'The service account’s key can’t be used to sign in.', todo: 'Make a new key in Google Cloud. For the main company, replace it in the API’s secret settings on Render. For another MC, use Replace key in Settings › Google Workspace.' },
   HTTP_404: { means: 'Google couldn’t find what the job asked for: the domain, the Dispatch group, or a transfer of someone’s Drive files.', todo: 'For Reading Google Workspace, check the domain and the Dispatch group’s email in Settings › Google Workspace. For leavers’ Drive files, open the removal and check the transfer in Google Admin.' },
   CONFLICT: { means: 'Only one program at a time can read a bot’s messages, and something else has been reading with this bot for at least 5 minutes. Messages, taps and connect links may be missed.', todo: 'Find the other program using this bot’s token (another copy of the workspace, or a different tool) and stop it, or give it its own bot. A webhook set on this bot does the same: remove it.' },
   UNKNOWN_TABLE: { means: 'The workspace has a new kind of record this job doesn’t know yet, so nothing was deleted, to be safe.', todo: 'Ask whoever maintains the workspace to add the new kind of record to this job. It tries again next Monday.' },

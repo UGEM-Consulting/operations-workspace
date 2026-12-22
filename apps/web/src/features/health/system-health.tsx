@@ -1,5 +1,7 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { ArrowDown } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -8,18 +10,52 @@ import { Alert, Notice } from '@/components/ui/alert';
 import { Table } from '@/components/ui/table';
 import { Badge } from '@/components/ui/status-badge';
 import { LocalTime } from '@/components/ui/local-time';
+import { ShowMore } from '@/components/ui/show-more';
 import { useToast } from '@/components/ui/toast';
 import { mutate } from '@/lib/client-api';
 import type { SystemHealth } from '@/lib/api-schemas';
-import { FAILURE_HELP, JOB, KIND, OUTBOX, TO, WHY } from './words';
+import { banner, finishedAt, type Job, jobName, type Line, MESSAGES_SHOWN, problems, PROBLEMS_SHOWN, splitJobs, stateLines, stateOf, stateWords } from './job-view';
+import { JOB, KIND, OUTBOX, TO, WHY } from './words';
 
 type Message = SystemHealth['messages'][number];
 const word = (map: Record<string, string>, key: string | null) => (key ? map[key] ?? key.replace(/_/g, ' ').toLowerCase() : '—');
 
+/** Both halves of a list line up: the rows shown and the rest are two tables with the same widths. */
+const FIXED = 'border-t border-border [&_table]:table-fixed';
+
+function StateLine({ line }: { line: Line }) {
+  return <span className="text-xs text-muted-foreground">{line.text}{line.iso && <> <LocalTime iso={line.iso} format="when" /></>}
+    {line.link && <> <Link href={line.link.href} className="font-medium text-primary underline underline-offset-2 max-sm:flex max-sm:min-h-10 max-sm:items-center">{line.link.label}</Link></>}</span>;
+}
+function JobRows({ jobs, setup, caption }: { jobs: Job[]; setup: SystemHealth['setup']; caption: string }) {
+  const key = (job: Job) => `${job.job}:${job.domain ?? ''}`, state = (job: Job) => { const { label, tone } = stateWords(stateOf(job)); return <Badge label={label} tone={tone} />; };
+  return <>
+    <Table caption={caption} rows={jobs} rowKey={key} className={`${FIXED} max-sm:hidden [&_th:first-child]:w-2/5 [&_th:last-child]:w-1/3`} columns={[
+      { key: 'job', label: 'Job', primary: true, cell: job => <span className="flex flex-col"><span>{jobName(job)}</span><span className="text-xs text-muted-foreground">{JOB[job.job]?.every}</span></span> },
+      { key: 'last', label: 'Last finished', muted: true, cell: job => finishedAt(job) ? <LocalTime iso={finishedAt(job)} format="dayTime" /> : 'Not yet' },
+      { key: 'state', label: 'State', cell: job => <span className="flex flex-col items-start gap-0.5">{state(job)}{stateLines(job, setup).map(line => <StateLine key={line.text} line={line} />)}</span> },
+    ]} />
+    <ul aria-label={caption} className="divide-y divide-border border-t border-border sm:hidden">{jobs.map(job => <li key={key(job)} className="flex flex-col gap-1 px-4 py-3">
+      <span className="flex items-start justify-between gap-3 text-sm font-medium"><span className="min-w-0">{jobName(job)}</span><span className="shrink-0">{state(job)}</span></span>
+      {stateLines(job, setup).map(line => <StateLine key={line.text} line={line} />)}
+      <span className="text-xs text-muted-foreground">{finishedAt(job) ? <>Last finished <LocalTime iso={finishedAt(job)} format="dayTime" /></> : 'Hasn’t finished a run yet'}</span>
+      <span className="text-xs text-muted-foreground">{JOB[job.job]?.every}</span>
+    </li>)}</ul>
+  </>;
+}
+function ProblemRows({ items }: { items: ReturnType<typeof problems> }) {
+  return <dl className="divide-y divide-border border-t border-border">{items.map(item => <div key={item.key} className="space-y-1 px-4 py-3 text-sm sm:px-5">
+    <dt className="font-medium">{item.title}</dt>
+    <dd className="text-muted-foreground">{item.means}</dd>
+    <dd><span className="font-medium">What to do: </span>{item.todo}</dd>
+  </div>)}</dl>;
+}
+
 /**
  * Section 67 part 2: messages the workspace couldn't deliver (what, which outbox, to whom as a role or a group, why), the
  * background jobs' last runs and what is set up. Try again sends a staff alert or applicant update again, once, through its
- * usual sender (refused while its channel isn't set up).
+ * usual sender (refused while its channel isn't set up). Section 90: each job's state is the API's (Failing, Late, No longer set
+ * up, Off…), what needs a look comes first and is named in the banner, and no list grows without a limit.
  */
 export function SystemHealthPage({ data }: { data: SystemHealth }) {
   const router = useRouter(), toast = useToast();
@@ -34,43 +70,40 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Request failed'); }
     finally { setPending(false); }
   }
-  const failingJobs = data.jobs.filter(job => job.lastFailedAt && (!job.lastOkAt || job.lastFailedAt > job.lastOkAt));
-  // Section 68 part 4: each failure code on the page once, with its fixed words on what it means and what to do.
-  const codes = [...new Set([...data.messages.filter(row => row.status !== 'SENDING').map(row => row.failureCode), ...failingJobs.map(job => job.failureCode)])].flatMap(code => code && Object.hasOwn(FAILURE_HELP, code) ? [code] : []);
+  const top = banner(data), { first, rest, more } = splitJobs(data.jobs), help = problems(data), total = data.counts.failed + data.counts.stuck;
+  const older = data.messages.length - MESSAGES_SHOWN;
+  // See background jobs, and Needs you's row, land on the card's title, below the top bar.
+  const jobsTitle = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (window.location.hash === '#background-jobs') jobsTitle.current?.focus({ preventScroll: true }); }, []);
+  const messageRows = (rows: Message[], caption: string) => <Table caption={caption} rows={rows} rowKey={row => `${row.outbox}-${row.id}`} className={FIXED} columns={[
+    { key: 'when', label: 'When', muted: true, cell: row => <LocalTime iso={row.createdAt} format="dayTime" /> },
+    { key: 'what', label: 'What', primary: true, cell: row => <span className="flex flex-col"><span>{word(KIND, row.kind)}</span><span className="text-xs text-muted-foreground">{OUTBOX[row.outbox] ?? row.outbox} · {row.channel === 'EMAIL' ? 'Email' : 'Telegram'}</span></span> },
+    { key: 'to', label: 'To', hideBelow: 'md', cell: row => TO[row.to] ?? 'Recorded recipient' },
+    { key: 'why', label: 'Why', cell: row => row.status === 'SENDING' ? <Badge label="Stuck sending" tone="warning" /> : <span className="flex flex-col items-start"><Badge label="Not delivered" tone="danger" /><span className="text-xs text-muted-foreground">{word(WHY, row.failureCode)}</span></span> },
+    { key: 'action', label: 'Try again', cell: row => row.canRetry ? <Button size="sm" variant="outline" onClick={() => { setRetry(row); setError(''); }}>Try again</Button>
+      : <span className="text-xs text-muted-foreground">{row.retriedAt ? 'Tried again already' : row.outbox === 'STAFF' || row.outbox === 'APPLICANT' ? row.status === 'FAILED' ? 'Too old, or no longer applies' : '—' : 'Not offered'}</span> },
+  ]} />;
   return <div className="space-y-6">
-    {data.counts.failed + data.counts.stuck === 0 && failingJobs.length === 0
-      ? <Alert tone="success" title="Everything is working"><p>No undelivered messages in the last 30 days, and every background job’s last run worked.</p></Alert>
-      : <Alert tone="warning" title={[data.counts.failed ? `${data.counts.failed} not delivered in the last 30 days` : '', data.counts.stuck ? `${data.counts.stuck} stuck sending` : '', failingJobs.length ? `${failingJobs.length} background ${failingJobs.length === 1 ? 'job' : 'jobs'} failing` : ''].filter(Boolean).join(' · ')}>
-        <p>Message text isn’t kept, so only what each was, who it was for and why it failed are shown.</p></Alert>}
+    <Alert tone={top.tone} title={top.title}><p>{top.text}</p>
+      {top.jobs && <Button asChild size="sm" variant="outline" className="mt-2 max-sm:h-11"><a href="#background-jobs" onClick={() => jobsTitle.current?.focus({ preventScroll: true })}>See background jobs<ArrowDown aria-hidden="true" className="size-4" /></a></Button>}</Alert>
     <Card>
-      <CardHeader title="Messages not delivered" description="The last 30 days, newest first. Try again is offered once, within a week, for staff alerts and applicant updates; never for announcements, Safety reminders or groups." />
-      {data.messages.length ? <Table caption="Messages not delivered" rows={data.messages} rowKey={row => `${row.outbox}-${row.id}`} className="mt-3 border-t border-border" columns={[
-        { key: 'when', label: 'When', nowrap: true, muted: true, cell: row => <LocalTime iso={row.createdAt} format="datetime" /> },
-        { key: 'what', label: 'What', primary: true, cell: row => <span className="flex flex-col"><span>{word(KIND, row.kind)}</span><span className="text-xs text-muted-foreground">{OUTBOX[row.outbox] ?? row.outbox} · {row.channel === 'EMAIL' ? 'Email' : 'Telegram'}</span></span> },
-        { key: 'to', label: 'To', hideBelow: 'md', cell: row => TO[row.to] ?? 'Recorded recipient' },
-        { key: 'why', label: 'Why', cell: row => row.status === 'SENDING' ? <Badge label="Stuck sending" tone="warning" /> : <span className="flex flex-col"><Badge label="Not delivered" tone="danger" /><span className="text-xs text-muted-foreground">{word(WHY, row.failureCode)}</span></span> },
-        { key: 'action', label: 'Try again', cell: row => row.canRetry ? <Button size="sm" variant="outline" onClick={() => { setRetry(row); setError(''); }}>Try again</Button>
-          : <span className="text-xs text-muted-foreground">{row.retriedAt ? 'Tried again already' : row.outbox === 'STAFF' || row.outbox === 'APPLICANT' ? row.status === 'FAILED' ? 'Too old, or no longer applies' : '—' : 'Not offered'}</span> },
-      ]} /> : <p className="px-4 pb-4 pt-3 text-sm text-muted-foreground sm:px-5 sm:pb-5">Nothing undelivered.</p>}
+      <CardHeader title="Messages not delivered" description={`The last 30 days, ${data.counts.stuck ? 'stuck ones first, then the newest' : 'newest first'}.${total > data.messages.length ? ` Only the first ${data.messages.length} of ${total} are listed here.` : ''} Try again is offered once, within a week, for staff alerts and applicant updates; never for announcements, Safety reminders or groups.`} />
+      {data.messages.length ? <div className="mt-3">{messageRows(data.messages.slice(0, MESSAGES_SHOWN), 'Messages not delivered')}
+        {older > 0 && <ShowMore more={`Show ${older} more ${older === 1 ? 'message' : 'messages'}`} fewer="Show fewer messages">{messageRows(data.messages.slice(MESSAGES_SHOWN), 'More messages not delivered')}</ShowMore>}</div>
+        : <p className="px-4 pb-4 pt-3 text-sm text-muted-foreground sm:px-5 sm:pb-5">Nothing undelivered.</p>}
     </Card>
-    {codes.length > 0 && <Card>
-      <CardHeader title="What these failures mean" description="Written once for each failure code, with what to do. No Claude." />
-      <dl className="mt-3 divide-y divide-border border-t border-border">{codes.map(code => <div key={code} className="space-y-1 px-4 py-3 text-sm sm:px-5">
-        <dt className="font-medium">{word(WHY, code)}</dt>
-        <dd className="text-muted-foreground">{FAILURE_HELP[code].means}</dd>
-        <dd><span className="font-medium">What to do: </span>{FAILURE_HELP[code].todo}</dd>
-      </div>)}</dl>
-    </Card>}
-    <div className="grid gap-6 lg:grid-cols-2">
-      <Card>
-        <CardHeader title="Background jobs" description="When each last ran on any server. A run with nothing to do doesn’t change whether it’s working." />
-        <Table caption="Background jobs" rows={data.jobs} rowKey={job => `${job.job}:${job.domain ?? ''}`} className="mt-3 border-t border-border" columns={[
-          { key: 'job', label: 'Job', primary: true, cell: job => <span className="flex flex-col"><span>{job.mcName ? `${JOB[job.job]?.label ?? job.job}: ${job.mcName}` : JOB[job.job]?.label ?? job.job}</span><span className="text-xs text-muted-foreground">{JOB[job.job]?.every}</span></span> },
-          { key: 'last', label: 'Last run', nowrap: true, muted: true, cell: job => job.lastRunAt ? <LocalTime iso={job.lastRunAt} format="datetime" /> : 'Not yet recorded' },
-          { key: 'state', label: 'State', cell: job => !job.lastRunAt ? <Badge label="Not recorded" tone="neutral" /> : !job.lastOkAt && !job.lastFailedAt ? <Badge label="Nothing to do yet" tone="neutral" /> : failingJobs.includes(job)
-            ? <span className="flex flex-col"><Badge label="Failing" tone="danger" /><span className="text-xs text-muted-foreground">{word(WHY, job.failureCode)}</span></span> : <Badge label="Working" tone="success" /> },
-        ]} />
+    <div className="grid items-start gap-6 xl:grid-cols-5">
+      <Card id="background-jobs" className="scroll-mt-20 xl:col-span-3">
+        <CardHeader headingRef={jobsTitle} title="Background jobs" description="What needs a look comes first. Finished means the run ended, even if it failed or had nothing to do." />
+        <div className="mt-3">{first.length ? <JobRows jobs={first} setup={data.setup} caption="Background jobs" /> : <p className="border-t border-border px-4 py-4 text-sm text-muted-foreground sm:px-5">No job needs a look.</p>}
+          {rest.length > 0 && <ShowMore more={more} fewer="Show fewer jobs"><JobRows jobs={rest} setup={data.setup} caption="Other background jobs" /></ShowMore>}</div>
       </Card>
+      <div className="space-y-6 xl:col-span-2">
+      {help.length > 0 && <Card>
+        <CardHeader title="What these problems mean" description="Each problem once, with what to do." />
+        <div className="mt-3"><ProblemRows items={help.slice(0, PROBLEMS_SHOWN)} />
+          {help.length > PROBLEMS_SHOWN && <ShowMore more={`Show ${help.length - PROBLEMS_SHOWN} more ${help.length - PROBLEMS_SHOWN === 1 ? 'problem' : 'problems'}`} fewer="Show fewer problems"><ProblemRows items={help.slice(PROBLEMS_SHOWN)} /></ShowMore>}</div>
+      </Card>}
       <Card>
         <CardHeader title="Set up" description="Shown only here, to administrators; the public health check shows none of it." />
         <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2 border-t border-border px-4 pb-4 pt-3 text-sm [overflow-wrap:anywhere] sm:px-5 sm:pb-5">
@@ -83,6 +116,7 @@ export function SystemHealthPage({ data }: { data: SystemHealth }) {
           <dt className="text-muted-foreground">Latest migration</dt><dd className="break-all">{data.database.migration ?? '—'}</dd>
         </dl>
       </Card>
+      </div>
     </div>
     {retry && <Dialog open size="sm" onClose={() => setRetry(null)} busy={pending} protectChanges={false} title="Try this message again?"
       description="It is sent again now through its usual sender, with its usual 5 tries. Whoever it is for is checked again first. This can be done once."

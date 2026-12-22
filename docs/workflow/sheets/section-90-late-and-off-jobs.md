@@ -65,9 +65,10 @@ One typed list beside `JOBS`; a job can't be added without its row. The timers r
 - **Background jobs** lists what needs a look first, then the rest as today, then Off and Not set up. "Last run" becomes "Last finished"; never is "Not yet". The card says "Finished means the run ended, even if it failed or had nothing to do." A time that isn't today shows its date.
 - **What these problems mean** (today "What these failures mean") sits beside the jobs, above Set up; in one column right after them. It gains Late, No longer set up, a key that can't be opened, a key not tested, and a Monday run that didn't finish. Reading Telegram late adds: "Don't wait: Telegram keeps unread messages for about a day."
 - **No list grows without a limit,** at any width. Each opens and closes like Needs you's "Show more":
-  - **Jobs:** the ones that need a look, 10 at most; the rest open with "Show 17 other jobs". With none: "No job needs a look" and "Show all 19 jobs".
-  - **Messages not delivered:** 10, then "Show 90 more". Stuck ones come first, then the newest. The page still reads 100 at most, and now says so: "Showing 100 of 130" (finding 13).
-  - **What these problems mean:** 5, then "Show 2 more".
+  - **Jobs:** the ones that need a look, 10 at most; the rest open with "Show 17 other jobs". When some of those need a look too it says so: "Show 9 more jobs, 5 need a look". With none: "No job needs a look" and "Show all 19 jobs".
+  - **Messages not delivered:** 10, then "Show 90 more messages". Stuck ones come first, then the newest. The page still reads 100 at most, and says so when there are more: "Only the first 100 of 130 are listed here" (finding 13).
+  - **What these problems mean:** 5, then "Show 2 more problems"; the jobs' problems come first, then the messages'.
+  - A button names its list, and the second half of a list has its own name for screen readers and the same column widths (design check, Dec 22).
   - On a phone, links in these lists are at least 40px high.
 - **On a phone the banner's link and every Needs you row's button go under the text,** 44px high. This changes all Needs you rows, not only the new one.
 

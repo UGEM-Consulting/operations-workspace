@@ -1,10 +1,11 @@
 import Link from 'next/link';
-import { AlertTriangle, CalendarClock, ChevronDown, KeyRound, Lock, Mail, Pause, PhoneOff, Send, Trash2 } from 'lucide-react';
+import { AlertTriangle, CalendarClock, KeyRound, Lock, Mail, Pause, PhoneOff, Send, Trash2 } from 'lucide-react';
 import { followUpTitle } from '@/features/it/follow-up-words';
 import { taskHref } from '@/features/it/task-href';
 import type { NeedsYou as NeedsYouData, StaffSecurity } from '@/lib/api-schemas';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { ShowMore } from '@/components/ui/show-more';
 import { dayLabel } from '@/lib/navigation';
 
 const OUTBOX: Record<string, string> = { STAFF: 'Staff alerts', APPLICANT: 'Applicant updates', GROUPS: 'Telegram groups', SAFETY: 'Safety reminders', ANNOUNCEMENTS: 'Announcements' };
@@ -61,11 +62,8 @@ export function NeedsYouCard({ rows, cap = 8 }: { rows: Row[]; cap?: number }) {
   return <Card>
     <CardHeader title="Needs you" description={rows.length ? 'Overdue first, then due today, blocked, messages that didn’t go and security.' : 'Nothing overdue, due today or blocked.'} />
     {rows.length > 0 ? <ul className="mt-3 divide-y divide-border border-t border-border">{first.map(row => <NeedsYouRow key={row.key} row={row} />)}</ul> : <div className="pb-4 sm:pb-5" />}
-    {rest.length > 0 && <details className="group border-t border-border">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 px-4 text-sm font-medium text-primary hover:underline sm:px-5 [&::-webkit-details-marker]:hidden">
-        <ChevronDown aria-hidden="true" className="size-4 transition-transform group-open:rotate-180" />
-        <span className="group-open:hidden">Show {rest.length} more</span><span className="hidden group-open:inline">Show fewer</span></summary>
+    {rest.length > 0 && <ShowMore more={`Show ${rest.length} more`}>
       <ul className="divide-y divide-border border-t border-border">{rest.map(row => <NeedsYouRow key={row.key} row={row} />)}</ul>
-    </details>}
+    </ShowMore>}
   </Card>;
 }
