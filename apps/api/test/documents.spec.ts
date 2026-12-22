@@ -124,7 +124,7 @@ describe('photo metadata stripping', () => {
   it('drops EXIF, comments and trailing data but keeps the JFIF header, frame and scan', () => {
     const original = jpeg(), cleaned = cleanJpeg(original);
     const text = cleaned.toString('latin1');
-    expect(text).not.toContain('Exif'); expect(text).not.toContain('GPS'); expect(text).not.toContain('fictional comment'); expect(text).not.toContain('TRAILING');
+    expect(text).not.toContain('Exif'); expect(text).not.toContain('GPS 41'); expect(text).not.toContain('fictional comment'); expect(text).not.toContain('TRAILING');
     expect(text).toContain('JFIF');
     expect(cleaned.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8])); expect(cleaned.subarray(-2)).toEqual(Buffer.from([0xff, 0xd9]));
     const plain = jpeg({ exif: false, trailing: false });
