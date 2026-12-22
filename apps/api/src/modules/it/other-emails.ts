@@ -1,8 +1,9 @@
 import { EntityManager } from 'typeorm';
 import { accountOwners } from '../dispatch/shared-accounts';
-import { DispatchMember } from '../dispatch/dispatch.entity';
+import { DispatchEvent, DispatchMember } from '../dispatch/dispatch.entity';
 import { CompanyAccount } from '../company-accounts/company-accounts.entity';
 import { leavingSince } from '../load-boards/seats';
+import { phoneKey } from '../onboarding/already-here';
 import { emailHandedOver, ItRemovalRequest, type EmailDone, type RemovalProfile } from './it.entity';
 
 /**
@@ -12,6 +13,8 @@ import { emailHandedOver, ItRemovalRequest, type EmailDone, type RemovalProfile 
  */
 type Query = Pick<EntityManager, 'query'>;
 export const OTHER_EMAIL_EVENT = 'OTHER_EMAIL_CLOSED';
+/** Slice 2: that company's Dispatch group, changed with the close. Its own event, so it is never read as the email's record. */
+export const OTHER_GROUP_EVENT = 'OTHER_EMAIL_GROUP';
 export const RECORD_EMAILS_FIRST = 'Record each email at other companies first. Reload if you don’t see them.';
 /** What IT records by hand. PASSWORD_NOT_CHANGED takes back Password changed on a kept email. */
 export const OTHER_EMAIL_OUTCOMES = ['ARCHIVED', 'SUSPENDED', 'DELETED', 'NOTHING', 'PASSWORD_CHANGED', 'PASSWORD_NOT_CHANGED'] as const;
@@ -29,6 +32,8 @@ export interface OtherEmail {
  done: { did: Did; by: 'GOOGLE' | 'HAND'; byName: string | null; at: Date } | null;
  /** Google did only part of it, last time: the parts that worked and what didn't. */
  partly: { action: string | null; parts: string[]; failed: string; code: string | null; reason: string | null; at: Date } | null;
+ /** The tick to remove them from that company's Dispatch group didn't work: the group they may still be in, and whether Google gave no answer. */
+ groupLeft: { group: string; unconfirmed: boolean; at: Date } | null;
 }
 interface OtherEmailEvent { accountId: string; result: 'DONE' | 'UNDONE' | 'PARTLY' | 'FAILED'; by: 'GOOGLE' | 'HAND'; did: Did | null; action?: string | null; changes: string; parts?: string[]; failed?: string | null; code?: string | null; reason?: string | null }
 const emailKey = (email: string) => email.trim().toLowerCase();
@@ -46,8 +51,11 @@ export async function addressChanges(em: Query, memberId: string): Promise<Map<s
  return new Map(rows.map(row => [row.id, row.changes]));
 }
 
-/** Who here, other than the leaver, still needs each address (one rule; section 88's sheet). */
-export async function emailKeepers(em: Query, removal: Pick<ItRemovalRequest, 'memberId' | 'profile'>, emails: string[]): Promise<Map<string, EmailKeeper[]>> {
+/**
+ * Who here, other than the leaver, still needs each address (one rule; section 88's sheet). finished: the removal is done, so
+ * only what is recorded now counts, never the person chosen for a hand-over, who may have stopped using it since.
+ */
+export async function emailKeepers(em: Query, removal: Pick<ItRemovalRequest, 'memberId' | 'profile'>, emails: string[], finished = false): Promise<Map<string, EmailKeeper[]>> {
  const keys = [...new Set(emails.map(emailKey))], found = new Map<string, EmailKeeper[]>(keys.map(key => [key, []]));
  if (!keys.length) return found;
  const add = (email: string, keeper: EmailKeeper) => { const list = found.get(emailKey(email)); if (list && !list.some(item => item.id === keeper.id)) list.push(keeper); };
@@ -63,7 +71,7 @@ export async function emailKeepers(em: Query, removal: Pick<ItRemovalRequest, 'm
   add(row.email, { id: row.id, name: row.name, why: row.handedOver || chosen ? 'HANDED_OVER' : 'SHARED', seats: [] });
  }
  // The person chosen keeps every address handed over, also one only others use (their sharing is through them from the last day).
- const to = removal.profile.shared?.handOverToId ?? null;
+ const to = finished ? null : removal.profile.shared?.handOverToId ?? null;
  if (to) {
   const [person]: { id: string; name: string }[] = await em.query(`SELECT id, "firstName" || ' ' || "lastName" AS name FROM dispatch_members WHERE id = $1 AND status <> 'LEFT'`, [to]);
   if (person) for (const key of keys) if (emailHandedOver(removal.profile, key) || shared.some(row => row.ownerId === to && emailKey(row.email) === key)) {
@@ -104,6 +112,8 @@ export async function otherEmails(em: Query, removal: ItRemovalRequest): Promise
  const own: { email: string; seats: string[] }[] = open ? await em.query(`SELECT lower(s."signInEmail") AS email, array_agg(DISTINCT a.name::text) AS seats FROM member_load_board_seats s JOIN load_board_accounts a ON a.id = s."accountId"
   WHERE s."memberId" = $1 AND s.status <> 'ENDED' AND lower(s."signInEmail") = ANY($2) GROUP BY 1`, [removal.memberId, emails.map(emailKey)]) : [];
  const changes = open ? await addressChanges(em, removal.memberId) : new Map<string, number>();
+ const groups: { id: string; group: string | null; result: string; at: Date }[] = await em.query(`SELECT DISTINCT ON (metadata->>'accountId') metadata->>'accountId' AS id, metadata->>'group' AS "group", metadata->>'result' AS result, "createdAt" AS at
+  FROM it_removal_activity WHERE "requestId" = $1 AND event = '${OTHER_GROUP_EVENT}' ORDER BY metadata->>'accountId', "createdAt" DESC`, [removal.id]);
  const events: { metadata: OtherEmailEvent; at: Date; byName: string | null }[] = await em.query(`SELECT a.metadata, a."createdAt" AS at, u."firstName" || ' ' || u."lastName" AS "byName" FROM it_removal_activity a LEFT JOIN users u ON u.id = a."actorId"
   WHERE a."requestId" = $1 AND a.event = '${OTHER_EMAIL_EVENT}' ORDER BY a."createdAt", a.id`, [removal.id]);
  return accounts.map(account => {
@@ -113,10 +123,11 @@ export async function otherEmails(em: Query, removal: ItRemovalRequest): Promise
   const last = mine.filter(event => event.metadata.result === 'DONE' || event.metadata.result === 'UNDONE').at(-1);
   // Password changed counts only while someone still needs the email; after that it is one to close.
   const counts = last?.metadata.result === 'DONE' && !!last.metadata.did && (last.metadata.did !== 'PASSWORD_CHANGED' || kept.length > 0 || !open);
-  const tried = mine.filter(event => event.metadata.result === 'PARTLY').at(-1);
+  const tried = mine.filter(event => event.metadata.result === 'PARTLY').at(-1), group = groups.find(item => item.id === account.id);
   return { id: account.id, company: account.company, nameUsed: account.nameUsed, email: account.companyEmail!, keepers: kept, ownSeats: own.find(item => item.email === emailKey(account.companyEmail!))?.seats ?? [],
    done: counts ? { did: last.metadata.did!, by: last.metadata.by, byName: last.byName, at: last.at } : null,
-   partly: !counts && open && tried ? { action: tried.metadata.action ?? null, parts: tried.metadata.parts ?? [], failed: tried.metadata.failed ?? '', code: tried.metadata.code ?? null, reason: tried.metadata.reason ?? null, at: tried.at } : null };
+   partly: !counts && open && tried ? { action: tried.metadata.action ?? null, parts: tried.metadata.parts ?? [], failed: tried.metadata.failed ?? '', code: tried.metadata.code ?? null, reason: tried.metadata.reason ?? null, at: tried.at } : null,
+   groupLeft: counts && group?.group && group.result !== 'DONE' ? { group: group.group, unconfirmed: group.result === 'UNKNOWN', at: group.at } : null };
  });
 }
 /** The one count of what is still to record on the Google Workspace step: the main email's address, and the other companies' names. */
@@ -129,6 +140,8 @@ export function emailsLeft(removal: Pick<ItRemovalRequest, 'profile' | 'emailDon
  return { count: others.length + (main ? 1 : 0), main, others };
 }
 
+/** All of someone's accounts at other companies, locked after the person and before their removal (the order every writer takes). */
+export const lockCompanyAccounts = (em: EntityManager, memberId: string) => em.query(`SELECT id FROM member_company_accounts WHERE "memberId" = $1 ORDER BY id FOR UPDATE`, [memberId]);
 /** The order every writer takes: the person, the company account, the removal. */
 export async function lockOtherEmail(em: EntityManager, removalId: string, accountId: string) {
  const found = await em.getRepository(ItRemovalRequest).findOneBy({ id: removalId });
@@ -150,8 +163,61 @@ export async function saveOtherEmail(em: EntityManager, removal: ItRemovalReques
  await em.query(`UPDATE it_removal_tasks SET status = 'IN_PROGRESS', "updatedBy" = $2, "updatedAt" = now() WHERE "requestId" = $1 AND key = 'GOOGLE_WORKSPACE' AND status = 'PENDING'`, [removal.id, actorId]);
  removal.version += 1; await em.save(removal);
 }
-/** The emails at other companies closed on a removal, for Undo leaving: they don't come back by themselves. */
-export async function closedOtherEmails(em: Query, removal: ItRemovalRequest): Promise<{ company: string; did: EmailDone }[]> {
- const closed: readonly string[] = ['ARCHIVED', 'SUSPENDED', 'DELETED'];
- return (await otherEmails(em, removal)).filter(item => item.done && closed.includes(item.done.did)).map(item => ({ company: item.company, did: item.done!.did as EmailDone }));
+const isClosing = (did: Did | undefined) => did === 'ARCHIVED' || did === 'SUSPENDED' || did === 'DELETED';
+/**
+ * Whether IT turned off a number at another company: the RingCentral step is completed (it covers every number the removal
+ * lists) and the number isn't handed over to someone staying.
+ */
+async function numbersOff(em: Query, removal: Pick<ItRemovalRequest, 'id' | 'profile'>): Promise<(number: string | null) => boolean> {
+ const [step]: { status: string }[] = await em.query(`SELECT status FROM it_removal_tasks WHERE "requestId" = $1 AND key = 'RINGCENTRAL'`, [removal.id]), shared = removal.profile.shared;
+ return number => !!number && step?.status === 'COMPLETED' && !(shared?.handOverToId && shared.usedBy.some(item => item.kind === 'RINGCENTRAL' && phoneKey(item.value) === phoneKey(number)));
+}
+/** The accounts at other companies whose email was closed on a removal, for Undo leaving and Rehire: they don't come back by themselves. */
+export async function closedOtherEmails(em: Query, removal: ItRemovalRequest): Promise<{ company: string; did: EmailDone; number: boolean }[]> {
+ const rows = (await otherEmails(em, removal)).filter(item => isClosing(item.done?.did));
+ if (!rows.length) return [];
+ const off = await numbersOff(em, removal), number = (id: string) => removal.profile.companyAccounts?.find(account => account.id === id)?.ringCentralNumber ?? null;
+ return rows.map(item => ({ company: item.company, did: item.done!.did as EmailDone, number: off(number(item.id)) }));
+}
+/**
+ * Slice 2: their page follows what the removal recorded, when it finishes (still open here) and when leaving is undone
+ * (onlyClosed). A closed email's account becomes Closed; one kept for a load board seat, Kept for load boards; one kept for
+ * another reason stays as it is. An account holds one state, so a number that isn't where its email is goes on its own row,
+ * as Change MC does. Nothing to close changes nothing. The caller holds the locks: the person, their accounts, the removal.
+ */
+export async function settleOtherAccounts(em: EntityManager, removal: ItRemovalRequest, actorId: string, onlyClosed = false) {
+ const rows = (await otherEmails(em, removal)).filter(item => isClosing(item.done?.did) || (!onlyClosed && item.done?.did === 'PASSWORD_CHANGED'));
+ if (!rows.length) return;
+ const off = await numbersOff(em, removal), accounts = em.getRepository(CompanyAccount);
+ for (const row of rows) {
+  const account = await accounts.findOneBy({ id: row.id, memberId: removal.memberId });
+  if (!account || account.status === 'CLOSED') continue;
+  const closed = isClosing(row.done!.did), numberOff = off(account.ringCentralNumber), split = !!account.ringCentralNumber && closed !== numberOff;
+  const status = closed ? 'CLOSED' as const : row.keepers.some(keeper => keeper.why === 'SEAT') ? 'KEPT_FOR_LOAD_BOARDS' as const : account.status;
+  if (!split && status === account.status) continue;
+  if (split) {
+   const { mcId, companyName, nameUsed, position, ringCentralNumber, ringCentralExtension } = account;
+   const other = await accounts.save({ memberId: removal.memberId, mcId, companyName, nameUsed, position, companyEmail: null, ringCentralNumber, ringCentralExtension, createdBy: actorId, sourceName: null,
+    status: numberOff ? 'CLOSED' as const : 'ACTIVE' as const, closedAt: numberOff ? new Date() : null, closedBy: numberOff ? actorId : null });
+   await em.getRepository(DispatchEvent).save({ memberId: removal.memberId, teamId: null, event: 'COMPANY_ACCOUNT_ADDED', actorId, metadata: { accountId: other.id, status: other.status, fields: [], from: 'removal' } });
+   Object.assign(account, { ringCentralNumber: null, ringCentralExtension: null });
+  }
+  // Closed on the day IT did it, not the day the removal finished.
+  Object.assign(account, { status, version: account.version + 1, ...(closed ? { closedAt: row.done!.at, closedBy: actorId } : {}) }); await accounts.save(account);
+  await em.getRepository(DispatchEvent).save({ memberId: removal.memberId, teamId: null, event: 'COMPANY_ACCOUNT_CHANGED', actorId, metadata: { accountId: account.id, fields: split ? ['ringCentralNumber'] : [], status, byIt: true } });
+ }
+}
+/**
+ * The emails at other companies IT kept open on a finished removal (its password changed), by account, with who here still
+ * needs each now: nobody left means it is one to close. Only while the address is still the one IT kept.
+ */
+export async function keptAccounts(em: Query, memberId: string | null = null): Promise<Map<string, EmailKeeper[]>> {
+ const rows: { id: string; memberId: string; email: string; profile: RemovalProfile }[] = await em.query(`SELECT x.id, x."memberId", x."companyEmail" AS email, r.profile FROM member_company_accounts x
+  JOIN LATERAL (SELECT q.id, q.profile FROM it_removal_requests q WHERE q."memberId" = x."memberId" AND q."completedAt" IS NOT NULL AND q."cancelledAt" IS NULL AND q."reversedAt" IS NULL ORDER BY q."createdAt" DESC LIMIT 1) r ON true
+  JOIN LATERAL (SELECT a.metadata FROM it_removal_activity a WHERE a."requestId" = r.id AND a.event = '${OTHER_EMAIL_EVENT}' AND a.metadata->>'accountId' = x.id::text AND a.metadata->>'result' IN ('DONE', 'UNDONE') ORDER BY a."createdAt" DESC, a.id DESC LIMIT 1) e ON true
+  WHERE x.status <> 'CLOSED' AND x."companyEmail" IS NOT NULL AND ($1::uuid IS NULL OR x."memberId" = $1) AND e.metadata->>'did' = 'PASSWORD_CHANGED'
+   AND (e.metadata->>'changes')::integer >= (SELECT count(*) FROM dispatch_events c WHERE c."memberId" = x."memberId" AND c.event = 'COMPANY_ACCOUNT_CHANGED' AND c.metadata->>'accountId' = x.id::text AND c.metadata->'fields' ? 'companyEmail')`, [memberId]);
+ const found = new Map<string, EmailKeeper[]>();
+ for (const row of rows) found.set(row.id, (await emailKeepers(em, row, [row.email], true)).get(emailKey(row.email)) ?? []);
+ return found;
 }

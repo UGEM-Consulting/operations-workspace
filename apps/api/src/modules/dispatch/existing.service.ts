@@ -667,7 +667,7 @@ export class ExistingDispatchersService {
    let filled = 0;
    for (const result of results.filter(row => row.fill)) { alerts.push(...await this.fillIn(em, user, byRow.get(result.row)!, result, sourceName)); filled += 1; }
    let accounts = 0;
-   for (const result of results.filter(row => row.account)) { await this.addAccount(em, user, byRow.get(result.row)!, result, sourceName); accounts += 1; }
+   for (const result of results.filter(row => row.account)) { alerts.push(...await this.addAccount(em, user, byRow.get(result.row)!, result, sourceName)); accounts += 1; }
    return { added: added.size, filled, accounts, members: [...added.entries()].map(([row, id]) => ({ row, id })),
     left: results.filter(row => row.status !== 'READY' && !row.fill && !row.account).map(({ row, name, status, problems, sameName, previous }) => ({ row, name, status, problems, sameName, previous })) };
   });
@@ -712,7 +712,8 @@ export class ExistingDispatchersService {
  /**
   * A row for someone here now, recorded as their account at another of our companies (section 33): its email, number and
   * extension there (an email they already have stays where it is), the name used there as another name, and its sign-ins as
-  * seats. Nothing about their main accounts changes, and nobody is messaged.
+  * seats. Nothing about their main accounts changes, and nobody is messaged, except IT when it opens the removal of someone on
+  * notice (section 88). Returns those alerts.
   */
  private async addAccount(em: EntityManager, user: User, row: ExistingRowDto, result: RowResult, sourceName?: string) {
   const match = result.match!, at = match.account!;
@@ -731,7 +732,8 @@ export class ExistingDispatchersService {
   if (text(row.datEmail) || text(row.truckstopEmail)) { await this.fileSeats(em, user, member, row, result, undefined, true); fields.push('seats'); }
   member.version += 1; await em.save(member);
   await em.getRepository(DispatchEvent).save({ memberId: member.id, teamId: null, event: 'EXISTING_UPDATED', actorId: user.id, metadata: { fields, from: 'file', ...(sourceName?.trim() ? { source: sourceName.trim().slice(0, 200) } : {}), ...(result.previousAction === 'CONFIRMED' && result.previous?.length ? { previousOwnerConfirmed: result.previous.map(item => item.field) } : {}) } });
-  await refreshRemovalAccounts(em, member.id, user.id); await refreshRemovalSeats(em, member.id, user.id);
+  const alerts = await refreshRemovalAccounts(em, member.id, user.id, this.alerts); await refreshRemovalSeats(em, member.id, user.id);
+  return alerts;
  }
  private async fileSeats(em: EntityManager, user: User, member: DispatchMember, row: ExistingRowDto, result: RowResult, fields?: string[], unnamed = false) {
   for (const [provider, field] of [['DAT', 'datEmail'], ['TRUCKSTOP', 'truckstopEmail']] as const) {

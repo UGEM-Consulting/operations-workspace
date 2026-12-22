@@ -62,6 +62,6 @@ export class ItAccountActivity {
  @Column('uuid') requestId!: string;
  @Column('uuid', { nullable: true }) actorId!: string | null;
  @Column('varchar') event!: string;
- @Column('jsonb', { default: {} }) metadata!: Record<string, string | boolean | null>;
+ @Column('jsonb', { default: {} }) metadata!: Record<string, string | string[] | boolean | null>;
  @CreateDateColumn({ type: 'timestamptz' }) createdAt!: Date;
 }

@@ -3,6 +3,7 @@ import { AccountTaskDto } from '../it/it.dto';
 import { AccountRequestsService } from './account-requests';
 import { Roles } from '../auth/policy';
 import { AuthRequest } from '../auth/session';
+import { UpdatesModule } from '../updates/updates.module';
 import { Role } from '../users/user.entity';
 import { AccountContactDto, AddCompanyAccountDto, CloseCompanyAccountDto, UpdateCompanyAccountDto } from './company-accounts.dto';
 import { CompanyAccountsService } from './company-accounts.service';
@@ -26,5 +27,5 @@ class AccountRequestsController {
  @Patch(':id/contact') contact(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AccountContactDto) { return this.requests.contact(req.currentUser, id, dto); }
  @Patch(':id/tasks/:key') task(@Req() req: AuthRequest, @Param('id', ParseUUIDPipe) id: string, @Param('key') key: string, @Body() dto: AccountTaskDto) { return this.requests.task(req.currentUser, id, key, dto); }
 }
-@Module({ controllers: [CompanyAccountsController, AccountRequestsController], providers: [CompanyAccountsService, AccountRequestsService], exports: [CompanyAccountsService, AccountRequestsService] })
+@Module({ imports: [UpdatesModule], controllers: [CompanyAccountsController, AccountRequestsController], providers: [CompanyAccountsService, AccountRequestsService], exports: [CompanyAccountsService, AccountRequestsService] })
 export class CompanyAccountsModule {}

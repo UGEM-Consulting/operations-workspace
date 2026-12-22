@@ -11,7 +11,7 @@ import { followUpsOnReturn } from '../it/follow-ups';
 import { askToCloseAccount, mainAccounts, seatsUsing } from '../company-accounts/account-requests';
 import { CompanyAccount } from '../company-accounts/company-accounts.entity';
 import { createReturnSetup } from '../it/support-setup';
-import { closedOtherEmails, OTHER_EMAIL_EVENT } from '../it/other-emails';
+import { closedOtherEmails, lockCompanyAccounts, OTHER_EMAIL_EVENT, settleOtherAccounts } from '../it/other-emails';
 import { EmailDone, emailHandedOver, handedOver, ItOnboardingActivity, ItOnboardingRequest, ItOnboardingTask, ItRemovalActivity, ItRemovalRequest, ItRemovalTask, RemovalProfile } from '../it/it.entity';
 import { DispatchEvent, DispatchEventType, DispatchMember, ExistingMemberRecord, MemberAssignment, MemberSupportLink, Team } from './dispatch.entity';
 import { lockCatchUpLinks, lockTeam, onLeave, onNotice, supportedDispatcher, supportedTeam } from './create-member';
@@ -121,6 +121,7 @@ export class BringBackService {
    await lockCatchUpLinks(em, id);
    const member = await this.lockLeft(em, id, dto.version);
    await sameSetups(em, id, setups);
+   await lockCompanyAccounts(em, id);
    const state = await this.state(em, member, true);
    // Section 62: the leaving reason stays with the leaving, on the return record, before the record is cleared.
    const leftWhy = [member.leftDecision ?? null, member.leftCategory ?? null];
@@ -137,6 +138,8 @@ export class BringBackService {
    const plan = await this.undoPlan(em, member, removal, accounts), restore = plan.restore;
    // IT's removal: an open one is cancelled and what IT already did comes back; a finished one is reversed in full.
    if (removal) {
+    // Section 88: what IT already closed at another company stays closed, so their page says so (a finished removal did this then).
+    if (!removal.completedAt) await settleOtherAccounts(em, removal, user.id, true);
     removal.cancelledAt = new Date(); if (removal.completedAt) removal.reversedAt = removal.cancelledAt; removal.version += 1; await em.save(removal);
     await em.getRepository(ItRemovalActivity).save({ requestId: removal.id, actorId: user.id, event: removal.completedAt ? 'REMOVAL_REVERSED' : 'REMOVAL_CANCELLED', metadata: { leavingUndone: true } });
     // Section 71 part B: a forwarding rule still sends their mail away, so removing it is due at once.
@@ -481,7 +484,7 @@ export class BringBackService {
     FROM member_shared_accounts s LEFT JOIN dispatch_members u ON u.id = s."memberId" LEFT JOIN dispatch_members o ON o.id = s."ownerMemberId"
     WHERE ((s."ownerMemberId" = $1 AND s."endedHow" = 'OWNER_LEFT') OR (s."memberId" = $1 AND s."endedHow" = 'LEFT')) AND s."endedAt" >= $2 ORDER BY s.kind`, [member.id, since]),
   ]);
-  // Their emails at other companies IT closed (section 88): IT restores one by hand in that company's Admin console.
+  // Their accounts at other companies IT closed (section 88): IT restores one by hand and opens it again on their page.
   const otherEmails = removal ? await closedOtherEmails(em, removal) : [];
   return { drivers, supports, ledTeams: teams.map((row: { name: string }) => row.name), seats, sharing, otherEmails };
  }
