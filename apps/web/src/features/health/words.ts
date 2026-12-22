@@ -35,6 +35,7 @@ export const WHY: Record<string, string> = { MAX_ATTEMPTS: 'Gave up after 5 trie
   INACTIVE: 'Account turned off', TIMEOUT: 'Timed out', NETWORK: 'Couldn’t reach the service', RATE_LIMITED: 'Too many messages at once', SERVER: 'The service had an error',
   EAUTH: 'Email sign-in refused', EENVELOPE: 'Email address refused', EMESSAGE: 'Email refused', UNCONFIRMED: 'May have landed; not sure', NOT_FOUND: 'Chat not found',
   HTTP_403: 'Not allowed (check the service account’s role)', TOKEN_HTTP_400: 'Google refused the key', BAD_KEY: 'The key can’t sign in', BAD_ANSWER: 'An unexpected answer', HTTP_5XX: 'The service had an error',
+  CONFLICT: 'Something else is reading with this bot', UNKNOWN_TABLE: 'Stopped: new records it doesn’t know', HTTP_404: 'Google couldn’t find it', FAILED: 'Something went wrong',
   NO_ADDRESS: 'No address to send to', NOT_RECIPIENT: 'No longer someone this goes to', NO_LONGER_DUE: 'No longer needed' };
 /**
  * Section 68 part 4 (FailureWordsScreen), built as section 76 slice 5: for each failure code, what it means and what to do, written
@@ -61,5 +62,9 @@ export const FAILURE_HELP: Record<string, { means: string; todo: string }> = {
   HTTP_403: { means: 'Google refused the action: the service account isn’t allowed to do it.', todo: 'Check the service account’s role and domain-wide delegation in Google Admin, as Settings › Google Workspace describes.' },
   TOKEN_HTTP_400: { means: 'Google refused the service account’s key.', todo: 'Make a new key in Google Cloud and add it in Settings › Google Workspace.' },
   BAD_KEY: { means: 'The service account’s key can’t be used to sign in.', todo: 'Make a new key in Google Cloud and add it in Settings › Google Workspace.' },
+  HTTP_404: { means: 'Google couldn’t find what the job asked for: the Dispatch group, or a transfer of someone’s Drive files.', todo: 'For Reading Google Workspace, check the Dispatch group’s address in Settings › Google Workspace. For leavers’ Drive files, open the removal and check the transfer in Google Admin.' },
+  CONFLICT: { means: 'Only one program at a time can read a bot’s messages, and something else has been reading with this bot for at least 5 minutes. Messages, taps and connect links may be missed.', todo: 'Find the other program using this bot’s token (another copy of the workspace, or a different tool) and stop it, or give it its own bot.' },
+  UNKNOWN_TABLE: { means: 'The workspace gained new records this job doesn’t know yet, so it deleted nothing, to be safe.', todo: 'Ask whoever maintains the workspace to add the new records to the job. It tries again next Monday.' },
+  FAILED: { means: 'Something went wrong that has no code of its own.', todo: 'Usually brief; the next run tries again. If it keeps happening, check the server’s logs.' },
   BAD_ANSWER: { means: 'The service answered with something the workspace didn’t expect.', todo: 'Usually brief; the next run tries again. If it keeps happening, check the server’s logs.' },
 };

@@ -2,7 +2,7 @@ import { BadRequestException, BeforeApplicationShutdown, ConflictException, Inje
 import { ConfigService } from '@nestjs/config';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf } from 'class-validator';
 import { DataSource, type EntityManager } from 'typeorm';
-import { skipJobRun, trackJob } from '../health/job-runs';
+import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
 import { webOrigins } from '../../config/environment';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { AccountsRegisterService } from '../it/accounts-register';
@@ -323,7 +323,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       const users = await source.client.listUsers();
       // The group on its own: a mistyped or deleted Dispatch group (or a failure reading it) never stops the users being saved.
       let groupFailure: string | null = null;
-      const members = dispatchGroup ? await source.client.groupMembers(dispatchGroup).catch((error: unknown) => { groupFailure = error instanceof GoogleError ? error.code : 'FAILED'; return null; }) : null;
+      const members = dispatchGroup ? await source.client.groupMembers(dispatchGroup).catch((error: unknown) => { groupFailure = error instanceof GoogleError ? error.code : 'FAILED'; noteJobFailure({ code: groupFailure }); return null; }) : null;
       let membersSaved = false, saved = true;
       await this.db.transaction(async em => {
         await em.query(`SELECT pg_advisory_xact_lock($1)`, [READ_LOCK]);

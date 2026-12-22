@@ -20,7 +20,8 @@ import { User, Role, UserStatus } from '../src/modules/users/user.entity';
 import { InsuranceModule } from '../src/modules/insurance/insurance.module';
 import { EmailService } from '../src/modules/email/email.service';
 import { hashtagReport, keywordIn, readCommand, readDriverGroup } from '../src/modules/updates/claim-intake';
-import { passingFailure, UpdatesService } from '../src/modules/updates/updates.service';
+import { trackJob } from '../src/modules/health/job-runs';
+import { CONFLICT_AFTER_MS, passingFailure, UpdatesService } from '../src/modules/updates/updates.service';
 import { filesLine, reportMessage, startedLabel, statusLine } from '../src/modules/updates/claim-bot';
 import { TelegramClient } from '../src/modules/updates/telegram.client';
 import { ClaimReportsService } from '../src/modules/insurance/claim-reports';
@@ -1050,6 +1051,31 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     expect(edits).toHaveLength(0);
   });
 
+  it('never records a refused read as a good one, and says so once nothing has been read for 5 minutes', async () => {
+    const job = async () => (await db.query(`SELECT "failureCode", "lastOkAt", "lastFailedAt" FROM job_runs WHERE job = 'TELEGRAM_READ'`))[0];
+    const service = app.get(UpdatesService, { strict: false }) as unknown as { conflictSince: number | null };
+    const okAgo = (ms: number) => db.query(`UPDATE job_runs SET "lastOkAt" = $1, "lastFailedAt" = NULL, "failureCode" = NULL WHERE job = 'TELEGRAM_READ'`, [new Date(Date.now() - ms)]);
+    await read();
+    await okAgo(CONFLICT_AFTER_MS * 2);
+    const before = (await job()).lastOkAt;
+    conflicts = 2; await read(); // The first refusal: not a good read, and too soon to call a failure.
+    expect(await job()).toEqual({ failureCode: null, lastOkAt: before, lastFailedAt: null });
+    // Refused for 5 minutes here, but another instance read a moment ago.
+    service.conflictSince = Date.now() - CONFLICT_AFTER_MS;
+    await okAgo(30_000);
+    conflicts = 2; await read();
+    expect((await job()).lastFailedAt).toBeNull();
+    // Nobody has read for 5 minutes: failing, while Check now still answers 200.
+    await okAgo(CONFLICT_AFTER_MS + 1000);
+    conflicts = 2; await read();
+    expect(await job()).toMatchObject({ failureCode: 'CONFLICT', lastFailedAt: expect.any(Date) });
+    // The first read that goes through clears it.
+    await read();
+    const after = await job();
+    expect(after.lastOkAt.getTime()).toBeGreaterThan(after.lastFailedAt.getTime());
+    expect(service.conflictSince).toBeNull();
+  });
+
   it('tries a read once more when the waiting read is open, and otherwise counts it as nothing new', async () => {
     added(driverGroup);
     post(driverGroup, { text: '/claim read on the second try (fictional)' });
@@ -1343,6 +1369,34 @@ integration('Claims from Telegram (disposable PostgreSQL)', () => {
     // Nothing is left for the job.
     await jobs.sweepClaimVideos();
     expect((await db.query(`SELECT count(*)::int AS n FROM claim_files WHERE "claimId" = $1`, [claim.id]))[0].n).toBe(1);
+  });
+
+  it('shows a video that can’t be fetched as the job failing, once, and never a file that isn’t a video', async () => {
+    await helperOn({ askKeyword: false, askKind: false, askFollowUp: false, showStatus: false });
+    added(driverGroup);
+    post(driverGroup, { caption: '/claim gone (fictional)', video: video('h1', { file_id: 'vid-gone' }) }); await read();
+    const jobs = app.get(ClaimReportsService, { strict: false });
+    const job = async () => (await db.query(`SELECT runs, ("lastFailedAt" IS NOT NULL AND ("lastOkAt" IS NULL OR "lastFailedAt" > "lastOkAt")) AS failing FROM job_runs WHERE job = 'CLAIM_VIDEOS'`))[0];
+    const recorded = async (runs: number) => { for (let i = 0; i < 100; i++) { const row = await job(); if (row && Number(row.runs) >= runs) return row; await new Promise(resolve => setTimeout(resolve, 50)); } throw new Error('The run was never recorded'); };
+    const [report] = await db.query(`SELECT id FROM claim_reports`);
+    await agent.post('/api/claims').set(headers).send({ reportId: report.id, kind: 'CARGO', description: 'Gone (fictional)' }).expect(201);
+    await jobs.sweepClaimVideos(); await new Promise(resolve => setTimeout(resolve, 200)); // the run the claim started is recorded
+    await db.query(`DELETE FROM job_runs WHERE job = 'CLAIM_VIDEOS'`);
+    // A second start while a run is under way joins it, and doesn't record its own success over the failure.
+    jobs.kickClaimVideos(); jobs.kickClaimVideos();
+    expect((await recorded(1)).failing).toBe(true);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(await job()).toMatchObject({ runs: expect.anything(), failing: true });
+    expect(Number((await job()).runs)).toBe(1);
+    // Someone is fetching it: the run says nothing new.
+    await db.query(`UPDATE claim_report_photos SET "fetchingAt" = now()`);
+    await trackJob(db, 'CLAIM_VIDEOS', () => jobs.sweepClaimVideos());
+    expect((await job()).failing).toBe(true);
+    // A file that isn't a video is the file's problem, not the job's.
+    await db.query(`UPDATE claim_report_photos SET "fetchingAt" = NULL, "fileId" = 'vid-junk'`);
+    await trackJob(db, 'CLAIM_VIDEOS', () => jobs.sweepClaimVideos());
+    expect((await db.query(`SELECT "notKept" FROM claim_report_photos`))[0].notKept).toBe('FAILED');
+    expect((await job()).failing).toBe(false);
   });
 
   it('gives up at once on a file that isn’t a video', async () => {

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { trackJob } from '../health/job-runs';
+import { noteJobFailure, skipJobRun, trackJob } from '../health/job-runs';
 import { BadRequestException, BeforeApplicationShutdown, ConflictException, OnApplicationBootstrap, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
@@ -426,8 +426,8 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
   this.videoRun ??= this.claimVideos().finally(() => { this.videoRun = null; });
   return this.videoRun;
  }
- /** Starts the job now without waiting for it. */
- kickClaimVideos() { void trackJob(this.db, 'CLAIM_VIDEOS', () => this.sweepClaimVideos()).catch(() => undefined); }
+ /** Starts the job now without waiting for it. A run under way is recorded once, by whoever started it: a second record would hide its failure. */
+ kickClaimVideos() { if (!this.videoRun) void trackJob(this.db, 'CLAIM_VIDEOS', () => this.sweepClaimVideos()).catch(() => undefined); }
  private videoRun: Promise<void> | null = null;
  /** First fetches a page stopped waiting for. */
  private readonly fetching = new Set<Promise<unknown>>();
@@ -446,7 +446,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
     const [claimed] = await updatedRows(em, `UPDATE claim_report_photos SET "fetchTries" = ${VIDEO_TRIES} WHERE id = $1 AND "fetchTries" < ${VIDEO_TRIES} RETURNING id`, [row.id]);
     if (claimed) await claimEvent(em, row.decidedBy ? { id: row.decidedBy } : null, row.claimId, 'REPORT_VIDEO', null,
      { report: reportNumber(row.number), kept: false, tooLarge: row.notKept === 'TOO_LARGE', reason: row.notKept === 'TOO_LARGE' ? 'TOO_LARGE' : 'NOT_VIDEO' });
-   }).catch(() => undefined);
+   }).catch(noteJobFailure);
   }
   for (const row of rows) {
    const by = row.decidedBy ? { id: row.decidedBy } : null, label = reportNumber(row.number);
@@ -470,8 +470,11 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
     if (!added) await this.storage.remove(claimFileKey({ ...stored, claimId: row.claimId }));
    } catch (error) {
     if (stored) await this.storage.remove(claimFileKey({ ...stored, claimId: row.claimId }));
-    if (error instanceof VideoBusy) continue;
+    // Being fetched right now: this run says nothing about it, so an earlier failure stays shown on System health.
+    if (error instanceof VideoBusy) { skipJobRun(); continue; }
     const permanent = error instanceof NotAVideo;
+    // Not the job's failure: the file itself can't be kept, or its report was deleted or decided meanwhile.
+    if (!permanent && !(error instanceof VideoTooLarge || error instanceof NotFoundException || error instanceof ConflictException)) noteJobFailure(error);
     const tooLarge = error instanceof VideoTooLarge, tries = tooLarge || permanent ? VIDEO_TRIES : row.fetchTries + 1;
     const reason = tooLarge ? 'TOO_LARGE' : permanent ? 'NOT_VIDEO' : error && typeof error === 'object' && FROM_TELEGRAM.has(error) ? 'TELEGRAM' : 'STORAGE';
     // Given up: no more runs (fetchTries), and one Telegram never sent is FAILED on the report too. A video kept on the report
@@ -481,7 +484,7 @@ export class ClaimReportsService implements OnApplicationBootstrap, BeforeApplic
      const [marked] = await updatedRows(em, `UPDATE claim_report_photos SET "fetchTries" = $2${tries >= VIDEO_TRIES && (reason === 'TELEGRAM' || reason === 'NOT_VIDEO') ? `, "notKept" = 'FAILED'` : ''}
       WHERE id = $1 AND "fetchTries" < ${VIDEO_TRIES} AND ("notKept" IS NULL OR "notKept" IN ('TOO_LARGE', 'FAILED')) RETURNING id`, [row.id, tries]);
      if (marked && tries >= VIDEO_TRIES) await claimEvent(em, by, row.claimId, 'REPORT_VIDEO', null, { report: label, kept: false, tooLarge, reason });
-    }).catch(() => undefined);
+    }).catch(noteJobFailure);
    }
   }
  }

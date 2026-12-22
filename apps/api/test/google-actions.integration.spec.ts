@@ -9,6 +9,7 @@ import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
 import { GoogleModule } from '../src/modules/google/google.module';
 import { GoogleActionsService } from '../src/modules/google/google-actions';
+import { trackJob } from '../src/modules/health/job-runs';
 import { GoogleChecksService } from '../src/modules/google/google.service';
 import { Role, type User } from '../src/modules/users/user.entity';
 import { undoTo } from './migrations';
@@ -341,7 +342,13 @@ integration('Google one-click actions (disposable PostgreSQL)', () => {
     await expect(actions.remove(itUser, id, { confirm: 'mov.actions@example.test', files: 'DELETE' })).rejects.toThrow('use Delete now');
     const [row] = await db.query(`SELECT id, version FROM removal_follow_ups WHERE "removalId" = $1`, [id]);
     await expect(db.transaction(em => markFollowUpDone(em, id, row.id, row.version, itUser.id))).rejects.toThrow('still moving');
+    // A check Google refuses leaves the transfer running and shows on System health, until one answers.
+    const check = async () => { await trackJob(db, 'GOOGLE_TRANSFERS', () => actions.checkTransfers()); return (await db.query(`SELECT "failureCode", "lastFailedAt" IS NOT NULL AND ("lastOkAt" IS NULL OR "lastFailedAt" > "lastOkAt") AS failing FROM job_runs WHERE job = 'GOOGLE_TRANSFERS'`))[0]; };
+    transfers.delete('t1');
+    expect(await check()).toEqual({ failureCode: 'HTTP_404', failing: true });
+    expect((await followUp()).transferStatus).toBe('RUNNING');
     transfers.set('t1', 'inProgress');
+    expect((await check()).failing).toBe(false);
     expect(await actions.checkTransfers()).toBe(0);
     transfers.set('t1', 'completed');
     expect(await actions.checkTransfers()).toBe(1);
