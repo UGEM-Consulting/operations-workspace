@@ -33,6 +33,10 @@ export function emailAfterText(action: EmailAction | undefined, forward: boolean
   const what = done ? doneWord(done) : action ? actionWord(action) : 'Suspend';
   return `${what}${forward ? ` · forward to ${forwardTo ?? 'the manager'} for 30 days` : action ? '' : ' only'}`;
 }
+/** Section 88: the step when they have emails at other companies too; the one choice covers them all. */
+export function allEmailsStepText(email: string | null, action: EmailAction, chosenBy: string | null, forward: boolean, forwardTo: string | null) {
+  return `${email ? `${actionWord(action)} ${email} and close` : 'Close'} each email at another company below.${chosenBy ? ` ${chosenBy} chose ${actionWord(action)}.` : ''}${email && forward ? ` Forward new email for ${email} to ${forwardTo ?? 'the manager'} for 30 days.` : ''}`;
+}
 /** IT's step, worded from the manager's choice. */
 export function emailStepText(email: string, action: EmailAction, forward: boolean, forwardTo: string | null) {
   const step = action === 'ARCHIVE' ? `Archive ${email}: change its license to Archived User and sign it out everywhere.`

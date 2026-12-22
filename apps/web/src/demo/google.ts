@@ -1,6 +1,6 @@
 // Section 71 part 2 in the live demo: what a fictional Google Workspace (northwind.example.test) says. Worked out from each
 // demo checklist's own tasks, so a step's line agrees with its status; one open setup shows a step that doesn't match Google.
-import type { GoogleCheck, GoogleCompare, GoogleConnection, GoogleConnections, GoogleLine, GoogleSettings } from '../features/google/types.ts';
+import type { GoogleCheck, GoogleCompare, GoogleConnection, GoogleConnections, GoogleLine, GoogleOtherCheck, GoogleSettings } from '../features/google/types.ts';
 import { itDetail, leaveDetail, removalDetail } from './it.ts';
 import { accountsRegister } from './admin.ts';
 import { at, BLUEBIRD, CEDAR, NORTHWIND, staffName, STAFF, uid } from './world.ts';
@@ -12,6 +12,14 @@ const line = (status: string | undefined, state: GoogleLine['state'], expected: 
   status === undefined ? undefined : { state, expected, verdict: expected === null ? 'INFO' : state === expected ? 'MATCHES' : status === 'COMPLETED' ? 'DIFFERS' : 'INFO' };
 
 export function googleCheck(kind: string, id: string): GoogleCheck | null {
+  const check = mainCheck(kind, id), removal = kind === 'removal' ? removalDetail(id) : null;
+  // Section 88: each email at another company from its own Google: Bluebird's is connected; the others aren't.
+  const others: GoogleOtherCheck[] = (removal?.otherEmails ?? []).map(item => item.email.endsWith(`@${BLUEBIRD_DOMAIN}`)
+    ? { accountId: item.id, mcName: BLUEBIRD.name, main: false, why: null, reachable: true, checkedAt: at(0, -0.1), alias: false, orgUnitPath: '/Dispatch', line: { state: 'ACTIVE', expected: null, verdict: 'INFO' }, action: 'ARCHIVE' }
+    : { accountId: item.id, mcName: null, main: false, why: 'NOT_CONNECTED', reachable: true, checkedAt: null, alias: false, orgUnitPath: null, line: null });
+  return check && others.length ? { ...check, others } : check;
+}
+function mainCheck(kind: string, id: string): GoogleCheck | null {
   const base = { on: true, domain: DOMAIN, reachable: true, checkedAt: at(0, -0.1), member: null };
   const detail = kind === 'setup' ? itDetail(id) : kind === 'removal' ? removalDetail(id) : kind === 'leave' ? leaveDetail(id) : null;
   if (!detail) return null;

@@ -11,6 +11,7 @@ import { digest } from '../onboarding/verification-code';
 import { usDay } from '../safety/screening-rules';
 import { type User, everyRecord } from '../users/user.entity';
 import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, type EmailAction } from '../it/it.entity';
+import { otherEmailAccounts } from '../it/other-emails';
 import { checkEmailChoice, createRemoval, memberSetups, removalTaskKeys, setupAccounts } from '../it/removal';
 import { alreadyHere, type HereMatch } from '../onboarding/already-here';
 import { NotificationsService } from '../updates/notifications.service';
@@ -1017,7 +1018,8 @@ export class ExistingDispatchersService {
   if (removal.completedAt) { if (member.status === 'LEFT') return []; throw new ConflictException('IT has already finished removing their access. Tell IT about this account directly.'); }
   removal.profile = { ...removal.profile, ...next };
   // Forwarding needs a mailbox, and what IT did (section 40) is recorded for that email and that number.
-  if (!next.companyEmail) { removal.emailAfter = 'SUSPEND'; removal.forwardTo = null; removal.emailAction = 'SUSPEND'; }
+  // The choice still covers their emails at other companies (section 88), so only the forwarding goes with the main one.
+  if (!next.companyEmail) { removal.emailAfter = 'SUSPEND'; removal.forwardTo = null; if (!otherEmailAccounts(removal.profile).length) removal.emailAction = 'SUSPEND'; }
   // Their first company email on this removal: the manager chooses what happens to it, as when marking them as leaving.
   else if (!profile.companyEmail && choice.emailAction) {
    const forward = choice.emailAfter === 'FORWARD';
