@@ -109,6 +109,11 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
     await seat(other, ana, 'shared@example.test'); await seat(truckstop, ana, 'ana@example.test'); await seat(truckstop, ben, 'ben@example.test');
     // Recorded on Truckstop before section 86: kept in the column, never shown or counted as over.
     await db.query(`UPDATE load_board_accounts SET "paidSeats" = 1 WHERE id = $1`, [truckstop]);
+    // The seat lines' sign-ins follow the same rule as used: one entry per open seat, whoever left or is suspended, in lower case.
+    const pools = (await agents.it.get('/api/lists/load-board-accounts').set(headers).expect(200)).body.items.filter((item: Row) => item.pool) as Row[];
+    expect(pools.find(item => item.id === dat)!.pool).toMatchObject({ used: 3, signIns: ['cam@example.test', 'dee@example.test', 'shared@example.test', 'shared@example.test'] });
+    expect(pools).toHaveLength(3);
+    for (const item of pools) { const pool = item.pool as { used: number; signIns: string[] }; expect(new Set(pool.signIns).size).toBe(pool.used); }
     const register = async () => (await agents.it.get('/api/accounts-register').set(headers).expect(200)).body;
     const save = (accountId: string, version: number, paidSeats: unknown, status: number) => agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId, version, paidSeats }).expect(status);
     const of = (body: { boards: Row[] }, id: string) => body.boards.find(row => row.id === id);
@@ -183,6 +188,11 @@ integration('Load board accounts and seats (disposable PostgreSQL)', () => {
     expect((await as(Role.IT_SPECIALIST, move.id)).pools).toEqual({ from: null, to });
     await db.query(`UPDATE load_board_seat_requests SET status = 'CANCELLED' WHERE id = $1`, [move.id]);
     expect(await as(Role.IT_SPECIALIST, move.id)).not.toHaveProperty('pools');
+    // A full account still takes a seat, since the end of another may only not be recorded yet: the register then shows it over.
+    await db.query(`UPDATE load_board_accounts SET "paidSeats" = 1 WHERE id = $1`, [dat]);
+    await seat(await addOne('Kai'), dat, 'kai@example.test').expect(201);
+    const after = (await agents.it.get('/api/accounts-register').set(headers).expect(200)).body;
+    expect(after.boards.find((row: Row) => row.id === dat)).toMatchObject({ used: 2, paidSeats: 1 }); expect(after.counts.overPaid).toBe(1);
   });
 
   it('adds seats from the list, shows who shares a sign-in, and keeps every change as history', async () => {

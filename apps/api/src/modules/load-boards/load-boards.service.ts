@@ -6,14 +6,13 @@ import { companyEmailSql } from '../dispatch/lead-sign-in';
 import { DispatchEvent, DispatchMember } from '../dispatch/dispatch.entity';
 import { ListEvent, listNameKey } from '../lists/lists.entity';
 import { usDay } from '../safety/screening-rules';
-import { Role, type User } from '../users/user.entity';
+import type { User } from '../users/user.entity';
 import { AddSeatDto, ChangeSeatDto, CreateAccountDto, UpdateAccountDto } from './load-boards.dto';
 import { LoadBoardAccount, LoadBoardSeat, PROVIDER_LABELS } from './load-boards.entity';
-import { billingOf, memberSeats, refreshRemovalSeats, seatCountChanges, seatCountSql, seatEmailsSql, seatPools, seatsUsedSql, signInUsers } from './seats';
+import { billingOf, memberSeats, refreshRemovalSeats, seatCountChanges, seatCountSql, seatEmailsSql, seatPools, seatsUsedSql, seesSeats, signInUsers } from './seats';
 
 const midday = (date: string) => new Date(`${date}T12:00:00Z`);
 /** Who reads numbers of seats and the sign-ins behind them (section 86): IT and administrators, never managers or the GM. */
-const seesSeats = (user: Pick<User, 'role'>) => user.role === Role.SYSTEM_ADMIN || user.role === Role.IT_SPECIALIST;
 const DUPLICATES: Record<string, string> = {
  // Names are unique within a provider: a DAT and a Truckstop account may share one.
  UQ_load_board_accounts_provider_nameKey: 'This provider already has a load board account with this name.',

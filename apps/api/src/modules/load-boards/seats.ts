@@ -1,5 +1,6 @@
 import { EntityManager, IsNull } from 'typeorm';
 import { ItRemovalActivity, ItRemovalRequest, ItRemovalTask, type RemovalSeat } from '../it/it.entity';
+import { Role } from '../users/user.entity';
 import { companyEmailSql } from '../dispatch/lead-sign-in';
 import { LoadBoardSeat, Provider } from './load-boards.entity';
 
@@ -41,6 +42,8 @@ export const seatCountSql = (a = 'a') => `CASE WHEN ${a}.provider = 'TRUCKSTOP' 
  * how many are used, and the sign-ins on its open seats, one entry per seat, so two people sharing one is seen. The web words the
  * line (features/load-boards/seat-count.ts). For IT and administrators only, who already read these sign-ins in the register.
  */
+/** Who is sent an account's number of seats and its pool. */
+export const seesSeats = (user: { role: Role }) => user.role === Role.SYSTEM_ADMIN || user.role === Role.IT_SPECIALIST;
 export interface SeatPool { billing: 'FIXED' | 'PER_SEAT'; seats: number | null; used: number; signIns: string[] }
 /** Each account's pool (every account, or those named), never the placeholders. emails keeps only those sign-ins, for one change. */
 export async function seatPools(em: Query, accountIds: string[] | null = null, emails: string[] | null = null): Promise<Map<string, SeatPool>> {

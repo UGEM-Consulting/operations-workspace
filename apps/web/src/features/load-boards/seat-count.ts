@@ -22,12 +22,12 @@ export function seatLine(account: string, pool: SeatPool | null | undefined, cha
   const { seats, used } = pool, email = signIn.trim().toLowerCase(), open = pool.signIns.filter(item => item === email).length, perSeat = pool.billing === 'PER_SEAT';
   const line = (text: string, warn = false): SeatLine => ({ account, text, warn, numbers: perSeat ? `${used} used · billed per seat` : seats === null ? 'Number of seats not recorded' : seatWords({ used, seats }) });
   if (change === 'END' && !open) return null;
-  if (change === 'ADD' ? open > 0 : open > 1) return line(`${email} is still in use on ${account}. No seat changes.`);
+  if (change === 'ADD' ? open > 0 : open > 1) return line(`${change === 'ADD' ? `${email} already has a seat on ${account}` : `Another open seat on ${account} uses ${email}`}. The number of seats used stays the same.`);
   if (perSeat) return line(`Truckstop bills per seat: ask Truckstop to ${change === 'ADD' ? 'add' : 'remove'} this user.`);
   if (seats === null) return line('Record the number of seats from the invoice in the Accounts register to see free seats here.');
   if (change === 'ADD') {
     const free = seats - used;
-    return free <= 0 ? line('No free seat. In DAT, remove another user first and record that seat as ended, or change the number of seats with Edit once the company has more.', true)
+    return free <= 0 ? line('No free seat. In DAT, remove another user first and record that seat as ended. If the company has more seats now, change the number with Edit in the Accounts register.', true)
       : line(free === 1 ? 'Uses the last free seat.' : `Uses 1 of the ${free} free seats.`);
   }
   const after = used - 1, { label } = seatState({ used: after, seats });

@@ -145,18 +145,20 @@ export function accountRequest(id: string): AccountRequestDetail | null {
 
 const SEAT_ID = uid(22, 1);
 /** Load board seat requests waiting for IT: section 48's Truckstop add, and one for each line of section 86. */
-const SEAT_ASKS: { id: string; person: string; kind: 'ADD' | 'MOVE' | 'END'; mc: string; to?: string; from?: string; note?: string }[] = [
+const SEAT_ASKS: { id: string; person: string; kind: 'ADD' | 'MOVE' | 'END'; mc: string; to?: string; from?: string; note?: string; signIn?: string; sharedWith?: string[] }[] = [
   { id: SEAT_ID, person: uid(5, 2), kind: 'ADD', mc: 'Northwind Freight', to: uid(8, 2), note: 'Needs Truckstop for the Midwest lanes.' },
   { id: uid(22, 41), person: uid(5, 3), kind: 'ADD', mc: 'Northwind Freight', to: uid(8, 5) },
   { id: uid(22, 42), person: uid(5, 9), kind: 'ADD', mc: 'Bluebird Logistics', to: uid(8, 3) },
   { id: uid(22, 43), person: uid(5, 4), kind: 'MOVE', mc: 'Northwind Freight', from: uid(8, 1), to: uid(8, 3) },
   { id: uid(22, 44), person: uid(5, 14), kind: 'END', mc: 'Cedar Line Carriers', from: uid(8, 4) },
+  { id: uid(22, 45), person: uid(5, 7), kind: 'ADD', mc: 'Bluebird Logistics', to: uid(8, 6) },
+  { id: uid(22, 46), person: uid(5, 2), kind: 'ADD', mc: 'Bluebird Logistics', to: uid(8, 3), signIn: 'diego.alvarez@bluebird.example.test', sharedWith: ['Diego Alvarez'] },
 ];
 export function seatRequest(id: string, role = 'IT_SPECIALIST'): SeatRequestDetail | null {
   const ask = SEAT_ASKS.find(entry => entry.id === id);
   if (!ask) return null;
-  const item = byId(ask.person)!, account = (key?: string) => LOAD_BOARD_ACCOUNTS.find(entry => entry.id === key), to = account(ask.to), from = account(ask.from), email = item.companyEmail ?? item.personalEmail;
-  return { sharedWith: [], person: { id: item.id, name: fullName(item), position: item.position, supportType: item.supportType ?? 'SUPPORT', status: 'ACTIVE', mc: ask.mc },
+  const item = byId(ask.person)!, account = (key?: string) => LOAD_BOARD_ACCOUNTS.find(entry => entry.id === key), to = account(ask.to), from = account(ask.from), email = ask.signIn ?? item.companyEmail ?? item.personalEmail;
+  return { sharedWith: ask.sharedWith ?? [], person: { id: item.id, name: fullName(item), position: item.position, supportType: item.supportType ?? 'SUPPORT', status: 'ACTIVE', mc: ask.mc },
     request: { id, memberId: item.id, kind: ask.kind, source: ask.note ? 'LEAD' : 'MANAGER', status: 'WAITING', signInEmail: to ? email : null, note: ask.note ?? null, decisionNote: null, version: 2, createdAt: at(-2), sentAt: at(-1), doneAt: null,
       accountId: to?.id ?? null, account: to?.name ?? null, provider: to?.provider ?? null, mc: to?.mc ?? null, accountsOnly: false, seatId: from ? uid(22, 60) : null, seatAccount: from?.name ?? null, seatProvider: from?.provider ?? null, seatSignIn: from ? email : null,
       askedByRole: ask.note ? 'TEAM_LEAD' : 'DISPATCHER_MANAGER', askedBy: ask.note ? 'Sam Rivera' : staffName('manager'), sentBy: staffName('manager'), doneBy: null },

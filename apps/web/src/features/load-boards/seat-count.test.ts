@@ -24,7 +24,7 @@ describe('what a save does to the seats (section 86, slice 2)', () => {
   it('uses a free seat, and warns only when none is free', () => {
     assert.deepEqual(words(dat(9, 11), 'ADD'), ['9 of 11 seats used · 2 free', 'Uses 1 of the 2 free seats.', false]);
     assert.deepEqual(words(dat(10, 11), 'ADD'), ['10 of 11 seats used · 1 free', 'Uses the last free seat.', false]);
-    const none = 'No free seat. In DAT, remove another user first and record that seat as ended, or change the number of seats with Edit once the company has more.';
+    const none = 'No free seat. In DAT, remove another user first and record that seat as ended. If the company has more seats now, change the number with Edit in the Accounts register.';
     assert.deepEqual(words(dat(7, 7), 'ADD'), ['7 of 7 seats used · Full', none, true]);
     assert.deepEqual(words(dat(8, 7), 'ADD'), ['8 of 7 seats used · Over by 1', none, true]);
   });
@@ -35,10 +35,10 @@ describe('what a save does to the seats (section 86, slice 2)', () => {
     assert.equal(end(9, 7), 'Frees a seat: Lakeside DAT will still be Over by 1.');
   });
   it('changes nothing for a sign-in someone else still uses there, whatever its capitals', () => {
-    const still = 'casey@example.test is still in use on Lakeside DAT. No seat changes.';
-    assert.equal(words(dat(7, 7, ['casey@example.test']), 'ADD', ' Casey@Example.test ')?.[1], still);
+    const already = 'casey@example.test already has a seat on Lakeside DAT. The number of seats used stays the same.';
+    assert.equal(words(dat(7, 7, ['casey@example.test']), 'ADD', ' Casey@Example.test ')?.[1], already);
     assert.equal(words(dat(7, 7, ['casey@example.test']), 'ADD', ' Casey@Example.test ')?.[2], false);
-    assert.equal(words(dat(7, 7, ['casey@example.test', 'casey@example.test']), 'END')?.[1], still);
+    assert.equal(words(dat(7, 7, ['casey@example.test', 'casey@example.test']), 'END')?.[1], 'Another open seat on Lakeside DAT uses casey@example.test. The number of seats used stays the same.');
   });
   it('reminds to ask Truckstop, and asks for a number not recorded', () => {
     const truckstop: SeatPool = { billing: 'PER_SEAT', seats: null, used: 11, signIns: ['casey@example.test'] };
