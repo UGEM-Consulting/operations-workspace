@@ -201,7 +201,7 @@ const addDead = (dead, role, path, from) => add(dead === 'denied' ? `access deni
 // own (a 404, a redirect, a part drawn only in the browser) begin with words.
 const CRASHED = '([$]RX[(]"[^"]*","|<template data-dgst="|data-next-error-digest=")[0-9]';
 const unread = []; // links that gave no answer twice on staging, so weren't checked (in the demo that is a problem)
-/** Asks for links in the role's session, 4 at a time, twice when needed: 'missing', 'denied', 'broken' (a server error), 'unread' (no answer, or signed out) or null (fine). */
+/** Asks for links in the role's session, 4 at a time (one on staging), twice when needed: 'missing', 'denied', 'broken' (a server error), 'unread' (no answer, or signed out) or null (fine). */
 async function probe(tab, role, paths) {
   await playRole(tab, role);
   return await tab.js(`(async () => {
@@ -213,7 +213,7 @@ async function probe(tab, role, paths) {
       if (r.status >= 500 || new RegExp(${JSON.stringify(CRASHED)}).test(html)) return 'broken';
       return new URL(r.url).pathname.startsWith('/login') ? 'unread' : null;
     };
-    await Promise.all([0, 1, 2, 3].map(async () => { while (next < paths.length) { const at = next++;
+    await Promise.all(${JSON.stringify(STAGING ? [0] : [0, 1, 2, 3])}.map(async () => { while (next < paths.length) { const at = next++;
       for (let tries = 0; tries < 2 && ['unread', 'broken'].includes(answers[at]); tries++) try { answers[at] = await ask(paths[at]); } catch { /* asked once more */ } } }));
     return answers;
   })()`) ?? paths.map(() => 'unread');
@@ -351,8 +351,12 @@ for (const role of roles) {
   for (let i = 0; i < links.length; i += 8) probeJobs.push({ role, links: links.slice(i, i + 8) });
 }
 const beforeLinks = Date.now();
+// Staging's small server answers a page in about a second, but 8 roles asking for 4 each pushed every page past the web's 10
+// second limit, so working pages looked broken (and could slow it for staff testing there). There, one link at a time across all roles.
+let turn = Promise.resolve();
+const inTurn = ask => { if (!STAGING) return ask(); const mine = turn.then(ask); turn = mine.catch(() => {}); return mine; };
 await runAll(pool, probeJobs, async (tab, { role, links }) => {
-  const answers = await probe(tab, role, links.map(link => link.path));
+  const answers = await inTurn(() => probe(tab, role, links.map(link => link.path)));
   links.forEach(({ path, from }, i) => { if (answers[i] === 'broken') add(`server error: ${kind(path)}`, `${role}: ${path} linked from ${from}`);
     else if (answers[i] === 'unread') { if (STAGING) unread.push(`${role} ${path}`); else add(`no answer: ${kind(path)}`, `${role}: ${path} linked from ${from}`); } else if (answers[i]) addDead(answers[i], role, path, from); });
 });
