@@ -96,7 +96,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
       const done = await mutate<{ done: 'ADDED' | 'REMOVED' | null; already?: boolean; unconfirmed?: boolean; recorded?: boolean }>('google/compare/group', 'POST', { kind: row.kind, email: row.email, account: row.account });
       const unsaved = done.recorded === false ? ' It couldn’t be recorded.' : '';
       // Something to act on (not confirmed, or not recorded) stays until it is dismissed, with the alert icon.
-      toast(done.unconfirmed ? { tone: 'danger', title: 'Google didn’t confirm it', description: `Check Google now before trying again.${unsaved}` }
+      toast(done.unconfirmed ? { tone: 'danger', title: 'Google didn’t confirm it', description: `Read Google now before trying again.${unsaved}` }
         : { tone: done.recorded === false ? 'danger' : 'success', title: done.already ? 'Google already matched' : row.group === 'ADD' ? 'Added to the Dispatch group' : 'Removed from the Dispatch group', description: unsaved.trim() || undefined });
       setGrouping(null);
       // The row (and its button) goes on refresh: keep keyboard focus on the differences card, which stays.

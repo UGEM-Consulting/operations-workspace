@@ -466,7 +466,14 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
     // (once), so the line and the buttons follow. A confirmed one wrote its result into the saved reading itself
     // (GoogleActionsService.remember), since reading Google straight after a Create can miss the new account.
     const [acted] = kind === 'leave' ? [] : await this.db.query(`SELECT max("createdAt") AS at FROM ${kind === 'setup' ? 'it_onboarding_activity' : 'it_removal_activity'} WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION' AND metadata->>'result' IS DISTINCT FROM 'DONE'`, [id]) as { at: Date | null }[];
-    const read = await this.person(loaded.email, force, acted?.at ? new Date(acted.at) : null, source);
+    // A step IT just completed by hand was usually changed in Google moments before: a read from before that would show a false
+    // red. A confirmed one-click action already wrote its result into the saved reading, so completing its step keeps it.
+    const table = kind === 'setup' ? 'it_onboarding' : kind === 'removal' ? 'it_removal' : 'it_leave';
+    const [step] = await this.db.query(`SELECT max("updatedAt") AS at FROM ${table}_tasks WHERE "requestId" = $1 AND key IN ('GOOGLE_WORKSPACE', 'DISPATCH_GROUP') AND status = 'COMPLETED'`, [id]) as { at: Date | null }[];
+    const [done] = kind === 'leave' ? [] : await this.db.query(`SELECT max("createdAt") AS at FROM ${table}_activity WHERE "requestId" = $1 AND event = 'GOOGLE_ACTION' AND metadata->>'result' = 'DONE'`, [id]) as { at: Date | null }[];
+    const byHand = step?.at && !(done?.at && step.at.getTime() - done.at.getTime() < PERSON_FRESH_MS) ? step.at : null;
+    const since = [acted?.at ? new Date(acted.at) : null, byHand].filter((at): at is Date => !!at).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+    const read = await this.person(loaded.email, force, since, source);
     // Google couldn't be reached and the person isn't in the last read: nothing was checked, so no verdict.
     if (!read.reachable && !read.user) return { ...base, otherDomain: false, reachable: false, checkedAt: read.checkedAt, user: null, member: null, lines: {} };
     const state = stateOf(read.user);

@@ -15,7 +15,7 @@ export type RcState = 'NOT_CONFIGURED' | 'CONNECTED' | 'REFUSED';
 export interface RcTestStep { key: 'SIGN_IN' | 'READ_USERS' | 'READ_NUMBERS' | 'FIELDS' | 'ROLE'; ok: boolean; count?: number; companyCount?: number; extension?: string | null; code?: string; warning?: boolean }
 export interface RcRow {
   version: number; checksOn: boolean; lastTestAt: Date | null; lastTest: { at: string; passed: boolean; steps: RcTestStep[] } | null; testPassedAt: Date | null;
-  refusedAt: Date | null; refusedCode: string | null; lastFailureCode: string | null; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastReadUsers: number | null; lastReadNumbers: number | null; updatedBy: string | null; updatedAt: Date | null;
+  refusedAt: Date | null; refusedCode: string | null; lastFailureCode: string | null; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastReadUsers: number | null; lastReadNumbers: number | null; lastReadMs: number | null; updatedBy: string | null; updatedAt: Date | null;
 }
 /** Test connection: at most 10 per person per 15 minutes (each asks RingCentral for a token, and its Auth group allows 5 a minute). */
 const TESTS = 10, TEST_WINDOW_SECONDS = 15 * 60;

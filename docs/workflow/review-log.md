@@ -337,6 +337,11 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S85 slice 2 | architect | duplicated-rule | Later | accountHolders(only) beside accountOwners | fixed (accountOwners used) |
 | 2026-12-22 | S85 slice 2 | tests | test-gap | Later | Hourly refusal, rc_numbers guard, BFF entry, shared email and 404 fallback | fixed |
 | 2026-12-22 | S85 slice 2 | engineer | missing-state | Later | Checklist-started full read not on System health | fixed |
+| 2026-12-22 | S85 slice 2 fixes | engineer | stale-read | Should fix | A saved step judged by a read from before the save (false red), Google too | fixed |
+| 2026-12-22 | S85 slice 2 fixes | ux | missing-state | Should fix | Kept number whose user is not activated turned red | fixed |
+| 2026-12-22 | S85 slice 2 fixes | ux | wording | Should fix | Delete now's message names a button that isn't there | fixed |
+| 2026-12-22 | S85 slice 2 fixes | tests | flaky-test | Should fix | Newer-read test waits on itself for 6 seconds | fixed |
+| 2026-12-22 | S85 slice 2 fixes | engineer | missing-state | Later | Half-failed save doesn't refresh the lines; kept number with a handed-over email stays amber | later |
 
 ## Proposed checks
 

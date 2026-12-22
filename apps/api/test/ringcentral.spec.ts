@@ -293,6 +293,8 @@ describe('What RingCentral says under a checklist step (section 85, slice 2)', (
     expect(rcLine({ ...removal, numberKey: null }, user('Enabled'))).toMatchObject({ verdict: 'INFO', state: 'ENABLED', byEmail: true });
     expect(rcLine({ ...removal, expected: null, companyLine: true }, user('Enabled'))).toMatchObject({ verdict: 'INFO', companyLine: true });
     expect(rcLine({ ...removal, expected: 'ENABLED', keptFor: 'Jordan Vale' }, user('Enabled'))).toMatchObject({ verdict: 'MATCHES', keptFor: 'Jordan Vale' });
+    // The person who has it now hasn't signed in yet: never red, or IT would disable the wrong user.
+    expect(rcLine({ ...removal, expected: 'ENABLED', keptFor: 'Jordan Vale' }, user('NotActivated'))).toMatchObject({ verdict: 'INFO', state: 'NOT_ACTIVATED' });
     // Handed over, but still on the leaver's own user: nothing is confirmed until IT moves the number.
     expect(rcLine({ ...removal, expected: 'ENABLED', keptFor: 'Jordan Vale' }, { ...user('Enabled'), email: 'alex.kim@example.test' })).toMatchObject({ verdict: 'INFO', theirs: true });
     expect(rcLine({ ...removal, open: false }, user('Enabled'))).toMatchObject({ verdict: 'INFO' });

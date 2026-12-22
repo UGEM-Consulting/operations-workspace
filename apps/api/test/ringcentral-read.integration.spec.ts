@@ -139,7 +139,7 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     whileListing = async () => { people = people.map(user => user.id === 102 ? { ...user, status: 'Disabled', numbers: ['+15550100188'] } : user); await checks.forChecklist(itUser, 'removal', id, true).catch(() => undefined); };
     await db.query(`INSERT INTO rc_directory_users VALUES ('102','231','Casey Hart','casey.hart@example.test','Enabled','User',now() - interval '1 hour')`);
     await db.query(`INSERT INTO rc_numbers VALUES ('5550100177','DirectNumber','102',now() - interval '1 hour')`);
-    await db.query(`UPDATE rc_settings SET "lastReadAt" = now() WHERE id = 1`);
+    await db.query(`UPDATE rc_settings SET "lastReadAt" = now(), "lastGoodReadAt" = now() WHERE id = 1`);
     numbersAsListed = people;
     await checks.read();
     expect((await db.query(`SELECT status FROM rc_directory_users WHERE id = '102'`))[0].status).toBe('Disabled');
@@ -276,6 +276,20 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     // A finished removal is history.
     await db.query(`UPDATE it_removal_requests SET "completedAt" = now(), "numberOutcome" = 'KEPT' WHERE id = $1`, [id]);
     expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'INFO', state: 'ENABLED' });
+  });
+
+  it('a step just saved is judged by a read from after it, never by the one from before IT did the work', async () => {
+    const leaver = await removal({ status: 'PENDING' });
+    expect((await checks.forChecklist(itUser, 'removal', leaver)).lines.RINGCENTRAL).toMatchObject({ verdict: 'INFO', state: 'ENABLED' });
+    // IT disables the user in the Admin Portal, then completes the step; the page asks again by itself, not Check now.
+    people[1].status = 'Disabled';
+    await db.query(`UPDATE it_removal_tasks SET status = 'COMPLETED', "updatedAt" = clock_timestamp() WHERE "requestId" = $1`, [leaver]);
+    expect((await checks.forChecklist(itUser, 'removal', leaver)).lines.RINGCENTRAL).toMatchObject({ verdict: 'MATCHES', state: 'DISABLED' });
+    // A new user whose RingCentral email differs, made after the last full read: read again before it is called missing.
+    await checks.read();
+    people.push({ id: 103, ext: '240', name: 'Robin Gray', email: 'robin.typo@example.test', status: 'Enabled', numbers: ['+15550100163'] });
+    const hire = await setup({ name: 'Robin', number: '(555) 010-0163', extension: '240', email: 'robin.gray@example.test' });
+    expect((await checks.forChecklist(itUser, 'setup', hire)).lines.RINGCENTRAL).toMatchObject({ verdict: 'MATCHES', extension: '240' });
   });
 
   it('says whether a leaver’s user is enabled when no number is recorded', async () => {

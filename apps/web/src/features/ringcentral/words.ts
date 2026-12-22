@@ -41,6 +41,7 @@ export function rcSummary(check: RcCheck): string {
   if (!check.reachable) return `Couldn’t reach RingCentral${line ? ', so this shows the last read' : ''}. Try again in a few minutes.`;
   if (!line) return '';
   if (line.verdict === 'MATCHES') return 'RingCentral matches.';
+  if (line.byEmail) return `RingCentral has a user with their company email${STATUS[line.state] ? `, ${STATUS[line.state]}` : ''}.`;
   if (line.verdict === 'DIFFERS' && line.state === 'ENABLED') return `RingCentral says ${line.extension ? `ext. ${line.extension}` : 'the user'} is still enabled.`;
   return `${rcLabel(line).label}.`;
 }

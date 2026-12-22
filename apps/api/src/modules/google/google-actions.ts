@@ -656,7 +656,7 @@ export class GoogleActionsService {
     }
     if (unconfirmed) {
       await this.record('it_removal_activity', id, user.id, { action: 'DELETE', step: 'GOOGLE_WORKSPACE', result: 'UNKNOWN', requestId });
-      throw new ConflictException({ message: 'Google didn’t confirm the deletion. Check Google again with the button at the top before trying again.', reason: 'UNKNOWN' });
+      throw new ConflictException({ message: 'Google didn’t confirm the deletion. Look for the account in the Admin console before trying again.', reason: 'UNKNOWN' });
     }
     await this.forget(found);
     const files = pending.transferStatus === 'DONE' ? 'MOVED' : 'DELETED';
@@ -784,7 +784,7 @@ export class GoogleActionsService {
         throw new ConflictException({ message: `Google refused: the workspace isn’t a Manager of ${group} (or the Cloud Identity API is off). An administrator adds it as Manager in the Admin console, then runs Test connection. Nothing was changed.`, reason: 'GROUP_NOT_MANAGER' });
       }
       // Already a member, said by Google, and the read again didn't confirm it: a group's words, not an account's.
-      if (codeOf(error) === 'HTTP_409') throw new ConflictException({ message: 'Google says they’re already in the group, but reading it again didn’t confirm it. Check Google again with the button at the top before trying again.', reason: 'HTTP_409' });
+      if (codeOf(error) === 'HTTP_409') throw new ConflictException({ message: 'Google says they’re already in the group, but reading it again didn’t confirm it. Check Google again before trying again.', reason: 'HTTP_409' });
       // A failure while only reading never changed anything.
       refused(error, {}, reading || !mayHaveLanded(error));
     };

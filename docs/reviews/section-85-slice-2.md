@@ -24,3 +24,12 @@ rc_missed dropped; no check button for the emergency administrator; Google's mes
 - "In RingCentral" row in the Accounts card (on the approved screens): it repeats the step's line. Left out on purpose; the user can ask for it.
 - Test connection wrapping below its description at 1366: the shared card header, readable.
 - Badges under 390px, "refused the workspace's sign-in", and another instance reading worded as unreachable: not worth a change.
+
+## Pass 2 (/review-code fixes, range c23dddfb..37247211)
+Reviewers: engineer (with architect's and database's items), ux (with accessibility and wording), tests. Every pass 1 item was confirmed fixed. New Should fix items, fixed without another review as review.md says:
+- **stale-read:** a saved step was judged by a read from before IT did the work, so a correct save could turn red. A read must now have started after the save; Google's checks do the same for steps done by hand.
+- **missing-state:** a kept number whose new user hasn't signed in yet turned red ("Not disabled"). It is INFO now.
+- **wording:** Delete now's message named a button a finished checklist doesn't have; Compared with Google's toast now names its own button.
+- **flaky-test:** the newer-read test waited on itself for 6 seconds.
+- **Later, done:** a joined full read another instance had is recorded as skipped; the status line says whether a user found by email is enabled.
+- **Later, open:** a save that fails half way doesn't refresh the lines (refreshing under the open dialog would weaken its version check); a kept number whose company email was handed over too stays "Still on their own user".

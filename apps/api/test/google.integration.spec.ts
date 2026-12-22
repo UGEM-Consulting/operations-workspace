@@ -494,6 +494,25 @@ integration('Google Workspace read-only checks (disposable PostgreSQL)', () => {
     expect(run.failureCode).toBe('HTTP_5XX');
   });
 
+  // Section 85 slice 2: saving a step refreshes the lines, so the step is judged by a read from after it was saved.
+  it('judges a step IT just completed by hand with a read from after it', async () => {
+    const [sam] = await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Sam' AND "lastName" = 'Google'`), account = directory.find(user => user.primaryEmail === 'sam.google@example.test')!;
+    const before = { ...account }; Object.assign(account, { suspended: false, archived: false });
+    const [{ id }] = await db.query(`INSERT INTO it_removal_requests ("memberId","managerId","createdBy",profile,"emailAfter","emailAction","dueOn") VALUES ($1,$2,$2,$3,'SUSPEND','SUSPEND',current_date) RETURNING id`,
+      [sam.id, manager.id, JSON.stringify({ displayName: 'Sam Google', companyEmail: 'sam.google@example.test', ringCentralNumber: null })]);
+    await db.query(`INSERT INTO it_removal_tasks ("requestId",key,status) VALUES ($1,'GOOGLE_WORKSPACE','PENDING')`, [id]);
+    expect((await checks.forChecklist(itUser, 'removal', id, true)).lines.GOOGLE_WORKSPACE).toMatchObject({ verdict: 'INFO', state: 'ACTIVE' });
+    account.suspended = true;
+    await db.query(`UPDATE it_removal_tasks SET status = 'COMPLETED', "updatedAt" = clock_timestamp() WHERE "requestId" = $1`, [id]);
+    // A confirmed one-click action keeps the reading it saved; a step done by hand is read again.
+    await db.query(`INSERT INTO it_removal_activity ("requestId","actorId",event,metadata) VALUES ($1,$2,'GOOGLE_ACTION','{"result":"DONE"}')`, [id, itUser.id]);
+    expect((await checks.forChecklist(itUser, 'removal', id)).lines.GOOGLE_WORKSPACE).toMatchObject({ state: 'ACTIVE' });
+    await db.query(`DELETE FROM it_removal_activity WHERE "requestId" = $1`, [id]);
+    expect((await checks.forChecklist(itUser, 'removal', id)).lines.GOOGLE_WORKSPACE).toMatchObject({ verdict: 'MATCHES', state: 'SUSPENDED' });
+    Object.assign(account, before); await checks.person('sam.google@example.test', true);
+    await db.query(`DELETE FROM it_removal_tasks WHERE "requestId" = $1`, [id]); await db.query(`DELETE FROM it_removal_requests WHERE id = $1`, [id]);
+  });
+
   it('refuses to roll back once the checks were set up, and drops everything when nothing was', async () => {
     await db.query(`DELETE FROM staff_google_links`);
     await db.query(`UPDATE google_settings SET "signInOn" = false WHERE id = 1`);
