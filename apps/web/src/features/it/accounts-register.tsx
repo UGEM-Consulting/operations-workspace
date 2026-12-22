@@ -57,12 +57,12 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   const q = search.trim(), count = tabs.find(item => item.key === tab)?.count ?? 0;
 
   // After a save the row's own button gets the focus, or the next row's when it left the list, or the list itself.
-  // While the save's answer is on its way the person may go on: the focus moves only from the list, or from a button that is gone.
+  // While the save's answer is on its way the person may go on: the focus moves only when their button is gone.
   const next = useRef<string[] | null>(null), left = useRef<string[]>([]), errorBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const ids = next.current, at = document.activeElement;
     next.current = null;
-    if (ids && (!at || at === document.body || document.getElementById(LIST)?.contains(at))) focusOne(ids);
+    if (ids && (!at || at === document.body)) focusOne(ids);
   }, [data]);
   // Refused: the save button is gone, so Close (the dialog's last button) gets the focus.
   useEffect(() => { if (refused) [...errorBox.current?.closest('dialog')?.querySelectorAll('button') ?? []].pop()?.focus(); }, [refused]);
@@ -71,9 +71,9 @@ export function AccountsRegisterPage({ data }: { data: AccountsRegister }) {
   function close() { const { row, menu } = asking!; setAsking(null); if (refused) requestAnimationFrame(() => focusOne(left.current)); else if (menu) requestAnimationFrame(() => rowButton(row, true)?.focus()); }
   async function run(path: string, body: unknown, done: string) {
     const { row } = asking!, rows = [...document.querySelectorAll(`#${LIST} [data-row]`)].map(element => element.id), at = rows.indexOf(row);
-    left.current = at < 0 ? [row] : [row, rows[at + 1], rows[at - 1]].filter(Boolean);
+    next.current = left.current = at < 0 ? [row] : [row, rows[at + 1], rows[at - 1]].filter(Boolean);
     setPending(true); setError('');
-    try { await mutate(path, 'POST', body); next.current = left.current; setAsking(null); setSaved(done); router.refresh(); }
+    try { await mutate(path, 'POST', body); setAsking(null); setSaved(done); router.refresh(); }
     catch (failure) {
       // Someone changed it meanwhile (409), or undid it already (404): the list refreshes behind the dialog, which can only be closed.
       const changed = failure instanceof ApiError && (failure.status === 409 || failure.status === 404);

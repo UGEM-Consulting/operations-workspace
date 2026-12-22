@@ -501,7 +501,7 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       await leave(lee.memberId);
       expect(await state('lee.work@example.test')).toBe('LEFT_OPEN');
       // Their open removal lists these two: they are finished there, never hidden as a mailbox or line (section 87).
-      for (const [kind, value] of [['EMAIL', 'Lee.Work@example.test'], ['NUMBER', '(202) 555-0190']]) expect((await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind, value }).expect(409)).body.message).toMatch(/open removal/);
+      for (const [kind, value] of [['EMAIL', 'Lee.Work@example.test'], ['NUMBER', '(202) 555-0190']]) expect((await agents.it.post('/api/accounts-register/mailboxes').set(headers).send({ kind, value }).expect(409)).body.message).toBe(`This ${kind === 'NUMBER' ? 'number' : 'email'} is on an open removal. Finish it in IT tasks.`);
       expect([await state('lee.work@example.test'), await state('+1 202 555 0190')]).toEqual(['LEFT_OPEN', 'LEFT_OPEN']);
       // An email and a number it doesn't list, the number recorded as a company line after they left: IT's answer stands.
       await record(lee.memberId, { email: 'lee.other@example.test', number: '+1 202 555 0191' });
@@ -513,6 +513,8 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
       expect((await register()).accounts.find(account => account.value === 'lee.other@example.test')).toMatchObject({ state: 'MAILBOX', mailbox: { note: 'Desk' } });
       await finish(lee.memberId);
       expect(await state('lee.other@example.test')).toBe('MAILBOX');
+      // On the removal, and a company mailbox since before they left: it stays one.
+      expect(await state('lee.work@example.test')).toBe('MAILBOX');
     });
 
     it('keeps an account handed over open when the person it went to leaves, until their removal is done', async () => {

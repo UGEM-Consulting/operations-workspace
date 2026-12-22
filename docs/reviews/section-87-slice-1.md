@@ -24,3 +24,9 @@ Left for slice 2: sharing the focus handling and the phone's Show list with Comp
 - Refused dialogs without an automated test: on the staging test list and in the proposed checks.
 
 Phone rows use the shared Table's stacked rows, as Compared with RingCentral does, not the drawn cards: the sheet asks for the same pattern.
+
+## Pass 2 (fixes, b1c3caa2)
+Engineer, architect, tests, UX, accessibility and wording: every pass 1 finding is fixed, no Blockers.
+- Should fix (fixed): the new refusal didn't say what or where on the two compare pages. It now names the email or number and IT tasks; Compared with RingCentral starts it with the number, and Compared with Google refreshes its list.
+- Later (fixed): the focus when Close is pressed before a slow refresh lands, and after moving to another tab; a test proves again that a mailbox on a finished removal stays one.
+- Later (slice 2): withoutMailbox works out the next state in the web; if the register's states change, the API should send it.

@@ -79,7 +79,7 @@ export function GoogleComparePage({ data }: { data: GoogleCompare }) {
   async function run(path: string, body: unknown, done: string) {
     setBusy(true); setError('');
     try { await mutate(path, 'POST', body); toast({ title: done }); setMarking(null); setMailbox(null); router.refresh(); }
-    catch (failure) { setError(errorMessage(failure, 'That didn’t work. Try again.')); }
+    catch (failure) { setError(errorMessage(failure, 'That didn’t work. Try again.')); router.refresh(); }
     finally { setBusy(false); }
   }
   /** Who the row is, for the Add and Remove dialog: a dispatcher, a staff sign-in (by role), someone who left, or nobody here. */

@@ -179,7 +179,7 @@ export class AccountsRegisterService {
       throw new BadRequestException(dto.kind === 'EMAIL' ? 'Enter a company email.' : 'Enter a RingCentral number.');
     // Decided by the rule that offers the button: an open removal that lists it comes first.
     const listed = (await this.register()).accounts.find(account => account.kind === dto.kind && keyOf(account.kind, account.value) === valueKey);
-    if (listed && listingRemoval(listed)) throw new ConflictException('This is on an open removal. Finish it there.');
+    if (listed && listingRemoval(listed)) throw new ConflictException(`This ${dto.kind === 'NUMBER' ? 'number' : 'email'} is on an open removal. Finish it in IT tasks.`);
     return this.db.transaction(async em => {
       // One statement whatever happens meanwhile (a second save, or another administrator removing it): recorded already, it keeps
       // what was recorded and takes a new note when one is given, and the page simply shows it saved. Its date moves on: this is
