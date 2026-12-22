@@ -286,6 +286,62 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-21 | IT due past due (63cb90ca) | engineer, tests | demo-gap | Later | No demo removal recorded after its last day (dueDay always = dueOn) | later |
 | 2026-12-21 | IT due past due (63cb90ca) | architect | duplicated-rule | Later | Removal page decides Overdue vs Due today with the browser's today() | later |
 | 2026-12-21 | IT due past due (63cb90ca) | tests | test-gap | Later | No evening-Eastern createdAt case pinning SQL vs usDay agreement | later |
+| 2026-12-21 | S85 design | privacy | privacy-masking | Should fix | Staging option (c) copied real staff into staging | fixed |
+| 2026-12-21 | S85 design | privacy, security | security-boundary | Should fix | Risk text understated what Read Accounts and Edit Extensions reach | fixed |
+| 2026-12-21 | S85 design | privacy | privacy-masking | Should fix | Whole contact block received; no allowlist pick; copy and marks kept with no end | fixed |
+| 2026-12-21 | S85 design | architect, database | duplicated-rule | Should fix | Holders rule, phone key (E.164 vs 10 digits) and step verdict rebuilt instead of reused | fixed |
+| 2026-12-21 | S85 design | database | db-integrity | Should fix | No lease, lock or readAt rule for the RingCentral read | fixed |
+| 2026-12-21 | S85 design | security | security-boundary | Should fix | No RC_SETTINGS_CHANGED security event | fixed |
+| 2026-12-21 | S85 design | ux | role-scope | Should fix | Edit recorded details offered to IT, who can't use it; no row menu; undefined Add to someone's record | fixed |
+| 2026-12-21 | S85 design | ux, wording | missing-state | Should fix | Compare alerts and Settings not configured / JWT refused not drawn | fixed |
+| 2026-12-21 | S85 design | accessibility, ux | accessibility | Should fix | 390 Compare: two phone designs, badge covered, tabs cut, tile label hits arrow | fixed |
+| 2026-12-21 | S85 design | accessibility, ux | accessibility | Should fix | Use these: Status preselected, refusal not drawn, aria-label lacks visible text | fixed |
+| 2026-12-21 | S85 design | accessibility | accessibility | Should fix | Focus after actions and status announcements unstated | fixed |
+| 2026-12-21 | S85 design | ux, wording | wording | Should fix | "Check again" clashed with the built "Check Google now" | fixed |
+| 2026-12-21 | S85 design | wording | wording | Should fix | "Company line" vs the built "Company mailbox" | fixed |
+| 2026-12-21 | S85 design | wording | wording | Should fix | Untrue copy: tile hint, read-only line, status codes, a missing guide, Disable dialog | fixed |
+| 2026-12-21 | S85 design | ux | missing-state | Should fix | Accounts register header with both Compare links not drawn | fixed |
+| 2026-12-21 | S85 design | architect | scope-value | Should fix | Slice 2 was a week of work; split into lines and compare | fixed |
+| 2026-12-21 | S85 slice 1 | engineer, accessibility, ux | missing-state | Should fix | Key on version:state remounts after a test, which loses the result dialog, the ROLE warning, the unsaved switch and focus | fixed |
+| 2026-12-21 | S85 slice 1 | privacy, engineer | privacy-scope | Should fix | Staging email filter fails open: an ignored filter pages the whole account before dropping | fixed |
+| 2026-12-21 | S85 slice 1 | wording, architect | wording | Should fix | Checks, switch and info alert describe slice 2's hourly read; footnote says it isn't built | fixed |
+| 2026-12-21 | S85 slice 1 | ux | design-mismatch | Should fix | Test connection enabled with no credential (Google disables it) | fixed |
+| 2026-12-21 | S85 slice 1 | architect | duplicated-rule | Should fix | Web works out the 30-day emptying date; the API should send emptiesAt | fixed |
+| 2026-12-21 | S85 slice 1 | wording, engineer | wording | Should fix | Failure words give no next step; RC_TOKEN_401 headlined as a refused JWT | fixed |
+| 2026-12-21 | S85 slice 1 | wording | wording | Should fix | Needs you gives an Eastern time with no zone; the page gives local time | fixed |
+| 2026-12-21 | S85 slice 1 | tests | test-gap | Should fix | /555/ over row_to_json can match timestamps (flaky) | fixed |
+| 2026-12-21 | S85 slice 1 | tests | test-gap | Should fix | No TIMEOUT test; no failure-after-sign-in (READ_USERS RC_403) test | fixed |
+| 2026-12-21 | S85 slice 1 | tests, engineer | test-gap | Later | Switch and Test don't use the contracts.ts helpers (stale, race, refusal spends nothing) | fixed (race and refusal-keeps tests added) |
+| 2026-12-21 | S85 slice 1 | tests | test-gap | Later | Retry, Retry-After, paging, ROLE UNKNOWN and web fallback edge cases | later |
+| 2026-12-21 | S85 slice 1 | architect | scope-value | Later | Switch can turn on in slice 1 with nothing reading; ROLE check unverified | fixed (switch kept off until slice 2, the user's decision); ROLE check later |
+| 2026-12-21 | S85 slice 1 | engineer | missing-state | Later | CONNECTED survives a replaced JWT with no retest | later |
+| 2026-12-21 | S85 slice 1 | ux | missing-state | Later | Switch off empties the copy without asking (slice 2) | later |
+| 2026-12-21 | S85 slice 1 | wording, privacy, accessibility | wording | Later | Raw step key title; "Never reads forwarding" wording; 32px button on phones | fixed (first two); later (button) |
+| 2026-12-21 | S85 slice 1 fixes | wording | inconsistent-terms | Should fix | Refused headline keyed on lastFailureCode (a later timeout reworded a refused secret as a refused JWT); switch and badge still said JWT | fixed (refusedCode) |
+| 2026-12-21 | S85 slice 1 fixes | ux, tests | test-gap | Later | Focus can fall to body if the dialog closes before the refresh; TIMEOUT warning not asserted | later |
+| 2026-12-22 | S85 slice 2 | engineer, ux | missing-state | Should fix | Line and red alert don't follow a saved step or Refresh | fixed |
+| 2026-12-22 | S85 slice 2 | engineer, tests | db-integrity | Should fix | Failed full read moves lastReadAt, so a number is called missing; BUSY untested | fixed |
+| 2026-12-22 | S85 slice 2 | engineer | missing-state | Should fix | Handed-over number still on the leaver's user shows green | fixed |
+| 2026-12-22 | S85 slice 2 | ux, wording | missing-state | Should fix | Found by email never says enabled or disabled | fixed |
+| 2026-12-22 | S85 slice 2 | architect | duplicated-rule | Should fix | Removal line ignores company_mailboxes | fixed |
+| 2026-12-22 | S85 slice 2 | engineer, wording | missing-state | Should fix | Number with no email called not in RingCentral without a look | fixed |
+| 2026-12-22 | S85 slice 2 | wording, ux, engineer | wording | Should fix | Status line contradicts the alert, says Checked when nothing was, or is empty | fixed |
+| 2026-12-22 | S85 slice 2 | ux, engineer, wording | missing-state | Should fix | Failing hourly read hidden; Test overwrites its failure code | fixed |
+| 2026-12-22 | S85 slice 2 | accessibility | accessibility | Should fix | Check now drops focus while busy | fixed |
+| 2026-12-22 | S85 slice 2 | tests | test-gap | Should fix | Staging person read, leave, 429 and credential-removed emptying untested | fixed |
+| 2026-12-22 | S85 slice 2 | architect, privacy | privacy-scope | Later | rc_missed not in the Kept list; a day, not 5 minutes | fixed (table dropped) |
+| 2026-12-22 | S85 slice 2 | engineer, security | role-scope | Later | Emergency administrator sees the check button | fixed |
+| 2026-12-22 | S85 slice 2 | wording, architect | wording | Later | Google messages name the old button; ambiguous alert, extension and plurals | fixed |
+| 2026-12-22 | S85 slice 2 | wording | missing-state | Later | Unassigned treated as not activated | fixed |
+| 2026-12-22 | S85 slice 2 | database | db-integrity | Later | tick should empty when checks are off; emptyCopy lock order | fixed |
+| 2026-12-22 | S85 slice 2 | architect | duplicated-rule | Later | accountHolders(only) beside accountOwners | fixed (accountOwners used) |
+| 2026-12-22 | S85 slice 2 | tests | test-gap | Later | Hourly refusal, rc_numbers guard, BFF entry, shared email and 404 fallback | fixed |
+| 2026-12-22 | S85 slice 2 | engineer | missing-state | Later | Checklist-started full read not on System health | fixed |
+| 2026-12-22 | S85 slice 2 fixes | engineer | stale-read | Should fix | A saved step judged by a read from before the save (false red), Google too | fixed |
+| 2026-12-22 | S85 slice 2 fixes | ux | missing-state | Should fix | Kept number whose user is not activated turned red | fixed |
+| 2026-12-22 | S85 slice 2 fixes | ux | wording | Should fix | Delete now's message names a button that isn't there | fixed |
+| 2026-12-22 | S85 slice 2 fixes | tests | flaky-test | Should fix | Newer-read test waits on itself for 6 seconds | fixed |
+| 2026-12-22 | S85 slice 2 fixes | engineer | missing-state | Later | Half-failed save doesn't refresh the lines; kept number with a handed-over email stays amber | later |
 
 | 2026-12-21 | S86 design | architect, database | duplicated-rule | Should fix | Register's used and the frees/needs rule disagreed (leavers, capitals, account) | fixed |
 | 2026-12-21 | S86 design | architect, database, ux | stale-version | Should fix | Account version a weak signal; API decides again under the lock; one writer for paid | fixed |
@@ -372,6 +428,23 @@ From S86 design (Dec 21):
 - **Lock-order helper (db-integrity):** two crossing seat changes at once (move A↔B, removal record vs request done), failing on a deadlock or a doubled count (S84 design, S84 slice, S86 design).
 - **Older-body test per changed route (deploy-overlap):** post the previous version's body without the new optional field and expect the old behaviour (S81 design, S82 design, S84 design, S86 design).
 - **Built-strings diff (design-mismatch):** list the titles, labels and buttons of the dialogs a design says it extends and flag any built string the screen changed (S82 design, S84 design, S86 design).
+From the section 85 design review (Dec 21):
+- **Phone key in one place (duplicated-rule):** a CI script that fails when a phone-key normalisation (digits only with a leading 1 dropped) appears outside onboarding/already-here.ts; accounts-register.ts:13 is the baseline to remove;
+- **Tabs reachable at 390 (accessibility):** extend the visual check so every tab in a tab list is reachable without being clipped at 390px, and a badge's box never overlaps a button's;
+- **One word per record kind (wording):** extend the label-map check to inline button and menu labels naming a register record kind ("Company mailbox" / "Company line");
+- **Pre-filled dialogs keep the status (design-mismatch):** a checklist Update dialog opened pre-filled never preselects a status the step doesn't already have.
+
+From the section 85 slice 1 review (Dec 21):
+- **Versioned routes use the contract helpers (test-gap):** a unit test listing every versioned PATCH/PUT route that fails when its suite neither calls expectStaleVersion/expectOneOfTwoWins nor names it in contracts.ts's rest list;
+- **Keys that remount (missing-state):** a check that fails when a page's key= on a component holding dialog or form state includes more than the version, unless a comment explains it;
+- **Dates from the API (duplicated-rule):** a check that fails on day arithmetic (* DAY, 86_400_000) over an API timestamp in apps/web/src/features outside an allowlist (also the IT due past due rows);
+- **Privacy assertions match whole values (test-gap):** an expectNoPersonalData(row, fixtures) helper matching full fixture values, and no bare /555/-style fragments.
+
+From the section 85 slice 2 review (Dec 22):
+- **Every line state worded (missing-state):** a table test over each line state, for setup, removal and leave, reachable, waiting, off and by hand; fails on an empty summary, "Checked" with nothing checked, or no account status;
+- **Who holds a number, one fixture (duplicated-rule):** recorded, handed over, other company, company line and left, run through register(), accountOwners() and the removal line; fails when they disagree;
+- **Focus through a busy header action (accessibility):** focus isn't on the body during and after an action that sets busy;
+- **Staging case for every RingCentral fetch (test-gap):** a unit test listing the client's methods that fetch users or numbers; fails when one has no RINGCENTRAL_ONLY_EMAILS case.
 
 ## Built checks
 
@@ -414,3 +487,5 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-21 | IT due past due | A demo removal recorded after its last day (dueDay later than dueOn) | demo-gap |
 | 2026-12-21 | IT due past due | Removal page reads overdue from the API instead of comparing with the browser's date | duplicated-rule |
 | 2026-12-21 | IT due past due | An evening-Eastern createdAt test pinning the list's and the removal page's dueDay | test-gap |
+| 2026-12-21 | S85 design | Draw the expiring-JWT reminder and Not known any more; phone button names; StatCard label vs arrow on phones (Google too) | missing-state |
+| 2026-12-21 | S85 design | Hourly read vs read on demand; Mark as known in A or later (left to the user) | scope-value |

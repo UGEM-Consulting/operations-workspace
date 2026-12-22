@@ -1,5 +1,5 @@
 
-## 86. Seats used and free — drawn Dec 21, 2026, revised after its design review and the user's word the same day, for approval
+## 86. Seats used and free — drawn Dec 21, 2026, revised after its design review and the user's word the same day, approved Dec 22, 2026 with every default
 
 The user asked whether the seat count could follow dispatchers' seats as they are given and ended (Dec 21). They then explained how the providers bill:
 - DAT is a fixed number of seats that users are assigned to. More can be bought only after the company gets DAT's approval.

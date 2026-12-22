@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { settingsStatus, type SettingsInputs } from './status.ts';
 import type { GoogleConnectionState } from '../google/types.ts';
+import type { RcSettings } from '../ringcentral/types.ts';
 
 const NOW = Date.parse('2026-12-16T12:00:00Z');
 const connection = (id: string, name: string, state: GoogleConnectionState, signIn: boolean, replaceBy: string | null = '2027-03-14T00:00:00Z') => ({
@@ -56,6 +57,30 @@ describe('Settings status (section 78)', () => {
     assert.ok(settingsStatus(off, NOW).needs.some(need => need.key === 'claude-connect'));
     const allOff = inputs({ claude: { ...inputs().claude!, connected: false, on: false }, help: { ...inputs().help!, settings: { ...inputs().help!.settings, claudeSorts: false } } });
     assert.ok(!settingsStatus(allOff, NOW).needs.some(need => need.key === 'claude-connect'));
+  });
+
+  it('describes RingCentral’s connection, and puts a refused or expiring JWT under Needs you (section 85)', () => {
+    const rc = (over: Partial<RcSettings> = {}): RcSettings => ({ version: 2, checksOn: true, state: 'CONNECTED', configured: true, jwtExpiresAt: '2027-03-22T00:00:00Z', onlyTestUsers: 0,
+      lastTestAt: null, lastTest: null, testPassedAt: '2026-12-16T09:00:00Z', refusedAt: null, lastFailureCode: null, lastReadAt: null, lastGoodReadAt: null, updatedAt: null, updatedBy: null, ...over });
+    const connected = settingsStatus(inputs({ ringcentral: rc() }), NOW);
+    assert.deepEqual(connected.areas.ringcentral?.states.map(state => state.label), ['Connected', 'Checks on']);
+    assert.ok(!connected.needs.some(need => need.page === 'ringcentral'));
+    assert.deepEqual(settingsStatus(inputs({ ringcentral: rc({ state: 'NOT_CONFIGURED', checksOn: false }) }), NOW).areas.ringcentral?.states.map(state => state.label), ['Not connected']);
+    const refused = settingsStatus(inputs({ ringcentral: rc({ state: 'REFUSED', refusedAt: '2026-12-16T12:00:00Z' }) }), NOW);
+    assert.deepEqual(refused.areas.ringcentral?.states.map(state => state.label), ['JWT refused', 'Checks paused']);
+    const need = refused.needs.find(item => item.key === 'rc-refused');
+    assert.equal(need?.title, 'RingCentral refused the JWT');
+    assert.equal(need?.tone, 'danger');
+    assert.equal(refused.marks.ringcentral, 'danger');
+    // A wrong client ID or secret is worded apart from a refused JWT, from the refusal's own code.
+    const secret = settingsStatus(inputs({ ringcentral: rc({ state: 'REFUSED', refusedAt: '2026-12-16T12:00:00Z', refusedCode: 'RC_TOKEN_401', lastFailureCode: 'TIMEOUT' }) }), NOW);
+    assert.equal(secret.needs.find(item => item.key === 'rc-refused')?.title, 'RingCentral refused the app’s client ID or secret');
+    assert.deepEqual(secret.areas.ringcentral?.states.map(state => state.label), ['Client ID refused', 'Checks paused']);
+    // 14 days before the JWT expires, Overview reminds; after it, it says so.
+    const soon = settingsStatus(inputs({ ringcentral: rc({ jwtExpiresAt: '2026-12-26T00:00:00Z' }) }), NOW).needs.find(item => item.key === 'rc-expiry');
+    assert.equal(soon?.tone, 'warning');
+    assert.match(soon?.text ?? '', /expires Dec 25, 2026/);
+    assert.equal(settingsStatus(inputs({ ringcentral: rc({ jwtExpiresAt: '2026-12-01T00:00:00Z' }) }), NOW).needs.find(item => item.key === 'rc-expiry')?.tone, 'danger');
   });
 
   it('keeps a page whose settings couldn’t be read, marked, instead of hiding it', () => {

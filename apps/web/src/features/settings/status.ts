@@ -1,19 +1,22 @@
 import type { HelpSettings, ItCover, ItTargets } from '@/lib/api-schemas';
 import type { ClaudeSettings } from '@/features/insurance/types';
 import type { GoogleConnections, GoogleSettings } from '@/features/google/types';
+import type { RcSettings } from '@/features/ringcentral/types';
 
 /**
  * Section 78: what Settings' Overview and its list say about each page, worked out from the settings the pages already read.
  * Every input may be missing (an older API answers 404, or a page's endpoint failed): its page then shows no state, and a page
  * with no input at all is left out of the list.
  */
-export type SettingsPage = 'signin' | 'it' | 'help' | 'claude' | 'google';
+export type SettingsPage = 'signin' | 'it' | 'help' | 'claude' | 'google' | 'ringcentral';
 export type Tone = 'neutral' | 'success' | 'info' | 'warning' | 'danger';
 export interface Need { key: string; page: SettingsPage; tone: 'warning' | 'danger'; title: string; text: string; action: string; href: string }
 export interface AreaState { page: SettingsPage; states: { label: string; tone: Tone }[] }
 export interface SettingsInputs {
   mfaRequiredFor?: string | null; targets?: ItTargets | null; cover?: ItCover | null; help?: HelpSettings | null; claude?: ClaudeSettings | null;
   google?: GoogleSettings | null; connections?: GoogleConnections | null;
+  /** Section 85: RingCentral's connection. */
+  ringcentral?: RcSettings | null;
   /** Pages whose settings couldn't be read just now (not an older API): they stay in the list, marked, so the page can say why. */
   failedPages?: SettingsPage[];
   /** Whether Staff accounts has its own page here (an older API keeps the staff list on Sign-in). */
@@ -22,6 +25,8 @@ export interface SettingsInputs {
 export interface SettingsStatus { areas: Partial<Record<SettingsPage, AreaState>>; needs: Need[]; marks: Partial<Record<SettingsPage, 'warning' | 'danger'>> }
 
 const DAY = 86_400_000;
+/** A day in the workspace's time zone, written the same on the server and in the browser (Needs you's text is a string). */
+const easternDay = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(iso));
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const nearLimit = (used: number | undefined, limit: number | undefined) => used !== undefined && limit !== undefined && limit > 0 && used / limit >= 0.9;
 
@@ -89,6 +94,21 @@ export function settingsStatus(input: SettingsInputs, now = Date.now()): Setting
     for (const connection of live) if (connection.state === 'CONNECTED' && connection.replaceBy && Date.parse(connection.replaceBy) - now < 14 * DAY)
       needs.push({ key: `expiry-${connection.id}`, page: 'google', tone: 'warning', title: `${connection.mc.name}: replace its key soon`,
         text: 'Google stops accepting the key after its 90 days. Make a new one in that MC’s Cloud project and replace it here.', action: 'Replace key', href: `/settings/google/${connection.id}?replace=1` });
+  }
+
+  // RingCentral (section 85): connected or not, the checks, and a refused or expiring JWT under Needs you.
+  if (input.ringcentral) {
+    const rc = input.ringcentral;
+    const states: AreaState['states'] = [rc.state === 'REFUSED' ? { label: rc.refusedCode === 'RC_TOKEN_401' ? 'Client ID refused' : 'JWT refused', tone: 'danger' } : rc.state === 'CONNECTED' ? { label: 'Connected', tone: 'success' } : { label: 'Not connected', tone: 'neutral' }];
+    if (rc.state !== 'NOT_CONFIGURED') states.push({ label: !rc.checksOn ? 'Checks off' : rc.state === 'REFUSED' ? 'Checks paused' : 'Checks on', tone: rc.checksOn && rc.state === 'CONNECTED' ? 'info' : 'neutral' });
+    areas.ringcentral = { page: 'ringcentral', states };
+    if (rc.state === 'REFUSED') needs.push({ key: 'rc-refused', page: 'ringcentral', tone: 'danger', title: rc.refusedCode === 'RC_TOKEN_401' ? 'RingCentral refused the app’s client ID or secret' : 'RingCentral refused the JWT',
+      text: rc.refusedCode === 'RC_TOKEN_401' ? 'Checks are paused and checklists show no RingCentral line until Test connection passes.' : 'Checks are paused and checklists show no RingCentral line until a new JWT passes Test connection.', action: 'Open RingCentral', href: '/settings/ringcentral' });
+    else if (rc.configured && rc.jwtExpiresAt && Date.parse(rc.jwtExpiresAt) - now < 14 * DAY) {
+      const gone = Date.parse(rc.jwtExpiresAt) <= now;
+      needs.push({ key: 'rc-expiry', page: 'ringcentral', tone: gone ? 'danger' : 'warning', title: gone ? 'RingCentral’s JWT has expired' : 'Replace RingCentral’s JWT soon',
+        text: `${gone ? 'It expired' : 'It expires'} ${easternDay(rc.jwtExpiresAt)}. Make a new JWT for the integration user in the developer console and put it in the server’s settings.`, action: 'Open RingCentral', href: '/settings/ringcentral' });
+    }
   }
 
   for (const page of new Set(input.failedPages ?? [])) {

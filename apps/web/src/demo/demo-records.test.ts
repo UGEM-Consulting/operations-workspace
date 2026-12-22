@@ -9,7 +9,7 @@ import { announcementDetailSchema, announcementListSchema, announcementOptionsSc
   consentListSchema, driverListSchema, driverProfileSchema, dueReviewsSchema, existingDriverOptionsSchema, expiringSchema, ownerDetailSchema, ownerListSchema, permitsYearSchema, safetyPeopleSchema, unitDetailSchema, unitListSchema,
   companyDocsListSchema, mcDocumentsSchema, policyListSchema, claimListSchema, claimDetailSchema, chargeListSchema, claimReportListSchema, claimGroupsSchema, claudeSettingsSchema, claudeResultsSchema, coDriverResultsSchema, keywordResultsSchema } from '../lib/api-schemas.ts';
 import { DEMO_ROLE_CHOICES } from '../lib/demo-roles.ts';
-import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema } from '../lib/api-schemas.ts';
+import { googleCheckSchema, googleCompareSchema, googleConnectionSchema, googleConnectionsSchema, googleSettingsSchema, googleSetupSchema, googleStatusSchema, rcCheckSchema, rcSettingsSchema } from '../lib/api-schemas.ts';
 import { dispatchReportSchema, insuranceReportSchema, lossRunSchema, itReportSchema, overviewReportSchema, safetyReportSchema } from '../lib/api-schemas.ts';
 import { demoResponse } from './router.ts';
 import { HELP_ID } from './it.ts';
@@ -168,8 +168,12 @@ describe('live demo records', () => {
     for (const item of queue.items) {
       const kind = item.kind === 'SETUP' ? 'setup' : item.kind === 'REMOVAL' ? 'removal' : item.kind === 'SUSPEND' || item.kind === 'RESTORE' ? 'leave' : null;
       if (kind) valid(googleCheckSchema, await read(`google/checks/${kind}/${item.id}`), `Google check ${kind} ${item.id}`);
+      if (kind) valid(rcCheckSchema, await read(`ringcentral/checks/${kind}/${item.id}`), `RingCentral check ${kind} ${item.id}`);
     }
     assert.equal((await demoResponse('GET', 'google/settings', 'IT_SPECIALIST')).status, 403);
+    // Section 85: Settings › RingCentral, administrators only.
+    valid(rcSettingsSchema, await read('ringcentral/settings'), 'RingCentral settings');
+    assert.equal((await demoResponse('GET', 'ringcentral/settings', 'IT_SPECIALIST')).status, 403);
     // Section 75: other MCs' own Google accounts, each with its page.
     const connections = await read('google/connections') as { connections: { id: string }[] };
     valid(googleConnectionsSchema, connections, 'Google connections');

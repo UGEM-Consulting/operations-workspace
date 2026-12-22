@@ -7,7 +7,7 @@ import { sessionCookieName } from './session-cookie';
 import { identitySchema, readResponse } from './api-schemas';
 import type { NavigationItem } from './navigation';
 import { DEMO_ROLE_COOKIE, demoFetch, isDemo } from './demo-mode';
-export interface StaffUser { id: string; firstName: string; lastName: string; email: string; role: string; status: string; mfaEnabled?: boolean; mfaMethod?: 'TOTP' | 'EMAIL' | null; google?: { emailDiffers: boolean; lastSignInAt: string | null } | null; }
+export interface StaffUser { id: string; firstName: string; lastName: string; email: string; role: string; status: string; /** The emergency administrator (section 67); an older API leaves it out. */ emergency?: boolean; mfaEnabled?: boolean; mfaMethod?: 'TOTP' | 'EMAIL' | null; google?: { emailDiffers: boolean; lastSignInAt: string | null } | null; }
 /** coDriver (section 76): the Co-driver button shows; an older API leaves it out, and the web shows none. */
 /** claimsCoDriver (section 80): the claims Co-driver button shows on Insurance pages; an older API leaves it out. */
 /** staffCoDriver (section 81 slice 6): Co-driver for staff, "Ask IT how"; an older API leaves it out, and the web shows none. */

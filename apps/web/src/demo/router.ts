@@ -12,6 +12,7 @@ import { claimsCoDriverAnswer, claimsCoDriverPanel, charges, claim, claimGroups,
 import { consents, driverList, driverProfile, due, existingDriverOptions, expiring, ownerDetail, ownerList, permitsYear, safetyPeople, unitDetail, unitList } from './safety.ts';
 import { JOB_TITLES, MCS, PEOPLE, STAFF, at, uid } from './world.ts';
 import { googleCheck, googleCompare, googleConnection, googleConnections, googleSettings, googleStatus } from './google.ts';
+import { rcCheck, rcSettings, rcTest } from './ringcentral.ts';
 import { dispatchReport, insuranceReport, itReport, overviewReport, safetyReport } from './reports.ts';
 
 // Section 84: as the API, only administrators and the GM can open the dispatcher page the setup and leave steps link to.
@@ -144,6 +145,10 @@ const GETS: [pattern: string, roles: string[] | null, handler: Handler][] = [
   // Section 71 part 2: Google Workspace read-only checks.
   ['google/settings', ['SYSTEM_ADMIN'], () => googleSettings()],
   ['google/staff', ['SYSTEM_ADMIN'], () => ({ on: true, suspended: [] })],
+  // Section 85: Settings › RingCentral, connected.
+  ['ringcentral/settings', ['SYSTEM_ADMIN'], () => rcSettings()],
+  // Slice 2: what RingCentral says on IT's checklists.
+  ['ringcentral/checks/:id/:id', IT, ({ params }) => rcCheck(params[0], params[1])],
   // Section 75: other MCs' own Google accounts.
   ['google/connections', ['SYSTEM_ADMIN'], () => googleConnections()],
   ['google/connections/:id', ['SYSTEM_ADMIN'], ({ params }) => googleConnection(params[0])],
@@ -199,6 +204,7 @@ function written(path: string, body: Record<string, unknown>, role: string) {
   if (path.startsWith('auth/') || path === 'notifications/read-all') return json({ ok: true, marked: 0 });
   if (path === 'claim-reports/keywords/try') return json(tryKeywords(body));
   if (path === 'google/settings/test') return json(googleSettings().lastTest);
+  if (path === 'ringcentral/settings/test') return json(rcTest());
   if (path === 'google/read') return json({ read: true, users: 64, members: 23, at: at(0) });
   // Section 75: adding a connection opens the demo's connected one; a test answers as the stored one; nothing is kept.
   if (path === 'google/connections') return json(googleConnections().connections[0], 201);
@@ -241,6 +247,8 @@ function written(path: string, body: Record<string, unknown>, role: string) {
     const done = seats.find(item => item.id === seat[1]);
     const activity = [...removal.activity, ...(done ? [{ id: `${seat[1]}-recorded`, event: 'SEAT_RECORDED', createdAt: at(0), metadata: { seatId: done.id, provider: done.provider, account: done.account } }] : [])];
     return json({ ...removal, seats, activity, seatsLeft: seats.filter(item => item.record === 'ENDED' && !item.done).length, request: { ...removal.request, version: removal.request.version + 1 } }); }
+  const rcRecheck = match('ringcentral/checks/:id/:id', path);
+  if (rcRecheck) return rcCheck(rcRecheck[0], rcRecheck[1]) ? json(rcCheck(rcRecheck[0], rcRecheck[1])) : notFound();
   const recheck = match('google/checks/:id/:id', path);
   if (recheck) return googleCheck(recheck[0], recheck[1]) ? json(googleCheck(recheck[0], recheck[1])) : notFound();
   // Section 76 slice 2: a Co-driver question answers fixed fictional words; Useful and Save as a note keep nothing.

@@ -1,4 +1,4 @@
-## Section 86: Seats used and free (drawn Dec 21, 2026, revised after its design review and the user's word the same day, for approval)
+## Section 86: Seats used and free (drawn Dec 21, 2026, revised after its design review and the user's word the same day, approved Dec 22, 2026 with every default)
 
 **Why:** the user asked on Dec 21, 2026 whether the seat count could follow dispatchers' seats as they are given and ended.
 - "Sign-ins used" already follows the seats live, but nothing shows how many seats are free.

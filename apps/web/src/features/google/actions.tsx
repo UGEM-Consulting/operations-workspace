@@ -111,7 +111,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
       if (which === 'create' || which === 'restore') {
         const done = await mutate<{ email: string; password: string; unconfirmed?: boolean; recorded?: boolean }>(`google/actions/setup/${requestId}/${which}`, 'POST', which === 'create' ? { givenName: givenName.trim(), familyName: familyName.trim() } : {});
         // Google never confirmed it: the password is shown (it's the account's if it appears) and the step stays as it is.
-        if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google now before trying again; if the account is there, the password shown is its password.');
+        if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google again with the button at the top before trying again; if the account is there, the password shown is its password.');
         else saved = await completeStep(undefined, notes, held);
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
         setShown(done);
@@ -135,7 +135,7 @@ export function GoogleActionButtons<T>({ check, kind, requestId, version, lastOp
         const done = await mutate<{ emailDone: string; unconfirmed?: boolean; recorded?: boolean; moving?: boolean; to?: string | null; skipped?: string[] }>(`google/actions/removal/${requestId}/delete`, 'POST', { confirm: typed.trim(), files: offers!.delete!.moveTo ? files : 'DELETE' });
         if (done.moving) notes.push(`Suspended. Google is moving the Drive files to ${done.to ?? 'the manager'}; Delete now follows in Needs you when it’s finished.`);
         if (done.skipped?.length) notes.push(`Google refused ${done.skipped.join(' and ')}: skipped.`);
-        if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google now before trying again.');
+        if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google again with the button at the top before trying again.');
         else saved = await completeStep(done.emailDone, notes, held);
         if (done.recorded === false) notes.push('It couldn’t be saved in the history: add a note to the step.');
       } else {
@@ -214,7 +214,7 @@ export function GoogleGroupButton<T>({ check, kind, requestId, version, lastOpen
     try {
       const done = await mutate<{ done: 'ADDED' | 'REMOVED' | null; already?: boolean; unconfirmed?: boolean; recorded?: boolean }>(`google/actions/${kind}/${requestId}/group`, 'POST', { action: offer!.action });
       let saved = false;
-      if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google now before trying again.');
+      if (done.unconfirmed) notes.push('Google didn’t confirm it. Check Google again with the button at the top before trying again.');
       else if (lastOpen) notes.push(`${done.already ? 'Google already matched.' : 'Done in Google.'} This is the checklist’s last step: mark it Completed with Update to finish.`);
       else {
         if (done.already) notes.push(adding ? 'Google already had them in the group.' : 'Google already had them out of the group.');

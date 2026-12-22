@@ -411,3 +411,12 @@ describe('IT guides and the Co-driver settings through the BFF (section 76 slice
     assert.equal(bodyLimit('co-driver/staff/send'), 64_000);
   });
 });
+
+describe('RingCentral through the BFF (section 85)', () => {
+  it('allows the switch, Test connection and Check now on a checklist, and nothing beside them', () => {
+    for (const kind of ['setup', 'removal', 'leave']) assert.equal(allowedEndpoint('POST', `ringcentral/checks/${kind}/${ID}`), true, kind);
+    assert.equal(allowedEndpoint('PATCH', 'ringcentral/settings'), true);
+    assert.equal(allowedEndpoint('POST', 'ringcentral/settings/test'), true);
+    for (const [method, path] of [['POST', `ringcentral/checks/other/${ID}`], ['POST', 'ringcentral/checks/setup/1'], ['PATCH', `ringcentral/checks/setup/${ID}`], ['POST', 'ringcentral/read']]) assert.equal(allowedEndpoint(method, path), false, path);
+  });
+});
