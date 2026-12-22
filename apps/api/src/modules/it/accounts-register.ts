@@ -29,6 +29,13 @@ export class PaidSeatsDto {
 interface Board { id: string; provider: 'DAT' | 'TRUCKSTOP'; name: string; placeholder: boolean; paidSeats: number | null; version: number; company: string | null; archived: boolean; used: number }
 interface Source { kind: Kind; key: string; value: string; memberId: string; name: string; status: string; leftAt: Date | null; source: string; closed: boolean }
 export type RegisterState = 'IN_USE' | 'LEFT_OPEN' | 'NO_OWNER' | 'MAILBOX' | 'CLOSED';
+/** When someone was marked as left, as SQL: the day alone can't say whether a mailbox was recorded before or after it. */
+const LEFT_WHEN = `SELECT "memberId", max("createdAt") AS at FROM dispatch_events WHERE event = 'MEMBER_LEFT' GROUP BY 1`;
+/** Whether IT recorded this email or number as the company's own after this person left: one recorded earlier says nothing about them. */
+export async function mailboxAnswers(db: DataSource | EntityManager, kind: Kind, key: string, memberId: string) {
+  return !!(await db.query(`SELECT 1 FROM company_mailboxes b JOIN dispatch_members d ON d.id = $3 AND d.status = 'LEFT' LEFT JOIN (${LEFT_WHEN}) w ON w."memberId" = d.id
+    WHERE b.kind = $1 AND b."valueKey" = $2 AND coalesce(w.at, d."leftAt", b."createdAt") <= b."createdAt"`, [kind, key, memberId])).length;
+}
 /** A company mailbox's history (list_events, COMPANY_MAILBOX): who and when, and whether an email or a number; never the address. */
 function mailboxEvent(em: EntityManager, id: string, actorId: string, event: 'CREATED' | 'REMOVED', kind: Kind) {
   return em.query(`INSERT INTO list_events (list, "itemId", "actorId", event, metadata) VALUES ('COMPANY_MAILBOX', $1, $2, $3, $4)`, [id, actorId, event, JSON.stringify({ kind })]);
@@ -80,8 +87,7 @@ export class AccountsRegisterService {
       s.value, d.id AS "memberId", d."firstName" || ' ' || d."lastName" AS name FROM member_shared_accounts s JOIN dispatch_members d ON d.id = s."memberId"
       WHERE s."endedAt" IS NULL AND s."handedOverAt" IS NULL AND d.status <> 'LEFT'`);
     const mailboxes: { id: string; kind: Kind; valueKey: string; note: string | null; createdAt: Date }[] = await this.db.query(`SELECT id, kind, "valueKey", note, "createdAt" FROM company_mailboxes`);
-    // When each was marked as left: the day alone can't say whether a mailbox was recorded before or after it.
-    const leftWhen = new Map(mailboxes.length ? (await this.db.query(`SELECT "memberId", max("createdAt") AS at FROM dispatch_events WHERE event = 'MEMBER_LEFT' GROUP BY 1`) as { memberId: string; at: Date }[]).map(entry => [entry.memberId, entry.at]) : []);
+    const leftWhen = new Map(mailboxes.length ? (await this.db.query(LEFT_WHEN) as { memberId: string; at: Date }[]).map(entry => [entry.memberId, entry.at]) : []);
     const leftSince = (holder: { memberId: string; leftAt: Date | null }, recorded: Date) => (leftWhen.get(holder.memberId) ?? holder.leftAt ?? recorded) > recorded;
     const rows = new Map<string, { kind: Kind; key: string; value: string; holders: Map<string, { memberId: string; name: string; status: string; leftAt: Date | null; sources: Set<string>; closed: boolean }>;
       users: { memberId: string; name: string }[] }>();
@@ -109,7 +115,9 @@ export class AccountsRegisterService {
       // left: one recorded earlier says nothing about someone who held it since.
       const state: RegisterState = owners.length ? 'IN_USE' : leftOpen.some(holder => !mailbox || leftSince(holder, mailbox.createdAt)) ? 'LEFT_OPEN'
         : mailbox ? 'MAILBOX' : account.users.length ? 'NO_OWNER' : 'CLOSED';
-      return { kind: account.kind, value: account.value, state, mailbox: mailbox ? { id: mailbox.id, note: mailbox.note } : null,
+      return { kind: account.kind, value: account.value, state, mailbox: mailbox ? { id: mailbox.id, note: mailbox.note,
+        // Recorded after everyone who held it left, closed or not (mailboxAnswers' rule).
+        answers: !holders.some(holder => holder.status === 'LEFT' && leftSince(holder, mailbox.createdAt)) } : null,
         holders: holders.map(holder => ({ memberId: holder.memberId, name: holder.name, status: holder.status, sources: [...holder.sources].sort(), closed: holder.closed })),
         users: account.users };
     }).sort((a, b) => a.kind.localeCompare(b.kind) || a.value.localeCompare(b.value));

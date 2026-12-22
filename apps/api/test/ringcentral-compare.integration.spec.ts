@@ -259,11 +259,33 @@ integration('Compared with RingCentral (disposable PostgreSQL)', () => {
     // Recorded before Casey left, it says nothing about Casey's user.
     await line('5550100144'); await person('Casey', { status: 'LEFT', number: '(555) 010-0144' }); await rcUser('103', '216', 'casey.rccmp@example.test', 'Enabled', '5550100144');
     expect((await kinds())['5550100144']).toBe('LEFT_ENABLED');
+    // Nor once their removal is finished.
+    await removal((await db.query(`SELECT id FROM dispatch_members WHERE "firstName" = 'Casey' AND "lastName" = 'Rccmp'`))[0].id, { done: true }); expect((await kinds())['5550100144']).toBe('LEFT_ENABLED');
     await db.query(`UPDATE company_mailboxes SET "createdAt" = now() + interval '1 minute' WHERE "valueKey" = '5550100144'`); expect((await kinds())['5550100144']).toBe('MATCHING');
-    const blake = await person('Blake', { number: null }); await rcUser('102', '215', 'blake@earlier.example.test', 'Enabled', '5550100143');
-    await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","ringCentralNumber",status,"closedAt","createdBy") VALUES ($1,'Earlier','(555) 010-0143','CLOSED',now(),$2)`, [blake, admin.id]);
+    const blake = await person('Blake', { number: null }); await rcUser('102', '215', 'blake.earlier@example.test', 'Enabled', '5550100143');
+    await db.query(`INSERT INTO member_company_accounts ("memberId","companyName","companyEmail","ringCentralNumber",status,"closedAt","createdBy") VALUES ($1,'Earlier','blake.earlier@example.test','(555) 010-0143','CLOSED',now(),$2)`, [blake, admin.id]);
     expect((await rows()).find(row => row.key === '5550100143')).toMatchObject({ kind: 'NOBODY_HERE', here: { memberId: blake, name: 'Blake Rccmp' } });
+    // The user keeps an email Blake still has: still IT's to turn off, never the manager's to record again.
+    await db.query(`UPDATE rc_directory_users SET email = 'blake.rccmp@example.test' WHERE id = '102'`);
+    expect((await rows()).find(row => row.key === '5550100143')).toMatchObject({ kind: 'NOBODY_HERE', here: { memberId: blake } });
+    // Given to another user since: not Blake's, so it can be recorded as a company line.
+    await db.query(`UPDATE rc_directory_users SET email = 'frontdesk@example.test' WHERE id = '102'`);
+    expect((await rows()).find(row => row.key === '5550100143')).toMatchObject({ kind: 'NOBODY_HERE', here: null });
+    // Blake left too: a user not activated yet can still be used, and no removal lists the number.
+    await db.query(`UPDATE rc_directory_users SET email = 'blake.earlier@example.test', status = 'NotActivated' WHERE id = '102'`); expect((await kinds())['5550100143']).toBeUndefined();
+    await db.query(`UPDATE dispatch_members SET status = 'LEFT', "leftAt" = now() WHERE id = $1`, [blake]);
+    expect((await rows()).find(row => row.key === '5550100143')).toMatchObject({ kind: 'LEFT_ENABLED', here: { memberId: blake, removalId: null } });
     await db.query(`UPDATE rc_directory_users SET status = 'Disabled' WHERE id = '102'`); expect((await kinds())['5550100143']).toBeUndefined();
+  });
+
+  it('names the leaver whose user it is when several held the number', async () => {
+    const alex = await person('Alex', { status: 'LEFT', number: '(555) 010-0144' }), casey = await person('Casey', { status: 'LEFT', number: '(555) 010-0144' });
+    for (const [email, id] of [['casey.rccmp@example.test', casey], ['alex.rccmp@example.test', alex]] as const) {
+      await rcUser('103', '216', email, 'Enabled', '5550100144'); expect((await rows())[0]).toMatchObject({ kind: 'LEFT_ENABLED', here: { memberId: id } });
+      await db.query(`DELETE FROM rc_numbers`); await db.query(`DELETE FROM rc_directory_users`);
+    }
+    // Its email says nothing: the one whose account is still open.
+    await removal(alex, { done: true }); await rcUser('103', '216', null, 'Enabled', '5550100144'); expect((await rows())[0]).toMatchObject({ here: { memberId: casey } });
   });
 
   it('a refused JWT keeps the last read on the page and refuses a new one', async () => {

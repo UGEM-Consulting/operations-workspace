@@ -29,3 +29,5 @@ Every item above confirmed real and fixed. Two new Should fix items, from the fi
 
 ## After dev c48818f6 (each account judged on its own)
 The comparison takes the register's state: a company line recorded before its holder left no longer hides their enabled user; one nobody holds is listed only while RingCentral has it; a number closed when someone moved company is Nobody here with their name, not offered as a company line.
+
+Reviewed by the engineer (6d30b351): nothing lost in the merge; five Should fix and one Later, all on company lines, moved numbers and several leavers on one number, fixed and tested.
