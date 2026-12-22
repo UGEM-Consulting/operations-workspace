@@ -624,8 +624,8 @@ export const rcSettingsSchema = z.looseObject({ version: z.number(), checksOn: z
   updatedAt: nullableText, updatedBy: nullableText });
 /** Section 85, slice 2: what RingCentral says on a checklist (GET ringcentral/checks/:kind/:id). An unknown verdict or state drops the line. */
 export const rcCheckSchema = z.looseObject({ on: z.boolean(), refused: z.boolean().catch(false), byHand: z.boolean().catch(false), reachable: z.boolean(), waiting: z.boolean().catch(false), checkedAt: nullableText, number: nullableText,
-  lines: z.looseObject({ RINGCENTRAL: z.looseObject({ verdict: z.enum(['MATCHES', 'DIFFERS', 'INFO']), state: z.enum(['ENABLED', 'DISABLED', 'NOT_ACTIVATED', 'OTHER_EXTENSION', 'NOT_FOUND', 'BY_EMAIL', 'UNKNOWN']),
-    expected: text.nullable(), extension: nullableText, keptFor: text.optional() }).optional().catch(undefined) }) });
+  lines: z.looseObject({ RINGCENTRAL: z.looseObject({ verdict: z.enum(['MATCHES', 'DIFFERS', 'INFO']), state: z.enum(['ENABLED', 'DISABLED', 'NOT_ACTIVATED', 'OTHER_EXTENSION', 'NOT_FOUND', 'UNKNOWN']),
+    expected: text.nullable(), extension: nullableText, byEmail: z.boolean().optional(), companyLine: z.boolean().optional(), theirs: z.boolean().optional(), keptFor: text.optional() }).optional().catch(undefined) }) });
 /** Section 75: one MC's Google connection (administrators). The API never sends a key or secret, only whether one is stored. */
 const googleParts = z.looseObject({ checks: z.boolean(), actions: z.boolean(), signIn: z.boolean() });
 export const googleConnectionSchema = z.looseObject({ id: text, domain: text, mc: z.looseObject({ id: text, name: text, mcNumber: nullableText, accountsOnly: z.boolean() }),

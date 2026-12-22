@@ -120,7 +120,7 @@ integration('RingCentral settings (disposable PostgreSQL)', () => {
     const refused = await rc.test(admin);
     expect(refused).toMatchObject({ passed: false, steps: [{ key: 'SIGN_IN', ok: false, code: 'RC_TOKEN_400' }] });
     const settings = await rc.settings(admin);
-    expect(settings).toMatchObject({ state: 'REFUSED', refusedCode: 'RC_TOKEN_400', lastFailureCode: 'RC_TOKEN_400', checksOn: true });
+    expect(settings).toMatchObject({ state: 'REFUSED', refusedCode: 'RC_TOKEN_400', checksOn: true });
     const since = settings.refusedAt;
     // While refused the checks go off but not on again: refused, nothing changed.
     expect(await rc.update(admin, { version: 2, checksOn: false })).toEqual({ version: 3 });
@@ -130,10 +130,10 @@ integration('RingCentral settings (disposable PostgreSQL)', () => {
     expect((await rc.settings(admin)).refusedAt).toEqual(since);
     tokenStatus = 503;
     await rc.test(admin);
-    expect(await rc.settings(admin)).toMatchObject({ state: 'REFUSED', refusedCode: 'RC_TOKEN_400', lastFailureCode: 'RC_TOKEN_5XX', refusedAt: since });
+    expect(await rc.settings(admin)).toMatchObject({ state: 'REFUSED', refusedCode: 'RC_TOKEN_400', lastTest: { passed: false }, refusedAt: since });
     tokenStatus = 200;
     await rc.test(admin);
-    expect(await rc.settings(admin)).toMatchObject({ state: 'CONNECTED', refusedAt: null, refusedCode: null, lastFailureCode: null });
+    expect(await rc.settings(admin)).toMatchObject({ state: 'CONNECTED', refusedAt: null, refusedCode: null });
     expect((await rc.settings(admin)).checksOn).toBe(false);
   });
 
@@ -143,7 +143,8 @@ integration('RingCentral settings (disposable PostgreSQL)', () => {
     usersStatus = 200;
     expect(failed).toMatchObject({ passed: false, steps: [{ key: 'SIGN_IN', ok: true }, { key: 'READ_USERS', ok: false, code: 'RC_403' }] });
     // An earlier pass still stands (only a refused JWT disconnects), and the failure shows on the page.
-    expect(await rc.settings(admin)).toMatchObject({ state: 'CONNECTED', lastFailureCode: 'RC_403', lastTest: { passed: false } });
+    // The read's own failure code is the read's: a test never writes it.
+    expect(await rc.settings(admin)).toMatchObject({ state: 'CONNECTED', lastFailureCode: null, lastTest: { passed: false } });
     // On a fresh connection that never passed, the same failure leaves it not connected and the switch off.
     await db.query(`UPDATE rc_settings SET "testPassedAt" = NULL WHERE id = 1`);
     usersStatus = 403; await rc.test(admin); usersStatus = 200;

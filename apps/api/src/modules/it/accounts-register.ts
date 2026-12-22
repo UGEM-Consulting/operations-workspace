@@ -23,9 +23,6 @@ export class PaidSeatsDto {
   @ValidateIf((_, value) => value !== null) @IsInt() @Min(0) @Max(1000) paidSeats!: number | null;
 }
 
-/** One person who holds a company email or number: closed once IT finished their removal. */
-export interface AccountHolder { memberId: string; name: string; status: string; sources: string[]; closed: boolean }
-export interface HeldAccount { kind: Kind; key: string; value: string; holders: AccountHolder[] }
 interface Source { kind: Kind; key: string; value: string; memberId: string; name: string; status: string; source: string; closed: boolean }
 export type RegisterState = 'IN_USE' | 'LEFT_OPEN' | 'NO_OWNER' | 'MAILBOX' | 'CLOSED';
 /** A company mailbox's history (list_events, COMPANY_MAILBOX): who and when, and whether an email or a number; never the address. */
@@ -37,18 +34,18 @@ function mailboxEvent(em: EntityManager, id: string, actorId: string, event: 'CR
 export class AccountsRegisterService {
   constructor(private readonly db: DataSource) {}
   /**
-   * Who holds each company email and RingCentral number, read live from what is recorded: a manager's record, IT's setups,
-   * accounts at other companies and hand-overs. The one rule for it, used by the register and by RingCentral's checklist
-   * lines (section 85). only: one value, by its key.
+   * Every company email and RingCentral number with who holds it, read live from what is recorded: a manager's record, IT's
+   * setups, accounts at other companies and hand-overs (holders), and shared use (users). A value nobody here holds that is
+   * still open for someone who left, or used with no owner, is flagged unless IT recorded it as a company mailbox.
    */
-  async accountHolders(only?: { kind: Kind; key: string }): Promise<HeldAccount[]> {
+  async register() {
     const key = (expr: string, kind: Kind) => kind === 'EMAIL' ? `lower(trim(${expr}))` : phoneSqlOf(expr);
     const part = (kind: Kind, column: string, from: string, source: string, closed: string) =>
       `SELECT '${kind}' AS kind, ${key(column, kind)} AS key, ${column} AS value, d.id AS "memberId", d."firstName" || ' ' || d."lastName" AS name, d.status::text AS status, '${source}' AS source, ${closed} AS closed ${from} AND ${column} IS NOT NULL`;
     // A main account of someone who left counts as closed once IT finished their removal (and it wasn't reversed).
     const removed = `EXISTS(SELECT 1 FROM it_removal_requests x WHERE x."memberId" = d.id AND x."completedAt" IS NOT NULL AND x."reversedAt" IS NULL AND x."cancelledAt" IS NULL)`;
     const setupFrom = `FROM it_onboarding_requests r JOIN dispatch_members d ON d.id = r."memberId" OR (r."memberId" IS NULL AND d."applicationId" = r."applicationId") WHERE r."cancelledAt" IS NULL`;
-    const all = [
+    const sources: Source[] = await this.db.query([
       part('EMAIL', 'e."companyEmail"', 'FROM existing_member_records e JOIN dispatch_members d ON d.id = e."memberId" WHERE true', 'RECORD', removed),
       part('NUMBER', 'e."ringCentralNumber"', 'FROM existing_member_records e JOIN dispatch_members d ON d.id = e."memberId" WHERE true', 'RECORD', removed),
       part('EMAIL', 'r."companyEmail"', setupFrom, 'IT', removed),
@@ -59,40 +56,28 @@ export class AccountsRegisterService {
         WHERE s.kind = 'EMAIL' AND s."handedOverAt" IS NOT NULL AND s."endedAt" IS NULL`,
       `SELECT 'NUMBER', ${key('s.value', 'NUMBER')} AS key, s.value, d.id, d."firstName" || ' ' || d."lastName", d.status::text, 'HANDED_OVER', ${removed} FROM member_shared_accounts s JOIN dispatch_members d ON d.id = s."memberId"
         WHERE s.kind = 'RINGCENTRAL' AND s."handedOverAt" IS NOT NULL AND s."endedAt" IS NULL`,
-    ].join(' UNION ALL ');
-    const sources: Source[] = await (only ? this.db.query(`SELECT * FROM (${all}) held WHERE held.kind = $1 AND held.key = $2`, [only.kind, only.key]) : this.db.query(all));
-    const accounts = new Map<string, HeldAccount>();
-    for (const source of sources) {
-      if (!source.key) continue;
-      const id = `${source.kind}:${source.key}`, account = accounts.get(id) ?? { kind: source.kind, key: source.key, value: source.value, holders: [] };
-      accounts.set(id, account);
-      let holder = account.holders.find(person => person.memberId === source.memberId);
-      if (!holder) account.holders.push(holder = { memberId: source.memberId, name: source.name, status: source.status, sources: [], closed: true });
-      if (!holder.sources.includes(source.source)) holder.sources.push(source.source);
-      holder.closed &&= source.closed;
-    }
-    return [...accounts.values()];
-  }
-  /**
-   * Every company email and RingCentral number with who holds it (accountHolders) and who uses it (shared use). A value nobody
-   * here holds that is still open for someone who left, or used with no owner, is flagged unless IT recorded it as a company
-   * mailbox.
-   */
-  async register() {
-    const held = await this.accountHolders();
+    ].join(' UNION ALL '));
     const uses: { kind: Kind; key: string; value: string; memberId: string; name: string }[] = await this.db.query(`SELECT CASE s.kind WHEN 'EMAIL' THEN 'EMAIL' ELSE 'NUMBER' END AS kind, CASE s.kind WHEN 'EMAIL' THEN lower(trim(s.value)) ELSE ${phoneSqlOf('s.value')} END AS key,
       s.value, d.id AS "memberId", d."firstName" || ' ' || d."lastName" AS name FROM member_shared_accounts s JOIN dispatch_members d ON d.id = s."memberId"
       WHERE s."endedAt" IS NULL AND s."handedOverAt" IS NULL AND d.status <> 'LEFT'`);
     const mailboxes: { id: string; kind: Kind; valueKey: string; note: string | null }[] = await this.db.query(`SELECT id, kind, "valueKey", note FROM company_mailboxes`);
-    const rows = new Map<string, HeldAccount & { users: { memberId: string; name: string }[] }>(held.map(account => [`${account.kind}:${account.key}`, { ...account, users: [] }]));
+    const rows = new Map<string, { kind: Kind; key: string; value: string; holders: Map<string, { memberId: string; name: string; status: string; sources: Set<string>; closed: boolean }>;
+      users: { memberId: string; name: string }[] }>();
     const row = (kind: Kind, key: string, value: string) => {
       const id = `${kind}:${key}`;
-      if (!rows.has(id)) rows.set(id, { kind, key, value, holders: [], users: [] });
+      if (!rows.has(id)) rows.set(id, { kind, key, value, holders: new Map(), users: [] });
       return rows.get(id)!;
     };
+    for (const source of sources) {
+      if (!source.key) continue;
+      const holders = row(source.kind, source.key, source.value).holders;
+      const holder = holders.get(source.memberId) ?? { memberId: source.memberId, name: source.name, status: source.status, sources: new Set<string>(), closed: true };
+      holder.sources.add(source.source); holder.closed &&= source.closed;
+      holders.set(source.memberId, holder);
+    }
     for (const use of uses) if (use.key) row(use.kind, use.key, use.value).users.push({ memberId: use.memberId, name: use.name });
     const accounts = [...rows.values()].map(account => {
-      const { holders } = account;
+      const holders = [...account.holders.values()];
       const owners = holders.filter(holder => holder.status !== 'LEFT');
       const leftOpen = holders.filter(holder => holder.status === 'LEFT' && !holder.closed);
       const mailbox = mailboxes.find(box => box.kind === account.kind && box.valueKey === account.key) ?? null;

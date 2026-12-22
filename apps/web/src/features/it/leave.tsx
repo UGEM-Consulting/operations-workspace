@@ -43,7 +43,7 @@ const copyable = (text: string, label: string, mono = false) => <><span classNam
  * they're away, and restoring them when they're back. Suspending can be completed from the first day away. Finishing the
  * last task tells the manager who recorded the leave; the person on leave is never messaged.
  */
-export function ItLeave({ initial, readOnly = false, google = null, rc = null }: { initial: LeaveDetail; readOnly?: boolean; google?: GoogleCheck | null; rc?: RcCheck | null }) {
+export function ItLeave({ initial, readOnly = false, google = null, rc = null, emergency = false }: { initial: LeaveDetail; readOnly?: boolean; google?: GoogleCheck | null; rc?: RcCheck | null; emergency?: boolean }) {
  const checkNow = useCheckNow(google, rc, 'leave', initial.request.id);
  const toast = useToast(), router = useRouter();
  const [data, setData] = useState(initial), [pending, setPending] = useState<'refresh' | 'task' | null>(null);
@@ -52,7 +52,7 @@ export function ItLeave({ initial, readOnly = false, google = null, rc = null }:
  const shared = data.sharedSignIns ?? { dat: [], truckstop: [] }, completed = tasks.filter(taskDone).length;
  const completing = !!editing && taskDone({ status: taskStatus }) && tasks.filter(task => task.id !== editing.id).every(taskDone);
  const forward = profile.forwardToName ?? 'the manager';
- async function refresh() { setPending('refresh'); try { setData(await readApi<LeaveDetail>(`it/leave/${request.id}`)); toast({ title: 'Request refreshed' }); } catch (error) { toast({ tone: 'danger', title: 'Request not refreshed', description: errorMessage(error, 'Unable to refresh.') }); } finally { setPending(null); } }
+ async function refresh() { setPending('refresh'); try { setData(await readApi<LeaveDetail>(`it/leave/${request.id}`)); router.refresh(); toast({ title: 'Request refreshed' }); } catch (error) { toast({ tone: 'danger', title: 'Request not refreshed', description: errorMessage(error, 'Unable to refresh.') }); } finally { setPending(null); } }
  function open(task: ItTask) { setEditing(task); setTaskStatus(task.status); setTaskError(''); }
  async function update(event: React.FormEvent<HTMLFormElement>) {
   event.preventDefault(); if (!editing || busy) return;
@@ -62,7 +62,8 @@ export function ItLeave({ initial, readOnly = false, google = null, rc = null }:
   try {
    const updated = await mutate<LeaveDetail>(`it/leave/${request.id}/tasks/${editing.key}`, 'PATCH', { version: request.version, status: taskStatus, notes });
    setData(updated); setEditing(null);
-   if (updated.request.completedAt) router.refresh();
+   // Google's and RingCentral's lines follow the saved step.
+   router.refresh();
    toast(updated.request.completedAt ? { title: suspend ? 'Access suspended' : 'Access restored', description: 'The manager who recorded the leave has been notified.' } : { title: 'Checklist task updated' });
   } catch (error) { setTaskError(errorMessage(error, 'Unable to update. Your entries have been kept.')); } finally { setPending(null); }
  }
@@ -101,7 +102,7 @@ export function ItLeave({ initial, readOnly = false, google = null, rc = null }:
   <div><PageHeader title={profile.displayName} badge={cancelled ? <Badge label="Stopped" tone="neutral"/> : closed ? <StatusBadge status="COMPLETED"/> : suspend ? <Badge label={scheduled ? `Suspend ${new Date(`${request.dueOn}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}` : 'Suspend'} tone="warning"/> : <Badge label={request.dueOn <= easternToday() ? 'Restore today' : `Restore ${monthDay(request.dueOn)}`} tone="warning"/>}
    meta={suspend ? [<>On leave {day(profile.firstDay)} to {day(profile.backOn)}</>, request.managerName && `Recorded by ${request.managerName}`].filter(Boolean)
     : [why ? <>{why} · restore from {day(request.dueOn)}</> : <>Back on {day(profile.backOn)}</>, request.suspended && `Suspended ${new Date(request.suspended.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })}`].filter(Boolean)}
-   action={!closed && <div className="flex flex-wrap items-start gap-2">{!readOnly && checkNow.button}<Button variant="outline" disabled={busy} onClick={() => void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending === 'refresh' ? 'Refreshing…' : 'Refresh'}</Button></div>}/>{checkNow.status}</div>
+   action={!closed && <div className="flex flex-wrap items-start gap-2">{!readOnly && !emergency && checkNow.button}<Button variant="outline" disabled={busy} onClick={() => void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending === 'refresh' ? 'Refreshing…' : 'Refresh'}</Button></div>}/>{checkNow.status}</div>
   <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
    <div className="min-w-0 space-y-6">
     {cancelled ? <Alert tone="info" title="Checklist stopped"><p>Their leave ended before this was finished: they came back early, the leave was cancelled, or they’re leaving. {suspend ? 'Anything you completed is on a restore or removal checklist.' : ''}</p></Alert>

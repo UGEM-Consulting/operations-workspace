@@ -1,6 +1,6 @@
 'use client';
 import { useRouter } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -24,7 +24,7 @@ export function rcLine(check: RcCheck | null | undefined, key: string): ReactNod
   return <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
     <Badge tone={tone} label={label}/>
     <span>{line ? <>{rcDetail(check, line)} · {check.reachable ? 'checked' : 'as of'} <LocalTime iso={check.checkedAt}/>{check.reachable ? '' : ' (couldn’t check again)'}</>
-      : 'not in the main company’s RingCentral, the only one connected'}</span>
+      : 'not looked up: the workspace reads only the main company’s RingCentral'}</span>
   </span>;
 }
 
@@ -32,11 +32,11 @@ export function rcLine(check: RcCheck | null | undefined, key: string): ReactNod
 export function RcCheckAlerts({ check }: { check: RcCheck | null | undefined }) {
   if (!check?.on) return null;
   const line = check.lines.RINGCENTRAL;
-  if (!line && !check.reachable) return <Alert tone="warning" title="Couldn’t reach RingCentral">Nothing was checked, so the RingCentral step shows no result. The checklist still works: record what you did as before.</Alert>;
+  if (!line && !check.reachable) return <Alert tone="warning" title={check.waiting ? 'RingCentral asked us to wait' : 'Couldn’t reach RingCentral'}>Nothing was checked, so the RingCentral step shows no result. The checklist still works: record what you did as before.</Alert>;
   if (line?.verdict !== 'DIFFERS') return null;
   return <Alert tone="danger" title="RingCentral doesn’t match this checklist">{line.expected === 'DISABLED'
-    ? <>RingCentral is marked Completed, but the user isn’t disabled, so calls and texts{check.number ? <> to {check.number}</> : ''} can still reach their RingCentral apps. Disable the user in the Admin Portal.</>
-    : <>RingCentral is marked Completed, but it says otherwise. Nothing was changed: check the user in the Admin Portal, then update the step if it needs it.</>}</Alert>;
+    ? <>The RingCentral step is marked Completed, but the user isn’t disabled, so calls and texts{check.number ? <> to {check.number}</> : ''} can still reach their RingCentral apps. Disable the user in the Admin Portal.</>
+    : <>The RingCentral step is marked Completed, but RingCentral says otherwise. Nothing was changed: check the user in the Admin Portal, then update the step if it needs it.</>}</Alert>;
 }
 
 /**
@@ -45,24 +45,32 @@ export function RcCheckAlerts({ check }: { check: RcCheck | null | undefined }) 
  */
 export function useCheckNow(google: GoogleCheck | null | undefined, rc: RcCheck | null | undefined, kind: 'setup' | 'removal' | 'leave', id: string) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false), [result, setResult] = useState<{ at: string; text: string } | null>(null);
+  const [busy, setBusy] = useState(false), [result, setResult] = useState<{ at: string | null; text: string } | null>(null);
+  const statusLine = useRef<HTMLDivElement>(null);
   const withGoogle = googleChecks(google), withRc = rcChecks(rc);
   const systems = [withGoogle && 'Google', withRc && 'RingCentral'].filter(Boolean).join(' and ');
   async function check() {
+    if (busy) return;
     setBusy(true); setResult(null);
-    // Each on its own: one that fails never hides what the other said.
+    // Each on its own: one that fails never hides what the other said. "Checked" only when one of them answered.
+    let answered = false, left = false;
+    const heard = <T extends { on: boolean; reachable: boolean },>(words: (check: T) => string) => (check: T) => { answered ||= check.on && check.reachable; left ||= check.on; return words(check); };
+    const failed = (system: string) => (error: unknown) => { left = true; return `${system}: ${errorMessage(error, 'couldn’t check. Try again.')}`; };
     const [googleSays, rcSays] = await Promise.all([
-      withGoogle ? mutate<GoogleCheck>(`google/checks/${kind}/${id}`, 'POST').then(googleSummary, error => `Google: ${errorMessage(error, 'couldn’t check. Try again.')}`) : '',
-      withRc ? mutate<RcCheck>(`ringcentral/checks/${kind}/${id}`, 'POST').then(rcSummary, error => `RingCentral: ${errorMessage(error, 'couldn’t check. Try again.')}`) : '',
+      withGoogle ? mutate<GoogleCheck>(`google/checks/${kind}/${id}`, 'POST').then(heard(googleSummary), failed('Google')) : '',
+      withRc ? mutate<RcCheck>(`ringcentral/checks/${kind}/${id}`, 'POST').then(heard(rcSummary), failed('RingCentral')) : '',
     ]);
     const both = googleSays === 'Google matches.' && rcSays === 'RingCentral matches.';
-    setResult({ at: new Date().toISOString(), text: both ? 'Google and RingCentral match this checklist.' : [googleSays, rcSays].filter(Boolean).join(' ') });
-    setBusy(false); router.refresh();
+    setResult({ at: answered ? new Date().toISOString() : null, text: both ? 'Google and RingCentral match this checklist.' : [googleSays, rcSays].filter(Boolean).join(' ') || 'Nothing to check here now.' });
+    setBusy(false);
+    // The refresh takes the button away when neither system is on any more: focus goes to the words that say why.
+    if (!left) statusLine.current?.focus();
+    router.refresh();
   }
   return {
-    button: systems ? <Button variant="outline" disabled={busy} onClick={() => void check()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Checking…'
+    button: systems ? <Button variant="outline" className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60" aria-disabled={busy || undefined} onClick={() => void check()}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Checking…'
       : <><span className="sm:hidden">Check now</span><span className="max-sm:hidden">Check {systems} now</span></>}</Button> : null,
     // Always mounted, so a screen reader hears the result.
-    status: <div role="status">{result && <p className="mt-3 text-sm font-medium">Checked <LocalTime iso={result.at} format="time"/>: {result.text}</p>}</div>,
+    status: <div ref={statusLine} role="status" tabIndex={-1}>{result && <p className="mt-3 text-sm font-medium">{result.at && <>Checked <LocalTime iso={result.at} format="time"/>: </>}{result.text}</p>}</div>,
   };
 }

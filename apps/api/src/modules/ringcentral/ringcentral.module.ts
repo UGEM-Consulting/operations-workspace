@@ -1,7 +1,6 @@
 import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post, Req } from '@nestjs/common';
 import { Roles } from '../auth/policy';
 import type { AuthRequest } from '../auth/session';
-import { ItModule } from '../it/it.module';
 import { Role } from '../users/user.entity';
 import { RingCentralClient } from './ringcentral.client';
 import { RingCentralReadService } from './ringcentral-read';
@@ -26,5 +25,5 @@ export class RingCentralController {
   recheck(@Req() req: AuthRequest, @Param('kind') kind: string, @Param('id', ParseUUIDPipe) id: string) { return this.checks.forChecklist(req.currentUser, kind, id, true); }
 }
 
-@Module({ imports: [ItModule], controllers: [RingCentralController], providers: [RingCentralClient, RingCentralService, RingCentralReadService] })
+@Module({ controllers: [RingCentralController], providers: [RingCentralClient, RingCentralService, RingCentralReadService] })
 export class RingCentralModule {}

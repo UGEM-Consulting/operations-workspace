@@ -16,5 +16,5 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
  // The load board accounts IT picks from in Approved business software (section 48).
  const accounts=await apiRequest('lists/load-board-accounts?status=ACTIVE');
  const loadBoardAccounts=accounts.ok?(await readResponse<{items:LoadBoardAccount[]}>(accounts,'load board accounts',loadBoardAccountsSchema).catch(()=>({items:[] as LoadBoardAccount[]}))).items.filter(item=>!item.placeholder&&!item.archived):[];
- return <ItReadOnly on={readsItOnly(identity.user.role)}><ItOnboarding google={await google} rc={await rc} readOnly={readsItOnly(identity.user.role)} initial={await readResponse<ItDetail>(response,'IT onboarding request',itDetailSchema)} loadBoardAccounts={loadBoardAccounts}/></ItReadOnly>;
+ return <ItReadOnly on={readsItOnly(identity.user.role)}><ItOnboarding google={await google} rc={await rc} emergency={!!identity.user.emergency} readOnly={readsItOnly(identity.user.role)} initial={await readResponse<ItDetail>(response,'IT onboarding request',itDetailSchema)} loadBoardAccounts={loadBoardAccounts}/></ItReadOnly>;
 }

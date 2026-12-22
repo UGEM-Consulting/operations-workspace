@@ -23,8 +23,10 @@ const TESTS = 10, TEST_WINDOW_SECONDS = 15 * 60;
 export const COPY_DAYS = 30;
 /** Empties the copy (the checks went off, or the credential was removed). DELETE, never TRUNCATE: nothing waits on a read. */
 export async function emptyCopy(em: EntityManager) {
-  for (const table of ['rc_directory_users', 'rc_numbers', 'rc_missed']) await em.query(`DELETE FROM ${table}`);
-  await em.query(`UPDATE rc_settings SET "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL WHERE id = 1 AND "lastReadAt" IS NOT NULL`);
+  // The settings row first, as every write of the copy takes it, so the two never wait on each other.
+  await em.query(`SELECT 1 FROM rc_settings WHERE id = 1 FOR UPDATE`);
+  for (const table of ['rc_directory_users', 'rc_numbers']) await em.query(`DELETE FROM ${table}`);
+  await em.query(`UPDATE rc_settings SET "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL, "lastFailureCode" = NULL WHERE id = 1 AND "lastReadAt" IS NOT NULL`);
 }
 const NOT_SET_UP = 'RingCentral isn’t set up: add the client ID, secret and JWT in the server’s settings first.';
 
@@ -115,7 +117,7 @@ export class RingCentralService {
     const failure = steps.find(step => !step.ok && !step.warning)?.code ?? null;
     const refused = !!failure && REFUSED_CODES.includes(failure);
     const result = { at: new Date().toISOString(), passed, steps };
-    await this.db.query(`UPDATE rc_settings SET "lastTestAt" = now(), "lastTest" = $1, "lastFailureCode" = $2,
+    await this.db.query(`UPDATE rc_settings SET "lastTestAt" = now(), "lastTest" = $1,
       "testPassedAt" = CASE WHEN $3 THEN now() ELSE "testPassedAt" END,
       "refusedAt" = CASE WHEN $3 THEN NULL WHEN $4 THEN coalesce("refusedAt", now()) ELSE "refusedAt" END,
       -- Which refusal it is (the JWT, or the client ID and secret) stays until a pass, whatever later tests fail with.

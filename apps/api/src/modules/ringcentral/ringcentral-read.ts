@@ -1,9 +1,9 @@
 import { HttpException, Injectable, Logger, NotFoundException, type BeforeApplicationShutdown, type OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, type EntityManager } from 'typeorm';
+import { accountOwners } from '../dispatch/shared-accounts';
 import { CHECK_READERS, readingHours } from '../google/google.service';
 import { skipJobRun, trackJob } from '../health/job-runs';
-import { AccountsRegisterService } from '../it/accounts-register';
 import { handedOver, type LeaveProfile, type RemovalProfile } from '../it/it.entity';
 import { stepVerdict, type StepVerdict } from '../it/step-verdict';
 import { phoneKey } from '../onboarding/already-here';
@@ -16,36 +16,41 @@ import { COPY_DAYS, emptyCopy, RingCentralService, type RcRow } from './ringcent
 const READ_LOCK = 42002085;
 /** One full read's lease (one API instance at a time), longer than the longest read. */
 const READ_LEASE_MS = 15 * 60_000;
-/** A checklist reuses a read of that person this recent. */
-const FRESH_MS = 5 * 60_000;
+/** A checklist reuses a read this recent; Check now reads the whole account again for a missing number after a minute. */
+const FRESH_MS = 5 * 60_000, FORCE_GAP_MS = 60_000;
 const HOURLY_MS = 60 * 60_000, RETRY_MS = 15 * 60_000, TICK_MS = 5 * 60_000;
 /** A checklist waits at most this long for RingCentral; past it, the last read shows "as of" its time. */
 const PERSON_BUDGET_MS = 6_000;
 /** Check now: 60 per person per 15 minutes. */
 const CHECKS = 60, CHECK_WINDOW_SECONDS = 15 * 60;
 
-/** What RingCentral says about the checklist's person. BY_EMAIL: no number recorded here yet, but it has a user with their company email. */
-export type RcLineState = 'ENABLED' | 'DISABLED' | 'NOT_ACTIVATED' | 'OTHER_EXTENSION' | 'NOT_FOUND' | 'BY_EMAIL' | 'UNKNOWN';
-/** extension: RingCentral's, for the user found. keptFor: who here holds a leaver's number now, so its user stays enabled. */
-export interface RcLine { verdict: StepVerdict; state: RcLineState; expected: RcLineState | null; extension: string | null; keptFor?: string }
+/** What RingCentral says about the checklist's person. */
+export type RcLineState = 'ENABLED' | 'DISABLED' | 'NOT_ACTIVATED' | 'OTHER_EXTENSION' | 'NOT_FOUND' | 'UNKNOWN';
+/** extension: RingCentral's, for the user found. byEmail: found by company email, no number being recorded here. companyLine: IT recorded the number as nobody's own (company_mailboxes). theirs: a kept number still sits on the leaver's own user, so IT hasn't moved it yet. keptFor: who here holds a leaver's number now, so its user stays enabled. */
+export interface RcLine { verdict: StepVerdict; state: RcLineState; expected: RcLineState | null; extension: string | null; byEmail?: true; companyLine?: true; theirs?: true; keptFor?: string }
 interface Target { numberKey: string | null; email: string | null }
-interface Checklist extends Target { kind: 'setup' | 'removal' | 'leave'; number: string | null; extension: string | null; status: string | undefined; open: boolean; expected: RcLineState | null; keptFor: string | null }
-interface Found { user: { id: string; extension: string | null; status: string } | null; readAt: Date | null }
+interface Checklist extends Target { kind: 'setup' | 'removal' | 'leave'; number: string | null; extension: string | null; status: string | undefined; open: boolean; expected: RcLineState | null; keptFor: string | null; companyLine: boolean }
+interface Found { user: { id: string; extension: string | null; status: string; email?: string | null } | null; readAt: Date | null }
 
 /** A RingCentral status as the lines name it. Frozen can't be used, as Disabled; an unknown word is never judged. */
 export function rcStatus(status: string): RcLineState {
-  return status === 'Enabled' ? 'ENABLED' : status === 'Disabled' || status === 'Frozen' ? 'DISABLED' : status === 'NotActivated' || status === 'Unassigned' ? 'NOT_ACTIVATED' : 'UNKNOWN';
+  return status === 'Enabled' ? 'ENABLED' : status === 'Disabled' || status === 'Frozen' ? 'DISABLED' : status === 'NotActivated' ? 'NOT_ACTIVATED' : 'UNKNOWN';
 }
 /** The line for one checklist's RingCentral step, from the user found for it (null: none). */
-export function rcLine(checklist: Pick<Checklist, 'kind' | 'numberKey' | 'extension' | 'status' | 'open' | 'expected' | 'keptFor'>, user: Found['user']): RcLine {
-  let state: RcLineState = !user ? 'NOT_FOUND' : !checklist.numberKey ? 'BY_EMAIL' : rcStatus(user.status);
+export function rcLine(checklist: Pick<Checklist, 'kind' | 'numberKey' | 'extension' | 'status' | 'open' | 'expected' | 'keptFor' | 'companyLine' | 'email'>, user: Found['user']): RcLine {
+  let state: RcLineState = user ? rcStatus(user.status) : 'NOT_FOUND';
+  const byEmail = !!user && !checklist.numberKey;
   // Only a setup compares the extension: a removal asks whether the number's user is off, whatever its extension.
-  if (checklist.kind === 'setup' && user && (state === 'ENABLED' || state === 'NOT_ACTIVATED') && checklist.extension && user.extension !== checklist.extension) state = 'OTHER_EXTENSION';
+  if (checklist.kind === 'setup' && user && !byEmail && (state === 'ENABLED' || state === 'NOT_ACTIVATED') && checklist.extension && user.extension !== checklist.extension) state = 'OTHER_EXTENSION';
   // Never judged: a new user who hasn't signed in yet, one found only by email, a status we don't know, and a leaver's
   // number no user has any more (nobody can use it).
-  const judged = state !== 'BY_EMAIL' && state !== 'UNKNOWN' && !(checklist.kind !== 'removal' && state === 'NOT_ACTIVATED') && !(checklist.kind === 'removal' && state === 'NOT_FOUND');
+  // A kept number moves to the other person's user (section 40): while it is still on the leaver's own, nothing is confirmed.
+  const theirs = !!checklist.keptFor && !!user?.email && user.email === checklist.email;
+  // With no company email recorded, a number no user has may be at another MC: said, never judged.
+  const unknownCompany = state === 'NOT_FOUND' && !checklist.email;
+  const judged = !byEmail && !theirs && !unknownCompany && state !== 'UNKNOWN' && !(checklist.kind !== 'removal' && state === 'NOT_ACTIVATED') && !(checklist.kind === 'removal' && state === 'NOT_FOUND');
   return { state, expected: checklist.expected, extension: user?.extension ?? null, verdict: stepVerdict({ actual: state, expected: judged ? checklist.expected : null, status: checklist.status, open: checklist.open }),
-    ...(checklist.keptFor ? { keptFor: checklist.keptFor } : {}) };
+    ...(byEmail ? { byEmail: true as const } : {}), ...(checklist.companyLine ? { companyLine: true as const } : {}), ...(theirs ? { theirs: true as const } : {}), ...(checklist.keptFor ? { keptFor: checklist.keptFor } : {}) };
 }
 
 /**
@@ -59,7 +64,7 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
   private reading: Promise<boolean> | null = null;
 
   constructor(private readonly db: DataSource, private readonly client: RingCentralClient, private readonly service: RingCentralService,
-    private readonly register: AccountsRegisterService, private readonly config: ConfigService) {}
+    private readonly config: ConfigService) {}
 
   onApplicationBootstrap() {
     if (this.config.get('NODE_ENV') === 'test') return;
@@ -75,16 +80,18 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
 
   /** Every 5 minutes: clears what is past its time, then the hourly read in business hours (15 minutes after a failed one). */
   async tick(now = new Date()) {
-    // The credential removed: the copy goes. Otherwise a row unread for 30 days goes (a good read replaces every row).
-    if (!this.client.configured) { await this.db.transaction(em => emptyCopy(em)); return; }
+    // The credential removed, or the checks off (turned off by an older API during a deploy too): the copy goes. Otherwise a
+    // row unread for 30 days goes (a good read replaces every row).
+    if (!this.client.configured || !(await this.service.row()).checksOn) { await this.db.transaction(em => emptyCopy(em)); return; }
     for (const table of ['rc_directory_users', 'rc_numbers']) await this.db.query(`DELETE FROM ${table} WHERE "readAt" < $1::timestamptz - make_interval(days => $2)`, [now, COPY_DAYS]);
-    await this.db.query(`DELETE FROM rc_missed WHERE "missedAt" < $1::timestamptz - interval '1 day'`, [now]);
     const row = await this.service.row();
     if (!readingHours(now) || !this.isOn(row) || this.reading) return;
     if (now.getTime() - (row.lastReadAt?.getTime() ?? 0) < (row.lastFailureCode ? RETRY_MS : HOURLY_MS)) return;
-    await trackJob(this.db, 'RC_READ', () => this.read()).catch(error => this.logger.warn(`RingCentral read failed: ${this.codeOf(error)}`));
+    await this.trackedRead().catch(error => this.logger.warn(`RingCentral read failed: ${this.codeOf(error)}`));
   }
 
+  /** A full read as System health shows it (RC_READ), whether the timer or a checklist asked for it. */
+  private trackedRead() { return trackJob(this.db, 'RC_READ', () => this.read()); }
   /** One full read, one API instance at a time (the readingUntil lease); false when another instance has it or the checks went off. */
   async read(): Promise<boolean> {
     if (this.reading) return this.reading;
@@ -107,11 +114,8 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
         if (!await this.lockCopy(em)) return false;
         await em.query(`DELETE FROM rc_directory_users WHERE "readAt" <= $1`, [at]);
         await em.query(`DELETE FROM rc_numbers WHERE "readAt" <= $1`, [at]);
-        await em.query(`DELETE FROM rc_missed WHERE "missedAt" <= $1`, [at]);
-        // What a checklist found missing after this listing started stays missing.
-        const missed = new Set((await em.query(`SELECT key FROM rc_missed`) as { key: string }[]).map(row => row.key));
-        await this.saveUsers(em, users.filter(user => !missed.has(`e:${user.email}`)), at);
-        await this.saveNumbers(em, numbers.filter(number => !missed.has(`n:${number.numberKey}`)), at);
+        await this.saveUsers(em, users, at);
+        await this.saveNumbers(em, numbers, at);
         await em.query(`UPDATE rc_settings SET "lastReadAt" = now(), "lastGoodReadAt" = now(), "lastFailureCode" = NULL, "lastReadUsers" = $1, "lastReadNumbers" = $2, "lastReadMs" = $3 WHERE id = 1`,
           [users.length, numbers.length, Date.now() - at.getTime()]);
         return true;
@@ -144,35 +148,34 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
   /** The stored user for a target: the recorded number's, or (with no number recorded) the one with the company email. */
   private async stored(target: Target): Promise<Found> {
     const [user] = await this.db.query(target.numberKey
-      ? `SELECT u.id, u.extension, u.status, u."readAt" FROM rc_numbers n JOIN rc_directory_users u ON u.id = n."userId" WHERE n."numberKey" = $1`
-      : `SELECT id, extension, status, "readAt" FROM rc_directory_users WHERE email = $1 ORDER BY status = 'Enabled' DESC, id LIMIT 1`, [target.numberKey ?? target.email]);
-    if (user) return { user: { id: user.id, extension: user.extension, status: user.status }, readAt: user.readAt };
-    const [missed] = await this.db.query(`SELECT "missedAt" FROM rc_missed WHERE key = $1`, [missKey(target)]);
-    return { user: null, readAt: missed?.missedAt ?? null };
+      ? `SELECT u.id, u.extension, u.status, u.email, u."readAt" FROM rc_numbers n JOIN rc_directory_users u ON u.id = n."userId" WHERE n."numberKey" = $1`
+      : `SELECT id, extension, status, email, "readAt" FROM rc_directory_users WHERE email = $1 ORDER BY status = 'Enabled' DESC, id LIMIT 1`, [target.numberKey ?? target.email]);
+    return user ? { user: { id: user.id, extension: user.extension, status: user.status, email: user.email }, readAt: user.readAt } : { user: null, readAt: null };
   }
   /**
    * One person: the stored read when it is under 5 minutes old, else RingCentral asked again, waiting at most 6 seconds. A
-   * number the person's own user doesn't have is looked for with one full read (at most one per 5 minutes) before it is said
-   * to be missing, since RingCentral can't be asked for one number and the hourly read may be an hour old.
+   * number the person's own user doesn't have is said to be missing only from a good full read under 5 minutes old (a minute,
+   * for Check now), read now when there is none: RingCentral can't be asked for one number, and an old read proves nothing.
    */
   private async person(target: Target, force: boolean): Promise<Found & { reachable: boolean; waiting: boolean; refused: boolean }> {
     const last = await this.stored(target);
     const row = await this.service.row();
-    if (!last.user && !last.readAt) last.readAt = row.lastGoodReadAt;
+    if (!last.user) last.readAt = row.lastGoodReadAt;
     if (!force && last.readAt && Date.now() - last.readAt.getTime() < FRESH_MS) return { ...last, reachable: true, waiting: false, refused: false };
     const ask = (async (): Promise<Found> => {
       const at = new Date();
       const live = await this.client.person({ userId: last.user?.id ?? null, email: target.email });
-      await this.savePerson(target, last.user?.id ?? null, live, at);
+      await this.savePerson(last.user?.id ?? null, live, at);
       let found = await this.stored(target);
-      if (!found.user && target.numberKey && Date.now() - (row.lastReadAt?.getTime() ?? 0) >= FRESH_MS) {
-        // Another instance is reading right now: its result isn't here yet, so nothing is said to be missing.
-        if (!await this.read()) throw new RcError('BUSY');
-        found = await this.stored(target);
+      if (!found.user && target.numberKey) {
+        const now = await this.service.row(), gap = force ? FORCE_GAP_MS : FRESH_MS;
+        const recent = (time: Date | null) => !!time && Date.now() - time.getTime() < gap;
+        if (!recent(now.lastGoodReadAt)) {
+          // One that just failed isn't tried again at once, and another instance's isn't here yet: nothing is said to be missing.
+          if ((now.lastFailureCode && recent(now.lastReadAt)) || !await this.trackedRead()) throw new RcError('BUSY');
+          found = await this.stored(target);
+        }
       }
-      if (!found.user) await this.db.transaction(async em => {
-        if (await this.lockCopy(em)) await em.query(`INSERT INTO rc_missed (key, "missedAt") VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET "missedAt" = $2`, [missKey(target), at]);
-      });
       return { user: found.user, readAt: found.user ? found.readAt : at };
     })();
     let timer: NodeJS.Timeout | undefined;
@@ -186,7 +189,7 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
       return { ...last, reachable: false, waiting: code.endsWith('_429'), refused: REFUSED_CODES.includes(code) };
     }
   }
-  private savePerson(target: Target, storedId: string | null, live: { user: RcUser; numbers: RcNumber[] } | null, at: Date) {
+  private savePerson(storedId: string | null, live: { user: RcUser; numbers: RcNumber[] } | null, at: Date) {
     return this.db.transaction(async em => {
       if (!await this.lockCopy(em)) return;
       const ids = [...new Set([storedId, live?.user.id].filter((id): id is string => !!id))];
@@ -194,7 +197,6 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
       if (ids.length && (await em.query(`SELECT 1 FROM rc_directory_users WHERE id = ANY($1::varchar[]) AND "readAt" > $2`, [ids, at])).length) return;
       await em.query(`DELETE FROM rc_directory_users WHERE id = ANY($1::varchar[])`, [ids]);
       await em.query(`DELETE FROM rc_numbers WHERE "userId" = ANY($1::varchar[]) OR "numberKey" = ANY($2::varchar[])`, [ids, live?.numbers.map(number => number.numberKey) ?? []]);
-      await em.query(`DELETE FROM rc_missed WHERE key = $1`, [missKey(target)]);
       if (live) { await this.saveUsers(em, [live.user], at); await this.saveNumbers(em, live.numbers, at); }
     });
   }
@@ -208,9 +210,9 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
     // Nothing to look for: the checks are off, there is no RingCentral step, or neither a number nor an email is recorded.
     if (!base.on || !checklist.status || (!checklist.numberKey && !checklist.email)) return base;
     if (force && await countAttempt(this.db, `rc-check:${user.id}`, CHECK_WINDOW_SECONDS) > CHECKS) throw new HttpException('Too many checks. Try again in a few minutes.', 429);
-    // Only the main company's account is connected. Its people are those with an email at its own domain; anyone else is
-    // checked only when the last read has their number, and is otherwise by hand, never "missing". Staging reads only its test users.
-    if (!this.client.mayRead(checklist.email) || (!this.mainCompany(checklist.email) && !(await this.stored(checklist)).user)) return { ...base, byHand: true };
+    // Only the main company's account is connected. Someone with an email at another domain is checked only when the last read
+    // has their number, and is otherwise by hand, never "missing". Staging reads only its test users.
+    if (!this.client.mayRead(checklist.email) || (this.otherCompany(checklist.email) && !(await this.stored(checklist)).user)) return { ...base, byHand: true };
     const found = await this.person(checklist, force);
     if (found.refused) return { ...base, on: false, refused: true };
     const answer = { ...base, reachable: found.reachable, waiting: found.waiting, checkedAt: found.readAt };
@@ -218,16 +220,16 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
     if (!found.reachable && !found.user) return answer;
     return { ...answer, lines: { RINGCENTRAL: rcLine(checklist, found.user) } };
   }
-  /** The company's own domain (the Google checks' setting) tells the main company's people from other MCs', who have their own RingCentral. */
-  private mainCompany(email: string | null) {
+  /** The company's own domain (the Google checks' setting) tells its people from other MCs', who have their own RingCentral. */
+  private otherCompany(email: string | null) {
     const domain = this.config.get<string>('GOOGLE_WORKSPACE_DOMAIN');
-    return !!domain && !!email && email.endsWith(`@${domain.toLowerCase()}`);
+    return !!email && !(domain && email.endsWith(`@${domain.toLowerCase()}`));
   }
 
   private async checklist(kind: 'setup' | 'removal' | 'leave', id: string): Promise<Checklist | null> {
     const status = async (table: string) => (await this.db.query(`SELECT status FROM ${table} WHERE "requestId" = $1 AND key = 'RINGCENTRAL'`, [id]) as { status: string }[])[0]?.status;
     const make = (number: string | null | undefined, extension: string | null | undefined, email: string | null | undefined) =>
-      ({ kind, number: number ?? null, numberKey: phoneKey(number), extension: extension ?? null, email: email?.trim().toLowerCase() || null, keptFor: null });
+      ({ kind, number: number ?? null, numberKey: phoneKey(number), extension: extension ?? null, email: email?.trim().toLowerCase() || null, keptFor: null, companyLine: false });
     if (kind === 'setup') {
       const [row] = await this.db.query(`SELECT "assignedRingCentralPhoneNumber" AS number, "ringCentralExtension" AS extension, "companyEmail" AS email, "completedAt" IS NULL AND "cancelledAt" IS NULL AS open FROM it_onboarding_requests WHERE id = $1`, [id]);
       return row ? { ...make(row.number, row.extension, row.email), status: await status('it_onboarding_tasks'), open: row.open, expected: 'ENABLED' } : null;
@@ -237,9 +239,11 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
       if (!row) return null;
       const profile = row.profile as RemovalProfile, target = make(profile.ringCentralNumber, profile.ringCentralExtension, profile.companyEmail);
       // The number stays on for whoever it was handed over to (section 40), or for someone working here who holds it now.
-      const holder = target.numberKey ? (await this.register.accountHolders({ kind: 'NUMBER', key: target.numberKey }))[0]?.holders.find(person => person.status !== 'LEFT' && person.memberId !== row.memberId) : undefined;
+      const [holder] = target.number ? await accountOwners(this.db, 'RINGCENTRAL', target.number, row.memberId) : [];
       const kept = handedOver(profile, 'RINGCENTRAL') || !!holder;
-      return { ...target, status: await status('it_removal_tasks'), open: row.open, expected: kept ? 'ENABLED' : 'DISABLED', keptFor: kept ? holder?.name ?? profile.shared?.handOverTo ?? null : null };
+      // A number IT recorded as the company's own, no person's, may well stay on: said, never judged.
+      const companyLine = !kept && !!target.numberKey && !!(await this.db.query(`SELECT 1 FROM company_mailboxes WHERE kind = 'NUMBER' AND "valueKey" = $1`, [target.numberKey])).length;
+      return { ...target, companyLine, status: await status('it_removal_tasks'), open: row.open, expected: companyLine ? null : kept ? 'ENABLED' : 'DISABLED', keptFor: kept ? holder?.name ?? profile.shared?.handOverTo ?? null : null };
     }
     const [row] = await this.db.query(`SELECT kind, profile, "completedAt" IS NULL AND "cancelledAt" IS NULL AS open FROM it_leave_requests WHERE id = $1`, [id]);
     if (!row) return null;
@@ -248,4 +252,3 @@ export class RingCentralReadService implements OnApplicationBootstrap, BeforeApp
     return { ...make(profile.ringCentralNumber, null, profile.companyEmail), status: await status('it_leave_tasks'), open: row.open, expected: row.kind === 'RESTORE' ? 'ENABLED' : null };
   }
 }
-const missKey = (target: Target) => target.numberKey ? `n:${target.numberKey}` : `e:${target.email}`;

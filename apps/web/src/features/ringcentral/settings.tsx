@@ -14,6 +14,8 @@ import { errorMessage, mutate } from '@/lib/client-api';
 import { UnsavedMark, useSettingsPart } from '@/features/settings/save-bar';
 import { rcExtension, rcFailureWords, type RcSettings, type RcTest, type RcTestStep } from './types';
 
+const count = (n: number | null | undefined, what: string) => `${n ?? 0} ${what}${n === 1 ? '' : 's'}`;
+
 /** One Test connection step in words: its title, and the line under it (never a code). */
 function stepWords(step: RcTestStep, settings: RcSettings): { title: string; line: React.ReactNode } {
   if (!step.ok && !step.warning) {
@@ -87,6 +89,7 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
     </> : <Card><CardHeader title="Checks" description="Reads RingCentral every hour from 7 AM to 7 PM Eastern and when a checklist opens. Never changes RingCentral." actions={testAction}/>
       <CardBody className="space-y-4">
         {checksSwitch}
+        {connected && settings.checksOn && settings.lastFailureCode && <Alert tone="warning" title="The last read failed">{settings.lastReadAt && <><LocalTime iso={settings.lastReadAt}/>: </>}{rcFailureWords(settings.lastFailureCode, 'read')} The workspace tries again by itself in 15 minutes, from 7 AM to 7 PM Eastern; checklists show the last good read meanwhile.</Alert>}
         {roleWarning && <Alert tone="warning" title={stepWords(roleWarning, settings).title}>{stepWords(roleWarning, settings).line}</Alert>}
         {lastFailed && settings.state === 'CONNECTED' && <Alert tone="warning" title="The last test failed"><LocalTime iso={settings.lastTest!.at}/>: {rcFailureWords(lastFailed.code)}</Alert>}
         <Notice message={error} error/>
@@ -102,7 +105,7 @@ export function RcSettingsView({ settings }: { settings: RcSettings }) {
         { label: 'Never asks for or keeps', value: 'Calls, recordings, voicemail, SMS, contacts, presence, devices, emergency addresses, forwarding' },
         { label: 'Changes in RingCentral', value: 'Nothing' },
         { label: 'Last test', value: settings.lastTestAt ? <><LocalTime iso={settings.lastTestAt}/> · {settings.lastTest?.passed ? 'everything passed' : 'something failed'}</> : 'Not tested yet' },
-        { label: 'Last read', value: settings.lastReadAt ? <><LocalTime iso={settings.lastReadAt}/> · {settings.lastFailureCode ? rcFailureWords(settings.lastFailureCode) : `${settings.lastReadUsers ?? 0} users, ${settings.lastReadNumbers ?? 0} numbers`}</> : settings.checksOn ? 'Not read yet' : 'The checks are off' },
+        { label: 'Last read', value: settings.lastReadAt ? <><LocalTime iso={settings.lastReadAt}/> · {settings.lastFailureCode ? rcFailureWords(settings.lastFailureCode, 'read') : `${count(settings.lastReadUsers, 'user')}, ${count(settings.lastReadNumbers, 'number')}`}</> : settings.checksOn ? 'Not read yet' : 'The checks are off' },
         ...(settings.updatedAt ? [{ label: 'Last changed', value: <><LocalTime iso={settings.updatedAt}/>{settings.updatedBy ? ` by ${settings.updatedBy}` : ''}</> }] : []),
       ]}/></div>
     </Disclosure>}

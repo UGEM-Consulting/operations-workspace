@@ -28,7 +28,7 @@ export function rcCheck(kind: string, id: string): RcCheck | null {
   const closed = !!detail.request.completedAt, extension = setup?.request.ringCentralExtension ?? removal?.request.profile.ringCentralExtension ?? '214';
   const line = (state: RcLine['state'], expected: RcLine['expected'], judged = true): RcCheck => ({ ...base, lines: { RINGCENTRAL: { state, expected, extension: state === 'NOT_FOUND' ? null : extension,
     verdict: closed || !judged || expected === null ? 'INFO' : state === expected ? 'MATCHES' : status === 'COMPLETED' ? 'DIFFERS' : 'INFO' } } });
-  if (setup) return number ? line('ENABLED', 'ENABLED') : line('BY_EMAIL', 'ENABLED', false);
+  if (setup) return number ? line('ENABLED', 'ENABLED') : { ...line('ENABLED', 'ENABLED', false), lines: { RINGCENTRAL: { ...line('ENABLED', 'ENABLED', false).lines.RINGCENTRAL!, byEmail: true } } };
   if (removal) return line(closed ? 'DISABLED' : 'ENABLED', 'DISABLED');
   return line('ENABLED', null);
 }

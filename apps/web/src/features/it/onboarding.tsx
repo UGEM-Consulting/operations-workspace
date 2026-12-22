@@ -59,7 +59,7 @@ const ReturnDay=({day}:{day:string})=><LocalTime iso={`${day}T12:00:00Z`} format
  * An IT request: the setup checklist with progress and the profile in a side rail. The Google Workspace and RingCentral
  * dialogs ask for the company email or number first; the status can change once it is filled in.
  */
-export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google=null,rc=null}:{initial:ItDetail;loadBoardAccounts?:LoadBoardAccount[];readOnly?:boolean;google?:GoogleCheck|null;rc?:RcCheck|null}){
+export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google=null,rc=null,emergency=false}:{initial:ItDetail;loadBoardAccounts?:LoadBoardAccount[];readOnly?:boolean;google?:GoogleCheck|null;rc?:RcCheck|null;emergency?:boolean}){
  const checkNow=useCheckNow(google,rc,'setup',initial.request.id);
  // Load board seats IT set them up on (section 48): picked from the list in Approved business software, added when saved.
  const [newSeats,setNewSeats]=useState<{accountId:string;signInEmail:string}[]>([]);
@@ -92,7 +92,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
  const locked=!!field&&!account.trim(),allowed=(status:TaskOutcome)=>WITHOUT_ACCOUNT.includes(status)||status===editing?.status;
  const recorded=(key:string)=>key==='GOOGLE_WORKSPACE'?request.companyEmail??'':key==='RINGCENTRAL'?request.assignedRingCentralPhoneNumber??'':'';
  const legacyPhone=!!profile.workPhoneNumber?.trim();
- async function refresh(){setPending('refresh');try{setData(await readApi<ItDetail>(`it/onboarding/${request.id}`));toast({title:'Request refreshed'});}catch(error){toast({tone:'danger',title:'Request not refreshed',description:errorMessage(error,'Unable to refresh.')});}finally{setPending(null);}}
+ async function refresh(){setPending('refresh');try{setData(await readApi<ItDetail>(`it/onboarding/${request.id}`));router.refresh();toast({title:'Request refreshed'});}catch(error){toast({tone:'danger',title:'Request not refreshed',description:errorMessage(error,'Unable to refresh.')});}finally{setPending(null);}}
  function open(task:ItTask){setNewSeats([]);setTurnedOn(task.key==='RINGCENTRAL'?tasks.filter(item=>isPart(item.key)&&item.status==='COMPLETED').map(item=>item.key):[]);setFormerAsked(false);setFormerOk(false);setEditing(task);setTaskStatus(task.status);setTaskError('');setAccount(recorded(task.key));setVerified(!!request.workPhoneVerifiedAt);setExtension(request.ringCentralExtension??'');setDat(request.datEmail??'');setTruckstop(request.truckstopEmail??'');}
  async function update(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();if(!editing||busy)return;
@@ -127,7 +127,8 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
     updated=await mutate<ItDetail>(`it/onboarding/${request.id}/tasks/${part.key}`,'PATCH',{version,status,...(status==='BLOCKED'&&part.status!=='BLOCKED'?{notes}:{})});setData(updated);version=updated.request.version;}
    setEditing(null);
    // Finishing changes the IT tasks count in the sidebar, which comes from the server layout.
-   if(updated?.request.completedAt)router.refresh();
+   // Google's and RingCentral's lines follow the saved step.
+   router.refresh();
    toast(updated?.request.completedAt?{title:'Onboarding completed',description:'The responsible manager has been notified.'}:{title:accountChanged&&!updated?`${field!.label} saved`:'Checklist task updated'});
   }catch(error){const message=errorMessage(error,'Unable to update. Your entries have been kept.');if(error instanceof ApiError&&error.reason?.code==='PREVIOUS_OWNER')setFormerAsked(true);setTaskError(message);}finally{setPending(null);}
  }
@@ -165,7 +166,7 @@ export function ItOnboarding({initial,loadBoardAccounts=[],readOnly=false,google
  <PageCrumb label={name}/>
  <div><PageHeader title={name} badge={cancelled?<Badge label="Cancelled" tone="neutral"/>:<StatusBadge status={closed?'COMPLETED':request.status}/>}
   meta={returning?(returning.kind==='REHIRE'?[returning.firstDay&&<>First day back <ReturnDay day={returning.firstDay}/></>,`Rehired by ${returning.by}`]:[created&&<>Asked <LocalTime iso={created} format="date"/></>,'Active again']).filter(Boolean):[created&&<>{supportSetup?'Asked':'Request created'} <LocalTime iso={created} format="date"/>{supportSetup&&request.requestedByName?` by ${request.requestedByName}`:''}</>,supportSetup?[profile.assists,profile.mcName||'No MC yet',profile.teamLead].filter(Boolean).join(' · '):`${profile.mcName} · ${profile.teamLead} · ${profile.jobTitle}`,request.firstDay&&<>First day <ReturnDay day={request.firstDay}/></>].filter(Boolean)}
-  action={!closed&&<div className="flex flex-wrap items-start gap-2">{!readOnly&&checkNow.button}<Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending==='refresh'?'Refreshing…':'Refresh'}</Button></div>}/>{checkNow.status}</div>
+  action={!closed&&<div className="flex flex-wrap items-start gap-2">{!readOnly&&!emergency&&checkNow.button}<Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending==='refresh'?'Refreshing…':'Refresh'}</Button></div>}/>{checkNow.status}</div>
  <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
   <div className="min-w-0 space-y-6">
    {returning&&!closed&&(returning.kind==='UNDO'?<Alert tone="info" title={<>Leaving undone by {returning.by}{created?<> on <LocalTime iso={created} format="date"/></>:null}</>}><p>{name} didn’t leave after all. Give back what was removed{returning.leftOn?<> after <ReturnDay day={returning.leftOn}/></>:null}.</p></Alert>

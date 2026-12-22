@@ -498,7 +498,7 @@ export class GoogleActionsService {
     if (this.shared(removal.profile)) throw new ConflictException('Others here still use this email: delete it by hand in the Admin console once they don’t.');
     if (dto.confirm.trim().toLowerCase() !== email.toLowerCase()) throw new BadRequestException('Type the email exactly to confirm.');
     const found = await this.live(email);
-    if (!found) throw new ConflictException({ message: `${email} isn’t in Google: it may be deleted already. Check Google now, then update the step.`, reason: 'NOT_FOUND' });
+    if (!found) throw new ConflictException({ message: `${email} isn’t in Google: it may be deleted already. Check Google again with the button at the top, then update the step.`, reason: 'NOT_FOUND' });
     // Google finds an account by an alias too: an email that is only another account's alias never deletes that account.
     if (found.primaryEmail.toLowerCase() !== email.toLowerCase()) throw new ConflictException({ message: `${email} is an alias of another Google account: delete it by hand in the Admin console. Nothing was deleted.`, reason: 'ALIAS' });
     // A transfer running or done: deleting now would lose files on their way (Delete now follows instead).
@@ -656,7 +656,7 @@ export class GoogleActionsService {
     }
     if (unconfirmed) {
       await this.record('it_removal_activity', id, user.id, { action: 'DELETE', step: 'GOOGLE_WORKSPACE', result: 'UNKNOWN', requestId });
-      throw new ConflictException({ message: 'Google didn’t confirm the deletion. Check Google now before trying again.', reason: 'UNKNOWN' });
+      throw new ConflictException({ message: 'Google didn’t confirm the deletion. Check Google again with the button at the top before trying again.', reason: 'UNKNOWN' });
     }
     await this.forget(found);
     const files = pending.transferStatus === 'DONE' ? 'MOVED' : 'DELETED';
@@ -784,7 +784,7 @@ export class GoogleActionsService {
         throw new ConflictException({ message: `Google refused: the workspace isn’t a Manager of ${group} (or the Cloud Identity API is off). An administrator adds it as Manager in the Admin console, then runs Test connection. Nothing was changed.`, reason: 'GROUP_NOT_MANAGER' });
       }
       // Already a member, said by Google, and the read again didn't confirm it: a group's words, not an account's.
-      if (codeOf(error) === 'HTTP_409') throw new ConflictException({ message: 'Google says they’re already in the group, but reading it again didn’t confirm it. Check Google now before trying again.', reason: 'HTTP_409' });
+      if (codeOf(error) === 'HTTP_409') throw new ConflictException({ message: 'Google says they’re already in the group, but reading it again didn’t confirm it. Check Google again with the button at the top before trying again.', reason: 'HTTP_409' });
       // A failure while only reading never changed anything.
       refused(error, {}, reading || !mayHaveLanded(error));
     };

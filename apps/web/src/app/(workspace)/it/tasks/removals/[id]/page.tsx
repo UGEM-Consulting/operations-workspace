@@ -12,5 +12,5 @@ export default async function Page({params}:{params:Promise<{id:string}>}){
  // What Google says (section 71) and RingCentral says (section 85) is asked for alongside the checklist.
  const google=googleCheckFor('removal',id),rc=rcCheckFor('removal',id);
  const response=await apiRequest(`it/removals/${id}`);if(response.status===404)notFound();if(!response.ok)throw new Error('Unable to load the removal request');
- return <ItReadOnly on={readsItOnly(identity.user.role)}><ItRemoval google={await google} rc={await rc} readOnly={readsItOnly(identity.user.role)} initial={await readResponse<RemovalDetail>(response,'IT removal request',itRemovalSchema)}/></ItReadOnly>;
+ return <ItReadOnly on={readsItOnly(identity.user.role)}><ItRemoval google={await google} rc={await rc} emergency={!!identity.user.emergency} readOnly={readsItOnly(identity.user.role)} initial={await readResponse<RemovalDetail>(response,'IT removal request',itRemovalSchema)}/></ItReadOnly>;
 }

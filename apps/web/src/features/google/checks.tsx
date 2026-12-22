@@ -55,7 +55,8 @@ export function GoogleCheckAlerts({ check }: { check: GoogleCheck | null | undef
 export const googleChecks = (check: GoogleCheck | null | undefined): check is GoogleCheck => !!check?.on && !!check.email && !check.otherDomain;
 /** Google's part of the status line after Check now (features/ringcentral/checks useCheckNow, one button for both systems). */
 export function googleSummary(check: GoogleCheck): string {
-  if (!check.reachable) return 'Couldn’t reach Google.';
+  if (!check.on) return 'The Google checks are off now.';
+  if (!check.reachable) return 'Couldn’t reach Google. Try again in a few minutes.';
   const lines = Object.values(check.lines ?? {}).filter((line): line is GoogleLine => !!line);
   const open = lines.filter(line => line.verdict !== 'MATCHES');
   return !lines.length ? '' : !open.length ? 'Google matches.' : `${open.map(line => lineWords(line)[1]).join('. ')}.`;

@@ -8,6 +8,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { validateEnvironment } from '../src/config/environment';
 import { databaseOptions } from '../src/database/options';
+import { RingCentralClient } from '../src/modules/ringcentral/ringcentral.client';
 import { RingCentralModule } from '../src/modules/ringcentral/ringcentral.module';
 import { RingCentralReadService } from '../src/modules/ringcentral/ringcentral-read';
 import { RingCentralService } from '../src/modules/ringcentral/ringcentral.service';
@@ -22,8 +23,10 @@ const JWT = `${part({ alg: 'RS256' })}.${part({ exp: Date.UTC(2027, 2, 22) / 100
 interface FakeUser { id: number; ext: string; name: string; email: string; status: string; numbers: string[] }
 
 integration('RingCentral read and checklist lines (disposable PostgreSQL)', () => {
-  let db: DataSource, server: Server, checks: RingCentralReadService, settings: RingCentralService, close: () => Promise<void>;
-  let people: FakeUser[] = [], tokenStatus = 200, apiStatus = 200, hang = false;
+  let db: DataSource, server: Server, checks: RingCentralReadService, settings: RingCentralService, client: RingCentralClient, close: () => Promise<void>;
+  let people: FakeUser[] = [], tokenStatus = 200, apiStatus = 200, numbersStatus = 200, hang = false;
+  /** The numbers as they were when the listing started, when a test sets them. */
+  let numbersAsListed: FakeUser[] | null = null;
   let whileListing: (() => Promise<unknown>) | null = null;
   const asked: string[] = [], warnings: string[] = [];
   const admin = { id: '', role: Role.SYSTEM_ADMIN } as User, itUser = { id: '', role: Role.IT_SPECIALIST } as User, gm = { id: '', role: Role.GENERAL_MANAGER } as User;
@@ -46,7 +49,8 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
         if (hook) whileListing = null;
         return void (hook ? hook() : Promise.resolve()).then(() => send(res, 200, page(listed)));
       }
-      if (url.pathname === '/restapi/v2/accounts/~/phone-numbers') return send(res, 200, page(people.flatMap(user => user.numbers.map(phoneNumber => ({ phoneNumber, usageType: 'DirectNumber', extension: { id: user.id } })))));
+      if (url.pathname === '/restapi/v2/accounts/~/phone-numbers' && numbersStatus !== 200) return send(res, numbersStatus, {});
+      if (url.pathname === '/restapi/v2/accounts/~/phone-numbers') return send(res, 200, page((numbersAsListed ?? people).flatMap(user => user.numbers.map(phoneNumber => ({ phoneNumber, usageType: 'DirectNumber', extension: { id: user.id } })))));
       const one = url.pathname.match(/^\/restapi\/v1\.0\/account\/~\/extension\/(\d+)(\/phone-number)?$/), user = people.find(person => String(person.id) === one?.[1]);
       if (!user) return send(res, 404, {});
       return send(res, 200, one![2] ? page(user.numbers.map(phoneNumber => ({ phoneNumber, usageType: 'DirectNumber' }))) : record(user));
@@ -61,7 +65,7 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     db = await new DataSource(databaseOptions(env)).initialize(); await db.runMigrations();
     const module = await Test.createTestingModule({ imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true, load: [() => env] }), TypeOrmModule.forRoot(databaseOptions(env)), RingCentralModule] }).compile();
     const app = module.createNestApplication(); await app.init();
-    checks = app.get(RingCentralReadService); settings = app.get(RingCentralService);
+    checks = app.get(RingCentralReadService); settings = app.get(RingCentralService); client = app.get(RingCentralClient);
     close = async () => { await app.close(); };
     const staff = async (email: string, role: string) => (await db.query(`SELECT id FROM users WHERE lower(email) = $1`, [email]))[0]?.id
       ?? (await db.query(`INSERT INTO users ("firstName","lastName",email,role,status,"passwordHash") VALUES ('Fictional','Staff',$1,$2,'ACTIVE','x') RETURNING id`, [email, role]))[0].id;
@@ -73,7 +77,7 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     await db.query(`DELETE FROM it_onboarding_requests WHERE "memberId" IN (${ours})`); await db.query(`DELETE FROM it_removal_requests WHERE "memberId" IN (${ours})`);
     await db.query(`DELETE FROM it_leave_requests WHERE "memberId" IN (${ours})`); await db.query(`DELETE FROM member_leaves WHERE "memberId" IN (${ours})`);
     await db.query(`DELETE FROM existing_member_records WHERE "memberId" IN (${ours})`); await db.query(`DELETE FROM dispatch_members WHERE "lastName" = 'Rcread'`);
-    await db.query(`DELETE FROM rc_directory_users`); await db.query(`DELETE FROM rc_numbers`); await db.query(`DELETE FROM rc_missed`);
+    await db.query(`DELETE FROM rc_directory_users`); await db.query(`DELETE FROM rc_numbers`);
     await db.query(`UPDATE rc_settings SET "checksOn" = false, version = 1, "readingUntil" = NULL, "lastTestAt" = NULL, "lastTest" = NULL, "testPassedAt" = NULL, "refusedAt" = NULL, "refusedCode" = NULL, "lastFailureCode" = NULL,
       "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL, "updatedBy" = NULL, "updatedAt" = NULL WHERE id = 1`);
   };
@@ -85,21 +89,21 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
   beforeEach(async () => {
     await clear(); await db.query(`DELETE FROM login_attempts`);
     await db.query(`UPDATE rc_settings SET "checksOn" = true, "testPassedAt" = now() WHERE id = 1`);
-    tokenStatus = 200; apiStatus = 200; hang = false; whileListing = null; asked.length = 0; warnings.length = 0;
+    tokenStatus = 200; apiStatus = 200; numbersStatus = 200; numbersAsListed = null; hang = false; whileListing = null; asked.length = 0; warnings.length = 0;
     people = [{ id: 101, ext: '214', name: 'Alex Kim', email: 'alex.kim@example.test', status: 'Enabled', numbers: ['+15550100142'] },
       { id: 102, ext: '231', name: 'Casey Hart', email: 'casey.hart@example.test', status: 'Enabled', numbers: ['+15550100177'] }];
   });
   const member = async (first: string, status = 'ACTIVE') => (await db.query(`INSERT INTO dispatch_members ("firstName","lastName",status,position,"joinedAt"${status === 'LEFT' ? ',"leftAt"' : ''}) VALUES ($1,'Rcread',$2,'DISPATCHER',now() - interval '90 days'${status === 'LEFT' ? ', now()' : ''}) RETURNING id`, [first, status]))[0].id as string;
-  const setup = async (over: { number?: string | null; extension?: string | null; email?: string | null; status?: string } = {}) => {
+  const setup = async (over: { name?: string; number?: string | null; extension?: string | null; email?: string | null; status?: string } = {}) => {
     const { number = '(555) 010-0142', extension = '214', email = 'alex.kim@example.test', status = 'COMPLETED' } = over;
-    const id = (await db.query(`INSERT INTO it_onboarding_requests (purpose,"memberId","managerId","requestedBy",profile,"assignedRingCentralPhoneNumber","ringCentralExtension","companyEmail") VALUES ('RESTORE',$1,$2,$2,'{}',$3,$4,$5) RETURNING id`, [await member('Alex'), admin.id, number, extension, email]))[0].id as string;
+    const id = (await db.query(`INSERT INTO it_onboarding_requests (purpose,"memberId","managerId","requestedBy",profile,"assignedRingCentralPhoneNumber","ringCentralExtension","companyEmail") VALUES ('RESTORE',$1,$2,$2,'{}',$3,$4,$5) RETURNING id`, [await member(over.name ?? 'Alex'), admin.id, number, extension, email]))[0].id as string;
     await db.query(`INSERT INTO it_onboarding_tasks ("requestId",key,status) VALUES ($1,'RINGCENTRAL',$2)`, [id, status]);
     return id;
   };
-  const removal = async (over: { status?: string; shared?: object } = {}) => {
+  const removal = async (over: { status?: string; shared?: object; number?: string | null } = {}) => {
     const memberId = await member('Casey', 'LEFT');
     const id = (await db.query(`INSERT INTO it_removal_requests ("memberId","managerId","createdBy",profile,"emailAfter","dueOn") VALUES ($1,$2,$2,$3,'SUSPEND',current_date) RETURNING id`,
-      [memberId, admin.id, JSON.stringify({ displayName: 'Casey Rcread', companyEmail: 'casey.hart@example.test', ringCentralNumber: '555-010-0177', ringCentralExtension: '231', ...(over.shared ? { shared: over.shared } : {}) })]))[0].id as string;
+      [memberId, admin.id, JSON.stringify({ displayName: 'Casey Rcread', companyEmail: 'casey.hart@example.test', ringCentralNumber: over.number === undefined ? '555-010-0177' : over.number, ringCentralExtension: '231', ...(over.shared ? { shared: over.shared } : {}) })]))[0].id as string;
     await db.query(`INSERT INTO it_removal_tasks ("requestId",key,status) VALUES ($1,'RINGCENTRAL',$2)`, [id, over.status ?? 'COMPLETED']);
     return id;
   };
@@ -136,9 +140,11 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     await db.query(`INSERT INTO rc_directory_users VALUES ('102','231','Casey Hart','casey.hart@example.test','Enabled','User',now() - interval '1 hour')`);
     await db.query(`INSERT INTO rc_numbers VALUES ('5550100177','DirectNumber','102',now() - interval '1 hour')`);
     await db.query(`UPDATE rc_settings SET "lastReadAt" = now() WHERE id = 1`);
-    const original = people; people = [...original];
+    numbersAsListed = people;
     await checks.read();
     expect((await db.query(`SELECT status FROM rc_directory_users WHERE id = '102'`))[0].status).toBe('Disabled');
+    // The listing's older numbers don't come back either: the number IT moved off them stays off.
+    expect(await db.query(`SELECT "numberKey" FROM rc_numbers WHERE "userId" = '102'`)).toEqual([{ numberKey: '5550100188' }]);
   });
 
   it('empties the copy when the checks go off, and after 30 days without a good read', async () => {
@@ -156,10 +162,22 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     expect(asked).toEqual([]);
   });
 
+  it('empties the copy when the credential is removed, or an older API turned the checks off', async () => {
+    const left = async () => (await db.query(`SELECT (SELECT count(*) FROM rc_directory_users)::integer + (SELECT count(*) FROM rc_numbers)::integer AS n`))[0].n as number;
+    await checks.read(); expect(await left()).toBe(4);
+    const configured = jest.spyOn(client, 'configured', 'get').mockReturnValue(false);
+    await checks.tick(); configured.mockRestore();
+    expect(await left()).toBe(0);
+    expect((await settings.row()).lastGoodReadAt).toBeNull();
+    await checks.read(); await db.query(`UPDATE rc_settings SET "checksOn" = false WHERE id = 1`);
+    await checks.tick();
+    expect(await left()).toBe(0);
+  });
+
   it('reads hourly in business hours, 15 minutes after a failure, and pauses once the JWT is refused', async () => {
-    const noon = new Date('2030-06-05T16:00:00Z'), later = (minutes: number) => new Date(noon.getTime() + minutes * 60_000);
+    const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10), noon = new Date(`${day}T16:00:00Z`), later = (minutes: number) => new Date(noon.getTime() + minutes * 60_000);
     const lastRead = (at: Date) => db.query(`UPDATE rc_settings SET "lastReadAt" = $1 WHERE id = 1`, [at]);
-    await checks.tick(new Date('2030-06-05T03:00:00Z')); expect(listings()).toBe(0);
+    await checks.tick(new Date(`${day}T05:00:00Z`)); expect(listings()).toBe(0);
     await checks.tick(noon); expect(listings()).toBe(1);
     await lastRead(noon); await checks.tick(later(59)); expect(listings()).toBe(1);
     await checks.tick(later(61)); expect(listings()).toBe(2);
@@ -168,8 +186,10 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     apiStatus = 200; await lastRead(noon); await checks.tick(later(14)); expect(listings()).toBe(2);
     await checks.tick(later(16)); expect(listings()).toBe(3);
     const [job] = await db.query(`SELECT "failureCode" FROM job_runs WHERE job = 'RC_READ'`); expect(job.failureCode).toBe('RC_5XX');
-    // The account refuses the credential: the last read stays, the state says so, and no read tries again.
-    await db.query(`UPDATE rc_settings SET "refusedAt" = now(), "refusedCode" = 'RC_TOKEN_400' WHERE id = 1`);
+    // RingCentral refuses the credential during the hourly read: the last read stays, the state says so, and none tries again.
+    apiStatus = 401; tokenStatus = 400; await lastRead(noon); await checks.tick(later(61));
+    expect(await settings.settings(admin)).toMatchObject({ state: 'REFUSED', refusedCode: 'RC_TOKEN_400' });
+    expect((await db.query(`SELECT count(*)::integer AS n FROM rc_directory_users`))[0].n).toBe(2);
     await lastRead(noon); asked.length = 0; await checks.tick(later(120)); expect(asked).toEqual([]);
     expect(warnings.join('\n')).not.toMatch(/example\.test|555|fake-token/);
   });
@@ -190,17 +210,51 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
 
   it('finds the user by company email before a number is recorded, and a number moved to another user', async () => {
     const id = await setup({ number: null, extension: null, status: 'IN_PROGRESS' });
-    expect((await checks.forChecklist(itUser, 'setup', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'INFO', state: 'BY_EMAIL', extension: '214' });
+    expect((await checks.forChecklist(itUser, 'setup', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'INFO', state: 'ENABLED', byEmail: true, extension: '214' });
     await db.query(`UPDATE it_onboarding_requests SET "assignedRingCentralPhoneNumber" = '(555) 010-0142', "ringCentralExtension" = '214' WHERE id = $1`, [id]);
     // The number is on someone else's user now: the person's own user doesn't have it, so the whole account is read once.
     people[0].numbers = []; people[1].numbers.push('+15550100142');
     expect((await checks.forChecklist(itUser, 'setup', id, true)).lines.RINGCENTRAL).toMatchObject({ state: 'OTHER_EXTENSION', extension: '231' });
     expect(listings()).toBe(1);
-    // On nobody: missing is said after a full read, and not read in full again within 5 minutes.
-    people[1].numbers = []; await db.query(`UPDATE rc_settings SET "lastReadAt" = NULL WHERE id = 1`);
+    // On nobody: missing is said only after a good full read, and not read in full again at once.
+    people[1].numbers = []; await db.query(`UPDATE rc_settings SET "lastReadAt" = NULL, "lastGoodReadAt" = NULL WHERE id = 1`);
     expect((await checks.forChecklist(itUser, 'setup', id, true)).lines.RINGCENTRAL).toMatchObject({ state: 'NOT_FOUND', extension: null });
     await checks.forChecklist(itUser, 'setup', id, true);
     expect(listings()).toBe(2);
+  });
+
+  it('never says a number is missing when nothing looked for it: after a failed read, or while another instance reads', async () => {
+    const id = await setup({ number: '(555) 010-0155' });
+    numbersStatus = 503;
+    for (let n = 0; n < 2; n++) expect(await checks.forChecklist(itUser, 'setup', id, true)).toMatchObject({ reachable: false, lines: {} });
+    // The second didn't ask for the whole account again so soon.
+    expect(listings()).toBe(1);
+    numbersStatus = 200;
+    await db.query(`UPDATE rc_settings SET "lastReadAt" = NULL, "lastFailureCode" = NULL, "readingUntil" = now() + interval '5 minutes' WHERE id = 1`);
+    expect(await checks.forChecklist(itUser, 'setup', id, true)).toMatchObject({ reachable: false, lines: {} });
+    await db.query(`UPDATE rc_settings SET "readingUntil" = NULL WHERE id = 1`);
+    expect((await checks.forChecklist(itUser, 'setup', id, true)).lines.RINGCENTRAL).toMatchObject({ verdict: 'DIFFERS', state: 'NOT_FOUND' });
+  });
+
+  it('checks someone with a number and no company email, as a support asked only for RingCentral', async () => {
+    const found = await setup({ email: null }), typo = await setup({ name: 'Robin', email: null, number: '(555) 010-0155' });
+    expect(await checks.forChecklist(itUser, 'setup', found)).toMatchObject({ byHand: false, lines: { RINGCENTRAL: { verdict: 'MATCHES' } } });
+    expect(await checks.forChecklist(itUser, 'setup', typo)).toMatchObject({ byHand: false, lines: { RINGCENTRAL: { verdict: 'INFO', state: 'NOT_FOUND' } } });
+    expect(await checks.forChecklist(itUser, 'setup', await setup({ name: 'Drew', email: null, number: null }))).toMatchObject({ on: true, lines: {} });
+  });
+
+  it('leave is information only, and coming back expects the user enabled', async () => {
+    people[0].status = 'Disabled';
+    const memberId = await member('Alex');
+    const [leave] = await db.query(`INSERT INTO member_leaves ("memberId","firstDay","backOn",reason,"recordedBy") VALUES ($1,current_date,current_date + 7,'Fictional leave',$2) RETURNING id`, [memberId, admin.id]);
+    const says = async (kind: string) => {
+      const [{ id }] = await db.query(`INSERT INTO it_leave_requests ("leaveId","memberId","managerId",kind,profile,"dueOn") VALUES ($1,$2,$3,$4,$5,current_date) RETURNING id`,
+        [leave.id, memberId, admin.id, kind, JSON.stringify({ displayName: 'Alex Rcread', companyEmail: 'alex.kim@example.test', ringCentralNumber: '(555) 010-0142' })]);
+      await db.query(`INSERT INTO it_leave_tasks ("requestId",key,status) VALUES ($1,'RINGCENTRAL','COMPLETED')`, [id]);
+      return (await checks.forChecklist(itUser, 'leave', id)).lines.RINGCENTRAL;
+    };
+    expect(await says('SUSPEND')).toMatchObject({ verdict: 'INFO', state: 'DISABLED', expected: null });
+    expect(await says('RESTORE')).toMatchObject({ verdict: 'DIFFERS', state: 'DISABLED', expected: 'ENABLED' });
   });
 
   it('marks a completed removal whose user is still enabled, unless someone here has the number now', async () => {
@@ -209,16 +263,29 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     // Recorded for someone working here: its user stays enabled for them.
     const jordan = await member('Jordan');
     await db.query(`INSERT INTO existing_member_records ("memberId","addedBy","ringCentralNumber") VALUES ($1,$2,'+1 555 010 0177')`, [jordan, admin.id]);
-    expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'MATCHES', expected: 'ENABLED', keptFor: 'Jordan Rcread' });
+    expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'INFO', expected: 'ENABLED', keptFor: 'Jordan Rcread', theirs: true });
+    // IT gives the number to Jordan's own user: now it matches.
+    people[1].numbers = []; people[0] = { ...people[0], email: 'jordan@example.test', numbers: ['+15550100177'] };
+    expect((await checks.forChecklist(itUser, 'removal', id, true)).lines.RINGCENTRAL).toMatchObject({ verdict: 'MATCHES', keptFor: 'Jordan Rcread', extension: '214' });
+    people[0].numbers = []; people[1].numbers = ['+15550100177']; await checks.read();
     await db.query(`DELETE FROM existing_member_records WHERE "memberId" = $1`, [jordan]);
+    // Recorded as the company's own number, no person's: it may stay on.
+    await db.query(`INSERT INTO company_mailboxes (kind,"valueKey","createdBy") VALUES ('NUMBER','5550100177',$1)`, [admin.id]);
+    expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'INFO', state: 'ENABLED', companyLine: true });
+    await db.query(`DELETE FROM company_mailboxes WHERE "valueKey" = '5550100177'`);
     // A finished removal is history.
     await db.query(`UPDATE it_removal_requests SET "completedAt" = now(), "numberOutcome" = 'KEPT' WHERE id = $1`, [id]);
     expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'INFO', state: 'ENABLED' });
   });
 
+  it('says whether a leaver’s user is enabled when no number is recorded', async () => {
+    const id = await removal({ number: null });
+    expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'INFO', state: 'ENABLED', byEmail: true, extension: '231' });
+  });
+
   it('keeps a handed-over number’s user enabled', async () => {
     const id = await removal({ shared: { uses: [], usedBy: [{ kind: 'RINGCENTRAL', users: ['Jordan Vale'] }], handOverToId: '00000000-0000-4000-8000-000000000001', handOverTo: 'Jordan Vale' } });
-    expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'MATCHES', keptFor: 'Jordan Vale' });
+    expect((await checks.forChecklist(itUser, 'removal', id)).lines.RINGCENTRAL).toMatchObject({ verdict: 'INFO', keptFor: 'Jordan Vale', theirs: true });
   });
 
   it('another company’s person is checked by hand, never missing; one with a number in the main account is checked', async () => {
@@ -230,7 +297,7 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     expect(await checks.forChecklist(itUser, 'setup', id)).toMatchObject({ byHand: false, lines: { RINGCENTRAL: { verdict: 'MATCHES' } } });
   });
 
-  it('shows the last read when RingCentral can’t be reached or asks to wait, and nothing when there is none', async () => {
+  it('shows the last read when RingCentral can’t be reached, and nothing when there is none', async () => {
     const id = await setup();
     apiStatus = 503;
     expect(await checks.forChecklist(itUser, 'setup', id)).toMatchObject({ on: true, reachable: false, lines: {} });
@@ -271,9 +338,18 @@ integration('RingCentral read and checklist lines (disposable PostgreSQL)', () =
     expect(await checks.forChecklist(itUser, 'setup', id)).toMatchObject({ on: false, lines: {} });
   });
 
+  // Last of the checks: the client holds every call back for a minute after a 429.
+  it('keeps and shows the last read when RingCentral asks to wait', async () => {
+    const id = await setup();
+    await checks.read(); await db.query(`UPDATE rc_directory_users SET "readAt" = now() - interval '1 hour'`);
+    apiStatus = 429;
+    expect(await checks.forChecklist(itUser, 'setup', id)).toMatchObject({ on: true, reachable: false, waiting: true, lines: { RINGCENTRAL: { state: 'ENABLED' } } });
+    expect((await db.query(`SELECT count(*)::integer AS n FROM rc_directory_users`))[0].n).toBe(2);
+  });
+
   it('rolls the read back (only a copy) and forward again', async () => {
     const names = migrationNames(db), previous = names[names.indexOf('RingCentralRead1793900000000') - 1];
-    await checks.read();
+    await db.query(`INSERT INTO rc_directory_users VALUES ('101','214','Alex Kim','alex.kim@example.test','Enabled','User',now())`);
     await undoTo(db, previous);
     expect(await latestApplied(db)).toBe(previous);
     await db.runMigrations();

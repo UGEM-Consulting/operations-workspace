@@ -51,7 +51,7 @@ const PLANNING:readonly TaskOutcome[]=['PENDING','IN_PROGRESS','BLOCKED'];
  * archive, suspend or delete) and the RingCentral task what was turned off (section 40); finishing the last task tells the
  * manager who recorded it.
  */
-export function ItRemoval({initial,readOnly=false,google=null,rc=null}:{initial:RemovalDetail;readOnly?:boolean;google?:GoogleCheck|null;rc?:RcCheck|null}){
+export function ItRemoval({initial,readOnly=false,google=null,rc=null,emergency=false}:{initial:RemovalDetail;readOnly?:boolean;google?:GoogleCheck|null;rc?:RcCheck|null;emergency?:boolean}){
  const checkNow=useCheckNow(google,rc,'removal',initial.request.id);
  const toast=useToast();
  const router=useRouter();
@@ -103,7 +103,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null}:{initial:
  // Completed waits until every seat IT records is recorded (section 84); before their last day the scheduled reason shows instead.
  const seatsHold=!!editing&&editing.key==='BUSINESS_SOFTWARE'&&!scheduled&&(data.seatsLeft??0)>0;
  const firstLeft=seats.find(seat=>seat.record==='ENDED'&&!seat.done);
- async function refresh(){setPending('refresh');try{setData(await readApi<RemovalDetail>(`it/removals/${request.id}`));toast({title:'Request refreshed'});}catch(error){toast({tone:'danger',title:'Request not refreshed',description:errorMessage(error,'Unable to refresh.')});}finally{setPending(null);}}
+ async function refresh(){setPending('refresh');try{setData(await readApi<RemovalDetail>(`it/removals/${request.id}`));router.refresh();toast({title:'Request refreshed'});}catch(error){toast({tone:'danger',title:'Request not refreshed',description:errorMessage(error,'Unable to refresh.')});}finally{setPending(null);}}
  function open(task:ItTask){setEditing(task);setTaskStatus(task.status);setOutcome(request.numberOutcome??'');setEmailDone(startDone(request.emailDone,request.emailAction,request.emailAfter==='FORWARD'));setTurnedOff(request.ringCentralOff??[]);setTaskError('');}
  async function update(event:React.FormEvent<HTMLFormElement>){
   event.preventDefault();if(!editing||busy)return;
@@ -116,7 +116,8 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null}:{initial:
   try{
    const updated=await mutate<RemovalDetail>(`it/removals/${request.id}/tasks/${editing.key}`,'PATCH',{version:request.version,status:taskStatus,notes,...(needsOutcome&&outcome?{numberOutcome:outcome}:{}),...(needsEmailDone&&emailDone?{emailDone}:{}),...(needsTicks?{ringCentralOff:turnedOff}:{})});
    setData(updated);setEditing(null);
-   if(updated.request.completedAt)router.refresh();
+   // Google's and RingCentral's lines follow the saved step.
+   router.refresh();
    toast(updated.request.completedAt?{title:'Access removed',description:'The manager who marked them as left has been notified.'}:{title:'Checklist task updated'});
   }catch(error){setTaskError(errorMessage(error,'Unable to update. Your entries have been kept.'));}finally{setPending(null);}
  }
@@ -154,7 +155,7 @@ export function ItRemoval({initial,readOnly=false,google=null,rc=null}:{initial:
  <PageCrumb label={profile.displayName}/>
  <div><PageHeader title={profile.displayName} badge={cancelled?<Badge label="Cancelled" tone="neutral"/>:closed?<StatusBadge status="COMPLETED"/>:scheduled?<Badge label="Scheduled" tone="info"/>:<Badge label="Remove access" tone="danger"/>}
   meta={[request.leftAt&&<>Left <LocalTime iso={request.leftAt} format="date"/></>,scheduled?<>Last day <LocalTime iso={`${request.dueOn}T12:00:00Z`} format="date"/></>:null,scheduled?'Remove at the end of that day':<>Remove by end of <LocalTime iso={`${dueDay}T12:00:00Z`} format="date"/></>,recordedBy&&`Recorded by ${recordedBy}`].filter(Boolean)}
-  action={!closed&&<div className="flex flex-wrap items-start gap-2">{!readOnly&&checkNow.button}<Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending==='refresh'?'Refreshing…':'Refresh'}</Button></div>}/>{checkNow.status}</div>
+  action={!closed&&<div className="flex flex-wrap items-start gap-2">{!readOnly&&!emergency&&checkNow.button}<Button variant="outline" disabled={busy} onClick={()=>void refresh()}><RefreshCw aria-hidden="true" className="size-4"/>{pending==='refresh'?'Refreshing…':'Refresh'}</Button></div>}/>{checkNow.status}</div>
  <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
   <div className="min-w-0 space-y-6">
    {forwardingMoved&&<Alert tone="warning" title="Email forwarding changed"><p>The manager’s records were handed over, so new email now goes to {request.forwardToName??'the new manager'}. If you’ve already set up forwarding, change it.</p></Alert>}
