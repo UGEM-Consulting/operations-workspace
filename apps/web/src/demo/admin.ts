@@ -6,7 +6,7 @@ import type { SeatPerson } from '@/features/load-boards/seats';
 import type { TelegramData } from '@/features/telegram/groups';
 import type { DueList, RetentionOverview, RetentionRun } from '@/features/retention/retention';
 import type { AccountsRegister, ItCover, ItTargets, StaffSecurity, SystemHealth } from '@/lib/api-schemas';
-import { LOAD_BOARD_ACCOUNTS } from './dispatch.ts';
+import { LOAD_BOARD_ACCOUNTS, LOAD_BOARD_SEATS } from './dispatch.ts';
 import { MCS, PEOPLE, STAFF, TEAMS, at, day, fullName, midday, placeOf, staffName, uid } from './world.ts';
 
 /** GET lists/load-board-accounts */
@@ -16,14 +16,18 @@ export const loadBoardAccounts = (): AccountList => ({
   counts: { active: LOAD_BOARD_ACCOUNTS.length, archived: 0 }, mcs: MCS.map(mc => ({ id: mc.id, name: mc.name, archived: false })),
 });
 /** GET lists/load-board-accounts/:id: who holds a seat on it now. */
-export function loadBoardAccount(id: string): AccountPage | null {
+export function loadBoardAccount(id: string, role = 'SYSTEM_ADMIN'): AccountPage | null {
   const account = LOAD_BOARD_ACCOUNTS.find(entry => entry.id === id);
   if (!account) return null;
   const word = account.provider === 'DAT' ? 'DAT' : 'Truckstop';
   const using = PEOPLE.filter(item => item.status !== 'LEFT' && (item.loadBoards ?? []).includes(word) && placeOf(item).mc?.name === account.mc).map((item, index) => ({ id: `${item.id}-seat${index}`, memberId: item.id, name: fullName(item),
     position: item.position, supportType: item.supportType ?? 'SUPPORT', memberStatus: item.status, signInEmail: item.companyEmail ?? item.personalEmail, status: 'ACTIVE' as const, startedAt: midday(item.joined + 5), suspendedAt: null, endedAt: null, endedHow: null,
     version: 1, mcName: account.mc, teamName: placeOf(item).team?.name ?? null, sharedWith: [] }));
-  return { account: { id: account.id, provider: account.provider, name: account.name, mc: account.mc, companyName: null, placeholder: false, archived: false, version: 1 }, using, history: [] };
+  // Section 86: DAT only, for IT and administrators.
+  const seats = LOAD_BOARD_SEATS[account.id] ?? null, by = staffName('it');
+  const seatCount = account.provider === 'DAT' && ['SYSTEM_ADMIN', 'IT_SPECIALIST'].includes(role) ? { seats, used: new Set(using.map(seat => seat.signInEmail)).size,
+    changes: seats === null ? [] : [{ id: uid(34, 1), at: at(-12), by, known: true, from: seats - 1, to: seats }, { id: uid(34, 2), at: at(-80), by, known: true, from: null, to: seats - 1 }] } : undefined;
+  return { ...(seatCount ? { seatCount } : {}), account: { id: account.id, provider: account.provider, name: account.name, mc: account.mc, companyName: null, placeholder: false, archived: false, version: 1 }, using, history: [] };
 }
 export const seatPeople = (): SeatPerson[] => PEOPLE.filter(item => item.status !== 'LEFT').map(item => ({ id: item.id, name: fullName(item), companyEmail: item.companyEmail ?? null,
   seatEmails: item.companyEmail ? [{ email: item.companyEmail, label: 'Company email' }] : [] }));
@@ -115,10 +119,9 @@ export function accountsRegister(): AccountsRegister {
     { kind: 'EMAIL', value: 'former.dispatcher@northwind.example.test', state: 'LEFT_OPEN', mailbox: null, holders: [{ memberId: uid(32, 1), name: 'Casey Morgan', status: 'LEFT', sources: ['RECORD'], closed: false }], users: [] },
     { kind: 'EMAIL', value: 'dispatch.desk@northwind.example.test', state: 'MAILBOX', mailbox: { id: uid(32, 2), note: 'Shared dispatch desk' }, holders: [], users: [{ memberId: PEOPLE[1].id, name: fullName(PEOPLE[1]) }] },
   ];
-  const boards = LOAD_BOARD_ACCOUNTS.map((account, index) => ({ id: account.id, provider: account.provider, name: account.name, placeholder: false, version: 1, paidSeats: index === 0 ? 2 : index === 1 ? 1 : null,
-    company: account.mc, archived: false, used: account.people }));
-  const seats = LOAD_BOARD_ACCOUNTS.flatMap(account => PEOPLE.filter(person => person.loadBoards?.includes(account.id)).map((person, index) => ({ id: uid(33, LOAD_BOARD_ACCOUNTS.indexOf(account) * 10 + index),
-    accountId: account.id, signInEmail: person.companyEmail ?? person.personalEmail, status: 'ACTIVE', memberId: person.id, name: fullName(person), memberStatus: person.status })));
+  const seats = LOAD_BOARD_ACCOUNTS.flatMap(account => loadBoardAccount(account.id)!.using.map(seat => ({ id: seat.id, accountId: account.id, signInEmail: seat.signInEmail!, status: seat.status, memberId: seat.memberId, name: seat.name, memberStatus: seat.memberStatus })));
+  const boards = LOAD_BOARD_ACCOUNTS.map(account => ({ id: account.id, provider: account.provider, name: account.name, placeholder: false, version: 1, paidSeats: LOAD_BOARD_SEATS[account.id] ?? null,
+    billing: account.provider === 'TRUCKSTOP' ? 'PER_SEAT' as const : 'FIXED' as const, company: account.mc, archived: false, used: new Set(seats.filter(seat => seat.accountId === account.id).map(seat => seat.signInEmail)).size }));
   return { accounts, boards, seats, counts: { leftOpen: 1, noOwner: 0, overPaid: boards.filter(board => board.paidSeats !== null && board.used > board.paidSeats).length, seatsLeft: 0 } };
 }
 export const itTargets = (): ItTargets => ({ setupDays: 3, accountDays: 3, signInDays: 1, seatDays: 2, version: 1, updatedAt: null, updatedBy: null });

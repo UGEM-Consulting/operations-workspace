@@ -425,12 +425,12 @@ integration('Dispatcher offboarding and manager hand-over (disposable PostgreSQL
     // Its history: who and when, an email or a number, never the address.
     expect(await db.query(`SELECT event, "actorId", metadata FROM list_events WHERE list = 'COMPANY_MAILBOX' AND "itemId" = $1 ORDER BY "createdAt"`, [box.id]))
       .toEqual([{ event: 'CREATED', actorId: users.it.id, metadata: { kind: 'EMAIL' } }, { event: 'REMOVED', actorId: users.it.id, metadata: { kind: 'EMAIL' } }]);
-    // Paid seats: one number per real load board account, from the invoice.
+    // The number of seats: one per real DAT account, from the invoice.
     const [board] = await db.query(`INSERT INTO load_board_accounts (provider, name, "nameKey", "companyName") VALUES ('DAT', 'Register test', 'register test', 'Fictional Co') RETURNING id`);
     await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, version: 1, paidSeats: 4 }).expect(200);
-    // Version-checked like Lists, and written to the account's history (the field, never the number).
+    // Version-checked like Lists, and written to the account's history (section 86: the number before and after).
     await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, version: 1, paidSeats: 5 }).expect(409);
-    expect(await db.query(`SELECT event, metadata FROM list_events WHERE "itemId" = $1`, [board.id])).toEqual([{ event: 'UPDATED', metadata: { fields: ['paidSeats'] } }]);
+    expect(await db.query(`SELECT event, metadata FROM list_events WHERE "itemId" = $1`, [board.id])).toEqual([{ event: 'UPDATED', metadata: { fields: ['paidSeats'], from: null, to: 4 } }]);
     expect((await agents.it.get('/api/accounts-register').set(headers).expect(200)).body.boards.find((row: { id: string }) => row.id === board.id)).toMatchObject({ paidSeats: 4, used: 0 });
     await agents.it.post('/api/accounts-register/paid-seats').set(headers).send({ accountId: board.id, version: 2, paidSeats: -1 }).expect(400);
     await db.query(`DELETE FROM list_events WHERE "itemId" = $1`, [board.id]); await db.query(`DELETE FROM load_board_accounts WHERE id = $1`, [board.id]);

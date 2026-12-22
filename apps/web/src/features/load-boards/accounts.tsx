@@ -5,12 +5,13 @@ import { useState } from 'react';
 import { Ellipsis, Plus } from 'lucide-react';
 import { PageCrumb } from '@/components/shell-context';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
 import { Notice } from '@/components/ui/alert';
 import { EmptyState } from '@/components/ui/feedback';
 import { Input, Select } from '@/components/ui/field';
+import { LocalTime } from '@/components/ui/local-time';
 import { Badge } from '@/components/ui/status-badge';
 import { Table } from '@/components/ui/table';
 import { Tabs } from '@/components/ui/tabs';
@@ -84,7 +85,17 @@ function AccountDialog({ account, mcs, onClose }: { account: AccountRow | null; 
 
 export interface AccountSeat { id: string; memberId: string; name: string; position: string; supportType: string; memberStatus: string; signInEmail: string | null; status: 'ACTIVE' | 'SUSPENDED' | 'ENDED';
   startedAt: string; suspendedAt: string | null; endedAt: string | null; endedHow: string | null; version: number; mcName: string | null; teamName: string | null; sharedWith: string[] }
-export interface AccountPage { account: { id: string; provider: Provider; name: string; mc: string | null; companyName: string | null; placeholder: boolean; archived: boolean; version: number }; using: AccountSeat[]; history: AccountSeat[] }
+/** A change to a DAT account's number of seats; known is false for one saved before section 86, which kept no numbers. */
+export interface SeatCountChange { id: string; at: string; by: string | null; known: boolean; from: number | null; to: number | null }
+export interface AccountPage { seatCount?: { seats: number | null; used: number; changes: SeatCountChange[] }; account: { id: string; provider: Provider; name: string; mc: string | null; companyName: string | null; placeholder: boolean; archived: boolean; version: number }; using: AccountSeat[]; history: AccountSeat[] }
+const seatChange = (change: SeatCountChange) => !change.known ? 'Number of seats changed' : change.to === null ? 'Number of seats cleared' : change.from === null ? `Seats set to ${change.to}` : `Seats ${change.from} → ${change.to}`;
+/** Section 86 (SeatCountHistoryScreen): a DAT account's number of seats and each change, for IT and administrators. */
+function SeatCountCard({ seatCount }: { seatCount: NonNullable<AccountPage['seatCount']> }) {
+  return <Card><CardHeader title="Number of seats" description={`${seatCount.seats === null ? 'Not recorded yet' : `Now ${seatCount.seats}, ${seatCount.used} used`}. ${seatCount.changes.length ? 'Each change, newest first.' : 'Record it with Edit in the Accounts register.'}`} />
+    {seatCount.changes.length > 0 && <CardBody><ul className="divide-y divide-border">{seatCount.changes.map(change => <li key={change.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 text-sm first:pt-0 last:pb-0">
+      <span><span className="block font-medium">{seatChange(change)}</span><span className="block text-[13px] text-muted-foreground">{change.by ? `${change.by} · ` : ''}edited in the Accounts register</span></span>
+      <span className="text-[13px] text-muted-foreground"><LocalTime iso={change.at} /></span></li>)}</ul></CardBody>}</Card>;
+}
 /** One account (LoadBoardAccountScreen): who has it now, with their sign-in and since when; ended and moved seats are under History. */
 export function LoadBoardAccountView({ data, accounts, people, canChange, linkPeople }: { data: AccountPage; accounts: LoadBoardAccount[]; people: SeatPerson[]; canChange: boolean; linkPeople: boolean }) {
   const { account } = data;
@@ -112,6 +123,7 @@ export function LoadBoardAccountView({ data, accounts, people, canChange, linkPe
           empty={<EmptyState compact title="No earlier seats" description="Seats that end, or move to another account, show here." />} />,
       }} />
     </Card>
+    {data.seatCount && <SeatCountCard seatCount={data.seatCount} />}
     {adding && <AddSeatDialog people={people} accountId={account.id} accounts={accounts} onClose={() => setAdding(false)} />}
     {changing && changing.seat.signInEmail && <ChangeSeatDialog seat={{ ...changing.seat, signInEmail: changing.seat.signInEmail, account: account.name, accountId: account.id, provider: account.provider }} action={changing.action} left={changing.seat.memberStatus === 'LEFT'} who={changing.seat.name}
       accounts={accounts} companyEmails={people.filter(item => item.id === changing.seat.memberId).flatMap(item => item.companyEmail ?? [])} onClose={() => setChanging(null)} />}

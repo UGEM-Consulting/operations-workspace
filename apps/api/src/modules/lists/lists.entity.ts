@@ -41,7 +41,7 @@ export class JobTitle {
  @UpdateDateColumn({ type: 'timestamptz' }) updatedAt!: Date;
 }
 
-/** Who changed which list item and which fields; never the values. */
+/** Who changed which list item and which fields; never the values, except a DAT account's number of seats, before and after (section 86). */
 @Entity('list_events')
 export class ListEvent {
  @PrimaryGeneratedColumn('uuid') id!: string;

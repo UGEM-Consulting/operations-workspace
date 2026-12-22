@@ -94,7 +94,10 @@ export const LOAD_BOARD_ACCOUNTS = [
   { id: uid(8, 2), name: 'Northwind Truckstop', provider: 'TRUCKSTOP' as const, mc: 'Northwind Freight', people: 1 },
   { id: uid(8, 3), name: 'Bluebird DAT', provider: 'DAT' as const, mc: 'Bluebird Logistics', people: 1 },
   { id: uid(8, 4), name: 'Cedar Truckstop', provider: 'TRUCKSTOP' as const, mc: 'Cedar Line Carriers', people: 1 },
+  { id: uid(8, 5), name: 'Cedar DAT', provider: 'DAT' as const, mc: 'Cedar Line Carriers', people: 0 },
 ];
+/** Section 86: DAT accounts' number of seats (Northwind is over, Bluebird has free ones, Cedar isn't recorded). */
+export const LOAD_BOARD_SEATS: Record<string, number | null> = { [uid(8, 1)]: 2, [uid(8, 3)]: 3, [uid(8, 5)]: null };
 
 /** Every change to their record, as the API words the complete History (section 38). */
 function timeline(item: Person): MemberTimeline {
