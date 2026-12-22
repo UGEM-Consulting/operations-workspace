@@ -442,7 +442,7 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | IT dead links (83841c1e) | wording, engineer, ux | wording | Should fix | The register told IT to ask the manager to close accounts only IT closes | fixed |
 | 2026-12-22 | IT dead links (83841c1e) | visual check | demo-gap | Should fix | Demo notices named another manager’s applicants and owner-operators had ids of their own, so their links were 404s | fixed |
 | 2026-12-22 | IT dead links (83841c1e) | tests, engineer | test-gap | Should fix | A link answering 500 or nothing twice was only printed; a crash after the page began to answer counted as fine | fixed |
-| 2026-12-22 | IT dead links (83841c1e) | architect, tests, engineer | test-gap | Should fix | The visual baseline still tolerated a fixed error | open, waits for a full run |
+| 2026-12-22 | IT dead links (83841c1e) | architect, tests, engineer | test-gap | Should fix | The visual baseline still tolerated three fixed problems | fixed |
 | 2026-12-22 | IT dead links (83841c1e) | ux, accessibility | missing-state | Later | A seat of someone who left had no link for IT | fixed |
 | 2026-12-22 | IT dead links (83841c1e) | wording | wording | Later | The End seat sentence was hard to read | fixed |
 | 2026-12-22 | IT dead links (83841c1e) | ux, accessibility | missing-state | Later | A finished sign-in card opens the whole Finished list, with nothing pointing to the person | later |
@@ -452,6 +452,7 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | IT dead links (83841c1e) | accessibility | accessibility | Later | Linked names in the register look like plain text until hover | later |
 | 2026-12-22 | IT dead links (83841c1e) | accessibility | accessibility | Later | Older: at 390px the “Still open for someone who left” badge text runs outside its pill, and long emails in Needs you run under Open removal | later |
 | 2026-12-22 | IT dead links (83841c1e) | ux | design-mismatch | Later | Older: on phones the Sign-ins list shows Create sign-in twice | later |
+| 2026-12-22 | IT dead links (fixes, ae4e4cd6) | engineer, ux | missing-state | Later | Older: an account a finished removal never listed stays “Still open for someone who left”, and nobody has a step to record it closed; needs a decision | later |
 
 ## Proposed checks
 
@@ -599,3 +600,8 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | S86 slice 2 | requestSeatLines as a tested function beside seatLine | test-gap |
 | 2026-12-22 | System health 2+3 | A video given up after its last try turns the job green; decide with finding 6 | missing-state |
 | 2026-12-22 | System health 2+3 | A transfer Google no longer knows: FAILED after a lasting 404 (the user decides), cancelled follow-ups not checked | missing-state |
+
+From IT dead links (Dec 22):
+- **To check 4 (visual, accessibility: S86 slice 1, IT dead links):** at 390px, fail when a badge’s or button’s text is wider than its box, or text runs under a button; the page’s own overflow stays 0, so today’s check misses it.
+- **To check 7:** fixtures for check-visual’s `probe` (404, refused, 500, no answer, signed out, a crash after the page began to answer), each with its expected answer.
+- **Fields sent only to some roles (test-gap: S86 slice 1, IT dead links):** one table test of `canOpenMember` by role for every IT route that sends it.
