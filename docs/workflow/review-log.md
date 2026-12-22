@@ -416,6 +416,8 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | A closed number given to another user was still called the person who moved | fixed |
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | Several leavers on one number: the first by id was named | fixed |
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Later | A not activated user of someone who moved, then left, wasn’t listed | fixed |
+| 2026-12-22 | S85 slice 3, staging visual check | staging check | missing-state | Should fix | Not from this slice: for IT specialists, names in the Accounts register (Held by, and seats held by someone who left) link to /dispatch/dispatchers/:id, which answers Access denied; the page needs canOpenMember as other IT pages have | open, fix session proposed |
+| 2026-12-22 | S85 slice 3, staging visual check | staging check | missing-state | Should fix | Not from this slice: a link on an IT menu page opens /it/tasks/:id as a 404 on staging; cause not found yet. The visual check counts neither a 404 nor Access denied as a problem | open, fix session proposed |
 
 ## Proposed checks
 
