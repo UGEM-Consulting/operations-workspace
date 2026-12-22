@@ -44,8 +44,9 @@ It offers three ticks. Each shows only when it applies, with when it was connect
 | Disconnect Telegram | on | whoever connected it keeps getting the workspace's alerts |
 | Reset two-step verification | off; **on** when two-step or recovery codes changed in the last 7 days | a thief may have set up their own phone, or have the recovery codes |
 
-- **Google, Telegram and two-step changes in the last 7 days** are listed by kind and time only, never the Google email or Telegram name: Google linked, Telegram connected, two-step set up or replaced, a recovery code used, new recovery codes. Read from that person's own events, not from the latest 100. With none: "No Google, Telegram or two-step changes in the last 7 days."
-- **Nothing is missed.** The person is read again when the dialog opens, and the request names what to **keep**. Something linked after that is removed and listed under Done.
+- **Google, Telegram and two-step changes in the last 7 days** are listed by kind and time only, never the Google email or Telegram name: Google linked, Telegram connected, two-step set up or replaced, a recovery code used, new recovery codes. Read from that person's own events, not from the latest 100; Telegram's time comes from the connection itself. With none: "No Google, Telegram or two-step changes in the last 7 days."
+- **Nothing is missed.** The person is read again when the dialog opens, and the request names what to **keep**. Each thing kept is sent with the time it last changed, as the dialog showed it (for two-step: the newest set up, replaced or new recovery codes). Anything linked or changed after that is removed and listed under Done.
+- **Order in the transaction:** unused connect links first, then the Telegram connection, then the person's row. The bot takes them in that order when someone connects, so the two can't block each other.
 - **Google comes second.** "Secure the account now. Then reset their Google password before you give them this one", because the workspace can be closed at once. The password screen repeats it as the next step.
 - **The password is given by phone or in person,** never to their email or Telegram. The button "I've given it to Riley" ends the dialog; closing any other way asks first, as today.
 - One row in the security history, with its details.
@@ -58,7 +59,7 @@ For a lost or stolen computer. It ends every session, forgets every device and c
 - For a lost phone with their codes, it points to Reset two-step verification.
 
 ### Reset two-step verification
-As today, and it always makes a new password, shown once on the same screen as Secure account's. It keeps its one tick, "I checked with Casey by phone or in person", which starts empty with the button off.
+As today, and it always makes a new password, shown once. The screen has Secure account's layout with its own words: titled "Riley Stone's two-step verification is reset", no Google step, and Done lists only what was done. It keeps its one tick, "I checked with Casey by phone or in person", which starts empty with the button off.
 
 ### Any password an administrator makes
 One API function serves Secure account, Reset two-step and Staff accounts' Reset password. It ends the password limits (below), and refuses when another administrator made one in the last 10 minutes that the person hasn't replaced yet.
@@ -78,7 +79,7 @@ One API function serves Secure account, Reset two-step and Staff accounts' Reset
 - **How it clears the limit where they typed,** which is stored under a hash of email and address, so nobody can look it up by person: Unlock saves a fresh random marker for that email, under a hashed key, for 15 minutes or more. Sign-in reads it, for known and unknown emails alike, and mixes it into that key, so old tries stop counting. With no marker the key is exactly today's. No address, or hash of one, is kept beside an account. The limit of 100 per address stays.
 - **A lock that has ended** stays in place as "This lock has ended", without its Unlock button, until the page reloads, so nothing moves under your finger.
 - The sign-in page answers exactly as today, for known and unknown emails alike. The history row is written after the answer.
-- **Your own account** has the same alerts with no buttons that would be refused, and says to check Google and change your password in Account security.
+- **Your own account** has the same alerts with no buttons that would be refused. After wrong codes it says to change your password and unlink Google in Account security. After wrong passwords it says only that nobody got in and when the lock or the count ends.
 
 ### Administrators
 **One rule for both parts:** it applies when the account is an administrator before or after the change. One API function holds the lock, the check that you are still an administrator, your code and the message; every route below calls it.
@@ -132,7 +133,7 @@ One additive migration, in slice 4: the new alert kind ADMIN_CHANGED. Its rollba
 ### During the deploy
 The web and the API deploy from one merge, in any order, so each says what it can do: the Security and Staff accounts answers carry one flag per slice.
 - **Older API, new web:** without the flag the web shows today's actions and no code field. A reset that comes back without a password never says a password was made.
-- **Older web, new API:** Forget devices keeps working until slice 4, which removes it. A reset from the older web, which can't show a password, works as today and makes none. Changing an administrator without a code answers 400 "Reload the page: your authenticator code is needed." New history rows show as "Recorded".
+- **Older web, new API:** Forget devices keeps working until slice 4, which removes it. A reset from the older web, which can't show a password, works as today and makes none, until slice 4 refuses it with "Reload the page". Changing an administrator without a code answers 400 "Reload the page: your authenticator code is needed." New history rows show as "Recorded".
 - **Older API and Unlock:** it ignores the marker, so someone may stay refused at their desk until the 15 minutes end.
 - **Slice 4:** an older API could pick up the new alert and send a blank message, as with every new kind. Deploy it at a quiet time.
 
@@ -149,8 +150,8 @@ One person locked after wrong codes, one with 20 and one with 12 wrong passwords
 - Later: a limit on how often one account can be unlocked, and Telegram connected or disconnected in the history.
 
 ### Slices
-1. **Stop a thief** (2–3 days): Secure account, Sign out everywhere, the one function for passwords with the marker, the line in Reset password, the shared component changes, Settings' search words. A test gives an account every way in, secures it, and fails if any survives.
-2. **A lost phone** (1–2 days): Reset two-step with its new password, the shorter table with its menu in view at 1366px, the history's details.
+1. **Stop a thief** (2–3 days): Secure account, Sign out everywhere, the one function for passwords with the marker, the line in Reset password, the shorter table with its menu in view at 1366px, the shared component changes, Settings' search words. A test gives an account every way in, secures it, and fails if any survives, two-step changed after the dialog opened included.
+2. **A lost phone** (1–2 days): Reset two-step with its new password, the history's details.
 3. **See the locks** (2 days): wrong passwords on the page and the home page, Unlock for both, one alert each.
 4. **Administrators** (2–3 days): your code first, the Telegram message, the roles in the history. Until it ships, Secure account works on administrators without a code, as Reset two-step does today.
 

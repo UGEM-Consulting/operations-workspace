@@ -543,6 +543,39 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S87 slice 1 fixes | engineer, ux, accessibility | accessibility | Later | Focus lost when a refused dialog is closed before the refresh; pulled back from another tab | fixed |
 | 2026-12-22 | S87 slice 1 fixes | tests | test-gap | Later | Changed case no longer proved a mailbox on a finished removal stays one | fixed |
 | 2026-12-22 | S87 slice 1 fixes | architect | duplicated-rule | Later | withoutMailbox works out the next state in the web | later |
+| 2026-12-22 | S92 design | architect, security, privacy, database | security-boundary | Should fix | Unused Telegram connect links survive Secure account | fixed |
+| 2026-12-22 | S92 design | architect, security, privacy, database | db-integrity | Should fix | Unlock and new passwords can't clear the per-address limit | fixed |
+| 2026-12-22 | S92 design | ux, security, wording | missing-state | Should fix | Sign out everywhere: Google still open on the laptop; lost phone misdirected | fixed |
+| 2026-12-22 | S92 design | database | stale-version | Should fix | Links added after the dialog opened are missed | fixed |
+| 2026-12-22 | S92 design | ux, privacy, wording, security | missing-state | Should fix | 7-day list claims more than it checks; ticks ignore it | fixed |
+| 2026-12-22 | S92 design | ux, security | wording | Should fix | "Reset Google first" leaves the thief signed in | fixed |
+| 2026-12-22 | S92 design | ux | missing-state | Should fix | Reset password doesn't point to Secure account | fixed |
+| 2026-12-22 | S92 design | security, database | refusal-order | Should fix | Code check order; a rolled-back wrong code isn't counted | fixed |
+| 2026-12-22 | S92 design | architect | duplicated-rule | Should fix | Administrator rule: no route table or single function | fixed |
+| 2026-12-22 | S92 design | architect, security, database | security-boundary | Should fix | Changing your own email unsettled | fixed |
+| 2026-12-22 | S92 design | security, architect | security-boundary | Should fix | Message may reach only the person who did it | fixed |
+| 2026-12-22 | S92 design | ux, architect | missing-state | Should fix | Code step not drawn in Staff accounts | fixed |
+| 2026-12-22 | S92 design | security, wording | wording | Should fix | A used code is told to enter the same code | fixed |
+| 2026-12-22 | S92 design | wording | wording | Should fix | Telegram promise can be false | fixed |
+| 2026-12-22 | S92 design | security, wording, privacy | wording | Should fix | Code-lock alert can be untrue | fixed |
+| 2026-12-22 | S92 design | architect, security | scope-value | Should fix | Wrong passwords get the heaviest advice | fixed |
+| 2026-12-22 | S92 design | ux, security | missing-state | Should fix | Lock alerts not grouped | fixed |
+| 2026-12-22 | S92 design | ux, wording | missing-state | Should fix | Unlock variants missing; tick drawn already ticked | fixed |
+| 2026-12-22 | S92 design | wording | wording | Should fix | Where a limit applies and when it ends were wrong | fixed |
+| 2026-12-22 | S92 design | wording, ux | missing-state | Should fix | Own-account lock advice incomplete | fixed |
+| 2026-12-22 | S92 design | privacy, database | privacy-scope | Should fix | "Claude is sent nothing" untrue (morning plan) | fixed |
+| 2026-12-22 | S92 design | database | stale-version | Should fix | 10-minute refusal covers only Secure account | fixed |
+| 2026-12-22 | S92 design | ux | missing-state | Should fix | Secure again and Reset's lost-answer states | fixed |
+| 2026-12-22 | S92 design | database | deploy-overlap | Should fix | Older API ignores or refuses the new fields | fixed |
+| 2026-12-22 | S92 design | ux, accessibility | design-mismatch | Should fix | Two phone designs, one without history | fixed |
+| 2026-12-22 | S92 design | accessibility | accessibility | Should fix | Focus, vanishing alerts, touch size | fixed |
+| 2026-12-22 | S92 design | wording | missing-state | Should fix | Signature deletion not shown | fixed |
+| 2026-12-22 | S92 design | ux | missing-state | Should fix | Open in Staff accounts: no target | fixed |
+| 2026-12-22 | S92 design fixes | ux | missing-state | Should fix | Password screen's stolen-account words after Reset two-step | fixed |
+| 2026-12-22 | S92 design fixes | ux | wording | Should fix | Own account after wrong passwords: sheet and screen disagree | fixed |
+| 2026-12-22 | S92 design fixes | security | missing-state | Should fix | Slice 1's menu out of view at 1366px until slice 2 | fixed |
+| 2026-12-22 | S92 design fixes | security | stale-version | Should fix | Two-step changed after the dialog opened is kept | fixed |
+| 2026-12-22 | S92 design fixes | security | db-integrity | Should fix | Lock order against the bot not stated | fixed |
 
 ## Proposed checks
 
@@ -741,6 +774,8 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | S88 slice 1 (fixes) | engineer | missing-state | Later | Account added during a support’s notice makes no removal (slice 2) | later |
 | 2026-12-22 | S88 slice 1 (fixes) | ux | missing-state | Later | Leaving card doesn’t name an account with only a number | later |
 | 2026-12-22 | S88 slice 1 (fixes) | tests | test-gap | Later | dropHandOver keeping the main result is untested | later |
+| 2026-12-22 | S92 design | Limit how often one account can be unlocked in an hour | security-boundary |
+| 2026-12-22 | S92 design | Record Telegram connected and disconnected in the security history | privacy-scope |
 
 From the section 88 slice 1 code review (Dec 22, 2026):
 - duplicated-rule (new): a script that fails on a kind-only EMAIL hand-over test (`handedOver(…, 'EMAIL')`, `usedBy` with only `kind`, in SQL or TypeScript) outside a short allowlist (seen in: S88 slice 1, items 4 and 6; same type in S84, S85, S86).
@@ -748,3 +783,9 @@ From the section 88 slice 1 code review (Dec 22, 2026):
 - db-integrity: build the proposed lock-order helper, crossing a close request's finish with the record route (seen in: S84, S86, S88 design; now S88 slice 1).
 - accessibility: build the proposed "Focus after a row's button removes itself", the main email's button included (seen in: S76 slice 5, S82, S84, S85, S88 design; now S88 slice 1).
 - test-gap: none new; the built route inventory catches item 14.
+
+From the section 92 design review (Dec 22):
+- **Every way in closed (security-boundary, new):** a test gives an account a session, a trusted device, Google, Telegram, an unused Telegram connect link and an emailed code, secures it, and fails if any survives. A new sign-in or link table must be added to its list.
+- refusal-order: extend `expectRefusalSpendsNothing` to every route that asks for an administrator's code (seen in: S75 slice 1, Check 2, S82 design; now S92 design).
+- deploy-overlap: build the proposed "Missing isn’t null", with a Reset answer that has no password (seen in: S86 design, S87 slice 1; now S92 design).
+- accessibility: build the two proposed focus checks (now also S92 design).

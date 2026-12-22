@@ -9,7 +9,7 @@ const EXTRA = '.ticks{display:grid;gap:var(--space-3);padding:var(--space-4);bor
   + '.acts{display:flex;flex-wrap:wrap;gap:var(--space-2)}.dlgbody{display:grid;gap:var(--space-4)}.states{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-6)}.states>div{display:grid;gap:var(--space-3);align-content:start;min-width:0}.states h3{margin:0;font:600 14px/20px var(--font-sans)}.states .uo-overlay{background:none;padding:0;min-height:0}'
   + '.cards{list-style:none;margin:0;padding:0}.cards>li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-2) var(--space-3);padding:var(--space-4);border-top:1px solid var(--border)}.cards>li:first-child{border-top:0}.cards .full{grid-column:1/-1}.cards .big{font:500 14px/20px var(--font-sans)}'
   + '.phoneacts{display:grid;gap:var(--space-2);width:100%}.uo-alert__actions:has(.phoneacts){width:100%;display:block}.uo-menu{min-width:250px}.phoneacts>button{width:100%;min-height:44px}.msg{max-width:420px;padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);background:var(--info-background,var(--muted));font:400 14px/20px var(--font-sans)}.copyrow{display:grid;gap:4px}.copyrow>div{display:flex;gap:var(--space-2);align-items:center}.copyrow code{flex:1;min-width:0;padding:8px 12px;border-radius:var(--radius-md);background:var(--muted);font:400 13px/20px var(--font-mono);overflow-wrap:anywhere}'
-  + '@media (min-width:640px){.uo-table .acts{justify-content:flex-end}}@media (max-width:639px){.states{grid-template-columns:minmax(0,1fr)}.dlgbg{padding:0;place-items:start stretch}}';
+  + '@media (max-width:639px){.states{grid-template-columns:minmax(0,1fr)}.dlgbg{padding:0;place-items:start stretch}}';
 const page = (name, width, height, subtitle, body) => ({ name, group: G, width, height, subtitle, body, style: base.style + EXTRA, pre: base.pre });
 const T = text => `'${String(text).replace(/'/g, '’')}'`;
 const shell = (active, crumbs, body) => `h(Shell, { active: '${active}', sections: ADM_NAV, user: BEKA, crumbs: [${crumbs.map(label => `{ label: ${T(label)} }`).join(', ')}] },
@@ -57,7 +57,7 @@ const PAGE = shell('security', ['Admin', 'Security'], `${HEAD},
   ${HISTORY}`);
 const LOCKROW = (name, tone, badge, text, acts) => `{ n: h(U.Person, { name: '${name}', secondary: '${name.toLowerCase().replace(' ', '.')}@example.test' }), s: ${LINES(BADGE(tone, badge), `h('span', { className: 'small muted' }, ${T(text)})`)}, x: ${acts} }`;
 const LOCKCARD = `h(U.Card, { title: '5 people have locks or many wrong passwords', description: 'After wrong codes, someone may be in the account: check with the person now. After wrong passwords nobody got in: unlock if the tries were theirs, or leave the lock.', flush: true },
-    h(U.Table, { caption: 'Locks', columns: [{ key: 'n', label: 'Person' }, { key: 's', label: 'What happened' }, { key: 'x', label: 'Actions', srOnly: true, align: 'right' }], rows: [
+    h(U.Table, { caption: 'Locks', columns: [{ key: 'n', label: 'Person' }, { key: 's', label: 'What happened' }, { key: 'x', label: 'Actions' }], rows: [
       ${[LOCKROW('Casey Morgan', 'danger', 'Locked out · wrong codes', 'Also 14 wrong passwords · ends 10:42 AM', LOCK_ACTS('Casey Morgan')),
     LOCKROW('Lee Carter', 'danger', 'Locked out · 20 wrong passwords', 'Ends 10:51 AM · can sign in with Google', UNLOCK_ONLY('Lee Carter')),
     LOCKROW('Taylor Brooks', 'danger', 'Locked out · 20 wrong passwords', 'Ends 10:52 AM · can sign in with Google', UNLOCK_ONLY('Taylor Brooks')),
@@ -88,6 +88,10 @@ const READY = DLG({ title: 'Riley Stone’s account is secured', description: 'O
   COPY('Sign-in page', 'https://workspace.example.test/login'), COPY('Email', 'riley.stone@example.test'), COPY('New password', 'Example-Only-0000'),
   ALERT('warning', 'You won’t see this password again', 'Don’t send it to their email or Telegram: those may be taken too. They choose their own password when they sign in.'),
   P('Done: signed out everywhere, 2 trusted devices forgotten, Google unlinked, Telegram disconnected, saved signature deleted.', true));
+const READY_RESET = DLG({ title: 'Riley Stone’s two-step verification is reset', description: 'Give Riley the new password by phone or in person.', action: 'I’ve given it to Riley', cancel: 'Close' },
+  COPY('Sign-in page', 'https://workspace.example.test/login'), COPY('Email', 'riley.stone@example.test'), COPY('New password', 'Example-Only-0000'),
+  ALERT('warning', 'You won’t see this password again', 'They choose their own password when they sign in.'),
+  P('Done: new password, signed out everywhere, 2 trusted devices forgotten, two-step verification reset, saved signature deleted.', true));
 const SIGNOUT = risky => DLG({ title: 'Sign Riley Stone out everywhere?', description: 'Use this for a lost or stolen computer.', action: 'Sign out everywhere', size: 'sm' },
   P('Every computer and phone is signed out, and 2 trusted devices are forgotten. Riley signs in again with the same password.'),
   risky && ALERT('warning', 'That computer may still be signed in to their Google or email', 'If it is, whoever has it can get back in.', BTN('Secure account instead')),
@@ -114,6 +118,7 @@ const STATES = shell('security', ['Admin', 'Security', 'States'], `h(U.PageHeade
     ${S('Another administrator made a password in the last 10 minutes', REFUSED('Secure Riley Stone’s account?', 'warning', 'Sam Reed made a new password at 4:31 PM', 'Ask Sam for it. If you go on, that password stops working.', 'Secure again', RED, TICKS('Riley', null, null, null)))},
     ${S('No answer came back (an administrator’s account)', REFUSED('Secure Sam Reed’s account?', 'danger', 'We don’t know if it worked', 'The connection was lost. The password may already be changed, and it can’t be shown again. Secure the account again to get one that works.', 'Secure again', RED, TICKS('Sam', 'Dec 20', null, null), CODE()))},
     ${S('No answer came back, on Reset two-step', REFUSED('Reset Riley Stone’s two-step verification?', 'danger', 'We don’t know if it worked', 'The connection was lost. The password may already be changed, and it can’t be shown again. Reset again to get one that works.', 'Reset again', { ...RED, description: 'For someone who lost the phone they get codes on.' }))},
+    ${S('The new password after Reset two-step', READY_RESET)},
     ${S('The account was turned off meanwhile', REFUSED('Secure Riley Stone’s account?', 'danger', 'This account is off, so nobody can sign in to it', 'Reload to see it as it is now.', 'Reload', { tone: 'danger' }))},
     ${S('Unlock, after wrong codes', UNLOCK_CODES)},
     ${S('Unlock, for many wrong passwords without a lock', UNLOCK_AMBER)},
