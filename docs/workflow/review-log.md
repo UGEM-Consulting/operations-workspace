@@ -552,6 +552,11 @@ From System health findings 2 and 3 (Dec 22):
 - **missing-state (S85 slice 2 twice, System health 2+3):** a table-driven API test that makes each job’s outside service fail, main company and MC, and asserts its System health line is Failing.
 - **wording (S85 slice 1, System health 2+3):** a web test that every failure code the API can record has words in WHY and FAILURE_HELP, with advice true for jobs and messages.
 
+From IT dead links (Dec 22):
+- **To check 4 (visual, accessibility: S86 slice 1, IT dead links):** at 390px, fail when a badge’s or button’s text is wider than its box, or text runs under a button; the page’s own overflow stays 0, so today’s check misses it.
+- **To check 7:** fixtures for check-visual’s `probe` (404, refused, 500, no answer, signed out, a crash after the page began to answer), each with its expected answer.
+- **Fields sent only to some roles (test-gap: S86 slice 1, IT dead links):** one table test of `canOpenMember` by role for every IT route that sends it.
+
 ## Built checks
 
 - **1. Masking corpus (built 2026-12-18, the user's word).** `apps/api/test/masking-corpus.ts` holds fictional text with every pattern the rules promise to mask (25 kinds, 34 cases: emails, phones, long numbers, codes, VINs, extensions after "ext", @usernames, group titles, Latin and Cyrillic names with Russian and Kyrgyz case endings, -ия/-ья stems, vowel endings, brackets, short and everyday-word names, the person's own names, numbers and emails, plates, a claim's parties and numbers) and 9 cases of everyday words that must reach Claude as written. `masking-corpus.spec.ts` runs it through `maskText`, `maskForCoDriver`, `maskStepText` (Co-driver step questions, taken out of co-driver.ts for this), `maskNumbered`, `maskPlates` and claims' `Marks.mask`; each function is held only to the patterns its use promises, the rest listed as not promised. Known gaps are in its KNOWN_GAPS list, a ratchet: a gap that gets fixed fails the test until its line is removed. `anthropic-boundary.spec.ts` fails when anything but updates/claude.ts imports the Anthropic SDK, when Anthropic's address or key is named outside the listed files, or when a module not on its list uses ClaudeClient. Both run in CI's API tests. First run: two gaps fixed (the spoken dative Нурие of an -ия name; a Kyrgyz plate 01KG 123ABC, found in review), four left open (rows above: May as a name (Max-style short names were fixed after), Line/Linen over-masked, a plate in four spaced groups, a Kyrgyz plate after bare номер). A new pattern found in review is added to the corpus, not to a rule.
@@ -600,8 +605,3 @@ Items a review marked Later. Each leaves the list when built or dropped.
 | 2026-12-22 | S86 slice 2 | requestSeatLines as a tested function beside seatLine | test-gap |
 | 2026-12-22 | System health 2+3 | A video given up after its last try turns the job green; decide with finding 6 | missing-state |
 | 2026-12-22 | System health 2+3 | A transfer Google no longer knows: FAILED after a lasting 404 (the user decides), cancelled follow-ups not checked | missing-state |
-
-From IT dead links (Dec 22):
-- **To check 4 (visual, accessibility: S86 slice 1, IT dead links):** at 390px, fail when a badge’s or button’s text is wider than its box, or text runs under a button; the page’s own overflow stays 0, so today’s check misses it.
-- **To check 7:** fixtures for check-visual’s `probe` (404, refused, 500, no answer, signed out, a crash after the page began to answer), each with its expected answer.
-- **Fields sent only to some roles (test-gap: S86 slice 1, IT dead links):** one table test of `canOpenMember` by role for every IT route that sends it.
