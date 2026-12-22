@@ -429,6 +429,11 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | A closed number given to another user was still called the person who moved | fixed |
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Should fix | Several leavers on one number: the first by id was named | fixed |
 | 2026-12-22 | S85 slice 3 merge (6d30b351) | engineer | missing-state | Later | A not activated user of someone who moved, then left, wasn’t listed | fixed |
+| 2026-12-22 | Security page small fixes | engineer | test-gap | Should fix | documents suite still changed an administrator’s own password through Staff accounts | fixed |
+| 2026-12-22 | Security page small fixes | engineer | db-integrity | Blocker | On dev, not this slice: claim-bot.ts reads a raw DELETE … RETURNING, so a report kept as real loses its stored files | fixed (same branch, with a test) |
+| 2026-12-22 | Security page small fixes | engineer | db-integrity | Should fix | On dev, not this slice: claim-intake.ts reads a raw UPDATE … RETURNING, so an answered question keeps its buttons | fixed (same branch, with a test) |
+| 2026-12-22 | Claims bot files | own search | db-integrity | Should fix | Not the same from an out-of-date page answered success and changed nothing (claim-reports.ts, same cause) | fixed |
+| 2026-12-22 | Claims bot files | engineer | test-gap | Later | separate and help move answers checked only by status | fixed |
 | 2026-12-22 | S85 slice 3, staging visual check | staging check | missing-state | Should fix | Not from this slice: for IT specialists, names in the Accounts register (Held by, and seats held by someone who left) link to /dispatch/dispatchers/:id, which answers Access denied; the page needs canOpenMember as other IT pages have | fixed (claude/elegant-lehmann-70b96a) |
 | 2026-12-22 | S85 slice 3, staging visual check | staging check | missing-state | Should fix | Not from this slice: a link on an IT menu page opens /it/tasks/:id as a 404 on staging; cause: the board linked team lead sign-in cards to the setup page, a code bug since section 73, not old test data. The visual check counted neither a 404 nor Access denied as a problem | fixed (claude/elegant-lehmann-70b96a) |
 | 2026-12-22 | System health 2+3 (b1f4b590) | engineer, architect, tests | missing-state | Should fix | A rival that long-polls loses to our short read, so Reading Telegram stays Working | fixed |
@@ -481,6 +486,7 @@ privacy-masking 11 · stale-version 6 · role-scope 5 · missing-state 4 · word
 | 2026-12-22 | IT dead links (83841c1e) | accessibility | accessibility | Later | Older: at 390px the “Still open for someone who left” badge text runs outside its pill, and long emails in Needs you run under Open removal | later |
 | 2026-12-22 | IT dead links (83841c1e) | ux | design-mismatch | Later | Older: on phones the Sign-ins list shows Create sign-in twice | later |
 | 2026-12-22 | IT dead links (fixes, ae4e4cd6) | engineer, ux | missing-state | Later | Older: an account a finished removal never listed stays “Still open for someone who left”, and nobody has a step to record it closed; needs a decision | later |
+| 2026-12-22 | S85 slice 3, staging test | staging test | wording | Should fix | Turning the RingCentral checks off with a mark asked “Saving does this outside the workspace · Save and post”, though nothing is posted: the save bar's words were fixed for Telegram posts | fixed |
 | 2026-12-22 | S87 slice 1 | wording, ux | wording | Should fix | Not a mailbox promises a flag that may never come; saved line doesn’t say where the row is | fixed |
 | 2026-12-22 | S87 slice 1 | architect, engineer, security | duplicated-rule | Should fix | No mailbox while an open removal lists it: enforced only in the browser | fixed |
 | 2026-12-22 | S87 slice 1 | accessibility, ux, engineer | accessibility | Should fix | Focus lost when closing a refused dialog whose row changed | fixed |
@@ -601,6 +607,9 @@ From System health findings 2 and 3 (Dec 22):
 - **wording (S85 slice 1, System health 2+3):** a web test that every failure code the API can record has words in WHY and FAILURE_HELP, with advice true for jobs and messages.
 - **Tables keyed by an email or number (privacy-scope):** a test that fails when such a table, with no member reference, isn’t on a list saying how Keeping records clears it (S85 slice 3, S87 design).
 - **To "Who holds a number, one fixture":** add closed answers, company mailboxes, an open removal that lists the account or not, and closed accounts at another company; assert GET’s can-be-closed equals POST’s answer (S85 slices 2 and 3, S87 design).
+
+From the claims bot files fix (Dec 22):
+- **Raw UPDATE and DELETE answers (db-integrity, 4 cases: Forget devices, claim-bot, claim-intake, Not the same):** a lint rule or script that fails when the result of a raw query starting with UPDATE, DELETE or WITH … UPDATE is used without updatedRows, changedRows or a [rows, count] destructuring.
 
 From IT dead links (Dec 22):
 - **To check 4 (visual, accessibility: S86 slice 1, IT dead links):** at 390px, fail when a badge’s or button’s text is wider than its box, or text runs under a button; the page’s own overflow stays 0, so today’s check misses it.

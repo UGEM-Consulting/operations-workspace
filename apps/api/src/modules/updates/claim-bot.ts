@@ -247,7 +247,7 @@ export class ClaimBot {
     // Every file row is locked, not only those kept now: a fetch storing a copy at this moment waits, then finds no row and removes it.
     const files: { id: string; contentType: string; keptAt: Date | null }[] = await em.query(`SELECT id, "contentType", "keptAt" FROM claim_report_photos WHERE "reportId" = $1 FOR UPDATE`, [reportId]);
     kept = files.filter(file => file.keptAt);
-    const ignored: { aiAskedAt: Date | null }[] = await em.query(`DELETE FROM claim_reports WHERE id = $1 AND status = 'WAITING' AND possible AND "aiReopenedAt" IS NULL RETURNING "aiAskedAt"`, [reportId]);
+    const ignored = await updatedRows<{ aiAskedAt: Date | null }>(em, `DELETE FROM claim_reports WHERE id = $1 AND status = 'WAITING' AND possible AND "aiReopenedAt" IS NULL RETURNING "aiAskedAt"`, [reportId]);
     if (ignored.length) { await countClaude(em, 'ignored', ignored[0].aiAskedAt); return null; }
     kept = [];
    }
