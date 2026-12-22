@@ -1,12 +1,7 @@
 'use client';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { LocalTime } from '@/components/ui/local-time';
 import { Badge, type StatusTone } from '@/components/ui/status-badge';
-import { errorMessage, mutate } from '@/lib/client-api';
 import { possessive, type GoogleCheck, type GoogleLine } from './types';
 
 /**
@@ -56,16 +51,12 @@ export function GoogleCheckAlerts({ check }: { check: GoogleCheck | null | undef
   </>;
 }
 
-/** Check Google now: reads this person again (IT and administrators). */
-export function CheckGoogleButton({ check, kind, id }: { check: GoogleCheck | null | undefined; kind: 'setup' | 'removal' | 'leave'; id: string }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
-  if (!check?.on || !check.email || check.otherDomain) return null;
-  return <span className="inline-flex flex-col items-end gap-1">
-    <Button variant="outline" disabled={busy} onClick={async () => {
-      setBusy(true); setError(null);
-      try { await mutate(`google/checks/${kind}/${id}`, 'POST'); router.refresh(); } catch (failure) { setError(errorMessage(failure, 'Couldn’t check Google. Try again.')); } finally { setBusy(false); }
-    }}><RefreshCw aria-hidden="true" className="size-4"/>{busy ? 'Checking…' : 'Check Google now'}</Button>
-    {error && <span role="alert" className="text-xs text-danger">{error}</span>}
-  </span>;
+/** Whether Google has something to check on this checklist. */
+export const googleChecks = (check: GoogleCheck | null | undefined): check is GoogleCheck => !!check?.on && !!check.email && !check.otherDomain;
+/** Google's part of the status line after Check now (features/ringcentral/checks useCheckNow, one button for both systems). */
+export function googleSummary(check: GoogleCheck): string {
+  if (!check.reachable) return 'Couldn’t reach Google.';
+  const lines = Object.values(check.lines ?? {}).filter((line): line is GoogleLine => !!line);
+  const open = lines.filter(line => line.verdict !== 'MATCHES');
+  return !lines.length ? '' : !open.length ? 'Google matches.' : `${open.map(line => lineWords(line)[1]).join('. ')}.`;
 }

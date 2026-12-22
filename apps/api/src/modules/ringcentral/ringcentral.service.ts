@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { IsBoolean, IsInt, Min } from 'class-validator';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import { countAttempt } from '../onboarding/rate-limit';
 import { Role, type User } from '../users/user.entity';
 import { RcError, REFUSED_CODES, RingCentralClient } from './ringcentral.client';
@@ -13,17 +13,19 @@ export class RcSettingsDto {
 export type RcState = 'NOT_CONFIGURED' | 'CONNECTED' | 'REFUSED';
 /** One step of Test connection: counts and safe codes only. warning: shown, but never fails the test. */
 export interface RcTestStep { key: 'SIGN_IN' | 'READ_USERS' | 'READ_NUMBERS' | 'FIELDS' | 'ROLE'; ok: boolean; count?: number; companyCount?: number; extension?: string | null; code?: string; warning?: boolean }
-interface Row {
+export interface RcRow {
   version: number; checksOn: boolean; lastTestAt: Date | null; lastTest: { at: string; passed: boolean; steps: RcTestStep[] } | null; testPassedAt: Date | null;
-  refusedAt: Date | null; refusedCode: string | null; lastFailureCode: string | null; lastReadAt: Date | null; lastGoodReadAt: Date | null; updatedBy: string | null; updatedAt: Date | null;
+  refusedAt: Date | null; refusedCode: string | null; lastFailureCode: string | null; lastReadAt: Date | null; lastGoodReadAt: Date | null; lastReadUsers: number | null; lastReadNumbers: number | null; updatedBy: string | null; updatedAt: Date | null;
 }
 /** Test connection: at most 10 per person per 15 minutes (each asks RingCentral for a token, and its Auth group allows 5 a minute). */
 const TESTS = 10, TEST_WINDOW_SECONDS = 15 * 60;
-/**
- * Slice 1 (the user's decision, Dec 21, 2026): the switch stays off until slice 2 brings the read it controls, so it never
- * says the checks are on while nothing reads RingCentral (and never blocks this slice's rollback). Turning off still works.
- */
-const CHECKS_BUILT = false;
+/** The copy of RingCentral's users is emptied after this many days without a good read. */
+export const COPY_DAYS = 30;
+/** Empties the copy (the checks went off, or the credential was removed). DELETE, never TRUNCATE: nothing waits on a read. */
+export async function emptyCopy(em: EntityManager) {
+  for (const table of ['rc_directory_users', 'rc_numbers', 'rc_missed']) await em.query(`DELETE FROM ${table}`);
+  await em.query(`UPDATE rc_settings SET "lastReadAt" = NULL, "lastGoodReadAt" = NULL, "lastReadUsers" = NULL, "lastReadNumbers" = NULL, "lastReadMs" = NULL WHERE id = 1 AND "lastReadAt" IS NOT NULL`);
+}
 const NOT_SET_UP = 'RingCentral isn’t set up: add the client ID, secret and JWT in the server’s settings first.';
 
 /**
@@ -35,12 +37,12 @@ const NOT_SET_UP = 'RingCentral isn’t set up: add the client ID, secret and JW
 export class RingCentralService {
   constructor(private readonly db: DataSource, private readonly client: RingCentralClient) {}
 
-  private async row(): Promise<Row> {
+  async row(): Promise<RcRow> {
     const [row] = await this.db.query(`SELECT * FROM rc_settings WHERE id = 1`);
-    return row as Row;
+    return row as RcRow;
   }
   /** The connection's state: the credential in the server's settings, a passing test, and RingCentral not refusing the JWT. */
-  stateOf(row: Pick<Row, 'testPassedAt' | 'refusedAt'>): RcState {
+  stateOf(row: Pick<RcRow, 'testPassedAt' | 'refusedAt'>): RcState {
     if (!this.client.configured) return 'NOT_CONFIGURED';
     if (row.refusedAt) return 'REFUSED';
     return row.testPassedAt ? 'CONNECTED' : 'NOT_CONFIGURED';
@@ -56,19 +58,20 @@ export class RingCentralService {
       // On staging: how many test users it reads (0 everywhere else: every user).
       onlyTestUsers: this.client.onlyEmails.length,
       lastTestAt: row.lastTestAt, lastTest: row.lastTest, testPassedAt: row.testPassedAt, refusedAt: row.refusedAt, refusedCode: row.refusedCode, lastFailureCode: row.lastFailureCode,
-      lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, updatedAt: row.updatedAt, updatedBy: await this.nameOf(row.updatedBy) };
+      lastReadAt: row.lastReadAt, lastGoodReadAt: row.lastGoodReadAt, lastReadUsers: row.lastReadUsers, lastReadNumbers: row.lastReadNumbers,
+      // When the stored copy is emptied if no read succeeds before then.
+      emptiesAt: row.lastGoodReadAt ? new Date(row.lastGoodReadAt.getTime() + COPY_DAYS * 86_400_000) : null, updatedAt: row.updatedAt, updatedBy: await this.nameOf(row.updatedBy) };
   }
 
   /** The switch: turning it on needs a connection (a passing test, the JWT not refused); turning it off never is refused. */
   async update(user: User, dto: RcSettingsDto) {
     if (user.role !== Role.SYSTEM_ADMIN) throw new NotFoundException();
     return this.db.transaction(async em => {
-      const [row]: Row[] = await em.query(`SELECT version, "checksOn", "testPassedAt", "refusedAt" FROM rc_settings WHERE id = 1 FOR UPDATE`);
+      const [row]: RcRow[] = await em.query(`SELECT version, "checksOn", "testPassedAt", "refusedAt" FROM rc_settings WHERE id = 1 FOR UPDATE`);
       if (row.version !== dto.version) throw new ConflictException('These settings were changed by someone else. Reload to see them.');
       if (row.checksOn === dto.checksOn) return { version: row.version };
       if (dto.checksOn && this.stateOf(row) !== 'CONNECTED') throw new BadRequestException('Connect RingCentral first: run Test connection.');
-      if (dto.checksOn && !CHECKS_BUILT) throw new BadRequestException('The checks come with the next update: nothing reads RingCentral yet.');
-      // Slice 2 empties the stored copy of RingCentral's users here when the checks go off.
+      if (!dto.checksOn) await emptyCopy(em);
       const [[saved]] = await em.query(`UPDATE rc_settings SET "checksOn" = $1, version = version + 1, "updatedBy" = $2, "updatedAt" = now() WHERE id = 1 RETURNING version`, [dto.checksOn, user.id]);
       await em.query(`INSERT INTO staff_security_events ("userId", "actorId", type, metadata) VALUES ($1, $1, 'RC_SETTINGS_CHANGED', $2)`,
         [user.id, JSON.stringify({ fields: ['checksOn'], checksOn: dto.checksOn })]);

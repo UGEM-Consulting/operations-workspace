@@ -5,6 +5,8 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { validateEnvironment } from '../src/config/environment';
 import { emergencyMay } from '../src/modules/auth/auth.guard';
+import { stepVerdict } from '../src/modules/it/step-verdict';
+import { rcLine, rcStatus } from '../src/modules/ringcentral/ringcentral-read';
 import { jwtExpiry, moreThanRead, pickNumber, pickUser, RcError, RingCentralClient } from '../src/modules/ringcentral/ringcentral.client';
 
 // Section 85, slice 1 (option A, approved Dec 21, 2026): RingCentral's environment settings and the read-only client, against
@@ -226,6 +228,44 @@ describe('RingCentral client against a local fake (section 85)', () => {
     };
     await client().listUsers();
     expect(tokens).toBe(2);
+  });
+});
+
+describe('What RingCentral says under a checklist step (section 85, slice 2)', () => {
+  const setup = { kind: 'setup' as const, numberKey: '5550100142', extension: '214', status: 'COMPLETED', open: true, expected: 'ENABLED' as const, keptFor: null };
+  const removal = { ...setup, kind: 'removal' as const, expected: 'DISABLED' as const };
+  const user = (status: string, extension: string | null = '214') => ({ id: '101', status, extension });
+  it('differs only on a step IT completed, and says nothing against history', () => {
+    expect(stepVerdict({ actual: 'A', expected: 'A', status: 'PENDING', open: true })).toBe('MATCHES');
+    expect(stepVerdict({ actual: 'B', expected: 'A', status: 'IN_PROGRESS', open: true })).toBe('INFO');
+    expect(stepVerdict({ actual: 'B', expected: 'A', status: 'COMPLETED', open: true })).toBe('DIFFERS');
+    expect(stepVerdict({ actual: 'B', expected: 'A', status: 'COMPLETED', open: false })).toBe('INFO');
+    expect(stepVerdict({ actual: 'B', expected: null, status: 'COMPLETED', open: true })).toBe('INFO');
+  });
+  it('a setup expects the number on an enabled user with the recorded extension', () => {
+    expect(rcLine(setup, user('Enabled'))).toEqual({ verdict: 'MATCHES', state: 'ENABLED', expected: 'ENABLED', extension: '214' });
+    expect(rcLine(setup, user('Enabled', '204'))).toMatchObject({ verdict: 'DIFFERS', state: 'OTHER_EXTENSION', extension: '204' });
+    expect(rcLine({ ...setup, extension: null }, user('Enabled', '204'))).toMatchObject({ verdict: 'MATCHES' });
+    expect(rcLine(setup, user('Disabled'))).toMatchObject({ verdict: 'DIFFERS', state: 'DISABLED' });
+    expect(rcLine(setup, null)).toMatchObject({ verdict: 'DIFFERS', state: 'NOT_FOUND' });
+    expect(rcLine({ ...setup, status: 'PENDING' }, null)).toMatchObject({ verdict: 'INFO' });
+    // A new user who hasn't signed in yet, and one found only by email, are never red.
+    expect(rcLine(setup, user('NotActivated'))).toMatchObject({ verdict: 'INFO', state: 'NOT_ACTIVATED' });
+    expect(rcLine({ ...setup, numberKey: null }, user('Enabled'))).toMatchObject({ verdict: 'INFO', state: 'BY_EMAIL' });
+    expect(rcLine(setup, user('SomethingNew'))).toMatchObject({ verdict: 'INFO', state: 'UNKNOWN' });
+  });
+  it('a removal expects the user disabled, unless someone here has the number now', () => {
+    expect(rcLine(removal, user('Disabled'))).toMatchObject({ verdict: 'MATCHES' });
+    expect(rcStatus('Frozen')).toBe('DISABLED');
+    // The extension never matters for a removal, and a user waiting for a first sign-in can still sign in.
+    expect(rcLine(removal, user('Enabled', '999'))).toMatchObject({ verdict: 'DIFFERS', state: 'ENABLED' });
+    expect(rcLine(removal, user('NotActivated'))).toMatchObject({ verdict: 'DIFFERS', state: 'NOT_ACTIVATED' });
+    expect(rcLine(removal, null)).toMatchObject({ verdict: 'INFO', state: 'NOT_FOUND' });
+    expect(rcLine({ ...removal, expected: 'ENABLED', keptFor: 'Jordan Vale' }, user('Enabled'))).toMatchObject({ verdict: 'MATCHES', keptFor: 'Jordan Vale' });
+    expect(rcLine({ ...removal, open: false }, user('Enabled'))).toMatchObject({ verdict: 'INFO' });
+  });
+  it('leave is information only', () => {
+    expect(rcLine({ ...setup, kind: 'leave', expected: null }, user('Enabled'))).toMatchObject({ verdict: 'INFO', state: 'ENABLED' });
   });
 });
 

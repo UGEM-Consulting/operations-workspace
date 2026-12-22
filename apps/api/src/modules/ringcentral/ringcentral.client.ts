@@ -120,6 +120,8 @@ export class RingCentralClient {
   }
   /** Whether the client ID, secret and JWT are in the server's settings; without them nothing calls RingCentral. */
   get configured() { return this.credential !== null; }
+  /** On staging, whether this person is one of the test users; everywhere else, anyone. */
+  mayRead(email: string | null) { return !this.onlyEmails.length || (!!email && this.onlyEmails.includes(email.toLowerCase())); }
   /** When the JWT expires, from its own exp claim (Overview reminds 14 days before). */
   get jwtExpiresAt() { return jwtExpiry(this.credential?.jwt); }
 
@@ -133,15 +135,7 @@ export class RingCentralClient {
   async listUsers(): Promise<RcUser[]> {
     if (this.onlyEmails.length) {
       const users = new Map<string, RcUser>();
-      for (const email of this.onlyEmails) {
-        // One small page only, and it must hold that user alone: if RingCentral didn't filter, stop at once (fail closed),
-        // so staging never pages through the account's real staff.
-        const answer = await this.get(`/restapi/v1.0/account/~/extension?${new URLSearchParams({ type: 'User', email, perPage: '5', page: '1' })}`) as { records?: unknown; paging?: { totalPages?: unknown } };
-        if (!Array.isArray(answer.records)) throw new RcError('BAD_ANSWER');
-        const picked = answer.records.map(pickUser);
-        if (answer.records.length > 1 || (typeof answer.paging?.totalPages === 'number' && answer.paging.totalPages > 1) || picked.some(user => user?.email !== email)) throw new RcError('FILTER_IGNORED');
-        for (const user of picked) if (user) users.set(user.id, user);
-      }
+      for (const email of this.onlyEmails) for (const user of await this.findByEmail(email)) users.set(user.id, user);
       return [...users.values()];
     }
     return (await this.pages(`/restapi/v1.0/account/~/extension`, { type: 'User' }, pickUser)).filter(user => user.type === 'User');
@@ -160,6 +154,43 @@ export class RingCentralClient {
     }
     return this.pages(`/restapi/v2/accounts/~/phone-numbers`, {}, record => pickNumber(record));
   }
+  /**
+   * One person, as a checklist asks (slice 2): the user holding the recorded number when it is known (its RingCentral id), else
+   * the user with that company email, and that user's own numbers; null when RingCentral has no such user. On staging only a
+   * listed test user is ever asked for, by email (NOT_LISTED otherwise, and the stored read is shown).
+   */
+  async person(target: { userId: string | null; email: string | null }): Promise<{ user: RcUser; numbers: RcNumber[] } | null> {
+    const email = target.email?.trim().toLowerCase() || null;
+    // Two users may share an email: the enabled one is theirs.
+    const first = (users: RcUser[]) => users.find(user => user.status === 'Enabled') ?? users[0] ?? null;
+    let user: RcUser | null = null;
+    if (this.onlyEmails.length) {
+      if (!email || !this.mayRead(email)) throw new RcError('NOT_LISTED');
+      user = first(await this.findByEmail(email));
+    } else {
+      if (target.userId) {
+        try { user = pickUser(await this.get(`/restapi/v1.0/account/~/extension/${encodeURIComponent(target.userId)}`)); }
+        catch (error) { if (!(error instanceof RcError) || error.code !== 'RC_404') throw error; }
+      }
+      // The number's user is gone, or no number is recorded yet: the company email finds the user IT made.
+      if (!user && email) user = first(await this.findByEmail(email));
+    }
+    if (!user) return null;
+    const own = user;
+    return { user: own, numbers: await this.pages(`/restapi/v1.0/account/~/extension/${encodeURIComponent(own.id)}/phone-number`, {}, record => pickNumber(record, own.id)) };
+  }
+  /**
+   * The users with this email (RingCentral lets two share one): one small page, holding nobody else. An answer holding anyone else means
+   * RingCentral didn't filter by email: it stops at once (FILTER_IGNORED), so no read ever pages through everyone.
+   */
+  private async findByEmail(email: string): Promise<RcUser[]> {
+    const answer = await this.get(`/restapi/v1.0/account/~/extension?${new URLSearchParams({ type: 'User', email, perPage: '5', page: '1' })}`) as { records?: unknown; paging?: { totalPages?: unknown } };
+    if (!Array.isArray(answer.records)) throw new RcError('BAD_ANSWER');
+    const picked = answer.records.map(pickUser);
+    if ((typeof answer.paging?.totalPages === 'number' && answer.paging.totalPages > 1) || picked.some(user => user?.email !== email)) throw new RcError('FILTER_IGNORED');
+    return picked.filter((user): user is RcUser => user !== null);
+  }
+
   /** The integration user itself: its extension, and whether its role can change things (null when RingCentral didn't say). */
   async self(): Promise<{ extension: string | null; moreThanRead: boolean | null }> {
     const me = pickUser(await this.get('/restapi/v1.0/account/~/extension/~'));

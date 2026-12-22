@@ -7,6 +7,7 @@ import { webOrigins } from '../../config/environment';
 import { onboardingLimit } from '../onboarding/rate-limit';
 import { AccountsRegisterService } from '../it/accounts-register';
 import { handedOver, type RemovalProfile } from '../it/it.entity';
+import { stepVerdict, type StepVerdict } from '../it/step-verdict';
 import { NoSsn } from '../safety/pii';
 import { Role, type User } from '../users/user.entity';
 import { GoogleClient, GoogleError, type DirectoryUser } from './google.client';
@@ -54,7 +55,7 @@ export class UnknownDto {
 /** What Google says about one person: their account's state, and whether they are in the Dispatch group. */
 export type UserState = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' | 'NOT_FOUND';
 /** A Google step's line: MATCHES (what the step asks for), DIFFERS (the step is Completed but Google says otherwise) or INFO. */
-export interface StepLine { verdict: 'MATCHES' | 'DIFFERS' | 'INFO'; state: UserState | 'MEMBER' | 'NOT_MEMBER'; expected: UserState | 'MEMBER' | 'NOT_MEMBER' | null }
+export interface StepLine { verdict: StepVerdict; state: UserState | 'MEMBER' | 'NOT_MEMBER'; expected: UserState | 'MEMBER' | 'NOT_MEMBER' | null }
 const READ_LOCK = 42002045;
 /** One full read's lease (one API instance at a time); longer than the longest read (40 pages, then the group). */
 const READ_LEASE_MS = 15 * 60_000;
@@ -475,7 +476,7 @@ export class GoogleChecksService implements OnApplicationBootstrap, BeforeApplic
       if (!status(key)) return;
       // A finished, cancelled or reversed checklist is history: what Google says now is shown as information only (a
       // setup from months ago for someone who has since left, a removal a rehire reversed).
-      lines[key] = { state: actual, expected, verdict: expected === null || !loaded.open ? 'INFO' : actual === expected ? 'MATCHES' : status(key) === 'COMPLETED' ? 'DIFFERS' : 'INFO' };
+      lines[key] = { state: actual, expected, verdict: stepVerdict({ actual, expected, status: status(key), open: loaded.open }) };
     };
     line('GOOGLE_WORKSPACE', state, loaded.expect);
     if (read.member !== null && read.user && loaded.group !== undefined) line('DISPATCH_GROUP', read.member ? 'MEMBER' : 'NOT_MEMBER', loaded.group);
